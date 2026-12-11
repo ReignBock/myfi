@@ -55,7 +55,7 @@ func TestSplitErrors(t *testing.T) {
 	}{
 		{"sum_9999", []money.Portion{{1, 5000}, {2, 4999}}},
 		{"sum_10001", []money.Portion{{1, 5000}, {2, 5001}}},
-		{"negative_bp", []money.Portion{{1, -1}, {2, 10001}}},
+		{"negative_bp", []money.Portion{{1, -1}, {2, 5000}, {3, 5001}}},
 		{"bp_over_whole", []money.Portion{{1, 10001}, {2, -1}}},
 		{"duplicate_person", []money.Portion{{1, 5000}, {1, 5000}}},
 		{"empty", nil},
