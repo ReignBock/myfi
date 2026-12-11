@@ -1698,6 +1698,7 @@ components:
         - canSettle
         - settleBlocker
         - canReopen
+        - people
       properties:
         month:
           type: string
@@ -1733,6 +1734,15 @@ components:
         canReopen:
           type: boolean
           description: True only for the latest settled month.
+        people:
+          type: array
+          description: >-
+            Every person the view refers to, by person ID: the current
+            members, and anyone in the balances, transfers, bills (payers and
+            portions), or settlement. It includes people who have left the
+            group, so the page can name them.
+          items:
+            $ref: "#/components/schemas/Person"
     SettleInput:
       type: object
       required:
@@ -1825,11 +1835,22 @@ components:
       required:
         - entries
         - nextBefore
+        - people
       properties:
         entries:
           type: array
           items:
             $ref: "#/components/schemas/HistoryEntry"
+        people:
+          type: array
+          description: >-
+            Every person the page's entries refer to, by person ID: the
+            actors, the `payerId` and portion `personId` values in bill
+            records, and the `settledBy`, `fromPersonId`, and `toPersonId`
+            values in settlement records. It includes people who have left
+            the group, so the page can name them.
+          items:
+            $ref: "#/components/schemas/Person"
         nextBefore:
           type: integer
           format: int64

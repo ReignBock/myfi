@@ -2,12 +2,19 @@ package splits_test
 
 import (
 	"errors"
+	"maps"
 	"testing"
 
+	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/splits"
 )
 
 func (b billGroup) listHistory(t *testing.T, before int64, limit int) []splits.HistoryEntry {
+	t.Helper()
+	return b.historyPage(t, before, limit).Entries
+}
+
+func (b billGroup) historyPage(t *testing.T, before int64, limit int) splits.HistoryPage {
 	t.Helper()
 	got, err := b.f.svc.ListHistory(b.f.ctx, b.jordan, b.group.ID, before, limit)
 	if err != nil {
@@ -58,7 +65,7 @@ func TestHistoryHidesOtherGroups(t *testing.T) {
 		t.Fatalf("non-member: err = %v, want ErrNotFound", err)
 	}
 	got, err := b.f.svc.ListHistory(b.f.ctx, riley, other.ID, 0, 50)
-	if err != nil || len(got) != 0 {
+	if err != nil || len(got.Entries) != 0 || len(got.People) != 0 {
 		t.Fatalf("other group: %v, %v", got, err)
 	}
 	// A non-member gets 404 even with an invalid limit.
@@ -135,5 +142,35 @@ func TestHistoryShowsSettleAndReopen(t *testing.T) {
 	}
 	if s := readSettlement(t, settled.After); s.SettledBy != int64(b.jordan) {
 		t.Fatalf("settlement = %+v", s)
+	}
+}
+
+func TestHistoryNamesPeopleInRecords(t *testing.T) {
+	b, riley, bill := rileyLeaves(t)
+	all := b.historyPage(t, 0, 50)
+	want := map[money.PersonID]string{b.jordan: "Jordan", b.casey: "Casey", riley: "Riley"}
+	if got := names(all.People); len(all.People) != 3 || !maps.Equal(got, want) {
+		t.Fatalf("people = %+v, want %v", all.People, want)
+	}
+	// The oldest entry is the bill Jordan entered. Riley is named only
+	// inside its record, as the payer and in the portions.
+	created := all.Entries[len(all.Entries)-1]
+	if created.Kind != splits.KindBillCreated || created.BillID == nil || *created.BillID != bill.ID {
+		t.Fatalf("oldest entry = %+v", created)
+	}
+	one := b.historyPage(t, all.Entries[len(all.Entries)-2].ID, 1)
+	if len(one.Entries) != 1 || one.Entries[0].ID != created.ID || one.Entries[0].Actor.ID != b.jordan {
+		t.Fatalf("page = %+v", one)
+	}
+	if got := names(one.People); !maps.Equal(got, want) {
+		t.Fatalf("bill page people = %+v, want %v", one.People, want)
+	}
+	// The settlement names Riley as its settler and in its transfers.
+	settled := b.historyPage(t, 0, 1)
+	if len(settled.Entries) != 1 || settled.Entries[0].Kind != splits.KindMonthSettled {
+		t.Fatalf("newest = %+v", settled.Entries)
+	}
+	if got := names(settled.People); len(got) != 2 || got[riley] != "Riley" || got[b.jordan] != "Jordan" {
+		t.Fatalf("settlement page people = %+v", settled.People)
 	}
 }

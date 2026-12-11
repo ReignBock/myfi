@@ -31,7 +31,9 @@ const (
 // Balances count only bills with an actual amount. Version changes when any
 // bill of the month changes or the month is settled or reopened.
 // SettleBlocker is "" when CanSettle is true. CanReopen is true only for the
-// latest settled month.
+// latest settled month. People names every person the view refers to: the
+// current members and anyone in the balances, transfers, bills, or
+// settlement, including people who have left the group. It is ordered by ID.
 type MonthView struct {
 	Month         months.Month
 	Settled       *Settlement
@@ -42,6 +44,7 @@ type MonthView struct {
 	CanSettle     bool
 	SettleBlocker string
 	CanReopen     bool
+	People        []Member
 }
 
 // Settlement records who settled a month, when, and the transfers then.
@@ -221,7 +224,55 @@ func (s *Service) monthViewIn(ctx context.Context, tx pgx.Tx, groupID int64, m m
 	v.CanSettle = v.SettleBlocker == ""
 	v.CanReopen = settled && !later
 	v.Version = monthVersion(m, settled, bills)
+
+	ids := slices.Clone(people)
+	for _, b := range bills {
+		ids = append(ids, b.Payer)
+		for _, p := range b.Portions {
+			ids = append(ids, p.Person)
+		}
+	}
+	for _, b := range v.Balances {
+		ids = append(ids, b.Person)
+	}
+	for _, t := range v.Transfers {
+		ids = append(ids, t.From, t.To)
+	}
+	if v.Settled != nil {
+		ids = append(ids, v.Settled.By.ID)
+		for _, t := range v.Settled.Transfers {
+			ids = append(ids, t.From, t.To)
+		}
+	}
+	if v.People, err = loadPeople(ctx, tx, ids); err != nil {
+		return v, err
+	}
 	return v, nil
+}
+
+// loadPeople loads the people with the given IDs, whether or not they are
+// still in any group, ordered by ID. A repeated ID gives one entry. It never
+// returns nil.
+func loadPeople(ctx context.Context, q querier, ids []money.PersonID) ([]Member, error) {
+	raw := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		raw = append(raw, int64(id))
+	}
+	slices.Sort(raw)
+	raw = slices.Compact(raw)
+	rows, err := q.Query(ctx, `select id, display_name, coalesce(picture_url, '') from people
+		where id = any($1) order by id`, raw)
+	if err != nil {
+		return nil, fmt.Errorf("load people: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, scanMember)
+	if err != nil {
+		return nil, fmt.Errorf("load people: %w", err)
+	}
+	if out == nil {
+		out = []Member{}
+	}
+	return out, nil
 }
 
 // monthBills loads the bills of a month that are not deleted: overdue

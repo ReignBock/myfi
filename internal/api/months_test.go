@@ -28,6 +28,10 @@ type monthBody struct {
 	CanSettle     bool   `json:"canSettle"`
 	SettleBlocker string `json:"settleBlocker"`
 	CanReopen     bool   `json:"canReopen"`
+	People        []struct {
+		ID   int64  `json:"id"`
+		Name string `json:"name"`
+	} `json:"people"`
 }
 
 func TestBadMonthIs422(t *testing.T) {
@@ -61,7 +65,7 @@ func TestMonthsReadAndScopes(t *testing.T) {
 	res := e.As(casey).Do("GET", base+"/2026-11", nil)
 	res.Decode(&v)
 	if res.Status != 200 || v.Month != "2026-11" || len(v.Bills) != 1 || len(v.Balances) != 2 || v.Version == "" ||
-		!v.CanSettle || v.SettleBlocker != "" || v.CanReopen || v.Settled != nil {
+		!v.CanSettle || v.SettleBlocker != "" || v.CanReopen || v.Settled != nil || len(v.People) != 2 || v.People[0].Name == "" {
 		t.Fatalf("month: %d %s", res.Status, res.Body)
 	}
 	// 10001 splits 5001 and 5000: Jordan paid all, so Casey owes the smaller share.

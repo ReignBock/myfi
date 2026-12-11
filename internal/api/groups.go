@@ -29,12 +29,17 @@ func toPerson(m splits.Member) gen.Person {
 	return p
 }
 
-func toGroup(g splits.Group) gen.Group {
-	members := make([]gen.Person, 0, len(g.Members))
-	for _, m := range g.Members {
-		members = append(members, toPerson(m))
+// toPeople returns ms as API people. It never returns nil.
+func toPeople(ms []splits.Member) []gen.Person {
+	out := make([]gen.Person, 0, len(ms))
+	for _, m := range ms {
+		out = append(out, toPerson(m))
 	}
-	return gen.Group{Id: g.ID, Name: g.Name, Members: members, CurrentMonth: g.CurrentMonth.String()}
+	return out
+}
+
+func toGroup(g splits.Group) gen.Group {
+	return gen.Group{Id: g.ID, Name: g.Name, Members: toPeople(g.Members), CurrentMonth: g.CurrentMonth.String()}
 }
 
 // ListPeople lists the people who can be added to a group.

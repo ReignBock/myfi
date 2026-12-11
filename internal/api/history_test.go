@@ -20,6 +20,10 @@ type historyBody struct {
 		Before map[string]any `json:"before"`
 		After  map[string]any `json:"after"`
 	} `json:"entries"`
+	People []struct {
+		ID   int64  `json:"id"`
+		Name string `json:"name"`
+	} `json:"people"`
 	NextBefore *int64 `json:"nextBefore"`
 }
 
@@ -41,7 +45,7 @@ func TestHistoryPagingAndBounds(t *testing.T) {
 	var all historyBody
 	res := e.As(casey).Do("GET", base, nil)
 	res.Decode(&all)
-	if res.Status != 200 || len(all.Entries) != 3 || all.NextBefore != nil {
+	if res.Status != 200 || len(all.Entries) != 3 || all.NextBefore != nil || len(all.People) != 2 {
 		t.Fatalf("all: %d %s", res.Status, res.Body)
 	}
 	first := all.Entries[0]

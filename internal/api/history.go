@@ -64,11 +64,12 @@ func (s *Server) ListHistory(ctx context.Context, req gen.ListHistoryRequestObje
 	if req.Params.Limit != nil {
 		limit = *req.Params.Limit
 	}
-	list, err := s.Splits.ListHistory(ctx, me, req.GroupId, before, limit)
+	got, err := s.Splits.ListHistory(ctx, me, req.GroupId, before, limit)
 	if err != nil {
 		return nil, err
 	}
-	page := gen.HistoryPage{Entries: make([]gen.HistoryEntry, 0, len(list))}
+	list := got.Entries
+	page := gen.HistoryPage{Entries: make([]gen.HistoryEntry, 0, len(list)), People: toPeople(got.People)}
 	for _, e := range list {
 		x, err := toHistoryEntry(e)
 		if err != nil {

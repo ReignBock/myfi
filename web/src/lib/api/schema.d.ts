@@ -956,6 +956,8 @@ export interface components {
             settleBlocker: string;
             /** @description True only for the latest settled month. */
             canReopen: boolean;
+            /** @description Every person the view refers to, by person ID: the current members, and anyone in the balances, transfers, bills (payers and portions), or settlement. It includes people who have left the group, so the page can name them. */
+            people: components["schemas"]["Person"][];
         };
         SettleInput: {
             /** @description The `version` of the month view that was reviewed. */
@@ -1004,6 +1006,8 @@ export interface components {
         };
         HistoryPage: {
             entries: components["schemas"]["HistoryEntry"][];
+            /** @description Every person the page's entries refer to, by person ID: the actors, the `payerId` and portion `personId` values in bill records, and the `settledBy`, `fromPersonId`, and `toPersonId` values in settlement records. It includes people who have left the group, so the page can name them. */
+            people: components["schemas"]["Person"][];
             /**
              * Format: int64
              * @description The `before` value for the next page. Null when this page holds fewer entries than `limit`.

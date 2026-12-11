@@ -2,6 +2,7 @@ package splits_test
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"testing"
@@ -294,4 +295,54 @@ func TestMonthViewNonMemberGets404(t *testing.T) {
 	}
 	_, err := b.f.svc.GetMonth(b.f.ctx, b.jordan, b.group.ID, months.Month{})
 	wantValidation(t, err, "month")
+}
+
+// rileyLeaves adds Riley to the group, enters a November bill Riley paid
+// and shares with Jordan, has Riley settle November, and then removes
+// Riley. It returns Riley and the bill.
+func rileyLeaves(t *testing.T) (billGroup, money.PersonID, splits.Bill) {
+	t.Helper()
+	b := newBillGroup(t)
+	riley := b.f.person("Riley")
+	if _, err := b.f.svc.AddMember(b.f.ctx, b.jordan, b.group.ID, riley); err != nil {
+		t.Fatal(err)
+	}
+	in := b.input(t, "2026-11-04")
+	in.Payer = riley
+	in.Portions = []money.Portion{{Person: b.jordan, BP: 5000}, {Person: b.casey, BP: 0}, {Person: riley, BP: 5000}}
+	bill := b.create(t, in)
+	b.settle(t, riley, nov)
+	if _, err := b.f.svc.RemoveMember(b.f.ctx, b.jordan, b.group.ID, riley); err != nil {
+		t.Fatal(err)
+	}
+	return b, riley, bill
+}
+
+// names returns the people of a view or page by ID.
+func names(people []splits.Member) map[money.PersonID]string {
+	out := make(map[money.PersonID]string, len(people))
+	for _, p := range people {
+		out[p.ID] = p.Name
+	}
+	return out
+}
+
+func TestMonthViewNamesRemovedMember(t *testing.T) {
+	b, riley, _ := rileyLeaves(t)
+	v := b.month(t, b.casey, nov)
+	if v.Settled == nil || v.Settled.By.ID != riley || len(v.Transfers) != 1 || v.Transfers[0].To != riley {
+		t.Fatalf("view = %+v", v)
+	}
+	want := map[money.PersonID]string{b.jordan: "Jordan", b.casey: "Casey", riley: "Riley"}
+	if got := names(v.People); len(v.People) != 3 || !maps.Equal(got, want) {
+		t.Fatalf("people = %+v, want %v", v.People, want)
+	}
+	if !slices.IsSortedFunc(v.People, func(a, b splits.Member) int { return int(a.ID - b.ID) }) {
+		t.Fatalf("people not by ID: %+v", v.People)
+	}
+	// A month that refers to nobody else names only the current members.
+	empty := b.month(t, b.casey, dec)
+	if got := names(empty.People); len(got) != 2 || got[b.jordan] != "Jordan" || got[b.casey] != "Casey" {
+		t.Fatalf("empty month people = %+v", empty.People)
+	}
 }

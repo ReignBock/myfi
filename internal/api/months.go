@@ -28,7 +28,8 @@ func toMonthView(v splits.MonthView) gen.MonthView {
 			ShareCents: int64(b.Share), BalanceCents: int64(b.Net)})
 	}
 	out := gen.MonthView{Month: v.Month.String(), Bills: bills, Balances: balances, Transfers: toTransfers(v.Transfers),
-		Version: v.Version, CanSettle: v.CanSettle, SettleBlocker: v.SettleBlocker, CanReopen: v.CanReopen}
+		Version: v.Version, CanSettle: v.CanSettle, SettleBlocker: v.SettleBlocker, CanReopen: v.CanReopen,
+		People: toPeople(v.People)}
 	if v.Settled != nil {
 		out.Settled = &gen.Settlement{At: v.Settled.At, By: toPerson(v.Settled.By), Transfers: toTransfers(v.Settled.Transfers)}
 	}
