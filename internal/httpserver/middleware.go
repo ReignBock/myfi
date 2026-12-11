@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"runtime/debug"
 	"strings"
 	"time"
 )
@@ -126,22 +127,31 @@ func withRequestLog(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		sw := &statusWriter{ResponseWriter: w}
+		panicked := true
+		// A panic skips the code after next.ServeHTTP. This deferred call still
+		// writes the request line, with status 500 because the recover
+		// middleware outside this one answers 500, and the panic goes on up.
+		defer func() {
+			status := sw.status
+			if panicked {
+				status = http.StatusInternalServerError
+			} else if status == 0 {
+				status = http.StatusOK
+			}
+			level := slog.LevelInfo
+			if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
+				level = slog.LevelDebug
+			}
+			logger.LogAttrs(r.Context(), level, "request",
+				slog.String("method", r.Method),
+				slog.String("path", r.URL.Path),
+				slog.Int("status", status),
+				slog.Int64("duration_ms", time.Since(start).Milliseconds()),
+				slog.String("client_ip", ClientIP(r).String()),
+			)
+		}()
 		next.ServeHTTP(sw, r)
-		status := sw.status
-		if status == 0 {
-			status = http.StatusOK
-		}
-		level := slog.LevelInfo
-		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
-			level = slog.LevelDebug
-		}
-		logger.LogAttrs(r.Context(), level, "request",
-			slog.String("method", r.Method),
-			slog.String("path", r.URL.Path),
-			slog.Int("status", status),
-			slog.Int64("duration_ms", time.Since(start).Milliseconds()),
-			slog.String("client_ip", ClientIP(r).String()),
-		)
+		panicked = false
 	})
 }
 
@@ -173,6 +183,7 @@ func withRecover(logger *slog.Logger, next http.Handler) http.Handler {
 			logger.LogAttrs(r.Context(), slog.LevelError, "panic",
 				slog.String("path", r.URL.Path),
 				slog.Any("panic", rec),
+				slog.String("stack", string(debug.Stack())),
 			)
 			http.Error(w, "internal server error", http.StatusInternalServerError)
 		}()

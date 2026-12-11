@@ -1,0 +1,9 @@
+# Accepted Redocly lint exceptions. The lint runs from web/, so the file lives here.
+# /auth/login and /auth/callback are browser redirects: their success is a 302,
+# and /auth/login has no client error to report.
+../api/openapi.yaml:
+  operation-4xx-response:
+    - '#/paths/~1auth~1login/get/responses'
+  operation-2xx-response:
+    - '#/paths/~1auth~1login/get/responses'
+    - '#/paths/~1auth~1callback/get/responses'

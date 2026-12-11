@@ -1,0 +1,11 @@
+package: gen
+output: internal/api/gen/api.gen.go
+generate:
+  models: true
+  std-http-server: true
+  strict-server: true
+  embedded-spec: true
+output-options:
+  # The auth routes are browser redirects served by internal/auth.
+  exclude-tags:
+    - auth
