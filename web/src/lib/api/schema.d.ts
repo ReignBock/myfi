@@ -143,6 +143,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/groups/{groupId}/bill-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List bill types
+         * @description Returns every bill type of the group, archived ones included. Active types come first, ordered by use count (most used first) and then by name. Archived types follow in the same order.
+         */
+        get: operations["listBillTypes"];
+        put?: never;
+        /**
+         * Create a bill type
+         * @description Creates a bill type with default percentages. The portions name every current member once and add up to 10000. A name already used in the group, even by an archived type, answers 409.
+         */
+        post: operations["createBillType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{groupId}/bill-types/{billTypeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The bill type. */
+                billTypeId: components["parameters"]["BillTypeId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change a bill type
+         * @description Replaces the name and default percentages of a bill type. Bills that already exist keep their own portions. An archived type cannot change and answers 409, as does a name already used in the group.
+         */
+        put: operations["updateBillType"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{groupId}/bill-types/{billTypeId}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The bill type. */
+                billTypeId: components["parameters"]["BillTypeId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive a bill type
+         * @description Archives a bill type. Bill types are archived, never deleted. Existing bills keep their type. Archiving an archived type changes nothing.
+         */
+        post: operations["archiveBillType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -283,6 +360,50 @@ export interface components {
              */
             personId: number;
         };
+        /** @description One person's default percentage, in basis points. */
+        BillTypePortion: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            personId: number;
+            /**
+             * @description Basis points. 10000 is 100%.
+             * @example 5000
+             */
+            bp: number;
+        };
+        BillType: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            id: number;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            groupId: number;
+            /** @example Electric */
+            name: string;
+            /** @description One entry per member, by person ID. They add up to 10000. */
+            portions: components["schemas"]["BillTypePortion"][];
+            archived: boolean;
+            /**
+             * @description How many bills of this type have not been deleted.
+             * @example 3
+             */
+            useCount: number;
+        };
+        BillTypeInput: {
+            /**
+             * @description 1 to 60 characters. Spaces around it are dropped.
+             * @example Electric
+             */
+            name: string;
+            /** @description Every current member once. The percentages add up to 10000. */
+            portions: components["schemas"]["BillTypePortion"][];
+        };
     };
     responses: {
         /** @description The request failed. */
@@ -298,6 +419,8 @@ export interface components {
     parameters: {
         /** @description The split group. */
         GroupId: number;
+        /** @description The bill type. */
+        BillTypeId: number;
     };
     requestBodies: never;
     headers: never;
@@ -525,6 +648,132 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listBillTypes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The group's bill types. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillType"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    createBillType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillTypeInput"];
+            };
+        };
+        responses: {
+            /** @description The new bill type. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillType"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    updateBillType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The bill type. */
+                billTypeId: components["parameters"]["BillTypeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillTypeInput"];
+            };
+        };
+        responses: {
+            /** @description The changed bill type. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillType"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    archiveBillType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The bill type. */
+                billTypeId: components["parameters"]["BillTypeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bill type is archived. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

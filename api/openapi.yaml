@@ -293,6 +293,154 @@ paths:
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
+  /groups/{groupId}/bill-types:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    get:
+      operationId: listBillTypes
+      summary: List bill types
+      description: >-
+        Returns every bill type of the group, archived ones included. Active
+        types come first, ordered by use count (most used first) and then by
+        name. Archived types follow in the same order.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - read:splits
+      responses:
+        "200":
+          description: The group's bill types.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BillType"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createBillType
+      summary: Create a bill type
+      description: >-
+        Creates a bill type with default percentages. The portions name every
+        current member once and add up to 10000. A name already used in the
+        group, even by an archived type, answers 409.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - write:splits
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BillTypeInput"
+      responses:
+        "201":
+          description: The new bill type.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillType"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /groups/{groupId}/bill-types/{billTypeId}:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/BillTypeId"
+    put:
+      operationId: updateBillType
+      summary: Change a bill type
+      description: >-
+        Replaces the name and default percentages of a bill type. Bills that
+        already exist keep their own portions. An archived type cannot change
+        and answers 409, as does a name already used in the group.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - write:splits
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BillTypeInput"
+      responses:
+        "200":
+          description: The changed bill type.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillType"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /groups/{groupId}/bill-types/{billTypeId}/archive:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/BillTypeId"
+    post:
+      operationId: archiveBillType
+      summary: Archive a bill type
+      description: >-
+        Archives a bill type. Bill types are archived, never deleted. Existing
+        bills keep their type. Archiving an archived type changes nothing.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - write:splits
+      responses:
+        "204":
+          description: The bill type is archived.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
   /auth/login:
     servers:
       - url: /
@@ -430,6 +578,14 @@ components:
       schema:
         type: integer
         format: int64
+    BillTypeId:
+      name: billTypeId
+      in: path
+      required: true
+      description: The bill type.
+      schema:
+        type: integer
+        format: int64
   responses:
     Problem:
       description: The request failed.
@@ -548,3 +704,68 @@ components:
           type: integer
           format: int64
           example: 2
+    BillTypePortion:
+      type: object
+      description: One person's default percentage, in basis points.
+      required:
+        - personId
+        - bp
+      properties:
+        personId:
+          type: integer
+          format: int64
+          example: 1
+        bp:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          description: Basis points. 10000 is 100%.
+          example: 5000
+    BillType:
+      type: object
+      required:
+        - id
+        - groupId
+        - name
+        - portions
+        - archived
+        - useCount
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        groupId:
+          type: integer
+          format: int64
+          example: 1
+        name:
+          type: string
+          example: Electric
+        portions:
+          type: array
+          description: One entry per member, by person ID. They add up to 10000.
+          items:
+            $ref: "#/components/schemas/BillTypePortion"
+        archived:
+          type: boolean
+        useCount:
+          type: integer
+          description: How many bills of this type have not been deleted.
+          example: 3
+    BillTypeInput:
+      type: object
+      required:
+        - name
+        - portions
+      properties:
+        name:
+          type: string
+          description: 1 to 60 characters. Spaces around it are dropped.
+          example: Electric
+        portions:
+          type: array
+          description: >-
+            Every current member once. The percentages add up to 10000.
+          items:
+            $ref: "#/components/schemas/BillTypePortion"
