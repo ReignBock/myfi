@@ -3,6 +3,7 @@ package httpserver_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -224,6 +225,31 @@ func TestRecoverReturns500(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), `"level":"ERROR"`) || !strings.Contains(buf.String(), "/api/x") {
 		t.Fatalf("panic not logged: %s", buf.String())
+	}
+}
+
+func TestPanicLogsStackAndRequestLine(t *testing.T) {
+	var buf bytes.Buffer
+	h := newHandler(t, nil, &buf, func(d *httpserver.Deps) {
+		d.API = http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) { panic("kaboom-secret") })
+	})
+	do(h, newReq("GET", "/api/x", nil))
+	var sawStack, sawRequest bool
+	for _, line := range strings.Split(strings.TrimSpace(buf.String()), "\n") {
+		var rec map[string]any
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			t.Fatalf("bad log line %q: %v", line, err)
+		}
+		switch rec["msg"] {
+		case "panic":
+			stack, _ := rec["stack"].(string)
+			sawStack = strings.Contains(stack, "goroutine") && strings.Contains(stack, "server_test.go")
+		case "request":
+			sawRequest = rec["status"] == float64(500) && rec["path"] == "/api/x"
+		}
+	}
+	if !sawStack || !sawRequest {
+		t.Fatalf("stack logged = %v, request line with 500 = %v:\n%s", sawStack, sawRequest, buf.String())
 	}
 }
 
