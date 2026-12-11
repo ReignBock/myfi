@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ReignBock/myfi/internal/db"
@@ -121,15 +122,10 @@ func create(t testing.TB, fromTemplate bool) (*pgxpool.Pool, string) {
 // template first when it does not exist. One advisory lock covers both
 // steps: PostgreSQL refuses to clone a template that has other sessions.
 func cloneTemplate(ctx context.Context, adminPool *pgxpool.Pool, admin, name string) error {
-	version, err := db.SchemaVersion()
+	template, err := templateName()
 	if err != nil {
 		return err
 	}
-	hash, err := db.MigrationsHash()
-	if err != nil {
-		return err
-	}
-	template := fmt.Sprintf("myfi_template_%d_%s", version, hash)
 
 	conn, err := adminPool.Acquire(ctx)
 	if err != nil {
@@ -148,6 +144,9 @@ func cloneTemplate(ctx context.Context, adminPool *pgxpool.Pool, admin, name str
 		return err
 	}
 	if !exists {
+		if err := dropStaleTemplates(ctx, conn, template); err != nil {
+			return fmt.Errorf("drop stale templates: %w", err)
+		}
 		if err := buildTemplate(ctx, conn, admin, template); err != nil {
 			return fmt.Errorf("build template: %w", err)
 		}
@@ -182,4 +181,44 @@ func buildTemplate(ctx context.Context, conn *pgxpool.Conn, admin, template stri
 	}
 	_, err = conn.Exec(ctx, "alter database "+quote(building)+" rename to "+quote(template))
 	return err
+}
+
+// templatePrefix starts the name of every template database, current or not.
+const templatePrefix = "myfi_template_"
+
+// templateName names the template for the embedded migrations. A change to
+// any migration gives a new name, so an old template is never reused.
+func templateName() (string, error) {
+	version, err := db.SchemaVersion()
+	if err != nil {
+		return "", err
+	}
+	hash, err := db.MigrationsHash()
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s%d_%s", templatePrefix, version, hash), nil
+}
+
+// dropStaleTemplates drops every template database except keep, including
+// half-built ones. Migrations changed since they were built, so nothing
+// clones them again. The caller holds the template lock, so no test is
+// cloning one. A test run from a checkout with other migrations rebuilds its
+// own template on its next run.
+func dropStaleTemplates(ctx context.Context, conn *pgxpool.Conn, keep string) error {
+	rows, err := conn.Query(ctx, `select datname from pg_database where left(datname, $1) = $2 and datname <> $3`,
+		len(templatePrefix), templatePrefix, keep)
+	if err != nil {
+		return err
+	}
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if _, err := conn.Exec(ctx, "drop database if exists "+quote(name)+" with (force)"); err != nil {
+			return err
+		}
+	}
+	return nil
 }

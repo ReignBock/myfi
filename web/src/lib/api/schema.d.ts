@@ -24,6 +24,581 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List people
+         * @description Returns every person whose access was not removed, by name. These are the people who can be added to a split group.
+         */
+        get: operations["listPeople"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List my split groups
+         * @description Returns the split groups the caller is a member of, by name.
+         */
+        get: operations["listGroups"];
+        put?: never;
+        /**
+         * Create a split group
+         * @description Creates a split group with the caller as its only member. Add the other members next.
+         */
+        post: operations["createGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{groupId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Show a split group
+         * @description Returns the group with its members and current month.
+         */
+        get: operations["getGroup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Rename a split group
+         * @description Changes the group's name.
+         */
+        patch: operations["renameGroup"];
+        trace?: never;
+    };
+    "/groups/{groupId}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a member
+         * @description Adds a person to the group. The new member gets 0% in every bill type of the group. A group has at most 4 members. Adding a current member changes nothing and returns the group.
+         */
+        post: operations["addGroupMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{groupId}/members/{personId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The member to remove. */
+                personId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a member
+         * @description Removes a member, who may be the caller. A member can be removed only when they have 0% in every active bill type, no share or payment in a bill of an unsettled month, and are not the usual payer of an active recurring bill. Otherwise the answer is 409 and the detail names what blocks it. The last member cannot be removed.
+         */
+        delete: operations["removeGroupMember"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{groupId}/bill-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List bill types
+         * @description Returns every bill type of the group, archived ones included. Active types come first, ordered by use count (most used first) and then by name. Archived types follow in the same order.
+         */
+        get: operations["listBillTypes"];
+        put?: never;
+        /**
+         * Create a bill type
+         * @description Creates a bill type with default percentages. The portions name every current member once and add up to 10000. A name already used in the group, even by an archived type, answers 409. Names are compared without regard to case.
+         */
+        post: operations["createBillType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{groupId}/bill-types/{billTypeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The bill type. */
+                billTypeId: components["parameters"]["BillTypeId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change a bill type
+         * @description Replaces the name and default percentages of a bill type. Bills that already exist keep their own portions. An archived type cannot change and answers 409, as does a name already used in the group.
+         */
+        put: operations["updateBillType"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{groupId}/bill-types/{billTypeId}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The bill type. */
+                billTypeId: components["parameters"]["BillTypeId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive a bill type
+         * @description Archives a bill type. Bill types are archived, never deleted. Existing bills keep their type. Archiving an archived type changes nothing. A type that an active (not stopped) recurring bill uses answers 409: change that recurring bill's type or stop it first.
+         */
+        post: operations["archiveBillType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{groupId}/bills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enter a bill
+         * @description Enters a shared bill. The bill counts in the first unsettled month on or after the month of its date. Without `portions` the bill copies its bill type's percentages. The bill type must be an active type of the group, and the payer a member. The change is recorded in the history.
+         */
+        post: operations["createBill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{groupId}/bills/{billId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The bill. */
+                billId: components["parameters"]["BillId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change a bill
+         * @description Replaces what was entered for a bill. A new date moves the bill to the first unsettled month on or after the month of that date. A new bill type must be active; without `portions` the bill then copies its percentages. Without `portions` and with the same type, the bill keeps its own percentages. `actualCents` may be left out only for an expected bill. The expected amount does not change here. A bill in a settled month answers 409. The change is recorded in the history. A save that changes nothing writes nothing: the revision, the month's `version`, and the history stay as they were.
+         */
+        put: operations["updateBill"];
+        post?: never;
+        /**
+         * Delete a bill
+         * @description Deletes a bill. A deleted expected bill is not made again. A bill in a settled month answers 409. The change is recorded in the history.
+         */
+        delete: operations["deleteBill"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{groupId}/recurring-bills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List recurring bills
+         * @description Returns every recurring bill of the group, stopped ones included. Active ones come first, then stopped ones, each ordered by payee.
+         */
+        get: operations["listRecurringBills"];
+        put?: never;
+        /**
+         * Create a recurring bill
+         * @description Creates a monthly recurring bill. It makes one expected bill for every month from the start month through the current month, and then one each new month. The bill type must be an active type of the group, and the payer a member.
+         */
+        post: operations["createRecurringBill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{groupId}/recurring-bills/{recurringBillId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The recurring bill. */
+                recurringBillId: components["parameters"]["RecurringBillId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change a recurring bill
+         * @description Replaces what was entered for a recurring bill. Expected bills already made keep their amounts and dates; the change applies to months not made yet. A new bill type must be active. A stopped recurring bill answers 409.
+         */
+        put: operations["updateRecurringBill"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{groupId}/recurring-bills/{recurringBillId}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The recurring bill. */
+                recurringBillId: components["parameters"]["RecurringBillId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop a recurring bill
+         * @description Stops a recurring bill. It makes no more expected bills, and the bills it made stay. Stopping a stopped recurring bill changes nothing.
+         */
+        post: operations["stopRecurringBill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{groupId}/months": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List months
+         * @description Returns the months that have bills or are settled, newest first. Deleted bills do not count.
+         */
+        get: operations["listMonths"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{groupId}/months/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The month, written YYYY-MM. */
+                month: components["parameters"]["Month"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Show a month
+         * @description Returns the month's bills, each person's balance, and who pays whom. Balances use only bills with an actual amount. A month that is not written YYYY-MM answers 422 with the field `month`. A month with no bills that is not settled returns an empty view.
+         */
+        get: operations["getMonth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{groupId}/months/{month}/settle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The month, written YYYY-MM. */
+                month: components["parameters"]["Month"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Settle a month
+         * @description Marks the month settled after the transfers were made outside the app, and records the transfers shown now. A settled month is locked: its bills cannot be added, changed, or deleted. Send the `version` of the month you reviewed. If the month changed since, nothing is recorded and the answer is 409 with the detail "the month changed; review it again". A month that cannot be settled answers 409 with its `settleBlocker`. Bills with no actual amount move to the first unsettled month after this one. The change is recorded in the history.
+         */
+        post: operations["settleMonth"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{groupId}/months/{month}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The month, written YYYY-MM. */
+                month: components["parameters"]["Month"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reopen a month
+         * @description Removes the month's settlement, so its bills can change again. Only the latest settled month can be reopened; any other month answers 409. Bills stay in the months they are in. The change is recorded in the history.
+         */
+        post: operations["reopenMonth"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{groupId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List history
+         * @description Returns the recorded changes of the group, newest first: bills created, changed, or deleted, and months settled or reopened. A page holds at most `limit` entries. To read the next page, send the `nextBefore` of the last page as `before`. `nextBefore` is null when the page holds fewer than `limit` entries. After a full last page the next page can be empty. A `limit` outside 1 to 100 (default 50), or a negative `before`, answers 422 with the field `limit` or `before`. `actor` is null for a change no person made, such as a bill the recurring schedule created. `before` and `after` hold the record as it was stored, or null when the change has none. A bill record has the fields `id`, `billTypeId`, `payee`, `payerId`, `date`, `month`, `expectedCents`, `actualCents`, `comment`, `recurringBillId`, and `portions` (a list of `personId` and `bp`). A settlement record has the fields `settledAt`, `settledBy` (a person ID), and `transfers` (a list of `fromPersonId`, `toPersonId`, and `cents`).
+         */
+        get: operations["listHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List people for administrators
+         * @description Returns every person, by name, with their sign-in ID, last sign-in, identity provider groups, and whether their access was removed. It shows no amounts, bills, or split groups.
+         */
+        get: operations["adminListPeople"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/people/{personId}/relink": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The person. */
+                personId: components["parameters"]["AdminPersonId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Relink a person to a new sign-in ID
+         * @description Gives the person a new sign-in ID (the provider's `sub`), for a provider switch. The person keeps their data and must sign in again under the new login. When another person already has the new ID and has no data, that person is deleted first. When that person has data, the request answers 409, as it does when a sign-in takes the ID during the relink. The same ID as now changes nothing. An ID that is empty or longer than 255 characters answers 422 with the field `sub`. The change is recorded in the admin log.
+         */
+        post: operations["adminRelinkPerson"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/people/{personId}/remove-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The person. */
+                personId: components["parameters"]["AdminPersonId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove a person's access
+         * @description Ends the person's sessions and refuses their sign-in and bearer tokens. Their bills, history, and split group memberships stay. A person whose access is already removed is left as is. The change is recorded in the admin log.
+         */
+        post: operations["adminRemoveAccess"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/people/{personId}/restore-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The person. */
+                personId: components["parameters"]["AdminPersonId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore a person's access
+         * @description Lets the person sign in again. Sign-in still requires a user group. A person whose access was not removed is left as is. The change is recorded in the admin log.
+         */
+        post: operations["adminRestoreAccess"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show instance health
+         * @description Returns the running version, whether the database answers, and the schema version. When the database does not answer, `databaseOk` is false and `schemaVersion` is 0.
+         */
+        get: operations["adminGetHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the admin log
+         * @description Returns the recorded administrator actions, newest first. A page holds at most `limit` entries. To read the next page, send the `nextBefore` of the last page as `before`. `nextBefore` is null when the page holds fewer than `limit` entries. A `limit` outside 1 to 100 (default 50), or a negative `before`, answers 422 with the field `limit` or `before`.
+         */
+        get: operations["adminListLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -101,6 +676,11 @@ export interface components {
             status: number;
             /** @description What went wrong, in a sentence. */
             detail?: string;
+            /**
+             * @description For a 422, the request field that is not valid.
+             * @example name
+             */
+            field?: string;
         };
         Person: {
             /**
@@ -129,6 +709,476 @@ export interface components {
              */
             today: string;
         };
+        Group: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            id: number;
+            /** @example House */
+            name: string;
+            /** @description The members, by name. */
+            members: components["schemas"]["Person"][];
+            /**
+             * @description The earliest unsettled month that has bills, up to this month. When there is none, the first unsettled month from this month on. Months use the install time zone.
+             * @example 2026-11
+             */
+            currentMonth: string;
+        };
+        GroupName: {
+            /**
+             * @description 1 to 60 characters. Spaces around it are dropped.
+             * @example House
+             */
+            name: string;
+        };
+        NewMember: {
+            /**
+             * Format: int64
+             * @example 2
+             */
+            personId: number;
+        };
+        /** @description One person's percentage, in basis points. */
+        Portion: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            personId: number;
+            /**
+             * @description Basis points. 10000 is 100%.
+             * @example 5000
+             */
+            bp: number;
+        };
+        BillType: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            id: number;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            groupId: number;
+            /** @example Electric */
+            name: string;
+            /** @description One entry per member, by person ID. They add up to 10000. */
+            portions: components["schemas"]["Portion"][];
+            archived: boolean;
+            /**
+             * @description How many bills of this type have not been deleted and do not come from a recurring bill.
+             * @example 3
+             */
+            useCount: number;
+        };
+        BillTypeInput: {
+            /**
+             * @description 1 to 60 characters. Spaces around it are dropped.
+             * @example Electric
+             */
+            name: string;
+            /** @description Every current member once. The percentages add up to 10000. */
+            portions: components["schemas"]["Portion"][];
+        };
+        Bill: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            id: number;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            groupId: number;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            billTypeId: number;
+            /** @example Electric */
+            billTypeName: string;
+            /** @example Utility Co */
+            payee: string;
+            /**
+             * Format: int64
+             * @description The member who paid.
+             * @example 1
+             */
+            payerId: number;
+            /**
+             * Format: date
+             * @description The bill's date.
+             * @example 2026-10-20
+             */
+            date: string;
+            /**
+             * @description The month the bill counts in: the first unsettled month on or after the month of its date, when it was entered or its date changed.
+             * @example 2026-11
+             */
+            month: string;
+            /**
+             * Format: int64
+             * @description The expected amount in cents, for a bill made from a recurring bill.
+             * @example 12000
+             */
+            expectedCents?: number;
+            /**
+             * Format: int64
+             * @description The amount in cents. Left out until an expected bill is entered.
+             * @example 12450
+             */
+            actualCents?: number;
+            /** @example Cold month */
+            comment: string;
+            /**
+             * Format: int64
+             * @description The recurring bill this bill was made from.
+             */
+            recurringBillId?: number;
+            /** @description The bill's own percentages, by person ID. They add up to 10000. */
+            portions: components["schemas"]["Portion"][];
+            /** @description True when the bill has no amount yet and its date has passed. */
+            overdue: boolean;
+            /**
+             * Format: int64
+             * @description Goes up by one with every change.
+             * @example 0
+             */
+            revision: number;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        BillInput: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            billTypeId: number;
+            /**
+             * @description 1 to 80 characters. Spaces around it are dropped.
+             * @example Utility Co
+             */
+            payee: string;
+            /**
+             * Format: int64
+             * @description The member who paid.
+             * @example 1
+             */
+            payerId: number;
+            /**
+             * Format: date
+             * @description From 24 months before to 12 months after today in the install time zone; otherwise the answer is 422 with the field `date` and a message naming the allowed range. A change that keeps the date is exempt.
+             * @example 2026-10-20
+             */
+            date: string;
+            /**
+             * Format: int64
+             * @description The amount in cents, 1 to 99999999999. Required, except on a change to an expected bill that has no amount yet.
+             * @example 12450
+             */
+            actualCents?: number;
+            /**
+             * @description Up to 500 characters. Spaces around it are dropped.
+             * @example Cold month
+             */
+            comment?: string;
+            /** @description Percentages for this bill only: every current member once, adding up to 10000. Leave it out to use the bill type's percentages, or on a change that keeps the type, the bill's own. */
+            portions?: components["schemas"]["Portion"][];
+        };
+        /** @description What one person paid and owes in a month, from bills with an actual amount. */
+        Balance: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            personId: number;
+            /**
+             * Format: int64
+             * @description What the person paid.
+             * @example 521200
+             */
+            paidCents: number;
+            /**
+             * Format: int64
+             * @description What the person owes for their portions.
+             * @example 760600
+             */
+            shareCents: number;
+            /**
+             * Format: int64
+             * @description Paid minus share. Negative means the person owes money.
+             * @example -239400
+             */
+            balanceCents: number;
+        };
+        /** @description A payment from one person to another that settles the month. */
+        Transfer: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            fromPersonId: number;
+            /**
+             * Format: int64
+             * @example 2
+             */
+            toPersonId: number;
+            /**
+             * Format: int64
+             * @example 239400
+             */
+            cents: number;
+        };
+        /** @description Who settled a month, when, and the transfers recorded then. */
+        Settlement: {
+            /** Format: date-time */
+            at: string;
+            by: components["schemas"]["Person"];
+            transfers: components["schemas"]["Transfer"][];
+        };
+        MonthView: {
+            /** @example 2026-11 */
+            month: string;
+            settled?: components["schemas"]["Settlement"];
+            /** @description Overdue bills first, then by date, newest first, then by bill ID, lowest first. */
+            bills: components["schemas"]["Bill"][];
+            /** @description One entry per member and per person named on the month's bills, by person ID. */
+            balances: components["schemas"]["Balance"][];
+            /** @description The fewest payments that settle the month. For a settled month, the recorded ones. */
+            transfers: components["schemas"]["Transfer"][];
+            /** @description Changes when a bill of the month changes or the month is settled or reopened. */
+            version: string;
+            canSettle: boolean;
+            /**
+             * @description Why the month cannot be settled: empty when it can. Checked in this order: "already settled", "an earlier month is not settled", "no bills".
+             * @enum {string}
+             */
+            settleBlocker: "" | "an earlier month is not settled" | "no bills" | "already settled";
+            /** @description True only for the latest settled month. */
+            canReopen: boolean;
+            /** @description Every person the view refers to, by person ID: the current members, and anyone in the balances, transfers, bills (payers and portions), or settlement. It includes people who have left the group, so the page can name them. */
+            people: components["schemas"]["Person"][];
+        };
+        SettleInput: {
+            /** @description The `version` of the month view that was reviewed. */
+            version: string;
+        };
+        MonthSummary: {
+            /** @example 2026-11 */
+            month: string;
+            settled: boolean;
+            /** @example 3 */
+            billCount: number;
+            /** @example 1 */
+            overdueCount: number;
+        };
+        /** @description One recorded change. */
+        HistoryEntry: {
+            /**
+             * Format: int64
+             * @example 42
+             */
+            id: number;
+            /** Format: date-time */
+            at: string;
+            /** @description Who made the change. Null when no person did. */
+            actor: components["schemas"]["Person"] | null;
+            /** @enum {string} */
+            kind: "bill.created" | "bill.updated" | "bill.deleted" | "month.settled" | "month.reopened";
+            /**
+             * Format: int64
+             * @description The bill changed. Null for a month change.
+             */
+            billId: number | null;
+            /**
+             * @description The month the change belongs to.
+             * @example 2026-11
+             */
+            month: string | null;
+            /** @description The record before the change, or null. The fields are listed in the description of the history operation. */
+            before: {
+                [key: string]: unknown;
+            } | null;
+            /** @description The record after the change, or null. The fields are listed in the description of the history operation. */
+            after: {
+                [key: string]: unknown;
+            } | null;
+        };
+        HistoryPage: {
+            entries: components["schemas"]["HistoryEntry"][];
+            /** @description Every person the page's entries refer to, by person ID: the actors, the `payerId` and portion `personId` values in bill records, and the `settledBy`, `fromPersonId`, and `toPersonId` values in settlement records. It includes people who have left the group, so the page can name them. */
+            people: components["schemas"]["Person"][];
+            /**
+             * Format: int64
+             * @description The `before` value for the next page. Null when this page holds fewer entries than `limit`.
+             */
+            nextBefore: number | null;
+        };
+        /** @description A person as administrators see them. No finances. */
+        AdminPerson: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            id: number;
+            /** @example Jordan */
+            name: string;
+            /**
+             * @description The sign-in ID, the identity provider's `sub`.
+             * @example 3f2a9c4e-0b1d-4e8a-9a51-7c2d6e8f1a20
+             */
+            sub: string;
+            /**
+             * Format: date-time
+             * @description The last sign-in, or null when the person never signed in.
+             */
+            lastSignInAt: string | null;
+            /**
+             * @description The identity provider groups from the last sign-in.
+             * @example [
+             *       "family"
+             *     ]
+             */
+            groups: string[];
+            /** @description True when an administrator removed the person's access. */
+            accessRemoved: boolean;
+        };
+        RelinkInput: {
+            /**
+             * @description The new sign-in ID. Spaces at either end are removed. 1 to 255 characters.
+             * @example 8d41b7e2-5c3f-4a90-b6d8-2e1f0c9a7b54
+             */
+            sub: string;
+        };
+        AdminHealth: {
+            /**
+             * @description The running myFi version.
+             * @example 1.0.0
+             */
+            version: string;
+            /** @description True when the database answered. */
+            databaseOk: boolean;
+            /**
+             * Format: int64
+             * @description The database schema version, or 0 when the database did not answer.
+             * @example 1
+             */
+            schemaVersion: number;
+        };
+        /** @description One recorded administrator action. */
+        AdminLogEntry: {
+            /**
+             * Format: int64
+             * @example 7
+             */
+            id: number;
+            /** Format: date-time */
+            at: string;
+            /** @description The administrator's sign-in ID. */
+            adminSub: string;
+            /** @example Admin Avery */
+            adminName: string;
+            /** @enum {string} */
+            action: "person.relinked" | "person.access_removed" | "person.access_restored";
+            /**
+             * Format: int64
+             * @description The person acted on. Null once that person is deleted.
+             */
+            targetPersonId: number | null;
+            /** @description More about the action, or null. A relink has `oldSub` and `newSub`, and `removedPersonId` when it deleted an empty person that held the new sign-in ID. */
+            detail: {
+                [key: string]: unknown;
+            } | null;
+        };
+        AdminLogPage: {
+            entries: components["schemas"]["AdminLogEntry"][];
+            /**
+             * Format: int64
+             * @description The `before` value for the next page. Null when this page holds fewer entries than `limit`.
+             */
+            nextBefore: number | null;
+        };
+        RecurringBill: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            id: number;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            groupId: number;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            billTypeId: number;
+            /** @example Landlord */
+            payee: string;
+            /**
+             * Format: int64
+             * @description The member who usually pays.
+             * @example 1
+             */
+            payerId: number;
+            /**
+             * Format: int64
+             * @description The amount in cents that each new expected bill gets.
+             * @example 90000
+             */
+            expectedCents: number;
+            /**
+             * @description The day each month's bill is due. A day past the end of a month falls on its last day.
+             * @example 1
+             */
+            dayOfMonth: number;
+            /**
+             * @description The first month with an expected bill.
+             * @example 2026-09
+             */
+            startMonth: string;
+            /** @description True when it makes no more expected bills. */
+            stopped: boolean;
+        };
+        RecurringBillInput: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            billTypeId: number;
+            /**
+             * @description 1 to 80 characters. Spaces around it are dropped.
+             * @example Landlord
+             */
+            payee: string;
+            /**
+             * Format: int64
+             * @description The member who usually pays.
+             * @example 1
+             */
+            payerId: number;
+            /**
+             * Format: int64
+             * @description The expected amount in cents, 1 to 99999999999.
+             * @example 90000
+             */
+            expectedCents: number;
+            /**
+             * @description The day each month's bill is due, 1 to 31. A day past the end of a month falls on its last day.
+             * @example 1
+             */
+            dayOfMonth: number;
+            /**
+             * @description The first month with an expected bill, as YYYY-MM. It must be from the group's `currentMonth` (as the group shows it) to 12 months after this month in the install time zone; otherwise the answer is 422 with the field `startMonth` and a message naming the allowed range. A change that keeps the start month is exempt.
+             * @example 2026-11
+             */
+            startMonth: string;
+        };
     };
     responses: {
         /** @description The request failed. */
@@ -141,7 +1191,20 @@ export interface components {
             };
         };
     };
-    parameters: never;
+    parameters: {
+        /** @description The split group. */
+        GroupId: number;
+        /** @description The bill type. */
+        BillTypeId: number;
+        /** @description The bill. */
+        BillId: number;
+        /** @description The month, written YYYY-MM. */
+        Month: string;
+        /** @description The recurring bill. */
+        RecurringBillId: number;
+        /** @description The person. */
+        AdminPersonId: number;
+    };
     requestBodies: never;
     headers: never;
     pathItems: never;
@@ -168,6 +1231,877 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listPeople: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The people, by name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Person"][];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listGroups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's groups, by name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Group"][];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    createGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupName"];
+            };
+        };
+        responses: {
+            /** @description The new group. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Group"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    getGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The group. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Group"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    renameGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupName"];
+            };
+        };
+        responses: {
+            /** @description The renamed group. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Group"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    addGroupMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewMember"];
+            };
+        };
+        responses: {
+            /** @description The group with the new member. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Group"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    removeGroupMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The member to remove. */
+                personId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The group without the member. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Group"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listBillTypes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The group's bill types. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillType"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    createBillType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillTypeInput"];
+            };
+        };
+        responses: {
+            /** @description The new bill type. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillType"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    updateBillType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The bill type. */
+                billTypeId: components["parameters"]["BillTypeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillTypeInput"];
+            };
+        };
+        responses: {
+            /** @description The changed bill type. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillType"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    archiveBillType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The bill type. */
+                billTypeId: components["parameters"]["BillTypeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bill type is archived. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    createBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillInput"];
+            };
+        };
+        responses: {
+            /** @description The new bill. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bill"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    updateBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The bill. */
+                billId: components["parameters"]["BillId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillInput"];
+            };
+        };
+        responses: {
+            /** @description The changed bill. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bill"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    deleteBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The bill. */
+                billId: components["parameters"]["BillId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bill is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listRecurringBills: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The group's recurring bills. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecurringBill"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    createRecurringBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecurringBillInput"];
+            };
+        };
+        responses: {
+            /** @description The new recurring bill. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecurringBill"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    updateRecurringBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The recurring bill. */
+                recurringBillId: components["parameters"]["RecurringBillId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecurringBillInput"];
+            };
+        };
+        responses: {
+            /** @description The changed recurring bill. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecurringBill"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    stopRecurringBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The recurring bill. */
+                recurringBillId: components["parameters"]["RecurringBillId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The recurring bill is stopped. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listMonths: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The group's months. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthSummary"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    getMonth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The month, written YYYY-MM. */
+                month: components["parameters"]["Month"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The month. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthView"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    settleMonth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The month, written YYYY-MM. */
+                month: components["parameters"]["Month"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettleInput"];
+            };
+        };
+        responses: {
+            /** @description The settled month. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthView"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    reopenMonth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The month, written YYYY-MM. */
+                month: components["parameters"]["Month"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The reopened month. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthView"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listHistory: {
+        parameters: {
+            query?: {
+                /** @description The `id` of the last entry already read. Only older entries are returned. 0 or no value starts at the newest. */
+                before?: number;
+                /** @description Most entries to return, from 1 to 100. The default is 50. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the group's history. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    adminListPeople: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every person, by name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPerson"][];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    adminRelinkPerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The person. */
+                personId: components["parameters"]["AdminPersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RelinkInput"];
+            };
+        };
+        responses: {
+            /** @description The person is relinked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    adminRemoveAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The person. */
+                personId: components["parameters"]["AdminPersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The person's access is removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    adminRestoreAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The person. */
+                personId: components["parameters"]["AdminPersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The person's access is restored. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    adminGetHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The instance health. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminHealth"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    adminListLog: {
+        parameters: {
+            query?: {
+                /** @description The `id` of the last entry already read. Only older entries are returned. 0 or no value starts at the newest. */
+                before?: number;
+                /** @description Most entries to return, from 1 to 100. The default is 50. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the admin log. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminLogPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

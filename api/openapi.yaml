@@ -6,8 +6,11 @@ info:
     The HTTP API behind every myFi screen. Pages and API clients use the same
     operations. Errors use the Problem schema. Every operation under /api/v1
     requires a signed-in person or administrator, through a session cookie or
-    a bearer token. An unknown path or a method an operation does not have
-    answers 404 with a Problem body.
+    a bearer token. No operation under /api/v1 is open without sign-in, and
+    none uses `security: []`: a request with no session and no token gets
+    401. An unknown path, or a known path with a method it does not have,
+    answers 404 with a Problem body, never 405. A split group the caller is
+    not a member of answers 404, so its existence is not revealed.
   license:
     name: MIT
     url: https://opensource.org/licenses/MIT
@@ -16,6 +19,10 @@ servers:
 tags:
   - name: common
     description: Operations open to people and administrators.
+  - name: splits
+    description: >-
+      Bill splitting for people. Administrators are refused. Reads need the
+      read:splits scope and changes need write:splits.
   - name: admin
     description: Operations for administrators only. Bearer tokens are refused.
   - name: auth
@@ -44,6 +51,1090 @@ paths:
         "401":
           $ref: "#/components/responses/Problem"
         "403":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /people:
+    get:
+      operationId: listPeople
+      summary: List people
+      description: >-
+        Returns every person whose access was not removed, by name. These are
+        the people who can be added to a split group.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - read:splits
+      responses:
+        "200":
+          description: The people, by name.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Person"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /groups:
+    get:
+      operationId: listGroups
+      summary: List my split groups
+      description: Returns the split groups the caller is a member of, by name.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - read:splits
+      responses:
+        "200":
+          description: The caller's groups, by name.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Group"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createGroup
+      summary: Create a split group
+      description: >-
+        Creates a split group with the caller as its only member. Add the
+        other members next.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - write:splits
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GroupName"
+      responses:
+        "201":
+          description: The new group.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Group"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /groups/{groupId}:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    get:
+      operationId: getGroup
+      summary: Show a split group
+      description: Returns the group with its members and current month.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - read:splits
+      responses:
+        "200":
+          description: The group.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Group"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    patch:
+      operationId: renameGroup
+      summary: Rename a split group
+      description: Changes the group's name.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - write:splits
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GroupName"
+      responses:
+        "200":
+          description: The renamed group.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Group"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /groups/{groupId}/members:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    post:
+      operationId: addGroupMember
+      summary: Add a member
+      description: >-
+        Adds a person to the group. The new member gets 0% in every bill type
+        of the group. A group has at most 4 members. Adding a current member
+        changes nothing and returns the group.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - write:splits
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewMember"
+      responses:
+        "200":
+          description: The group with the new member.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Group"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /groups/{groupId}/members/{personId}:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - name: personId
+        in: path
+        required: true
+        description: The member to remove.
+        schema:
+          type: integer
+          format: int64
+    delete:
+      operationId: removeGroupMember
+      summary: Remove a member
+      description: >-
+        Removes a member, who may be the caller. A member can be removed only
+        when they have 0% in every active bill type, no share or payment in a
+        bill of an unsettled month, and are not the usual payer of an active
+        recurring bill. Otherwise the answer is 409 and the detail names what
+        blocks it. The last member cannot be removed.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - write:splits
+      responses:
+        "200":
+          description: The group without the member.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Group"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /groups/{groupId}/bill-types:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    get:
+      operationId: listBillTypes
+      summary: List bill types
+      description: >-
+        Returns every bill type of the group, archived ones included. Active
+        types come first, ordered by use count (most used first) and then by
+        name. Archived types follow in the same order.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - read:splits
+      responses:
+        "200":
+          description: The group's bill types.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BillType"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createBillType
+      summary: Create a bill type
+      description: >-
+        Creates a bill type with default percentages. The portions name every
+        current member once and add up to 10000. A name already used in the
+        group, even by an archived type, answers 409. Names are compared
+        without regard to case.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - write:splits
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BillTypeInput"
+      responses:
+        "201":
+          description: The new bill type.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillType"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /groups/{groupId}/bill-types/{billTypeId}:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/BillTypeId"
+    put:
+      operationId: updateBillType
+      summary: Change a bill type
+      description: >-
+        Replaces the name and default percentages of a bill type. Bills that
+        already exist keep their own portions. An archived type cannot change
+        and answers 409, as does a name already used in the group.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - write:splits
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BillTypeInput"
+      responses:
+        "200":
+          description: The changed bill type.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillType"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /groups/{groupId}/bill-types/{billTypeId}/archive:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/BillTypeId"
+    post:
+      operationId: archiveBillType
+      summary: Archive a bill type
+      description: >-
+        Archives a bill type. Bill types are archived, never deleted. Existing
+        bills keep their type. Archiving an archived type changes nothing. A
+        type that an active (not stopped) recurring bill uses answers 409:
+        change that recurring bill's type or stop it first.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - write:splits
+      responses:
+        "204":
+          description: The bill type is archived.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /groups/{groupId}/bills:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    post:
+      operationId: createBill
+      summary: Enter a bill
+      description: >-
+        Enters a shared bill. The bill counts in the first unsettled month on
+        or after the month of its date. Without `portions` the bill copies
+        its bill type's percentages. The bill type must be an active type of
+        the group, and the payer a member. The change is recorded in the
+        history.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - write:splits
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BillInput"
+      responses:
+        "201":
+          description: The new bill.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Bill"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /groups/{groupId}/bills/{billId}:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/BillId"
+    put:
+      operationId: updateBill
+      summary: Change a bill
+      description: >-
+        Replaces what was entered for a bill. A new date moves the bill to the
+        first unsettled month on or after the month of that date. A new bill
+        type must be active; without `portions` the bill then copies its
+        percentages. Without `portions` and with the same type, the bill keeps
+        its own percentages. `actualCents` may be left out only for an
+        expected bill. The expected amount does not change here. A bill in a
+        settled month answers 409. The change is recorded in the history. A
+        save that changes nothing writes nothing: the revision, the month's
+        `version`, and the history stay as they were.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - write:splits
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BillInput"
+      responses:
+        "200":
+          description: The changed bill.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Bill"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteBill
+      summary: Delete a bill
+      description: >-
+        Deletes a bill. A deleted expected bill is not made again. A bill in a
+        settled month answers 409. The change is recorded in the history.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - write:splits
+      responses:
+        "204":
+          description: The bill is deleted.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /groups/{groupId}/recurring-bills:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    get:
+      operationId: listRecurringBills
+      summary: List recurring bills
+      description: >-
+        Returns every recurring bill of the group, stopped ones included.
+        Active ones come first, then stopped ones, each ordered by payee.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - read:splits
+      responses:
+        "200":
+          description: The group's recurring bills.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RecurringBill"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createRecurringBill
+      summary: Create a recurring bill
+      description: >-
+        Creates a monthly recurring bill. It makes one expected bill for
+        every month from the start month through the current month, and
+        then one each new month. The bill type must be an active type of
+        the group, and the payer a member.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - write:splits
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecurringBillInput"
+      responses:
+        "201":
+          description: The new recurring bill.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecurringBill"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /groups/{groupId}/recurring-bills/{recurringBillId}:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/RecurringBillId"
+    put:
+      operationId: updateRecurringBill
+      summary: Change a recurring bill
+      description: >-
+        Replaces what was entered for a recurring bill. Expected bills
+        already made keep their amounts and dates; the change applies to
+        months not made yet. A new bill type must be active. A stopped
+        recurring bill answers 409.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - write:splits
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecurringBillInput"
+      responses:
+        "200":
+          description: The changed recurring bill.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecurringBill"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /groups/{groupId}/recurring-bills/{recurringBillId}/stop:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/RecurringBillId"
+    post:
+      operationId: stopRecurringBill
+      summary: Stop a recurring bill
+      description: >-
+        Stops a recurring bill. It makes no more expected bills, and the
+        bills it made stay. Stopping a stopped recurring bill changes
+        nothing.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - write:splits
+      responses:
+        "204":
+          description: The recurring bill is stopped.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /groups/{groupId}/months:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    get:
+      operationId: listMonths
+      summary: List months
+      description: >-
+        Returns the months that have bills or are settled, newest first.
+        Deleted bills do not count.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - read:splits
+      responses:
+        "200":
+          description: The group's months.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MonthSummary"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /groups/{groupId}/months/{month}:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/Month"
+    get:
+      operationId: getMonth
+      summary: Show a month
+      description: >-
+        Returns the month's bills, each person's balance, and who pays whom.
+        Balances use only bills with an actual amount. A month that is not
+        written YYYY-MM answers 422 with the field `month`. A month with no
+        bills that is not settled returns an empty view.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - read:splits
+      responses:
+        "200":
+          description: The month.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonthView"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /groups/{groupId}/months/{month}/settle:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/Month"
+    post:
+      operationId: settleMonth
+      summary: Settle a month
+      description: >-
+        Marks the month settled after the transfers were made outside the
+        app, and records the transfers shown now. A settled month is locked:
+        its bills cannot be added, changed, or deleted. Send the `version`
+        of the month you reviewed. If the month changed since, nothing is
+        recorded and the answer is 409 with the detail "the month changed;
+        review it again". A month that cannot be settled answers 409 with
+        its `settleBlocker`. Bills with no actual amount move to the first
+        unsettled month after this one. The change is recorded in the
+        history.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - write:splits
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettleInput"
+      responses:
+        "200":
+          description: The settled month.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonthView"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /groups/{groupId}/months/{month}/reopen:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/Month"
+    post:
+      operationId: reopenMonth
+      summary: Reopen a month
+      description: >-
+        Removes the month's settlement, so its bills can change again. Only
+        the latest settled month can be reopened; any other month answers
+        409. Bills stay in the months they are in. The change is recorded in
+        the history.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - write:splits
+      responses:
+        "200":
+          description: The reopened month.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonthView"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /groups/{groupId}/history:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    get:
+      operationId: listHistory
+      summary: List history
+      description: >-
+        Returns the recorded changes of the group, newest first: bills
+        created, changed, or deleted, and months settled or reopened. A page
+        holds at most `limit` entries. To read the next page, send the
+        `nextBefore` of the last page as `before`. `nextBefore` is null when
+        the page holds fewer than `limit` entries. After a full last page the
+        next page can be empty. A `limit` outside 1 to 100 (default 50), or a
+        negative `before`, answers 422 with the field `limit` or `before`.
+        `actor` is null for a change no person made, such as a bill the
+        recurring schedule created. `before` and `after` hold the record as
+        it was stored, or null when the change has none. A bill record has
+        the fields `id`, `billTypeId`, `payee`, `payerId`, `date`, `month`,
+        `expectedCents`, `actualCents`, `comment`, `recurringBillId`, and
+        `portions` (a list of `personId` and `bp`). A settlement record has
+        the fields `settledAt`, `settledBy` (a person ID), and `transfers`
+        (a list of `fromPersonId`, `toPersonId`, and `cents`).
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - read:splits
+      parameters:
+        - name: before
+          in: query
+          required: false
+          description: >-
+            The `id` of the last entry already read. Only older entries are
+            returned. 0 or no value starts at the newest.
+          schema:
+            type: integer
+            format: int64
+            example: 120
+        - name: limit
+          in: query
+          required: false
+          description: Most entries to return, from 1 to 100. The default is 50.
+          schema:
+            type: integer
+            example: 50
+      responses:
+        "200":
+          description: A page of the group's history.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HistoryPage"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /admin/people:
+    get:
+      operationId: adminListPeople
+      summary: List people for administrators
+      description: >-
+        Returns every person, by name, with their sign-in ID, last sign-in,
+        identity provider groups, and whether their access was removed. It
+        shows no amounts, bills, or split groups.
+      tags:
+        - admin
+      security:
+        - session: []
+      responses:
+        "200":
+          description: Every person, by name.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AdminPerson"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /admin/people/{personId}/relink:
+    parameters:
+      - $ref: "#/components/parameters/AdminPersonId"
+    post:
+      operationId: adminRelinkPerson
+      summary: Relink a person to a new sign-in ID
+      description: >-
+        Gives the person a new sign-in ID (the provider's `sub`), for a
+        provider switch. The person keeps their data and must sign in again
+        under the new login. When another person already has the new ID and
+        has no data, that person is deleted first. When that person has data,
+        the request answers 409, as it does when a sign-in takes the ID
+        during the relink. The same ID as now changes nothing. An ID
+        that is empty or longer than 255 characters answers 422 with the
+        field `sub`. The change is recorded in the admin log.
+      tags:
+        - admin
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RelinkInput"
+      responses:
+        "204":
+          description: The person is relinked.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /admin/people/{personId}/remove-access:
+    parameters:
+      - $ref: "#/components/parameters/AdminPersonId"
+    post:
+      operationId: adminRemoveAccess
+      summary: Remove a person's access
+      description: >-
+        Ends the person's sessions and refuses their sign-in and bearer
+        tokens. Their bills, history, and split group memberships stay. A
+        person whose access is already removed is left as is. The change is
+        recorded in the admin log.
+      tags:
+        - admin
+      security:
+        - session: []
+      responses:
+        "204":
+          description: The person's access is removed.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /admin/people/{personId}/restore-access:
+    parameters:
+      - $ref: "#/components/parameters/AdminPersonId"
+    post:
+      operationId: adminRestoreAccess
+      summary: Restore a person's access
+      description: >-
+        Lets the person sign in again. Sign-in still requires a user group. A
+        person whose access was not removed is left as is. The change is
+        recorded in the admin log.
+      tags:
+        - admin
+      security:
+        - session: []
+      responses:
+        "204":
+          description: The person's access is restored.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /admin/health:
+    get:
+      operationId: adminGetHealth
+      summary: Show instance health
+      description: >-
+        Returns the running version, whether the database answers, and the
+        schema version. When the database does not answer, `databaseOk` is
+        false and `schemaVersion` is 0.
+      tags:
+        - admin
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The instance health.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminHealth"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /admin/log:
+    get:
+      operationId: adminListLog
+      summary: List the admin log
+      description: >-
+        Returns the recorded administrator actions, newest first. A page
+        holds at most `limit` entries. To read the next page, send the
+        `nextBefore` of the last page as `before`. `nextBefore` is null when
+        the page holds fewer than `limit` entries. A `limit` outside 1 to 100
+        (default 50), or a negative `before`, answers 422 with the field
+        `limit` or `before`.
+      tags:
+        - admin
+      security:
+        - session: []
+      parameters:
+        - name: before
+          in: query
+          required: false
+          description: >-
+            The `id` of the last entry already read. Only older entries are
+            returned. 0 or no value starts at the newest.
+          schema:
+            type: integer
+            format: int64
+            example: 120
+        - name: limit
+          in: query
+          required: false
+          description: Most entries to return, from 1 to 100. The default is 50.
+          schema:
+            type: integer
+            example: 50
+      responses:
+        "200":
+          description: A page of the admin log.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminLogPage"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "422":
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
@@ -175,6 +1266,55 @@ components:
           scopes:
             read:splits: Read bill splitting data.
             write:splits: Change bill splitting data.
+  parameters:
+    GroupId:
+      name: groupId
+      in: path
+      required: true
+      description: The split group.
+      schema:
+        type: integer
+        format: int64
+    BillTypeId:
+      name: billTypeId
+      in: path
+      required: true
+      description: The bill type.
+      schema:
+        type: integer
+        format: int64
+    BillId:
+      name: billId
+      in: path
+      required: true
+      description: The bill.
+      schema:
+        type: integer
+        format: int64
+    Month:
+      name: month
+      in: path
+      required: true
+      description: The month, written YYYY-MM.
+      schema:
+        type: string
+        example: "2026-11"
+    RecurringBillId:
+      name: recurringBillId
+      in: path
+      required: true
+      description: The recurring bill.
+      schema:
+        type: integer
+        format: int64
+    AdminPersonId:
+      name: personId
+      in: path
+      required: true
+      description: The person.
+      schema:
+        type: integer
+        format: int64
   responses:
     Problem:
       description: The request failed.
@@ -204,6 +1344,10 @@ components:
         detail:
           type: string
           description: What went wrong, in a sentence.
+        field:
+          type: string
+          description: For a 422, the request field that is not valid.
+          example: name
     Person:
       type: object
       required:
@@ -243,3 +1387,724 @@ components:
           format: date
           description: Today's date in the install time zone.
           example: "2026-11-15"
+    Group:
+      type: object
+      required:
+        - id
+        - name
+        - members
+        - currentMonth
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        name:
+          type: string
+          example: House
+        members:
+          type: array
+          description: The members, by name.
+          items:
+            $ref: "#/components/schemas/Person"
+        currentMonth:
+          type: string
+          pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+          description: >-
+            The earliest unsettled month that has bills, up to this month.
+            When there is none, the first unsettled month from this month on.
+            Months use the install time zone.
+          example: "2026-11"
+    GroupName:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          description: 1 to 60 characters. Spaces around it are dropped.
+          example: House
+    NewMember:
+      type: object
+      required:
+        - personId
+      properties:
+        personId:
+          type: integer
+          format: int64
+          example: 2
+    Portion:
+      type: object
+      description: One person's percentage, in basis points.
+      required:
+        - personId
+        - bp
+      properties:
+        personId:
+          type: integer
+          format: int64
+          example: 1
+        bp:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          description: Basis points. 10000 is 100%.
+          example: 5000
+    BillType:
+      type: object
+      required:
+        - id
+        - groupId
+        - name
+        - portions
+        - archived
+        - useCount
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        groupId:
+          type: integer
+          format: int64
+          example: 1
+        name:
+          type: string
+          example: Electric
+        portions:
+          type: array
+          description: One entry per member, by person ID. They add up to 10000.
+          items:
+            $ref: "#/components/schemas/Portion"
+        archived:
+          type: boolean
+        useCount:
+          type: integer
+          description: >-
+            How many bills of this type have not been deleted and do not come
+            from a recurring bill.
+          example: 3
+    BillTypeInput:
+      type: object
+      required:
+        - name
+        - portions
+      properties:
+        name:
+          type: string
+          description: 1 to 60 characters. Spaces around it are dropped.
+          example: Electric
+        portions:
+          type: array
+          description: >-
+            Every current member once. The percentages add up to 10000.
+          items:
+            $ref: "#/components/schemas/Portion"
+    Bill:
+      type: object
+      required:
+        - id
+        - groupId
+        - billTypeId
+        - billTypeName
+        - payee
+        - payerId
+        - date
+        - month
+        - comment
+        - portions
+        - overdue
+        - revision
+        - updatedAt
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        groupId:
+          type: integer
+          format: int64
+          example: 1
+        billTypeId:
+          type: integer
+          format: int64
+          example: 1
+        billTypeName:
+          type: string
+          example: Electric
+        payee:
+          type: string
+          example: Utility Co
+        payerId:
+          type: integer
+          format: int64
+          description: The member who paid.
+          example: 1
+        date:
+          type: string
+          format: date
+          description: The bill's date.
+          example: "2026-10-20"
+        month:
+          type: string
+          pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+          description: >-
+            The month the bill counts in: the first unsettled month on or after
+            the month of its date, when it was entered or its date changed.
+          example: "2026-11"
+        expectedCents:
+          type: integer
+          format: int64
+          description: The expected amount in cents, for a bill made from a recurring bill.
+          example: 12000
+        actualCents:
+          type: integer
+          format: int64
+          description: The amount in cents. Left out until an expected bill is entered.
+          example: 12450
+        comment:
+          type: string
+          example: Cold month
+        recurringBillId:
+          type: integer
+          format: int64
+          description: The recurring bill this bill was made from.
+        portions:
+          type: array
+          description: The bill's own percentages, by person ID. They add up to 10000.
+          items:
+            $ref: "#/components/schemas/Portion"
+        overdue:
+          type: boolean
+          description: True when the bill has no amount yet and its date has passed.
+        revision:
+          type: integer
+          format: int64
+          description: Goes up by one with every change.
+          example: 0
+        updatedAt:
+          type: string
+          format: date-time
+    BillInput:
+      type: object
+      required:
+        - billTypeId
+        - payee
+        - payerId
+        - date
+      properties:
+        billTypeId:
+          type: integer
+          format: int64
+          example: 1
+        payee:
+          type: string
+          description: 1 to 80 characters. Spaces around it are dropped.
+          example: Utility Co
+        payerId:
+          type: integer
+          format: int64
+          description: The member who paid.
+          example: 1
+        date:
+          type: string
+          format: date
+          description: >-
+            From 24 months before to 12 months after today in the install time
+            zone; otherwise the answer is 422 with the field `date` and a
+            message naming the allowed range. A change that keeps the date is
+            exempt.
+          example: "2026-10-20"
+        actualCents:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 99999999999
+          description: >-
+            The amount in cents, 1 to 99999999999. Required, except on a change
+            to an expected bill that has no amount yet.
+          example: 12450
+        comment:
+          type: string
+          description: Up to 500 characters. Spaces around it are dropped.
+          example: Cold month
+        portions:
+          type: array
+          description: >-
+            Percentages for this bill only: every current member once, adding
+            up to 10000. Leave it out to use the bill type's percentages, or on
+            a change that keeps the type, the bill's own.
+          items:
+            $ref: "#/components/schemas/Portion"
+    Balance:
+      type: object
+      description: What one person paid and owes in a month, from bills with an actual amount.
+      required:
+        - personId
+        - paidCents
+        - shareCents
+        - balanceCents
+      properties:
+        personId:
+          type: integer
+          format: int64
+          example: 1
+        paidCents:
+          type: integer
+          format: int64
+          description: What the person paid.
+          example: 521200
+        shareCents:
+          type: integer
+          format: int64
+          description: What the person owes for their portions.
+          example: 760600
+        balanceCents:
+          type: integer
+          format: int64
+          description: Paid minus share. Negative means the person owes money.
+          example: -239400
+    Transfer:
+      type: object
+      description: A payment from one person to another that settles the month.
+      required:
+        - fromPersonId
+        - toPersonId
+        - cents
+      properties:
+        fromPersonId:
+          type: integer
+          format: int64
+          example: 1
+        toPersonId:
+          type: integer
+          format: int64
+          example: 2
+        cents:
+          type: integer
+          format: int64
+          example: 239400
+    Settlement:
+      type: object
+      description: Who settled a month, when, and the transfers recorded then.
+      required:
+        - at
+        - by
+        - transfers
+      properties:
+        at:
+          type: string
+          format: date-time
+        by:
+          $ref: "#/components/schemas/Person"
+        transfers:
+          type: array
+          items:
+            $ref: "#/components/schemas/Transfer"
+    MonthView:
+      type: object
+      required:
+        - month
+        - bills
+        - balances
+        - transfers
+        - version
+        - canSettle
+        - settleBlocker
+        - canReopen
+        - people
+      properties:
+        month:
+          type: string
+          pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+          example: "2026-11"
+        settled:
+          $ref: "#/components/schemas/Settlement"
+        bills:
+          type: array
+          description: Overdue bills first, then by date, newest first, then by bill ID, lowest first.
+          items:
+            $ref: "#/components/schemas/Bill"
+        balances:
+          type: array
+          description: One entry per member and per person named on the month's bills, by person ID.
+          items:
+            $ref: "#/components/schemas/Balance"
+        transfers:
+          type: array
+          description: The fewest payments that settle the month. For a settled month, the recorded ones.
+          items:
+            $ref: "#/components/schemas/Transfer"
+        version:
+          type: string
+          description: Changes when a bill of the month changes or the month is settled or reopened.
+        canSettle:
+          type: boolean
+        settleBlocker:
+          type: string
+          enum:
+            - ""
+            - an earlier month is not settled
+            - no bills
+            - already settled
+          description: >-
+            Why the month cannot be settled: empty when it can. Checked in
+            this order: "already settled", "an earlier month is not settled",
+            "no bills".
+        canReopen:
+          type: boolean
+          description: True only for the latest settled month.
+        people:
+          type: array
+          description: >-
+            Every person the view refers to, by person ID: the current
+            members, and anyone in the balances, transfers, bills (payers and
+            portions), or settlement. It includes people who have left the
+            group, so the page can name them.
+          items:
+            $ref: "#/components/schemas/Person"
+    SettleInput:
+      type: object
+      required:
+        - version
+      properties:
+        version:
+          type: string
+          description: The `version` of the month view that was reviewed.
+    MonthSummary:
+      type: object
+      required:
+        - month
+        - settled
+        - billCount
+        - overdueCount
+      properties:
+        month:
+          type: string
+          pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+          example: "2026-11"
+        settled:
+          type: boolean
+        billCount:
+          type: integer
+          example: 3
+        overdueCount:
+          type: integer
+          example: 1
+    HistoryEntry:
+      type: object
+      description: One recorded change.
+      required:
+        - id
+        - at
+        - actor
+        - kind
+        - billId
+        - month
+        - before
+        - after
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 42
+        at:
+          type: string
+          format: date-time
+        actor:
+          description: Who made the change. Null when no person did.
+          type: object
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/Person"
+        kind:
+          type: string
+          enum:
+            - bill.created
+            - bill.updated
+            - bill.deleted
+            - month.settled
+            - month.reopened
+        billId:
+          type: integer
+          format: int64
+          nullable: true
+          description: The bill changed. Null for a month change.
+        month:
+          type: string
+          nullable: true
+          pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+          example: "2026-11"
+          description: The month the change belongs to.
+        before:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: >-
+            The record before the change, or null. The fields are listed in
+            the description of the history operation.
+        after:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: >-
+            The record after the change, or null. The fields are listed in
+            the description of the history operation.
+    HistoryPage:
+      type: object
+      required:
+        - entries
+        - nextBefore
+        - people
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/HistoryEntry"
+        people:
+          type: array
+          description: >-
+            Every person the page's entries refer to, by person ID: the
+            actors, the `payerId` and portion `personId` values in bill
+            records, and the `settledBy`, `fromPersonId`, and `toPersonId`
+            values in settlement records. It includes people who have left
+            the group, so the page can name them.
+          items:
+            $ref: "#/components/schemas/Person"
+        nextBefore:
+          type: integer
+          format: int64
+          nullable: true
+          description: >-
+            The `before` value for the next page. Null when this page holds
+            fewer entries than `limit`.
+    AdminPerson:
+      type: object
+      description: A person as administrators see them. No finances.
+      required:
+        - id
+        - name
+        - sub
+        - lastSignInAt
+        - groups
+        - accessRemoved
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        name:
+          type: string
+          example: Jordan
+        sub:
+          type: string
+          description: The sign-in ID, the identity provider's `sub`.
+          example: 3f2a9c4e-0b1d-4e8a-9a51-7c2d6e8f1a20
+        lastSignInAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: The last sign-in, or null when the person never signed in.
+        groups:
+          type: array
+          description: The identity provider groups from the last sign-in.
+          items:
+            type: string
+          example:
+            - family
+        accessRemoved:
+          type: boolean
+          description: True when an administrator removed the person's access.
+    RelinkInput:
+      type: object
+      required:
+        - sub
+      properties:
+        sub:
+          type: string
+          description: >-
+            The new sign-in ID. Spaces at either end are removed. 1 to 255
+            characters.
+          example: 8d41b7e2-5c3f-4a90-b6d8-2e1f0c9a7b54
+    AdminHealth:
+      type: object
+      required:
+        - version
+        - databaseOk
+        - schemaVersion
+      properties:
+        version:
+          type: string
+          description: The running myFi version.
+          example: 1.0.0
+        databaseOk:
+          type: boolean
+          description: True when the database answered.
+        schemaVersion:
+          type: integer
+          format: int64
+          description: The database schema version, or 0 when the database did not answer.
+          example: 1
+    AdminLogEntry:
+      type: object
+      description: One recorded administrator action.
+      required:
+        - id
+        - at
+        - adminSub
+        - adminName
+        - action
+        - targetPersonId
+        - detail
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 7
+        at:
+          type: string
+          format: date-time
+        adminSub:
+          type: string
+          description: The administrator's sign-in ID.
+        adminName:
+          type: string
+          example: Admin Avery
+        action:
+          type: string
+          enum:
+            - person.relinked
+            - person.access_removed
+            - person.access_restored
+        targetPersonId:
+          type: integer
+          format: int64
+          nullable: true
+          description: The person acted on. Null once that person is deleted.
+        detail:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: >-
+            More about the action, or null. A relink has `oldSub` and
+            `newSub`, and `removedPersonId` when it deleted an empty person
+            that held the new sign-in ID.
+    AdminLogPage:
+      type: object
+      required:
+        - entries
+        - nextBefore
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminLogEntry"
+        nextBefore:
+          type: integer
+          format: int64
+          nullable: true
+          description: >-
+            The `before` value for the next page. Null when this page holds
+            fewer entries than `limit`.
+    RecurringBill:
+      type: object
+      required:
+        - id
+        - groupId
+        - billTypeId
+        - payee
+        - payerId
+        - expectedCents
+        - dayOfMonth
+        - startMonth
+        - stopped
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        groupId:
+          type: integer
+          format: int64
+          example: 1
+        billTypeId:
+          type: integer
+          format: int64
+          example: 1
+        payee:
+          type: string
+          example: Landlord
+        payerId:
+          type: integer
+          format: int64
+          description: The member who usually pays.
+          example: 1
+        expectedCents:
+          type: integer
+          format: int64
+          description: The amount in cents that each new expected bill gets.
+          example: 90000
+        dayOfMonth:
+          type: integer
+          minimum: 1
+          maximum: 31
+          description: >-
+            The day each month's bill is due. A day past the end of a month
+            falls on its last day.
+          example: 1
+        startMonth:
+          type: string
+          pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+          description: The first month with an expected bill.
+          example: "2026-09"
+        stopped:
+          type: boolean
+          description: True when it makes no more expected bills.
+    RecurringBillInput:
+      type: object
+      required:
+        - billTypeId
+        - payee
+        - payerId
+        - expectedCents
+        - dayOfMonth
+        - startMonth
+      properties:
+        billTypeId:
+          type: integer
+          format: int64
+          example: 1
+        payee:
+          type: string
+          description: 1 to 80 characters. Spaces around it are dropped.
+          example: Landlord
+        payerId:
+          type: integer
+          format: int64
+          description: The member who usually pays.
+          example: 1
+        expectedCents:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 99999999999
+          description: The expected amount in cents, 1 to 99999999999.
+          example: 90000
+        dayOfMonth:
+          type: integer
+          minimum: 1
+          maximum: 31
+          description: >-
+            The day each month's bill is due, 1 to 31. A day past the end of
+            a month falls on its last day.
+          example: 1
+        startMonth:
+          type: string
+          pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+          description: >-
+            The first month with an expected bill, as YYYY-MM. It must be from
+            the group's `currentMonth` (as the group shows it) to 12 months
+            after this month in the install time zone; otherwise the answer is
+            422 with the field `startMonth` and a message naming the allowed
+            range. A change that keeps the start month is exempt.
+          example: "2026-11"

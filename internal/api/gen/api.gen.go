@@ -10,16 +10,66 @@ import (
 	"compress/flate"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
+
+// Defines values for AdminLogEntryAction.
+const (
+	PersonAccessRemoved  AdminLogEntryAction = "person.access_removed"
+	PersonAccessRestored AdminLogEntryAction = "person.access_restored"
+	PersonRelinked       AdminLogEntryAction = "person.relinked"
+)
+
+// Valid indicates whether the value is a known member of the AdminLogEntryAction enum.
+func (e AdminLogEntryAction) Valid() bool {
+	switch e {
+	case PersonAccessRemoved:
+		return true
+	case PersonAccessRestored:
+		return true
+	case PersonRelinked:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HistoryEntryKind.
+const (
+	BillCreated   HistoryEntryKind = "bill.created"
+	BillDeleted   HistoryEntryKind = "bill.deleted"
+	BillUpdated   HistoryEntryKind = "bill.updated"
+	MonthReopened HistoryEntryKind = "month.reopened"
+	MonthSettled  HistoryEntryKind = "month.settled"
+)
+
+// Valid indicates whether the value is a known member of the HistoryEntryKind enum.
+func (e HistoryEntryKind) Valid() bool {
+	switch e {
+	case BillCreated:
+		return true
+	case BillDeleted:
+		return true
+	case BillUpdated:
+		return true
+	case MonthReopened:
+		return true
+	case MonthSettled:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for MeKind.
 const (
@@ -37,6 +87,316 @@ func (e MeKind) Valid() bool {
 	default:
 		return false
 	}
+}
+
+// Defines values for MonthViewSettleBlocker.
+const (
+	AlreadySettled             MonthViewSettleBlocker = "already settled"
+	AnEarlierMonthIsNotSettled MonthViewSettleBlocker = "an earlier month is not settled"
+	Empty                      MonthViewSettleBlocker = ""
+	NoBills                    MonthViewSettleBlocker = "no bills"
+)
+
+// Valid indicates whether the value is a known member of the MonthViewSettleBlocker enum.
+func (e MonthViewSettleBlocker) Valid() bool {
+	switch e {
+	case AlreadySettled:
+		return true
+	case AnEarlierMonthIsNotSettled:
+		return true
+	case Empty:
+		return true
+	case NoBills:
+		return true
+	default:
+		return false
+	}
+}
+
+// AdminHealth defines model for AdminHealth.
+type AdminHealth struct {
+	// DatabaseOk True when the database answered.
+	DatabaseOk bool `json:"databaseOk"`
+
+	// SchemaVersion The database schema version, or 0 when the database did not answer.
+	//
+	// Example: 1
+	SchemaVersion int64 `json:"schemaVersion"`
+
+	// Version The running myFi version.
+	//
+	// Example: 1.0.0
+	Version string `json:"version"`
+}
+
+// AdminLogEntry One recorded administrator action.
+type AdminLogEntry struct {
+	Action AdminLogEntryAction `json:"action"`
+
+	// AdminName Example: Admin Avery
+	AdminName string `json:"adminName"`
+
+	// AdminSub The administrator's sign-in ID.
+	AdminSub string    `json:"adminSub"`
+	At       time.Time `json:"at"`
+
+	// Detail More about the action, or null. A relink has `oldSub` and `newSub`, and `removedPersonId` when it deleted an empty person that held the new sign-in ID.
+	Detail *map[string]any `json:"detail"`
+
+	// Id Example: 7
+	Id int64 `json:"id"`
+
+	// TargetPersonId The person acted on. Null once that person is deleted.
+	TargetPersonId *int64 `json:"targetPersonId"`
+}
+
+// AdminLogEntryAction defines model for AdminLogEntry.Action.
+type AdminLogEntryAction string
+
+// AdminLogPage defines model for AdminLogPage.
+type AdminLogPage struct {
+	Entries []AdminLogEntry `json:"entries"`
+
+	// NextBefore The `before` value for the next page. Null when this page holds fewer entries than `limit`.
+	NextBefore *int64 `json:"nextBefore"`
+}
+
+// AdminPerson A person as administrators see them. No finances.
+type AdminPerson struct {
+	// AccessRemoved True when an administrator removed the person's access.
+	AccessRemoved bool `json:"accessRemoved"`
+
+	// Groups The identity provider groups from the last sign-in.
+	//
+	// Example: ["family"]
+	Groups []string `json:"groups"`
+
+	// Id Example: 1
+	Id int64 `json:"id"`
+
+	// LastSignInAt The last sign-in, or null when the person never signed in.
+	LastSignInAt *time.Time `json:"lastSignInAt"`
+
+	// Name Example: Jordan
+	Name string `json:"name"`
+
+	// Sub The sign-in ID, the identity provider's `sub`.
+	//
+	// Example: 3f2a9c4e-0b1d-4e8a-9a51-7c2d6e8f1a20
+	Sub string `json:"sub"`
+}
+
+// Balance What one person paid and owes in a month, from bills with an actual amount.
+type Balance struct {
+	// BalanceCents Paid minus share. Negative means the person owes money.
+	//
+	// Example: -239400
+	BalanceCents int64 `json:"balanceCents"`
+
+	// PaidCents What the person paid.
+	//
+	// Example: 521200
+	PaidCents int64 `json:"paidCents"`
+
+	// PersonId Example: 1
+	PersonId int64 `json:"personId"`
+
+	// ShareCents What the person owes for their portions.
+	//
+	// Example: 760600
+	ShareCents int64 `json:"shareCents"`
+}
+
+// Bill defines model for Bill.
+type Bill struct {
+	// ActualCents The amount in cents. Left out until an expected bill is entered.
+	//
+	// Example: 12450
+	ActualCents *int64 `json:"actualCents,omitempty"`
+
+	// BillTypeId Example: 1
+	BillTypeId int64 `json:"billTypeId"`
+
+	// BillTypeName Example: Electric
+	BillTypeName string `json:"billTypeName"`
+
+	// Comment Example: Cold month
+	Comment string `json:"comment"`
+
+	// Date The bill's date.
+	//
+	// Example: 2026-10-20
+	Date openapi_types.Date `json:"date"`
+
+	// ExpectedCents The expected amount in cents, for a bill made from a recurring bill.
+	//
+	// Example: 12000
+	ExpectedCents *int64 `json:"expectedCents,omitempty"`
+
+	// GroupId Example: 1
+	GroupId int64 `json:"groupId"`
+
+	// Id Example: 1
+	Id int64 `json:"id"`
+
+	// Month The month the bill counts in: the first unsettled month on or after the month of its date, when it was entered or its date changed.
+	//
+	// Example: 2026-11
+	Month string `json:"month"`
+
+	// Overdue True when the bill has no amount yet and its date has passed.
+	Overdue bool `json:"overdue"`
+
+	// Payee Example: Utility Co
+	Payee string `json:"payee"`
+
+	// PayerId The member who paid.
+	//
+	// Example: 1
+	PayerId int64 `json:"payerId"`
+
+	// Portions The bill's own percentages, by person ID. They add up to 10000.
+	Portions []Portion `json:"portions"`
+
+	// RecurringBillId The recurring bill this bill was made from.
+	RecurringBillId *int64 `json:"recurringBillId,omitempty"`
+
+	// Revision Goes up by one with every change.
+	//
+	// Example: 0
+	Revision  int64     `json:"revision"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// BillInput defines model for BillInput.
+type BillInput struct {
+	// ActualCents The amount in cents, 1 to 99999999999. Required, except on a change to an expected bill that has no amount yet.
+	//
+	// Example: 12450
+	ActualCents *int64 `json:"actualCents,omitempty"`
+
+	// BillTypeId Example: 1
+	BillTypeId int64 `json:"billTypeId"`
+
+	// Comment Up to 500 characters. Spaces around it are dropped.
+	//
+	// Example: Cold month
+	Comment *string `json:"comment,omitempty"`
+
+	// Date From 24 months before to 12 months after today in the install time zone; otherwise the answer is 422 with the field `date` and a message naming the allowed range. A change that keeps the date is exempt.
+	//
+	// Example: 2026-10-20
+	Date openapi_types.Date `json:"date"`
+
+	// Payee 1 to 80 characters. Spaces around it are dropped.
+	//
+	// Example: Utility Co
+	Payee string `json:"payee"`
+
+	// PayerId The member who paid.
+	//
+	// Example: 1
+	PayerId int64 `json:"payerId"`
+
+	// Portions Percentages for this bill only: every current member once, adding up to 10000. Leave it out to use the bill type's percentages, or on a change that keeps the type, the bill's own.
+	Portions *[]Portion `json:"portions,omitempty"`
+}
+
+// BillType defines model for BillType.
+type BillType struct {
+	Archived bool `json:"archived"`
+
+	// GroupId Example: 1
+	GroupId int64 `json:"groupId"`
+
+	// Id Example: 1
+	Id int64 `json:"id"`
+
+	// Name Example: Electric
+	Name string `json:"name"`
+
+	// Portions One entry per member, by person ID. They add up to 10000.
+	Portions []Portion `json:"portions"`
+
+	// UseCount How many bills of this type have not been deleted and do not come from a recurring bill.
+	//
+	// Example: 3
+	UseCount int `json:"useCount"`
+}
+
+// BillTypeInput defines model for BillTypeInput.
+type BillTypeInput struct {
+	// Name 1 to 60 characters. Spaces around it are dropped.
+	//
+	// Example: Electric
+	Name string `json:"name"`
+
+	// Portions Every current member once. The percentages add up to 10000.
+	Portions []Portion `json:"portions"`
+}
+
+// Group defines model for Group.
+type Group struct {
+	// CurrentMonth The earliest unsettled month that has bills, up to this month. When there is none, the first unsettled month from this month on. Months use the install time zone.
+	//
+	// Example: 2026-11
+	CurrentMonth string `json:"currentMonth"`
+
+	// Id Example: 1
+	Id int64 `json:"id"`
+
+	// Members The members, by name.
+	Members []Person `json:"members"`
+
+	// Name Example: House
+	Name string `json:"name"`
+}
+
+// GroupName defines model for GroupName.
+type GroupName struct {
+	// Name 1 to 60 characters. Spaces around it are dropped.
+	//
+	// Example: House
+	Name string `json:"name"`
+}
+
+// HistoryEntry One recorded change.
+type HistoryEntry struct {
+	// Actor Who made the change. Null when no person did.
+	Actor *Person `json:"actor"`
+
+	// After The record after the change, or null. The fields are listed in the description of the history operation.
+	After *map[string]any `json:"after"`
+	At    time.Time       `json:"at"`
+
+	// Before The record before the change, or null. The fields are listed in the description of the history operation.
+	Before *map[string]any `json:"before"`
+
+	// BillId The bill changed. Null for a month change.
+	BillId *int64 `json:"billId"`
+
+	// Id Example: 42
+	Id   int64            `json:"id"`
+	Kind HistoryEntryKind `json:"kind"`
+
+	// Month The month the change belongs to.
+	//
+	// Example: 2026-11
+	Month *string `json:"month"`
+}
+
+// HistoryEntryKind defines model for HistoryEntry.Kind.
+type HistoryEntryKind string
+
+// HistoryPage defines model for HistoryPage.
+type HistoryPage struct {
+	Entries []HistoryEntry `json:"entries"`
+
+	// NextBefore The `before` value for the next page. Null when this page holds fewer entries than `limit`.
+	NextBefore *int64 `json:"nextBefore"`
+
+	// People Every person the page's entries refer to, by person ID: the actors, the `payerId` and portion `personId` values in bill records, and the `settledBy`, `fromPersonId`, and `toPersonId` values in settlement records. It includes people who have left the group, so the page can name them.
+	People []Person `json:"people"`
 }
 
 // Me defines model for Me.
@@ -58,6 +418,59 @@ type Me struct {
 // MeKind defines model for Me.Kind.
 type MeKind string
 
+// MonthSummary defines model for MonthSummary.
+type MonthSummary struct {
+	// BillCount Example: 3
+	BillCount int `json:"billCount"`
+
+	// Month Example: 2026-11
+	Month string `json:"month"`
+
+	// OverdueCount Example: 1
+	OverdueCount int  `json:"overdueCount"`
+	Settled      bool `json:"settled"`
+}
+
+// MonthView defines model for MonthView.
+type MonthView struct {
+	// Balances One entry per member and per person named on the month's bills, by person ID.
+	Balances []Balance `json:"balances"`
+
+	// Bills Overdue bills first, then by date, newest first, then by bill ID, lowest first.
+	Bills []Bill `json:"bills"`
+
+	// CanReopen True only for the latest settled month.
+	CanReopen bool `json:"canReopen"`
+	CanSettle bool `json:"canSettle"`
+
+	// Month Example: 2026-11
+	Month string `json:"month"`
+
+	// People Every person the view refers to, by person ID: the current members, and anyone in the balances, transfers, bills (payers and portions), or settlement. It includes people who have left the group, so the page can name them.
+	People []Person `json:"people"`
+
+	// SettleBlocker Why the month cannot be settled: empty when it can. Checked in this order: "already settled", "an earlier month is not settled", "no bills".
+	SettleBlocker MonthViewSettleBlocker `json:"settleBlocker"`
+
+	// Settled Who settled a month, when, and the transfers recorded then.
+	Settled *Settlement `json:"settled,omitempty"`
+
+	// Transfers The fewest payments that settle the month. For a settled month, the recorded ones.
+	Transfers []Transfer `json:"transfers"`
+
+	// Version Changes when a bill of the month changes or the month is settled or reopened.
+	Version string `json:"version"`
+}
+
+// MonthViewSettleBlocker Why the month cannot be settled: empty when it can. Checked in this order: "already settled", "an earlier month is not settled", "no bills".
+type MonthViewSettleBlocker string
+
+// NewMember defines model for NewMember.
+type NewMember struct {
+	// PersonId Example: 2
+	PersonId int64 `json:"personId"`
+}
+
 // Person defines model for Person.
 type Person struct {
 	// Id Example: 1
@@ -70,10 +483,26 @@ type Person struct {
 	PictureUrl *string `json:"pictureUrl,omitempty"`
 }
 
+// Portion One person's percentage, in basis points.
+type Portion struct {
+	// Bp Basis points. 10000 is 100%.
+	//
+	// Example: 5000
+	Bp int `json:"bp"`
+
+	// PersonId Example: 1
+	PersonId int64 `json:"personId"`
+}
+
 // Problem An error in the RFC 9457 problem format.
 type Problem struct {
 	// Detail What went wrong, in a sentence.
 	Detail *string `json:"detail,omitempty"`
+
+	// Field For a 422, the request field that is not valid.
+	//
+	// Example: name
+	Field *string `json:"field,omitempty"`
 
 	// Status Example: 403
 	Status int `json:"status"`
@@ -87,11 +516,269 @@ type Problem struct {
 	Type string `json:"type"`
 }
 
+// RecurringBill defines model for RecurringBill.
+type RecurringBill struct {
+	// BillTypeId Example: 1
+	BillTypeId int64 `json:"billTypeId"`
+
+	// DayOfMonth The day each month's bill is due. A day past the end of a month falls on its last day.
+	//
+	// Example: 1
+	DayOfMonth int `json:"dayOfMonth"`
+
+	// ExpectedCents The amount in cents that each new expected bill gets.
+	//
+	// Example: 90000
+	ExpectedCents int64 `json:"expectedCents"`
+
+	// GroupId Example: 1
+	GroupId int64 `json:"groupId"`
+
+	// Id Example: 1
+	Id int64 `json:"id"`
+
+	// Payee Example: Landlord
+	Payee string `json:"payee"`
+
+	// PayerId The member who usually pays.
+	//
+	// Example: 1
+	PayerId int64 `json:"payerId"`
+
+	// StartMonth The first month with an expected bill.
+	//
+	// Example: 2026-09
+	StartMonth string `json:"startMonth"`
+
+	// Stopped True when it makes no more expected bills.
+	Stopped bool `json:"stopped"`
+}
+
+// RecurringBillInput defines model for RecurringBillInput.
+type RecurringBillInput struct {
+	// BillTypeId Example: 1
+	BillTypeId int64 `json:"billTypeId"`
+
+	// DayOfMonth The day each month's bill is due, 1 to 31. A day past the end of a month falls on its last day.
+	//
+	// Example: 1
+	DayOfMonth int `json:"dayOfMonth"`
+
+	// ExpectedCents The expected amount in cents, 1 to 99999999999.
+	//
+	// Example: 90000
+	ExpectedCents int64 `json:"expectedCents"`
+
+	// Payee 1 to 80 characters. Spaces around it are dropped.
+	//
+	// Example: Landlord
+	Payee string `json:"payee"`
+
+	// PayerId The member who usually pays.
+	//
+	// Example: 1
+	PayerId int64 `json:"payerId"`
+
+	// StartMonth The first month with an expected bill, as YYYY-MM. It must be from the group's `currentMonth` (as the group shows it) to 12 months after this month in the install time zone; otherwise the answer is 422 with the field `startMonth` and a message naming the allowed range. A change that keeps the start month is exempt.
+	//
+	// Example: 2026-11
+	StartMonth string `json:"startMonth"`
+}
+
+// RelinkInput defines model for RelinkInput.
+type RelinkInput struct {
+	// Sub The new sign-in ID. Spaces at either end are removed. 1 to 255 characters.
+	//
+	// Example: 8d41b7e2-5c3f-4a90-b6d8-2e1f0c9a7b54
+	Sub string `json:"sub"`
+}
+
+// SettleInput defines model for SettleInput.
+type SettleInput struct {
+	// Version The `version` of the month view that was reviewed.
+	Version string `json:"version"`
+}
+
+// Settlement Who settled a month, when, and the transfers recorded then.
+type Settlement struct {
+	At        time.Time  `json:"at"`
+	By        Person     `json:"by"`
+	Transfers []Transfer `json:"transfers"`
+}
+
+// Transfer A payment from one person to another that settles the month.
+type Transfer struct {
+	// Cents Example: 239400
+	Cents int64 `json:"cents"`
+
+	// FromPersonId Example: 1
+	FromPersonId int64 `json:"fromPersonId"`
+
+	// ToPersonId Example: 2
+	ToPersonId int64 `json:"toPersonId"`
+}
+
+// AdminPersonId defines model for AdminPersonId.
+type AdminPersonId = int64
+
+// BillId defines model for BillId.
+type BillId = int64
+
+// BillTypeId defines model for BillTypeId.
+type BillTypeId = int64
+
+// GroupId defines model for GroupId.
+type GroupId = int64
+
+// Month Example: 2026-11
+type Month = string
+
+// RecurringBillId defines model for RecurringBillId.
+type RecurringBillId = int64
+
+// AdminListLogParams defines parameters for AdminListLog.
+type AdminListLogParams struct {
+	// Before The `id` of the last entry already read. Only older entries are returned. 0 or no value starts at the newest.
+	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
+
+	// Limit Most entries to return, from 1 to 100. The default is 50.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListHistoryParams defines parameters for ListHistory.
+type ListHistoryParams struct {
+	// Before The `id` of the last entry already read. Only older entries are returned. 0 or no value starts at the newest.
+	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
+
+	// Limit Most entries to return, from 1 to 100. The default is 50.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// AdminRelinkPersonJSONRequestBody defines body for AdminRelinkPerson for application/json ContentType.
+type AdminRelinkPersonJSONRequestBody = RelinkInput
+
+// CreateGroupJSONRequestBody defines body for CreateGroup for application/json ContentType.
+type CreateGroupJSONRequestBody = GroupName
+
+// RenameGroupJSONRequestBody defines body for RenameGroup for application/json ContentType.
+type RenameGroupJSONRequestBody = GroupName
+
+// CreateBillTypeJSONRequestBody defines body for CreateBillType for application/json ContentType.
+type CreateBillTypeJSONRequestBody = BillTypeInput
+
+// UpdateBillTypeJSONRequestBody defines body for UpdateBillType for application/json ContentType.
+type UpdateBillTypeJSONRequestBody = BillTypeInput
+
+// CreateBillJSONRequestBody defines body for CreateBill for application/json ContentType.
+type CreateBillJSONRequestBody = BillInput
+
+// UpdateBillJSONRequestBody defines body for UpdateBill for application/json ContentType.
+type UpdateBillJSONRequestBody = BillInput
+
+// AddGroupMemberJSONRequestBody defines body for AddGroupMember for application/json ContentType.
+type AddGroupMemberJSONRequestBody = NewMember
+
+// SettleMonthJSONRequestBody defines body for SettleMonth for application/json ContentType.
+type SettleMonthJSONRequestBody = SettleInput
+
+// CreateRecurringBillJSONRequestBody defines body for CreateRecurringBill for application/json ContentType.
+type CreateRecurringBillJSONRequestBody = RecurringBillInput
+
+// UpdateRecurringBillJSONRequestBody defines body for UpdateRecurringBill for application/json ContentType.
+type UpdateRecurringBillJSONRequestBody = RecurringBillInput
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// AdminGetHealth Show instance health
+	// (GET /admin/health)
+	AdminGetHealth(w http.ResponseWriter, r *http.Request)
+	// AdminListLog List the admin log
+	// (GET /admin/log)
+	AdminListLog(w http.ResponseWriter, r *http.Request, params AdminListLogParams)
+	// AdminListPeople List people for administrators
+	// (GET /admin/people)
+	AdminListPeople(w http.ResponseWriter, r *http.Request)
+	// AdminRelinkPerson Relink a person to a new sign-in ID
+	// (POST /admin/people/{personId}/relink)
+	AdminRelinkPerson(w http.ResponseWriter, r *http.Request, personId AdminPersonId)
+	// AdminRemoveAccess Remove a person's access
+	// (POST /admin/people/{personId}/remove-access)
+	AdminRemoveAccess(w http.ResponseWriter, r *http.Request, personId AdminPersonId)
+	// AdminRestoreAccess Restore a person's access
+	// (POST /admin/people/{personId}/restore-access)
+	AdminRestoreAccess(w http.ResponseWriter, r *http.Request, personId AdminPersonId)
+	// ListGroups List my split groups
+	// (GET /groups)
+	ListGroups(w http.ResponseWriter, r *http.Request)
+	// CreateGroup Create a split group
+	// (POST /groups)
+	CreateGroup(w http.ResponseWriter, r *http.Request)
+	// GetGroup Show a split group
+	// (GET /groups/{groupId})
+	GetGroup(w http.ResponseWriter, r *http.Request, groupId GroupId)
+	// RenameGroup Rename a split group
+	// (PATCH /groups/{groupId})
+	RenameGroup(w http.ResponseWriter, r *http.Request, groupId GroupId)
+	// ListBillTypes List bill types
+	// (GET /groups/{groupId}/bill-types)
+	ListBillTypes(w http.ResponseWriter, r *http.Request, groupId GroupId)
+	// CreateBillType Create a bill type
+	// (POST /groups/{groupId}/bill-types)
+	CreateBillType(w http.ResponseWriter, r *http.Request, groupId GroupId)
+	// UpdateBillType Change a bill type
+	// (PUT /groups/{groupId}/bill-types/{billTypeId})
+	UpdateBillType(w http.ResponseWriter, r *http.Request, groupId GroupId, billTypeId BillTypeId)
+	// ArchiveBillType Archive a bill type
+	// (POST /groups/{groupId}/bill-types/{billTypeId}/archive)
+	ArchiveBillType(w http.ResponseWriter, r *http.Request, groupId GroupId, billTypeId BillTypeId)
+	// CreateBill Enter a bill
+	// (POST /groups/{groupId}/bills)
+	CreateBill(w http.ResponseWriter, r *http.Request, groupId GroupId)
+	// DeleteBill Delete a bill
+	// (DELETE /groups/{groupId}/bills/{billId})
+	DeleteBill(w http.ResponseWriter, r *http.Request, groupId GroupId, billId BillId)
+	// UpdateBill Change a bill
+	// (PUT /groups/{groupId}/bills/{billId})
+	UpdateBill(w http.ResponseWriter, r *http.Request, groupId GroupId, billId BillId)
+	// ListHistory List history
+	// (GET /groups/{groupId}/history)
+	ListHistory(w http.ResponseWriter, r *http.Request, groupId GroupId, params ListHistoryParams)
+	// AddGroupMember Add a member
+	// (POST /groups/{groupId}/members)
+	AddGroupMember(w http.ResponseWriter, r *http.Request, groupId GroupId)
+	// RemoveGroupMember Remove a member
+	// (DELETE /groups/{groupId}/members/{personId})
+	RemoveGroupMember(w http.ResponseWriter, r *http.Request, groupId GroupId, personId int64)
+	// ListMonths List months
+	// (GET /groups/{groupId}/months)
+	ListMonths(w http.ResponseWriter, r *http.Request, groupId GroupId)
+	// GetMonth Show a month
+	// (GET /groups/{groupId}/months/{month})
+	GetMonth(w http.ResponseWriter, r *http.Request, groupId GroupId, month Month)
+	// ReopenMonth Reopen a month
+	// (POST /groups/{groupId}/months/{month}/reopen)
+	ReopenMonth(w http.ResponseWriter, r *http.Request, groupId GroupId, month Month)
+	// SettleMonth Settle a month
+	// (POST /groups/{groupId}/months/{month}/settle)
+	SettleMonth(w http.ResponseWriter, r *http.Request, groupId GroupId, month Month)
+	// ListRecurringBills List recurring bills
+	// (GET /groups/{groupId}/recurring-bills)
+	ListRecurringBills(w http.ResponseWriter, r *http.Request, groupId GroupId)
+	// CreateRecurringBill Create a recurring bill
+	// (POST /groups/{groupId}/recurring-bills)
+	CreateRecurringBill(w http.ResponseWriter, r *http.Request, groupId GroupId)
+	// UpdateRecurringBill Change a recurring bill
+	// (PUT /groups/{groupId}/recurring-bills/{recurringBillId})
+	UpdateRecurringBill(w http.ResponseWriter, r *http.Request, groupId GroupId, recurringBillId RecurringBillId)
+	// StopRecurringBill Stop a recurring bill
+	// (POST /groups/{groupId}/recurring-bills/{recurringBillId}/stop)
+	StopRecurringBill(w http.ResponseWriter, r *http.Request, groupId GroupId, recurringBillId RecurringBillId)
 	// GetMe Show the signed-in account
 	// (GET /me)
 	GetMe(w http.ResponseWriter, r *http.Request)
+	// ListPeople List people
+	// (GET /people)
+	ListPeople(w http.ResponseWriter, r *http.Request)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -103,11 +790,844 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc func(http.Handler) http.Handler
 
+// AdminGetHealth operation middleware
+func (siw *ServerInterfaceWrapper) AdminGetHealth(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminGetHealth(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminListLog operation middleware
+func (siw *ServerInterfaceWrapper) AdminListLog(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminListLogParams
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListLog(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminListPeople operation middleware
+func (siw *ServerInterfaceWrapper) AdminListPeople(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListPeople(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminRelinkPerson operation middleware
+func (siw *ServerInterfaceWrapper) AdminRelinkPerson(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "personId" -------------
+	var personId AdminPersonId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "personId", r.PathValue("personId"), &personId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "personId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminRelinkPerson(w, r, personId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminRemoveAccess operation middleware
+func (siw *ServerInterfaceWrapper) AdminRemoveAccess(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "personId" -------------
+	var personId AdminPersonId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "personId", r.PathValue("personId"), &personId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "personId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminRemoveAccess(w, r, personId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminRestoreAccess operation middleware
+func (siw *ServerInterfaceWrapper) AdminRestoreAccess(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "personId" -------------
+	var personId AdminPersonId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "personId", r.PathValue("personId"), &personId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "personId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminRestoreAccess(w, r, personId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListGroups operation middleware
+func (siw *ServerInterfaceWrapper) ListGroups(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListGroups(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateGroup operation middleware
+func (siw *ServerInterfaceWrapper) CreateGroup(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateGroup(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetGroup operation middleware
+func (siw *ServerInterfaceWrapper) GetGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetGroup(w, r, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RenameGroup operation middleware
+func (siw *ServerInterfaceWrapper) RenameGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RenameGroup(w, r, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListBillTypes operation middleware
+func (siw *ServerInterfaceWrapper) ListBillTypes(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListBillTypes(w, r, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateBillType operation middleware
+func (siw *ServerInterfaceWrapper) CreateBillType(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateBillType(w, r, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateBillType operation middleware
+func (siw *ServerInterfaceWrapper) UpdateBillType(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "billTypeId" -------------
+	var billTypeId BillTypeId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "billTypeId", r.PathValue("billTypeId"), &billTypeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "billTypeId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateBillType(w, r, groupId, billTypeId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ArchiveBillType operation middleware
+func (siw *ServerInterfaceWrapper) ArchiveBillType(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "billTypeId" -------------
+	var billTypeId BillTypeId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "billTypeId", r.PathValue("billTypeId"), &billTypeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "billTypeId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ArchiveBillType(w, r, groupId, billTypeId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateBill operation middleware
+func (siw *ServerInterfaceWrapper) CreateBill(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateBill(w, r, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteBill operation middleware
+func (siw *ServerInterfaceWrapper) DeleteBill(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "billId" -------------
+	var billId BillId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "billId", r.PathValue("billId"), &billId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "billId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteBill(w, r, groupId, billId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateBill operation middleware
+func (siw *ServerInterfaceWrapper) UpdateBill(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "billId" -------------
+	var billId BillId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "billId", r.PathValue("billId"), &billId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "billId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateBill(w, r, groupId, billId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListHistory operation middleware
+func (siw *ServerInterfaceWrapper) ListHistory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListHistoryParams
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListHistory(w, r, groupId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddGroupMember operation middleware
+func (siw *ServerInterfaceWrapper) AddGroupMember(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddGroupMember(w, r, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveGroupMember operation middleware
+func (siw *ServerInterfaceWrapper) RemoveGroupMember(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "personId" -------------
+	var personId int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "personId", r.PathValue("personId"), &personId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "personId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveGroupMember(w, r, groupId, personId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMonths operation middleware
+func (siw *ServerInterfaceWrapper) ListMonths(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMonths(w, r, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetMonth operation middleware
+func (siw *ServerInterfaceWrapper) GetMonth(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "month" -------------
+	var month Month
+
+	err = runtime.BindStyledParameterWithOptions("simple", "month", r.PathValue("month"), &month, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "month", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMonth(w, r, groupId, month)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReopenMonth operation middleware
+func (siw *ServerInterfaceWrapper) ReopenMonth(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "month" -------------
+	var month Month
+
+	err = runtime.BindStyledParameterWithOptions("simple", "month", r.PathValue("month"), &month, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "month", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReopenMonth(w, r, groupId, month)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SettleMonth operation middleware
+func (siw *ServerInterfaceWrapper) SettleMonth(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "month" -------------
+	var month Month
+
+	err = runtime.BindStyledParameterWithOptions("simple", "month", r.PathValue("month"), &month, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "month", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SettleMonth(w, r, groupId, month)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListRecurringBills operation middleware
+func (siw *ServerInterfaceWrapper) ListRecurringBills(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListRecurringBills(w, r, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateRecurringBill operation middleware
+func (siw *ServerInterfaceWrapper) CreateRecurringBill(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateRecurringBill(w, r, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateRecurringBill operation middleware
+func (siw *ServerInterfaceWrapper) UpdateRecurringBill(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "recurringBillId" -------------
+	var recurringBillId RecurringBillId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "recurringBillId", r.PathValue("recurringBillId"), &recurringBillId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "recurringBillId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateRecurringBill(w, r, groupId, recurringBillId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StopRecurringBill operation middleware
+func (siw *ServerInterfaceWrapper) StopRecurringBill(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "recurringBillId" -------------
+	var recurringBillId RecurringBillId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "recurringBillId", r.PathValue("recurringBillId"), &recurringBillId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "recurringBillId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StopRecurringBill(w, r, groupId, recurringBillId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetMe operation middleware
 func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetMe(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListPeople operation middleware
+func (siw *ServerInterfaceWrapper) ListPeople(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListPeople(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -238,11 +1758,2892 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	}
 
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me", wrapper.GetMe)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/people", wrapper.ListPeople)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/groups", wrapper.ListGroups)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups", wrapper.CreateGroup)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/groups/{groupId}", wrapper.GetGroup)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/groups/{groupId}", wrapper.RenameGroup)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups/{groupId}/members", wrapper.AddGroupMember)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/groups/{groupId}/members/{personId}", wrapper.RemoveGroupMember)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/groups/{groupId}/bill-types", wrapper.ListBillTypes)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups/{groupId}/bill-types", wrapper.CreateBillType)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/groups/{groupId}/bill-types/{billTypeId}", wrapper.UpdateBillType)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups/{groupId}/bill-types/{billTypeId}/archive", wrapper.ArchiveBillType)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups/{groupId}/bills", wrapper.CreateBill)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/groups/{groupId}/bills/{billId}", wrapper.DeleteBill)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/groups/{groupId}/bills/{billId}", wrapper.UpdateBill)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/groups/{groupId}/recurring-bills", wrapper.ListRecurringBills)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups/{groupId}/recurring-bills", wrapper.CreateRecurringBill)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/groups/{groupId}/recurring-bills/{recurringBillId}", wrapper.UpdateRecurringBill)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups/{groupId}/recurring-bills/{recurringBillId}/stop", wrapper.StopRecurringBill)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/groups/{groupId}/months", wrapper.ListMonths)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/groups/{groupId}/months/{month}", wrapper.GetMonth)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups/{groupId}/months/{month}/settle", wrapper.SettleMonth)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups/{groupId}/months/{month}/reopen", wrapper.ReopenMonth)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/groups/{groupId}/history", wrapper.ListHistory)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/admin/people", wrapper.AdminListPeople)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/admin/people/{personId}/relink", wrapper.AdminRelinkPerson)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/admin/people/{personId}/remove-access", wrapper.AdminRemoveAccess)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/admin/people/{personId}/restore-access", wrapper.AdminRestoreAccess)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/admin/health", wrapper.AdminGetHealth)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/admin/log", wrapper.AdminListLog)
 
 	return m
 }
 
 type ProblemApplicationProblemPlusJSONResponse Problem
+
+type AdminGetHealthRequestObject struct {
+}
+
+type AdminGetHealthResponseObject interface {
+	VisitAdminGetHealthResponse(w http.ResponseWriter) error
+}
+
+type AdminGetHealth200JSONResponse AdminHealth
+
+func (response AdminGetHealth200JSONResponse) VisitAdminGetHealthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminGetHealth401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response AdminGetHealth401ApplicationProblemPlusJSONResponse) VisitAdminGetHealthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminGetHealth403ApplicationProblemPlusJSONResponse Problem
+
+func (response AdminGetHealth403ApplicationProblemPlusJSONResponse) VisitAdminGetHealthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminGetHealth500ApplicationProblemPlusJSONResponse Problem
+
+func (response AdminGetHealth500ApplicationProblemPlusJSONResponse) VisitAdminGetHealthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListLogRequestObject struct {
+	Params AdminListLogParams
+}
+
+type AdminListLogResponseObject interface {
+	VisitAdminListLogResponse(w http.ResponseWriter) error
+}
+
+type AdminListLog200JSONResponse AdminLogPage
+
+func (response AdminListLog200JSONResponse) VisitAdminListLogResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListLog400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response AdminListLog400ApplicationProblemPlusJSONResponse) VisitAdminListLogResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListLog401ApplicationProblemPlusJSONResponse Problem
+
+func (response AdminListLog401ApplicationProblemPlusJSONResponse) VisitAdminListLogResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListLog403ApplicationProblemPlusJSONResponse Problem
+
+func (response AdminListLog403ApplicationProblemPlusJSONResponse) VisitAdminListLogResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListLog422ApplicationProblemPlusJSONResponse Problem
+
+func (response AdminListLog422ApplicationProblemPlusJSONResponse) VisitAdminListLogResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListLog500ApplicationProblemPlusJSONResponse Problem
+
+func (response AdminListLog500ApplicationProblemPlusJSONResponse) VisitAdminListLogResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListPeopleRequestObject struct {
+}
+
+type AdminListPeopleResponseObject interface {
+	VisitAdminListPeopleResponse(w http.ResponseWriter) error
+}
+
+type AdminListPeople200JSONResponse []AdminPerson
+
+func (response AdminListPeople200JSONResponse) VisitAdminListPeopleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListPeople401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response AdminListPeople401ApplicationProblemPlusJSONResponse) VisitAdminListPeopleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListPeople403ApplicationProblemPlusJSONResponse Problem
+
+func (response AdminListPeople403ApplicationProblemPlusJSONResponse) VisitAdminListPeopleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListPeople500ApplicationProblemPlusJSONResponse Problem
+
+func (response AdminListPeople500ApplicationProblemPlusJSONResponse) VisitAdminListPeopleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRelinkPersonRequestObject struct {
+	PersonId AdminPersonId `json:"personId"`
+	Body     *AdminRelinkPersonJSONRequestBody
+}
+
+type AdminRelinkPersonResponseObject interface {
+	VisitAdminRelinkPersonResponse(w http.ResponseWriter) error
+}
+
+type AdminRelinkPerson204Response struct {
+}
+
+func (response AdminRelinkPerson204Response) VisitAdminRelinkPersonResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type AdminRelinkPerson400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response AdminRelinkPerson400ApplicationProblemPlusJSONResponse) VisitAdminRelinkPersonResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRelinkPerson401ApplicationProblemPlusJSONResponse Problem
+
+func (response AdminRelinkPerson401ApplicationProblemPlusJSONResponse) VisitAdminRelinkPersonResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRelinkPerson403ApplicationProblemPlusJSONResponse Problem
+
+func (response AdminRelinkPerson403ApplicationProblemPlusJSONResponse) VisitAdminRelinkPersonResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRelinkPerson404ApplicationProblemPlusJSONResponse Problem
+
+func (response AdminRelinkPerson404ApplicationProblemPlusJSONResponse) VisitAdminRelinkPersonResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRelinkPerson409ApplicationProblemPlusJSONResponse Problem
+
+func (response AdminRelinkPerson409ApplicationProblemPlusJSONResponse) VisitAdminRelinkPersonResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRelinkPerson422ApplicationProblemPlusJSONResponse Problem
+
+func (response AdminRelinkPerson422ApplicationProblemPlusJSONResponse) VisitAdminRelinkPersonResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRelinkPerson500ApplicationProblemPlusJSONResponse Problem
+
+func (response AdminRelinkPerson500ApplicationProblemPlusJSONResponse) VisitAdminRelinkPersonResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRemoveAccessRequestObject struct {
+	PersonId AdminPersonId `json:"personId"`
+}
+
+type AdminRemoveAccessResponseObject interface {
+	VisitAdminRemoveAccessResponse(w http.ResponseWriter) error
+}
+
+type AdminRemoveAccess204Response struct {
+}
+
+func (response AdminRemoveAccess204Response) VisitAdminRemoveAccessResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type AdminRemoveAccess400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response AdminRemoveAccess400ApplicationProblemPlusJSONResponse) VisitAdminRemoveAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRemoveAccess401ApplicationProblemPlusJSONResponse Problem
+
+func (response AdminRemoveAccess401ApplicationProblemPlusJSONResponse) VisitAdminRemoveAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRemoveAccess403ApplicationProblemPlusJSONResponse Problem
+
+func (response AdminRemoveAccess403ApplicationProblemPlusJSONResponse) VisitAdminRemoveAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRemoveAccess404ApplicationProblemPlusJSONResponse Problem
+
+func (response AdminRemoveAccess404ApplicationProblemPlusJSONResponse) VisitAdminRemoveAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRemoveAccess500ApplicationProblemPlusJSONResponse Problem
+
+func (response AdminRemoveAccess500ApplicationProblemPlusJSONResponse) VisitAdminRemoveAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRestoreAccessRequestObject struct {
+	PersonId AdminPersonId `json:"personId"`
+}
+
+type AdminRestoreAccessResponseObject interface {
+	VisitAdminRestoreAccessResponse(w http.ResponseWriter) error
+}
+
+type AdminRestoreAccess204Response struct {
+}
+
+func (response AdminRestoreAccess204Response) VisitAdminRestoreAccessResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type AdminRestoreAccess400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response AdminRestoreAccess400ApplicationProblemPlusJSONResponse) VisitAdminRestoreAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRestoreAccess401ApplicationProblemPlusJSONResponse Problem
+
+func (response AdminRestoreAccess401ApplicationProblemPlusJSONResponse) VisitAdminRestoreAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRestoreAccess403ApplicationProblemPlusJSONResponse Problem
+
+func (response AdminRestoreAccess403ApplicationProblemPlusJSONResponse) VisitAdminRestoreAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRestoreAccess404ApplicationProblemPlusJSONResponse Problem
+
+func (response AdminRestoreAccess404ApplicationProblemPlusJSONResponse) VisitAdminRestoreAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRestoreAccess500ApplicationProblemPlusJSONResponse Problem
+
+func (response AdminRestoreAccess500ApplicationProblemPlusJSONResponse) VisitAdminRestoreAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGroupsRequestObject struct {
+}
+
+type ListGroupsResponseObject interface {
+	VisitListGroupsResponse(w http.ResponseWriter) error
+}
+
+type ListGroups200JSONResponse []Group
+
+func (response ListGroups200JSONResponse) VisitListGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGroups401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListGroups401ApplicationProblemPlusJSONResponse) VisitListGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGroups403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListGroups403ApplicationProblemPlusJSONResponse) VisitListGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGroups500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListGroups500ApplicationProblemPlusJSONResponse) VisitListGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateGroupRequestObject struct {
+	Body *CreateGroupJSONRequestBody
+}
+
+type CreateGroupResponseObject interface {
+	VisitCreateGroupResponse(w http.ResponseWriter) error
+}
+
+type CreateGroup201JSONResponse Group
+
+func (response CreateGroup201JSONResponse) VisitCreateGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateGroup400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response CreateGroup400ApplicationProblemPlusJSONResponse) VisitCreateGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateGroup401ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateGroup401ApplicationProblemPlusJSONResponse) VisitCreateGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateGroup403ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateGroup403ApplicationProblemPlusJSONResponse) VisitCreateGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateGroup422ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateGroup422ApplicationProblemPlusJSONResponse) VisitCreateGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateGroup500ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateGroup500ApplicationProblemPlusJSONResponse) VisitCreateGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetGroupRequestObject struct {
+	GroupId GroupId `json:"groupId"`
+}
+
+type GetGroupResponseObject interface {
+	VisitGetGroupResponse(w http.ResponseWriter) error
+}
+
+type GetGroup200JSONResponse Group
+
+func (response GetGroup200JSONResponse) VisitGetGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetGroup400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetGroup400ApplicationProblemPlusJSONResponse) VisitGetGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetGroup401ApplicationProblemPlusJSONResponse Problem
+
+func (response GetGroup401ApplicationProblemPlusJSONResponse) VisitGetGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetGroup403ApplicationProblemPlusJSONResponse Problem
+
+func (response GetGroup403ApplicationProblemPlusJSONResponse) VisitGetGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetGroup404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetGroup404ApplicationProblemPlusJSONResponse) VisitGetGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetGroup500ApplicationProblemPlusJSONResponse Problem
+
+func (response GetGroup500ApplicationProblemPlusJSONResponse) VisitGetGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameGroupRequestObject struct {
+	GroupId GroupId `json:"groupId"`
+	Body    *RenameGroupJSONRequestBody
+}
+
+type RenameGroupResponseObject interface {
+	VisitRenameGroupResponse(w http.ResponseWriter) error
+}
+
+type RenameGroup200JSONResponse Group
+
+func (response RenameGroup200JSONResponse) VisitRenameGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameGroup400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response RenameGroup400ApplicationProblemPlusJSONResponse) VisitRenameGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameGroup401ApplicationProblemPlusJSONResponse Problem
+
+func (response RenameGroup401ApplicationProblemPlusJSONResponse) VisitRenameGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameGroup403ApplicationProblemPlusJSONResponse Problem
+
+func (response RenameGroup403ApplicationProblemPlusJSONResponse) VisitRenameGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameGroup404ApplicationProblemPlusJSONResponse Problem
+
+func (response RenameGroup404ApplicationProblemPlusJSONResponse) VisitRenameGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameGroup422ApplicationProblemPlusJSONResponse Problem
+
+func (response RenameGroup422ApplicationProblemPlusJSONResponse) VisitRenameGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameGroup500ApplicationProblemPlusJSONResponse Problem
+
+func (response RenameGroup500ApplicationProblemPlusJSONResponse) VisitRenameGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBillTypesRequestObject struct {
+	GroupId GroupId `json:"groupId"`
+}
+
+type ListBillTypesResponseObject interface {
+	VisitListBillTypesResponse(w http.ResponseWriter) error
+}
+
+type ListBillTypes200JSONResponse []BillType
+
+func (response ListBillTypes200JSONResponse) VisitListBillTypesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBillTypes400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListBillTypes400ApplicationProblemPlusJSONResponse) VisitListBillTypesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBillTypes401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListBillTypes401ApplicationProblemPlusJSONResponse) VisitListBillTypesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBillTypes403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListBillTypes403ApplicationProblemPlusJSONResponse) VisitListBillTypesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBillTypes404ApplicationProblemPlusJSONResponse Problem
+
+func (response ListBillTypes404ApplicationProblemPlusJSONResponse) VisitListBillTypesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBillTypes500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListBillTypes500ApplicationProblemPlusJSONResponse) VisitListBillTypesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBillTypeRequestObject struct {
+	GroupId GroupId `json:"groupId"`
+	Body    *CreateBillTypeJSONRequestBody
+}
+
+type CreateBillTypeResponseObject interface {
+	VisitCreateBillTypeResponse(w http.ResponseWriter) error
+}
+
+type CreateBillType201JSONResponse BillType
+
+func (response CreateBillType201JSONResponse) VisitCreateBillTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBillType400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response CreateBillType400ApplicationProblemPlusJSONResponse) VisitCreateBillTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBillType401ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateBillType401ApplicationProblemPlusJSONResponse) VisitCreateBillTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBillType403ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateBillType403ApplicationProblemPlusJSONResponse) VisitCreateBillTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBillType404ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateBillType404ApplicationProblemPlusJSONResponse) VisitCreateBillTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBillType409ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateBillType409ApplicationProblemPlusJSONResponse) VisitCreateBillTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBillType422ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateBillType422ApplicationProblemPlusJSONResponse) VisitCreateBillTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBillType500ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateBillType500ApplicationProblemPlusJSONResponse) VisitCreateBillTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBillTypeRequestObject struct {
+	GroupId    GroupId    `json:"groupId"`
+	BillTypeId BillTypeId `json:"billTypeId"`
+	Body       *UpdateBillTypeJSONRequestBody
+}
+
+type UpdateBillTypeResponseObject interface {
+	VisitUpdateBillTypeResponse(w http.ResponseWriter) error
+}
+
+type UpdateBillType200JSONResponse BillType
+
+func (response UpdateBillType200JSONResponse) VisitUpdateBillTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBillType400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateBillType400ApplicationProblemPlusJSONResponse) VisitUpdateBillTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBillType401ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateBillType401ApplicationProblemPlusJSONResponse) VisitUpdateBillTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBillType403ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateBillType403ApplicationProblemPlusJSONResponse) VisitUpdateBillTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBillType404ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateBillType404ApplicationProblemPlusJSONResponse) VisitUpdateBillTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBillType409ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateBillType409ApplicationProblemPlusJSONResponse) VisitUpdateBillTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBillType422ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateBillType422ApplicationProblemPlusJSONResponse) VisitUpdateBillTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBillType500ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateBillType500ApplicationProblemPlusJSONResponse) VisitUpdateBillTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveBillTypeRequestObject struct {
+	GroupId    GroupId    `json:"groupId"`
+	BillTypeId BillTypeId `json:"billTypeId"`
+}
+
+type ArchiveBillTypeResponseObject interface {
+	VisitArchiveBillTypeResponse(w http.ResponseWriter) error
+}
+
+type ArchiveBillType204Response struct {
+}
+
+func (response ArchiveBillType204Response) VisitArchiveBillTypeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ArchiveBillType400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ArchiveBillType400ApplicationProblemPlusJSONResponse) VisitArchiveBillTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveBillType401ApplicationProblemPlusJSONResponse Problem
+
+func (response ArchiveBillType401ApplicationProblemPlusJSONResponse) VisitArchiveBillTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveBillType403ApplicationProblemPlusJSONResponse Problem
+
+func (response ArchiveBillType403ApplicationProblemPlusJSONResponse) VisitArchiveBillTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveBillType404ApplicationProblemPlusJSONResponse Problem
+
+func (response ArchiveBillType404ApplicationProblemPlusJSONResponse) VisitArchiveBillTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveBillType409ApplicationProblemPlusJSONResponse Problem
+
+func (response ArchiveBillType409ApplicationProblemPlusJSONResponse) VisitArchiveBillTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveBillType500ApplicationProblemPlusJSONResponse Problem
+
+func (response ArchiveBillType500ApplicationProblemPlusJSONResponse) VisitArchiveBillTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBillRequestObject struct {
+	GroupId GroupId `json:"groupId"`
+	Body    *CreateBillJSONRequestBody
+}
+
+type CreateBillResponseObject interface {
+	VisitCreateBillResponse(w http.ResponseWriter) error
+}
+
+type CreateBill201JSONResponse Bill
+
+func (response CreateBill201JSONResponse) VisitCreateBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBill400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response CreateBill400ApplicationProblemPlusJSONResponse) VisitCreateBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBill401ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateBill401ApplicationProblemPlusJSONResponse) VisitCreateBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBill403ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateBill403ApplicationProblemPlusJSONResponse) VisitCreateBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBill404ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateBill404ApplicationProblemPlusJSONResponse) VisitCreateBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBill422ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateBill422ApplicationProblemPlusJSONResponse) VisitCreateBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBill500ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateBill500ApplicationProblemPlusJSONResponse) VisitCreateBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBillRequestObject struct {
+	GroupId GroupId `json:"groupId"`
+	BillId  BillId  `json:"billId"`
+}
+
+type DeleteBillResponseObject interface {
+	VisitDeleteBillResponse(w http.ResponseWriter) error
+}
+
+type DeleteBill204Response struct {
+}
+
+func (response DeleteBill204Response) VisitDeleteBillResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteBill400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteBill400ApplicationProblemPlusJSONResponse) VisitDeleteBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBill401ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteBill401ApplicationProblemPlusJSONResponse) VisitDeleteBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBill403ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteBill403ApplicationProblemPlusJSONResponse) VisitDeleteBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBill404ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteBill404ApplicationProblemPlusJSONResponse) VisitDeleteBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBill409ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteBill409ApplicationProblemPlusJSONResponse) VisitDeleteBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBill500ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteBill500ApplicationProblemPlusJSONResponse) VisitDeleteBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBillRequestObject struct {
+	GroupId GroupId `json:"groupId"`
+	BillId  BillId  `json:"billId"`
+	Body    *UpdateBillJSONRequestBody
+}
+
+type UpdateBillResponseObject interface {
+	VisitUpdateBillResponse(w http.ResponseWriter) error
+}
+
+type UpdateBill200JSONResponse Bill
+
+func (response UpdateBill200JSONResponse) VisitUpdateBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBill400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateBill400ApplicationProblemPlusJSONResponse) VisitUpdateBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBill401ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateBill401ApplicationProblemPlusJSONResponse) VisitUpdateBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBill403ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateBill403ApplicationProblemPlusJSONResponse) VisitUpdateBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBill404ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateBill404ApplicationProblemPlusJSONResponse) VisitUpdateBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBill409ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateBill409ApplicationProblemPlusJSONResponse) VisitUpdateBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBill422ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateBill422ApplicationProblemPlusJSONResponse) VisitUpdateBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBill500ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateBill500ApplicationProblemPlusJSONResponse) VisitUpdateBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListHistoryRequestObject struct {
+	GroupId GroupId `json:"groupId"`
+	Params  ListHistoryParams
+}
+
+type ListHistoryResponseObject interface {
+	VisitListHistoryResponse(w http.ResponseWriter) error
+}
+
+type ListHistory200JSONResponse HistoryPage
+
+func (response ListHistory200JSONResponse) VisitListHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListHistory400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListHistory400ApplicationProblemPlusJSONResponse) VisitListHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListHistory401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListHistory401ApplicationProblemPlusJSONResponse) VisitListHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListHistory403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListHistory403ApplicationProblemPlusJSONResponse) VisitListHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListHistory404ApplicationProblemPlusJSONResponse Problem
+
+func (response ListHistory404ApplicationProblemPlusJSONResponse) VisitListHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListHistory422ApplicationProblemPlusJSONResponse Problem
+
+func (response ListHistory422ApplicationProblemPlusJSONResponse) VisitListHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListHistory500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListHistory500ApplicationProblemPlusJSONResponse) VisitListHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddGroupMemberRequestObject struct {
+	GroupId GroupId `json:"groupId"`
+	Body    *AddGroupMemberJSONRequestBody
+}
+
+type AddGroupMemberResponseObject interface {
+	VisitAddGroupMemberResponse(w http.ResponseWriter) error
+}
+
+type AddGroupMember200JSONResponse Group
+
+func (response AddGroupMember200JSONResponse) VisitAddGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddGroupMember400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response AddGroupMember400ApplicationProblemPlusJSONResponse) VisitAddGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddGroupMember401ApplicationProblemPlusJSONResponse Problem
+
+func (response AddGroupMember401ApplicationProblemPlusJSONResponse) VisitAddGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddGroupMember403ApplicationProblemPlusJSONResponse Problem
+
+func (response AddGroupMember403ApplicationProblemPlusJSONResponse) VisitAddGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddGroupMember404ApplicationProblemPlusJSONResponse Problem
+
+func (response AddGroupMember404ApplicationProblemPlusJSONResponse) VisitAddGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddGroupMember422ApplicationProblemPlusJSONResponse Problem
+
+func (response AddGroupMember422ApplicationProblemPlusJSONResponse) VisitAddGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddGroupMember500ApplicationProblemPlusJSONResponse Problem
+
+func (response AddGroupMember500ApplicationProblemPlusJSONResponse) VisitAddGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveGroupMemberRequestObject struct {
+	GroupId  GroupId `json:"groupId"`
+	PersonId int64   `json:"personId"`
+}
+
+type RemoveGroupMemberResponseObject interface {
+	VisitRemoveGroupMemberResponse(w http.ResponseWriter) error
+}
+
+type RemoveGroupMember200JSONResponse Group
+
+func (response RemoveGroupMember200JSONResponse) VisitRemoveGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveGroupMember400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response RemoveGroupMember400ApplicationProblemPlusJSONResponse) VisitRemoveGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveGroupMember401ApplicationProblemPlusJSONResponse Problem
+
+func (response RemoveGroupMember401ApplicationProblemPlusJSONResponse) VisitRemoveGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveGroupMember403ApplicationProblemPlusJSONResponse Problem
+
+func (response RemoveGroupMember403ApplicationProblemPlusJSONResponse) VisitRemoveGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveGroupMember404ApplicationProblemPlusJSONResponse Problem
+
+func (response RemoveGroupMember404ApplicationProblemPlusJSONResponse) VisitRemoveGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveGroupMember409ApplicationProblemPlusJSONResponse Problem
+
+func (response RemoveGroupMember409ApplicationProblemPlusJSONResponse) VisitRemoveGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveGroupMember500ApplicationProblemPlusJSONResponse Problem
+
+func (response RemoveGroupMember500ApplicationProblemPlusJSONResponse) VisitRemoveGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMonthsRequestObject struct {
+	GroupId GroupId `json:"groupId"`
+}
+
+type ListMonthsResponseObject interface {
+	VisitListMonthsResponse(w http.ResponseWriter) error
+}
+
+type ListMonths200JSONResponse []MonthSummary
+
+func (response ListMonths200JSONResponse) VisitListMonthsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMonths400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListMonths400ApplicationProblemPlusJSONResponse) VisitListMonthsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMonths401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListMonths401ApplicationProblemPlusJSONResponse) VisitListMonthsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMonths403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListMonths403ApplicationProblemPlusJSONResponse) VisitListMonthsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMonths404ApplicationProblemPlusJSONResponse Problem
+
+func (response ListMonths404ApplicationProblemPlusJSONResponse) VisitListMonthsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMonths500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListMonths500ApplicationProblemPlusJSONResponse) VisitListMonthsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMonthRequestObject struct {
+	GroupId GroupId `json:"groupId"`
+	Month   Month   `json:"month"`
+}
+
+type GetMonthResponseObject interface {
+	VisitGetMonthResponse(w http.ResponseWriter) error
+}
+
+type GetMonth200JSONResponse MonthView
+
+func (response GetMonth200JSONResponse) VisitGetMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMonth400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetMonth400ApplicationProblemPlusJSONResponse) VisitGetMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMonth401ApplicationProblemPlusJSONResponse Problem
+
+func (response GetMonth401ApplicationProblemPlusJSONResponse) VisitGetMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMonth403ApplicationProblemPlusJSONResponse Problem
+
+func (response GetMonth403ApplicationProblemPlusJSONResponse) VisitGetMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMonth404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetMonth404ApplicationProblemPlusJSONResponse) VisitGetMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMonth422ApplicationProblemPlusJSONResponse Problem
+
+func (response GetMonth422ApplicationProblemPlusJSONResponse) VisitGetMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMonth500ApplicationProblemPlusJSONResponse Problem
+
+func (response GetMonth500ApplicationProblemPlusJSONResponse) VisitGetMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReopenMonthRequestObject struct {
+	GroupId GroupId `json:"groupId"`
+	Month   Month   `json:"month"`
+}
+
+type ReopenMonthResponseObject interface {
+	VisitReopenMonthResponse(w http.ResponseWriter) error
+}
+
+type ReopenMonth200JSONResponse MonthView
+
+func (response ReopenMonth200JSONResponse) VisitReopenMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReopenMonth400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ReopenMonth400ApplicationProblemPlusJSONResponse) VisitReopenMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReopenMonth401ApplicationProblemPlusJSONResponse Problem
+
+func (response ReopenMonth401ApplicationProblemPlusJSONResponse) VisitReopenMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReopenMonth403ApplicationProblemPlusJSONResponse Problem
+
+func (response ReopenMonth403ApplicationProblemPlusJSONResponse) VisitReopenMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReopenMonth404ApplicationProblemPlusJSONResponse Problem
+
+func (response ReopenMonth404ApplicationProblemPlusJSONResponse) VisitReopenMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReopenMonth409ApplicationProblemPlusJSONResponse Problem
+
+func (response ReopenMonth409ApplicationProblemPlusJSONResponse) VisitReopenMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReopenMonth422ApplicationProblemPlusJSONResponse Problem
+
+func (response ReopenMonth422ApplicationProblemPlusJSONResponse) VisitReopenMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReopenMonth500ApplicationProblemPlusJSONResponse Problem
+
+func (response ReopenMonth500ApplicationProblemPlusJSONResponse) VisitReopenMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SettleMonthRequestObject struct {
+	GroupId GroupId `json:"groupId"`
+	Month   Month   `json:"month"`
+	Body    *SettleMonthJSONRequestBody
+}
+
+type SettleMonthResponseObject interface {
+	VisitSettleMonthResponse(w http.ResponseWriter) error
+}
+
+type SettleMonth200JSONResponse MonthView
+
+func (response SettleMonth200JSONResponse) VisitSettleMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SettleMonth400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response SettleMonth400ApplicationProblemPlusJSONResponse) VisitSettleMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SettleMonth401ApplicationProblemPlusJSONResponse Problem
+
+func (response SettleMonth401ApplicationProblemPlusJSONResponse) VisitSettleMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SettleMonth403ApplicationProblemPlusJSONResponse Problem
+
+func (response SettleMonth403ApplicationProblemPlusJSONResponse) VisitSettleMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SettleMonth404ApplicationProblemPlusJSONResponse Problem
+
+func (response SettleMonth404ApplicationProblemPlusJSONResponse) VisitSettleMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SettleMonth409ApplicationProblemPlusJSONResponse Problem
+
+func (response SettleMonth409ApplicationProblemPlusJSONResponse) VisitSettleMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SettleMonth422ApplicationProblemPlusJSONResponse Problem
+
+func (response SettleMonth422ApplicationProblemPlusJSONResponse) VisitSettleMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SettleMonth500ApplicationProblemPlusJSONResponse Problem
+
+func (response SettleMonth500ApplicationProblemPlusJSONResponse) VisitSettleMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRecurringBillsRequestObject struct {
+	GroupId GroupId `json:"groupId"`
+}
+
+type ListRecurringBillsResponseObject interface {
+	VisitListRecurringBillsResponse(w http.ResponseWriter) error
+}
+
+type ListRecurringBills200JSONResponse []RecurringBill
+
+func (response ListRecurringBills200JSONResponse) VisitListRecurringBillsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRecurringBills400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListRecurringBills400ApplicationProblemPlusJSONResponse) VisitListRecurringBillsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRecurringBills401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListRecurringBills401ApplicationProblemPlusJSONResponse) VisitListRecurringBillsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRecurringBills403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListRecurringBills403ApplicationProblemPlusJSONResponse) VisitListRecurringBillsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRecurringBills404ApplicationProblemPlusJSONResponse Problem
+
+func (response ListRecurringBills404ApplicationProblemPlusJSONResponse) VisitListRecurringBillsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRecurringBills500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListRecurringBills500ApplicationProblemPlusJSONResponse) VisitListRecurringBillsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRecurringBillRequestObject struct {
+	GroupId GroupId `json:"groupId"`
+	Body    *CreateRecurringBillJSONRequestBody
+}
+
+type CreateRecurringBillResponseObject interface {
+	VisitCreateRecurringBillResponse(w http.ResponseWriter) error
+}
+
+type CreateRecurringBill201JSONResponse RecurringBill
+
+func (response CreateRecurringBill201JSONResponse) VisitCreateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRecurringBill400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response CreateRecurringBill400ApplicationProblemPlusJSONResponse) VisitCreateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRecurringBill401ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateRecurringBill401ApplicationProblemPlusJSONResponse) VisitCreateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRecurringBill403ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateRecurringBill403ApplicationProblemPlusJSONResponse) VisitCreateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRecurringBill404ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateRecurringBill404ApplicationProblemPlusJSONResponse) VisitCreateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRecurringBill422ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateRecurringBill422ApplicationProblemPlusJSONResponse) VisitCreateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRecurringBill500ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateRecurringBill500ApplicationProblemPlusJSONResponse) VisitCreateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRecurringBillRequestObject struct {
+	GroupId         GroupId         `json:"groupId"`
+	RecurringBillId RecurringBillId `json:"recurringBillId"`
+	Body            *UpdateRecurringBillJSONRequestBody
+}
+
+type UpdateRecurringBillResponseObject interface {
+	VisitUpdateRecurringBillResponse(w http.ResponseWriter) error
+}
+
+type UpdateRecurringBill200JSONResponse RecurringBill
+
+func (response UpdateRecurringBill200JSONResponse) VisitUpdateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRecurringBill400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateRecurringBill400ApplicationProblemPlusJSONResponse) VisitUpdateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRecurringBill401ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateRecurringBill401ApplicationProblemPlusJSONResponse) VisitUpdateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRecurringBill403ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateRecurringBill403ApplicationProblemPlusJSONResponse) VisitUpdateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRecurringBill404ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateRecurringBill404ApplicationProblemPlusJSONResponse) VisitUpdateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRecurringBill409ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateRecurringBill409ApplicationProblemPlusJSONResponse) VisitUpdateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRecurringBill422ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateRecurringBill422ApplicationProblemPlusJSONResponse) VisitUpdateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRecurringBill500ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateRecurringBill500ApplicationProblemPlusJSONResponse) VisitUpdateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopRecurringBillRequestObject struct {
+	GroupId         GroupId         `json:"groupId"`
+	RecurringBillId RecurringBillId `json:"recurringBillId"`
+}
+
+type StopRecurringBillResponseObject interface {
+	VisitStopRecurringBillResponse(w http.ResponseWriter) error
+}
+
+type StopRecurringBill204Response struct {
+}
+
+func (response StopRecurringBill204Response) VisitStopRecurringBillResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type StopRecurringBill400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response StopRecurringBill400ApplicationProblemPlusJSONResponse) VisitStopRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopRecurringBill401ApplicationProblemPlusJSONResponse Problem
+
+func (response StopRecurringBill401ApplicationProblemPlusJSONResponse) VisitStopRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopRecurringBill403ApplicationProblemPlusJSONResponse Problem
+
+func (response StopRecurringBill403ApplicationProblemPlusJSONResponse) VisitStopRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopRecurringBill404ApplicationProblemPlusJSONResponse Problem
+
+func (response StopRecurringBill404ApplicationProblemPlusJSONResponse) VisitStopRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopRecurringBill500ApplicationProblemPlusJSONResponse Problem
+
+func (response StopRecurringBill500ApplicationProblemPlusJSONResponse) VisitStopRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type GetMeRequestObject struct {
 }
@@ -309,11 +4710,163 @@ func (response GetMe500ApplicationProblemPlusJSONResponse) VisitGetMeResponse(w 
 	return err
 }
 
+type ListPeopleRequestObject struct {
+}
+
+type ListPeopleResponseObject interface {
+	VisitListPeopleResponse(w http.ResponseWriter) error
+}
+
+type ListPeople200JSONResponse []Person
+
+func (response ListPeople200JSONResponse) VisitListPeopleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPeople401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListPeople401ApplicationProblemPlusJSONResponse) VisitListPeopleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPeople403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListPeople403ApplicationProblemPlusJSONResponse) VisitListPeopleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPeople500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListPeople500ApplicationProblemPlusJSONResponse) VisitListPeopleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// AdminGetHealth Show instance health
+	// (GET /admin/health)
+	AdminGetHealth(ctx context.Context, request AdminGetHealthRequestObject) (AdminGetHealthResponseObject, error)
+	// AdminListLog List the admin log
+	// (GET /admin/log)
+	AdminListLog(ctx context.Context, request AdminListLogRequestObject) (AdminListLogResponseObject, error)
+	// AdminListPeople List people for administrators
+	// (GET /admin/people)
+	AdminListPeople(ctx context.Context, request AdminListPeopleRequestObject) (AdminListPeopleResponseObject, error)
+	// AdminRelinkPerson Relink a person to a new sign-in ID
+	// (POST /admin/people/{personId}/relink)
+	AdminRelinkPerson(ctx context.Context, request AdminRelinkPersonRequestObject) (AdminRelinkPersonResponseObject, error)
+	// AdminRemoveAccess Remove a person's access
+	// (POST /admin/people/{personId}/remove-access)
+	AdminRemoveAccess(ctx context.Context, request AdminRemoveAccessRequestObject) (AdminRemoveAccessResponseObject, error)
+	// AdminRestoreAccess Restore a person's access
+	// (POST /admin/people/{personId}/restore-access)
+	AdminRestoreAccess(ctx context.Context, request AdminRestoreAccessRequestObject) (AdminRestoreAccessResponseObject, error)
+	// ListGroups List my split groups
+	// (GET /groups)
+	ListGroups(ctx context.Context, request ListGroupsRequestObject) (ListGroupsResponseObject, error)
+	// CreateGroup Create a split group
+	// (POST /groups)
+	CreateGroup(ctx context.Context, request CreateGroupRequestObject) (CreateGroupResponseObject, error)
+	// GetGroup Show a split group
+	// (GET /groups/{groupId})
+	GetGroup(ctx context.Context, request GetGroupRequestObject) (GetGroupResponseObject, error)
+	// RenameGroup Rename a split group
+	// (PATCH /groups/{groupId})
+	RenameGroup(ctx context.Context, request RenameGroupRequestObject) (RenameGroupResponseObject, error)
+	// ListBillTypes List bill types
+	// (GET /groups/{groupId}/bill-types)
+	ListBillTypes(ctx context.Context, request ListBillTypesRequestObject) (ListBillTypesResponseObject, error)
+	// CreateBillType Create a bill type
+	// (POST /groups/{groupId}/bill-types)
+	CreateBillType(ctx context.Context, request CreateBillTypeRequestObject) (CreateBillTypeResponseObject, error)
+	// UpdateBillType Change a bill type
+	// (PUT /groups/{groupId}/bill-types/{billTypeId})
+	UpdateBillType(ctx context.Context, request UpdateBillTypeRequestObject) (UpdateBillTypeResponseObject, error)
+	// ArchiveBillType Archive a bill type
+	// (POST /groups/{groupId}/bill-types/{billTypeId}/archive)
+	ArchiveBillType(ctx context.Context, request ArchiveBillTypeRequestObject) (ArchiveBillTypeResponseObject, error)
+	// CreateBill Enter a bill
+	// (POST /groups/{groupId}/bills)
+	CreateBill(ctx context.Context, request CreateBillRequestObject) (CreateBillResponseObject, error)
+	// DeleteBill Delete a bill
+	// (DELETE /groups/{groupId}/bills/{billId})
+	DeleteBill(ctx context.Context, request DeleteBillRequestObject) (DeleteBillResponseObject, error)
+	// UpdateBill Change a bill
+	// (PUT /groups/{groupId}/bills/{billId})
+	UpdateBill(ctx context.Context, request UpdateBillRequestObject) (UpdateBillResponseObject, error)
+	// ListHistory List history
+	// (GET /groups/{groupId}/history)
+	ListHistory(ctx context.Context, request ListHistoryRequestObject) (ListHistoryResponseObject, error)
+	// AddGroupMember Add a member
+	// (POST /groups/{groupId}/members)
+	AddGroupMember(ctx context.Context, request AddGroupMemberRequestObject) (AddGroupMemberResponseObject, error)
+	// RemoveGroupMember Remove a member
+	// (DELETE /groups/{groupId}/members/{personId})
+	RemoveGroupMember(ctx context.Context, request RemoveGroupMemberRequestObject) (RemoveGroupMemberResponseObject, error)
+	// ListMonths List months
+	// (GET /groups/{groupId}/months)
+	ListMonths(ctx context.Context, request ListMonthsRequestObject) (ListMonthsResponseObject, error)
+	// GetMonth Show a month
+	// (GET /groups/{groupId}/months/{month})
+	GetMonth(ctx context.Context, request GetMonthRequestObject) (GetMonthResponseObject, error)
+	// ReopenMonth Reopen a month
+	// (POST /groups/{groupId}/months/{month}/reopen)
+	ReopenMonth(ctx context.Context, request ReopenMonthRequestObject) (ReopenMonthResponseObject, error)
+	// SettleMonth Settle a month
+	// (POST /groups/{groupId}/months/{month}/settle)
+	SettleMonth(ctx context.Context, request SettleMonthRequestObject) (SettleMonthResponseObject, error)
+	// ListRecurringBills List recurring bills
+	// (GET /groups/{groupId}/recurring-bills)
+	ListRecurringBills(ctx context.Context, request ListRecurringBillsRequestObject) (ListRecurringBillsResponseObject, error)
+	// CreateRecurringBill Create a recurring bill
+	// (POST /groups/{groupId}/recurring-bills)
+	CreateRecurringBill(ctx context.Context, request CreateRecurringBillRequestObject) (CreateRecurringBillResponseObject, error)
+	// UpdateRecurringBill Change a recurring bill
+	// (PUT /groups/{groupId}/recurring-bills/{recurringBillId})
+	UpdateRecurringBill(ctx context.Context, request UpdateRecurringBillRequestObject) (UpdateRecurringBillResponseObject, error)
+	// StopRecurringBill Stop a recurring bill
+	// (POST /groups/{groupId}/recurring-bills/{recurringBillId}/stop)
+	StopRecurringBill(ctx context.Context, request StopRecurringBillRequestObject) (StopRecurringBillResponseObject, error)
 	// GetMe Show the signed-in account
 	// (GET /me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
+	// ListPeople List people
+	// (GET /people)
+	ListPeople(ctx context.Context, request ListPeopleRequestObject) (ListPeopleResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -358,6 +4911,814 @@ type strictHandler struct {
 	options     StrictHTTPServerOptions
 }
 
+// AdminGetHealth operation middleware
+func (sh *strictHandler) AdminGetHealth(w http.ResponseWriter, r *http.Request) {
+	var request AdminGetHealthRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminGetHealth(ctx, request.(AdminGetHealthRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminGetHealth")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminGetHealthResponseObject); ok {
+		if err := validResponse.VisitAdminGetHealthResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminListLog operation middleware
+func (sh *strictHandler) AdminListLog(w http.ResponseWriter, r *http.Request, params AdminListLogParams) {
+	var request AdminListLogRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminListLog(ctx, request.(AdminListLogRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminListLog")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminListLogResponseObject); ok {
+		if err := validResponse.VisitAdminListLogResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminListPeople operation middleware
+func (sh *strictHandler) AdminListPeople(w http.ResponseWriter, r *http.Request) {
+	var request AdminListPeopleRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminListPeople(ctx, request.(AdminListPeopleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminListPeople")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminListPeopleResponseObject); ok {
+		if err := validResponse.VisitAdminListPeopleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminRelinkPerson operation middleware
+func (sh *strictHandler) AdminRelinkPerson(w http.ResponseWriter, r *http.Request, personId AdminPersonId) {
+	var request AdminRelinkPersonRequestObject
+
+	request.PersonId = personId
+
+	var body AdminRelinkPersonJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminRelinkPerson(ctx, request.(AdminRelinkPersonRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminRelinkPerson")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminRelinkPersonResponseObject); ok {
+		if err := validResponse.VisitAdminRelinkPersonResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminRemoveAccess operation middleware
+func (sh *strictHandler) AdminRemoveAccess(w http.ResponseWriter, r *http.Request, personId AdminPersonId) {
+	var request AdminRemoveAccessRequestObject
+
+	request.PersonId = personId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminRemoveAccess(ctx, request.(AdminRemoveAccessRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminRemoveAccess")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminRemoveAccessResponseObject); ok {
+		if err := validResponse.VisitAdminRemoveAccessResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminRestoreAccess operation middleware
+func (sh *strictHandler) AdminRestoreAccess(w http.ResponseWriter, r *http.Request, personId AdminPersonId) {
+	var request AdminRestoreAccessRequestObject
+
+	request.PersonId = personId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminRestoreAccess(ctx, request.(AdminRestoreAccessRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminRestoreAccess")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminRestoreAccessResponseObject); ok {
+		if err := validResponse.VisitAdminRestoreAccessResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListGroups operation middleware
+func (sh *strictHandler) ListGroups(w http.ResponseWriter, r *http.Request) {
+	var request ListGroupsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListGroups(ctx, request.(ListGroupsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListGroups")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListGroupsResponseObject); ok {
+		if err := validResponse.VisitListGroupsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateGroup operation middleware
+func (sh *strictHandler) CreateGroup(w http.ResponseWriter, r *http.Request) {
+	var request CreateGroupRequestObject
+
+	var body CreateGroupJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateGroup(ctx, request.(CreateGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateGroupResponseObject); ok {
+		if err := validResponse.VisitCreateGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetGroup operation middleware
+func (sh *strictHandler) GetGroup(w http.ResponseWriter, r *http.Request, groupId GroupId) {
+	var request GetGroupRequestObject
+
+	request.GroupId = groupId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetGroup(ctx, request.(GetGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetGroupResponseObject); ok {
+		if err := validResponse.VisitGetGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RenameGroup operation middleware
+func (sh *strictHandler) RenameGroup(w http.ResponseWriter, r *http.Request, groupId GroupId) {
+	var request RenameGroupRequestObject
+
+	request.GroupId = groupId
+
+	var body RenameGroupJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RenameGroup(ctx, request.(RenameGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RenameGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RenameGroupResponseObject); ok {
+		if err := validResponse.VisitRenameGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListBillTypes operation middleware
+func (sh *strictHandler) ListBillTypes(w http.ResponseWriter, r *http.Request, groupId GroupId) {
+	var request ListBillTypesRequestObject
+
+	request.GroupId = groupId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListBillTypes(ctx, request.(ListBillTypesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListBillTypes")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListBillTypesResponseObject); ok {
+		if err := validResponse.VisitListBillTypesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateBillType operation middleware
+func (sh *strictHandler) CreateBillType(w http.ResponseWriter, r *http.Request, groupId GroupId) {
+	var request CreateBillTypeRequestObject
+
+	request.GroupId = groupId
+
+	var body CreateBillTypeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateBillType(ctx, request.(CreateBillTypeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateBillType")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateBillTypeResponseObject); ok {
+		if err := validResponse.VisitCreateBillTypeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateBillType operation middleware
+func (sh *strictHandler) UpdateBillType(w http.ResponseWriter, r *http.Request, groupId GroupId, billTypeId BillTypeId) {
+	var request UpdateBillTypeRequestObject
+
+	request.GroupId = groupId
+	request.BillTypeId = billTypeId
+
+	var body UpdateBillTypeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateBillType(ctx, request.(UpdateBillTypeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateBillType")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateBillTypeResponseObject); ok {
+		if err := validResponse.VisitUpdateBillTypeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ArchiveBillType operation middleware
+func (sh *strictHandler) ArchiveBillType(w http.ResponseWriter, r *http.Request, groupId GroupId, billTypeId BillTypeId) {
+	var request ArchiveBillTypeRequestObject
+
+	request.GroupId = groupId
+	request.BillTypeId = billTypeId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ArchiveBillType(ctx, request.(ArchiveBillTypeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ArchiveBillType")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ArchiveBillTypeResponseObject); ok {
+		if err := validResponse.VisitArchiveBillTypeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateBill operation middleware
+func (sh *strictHandler) CreateBill(w http.ResponseWriter, r *http.Request, groupId GroupId) {
+	var request CreateBillRequestObject
+
+	request.GroupId = groupId
+
+	var body CreateBillJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateBill(ctx, request.(CreateBillRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateBill")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateBillResponseObject); ok {
+		if err := validResponse.VisitCreateBillResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteBill operation middleware
+func (sh *strictHandler) DeleteBill(w http.ResponseWriter, r *http.Request, groupId GroupId, billId BillId) {
+	var request DeleteBillRequestObject
+
+	request.GroupId = groupId
+	request.BillId = billId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteBill(ctx, request.(DeleteBillRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteBill")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteBillResponseObject); ok {
+		if err := validResponse.VisitDeleteBillResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateBill operation middleware
+func (sh *strictHandler) UpdateBill(w http.ResponseWriter, r *http.Request, groupId GroupId, billId BillId) {
+	var request UpdateBillRequestObject
+
+	request.GroupId = groupId
+	request.BillId = billId
+
+	var body UpdateBillJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateBill(ctx, request.(UpdateBillRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateBill")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateBillResponseObject); ok {
+		if err := validResponse.VisitUpdateBillResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListHistory operation middleware
+func (sh *strictHandler) ListHistory(w http.ResponseWriter, r *http.Request, groupId GroupId, params ListHistoryParams) {
+	var request ListHistoryRequestObject
+
+	request.GroupId = groupId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListHistory(ctx, request.(ListHistoryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListHistory")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListHistoryResponseObject); ok {
+		if err := validResponse.VisitListHistoryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddGroupMember operation middleware
+func (sh *strictHandler) AddGroupMember(w http.ResponseWriter, r *http.Request, groupId GroupId) {
+	var request AddGroupMemberRequestObject
+
+	request.GroupId = groupId
+
+	var body AddGroupMemberJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AddGroupMember(ctx, request.(AddGroupMemberRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddGroupMember")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddGroupMemberResponseObject); ok {
+		if err := validResponse.VisitAddGroupMemberResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RemoveGroupMember operation middleware
+func (sh *strictHandler) RemoveGroupMember(w http.ResponseWriter, r *http.Request, groupId GroupId, personId int64) {
+	var request RemoveGroupMemberRequestObject
+
+	request.GroupId = groupId
+	request.PersonId = personId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RemoveGroupMember(ctx, request.(RemoveGroupMemberRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RemoveGroupMember")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RemoveGroupMemberResponseObject); ok {
+		if err := validResponse.VisitRemoveGroupMemberResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListMonths operation middleware
+func (sh *strictHandler) ListMonths(w http.ResponseWriter, r *http.Request, groupId GroupId) {
+	var request ListMonthsRequestObject
+
+	request.GroupId = groupId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListMonths(ctx, request.(ListMonthsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMonths")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListMonthsResponseObject); ok {
+		if err := validResponse.VisitListMonthsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetMonth operation middleware
+func (sh *strictHandler) GetMonth(w http.ResponseWriter, r *http.Request, groupId GroupId, month Month) {
+	var request GetMonthRequestObject
+
+	request.GroupId = groupId
+	request.Month = month
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetMonth(ctx, request.(GetMonthRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMonth")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetMonthResponseObject); ok {
+		if err := validResponse.VisitGetMonthResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReopenMonth operation middleware
+func (sh *strictHandler) ReopenMonth(w http.ResponseWriter, r *http.Request, groupId GroupId, month Month) {
+	var request ReopenMonthRequestObject
+
+	request.GroupId = groupId
+	request.Month = month
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ReopenMonth(ctx, request.(ReopenMonthRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReopenMonth")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReopenMonthResponseObject); ok {
+		if err := validResponse.VisitReopenMonthResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SettleMonth operation middleware
+func (sh *strictHandler) SettleMonth(w http.ResponseWriter, r *http.Request, groupId GroupId, month Month) {
+	var request SettleMonthRequestObject
+
+	request.GroupId = groupId
+	request.Month = month
+
+	var body SettleMonthJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SettleMonth(ctx, request.(SettleMonthRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SettleMonth")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SettleMonthResponseObject); ok {
+		if err := validResponse.VisitSettleMonthResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListRecurringBills operation middleware
+func (sh *strictHandler) ListRecurringBills(w http.ResponseWriter, r *http.Request, groupId GroupId) {
+	var request ListRecurringBillsRequestObject
+
+	request.GroupId = groupId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListRecurringBills(ctx, request.(ListRecurringBillsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListRecurringBills")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListRecurringBillsResponseObject); ok {
+		if err := validResponse.VisitListRecurringBillsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateRecurringBill operation middleware
+func (sh *strictHandler) CreateRecurringBill(w http.ResponseWriter, r *http.Request, groupId GroupId) {
+	var request CreateRecurringBillRequestObject
+
+	request.GroupId = groupId
+
+	var body CreateRecurringBillJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateRecurringBill(ctx, request.(CreateRecurringBillRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateRecurringBill")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateRecurringBillResponseObject); ok {
+		if err := validResponse.VisitCreateRecurringBillResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateRecurringBill operation middleware
+func (sh *strictHandler) UpdateRecurringBill(w http.ResponseWriter, r *http.Request, groupId GroupId, recurringBillId RecurringBillId) {
+	var request UpdateRecurringBillRequestObject
+
+	request.GroupId = groupId
+	request.RecurringBillId = recurringBillId
+
+	var body UpdateRecurringBillJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateRecurringBill(ctx, request.(UpdateRecurringBillRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateRecurringBill")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateRecurringBillResponseObject); ok {
+		if err := validResponse.VisitUpdateRecurringBillResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StopRecurringBill operation middleware
+func (sh *strictHandler) StopRecurringBill(w http.ResponseWriter, r *http.Request, groupId GroupId, recurringBillId RecurringBillId) {
+	var request StopRecurringBillRequestObject
+
+	request.GroupId = groupId
+	request.RecurringBillId = recurringBillId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.StopRecurringBill(ctx, request.(StopRecurringBillRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StopRecurringBill")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StopRecurringBillResponseObject); ok {
+		if err := validResponse.VisitStopRecurringBillResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetMe operation middleware
 func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 	var request GetMeRequestObject
@@ -382,36 +5743,171 @@ func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// ListPeople operation middleware
+func (sh *strictHandler) ListPeople(w http.ResponseWriter, r *http.Request) {
+	var request ListPeopleRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListPeople(ctx, request.(ListPeopleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPeople")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListPeopleResponseObject); ok {
+		if err := validResponse.VisitListPeopleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // Base64 encoded, compressed with deflate, json marshaled OpenAPI spec.
 // Stored as a slice of fixed-width chunks rather than one concatenated
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"pdX+PwA=",
+	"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",
+	"UmfENWr1rR5r3530H29f/RQ3rIwWUluf8v8MAA==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

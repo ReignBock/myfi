@@ -128,3 +128,48 @@ func TestEmbeddedSpecHasNoAuthOperations(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadPoliciesFailsClosedOnAmbiguousSecurity(t *testing.T) {
+	for name, repl := range map[string]string{
+		"two bearer requirements": "      security:\n        - bearer: [write:splits]\n        - bearer: [read:splits]\n",
+		"empty security list":     "      security: []\n",
+		"empty requirement":       "      security:\n        - bearer: [write:splits]\n        - {}\n",
+	} {
+		spec := strings.Replace(fixtureSpec, "      security:\n        - bearer: [write:splits]\n", repl, 1)
+		if _, err := loadPolicies(loadFixture(t, spec)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// Every operation in the embedded spec answers 401 to a request with no
+// principal, through the real handler. New operations are covered as they
+// are added to the spec.
+func TestAnonymousGets401OnEveryOperation(t *testing.T) {
+	doc, err := gen.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := NewHandler(&Server{}, nil)
+	n := 0
+	for path, item := range doc.Paths.Map() {
+		for method := range item.Operations() {
+			target := basePath + path
+			for strings.Contains(target, "{") {
+				i, j := strings.Index(target, "{"), strings.Index(target, "}")
+				target = target[:i] + "1" + target[j+1:]
+			}
+			req := httptest.NewRequestWithContext(context.Background(), method, target, strings.NewReader("{}"))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusUnauthorized || rec.Header().Get("Content-Type") != "application/problem+json" {
+				t.Errorf("%s %s: %d %q", method, target, rec.Code, rec.Header().Get("Content-Type"))
+			}
+			n++
+		}
+	}
+	if n == 0 {
+		t.Fatal("no operations checked")
+	}
+}

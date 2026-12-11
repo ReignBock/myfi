@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/jackc/pgx/v5"
@@ -30,6 +31,10 @@ const (
 	// providerTimeout bounds each sign-in's calls to the provider.
 	providerTimeout = 30 * time.Second
 	maxReturnLen    = 2048
+	// maxPictureURLLen is the longest picture URL kept, in bytes.
+	maxPictureURLLen = 2048
+	// maxNameRunes is the longest display name kept. A longer name is cut.
+	maxNameRunes = 80
 )
 
 // Auth signs people and administrators in through the OIDC provider, keeps
@@ -41,6 +46,7 @@ type Auth struct {
 	cfg        config.OIDC
 	publicURL  *url.URL
 	pool       *pgxpool.Pool
+	sessions   *Sessions
 	provider   *oidc.Provider
 	idVerifier *oidc.IDTokenVerifier
 	atVerifier *oidc.IDTokenVerifier
@@ -74,6 +80,7 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool) (*Auth, err
 		cfg:         cfg.OIDC,
 		publicURL:   cfg.PublicURL,
 		pool:        pool,
+		sessions:    NewSessions(pool),
 		provider:    prov,
 		idVerifier:  prov.Verifier(&oidc.Config{ClientID: cfg.OIDC.ClientID}),
 		atVerifier:  prov.Verifier(&oidc.Config{SkipClientIDCheck: true}),
@@ -285,6 +292,7 @@ func (a *Auth) verify(ctx context.Context, code string, st loginState) (identity
 	if name == "" {
 		name = "Unnamed"
 	}
+	name = cutName(name)
 	pic := firstString([]map[string]json.RawMessage{idClaims, infoClaims}, "picture")
 	return identity{sub: idt.Subject, name: name, picture: httpsURL(pic), groups: groups}, ""
 }
@@ -391,7 +399,7 @@ func firstString(sets []map[string]json.RawMessage, keys ...string) string {
 
 // httpsURL returns s when it is an absolute https URL, else nil.
 func httpsURL(s string) *string {
-	if s == "" || len(s) > maxReturnLen {
+	if s == "" || len(s) > maxPictureURLLen {
 		return nil
 	}
 	u, err := url.Parse(s)
@@ -435,7 +443,7 @@ func (a *Auth) finish(w http.ResponseWriter, r *http.Request, id identity, ret s
 		redirect(w, "/admin")
 		return
 	}
-	if _, err := a.pool.Exec(ctx, `delete from sessions where kind = $1 and admin_sub = $2`, kindAdmin, id.sub); err != nil {
+	if err := a.sessions.deleteAdmin(ctx, id.sub); err != nil {
 		fail("end admin sessions", err)
 		return
 	}
@@ -470,11 +478,7 @@ func (a *Auth) finish(w http.ResponseWriter, r *http.Request, id identity, ret s
 // there is one, and ends that person's sessions. The stored groups no longer
 // give person access, so the person's bearer tokens stop working too.
 func (a *Auth) endPersonAccess(ctx context.Context, id identity) error {
-	_, err := a.pool.Exec(ctx, `
-		with p as (update people set groups = $2 where sub = $1 returning id)
-		delete from sessions where person_id in (select id from p)`,
-		id.sub, orEmpty(id.groups))
-	return err
+	return a.sessions.endPersonAccess(ctx, id.sub, id.groups)
 }
 
 // orEmpty returns s, or an empty list when s is nil, so PostgreSQL gets an
@@ -509,4 +513,13 @@ func (a *Auth) upsertPerson(ctx context.Context, id identity) (int64, bool, erro
 	default:
 		return 0, false, err
 	}
+}
+
+// cutName keeps the first maxNameRunes characters of name, without spaces
+// left at the end by the cut.
+func cutName(name string) string {
+	if utf8.RuneCountInString(name) <= maxNameRunes {
+		return name
+	}
+	return strings.TrimSpace(string([]rune(name)[:maxNameRunes]))
 }

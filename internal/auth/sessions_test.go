@@ -209,6 +209,23 @@ func TestDeleteSessionsFor(t *testing.T) {
 	}
 }
 
+// NewSessions needs only the database, so package admin can end sessions
+// without loading the provider.
+func TestNewSessionsDeletesSessionsFor(t *testing.T) {
+	t.Parallel()
+	a := signedIn(t)
+	var id int64
+	if err := a.DB.QueryRow(context.Background(), `select id from people where sub = 'jordan'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.NewSessions(a.DB).DeleteSessionsFor(context.Background(), money.PersonID(id)); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := a.me(a.Client); status != http.StatusUnauthorized {
+		t.Errorf("Jordan after NewSessions.DeleteSessionsFor: %d, want 401", status)
+	}
+}
+
 func TestMalformedCookieIsAnonymous(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
