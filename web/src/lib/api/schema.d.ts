@@ -272,6 +272,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/groups/{groupId}/recurring-bills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List recurring bills
+         * @description Returns every recurring bill of the group, stopped ones included. Active ones come first, then stopped ones, each ordered by payee.
+         */
+        get: operations["listRecurringBills"];
+        put?: never;
+        /**
+         * Create a recurring bill
+         * @description Creates a monthly recurring bill. It makes one expected bill for every month from the start month through the current month, and then one each new month. The bill type must be an active type of the group, and the payer a member.
+         */
+        post: operations["createRecurringBill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{groupId}/recurring-bills/{recurringBillId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The recurring bill. */
+                recurringBillId: components["parameters"]["RecurringBillId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change a recurring bill
+         * @description Replaces what was entered for a recurring bill. Expected bills already made keep their amounts and dates; the change applies to months not made yet. A new bill type must be active. A stopped recurring bill answers 409.
+         */
+        put: operations["updateRecurringBill"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{groupId}/recurring-bills/{recurringBillId}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The recurring bill. */
+                recurringBillId: components["parameters"]["RecurringBillId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop a recurring bill
+         * @description Stops a recurring bill. It makes no more expected bills, and the bills it made stay. Stopping a stopped recurring bill changes nothing.
+         */
+        post: operations["stopRecurringBill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -561,6 +638,83 @@ export interface components {
             /** @description Percentages for this bill only: every current member once, adding up to 10000. Leave it out to use the bill type's percentages, or on a change that keeps the type, the bill's own. */
             portions?: components["schemas"]["Portion"][];
         };
+        RecurringBill: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            id: number;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            groupId: number;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            billTypeId: number;
+            /** @example Landlord */
+            payee: string;
+            /**
+             * Format: int64
+             * @description The member who usually pays.
+             * @example 1
+             */
+            payerId: number;
+            /**
+             * Format: int64
+             * @description The amount in cents that each new expected bill gets.
+             * @example 90000
+             */
+            expectedCents: number;
+            /**
+             * @description The day each month's bill is due. A day past the end of a month falls on its last day.
+             * @example 1
+             */
+            dayOfMonth: number;
+            /**
+             * @description The first month with an expected bill.
+             * @example 2026-09
+             */
+            startMonth: string;
+            /** @description True when it makes no more expected bills. */
+            stopped: boolean;
+        };
+        RecurringBillInput: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            billTypeId: number;
+            /**
+             * @description 1 to 80 characters. Spaces around it are dropped.
+             * @example Landlord
+             */
+            payee: string;
+            /**
+             * Format: int64
+             * @description The member who usually pays.
+             * @example 1
+             */
+            payerId: number;
+            /**
+             * Format: int64
+             * @description The expected amount in cents, 1 to 99999999999.
+             * @example 90000
+             */
+            expectedCents: number;
+            /**
+             * @description The day each month's bill is due, 1 to 31. A day past the end of a month falls on its last day.
+             * @example 1
+             */
+            dayOfMonth: number;
+            /**
+             * @description The first month with an expected bill, as YYYY-MM.
+             * @example 2026-09
+             */
+            startMonth: string;
+        };
     };
     responses: {
         /** @description The request failed. */
@@ -580,6 +734,8 @@ export interface components {
         BillTypeId: number;
         /** @description The bill. */
         BillId: number;
+        /** @description The recurring bill. */
+        RecurringBillId: number;
     };
     requestBodies: never;
     headers: never;
@@ -1031,6 +1187,131 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listRecurringBills: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The group's recurring bills. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecurringBill"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    createRecurringBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecurringBillInput"];
+            };
+        };
+        responses: {
+            /** @description The new recurring bill. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecurringBill"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    updateRecurringBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The recurring bill. */
+                recurringBillId: components["parameters"]["RecurringBillId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecurringBillInput"];
+            };
+        };
+        responses: {
+            /** @description The changed recurring bill. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecurringBill"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    stopRecurringBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The recurring bill. */
+                recurringBillId: components["parameters"]["RecurringBillId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The recurring bill is stopped. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

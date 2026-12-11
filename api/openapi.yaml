@@ -559,6 +559,154 @@ paths:
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
+  /groups/{groupId}/recurring-bills:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    get:
+      operationId: listRecurringBills
+      summary: List recurring bills
+      description: >-
+        Returns every recurring bill of the group, stopped ones included.
+        Active ones come first, then stopped ones, each ordered by payee.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - read:splits
+      responses:
+        "200":
+          description: The group's recurring bills.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RecurringBill"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createRecurringBill
+      summary: Create a recurring bill
+      description: >-
+        Creates a monthly recurring bill. It makes one expected bill for
+        every month from the start month through the current month, and
+        then one each new month. The bill type must be an active type of
+        the group, and the payer a member.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - write:splits
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecurringBillInput"
+      responses:
+        "201":
+          description: The new recurring bill.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecurringBill"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /groups/{groupId}/recurring-bills/{recurringBillId}:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/RecurringBillId"
+    put:
+      operationId: updateRecurringBill
+      summary: Change a recurring bill
+      description: >-
+        Replaces what was entered for a recurring bill. Expected bills
+        already made keep their amounts and dates; the change applies to
+        months not made yet. A new bill type must be active. A stopped
+        recurring bill answers 409.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - write:splits
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecurringBillInput"
+      responses:
+        "200":
+          description: The changed recurring bill.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecurringBill"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /groups/{groupId}/recurring-bills/{recurringBillId}/stop:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/RecurringBillId"
+    post:
+      operationId: stopRecurringBill
+      summary: Stop a recurring bill
+      description: >-
+        Stops a recurring bill. It makes no more expected bills, and the
+        bills it made stay. Stopping a stopped recurring bill changes
+        nothing.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - write:splits
+      responses:
+        "204":
+          description: The recurring bill is stopped.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
   /auth/login:
     servers:
       - url: /
@@ -709,6 +857,14 @@ components:
       in: path
       required: true
       description: The bill.
+      schema:
+        type: integer
+        format: int64
+    RecurringBillId:
+      name: recurringBillId
+      in: path
+      required: true
+      description: The recurring bill.
       schema:
         type: integer
         format: int64
@@ -1026,3 +1182,100 @@ components:
             a change that keeps the type, the bill's own.
           items:
             $ref: "#/components/schemas/Portion"
+    RecurringBill:
+      type: object
+      required:
+        - id
+        - groupId
+        - billTypeId
+        - payee
+        - payerId
+        - expectedCents
+        - dayOfMonth
+        - startMonth
+        - stopped
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        groupId:
+          type: integer
+          format: int64
+          example: 1
+        billTypeId:
+          type: integer
+          format: int64
+          example: 1
+        payee:
+          type: string
+          example: Landlord
+        payerId:
+          type: integer
+          format: int64
+          description: The member who usually pays.
+          example: 1
+        expectedCents:
+          type: integer
+          format: int64
+          description: The amount in cents that each new expected bill gets.
+          example: 90000
+        dayOfMonth:
+          type: integer
+          minimum: 1
+          maximum: 31
+          description: >-
+            The day each month's bill is due. A day past the end of a month
+            falls on its last day.
+          example: 1
+        startMonth:
+          type: string
+          pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+          description: The first month with an expected bill.
+          example: "2026-09"
+        stopped:
+          type: boolean
+          description: True when it makes no more expected bills.
+    RecurringBillInput:
+      type: object
+      required:
+        - billTypeId
+        - payee
+        - payerId
+        - expectedCents
+        - dayOfMonth
+        - startMonth
+      properties:
+        billTypeId:
+          type: integer
+          format: int64
+          example: 1
+        payee:
+          type: string
+          description: 1 to 80 characters. Spaces around it are dropped.
+          example: Landlord
+        payerId:
+          type: integer
+          format: int64
+          description: The member who usually pays.
+          example: 1
+        expectedCents:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 99999999999
+          description: The expected amount in cents, 1 to 99999999999.
+          example: 90000
+        dayOfMonth:
+          type: integer
+          minimum: 1
+          maximum: 31
+          description: >-
+            The day each month's bill is due, 1 to 31. A day past the end of
+            a month falls on its last day.
+          example: 1
+        startMonth:
+          type: string
+          pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+          description: The first month with an expected bill, as YYYY-MM.
+          example: "2026-09"

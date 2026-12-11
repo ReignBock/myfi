@@ -1,0 +1,491 @@
+package splits_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
+	"github.com/ReignBock/myfi/internal/splits"
+)
+
+// recurGroup is a billGroup with its own service whose clock the test
+// moves. The clock starts at noon UTC on the given date.
+type recurGroup struct {
+	billGroup
+	mu    *sync.Mutex
+	clock *time.Time
+	svc   *splits.Service
+}
+
+func newRecurGroup(t *testing.T, now string) recurGroup {
+	t.Helper()
+	b := newBillGroup(t)
+	clock := day(t, now).Add(12 * time.Hour)
+	r := recurGroup{billGroup: b, mu: &sync.Mutex{}, clock: &clock}
+	r.svc = splits.NewService(b.f.db, time.UTC, func() time.Time {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return *r.clock
+	}).WithAccessGroups([]string{"family"}, []string{"admins"}).
+		WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return r
+}
+
+func (r recurGroup) setNow(t *testing.T, date string) {
+	t.Helper()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	*r.clock = day(t, date).Add(12 * time.Hour)
+}
+
+func month(t *testing.T, s string) months.Month {
+	t.Helper()
+	m, err := months.Parse(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// recurInput is a rent of $900 paid by Jordan on day 12 from start.
+func (r recurGroup) recurInput(t *testing.T, start string) splits.RecurringInput {
+	t.Helper()
+	return splits.RecurringInput{BillTypeID: r.electric.ID, Payee: "Landlord", Payer: r.jordan,
+		Expected: 90000, DayOfMonth: 12, StartMonth: month(t, start)}
+}
+
+func (r recurGroup) createRecurring(t *testing.T, in splits.RecurringInput) splits.RecurringBill {
+	t.Helper()
+	rb, err := r.svc.CreateRecurring(r.f.ctx, r.jordan, r.group.ID, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rb
+}
+
+// insertRecurring adds a recurring bill with SQL, so no bills are made yet.
+func (r recurGroup) insertRecurring(start string, day int) int64 {
+	return r.f.scalar(`insert into recurring_bills (group_id, bill_type_id, payee, payer_id, expected_cents, day_of_month, start_month)
+		values ($1, $2, 'Landlord', $3, 90000, $4, $5::date) returning id`,
+		r.group.ID, r.electric.ID, int64(r.jordan), day, start+"-01")
+}
+
+func (r recurGroup) generate(t *testing.T) int {
+	t.Helper()
+	n, err := r.svc.GenerateDue(r.f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// genBill is a generated bill as stored.
+type genBill struct {
+	id                int64
+	period, date, mon string
+	expected          int64
+	actual            *int64
+	payer             int64
+	payee, comment    string
+	deleted           bool
+	portions          []money.Portion
+}
+
+// bills returns the bills of a recurring bill by period, deleted ones too.
+func (r recurGroup) bills(t *testing.T, recurringID int64) []genBill {
+	t.Helper()
+	rows, err := r.f.db.Query(r.f.ctx, `
+		select id, to_char(period, 'YYYY-MM'), to_char(bill_date, 'YYYY-MM-DD'), to_char(month, 'YYYY-MM'),
+			expected_cents, actual_cents, payer_id, payee, comment, deleted_at is not null
+		from bills where recurring_bill_id = $1 order by period`, recurringID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []genBill
+	for rows.Next() {
+		var g genBill
+		if err := rows.Scan(&g.id, &g.period, &g.date, &g.mon, &g.expected, &g.actual, &g.payer, &g.payee,
+			&g.comment, &g.deleted); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, g)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for i := range out {
+		prow, err := r.f.db.Query(r.f.ctx, `select person_id, bp from bill_portions where bill_id = $1 order by person_id`, out[i].id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for prow.Next() {
+			var p int64
+			var bp int32
+			if err := prow.Scan(&p, &bp); err != nil {
+				t.Fatal(err)
+			}
+			out[i].portions = append(out[i].portions, money.Portion{Person: money.PersonID(p), BP: money.BasisPoints(bp)})
+		}
+		prow.Close()
+	}
+	return out
+}
+
+func dates(bs []genBill) []string {
+	out := make([]string, 0, len(bs))
+	for _, b := range bs {
+		out = append(out, b.date)
+	}
+	return out
+}
+
+func TestGenerateCreatesEachPeriodThroughCurrentMonth(t *testing.T) {
+	r := newRecurGroup(t, "2026-11-05")
+	id := r.insertRecurring("2026-09", 12)
+	if n := r.generate(t); n != 3 {
+		t.Fatalf("created %d, want 3", n)
+	}
+	got := r.bills(t, id)
+	if want := []string{"2026-09-12", "2026-10-12", "2026-11-12"}; !slices.Equal(dates(got), want) {
+		t.Fatalf("dates = %v, want %v", dates(got), want)
+	}
+	wantPortions := []money.Portion{{Person: r.jordan, BP: 6000}, {Person: r.casey, BP: 4000}}
+	for i, b := range got {
+		if b.period != b.mon || b.period != b.date[:7] || b.expected != 90000 || b.actual != nil ||
+			b.payer != int64(r.jordan) || b.payee != "Landlord" || b.comment != "" || b.deleted ||
+			!slices.Equal(b.portions, wantPortions) {
+			t.Fatalf("bill %d = %+v", i, b)
+		}
+	}
+	// Creating through the service makes the bills at once.
+	rb := r.createRecurring(t, r.recurInput(t, "2026-10"))
+	if n := len(r.bills(t, rb.ID)); n != 2 {
+		t.Fatalf("%d bills after create, want 2", n)
+	}
+	if rb.ID == 0 || rb.GroupID != r.group.ID || rb.BillTypeID != r.electric.ID || rb.Payee != "Landlord" ||
+		rb.Payer != r.jordan || rb.Expected != 90000 || rb.DayOfMonth != 12 || rb.StartMonth != oct || rb.Stopped {
+		t.Fatalf("recurring bill = %+v", rb)
+	}
+}
+
+func TestGenerateIsIdempotent(t *testing.T) {
+	r := newRecurGroup(t, "2026-11-05")
+	id := r.insertRecurring("2026-09", 12)
+	if n := r.generate(t); n != 3 {
+		t.Fatalf("first run created %d", n)
+	}
+	if n := r.generate(t); n != 0 {
+		t.Fatalf("second run created %d", n)
+	}
+	if n := len(r.bills(t, id)); n != 3 {
+		t.Fatalf("%d bills", n)
+	}
+}
+
+func TestDeletedExpectedBillNotRecreated(t *testing.T) {
+	r := newRecurGroup(t, "2026-11-05")
+	id := r.insertRecurring("2026-09", 12)
+	r.generate(t)
+	oct := r.bills(t, id)[1]
+	if err := r.svc.DeleteBill(r.f.ctx, r.casey, r.group.ID, oct.id); err != nil {
+		t.Fatal(err)
+	}
+	if n := r.generate(t); n != 0 {
+		t.Fatalf("created %d after delete", n)
+	}
+	got := r.bills(t, id)
+	if len(got) != 3 || !got[1].deleted || got[0].deleted || got[2].deleted {
+		t.Fatalf("bills = %+v", got)
+	}
+}
+
+func TestDay31InFebruary(t *testing.T) {
+	r := newRecurGroup(t, "2027-03-05")
+	id := r.insertRecurring("2027-01", 31)
+	r.generate(t)
+	if got, want := dates(r.bills(t, id)), []string{"2027-01-31", "2027-02-28", "2027-03-31"}; !slices.Equal(got, want) {
+		t.Fatalf("dates = %v, want %v", got, want)
+	}
+}
+
+func TestUpdateExpectedAffectsOnlyNewPeriods(t *testing.T) {
+	r := newRecurGroup(t, "2026-11-05")
+	rb := r.createRecurring(t, r.recurInput(t, "2026-10"))
+	in := r.recurInput(t, "2026-10")
+	in.Expected = 95000
+	got, err := r.svc.UpdateRecurring(r.f.ctx, r.casey, r.group.ID, rb.ID, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Expected != 95000 {
+		t.Fatalf("recurring bill = %+v", got)
+	}
+	r.setNow(t, "2026-12-03")
+	if n := r.generate(t); n != 1 {
+		t.Fatalf("created %d", n)
+	}
+	var amounts []int64
+	for _, b := range r.bills(t, rb.ID) {
+		amounts = append(amounts, b.expected)
+	}
+	if want := []int64{90000, 90000, 95000}; !slices.Equal(amounts, want) {
+		t.Fatalf("expected amounts = %v, want %v", amounts, want)
+	}
+}
+
+func TestStoppedGeneratesNothing(t *testing.T) {
+	r := newRecurGroup(t, "2026-11-05")
+	rb := r.createRecurring(t, r.recurInput(t, "2026-11"))
+	if err := r.svc.StopRecurring(r.f.ctx, r.casey, r.group.ID, rb.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Stopping again changes nothing.
+	if err := r.svc.StopRecurring(r.f.ctx, r.casey, r.group.ID, rb.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.setNow(t, "2027-01-20")
+	if n := r.generate(t); n != 0 {
+		t.Fatalf("created %d for a stopped recurring bill", n)
+	}
+	if n := len(r.bills(t, rb.ID)); n != 1 {
+		t.Fatalf("%d bills", n)
+	}
+	_, err := r.svc.UpdateRecurring(r.f.ctx, r.jordan, r.group.ID, rb.ID, r.recurInput(t, "2026-11"))
+	wantConflict(t, err, "recurring bill is stopped")
+	list, err := r.svc.ListRecurring(r.f.ctx, r.casey, r.group.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || !list[0].Stopped {
+		t.Fatalf("list = %+v", list)
+	}
+}
+
+func TestExpectedWithoutActualIsOverdueAfterDate(t *testing.T) {
+	r := newRecurGroup(t, "2026-11-12")
+	rb := r.createRecurring(t, r.recurInput(t, "2026-11"))
+	bill := r.bills(t, rb.ID)[0]
+	in := splits.BillInput{BillTypeID: r.electric.ID, Payee: "Landlord", Payer: r.jordan, Date: day(t, bill.date)}
+	got, err := r.svc.UpdateBill(r.f.ctx, r.jordan, r.group.ID, bill.id, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Overdue || got.Expected == nil || *got.Expected != 90000 || got.Actual != nil ||
+		got.RecurringBillID == nil || *got.RecurringBillID != rb.ID {
+		t.Fatalf("on the due date: %+v", got)
+	}
+	r.setNow(t, "2026-11-13")
+	if got, err = r.svc.UpdateBill(r.f.ctx, r.jordan, r.group.ID, bill.id, in); err != nil {
+		t.Fatal(err)
+	}
+	if !got.Overdue {
+		t.Fatalf("the day after: %+v", got)
+	}
+	// Recording the actual amount ends it.
+	in.Actual = cents(91234)
+	if got, err = r.svc.UpdateBill(r.f.ctx, r.jordan, r.group.ID, bill.id, in); err != nil {
+		t.Fatal(err)
+	}
+	if got.Overdue || *got.Actual != 91234 || *got.Expected != 90000 {
+		t.Fatalf("with the actual: %+v", got)
+	}
+}
+
+func TestConcurrentGenerateCreatesEachBillOnce(t *testing.T) {
+	r := newRecurGroup(t, "2026-11-05")
+	id := r.insertRecurring("2026-01", 12)
+	var (
+		wg    sync.WaitGroup
+		mu    sync.Mutex
+		total int
+		errs  []error
+	)
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			n, err := r.svc.GenerateDue(r.f.ctx)
+			mu.Lock()
+			defer mu.Unlock()
+			total += n
+			errs = append(errs, err)
+		}()
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(r.bills(t, id)); total != 11 || n != 11 {
+		t.Fatalf("created %d, stored %d, want 11", total, n)
+	}
+}
+
+func TestRecurringInOtherGroupIs404(t *testing.T) {
+	r := newRecurGroup(t, "2026-11-05")
+	rb := r.createRecurring(t, r.recurInput(t, "2026-11"))
+	mine := r.f.house(r.jordan)
+	_, err := r.svc.UpdateRecurring(r.f.ctx, r.jordan, mine.ID, rb.ID, r.recurInput(t, "2026-11"))
+	if !errors.Is(err, splits.ErrNotFound) {
+		t.Fatalf("update through another group: %v", err)
+	}
+	if err := r.svc.StopRecurring(r.f.ctx, r.jordan, mine.ID, rb.ID); !errors.Is(err, splits.ErrNotFound) {
+		t.Fatalf("stop through another group: %v", err)
+	}
+	if err := r.svc.StopRecurring(r.f.ctx, r.jordan, r.group.ID, rb.ID+50); !errors.Is(err, splits.ErrNotFound) {
+		t.Fatalf("stop missing: %v", err)
+	}
+	riley := r.f.person("Riley")
+	if _, err := r.svc.ListRecurring(r.f.ctx, riley, r.group.ID); !errors.Is(err, splits.ErrNotFound) {
+		t.Fatalf("list by non-member: %v", err)
+	}
+	if _, err := r.svc.CreateRecurring(r.f.ctx, riley, r.group.ID, r.recurInput(t, "2026-11")); !errors.Is(err, splits.ErrNotFound) {
+		t.Fatalf("create by non-member: %v", err)
+	}
+	if n := r.f.scalar(`select count(*) from recurring_bills where stopped_at is not null`); n != 0 {
+		t.Fatalf("%d stopped", n)
+	}
+}
+
+func TestGeneratedBillInSettledPeriodGoesToNextUnsettled(t *testing.T) {
+	r := newRecurGroup(t, "2026-11-05")
+	r.f.settle(r.group.ID, "2026-09-01", r.jordan)
+	id := r.insertRecurring("2026-09", 12)
+	r.generate(t)
+	got := r.bills(t, id)
+	if len(got) != 3 || got[0].period != "2026-09" || got[0].date != "2026-09-12" || got[0].mon != "2026-10" ||
+		got[1].mon != "2026-10" || got[2].mon != "2026-11" {
+		t.Fatalf("bills = %+v", got)
+	}
+}
+
+func TestGeneratedBillHistoryHasNoActor(t *testing.T) {
+	r := newRecurGroup(t, "2026-11-05")
+	id := r.insertRecurring("2026-10", 12)
+	r.generate(t)
+	if n := r.f.scalar(`select count(*) from history h join bills b on b.id = h.bill_id
+		where b.recurring_bill_id = $1 and h.kind = 'bill.created' and h.actor_id is null and h.before is null
+			and (h.after->>'expectedCents')::bigint = 90000 and h.after->'actualCents' = 'null'::jsonb
+			and (h.after->>'recurringBillId')::bigint = $1 and h.month = b.month`, id); n != 2 {
+		t.Fatalf("%d history rows with no actor, want 2", n)
+	}
+}
+
+func TestRunGeneratorStopsWithContext(t *testing.T) {
+	r := newRecurGroup(t, "2026-11-05")
+	id := r.insertRecurring("2026-10", 12)
+	ctx, cancel := context.WithCancel(r.f.ctx)
+	done := make(chan struct{})
+	go func() {
+		r.svc.RunGenerator(ctx, time.Hour)
+		close(done)
+	}()
+	// It runs once at start.
+	deadline := time.Now().Add(10 * time.Second)
+	for len(r.bills(t, id)) != 2 {
+		if time.Now().After(deadline) {
+			t.Fatal("no bills from the first run")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("RunGenerator did not stop")
+	}
+}
+
+func TestRecurringValidation(t *testing.T) {
+	r := newRecurGroup(t, "2026-11-05")
+	riley := r.f.person("Riley")
+	archived := r.billType(t, "Water", []money.Portion{{Person: r.jordan, BP: 5000}, {Person: r.casey, BP: 5000}})
+	if err := r.f.svc.ArchiveBillType(r.f.ctx, r.jordan, r.group.ID, archived.ID); err != nil {
+		t.Fatal(err)
+	}
+	other := r.f.house(r.jordan)
+	otherType, err := r.f.svc.CreateBillType(r.f.ctx, r.jordan, other.ID, "Gas", []money.Portion{{Person: r.jordan, BP: 10000}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := ""
+	for range 81 {
+		long += "x"
+	}
+	cases := []struct {
+		field  string
+		change func(*splits.RecurringInput)
+	}{
+		{"billTypeId", func(in *splits.RecurringInput) { in.BillTypeID = archived.ID }},
+		{"billTypeId", func(in *splits.RecurringInput) { in.BillTypeID = otherType.ID }},
+		{"billTypeId", func(in *splits.RecurringInput) { in.BillTypeID = 0 }},
+		{"payee", func(in *splits.RecurringInput) { in.Payee = "   " }},
+		{"payee", func(in *splits.RecurringInput) { in.Payee = long }},
+		{"payerId", func(in *splits.RecurringInput) { in.Payer = riley }},
+		{"expectedCents", func(in *splits.RecurringInput) { in.Expected = 0 }},
+		{"expectedCents", func(in *splits.RecurringInput) { in.Expected = money.MaxBillCents + 1 }},
+		{"dayOfMonth", func(in *splits.RecurringInput) { in.DayOfMonth = 0 }},
+		{"dayOfMonth", func(in *splits.RecurringInput) { in.DayOfMonth = 32 }},
+		{"startMonth", func(in *splits.RecurringInput) { in.StartMonth = months.Month{} }},
+	}
+	for _, c := range cases {
+		in := r.recurInput(t, "2026-11")
+		c.change(&in)
+		_, err := r.svc.CreateRecurring(r.f.ctx, r.jordan, r.group.ID, in)
+		wantValidation(t, err, c.field)
+	}
+	if n := r.f.scalar(`select count(*) from recurring_bills`); n != 0 {
+		t.Fatalf("%d recurring bills after rejected creates", n)
+	}
+
+	in := r.recurInput(t, "2026-11")
+	in.Payee = "  Landlord  "
+	in.Expected = money.MaxBillCents
+	rb := r.createRecurring(t, in)
+	if rb.Payee != "Landlord" || rb.Expected != money.MaxBillCents {
+		t.Fatalf("recurring bill = %+v", rb)
+	}
+	for _, c := range cases {
+		in := r.recurInput(t, "2026-11")
+		c.change(&in)
+		_, err := r.svc.UpdateRecurring(r.f.ctx, r.jordan, r.group.ID, rb.ID, in)
+		wantValidation(t, err, c.field)
+	}
+	// An archived type stays when the update keeps it.
+	r.f.exec(`update recurring_bills set bill_type_id = $1 where id = $2`, archived.ID, rb.ID)
+	in = r.recurInput(t, "2026-11")
+	in.BillTypeID = archived.ID
+	in.DayOfMonth = 20
+	got, err := r.svc.UpdateRecurring(r.f.ctx, r.jordan, r.group.ID, rb.ID, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.BillTypeID != archived.ID || got.DayOfMonth != 20 {
+		t.Fatalf("recurring bill = %+v", got)
+	}
+}
+
+func TestListRecurring(t *testing.T) {
+	r := newRecurGroup(t, "2026-11-05")
+	in := r.recurInput(t, "2026-11")
+	in.Payee = "Water Co"
+	water := r.createRecurring(t, in)
+	rent := r.createRecurring(t, r.recurInput(t, "2026-11"))
+	if err := r.svc.StopRecurring(r.f.ctx, r.jordan, r.group.ID, water.ID); err != nil {
+		t.Fatal(err)
+	}
+	list, err := r.svc.ListRecurring(r.f.ctx, r.casey, r.group.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 || list[0].ID != rent.ID || list[0].Stopped || list[1].ID != water.ID || !list[1].Stopped {
+		t.Fatalf("list = %+v", list)
+	}
+}

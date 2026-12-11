@@ -77,7 +77,11 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) in
 		return 1
 	}
 	signIn.Logger = logger
-	svc := splits.NewService(pool, cfg.TimeZone, time.Now).WithAccessGroups(cfg.OIDC.UserGroups, cfg.OIDC.AdminGroups)
+	svc := splits.NewService(pool, cfg.TimeZone, time.Now).WithAccessGroups(cfg.OIDC.UserGroups, cfg.OIDC.AdminGroups).
+		WithLogger(logger)
+	// Expected bills are made now, every hour, and after any recurring bill
+	// change (decision D5). The job stops with the server context.
+	go svc.RunGenerator(ctx, time.Hour)
 	apiHandler := signIn.Middleware(api.NewHandler(&api.Server{Splits: svc}, logger))
 
 	srv := &http.Server{

@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -28,13 +29,23 @@ type Service struct {
 	// userGroups and adminGroups are the configured OIDC groups. Only a
 	// person in a user group and in no admin group can join a split group.
 	userGroups, adminGroups []string
+	// log receives what background work, such as making expected bills,
+	// cannot return to a caller.
+	log *slog.Logger
 }
 
 // NewService returns a service. loc is the install time zone; now is the
 // clock. Call WithAccessGroups before use: until then no person counts as
 // having access, so nobody can be listed or added.
 func NewService(db *pgxpool.Pool, loc *time.Location, now func() time.Time) *Service {
-	return &Service{db: db, loc: loc, now: now, userGroups: []string{}, adminGroups: []string{}}
+	return &Service{db: db, loc: loc, now: now, userGroups: []string{}, adminGroups: []string{}, log: slog.Default()}
+}
+
+// WithLogger sets the logger for background work and returns s. Until then
+// the service logs to slog.Default().
+func (s *Service) WithLogger(l *slog.Logger) *Service {
+	s.log = l
+	return s
 }
 
 // WithAccessGroups sets the configured user and admin groups, the same lists
@@ -99,13 +110,8 @@ func isMember(ctx context.Context, q querier, group int64, person money.PersonID
 // ErrNotFound and changes nothing.
 func (s *Service) write(ctx context.Context, actor money.PersonID, group int64, fn func(tx pgx.Tx) error) error {
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		var id int64
-		err := tx.QueryRow(ctx, `select id from split_groups where id = $1 for update`, group).Scan(&id)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("lock group %d: %w", group, err)
+		if err := lockGroup(ctx, tx, group); err != nil {
+			return err
 		}
 		ok, err := isMember(ctx, tx, group, actor)
 		if err != nil {
@@ -116,6 +122,20 @@ func (s *Service) write(ctx context.Context, actor money.PersonID, group int64, 
 		}
 		return fn(tx)
 	})
+}
+
+// lockGroup locks the group's row until tx ends. A missing group is
+// ErrNotFound.
+func lockGroup(ctx context.Context, tx pgx.Tx, group int64) error {
+	var id int64
+	err := tx.QueryRow(ctx, `select id from split_groups where id = $1 for update`, group).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("lock group %d: %w", group, err)
+	}
+	return nil
 }
 
 // read runs fn in a read-only REPEATABLE READ transaction, so fn sees one

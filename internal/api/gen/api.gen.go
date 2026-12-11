@@ -261,6 +261,75 @@ type Problem struct {
 	Type string `json:"type"`
 }
 
+// RecurringBill defines model for RecurringBill.
+type RecurringBill struct {
+	// BillTypeId Example: 1
+	BillTypeId int64 `json:"billTypeId"`
+
+	// DayOfMonth The day each month's bill is due. A day past the end of a month falls on its last day.
+	//
+	// Example: 1
+	DayOfMonth int `json:"dayOfMonth"`
+
+	// ExpectedCents The amount in cents that each new expected bill gets.
+	//
+	// Example: 90000
+	ExpectedCents int64 `json:"expectedCents"`
+
+	// GroupId Example: 1
+	GroupId int64 `json:"groupId"`
+
+	// Id Example: 1
+	Id int64 `json:"id"`
+
+	// Payee Example: Landlord
+	Payee string `json:"payee"`
+
+	// PayerId The member who usually pays.
+	//
+	// Example: 1
+	PayerId int64 `json:"payerId"`
+
+	// StartMonth The first month with an expected bill.
+	//
+	// Example: 2026-09
+	StartMonth string `json:"startMonth"`
+
+	// Stopped True when it makes no more expected bills.
+	Stopped bool `json:"stopped"`
+}
+
+// RecurringBillInput defines model for RecurringBillInput.
+type RecurringBillInput struct {
+	// BillTypeId Example: 1
+	BillTypeId int64 `json:"billTypeId"`
+
+	// DayOfMonth The day each month's bill is due, 1 to 31. A day past the end of a month falls on its last day.
+	//
+	// Example: 1
+	DayOfMonth int `json:"dayOfMonth"`
+
+	// ExpectedCents The expected amount in cents, 1 to 99999999999.
+	//
+	// Example: 90000
+	ExpectedCents int64 `json:"expectedCents"`
+
+	// Payee 1 to 80 characters. Spaces around it are dropped.
+	//
+	// Example: Landlord
+	Payee string `json:"payee"`
+
+	// PayerId The member who usually pays.
+	//
+	// Example: 1
+	PayerId int64 `json:"payerId"`
+
+	// StartMonth The first month with an expected bill, as YYYY-MM.
+	//
+	// Example: 2026-09
+	StartMonth string `json:"startMonth"`
+}
+
 // BillId defines model for BillId.
 type BillId = int64
 
@@ -269,6 +338,9 @@ type BillTypeId = int64
 
 // GroupId defines model for GroupId.
 type GroupId = int64
+
+// RecurringBillId defines model for RecurringBillId.
+type RecurringBillId = int64
 
 // CreateGroupJSONRequestBody defines body for CreateGroup for application/json ContentType.
 type CreateGroupJSONRequestBody = GroupName
@@ -290,6 +362,12 @@ type UpdateBillJSONRequestBody = BillInput
 
 // AddGroupMemberJSONRequestBody defines body for AddGroupMember for application/json ContentType.
 type AddGroupMemberJSONRequestBody = NewMember
+
+// CreateRecurringBillJSONRequestBody defines body for CreateRecurringBill for application/json ContentType.
+type CreateRecurringBillJSONRequestBody = RecurringBillInput
+
+// UpdateRecurringBillJSONRequestBody defines body for UpdateRecurringBill for application/json ContentType.
+type UpdateRecurringBillJSONRequestBody = RecurringBillInput
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -332,6 +410,18 @@ type ServerInterface interface {
 	// RemoveGroupMember Remove a member
 	// (DELETE /groups/{groupId}/members/{personId})
 	RemoveGroupMember(w http.ResponseWriter, r *http.Request, groupId GroupId, personId int64)
+	// ListRecurringBills List recurring bills
+	// (GET /groups/{groupId}/recurring-bills)
+	ListRecurringBills(w http.ResponseWriter, r *http.Request, groupId GroupId)
+	// CreateRecurringBill Create a recurring bill
+	// (POST /groups/{groupId}/recurring-bills)
+	CreateRecurringBill(w http.ResponseWriter, r *http.Request, groupId GroupId)
+	// UpdateRecurringBill Change a recurring bill
+	// (PUT /groups/{groupId}/recurring-bills/{recurringBillId})
+	UpdateRecurringBill(w http.ResponseWriter, r *http.Request, groupId GroupId, recurringBillId RecurringBillId)
+	// StopRecurringBill Stop a recurring bill
+	// (POST /groups/{groupId}/recurring-bills/{recurringBillId}/stop)
+	StopRecurringBill(w http.ResponseWriter, r *http.Request, groupId GroupId, recurringBillId RecurringBillId)
 	// GetMe Show the signed-in account
 	// (GET /me)
 	GetMe(w http.ResponseWriter, r *http.Request)
@@ -708,6 +798,128 @@ func (siw *ServerInterfaceWrapper) RemoveGroupMember(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// ListRecurringBills operation middleware
+func (siw *ServerInterfaceWrapper) ListRecurringBills(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListRecurringBills(w, r, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateRecurringBill operation middleware
+func (siw *ServerInterfaceWrapper) CreateRecurringBill(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateRecurringBill(w, r, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateRecurringBill operation middleware
+func (siw *ServerInterfaceWrapper) UpdateRecurringBill(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "recurringBillId" -------------
+	var recurringBillId RecurringBillId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "recurringBillId", r.PathValue("recurringBillId"), &recurringBillId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "recurringBillId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateRecurringBill(w, r, groupId, recurringBillId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StopRecurringBill operation middleware
+func (siw *ServerInterfaceWrapper) StopRecurringBill(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "recurringBillId" -------------
+	var recurringBillId RecurringBillId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "recurringBillId", r.PathValue("recurringBillId"), &recurringBillId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "recurringBillId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StopRecurringBill(w, r, groupId, recurringBillId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetMe operation middleware
 func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request) {
 
@@ -871,6 +1083,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups/{groupId}/bills", wrapper.CreateBill)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/groups/{groupId}/bills/{billId}", wrapper.DeleteBill)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/groups/{groupId}/bills/{billId}", wrapper.UpdateBill)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/groups/{groupId}/recurring-bills", wrapper.ListRecurringBills)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups/{groupId}/recurring-bills", wrapper.CreateRecurringBill)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/groups/{groupId}/recurring-bills/{recurringBillId}", wrapper.UpdateRecurringBill)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups/{groupId}/recurring-bills/{recurringBillId}/stop", wrapper.StopRecurringBill)
 
 	return m
 }
@@ -2223,6 +2439,422 @@ func (response RemoveGroupMember500ApplicationProblemPlusJSONResponse) VisitRemo
 	return err
 }
 
+type ListRecurringBillsRequestObject struct {
+	GroupId GroupId `json:"groupId"`
+}
+
+type ListRecurringBillsResponseObject interface {
+	VisitListRecurringBillsResponse(w http.ResponseWriter) error
+}
+
+type ListRecurringBills200JSONResponse []RecurringBill
+
+func (response ListRecurringBills200JSONResponse) VisitListRecurringBillsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRecurringBills400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListRecurringBills400ApplicationProblemPlusJSONResponse) VisitListRecurringBillsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRecurringBills401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListRecurringBills401ApplicationProblemPlusJSONResponse) VisitListRecurringBillsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRecurringBills403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListRecurringBills403ApplicationProblemPlusJSONResponse) VisitListRecurringBillsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRecurringBills404ApplicationProblemPlusJSONResponse Problem
+
+func (response ListRecurringBills404ApplicationProblemPlusJSONResponse) VisitListRecurringBillsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRecurringBills500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListRecurringBills500ApplicationProblemPlusJSONResponse) VisitListRecurringBillsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRecurringBillRequestObject struct {
+	GroupId GroupId `json:"groupId"`
+	Body    *CreateRecurringBillJSONRequestBody
+}
+
+type CreateRecurringBillResponseObject interface {
+	VisitCreateRecurringBillResponse(w http.ResponseWriter) error
+}
+
+type CreateRecurringBill201JSONResponse RecurringBill
+
+func (response CreateRecurringBill201JSONResponse) VisitCreateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRecurringBill400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response CreateRecurringBill400ApplicationProblemPlusJSONResponse) VisitCreateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRecurringBill401ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateRecurringBill401ApplicationProblemPlusJSONResponse) VisitCreateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRecurringBill403ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateRecurringBill403ApplicationProblemPlusJSONResponse) VisitCreateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRecurringBill404ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateRecurringBill404ApplicationProblemPlusJSONResponse) VisitCreateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRecurringBill422ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateRecurringBill422ApplicationProblemPlusJSONResponse) VisitCreateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRecurringBill500ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateRecurringBill500ApplicationProblemPlusJSONResponse) VisitCreateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRecurringBillRequestObject struct {
+	GroupId         GroupId         `json:"groupId"`
+	RecurringBillId RecurringBillId `json:"recurringBillId"`
+	Body            *UpdateRecurringBillJSONRequestBody
+}
+
+type UpdateRecurringBillResponseObject interface {
+	VisitUpdateRecurringBillResponse(w http.ResponseWriter) error
+}
+
+type UpdateRecurringBill200JSONResponse RecurringBill
+
+func (response UpdateRecurringBill200JSONResponse) VisitUpdateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRecurringBill400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateRecurringBill400ApplicationProblemPlusJSONResponse) VisitUpdateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRecurringBill401ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateRecurringBill401ApplicationProblemPlusJSONResponse) VisitUpdateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRecurringBill403ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateRecurringBill403ApplicationProblemPlusJSONResponse) VisitUpdateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRecurringBill404ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateRecurringBill404ApplicationProblemPlusJSONResponse) VisitUpdateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRecurringBill409ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateRecurringBill409ApplicationProblemPlusJSONResponse) VisitUpdateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRecurringBill422ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateRecurringBill422ApplicationProblemPlusJSONResponse) VisitUpdateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRecurringBill500ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateRecurringBill500ApplicationProblemPlusJSONResponse) VisitUpdateRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopRecurringBillRequestObject struct {
+	GroupId         GroupId         `json:"groupId"`
+	RecurringBillId RecurringBillId `json:"recurringBillId"`
+}
+
+type StopRecurringBillResponseObject interface {
+	VisitStopRecurringBillResponse(w http.ResponseWriter) error
+}
+
+type StopRecurringBill204Response struct {
+}
+
+func (response StopRecurringBill204Response) VisitStopRecurringBillResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type StopRecurringBill400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response StopRecurringBill400ApplicationProblemPlusJSONResponse) VisitStopRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopRecurringBill401ApplicationProblemPlusJSONResponse Problem
+
+func (response StopRecurringBill401ApplicationProblemPlusJSONResponse) VisitStopRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopRecurringBill403ApplicationProblemPlusJSONResponse Problem
+
+func (response StopRecurringBill403ApplicationProblemPlusJSONResponse) VisitStopRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopRecurringBill404ApplicationProblemPlusJSONResponse Problem
+
+func (response StopRecurringBill404ApplicationProblemPlusJSONResponse) VisitStopRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopRecurringBill500ApplicationProblemPlusJSONResponse Problem
+
+func (response StopRecurringBill500ApplicationProblemPlusJSONResponse) VisitStopRecurringBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetMeRequestObject struct {
 }
 
@@ -2394,6 +3026,18 @@ type StrictServerInterface interface {
 	// RemoveGroupMember Remove a member
 	// (DELETE /groups/{groupId}/members/{personId})
 	RemoveGroupMember(ctx context.Context, request RemoveGroupMemberRequestObject) (RemoveGroupMemberResponseObject, error)
+	// ListRecurringBills List recurring bills
+	// (GET /groups/{groupId}/recurring-bills)
+	ListRecurringBills(ctx context.Context, request ListRecurringBillsRequestObject) (ListRecurringBillsResponseObject, error)
+	// CreateRecurringBill Create a recurring bill
+	// (POST /groups/{groupId}/recurring-bills)
+	CreateRecurringBill(ctx context.Context, request CreateRecurringBillRequestObject) (CreateRecurringBillResponseObject, error)
+	// UpdateRecurringBill Change a recurring bill
+	// (PUT /groups/{groupId}/recurring-bills/{recurringBillId})
+	UpdateRecurringBill(ctx context.Context, request UpdateRecurringBillRequestObject) (UpdateRecurringBillResponseObject, error)
+	// StopRecurringBill Stop a recurring bill
+	// (POST /groups/{groupId}/recurring-bills/{recurringBillId}/stop)
+	StopRecurringBill(ctx context.Context, request StopRecurringBillRequestObject) (StopRecurringBillResponseObject, error)
 	// GetMe Show the signed-in account
 	// (GET /me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
@@ -2832,6 +3476,126 @@ func (sh *strictHandler) RemoveGroupMember(w http.ResponseWriter, r *http.Reques
 	}
 }
 
+// ListRecurringBills operation middleware
+func (sh *strictHandler) ListRecurringBills(w http.ResponseWriter, r *http.Request, groupId GroupId) {
+	var request ListRecurringBillsRequestObject
+
+	request.GroupId = groupId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListRecurringBills(ctx, request.(ListRecurringBillsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListRecurringBills")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListRecurringBillsResponseObject); ok {
+		if err := validResponse.VisitListRecurringBillsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateRecurringBill operation middleware
+func (sh *strictHandler) CreateRecurringBill(w http.ResponseWriter, r *http.Request, groupId GroupId) {
+	var request CreateRecurringBillRequestObject
+
+	request.GroupId = groupId
+
+	var body CreateRecurringBillJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateRecurringBill(ctx, request.(CreateRecurringBillRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateRecurringBill")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateRecurringBillResponseObject); ok {
+		if err := validResponse.VisitCreateRecurringBillResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateRecurringBill operation middleware
+func (sh *strictHandler) UpdateRecurringBill(w http.ResponseWriter, r *http.Request, groupId GroupId, recurringBillId RecurringBillId) {
+	var request UpdateRecurringBillRequestObject
+
+	request.GroupId = groupId
+	request.RecurringBillId = recurringBillId
+
+	var body UpdateRecurringBillJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateRecurringBill(ctx, request.(UpdateRecurringBillRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateRecurringBill")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateRecurringBillResponseObject); ok {
+		if err := validResponse.VisitUpdateRecurringBillResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StopRecurringBill operation middleware
+func (sh *strictHandler) StopRecurringBill(w http.ResponseWriter, r *http.Request, groupId GroupId, recurringBillId RecurringBillId) {
+	var request StopRecurringBillRequestObject
+
+	request.GroupId = groupId
+	request.RecurringBillId = recurringBillId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.StopRecurringBill(ctx, request.(StopRecurringBillRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StopRecurringBill")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StopRecurringBillResponseObject); ok {
+		if err := validResponse.VisitStopRecurringBillResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetMe operation middleware
 func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 	var request GetMeRequestObject
@@ -2885,74 +3649,84 @@ func (sh *strictHandler) ListPeople(w http.ResponseWriter, r *http.Request) {
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"Q2h7rBunqrrX75c3v73stn91CKncgnpl/n8A",
+	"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",
+	"AA==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

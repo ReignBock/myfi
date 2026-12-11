@@ -221,9 +221,8 @@ func checkBillInput(ctx context.Context, tx pgx.Tx, groupID int64, in BillInput,
 	if !member {
 		return v, &ValidationError{Field: "payerId", Message: "The payer must be a member of the group."}
 	}
-	v.payee = strings.TrimSpace(in.Payee)
-	if n := utf8.RuneCountInString(v.payee); n < 1 || n > maxPayee {
-		return v, &ValidationError{Field: "payee", Message: fmt.Sprintf("The payee must be 1 to %d characters.", maxPayee)}
+	if v.payee, err = payeeName(in.Payee); err != nil {
+		return v, err
 	}
 	if in.Date.IsZero() {
 		return v, &ValidationError{Field: "date", Message: "The date is required."}
@@ -240,6 +239,15 @@ func checkBillInput(ctx context.Context, tx pgx.Tx, groupID int64, in BillInput,
 		return v, &ValidationError{Field: "comment", Message: fmt.Sprintf("The comment must be at most %d characters.", maxComment)}
 	}
 	return v, nil
+}
+
+// payeeName trims spaces around a payee and checks its length.
+func payeeName(payee string) (string, error) {
+	payee = strings.TrimSpace(payee)
+	if n := utf8.RuneCountInString(payee); n < 1 || n > maxPayee {
+		return "", &ValidationError{Field: "payee", Message: fmt.Sprintf("The payee must be 1 to %d characters.", maxPayee)}
+	}
+	return payee, nil
 }
 
 // billTypeFor loads a bill type a bill may take: an active type of the
