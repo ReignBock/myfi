@@ -31,13 +31,23 @@ const (
 // closes the pool and drops the database.
 func New(t testing.TB) *pgxpool.Pool {
 	t.Helper()
-	return create(t, true)
+	pool, _ := create(t, true)
+	return pool
+}
+
+// NewURL is New for code that opens its own connections: it returns the URL
+// of a fresh database cloned from the migrated template. Cleanup drops it.
+func NewURL(t testing.TB) string {
+	t.Helper()
+	_, dbURL := create(t, true)
+	return dbURL
 }
 
 // Empty returns a fresh database with no tables. Cleanup drops it.
 func Empty(t testing.TB) *pgxpool.Pool {
 	t.Helper()
-	return create(t, false)
+	pool, _ := create(t, false)
+	return pool
 }
 
 func adminURL(t testing.TB) string {
@@ -64,7 +74,7 @@ func withDatabase(t testing.TB, raw, name string) string {
 
 func quote(name string) string { return `"` + name + `"` }
 
-func create(t testing.TB, fromTemplate bool) *pgxpool.Pool {
+func create(t testing.TB, fromTemplate bool) (*pgxpool.Pool, string) {
 	t.Helper()
 	ctx := context.Background()
 	admin := adminURL(t)
@@ -91,7 +101,8 @@ func create(t testing.TB, fromTemplate bool) *pgxpool.Pool {
 		t.Fatalf("create test database: %v", err)
 	}
 
-	pool, err := pgxpool.New(ctx, withDatabase(t, admin, name))
+	dbURL := withDatabase(t, admin, name)
+	pool, err := pgxpool.New(ctx, dbURL)
 	if err != nil {
 		t.Fatalf("connect test database: %v", err)
 	}
@@ -103,7 +114,7 @@ func create(t testing.TB, fromTemplate bool) *pgxpool.Pool {
 			t.Errorf("drop test database %s: %v", name, err)
 		}
 	})
-	return pool
+	return pool, dbURL
 }
 
 // cloneTemplate creates name from the migrated template, building the

@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"html"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -55,11 +56,14 @@ type handler struct {
 	signer       jose.Signer
 	mux          *http.ServeMux
 
-	mu       sync.Mutex
-	groupsID bool
-	codes    map[string]authCode
-	tokens   map[string]User
-	now      func() time.Time
+	mu        sync.Mutex
+	groupsID  bool
+	jwtAccess bool
+	idExtra   map[string]any
+	userinfos int
+	codes     map[string]authCode
+	tokens    map[string]User
+	now       func() time.Time
 }
 
 // Start runs a provider on a local test server. With no users it knows all
@@ -127,6 +131,32 @@ func (p *Provider) SetGroupsInIDToken(on bool) {
 	p.h.mu.Lock()
 	defer p.h.mu.Unlock()
 	p.h.groupsID = on
+}
+
+// SetJWTAccessTokens makes the token endpoint issue signed JWT access tokens
+// that carry the groups claim, in place of opaque ones. Userinfo accepts both.
+func (p *Provider) SetJWTAccessTokens(on bool) {
+	p.h.mu.Lock()
+	defer p.h.mu.Unlock()
+	p.h.jwtAccess = on
+}
+
+// SetIDTokenClaim puts claim with value in every ID token issued after the
+// call, replacing any claim of that name. Tests use it for malformed claims.
+func (p *Provider) SetIDTokenClaim(claim string, value any) {
+	p.h.mu.Lock()
+	defer p.h.mu.Unlock()
+	if p.h.idExtra == nil {
+		p.h.idExtra = map[string]any{}
+	}
+	p.h.idExtra[claim] = value
+}
+
+// UserinfoCalls returns how many userinfo requests the provider answered.
+func (p *Provider) UserinfoCalls() int {
+	p.h.mu.Lock()
+	defer p.h.mu.Unlock()
+	return p.h.userinfos
 }
 
 // AccessToken returns a signed JWT access token for u, valid for one hour.
@@ -317,6 +347,8 @@ func (h *handler) token(w http.ResponseWriter, r *http.Request) {
 	ac, ok := h.codes[r.PostForm.Get("code")]
 	delete(h.codes, r.PostForm.Get("code"))
 	groups := h.groupsID
+	jwtAccess := h.jwtAccess
+	extra := maps.Clone(h.idExtra)
 	h.mu.Unlock()
 	if !ok || h.now().After(ac.expires) {
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "unknown, used, or expired code")
@@ -348,7 +380,19 @@ func (h *handler) token(w http.ResponseWriter, r *http.Request) {
 	if groups {
 		claims["groups"] = nonNil(ac.user.Groups)
 	}
+	maps.Copy(claims, extra)
 	access := randomString(32)
+	if jwtAccess {
+		access = h.sign(map[string]any{
+			"iss":    h.issuer,
+			"sub":    ac.user.Sub,
+			"aud":    h.clientID,
+			"iat":    now.Unix(),
+			"exp":    now.Add(tokenLifetime).Unix(),
+			"jti":    randomString(16),
+			"groups": nonNil(ac.user.Groups),
+		})
+	}
 	h.mu.Lock()
 	h.tokens[access] = ac.user
 	h.mu.Unlock()
@@ -371,6 +415,7 @@ func (h *handler) userinfo(w http.ResponseWriter, r *http.Request) {
 	tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	h.mu.Lock()
 	u, found := h.tokens[tok]
+	h.userinfos++
 	h.mu.Unlock()
 	if !ok || !found {
 		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)

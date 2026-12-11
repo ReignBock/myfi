@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -108,5 +109,22 @@ func TestAccessIsCheckedBeforeParsing(t *testing.T) {
 	}
 	if rec := do("POST", "/api/v1/things/1", person); rec.Code != 204 || !reached {
 		t.Fatalf("allowed: %d reached=%v", rec.Code, reached)
+	}
+}
+
+// The /auth routes are documented in the OpenAPI file but served by package
+// auth. oapi-codegen's exclude-tags drops them from the embedded spec, so the
+// route guard never sees them and needs no policy for them.
+func TestEmbeddedSpecHasNoAuthOperations(t *testing.T) {
+	doc, err := gen.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, item := range doc.Paths.Map() {
+		for method, op := range item.Operations() {
+			if strings.HasPrefix(path, "/auth/") || slices.Contains(op.Tags, "auth") {
+				t.Errorf("embedded spec has %s %s (%s)", method, path, op.OperationID)
+			}
+		}
 	}
 }

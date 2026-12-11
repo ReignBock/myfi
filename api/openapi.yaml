@@ -15,6 +15,10 @@ tags:
     description: Operations open to people and administrators.
   - name: admin
     description: Operations for administrators only. Bearer tokens are refused.
+  - name: auth
+    description: >-
+      Browser sign-in and sign-out. These are redirects and cookies, served
+      under /auth, not JSON operations.
 paths:
   /me:
     get:
@@ -36,6 +40,109 @@ paths:
                 $ref: "#/components/schemas/Me"
         "401":
           $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /auth/login:
+    servers:
+      - url: /
+    get:
+      operationId: authLogin
+      summary: Start sign-in
+      description: >-
+        Redirects the browser to the identity provider. Sets the
+        `__Host-myfi_login` cookie for ten minutes. Open it in the browser; it
+        is not a JSON call.
+      tags:
+        - auth
+      security: []
+      parameters:
+        - name: return
+          in: query
+          required: false
+          description: >-
+            Path to open after sign-in. A value that does not start with a
+            single slash becomes `/`.
+          schema:
+            type: string
+            example: /splits
+      responses:
+        "302":
+          description: Redirect to the identity provider.
+          headers:
+            Location:
+              description: The provider's authorization address.
+              schema:
+                type: string
+  /auth/callback:
+    servers:
+      - url: /
+    get:
+      operationId: authCallback
+      summary: Finish sign-in
+      description: >-
+        The identity provider sends the browser here. A person in a user group
+        gets a session and goes to the return path. A person in an admin group
+        gets an administrator session and goes to `/admin`, even when also in
+        a user group. Anyone else, or a person whose access was removed, goes
+        to `/no-access` with no session. When the provider reports an error,
+        the browser goes to `/` with no session.
+      tags:
+        - auth
+      security: []
+      parameters:
+        - name: code
+          in: query
+          required: false
+          description: Authorization code from the provider.
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: false
+          description: State value from the sign-in request.
+          schema:
+            type: string
+        - name: error
+          in: query
+          required: false
+          description: Error code from the provider.
+          schema:
+            type: string
+      responses:
+        "302":
+          description: >-
+            Redirect to the return path, `/admin`, `/no-access`, or `/`. Sets
+            the `__Host-myfi_session` cookie when sign-in succeeds.
+          headers:
+            Location:
+              description: Where the browser goes next.
+              schema:
+                type: string
+        "400":
+          description: The sign-in could not be checked. Start again.
+          content:
+            text/plain:
+              schema:
+                type: string
+  /auth/logout:
+    servers:
+      - url: /
+    post:
+      operationId: authLogout
+      summary: Sign out
+      description: >-
+        Ends the session and expires its cookie. A request with a session
+        cookie must send an `Origin` header equal to the site's origin.
+      tags:
+        - auth
+      security:
+        - session: []
+        - {}
+      responses:
+        "204":
+          description: Signed out.
         "403":
           $ref: "#/components/responses/Problem"
         "500":

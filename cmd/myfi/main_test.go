@@ -3,11 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
-	"io"
-	"log/slog"
 	"net/http/httptest"
+	"strings"
 	"testing"
-	"time"
+
+	"github.com/ReignBock/myfi/internal/testdb"
 )
 
 func TestRunVersion(t *testing.T) {
@@ -26,11 +26,29 @@ func TestRunUnknownArgument(t *testing.T) {
 	}
 }
 
-func TestAPIHandlerAnswers401UntilSignInExists(t *testing.T) {
-	h := apiHandler(nil, time.UTC, slog.New(slog.NewJSONHandler(io.Discard, nil)))
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), "GET", "/api/v1/me", nil))
-	if rec.Code != 401 || rec.Header().Get("Content-Type") != "application/problem+json" {
-		t.Fatalf("got %d %q", rec.Code, rec.Header().Get("Content-Type"))
+func TestStartupFailsWithoutProviderDiscovery(t *testing.T) {
+	dbURL := testdb.NewURL(t)
+	gone := httptest.NewServer(nil)
+	gone.Close()
+	env := map[string]string{
+		"MYFI_LISTEN_ADDR":        "127.0.0.1:0",
+		"MYFI_PUBLIC_URL":         "https://myfi.example",
+		"MYFI_DATABASE_URL":       dbURL,
+		"MYFI_OIDC_ISSUER":        gone.URL,
+		"MYFI_OIDC_CLIENT_ID":     "myfi",
+		"MYFI_OIDC_CLIENT_SECRET": "test-secret",
+		"MYFI_API_AUDIENCE":       "myfi-api",
+		"MYFI_OIDC_USER_GROUPS":   "family",
+	}
+	var out, errOut bytes.Buffer
+	code := run(context.Background(), nil, func(k string) string { return env[k] }, &out, &errOut)
+	if code != 1 {
+		t.Fatalf("exit code %d, want 1; log %s", code, out.String())
+	}
+	if !strings.Contains(out.String(), "load sign-in provider") {
+		t.Errorf("log does not name the provider: %s", out.String())
+	}
+	if strings.Contains(out.String(), "test-secret") {
+		t.Error("the client secret reached the log")
 	}
 }

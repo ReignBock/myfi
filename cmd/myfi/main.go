@@ -14,6 +14,8 @@ import (
 	"time"
 	_ "time/tzdata"
 
+	"github.com/ReignBock/myfi/internal/api"
+	"github.com/ReignBock/myfi/internal/auth"
 	"github.com/ReignBock/myfi/internal/config"
 	"github.com/ReignBock/myfi/internal/db"
 	"github.com/ReignBock/myfi/internal/httpserver"
@@ -66,9 +68,25 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) in
 	}
 	logger.Info("database ready", "schema_version", schema)
 
+	discoverCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	signIn, err := auth.New(discoverCtx, cfg, pool)
+	cancel()
+	if err != nil {
+		logger.Error("load sign-in provider", "error", err)
+		return 1
+	}
+	signIn.Logger = logger
+	apiHandler := signIn.Middleware(api.NewHandler(&api.Server{DB: pool, Loc: cfg.TimeZone, Now: time.Now}, logger))
+
 	srv := &http.Server{
-		Addr:              cfg.ListenAddr,
-		Handler:           httpserver.New(httpserver.Deps{Config: cfg, DB: pool, Logger: logger, API: apiHandler(pool, cfg.TimeZone, logger)}),
+		Addr: cfg.ListenAddr,
+		Handler: httpserver.New(httpserver.Deps{
+			Config: cfg,
+			DB:     pool,
+			Logger: logger,
+			API:    apiHandler,
+			Auth:   signIn.Routes(),
+		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
