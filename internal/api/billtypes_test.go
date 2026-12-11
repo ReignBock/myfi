@@ -106,6 +106,13 @@ func TestBillTypeBadInput(t *testing.T) {
 	if p := wantProblem(t, e.As(jordan).Do("POST", base, short), 422); p.Field != "portions" || p.Detail == "" {
 		t.Fatalf("problem %+v", p)
 	}
+	for _, bp := range []int{20000, -5} {
+		bad := map[string]any{"name": "Electric", "portions": []map[string]any{
+			{"personId": int64(jordan), "bp": bp}, {"personId": int64(casey), "bp": 10000 - bp}}}
+		if p := wantProblem(t, e.As(jordan).Do("POST", base, bad), 422); p.Field != "portions" {
+			t.Fatalf("bp %d: problem %+v", bp, p)
+		}
+	}
 	solo := map[string]any{"name": "Electric", "portions": []map[string]any{{"personId": int64(jordan), "bp": 10000}}}
 	if p := wantProblem(t, e.As(jordan).Do("POST", base, solo), 422); p.Field != "portions" {
 		t.Fatalf("problem %+v", p)

@@ -31,21 +31,6 @@ func fromPortions(in []gen.BillTypePortion) []money.Portion {
 	return out
 }
 
-// inGroup reports ErrNotFound unless the bill type belongs to the group in
-// the path. The list also checks that the caller is a member.
-func (s *Server) inGroup(ctx context.Context, me money.PersonID, groupID, billTypeID int64) error {
-	list, err := s.Splits.ListBillTypes(ctx, me, groupID)
-	if err != nil {
-		return err
-	}
-	for _, bt := range list {
-		if bt.ID == billTypeID {
-			return nil
-		}
-	}
-	return splits.ErrNotFound
-}
-
 // ListBillTypes lists a group's bill types.
 func (s *Server) ListBillTypes(ctx context.Context, req gen.ListBillTypesRequestObject) (gen.ListBillTypesResponseObject, error) {
 	me, err := actor(ctx)
@@ -82,10 +67,7 @@ func (s *Server) UpdateBillType(ctx context.Context, req gen.UpdateBillTypeReque
 	if err != nil {
 		return nil, err
 	}
-	if err := s.inGroup(ctx, me, req.GroupId, req.BillTypeId); err != nil {
-		return nil, err
-	}
-	bt, err := s.Splits.UpdateBillType(ctx, me, req.BillTypeId, req.Body.Name, fromPortions(req.Body.Portions))
+	bt, err := s.Splits.UpdateBillType(ctx, me, req.GroupId, req.BillTypeId, req.Body.Name, fromPortions(req.Body.Portions))
 	if err != nil {
 		return nil, err
 	}
@@ -98,10 +80,7 @@ func (s *Server) ArchiveBillType(ctx context.Context, req gen.ArchiveBillTypeReq
 	if err != nil {
 		return nil, err
 	}
-	if err := s.inGroup(ctx, me, req.GroupId, req.BillTypeId); err != nil {
-		return nil, err
-	}
-	if err := s.Splits.ArchiveBillType(ctx, me, req.BillTypeId); err != nil {
+	if err := s.Splits.ArchiveBillType(ctx, me, req.GroupId, req.BillTypeId); err != nil {
 		return nil, err
 	}
 	return gen.ArchiveBillType204Response{}, nil

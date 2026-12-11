@@ -30,7 +30,7 @@ func TestBillTypePortionsMustTotal10000(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.svc.UpdateBillType(f.ctx, jordan, bt.ID, "Electric", []money.Portion{{Person: jordan, BP: 9000}, {Person: casey, BP: 0}})
+	_, err = f.svc.UpdateBillType(f.ctx, jordan, g.ID, bt.ID, "Electric", []money.Portion{{Person: jordan, BP: 9000}, {Person: casey, BP: 0}})
 	wantValidation(t, err, "portions")
 }
 
@@ -83,7 +83,7 @@ func TestUpdateDoesNotChangeExistingBills(t *testing.T) {
 		t.Fatal(err)
 	}
 	bill := f.bill(g.ID, bt.ID, jordan, "2026-11-01", map[money.PersonID]int{jordan: 5000, casey: 5000})
-	got, err := f.svc.UpdateBillType(f.ctx, casey, bt.ID, "Power", []money.Portion{{Person: jordan, BP: 2000}, {Person: casey, BP: 8000}})
+	got, err := f.svc.UpdateBillType(f.ctx, casey, g.ID, bt.ID, "Power", []money.Portion{{Person: jordan, BP: 2000}, {Person: casey, BP: 8000}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,10 +119,10 @@ func TestArchivedHiddenFromActiveOrder(t *testing.T) {
 	f.exec(`update bills set deleted_at = now() where id = $1`, deleted)
 	f.bill(g.ID, power.ID, jordan, "2026-11-01", map[money.PersonID]int{jordan: 5000, casey: 5000})
 
-	if err := f.svc.ArchiveBillType(f.ctx, casey, old.ID); err != nil {
+	if err := f.svc.ArchiveBillType(f.ctx, casey, g.ID, old.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.svc.ArchiveBillType(f.ctx, casey, old.ID); err != nil {
+	if err := f.svc.ArchiveBillType(f.ctx, casey, g.ID, old.ID); err != nil {
 		t.Fatalf("archiving twice: %v", err)
 	}
 	list, err := f.svc.ListBillTypes(f.ctx, jordan, g.ID)
@@ -140,7 +140,7 @@ func TestArchivedHiddenFromActiveOrder(t *testing.T) {
 	if !list[3].Archived || list[3].UseCount != 3 || list[0].Archived || list[2].UseCount != 0 {
 		t.Fatalf("list = %+v", list)
 	}
-	_, err = f.svc.UpdateBillType(f.ctx, jordan, old.ID, "Cable TV", halves(jordan, casey))
+	_, err = f.svc.UpdateBillType(f.ctx, jordan, g.ID, old.ID, "Cable TV", halves(jordan, casey))
 	wantConflict(t, err, "archived")
 }
 
@@ -159,14 +159,14 @@ func TestDuplicateNameIs409(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.svc.UpdateBillType(f.ctx, jordan, b.ID, "Electric", halves(jordan, casey))
+	_, err = f.svc.UpdateBillType(f.ctx, jordan, g.ID, b.ID, "Electric", halves(jordan, casey))
 	wantConflict(t, err, "already exists")
 	// Renaming to its own name is fine.
-	if _, err = f.svc.UpdateBillType(f.ctx, jordan, b.ID, "Water", halves(jordan, casey)); err != nil {
+	if _, err = f.svc.UpdateBillType(f.ctx, jordan, g.ID, b.ID, "Water", halves(jordan, casey)); err != nil {
 		t.Fatal(err)
 	}
 	// An archived type still holds its name.
-	if err := f.svc.ArchiveBillType(f.ctx, jordan, a.ID); err != nil {
+	if err := f.svc.ArchiveBillType(f.ctx, jordan, g.ID, a.ID); err != nil {
 		t.Fatal(err)
 	}
 	_, err = f.svc.CreateBillType(f.ctx, jordan, g.ID, "Electric", halves(jordan, casey))
@@ -191,13 +191,142 @@ func TestBillTypesNeedMembership(t *testing.T) {
 	if _, err := f.svc.CreateBillType(f.ctx, riley, g.ID, "X", halves(jordan, casey)); !errors.Is(err, splits.ErrNotFound) {
 		t.Fatalf("create: %v", err)
 	}
-	if _, err := f.svc.UpdateBillType(f.ctx, riley, bt.ID, "X", halves(jordan, casey)); !errors.Is(err, splits.ErrNotFound) {
+	if _, err := f.svc.UpdateBillType(f.ctx, riley, g.ID, bt.ID, "X", halves(jordan, casey)); !errors.Is(err, splits.ErrNotFound) {
 		t.Fatalf("update: %v", err)
 	}
-	if err := f.svc.ArchiveBillType(f.ctx, riley, bt.ID); !errors.Is(err, splits.ErrNotFound) {
+	if err := f.svc.ArchiveBillType(f.ctx, riley, g.ID, bt.ID); !errors.Is(err, splits.ErrNotFound) {
 		t.Fatalf("archive: %v", err)
 	}
-	if err := f.svc.ArchiveBillType(f.ctx, jordan, bt.ID+99); !errors.Is(err, splits.ErrNotFound) {
+	if err := f.svc.ArchiveBillType(f.ctx, jordan, g.ID, bt.ID+99); !errors.Is(err, splits.ErrNotFound) {
 		t.Fatalf("archive missing: %v", err)
 	}
+}
+
+func TestBillTypeOfAnotherGroupIsNotFound(t *testing.T) {
+	f := newFixture(t)
+	jordan, casey, riley := f.person("Jordan"), f.person("Casey"), f.person("Riley")
+	house := f.house(jordan, casey)
+	cabin, err := f.svc.CreateGroup(f.ctx, riley, "Cabin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bt, err := f.svc.CreateBillType(f.ctx, jordan, house.ID, "Electric", halves(jordan, casey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	solo := []money.Portion{{Person: riley, BP: 10000}}
+	// Riley is in Cabin only. Own group ID with a foreign type, and the foreign group ID.
+	for _, gid := range []int64{cabin.ID, house.ID} {
+		if _, err := f.svc.UpdateBillType(f.ctx, riley, gid, bt.ID, "Mine", solo); !errors.Is(err, splits.ErrNotFound) {
+			t.Fatalf("update in group %d: %v", gid, err)
+		}
+		if err := f.svc.ArchiveBillType(f.ctx, riley, gid, bt.ID); !errors.Is(err, splits.ErrNotFound) {
+			t.Fatalf("archive in group %d: %v", gid, err)
+		}
+	}
+	// A member of the type's group naming the wrong group is refused too.
+	if _, err := f.svc.UpdateBillType(f.ctx, jordan, house.ID+100, bt.ID, "X", halves(jordan, casey)); !errors.Is(err, splits.ErrNotFound) {
+		t.Fatalf("wrong group: %v", err)
+	}
+	list, err := f.svc.ListBillTypes(f.ctx, jordan, house.ID)
+	if err != nil || len(list) != 1 || list[0].Name != "Electric" || list[0].Archived {
+		t.Fatalf("type changed: %+v, %v", list, err)
+	}
+}
+
+func TestBillTypeOrderTieBreaksByName(t *testing.T) {
+	f := newFixture(t)
+	jordan, casey := f.person("Jordan"), f.person("Casey")
+	g := f.house(jordan, casey)
+	for _, name := range []string{"Zeta", "Alpha", "Mid"} {
+		if _, err := f.svc.CreateBillType(f.ctx, jordan, g.ID, name, halves(jordan, casey)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := f.svc.ListBillTypes(f.ctx, jordan, g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, bt := range list {
+		got = append(got, bt.Name)
+	}
+	if want := []string{"Alpha", "Mid", "Zeta"}; !slices.Equal(got, want) {
+		t.Fatalf("order = %v, want %v", got, want)
+	}
+}
+
+func TestBillTypePortionsMustBeWellFormed(t *testing.T) {
+	f := newFixture(t)
+	jordan, casey := f.person("Jordan"), f.person("Casey")
+	g := f.house(jordan, casey)
+	for name, p := range map[string][]money.Portion{
+		"duplicate person": {{Person: jordan, BP: 5000}, {Person: jordan, BP: 5000}},
+		"negative bp":      {{Person: jordan, BP: -5}, {Person: casey, BP: 10005}},
+		"bp above 10000":   {{Person: jordan, BP: 20000}, {Person: casey, BP: -10000}},
+	} {
+		_, err := f.svc.CreateBillType(f.ctx, jordan, g.ID, "Electric", p)
+		if err == nil {
+			t.Fatalf("%s: no error", name)
+		}
+		wantValidation(t, err, "portions")
+	}
+}
+
+func TestBillTypeCannotNameRemovedMember(t *testing.T) {
+	f := newFixture(t)
+	jordan, casey := f.person("Jordan"), f.person("Casey")
+	g := f.house(jordan, casey)
+	if _, err := f.svc.RemoveMember(f.ctx, jordan, g.ID, casey); err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.svc.CreateBillType(f.ctx, jordan, g.ID, "Electric", halves(jordan, casey))
+	wantValidation(t, err, "portions")
+	if _, err := f.svc.CreateBillType(f.ctx, jordan, g.ID, "Electric", []money.Portion{{Person: jordan, BP: 10000}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRejectedUpdateChangesNothing(t *testing.T) {
+	f := newFixture(t)
+	jordan, casey := f.person("Jordan"), f.person("Casey")
+	g := f.house(jordan, casey)
+	bt, err := f.svc.CreateBillType(f.ctx, jordan, g.ID, "Electric", halves(jordan, casey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.CreateBillType(f.ctx, jordan, g.ID, "Water", halves(jordan, casey)); err != nil {
+		t.Fatal(err)
+	}
+	lopsided := []money.Portion{{Person: jordan, BP: 9000}, {Person: casey, BP: 1000}}
+	_, err = f.svc.UpdateBillType(f.ctx, jordan, g.ID, bt.ID, "Water", lopsided)
+	wantConflict(t, err, "already exists")
+	_, err = f.svc.UpdateBillType(f.ctx, jordan, g.ID, bt.ID, "Power", []money.Portion{{Person: jordan, BP: 9000}, {Person: casey, BP: 999}})
+	wantValidation(t, err, "portions")
+	_, err = f.svc.UpdateBillType(f.ctx, jordan, g.ID, bt.ID, "", lopsided)
+	wantValidation(t, err, "name")
+	list, err := f.svc.ListBillTypes(f.ctx, jordan, g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range list {
+		if x.ID == bt.ID && (x.Name != "Electric" || !slices.Equal(x.Portions, halves(jordan, casey))) {
+			t.Fatalf("changed: %+v", x)
+		}
+	}
+}
+
+func TestArchivedUpdateIs409BeforeValidation(t *testing.T) {
+	f := newFixture(t)
+	jordan, casey := f.person("Jordan"), f.person("Casey")
+	g := f.house(jordan, casey)
+	bt, err := f.svc.CreateBillType(f.ctx, jordan, g.ID, "Electric", halves(jordan, casey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.ArchiveBillType(f.ctx, jordan, g.ID, bt.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.svc.UpdateBillType(f.ctx, jordan, g.ID, bt.ID, "", nil)
+	wantConflict(t, err, "archived")
 }

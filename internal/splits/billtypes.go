@@ -68,20 +68,20 @@ func (s *Service) CreateBillType(ctx context.Context, actor money.PersonID, grou
 	return bt, err
 }
 
-// UpdateBillType replaces the name and default percentages of a bill type.
+// UpdateBillType replaces the name and default percentages of a bill type
+// of the group. A type missing or in another group is ErrNotFound.
 // It never changes the portions of existing bills. The rules of
 // CreateBillType apply. An archived type is a ConflictError. A type in a
 // group the actor is not a member of is ErrNotFound.
-func (s *Service) UpdateBillType(ctx context.Context, actor money.PersonID, id int64, name string, p []money.Portion) (BillType, error) {
-	groupID, err := s.billTypeGroup(ctx, id)
-	if err != nil {
-		return BillType{}, err
-	}
+func (s *Service) UpdateBillType(ctx context.Context, actor money.PersonID, groupID, id int64, name string, p []money.Portion) (BillType, error) {
 	var bt BillType
-	err = s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
-		cur, err := loadBillType(ctx, tx, id)
+	err := s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
+		cur, err := loadBillTypeIn(ctx, tx, groupID, id)
 		if err != nil {
 			return err
+		}
+		if cur.Archived {
+			return &ConflictError{Reason: "This bill type is archived."}
 		}
 		name, err := billTypeName(name)
 		if err != nil {
@@ -89,9 +89,6 @@ func (s *Service) UpdateBillType(ctx context.Context, actor money.PersonID, id i
 		}
 		if err := checkPortions(ctx, tx, groupID, p); err != nil {
 			return err
-		}
-		if cur.Archived {
-			return &ConflictError{Reason: "This bill type is archived."}
 		}
 		if err := checkNameFree(ctx, tx, groupID, name, id); err != nil {
 			return err
@@ -113,31 +110,16 @@ func (s *Service) UpdateBillType(ctx context.Context, actor money.PersonID, id i
 
 // ArchiveBillType archives a bill type. Archiving an archived type changes
 // nothing. A type in a group the actor is not a member of is ErrNotFound.
-func (s *Service) ArchiveBillType(ctx context.Context, actor money.PersonID, id int64) error {
-	groupID, err := s.billTypeGroup(ctx, id)
-	if err != nil {
-		return err
-	}
+func (s *Service) ArchiveBillType(ctx context.Context, actor money.PersonID, groupID, id int64) error {
 	return s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
+		if _, err := loadBillTypeIn(ctx, tx, groupID, id); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `update bill_types set archived_at = now() where id = $1 and archived_at is null`, id); err != nil {
 			return fmt.Errorf("archive bill type: %w", err)
 		}
 		return nil
 	})
-}
-
-// billTypeGroup returns the group of a bill type. The group of a type never
-// changes, so the answer stays right inside the transaction that follows.
-func (s *Service) billTypeGroup(ctx context.Context, id int64) (int64, error) {
-	var group int64
-	err := s.db.QueryRow(ctx, `select group_id from bill_types where id = $1`, id).Scan(&group)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, ErrNotFound
-	}
-	if err != nil {
-		return 0, fmt.Errorf("find bill type %d: %w", id, err)
-	}
-	return group, nil
 }
 
 // billTypeName trims spaces around name and checks its length.
@@ -209,6 +191,19 @@ func scanBillType(row pgx.CollectableRow) (BillType, error) {
 	var bt BillType
 	err := row.Scan(&bt.ID, &bt.GroupID, &bt.Name, &bt.Archived, &bt.UseCount)
 	return bt, err
+}
+
+// loadBillTypeIn loads a bill type that must belong to the group, else
+// ErrNotFound.
+func loadBillTypeIn(ctx context.Context, q querier, groupID, id int64) (BillType, error) {
+	bt, err := loadBillType(ctx, q, id)
+	if err != nil {
+		return BillType{}, err
+	}
+	if bt.GroupID != groupID {
+		return BillType{}, ErrNotFound
+	}
+	return bt, nil
 }
 
 func loadBillType(ctx context.Context, q querier, id int64) (BillType, error) {
