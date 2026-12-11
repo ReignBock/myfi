@@ -37,7 +37,7 @@ create table admin_log (
     admin_sub        text not null,
     admin_name       text not null,
     action           text not null,
-    target_person_id bigint references people (id) on delete restrict,
+    target_person_id bigint references people (id) on delete set null,
     detail           jsonb
 );
 
@@ -77,7 +77,7 @@ create table recurring_bills (
     bill_type_id   bigint not null,
     payee          text not null,
     payer_id       bigint not null references people (id) on delete restrict,
-    expected_cents bigint not null check (expected_cents > 0),
+    expected_cents bigint not null check (expected_cents between 1 and 99999999999),
     day_of_month   int not null check (day_of_month between 1 and 31),
     start_month    date not null check (extract(day from start_month) = 1),
     stopped_at     timestamptz,
@@ -94,18 +94,20 @@ create table bills (
     payer_id          bigint not null references people (id) on delete restrict,
     bill_date         date not null,
     month             date not null check (extract(day from month) = 1),
-    expected_cents    bigint check (expected_cents is null or expected_cents > 0),
-    actual_cents      bigint check (actual_cents is null or actual_cents > 0),
+    expected_cents    bigint check (expected_cents is null or expected_cents between 1 and 99999999999),
+    actual_cents      bigint check (actual_cents is null or actual_cents between 1 and 99999999999),
     comment           text not null default '',
     recurring_bill_id bigint,
     period            date check (period is null or extract(day from period) = 1),
     created_at        timestamptz not null default now(),
+    revision          bigint not null default 0,
     updated_at        timestamptz not null default now(),
     deleted_at        timestamptz,
     unique (recurring_bill_id, period),
     foreign key (group_id, bill_type_id) references bill_types (group_id, id) on delete restrict,
     foreign key (group_id, recurring_bill_id) references recurring_bills (group_id, id) on delete restrict,
     check ((recurring_bill_id is null) = (period is null)),
+    check (month >= date_trunc('month', bill_date)::date),
     check (expected_cents is not null or actual_cents is not null)
 );
 create index bills_group_month_idx on bills (group_id, month) where deleted_at is null;

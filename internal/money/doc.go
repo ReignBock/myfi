@@ -19,8 +19,10 @@
 //
 // FewestTransfers settles the nets with the fewest payments. It looks only at
 // people with a non-zero Net, ordered by person ID, and accepts at most 8 of
-// them. It lists every way to split those people into groups. It keeps the
-// first way that has the most groups where each group's nets add up to zero.
+// them. It lists every way to split those people into groups. People are
+// taken in person-ID order. The groupings are listed in a fixed order: each
+// person joins an earlier group, lowest group first, before starting a new
+// one. The first grouping in that order with the most zero-sum groups wins.
 // Inside a group, the largest debtor pays the largest creditor until the
 // group is at zero. When two people tie, the lower person ID goes first. A
 // group of k people needs k-1 payments, so n people in g groups need n-g

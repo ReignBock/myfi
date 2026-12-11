@@ -125,6 +125,14 @@ func TestFewestTransfersRejectsTooMany(t *testing.T) {
 	if _, err := FewestTransfers(c); !errors.Is(err, ErrTooManyPeople) {
 		t.Fatalf("err = %v, want ErrTooManyPeople", err)
 	}
+	// Nine non-zero people, balanced, is also over the limit.
+	var nine []Balance
+	for i, n := range []Cents{2, 2, 2, 2, 2, -3, -3, -2, -2} {
+		nine = append(nine, Balance{Person: PersonID(i + 1), Net: n})
+	}
+	if _, err := FewestTransfers(nine); !errors.Is(err, ErrTooManyPeople) {
+		t.Fatalf("9 people: err = %v, want ErrTooManyPeople", err)
+	}
 	// Balanced with exactly 8 is fine.
 	if got, err := FewestTransfers(c[:8]); err != nil || len(got) != 4 {
 		t.Fatalf("8 people: %v, %v", got, err)
