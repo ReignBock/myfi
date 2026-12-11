@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ReignBock/myfi/internal/admin"
 	"github.com/ReignBock/myfi/internal/api"
 	"github.com/ReignBock/myfi/internal/auth"
 	"github.com/ReignBock/myfi/internal/money"
@@ -45,7 +46,10 @@ func New(t *testing.T) *Env {
 	t.Helper()
 	pool := testdb.New(t)
 	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
-	srv := &api.Server{Splits: splits.NewService(pool, time.UTC, func() time.Time { return now }).WithAccessGroups(UserGroups, AdminGroups)}
+	srv := &api.Server{
+		Splits: splits.NewService(pool, time.UTC, func() time.Time { return now }).WithAccessGroups(UserGroups, AdminGroups),
+		Admin:  admin.New(pool, auth.NewSessions(pool)),
+	}
 	h := api.NewHandler(srv, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if raw := r.Header.Get(principalHeader); raw != "" {

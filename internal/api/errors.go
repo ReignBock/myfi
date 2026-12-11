@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/ReignBock/myfi/internal/admin"
 	"github.com/ReignBock/myfi/internal/api/gen"
 	"github.com/ReignBock/myfi/internal/splits"
 )
@@ -29,28 +30,40 @@ func problemStatus(w http.ResponseWriter, status int, detail string) {
 	problem(w, status, http.StatusText(status), detail)
 }
 
-// serviceError answers an error an operation returned. The splits service's
-// errors become 404, 422 (with the field), and 409 (with the reason). Any
-// other error is logged and answers 500 with no detail.
+// validationProblem writes a 422 that names the field.
+func validationProblem(w http.ResponseWriter, field, message string) {
+	writeProblem(w, gen.Problem{
+		Type:   "about:blank",
+		Title:  http.StatusText(http.StatusUnprocessableEntity),
+		Status: http.StatusUnprocessableEntity,
+		Field:  &field,
+	}, message)
+}
+
+// serviceError answers an error an operation returned. The splits and admin
+// services' errors become 404, 422 (with the field), and 409 (with the
+// reason). Any other error is logged and answers 500 with no detail.
 func serviceError(log *slog.Logger) func(http.ResponseWriter, *http.Request, error) {
 	return func(w http.ResponseWriter, r *http.Request, err error) {
 		var (
-			ve *splits.ValidationError
-			ce *splits.ConflictError
+			ve  *splits.ValidationError
+			ce  *splits.ConflictError
+			ave *admin.ValidationError
+			ace *admin.ConflictError
 		)
 		switch {
 		case errors.Is(err, splits.ErrNotFound):
 			problemStatus(w, http.StatusNotFound, "Not found, or not shared with you.")
+		case errors.Is(err, admin.ErrNotFound):
+			problemStatus(w, http.StatusNotFound, "No person has that ID.")
 		case errors.As(err, &ve):
-			field := ve.Field
-			writeProblem(w, gen.Problem{
-				Type:   "about:blank",
-				Title:  http.StatusText(http.StatusUnprocessableEntity),
-				Status: http.StatusUnprocessableEntity,
-				Field:  &field,
-			}, ve.Message)
+			validationProblem(w, ve.Field, ve.Message)
+		case errors.As(err, &ave):
+			validationProblem(w, ave.Field, ave.Message)
 		case errors.As(err, &ce):
 			problemStatus(w, http.StatusConflict, ce.Reason)
+		case errors.As(err, &ace):
+			problemStatus(w, http.StatusConflict, ace.Reason)
 		default:
 			log.LogAttrs(r.Context(), slog.LevelError, "api error",
 				slog.String("path", r.URL.Path), slog.Any("error", err))

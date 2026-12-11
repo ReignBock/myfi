@@ -470,6 +470,135 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List people for administrators
+         * @description Returns every person, by name, with their sign-in ID, last sign-in, identity provider groups, and whether their access was removed. It shows no amounts, bills, or split groups.
+         */
+        get: operations["adminListPeople"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/people/{id}/relink": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The person. */
+                id: components["parameters"]["AdminPersonId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Relink a person to a new sign-in ID
+         * @description Gives the person a new sign-in ID (the provider's `sub`), for a provider switch. The person keeps their data and must sign in again under the new login. When another person already has the new ID and has no data, that person is deleted first. When that person has data, the request answers 409. The same ID as now changes nothing. An ID that is empty or longer than 255 characters answers 422 with the field `sub`. The change is recorded in the admin log.
+         */
+        post: operations["adminRelinkPerson"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/people/{id}/remove-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The person. */
+                id: components["parameters"]["AdminPersonId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove a person's access
+         * @description Ends the person's sessions and refuses their sign-in and bearer tokens. Their bills, history, and split group memberships stay. A person whose access is already removed is left as is. The change is recorded in the admin log.
+         */
+        post: operations["adminRemoveAccess"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/people/{id}/restore-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The person. */
+                id: components["parameters"]["AdminPersonId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore a person's access
+         * @description Lets the person sign in again. Sign-in still requires a user group. A person whose access was not removed is left as is. The change is recorded in the admin log.
+         */
+        post: operations["adminRestoreAccess"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show instance health
+         * @description Returns the running version, whether the database answers, and the schema version. When the database does not answer, `databaseOk` is false and `schemaVersion` is 0.
+         */
+        get: operations["adminGetHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the admin log
+         * @description Returns the recorded administrator actions, newest first. A page holds at most `limit` entries. To read the next page, send the `nextBefore` of the last page as `before`. `nextBefore` is null when the page holds fewer than `limit` entries. A `limit` outside 1 to 100 (default 50), or a negative `before`, answers 422 with the field `limit` or `before`.
+         */
+        get: operations["adminListLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -881,6 +1010,90 @@ export interface components {
              */
             nextBefore: number | null;
         };
+        /** @description A person as administrators see them. No finances. */
+        AdminPerson: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            id: number;
+            /** @example Jordan */
+            name: string;
+            /**
+             * @description The sign-in ID, the identity provider's `sub`.
+             * @example 3f2a9c4e-0b1d-4e8a-9a51-7c2d6e8f1a20
+             */
+            sub: string;
+            /**
+             * Format: date-time
+             * @description The last sign-in, or null when the person never signed in.
+             */
+            lastSignInAt: string | null;
+            /**
+             * @description The identity provider groups from the last sign-in.
+             * @example [
+             *       "family"
+             *     ]
+             */
+            groups: string[];
+            /** @description True when an administrator removed the person's access. */
+            accessRemoved: boolean;
+        };
+        RelinkInput: {
+            /**
+             * @description The new sign-in ID. Spaces at either end are removed. 1 to 255 characters.
+             * @example 8d41b7e2-5c3f-4a90-b6d8-2e1f0c9a7b54
+             */
+            sub: string;
+        };
+        AdminHealth: {
+            /**
+             * @description The running myFi version.
+             * @example 1.0.0
+             */
+            version: string;
+            /** @description True when the database answered. */
+            databaseOk: boolean;
+            /**
+             * Format: int64
+             * @description The database schema version, or 0 when the database did not answer.
+             * @example 1
+             */
+            schemaVersion: number;
+        };
+        /** @description One recorded administrator action. */
+        AdminLogEntry: {
+            /**
+             * Format: int64
+             * @example 7
+             */
+            id: number;
+            /** Format: date-time */
+            at: string;
+            /** @description The administrator's sign-in ID. */
+            adminSub: string;
+            /** @example Admin Avery */
+            adminName: string;
+            /** @enum {string} */
+            action: "person.relinked" | "person.access_removed" | "person.access_restored";
+            /**
+             * Format: int64
+             * @description The person acted on. Null once that person is deleted.
+             */
+            targetPersonId: number | null;
+            /** @description More about the action, or null. A relink has `oldSub` and `newSub`, and `removedPersonId` when it deleted an empty person that held the new sign-in ID. */
+            detail: {
+                [key: string]: unknown;
+            } | null;
+        };
+        AdminLogPage: {
+            entries: components["schemas"]["AdminLogEntry"][];
+            /**
+             * Format: int64
+             * @description The `before` value for the next page. Null when this page holds fewer entries than `limit`.
+             */
+            nextBefore: number | null;
+        };
         RecurringBill: {
             /**
              * Format: int64
@@ -981,6 +1194,8 @@ export interface components {
         Month: string;
         /** @description The recurring bill. */
         RecurringBillId: number;
+        /** @description The person. */
+        AdminPersonId: number;
     };
     requestBodies: never;
     headers: never;
@@ -1717,6 +1932,166 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    adminListPeople: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every person, by name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPerson"][];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    adminRelinkPerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The person. */
+                id: components["parameters"]["AdminPersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RelinkInput"];
+            };
+        };
+        responses: {
+            /** @description The person is relinked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    adminRemoveAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The person. */
+                id: components["parameters"]["AdminPersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The person's access is removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    adminRestoreAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The person. */
+                id: components["parameters"]["AdminPersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The person's access is restored. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    adminGetHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The instance health. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminHealth"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    adminListLog: {
+        parameters: {
+            query?: {
+                /** @description The `id` of the last entry already read. Only older entries are returned. 0 or no value starts at the newest. */
+                before?: number;
+                /** @description Most entries to return, from 1 to 100. The default is 50. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the admin log. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminLogPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };

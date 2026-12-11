@@ -14,6 +14,7 @@ import (
 	"time"
 	_ "time/tzdata"
 
+	"github.com/ReignBock/myfi/internal/admin"
 	"github.com/ReignBock/myfi/internal/api"
 	"github.com/ReignBock/myfi/internal/auth"
 	"github.com/ReignBock/myfi/internal/config"
@@ -82,7 +83,7 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) in
 	// Expected bills are made now, every hour, and after any recurring bill
 	// change (decision D5). The job stops with the server context.
 	go svc.RunGenerator(ctx, time.Hour)
-	apiHandler := signIn.Middleware(api.NewHandler(&api.Server{Splits: svc}, logger))
+	apiHandler := signIn.Middleware(api.NewHandler(&api.Server{Splits: svc, Admin: admin.New(pool, auth.NewSessions(pool))}, logger))
 
 	srv := &http.Server{
 		Addr: cfg.ListenAddr,

@@ -10,6 +10,7 @@ import (
 
 	"github.com/getkin/kin-openapi/openapi3"
 
+	"github.com/ReignBock/myfi/internal/admin"
 	"github.com/ReignBock/myfi/internal/api/gen"
 	"github.com/ReignBock/myfi/internal/auth"
 	"github.com/ReignBock/myfi/internal/splits"
@@ -22,6 +23,7 @@ const basePath = "/api/v1"
 // clock.
 type Server struct {
 	Splits *splits.Service
+	Admin  *admin.Service
 }
 
 var _ gen.StrictServerInterface = (*Server)(nil)
