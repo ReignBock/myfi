@@ -69,6 +69,17 @@ func TestRecurringBillsFlow(t *testing.T) {
 			t.Fatalf("%s: problem %+v", field, p)
 		}
 	}
+	// The clock reads 2026-11-15: the start month may be 2024-11 to 2027-11.
+	for _, m := range []string{"2024-10", "2027-12"} {
+		bad := map[string]any{}
+		for k, x := range body {
+			bad[k] = x
+		}
+		bad["startMonth"] = m
+		if p := wantProblem(t, e.As(jordan).Do("POST", base, bad), 422); p.Field != "startMonth" || p.Detail != "The start month must be from 2024-11 to 2027-11." {
+			t.Fatalf("%s: problem %+v", m, p)
+		}
+	}
 	// A non-member gets 404 before the body is checked.
 	bad := map[string]any{}
 	for k, x := range body {

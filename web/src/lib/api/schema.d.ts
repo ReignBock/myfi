@@ -710,7 +710,7 @@ export interface components {
              */
             dayOfMonth: number;
             /**
-             * @description The first month with an expected bill, as YYYY-MM.
+             * @description The first month with an expected bill, as YYYY-MM. It must be from 24 months before to 12 months after the current month in the install time zone. A change that keeps the start month is exempt.
              * @example 2026-09
              */
             startMonth: string;

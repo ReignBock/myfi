@@ -56,14 +56,15 @@ func (s *Service) ListRecurring(ctx context.Context, actor money.PersonID, group
 
 // CreateRecurring creates a recurring bill in the group, then makes its
 // expected bills through the current month. The type must be an active type
-// of the group and the payer a member.
+// of the group and the payer a member. The start month must be from 24
+// months before to 12 months after the current month.
 func (s *Service) CreateRecurring(ctx context.Context, actor money.PersonID, groupID int64, in RecurringInput) (RecurringBill, error) {
 	var rb RecurringBill
 	err := s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
 		if _, err := billTypeFor(ctx, tx, groupID, in.BillTypeID); err != nil {
 			return err
 		}
-		payee, err := checkRecurringInput(ctx, tx, groupID, in)
+		payee, err := checkRecurringInput(ctx, tx, groupID, in, s.thisMonth(), months.Month{})
 		if err != nil {
 			return err
 		}
@@ -90,7 +91,8 @@ func (s *Service) CreateRecurring(ctx context.Context, actor money.PersonID, gro
 // their amounts and dates: a change applies to months not made yet. A
 // recurring bill missing or in another group is ErrNotFound. A stopped one
 // is a ConflictError. A new type must be active; an unchanged type may be
-// archived.
+// archived. A new start month must be in the window of CreateRecurring;
+// an unchanged one may be older.
 func (s *Service) UpdateRecurring(ctx context.Context, actor money.PersonID, groupID, id int64, in RecurringInput) (RecurringBill, error) {
 	var rb RecurringBill
 	err := s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
@@ -106,7 +108,7 @@ func (s *Service) UpdateRecurring(ctx context.Context, actor money.PersonID, gro
 				return err
 			}
 		}
-		payee, err := checkRecurringInput(ctx, tx, groupID, in)
+		payee, err := checkRecurringInput(ctx, tx, groupID, in, s.thisMonth(), cur.StartMonth)
 		if err != nil {
 			return err
 		}
@@ -259,7 +261,10 @@ func (s *Service) generateFor(ctx context.Context, groupID int64) (int, error) {
 // longer fit the members, it makes none and logs each month it skipped.
 func (s *Service) generateRecurring(ctx context.Context, tx pgx.Tx, r RecurringBill, current months.Month,
 	settled map[months.Month]bool) (int, error) {
-	// Deleted bills count, so a deleted expected bill is never made again.
+	// The unique key (recurring_bill_id, period) covers deleted rows, so with
+	// "on conflict do nothing" below it guarantees a deleted expected bill is
+	// never made again. This lookup only avoids wasted inserts, each of which
+	// would use up a bill ID.
 	rows, err := tx.Query(ctx, `select period from bills where recurring_bill_id = $1`, r.ID)
 	if err != nil {
 		return 0, fmt.Errorf("load periods: %w", err)
@@ -336,9 +341,19 @@ func (s *Service) generateRecurring(ctx context.Context, tx pgx.Tx, r RecurringB
 	return created, nil
 }
 
+// Start month window, in months from the current month.
+const (
+	startMonthsBack  = 24
+	startMonthsAhead = 12
+)
+
 // checkRecurringInput checks the payee, payer, amount, day, and start month,
-// and returns the cleaned payee. The caller checks the bill type.
-func checkRecurringInput(ctx context.Context, tx pgx.Tx, groupID int64, in RecurringInput) (string, error) {
+// and returns the cleaned payee. The caller checks the bill type. The start
+// month must be from startMonthsBack months before current to
+// startMonthsAhead after it, unless it equals keptStart: an update that keeps
+// an old start month stays valid. keptStart is the zero month on create.
+func checkRecurringInput(ctx context.Context, tx pgx.Tx, groupID int64, in RecurringInput,
+	current, keptStart months.Month) (string, error) {
 	payee, err := payeeName(in.Payee)
 	if err != nil {
 		return "", err
@@ -358,6 +373,13 @@ func checkRecurringInput(ctx context.Context, tx pgx.Tx, groupID int64, in Recur
 	}
 	if in.StartMonth == (months.Month{}) {
 		return "", &ValidationError{Field: "startMonth", Message: "Enter the start month as YYYY-MM."}
+	}
+	if in.StartMonth != keptStart {
+		first, last := addMonths(current, -startMonthsBack), addMonths(current, startMonthsAhead)
+		if in.StartMonth.Before(first) || last.Before(in.StartMonth) {
+			return "", &ValidationError{Field: "startMonth",
+				Message: fmt.Sprintf("The start month must be from %s to %s.", first, last)}
+		}
 	}
 	return payee, nil
 }
@@ -393,4 +415,10 @@ func loadRecurringIn(ctx context.Context, q querier, groupID, id int64) (Recurri
 		return RecurringBill{}, fmt.Errorf("load recurring bill %d: %w", id, err)
 	}
 	return r, nil
+}
+
+// addMonths returns the month n months after m; n may be negative.
+func addMonths(m months.Month, n int) months.Month {
+	i := m.Year*12 + int(m.Month) - 1 + n
+	return months.Month{Year: i / 12, Month: time.Month(i%12 + 1)}
 }

@@ -434,6 +434,8 @@ func TestRecurringValidation(t *testing.T) {
 		{"dayOfMonth", func(in *splits.RecurringInput) { in.DayOfMonth = 0 }},
 		{"dayOfMonth", func(in *splits.RecurringInput) { in.DayOfMonth = 32 }},
 		{"startMonth", func(in *splits.RecurringInput) { in.StartMonth = months.Month{} }},
+		{"startMonth", func(in *splits.RecurringInput) { in.StartMonth = month(t, "2024-10") }},
+		{"startMonth", func(in *splits.RecurringInput) { in.StartMonth = month(t, "2027-12") }},
 	}
 	for _, c := range cases {
 		in := r.recurInput(t, "2026-11")
@@ -458,6 +460,19 @@ func TestRecurringValidation(t *testing.T) {
 		_, err := r.svc.UpdateRecurring(r.f.ctx, r.jordan, r.group.ID, rb.ID, in)
 		wantValidation(t, err, c.field)
 	}
+	// An old start month stays valid on an update that keeps it, but cannot
+	// be moved to another month outside the window.
+	r.f.exec(`update recurring_bills set start_month = '2024-06-01' where id = $1`, rb.ID)
+	in = r.recurInput(t, "2024-06")
+	in.Expected = money.MaxBillCents
+	if _, err := r.svc.UpdateRecurring(r.f.ctx, r.jordan, r.group.ID, rb.ID, in); err != nil {
+		t.Fatalf("update keeping an old start month: %v", err)
+	}
+	in.StartMonth = month(t, "2024-07")
+	_, err = r.svc.UpdateRecurring(r.f.ctx, r.jordan, r.group.ID, rb.ID, in)
+	wantValidation(t, err, "startMonth")
+	r.f.exec(`update recurring_bills set start_month = '2026-11-01' where id = $1`, rb.ID)
+
 	// An archived type stays when the update keeps it.
 	r.f.exec(`update recurring_bills set bill_type_id = $1 where id = $2`, archived.ID, rb.ID)
 	in = r.recurInput(t, "2026-11")
@@ -487,5 +502,51 @@ func TestListRecurring(t *testing.T) {
 	}
 	if len(list) != 2 || list[0].ID != rent.ID || list[0].Stopped || list[1].ID != water.ID || !list[1].Stopped {
 		t.Fatalf("list = %+v", list)
+	}
+}
+
+func TestStartMonthWindowEdges(t *testing.T) {
+	r := newRecurGroup(t, "2026-11-05")
+	// From 24 months back to 12 months ahead of November 2026.
+	oldest := r.createRecurring(t, r.recurInput(t, "2024-11"))
+	if n := len(r.bills(t, oldest.ID)); n != 25 {
+		t.Fatalf("%d bills from 2024-11, want 25", n)
+	}
+	latest := r.createRecurring(t, r.recurInput(t, "2027-11"))
+	if n := len(r.bills(t, latest.ID)); n != 0 {
+		t.Fatalf("%d bills from 2027-11, want 0", n)
+	}
+	_, err := r.svc.CreateRecurring(r.f.ctx, r.jordan, r.group.ID, r.recurInput(t, "2024-10"))
+	wantValidation(t, err, "startMonth")
+	var ve *splits.ValidationError
+	if errors.As(err, &ve) && ve.Message != "The start month must be from 2024-11 to 2027-11." {
+		t.Fatalf("message = %q", ve.Message)
+	}
+	_, err = r.svc.CreateRecurring(r.f.ctx, r.jordan, r.group.ID, r.recurInput(t, "2027-12"))
+	wantValidation(t, err, "startMonth")
+}
+
+func TestGenerateUsesInstallZone(t *testing.T) {
+	la, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := newBillGroup(t)
+	// 03:00 UTC on December 1 is still November 30 in Los Angeles.
+	now := time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC)
+	svc := splits.NewService(b.f.db, la, func() time.Time { return now }).
+		WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	r := recurGroup{billGroup: b}
+	id := r.insertRecurring("2026-11", 1)
+	n, err := svc.GenerateDue(b.f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := dates(r.bills(t, id)); n != 1 || !slices.Equal(got, []string{"2026-11-01"}) {
+		t.Fatalf("created %d, dates %v: want only November", n, got)
+	}
+	now = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC) // 01:00 on December 1 there
+	if n, err = svc.GenerateDue(b.f.ctx); err != nil || n != 1 {
+		t.Fatalf("after local midnight: created %d, %v", n, err)
 	}
 }
