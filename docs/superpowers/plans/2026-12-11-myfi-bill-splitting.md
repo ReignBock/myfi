@@ -488,7 +488,7 @@ Every method takes `(ctx, actor money.PersonID, ...)` and first checks the actor
   type Bill struct {
       ID, GroupID, BillTypeID int64; BillTypeName, Payee, Comment string; Payer money.PersonID
       Date time.Time; Month months.Month; Expected, Actual *money.Cents; RecurringBillID *int64
-      Portions []money.Portion; Overdue bool; UpdatedAt time.Time
+      Portions []money.Portion; Overdue bool; Revision int64; UpdatedAt time.Time
   }
   type BillInput struct { BillTypeID int64; Payee string; Payer money.PersonID; Date time.Time; Actual *money.Cents; Comment string; Portions []money.Portion }
   func (s *Service) CreateBill(ctx, actor, groupID int64, in BillInput) (Bill, error) // Actual required; Portions nil copies the type
@@ -497,6 +497,7 @@ Every method takes `(ctx, actor money.PersonID, ...)` and first checks the actor
   func (s *Service) record(ctx context.Context, tx pgx.Tx, e Event) error              // history row
   type Event struct { GroupID int64; Actor *money.PersonID; Kind string; BillID *int64; Month *months.Month; Before, After any }
   ```
+  Every write to a bill (update, soft delete, restore) increments `bills.revision` in the same statement; the month Version in Task 16 hashes `id:revision`, because `updated_at` is the transaction start time and cannot tell two updates in one transaction apart.
   Kinds: `bill.created`, `bill.updated`, `bill.deleted` (Task 17 adds `month.settled`, `month.reopened`). `Before` and `After` are the bill as JSON (`null` for create and delete respectively). Payee 1 to 80 chars; comment up to 500; payer must be a member; amounts 1 to `MaxBillCents`. A bill in a settled month cannot be edited or deleted (409 "month is settled"). Paths: `POST /groups/{groupId}/bills`, `PUT|DELETE /groups/{groupId}/bills/{billId}`. Amounts in the API are integer cents (`actualCents`, `expectedCents`).
 
 - [ ] **Step 1: Write the failing tests:** `TestCreateBillCopiesTypePortions`; `TestCreateBillOverridePortions`; `TestCreateBillInSettledMonthGoesToNextUnsettled` (insert `settled_months` row for Oct, date Oct 20 lands in Nov); `TestEditDateIntoSettledMonth` (Nov bill edited to Oct 3 stays out of Oct: Nov); `TestEditInSettledMonthIs409`; `TestChangeTypeWithoutPortionsCopiesNewType`; `TestEveryChangeRecorded` (create, update, delete give three history rows with actor and before/after); `TestAmountBounds` (0, -1, `MaxBillCents+1` are 422); `TestPayerMustBeMember`.
@@ -541,7 +542,7 @@ Every method takes `(ctx, actor money.PersonID, ...)` and first checks the actor
   func (s *Service) GetMonth(ctx, actor, groupID int64, m months.Month) (MonthView, error)
   func (s *Service) ListMonths(ctx, actor, groupID int64) ([]MonthSummary, error) // months with bills or settled, newest first
   ```
-  Bills ordered overdue first, then by date descending, then ID. Balances use only bills with an actual amount. For a settled month, `Transfers` are the recorded ones. `Version` is hex SHA-256 over the month, its settled state, and each bill's `id:updated_at` in ID order. `SettleBlocker` is one of: `""`, `"an earlier month is not settled"`, `"no bills"`, `"already settled"`. `CanReopen` is true only for the latest settled month. Paths: `GET /groups/{groupId}/months`, `GET /groups/{groupId}/months/{month}` (`month` is `YYYY-MM`, 422 otherwise).
+  Bills ordered overdue first, then by date descending, then ID. Balances use only bills with an actual amount. For a settled month, `Transfers` are the recorded ones. `Version` is hex SHA-256 over the month, its settled state, and each bill's `id:revision` in ID order. `SettleBlocker` is one of: `""`, `"an earlier month is not settled"`, `"no bills"`, `"already settled"`. `CanReopen` is true only for the latest settled month. Paths: `GET /groups/{groupId}/months`, `GET /groups/{groupId}/months/{month}` (`month` is `YYYY-MM`, 422 otherwise).
 
 - [ ] **Step 1: Write the failing tests:** `TestMonthViewSpecExample` (the three mockup bills, electric expected 18000 actual 21200: transfer Jordan to Casey 239400, electric shows both amounts); `TestExpectedWithoutActualExcludedFromBalances`; `TestVersionChangesOnEdit`; `TestSettleBlockedByEarlierMonth`; `TestListMonthsNewestFirst`; `TestBadMonthIs422`.
 - [ ] **Step 2 to 5:** fail, implement, pass, commit `feat(splits): month view with settlement figures`.

@@ -36,3 +36,10 @@ go.work.sum
 # Local development
 .direnv/
 .superpowers/
+
+# Web
+web/node_modules/
+web/build/
+web/.svelte-kit/
+web/test-results/
+web/playwright-report/
