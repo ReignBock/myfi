@@ -1,7 +1,9 @@
 package api_test
 
 import (
+	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/ReignBock/myfi/internal/api/apitest"
@@ -93,4 +95,32 @@ func TestHistoryPagingAndBounds(t *testing.T) {
 		t.Fatalf("read scope: %d %s", res.Status, res.Body)
 	}
 	wantProblem(t, e.AsAdmin().Do("GET", base, nil), 403)
+}
+
+func TestHistoryKeepsLargestAmountExact(t *testing.T) {
+	e := apitest.New(t)
+	jordan, casey := e.Person("Jordan"), e.Person("Casey")
+	g := createHouse(t, e, jordan, casey)
+	var bt billTypeBody
+	e.As(jordan).Do("POST", fmt.Sprintf("/api/v1/groups/%d/bill-types", g.ID), halfBody("Rent", int64(jordan), int64(casey))).Decode(&bt)
+	body := map[string]any{"billTypeId": bt.ID, "payee": "Landlord", "payerId": int64(jordan), "date": "2026-11-02",
+		"actualCents": int64(99999999999)}
+	if res := e.As(jordan).Do("POST", fmt.Sprintf("/api/v1/groups/%d/bills", g.ID), body); res.Status != 201 {
+		t.Fatalf("create: %d %s", res.Status, res.Body)
+	}
+	res := e.As(casey).Do("GET", fmt.Sprintf("/api/v1/groups/%d/history", g.ID), nil)
+	if res.Status != 200 || !strings.Contains(string(res.Body), `"actualCents":99999999999,`) {
+		t.Fatalf("history: %d %s", res.Status, res.Body)
+	}
+	var page struct {
+		Entries []struct {
+			After struct {
+				ActualCents json.Number `json:"actualCents"`
+			} `json:"after"`
+		} `json:"entries"`
+	}
+	res.Decode(&page)
+	if len(page.Entries) != 1 || page.Entries[0].After.ActualCents.String() != "99999999999" {
+		t.Fatalf("history: %s", res.Body)
+	}
 }

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -12,14 +13,18 @@ import (
 // defaultHistoryLimit is the page size when the request gives no limit.
 const defaultHistoryLimit = 50
 
-// toRecord reads a stored history record. SQL null and JSON null both give
-// nil.
+// toRecord decodes a stored history or admin log record into the map the
+// generated type holds. Numbers decode as json.Number, which encodes back
+// to the same digits, so cents and IDs never pass through float64. SQL null
+// and JSON null both give nil.
 func toRecord(raw json.RawMessage) (*map[string]any, error) {
 	if len(raw) == 0 {
 		return nil, nil
 	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
 	var m map[string]any
-	if err := json.Unmarshal(raw, &m); err != nil {
+	if err := dec.Decode(&m); err != nil {
 		return nil, fmt.Errorf("read history record: %w", err)
 	}
 	if m == nil {
