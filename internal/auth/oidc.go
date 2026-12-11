@@ -46,6 +46,7 @@ type Auth struct {
 	cfg        config.OIDC
 	publicURL  *url.URL
 	pool       *pgxpool.Pool
+	sessions   *Sessions
 	provider   *oidc.Provider
 	idVerifier *oidc.IDTokenVerifier
 	atVerifier *oidc.IDTokenVerifier
@@ -79,6 +80,7 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool) (*Auth, err
 		cfg:         cfg.OIDC,
 		publicURL:   cfg.PublicURL,
 		pool:        pool,
+		sessions:    NewSessions(pool),
 		provider:    prov,
 		idVerifier:  prov.Verifier(&oidc.Config{ClientID: cfg.OIDC.ClientID}),
 		atVerifier:  prov.Verifier(&oidc.Config{SkipClientIDCheck: true}),
@@ -441,7 +443,7 @@ func (a *Auth) finish(w http.ResponseWriter, r *http.Request, id identity, ret s
 		redirect(w, "/admin")
 		return
 	}
-	if _, err := a.pool.Exec(ctx, `delete from sessions where kind = $1 and admin_sub = $2`, kindAdmin, id.sub); err != nil {
+	if err := a.sessions.deleteAdmin(ctx, id.sub); err != nil {
 		fail("end admin sessions", err)
 		return
 	}
@@ -476,11 +478,7 @@ func (a *Auth) finish(w http.ResponseWriter, r *http.Request, id identity, ret s
 // there is one, and ends that person's sessions. The stored groups no longer
 // give person access, so the person's bearer tokens stop working too.
 func (a *Auth) endPersonAccess(ctx context.Context, id identity) error {
-	_, err := a.pool.Exec(ctx, `
-		with p as (update people set groups = $2 where sub = $1 returning id)
-		delete from sessions where person_id in (select id from p)`,
-		id.sub, orEmpty(id.groups))
-	return err
+	return a.sessions.endPersonAccess(ctx, id.sub, id.groups)
 }
 
 // orEmpty returns s, or an empty list when s is nil, so PostgreSQL gets an
