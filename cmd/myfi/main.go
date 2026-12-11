@@ -88,6 +88,7 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) in
 	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shutCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		_ = srv.Close()
 		logger.Error("shutdown", "error", err)
 		return 1
 	}

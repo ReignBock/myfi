@@ -250,3 +250,30 @@ func TestRouting(t *testing.T) {
 func newReq(method, target string, body io.Reader) *http.Request {
 	return httptest.NewRequestWithContext(context.Background(), method, target, body)
 }
+
+func TestUnwiredPrefixesNotServedFromPages(t *testing.T) {
+	pages := fstest.MapFS{"index.html": {Data: []byte("pages-index")}}
+	h := newHandler(t, nil, nil, func(d *httpserver.Deps) { d.Pages = pages })
+	for _, path := range []string{"/api/x", "/auth/x"} {
+		rec := do(h, newReq("GET", path, nil))
+		if rec.Code != 404 || strings.Contains(rec.Body.String(), "pages-index") {
+			t.Errorf("%s: got %d %q", path, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestForwardedForZoneAndPort(t *testing.T) {
+	h := clientIPHandler(t, []string{"10.0.0.0/8"})
+	rec := do(h, fromPeer("10.1.2.3:4000", "fe80::1%eth0"))
+	if got := rec.Body.String(); got != "fe80::1" {
+		t.Fatalf("zone kept: %q", got)
+	}
+	rec = do(h, fromPeer("10.1.2.3:4000", "1.2.3.4:80"))
+	if got := rec.Body.String(); got != "10.1.2.3" {
+		t.Fatalf("port entry: %q", got)
+	}
+	rec = do(h, fromPeer("[fe80::2%eth0]:4000", ""))
+	if got := rec.Body.String(); got != "fe80::2" {
+		t.Fatalf("peer zone kept: %q", got)
+	}
+}

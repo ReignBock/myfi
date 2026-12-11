@@ -33,12 +33,8 @@ func New(d Deps) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", healthz)
 	mux.HandleFunc("GET /readyz", readyz(d.DB))
-	if d.API != nil {
-		mux.Handle("/api/", d.API)
-	}
-	if d.Auth != nil {
-		mux.Handle("/auth/", d.Auth)
-	}
+	mux.Handle("/api/", orNotFound(d.API))
+	mux.Handle("/auth/", orNotFound(d.Auth))
 	if d.Pages != nil {
 		mux.Handle("/", http.FileServerFS(d.Pages))
 	}
@@ -47,5 +43,13 @@ func New(d Deps) http.Handler {
 	h = withRequestLog(logger, h)
 	h = withProxies(d.Config.TrustedProxies, h)
 	h = withRecover(logger, h)
+	return h
+}
+
+// orNotFound returns h, or a 404 handler when h is nil.
+func orNotFound(h http.Handler) http.Handler {
+	if h == nil {
+		return http.NotFoundHandler()
+	}
 	return h
 }

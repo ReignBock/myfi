@@ -51,7 +51,7 @@ func peerAddr(remoteAddr string) netip.Addr {
 	if err != nil {
 		return netip.Addr{}
 	}
-	return ip.Unmap()
+	return ip.WithZone("").Unmap()
 }
 
 // forwardedClient walks X-Forwarded-For from the right and returns the first
@@ -67,7 +67,7 @@ func forwardedClient(proxies []netip.Prefix, values []string) netip.Addr {
 		if err != nil {
 			return netip.Addr{}
 		}
-		ip = ip.Unmap()
+		ip = ip.WithZone("").Unmap()
 		if !isTrusted(proxies, ip) {
 			return ip
 		}
