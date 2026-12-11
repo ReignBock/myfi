@@ -13,7 +13,7 @@ jobs:
       - uses: cachix/install-nix-action@v31
       - uses: nix-community/cache-nix-action@v6
         with:
-          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock') }}
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('nix/flake.nix', 'nix/flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-
-      - run: nix develop --command just db
-      - run: nix develop --command just check
+      - run: nix develop path:./nix --command just db
+      - run: nix develop path:./nix --command just check

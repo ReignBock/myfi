@@ -18,6 +18,7 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 - This repository is public. Never commit anything specific to the owner's home setup: hostnames, internal URLs, GitLab projects, real names, or real financial data. Test data is made up or anonymized.
 - Money is integer cents everywhere, including the pages. Money math gets tests before the screens that show it.
 - All development tools come from the project flake (`flake.nix`, loaded by direnv), except the core utilities of a default install.
+- The flake lives in `nix/` and is loaded as `path:./nix`, because the repository uses SHA-256 object IDs, which Nix cannot read as a flake yet.
 
 ## Architecture (as designed)
 
