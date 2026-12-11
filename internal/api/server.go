@@ -3,7 +3,7 @@
 package api
 
 import (
-	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -31,38 +31,42 @@ var _ gen.StrictServerInterface = (*Server)(nil)
 // NewHandler returns the API handler for every path under /api/. Operations
 // are served under /api/v1. Any other path under /api/ answers a problem 404.
 // The caller supplies the principal in the request context (auth.WithPrincipal).
+// The access check runs before the request is parsed.
 func NewHandler(s *Server, log *slog.Logger) http.Handler {
 	if log == nil {
 		log = slog.Default()
 	}
-	policies, err := loadPolicies()
+	doc, err := gen.GetSpec()
 	if err != nil {
 		panic("api: read embedded spec: " + err.Error())
+	}
+	policies, err := loadPolicies(doc)
+	if err != nil {
+		panic("api: " + err.Error())
 	}
 	fail := func(w http.ResponseWriter, r *http.Request, err error) {
 		log.LogAttrs(r.Context(), slog.LevelDebug, "api request error",
 			slog.String("path", r.URL.Path), slog.Any("error", err))
-		problemStatus(w, http.StatusBadRequest, err.Error())
+		problemStatus(w, http.StatusBadRequest, "The request is not valid.")
 	}
-	si := gen.NewStrictHandlerWithOptions(s,
-		[]gen.StrictMiddlewareFunc{requireAccess(policies)},
-		gen.StrictHTTPServerOptions{
-			RequestErrorHandlerFunc: fail,
-			ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
-				log.LogAttrs(r.Context(), slog.LevelError, "api error",
-					slog.String("path", r.URL.Path), slog.Any("error", err))
-				problemStatus(w, http.StatusInternalServerError, "")
-			},
-		})
+	si := gen.NewStrictHandlerWithOptions(s, nil, gen.StrictHTTPServerOptions{
+		RequestErrorHandlerFunc: fail,
+		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			log.LogAttrs(r.Context(), slog.LevelError, "api error",
+				slog.String("path", r.URL.Path), slog.Any("error", err))
+			problemStatus(w, http.StatusInternalServerError, "")
+		},
+	})
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		problemStatus(w, http.StatusNotFound, "")
 	})
-	return gen.HandlerWithOptions(si, gen.StdHTTPServerOptions{
+	inner := gen.HandlerWithOptions(si, gen.StdHTTPServerOptions{
 		BaseURL:          basePath,
 		BaseRouter:       mux,
 		ErrorHandlerFunc: fail,
 	})
+	return guardRoutes(doc, policies, inner)
 }
 
 // policy is what an operation requires of its caller.
@@ -73,74 +77,81 @@ type policy struct {
 	bearerScopes []string // scopes a token must hold
 }
 
-// loadPolicies reads each operation's tags and bearer scopes from the
-// embedded OpenAPI file. oapi-codegen 2.9 does not put scopes in the context.
-func loadPolicies() (map[string]policy, error) {
-	doc, err := gen.GetSpec()
-	if err != nil {
-		return nil, err
-	}
+// loadPolicies reads each operation's tags and bearer scopes from the OpenAPI
+// document, keyed by operation ID. The embedded spec holds the Go-cased IDs
+// that oapi-codegen uses for the generated methods. oapi-codegen 2.9 does not
+// put scopes in the request context. It fails closed: an operation that is not
+// tagged admin must list its security explicitly, so nothing inherits access.
+func loadPolicies(doc *openapi3.T) (map[string]policy, error) {
 	out := map[string]policy{}
-	for _, item := range doc.Paths.Map() {
-		for _, op := range item.Operations() {
-			out[op.OperationID] = policyOf(op, doc.Security)
+	for path, item := range doc.Paths.Map() {
+		for method, op := range item.Operations() {
+			admin := slices.Contains(op.Tags, "admin")
+			if op.Security == nil && !admin {
+				return nil, fmt.Errorf("%s %s (%s) has no security and is not tagged admin", method, path, op.OperationID)
+			}
+			p := policy{admin: admin, common: slices.Contains(op.Tags, "common")}
+			if op.Security != nil {
+				for _, req := range *op.Security {
+					if scopes, ok := req["bearer"]; ok {
+						p.bearerOK = true
+						p.bearerScopes = scopes
+					}
+				}
+			}
+			out[op.OperationID] = p
 		}
 	}
 	return out, nil
 }
 
-func policyOf(op *openapi3.Operation, inherited openapi3.SecurityRequirements) policy {
-	sec := inherited
-	if op.Security != nil {
-		sec = *op.Security
-	}
-	p := policy{
-		admin:  slices.Contains(op.Tags, "admin"),
-		common: slices.Contains(op.Tags, "common"),
-	}
-	for _, req := range sec {
-		if scopes, ok := req["bearer"]; ok {
-			p.bearerOK = true
-			p.bearerScopes = scopes
+// guardRoutes checks access for every documented operation before inner
+// parses parameters or the body. Other requests go to inner unchanged.
+func guardRoutes(doc *openapi3.T, policies map[string]policy, inner http.Handler) http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("/", inner)
+	for path, item := range doc.Paths.Map() {
+		for method, op := range item.Operations() {
+			pol := policies[op.OperationID]
+			mux.HandleFunc(method+" "+basePath+path, func(w http.ResponseWriter, r *http.Request) {
+				if status := authorize(pol, r); status != 0 {
+					if status == http.StatusUnauthorized {
+						problemStatus(w, status, "Sign in to continue.")
+					} else {
+						problemStatus(w, status, "This account cannot use this operation.")
+					}
+					return
+				}
+				inner.ServeHTTP(w, r)
+			})
 		}
 	}
-	return p
+	return mux
 }
 
-// requireAccess enforces the scope rule: no principal is 401. Administrator
-// operations need an administrator session. Common operations accept any
-// principal. All others need a person. A token must hold the operation's
-// scopes. A session holds every scope.
-func requireAccess(policies map[string]policy) gen.StrictMiddlewareFunc {
-	return func(next gen.StrictHandlerFunc, operationID string) gen.StrictHandlerFunc {
-		return func(ctx context.Context, w http.ResponseWriter, r *http.Request, req any) (any, error) {
-			p, ok := auth.FromContext(ctx)
-			if !ok {
-				problemStatus(w, http.StatusUnauthorized, "Sign in to continue.")
-				return nil, nil
-			}
-			pol, known := policies[operationID]
-			if !known || !allowed(pol, p) {
-				problemStatus(w, http.StatusForbidden, "This account cannot use this operation.")
-				return nil, nil
-			}
-			return next(ctx, w, r, req)
-		}
+// authorize returns 0 when the request may proceed, else 401 or 403.
+func authorize(pol policy, r *http.Request) int {
+	p, ok := auth.FromContext(r.Context())
+	if !ok {
+		return http.StatusUnauthorized
 	}
+	if !allowed(pol, p) {
+		return http.StatusForbidden
+	}
+	return 0
 }
 
+// allowed applies the scope rule. Administrator operations need an
+// administrator session. Common operations accept any principal. All others
+// need a person. A token must hold the operation's scopes. Only a session
+// holds every scope. An unknown kind or route is refused.
 func allowed(pol policy, p auth.Principal) bool {
-	switch {
-	case pol.admin:
-		if p.Kind != auth.KindAdmin || p.Via != auth.ViaSession {
-			return false
-		}
-	case !pol.common:
-		if p.Kind != auth.KindPerson {
-			return false
-		}
+	if p.Kind != auth.KindPerson && p.Kind != auth.KindAdmin {
+		return false
 	}
-	if p.Via == auth.ViaToken {
+	switch p.Via {
+	case auth.ViaSession:
+	case auth.ViaToken:
 		if !pol.bearerOK {
 			return false
 		}
@@ -149,6 +160,15 @@ func allowed(pol policy, p auth.Principal) bool {
 				return false
 			}
 		}
+	default:
+		return false
 	}
-	return true
+	switch {
+	case pol.admin:
+		return p.Kind == auth.KindAdmin && p.Via == auth.ViaSession
+	case pol.common:
+		return true
+	default:
+		return p.Kind == auth.KindPerson
+	}
 }

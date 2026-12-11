@@ -94,16 +94,20 @@ func (e *Env) AsAdmin() *Client {
 }
 
 // Anonymous returns a client with no principal.
-func (e *Env) Anonymous() *Client { return e.client(auth.Principal{}) }
+func (e *Env) Anonymous() *Client { return &Client{env: e} }
+
+// AsPrincipal returns a client that sends exactly p, valid or not.
+func (e *Env) AsPrincipal(p auth.Principal) *Client { return e.client(p) }
 
 func (e *Env) client(p auth.Principal) *Client {
-	return &Client{env: e, principal: p}
+	return &Client{env: e, principal: p, signedIn: true}
 }
 
 // Client sends requests as one principal.
 type Client struct {
 	env       *Env
 	principal auth.Principal
+	signedIn  bool
 }
 
 // Response is a finished reply.
@@ -139,7 +143,7 @@ func (c *Client) Do(method, path string, body any) *Response {
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if c.principal.Kind != 0 {
+	if c.signedIn {
 		raw, err := json.Marshal(c.principal)
 		if err != nil {
 			t.Fatal(err)

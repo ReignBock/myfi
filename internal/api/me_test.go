@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/ReignBock/myfi/internal/api/apitest"
+	"github.com/ReignBock/myfi/internal/auth"
 )
 
 type meBody struct {
@@ -92,5 +93,28 @@ func TestUnknownAPIPathIsProblem404(t *testing.T) {
 		if !strings.Contains(string(res.Body), `"status":404`) {
 			t.Fatalf("%s: body %s", path, res.Body)
 		}
+	}
+}
+
+func TestMeRejectsInvalidPrincipals(t *testing.T) {
+	e := apitest.New(t)
+	jordan := e.Person("Jordan")
+	for name, p := range map[string]auth.Principal{
+		"zero":         {},
+		"unknown kind": {Kind: 9, Via: auth.ViaSession, PersonID: jordan},
+		"zero via":     {Kind: auth.KindPerson, PersonID: jordan},
+		"unknown via":  {Kind: auth.KindPerson, Via: 9, PersonID: jordan, Scopes: []string{"read:splits"}},
+	} {
+		if res := e.AsPrincipal(p).Do("GET", "/api/v1/me", nil); res.Status != 403 {
+			t.Errorf("%s: status = %d: %s", name, res.Status, res.Body)
+		}
+	}
+}
+
+func TestMePersonWithoutRowIs401(t *testing.T) {
+	e := apitest.New(t)
+	res := e.AsPrincipal(auth.Principal{Kind: auth.KindPerson, Via: auth.ViaSession, PersonID: 9999, Name: "Gone"}).Do("GET", "/api/v1/me", nil)
+	if res.Status != 401 || res.ContentType != "application/problem+json" {
+		t.Fatalf("status = %d, type %q: %s", res.Status, res.ContentType, res.Body)
 	}
 }

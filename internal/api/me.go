@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 
 	"github.com/jackc/pgx/v5"
 	openapi_types "github.com/oapi-codegen/runtime/types"
@@ -36,6 +37,9 @@ func (s *Server) GetMe(ctx context.Context, _ gen.GetMeRequestObject) (gen.GetMe
 	case err == nil:
 		person.Name, person.PictureUrl = name, picture
 	case errors.Is(err, pgx.ErrNoRows):
+		return gen.GetMe401ApplicationProblemPlusJSONResponse{ProblemApplicationProblemPlusJSONResponse: gen.ProblemApplicationProblemPlusJSONResponse{
+			Type: "about:blank", Title: "Unauthorized", Status: http.StatusUnauthorized,
+		}}, nil
 	default:
 		return nil, fmt.Errorf("load person %d: %w", p.PersonID, err)
 	}

@@ -15,10 +15,6 @@ tags:
     description: Operations open to people and administrators.
   - name: admin
     description: Operations for administrators only. Bearer tokens are refused.
-security:
-  - session: []
-  - bearer:
-      - read:splits
 paths:
   /me:
     get:
