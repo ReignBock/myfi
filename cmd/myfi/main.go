@@ -19,6 +19,7 @@ import (
 	"github.com/ReignBock/myfi/internal/config"
 	"github.com/ReignBock/myfi/internal/db"
 	"github.com/ReignBock/myfi/internal/httpserver"
+	"github.com/ReignBock/myfi/internal/splits"
 	"github.com/ReignBock/myfi/internal/version"
 )
 
@@ -76,7 +77,7 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) in
 		return 1
 	}
 	signIn.Logger = logger
-	apiHandler := signIn.Middleware(api.NewHandler(&api.Server{DB: pool, Loc: cfg.TimeZone, Now: time.Now}, logger))
+	apiHandler := signIn.Middleware(api.NewHandler(&api.Server{Splits: splits.NewService(pool, cfg.TimeZone, time.Now)}, logger))
 
 	srv := &http.Server{
 		Addr: cfg.ListenAddr,

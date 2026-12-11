@@ -18,6 +18,7 @@ import (
 	"github.com/ReignBock/myfi/internal/api"
 	"github.com/ReignBock/myfi/internal/auth"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/splits"
 	"github.com/ReignBock/myfi/internal/testdb"
 )
 
@@ -37,7 +38,7 @@ func New(t *testing.T) *Env {
 	t.Helper()
 	pool := testdb.New(t)
 	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
-	srv := &api.Server{DB: pool, Loc: time.UTC, Now: func() time.Time { return now }}
+	srv := &api.Server{Splits: splits.NewService(pool, time.UTC, func() time.Time { return now })}
 	h := api.NewHandler(srv, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if raw := r.Header.Get(principalHeader); raw != "" {

@@ -7,23 +7,21 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ReignBock/myfi/internal/api/gen"
 	"github.com/ReignBock/myfi/internal/auth"
+	"github.com/ReignBock/myfi/internal/splits"
 )
 
 const basePath = "/api/v1"
 
-// Server holds what the operations need. Later tasks add services.
+// Server holds what the operations need. Handlers only translate between
+// HTTP and the service, which owns the data, the install time zone, and the
+// clock.
 type Server struct {
-	DB *pgxpool.Pool
-	// Loc is the install time zone. Now is the clock.
-	Loc *time.Location
-	Now func() time.Time
+	Splits *splits.Service
 }
 
 var _ gen.StrictServerInterface = (*Server)(nil)
@@ -50,12 +48,8 @@ func NewHandler(s *Server, log *slog.Logger) http.Handler {
 		problemStatus(w, http.StatusBadRequest, "The request is not valid.")
 	}
 	si := gen.NewStrictHandlerWithOptions(s, nil, gen.StrictHTTPServerOptions{
-		RequestErrorHandlerFunc: fail,
-		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
-			log.LogAttrs(r.Context(), slog.LevelError, "api error",
-				slog.String("path", r.URL.Path), slog.Any("error", err))
-			problemStatus(w, http.StatusInternalServerError, "")
-		},
+		RequestErrorHandlerFunc:  fail,
+		ResponseErrorHandlerFunc: serviceError(log),
 	})
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {

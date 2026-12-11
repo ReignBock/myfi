@@ -39,6 +39,31 @@ func (e MeKind) Valid() bool {
 	}
 }
 
+// Group defines model for Group.
+type Group struct {
+	// CurrentMonth The earliest unsettled month that has bills, up to this month; this month when there is none. Months use the install time zone.
+	//
+	// Example: 2026-11
+	CurrentMonth string `json:"currentMonth"`
+
+	// Id Example: 1
+	Id int64 `json:"id"`
+
+	// Members The members, by name.
+	Members []Person `json:"members"`
+
+	// Name Example: House
+	Name string `json:"name"`
+}
+
+// GroupName defines model for GroupName.
+type GroupName struct {
+	// Name 1 to 60 characters. Spaces around it are dropped.
+	//
+	// Example: House
+	Name string `json:"name"`
+}
+
 // Me defines model for Me.
 type Me struct {
 	Kind   MeKind  `json:"kind"`
@@ -58,6 +83,12 @@ type Me struct {
 // MeKind defines model for Me.Kind.
 type MeKind string
 
+// NewMember defines model for NewMember.
+type NewMember struct {
+	// PersonId Example: 2
+	PersonId int64 `json:"personId"`
+}
+
 // Person defines model for Person.
 type Person struct {
 	// Id Example: 1
@@ -75,6 +106,11 @@ type Problem struct {
 	// Detail What went wrong, in a sentence.
 	Detail *string `json:"detail,omitempty"`
 
+	// Field For a 422, the request field that is not valid.
+	//
+	// Example: name
+	Field *string `json:"field,omitempty"`
+
 	// Status Example: 403
 	Status int `json:"status"`
 
@@ -87,11 +123,44 @@ type Problem struct {
 	Type string `json:"type"`
 }
 
+// GroupId defines model for GroupId.
+type GroupId = int64
+
+// CreateGroupJSONRequestBody defines body for CreateGroup for application/json ContentType.
+type CreateGroupJSONRequestBody = GroupName
+
+// RenameGroupJSONRequestBody defines body for RenameGroup for application/json ContentType.
+type RenameGroupJSONRequestBody = GroupName
+
+// AddGroupMemberJSONRequestBody defines body for AddGroupMember for application/json ContentType.
+type AddGroupMemberJSONRequestBody = NewMember
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListGroups List my split groups
+	// (GET /groups)
+	ListGroups(w http.ResponseWriter, r *http.Request)
+	// CreateGroup Create a split group
+	// (POST /groups)
+	CreateGroup(w http.ResponseWriter, r *http.Request)
+	// GetGroup Show a split group
+	// (GET /groups/{groupId})
+	GetGroup(w http.ResponseWriter, r *http.Request, groupId GroupId)
+	// RenameGroup Rename a split group
+	// (PATCH /groups/{groupId})
+	RenameGroup(w http.ResponseWriter, r *http.Request, groupId GroupId)
+	// AddGroupMember Add a member
+	// (POST /groups/{groupId}/members)
+	AddGroupMember(w http.ResponseWriter, r *http.Request, groupId GroupId)
+	// RemoveGroupMember Remove a member
+	// (DELETE /groups/{groupId}/members/{personId})
+	RemoveGroupMember(w http.ResponseWriter, r *http.Request, groupId GroupId, personId int64)
 	// GetMe Show the signed-in account
 	// (GET /me)
 	GetMe(w http.ResponseWriter, r *http.Request)
+	// ListPeople List people
+	// (GET /people)
+	ListPeople(w http.ResponseWriter, r *http.Request)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -103,11 +172,166 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc func(http.Handler) http.Handler
 
+// ListGroups operation middleware
+func (siw *ServerInterfaceWrapper) ListGroups(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListGroups(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateGroup operation middleware
+func (siw *ServerInterfaceWrapper) CreateGroup(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateGroup(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetGroup operation middleware
+func (siw *ServerInterfaceWrapper) GetGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetGroup(w, r, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RenameGroup operation middleware
+func (siw *ServerInterfaceWrapper) RenameGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RenameGroup(w, r, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddGroupMember operation middleware
+func (siw *ServerInterfaceWrapper) AddGroupMember(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddGroupMember(w, r, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveGroupMember operation middleware
+func (siw *ServerInterfaceWrapper) RemoveGroupMember(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "personId" -------------
+	var personId int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "personId", r.PathValue("personId"), &personId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "personId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveGroupMember(w, r, groupId, personId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetMe operation middleware
 func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetMe(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListPeople operation middleware
+func (siw *ServerInterfaceWrapper) ListPeople(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListPeople(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -238,11 +462,598 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	}
 
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me", wrapper.GetMe)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/people", wrapper.ListPeople)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/groups", wrapper.ListGroups)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups", wrapper.CreateGroup)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/groups/{groupId}", wrapper.GetGroup)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/groups/{groupId}", wrapper.RenameGroup)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups/{groupId}/members", wrapper.AddGroupMember)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/groups/{groupId}/members/{personId}", wrapper.RemoveGroupMember)
 
 	return m
 }
 
 type ProblemApplicationProblemPlusJSONResponse Problem
+
+type ListGroupsRequestObject struct {
+}
+
+type ListGroupsResponseObject interface {
+	VisitListGroupsResponse(w http.ResponseWriter) error
+}
+
+type ListGroups200JSONResponse []Group
+
+func (response ListGroups200JSONResponse) VisitListGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGroups401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListGroups401ApplicationProblemPlusJSONResponse) VisitListGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGroups403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListGroups403ApplicationProblemPlusJSONResponse) VisitListGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGroups500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListGroups500ApplicationProblemPlusJSONResponse) VisitListGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateGroupRequestObject struct {
+	Body *CreateGroupJSONRequestBody
+}
+
+type CreateGroupResponseObject interface {
+	VisitCreateGroupResponse(w http.ResponseWriter) error
+}
+
+type CreateGroup201JSONResponse Group
+
+func (response CreateGroup201JSONResponse) VisitCreateGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateGroup400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response CreateGroup400ApplicationProblemPlusJSONResponse) VisitCreateGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateGroup401ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateGroup401ApplicationProblemPlusJSONResponse) VisitCreateGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateGroup403ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateGroup403ApplicationProblemPlusJSONResponse) VisitCreateGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateGroup422ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateGroup422ApplicationProblemPlusJSONResponse) VisitCreateGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateGroup500ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateGroup500ApplicationProblemPlusJSONResponse) VisitCreateGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetGroupRequestObject struct {
+	GroupId GroupId `json:"groupId"`
+}
+
+type GetGroupResponseObject interface {
+	VisitGetGroupResponse(w http.ResponseWriter) error
+}
+
+type GetGroup200JSONResponse Group
+
+func (response GetGroup200JSONResponse) VisitGetGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetGroup400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetGroup400ApplicationProblemPlusJSONResponse) VisitGetGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetGroup401ApplicationProblemPlusJSONResponse Problem
+
+func (response GetGroup401ApplicationProblemPlusJSONResponse) VisitGetGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetGroup403ApplicationProblemPlusJSONResponse Problem
+
+func (response GetGroup403ApplicationProblemPlusJSONResponse) VisitGetGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetGroup404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetGroup404ApplicationProblemPlusJSONResponse) VisitGetGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetGroup500ApplicationProblemPlusJSONResponse Problem
+
+func (response GetGroup500ApplicationProblemPlusJSONResponse) VisitGetGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameGroupRequestObject struct {
+	GroupId GroupId `json:"groupId"`
+	Body    *RenameGroupJSONRequestBody
+}
+
+type RenameGroupResponseObject interface {
+	VisitRenameGroupResponse(w http.ResponseWriter) error
+}
+
+type RenameGroup200JSONResponse Group
+
+func (response RenameGroup200JSONResponse) VisitRenameGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameGroup400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response RenameGroup400ApplicationProblemPlusJSONResponse) VisitRenameGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameGroup401ApplicationProblemPlusJSONResponse Problem
+
+func (response RenameGroup401ApplicationProblemPlusJSONResponse) VisitRenameGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameGroup403ApplicationProblemPlusJSONResponse Problem
+
+func (response RenameGroup403ApplicationProblemPlusJSONResponse) VisitRenameGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameGroup404ApplicationProblemPlusJSONResponse Problem
+
+func (response RenameGroup404ApplicationProblemPlusJSONResponse) VisitRenameGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameGroup422ApplicationProblemPlusJSONResponse Problem
+
+func (response RenameGroup422ApplicationProblemPlusJSONResponse) VisitRenameGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameGroup500ApplicationProblemPlusJSONResponse Problem
+
+func (response RenameGroup500ApplicationProblemPlusJSONResponse) VisitRenameGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddGroupMemberRequestObject struct {
+	GroupId GroupId `json:"groupId"`
+	Body    *AddGroupMemberJSONRequestBody
+}
+
+type AddGroupMemberResponseObject interface {
+	VisitAddGroupMemberResponse(w http.ResponseWriter) error
+}
+
+type AddGroupMember200JSONResponse Group
+
+func (response AddGroupMember200JSONResponse) VisitAddGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddGroupMember400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response AddGroupMember400ApplicationProblemPlusJSONResponse) VisitAddGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddGroupMember401ApplicationProblemPlusJSONResponse Problem
+
+func (response AddGroupMember401ApplicationProblemPlusJSONResponse) VisitAddGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddGroupMember403ApplicationProblemPlusJSONResponse Problem
+
+func (response AddGroupMember403ApplicationProblemPlusJSONResponse) VisitAddGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddGroupMember404ApplicationProblemPlusJSONResponse Problem
+
+func (response AddGroupMember404ApplicationProblemPlusJSONResponse) VisitAddGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddGroupMember422ApplicationProblemPlusJSONResponse Problem
+
+func (response AddGroupMember422ApplicationProblemPlusJSONResponse) VisitAddGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddGroupMember500ApplicationProblemPlusJSONResponse Problem
+
+func (response AddGroupMember500ApplicationProblemPlusJSONResponse) VisitAddGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveGroupMemberRequestObject struct {
+	GroupId  GroupId `json:"groupId"`
+	PersonId int64   `json:"personId"`
+}
+
+type RemoveGroupMemberResponseObject interface {
+	VisitRemoveGroupMemberResponse(w http.ResponseWriter) error
+}
+
+type RemoveGroupMember200JSONResponse Group
+
+func (response RemoveGroupMember200JSONResponse) VisitRemoveGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveGroupMember400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response RemoveGroupMember400ApplicationProblemPlusJSONResponse) VisitRemoveGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveGroupMember401ApplicationProblemPlusJSONResponse Problem
+
+func (response RemoveGroupMember401ApplicationProblemPlusJSONResponse) VisitRemoveGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveGroupMember403ApplicationProblemPlusJSONResponse Problem
+
+func (response RemoveGroupMember403ApplicationProblemPlusJSONResponse) VisitRemoveGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveGroupMember404ApplicationProblemPlusJSONResponse Problem
+
+func (response RemoveGroupMember404ApplicationProblemPlusJSONResponse) VisitRemoveGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveGroupMember409ApplicationProblemPlusJSONResponse Problem
+
+func (response RemoveGroupMember409ApplicationProblemPlusJSONResponse) VisitRemoveGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveGroupMember500ApplicationProblemPlusJSONResponse Problem
+
+func (response RemoveGroupMember500ApplicationProblemPlusJSONResponse) VisitRemoveGroupMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type GetMeRequestObject struct {
 }
@@ -309,11 +1120,97 @@ func (response GetMe500ApplicationProblemPlusJSONResponse) VisitGetMeResponse(w 
 	return err
 }
 
+type ListPeopleRequestObject struct {
+}
+
+type ListPeopleResponseObject interface {
+	VisitListPeopleResponse(w http.ResponseWriter) error
+}
+
+type ListPeople200JSONResponse []Person
+
+func (response ListPeople200JSONResponse) VisitListPeopleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPeople401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListPeople401ApplicationProblemPlusJSONResponse) VisitListPeopleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPeople403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListPeople403ApplicationProblemPlusJSONResponse) VisitListPeopleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPeople500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListPeople500ApplicationProblemPlusJSONResponse) VisitListPeopleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// ListGroups List my split groups
+	// (GET /groups)
+	ListGroups(ctx context.Context, request ListGroupsRequestObject) (ListGroupsResponseObject, error)
+	// CreateGroup Create a split group
+	// (POST /groups)
+	CreateGroup(ctx context.Context, request CreateGroupRequestObject) (CreateGroupResponseObject, error)
+	// GetGroup Show a split group
+	// (GET /groups/{groupId})
+	GetGroup(ctx context.Context, request GetGroupRequestObject) (GetGroupResponseObject, error)
+	// RenameGroup Rename a split group
+	// (PATCH /groups/{groupId})
+	RenameGroup(ctx context.Context, request RenameGroupRequestObject) (RenameGroupResponseObject, error)
+	// AddGroupMember Add a member
+	// (POST /groups/{groupId}/members)
+	AddGroupMember(ctx context.Context, request AddGroupMemberRequestObject) (AddGroupMemberResponseObject, error)
+	// RemoveGroupMember Remove a member
+	// (DELETE /groups/{groupId}/members/{personId})
+	RemoveGroupMember(ctx context.Context, request RemoveGroupMemberRequestObject) (RemoveGroupMemberResponseObject, error)
 	// GetMe Show the signed-in account
 	// (GET /me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
+	// ListPeople List people
+	// (GET /people)
+	ListPeople(ctx context.Context, request ListPeopleRequestObject) (ListPeopleResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -358,6 +1255,180 @@ type strictHandler struct {
 	options     StrictHTTPServerOptions
 }
 
+// ListGroups operation middleware
+func (sh *strictHandler) ListGroups(w http.ResponseWriter, r *http.Request) {
+	var request ListGroupsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListGroups(ctx, request.(ListGroupsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListGroups")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListGroupsResponseObject); ok {
+		if err := validResponse.VisitListGroupsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateGroup operation middleware
+func (sh *strictHandler) CreateGroup(w http.ResponseWriter, r *http.Request) {
+	var request CreateGroupRequestObject
+
+	var body CreateGroupJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateGroup(ctx, request.(CreateGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateGroupResponseObject); ok {
+		if err := validResponse.VisitCreateGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetGroup operation middleware
+func (sh *strictHandler) GetGroup(w http.ResponseWriter, r *http.Request, groupId GroupId) {
+	var request GetGroupRequestObject
+
+	request.GroupId = groupId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetGroup(ctx, request.(GetGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetGroupResponseObject); ok {
+		if err := validResponse.VisitGetGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RenameGroup operation middleware
+func (sh *strictHandler) RenameGroup(w http.ResponseWriter, r *http.Request, groupId GroupId) {
+	var request RenameGroupRequestObject
+
+	request.GroupId = groupId
+
+	var body RenameGroupJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RenameGroup(ctx, request.(RenameGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RenameGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RenameGroupResponseObject); ok {
+		if err := validResponse.VisitRenameGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddGroupMember operation middleware
+func (sh *strictHandler) AddGroupMember(w http.ResponseWriter, r *http.Request, groupId GroupId) {
+	var request AddGroupMemberRequestObject
+
+	request.GroupId = groupId
+
+	var body AddGroupMemberJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AddGroupMember(ctx, request.(AddGroupMemberRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddGroupMember")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddGroupMemberResponseObject); ok {
+		if err := validResponse.VisitAddGroupMemberResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RemoveGroupMember operation middleware
+func (sh *strictHandler) RemoveGroupMember(w http.ResponseWriter, r *http.Request, groupId GroupId, personId int64) {
+	var request RemoveGroupMemberRequestObject
+
+	request.GroupId = groupId
+	request.PersonId = personId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RemoveGroupMember(ctx, request.(RemoveGroupMemberRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RemoveGroupMember")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RemoveGroupMemberResponseObject); ok {
+		if err := validResponse.VisitRemoveGroupMemberResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetMe operation middleware
 func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 	var request GetMeRequestObject
@@ -382,36 +1453,78 @@ func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// ListPeople operation middleware
+func (sh *strictHandler) ListPeople(w http.ResponseWriter, r *http.Request) {
+	var request ListPeopleRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListPeople(ctx, request.(ListPeopleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPeople")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListPeopleResponseObject); ok {
+		if err := validResponse.VisitListPeopleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // Base64 encoded, compressed with deflate, json marshaled OpenAPI spec.
 // Stored as a slice of fixed-width chunks rather than one concatenated
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"pdX+PwA=",
+	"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",
+	"9zK+C4wK181UzaNp/Ej0/bponZycPAV090qePXgH4PTROQTvNgKObuOocvugWNjBOyG8gTFlzDgQClO5",
+	"Q0x/ga4F9C8Ige8NricMrPHkiYfNt7le34+qpDdDvxyWsCUZNTN24lVxlw2MiUNB38HeM3tHkn2D9P4J",
+	"xczfCNbG6y0+IHj/F8TZALb3i7Ojztz/F/jLYHkyE8ICbzoup1u/SaFJsIF96GvGvwepYtPom2YqGZuB",
+	"c1w3Cw/+PoZTeLcOJnEX6+sa6rF5G//D/ln0XKVd7gmUALOfSQ7deCaEVzPOfX8dT27nyk/Jk/dqydZW",
+	"//fq38arqURvOrrHevPotrlJ2Aa3LNDhUC1V6hW2jSNN7bWf+82x00GQ1zV+xBV9M36hCD1FM+nf+MFC",
+	"z4t55uQKW2dO/GAj58ZPVSq+8YNKP0z3NH58sH8BG0YntKaZB9a25gUtbyYODSNDp05zZr9dCt9Qe7OW",
+	"cXoUJhMgaTbx0m8appk08/d53MKa5pHzQmc3FqQLYarg1nX0JyHaIxhK/fRhP2z8Z11Y1+HgPiQPHr98",
+	"+nmZkPCzTvzeRWpy9zU9OB3RecffQXa3jL/s/yB+clXivZ0axZTeoCoZvtRN4u1J//5XusHu7Rx/Tbc6",
+	"x7t8qh0k8yzTtXIf6GjK91huSOEOjDNdllrFXFShror70RASQ6wJ17m22NzTrXkzG/aRtR3+URQmMhPC",
+	"eGBEa5t0xIVAQk6/BB4efV4EMX+L0eddf34ZRlZQ639i5Fk1NjgsarbJ0Jg83K34ViMu2YfXN42h4/WL",
+	"0w1OfPHQveqxaRsKI4IPw+ln/Uu7hTZxP+oxupt5WBpc1BZFCnQ7aEEhiuYGtzkI8BeKYTbVNCNE1k0g",
+	"HcHCiwHBOoou9i+xwpA3ba6s/ZVRX8CWgV84pLjRa4tmd+dKAvtnXbuuJxoU0mDm4rjNX5XZBOKNdnMn",
+	"VjfXuF+9/eZ192avI0jtcroG+dcA",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

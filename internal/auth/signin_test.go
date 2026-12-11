@@ -30,6 +30,7 @@ import (
 	"github.com/ReignBock/myfi/internal/config"
 	"github.com/ReignBock/myfi/internal/httpserver"
 	"github.com/ReignBock/myfi/internal/oidctest"
+	"github.com/ReignBock/myfi/internal/splits"
 	"github.com/ReignBock/myfi/internal/testdb"
 )
 
@@ -126,7 +127,7 @@ func newApp(t *testing.T, users ...oidctest.User) *app {
 		Config: cfg,
 		DB:     pool,
 		Logger: logger,
-		API:    a.Middleware(api.NewHandler(&api.Server{DB: pool, Loc: time.UTC, Now: time.Now}, logger)),
+		API:    a.Middleware(api.NewHandler(&api.Server{Splits: splits.NewService(pool, time.UTC, time.Now)}, logger)),
 		Auth:   a.Routes(),
 	})
 	ap := &app{t: t, P: p, DB: pool, TS: ts, Auth: a, Clock: clk, Logs: logs}
