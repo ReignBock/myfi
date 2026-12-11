@@ -1,0 +1,40 @@
+{
+  description = "myFi development shell";
+
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+
+  outputs =
+    { nixpkgs, ... }:
+    let
+      system = "x86_64-linux";
+      pkgs = nixpkgs.legacyPackages.${system};
+    in
+    {
+      devShells.${system}.default = pkgs.mkShell {
+        packages = with pkgs; [
+          go
+          gopls
+          golangci-lint
+          govulncheck
+          oapi-codegen
+          goose
+          nodejs_24
+          postgresql_17
+          playwright-driver.browsers
+          trivy
+          just
+          resvg
+        ];
+
+        shellHook = ''
+          export PGHOST="$PWD/.direnv/postgres"
+          export PGUSER=postgres
+          export PGDATABASE=postgres
+          export MYFI_TEST_DATABASE_URL="postgres:///postgres?host=$PWD/.direnv/postgres"
+          export PLAYWRIGHT_BROWSERS_PATH=${pkgs.playwright-driver.browsers}
+          export PLAYWRIGHT_NIX_VERSION=${pkgs.playwright-driver.version}
+          export PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+        '';
+      };
+    };
+}

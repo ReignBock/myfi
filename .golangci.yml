@@ -1,0 +1,18 @@
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+    - errcheck
+    - govet
+    - staticcheck
+    - revive
+    - gocritic
+    - bodyclose
+    - noctx
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
