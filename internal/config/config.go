@@ -136,6 +136,15 @@ func parseURL(raw string, originOnly bool) (*url.URL, string) {
 			return nil, "must have only a scheme, host, and optional port"
 		}
 		u.Path, u.RawPath = "", ""
+		// Drop the scheme's default port, so URLs built from the origin
+		// (the OIDC redirect URL) match how the provider registered them.
+		if p := u.Port(); (u.Scheme == "https" && p == "443") || (u.Scheme == "http" && p == "80") {
+			if host := u.Hostname(); strings.Contains(host, ":") {
+				u.Host = "[" + host + "]"
+			} else {
+				u.Host = host
+			}
+		}
 	}
 	return u, ""
 }
@@ -179,6 +188,11 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 	cfg.OIDC.ClientID = l.required("OIDC_CLIENT_ID")
 	cfg.OIDC.ClientSecret = l.required("OIDC_CLIENT_SECRET")
 	cfg.OIDC.APIAudience = l.required("API_AUDIENCE")
+	// An ID token's aud is the client ID. With the same audience, an ID
+	// token would pass as an API access token.
+	if cfg.OIDC.APIAudience != "" && cfg.OIDC.APIAudience == cfg.OIDC.ClientID {
+		l.fail("MYFI_API_AUDIENCE must differ from MYFI_OIDC_CLIENT_ID")
+	}
 	cfg.OIDC.GroupsClaim = l.optional("OIDC_GROUPS_CLAIM", "groups")
 
 	if raw, ok := l.value("OIDC_USER_GROUPS"); !ok {

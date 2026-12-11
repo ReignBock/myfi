@@ -401,6 +401,14 @@ func TestPublicURLNormalized(t *testing.T) {
 	for in, want := range map[string]string{
 		"HTTPS://MyFi.Example.COM:8443/": "https://myfi.example.com:8443",
 		"http://LOCALHOST:8080":          "http://localhost:8080",
+		// A default port is dropped, so the redirect URL matches the
+		// provider registration.
+		"https://myfi.example.com:443/": "https://myfi.example.com",
+		"HTTP://localhost:80":           "http://localhost",
+		"http://[::1]:80":               "http://[::1]",
+		"https://[::1]:443":             "https://[::1]",
+		"https://myfi.example.com:80":   "https://myfi.example.com:80",
+		"http://localhost:443":          "http://localhost:443",
 	} {
 		env["MYFI_PUBLIC_URL"] = in
 		cfg, err := load(env, nil)
@@ -426,5 +434,17 @@ func TestProxyIPv4Mapped(t *testing.T) {
 	want := []netip.Prefix{netip.MustParsePrefix("10.0.0.1/32"), netip.MustParsePrefix("192.168.0.0/16")}
 	if len(cfg.TrustedProxies) != 2 || cfg.TrustedProxies[0] != want[0] || cfg.TrustedProxies[1] != want[1] {
 		t.Errorf("TrustedProxies = %v, want %v", cfg.TrustedProxies, want)
+	}
+}
+
+func TestAPIAudienceMustDifferFromClientID(t *testing.T) {
+	env := validEnv()
+	env["MYFI_API_AUDIENCE"] = env["MYFI_OIDC_CLIENT_ID"]
+	_, err := load(env, nil)
+	if err == nil || !strings.Contains(err.Error(), "MYFI_API_AUDIENCE must differ from MYFI_OIDC_CLIENT_ID") {
+		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(err.Error(), "myfi-client") {
+		t.Errorf("error echoes the value: %v", err)
 	}
 }
