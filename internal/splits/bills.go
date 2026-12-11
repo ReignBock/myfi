@@ -1,0 +1,422 @@
+package splits
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
+)
+
+const (
+	maxPayee   = 80
+	maxComment = 500
+)
+
+// Bill is a shared bill. Date is the bill's calendar date (00:00 UTC). Month
+// is the month it counts in (decision D4), which can be later than the
+// month of Date. Expected is set for a bill made from a recurring bill;
+// Actual is nil until the real amount is entered. Portions are ordered by
+// person ID. Revision goes up by one with every change.
+type Bill struct {
+	ID, GroupID, BillTypeID      int64
+	BillTypeName, Payee, Comment string
+	Payer                        money.PersonID
+	Date                         time.Time
+	Month                        months.Month
+	Expected, Actual             *money.Cents
+	RecurringBillID              *int64
+	Portions                     []money.Portion
+	Overdue                      bool
+	Revision                     int64
+	UpdatedAt                    time.Time
+}
+
+// BillInput is what a person enters for a bill. Portions nil means "use the
+// bill type's percentages" on create, and "keep the bill's own" on an update
+// that keeps the type.
+type BillInput struct {
+	BillTypeID int64
+	Payee      string
+	Payer      money.PersonID
+	Date       time.Time
+	Actual     *money.Cents
+	Comment    string
+	Portions   []money.Portion
+}
+
+// CreateBill enters a bill in the group. The bill counts in the first
+// unsettled month on or after the month of its date. Actual is required.
+// With Portions nil the bill copies its type's percentages. The type must be
+// an active type of the group, and the payer a member.
+func (s *Service) CreateBill(ctx context.Context, actor money.PersonID, groupID int64, in BillInput) (Bill, error) {
+	var b Bill
+	err := s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
+		bt, err := billTypeFor(ctx, tx, groupID, in.BillTypeID)
+		if err != nil {
+			return err
+		}
+		v, err := checkBillInput(ctx, tx, groupID, in, false)
+		if err != nil {
+			return err
+		}
+		p := in.Portions
+		if p == nil {
+			if p, err = memberPortions(ctx, tx, groupID, bt.Portions); err != nil {
+				return err
+			}
+		}
+		if err := checkPortions(ctx, tx, groupID, p); err != nil {
+			return err
+		}
+		settled, err := settledMonths(ctx, tx, groupID)
+		if err != nil {
+			return err
+		}
+		month := months.Assign(months.Of(v.date), settled)
+		var id int64
+		if err := tx.QueryRow(ctx, `
+			insert into bills (group_id, bill_type_id, payee, payer_id, bill_date, month, actual_cents, comment)
+			values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
+			groupID, in.BillTypeID, v.payee, int64(in.Payer), v.date, month.FirstDay(), int64(*in.Actual), v.comment,
+		).Scan(&id); err != nil {
+			return fmt.Errorf("insert bill: %w", err)
+		}
+		if err := setBillPortions(ctx, tx, id, p); err != nil {
+			return err
+		}
+		if b, err = s.loadBillIn(ctx, tx, groupID, id); err != nil {
+			return err
+		}
+		return s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: KindBillCreated,
+			BillID: &id, Month: &b.Month, After: recordOf(b)})
+	})
+	return b, err
+}
+
+// UpdateBill replaces what a person entered for a bill of the group. A bill
+// missing, deleted, or in another group is ErrNotFound. A bill whose month
+// is settled is a ConflictError. A new date moves the bill by the rule of
+// CreateBill. A new type must be active; without Portions the bill then
+// copies the new type's percentages. Without Portions and with the same
+// type, the bill keeps its own. Actual may be nil only for a bill with an
+// expected amount. The expected amount never changes here.
+func (s *Service) UpdateBill(ctx context.Context, actor money.PersonID, groupID, billID int64, in BillInput) (Bill, error) {
+	var b Bill
+	err := s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
+		cur, settled, err := s.editableBill(ctx, tx, groupID, billID)
+		if err != nil {
+			return err
+		}
+		p := in.Portions
+		if in.BillTypeID != cur.BillTypeID {
+			bt, err := billTypeFor(ctx, tx, groupID, in.BillTypeID)
+			if err != nil {
+				return err
+			}
+			if p == nil {
+				if p, err = memberPortions(ctx, tx, groupID, bt.Portions); err != nil {
+					return err
+				}
+			}
+		}
+		v, err := checkBillInput(ctx, tx, groupID, in, cur.Expected != nil)
+		if err != nil {
+			return err
+		}
+		switch {
+		case p != nil:
+			if err := checkPortions(ctx, tx, groupID, p); err != nil {
+				return err
+			}
+		default:
+			if p, err = keptPortions(ctx, tx, groupID, cur.Portions); err != nil {
+				return err
+			}
+		}
+		month := cur.Month
+		if !v.date.Equal(cur.Date) {
+			month = months.Assign(months.Of(v.date), settled)
+		}
+		var actual *int64
+		if in.Actual != nil {
+			a := int64(*in.Actual)
+			actual = &a
+		}
+		if _, err := tx.Exec(ctx, `
+			update bills set bill_type_id = $2, payee = $3, payer_id = $4, bill_date = $5, month = $6,
+				actual_cents = $7, comment = $8, revision = revision + 1, updated_at = now()
+			where id = $1`,
+			billID, in.BillTypeID, v.payee, int64(in.Payer), v.date, month.FirstDay(), actual, v.comment); err != nil {
+			return fmt.Errorf("update bill: %w", err)
+		}
+		if err := setBillPortions(ctx, tx, billID, p); err != nil {
+			return err
+		}
+		if b, err = s.loadBillIn(ctx, tx, groupID, billID); err != nil {
+			return err
+		}
+		return s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: KindBillUpdated,
+			BillID: &billID, Month: &b.Month, Before: recordOf(cur), After: recordOf(b)})
+	})
+	return b, err
+}
+
+// DeleteBill deletes a bill of the group. The row stays, marked deleted, so
+// an expected bill is never made again. The rules of UpdateBill for missing
+// bills and settled months apply.
+func (s *Service) DeleteBill(ctx context.Context, actor money.PersonID, groupID, billID int64) error {
+	return s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
+		cur, _, err := s.editableBill(ctx, tx, groupID, billID)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			update bills set deleted_at = now(), revision = revision + 1, updated_at = now() where id = $1`,
+			billID); err != nil {
+			return fmt.Errorf("delete bill: %w", err)
+		}
+		return s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: KindBillDeleted,
+			BillID: &billID, Month: &cur.Month, Before: recordOf(cur)})
+	})
+}
+
+// editableBill loads a bill of the group and the group's settled months. A
+// bill in a settled month is a ConflictError.
+func (s *Service) editableBill(ctx context.Context, tx pgx.Tx, groupID, billID int64) (Bill, map[months.Month]bool, error) {
+	cur, err := s.loadBillIn(ctx, tx, groupID, billID)
+	if err != nil {
+		return Bill{}, nil, err
+	}
+	settled, err := settledMonths(ctx, tx, groupID)
+	if err != nil {
+		return Bill{}, nil, err
+	}
+	if settled[cur.Month] {
+		return Bill{}, nil, &ConflictError{Reason: "This bill's month is settled. Reopen the month to change it."}
+	}
+	return cur, settled, nil
+}
+
+// billValues are the checked and cleaned values of a BillInput.
+type billValues struct {
+	payee, comment string
+	date           time.Time
+}
+
+// checkBillInput checks the payer, payee, date, amount, and comment.
+// nilActual allows Actual to be nil.
+func checkBillInput(ctx context.Context, tx pgx.Tx, groupID int64, in BillInput, nilActual bool) (billValues, error) {
+	var v billValues
+	member, err := isMember(ctx, tx, groupID, in.Payer)
+	if err != nil {
+		return v, err
+	}
+	if !member {
+		return v, &ValidationError{Field: "payerId", Message: "The payer must be a member of the group."}
+	}
+	v.payee = strings.TrimSpace(in.Payee)
+	if n := utf8.RuneCountInString(v.payee); n < 1 || n > maxPayee {
+		return v, &ValidationError{Field: "payee", Message: fmt.Sprintf("The payee must be 1 to %d characters.", maxPayee)}
+	}
+	if in.Date.IsZero() {
+		return v, &ValidationError{Field: "date", Message: "The date is required."}
+	}
+	v.date = time.Date(in.Date.Year(), in.Date.Month(), in.Date.Day(), 0, 0, 0, 0, time.UTC)
+	switch {
+	case in.Actual == nil && !nilActual:
+		return v, &ValidationError{Field: "actualCents", Message: "The amount is required."}
+	case in.Actual != nil && (*in.Actual < 1 || *in.Actual > money.MaxBillCents):
+		return v, &ValidationError{Field: "actualCents", Message: "The amount must be 1 cent to $999,999,999.99."}
+	}
+	v.comment = strings.TrimSpace(in.Comment)
+	if utf8.RuneCountInString(v.comment) > maxComment {
+		return v, &ValidationError{Field: "comment", Message: fmt.Sprintf("The comment must be at most %d characters.", maxComment)}
+	}
+	return v, nil
+}
+
+// billTypeFor loads a bill type a bill may take: an active type of the
+// group. Anything else is a ValidationError on "billTypeId".
+func billTypeFor(ctx context.Context, tx pgx.Tx, groupID, id int64) (BillType, error) {
+	bt, err := loadBillTypeIn(ctx, tx, groupID, id)
+	if errors.Is(err, ErrNotFound) || err == nil && bt.Archived {
+		return BillType{}, &ValidationError{Field: "billTypeId", Message: "Choose an active bill type of the group."}
+	}
+	return bt, err
+}
+
+// groupMembers returns the current members of the group.
+func groupMembers(ctx context.Context, tx pgx.Tx, groupID int64) (map[money.PersonID]bool, error) {
+	rows, err := tx.Query(ctx, `select person_id from group_members where group_id = $1`, groupID)
+	if err != nil {
+		return nil, fmt.Errorf("load members: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, fmt.Errorf("load members: %w", err)
+	}
+	out := make(map[money.PersonID]bool, len(ids))
+	for _, id := range ids {
+		out[money.PersonID(id)] = true
+	}
+	return out, nil
+}
+
+// memberPortions returns a type's portions for a new bill: the rows of
+// current members. The caller checks the result with checkPortions.
+func memberPortions(ctx context.Context, tx pgx.Tx, groupID int64, p []money.Portion) ([]money.Portion, error) {
+	members, err := groupMembers(ctx, tx, groupID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]money.Portion, 0, len(p))
+	for _, x := range p {
+		if members[x.Person] {
+			out = append(out, x)
+		}
+	}
+	return out, nil
+}
+
+// keptPortions returns a bill's own portions for an edit that gives none:
+// all of them except 0% rows of people who are no longer members.
+func keptPortions(ctx context.Context, tx pgx.Tx, groupID int64, p []money.Portion) ([]money.Portion, error) {
+	members, err := groupMembers(ctx, tx, groupID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]money.Portion, 0, len(p))
+	for _, x := range p {
+		if x.BP != 0 || members[x.Person] {
+			out = append(out, x)
+		}
+	}
+	return out, nil
+}
+
+// setBillPortions replaces the portions of a bill.
+func setBillPortions(ctx context.Context, tx pgx.Tx, billID int64, p []money.Portion) error {
+	if _, err := tx.Exec(ctx, `delete from bill_portions where bill_id = $1`, billID); err != nil {
+		return fmt.Errorf("clear bill portions: %w", err)
+	}
+	for _, x := range p {
+		if _, err := tx.Exec(ctx, `insert into bill_portions (bill_id, person_id, bp) values ($1, $2, $3)`,
+			billID, int64(x.Person), int32(x.BP)); err != nil {
+			return fmt.Errorf("insert bill portion: %w", err)
+		}
+	}
+	return nil
+}
+
+// settledMonths returns the group's settled months.
+func settledMonths(ctx context.Context, q querier, groupID int64) (map[months.Month]bool, error) {
+	rows, err := q.Query(ctx, `select month from settled_months where group_id = $1`, groupID)
+	if err != nil {
+		return nil, fmt.Errorf("load settled months: %w", err)
+	}
+	days, err := pgx.CollectRows(rows, pgx.RowTo[time.Time])
+	if err != nil {
+		return nil, fmt.Errorf("load settled months: %w", err)
+	}
+	out := make(map[months.Month]bool, len(days))
+	for _, d := range days {
+		out[months.Of(d)] = true
+	}
+	return out, nil
+}
+
+// loadBillIn loads a bill of the group that is not deleted, else
+// ErrNotFound.
+func (s *Service) loadBillIn(ctx context.Context, q querier, groupID, id int64) (Bill, error) {
+	var (
+		b                Bill
+		month            time.Time
+		expected, actual *int64
+		payer            int64
+	)
+	err := q.QueryRow(ctx, `
+		select b.id, b.group_id, b.bill_type_id, bt.name, b.payee, b.comment, b.payer_id, b.bill_date, b.month,
+			b.expected_cents, b.actual_cents, b.recurring_bill_id, b.revision, b.updated_at
+		from bills b join bill_types bt on bt.id = b.bill_type_id
+		where b.id = $1 and b.group_id = $2 and b.deleted_at is null`, id, groupID,
+	).Scan(&b.ID, &b.GroupID, &b.BillTypeID, &b.BillTypeName, &b.Payee, &b.Comment, &payer, &b.Date, &month,
+		&expected, &actual, &b.RecurringBillID, &b.Revision, &b.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Bill{}, ErrNotFound
+	}
+	if err != nil {
+		return Bill{}, fmt.Errorf("load bill %d: %w", id, err)
+	}
+	b.Payer = money.PersonID(payer)
+	b.Month = months.Of(month)
+	b.Expected, b.Actual = centsPtr(expected), centsPtr(actual)
+	rows, err := q.Query(ctx, `select person_id, bp from bill_portions where bill_id = $1 order by person_id`, id)
+	if err != nil {
+		return Bill{}, fmt.Errorf("load bill portions: %w", err)
+	}
+	if b.Portions, err = pgx.CollectRows(rows, scanPortion); err != nil {
+		return Bill{}, fmt.Errorf("load bill portions: %w", err)
+	}
+	b.Overdue = billOverdue(b, months.Today(s.now(), s.loc))
+	return b, nil
+}
+
+func centsPtr(v *int64) *money.Cents {
+	if v == nil {
+		return nil
+	}
+	c := money.Cents(*v)
+	return &c
+}
+
+// billOverdue reports whether a bill with no actual amount is past its due
+// date. The due date is the bill's date.
+func billOverdue(b Bill, today time.Time) bool {
+	return months.Overdue(b.Date, today, b.Actual != nil)
+}
+
+// billRecord is a bill as the history stores it, in Before and After. The
+// field order and names are fixed, so equal bills give equal JSON.
+type billRecord struct {
+	ID              int64          `json:"id"`
+	BillTypeID      int64          `json:"billTypeId"`
+	Payee           string         `json:"payee"`
+	PayerID         int64          `json:"payerId"`
+	Date            string         `json:"date"`
+	Month           string         `json:"month"`
+	ExpectedCents   *int64         `json:"expectedCents"`
+	ActualCents     *int64         `json:"actualCents"`
+	Comment         string         `json:"comment"`
+	RecurringBillID *int64         `json:"recurringBillId"`
+	Portions        []portionEntry `json:"portions"`
+}
+
+type portionEntry struct {
+	PersonID int64 `json:"personId"`
+	BP       int   `json:"bp"`
+}
+
+func recordOf(b Bill) billRecord {
+	r := billRecord{ID: b.ID, BillTypeID: b.BillTypeID, Payee: b.Payee, PayerID: int64(b.Payer),
+		Date: b.Date.Format(time.DateOnly), Month: b.Month.String(), Comment: b.Comment,
+		RecurringBillID: b.RecurringBillID, Portions: make([]portionEntry, 0, len(b.Portions))}
+	if b.Expected != nil {
+		e := int64(*b.Expected)
+		r.ExpectedCents = &e
+	}
+	if b.Actual != nil {
+		a := int64(*b.Actual)
+		r.ActualCents = &a
+	}
+	for _, p := range b.Portions {
+		r.Portions = append(r.Portions, portionEntry{PersonID: int64(p.Person), BP: int(p.BP)})
+	}
+	return r
+}

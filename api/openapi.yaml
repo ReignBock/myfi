@@ -441,6 +441,124 @@ paths:
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
+  /groups/{groupId}/bills:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    post:
+      operationId: createBill
+      summary: Enter a bill
+      description: >-
+        Enters a shared bill. The bill counts in the first unsettled month on
+        or after the month of its date. Without `portions` the bill copies
+        its bill type's percentages. The bill type must be an active type of
+        the group, and the payer a member. The change is recorded in the
+        history.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - write:splits
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BillInput"
+      responses:
+        "201":
+          description: The new bill.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Bill"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /groups/{groupId}/bills/{billId}:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/BillId"
+    put:
+      operationId: updateBill
+      summary: Change a bill
+      description: >-
+        Replaces what was entered for a bill. A new date moves the bill to the
+        first unsettled month on or after the month of that date. A new bill
+        type must be active; without `portions` the bill then copies its
+        percentages. Without `portions` and with the same type, the bill keeps
+        its own percentages. `actualCents` may be left out only for an
+        expected bill. The expected amount does not change here. A bill in a
+        settled month answers 409. The change is recorded in the history.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - write:splits
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BillInput"
+      responses:
+        "200":
+          description: The changed bill.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Bill"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteBill
+      summary: Delete a bill
+      description: >-
+        Deletes a bill. A deleted expected bill is not made again. A bill in a
+        settled month answers 409. The change is recorded in the history.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - write:splits
+      responses:
+        "204":
+          description: The bill is deleted.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
   /auth/login:
     servers:
       - url: /
@@ -586,6 +704,14 @@ components:
       schema:
         type: integer
         format: int64
+    BillId:
+      name: billId
+      in: path
+      required: true
+      description: The bill.
+      schema:
+        type: integer
+        format: int64
   responses:
     Problem:
       description: The request failed.
@@ -704,9 +830,9 @@ components:
           type: integer
           format: int64
           example: 2
-    BillTypePortion:
+    Portion:
       type: object
-      description: One person's default percentage, in basis points.
+      description: One person's percentage, in basis points.
       required:
         - personId
         - bp
@@ -746,7 +872,7 @@ components:
           type: array
           description: One entry per member, by person ID. They add up to 10000.
           items:
-            $ref: "#/components/schemas/BillTypePortion"
+            $ref: "#/components/schemas/Portion"
         archived:
           type: boolean
         useCount:
@@ -768,4 +894,135 @@ components:
           description: >-
             Every current member once. The percentages add up to 10000.
           items:
-            $ref: "#/components/schemas/BillTypePortion"
+            $ref: "#/components/schemas/Portion"
+    Bill:
+      type: object
+      required:
+        - id
+        - groupId
+        - billTypeId
+        - billTypeName
+        - payee
+        - payerId
+        - date
+        - month
+        - comment
+        - portions
+        - overdue
+        - revision
+        - updatedAt
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        groupId:
+          type: integer
+          format: int64
+          example: 1
+        billTypeId:
+          type: integer
+          format: int64
+          example: 1
+        billTypeName:
+          type: string
+          example: Electric
+        payee:
+          type: string
+          example: Utility Co
+        payerId:
+          type: integer
+          format: int64
+          description: The member who paid.
+          example: 1
+        date:
+          type: string
+          format: date
+          description: The bill's date.
+          example: "2026-10-20"
+        month:
+          type: string
+          pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+          description: >-
+            The month the bill counts in: the first unsettled month on or after
+            the month of its date, when it was entered or its date changed.
+          example: "2026-11"
+        expectedCents:
+          type: integer
+          format: int64
+          description: The expected amount in cents, for a bill made from a recurring bill.
+          example: 12000
+        actualCents:
+          type: integer
+          format: int64
+          description: The amount in cents. Left out until an expected bill is entered.
+          example: 12450
+        comment:
+          type: string
+          example: Cold month
+        recurringBillId:
+          type: integer
+          format: int64
+          description: The recurring bill this bill was made from.
+        portions:
+          type: array
+          description: The bill's own percentages, by person ID. They add up to 10000.
+          items:
+            $ref: "#/components/schemas/Portion"
+        overdue:
+          type: boolean
+          description: True when the bill has no amount yet and its date has passed.
+        revision:
+          type: integer
+          format: int64
+          description: Goes up by one with every change.
+          example: 0
+        updatedAt:
+          type: string
+          format: date-time
+    BillInput:
+      type: object
+      required:
+        - billTypeId
+        - payee
+        - payerId
+        - date
+      properties:
+        billTypeId:
+          type: integer
+          format: int64
+          example: 1
+        payee:
+          type: string
+          description: 1 to 80 characters. Spaces around it are dropped.
+          example: Utility Co
+        payerId:
+          type: integer
+          format: int64
+          description: The member who paid.
+          example: 1
+        date:
+          type: string
+          format: date
+          example: "2026-10-20"
+        actualCents:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 99999999999
+          description: >-
+            The amount in cents, 1 to 99999999999. Required, except on a change
+            to an expected bill that has no amount yet.
+          example: 12450
+        comment:
+          type: string
+          description: Up to 500 characters. Spaces around it are dropped.
+          example: Cold month
+        portions:
+          type: array
+          description: >-
+            Percentages for this bill only: every current member once, adding
+            up to 10000. Leave it out to use the bill type's percentages, or on
+            a change that keeps the type, the bill's own.
+          items:
+            $ref: "#/components/schemas/Portion"

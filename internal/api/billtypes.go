@@ -9,15 +9,15 @@ import (
 )
 
 func toBillType(bt splits.BillType) gen.BillType {
-	portions := make([]gen.BillTypePortion, 0, len(bt.Portions))
+	portions := make([]gen.Portion, 0, len(bt.Portions))
 	for _, p := range bt.Portions {
-		portions = append(portions, gen.BillTypePortion{PersonId: int64(p.Person), Bp: int(p.BP)})
+		portions = append(portions, gen.Portion{PersonId: int64(p.Person), Bp: int(p.BP)})
 	}
 	return gen.BillType{Id: bt.ID, GroupId: bt.GroupID, Name: bt.Name, Portions: portions,
 		Archived: bt.Archived, UseCount: bt.UseCount}
 }
 
-func fromPortions(in []gen.BillTypePortion) []money.Portion {
+func fromPortions(in []gen.Portion) []money.Portion {
 	out := make([]money.Portion, 0, len(in))
 	for _, p := range in {
 		// A value outside 0 to 10000 becomes -1, which ValidatePortions refuses,

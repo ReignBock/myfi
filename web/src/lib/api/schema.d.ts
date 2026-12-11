@@ -220,6 +220,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/groups/{groupId}/bills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enter a bill
+         * @description Enters a shared bill. The bill counts in the first unsettled month on or after the month of its date. Without `portions` the bill copies its bill type's percentages. The bill type must be an active type of the group, and the payer a member. The change is recorded in the history.
+         */
+        post: operations["createBill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{groupId}/bills/{billId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The bill. */
+                billId: components["parameters"]["BillId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change a bill
+         * @description Replaces what was entered for a bill. A new date moves the bill to the first unsettled month on or after the month of that date. A new bill type must be active; without `portions` the bill then copies its percentages. Without `portions` and with the same type, the bill keeps its own percentages. `actualCents` may be left out only for an expected bill. The expected amount does not change here. A bill in a settled month answers 409. The change is recorded in the history.
+         */
+        put: operations["updateBill"];
+        post?: never;
+        /**
+         * Delete a bill
+         * @description Deletes a bill. A deleted expected bill is not made again. A bill in a settled month answers 409. The change is recorded in the history.
+         */
+        delete: operations["deleteBill"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -360,8 +412,8 @@ export interface components {
              */
             personId: number;
         };
-        /** @description One person's default percentage, in basis points. */
-        BillTypePortion: {
+        /** @description One person's percentage, in basis points. */
+        Portion: {
             /**
              * Format: int64
              * @example 1
@@ -387,7 +439,7 @@ export interface components {
             /** @example Electric */
             name: string;
             /** @description One entry per member, by person ID. They add up to 10000. */
-            portions: components["schemas"]["BillTypePortion"][];
+            portions: components["schemas"]["Portion"][];
             archived: boolean;
             /**
              * @description How many bills of this type have not been deleted.
@@ -402,7 +454,112 @@ export interface components {
              */
             name: string;
             /** @description Every current member once. The percentages add up to 10000. */
-            portions: components["schemas"]["BillTypePortion"][];
+            portions: components["schemas"]["Portion"][];
+        };
+        Bill: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            id: number;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            groupId: number;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            billTypeId: number;
+            /** @example Electric */
+            billTypeName: string;
+            /** @example Utility Co */
+            payee: string;
+            /**
+             * Format: int64
+             * @description The member who paid.
+             * @example 1
+             */
+            payerId: number;
+            /**
+             * Format: date
+             * @description The bill's date.
+             * @example 2026-10-20
+             */
+            date: string;
+            /**
+             * @description The month the bill counts in: the first unsettled month on or after the month of its date, when it was entered or its date changed.
+             * @example 2026-11
+             */
+            month: string;
+            /**
+             * Format: int64
+             * @description The expected amount in cents, for a bill made from a recurring bill.
+             * @example 12000
+             */
+            expectedCents?: number;
+            /**
+             * Format: int64
+             * @description The amount in cents. Left out until an expected bill is entered.
+             * @example 12450
+             */
+            actualCents?: number;
+            /** @example Cold month */
+            comment: string;
+            /**
+             * Format: int64
+             * @description The recurring bill this bill was made from.
+             */
+            recurringBillId?: number;
+            /** @description The bill's own percentages, by person ID. They add up to 10000. */
+            portions: components["schemas"]["Portion"][];
+            /** @description True when the bill has no amount yet and its date has passed. */
+            overdue: boolean;
+            /**
+             * Format: int64
+             * @description Goes up by one with every change.
+             * @example 0
+             */
+            revision: number;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        BillInput: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            billTypeId: number;
+            /**
+             * @description 1 to 80 characters. Spaces around it are dropped.
+             * @example Utility Co
+             */
+            payee: string;
+            /**
+             * Format: int64
+             * @description The member who paid.
+             * @example 1
+             */
+            payerId: number;
+            /**
+             * Format: date
+             * @example 2026-10-20
+             */
+            date: string;
+            /**
+             * Format: int64
+             * @description The amount in cents, 1 to 99999999999. Required, except on a change to an expected bill that has no amount yet.
+             * @example 12450
+             */
+            actualCents?: number;
+            /**
+             * @description Up to 500 characters. Spaces around it are dropped.
+             * @example Cold month
+             */
+            comment?: string;
+            /** @description Percentages for this bill only: every current member once, adding up to 10000. Leave it out to use the bill type's percentages, or on a change that keeps the type, the bill's own. */
+            portions?: components["schemas"]["Portion"][];
         };
     };
     responses: {
@@ -421,6 +578,8 @@ export interface components {
         GroupId: number;
         /** @description The bill type. */
         BillTypeId: number;
+        /** @description The bill. */
+        BillId: number;
     };
     requestBodies: never;
     headers: never;
@@ -774,6 +933,104 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    createBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillInput"];
+            };
+        };
+        responses: {
+            /** @description The new bill. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bill"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    updateBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The bill. */
+                billId: components["parameters"]["BillId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillInput"];
+            };
+        };
+        responses: {
+            /** @description The changed bill. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bill"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    deleteBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The bill. */
+                billId: components["parameters"]["BillId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bill is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
