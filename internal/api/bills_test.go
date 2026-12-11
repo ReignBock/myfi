@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -81,6 +82,12 @@ func TestBillsFlow(t *testing.T) {
 	}
 	wantProblem(t, e.As(jordan).Do("POST", base, map[string]any{"billTypeId": bt.ID, "payee": "X", "payerId": int64(jordan),
 		"date": "2026-13-01", "actualCents": 1}), 400)
+	// Cents are whole numbers: a fraction or an exponent does not decode.
+	for _, cents := range []string{"12.5", "1e3"} {
+		raw := json.RawMessage(fmt.Sprintf(`{"billTypeId": %d, "payee": "X", "payerId": %d, "date": "2026-11-01", "actualCents": %s}`,
+			bt.ID, int64(jordan), cents))
+		wantProblem(t, e.As(jordan).Do("POST", base, raw), 400)
+	}
 
 	if res = e.As(casey).Do("DELETE", one, nil); res.Status != 204 {
 		t.Fatalf("delete: %d %s", res.Status, res.Body)

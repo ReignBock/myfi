@@ -1722,7 +1722,7 @@ components:
           $ref: "#/components/schemas/Settlement"
         bills:
           type: array
-          description: Overdue bills first, then by date, newest first.
+          description: Overdue bills first, then by date, newest first, then by bill ID, lowest first.
           items:
             $ref: "#/components/schemas/Bill"
         balances:
@@ -1742,9 +1742,15 @@ components:
           type: boolean
         settleBlocker:
           type: string
+          enum:
+            - ""
+            - an earlier month is not settled
+            - no bills
+            - already settled
           description: >-
-            Empty when the month can be settled. Otherwise one of
-            "already settled", "an earlier month is not settled", or "no bills".
+            Why the month cannot be settled: empty when it can. Checked in
+            this order: "already settled", "an earlier month is not settled",
+            "no bills".
         canReopen:
           type: boolean
           description: True only for the latest settled month.

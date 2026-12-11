@@ -944,7 +944,7 @@ export interface components {
             /** @example 2026-11 */
             month: string;
             settled?: components["schemas"]["Settlement"];
-            /** @description Overdue bills first, then by date, newest first. */
+            /** @description Overdue bills first, then by date, newest first, then by bill ID, lowest first. */
             bills: components["schemas"]["Bill"][];
             /** @description One entry per member and per person named on the month's bills, by person ID. */
             balances: components["schemas"]["Balance"][];
@@ -953,8 +953,11 @@ export interface components {
             /** @description Changes when a bill of the month changes or the month is settled or reopened. */
             version: string;
             canSettle: boolean;
-            /** @description Empty when the month can be settled. Otherwise one of "already settled", "an earlier month is not settled", or "no bills". */
-            settleBlocker: string;
+            /**
+             * @description Why the month cannot be settled: empty when it can. Checked in this order: "already settled", "an earlier month is not settled", "no bills".
+             * @enum {string}
+             */
+            settleBlocker: "" | "an earlier month is not settled" | "no bills" | "already settled";
             /** @description True only for the latest settled month. */
             canReopen: boolean;
             /** @description Every person the view refers to, by person ID: the current members, and anyone in the balances, transfers, bills (payers and portions), or settlement. It includes people who have left the group, so the page can name them. */
