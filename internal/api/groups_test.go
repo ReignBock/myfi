@@ -182,3 +182,26 @@ func TestBadGroupIDIs400(t *testing.T) {
 	e := apitest.New(t)
 	wantProblem(t, e.As(e.Person("Jordan")).Do("GET", "/api/v1/groups/house", nil), 400)
 }
+
+func TestRenameByNonMemberWithBadNameIs404(t *testing.T) {
+	e := apitest.New(t)
+	g := createHouse(t, e, e.Person("Jordan"))
+	wantProblem(t, e.As(e.Person("Riley")).Do("PATCH", fmt.Sprintf("/api/v1/groups/%d", g.ID), map[string]any{"name": ""}), 404)
+}
+
+func TestAdminGroupPersonCannotBeAdded(t *testing.T) {
+	e := apitest.New(t)
+	jordan, avery := e.Person("Jordan"), e.Person("Avery")
+	if _, err := e.DB.Exec(context.Background(), `update people set groups = '{admins,family}' where id = $1`, int64(avery)); err != nil {
+		t.Fatal(err)
+	}
+	g := createHouse(t, e, jordan)
+	p := wantProblem(t, e.As(jordan).Do("POST", fmt.Sprintf("/api/v1/groups/%d/members", g.ID), map[string]any{"personId": avery}), 422)
+	if p.Field != "personId" {
+		t.Fatalf("problem %+v", p)
+	}
+	res := e.As(jordan).Do("GET", "/api/v1/people", nil)
+	if res.Status != 200 || strings.Contains(string(res.Body), "Avery") {
+		t.Fatalf("people: %d %s", res.Status, res.Body)
+	}
+}

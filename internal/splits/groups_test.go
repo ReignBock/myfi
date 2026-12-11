@@ -30,7 +30,8 @@ func newFixture(t *testing.T) *fixture {
 	pool := testdb.New(t)
 	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
 	return &fixture{t: t, ctx: context.Background(), db: pool,
-		svc: splits.NewService(pool, time.UTC, func() time.Time { return now })}
+		svc: splits.NewService(pool, time.UTC, func() time.Time { return now }).
+			WithAccessGroups([]string{"family"}, []string{"admins"})}
 }
 
 func (f *fixture) person(name string) money.PersonID {
@@ -413,5 +414,67 @@ func TestMe(t *testing.T) {
 	}
 	if _, err := f.svc.Me(f.ctx, 999999); !errors.Is(err, splits.ErrNotFound) {
 		t.Fatalf("missing person: %v", err)
+	}
+}
+
+func TestCurrentMonthSkipsSettled(t *testing.T) {
+	f := newFixture(t)
+	jordan := f.person("Jordan")
+	g := f.house(jordan)
+	f.settle(g.ID, "2026-11-01", jordan)
+	got, err := f.svc.GetGroup(f.ctx, jordan, g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (months.Month{Year: 2026, Month: time.December}); got.CurrentMonth != want {
+		t.Fatalf("this month settled: %v, want %v", got.CurrentMonth, want)
+	}
+	f.settle(g.ID, "2026-12-01", jordan)
+	got, err = f.svc.GetGroup(f.ctx, jordan, g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (months.Month{Year: 2027, Month: time.January}); got.CurrentMonth != want {
+		t.Fatalf("this and next month settled: %v, want %v", got.CurrentMonth, want)
+	}
+}
+
+// A person row stays after sign-in moves the login into an admin group or
+// out of every user group. Such a person is not listed and cannot join.
+func TestPeopleOutsideUserGroupsHaveNoAccess(t *testing.T) {
+	f := newFixture(t)
+	jordan, admin, outsider := f.person("Jordan"), f.person("Avery"), f.person("Outsider")
+	f.exec(`update people set groups = '{admins,family}' where id = $1`, int64(admin))
+	f.exec(`update people set groups = '{other}' where id = $1`, int64(outsider))
+	people, err := f.svc.ListPeople(f.ctx, jordan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(people) != 1 || people[0].ID != jordan {
+		t.Fatalf("people = %+v, want only Jordan", people)
+	}
+	g := f.house(jordan)
+	for _, p := range []money.PersonID{admin, outsider} {
+		_, err := f.svc.AddMember(f.ctx, jordan, g.ID, p)
+		wantValidation(t, err, "personId")
+	}
+}
+
+func TestServiceWithoutAccessGroupsListsNobody(t *testing.T) {
+	f := newFixture(t)
+	jordan := f.person("Jordan")
+	svc := splits.NewService(f.db, time.UTC, time.Now)
+	people, err := svc.ListPeople(f.ctx, jordan)
+	if err != nil || len(people) != 0 {
+		t.Fatalf("people = %+v, %v", people, err)
+	}
+}
+
+func TestRenameByNonMemberIsNotFoundBeforeValidation(t *testing.T) {
+	f := newFixture(t)
+	jordan, riley := f.person("Jordan"), f.person("Riley")
+	g := f.house(jordan)
+	if _, err := f.svc.RenameGroup(f.ctx, riley, g.ID, ""); !errors.Is(err, splits.ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
 }

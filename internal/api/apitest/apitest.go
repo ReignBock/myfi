@@ -24,6 +24,13 @@ import (
 
 const principalHeader = "X-Test-Principal"
 
+// UserGroups and AdminGroups are the OIDC groups the test API is configured
+// with. Person stores people in "family".
+var (
+	UserGroups  = []string{"family"}
+	AdminGroups = []string{"admins"}
+)
+
 // Env is a running API with its own database and a fixed clock.
 type Env struct {
 	t      *testing.T
@@ -38,7 +45,7 @@ func New(t *testing.T) *Env {
 	t.Helper()
 	pool := testdb.New(t)
 	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
-	srv := &api.Server{Splits: splits.NewService(pool, time.UTC, func() time.Time { return now })}
+	srv := &api.Server{Splits: splits.NewService(pool, time.UTC, func() time.Time { return now }).WithAccessGroups(UserGroups, AdminGroups)}
 	h := api.NewHandler(srv, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if raw := r.Header.Get(principalHeader); raw != "" {

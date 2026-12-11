@@ -183,10 +183,19 @@ func (a *Auth) logout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// personAccess is the SQL condition, on the people row p, for a
+// PersonAccessSQL returns the SQL condition, on the people row p, for a
 // person who may act as a person: access not removed, and stored groups (from
-// the last sign-in) in a user group and in no admin group. The query passes
-// the configured user groups as $2 and the admin groups as $3. A sign-in that
-// makes a login an administrator, or takes it out of every user group, stores
-// those groups, so the person's sessions and bearer tokens stop working.
-const personAccess = `p.access_removed_at is null and p.groups && $2::text[] and not (p.groups && $3::text[])`
+// the last sign-in) in a user group and in no admin group. userParam and
+// adminParam are the numbers of the query parameters that hold the
+// configured user groups and admin groups. A sign-in that makes a login an
+// administrator, or takes it out of every user group, stores those groups,
+// so the person's sessions and bearer tokens stop working. Package splits
+// uses the same condition to decide who can join a split group.
+func PersonAccessSQL(userParam, adminParam int) string {
+	return fmt.Sprintf(`p.access_removed_at is null and p.groups && $%d::text[] and not (p.groups && $%d::text[])`,
+		userParam, adminParam)
+}
+
+// personAccess is PersonAccessSQL with the user groups as $2 and the admin
+// groups as $3.
+var personAccess = PersonAccessSQL(2, 3)

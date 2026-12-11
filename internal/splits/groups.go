@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ReignBock/myfi/internal/auth"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/months"
 )
@@ -29,8 +30,9 @@ type Member struct {
 }
 
 // Group is a split group. Members are ordered by name. CurrentMonth is the
-// earliest unsettled month with bills on or before this month, else this
-// month, in the install time zone.
+// earliest unsettled month with bills on or before this month, else the
+// first unsettled month on or after this month, in the install time zone.
+// It is never a settled month.
 type Group struct {
 	ID           int64
 	Name         string
@@ -53,13 +55,14 @@ func (s *Service) Me(ctx context.Context, actor money.PersonID) (Member, error) 
 	return m, nil
 }
 
-// ListPeople returns every person whose access was not removed, by name.
-// These are the people who can be added to a group.
+// ListPeople returns every person with access, by name: access not removed,
+// in a user group, and in no admin group (auth.PersonAccessSQL). These are
+// the people who can be added to a group.
 func (s *Service) ListPeople(ctx context.Context, _ money.PersonID) ([]Member, error) {
 	rows, err := s.db.Query(ctx, `
-		select id, display_name, coalesce(picture_url, '') from people
-		where access_removed_at is null
-		order by display_name, id`)
+		select p.id, p.display_name, coalesce(p.picture_url, '') from people p
+		where `+auth.PersonAccessSQL(1, 2)+`
+		order by p.display_name, p.id`, s.userGroups, s.adminGroups)
 	if err != nil {
 		return nil, fmt.Errorf("list people: %w", err)
 	}
@@ -99,47 +102,51 @@ func (s *Service) CreateGroup(ctx context.Context, actor money.PersonID, name st
 
 // ListGroups returns the actor's groups, by name.
 func (s *Service) ListGroups(ctx context.Context, actor money.PersonID) ([]Group, error) {
-	rows, err := s.db.Query(ctx, `
-		select g.id from split_groups g join group_members m on m.group_id = g.id
-		where m.person_id = $1 order by g.name, g.id`, int64(actor))
-	if err != nil {
-		return nil, fmt.Errorf("list groups: %w", err)
-	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-	if err != nil {
-		return nil, fmt.Errorf("list groups: %w", err)
-	}
-	out := make([]Group, 0, len(ids))
-	for _, id := range ids {
-		g, err := s.loadGroup(ctx, s.db, id)
+	var out []Group
+	err := s.snapshot(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select g.id from split_groups g join group_members m on m.group_id = g.id
+			where m.person_id = $1 order by g.name, g.id`, int64(actor))
 		if err != nil {
-			return nil, err
+			return fmt.Errorf("list groups: %w", err)
 		}
-		out = append(out, g)
-	}
-	return out, nil
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return fmt.Errorf("list groups: %w", err)
+		}
+		out = make([]Group, 0, len(ids))
+		for _, id := range ids {
+			g, err := s.loadGroup(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+			out = append(out, g)
+		}
+		return nil
+	})
+	return out, err
 }
 
 // GetGroup returns one of the actor's groups.
 func (s *Service) GetGroup(ctx context.Context, actor money.PersonID, groupID int64) (Group, error) {
-	ok, err := isMember(ctx, s.db, groupID, actor)
-	if err != nil {
-		return Group{}, err
-	}
-	if !ok {
-		return Group{}, ErrNotFound
-	}
-	return s.loadGroup(ctx, s.db, groupID)
+	var g Group
+	err := s.read(ctx, actor, groupID, func(tx pgx.Tx) error {
+		var err error
+		g, err = s.loadGroup(ctx, tx, groupID)
+		return err
+	})
+	return g, err
 }
 
-// RenameGroup changes the group's name.
+// RenameGroup changes the group's name. A non-member gets ErrNotFound even
+// for a name that is not valid.
 func (s *Service) RenameGroup(ctx context.Context, actor money.PersonID, groupID int64, name string) (Group, error) {
-	name, err := groupName(name)
-	if err != nil {
-		return Group{}, err
-	}
 	var g Group
-	err = s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
+	err := s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
+		name, err := groupName(name)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `update split_groups set name = $2 where id = $1`, groupID, name); err != nil {
 			return fmt.Errorf("rename group: %w", err)
 		}
@@ -150,8 +157,9 @@ func (s *Service) RenameGroup(ctx context.Context, actor money.PersonID, groupID
 }
 
 // AddMember adds person p to the group with 0% in every bill type. Adding a
-// current member changes nothing. A person who does not exist or whose
-// access was removed, or a fifth member, is a ValidationError on personId.
+// current member changes nothing. A person who does not exist or has no
+// access (see ListPeople), or a fifth member, is a ValidationError on
+// personId.
 func (s *Service) AddMember(ctx context.Context, actor money.PersonID, groupID int64, p money.PersonID) (Group, error) {
 	var g Group
 	err := s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
@@ -160,7 +168,7 @@ func (s *Service) AddMember(ctx context.Context, actor money.PersonID, groupID i
 			return err
 		}
 		if !already {
-			if err := addMember(ctx, tx, groupID, p); err != nil {
+			if err := s.addMember(ctx, tx, groupID, p); err != nil {
 				return err
 			}
 		}
@@ -170,10 +178,10 @@ func (s *Service) AddMember(ctx context.Context, actor money.PersonID, groupID i
 	return g, err
 }
 
-func addMember(ctx context.Context, tx pgx.Tx, groupID int64, p money.PersonID) error {
+func (s *Service) addMember(ctx context.Context, tx pgx.Tx, groupID int64, p money.PersonID) error {
 	var active bool
-	err := tx.QueryRow(ctx, `select exists (select 1 from people where id = $1 and access_removed_at is null)`,
-		int64(p)).Scan(&active)
+	err := tx.QueryRow(ctx, `select exists (select 1 from people p where p.id = $1 and `+auth.PersonAccessSQL(2, 3)+`)`,
+		int64(p), s.userGroups, s.adminGroups).Scan(&active)
 	if err != nil {
 		return fmt.Errorf("check person: %w", err)
 	}
@@ -304,6 +312,8 @@ func (s *Service) loadGroup(ctx context.Context, q querier, id int64) (Group, er
 	}
 	if first != nil {
 		g.CurrentMonth = months.Of(*first)
+	} else if g.CurrentMonth, err = firstUnsettledFrom(ctx, q, id, g.CurrentMonth); err != nil {
+		return Group{}, err
 	}
 	rows, err := q.Query(ctx, `
 		select p.id, p.display_name, coalesce(p.picture_url, '')
@@ -316,4 +326,22 @@ func (s *Service) loadGroup(ctx context.Context, q querier, id int64) (Group, er
 		return Group{}, fmt.Errorf("load members of group %d: %w", id, err)
 	}
 	return g, nil
+}
+
+// firstUnsettledFrom returns the first month on or after from that the
+// group has not settled (decision D4).
+func firstUnsettledFrom(ctx context.Context, q querier, group int64, from months.Month) (months.Month, error) {
+	rows, err := q.Query(ctx, `select month from settled_months where group_id = $1 and month >= $2`, group, from.FirstDay())
+	if err != nil {
+		return months.Month{}, fmt.Errorf("load settled months of group %d: %w", group, err)
+	}
+	days, err := pgx.CollectRows(rows, pgx.RowTo[time.Time])
+	if err != nil {
+		return months.Month{}, fmt.Errorf("load settled months of group %d: %w", group, err)
+	}
+	settled := make(map[months.Month]bool, len(days))
+	for _, d := range days {
+		settled[months.Of(d)] = true
+	}
+	return months.Assign(from, settled), nil
 }

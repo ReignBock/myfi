@@ -264,7 +264,7 @@ export interface components {
             /** @description The members, by name. */
             members: components["schemas"]["Person"][];
             /**
-             * @description The earliest unsettled month that has bills, up to this month; this month when there is none. Months use the install time zone.
+             * @description The earliest unsettled month that has bills, up to this month. When there is none, the first unsettled month from this month on. Months use the install time zone.
              * @example 2026-11
              */
             currentMonth: string;

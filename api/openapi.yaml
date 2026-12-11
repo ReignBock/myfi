@@ -526,8 +526,9 @@ components:
           type: string
           pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
           description: >-
-            The earliest unsettled month that has bills, up to this month;
-            this month when there is none. Months use the install time zone.
+            The earliest unsettled month that has bills, up to this month.
+            When there is none, the first unsettled month from this month on.
+            Months use the install time zone.
           example: "2026-11"
     GroupName:
       type: object

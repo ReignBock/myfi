@@ -77,7 +77,8 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) in
 		return 1
 	}
 	signIn.Logger = logger
-	apiHandler := signIn.Middleware(api.NewHandler(&api.Server{Splits: splits.NewService(pool, cfg.TimeZone, time.Now)}, logger))
+	svc := splits.NewService(pool, cfg.TimeZone, time.Now).WithAccessGroups(cfg.OIDC.UserGroups, cfg.OIDC.AdminGroups)
+	apiHandler := signIn.Middleware(api.NewHandler(&api.Server{Splits: svc}, logger))
 
 	srv := &http.Server{
 		Addr: cfg.ListenAddr,

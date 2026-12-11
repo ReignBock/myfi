@@ -25,11 +25,24 @@ type Service struct {
 	db  *pgxpool.Pool
 	loc *time.Location
 	now func() time.Time
+	// userGroups and adminGroups are the configured OIDC groups. Only a
+	// person in a user group and in no admin group can join a split group.
+	userGroups, adminGroups []string
 }
 
-// NewService returns a service. loc is the install time zone; now is the clock.
+// NewService returns a service. loc is the install time zone; now is the
+// clock. Call WithAccessGroups before use: until then no person counts as
+// having access, so nobody can be listed or added.
 func NewService(db *pgxpool.Pool, loc *time.Location, now func() time.Time) *Service {
-	return &Service{db: db, loc: loc, now: now}
+	return &Service{db: db, loc: loc, now: now, userGroups: []string{}, adminGroups: []string{}}
+}
+
+// WithAccessGroups sets the configured user and admin groups, the same lists
+// sign-in uses, and returns s.
+func (s *Service) WithAccessGroups(user, admin []string) *Service {
+	s.userGroups = append([]string{}, user...)
+	s.adminGroups = append([]string{}, admin...)
+	return s
 }
 
 // ErrNotFound means the thing does not exist, or belongs to a group the
@@ -103,4 +116,25 @@ func (s *Service) write(ctx context.Context, actor money.PersonID, group int64, 
 		}
 		return fn(tx)
 	})
+}
+
+// read runs fn in a read-only REPEATABLE READ transaction, so fn sees one
+// snapshot, after checking that the actor is a member of the group. A
+// missing group or a non-member gives ErrNotFound.
+func (s *Service) read(ctx context.Context, actor money.PersonID, group int64, fn func(tx pgx.Tx) error) error {
+	return s.snapshot(ctx, func(tx pgx.Tx) error {
+		ok, err := isMember(ctx, tx, group, actor)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return ErrNotFound
+		}
+		return fn(tx)
+	})
+}
+
+// snapshot runs fn in a read-only REPEATABLE READ transaction.
+func (s *Service) snapshot(ctx context.Context, fn func(tx pgx.Tx) error) error {
+	return pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, fn)
 }
