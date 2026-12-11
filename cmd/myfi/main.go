@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -22,6 +23,7 @@ import (
 	"github.com/ReignBock/myfi/internal/httpserver"
 	"github.com/ReignBock/myfi/internal/splits"
 	"github.com/ReignBock/myfi/internal/version"
+	"github.com/ReignBock/myfi/web"
 )
 
 func main() {
@@ -83,6 +85,14 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) in
 	// Expected bills are made now, every hour, and after any recurring bill
 	// change (decision D5). The job stops with the server context.
 	go svc.RunGenerator(ctx, time.Hour)
+	pages, err := fs.Sub(web.Build, "build")
+	if err != nil {
+		logger.Error("open embedded pages", "error", err)
+		return 1
+	}
+	if err := httpserver.CheckPages(pages); err != nil {
+		logger.Warn("pages not built: run `npm run build` in web before building the server", "error", err)
+	}
 	apiHandler := signIn.Middleware(api.NewHandler(&api.Server{Splits: svc, Admin: admin.New(pool, auth.NewSessions(pool))}, logger))
 
 	srv := &http.Server{
@@ -93,6 +103,7 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) in
 			Logger: logger,
 			API:    apiHandler,
 			Auth:   signIn.Routes(),
+			Pages:  pages,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,

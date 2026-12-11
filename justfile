@@ -12,7 +12,7 @@ db:
 db-stop:
     scripts/pg.sh stop
 
-# Install the pinned page tools from web/package-lock.json.
+# Install the pinned page packages from web/package-lock.json.
 web-deps:
     cd web && npm ci
 
@@ -23,18 +23,71 @@ gen: web-deps
 
 # Fail when the generated code differs from what the OpenAPI file produces.
 gen-check: gen
-    git diff --exit-code -- internal/api/gen web/src/lib/api
-    test -z "$(git ls-files --others --exclude-standard -- internal/api/gen web/src/lib/api)"
+    git diff --exit-code -- internal/api/gen web/src/lib/api/schema.d.ts
+    test -z "$(git ls-files --others --exclude-standard -- internal/api/gen web/src/lib/api/schema.d.ts)"
 
-# golangci-lint (includes the gofmt formatter) and Redocly lint.
+# golangci-lint (includes the gofmt formatter), Redocly lint, and the pages' Prettier, ESLint, and svelte-check.
 lint: web-deps
     golangci-lint run ./...
     golangci-lint fmt --diff ./...
     cd web && npm exec --no --package=@redocly/cli -- redocly lint ../api/openapi.yaml
+    cd web && npm exec --no -- prettier --check .
+    cd web && npm exec --no -- svelte-kit sync
+    cd web && npm exec --no -- eslint .
+    cd web && npm exec --no -- svelte-check --tsconfig ./tsconfig.json --fail-on-warnings
 
-# Go tests against the local PostgreSQL (run `just db` first).
-test:
+# Go tests against the local PostgreSQL (run `just db` first), then the pages' unit tests.
+test: test-web
     go test -race ./...
 
-# Drift check, lint, and test.
+# The pages' unit tests (Vitest).
+test-web: web-deps
+    cd web && npm exec --no -- vitest run
+
+# Playwright, all four projects. It builds the pages and starts its own servers
+# with scripts/e2e-server.sh on a fresh database (run `just db` first).
+e2e: web-deps
+    scripts/check-playwright.sh
+    cd web && npm exec --no -- playwright test
+
+# Known vulnerabilities: Go modules and the pages' shipped npm packages.
+audit: web-deps
+    govulncheck ./...
+    cd web && npm audit --omit=dev --audit-level=high
+
+# Drift check, lint, and tests (the CI check job).
 check: gen-check lint test
+
+# Local development on one origin, http://localhost:5173. Runs PostgreSQL, the
+# fake sign-in provider on :9999, the Go server on :8080, and the Vite dev
+# server on :5173. Vite forwards /api and /auth to the Go server and keeps the
+# Host and Origin headers. The Go server's public URL is the Vite origin, so its
+# Origin check accepts the dev page's unsafe requests and sign-in returns to
+# Vite. Open http://localhost:5173; Ctrl-C stops everything.
+dev: db web-deps
+    #!/usr/bin/env bash
+    set -euo pipefail
+    psql -tAc "SELECT 1 FROM pg_database WHERE datname = 'myfi_dev'" | grep -q 1 || createdb myfi_dev
+    bin=.direnv/dev
+    mkdir -p "$bin"
+    go build -o "$bin/fake-oidc" ./cmd/fake-oidc
+    go build -o "$bin/myfi" ./cmd/myfi
+    trap 'kill $(jobs -p) 2>/dev/null' EXIT
+    "$bin/fake-oidc" -addr localhost:9999 -issuer http://localhost:9999 &
+    # myFi reads the provider's discovery document at start, so wait for it.
+    for _ in $(seq 100); do
+        (exec 3<>/dev/tcp/127.0.0.1/9999) 2>/dev/null && break
+        sleep 0.1
+    done
+    MYFI_LISTEN_ADDR=localhost:8080 \
+        MYFI_PUBLIC_URL=http://localhost:5173 \
+        MYFI_DATABASE_URL="postgres:///myfi_dev?host=$PGHOST" \
+        MYFI_OIDC_ISSUER=http://localhost:9999 \
+        MYFI_OIDC_CLIENT_ID=myfi \
+        MYFI_OIDC_CLIENT_SECRET=test-secret \
+        MYFI_API_AUDIENCE=myfi-api \
+        MYFI_OIDC_USER_GROUPS=family \
+        MYFI_OIDC_ADMIN_GROUPS=admins \
+        MYFI_LOG_LEVEL=debug \
+        "$bin/myfi" &
+    cd web && npm exec --no -- vite dev

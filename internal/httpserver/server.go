@@ -13,7 +13,8 @@ import (
 )
 
 // Deps holds what the handler needs. A nil API or Auth makes its prefix
-// answer 404. A nil Pages makes every other path answer 404.
+// answer 404. Pages holds the built web app; a nil Pages makes every other path
+// answer 404.
 type Deps struct {
 	Config config.Config
 	DB     *pgxpool.Pool
@@ -33,10 +34,14 @@ func New(d Deps) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", healthz)
 	mux.HandleFunc("GET /readyz", readyz(d.DB))
+	// The exact paths would otherwise redirect to the subtree. They answer
+	// the API's JSON 404 instead.
+	mux.HandleFunc("/api", notFoundProblem)
+	mux.HandleFunc("/auth", notFoundProblem)
 	mux.Handle("/api/", orNotFound(d.API))
 	mux.Handle("/auth/", orNotFound(d.Auth))
 	if d.Pages != nil {
-		mux.Handle("/", http.FileServerFS(d.Pages))
+		mux.Handle("/", pagesHandler(d.Pages))
 	}
 	var h http.Handler = mux
 	h = withSecurityHeaders(h)
@@ -46,10 +51,10 @@ func New(d Deps) http.Handler {
 	return h
 }
 
-// orNotFound returns h, or a 404 handler when h is nil.
+// orNotFound returns h, or a JSON 404 handler when h is nil.
 func orNotFound(h http.Handler) http.Handler {
 	if h == nil {
-		return http.NotFoundHandler()
+		return http.HandlerFunc(notFoundProblem)
 	}
 	return h
 }

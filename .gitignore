@@ -39,7 +39,8 @@ go.work.sum
 
 # Web
 web/node_modules/
-web/build/
+web/build/*
+!web/build/.gitkeep
 web/.svelte-kit/
 web/test-results/
 web/playwright-report/

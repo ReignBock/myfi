@@ -20,3 +20,24 @@ jobs:
           restore-prefixes-first-match: nix-${{ runner.os }}-
       - run: nix develop path:./nix --command just db
       - run: nix develop path:./nix --command just check
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+      - uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('nix/flake.nix', 'nix/flake.lock') }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-
+      - run: nix develop path:./nix --command just db
+      - run: nix develop path:./nix --command just web-deps
+      - run: nix develop path:./nix --command just e2e
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            web/playwright-report/
+            web/test-results/
+          retention-days: 14
