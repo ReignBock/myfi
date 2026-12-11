@@ -685,3 +685,20 @@ func TestAuthorizeAsksForGroupsScope(t *testing.T) {
 		}
 	}
 }
+
+func TestLongNameAndPictureLimits(t *testing.T) {
+	t.Parallel()
+	pic := "https://pictures.example/"
+	long := oidctest.User{Sub: "long", Name: strings.Repeat("é", 100), Picture: pic + strings.Repeat("a", 2048-len(pic)), Groups: []string{"family"}}
+	huge := oidctest.User{Sub: "huge", Name: "Huge", Picture: pic + strings.Repeat("a", 2049-len(pic)), Groups: []string{"family"}}
+	a := newApp(t, long, huge)
+	a.signIn(a.newClient(), "/", long.Name)
+	a.signIn(a.newClient(), "/", huge.Name)
+	if n := a.count(`select count(*) from people where sub = 'long' and display_name = $1 and picture_url = $2`,
+		strings.Repeat("é", 80), long.Picture); n != 1 {
+		t.Error("name not cut to 80 runes, or a 2048-byte picture URL not kept")
+	}
+	if n := a.count(`select count(*) from people where sub = 'huge' and picture_url is null`); n != 1 {
+		t.Error("picture URL over 2048 bytes kept")
+	}
+}
