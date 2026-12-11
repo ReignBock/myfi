@@ -1,0 +1,293 @@
+package splits
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
+)
+
+// Reasons a month cannot be settled, in the order they are checked.
+const (
+	blockerSettled = "already settled"
+	blockerEarlier = "an earlier month is not settled"
+	blockerNoBills = "no bills"
+)
+
+// MonthView is one month of a group: its bills, each person's balance, and
+// who pays whom. Settled is nil for a month that is not settled. For a
+// settled month Transfers are the ones recorded when it was settled.
+// Balances count only bills with an actual amount. Version changes when any
+// bill of the month changes or the month is settled or reopened.
+// SettleBlocker is "" when CanSettle is true. CanReopen is true only for the
+// latest settled month.
+type MonthView struct {
+	Month         months.Month
+	Settled       *Settlement
+	Bills         []Bill
+	Balances      []money.Balance
+	Transfers     []money.Transfer
+	Version       string
+	CanSettle     bool
+	SettleBlocker string
+	CanReopen     bool
+}
+
+// Settlement records who settled a month, when, and the transfers then.
+type Settlement struct {
+	At        time.Time
+	By        Member
+	Transfers []money.Transfer
+}
+
+// MonthSummary is one line of the month list. BillCount counts bills that
+// are not deleted. OverdueCount counts those that are overdue.
+type MonthSummary struct {
+	Month        months.Month
+	Settled      bool
+	BillCount    int
+	OverdueCount int
+}
+
+// transferRecord is a transfer as settled_months.transfers stores it. The
+// column holds a JSON array of these.
+type transferRecord struct {
+	FromPersonID int64 `json:"fromPersonId"`
+	ToPersonID   int64 `json:"toPersonId"`
+	Cents        int64 `json:"cents"`
+}
+
+// encodeTransfers returns the JSON that settled_months.transfers stores.
+// No transfers give "[]".
+func encodeTransfers(t []money.Transfer) ([]byte, error) {
+	recs := make([]transferRecord, 0, len(t))
+	for _, x := range t {
+		recs = append(recs, transferRecord{FromPersonID: int64(x.From), ToPersonID: int64(x.To), Cents: int64(x.Amount)})
+	}
+	b, err := json.Marshal(recs)
+	if err != nil {
+		return nil, fmt.Errorf("encode transfers: %w", err)
+	}
+	return b, nil
+}
+
+// decodeTransfers reads what encodeTransfers wrote. It never returns nil.
+func decodeTransfers(b []byte) ([]money.Transfer, error) {
+	var recs []transferRecord
+	if err := json.Unmarshal(b, &recs); err != nil {
+		return nil, fmt.Errorf("decode transfers: %w", err)
+	}
+	out := make([]money.Transfer, 0, len(recs))
+	for _, r := range recs {
+		out = append(out, money.Transfer{From: money.PersonID(r.FromPersonID), To: money.PersonID(r.ToPersonID), Amount: money.Cents(r.Cents)})
+	}
+	return out, nil
+}
+
+// monthVersion returns the version of a month: the hex SHA-256 of
+// "<YYYY-MM>|settled=<true|false>|<id>:<revision>,<id>:<revision>,..."
+// with one id:revision for each bill that is not deleted, in ascending ID
+// order. Example input: "2026-11|settled=false|12:3,15:1".
+func monthVersion(m months.Month, settled bool, bills []Bill) string {
+	sorted := slices.Clone(bills)
+	slices.SortFunc(sorted, func(a, b Bill) int { return cmpInt64(a.ID, b.ID) })
+	parts := make([]string, 0, len(sorted))
+	for _, b := range sorted {
+		parts = append(parts, strconv.FormatInt(b.ID, 10)+":"+strconv.FormatInt(b.Revision, 10))
+	}
+	sum := sha256.Sum256([]byte(m.String() + "|settled=" + strconv.FormatBool(settled) + "|" + strings.Join(parts, ",")))
+	return hex.EncodeToString(sum[:])
+}
+
+func cmpInt64(a, b int64) int {
+	switch {
+	case a < b:
+		return -1
+	case a > b:
+		return 1
+	}
+	return 0
+}
+
+// GetMonth returns one month of the group, read in one snapshot. A month
+// that is not valid is a ValidationError on "month". A month with no bills
+// that is not settled is an empty view with the blocker "no bills".
+func (s *Service) GetMonth(ctx context.Context, actor money.PersonID, groupID int64, m months.Month) (MonthView, error) {
+	var v MonthView
+	err := s.read(ctx, actor, groupID, func(tx pgx.Tx) error {
+		if m.Year < 1 || m.Month < time.January || m.Month > time.December {
+			return &ValidationError{Field: "month", Message: "The month must be written YYYY-MM."}
+		}
+		var err error
+		v, err = s.monthViewIn(ctx, tx, groupID, m)
+		return err
+	})
+	return v, err
+}
+
+func (s *Service) monthViewIn(ctx context.Context, tx pgx.Tx, groupID int64, m months.Month) (MonthView, error) {
+	v := MonthView{Month: m, Bills: []Bill{}, Balances: []money.Balance{}, Transfers: []money.Transfer{}}
+	bills, err := s.monthBills(ctx, tx, groupID, m)
+	if err != nil {
+		return v, err
+	}
+	v.Bills = bills
+
+	var (
+		settledAt time.Time
+		settledBy int64
+		recorded  []byte
+	)
+	err = tx.QueryRow(ctx, `select settled_at, settled_by, transfers from settled_months where group_id = $1 and month = $2`,
+		groupID, m.FirstDay()).Scan(&settledAt, &settledBy, &recorded)
+	settled := err == nil
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return v, fmt.Errorf("load settled month: %w", err)
+	}
+
+	members, err := groupMembers(ctx, tx, groupID)
+	if err != nil {
+		return v, err
+	}
+	people := make([]money.PersonID, 0, len(members))
+	for p := range members {
+		people = append(people, p)
+	}
+	var splits []money.BillSplit
+	for _, b := range bills {
+		if b.Actual != nil {
+			splits = append(splits, money.BillSplit{Payer: b.Payer, Amount: *b.Actual, Portions: b.Portions})
+		}
+	}
+	if v.Balances, err = money.Balances(people, splits); err != nil {
+		return v, fmt.Errorf("month balances: %w", err)
+	}
+
+	if settled {
+		by, err := loadMember(ctx, tx, settledBy)
+		if err != nil {
+			return v, err
+		}
+		tr, err := decodeTransfers(recorded)
+		if err != nil {
+			return v, err
+		}
+		v.Settled = &Settlement{At: settledAt, By: by, Transfers: tr}
+		v.Transfers = tr
+	} else if v.Transfers, err = money.FewestTransfers(v.Balances); err != nil {
+		return v, fmt.Errorf("month transfers: %w", err)
+	}
+
+	var earlier, later bool
+	if err := tx.QueryRow(ctx, `
+		select exists (select 1 from bills b where b.group_id = $1 and b.deleted_at is null and b.month < $2
+			and not exists (select 1 from settled_months sm where sm.group_id = b.group_id and sm.month = b.month)),
+			exists (select 1 from settled_months where group_id = $1 and month > $2)`,
+		groupID, m.FirstDay()).Scan(&earlier, &later); err != nil {
+		return v, fmt.Errorf("check neighbor months: %w", err)
+	}
+	switch {
+	case settled:
+		v.SettleBlocker = blockerSettled
+	case earlier:
+		v.SettleBlocker = blockerEarlier
+	case len(bills) == 0:
+		v.SettleBlocker = blockerNoBills
+	}
+	v.CanSettle = v.SettleBlocker == ""
+	v.CanReopen = settled && !later
+	v.Version = monthVersion(m, settled, bills)
+	return v, nil
+}
+
+// monthBills loads the bills of a month that are not deleted: overdue
+// first, then by date descending, then by ID.
+func (s *Service) monthBills(ctx context.Context, q querier, groupID int64, m months.Month) ([]Bill, error) {
+	rows, err := q.Query(ctx, `select id from bills where group_id = $1 and month = $2 and deleted_at is null order by id`,
+		groupID, m.FirstDay())
+	if err != nil {
+		return nil, fmt.Errorf("list month bills: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, fmt.Errorf("list month bills: %w", err)
+	}
+	out := make([]Bill, 0, len(ids))
+	for _, id := range ids {
+		b, err := s.loadBillIn(ctx, q, groupID, id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	slices.SortStableFunc(out, func(a, b Bill) int {
+		switch {
+		case a.Overdue != b.Overdue:
+			if a.Overdue {
+				return -1
+			}
+			return 1
+		case !a.Date.Equal(b.Date):
+			return b.Date.Compare(a.Date)
+		}
+		return cmpInt64(a.ID, b.ID)
+	})
+	return out, nil
+}
+
+// loadMember loads a person as a Member, whether or not they are still in
+// any group.
+func loadMember(ctx context.Context, q querier, id int64) (Member, error) {
+	var m Member
+	err := q.QueryRow(ctx, `select id, display_name, coalesce(picture_url, '') from people where id = $1`, id).
+		Scan(&m.ID, &m.Name, &m.PictureURL)
+	if err != nil {
+		return Member{}, fmt.Errorf("load person %d: %w", id, err)
+	}
+	return m, nil
+}
+
+// ListMonths returns the months of the group that have bills or are
+// settled, newest first.
+func (s *Service) ListMonths(ctx context.Context, actor money.PersonID, groupID int64) ([]MonthSummary, error) {
+	out := []MonthSummary{}
+	err := s.read(ctx, actor, groupID, func(tx pgx.Tx) error {
+		today := months.Today(s.now(), s.loc)
+		rows, err := tx.Query(ctx, `
+			select month, bool_or(settled), sum(bills)::int, sum(overdue)::int from (
+				select month, false as settled, count(*) as bills,
+					count(*) filter (where actual_cents is null and bill_date < $2) as overdue
+				from bills where group_id = $1 and deleted_at is null group by month
+				union all
+				select month, true, 0, 0 from settled_months where group_id = $1
+			) t group by month order by month desc`, groupID, today)
+		if err != nil {
+			return fmt.Errorf("list months: %w", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var (
+				d time.Time
+				x MonthSummary
+			)
+			if err := rows.Scan(&d, &x.Settled, &x.BillCount, &x.OverdueCount); err != nil {
+				return fmt.Errorf("list months: %w", err)
+			}
+			x.Month = months.Of(d)
+			out = append(out, x)
+		}
+		return rows.Err()
+	})
+	return out, err
+}

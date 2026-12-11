@@ -40,6 +40,27 @@ func (e MeKind) Valid() bool {
 	}
 }
 
+// Balance What one person paid and owes in a month, from bills with an actual amount.
+type Balance struct {
+	// BalanceCents Paid minus share. Negative means the person owes money.
+	//
+	// Example: -239400
+	BalanceCents int64 `json:"balanceCents"`
+
+	// PaidCents What the person paid.
+	//
+	// Example: 521200
+	PaidCents int64 `json:"paidCents"`
+
+	// PersonId Example: 1
+	PersonId int64 `json:"personId"`
+
+	// ShareCents What the person owes for their portions.
+	//
+	// Example: 760600
+	ShareCents int64 `json:"shareCents"`
+}
+
 // Bill defines model for Bill.
 type Bill struct {
 	// ActualCents The amount in cents. Left out until an expected bill is entered.
@@ -210,6 +231,47 @@ type Me struct {
 // MeKind defines model for Me.Kind.
 type MeKind string
 
+// MonthSummary defines model for MonthSummary.
+type MonthSummary struct {
+	// BillCount Example: 3
+	BillCount int `json:"billCount"`
+
+	// Month Example: 2026-11
+	Month string `json:"month"`
+
+	// OverdueCount Example: 1
+	OverdueCount int  `json:"overdueCount"`
+	Settled      bool `json:"settled"`
+}
+
+// MonthView defines model for MonthView.
+type MonthView struct {
+	// Balances One entry per member and per person named on the month's bills, by person ID.
+	Balances []Balance `json:"balances"`
+
+	// Bills Overdue bills first, then by date, newest first.
+	Bills []Bill `json:"bills"`
+
+	// CanReopen True only for the latest settled month.
+	CanReopen bool `json:"canReopen"`
+	CanSettle bool `json:"canSettle"`
+
+	// Month Example: 2026-11
+	Month string `json:"month"`
+
+	// SettleBlocker Empty when the month can be settled. Otherwise one of "already settled", "an earlier month is not settled", or "no bills".
+	SettleBlocker string `json:"settleBlocker"`
+
+	// Settled Who settled a month, when, and the transfers recorded then.
+	Settled *Settlement `json:"settled,omitempty"`
+
+	// Transfers The fewest payments that settle the month. For a settled month, the recorded ones.
+	Transfers []Transfer `json:"transfers"`
+
+	// Version Changes when a bill of the month changes or the month is settled or reopened.
+	Version string `json:"version"`
+}
+
 // NewMember defines model for NewMember.
 type NewMember struct {
 	// PersonId Example: 2
@@ -330,6 +392,25 @@ type RecurringBillInput struct {
 	StartMonth string `json:"startMonth"`
 }
 
+// Settlement Who settled a month, when, and the transfers recorded then.
+type Settlement struct {
+	At        time.Time  `json:"at"`
+	By        Person     `json:"by"`
+	Transfers []Transfer `json:"transfers"`
+}
+
+// Transfer A payment from one person to another that settles the month.
+type Transfer struct {
+	// Cents Example: 239400
+	Cents int64 `json:"cents"`
+
+	// FromPersonId Example: 1
+	FromPersonId int64 `json:"fromPersonId"`
+
+	// ToPersonId Example: 2
+	ToPersonId int64 `json:"toPersonId"`
+}
+
 // BillId defines model for BillId.
 type BillId = int64
 
@@ -338,6 +419,9 @@ type BillTypeId = int64
 
 // GroupId defines model for GroupId.
 type GroupId = int64
+
+// Month Example: 2026-11
+type Month = string
 
 // RecurringBillId defines model for RecurringBillId.
 type RecurringBillId = int64
@@ -410,6 +494,12 @@ type ServerInterface interface {
 	// RemoveGroupMember Remove a member
 	// (DELETE /groups/{groupId}/members/{personId})
 	RemoveGroupMember(w http.ResponseWriter, r *http.Request, groupId GroupId, personId int64)
+	// ListMonths List months
+	// (GET /groups/{groupId}/months)
+	ListMonths(w http.ResponseWriter, r *http.Request, groupId GroupId)
+	// GetMonth Show a month
+	// (GET /groups/{groupId}/months/{month})
+	GetMonth(w http.ResponseWriter, r *http.Request, groupId GroupId, month Month)
 	// ListRecurringBills List recurring bills
 	// (GET /groups/{groupId}/recurring-bills)
 	ListRecurringBills(w http.ResponseWriter, r *http.Request, groupId GroupId)
@@ -798,6 +888,67 @@ func (siw *ServerInterfaceWrapper) RemoveGroupMember(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// ListMonths operation middleware
+func (siw *ServerInterfaceWrapper) ListMonths(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMonths(w, r, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetMonth operation middleware
+func (siw *ServerInterfaceWrapper) GetMonth(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "month" -------------
+	var month Month
+
+	err = runtime.BindStyledParameterWithOptions("simple", "month", r.PathValue("month"), &month, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "month", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMonth(w, r, groupId, month)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListRecurringBills operation middleware
 func (siw *ServerInterfaceWrapper) ListRecurringBills(w http.ResponseWriter, r *http.Request) {
 
@@ -1087,6 +1238,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups/{groupId}/recurring-bills", wrapper.CreateRecurringBill)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/groups/{groupId}/recurring-bills/{recurringBillId}", wrapper.UpdateRecurringBill)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups/{groupId}/recurring-bills/{recurringBillId}/stop", wrapper.StopRecurringBill)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/groups/{groupId}/months", wrapper.ListMonths)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/groups/{groupId}/months/{month}", wrapper.GetMonth)
 
 	return m
 }
@@ -2439,6 +2592,209 @@ func (response RemoveGroupMember500ApplicationProblemPlusJSONResponse) VisitRemo
 	return err
 }
 
+type ListMonthsRequestObject struct {
+	GroupId GroupId `json:"groupId"`
+}
+
+type ListMonthsResponseObject interface {
+	VisitListMonthsResponse(w http.ResponseWriter) error
+}
+
+type ListMonths200JSONResponse []MonthSummary
+
+func (response ListMonths200JSONResponse) VisitListMonthsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMonths400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListMonths400ApplicationProblemPlusJSONResponse) VisitListMonthsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMonths401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListMonths401ApplicationProblemPlusJSONResponse) VisitListMonthsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMonths403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListMonths403ApplicationProblemPlusJSONResponse) VisitListMonthsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMonths404ApplicationProblemPlusJSONResponse Problem
+
+func (response ListMonths404ApplicationProblemPlusJSONResponse) VisitListMonthsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMonths500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListMonths500ApplicationProblemPlusJSONResponse) VisitListMonthsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMonthRequestObject struct {
+	GroupId GroupId `json:"groupId"`
+	Month   Month   `json:"month"`
+}
+
+type GetMonthResponseObject interface {
+	VisitGetMonthResponse(w http.ResponseWriter) error
+}
+
+type GetMonth200JSONResponse MonthView
+
+func (response GetMonth200JSONResponse) VisitGetMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMonth400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetMonth400ApplicationProblemPlusJSONResponse) VisitGetMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMonth401ApplicationProblemPlusJSONResponse Problem
+
+func (response GetMonth401ApplicationProblemPlusJSONResponse) VisitGetMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMonth403ApplicationProblemPlusJSONResponse Problem
+
+func (response GetMonth403ApplicationProblemPlusJSONResponse) VisitGetMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMonth404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetMonth404ApplicationProblemPlusJSONResponse) VisitGetMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMonth422ApplicationProblemPlusJSONResponse Problem
+
+func (response GetMonth422ApplicationProblemPlusJSONResponse) VisitGetMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMonth500ApplicationProblemPlusJSONResponse Problem
+
+func (response GetMonth500ApplicationProblemPlusJSONResponse) VisitGetMonthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListRecurringBillsRequestObject struct {
 	GroupId GroupId `json:"groupId"`
 }
@@ -3026,6 +3382,12 @@ type StrictServerInterface interface {
 	// RemoveGroupMember Remove a member
 	// (DELETE /groups/{groupId}/members/{personId})
 	RemoveGroupMember(ctx context.Context, request RemoveGroupMemberRequestObject) (RemoveGroupMemberResponseObject, error)
+	// ListMonths List months
+	// (GET /groups/{groupId}/months)
+	ListMonths(ctx context.Context, request ListMonthsRequestObject) (ListMonthsResponseObject, error)
+	// GetMonth Show a month
+	// (GET /groups/{groupId}/months/{month})
+	GetMonth(ctx context.Context, request GetMonthRequestObject) (GetMonthResponseObject, error)
 	// ListRecurringBills List recurring bills
 	// (GET /groups/{groupId}/recurring-bills)
 	ListRecurringBills(ctx context.Context, request ListRecurringBillsRequestObject) (ListRecurringBillsResponseObject, error)
@@ -3476,6 +3838,59 @@ func (sh *strictHandler) RemoveGroupMember(w http.ResponseWriter, r *http.Reques
 	}
 }
 
+// ListMonths operation middleware
+func (sh *strictHandler) ListMonths(w http.ResponseWriter, r *http.Request, groupId GroupId) {
+	var request ListMonthsRequestObject
+
+	request.GroupId = groupId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListMonths(ctx, request.(ListMonthsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMonths")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListMonthsResponseObject); ok {
+		if err := validResponse.VisitListMonthsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetMonth operation middleware
+func (sh *strictHandler) GetMonth(w http.ResponseWriter, r *http.Request, groupId GroupId, month Month) {
+	var request GetMonthRequestObject
+
+	request.GroupId = groupId
+	request.Month = month
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetMonth(ctx, request.(GetMonthRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMonth")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetMonthResponseObject); ok {
+		if err := validResponse.VisitGetMonthResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListRecurringBills operation middleware
 func (sh *strictHandler) ListRecurringBills(w http.ResponseWriter, r *http.Request, groupId GroupId) {
 	var request ListRecurringBillsRequestObject
@@ -3649,84 +4064,97 @@ func (sh *strictHandler) ListPeople(w http.ResponseWriter, r *http.Request) {
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
+	"ahBSutjmPwcA",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

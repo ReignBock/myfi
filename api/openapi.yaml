@@ -707,6 +707,77 @@ paths:
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
+  /groups/{groupId}/months:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    get:
+      operationId: listMonths
+      summary: List months
+      description: >-
+        Returns the months that have bills or are settled, newest first.
+        Deleted bills do not count.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - read:splits
+      responses:
+        "200":
+          description: The group's months.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MonthSummary"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /groups/{groupId}/months/{month}:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/Month"
+    get:
+      operationId: getMonth
+      summary: Show a month
+      description: >-
+        Returns the month's bills, each person's balance, and who pays whom.
+        Balances use only bills with an actual amount. A month that is not
+        written YYYY-MM answers 422 with the field `month`. A month with no
+        bills that is not settled returns an empty view.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - read:splits
+      responses:
+        "200":
+          description: The month.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonthView"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
   /auth/login:
     servers:
       - url: /
@@ -860,6 +931,14 @@ components:
       schema:
         type: integer
         format: int64
+    Month:
+      name: month
+      in: path
+      required: true
+      description: The month, written YYYY-MM.
+      schema:
+        type: string
+        example: "2026-11"
     RecurringBillId:
       name: recurringBillId
       in: path
@@ -1182,6 +1261,137 @@ components:
             a change that keeps the type, the bill's own.
           items:
             $ref: "#/components/schemas/Portion"
+    Balance:
+      type: object
+      description: What one person paid and owes in a month, from bills with an actual amount.
+      required:
+        - personId
+        - paidCents
+        - shareCents
+        - balanceCents
+      properties:
+        personId:
+          type: integer
+          format: int64
+          example: 1
+        paidCents:
+          type: integer
+          format: int64
+          description: What the person paid.
+          example: 521200
+        shareCents:
+          type: integer
+          format: int64
+          description: What the person owes for their portions.
+          example: 760600
+        balanceCents:
+          type: integer
+          format: int64
+          description: Paid minus share. Negative means the person owes money.
+          example: -239400
+    Transfer:
+      type: object
+      description: A payment from one person to another that settles the month.
+      required:
+        - fromPersonId
+        - toPersonId
+        - cents
+      properties:
+        fromPersonId:
+          type: integer
+          format: int64
+          example: 1
+        toPersonId:
+          type: integer
+          format: int64
+          example: 2
+        cents:
+          type: integer
+          format: int64
+          example: 239400
+    Settlement:
+      type: object
+      description: Who settled a month, when, and the transfers recorded then.
+      required:
+        - at
+        - by
+        - transfers
+      properties:
+        at:
+          type: string
+          format: date-time
+        by:
+          $ref: "#/components/schemas/Person"
+        transfers:
+          type: array
+          items:
+            $ref: "#/components/schemas/Transfer"
+    MonthView:
+      type: object
+      required:
+        - month
+        - bills
+        - balances
+        - transfers
+        - version
+        - canSettle
+        - settleBlocker
+        - canReopen
+      properties:
+        month:
+          type: string
+          pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+          example: "2026-11"
+        settled:
+          $ref: "#/components/schemas/Settlement"
+        bills:
+          type: array
+          description: Overdue bills first, then by date, newest first.
+          items:
+            $ref: "#/components/schemas/Bill"
+        balances:
+          type: array
+          description: One entry per member and per person named on the month's bills, by person ID.
+          items:
+            $ref: "#/components/schemas/Balance"
+        transfers:
+          type: array
+          description: The fewest payments that settle the month. For a settled month, the recorded ones.
+          items:
+            $ref: "#/components/schemas/Transfer"
+        version:
+          type: string
+          description: Changes when a bill of the month changes or the month is settled or reopened.
+        canSettle:
+          type: boolean
+        settleBlocker:
+          type: string
+          description: >-
+            Empty when the month can be settled. Otherwise one of
+            "already settled", "an earlier month is not settled", or "no bills".
+        canReopen:
+          type: boolean
+          description: True only for the latest settled month.
+    MonthSummary:
+      type: object
+      required:
+        - month
+        - settled
+        - billCount
+        - overdueCount
+      properties:
+        month:
+          type: string
+          pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+          example: "2026-11"
+        settled:
+          type: boolean
+        billCount:
+          type: integer
+          example: 3
+        overdueCount:
+          type: integer
+          example: 1
     RecurringBill:
       type: object
       required:

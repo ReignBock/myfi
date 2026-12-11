@@ -349,6 +349,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/groups/{groupId}/months": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List months
+         * @description Returns the months that have bills or are settled, newest first. Deleted bills do not count.
+         */
+        get: operations["listMonths"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{groupId}/months/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The month, written YYYY-MM. */
+                month: components["parameters"]["Month"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Show a month
+         * @description Returns the month's bills, each person's balance, and who pays whom. Balances use only bills with an actual amount. A month that is not written YYYY-MM answers 422 with the field `month`. A month with no bills that is not settled returns an empty view.
+         */
+        get: operations["getMonth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -638,6 +686,84 @@ export interface components {
             /** @description Percentages for this bill only: every current member once, adding up to 10000. Leave it out to use the bill type's percentages, or on a change that keeps the type, the bill's own. */
             portions?: components["schemas"]["Portion"][];
         };
+        /** @description What one person paid and owes in a month, from bills with an actual amount. */
+        Balance: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            personId: number;
+            /**
+             * Format: int64
+             * @description What the person paid.
+             * @example 521200
+             */
+            paidCents: number;
+            /**
+             * Format: int64
+             * @description What the person owes for their portions.
+             * @example 760600
+             */
+            shareCents: number;
+            /**
+             * Format: int64
+             * @description Paid minus share. Negative means the person owes money.
+             * @example -239400
+             */
+            balanceCents: number;
+        };
+        /** @description A payment from one person to another that settles the month. */
+        Transfer: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            fromPersonId: number;
+            /**
+             * Format: int64
+             * @example 2
+             */
+            toPersonId: number;
+            /**
+             * Format: int64
+             * @example 239400
+             */
+            cents: number;
+        };
+        /** @description Who settled a month, when, and the transfers recorded then. */
+        Settlement: {
+            /** Format: date-time */
+            at: string;
+            by: components["schemas"]["Person"];
+            transfers: components["schemas"]["Transfer"][];
+        };
+        MonthView: {
+            /** @example 2026-11 */
+            month: string;
+            settled?: components["schemas"]["Settlement"];
+            /** @description Overdue bills first, then by date, newest first. */
+            bills: components["schemas"]["Bill"][];
+            /** @description One entry per member and per person named on the month's bills, by person ID. */
+            balances: components["schemas"]["Balance"][];
+            /** @description The fewest payments that settle the month. For a settled month, the recorded ones. */
+            transfers: components["schemas"]["Transfer"][];
+            /** @description Changes when a bill of the month changes or the month is settled or reopened. */
+            version: string;
+            canSettle: boolean;
+            /** @description Empty when the month can be settled. Otherwise one of "already settled", "an earlier month is not settled", or "no bills". */
+            settleBlocker: string;
+            /** @description True only for the latest settled month. */
+            canReopen: boolean;
+        };
+        MonthSummary: {
+            /** @example 2026-11 */
+            month: string;
+            settled: boolean;
+            /** @example 3 */
+            billCount: number;
+            /** @example 1 */
+            overdueCount: number;
+        };
         RecurringBill: {
             /**
              * Format: int64
@@ -734,6 +860,8 @@ export interface components {
         BillTypeId: number;
         /** @description The bill. */
         BillId: number;
+        /** @description The month, written YYYY-MM. */
+        Month: string;
         /** @description The recurring bill. */
         RecurringBillId: number;
     };
@@ -1312,6 +1440,65 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listMonths: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The group's months. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthSummary"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    getMonth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The month, written YYYY-MM. */
+                month: components["parameters"]["Month"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The month. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthView"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
