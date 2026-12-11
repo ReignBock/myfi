@@ -1,0 +1,376 @@
+// Package oidctest is a fake OpenID Connect provider for tests and local
+// development. It signs in made-up people and is never part of the shipped
+// image.
+package oidctest
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/json"
+	"html"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
+)
+
+const (
+	codeLifetime  = 60 * time.Second
+	tokenLifetime = time.Hour
+	keyID         = "fake-oidc-key"
+)
+
+// Provider is a running fake provider.
+type Provider struct {
+	URL          string
+	ClientID     string
+	ClientSecret string
+
+	h *handler
+}
+
+type authCode struct {
+	user        User
+	redirectURI string
+	challenge   string
+	nonce       string
+	expires     time.Time
+}
+
+type handler struct {
+	issuer       string
+	clientID     string
+	clientSecret string
+	users        []User
+	key          *rsa.PrivateKey
+	signer       jose.Signer
+	mux          *http.ServeMux
+
+	mu       sync.Mutex
+	groupsID bool
+	codes    map[string]authCode
+	tokens   map[string]User
+	now      func() time.Time
+}
+
+// Start runs a provider on a local test server. With no users it knows all
+// five made-up people.
+func Start(t testing.TB, users ...User) *Provider {
+	t.Helper()
+	if len(users) == 0 {
+		users = allUsers()
+	}
+	srv := httptest.NewUnstartedServer(nil)
+	srv.Start()
+	t.Cleanup(srv.Close)
+	h := newHandler(srv.URL, users)
+	srv.Config.Handler = h
+	return &Provider{URL: srv.URL, ClientID: h.clientID, ClientSecret: h.clientSecret, h: h}
+}
+
+// NewHandler returns a provider that puts issuer in tokens and discovery.
+func NewHandler(issuer string, users []User) http.Handler {
+	if len(users) == 0 {
+		users = allUsers()
+	}
+	return newHandler(issuer, users)
+}
+
+func newHandler(issuer string, users []User) *handler {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		panic("oidctest: generate key: " + err.Error())
+	}
+	signer, err := jose.NewSigner(
+		jose.SigningKey{Algorithm: jose.RS256, Key: jose.JSONWebKey{Key: key, KeyID: keyID}},
+		(&jose.SignerOptions{}).WithType("JWT"),
+	)
+	if err != nil {
+		panic("oidctest: signer: " + err.Error())
+	}
+	h := &handler{
+		issuer:       strings.TrimSuffix(issuer, "/"),
+		clientID:     "myfi",
+		clientSecret: "test-secret",
+		users:        users,
+		key:          key,
+		signer:       signer,
+		groupsID:     true,
+		codes:        map[string]authCode{},
+		tokens:       map[string]User{},
+		now:          time.Now,
+		mux:          http.NewServeMux(),
+	}
+	h.mux.HandleFunc("GET /.well-known/openid-configuration", h.discovery)
+	h.mux.HandleFunc("GET /authorize", h.authorize)
+	h.mux.HandleFunc("GET /authorize/pick", h.pick)
+	h.mux.HandleFunc("POST /token", h.token)
+	h.mux.HandleFunc("GET /jwks", h.jwks)
+	h.mux.HandleFunc("GET /userinfo", h.userinfo)
+	return h
+}
+
+func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
+
+// SetGroupsInIDToken turns the groups claim in ID tokens on or off. When off,
+// groups come only from the userinfo endpoint.
+func (p *Provider) SetGroupsInIDToken(on bool) {
+	p.h.mu.Lock()
+	defer p.h.mu.Unlock()
+	p.h.groupsID = on
+}
+
+// AccessToken returns a signed JWT access token for u, valid for one hour.
+func (p *Provider) AccessToken(u User, aud string, scopes ...string) string {
+	return p.AccessTokenAt(u, aud, time.Now().Add(tokenLifetime), scopes...)
+}
+
+// AccessTokenAt is AccessToken with a chosen expiry, for example one in the past.
+func (p *Provider) AccessTokenAt(u User, aud string, exp time.Time, scopes ...string) string {
+	return p.h.accessToken(u, aud, exp, scopes)
+}
+
+func (h *handler) sign(claims map[string]any) string {
+	raw, err := jwt.Signed(h.signer).Claims(claims).Serialize()
+	if err != nil {
+		panic("oidctest: sign: " + err.Error())
+	}
+	return raw
+}
+
+func (h *handler) accessToken(u User, aud string, exp time.Time, scopes []string) string {
+	return h.sign(map[string]any{
+		"iss":   h.issuer,
+		"sub":   u.Sub,
+		"aud":   aud,
+		"iat":   time.Now().Unix(),
+		"exp":   exp.Unix(),
+		"scope": strings.Join(scopes, " "),
+	})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func oauthError(w http.ResponseWriter, status int, code, desc string) {
+	writeJSON(w, status, map[string]string{"error": code, "error_description": desc})
+}
+
+func (h *handler) discovery(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"issuer":                                h.issuer,
+		"authorization_endpoint":                h.issuer + "/authorize",
+		"token_endpoint":                        h.issuer + "/token",
+		"jwks_uri":                              h.issuer + "/jwks",
+		"userinfo_endpoint":                     h.issuer + "/userinfo",
+		"response_types_supported":              []string{"code"},
+		"subject_types_supported":               []string{"public"},
+		"id_token_signing_alg_values_supported": []string{"RS256"},
+		"code_challenge_methods_supported":      []string{"S256"},
+		"grant_types_supported":                 []string{"authorization_code"},
+	})
+}
+
+func (h *handler) jwks(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{
+		{Key: &h.key.PublicKey, KeyID: keyID, Algorithm: string(jose.RS256), Use: "sig"},
+	}})
+}
+
+// authorize checks the request and renders one link per user.
+func (h *handler) authorize(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	switch {
+	case q.Get("response_type") != "code":
+		http.Error(w, "response_type must be code", http.StatusBadRequest)
+		return
+	case q.Get("client_id") != h.clientID:
+		http.Error(w, "unknown client_id", http.StatusBadRequest)
+		return
+	case q.Get("redirect_uri") == "":
+		http.Error(w, "redirect_uri is required", http.StatusBadRequest)
+		return
+	case q.Get("state") == "":
+		http.Error(w, "state is required", http.StatusBadRequest)
+		return
+	case q.Get("code_challenge") == "" || q.Get("code_challenge_method") != "S256":
+		http.Error(w, "code_challenge with method S256 is required", http.StatusBadRequest)
+		return
+	}
+	var b strings.Builder
+	b.WriteString("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">" +
+		"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" +
+		"<title>Fake sign-in (development only)</title></head><body>" +
+		"<h1>Fake sign-in</h1><p>Development provider. Pick a made-up person.</p><ul>")
+	for _, u := range h.users {
+		v := url.Values{}
+		for _, k := range []string{"redirect_uri", "state", "nonce", "code_challenge"} {
+			v.Set(k, q.Get(k))
+		}
+		v.Set("sub", u.Sub)
+		b.WriteString("<li><a href=\"/authorize/pick?" + html.EscapeString(v.Encode()) + "\">" +
+			html.EscapeString(u.Name) + "</a></li>")
+	}
+	b.WriteString("</ul></body></html>")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write([]byte(b.String()))
+}
+
+func randomString(n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		panic("oidctest: random: " + err.Error())
+	}
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+func (h *handler) user(sub string) (User, bool) {
+	for _, u := range h.users {
+		if u.Sub == sub {
+			return u, true
+		}
+	}
+	return User{}, false
+}
+
+// pick issues a code for the chosen user and redirects back.
+func (h *handler) pick(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	u, ok := h.user(q.Get("sub"))
+	redirect, err := url.Parse(q.Get("redirect_uri"))
+	if !ok || err != nil || q.Get("redirect_uri") == "" || q.Get("code_challenge") == "" {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	code := randomString(32)
+	h.mu.Lock()
+	h.codes[code] = authCode{
+		user:        u,
+		redirectURI: q.Get("redirect_uri"),
+		challenge:   q.Get("code_challenge"),
+		nonce:       q.Get("nonce"),
+		expires:     h.now().Add(codeLifetime),
+	}
+	h.mu.Unlock()
+	rq := redirect.Query()
+	rq.Set("code", code)
+	rq.Set("state", q.Get("state"))
+	redirect.RawQuery = rq.Encode()
+	// Any redirect_uri is accepted on purpose: this is a test fake.
+	http.Redirect(w, r, redirect.String(), http.StatusFound) //nolint:gosec // open redirect is the fake's contract
+}
+
+func (h *handler) clientAuthOK(r *http.Request) bool {
+	id, secret, ok := r.BasicAuth()
+	if !ok {
+		id, secret = r.PostForm.Get("client_id"), r.PostForm.Get("client_secret")
+	} else if un, err := url.QueryUnescape(id); err == nil {
+		id = un
+		if sn, err := url.QueryUnescape(secret); err == nil {
+			secret = sn
+		}
+	}
+	idOK := subtle.ConstantTimeCompare([]byte(id), []byte(h.clientID)) == 1
+	secretOK := subtle.ConstantTimeCompare([]byte(secret), []byte(h.clientSecret)) == 1
+	return idOK && secretOK
+}
+
+func (h *handler) token(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		oauthError(w, http.StatusBadRequest, "invalid_request", "unreadable form")
+		return
+	}
+	if !h.clientAuthOK(r) {
+		w.Header().Set("WWW-Authenticate", `Basic realm="fake-oidc"`)
+		oauthError(w, http.StatusUnauthorized, "invalid_client", "wrong client credentials")
+		return
+	}
+	if r.PostForm.Get("grant_type") != "authorization_code" {
+		oauthError(w, http.StatusBadRequest, "unsupported_grant_type", "only authorization_code")
+		return
+	}
+	// Take the code out first, so every attempt uses it up.
+	h.mu.Lock()
+	ac, ok := h.codes[r.PostForm.Get("code")]
+	delete(h.codes, r.PostForm.Get("code"))
+	groups := h.groupsID
+	h.mu.Unlock()
+	if !ok || h.now().After(ac.expires) {
+		oauthError(w, http.StatusBadRequest, "invalid_grant", "unknown, used, or expired code")
+		return
+	}
+	if r.PostForm.Get("redirect_uri") != ac.redirectURI {
+		oauthError(w, http.StatusBadRequest, "invalid_grant", "redirect_uri differs from the authorize request")
+		return
+	}
+	sum := sha256.Sum256([]byte(r.PostForm.Get("code_verifier")))
+	got := base64.RawURLEncoding.EncodeToString(sum[:])
+	if subtle.ConstantTimeCompare([]byte(got), []byte(ac.challenge)) != 1 {
+		oauthError(w, http.StatusBadRequest, "invalid_grant", "PKCE verifier does not match")
+		return
+	}
+	now := h.now()
+	claims := map[string]any{
+		"iss":   h.issuer,
+		"sub":   ac.user.Sub,
+		"aud":   h.clientID,
+		"iat":   now.Unix(),
+		"exp":   now.Add(tokenLifetime).Unix(),
+		"nonce": ac.nonce,
+		"name":  ac.user.Name,
+	}
+	if ac.user.Picture != "" {
+		claims["picture"] = ac.user.Picture
+	}
+	if groups {
+		claims["groups"] = nonNil(ac.user.Groups)
+	}
+	access := randomString(32)
+	h.mu.Lock()
+	h.tokens[access] = ac.user
+	h.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"access_token": access,
+		"token_type":   "Bearer",
+		"expires_in":   int(tokenLifetime.Seconds()),
+		"id_token":     h.sign(claims),
+	})
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+func (h *handler) userinfo(w http.ResponseWriter, r *http.Request) {
+	tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	h.mu.Lock()
+	u, found := h.tokens[tok]
+	h.mu.Unlock()
+	if !ok || !found {
+		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+		oauthError(w, http.StatusUnauthorized, "invalid_token", "unknown access token")
+		return
+	}
+	out := map[string]any{"sub": u.Sub, "name": u.Name, "groups": nonNil(u.Groups)}
+	if u.Picture != "" {
+		out["picture"] = u.Picture
+	}
+	writeJSON(w, http.StatusOK, out)
+}
