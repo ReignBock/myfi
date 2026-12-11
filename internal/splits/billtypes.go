@@ -109,11 +109,26 @@ func (s *Service) UpdateBillType(ctx context.Context, actor money.PersonID, grou
 }
 
 // ArchiveBillType archives a bill type. Archiving an archived type changes
-// nothing. A type in a group the actor is not a member of is ErrNotFound.
+// nothing. A type that an active (not stopped) recurring bill uses is a
+// ConflictError: its expected bills would otherwise copy percentages that
+// no longer fit the members. A type in a group the actor is not a member of
+// is ErrNotFound.
 func (s *Service) ArchiveBillType(ctx context.Context, actor money.PersonID, groupID, id int64) error {
 	return s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
-		if _, err := loadBillTypeIn(ctx, tx, groupID, id); err != nil {
+		bt, err := loadBillTypeIn(ctx, tx, groupID, id)
+		if err != nil {
 			return err
+		}
+		if bt.Archived {
+			return nil
+		}
+		var used bool
+		if err := tx.QueryRow(ctx, `select exists (select 1 from recurring_bills where bill_type_id = $1 and stopped_at is null)`,
+			id).Scan(&used); err != nil {
+			return fmt.Errorf("check recurring bills of bill type: %w", err)
+		}
+		if used {
+			return &ConflictError{Reason: "A recurring bill uses this type. Change or stop it first."}
 		}
 		if _, err := tx.Exec(ctx, `update bill_types set archived_at = now() where id = $1 and archived_at is null`, id); err != nil {
 			return fmt.Errorf("archive bill type: %w", err)

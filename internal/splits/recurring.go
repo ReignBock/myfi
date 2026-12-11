@@ -56,15 +56,15 @@ func (s *Service) ListRecurring(ctx context.Context, actor money.PersonID, group
 
 // CreateRecurring creates a recurring bill in the group, then makes its
 // expected bills through the current month. The type must be an active type
-// of the group and the payer a member. The start month must be from 24
-// months before to 12 months after the current month.
+// of the group and the payer a member. The start month must be from the
+// group's current month to 12 months after this calendar month.
 func (s *Service) CreateRecurring(ctx context.Context, actor money.PersonID, groupID int64, in RecurringInput) (RecurringBill, error) {
 	var rb RecurringBill
 	err := s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
 		if _, err := billTypeFor(ctx, tx, groupID, in.BillTypeID); err != nil {
 			return err
 		}
-		payee, err := checkRecurringInput(ctx, tx, groupID, in, s.thisMonth(), months.Month{})
+		payee, err := s.checkRecurringInput(ctx, tx, groupID, in, months.Month{})
 		if err != nil {
 			return err
 		}
@@ -108,7 +108,7 @@ func (s *Service) UpdateRecurring(ctx context.Context, actor money.PersonID, gro
 				return err
 			}
 		}
-		payee, err := checkRecurringInput(ctx, tx, groupID, in, s.thisMonth(), cur.StartMonth)
+		payee, err := s.checkRecurringInput(ctx, tx, groupID, in, cur.StartMonth)
 		if err != nil {
 			return err
 		}
@@ -341,19 +341,19 @@ func (s *Service) generateRecurring(ctx context.Context, tx pgx.Tx, r RecurringB
 	return created, nil
 }
 
-// Start month window, in months from the current month.
-const (
-	startMonthsBack  = 24
-	startMonthsAhead = 12
-)
+// startMonthsAhead is how many months after the current calendar month a
+// start month may be.
+const startMonthsAhead = 12
 
 // checkRecurringInput checks the payee, payer, amount, day, and start month,
 // and returns the cleaned payee. The caller checks the bill type. The start
-// month must be from startMonthsBack months before current to
-// startMonthsAhead after it, unless it equals keptStart: an update that keeps
-// an old start month stays valid. keptStart is the zero month on create.
-func checkRecurringInput(ctx context.Context, tx pgx.Tx, groupID int64, in RecurringInput,
-	current, keptStart months.Month) (string, error) {
+// month must be from the group's current month (Group.CurrentMonth) to
+// startMonthsAhead months after this calendar month, unless it equals
+// keptStart: an update that keeps an old start month stays valid. keptStart
+// is the zero month on create. An earlier start month would make expected
+// bills for months the group has settled or moved past.
+func (s *Service) checkRecurringInput(ctx context.Context, tx pgx.Tx, groupID int64, in RecurringInput,
+	keptStart months.Month) (string, error) {
 	payee, err := payeeName(in.Payee)
 	if err != nil {
 		return "", err
@@ -375,7 +375,11 @@ func checkRecurringInput(ctx context.Context, tx pgx.Tx, groupID int64, in Recur
 		return "", &ValidationError{Field: "startMonth", Message: "Enter the start month as YYYY-MM."}
 	}
 	if in.StartMonth != keptStart {
-		first, last := addMonths(current, -startMonthsBack), addMonths(current, startMonthsAhead)
+		first, err := s.currentMonth(ctx, tx, groupID)
+		if err != nil {
+			return "", err
+		}
+		last := addMonths(s.thisMonth(), startMonthsAhead)
 		if in.StartMonth.Before(first) || last.Before(in.StartMonth) {
 			return "", &ValidationError{Field: "startMonth",
 				Message: fmt.Sprintf("The start month must be from %s to %s.", first, last)}

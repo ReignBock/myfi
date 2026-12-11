@@ -37,18 +37,18 @@ func TestRecurringBillsFlow(t *testing.T) {
 	e.As(jordan).Do("POST", fmt.Sprintf("/api/v1/groups/%d/bill-types", g.ID), halfBody("Rent", int64(jordan), int64(casey))).Decode(&bt)
 	base := fmt.Sprintf("/api/v1/groups/%d/recurring-bills", g.ID)
 	body := map[string]any{"billTypeId": bt.ID, "payee": "Landlord", "payerId": int64(jordan),
-		"expectedCents": 90000, "dayOfMonth": 20, "startMonth": "2026-10"}
+		"expectedCents": 90000, "dayOfMonth": 20, "startMonth": "2026-11"}
 
-	// The clock reads 2026-11-15: October and November get expected bills.
+	// The clock reads 2026-11-15: November gets an expected bill.
 	res := e.As(casey).Do("POST", base, body)
 	var r recurringBody
 	res.Decode(&r)
 	if res.Status != 201 || r.GroupID != g.ID || r.BillTypeID != bt.ID || r.Payee != "Landlord" || r.PayerID != int64(jordan) ||
-		r.Expected != 90000 || r.DayOfMonth != 20 || r.StartMonth != "2026-10" || r.Stopped {
+		r.Expected != 90000 || r.DayOfMonth != 20 || r.StartMonth != "2026-11" || r.Stopped {
 		t.Fatalf("create: %d %s", res.Status, res.Body)
 	}
-	if n := countBills(t, e, r.ID); n != 2 {
-		t.Fatalf("%d expected bills, want 2", n)
+	if n := countBills(t, e, r.ID); n != 1 {
+		t.Fatalf("%d expected bills, want 1", n)
 	}
 
 	one := fmt.Sprintf("%s/%d", base, r.ID)
@@ -69,14 +69,15 @@ func TestRecurringBillsFlow(t *testing.T) {
 			t.Fatalf("%s: problem %+v", field, p)
 		}
 	}
-	// The clock reads 2026-11-15: the start month may be 2024-11 to 2027-11.
-	for _, m := range []string{"2024-10", "2027-12"} {
+	// The clock reads 2026-11-15 and the group's current month is November:
+	// the start month may be 2026-11 to 2027-11.
+	for _, m := range []string{"2026-10", "2027-12"} {
 		bad := map[string]any{}
 		for k, x := range body {
 			bad[k] = x
 		}
 		bad["startMonth"] = m
-		if p := wantProblem(t, e.As(jordan).Do("POST", base, bad), 422); p.Field != "startMonth" || p.Detail != "The start month must be from 2024-11 to 2027-11." {
+		if p := wantProblem(t, e.As(jordan).Do("POST", base, bad), 422); p.Field != "startMonth" || p.Detail != "The start month must be from 2026-11 to 2027-11." {
 			t.Fatalf("%s: problem %+v", m, p)
 		}
 	}

@@ -296,23 +296,15 @@ func groupName(name string) (string, error) {
 
 // loadGroup reads the group, its members, and its current month.
 func (s *Service) loadGroup(ctx context.Context, q querier, id int64) (Group, error) {
-	g := Group{ID: id, CurrentMonth: s.thisMonth()}
-	var first *time.Time
-	err := q.QueryRow(ctx, `
-		select g.name, (
-			select min(b.month) from bills b
-			where b.group_id = g.id and b.deleted_at is null and b.month <= $2
-			  and not exists (select 1 from settled_months s where s.group_id = b.group_id and s.month = b.month))
-		from split_groups g where g.id = $1`, id, g.CurrentMonth.FirstDay()).Scan(&g.Name, &first)
+	g := Group{ID: id}
+	err := q.QueryRow(ctx, `select name from split_groups where id = $1`, id).Scan(&g.Name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Group{}, ErrNotFound
 	}
 	if err != nil {
 		return Group{}, fmt.Errorf("load group %d: %w", id, err)
 	}
-	if first != nil {
-		g.CurrentMonth = months.Of(*first)
-	} else if g.CurrentMonth, err = firstUnsettledFrom(ctx, q, id, g.CurrentMonth); err != nil {
+	if g.CurrentMonth, err = s.currentMonth(ctx, q, id); err != nil {
 		return Group{}, err
 	}
 	rows, err := q.Query(ctx, `
@@ -326,6 +318,25 @@ func (s *Service) loadGroup(ctx context.Context, q querier, id int64) (Group, er
 		return Group{}, fmt.Errorf("load members of group %d: %w", id, err)
 	}
 	return g, nil
+}
+
+// currentMonth returns the group's current month, as Group.CurrentMonth
+// describes it.
+func (s *Service) currentMonth(ctx context.Context, q querier, id int64) (months.Month, error) {
+	this := s.thisMonth()
+	var first *time.Time
+	err := q.QueryRow(ctx, `
+		select min(b.month) from bills b
+		where b.group_id = $1 and b.deleted_at is null and b.month <= $2
+		  and not exists (select 1 from settled_months s where s.group_id = b.group_id and s.month = b.month)`,
+		id, this.FirstDay()).Scan(&first)
+	if err != nil {
+		return months.Month{}, fmt.Errorf("load current month of group %d: %w", id, err)
+	}
+	if first != nil {
+		return months.Of(*first), nil
+	}
+	return firstUnsettledFrom(ctx, q, id, this)
 }
 
 // firstUnsettledFrom returns the first month on or after from that the

@@ -211,7 +211,7 @@ export interface paths {
         put?: never;
         /**
          * Archive a bill type
-         * @description Archives a bill type. Bill types are archived, never deleted. Existing bills keep their type. Archiving an archived type changes nothing.
+         * @description Archives a bill type. Bill types are archived, never deleted. Existing bills keep their type. Archiving an archived type changes nothing. A type that an active (not stopped) recurring bill uses answers 409: change that recurring bill's type or stop it first.
          */
         post: operations["archiveBillType"];
         delete?: never;
@@ -1170,8 +1170,8 @@ export interface components {
              */
             dayOfMonth: number;
             /**
-             * @description The first month with an expected bill, as YYYY-MM. It must be from 24 months before to 12 months after the current month in the install time zone. A change that keeps the start month is exempt.
-             * @example 2026-09
+             * @description The first month with an expected bill, as YYYY-MM. It must be from the group's `currentMonth` (as the group shows it) to 12 months after this month in the install time zone; otherwise the answer is 422 with the field `startMonth` and a message naming the allowed range. A change that keeps the start month is exempt.
+             * @example 2026-11
              */
             startMonth: string;
         };
@@ -1553,6 +1553,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
