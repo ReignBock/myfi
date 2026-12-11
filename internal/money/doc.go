@@ -12,4 +12,20 @@
 // Example, named odd_cent in the tests: 1001 cents split 50% and 50% between
 // person 1 and person 2. Each gets 500 cents, with 1 cent left over. Both
 // discarded fractions are equal, so person 1 gets the cent: 501 and 500.
+//
+// Balances totals each person's payments and shares over a set of bills.
+// Net is Paid minus Share. A negative Net means the person owes money. A
+// positive Net means the person is owed money.
+//
+// FewestTransfers settles the nets with the fewest payments. It looks only at
+// people with a non-zero Net, ordered by person ID, and accepts at most 8 of
+// them. It lists every way to split those people into groups. It keeps the
+// first way that has the most groups where each group's nets add up to zero.
+// Inside a group, the largest debtor pays the largest creditor until the
+// group is at zero. When two people tie, the lower person ID goes first. A
+// group of k people needs k-1 payments, so n people in g groups need n-g
+// payments, which is the true minimum.
+//
+// Example: nets of -100, 100, -50, 50 for persons 1 to 4 form two groups.
+// Person 1 pays person 2 100 cents, and person 3 pays person 4 50 cents.
 package money
