@@ -867,6 +867,71 @@ paths:
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
+  /groups/{groupId}/history:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    get:
+      operationId: listHistory
+      summary: List history
+      description: >-
+        Returns the recorded changes of the group, newest first: bills
+        created, changed, or deleted, and months settled or reopened. A page
+        holds at most `limit` entries. To read the next page, send the
+        `nextBefore` of the last page as `before`. `nextBefore` is null when
+        the page holds fewer than `limit` entries. After a full last page the
+        next page can be empty. A `limit` outside 1 to 100 (default 50), or a
+        negative `before`, answers 422 with the field `limit` or `before`.
+        `actor` is null for a change no person made, such as a bill the
+        recurring schedule created. `before` and `after` hold the record as
+        it was stored, or null when the change has none. A bill record has
+        the fields `id`, `billTypeId`, `payee`, `payerId`, `date`, `month`,
+        `expectedCents`, `actualCents`, `comment`, `recurringBillId`, and
+        `portions` (a list of `personId` and `bp`). A settlement record has
+        the fields `settledAt`, `settledBy` (a person ID), and `transfers`
+        (a list of `fromPersonId`, `toPersonId`, and `cents`).
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - read:splits
+      parameters:
+        - name: before
+          in: query
+          required: false
+          description: >-
+            The `id` of the last entry already read. Only older entries are
+            returned. 0 or no value starts at the newest.
+          schema:
+            type: integer
+            format: int64
+            example: 120
+        - name: limit
+          in: query
+          required: false
+          description: Most entries to return, from 1 to 100. The default is 50.
+          schema:
+            type: integer
+            example: 50
+      responses:
+        "200":
+          description: A page of the group's history.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HistoryPage"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
   /auth/login:
     servers:
       - url: /
@@ -1489,6 +1554,82 @@ components:
         overdueCount:
           type: integer
           example: 1
+    HistoryEntry:
+      type: object
+      description: One recorded change.
+      required:
+        - id
+        - at
+        - actor
+        - kind
+        - billId
+        - month
+        - before
+        - after
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 42
+        at:
+          type: string
+          format: date-time
+        actor:
+          description: Who made the change. Null when no person did.
+          type: object
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/Person"
+        kind:
+          type: string
+          enum:
+            - bill.created
+            - bill.updated
+            - bill.deleted
+            - month.settled
+            - month.reopened
+        billId:
+          type: integer
+          format: int64
+          nullable: true
+          description: The bill changed. Null for a month change.
+        month:
+          type: string
+          nullable: true
+          pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+          example: "2026-11"
+          description: The month the change belongs to.
+        before:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: >-
+            The record before the change, or null. The fields are listed in
+            the description of the history operation.
+        after:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: >-
+            The record after the change, or null. The fields are listed in
+            the description of the history operation.
+    HistoryPage:
+      type: object
+      required:
+        - entries
+        - nextBefore
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/HistoryEntry"
+        nextBefore:
+          type: integer
+          format: int64
+          nullable: true
+          description: >-
+            The `before` value for the next page. Null when this page holds
+            fewer entries than `limit`.
     RecurringBill:
       type: object
       required:

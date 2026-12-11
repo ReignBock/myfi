@@ -30,10 +30,10 @@ type settlementRecord struct {
 // SettleMonth marks month m of the group settled and returns its new view.
 // version is the Version of the view the person reviewed; an empty one is a
 // ValidationError. When the month has changed since, nothing happens and the
-// error is a ConflictError. A
-// month that cannot be settled is a ConflictError with its SettleBlocker.
-// Every bill of m with no actual amount moves to the first unsettled month
-// after m. The transfers of the view are recorded with the settlement.
+// error is a ConflictError. A month that cannot be settled is a ConflictError
+// with its SettleBlocker. Every bill of m with no actual amount moves to the
+// first unsettled month after m. The transfers of the view are recorded with
+// the settlement.
 func (s *Service) SettleMonth(ctx context.Context, actor money.PersonID, groupID int64, m months.Month, version string) (MonthView, error) {
 	var v MonthView
 	err := s.write(ctx, actor, groupID, func(tx pgx.Tx) error {

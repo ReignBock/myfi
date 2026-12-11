@@ -386,6 +386,9 @@ func TestEditReopenedBillOfRemovedMember(t *testing.T) {
 // bill dated in it. Either the bill lands in December, or the settle fails
 // with 409 and the bill stays in November. A settled November never has
 // recorded transfers that ignore one of its bills.
+//
+// The test relies on the two goroutines overlapping. The loop makes that
+// likely but not certain.
 func TestConcurrentSettleAndAdd(t *testing.T) {
 	for i := range 20 {
 		b := newBillGroup(t)

@@ -447,6 +447,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/groups/{groupId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List history
+         * @description Returns the recorded changes of the group, newest first: bills created, changed, or deleted, and months settled or reopened. A page holds at most `limit` entries. To read the next page, send the `nextBefore` of the last page as `before`. `nextBefore` is null when the page holds fewer than `limit` entries. After a full last page the next page can be empty. A `limit` outside 1 to 100 (default 50), or a negative `before`, answers 422 with the field `limit` or `before`. `actor` is null for a change no person made, such as a bill the recurring schedule created. `before` and `after` hold the record as it was stored, or null when the change has none. A bill record has the fields `id`, `billTypeId`, `payee`, `payerId`, `date`, `month`, `expectedCents`, `actualCents`, `comment`, `recurringBillId`, and `portions` (a list of `personId` and `bp`). A settlement record has the fields `settledAt`, `settledBy` (a person ID), and `transfers` (a list of `fromPersonId`, `toPersonId`, and `cents`).
+         */
+        get: operations["listHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -817,6 +840,46 @@ export interface components {
             billCount: number;
             /** @example 1 */
             overdueCount: number;
+        };
+        /** @description One recorded change. */
+        HistoryEntry: {
+            /**
+             * Format: int64
+             * @example 42
+             */
+            id: number;
+            /** Format: date-time */
+            at: string;
+            /** @description Who made the change. Null when no person did. */
+            actor: components["schemas"]["Person"] | null;
+            /** @enum {string} */
+            kind: "bill.created" | "bill.updated" | "bill.deleted" | "month.settled" | "month.reopened";
+            /**
+             * Format: int64
+             * @description The bill changed. Null for a month change.
+             */
+            billId: number | null;
+            /**
+             * @description The month the change belongs to.
+             * @example 2026-11
+             */
+            month: string | null;
+            /** @description The record before the change, or null. The fields are listed in the description of the history operation. */
+            before: {
+                [key: string]: unknown;
+            } | null;
+            /** @description The record after the change, or null. The fields are listed in the description of the history operation. */
+            after: {
+                [key: string]: unknown;
+            } | null;
+        };
+        HistoryPage: {
+            entries: components["schemas"]["HistoryEntry"][];
+            /**
+             * Format: int64
+             * @description The `before` value for the next page. Null when this page holds fewer entries than `limit`.
+             */
+            nextBefore: number | null;
         };
         RecurringBill: {
             /**
@@ -1620,6 +1683,40 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listHistory: {
+        parameters: {
+            query?: {
+                /** @description The `id` of the last entry already read. Only older entries are returned. 0 or no value starts at the newest. */
+                before?: number;
+                /** @description Most entries to return, from 1 to 100. The default is 50. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the group's history. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
