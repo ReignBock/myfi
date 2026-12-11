@@ -4,7 +4,10 @@ info:
   version: 1.0.0
   description: >-
     The HTTP API behind every myFi screen. Pages and API clients use the same
-    operations. Errors use the Problem schema.
+    operations. Errors use the Problem schema. Every operation under /api/v1
+    requires a signed-in person or administrator, through a session cookie or
+    a bearer token. An unknown path or a method an operation does not have
+    answers 404 with a Problem body.
   license:
     name: MIT
     url: https://opensource.org/licenses/MIT
@@ -156,10 +159,19 @@ components:
       description: Cookie set by sign-in.
     bearer:
       type: oauth2
-      description: Access token issued by the identity provider.
+      description: >-
+        A JWT access token issued by the identity provider, sent as
+        `Authorization: Bearer <token>`. The authorization and token URLs
+        below are placeholders on the reserved `.invalid` domain: the real
+        ones come from the identity provider's discovery document
+        (`/.well-known/openid-configuration` under the issuer). Scripts may
+        get a token with the device code flow instead. The token's `aud`
+        claim must be the API audience that myFi is configured with, not
+        the sign-in client ID.
       flows:
-        clientCredentials:
-          tokenUrl: /auth/token
+        authorizationCode:
+          authorizationUrl: https://identity-provider.invalid/authorize
+          tokenUrl: https://identity-provider.invalid/token
           scopes:
             read:splits: Read bill splitting data.
             write:splits: Change bill splitting data.
