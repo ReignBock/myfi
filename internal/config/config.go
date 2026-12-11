@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -62,8 +63,9 @@ func (l *loader) value(name string) (string, bool) {
 			return "", false
 		}
 		s := string(data)
-		s = strings.TrimSuffix(s, "\n")
-		s = strings.TrimSuffix(s, "\r")
+		if strings.HasSuffix(s, "\n") {
+			s = strings.TrimSuffix(strings.TrimSuffix(s, "\n"), "\r")
+		}
 		return s, s != ""
 	default:
 		return direct, direct != ""
@@ -107,6 +109,18 @@ func parseURL(raw string, originOnly bool) (*url.URL, string) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme == "" || u.Hostname() == "" {
 		return nil, "must be an absolute URL"
+	}
+	if strings.HasSuffix(u.Host, ":") {
+		return nil, "must not have an empty port"
+	}
+	u.Scheme = strings.ToLower(u.Scheme)
+	host := strings.ToLower(u.Hostname())
+	if port := u.Port(); port != "" {
+		u.Host = net.JoinHostPort(host, port)
+	} else if strings.Contains(host, ":") {
+		u.Host = "[" + host + "]"
+	} else {
+		u.Host = host
 	}
 	switch {
 	case u.Scheme == "https":
@@ -189,8 +203,9 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 	if raw, ok := l.value("TRUSTED_PROXIES"); ok {
 		for _, item := range splitList(raw) {
 			if p, err := netip.ParsePrefix(item); err == nil {
-				cfg.TrustedProxies = append(cfg.TrustedProxies, p.Masked())
+				cfg.TrustedProxies = append(cfg.TrustedProxies, unmapPrefix(p))
 			} else if a, err := netip.ParseAddr(item); err == nil {
+				a = a.Unmap()
 				cfg.TrustedProxies = append(cfg.TrustedProxies, netip.PrefixFrom(a, a.BitLen()))
 			} else {
 				l.fail("MYFI_TRUSTED_PROXIES has an item that is not a CIDR or an IP address")
@@ -219,4 +234,14 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 		return Config{}, errors.Join(l.errs...)
 	}
 	return cfg, nil
+}
+
+// unmapPrefix masks p and turns a 4in6 prefix (::ffff:a.b.c.d/n, n >= 96) into
+// the IPv4 prefix, so it matches plain IPv4 remote addresses.
+func unmapPrefix(p netip.Prefix) netip.Prefix {
+	p = p.Masked()
+	if a := p.Addr(); a.Is4In6() && p.Bits() >= 96 {
+		return netip.PrefixFrom(a.Unmap(), p.Bits()-96)
+	}
+	return p
 }

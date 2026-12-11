@@ -162,7 +162,7 @@ func TestFileVariant(t *testing.T) {
 
 func TestFileTrimsOnlyOneNewline(t *testing.T) {
 	for in, want := range map[string]string{
-		"v\n": "v", "v\r\n": "v", "v\n\n": "v\n", "v": "v",
+		"v\n": "v", "v\r\n": "v", "v\r": "v\r", "v\n\r": "v\n\r", "v\n\n": "v\n", "v": "v",
 	} {
 		env := validEnv()
 		delete(env, "MYFI_API_AUDIENCE")
@@ -350,20 +350,34 @@ func TestAllProblemsReportedTogether(t *testing.T) {
 }
 
 func TestErrorsNeverContainSecrets(t *testing.T) {
+	const marker = "marker-from-file-9f3"
 	env := validEnv()
-	env["MYFI_PUBLIC_URL"] = "http://nope.example.com"
-	env["MYFI_OIDC_ISSUER"] = "nope"
-	env["MYFI_TIMEZONE"] = "Mars/Olympus"
-	env["MYFI_LOG_LEVEL"] = "loud"
-	env["MYFI_TRUSTED_PROXIES"] = "bogus"
-	env["MYFI_OIDC_USER_GROUPS"] = ","
+	delete(env, "MYFI_OIDC_CLIENT_SECRET")
+	delete(env, "MYFI_DATABASE_URL")
+	delete(env, "MYFI_PUBLIC_URL")
 	env["MYFI_OIDC_CLIENT_SECRET_FILE"] = "/s"
 	env["MYFI_DATABASE_URL_FILE"] = "/db"
-	_, err := load(env, map[string]string{"/s": secretValue, "/db": dbValue})
+	env["MYFI_PUBLIC_URL_FILE"] = "/url"
+	env["MYFI_OIDC_ISSUER"] = "nope"
+	env["MYFI_TIMEZONE_FILE"] = "/tz"
+	env["MYFI_LOG_LEVEL_FILE"] = "/ll"
+	env["MYFI_TRUSTED_PROXIES_FILE"] = "/tp"
+	env["MYFI_OIDC_USER_GROUPS"] = ","
+	files := map[string]string{
+		"/s": secretValue, "/db": dbValue,
+		"/url": "http://" + marker + ".example.com/" + marker,
+		"/tz":  marker, "/ll": marker, "/tp": marker,
+	}
+	_, err := load(env, files)
 	if err == nil {
 		t.Fatal("want error")
 	}
-	for _, s := range []string{secretValue, "dbpass-xyz", dbValue} {
+	for _, name := range []string{"MYFI_PUBLIC_URL", "MYFI_TIMEZONE", "MYFI_LOG_LEVEL", "MYFI_TRUSTED_PROXIES", "MYFI_OIDC_USER_GROUPS"} {
+		if !strings.Contains(err.Error(), name) {
+			t.Errorf("file contents were not checked, no error for %s: %v", name, err)
+		}
+	}
+	for _, s := range []string{secretValue, "dbpass-xyz", dbValue, marker} {
 		if strings.Contains(err.Error(), s) {
 			t.Errorf("error leaks %q: %v", s, err)
 		}
@@ -379,5 +393,38 @@ func TestErrorsNeverContainSecrets(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), secretValue) {
 		t.Errorf("read error leaks: %v", err)
+	}
+}
+
+func TestPublicURLNormalized(t *testing.T) {
+	env := validEnv()
+	for in, want := range map[string]string{
+		"HTTPS://MyFi.Example.COM:8443/": "https://myfi.example.com:8443",
+		"http://LOCALHOST:8080":          "http://localhost:8080",
+	} {
+		env["MYFI_PUBLIC_URL"] = in
+		cfg, err := load(env, nil)
+		if err != nil || cfg.PublicURL.String() != want {
+			t.Errorf("%q: got %v err %v", in, cfg.PublicURL, err)
+		}
+	}
+	for _, in := range []string{"https://myfi.example.com:", "http://localhost:"} {
+		env["MYFI_PUBLIC_URL"] = in
+		if _, err := load(env, nil); err == nil || !strings.Contains(err.Error(), "MYFI_PUBLIC_URL") {
+			t.Errorf("%q: err = %v", in, err)
+		}
+	}
+}
+
+func TestProxyIPv4Mapped(t *testing.T) {
+	env := validEnv()
+	env["MYFI_TRUSTED_PROXIES"] = "::ffff:10.0.0.1, ::ffff:192.168.0.0/112"
+	cfg, err := load(env, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []netip.Prefix{netip.MustParsePrefix("10.0.0.1/32"), netip.MustParsePrefix("192.168.0.0/16")}
+	if len(cfg.TrustedProxies) != 2 || cfg.TrustedProxies[0] != want[0] || cfg.TrustedProxies[1] != want[1] {
+		t.Errorf("TrustedProxies = %v, want %v", cfg.TrustedProxies, want)
 	}
 }
