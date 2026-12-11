@@ -411,28 +411,46 @@ func intersects(a, b []string) bool {
 }
 
 // finish decides access for a verified identity and starts its session.
+// Every sign-in also ends access the provider's groups no longer give: a
+// login that is not an administrator loses its admin sessions, and one that
+// is not a person (an administrator, or in no user group) loses its person
+// sessions.
 func (a *Auth) finish(w http.ResponseWriter, r *http.Request, id identity, ret string) {
 	ctx := r.Context()
 	log := a.log()
+	fail := func(what string, err error) {
+		log.LogAttrs(ctx, slog.LevelError, what, slog.String("sub", id.sub), slog.Any("error", err))
+		http.Error(w, "Sign-in failed. Start again.", http.StatusInternalServerError)
+	}
 	if intersects(id.groups, a.cfg.AdminGroups) {
+		if err := a.endPersonAccess(ctx, id); err != nil {
+			fail("end person access", err)
+			return
+		}
 		if err := a.startSession(ctx, w, r, newSession{kind: kindAdmin, adminSub: id.sub, adminName: id.name}); err != nil {
-			log.LogAttrs(ctx, slog.LevelError, "start admin session", slog.String("sub", id.sub), slog.Any("error", err))
-			http.Error(w, "Sign-in failed. Start again.", http.StatusInternalServerError)
+			fail("start admin session", err)
 			return
 		}
 		log.LogAttrs(ctx, slog.LevelInfo, "signed in", slog.String("kind", kindAdmin), slog.String("sub", id.sub))
 		redirect(w, "/admin")
 		return
 	}
+	if _, err := a.pool.Exec(ctx, `delete from sessions where kind = $1 and admin_sub = $2`, kindAdmin, id.sub); err != nil {
+		fail("end admin sessions", err)
+		return
+	}
 	if !intersects(id.groups, a.cfg.UserGroups) {
+		if err := a.endPersonAccess(ctx, id); err != nil {
+			fail("end person access", err)
+			return
+		}
 		log.LogAttrs(ctx, slog.LevelInfo, "sign-in refused: not in a user or admin group", slog.String("sub", id.sub))
 		redirect(w, "/no-access")
 		return
 	}
 	personID, ok, err := a.upsertPerson(ctx, id)
 	if err != nil {
-		log.LogAttrs(ctx, slog.LevelError, "save person", slog.String("sub", id.sub), slog.Any("error", err))
-		http.Error(w, "Sign-in failed. Start again.", http.StatusInternalServerError)
+		fail("save person", err)
 		return
 	}
 	if !ok {
@@ -441,21 +459,36 @@ func (a *Auth) finish(w http.ResponseWriter, r *http.Request, id identity, ret s
 		return
 	}
 	if err := a.startSession(ctx, w, r, newSession{kind: kindPerson, personID: personID}); err != nil {
-		log.LogAttrs(ctx, slog.LevelError, "start session", slog.String("sub", id.sub), slog.Any("error", err))
-		http.Error(w, "Sign-in failed. Start again.", http.StatusInternalServerError)
+		fail("start session", err)
 		return
 	}
 	log.LogAttrs(ctx, slog.LevelInfo, "signed in", slog.String("kind", kindPerson), slog.String("sub", id.sub))
 	redirect(w, safeReturn(ret))
 }
 
+// endPersonAccess stores the new groups on the person row for id.sub, if
+// there is one, and ends that person's sessions. The stored groups no longer
+// give person access, so the person's bearer tokens stop working too.
+func (a *Auth) endPersonAccess(ctx context.Context, id identity) error {
+	_, err := a.pool.Exec(ctx, `
+		with p as (update people set groups = $2 where sub = $1 returning id)
+		delete from sessions where person_id in (select id from p)`,
+		id.sub, orEmpty(id.groups))
+	return err
+}
+
+// orEmpty returns s, or an empty list when s is nil, so PostgreSQL gets an
+// empty array and not null.
+func orEmpty(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
 // upsertPerson creates or updates the person with id.sub and returns their
 // ID. It reports false, and changes nothing, when their access was removed.
 func (a *Auth) upsertPerson(ctx context.Context, id identity) (int64, bool, error) {
-	groups := id.groups
-	if groups == nil {
-		groups = []string{}
-	}
 	var personID int64
 	err := a.pool.QueryRow(ctx, `
 		insert into people (sub, display_name, picture_url, groups, last_sign_in_at)
@@ -467,7 +500,7 @@ func (a *Auth) upsertPerson(ctx context.Context, id identity) (int64, bool, erro
 			last_sign_in_at = excluded.last_sign_in_at
 		where people.access_removed_at is null
 		returning id`,
-		id.sub, id.name, id.picture, groups, a.now()).Scan(&personID)
+		id.sub, id.name, id.picture, orEmpty(id.groups), a.now()).Scan(&personID)
 	switch {
 	case err == nil:
 		return personID, true, nil

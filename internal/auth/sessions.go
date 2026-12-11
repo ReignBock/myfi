@@ -99,8 +99,9 @@ func (a *Auth) startSession(ctx context.Context, w http.ResponseWriter, r *http.
 }
 
 // sessionPrincipal loads the session for a cookie value. It reports false
-// for an unknown, expired, or idle session, and for a person whose access
-// was removed. It refreshes last_seen_at at most once per refreshInterval.
+// for an unknown, expired, or idle session, and for a person who no longer
+// has person access (see personAccess). It refreshes last_seen_at at most
+// once per refreshInterval.
 func (a *Auth) sessionPrincipal(ctx context.Context, value string) (Principal, bool, error) {
 	hash, ok := cookieHash(value)
 	if !ok {
@@ -112,14 +113,14 @@ func (a *Auth) sessionPrincipal(ctx context.Context, value string) (Principal, b
 		adminSub, adminName   *string
 		lastSeen, expires     time.Time
 		personSub, personName *string
-		accessRemoved         bool
+		personOK              bool
 	)
 	err := a.pool.QueryRow(ctx, `
 		select s.kind, s.person_id, s.admin_sub, s.admin_name, s.last_seen_at, s.expires_at,
-		       p.sub, p.display_name, coalesce(p.access_removed_at is not null, false)
+		       p.sub, p.display_name, coalesce(`+personAccess+`, false)
 		from sessions s left join people p on p.id = s.person_id
-		where s.id_hash = $1`, hash).
-		Scan(&kind, &personID, &adminSub, &adminName, &lastSeen, &expires, &personSub, &personName, &accessRemoved)
+		where s.id_hash = $1`, hash, orEmpty(a.cfg.UserGroups), orEmpty(a.cfg.AdminGroups)).
+		Scan(&kind, &personID, &adminSub, &adminName, &lastSeen, &expires, &personSub, &personName, &personOK)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Principal{}, false, nil
 	}
@@ -132,7 +133,7 @@ func (a *Auth) sessionPrincipal(ctx context.Context, value string) (Principal, b
 	valid := now.Before(expires) && now.Sub(lastSeen) < idleTimeout
 	switch {
 	case !valid:
-	case kind == kindPerson && personID != nil && personSub != nil && !accessRemoved:
+	case kind == kindPerson && personID != nil && personSub != nil && personOK:
 		p = Principal{Kind: KindPerson, Via: ViaSession, PersonID: money.PersonID(*personID), Sub: *personSub, Name: *personName}
 	case kind == kindAdmin && adminSub != nil && adminName != nil:
 		p = Principal{Kind: KindAdmin, Via: ViaSession, Sub: *adminSub, Name: *adminName}
@@ -181,3 +182,11 @@ func (a *Auth) logout(w http.ResponseWriter, r *http.Request) {
 	setSessionCookie(w, "", -1)
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// personAccess is the SQL condition, on the people row p, for a
+// person who may act as a person: access not removed, and stored groups (from
+// the last sign-in) in a user group and in no admin group. The query passes
+// the configured user groups as $2 and the admin groups as $3. A sign-in that
+// makes a login an administrator, or takes it out of every user group, stores
+// those groups, so the person's sessions and bearer tokens stop working.
+const personAccess = `p.access_removed_at is null and p.groups && $2::text[] and not (p.groups && $3::text[])`

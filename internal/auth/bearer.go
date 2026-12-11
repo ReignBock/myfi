@@ -38,9 +38,10 @@ func bearerToken(header string) (string, bool) {
 // bearerPrincipal checks a provider JWT access token and returns the person
 // it acts as. The token is verified offline against the provider's signing
 // keys: signature, iss, aud (the API audience), and exp. The sub must belong
-// to a person whose access was not removed. A token never acts as an
-// administrator, because administrators have no person row. The string is a
-// fixed reason when ok is false. A non-nil error is a server fault.
+// to a person who still has person access (see personAccess). A token never
+// acts as an administrator: an administrator has no person row, or one whose
+// stored groups include an admin group. The reason is fixed text when the
+// token is refused. A non-nil error is a server fault.
 func (a *Auth) bearerPrincipal(ctx context.Context, token string) (p Principal, reason string, err error) {
 	idt, verr := a.apiVerifier.Verify(ctx, token)
 	if verr != nil {
@@ -58,14 +59,15 @@ func (a *Auth) bearerPrincipal(ctx context.Context, token string) (p Principal, 
 	}
 
 	var (
-		id      int64
-		name    string
-		removed bool
+		id     int64
+		name   string
+		access bool
 	)
 	qerr := a.pool.QueryRow(ctx, `
-		select id, display_name, access_removed_at is not null
-		from people where sub = $1`, idt.Subject).Scan(&id, &name, &removed)
-	if errors.Is(qerr, pgx.ErrNoRows) || (qerr == nil && removed) {
+		select p.id, p.display_name, `+personAccess+`
+		from people p where p.sub = $1`,
+		idt.Subject, orEmpty(a.cfg.UserGroups), orEmpty(a.cfg.AdminGroups)).Scan(&id, &name, &access)
+	if errors.Is(qerr, pgx.ErrNoRows) || (qerr == nil && !access) {
 		return Principal{}, reasonNoPerson, nil
 	}
 	if qerr != nil {

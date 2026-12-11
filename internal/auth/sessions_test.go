@@ -73,12 +73,12 @@ func TestLogout(t *testing.T) {
 func TestSessionIdleExpiry(t *testing.T) {
 	t.Parallel()
 	a := signedIn(t)
-	a.Clock.Advance(29 * day)
+	a.Clock.Set(29 * day)
 	if status, _ := a.me(a.Client); status != http.StatusOK {
 		t.Fatalf("29 days idle: %d, want 200", status)
 	}
 	// Last seen at day 29. Day 60 is 31 days idle.
-	a.Clock.Advance(60 * day)
+	a.Clock.Set(60 * day)
 	if status, _ := a.me(a.Client); status != http.StatusUnauthorized {
 		t.Fatalf("31 days idle: %d, want 401", status)
 	}
@@ -97,12 +97,12 @@ func TestSessionAbsoluteExpiry(t *testing.T) {
 	t.Parallel()
 	a := signedIn(t)
 	for _, d := range []time.Duration{29, 58, 87} {
-		a.Clock.Advance(d * day)
+		a.Clock.Set(d * day)
 		if status, _ := a.me(a.Client); status != http.StatusOK {
 			t.Fatalf("day %d: %d, want 200", d, status)
 		}
 	}
-	a.Clock.Advance(91 * day)
+	a.Clock.Set(91 * day)
 	if status, _ := a.me(a.Client); status != http.StatusUnauthorized {
 		t.Fatalf("day 91: %d, want 401", status)
 	}
@@ -119,12 +119,12 @@ func TestLastSeenRefreshedAtMostHourly(t *testing.T) {
 		return ts
 	}
 	first := lastSeen()
-	a.Clock.Advance(30 * time.Minute)
+	a.Clock.Set(30 * time.Minute)
 	a.me(a.Client)
 	if got := lastSeen(); !got.Equal(first) {
 		t.Errorf("last_seen_at moved after 30 minutes: %v to %v", first, got)
 	}
-	a.Clock.Advance(2 * time.Hour)
+	a.Clock.Set(2 * time.Hour)
 	a.me(a.Client)
 	if got := lastSeen(); got.Sub(first) < 2*time.Hour-time.Minute {
 		t.Errorf("last_seen_at not refreshed after 2 hours: %v to %v", first, got)

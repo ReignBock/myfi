@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -105,7 +106,7 @@ func newHandler(issuer string, users []User) *handler {
 		issuer:       strings.TrimSuffix(issuer, "/"),
 		clientID:     "myfi",
 		clientSecret: "test-secret",
-		users:        users,
+		users:        slices.Clone(users),
 		key:          key,
 		signer:       signer,
 		groupsID:     true,
@@ -150,6 +151,18 @@ func (p *Provider) SetIDTokenClaim(claim string, value any) {
 		p.h.idExtra = map[string]any{}
 	}
 	p.h.idExtra[claim] = value
+}
+
+// SetGroups replaces the groups of the user with sub for every sign-in after
+// the call, as when the provider's administrator changes a membership.
+func (p *Provider) SetGroups(sub string, groups ...string) {
+	p.h.mu.Lock()
+	defer p.h.mu.Unlock()
+	for i, u := range p.h.users {
+		if u.Sub == sub {
+			p.h.users[i].Groups = append([]string{}, groups...)
+		}
+	}
 }
 
 // UserinfoCalls returns how many userinfo requests the provider answered.
@@ -250,7 +263,10 @@ func (h *handler) authorize(w http.ResponseWriter, r *http.Request) {
 		"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" +
 		"<title>Fake sign-in (development only)</title></head><body>" +
 		"<h1>Fake sign-in</h1><p>Development provider. Pick a made-up person.</p><ul>")
-	for _, u := range h.users {
+	h.mu.Lock()
+	users := slices.Clone(h.users)
+	h.mu.Unlock()
+	for _, u := range users {
 		v := url.Values{}
 		for _, k := range []string{"response_type", "client_id", "redirect_uri", "state", "nonce", "code_challenge", "code_challenge_method"} {
 			v.Set(k, q.Get(k))
@@ -274,6 +290,8 @@ func randomString(n int) string {
 }
 
 func (h *handler) user(sub string) (User, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	for _, u := range h.users {
 		if u.Sub == sub {
 			return u, true

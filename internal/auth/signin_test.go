@@ -69,8 +69,8 @@ func (c *clock) Now() time.Time {
 	return time.Now().Add(c.offset)
 }
 
-// Advance moves the clock to d after the real time.
-func (c *clock) Advance(d time.Duration) {
+// Set puts the clock at d after the real time.
+func (c *clock) Set(d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.offset = d
