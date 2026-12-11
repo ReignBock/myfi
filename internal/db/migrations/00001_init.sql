@@ -60,7 +60,8 @@ create table bill_types (
     group_id    bigint not null references split_groups (id) on delete restrict,
     name        text not null,
     archived_at timestamptz,
-    unique (group_id, name)
+    unique (group_id, name),
+    unique (group_id, id)
 );
 
 create table bill_type_portions (
@@ -73,20 +74,22 @@ create table bill_type_portions (
 create table recurring_bills (
     id             bigserial primary key,
     group_id       bigint not null references split_groups (id) on delete restrict,
-    bill_type_id   bigint not null references bill_types (id) on delete restrict,
+    bill_type_id   bigint not null,
     payee          text not null,
     payer_id       bigint not null references people (id) on delete restrict,
     expected_cents bigint not null check (expected_cents > 0),
     day_of_month   int not null check (day_of_month between 1 and 31),
     start_month    date not null check (extract(day from start_month) = 1),
-    stopped_at     timestamptz
+    stopped_at     timestamptz,
+    unique (group_id, id),
+    foreign key (group_id, bill_type_id) references bill_types (group_id, id) on delete restrict
 );
 create index recurring_bills_group_id_idx on recurring_bills (group_id);
 
 create table bills (
     id                bigserial primary key,
     group_id          bigint not null references split_groups (id) on delete restrict,
-    bill_type_id      bigint not null references bill_types (id) on delete restrict,
+    bill_type_id      bigint not null,
     payee             text not null,
     payer_id          bigint not null references people (id) on delete restrict,
     bill_date         date not null,
@@ -94,12 +97,15 @@ create table bills (
     expected_cents    bigint check (expected_cents is null or expected_cents > 0),
     actual_cents      bigint check (actual_cents is null or actual_cents > 0),
     comment           text not null default '',
-    recurring_bill_id bigint references recurring_bills (id) on delete restrict,
+    recurring_bill_id bigint,
     period            date check (period is null or extract(day from period) = 1),
     created_at        timestamptz not null default now(),
     updated_at        timestamptz not null default now(),
     deleted_at        timestamptz,
     unique (recurring_bill_id, period),
+    foreign key (group_id, bill_type_id) references bill_types (group_id, id) on delete restrict,
+    foreign key (group_id, recurring_bill_id) references recurring_bills (group_id, id) on delete restrict,
+    check ((recurring_bill_id is null) = (period is null)),
     check (expected_cents is not null or actual_cents is not null)
 );
 create index bills_group_month_idx on bills (group_id, month) where deleted_at is null;
@@ -124,9 +130,9 @@ create table history (
     id       bigserial primary key,
     group_id bigint not null references split_groups (id) on delete restrict,
     actor_id bigint references people (id) on delete restrict,
-    at       timestamptz not null,
+    at       timestamptz not null default now(),
     kind     text not null,
-    bill_id  bigint,
+    bill_id  bigint references bills (id) on delete restrict,
     month    date check (month is null or extract(day from month) = 1),
     before   jsonb,
     after    jsonb
