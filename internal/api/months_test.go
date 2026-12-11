@@ -87,3 +87,85 @@ func TestMonthsReadAndScopes(t *testing.T) {
 	}
 	wantProblem(t, e.AsAdmin().Do("GET", base, nil), 403)
 }
+
+func TestSettleAndReopen(t *testing.T) {
+	e := apitest.New(t)
+	jordan, casey, riley := e.Person("Jordan"), e.Person("Casey"), e.Person("Riley")
+	g := createHouse(t, e, jordan, casey)
+	var bt billTypeBody
+	e.As(jordan).Do("POST", fmt.Sprintf("/api/v1/groups/%d/bill-types", g.ID), halfBody("Rent", int64(jordan), int64(casey))).Decode(&bt)
+	bills := fmt.Sprintf("/api/v1/groups/%d/bills", g.ID)
+	body := map[string]any{"billTypeId": bt.ID, "payee": "Landlord", "payerId": int64(jordan), "date": "2026-11-03", "actualCents": 10000}
+	if res := e.As(jordan).Do("POST", bills, body); res.Status != 201 {
+		t.Fatalf("create: %d %s", res.Status, res.Body)
+	}
+	month := fmt.Sprintf("/api/v1/groups/%d/months/2026-11", g.ID)
+	var v monthBody
+	e.As(jordan).Do("GET", month, nil).Decode(&v)
+	stale := v.Version
+
+	// Casey adds a bill after Jordan read the month: settling is refused.
+	body["date"] = "2026-11-04"
+	if res := e.As(casey).Do("POST", bills, body); res.Status != 201 {
+		t.Fatalf("create: %d %s", res.Status, res.Body)
+	}
+	if p := wantProblem(t, e.As(jordan).Do("POST", month+"/settle", map[string]any{"version": stale}), 409); p.Detail != "the month changed; review it again" {
+		t.Fatalf("stale: %+v", p)
+	}
+	e.As(jordan).Do("GET", month, nil).Decode(&v)
+	if v.Settled != nil || len(v.Bills) != 2 {
+		t.Fatalf("after refused settle: %+v", v)
+	}
+
+	// Scopes and membership.
+	wantProblem(t, e.AsToken(jordan, "read:splits").Do("POST", month+"/settle", map[string]any{"version": v.Version}), 403)
+	wantProblem(t, e.AsToken(jordan, "read:splits").Do("POST", month+"/reopen", nil), 403)
+	wantProblem(t, e.As(riley).Do("POST", month+"/settle", map[string]any{"version": v.Version}), 404)
+	wantProblem(t, e.As(riley).Do("POST", month+"/reopen", nil), 404)
+	if p := wantProblem(t, e.As(jordan).Do("POST", fmt.Sprintf("/api/v1/groups/%d/months/nov/settle", g.ID),
+		map[string]any{"version": v.Version}), 422); p.Field != "month" {
+		t.Fatalf("bad month: %+v", p)
+	}
+	if p := wantProblem(t, e.As(jordan).Do("POST", month+"/settle", map[string]any{}), 422); p.Field != "version" {
+		t.Fatalf("no version: %+v", p)
+	}
+
+	// Reopening a month that is not settled is refused.
+	if p := wantProblem(t, e.As(jordan).Do("POST", month+"/reopen", nil), 409); p.Detail != "month is not settled" {
+		t.Fatalf("reopen unsettled: %+v", p)
+	}
+
+	res := e.AsToken(jordan, "write:splits").Do("POST", month+"/settle", map[string]any{"version": v.Version})
+	var settled monthBody
+	res.Decode(&settled)
+	if res.Status != 200 || settled.Settled == nil || settled.CanSettle || settled.SettleBlocker != "already settled" ||
+		!settled.CanReopen || len(settled.Transfers) != 1 || settled.Transfers[0].Cents != 10000 {
+		t.Fatalf("settle: %d %s", res.Status, res.Body)
+	}
+	if p := wantProblem(t, e.As(casey).Do("POST", month+"/settle", map[string]any{"version": settled.Version}), 409); p.Detail != "already settled" {
+		t.Fatalf("settle twice: %+v", p)
+	}
+
+	// Settle December too; then November is not the latest.
+	body["date"] = "2026-12-04"
+	if res := e.As(casey).Do("POST", bills, body); res.Status != 201 {
+		t.Fatalf("create: %d %s", res.Status, res.Body)
+	}
+	decMonth := fmt.Sprintf("/api/v1/groups/%d/months/2026-12", g.ID)
+	e.As(casey).Do("GET", decMonth, nil).Decode(&v)
+	if res := e.As(casey).Do("POST", decMonth+"/settle", map[string]any{"version": v.Version}); res.Status != 200 {
+		t.Fatalf("settle december: %d %s", res.Status, res.Body)
+	}
+	if p := wantProblem(t, e.As(casey).Do("POST", month+"/reopen", nil), 409); p.Detail != "only the latest settled month can be reopened" {
+		t.Fatalf("reopen earlier: %+v", p)
+	}
+	res = e.As(casey).Do("POST", decMonth+"/reopen", nil)
+	var reopened monthBody
+	res.Decode(&reopened)
+	if res.Status != 200 || reopened.Settled != nil || !reopened.CanSettle || reopened.CanReopen || len(reopened.Bills) != 1 {
+		t.Fatalf("reopen: %d %s", res.Status, res.Body)
+	}
+	if res := e.AsToken(casey, "write:splits").Do("POST", month+"/reopen", nil); res.Status != 200 {
+		t.Fatalf("reopen november: %d %s", res.Status, res.Body)
+	}
+}

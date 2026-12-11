@@ -778,6 +778,95 @@ paths:
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
+  /groups/{groupId}/months/{month}/settle:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/Month"
+    post:
+      operationId: settleMonth
+      summary: Settle a month
+      description: >-
+        Marks the month settled after the transfers were made outside the
+        app, and records the transfers shown now. A settled month is locked:
+        its bills cannot be added, changed, or deleted. Send the `version`
+        of the month you reviewed. If the month changed since, nothing is
+        recorded and the answer is 409 with the detail "the month changed;
+        review it again". A month that cannot be settled answers 409 with
+        its `settleBlocker`. Bills with no actual amount move to the first
+        unsettled month after this one. The change is recorded in the
+        history.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - write:splits
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettleInput"
+      responses:
+        "200":
+          description: The settled month.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonthView"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /groups/{groupId}/months/{month}/reopen:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/Month"
+    post:
+      operationId: reopenMonth
+      summary: Reopen a month
+      description: >-
+        Removes the month's settlement, so its bills can change again. Only
+        the latest settled month can be reopened; any other month answers
+        409. Bills stay in the months they are in. The change is recorded in
+        the history.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - write:splits
+      responses:
+        "200":
+          description: The reopened month.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonthView"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
   /auth/login:
     servers:
       - url: /
@@ -1372,6 +1461,14 @@ components:
         canReopen:
           type: boolean
           description: True only for the latest settled month.
+    SettleInput:
+      type: object
+      required:
+        - version
+      properties:
+        version:
+          type: string
+          description: The `version` of the month view that was reviewed.
     MonthSummary:
       type: object
       required:

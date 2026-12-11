@@ -68,14 +68,19 @@ type transferRecord struct {
 	Cents        int64 `json:"cents"`
 }
 
-// encodeTransfers returns the JSON that settled_months.transfers stores.
-// No transfers give "[]".
-func encodeTransfers(t []money.Transfer) ([]byte, error) {
+// transferRecords returns t as stored records. It never returns nil.
+func transferRecords(t []money.Transfer) []transferRecord {
 	recs := make([]transferRecord, 0, len(t))
 	for _, x := range t {
 		recs = append(recs, transferRecord{FromPersonID: int64(x.From), ToPersonID: int64(x.To), Cents: int64(x.Amount)})
 	}
-	b, err := json.Marshal(recs)
+	return recs
+}
+
+// encodeTransfers returns the JSON that settled_months.transfers stores.
+// No transfers give "[]".
+func encodeTransfers(t []money.Transfer) ([]byte, error) {
+	b, err := json.Marshal(transferRecords(t))
 	if err != nil {
 		return nil, fmt.Errorf("encode transfers: %w", err)
 	}
@@ -99,6 +104,11 @@ func decodeTransfers(b []byte) ([]money.Transfer, error) {
 // "<YYYY-MM>|settled=<true|false>|<id>:<revision>,<id>:<revision>,..."
 // with one id:revision for each bill that is not deleted, in ascending ID
 // order. Example input: "2026-11|settled=false|12:3,15:1".
+//
+// Reopening a month and settling it again with no bill changed gives the
+// version it had when first settled. That is accepted: the bills and the
+// recorded figures are the same, so a person who reviewed that version saw
+// what is there now.
 func monthVersion(m months.Month, settled bool, bills []Bill) string {
 	sorted := slices.Clone(bills)
 	slices.SortFunc(sorted, func(a, b Bill) int { return cmpInt64(a.ID, b.ID) })
@@ -126,8 +136,8 @@ func cmpInt64(a, b int64) int {
 func (s *Service) GetMonth(ctx context.Context, actor money.PersonID, groupID int64, m months.Month) (MonthView, error) {
 	var v MonthView
 	err := s.read(ctx, actor, groupID, func(tx pgx.Tx) error {
-		if m.Year < 1 || m.Month < time.January || m.Month > time.December {
-			return &ValidationError{Field: "month", Message: "The month must be written YYYY-MM."}
+		if err := checkMonth(m); err != nil {
+			return err
 		}
 		var err error
 		v, err = s.monthViewIn(ctx, tx, groupID, m)
@@ -136,6 +146,9 @@ func (s *Service) GetMonth(ctx context.Context, actor money.PersonID, groupID in
 	return v, err
 }
 
+// monthViewIn builds the view of month m in tx. GetMonth calls it in a read
+// snapshot; SettleMonth and ReopenMonth call it in their write transaction,
+// so what they check and record is what the view shows.
 func (s *Service) monthViewIn(ctx context.Context, tx pgx.Tx, groupID int64, m months.Month) (MonthView, error) {
 	v := MonthView{Month: m, Bills: []Bill{}, Balances: []money.Balance{}, Transfers: []money.Transfer{}}
 	bills, err := s.monthBills(ctx, tx, groupID, m)

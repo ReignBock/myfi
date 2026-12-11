@@ -35,19 +35,13 @@ func toMonthView(v splits.MonthView) gen.MonthView {
 	return out
 }
 
-// GetMonth shows one month of a group. A month that is not YYYY-MM becomes
-// the zero month, which the service rejects after its membership check, so a
-// non-member still gets 404.
+// GetMonth shows one month of a group.
 func (s *Server) GetMonth(ctx context.Context, req gen.GetMonthRequestObject) (gen.GetMonthResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {
 		return nil, err
 	}
-	m, err := months.Parse(req.Month)
-	if err != nil {
-		m = months.Month{}
-	}
-	v, err := s.Splits.GetMonth(ctx, me, req.GroupId, m)
+	v, err := s.Splits.GetMonth(ctx, me, req.GroupId, parseMonth(req.Month))
 	if err != nil {
 		return nil, err
 	}
@@ -69,4 +63,42 @@ func (s *Server) ListMonths(ctx context.Context, req gen.ListMonthsRequestObject
 		out = append(out, gen.MonthSummary{Month: x.Month.String(), Settled: x.Settled, BillCount: x.BillCount, OverdueCount: x.OverdueCount})
 	}
 	return out, nil
+}
+
+// parseMonth reads a path month. One that is not YYYY-MM becomes the zero
+// month, which the service rejects after its membership check, so a
+// non-member still gets 404.
+func parseMonth(s string) months.Month {
+	m, err := months.Parse(s)
+	if err != nil {
+		return months.Month{}
+	}
+	return m
+}
+
+// SettleMonth settles a month of a group, checked against the version the
+// caller reviewed.
+func (s *Server) SettleMonth(ctx context.Context, req gen.SettleMonthRequestObject) (gen.SettleMonthResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := s.Splits.SettleMonth(ctx, me, req.GroupId, parseMonth(req.Month), req.Body.Version)
+	if err != nil {
+		return nil, err
+	}
+	return gen.SettleMonth200JSONResponse(toMonthView(v)), nil
+}
+
+// ReopenMonth reopens the latest settled month of a group.
+func (s *Server) ReopenMonth(ctx context.Context, req gen.ReopenMonthRequestObject) (gen.ReopenMonthResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := s.Splits.ReopenMonth(ctx, me, req.GroupId, parseMonth(req.Month))
+	if err != nil {
+		return nil, err
+	}
+	return gen.ReopenMonth200JSONResponse(toMonthView(v)), nil
 }

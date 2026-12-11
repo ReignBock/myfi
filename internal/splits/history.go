@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 
 	"github.com/jackc/pgx/v5"
 
@@ -13,13 +14,16 @@ import (
 
 // History kinds.
 const (
-	KindBillCreated = "bill.created"
-	KindBillUpdated = "bill.updated"
-	KindBillDeleted = "bill.deleted"
+	KindBillCreated   = "bill.created"
+	KindBillUpdated   = "bill.updated"
+	KindBillDeleted   = "bill.deleted"
+	KindMonthSettled  = "month.settled"
+	KindMonthReopened = "month.reopened"
 )
 
 // Event is one change record. Actor is nil for a change no person made, such
-// as a scheduled job. Before and After are stored as JSON; nil stores null.
+// as a scheduled job. Before and After are stored as JSON; nil, including a
+// nil pointer, slice, or map, stores null.
 type Event struct {
 	GroupID       int64
 	Actor         *money.PersonID
@@ -57,10 +61,17 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, e Event) error {
 	return nil
 }
 
-// jsonOrNull returns v as JSON text, or nil (SQL null) when v is nil.
+// jsonOrNull returns v as JSON text, or nil (SQL null) when v is nil or is
+// a nil pointer, slice, or map. An empty, non-nil slice gives "[]".
 func jsonOrNull(v any) (*string, error) {
 	if v == nil {
 		return nil, nil
+	}
+	switch r := reflect.ValueOf(v); r.Kind() {
+	case reflect.Pointer, reflect.Slice, reflect.Map:
+		if r.IsNil() {
+			return nil, nil
+		}
 	}
 	b, err := json.Marshal(v)
 	if err != nil {

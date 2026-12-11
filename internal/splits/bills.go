@@ -62,7 +62,7 @@ func (s *Service) CreateBill(ctx context.Context, actor money.PersonID, groupID 
 		if err != nil {
 			return err
 		}
-		v, err := checkBillInput(ctx, tx, groupID, in, false)
+		v, err := checkBillInput(ctx, tx, groupID, in, nil)
 		if err != nil {
 			return err
 		}
@@ -105,8 +105,10 @@ func (s *Service) CreateBill(ctx context.Context, actor money.PersonID, groupID 
 // is settled is a ConflictError. A new date moves the bill by the rule of
 // CreateBill. A new type must be active; without Portions the bill then
 // copies the new type's percentages. Without Portions and with the same
-// type, the bill keeps its own. Actual may be nil only for a bill with an
-// expected amount. The expected amount never changes here.
+// type, the bill keeps its own, even when they name a removed member. A new
+// payer must be a member; an unchanged payer need not be. Actual may be nil
+// only for a bill with an expected amount. The expected amount never
+// changes here.
 func (s *Service) UpdateBill(ctx context.Context, actor money.PersonID, groupID, billID int64, in BillInput) (Bill, error) {
 	var b Bill
 	err := s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
@@ -126,7 +128,7 @@ func (s *Service) UpdateBill(ctx context.Context, actor money.PersonID, groupID,
 				}
 			}
 		}
-		v, err := checkBillInput(ctx, tx, groupID, in, cur.Expected != nil)
+		v, err := checkBillInput(ctx, tx, groupID, in, &cur)
 		if err != nil {
 			return err
 		}
@@ -210,17 +212,24 @@ type billValues struct {
 	date           time.Time
 }
 
-// checkBillInput checks the payer, payee, date, amount, and comment.
-// nilActual allows Actual to be nil.
-func checkBillInput(ctx context.Context, tx pgx.Tx, groupID int64, in BillInput, nilActual bool) (billValues, error) {
+// checkBillInput checks the payer, payee, date, amount, and comment. cur is
+// the bill being changed, or nil for a new bill. A new payer must be a
+// member; an unchanged one need not be, because a reopened month can hold
+// bills of a person removed while it was settled. Actual may be nil only
+// when cur has an expected amount.
+func checkBillInput(ctx context.Context, tx pgx.Tx, groupID int64, in BillInput, cur *Bill) (billValues, error) {
 	var v billValues
-	member, err := isMember(ctx, tx, groupID, in.Payer)
-	if err != nil {
-		return v, err
+	if cur == nil || in.Payer != cur.Payer {
+		member, err := isMember(ctx, tx, groupID, in.Payer)
+		if err != nil {
+			return v, err
+		}
+		if !member {
+			return v, &ValidationError{Field: "payerId", Message: "The payer must be a member of the group."}
+		}
 	}
-	if !member {
-		return v, &ValidationError{Field: "payerId", Message: "The payer must be a member of the group."}
-	}
+	nilActual := cur != nil && cur.Expected != nil
+	var err error
 	if v.payee, err = payeeName(in.Payee); err != nil {
 		return v, err
 	}
