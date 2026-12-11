@@ -1,0 +1,130 @@
+openapi: 3.0.3
+info:
+  title: myFi API
+  version: 1.0.0
+  description: >-
+    The HTTP API behind every myFi screen. Pages and API clients use the same
+    operations. Errors use the Problem schema.
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+servers:
+  - url: /api/v1
+tags:
+  - name: common
+    description: Operations open to people and administrators.
+  - name: admin
+    description: Operations for administrators only. Bearer tokens are refused.
+security:
+  - session: []
+  - bearer:
+      - read:splits
+paths:
+  /me:
+    get:
+      operationId: getMe
+      summary: Show the signed-in account
+      description: Returns who the caller is, the install time zone, and today's date in it.
+      tags:
+        - common
+      security:
+        - session: []
+        - bearer:
+            - read:splits
+      responses:
+        "200":
+          description: The signed-in account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Me"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-myfi_session
+      description: Cookie set by sign-in.
+    bearer:
+      type: oauth2
+      description: Access token issued by the identity provider.
+      flows:
+        clientCredentials:
+          tokenUrl: /auth/token
+          scopes:
+            read:splits: Read bill splitting data.
+            write:splits: Change bill splitting data.
+  responses:
+    Problem:
+      description: The request failed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+  schemas:
+    Problem:
+      type: object
+      description: An error in the RFC 9457 problem format.
+      required:
+        - type
+        - title
+        - status
+      properties:
+        type:
+          type: string
+          description: Always about:blank.
+          example: about:blank
+        title:
+          type: string
+          example: Forbidden
+        status:
+          type: integer
+          example: 403
+        detail:
+          type: string
+          description: What went wrong, in a sentence.
+    Person:
+      type: object
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        name:
+          type: string
+          example: Jordan
+        pictureUrl:
+          type: string
+          description: Profile picture address, when the identity provider gave one.
+    Me:
+      type: object
+      required:
+        - kind
+        - timeZone
+        - today
+      properties:
+        kind:
+          type: string
+          enum:
+            - person
+            - admin
+        person:
+          $ref: "#/components/schemas/Person"
+        timeZone:
+          type: string
+          description: IANA name of the install time zone.
+          example: America/Chicago
+        today:
+          type: string
+          format: date
+          description: Today's date in the install time zone.
+          example: "2026-11-15"

@@ -1,0 +1,9 @@
+{
+  "name": "myfi-web",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@redocly/cli": "^2.91.0",
+    "openapi-typescript": "^7.13.0"
+  }
+}

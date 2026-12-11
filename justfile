@@ -12,14 +12,25 @@ db:
 db-stop:
     scripts/pg.sh stop
 
-# gofmt check and golangci-lint.
+# Regenerate the Go server code and the pages' TypeScript types from api/openapi.yaml.
+gen:
+    oapi-codegen -config api/oapi-codegen.yaml api/openapi.yaml
+    cd web && npm exec -- openapi-typescript ../api/openapi.yaml -o src/lib/api/schema.d.ts
+
+# Fail when the generated code differs from what the OpenAPI file produces.
+gen-check: gen
+    git diff --exit-code -- internal/api/gen web/src/lib/api
+    test -z "$(git ls-files --others --exclude-standard -- internal/api/gen web/src/lib/api)"
+
+# golangci-lint (includes the gofmt formatter) and Redocly lint.
 lint:
-    test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
     golangci-lint run ./...
+    golangci-lint fmt --diff ./...
+    cd web && npm exec -- redocly lint ../api/openapi.yaml
 
 # Go tests against the local PostgreSQL (run `just db` first).
 test:
     go test -race ./...
 
-# Lint and test.
-check: lint test
+# Drift check, lint, and test.
+check: gen-check lint test

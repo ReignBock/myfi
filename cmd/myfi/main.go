@@ -68,7 +68,7 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) in
 
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           httpserver.New(httpserver.Deps{Config: cfg, DB: pool, Logger: logger}),
+		Handler:           httpserver.New(httpserver.Deps{Config: cfg, DB: pool, Logger: logger, API: apiHandler(pool, cfg.TimeZone, logger)}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
