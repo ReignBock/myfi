@@ -10,16 +10,24 @@ import (
 )
 
 // Middleware resolves the request's credentials into a Principal and calls
-// next. A request with no credentials, or with ones that are not valid, goes
-// to next with no principal, and the API answers 401. An unsafe method that
+// next. A request with an Authorization header is judged by it alone: a bad
+// token gets 401 here. A request with no credentials, or with a session
+// cookie that is not valid, goes to next with no principal, and the API
+// answers 401. An unsafe method that
 // carries a session cookie must send an Origin equal to the public URL's
 // origin, else it gets 403 here.
 func (a *Auth) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Task 11 adds bearer tokens here: a request with an
-		// "Authorization: Bearer" header is checked against the provider's
-		// keys, gets a ViaToken principal, and skips the cookie and the Origin
-		// check below.
+		// A request with an Authorization header acts only on that header.
+		// It never falls back to the cookie, and the Origin check below does
+		// not apply: a browser does not attach this header by itself.
+		if header := r.Header.Get("Authorization"); header != "" {
+			r, done := a.bearer(w, r, header)
+			if !done {
+				next.ServeHTTP(w, r)
+			}
+			return
+		}
 
 		ck, err := r.Cookie(SessionCookie)
 		if err != nil {

@@ -44,8 +44,10 @@ type Auth struct {
 	provider   *oidc.Provider
 	idVerifier *oidc.IDTokenVerifier
 	atVerifier *oidc.IDTokenVerifier
-	oauth      oauth2.Config
-	now        func() time.Time
+	// apiVerifier checks bearer tokens for the API audience.
+	apiVerifier *oidc.IDTokenVerifier
+	oauth       oauth2.Config
+	now         func() time.Time
 }
 
 // New loads the provider's discovery document and returns an Auth. It fails
@@ -69,12 +71,13 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool) (*Auth, err
 		scopes = append(scopes, "groups")
 	}
 	return &Auth{
-		cfg:        cfg.OIDC,
-		publicURL:  cfg.PublicURL,
-		pool:       pool,
-		provider:   prov,
-		idVerifier: prov.Verifier(&oidc.Config{ClientID: cfg.OIDC.ClientID}),
-		atVerifier: prov.Verifier(&oidc.Config{SkipClientIDCheck: true}),
+		cfg:         cfg.OIDC,
+		publicURL:   cfg.PublicURL,
+		pool:        pool,
+		provider:    prov,
+		idVerifier:  prov.Verifier(&oidc.Config{ClientID: cfg.OIDC.ClientID}),
+		atVerifier:  prov.Verifier(&oidc.Config{SkipClientIDCheck: true}),
+		apiVerifier: prov.Verifier(&oidc.Config{ClientID: cfg.OIDC.APIAudience}),
 		oauth: oauth2.Config{
 			ClientID:     cfg.OIDC.ClientID,
 			ClientSecret: cfg.OIDC.ClientSecret,
