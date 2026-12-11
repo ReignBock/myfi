@@ -3,6 +3,7 @@ package oidctest_test
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -142,5 +143,48 @@ func TestAccessTokenAtExpired(t *testing.T) {
 	_, err = prov.Verifier(&oidc.Config{ClientID: "api"}).Verify(context.Background(), raw)
 	if err == nil || !strings.Contains(err.Error(), "expired") {
 		t.Fatalf("err = %v, want expired", err)
+	}
+}
+
+func TestPickRevalidatesAuthorizeRules(t *testing.T) {
+	t.Parallel()
+	p := oidctest.Start(t)
+	good := url.Values{
+		"response_type":         {"code"},
+		"client_id":             {p.ClientID},
+		"redirect_uri":          {testRedirect},
+		"state":                 {"st1"},
+		"code_challenge":        {challenge("v")},
+		"code_challenge_method": {"S256"},
+		"sub":                   {"jordan"},
+	}
+	cases := map[string]func(url.Values){
+		"missing state":   func(v url.Values) { v.Del("state") },
+		"wrong client_id": func(v url.Values) { v.Set("client_id", "other") },
+		"plain method":    func(v url.Values) { v.Set("code_challenge_method", "plain") },
+		"wrong response":  func(v url.Values) { v.Set("response_type", "token") },
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			v := url.Values{}
+			for k, vs := range good {
+				v[k] = vs
+			}
+			mutate(v)
+			resp := get(t, noRedirect(), p.URL+"/authorize/pick?"+v.Encode())
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusBadRequest {
+				t.Fatalf("status %d, want 400", resp.StatusCode)
+			}
+			if loc := resp.Header.Get("Location"); loc != "" {
+				t.Errorf("redirected to %s, so a code was issued", loc)
+			}
+		})
+	}
+	resp := get(t, noRedirect(), p.URL+"/authorize/pick?"+good.Encode())
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusFound {
+		t.Fatalf("valid pick status %d, want 302", resp.StatusCode)
 	}
 }

@@ -131,7 +131,7 @@ func (p *Provider) SetGroupsInIDToken(on bool) {
 
 // AccessToken returns a signed JWT access token for u, valid for one hour.
 func (p *Provider) AccessToken(u User, aud string, scopes ...string) string {
-	return p.AccessTokenAt(u, aud, time.Now().Add(tokenLifetime), scopes...)
+	return p.AccessTokenAt(u, aud, p.h.now().Add(tokenLifetime), scopes...)
 }
 
 // AccessTokenAt is AccessToken with a chosen expiry, for example one in the past.
@@ -152,7 +152,7 @@ func (h *handler) accessToken(u User, aud string, exp time.Time, scopes []string
 		"iss":   h.issuer,
 		"sub":   u.Sub,
 		"aud":   aud,
-		"iat":   time.Now().Unix(),
+		"iat":   h.now().Unix(),
 		"exp":   exp.Unix(),
 		"scope": strings.Join(scopes, " "),
 	})
@@ -190,24 +190,29 @@ func (h *handler) jwks(w http.ResponseWriter, _ *http.Request) {
 	}})
 }
 
+// validateAuthorize returns a message for the first problem in an authorize
+// request, or "" when the request is valid. Both /authorize and /authorize/pick use it.
+func (h *handler) validateAuthorize(q url.Values) string {
+	switch {
+	case q.Get("response_type") != "code":
+		return "response_type must be code"
+	case q.Get("client_id") != h.clientID:
+		return "unknown client_id"
+	case q.Get("redirect_uri") == "":
+		return "redirect_uri is required"
+	case q.Get("state") == "":
+		return "state is required"
+	case q.Get("code_challenge") == "" || q.Get("code_challenge_method") != "S256":
+		return "code_challenge with method S256 is required"
+	}
+	return ""
+}
+
 // authorize checks the request and renders one link per user.
 func (h *handler) authorize(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	switch {
-	case q.Get("response_type") != "code":
-		http.Error(w, "response_type must be code", http.StatusBadRequest)
-		return
-	case q.Get("client_id") != h.clientID:
-		http.Error(w, "unknown client_id", http.StatusBadRequest)
-		return
-	case q.Get("redirect_uri") == "":
-		http.Error(w, "redirect_uri is required", http.StatusBadRequest)
-		return
-	case q.Get("state") == "":
-		http.Error(w, "state is required", http.StatusBadRequest)
-		return
-	case q.Get("code_challenge") == "" || q.Get("code_challenge_method") != "S256":
-		http.Error(w, "code_challenge with method S256 is required", http.StatusBadRequest)
+	if msg := h.validateAuthorize(q); msg != "" {
+		http.Error(w, msg, http.StatusBadRequest)
 		return
 	}
 	var b strings.Builder
@@ -217,7 +222,7 @@ func (h *handler) authorize(w http.ResponseWriter, r *http.Request) {
 		"<h1>Fake sign-in</h1><p>Development provider. Pick a made-up person.</p><ul>")
 	for _, u := range h.users {
 		v := url.Values{}
-		for _, k := range []string{"redirect_uri", "state", "nonce", "code_challenge"} {
+		for _, k := range []string{"response_type", "client_id", "redirect_uri", "state", "nonce", "code_challenge", "code_challenge_method"} {
 			v.Set(k, q.Get(k))
 		}
 		v.Set("sub", u.Sub)
@@ -252,8 +257,12 @@ func (h *handler) pick(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	u, ok := h.user(q.Get("sub"))
 	redirect, err := url.Parse(q.Get("redirect_uri"))
-	if !ok || err != nil || q.Get("redirect_uri") == "" || q.Get("code_challenge") == "" {
-		http.Error(w, "bad request", http.StatusBadRequest)
+	if msg := h.validateAuthorize(q); msg != "" {
+		http.Error(w, msg, http.StatusBadRequest)
+		return
+	}
+	if !ok || err != nil {
+		http.Error(w, "unknown user or bad redirect_uri", http.StatusBadRequest)
 		return
 	}
 	code := randomString(32)
