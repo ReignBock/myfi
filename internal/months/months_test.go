@@ -3,6 +3,7 @@ package months
 import (
 	"testing"
 	"time"
+	_ "time/tzdata"
 )
 
 func date(y int, m time.Month, d int) time.Time {
@@ -113,7 +114,7 @@ func TestDueDate(t *testing.T) {
 func TestToday(t *testing.T) {
 	ny, err := time.LoadLocation("America/New_York")
 	if err != nil {
-		t.Skip("no tzdata:", err)
+		t.Fatal(err)
 	}
 	tests := []struct {
 		name string
@@ -123,6 +124,10 @@ func TestToday(t *testing.T) {
 	}{
 		{"new york before midnight", time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC), ny, date(2026, time.November, 30)},
 		{"new york same day", time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC), ny, date(2026, time.December, 1)},
+		{"dst day before local midnight", time.Date(2026, 3, 8, 4, 59, 0, 0, time.UTC), ny, date(2026, time.March, 7)},
+		{"dst day after local midnight", time.Date(2026, 3, 8, 6, 59, 0, 0, time.UTC), ny, date(2026, time.March, 8)},
+		{"after dst, before local midnight", time.Date(2026, 3, 9, 3, 59, 0, 0, time.UTC), ny, date(2026, time.March, 8)},
+		{"after dst, after local midnight", time.Date(2026, 3, 9, 4, 0, 0, 0, time.UTC), ny, date(2026, time.March, 9)},
 		{"utc", time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC), time.UTC, date(2026, time.December, 1)},
 	}
 	for _, tt := range tests {
