@@ -15,9 +15,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/ReignBock/myfi/internal/db"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/version"
 )
@@ -31,6 +31,9 @@ const (
 
 // MaxLogLimit is the largest page Log returns.
 const MaxLogLimit = 100
+
+// uniqueViolation is the PostgreSQL error code for a unique constraint.
+const uniqueViolation = "23505"
 
 // maxSubLen is the longest sign-in ID Relink accepts.
 const maxSubLen = 255
@@ -94,6 +97,9 @@ func (e *ConflictError) Error() string { return e.Reason }
 type Service struct {
 	db       *pgxpool.Pool
 	sessions SessionDeleter
+	// beforeRelinkUpdate, when set by a test, runs just before Relink
+	// changes the sub.
+	beforeRelinkUpdate func()
 }
 
 // New returns a service. sessions ends a person's sessions when access is
@@ -183,7 +189,16 @@ func (s *Service) Relink(ctx context.Context, by Actor, id money.PersonID, newSu
 			}
 			detail["removedPersonId"] = other
 		}
-		if _, err := tx.Exec(ctx, `update people set sub = $2 where id = $1`, int64(id), newSub); err != nil {
+		if s.beforeRelinkUpdate != nil {
+			s.beforeRelinkUpdate()
+		}
+		// A sign-in or another relink can take newSub after the check above.
+		// The unique constraint on people.sub then refuses the update.
+		_, err = tx.Exec(ctx, `update people set sub = $2 where id = $1`, int64(id), newSub)
+		if pe := (*pgconn.PgError)(nil); errors.As(err, &pe) && pe.Code == uniqueViolation {
+			return &ConflictError{Reason: "That sign-in ID already belongs to another person."}
+		}
+		if err != nil {
 			return fmt.Errorf("relink person: %w", err)
 		}
 		if err := s.sessions.DeleteSessionsForTx(ctx, tx, id); err != nil {
@@ -273,16 +288,13 @@ func (s *Service) Health(ctx context.Context) Health {
 	h := Health{Version: version.Version}
 	pctx, cancel := context.WithTimeout(ctx, healthTimeout)
 	defer cancel()
-	if err := s.db.Ping(pctx); err != nil {
+	// goose_db_version is goose's default table, which db.Migrate uses.
+	var v *int64
+	err := s.db.QueryRow(pctx, `select max(version_id) from goose_db_version where is_applied`).Scan(&v)
+	if err != nil || v == nil {
 		return h
 	}
-	// The server applies every embedded migration before it serves, so the
-	// embedded version is the database's.
-	v, err := db.SchemaVersion()
-	if err != nil {
-		return h
-	}
-	h.DatabaseOK, h.SchemaVersion = true, v
+	h.DatabaseOK, h.SchemaVersion = true, *v
 	return h
 }
 

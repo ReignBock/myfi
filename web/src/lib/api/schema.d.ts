@@ -490,13 +490,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/people/{id}/relink": {
+    "/admin/people/{personId}/relink": {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 /** @description The person. */
-                id: components["parameters"]["AdminPersonId"];
+                personId: components["parameters"]["AdminPersonId"];
             };
             cookie?: never;
         };
@@ -504,7 +504,7 @@ export interface paths {
         put?: never;
         /**
          * Relink a person to a new sign-in ID
-         * @description Gives the person a new sign-in ID (the provider's `sub`), for a provider switch. The person keeps their data and must sign in again under the new login. When another person already has the new ID and has no data, that person is deleted first. When that person has data, the request answers 409. The same ID as now changes nothing. An ID that is empty or longer than 255 characters answers 422 with the field `sub`. The change is recorded in the admin log.
+         * @description Gives the person a new sign-in ID (the provider's `sub`), for a provider switch. The person keeps their data and must sign in again under the new login. When another person already has the new ID and has no data, that person is deleted first. When that person has data, the request answers 409, as it does when a sign-in takes the ID during the relink. The same ID as now changes nothing. An ID that is empty or longer than 255 characters answers 422 with the field `sub`. The change is recorded in the admin log.
          */
         post: operations["adminRelinkPerson"];
         delete?: never;
@@ -513,13 +513,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/people/{id}/remove-access": {
+    "/admin/people/{personId}/remove-access": {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 /** @description The person. */
-                id: components["parameters"]["AdminPersonId"];
+                personId: components["parameters"]["AdminPersonId"];
             };
             cookie?: never;
         };
@@ -536,13 +536,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/people/{id}/restore-access": {
+    "/admin/people/{personId}/restore-access": {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 /** @description The person. */
-                id: components["parameters"]["AdminPersonId"];
+                personId: components["parameters"]["AdminPersonId"];
             };
             cookie?: never;
         };
@@ -1965,7 +1965,7 @@ export interface operations {
             header?: never;
             path: {
                 /** @description The person. */
-                id: components["parameters"]["AdminPersonId"];
+                personId: components["parameters"]["AdminPersonId"];
             };
             cookie?: never;
         };
@@ -1997,7 +1997,7 @@ export interface operations {
             header?: never;
             path: {
                 /** @description The person. */
-                id: components["parameters"]["AdminPersonId"];
+                personId: components["parameters"]["AdminPersonId"];
             };
             cookie?: never;
         };
@@ -2023,7 +2023,7 @@ export interface operations {
             header?: never;
             path: {
                 /** @description The person. */
-                id: components["parameters"]["AdminPersonId"];
+                personId: components["parameters"]["AdminPersonId"];
             };
             cookie?: never;
         };

@@ -54,7 +54,7 @@ func (s *Server) AdminRelinkPerson(ctx context.Context, req gen.AdminRelinkPerso
 	if req.Body != nil {
 		sub = req.Body.Sub
 	}
-	if err := s.Admin.Relink(ctx, by, money.PersonID(req.Id), sub); err != nil {
+	if err := s.Admin.Relink(ctx, by, money.PersonID(req.PersonId), sub); err != nil {
 		return nil, err
 	}
 	return gen.AdminRelinkPerson204Response{}, nil
@@ -66,7 +66,7 @@ func (s *Server) AdminRemoveAccess(ctx context.Context, req gen.AdminRemoveAcces
 	if err != nil {
 		return nil, err
 	}
-	if err := s.Admin.RemoveAccess(ctx, by, money.PersonID(req.Id)); err != nil {
+	if err := s.Admin.RemoveAccess(ctx, by, money.PersonID(req.PersonId)); err != nil {
 		return nil, err
 	}
 	return gen.AdminRemoveAccess204Response{}, nil
@@ -78,7 +78,7 @@ func (s *Server) AdminRestoreAccess(ctx context.Context, req gen.AdminRestoreAcc
 	if err != nil {
 		return nil, err
 	}
-	if err := s.Admin.RestoreAccess(ctx, by, money.PersonID(req.Id)); err != nil {
+	if err := s.Admin.RestoreAccess(ctx, by, money.PersonID(req.PersonId)); err != nil {
 		return nil, err
 	}
 	return gen.AdminRestoreAccess204Response{}, nil

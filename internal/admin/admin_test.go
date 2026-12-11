@@ -2,6 +2,7 @@ package admin_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -153,7 +154,7 @@ func TestPersonCannotUseAdminAPI(t *testing.T) {
 			continue
 		}
 		n++
-		path := fill(op.path, map[string]string{"id": fmt.Sprint(int64(jordan))})
+		path := fill(op.path, map[string]string{"personId": fmt.Sprint(int64(jordan))})
 		for name, c := range clients {
 			res := c.Do(op.method, path, map[string]any{"sub": "other|jordan"})
 			if res.Status != 403 {
@@ -536,5 +537,35 @@ func TestHealth(t *testing.T) {
 	got := admin.New(pool, auth.NewSessions(pool)).Health(context.Background())
 	if got.DatabaseOK || got.SchemaVersion != 0 || got.Version != version.Version {
 		t.Errorf("health with a closed pool: %+v", got)
+	}
+}
+
+// A sign-in can create a person with the new sub after Relink checked for
+// one. The unique constraint then refuses the update, and Relink answers
+// with a conflict, not a server error.
+func TestRelinkRaceWithSignInIsConflict(t *testing.T) {
+	e := apitest.New(t)
+	jordan := e.Person("Jordan")
+	addSession(t, e.DB, jordan)
+	svc := admin.New(e.DB, auth.NewSessions(e.DB))
+	admin.SetBeforeRelinkUpdate(svc, func() {
+		if _, err := e.DB.Exec(context.Background(),
+			`insert into people (sub, display_name, groups) values ('newidp|jordan', 'Jordan', '{family}')`); err != nil {
+			t.Errorf("insert racing person: %v", err)
+		}
+	})
+	err := svc.Relink(context.Background(), avery, jordan, "newidp|jordan")
+	var ce *admin.ConflictError
+	if !errors.As(err, &ce) || ce.Reason != "That sign-in ID already belongs to another person." {
+		t.Fatalf("relink during a racing sign-in: %v", err)
+	}
+	if n := count(t, e.DB, `select count(*) from people where id = $1 and sub = 'test|Jordan'`, int64(jordan)); n != 1 {
+		t.Errorf("Jordan relinked despite the conflict")
+	}
+	if n := count(t, e.DB, `select count(*) from sessions where person_id = $1`, int64(jordan)); n != 1 {
+		t.Errorf("Jordan's session ended by a refused relink")
+	}
+	if n := count(t, e.DB, `select count(*) from admin_log`); n != 0 {
+		t.Errorf("%d log rows for a refused relink", n)
 	}
 }

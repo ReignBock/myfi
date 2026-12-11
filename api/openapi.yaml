@@ -959,7 +959,7 @@ paths:
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
-  /admin/people/{id}/relink:
+  /admin/people/{personId}/relink:
     parameters:
       - $ref: "#/components/parameters/AdminPersonId"
     post:
@@ -970,7 +970,8 @@ paths:
         provider switch. The person keeps their data and must sign in again
         under the new login. When another person already has the new ID and
         has no data, that person is deleted first. When that person has data,
-        the request answers 409. The same ID as now changes nothing. An ID
+        the request answers 409, as it does when a sign-in takes the ID
+        during the relink. The same ID as now changes nothing. An ID
         that is empty or longer than 255 characters answers 422 with the
         field `sub`. The change is recorded in the admin log.
       tags:
@@ -1000,7 +1001,7 @@ paths:
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
-  /admin/people/{id}/remove-access:
+  /admin/people/{personId}/remove-access:
     parameters:
       - $ref: "#/components/parameters/AdminPersonId"
     post:
@@ -1028,7 +1029,7 @@ paths:
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
-  /admin/people/{id}/restore-access:
+  /admin/people/{personId}/restore-access:
     parameters:
       - $ref: "#/components/parameters/AdminPersonId"
     post:
@@ -1300,7 +1301,7 @@ components:
         type: integer
         format: int64
     AdminPersonId:
-      name: id
+      name: personId
       in: path
       required: true
       description: The person.
