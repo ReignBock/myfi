@@ -81,7 +81,9 @@ type policy struct {
 // document, keyed by operation ID. The embedded spec holds the Go-cased IDs
 // that oapi-codegen uses for the generated methods. oapi-codegen 2.9 does not
 // put scopes in the request context. It fails closed: an operation that is not
-// tagged admin must list its security explicitly, so nothing inherits access.
+// tagged admin must list its security explicitly, so nothing inherits access,
+// and an empty security list or requirement, or a second bearer requirement,
+// is an error.
 func loadPolicies(doc *openapi3.T) (map[string]policy, error) {
 	out := map[string]policy{}
 	for path, item := range doc.Paths.Map() {
@@ -92,11 +94,27 @@ func loadPolicies(doc *openapi3.T) (map[string]policy, error) {
 			}
 			p := policy{admin: admin, common: slices.Contains(op.Tags, "common")}
 			if op.Security != nil {
+				// An empty list or an empty requirement reads as "open" to
+				// clients, but the guard always wants a principal. Refuse them
+				// so the document never claims more access than there is.
+				if len(*op.Security) == 0 {
+					return nil, fmt.Errorf("%s %s (%s) has an empty security list", method, path, op.OperationID)
+				}
 				for _, req := range *op.Security {
-					if scopes, ok := req["bearer"]; ok {
-						p.bearerOK = true
-						p.bearerScopes = scopes
+					if len(req) == 0 {
+						return nil, fmt.Errorf("%s %s (%s) has an empty security requirement", method, path, op.OperationID)
 					}
+					scopes, ok := req["bearer"]
+					if !ok {
+						continue
+					}
+					// Two bearer requirements would leave it unclear which
+					// scopes apply. Refuse rather than pick one.
+					if p.bearerOK {
+						return nil, fmt.Errorf("%s %s (%s) lists bearer more than once", method, path, op.OperationID)
+					}
+					p.bearerOK = true
+					p.bearerScopes = scopes
 				}
 			}
 			out[op.OperationID] = p
