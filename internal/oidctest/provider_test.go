@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -55,6 +56,15 @@ func TestDiscoveryListsEndpoints(t *testing.T) {
 	for k, v := range want {
 		if d[k] != v {
 			t.Errorf("%s = %v, want %s", k, d[k], v)
+		}
+	}
+	lists := map[string][]any{
+		"scopes_supported":                      {"openid", "profile", "groups"},
+		"token_endpoint_auth_methods_supported": {"client_secret_basic", "client_secret_post"},
+	}
+	for k, v := range lists {
+		if got, _ := d[k].([]any); !slices.Equal(got, v) {
+			t.Errorf("%s = %v, want %v", k, d[k], v)
 		}
 	}
 }

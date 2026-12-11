@@ -241,6 +241,17 @@ func TestBearerNeedsNoOrigin(t *testing.T) {
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("cookie POST without Origin: %d", rec.Code)
 	}
+
+	// An empty Authorization header is no header: the cookie POST still
+	// gets the Origin check.
+	req = httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/api/v1/anything", nil)
+	req.Header["Authorization"] = []string{""}
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: "x", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("cookie POST with an empty Authorization header and no Origin: %d", rec.Code)
+	}
 }
 
 func TestBearerFailureLogsFixedReason(t *testing.T) {

@@ -670,3 +670,18 @@ type reply struct {
 	StatusCode int
 	URL        *url.URL
 }
+
+func TestAuthorizeAsksForGroupsScope(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	resp, _ := a.get(a.Client, a.TS.URL+"/auth/login")
+	if !strings.HasPrefix(resp.URL.String(), a.P.URL+"/authorize") {
+		t.Fatalf("login landed on %s", resp.URL)
+	}
+	scopes := strings.Fields(resp.URL.Query().Get("scope"))
+	for _, want := range []string{"openid", "profile", "groups"} {
+		if !slices.Contains(scopes, want) {
+			t.Errorf("scope %v lacks %q", scopes, want)
+		}
+	}
+}
