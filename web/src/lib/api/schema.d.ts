@@ -161,7 +161,7 @@ export interface paths {
         put?: never;
         /**
          * Create a bill type
-         * @description Creates a bill type with default percentages. The portions name every current member once and add up to 10000. A name already used in the group, even by an archived type, answers 409.
+         * @description Creates a bill type with default percentages. The portions name every current member once and add up to 10000. A name already used in the group, even by an archived type, answers 409. Names are compared without regard to case.
          */
         post: operations["createBillType"];
         delete?: never;
@@ -258,7 +258,7 @@ export interface paths {
         get?: never;
         /**
          * Change a bill
-         * @description Replaces what was entered for a bill. A new date moves the bill to the first unsettled month on or after the month of that date. A new bill type must be active; without `portions` the bill then copies its percentages. Without `portions` and with the same type, the bill keeps its own percentages. `actualCents` may be left out only for an expected bill. The expected amount does not change here. A bill in a settled month answers 409. The change is recorded in the history.
+         * @description Replaces what was entered for a bill. A new date moves the bill to the first unsettled month on or after the month of that date. A new bill type must be active; without `portions` the bill then copies its percentages. Without `portions` and with the same type, the bill keeps its own percentages. `actualCents` may be left out only for an expected bill. The expected amount does not change here. A bill in a settled month answers 409. The change is recorded in the history. A save that changes nothing writes nothing: the revision, the month's `version`, and the history stay as they were.
          */
         put: operations["updateBill"];
         post?: never;
@@ -769,7 +769,7 @@ export interface components {
             portions: components["schemas"]["Portion"][];
             archived: boolean;
             /**
-             * @description How many bills of this type have not been deleted.
+             * @description How many bills of this type have not been deleted and do not come from a recurring bill.
              * @example 3
              */
             useCount: number;
@@ -871,6 +871,7 @@ export interface components {
             payerId: number;
             /**
              * Format: date
+             * @description From 24 months before to 12 months after today in the install time zone; otherwise the answer is 422 with the field `date` and a message naming the allowed range. A change that keeps the date is exempt.
              * @example 2026-10-20
              */
             date: string;

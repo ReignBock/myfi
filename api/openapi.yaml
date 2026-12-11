@@ -334,7 +334,8 @@ paths:
       description: >-
         Creates a bill type with default percentages. The portions name every
         current member once and add up to 10000. A name already used in the
-        group, even by an archived type, answers 409.
+        group, even by an archived type, answers 409. Names are compared
+        without regard to case.
       tags:
         - splits
       security:
@@ -502,7 +503,9 @@ paths:
         percentages. Without `portions` and with the same type, the bill keeps
         its own percentages. `actualCents` may be left out only for an
         expected bill. The expected amount does not change here. A bill in a
-        settled month answers 409. The change is recorded in the history.
+        settled month answers 409. The change is recorded in the history. A
+        save that changes nothing writes nothing: the revision, the month's
+        `version`, and the history stay as they were.
       tags:
         - splits
       security:
@@ -1477,7 +1480,9 @@ components:
           type: boolean
         useCount:
           type: integer
-          description: How many bills of this type have not been deleted.
+          description: >-
+            How many bills of this type have not been deleted and do not come
+            from a recurring bill.
           example: 3
     BillTypeInput:
       type: object
@@ -1604,6 +1609,11 @@ components:
         date:
           type: string
           format: date
+          description: >-
+            From 24 months before to 12 months after today in the install time
+            zone; otherwise the answer is 422 with the field `date` and a
+            message naming the allowed range. A change that keeps the date is
+            exempt.
           example: "2026-10-20"
         actualCents:
           type: integer

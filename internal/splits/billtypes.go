@@ -15,7 +15,8 @@ import (
 
 // BillType is a kind of bill with default percentages that a new bill
 // copies. Portions are ordered by person ID. UseCount is the number of bills
-// of this type that are not deleted. An archived type is read-only.
+// of this type that are not deleted and do not come from a recurring bill,
+// so it counts the types people choose. An archived type is read-only.
 type BillType struct {
 	ID, GroupID int64
 	Name        string
@@ -41,6 +42,8 @@ func (s *Service) ListBillTypes(ctx context.Context, actor money.PersonID, group
 // member once and add up to 10000, else it is a ValidationError on
 // "portions". A name that is not valid is a ValidationError on "name". A name
 // already used in the group, even by an archived type, is a ConflictError.
+// Names are compared without regard to case: "Electric" and "electric" are
+// the same name.
 func (s *Service) CreateBillType(ctx context.Context, actor money.PersonID, groupID int64, name string, p []money.Portion) (BillType, error) {
 	var bt BillType
 	err := s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
@@ -173,10 +176,11 @@ func checkPortions(ctx context.Context, tx pgx.Tx, groupID int64, p []money.Port
 }
 
 // checkNameFree reports a ConflictError when another bill type of the group,
-// archived or not, has the name. except is the ID of the type being changed.
+// archived or not, has the name in any case. except is the ID of the type
+// being changed.
 func checkNameFree(ctx context.Context, tx pgx.Tx, groupID int64, name string, except int64) error {
 	var taken bool
-	err := tx.QueryRow(ctx, `select exists (select 1 from bill_types where group_id = $1 and name = $2 and id <> $3)`,
+	err := tx.QueryRow(ctx, `select exists (select 1 from bill_types where group_id = $1 and lower(name) = lower($2) and id <> $3)`,
 		groupID, name, except).Scan(&taken)
 	if err != nil {
 		return fmt.Errorf("check bill type name: %w", err)
@@ -199,7 +203,7 @@ func insertPortions(ctx context.Context, tx pgx.Tx, id int64, p []money.Portion)
 
 const billTypeSelect = `
 	select bt.id, bt.group_id, bt.name, bt.archived_at is not null,
-		(select count(*) from bills b where b.bill_type_id = bt.id and b.deleted_at is null)
+		(select count(*) from bills b where b.bill_type_id = bt.id and b.deleted_at is null and b.recurring_bill_id is null)
 	from bill_types bt`
 
 func scanBillType(row pgx.CollectableRow) (BillType, error) {

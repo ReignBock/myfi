@@ -83,6 +83,11 @@ func (s *Service) Location() *time.Location { return s.loc }
 // Now returns the current time from the service's clock.
 func (s *Service) Now() time.Time { return s.now() }
 
+// today returns today's date in the install time zone, as 00:00 UTC.
+func (s *Service) today() time.Time {
+	return months.Today(s.now(), s.loc)
+}
+
 // thisMonth returns the current month in the install time zone.
 func (s *Service) thisMonth() months.Month {
 	return months.Of(months.Today(s.now(), s.loc))

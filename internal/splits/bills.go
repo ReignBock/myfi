@@ -1,9 +1,11 @@
 package splits
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -17,6 +19,10 @@ import (
 const (
 	maxPayee   = 80
 	maxComment = 500
+	// A bill's date may be from billMonthsBack months before today to
+	// billMonthsAhead months after it, so a mistyped year is caught.
+	billMonthsBack  = 24
+	billMonthsAhead = 12
 )
 
 // Bill is a shared bill. Date is the bill's calendar date (00:00 UTC). Month
@@ -54,7 +60,8 @@ type BillInput struct {
 // CreateBill enters a bill in the group. The bill counts in the first
 // unsettled month on or after the month of its date. Actual is required.
 // With Portions nil the bill copies its type's percentages. The type must be
-// an active type of the group, and the payer a member.
+// an active type of the group, and the payer a member. The date must be
+// from 24 months before to 12 months after today in the install time zone.
 func (s *Service) CreateBill(ctx context.Context, actor money.PersonID, groupID int64, in BillInput) (Bill, error) {
 	var b Bill
 	err := s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
@@ -62,7 +69,7 @@ func (s *Service) CreateBill(ctx context.Context, actor money.PersonID, groupID 
 		if err != nil {
 			return err
 		}
-		v, err := checkBillInput(ctx, tx, groupID, in, nil)
+		v, err := checkBillInput(ctx, tx, groupID, in, nil, s.today())
 		if err != nil {
 			return err
 		}
@@ -108,7 +115,9 @@ func (s *Service) CreateBill(ctx context.Context, actor money.PersonID, groupID 
 // type, the bill keeps its own, even when they name a removed member. A new
 // payer must be a member; an unchanged payer need not be. Actual may be nil
 // only for a bill with an expected amount. The expected amount never
-// changes here.
+// changes here. A new date must be in the window of CreateBill; an
+// unchanged date need not be. A save that changes nothing writes nothing:
+// the revision, the month's version, and the history stay as they were.
 func (s *Service) UpdateBill(ctx context.Context, actor money.PersonID, groupID, billID int64, in BillInput) (Bill, error) {
 	var b Bill
 	err := s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
@@ -128,7 +137,7 @@ func (s *Service) UpdateBill(ctx context.Context, actor money.PersonID, groupID,
 				}
 			}
 		}
-		v, err := checkBillInput(ctx, tx, groupID, in, &cur)
+		v, err := checkBillInput(ctx, tx, groupID, in, &cur, s.today())
 		if err != nil {
 			return err
 		}
@@ -141,6 +150,10 @@ func (s *Service) UpdateBill(ctx context.Context, actor money.PersonID, groupID,
 			if p, err = keptPortions(ctx, tx, groupID, cur.Portions); err != nil {
 				return err
 			}
+		}
+		if sameBill(cur, in, v, p) {
+			b = cur
+			return nil
 		}
 		month := cur.Month
 		if !v.date.Equal(cur.Date) {
@@ -216,8 +229,10 @@ type billValues struct {
 // the bill being changed, or nil for a new bill. A new payer must be a
 // member; an unchanged one need not be, because a reopened month can hold
 // bills of a person removed while it was settled. Actual may be nil only
-// when cur has an expected amount.
-func checkBillInput(ctx context.Context, tx pgx.Tx, groupID int64, in BillInput, cur *Bill) (billValues, error) {
+// when cur has an expected amount. A new date must be from
+// billMonthsBack months before today to billMonthsAhead months after it; an
+// unchanged date need not be, so an old bill stays editable.
+func checkBillInput(ctx context.Context, tx pgx.Tx, groupID int64, in BillInput, cur *Bill, today time.Time) (billValues, error) {
 	var v billValues
 	if cur == nil || in.Payer != cur.Payer {
 		member, err := isMember(ctx, tx, groupID, in.Payer)
@@ -237,6 +252,13 @@ func checkBillInput(ctx context.Context, tx pgx.Tx, groupID int64, in BillInput,
 		return v, &ValidationError{Field: "date", Message: "The date is required."}
 	}
 	v.date = time.Date(in.Date.Year(), in.Date.Month(), in.Date.Day(), 0, 0, 0, 0, time.UTC)
+	if cur == nil || !v.date.Equal(cur.Date) {
+		first, last := today.AddDate(0, -billMonthsBack, 0), today.AddDate(0, billMonthsAhead, 0)
+		if v.date.Before(first) || v.date.After(last) {
+			return v, &ValidationError{Field: "date", Message: fmt.Sprintf("The date must be from %s to %s.",
+				first.Format(time.DateOnly), last.Format(time.DateOnly))}
+		}
+	}
 	switch {
 	case in.Actual == nil && !nilActual:
 		return v, &ValidationError{Field: "actualCents", Message: "The amount is required."}
@@ -248,6 +270,21 @@ func checkBillInput(ctx context.Context, tx pgx.Tx, groupID int64, in BillInput,
 		return v, &ValidationError{Field: "comment", Message: fmt.Sprintf("The comment must be at most %d characters.", maxComment)}
 	}
 	return v, nil
+}
+
+// sameBill reports whether saving in, with its cleaned values v and its
+// resolved portions p, would leave cur as it is.
+func sameBill(cur Bill, in BillInput, v billValues, p []money.Portion) bool {
+	if in.BillTypeID != cur.BillTypeID || in.Payer != cur.Payer || v.payee != cur.Payee ||
+		v.comment != cur.Comment || !v.date.Equal(cur.Date) {
+		return false
+	}
+	if (in.Actual == nil) != (cur.Actual == nil) || in.Actual != nil && *in.Actual != *cur.Actual {
+		return false
+	}
+	sorted := slices.Clone(p)
+	slices.SortFunc(sorted, func(a, b money.Portion) int { return cmp.Compare(a.Person, b.Person) })
+	return slices.Equal(sorted, cur.Portions)
 }
 
 // payeeName trims spaces around a payee and checks its length.

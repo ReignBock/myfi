@@ -118,6 +118,13 @@ func TestArchivedHiddenFromActiveOrder(t *testing.T) {
 	deleted := f.bill(g.ID, rent.ID, jordan, "2026-11-01", map[money.PersonID]int{jordan: 5000, casey: 5000})
 	f.exec(`update bills set deleted_at = now() where id = $1`, deleted)
 	f.bill(g.ID, power.ID, jordan, "2026-11-01", map[money.PersonID]int{jordan: 5000, casey: 5000})
+	// Bills a recurring bill made do not count: Rent would lead with them.
+	rentPlan := f.scalar(`insert into recurring_bills (group_id, bill_type_id, payee, payer_id, expected_cents, day_of_month, start_month)
+		values ($1, $2, 'Landlord', $3, 90000, 1, '2026-09-01') returning id`, g.ID, rent.ID, int64(jordan))
+	for _, period := range []string{"2026-09-01", "2026-10-01", "2026-11-01"} {
+		f.exec(`insert into bills (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, recurring_bill_id, period)
+			values ($1, $2, 'Landlord', $3, $4::date, $4::date, 90000, $5, $4::date)`, g.ID, rent.ID, int64(jordan), period, rentPlan)
+	}
 
 	if err := f.svc.ArchiveBillType(f.ctx, casey, g.ID, old.ID); err != nil {
 		t.Fatal(err)
@@ -133,7 +140,8 @@ func TestArchivedHiddenFromActiveOrder(t *testing.T) {
 	for _, bt := range list {
 		got = append(got, bt.Name)
 	}
-	// Water has 2 uses, Power 1, Rent 0 (its bill is deleted), then archived Cable.
+	// Water has 2 uses, Power 1, Rent 0 (its own bill is deleted and its
+	// recurring bills do not count), then archived Cable.
 	if want := []string{"Water", "Power", "Rent", "Cable"}; !slices.Equal(got, want) {
 		t.Fatalf("order = %v, want %v", got, want)
 	}
@@ -155,14 +163,19 @@ func TestDuplicateNameIs409(t *testing.T) {
 	}
 	_, err = f.svc.CreateBillType(f.ctx, jordan, g.ID, " Electric", halves(jordan, casey))
 	wantConflict(t, err, "already exists")
+	// Names that differ only in case are the same name.
+	for _, name := range []string{"electric", "ELECTRIC"} {
+		_, err = f.svc.CreateBillType(f.ctx, jordan, g.ID, name, halves(jordan, casey))
+		wantConflict(t, err, "already exists")
+	}
 	b, err := f.svc.CreateBillType(f.ctx, jordan, g.ID, "Water", halves(jordan, casey))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.svc.UpdateBillType(f.ctx, jordan, g.ID, b.ID, "Electric", halves(jordan, casey))
+	_, err = f.svc.UpdateBillType(f.ctx, jordan, g.ID, b.ID, "eLECTRIC", halves(jordan, casey))
 	wantConflict(t, err, "already exists")
-	// Renaming to its own name is fine.
-	if _, err = f.svc.UpdateBillType(f.ctx, jordan, g.ID, b.ID, "Water", halves(jordan, casey)); err != nil {
+	// Renaming to its own name, in any case, is fine.
+	if _, err = f.svc.UpdateBillType(f.ctx, jordan, g.ID, b.ID, "WATER", halves(jordan, casey)); err != nil {
 		t.Fatal(err)
 	}
 	// An archived type still holds its name.

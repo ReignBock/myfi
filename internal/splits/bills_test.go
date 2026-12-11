@@ -343,7 +343,9 @@ func TestRevisionIncrements(t *testing.T) {
 	f := b.f
 	bill := b.create(t, b.input(t, "2026-11-05"))
 	for want := int64(1); want <= 2; want++ {
-		got, err := f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, b.input(t, "2026-11-05"))
+		in := b.input(t, "2026-11-05")
+		in.Comment = strings.Repeat("x", int(want))
+		got, err := f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, in)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -514,4 +516,69 @@ func TestBillTextLimits(t *testing.T) {
 	in.Date = time.Time{}
 	_, err = f.svc.CreateBill(f.ctx, b.jordan, b.group.ID, in)
 	wantValidation(t, err, "date")
+}
+
+func TestNoOpSaveWritesNothing(t *testing.T) {
+	b := newBillGroup(t)
+	f := b.f
+	in := b.input(t, "2026-11-05")
+	in.Comment = "Cold month"
+	bill := b.create(t, in)
+	version := b.month(t, b.jordan, nov).Version
+	histories := f.scalar(`select count(*) from history`)
+
+	// The same values, with spaces to trim and the portions in another
+	// order, change nothing.
+	in.Payee = "  Utility Co "
+	in.Comment = " Cold month"
+	in.Portions = []money.Portion{{Person: b.casey, BP: 4000}, {Person: b.jordan, BP: 6000}}
+	got, err := f.svc.UpdateBill(f.ctx, b.casey, b.group.ID, bill.ID, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Revision != 0 || !got.UpdatedAt.Equal(bill.UpdatedAt) || got.Payee != "Utility Co" {
+		t.Fatalf("bill after no-op save = %+v", got)
+	}
+	if n := f.scalar(`select count(*) from history`); n != histories {
+		t.Fatalf("%d history rows after no-op save, want %d", n, histories)
+	}
+	// The version reviewed before the save still settles the month.
+	if _, err := f.svc.SettleMonth(f.ctx, b.jordan, b.group.ID, nov, version); err != nil {
+		t.Fatalf("settle with the earlier version: %v", err)
+	}
+}
+
+func TestBillDateWindow(t *testing.T) {
+	b := newBillGroup(t)
+	f := b.f
+	// The clock reads 2026-11-15: a date may be 2024-11-15 to 2027-11-15.
+	for _, d := range []string{"2024-11-15", "2027-11-15"} {
+		b.create(t, b.input(t, d))
+	}
+	for _, d := range []string{"2024-11-14", "2027-11-16"} {
+		_, err := f.svc.CreateBill(f.ctx, b.jordan, b.group.ID, b.input(t, d))
+		wantValidation(t, err, "date")
+		var ve *splits.ValidationError
+		if errors.As(err, &ve) && ve.Message != "The date must be from 2024-11-15 to 2027-11-15." {
+			t.Fatalf("%s: message = %q", d, ve.Message)
+		}
+	}
+
+	// An old date stays valid on an update that keeps it.
+	bill := b.create(t, b.input(t, "2026-11-05"))
+	f.exec(`update bills set bill_date = '2023-01-05', month = '2023-01-01' where id = $1`, bill.ID)
+	in := b.input(t, "2023-01-05")
+	in.Comment = "Found the receipt"
+	got, err := f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, in)
+	if err != nil || got.Comment != "Found the receipt" {
+		t.Fatalf("update keeping an old date: %+v, %v", got, err)
+	}
+	// A changed date must be in the window.
+	in.Date = day(t, "2024-11-14")
+	_, err = f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, in)
+	wantValidation(t, err, "date")
+	in.Date = day(t, "2024-11-15")
+	if _, err := f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, in); err != nil {
+		t.Fatalf("update to the earliest date: %v", err)
+	}
 }
