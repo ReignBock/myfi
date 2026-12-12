@@ -234,7 +234,14 @@
 {:else}
 	<header class="top">
 		<div>
-			<h1><span class="visually-hidden">Splits: </span>{group?.name ?? ''}</h1>
+			<h1>
+				<span class="visually-hidden">Splits: </span>{#if group}<a
+						class="settings"
+						href={resolve('/(app)/groups/[id]/settings', { id: String(group.id) })}
+					>
+						{group.name}<span class="visually-hidden">, group settings</span>
+					</a>{/if}
+			</h1>
 			{#if month}
 				<p class="sub">{monthLabel(month)}</p>
 			{/if}
@@ -375,6 +382,10 @@
 	}
 	.top h1 {
 		font-size: var(--text-md);
+	}
+	.settings {
+		color: inherit;
+		text-underline-offset: 4px;
 	}
 	.sub,
 	.muted,

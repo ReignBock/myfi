@@ -9,11 +9,13 @@
 	let {
 		members,
 		portions = $bindable(),
-		errors
+		errors,
+		legend = 'Split for this bill'
 	}: {
 		members: { id: number; name: string }[];
 		portions: PortionText[];
 		errors: Record<string, string>;
+		legend?: string;
 	} = $props();
 
 	const uid = $props.id();
@@ -28,7 +30,7 @@
 </script>
 
 <fieldset aria-describedby="{uid}-total">
-	<legend>Split for this bill</legend>
+	<legend>{legend}</legend>
 	<div class="fields">
 		{#each portions as p, i (p.personId)}
 			{#if p.former}
