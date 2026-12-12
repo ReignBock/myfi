@@ -9,9 +9,9 @@ Build in this order. Each step has its tests before the next step starts. Use th
 
 ## Server
 
-1. **Migration.** Add `internal/db/migrations/<next number>_<name>.sql`, five digits, starting with `-- +goose Up`. Migrations are forward-only: no `-- +goose Down`, and never edit a committed one. Amounts are `bigint` cents and percentages basis points. Raise the expected version in `internal/db/migrate_test.go`. Add constraint tests to `internal/db/constraints_test.go` when the migration adds checks.
+1. **Migration.** Add `internal/db/migrations/<next number>_<name>.sql`, five digits, starting with `-- +goose Up`. Write no `-- +goose Down`, and never edit a committed migration. Raise the expected version in `internal/db/migrate_test.go`. Add constraint tests to `internal/db/constraints_test.go` when the migration adds checks.
 2. **Service.** Add the method to `internal/splits` (`*splits.Service`). It is the only code that touches the tables.
-   - Every method takes `(ctx, actor money.PersonID, ...)`.
+   - Every request method takes `(ctx, actor money.PersonID, ...)`. Background jobs, such as making expected bills, have no actor.
    - Wrap a write in `s.write(ctx, actor, groupID, func(tx pgx.Tx) error {...})`. It locks the group's `split_groups` row and checks membership, so writes to one group are serialized.
    - Wrap a read in `s.read(...)`: one read-only REPEATABLE READ snapshot with the membership check. Use `s.snapshot(...)` when no group is involved.
    - Return `splits.ErrNotFound` (missing or not a member), `*splits.ValidationError` (422), or `*splits.ConflictError` (409).
@@ -45,11 +45,11 @@ Run part of the suite, or read a failure:
 
 ```sh
 cd web && npm exec --no -- playwright test e2e/bills.spec.ts --project=phone-dark
-cd web && npm exec --no -- playwright show-report
+cd web && npm exec --no -- playwright test --reporter=html; npm exec --no -- playwright show-report
 cd web && npm exec --no -- playwright trace open test-results/<test>/trace.zip
 ```
 
-Traces are kept for failed tests only. In CI, a failed run uploads the `playwright-report` artifact with the report and `web/test-results/`.
+Traces are kept for failed tests only. Locally the reporter is `list`, so `show-report` needs the `--reporter=html` run first. In CI, a failed run uploads the `playwright-report` artifact with the HTML report and `web/test-results/`.
 
 ## Done
 

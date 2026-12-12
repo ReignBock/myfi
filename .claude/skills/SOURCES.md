@@ -7,8 +7,10 @@ This folder holds Claude Code skills for myFi. A skill is instructions for futur
 - It comes from the tool's own maintainers (their GitHub organization or website) or from Anthropic.
 - Every file in it was read in full.
 - It has no script that downloads or runs remote code.
-- Its advice does not contradict `CLAUDE.md` or the design.
+- Its advice fits this project. Where some of it conflicts, `CLAUDE.md` says the project wins, and this file lists the conflicts under the skill.
 - It is copied into this folder, never referenced remotely, with its license kept.
+
+Adopted skills are upstream text. They are exempt from the project's writing rules and are not edited locally.
 
 ## Project skills
 
@@ -32,6 +34,12 @@ No other project skill was written. `CLAUDE.md` already covers the Nix flake (`p
 - License: MIT, copyright Svelte Contributors. The repository's `LICENSE` is copied as `svelte-core-bestpractices/LICENSE`.
 - Adopted: 2026-12-12. Copied unchanged: `SKILL.md` and the nine files in `references/`.
 - Why: Svelte 5 runes guidance for the pages (Svelte 5.60). Markdown only, no scripts.
+
+Conflicts with this project (the project wins, as `CLAUDE.md` says):
+
+- "Styling child components" suggests `--css-prop` attributes on a component. Svelte wraps the component in an element with an inline style, which the Content Security Policy blocks. Do not pass them.
+- "Async Svelte" and `references/await-expressions.md` and `references/hydratable.md` cover `experimental.async` and `hydratable`. The app is an SPA with `ssr = false`. Do not enable or use them.
+- "Avoid legacy features" prefers classes with `$state` over stores, `{@attach}` over `use:`, and arrays or objects in `class` over `class:`. The pages use stores (`web/src/lib/offline.ts`, `web/src/lib/lastGroup.ts`) and `class:` directives. Do not rewrite them unless that rewrite is the task.
 
 ## Surveyed, not adopted
 

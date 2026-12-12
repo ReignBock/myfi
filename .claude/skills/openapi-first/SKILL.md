@@ -5,7 +5,7 @@ description: Use when adding or changing an API operation, request or response f
 
 # OpenAPI first
 
-`api/openapi.yaml` is the contract. The Go server code and the pages' types are generated from it. CI fails when they drift. Every screen uses this API; add no hidden endpoints.
+Follow this order for every API change.
 
 ## Order of work
 
@@ -19,9 +19,9 @@ description: Use when adding or changing an API operation, request or response f
 
 The route guard reads each operation's tags and security from the embedded spec. It fails closed: the server panics at start on a bad operation.
 
-- Every operation not tagged `admin` lists `security` explicitly. Never use `security: []` or an empty requirement.
+- Every operation not tagged `admin` or `auth` lists `security` explicitly. Never use `security: []` or an empty requirement.
 - List `bearer` at most once per operation.
-- Tag `splits`: a person only. Reads list `bearer: [read:splits]`; changes list `bearer: [write:splits]`. Also list `session: []`.
+- An operation not tagged `admin` or `common` is for a person only. The guard never reads the `splits` tag; tag such operations `splits` for the docs. Reads list `bearer: [read:splits]`; changes list `bearer: [write:splits]`. Also list `session: []`.
 - Tag `common`: a person or an administrator (for example `GET /me`).
 - Tag `admin`: an administrator cookie session only. List `session: []` and no `bearer`.
 - Tag `auth`: browser redirects served by `internal/auth`. oapi-codegen excludes them; they get no handler here.
@@ -34,7 +34,7 @@ The route guard reads each operation's tags and security from the embedded spec.
 - A request that does not parse: 400.
 - A group the caller is not in answers 404, the same as a missing one. Return `splits.ErrNotFound`; never 403.
 - An unknown path, or a known path with a method it lacks: 404, never 405.
-- `splits.ValidationError{Field, Message}` becomes 422 with `field`. `splits.ConflictError{Reason}` becomes 409. Any other error is logged and answers 500 with no detail. `serviceError` in `internal/api/errors.go` does this.
+- `serviceError` in `internal/api/errors.go` maps the errors of both services, `internal/splits` and `internal/admin`. `ErrNotFound` becomes 404. `*ValidationError{Field, Message}` (for example `*splits.ValidationError`) becomes 422 with `field`. `*ConflictError{Reason}` (for example `*splits.ConflictError`) becomes 409. Any other error is logged and answers 500 with no detail.
 - Every error body is an RFC 9457 problem (`Problem` schema). List each possible status under `responses` with `$ref: "#/components/responses/Problem"`.
 
 ## Handlers

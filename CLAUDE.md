@@ -28,6 +28,7 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 - Money is integer cents everywhere, including the pages. Money math gets tests before the screens that show it.
 - All development tools come from the project flake (`flake.nix`, loaded by direnv), except the core utilities of a default install.
 - The flake lives in `nix/` and is loaded as `path:./nix`, because the repository uses SHA-256 object IDs, which Nix cannot read as a flake yet.
+- Where `.claude/skills/svelte-core-bestpractices` conflicts with this project, the project wins. Never pass `--css-prop` attributes to a component: Svelte's wrapper uses an inline style, which the Content Security Policy blocks. Do not enable `experimental.async` or use `hydratable`: the app is an SPA with `ssr = false`. Do not rewrite existing stores, `use:` actions, or `class:` directives unless that rewrite is the task.
 
 ## Architecture (as designed)
 

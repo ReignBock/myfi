@@ -9,7 +9,7 @@ The plan's decisions D2 to D4 fix these rules. They are in `docs/superpowers/pla
 
 ## Units
 
-- Amounts are integer cents everywhere: Go, SQL, the API, and the pages. Go uses `money.Cents` (`int64`).
+- Go uses `money.Cents` (`int64`). SQL uses `bigint` columns named `*_cents`. The API and the pages use integer cents too.
 - Percentages are basis points. 10000 is 100%. Go uses `money.BasisPoints` and `money.Whole`.
 - Never use floating point for an amount or a percentage. Not in Go, not in TypeScript, not for display.
 - A bill is 1 cent to `money.MaxBillCents` ($999,999,999.99). The pages use `maxCents` in `web/src/lib/money.ts`.
