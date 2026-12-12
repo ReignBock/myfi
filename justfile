@@ -61,6 +61,18 @@ audit: audit-web
 audit-web: web-deps
     cd web && npm audit --omit=dev --audit-level=high
 
+# Known vulnerabilities in the server binary inside an image: the Go version
+# and modules that ship (a CI image step). Build the image first.
+audit-image image="myfi:ci":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dir="$(mktemp -d)"
+    trap 'rm -rf "$dir"' EXIT
+    id="$(docker create "{{image}}")"
+    docker cp -q "$id:/myfi" "$dir/myfi"
+    docker rm "$id" >/dev/null
+    govulncheck -mode=binary "$dir/myfi"
+
 # Drift check, lint, and tests (the CI check job).
 check: gen-check lint test
 

@@ -31,7 +31,8 @@ jobs:
           restore-keys: npm-${{ runner.os }}-
       - run: nix develop path:./nix --command just db
       - run: nix develop path:./nix --command just check
-      # govulncheck joins this step (as `just audit`) when the flake's Go reaches 1.27.5.
+      # The image job checks the shipped binary with govulncheck. The source
+      # scan (`just audit`) joins here when the flake's Go reaches 1.27.5.
       - run: nix develop path:./nix --command just audit-web
 
   e2e:
@@ -82,3 +83,4 @@ jobs:
           primary-key: nix-${{ runner.os }}-${{ hashFiles('nix/flake.nix', 'nix/flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-
       - run: nix develop path:./nix --command trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed myfi:ci
+      - run: nix develop path:./nix --command just audit-image myfi:ci
