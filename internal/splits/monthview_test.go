@@ -275,7 +275,9 @@ func TestListMonthsNewestFirst(t *testing.T) {
 		{Month: oct, Settled: true},
 		{Month: months.Month{Year: 2026, Month: 9}, Settled: true, BillCount: 1},
 	}
-	if !slices.Equal(got, want) {
+	if !slices.EqualFunc(got, want, func(a, b splits.MonthSummary) bool {
+		return a.Month == b.Month && a.Settled == b.Settled && a.BillCount == b.BillCount && a.OverdueCount == b.OverdueCount
+	}) {
 		t.Fatalf("months = %+v, want %+v", got, want)
 	}
 }
@@ -344,5 +346,33 @@ func TestMonthViewNamesRemovedMember(t *testing.T) {
 	empty := b.month(t, b.casey, dec)
 	if got := names(empty.People); len(got) != 2 || got[b.jordan] != "Jordan" || got[b.casey] != "Casey" {
 		t.Fatalf("empty month people = %+v", empty.People)
+	}
+}
+
+func TestListMonthsSettledDetails(t *testing.T) {
+	b, riley, _ := rileyLeaves(t)
+	// An unsettled December bill.
+	b.create(t, b.input(t, "2026-12-03"))
+	got, err := b.f.svc.ListMonths(b.f.ctx, b.casey, b.group.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Month != dec || got[1].Month != nov {
+		t.Fatalf("months = %+v", got)
+	}
+	open, settled := got[0], got[1]
+	if open.Settled || open.Settlement != nil || open.People != nil {
+		t.Fatalf("unsettled month carries settled details: %+v", open)
+	}
+	view := b.month(t, b.casey, nov)
+	s := settled.Settlement
+	if !settled.Settled || s == nil || s.By != riley || !s.At.Equal(view.Settled.At) ||
+		!slices.Equal(s.Transfers, view.Settled.Transfers) || len(s.Transfers) != 1 {
+		t.Fatalf("settled month = %+v, view settlement %+v", settled, view.Settled)
+	}
+	// Riley left the group and is still named, with Jordan who paid Riley.
+	want := map[money.PersonID]string{b.jordan: "Jordan", riley: "Riley"}
+	if got := names(settled.People); !maps.Equal(got, want) || len(settled.People) != 2 {
+		t.Fatalf("people = %+v, want %v", settled.People, want)
 	}
 }

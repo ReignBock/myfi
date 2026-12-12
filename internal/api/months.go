@@ -61,7 +61,13 @@ func (s *Server) ListMonths(ctx context.Context, req gen.ListMonthsRequestObject
 	}
 	out := make(gen.ListMonths200JSONResponse, 0, len(list))
 	for _, x := range list {
-		out = append(out, gen.MonthSummary{Month: x.Month.String(), Settled: x.Settled, BillCount: x.BillCount, OverdueCount: x.OverdueCount})
+		sum := gen.MonthSummary{Month: x.Month.String(), Settled: x.Settled, BillCount: x.BillCount, OverdueCount: x.OverdueCount}
+		if st := x.Settlement; st != nil {
+			at, by := st.At, int64(st.By)
+			transfers, people := toTransfers(st.Transfers), toPeople(x.People)
+			sum.SettledAt, sum.SettledBy, sum.Transfers, sum.People = &at, &by, &transfers, &people
+		}
+		out = append(out, sum)
 	}
 	return out, nil
 }
