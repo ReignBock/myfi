@@ -12,10 +12,12 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ReignBock/myfi/internal/db"
@@ -63,17 +65,48 @@ func adminURL(t testing.TB) string {
 	return u
 }
 
-func withDatabase(t testing.TB, raw, name string) string {
-	t.Helper()
-	u, err := url.Parse(raw)
+// withDatabase returns raw pointed at database name. raw is a postgres://
+// URL or a keyword DSN ("host=/run/pg user=postgres"). Every other setting,
+// the host included, stays as it was: pgconn parses both to check that.
+func withDatabase(raw, name string) (string, error) {
+	before, err := pgconn.ParseConfig(raw)
 	if err != nil {
-		t.Fatalf("parse %s: %v", envURL, err)
+		return "", fmt.Errorf("parse %s: %w", envURL, err)
 	}
-	u.Path = "/" + name
-	return u.String()
+	var out string
+	if strings.HasPrefix(raw, "postgres://") || strings.HasPrefix(raw, "postgresql://") {
+		u, err := url.Parse(raw)
+		if err != nil {
+			return "", fmt.Errorf("parse %s: %w", envURL, err)
+		}
+		u.Path = "/" + name
+		u.RawPath = ""
+		out = u.String()
+	} else {
+		// In a keyword DSN the last dbname wins.
+		escaped := strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(name)
+		out = raw + " dbname='" + escaped + "'"
+	}
+	after, err := pgconn.ParseConfig(out)
+	if err != nil {
+		return "", fmt.Errorf("parse the test database URL: %w", err)
+	}
+	if after.Database != name || after.Host != before.Host || after.Port != before.Port || after.User != before.User {
+		return "", fmt.Errorf("pointing %s at database %q changed more than the database", envURL, name)
+	}
+	return out, nil
 }
 
-func quote(name string) string { return `"` + name + `"` }
+// quote quotes a database name as an SQL identifier.
+func quote(name string) string { return pgx.Identifier{name}.Sanitize() }
+
+// dropDatabase drops name, waiting at most 30 seconds.
+func dropDatabase(pool *pgxpool.Pool, name string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_, err := pool.Exec(ctx, "drop database if exists "+quote(name)+" with (force)")
+	return err
+}
 
 func create(t testing.TB, fromTemplate bool) (*pgxpool.Pool, string) {
 	t.Helper()
@@ -102,20 +135,37 @@ func create(t testing.TB, fromTemplate bool) (*pgxpool.Pool, string) {
 		t.Fatalf("create test database: %v", err)
 	}
 
-	dbURL := withDatabase(t, admin, name)
-	pool, err := pgxpool.New(ctx, dbURL)
+	// The database exists from here on, so every way out drops it.
+	pool, dbURL, err := open(ctx, admin, name)
 	if err != nil {
+		if dropErr := dropDatabase(adminPool, name); dropErr != nil {
+			t.Errorf("drop test database %s: %v", name, dropErr)
+		}
 		t.Fatalf("connect test database: %v", err)
 	}
 	t.Cleanup(func() {
 		pool.Close()
-		dropCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		if _, err := adminPool.Exec(dropCtx, "drop database if exists "+quote(name)+" with (force)"); err != nil {
+		if err := dropDatabase(adminPool, name); err != nil {
 			t.Errorf("drop test database %s: %v", name, err)
 		}
 	})
 	return pool, dbURL
+}
+
+// openPool is pgxpool.New; a test swaps it to make the connection fail.
+var openPool = pgxpool.New
+
+// open connects to database name on admin's server.
+func open(ctx context.Context, admin, name string) (*pgxpool.Pool, string, error) {
+	dbURL, err := withDatabase(admin, name)
+	if err != nil {
+		return nil, "", err
+	}
+	pool, err := openPool(ctx, dbURL)
+	if err != nil {
+		return nil, "", err
+	}
+	return pool, dbURL, nil
 }
 
 // cloneTemplate creates name from the migrated template, building the
@@ -165,12 +215,11 @@ func buildTemplate(ctx context.Context, conn *pgxpool.Conn, admin, template stri
 	if _, err := conn.Exec(ctx, "create database "+quote(building)); err != nil {
 		return err
 	}
-	u, err := url.Parse(admin)
+	buildURL, err := withDatabase(admin, building)
 	if err != nil {
 		return err
 	}
-	u.Path = "/" + building
-	pool, err := db.Open(ctx, u.String())
+	pool, err := db.Open(ctx, buildURL)
 	if err != nil {
 		return err
 	}

@@ -1,0 +1,60 @@
+version: 2
+updates:
+  # Go modules ship in the image, so an update is a fix and makes a release.
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: fix(deps)
+    groups:
+      go-minor-patch:
+        update-types: [minor, patch]
+
+  # Production packages ship in the pages (fix, makes a release); development
+  # packages do not (build, no release). Separate groups keep the prefixes apart.
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: fix(deps)
+      prefix-development: build(deps)
+    # @playwright/test follows the Nix flake's Playwright browsers.
+    # The flake update workflow bumps it together with the lock.
+    ignore:
+      - dependency-name: "@playwright/test"
+    groups:
+      npm-production-minor-patch:
+        dependency-type: production
+        update-types: [minor, patch]
+      npm-development-minor-patch:
+        dependency-type: development
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci(deps)
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]
+
+  # The base images ship in the image, so an update is a fix and makes a release.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: fix(deps)
+    # The node and golang build stages follow the flake's Node and Go majors.
+    ignore:
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
+      - dependency-name: golang
+        update-types: ["version-update:semver-major"]
+    groups:
+      docker-minor-patch:
+        update-types: [minor, patch]

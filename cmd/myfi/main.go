@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -31,16 +32,36 @@ func main() {
 }
 
 func realMain() int {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer stop()
-	return run(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr)
+	// The first SIGTERM or SIGINT ends ctx and starts a graceful shutdown.
+	// A second one ends force, which cuts the shutdown drain short.
+	sigs := make(chan os.Signal, 2)
+	signal.Notify(sigs, syscall.SIGTERM, syscall.SIGINT)
+	defer signal.Stop(sigs)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	force, forceNow := context.WithCancel(context.Background())
+	defer forceNow()
+	go relaySignals(sigs, cancel, forceNow, func() { signal.Stop(sigs) })
+	return run(ctx, force, os.Args[1:], os.Getenv, os.Stdout, os.Stderr)
 }
 
-// run is the testable body of main. It returns the process exit code.
-func run(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
+// relaySignals turns the first signal into cancel and the second into force.
+// Before force it calls stop, which hands signals back to their default
+// action, so a third signal kills the process at once.
+func relaySignals(sigs <-chan os.Signal, cancel, force, stop func()) {
+	<-sigs
+	cancel()
+	<-sigs
+	stop()
+	force()
+}
+
+// run is the testable body of main. It returns the process exit code. ctx ends
+// on the first signal and force on the second.
+func run(ctx, force context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
 	switch {
 	case len(args) == 0:
-		return serve(ctx, getenv, stdout)
+		return serve(ctx, force, getenv, stdout)
 	case len(args) == 1 && args[0] == "version":
 		_, _ = fmt.Fprintln(stdout, version.Version)
 		return 0
@@ -50,7 +71,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	}
 }
 
-func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) int {
+func serve(ctx, force context.Context, getenv func(string) string, stdout io.Writer) int {
 	logger := slog.New(slog.NewJSONHandler(stdout, nil))
 	cfg, err := config.Load(getenv, os.ReadFile)
 	if err != nil {
@@ -110,9 +131,29 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) in
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
+	return listenAndServe(ctx, force, srv, logger)
+}
+
+// listenAndServe binds srv.Addr, logs "listening" with the bound address, and
+// serves until ctx ends. It then drains open requests for up to 10 seconds;
+// when force ends during the drain (a second signal), it closes every
+// connection and returns at once.
+func listenAndServe(ctx, force context.Context, srv *http.Server, logger *slog.Logger) int {
+	// A signal before the bind is a clean stop, not a failure.
+	if ctx.Err() != nil {
+		return 0
+	}
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", srv.Addr)
+	if err != nil {
+		if ctx.Err() != nil {
+			return 0
+		}
+		logger.Error("listen", "error", err)
+		return 1
+	}
+	logger.Info("listening", "addr", ln.Addr().String(), "version", version.Version)
 	errc := make(chan error, 1)
-	go func() { errc <- srv.ListenAndServe() }()
-	logger.Info("listening", "addr", cfg.ListenAddr, "version", version.Version)
+	go func() { errc <- srv.Serve(ln) }()
 
 	select {
 	case err := <-errc:
@@ -121,7 +162,7 @@ func serve(ctx context.Context, getenv func(string) string, stdout io.Writer) in
 	case <-ctx.Done():
 	}
 	logger.Info("shutting down")
-	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	shutCtx, cancel := context.WithTimeout(force, 10*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shutCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		_ = srv.Close()

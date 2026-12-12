@@ -1,0 +1,59 @@
+name: Update the flake lock
+
+on:
+  schedule:
+    - cron: "43 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: flake-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      BRANCH: update-flake-lock
+      # A pull request opened with the default token does not start CI.
+      # FLAKE_UPDATE_TOKEN (a personal access token) does; without it the
+      # default token opens the pull request and CI needs a manual re-run.
+      # The fallback needs the repository setting "Allow GitHub Actions to
+      # create and approve pull requests".
+      TOKEN: ${{ secrets.FLAKE_UPDATE_TOKEN || secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          token: ${{ env.TOKEN }}
+      - uses: cachix/install-nix-action@v32
+      - id: update
+        uses: DeterminateSystems/update-flake-lock@v29
+        with:
+          token: ${{ env.TOKEN }}
+          path-to-flake-dir: nix
+          branch: ${{ env.BRANCH }}
+          pr-title: "build: update the flake lock"
+          commit-msg: "build: update the flake lock"
+      # The flake's Playwright browsers and @playwright/test must match
+      # (scripts/check-playwright.sh). When the lock moved Playwright, add the
+      # matching bump to the same branch, so the pull request passes CI.
+      - name: Match @playwright/test to the flake
+        if: steps.update.outputs.pull-request-number != ''
+        run: |
+          git fetch origin "$BRANCH"
+          git checkout -B "$BRANCH" "origin/$BRANCH"
+          want="$(nix develop path:./nix --command printenv PLAYWRIGHT_NIX_VERSION)"
+          have="$(nix develop path:./nix --command node -p "require('./web/package.json').devDependencies['@playwright/test']")"
+          if [ "$want" = "$have" ]; then
+            echo "@playwright/test $have matches the flake."
+            exit 0
+          fi
+          nix develop path:./nix --command bash -c "cd web && npm install --save-exact --save-dev --ignore-scripts @playwright/test@$want"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/package.json web/package-lock.json
+          git commit -m "build(deps): match @playwright/test to the flake"
+          git push origin "$BRANCH"

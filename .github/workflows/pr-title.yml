@@ -1,0 +1,29 @@
+name: PR title
+
+# pull_request_target runs the base branch's workflow and never checks out the pull request's code.
+on:
+  pull_request_target:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  title:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: amannn/action-semantic-pull-request@v6
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            docs
+            build
+            ci
+            refactor
+            test
+            chore
+            perf
+            revert

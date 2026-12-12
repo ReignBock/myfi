@@ -26,10 +26,11 @@ gen-check: gen
     git diff --exit-code -- internal/api/gen web/src/lib/api/schema.d.ts
     test -z "$(git ls-files --others --exclude-standard -- internal/api/gen web/src/lib/api/schema.d.ts)"
 
-# golangci-lint (includes the gofmt formatter), Redocly lint, and the pages' Prettier, ESLint, and svelte-check.
+# golangci-lint (includes the gofmt formatter), actionlint for the workflows, Redocly lint, and the pages' Prettier, ESLint, and svelte-check.
 lint: web-deps
     golangci-lint run ./...
     golangci-lint fmt --diff ./...
+    actionlint .github/workflows/*.yml
     cd web && npm exec --no --package=@redocly/cli -- redocly lint ../api/openapi.yaml
     cd web && npm exec --no -- prettier --check .
     cd web && npm exec --no -- svelte-kit sync
@@ -53,8 +54,11 @@ e2e: web-deps
     cd web && npm exec --no -- playwright test
 
 # Known vulnerabilities: Go modules and the pages' shipped npm packages.
-audit: web-deps
+audit: audit-web
     govulncheck ./...
+
+# Known vulnerabilities in the pages' shipped npm packages (a CI check step).
+audit-web: web-deps
     cd web && npm audit --omit=dev --audit-level=high
 
 # Drift check, lint, and tests (the CI check job).

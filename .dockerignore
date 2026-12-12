@@ -1,0 +1,18 @@
+# Only the sources the image needs reach the build.
+.git
+.github
+.direnv
+.superpowers
+.thoughts
+**/.env*
+**/*.out
+**/*.test
+**/coverage.*
+Dockerfile
+.dockerignore
+docs
+web/node_modules
+web/build
+web/.svelte-kit
+web/test-results
+web/playwright-report
