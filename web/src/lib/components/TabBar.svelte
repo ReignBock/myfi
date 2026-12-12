@@ -1,13 +1,21 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { lastGroup } from '#lib/lastGroup.ts';
 	import { isActive, tabs } from './nav';
 
 	let { path }: { path: string } = $props();
+
+	// Add opens the form for the group last shown on Splits.
+	function href(item: (typeof tabs)[number]): string {
+		const base = resolve(item.route);
+		return item.path === '/add' && $lastGroup ? `${base}?group=${$lastGroup}` : base;
+	}
 </script>
 
 <nav class="tabbar" aria-label="Main">
 	{#each tabs as item (item.path)}
-		<a href={resolve(item.route)} aria-current={isActive(path, item.path) ? 'page' : undefined}>
+		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- href() resolves the route -->
+		<a href={href(item)} aria-current={isActive(path, item.path) ? 'page' : undefined}>
 			{item.label}
 		</a>
 	{/each}

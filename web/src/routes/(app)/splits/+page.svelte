@@ -15,6 +15,7 @@
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { formatCents, formatDifference, formatSplit } from '#lib/money.ts';
 	import { isMonth, monthLabel, monthName, nextMonth, shortDate } from '#lib/months.ts';
+	import { saveLastGroup } from '#lib/lastGroup.ts';
 
 	type MonthView = components['schemas']['MonthView'];
 	type MonthSummary = components['schemas']['MonthSummary'];
@@ -56,6 +57,11 @@
 	function gone(e: unknown): boolean {
 		return e instanceof ApiError && (e.status === 403 || e.status === 404);
 	}
+
+	// The tab bar's Add link opens the group shown here.
+	$effect(() => {
+		if (group) saveLastGroup(group.id);
+	});
 
 	$effect(() => {
 		const args = [groups, groupParam, group, month] as const;
@@ -312,7 +318,13 @@
 									{@const difference = formatDifference(b.actualCents, b.expectedCents)}
 									<tr>
 										<td>
-											<a href={resolve('/(app)/bills/[id]', { id: String(b.id) })}>{b.payee}</a>
+											<a
+												href="{resolve('/(app)/bills/[id]', {
+													id: String(b.id)
+												})}?group={b.groupId}&month={b.month}"
+											>
+												{b.payee}
+											</a>
 											<span class="meta">{b.billTypeName}, {shortDate(b.date)}</span>
 											{#if b.comment}
 												<span class="note">{b.comment}</span>

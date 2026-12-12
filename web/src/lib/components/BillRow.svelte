@@ -15,7 +15,12 @@
 	const difference = $derived(formatDifference(bill.actualCents, bill.expectedCents));
 </script>
 
-<a class="bill" href={resolve('/(app)/bills/[id]', { id: String(bill.id) })}>
+<a
+	class="bill"
+	href="{resolve('/(app)/bills/[id]', {
+		id: String(bill.id)
+	})}?group={bill.groupId}&month={bill.month}"
+>
 	<Avatar name={payer?.name ?? 'Unknown'} picture={payer?.pictureUrl} />
 	<span class="main">
 		<span class="payee">{bill.payee}</span>

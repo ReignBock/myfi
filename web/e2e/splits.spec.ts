@@ -1,129 +1,20 @@
-import type { APIRequestContext, Browser, Page, TestInfo } from '@playwright/test';
+import type { Browser, Page, TestInfo } from '@playwright/test';
 import { themes } from '../src/lib/tokens';
-import { appURL } from './constants';
 import { expect, test } from './fixtures';
 import { signIn } from './helpers';
+import {
+	addBill,
+	addRecurring,
+	closeSeeds,
+	monthBefore,
+	monthName,
+	ok,
+	origin,
+	seedGroup,
+	type Seed
+} from './seed';
 
-// Every test makes its own group through the API, signed in as Jordan, with
-// Casey as the second member. The four projects share one database and run in
-// parallel, so group names carry the project and test names.
-
-type Seed = {
-	groupId: number;
-	jordanId: number;
-	caseyId: number;
-	billTypeId: number;
-	today: string;
-	casey: APIRequestContext;
-};
-
-// Unsafe requests with a session cookie need the Origin a browser would send.
-const origin = { Origin: appURL };
-
-async function ok<T>(res: Awaited<ReturnType<APIRequestContext['get']>>): Promise<T> {
-	expect(res.ok(), `${res.url()} answered ${res.status()}: ${await res.text()}`).toBe(true);
-	return (await res.json()) as T;
-}
-
-/** The month before "YYYY-MM-DD", as "YYYY-MM". */
-function monthBefore(date: string): string {
-	const y = parseInt(date.slice(0, 4), 10);
-	const m = parseInt(date.slice(5, 7), 10);
-	return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
-}
-
-function monthName(month: string): string {
-	return new Date(`${month}-15T00:00:00Z`).toLocaleString('en-US', {
-		month: 'long',
-		timeZone: 'UTC'
-	});
-}
-
-/**
- * Signs Jordan in on page and Casey in on a second browser context, then makes
- * a group of the two with one 50/50 bill type.
- */
-async function seedGroup(
-	page: Page,
-	browser: Browser,
-	info: TestInfo,
-	name: string
-): Promise<Seed> {
-	const caseyContext = await browser.newContext();
-	const caseyPage = await caseyContext.newPage();
-	await signIn(caseyPage, 'Casey');
-	const casey = caseyPage.request;
-	const caseyMe = await ok<{ person: { id: number } }>(await casey.get('/api/v1/me'));
-
-	await signIn(page, 'Jordan', '/profile');
-	const jordan = page.request;
-	const me = await ok<{ person: { id: number }; today: string }>(await jordan.get('/api/v1/me'));
-
-	const group = await ok<{ id: number }>(
-		await jordan.post('/api/v1/groups', {
-			headers: origin,
-			data: { name: `${name} ${info.project.name}` }
-		})
-	);
-	await ok(
-		await jordan.post(`/api/v1/groups/${group.id}/members`, {
-			headers: origin,
-			data: { personId: caseyMe.person.id }
-		})
-	);
-	const billType = await ok<{ id: number }>(
-		await jordan.post(`/api/v1/groups/${group.id}/bill-types`, {
-			headers: origin,
-			data: {
-				name: 'Household',
-				portions: [
-					{ personId: me.person.id, bp: 5000 },
-					{ personId: caseyMe.person.id, bp: 5000 }
-				]
-			}
-		})
-	);
-	return {
-		groupId: group.id,
-		jordanId: me.person.id,
-		caseyId: caseyMe.person.id,
-		billTypeId: billType.id,
-		today: me.today,
-		casey
-	};
-}
-
-async function addBill(
-	request: APIRequestContext,
-	s: Seed,
-	payee: string,
-	payerId: number,
-	cents: number,
-	date: string
-) {
-	return ok<{ id: number }>(
-		await request.post(`/api/v1/groups/${s.groupId}/bills`, {
-			headers: origin,
-			data: { billTypeId: s.billTypeId, payee, payerId, date, actualCents: cents }
-		})
-	);
-}
-
-async function addRecurring(
-	request: APIRequestContext,
-	s: Seed,
-	payee: string,
-	payerId: number,
-	expectedCents: number,
-	startMonth: string
-) {
-	return ok<{ id: number }>(
-		await request.post(`/api/v1/groups/${s.groupId}/recurring-bills`, {
-			headers: origin,
-			data: { billTypeId: s.billTypeId, payee, payerId, expectedCents, dayOfMonth: 1, startMonth }
-		})
-	);
-}
+test.afterEach(closeSeeds);
 
 type Bill = { id: number; payee: string; date: string; recurringBillId?: number };
 
@@ -183,7 +74,7 @@ test('shows the spec example settlement', async ({ page, browser }, info) => {
 	}
 	await expect(
 		page.getByRole('link', { name: 'Mortgage' }).filter({ visible: true })
-	).toHaveAttribute('href', /^\/bills\/\d+$/);
+	).toHaveAttribute('href', new RegExp(`^/bills/\\d+\\?group=${s.groupId}&month=${month}$`));
 
 	if (!info.project.name.startsWith('phone')) {
 		await expect(
