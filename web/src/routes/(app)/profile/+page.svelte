@@ -87,6 +87,7 @@
 						{/each}
 					</ul>
 				{/if}
+				<a class="new" href={resolve('/(app)/groups/new')}>New group</a>
 			{/if}
 		</Card>
 
@@ -157,9 +158,13 @@
 		padding: 0;
 		list-style: none;
 	}
-	li a {
+	li a,
+	.new {
 		display: block;
 		padding: var(--space-2) 0;
+	}
+	.new {
+		font-weight: 600;
 	}
 	fieldset {
 		display: flex;

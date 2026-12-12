@@ -14,7 +14,8 @@ export const tabs: NavItem[] = [
 	{ route: '/(app)/profile', path: '/profile', label: 'Profile' }
 ];
 
-// The desktop sidebar's fixed links. Adding a bill sits inside each group there.
+// The desktop sidebar's fixed links. Below them it lists the groups and New
+// group. On desktop, the Add bill link on Splits opens the form.
 export const sidebarItems: NavItem[] = [
 	{ route: '/(app)/splits', path: '/splits', label: 'Splits' },
 	{ route: '/(app)/history', path: '/history', label: 'History' },

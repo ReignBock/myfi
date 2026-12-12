@@ -46,6 +46,14 @@
 					</a>
 				</li>
 			{/each}
+			<li>
+				<a
+					href={resolve('/(app)/groups/new')}
+					aria-current={path === '/groups/new' ? 'page' : undefined}
+				>
+					New group
+				</a>
+			</li>
 		</ul>
 	{/if}
 </nav>

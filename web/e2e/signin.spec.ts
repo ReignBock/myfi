@@ -84,6 +84,7 @@ test.describe('with a faked network', () => {
 		await page.unroute('**/api/v1/groups');
 		await main.getByRole('button', { name: 'Try again' }).click();
 		await expect(main.getByText('Groups could not be loaded.')).toHaveCount(0);
+		await expect(main.getByRole('link', { name: 'New group' })).toBeVisible();
 	});
 
 	test('a 401 the sign-in guard holds back offers Sign in again', async ({ page }, info) => {

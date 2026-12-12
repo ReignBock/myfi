@@ -125,3 +125,26 @@ test('remove blocked member shows reason', async ({ page, browser }, info) => {
 	await expect(dialog).toBeHidden();
 	await expect(members.getByRole('listitem').filter({ hasText: 'Casey' })).toBeVisible();
 });
+
+test('a person in a group creates another from Profile', async ({ page, browser }, info) => {
+	await seedGroup(page, browser, info, 'First');
+	await page.goto('/profile');
+	const main = page.getByRole('main');
+	await expect(main.getByRole('link', { name: `First ${info.project.name}` })).toBeVisible();
+	await main.getByRole('link', { name: 'New group' }).click();
+	await expect(page).toHaveURL(/\/groups\/new$/);
+
+	const name = `Second ${info.project.name} ${Date.now()}`;
+	await page.getByLabel('Group name').fill(name);
+	await page.getByRole('button', { name: 'Create', exact: true }).click();
+	await expect(page).toHaveURL(/\/groups\/\d+\/settings$/);
+
+	if (!info.project.name.startsWith('phone')) {
+		const nav = page.getByRole('navigation', { name: 'Main' });
+		await expect(nav.getByRole('link', { name })).toBeVisible();
+		await expect(nav.getByRole('link', { name: 'New group' })).toHaveAttribute(
+			'href',
+			'/groups/new'
+		);
+	}
+});
