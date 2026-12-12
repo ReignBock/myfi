@@ -8,8 +8,15 @@
 		children
 	}: { data: { groups: { id: number; name: string }[]; groupsError: boolean }; children: Snippet } =
 		$props();
+
+	// The Splits page names its group in the address; the sidebar marks that group.
+	const groupId = $derived.by(() => {
+		if (page.url.pathname !== '/splits') return null;
+		const id = Number(page.url.searchParams.get('group'));
+		return Number.isInteger(id) && id > 0 ? id : null;
+	});
 </script>
 
-<AppShell path={page.url.pathname} groups={data.groups} groupsError={data.groupsError}>
+<AppShell path={page.url.pathname} groups={data.groups} groupsError={data.groupsError} {groupId}>
 	{@render children()}
 </AppShell>

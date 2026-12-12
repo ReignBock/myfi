@@ -55,3 +55,18 @@ export function parsePercent(s: string): { bp: number } | { error: string } {
 	if (bp > 10000) return { error: percentHint };
 	return { bp };
 }
+
+/**
+ * The actual amount minus the expected one, signed: "+$32" or "-$5". Null when
+ * either is missing or they are equal.
+ */
+export function formatDifference(actual?: number | null, expected?: number | null): string | null {
+	if (actual == null || expected == null || actual === expected) return null;
+	const d = actual - expected;
+	return d > 0 ? `+${formatCents(d)}` : formatCents(d);
+}
+
+/** Portions as a split: 5000 and 5000 become "50/50". */
+export function formatSplit(portions: { bp: number }[]): string {
+	return portions.map((p) => formatBp(p.bp).slice(0, -1)).join('/');
+}

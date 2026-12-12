@@ -3,7 +3,8 @@ import { signIn } from './helpers';
 
 test('person lands on splits', async ({ page }) => {
 	await signIn(page, 'Jordan');
-	await expect(page).toHaveURL(/\/splits$/);
+	// With a group, the page adds the group and month to the address.
+	await expect(page).toHaveURL(/\/splits(\?group=\d+&month=\d{4}-\d{2})?$/);
 	await expect(page.getByRole('heading', { name: 'Splits' })).toBeVisible();
 });
 

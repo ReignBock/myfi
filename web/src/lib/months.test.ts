@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { monthLabel } from './months';
+import { isMonth, monthLabel, monthName, monthShort, nextMonth, shortDate } from './months';
 
 describe('monthLabel', () => {
 	it('names the month and year', () => {
@@ -9,5 +9,40 @@ describe('monthLabel', () => {
 	it('returns the input when it is not a month', () => {
 		expect(monthLabel('nope')).toBe('nope');
 		expect(monthLabel('2026-13')).toBe('2026-13');
+	});
+});
+
+describe('isMonth', () => {
+	it('accepts YYYY-MM only', () => {
+		expect(isMonth('2026-11')).toBe(true);
+		expect(isMonth('2026-13')).toBe(false);
+		expect(isMonth('2026-1')).toBe(false);
+		expect(isMonth(null)).toBe(false);
+		expect(isMonth('')).toBe(false);
+	});
+});
+
+describe('monthName and monthShort', () => {
+	it('name the month without the year', () => {
+		expect(monthName('2026-11')).toBe('November');
+		expect(monthShort('2026-11')).toBe('Nov');
+		expect(monthName('nope')).toBe('nope');
+		expect(monthShort('nope')).toBe('nope');
+	});
+});
+
+describe('nextMonth', () => {
+	it('steps one month, across the year end', () => {
+		expect(nextMonth('2026-11')).toBe('2026-12');
+		expect(nextMonth('2026-12')).toBe('2027-01');
+		expect(nextMonth('2026-09')).toBe('2026-10');
+	});
+});
+
+describe('shortDate', () => {
+	it('gives the short month and the day', () => {
+		expect(shortDate('2026-11-05')).toBe('Nov 5');
+		expect(shortDate('2026-12-31')).toBe('Dec 31');
+		expect(shortDate('2026-13-01')).toBe('2026-13-01');
 	});
 });

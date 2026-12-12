@@ -4,21 +4,24 @@
 	import TabBar from './TabBar.svelte';
 
 	// path is the current URL path. groups is the person's split groups.
+	// groupId is the group the Splits page shows, marked in the sidebar.
 	let {
 		path,
 		groups = [],
 		groupsError = false,
+		groupId = null,
 		children
 	}: {
 		path: string;
 		groups?: { id: number; name: string }[];
 		groupsError?: boolean;
+		groupId?: number | null;
 		children: Snippet;
 	} = $props();
 </script>
 
 <a class="skip" href="#main">Skip to content</a>
-<Sidebar {path} {groups} {groupsError} />
+<Sidebar {path} {groups} {groupsError} {groupId} />
 <main id="main" tabindex="-1">{@render children()}</main>
 <TabBar {path} />
 

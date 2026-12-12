@@ -5,8 +5,14 @@
 	let {
 		path,
 		groups,
-		groupsError = false
-	}: { path: string; groups: { id: number; name: string }[]; groupsError?: boolean } = $props();
+		groupsError = false,
+		groupId = null
+	}: {
+		path: string;
+		groups: { id: number; name: string }[];
+		groupsError?: boolean;
+		groupId?: number | null;
+	} = $props();
 </script>
 
 <nav class="sidebar" aria-label="Main">
@@ -28,7 +34,10 @@
 		<ul>
 			{#each groups as g (g.id)}
 				<li>
-					<a href={resolve(`/(app)/splits?group=${g.id}`)}>
+					<a
+						href={resolve(`/(app)/splits?group=${g.id}`)}
+						aria-current={g.id === groupId ? 'true' : undefined}
+					>
 						{g.name}
 					</a>
 				</li>
@@ -86,6 +95,11 @@
 	a[aria-current='page'] {
 		background: var(--accent);
 		color: var(--on-accent);
+		font-weight: 600;
+	}
+	/* The group the Splits page shows. */
+	a[aria-current='true'] {
+		color: var(--text);
 		font-weight: 600;
 	}
 </style>

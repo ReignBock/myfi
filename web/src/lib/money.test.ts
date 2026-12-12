@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { formatBp, formatCents, parseDollars, parsePercent } from './money';
+import {
+	formatBp,
+	formatCents,
+	formatDifference,
+	formatSplit,
+	parseDollars,
+	parsePercent
+} from './money';
 
 describe('parseDollars', () => {
 	it.each([
@@ -73,5 +80,26 @@ describe('formatBp', () => {
 		[10000, '100%']
 	])('%i is %s', (bp, s) => {
 		expect(formatBp(bp)).toBe(s);
+	});
+});
+
+describe('formatDifference', () => {
+	it('signs the actual minus the expected', () => {
+		expect(formatDifference(21200, 18000)).toBe('+$32');
+		expect(formatDifference(17500, 18000)).toBe('-$5');
+		expect(formatDifference(18001, 18000)).toBe('+$0.01');
+	});
+	it('is null when an amount is missing or they match', () => {
+		expect(formatDifference(18000, 18000)).toBeNull();
+		expect(formatDifference(undefined, 18000)).toBeNull();
+		expect(formatDifference(18000, undefined)).toBeNull();
+	});
+});
+
+describe('formatSplit', () => {
+	it('joins the percentages without the sign', () => {
+		expect(formatSplit([{ bp: 5000 }, { bp: 5000 }])).toBe('50/50');
+		expect(formatSplit([{ bp: 3333 }, { bp: 3333 }, { bp: 3334 }])).toBe('33.33/33.33/33.34');
+		expect(formatSplit([{ bp: 10000 }, { bp: 0 }])).toBe('100/0');
 	});
 });
