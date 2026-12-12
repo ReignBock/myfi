@@ -23,6 +23,7 @@
           playwright-driver.browsers
           trivy
           just
+          actionlint
           resvg
         ];
 

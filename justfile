@@ -26,10 +26,11 @@ gen-check: gen
     git diff --exit-code -- internal/api/gen web/src/lib/api/schema.d.ts
     test -z "$(git ls-files --others --exclude-standard -- internal/api/gen web/src/lib/api/schema.d.ts)"
 
-# golangci-lint (includes the gofmt formatter), Redocly lint, and the pages' Prettier, ESLint, and svelte-check.
+# golangci-lint (includes the gofmt formatter), actionlint for the workflows, Redocly lint, and the pages' Prettier, ESLint, and svelte-check.
 lint: web-deps
     golangci-lint run ./...
     golangci-lint fmt --diff ./...
+    actionlint .github/workflows/*.yml
     cd web && npm exec --no --package=@redocly/cli -- redocly lint ../api/openapi.yaml
     cd web && npm exec --no -- prettier --check .
     cd web && npm exec --no -- svelte-kit sync
