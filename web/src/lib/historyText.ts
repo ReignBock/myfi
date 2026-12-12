@@ -217,21 +217,22 @@ export function historyText(
 }
 
 /**
- * Where an entry's bill can be edited: its ID and month. Null for a month
- * change, a deleted bill, a bill deleted later (deleted), or a bill in a
- * settled month. The bill may have moved since; the edit page then says it
- * cannot find it.
+ * Where an entry's bill can be opened: its ID and month. Null for a month
+ * change, a deleted bill, or a bill deleted later (deleted). A bill in a
+ * settled month links too: its page shows it read-only. The bill may have
+ * moved since; the page then says it cannot find it.
  */
 export function billLink(
 	e: HistoryEntry,
-	settled: Set<string>,
 	deleted: Set<number>
 ): { billId: number; month: string } | null {
-	if (e.billId == null || !e.kind.startsWith('bill.') || e.kind === 'bill.deleted') return null;
-	if (deleted.has(e.billId)) return null;
+	if (typeof e.kind !== 'string' || !e.kind.startsWith('bill.') || e.kind === 'bill.deleted') {
+		return null;
+	}
+	if (e.billId == null || deleted.has(e.billId)) return null;
 	const recMonth = isRec(e.after) ? e.after.month : undefined;
 	const month = typeof recMonth === 'string' && isMonth(recMonth) ? recMonth : e.month;
-	if (!isMonth(month) || settled.has(month)) return null;
+	if (!isMonth(month)) return null;
 	return { billId: e.billId, month };
 }
 

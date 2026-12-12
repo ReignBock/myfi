@@ -10,7 +10,6 @@
 		title,
 		confirmLabel,
 		busyLabel,
-		danger = false,
 		body,
 		onconfirm,
 		onclose
@@ -19,8 +18,6 @@
 		confirmLabel: string;
 		/** The confirm button's text while the action runs, like "Deleting". */
 		busyLabel: string;
-		/** Styles the confirm button for an action that removes something. */
-		danger?: boolean;
 		body?: Snippet;
 		onconfirm: () => Promise<string | void>;
 		/** Runs after the dialog closed. returned says whether focus went back to the opener. */
@@ -87,7 +84,7 @@
 		{/if}
 		<div class="buttons">
 			<Button variant="secondary" disabled={busy} onclick={() => dialog?.close()}>Cancel</Button>
-			<Button variant={danger ? 'danger' : 'primary'} disabled={busy} onclick={confirm}>
+			<Button disabled={busy} onclick={confirm}>
 				{busy ? busyLabel : confirmLabel}
 			</Button>
 		</div>

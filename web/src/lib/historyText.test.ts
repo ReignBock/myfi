@@ -256,10 +256,9 @@ describe('historyText', () => {
 });
 
 describe('billLink', () => {
-	const noneSettled = new Set<string>();
 	it('links a bill change to the month it belongs to', () => {
 		const e = entry({ kind: 'bill.updated', before: electric, after: electric });
-		expect(billLink(e, noneSettled, new Set())).toEqual({ billId: 7, month: '2026-11' });
+		expect(billLink(e, new Set())).toEqual({ billId: 7, month: '2026-11' });
 	});
 	it('uses the month the bill moved to', () => {
 		const e = entry({
@@ -267,21 +266,21 @@ describe('billLink', () => {
 			before: electric,
 			after: { ...electric, month: '2026-12' }
 		});
-		expect(billLink(e, noneSettled, new Set())?.month).toBe('2026-12');
+		expect(billLink(e, new Set())?.month).toBe('2026-12');
 	});
-	it('does not link a deleted bill, a settled month, or a month change', () => {
-		expect(
-			billLink(entry({ kind: 'bill.deleted', before: electric }), noneSettled, new Set())
-		).toBe(null);
-		expect(
-			billLink(entry({ kind: 'bill.created', after: electric }), new Set(['2026-11']), new Set())
-		).toBe(null);
-		expect(
-			billLink(entry({ kind: 'bill.created', after: electric }), noneSettled, new Set([7]))
-		).toBe(null);
-		expect(billLink(entry({ kind: 'month.settled', billId: null }), noneSettled, new Set())).toBe(
-			null
-		);
+	it('links a bill in a settled month, whose page shows it read-only', () => {
+		const e = entry({ kind: 'bill.created', after: electric });
+		expect(billLink(e, new Set())).toEqual({ billId: 7, month: '2026-11' });
+	});
+	it('does not link a deleted bill or a month change', () => {
+		expect(billLink(entry({ kind: 'bill.deleted', before: electric }), new Set())).toBe(null);
+		expect(billLink(entry({ kind: 'bill.created', after: electric }), new Set([7]))).toBe(null);
+		expect(billLink(entry({ kind: 'month.settled', billId: null }), new Set())).toBe(null);
+	});
+	it('does not link an entry whose kind is not a string', () => {
+		const e = entry({ kind: null as unknown as HistoryEntry['kind'], after: electric });
+		expect(billLink(e, new Set())).toBe(null);
+		expect(historyText(e, names).title).toBe('Casey made a change');
 	});
 });
 

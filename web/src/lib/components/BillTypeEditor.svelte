@@ -273,7 +273,6 @@
 	title={target ? `Archive ${target.name}?` : ''}
 	confirmLabel="Archive"
 	busyLabel="Archiving"
-	danger
 	onconfirm={confirmArchive}
 	onclose={() => (target = null)}
 >

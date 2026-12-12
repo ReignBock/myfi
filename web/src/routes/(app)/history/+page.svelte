@@ -23,7 +23,7 @@
 	import { monthLabel } from '#lib/months.ts';
 	import { loadMe } from '#lib/session.ts';
 
-	type MonthView = components['schemas']['MonthView'];
+	type MonthSummary = components['schemas']['MonthSummary'];
 	type Group = { id: number; name: string };
 
 	let { data }: { data: { groups: Group[]; groupsError: boolean } } = $props();
@@ -39,8 +39,9 @@
 
 	let timeZone = $state('UTC');
 
-	// Settled months, newest first, each with its settlement.
-	let settled = $state<MonthView[] | null>(null);
+	// Settled months, newest first, each with its settlement. Only the newest
+	// can be reopened.
+	let settled = $state<MonthSummary[] | null>(null);
 	let settledFailed = $state(false);
 
 	// The change history, newest first, read a page at a time.
@@ -80,26 +81,13 @@
 		settled = null;
 		settledFailed = false;
 		try {
-			const path = { groupId };
 			const [list] = await Promise.all([
-				call(api.GET('/groups/{groupId}/months', { params: { path } })),
+				call(api.GET('/groups/{groupId}/months', { params: { path: { groupId } } })),
 				zone()
 			]);
-			const views = await Promise.all(
-				list
-					.filter((m) => m.settled)
-					.map((m) =>
-						call(
-							api.GET('/groups/{groupId}/months/{month}', {
-								params: { path: { groupId, month: m.month } }
-							})
-						)
-					)
-			);
 			if (s !== seq) return;
-			settled = views
-				.filter((v) => v.settled)
-				.sort((a, b) => (a.month < b.month ? 1 : a.month > b.month ? -1 : 0));
+			// Newest first, as the server lists them.
+			settled = list.filter((m) => m.settled && m.settledAt && m.settledBy != null);
 		} catch {
 			if (s === seq) settledFailed = true;
 		}
@@ -129,6 +117,7 @@
 		entries = null;
 		historyFailed = false;
 		moreFailed = false;
+		loadingMore = false;
 		nextBefore = null;
 		try {
 			const [first, typeNames] = await Promise.all([
@@ -160,11 +149,11 @@
 		} catch {
 			if (s === seq) moreFailed = true;
 		} finally {
-			loadingMore = false;
+			// A page for an earlier group load is dropped and leaves the new state alone.
+			if (s === seq) loadingMore = false;
 		}
 	}
 
-	const settledMonths = $derived(new Set((settled ?? []).map((v) => v.month)));
 	const deletedBills = $derived(
 		new Set(
 			(entries ?? [])
@@ -173,8 +162,8 @@
 		)
 	);
 
-	function nameIn(v: MonthView, id: number): string {
-		return v.people.find((p) => p.id === id)?.name ?? 'Someone';
+	function nameIn(v: MonthSummary, id: number): string {
+		return v.people?.find((p) => p.id === id)?.name ?? 'Someone';
 	}
 
 	// Reopen asks first, in a dialog.
@@ -246,13 +235,13 @@
 					<p class="muted">No months are settled yet.</p>
 				{:else}
 					<ul class="list">
-						{#each settled as v (v.month)}
+						{#each settled as v, i (v.month)}
 							<li>
 								<h3>{monthLabel(v.month)}</h3>
 								<p class="muted">
-									Settled by {v.settled!.by.name} on {formatDay(v.settled!.at, timeZone)}
+									Settled by {nameIn(v, v.settledBy!)} on {formatDay(v.settledAt!, timeZone)}
 								</p>
-								{#each v.settled!.transfers as t, i (i)}
+								{#each v.transfers ?? [] as t, n (n)}
 									<p>
 										{nameIn(v, t.fromPersonId)} paid {nameIn(v, t.toPersonId)}
 										{formatCents(t.cents)}
@@ -260,7 +249,7 @@
 								{:else}
 									<p>Nobody owed anything.</p>
 								{/each}
-								{#if v.canReopen}
+								{#if i === 0}
 									<div class="action">
 										<Button variant="secondary" onclick={(e) => askReopen(e, v.month)}>
 											<span aria-hidden="true">Reopen</span>
@@ -294,7 +283,7 @@
 					<ul class="list">
 						{#each entries as e (e.id)}
 							{@const text = historyText(e, names, types)}
-							{@const link = billLink(e, settledMonths, deletedBills)}
+							{@const link = billLink(e, deletedBills)}
 							<li>
 								<h3>
 									{#if link}

@@ -44,9 +44,13 @@ test('reopen latest month', async ({ page, browser }, info) => {
 
 	const changes = page.getByRole('region', { name: 'Changes' });
 	await expect(changes.getByText(`Jordan settled ${label(last)}`)).toBeVisible();
-	// The bill is in a settled month, so its entry has no edit link.
-	await expect(changes.getByText('Jordan added Groceries')).toBeVisible();
-	await expect(changes.getByRole('link', { name: 'Jordan added Groceries' })).toHaveCount(0);
+	// The bill is in a settled month: its entry still links to the bill,
+	// whose page shows it read-only.
+	const groceries = changes.getByRole('link', { name: 'Jordan added Groceries' });
+	await expect(groceries).toHaveAttribute(
+		'href',
+		new RegExp(`^/bills/\\d+\\?group=${s.groupId}&month=${last}$`)
+	);
 
 	const reopen = settled.getByRole('button', { name: `Reopen ${label(last)}` });
 	await reopen.click();
@@ -66,11 +70,8 @@ test('reopen latest month', async ({ page, browser }, info) => {
 	await expect(dialog).toBeHidden();
 	await expect(settled.getByText('No months are settled yet.')).toBeVisible();
 	await expect(changes.getByText(`Jordan reopened ${label(last)}`)).toBeVisible();
-	// Now the bill can be edited again: its entry links to the edit page.
-	await expect(changes.getByRole('link', { name: 'Jordan added Groceries' })).toHaveAttribute(
-		'href',
-		new RegExp(`^/bills/\\d+\\?group=${s.groupId}&month=${last}$`)
-	);
+	// The reload keeps the link.
+	await expect(groceries).toBeVisible();
 
 	const months = await ok<{ month: string; settled: boolean }[]>(
 		await jordan.get(`/api/v1/groups/${s.groupId}/months`)

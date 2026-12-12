@@ -238,3 +238,34 @@ test('edit keeps a former member share', async ({ page, browser }, info) => {
 	expect(bill?.portions).toHaveLength(3);
 	expect(bill?.portions).toEqual(expect.arrayContaining(split));
 });
+
+test('delete in a month settled meanwhile shows the bill read-only', async ({
+	page,
+	browser
+}, info) => {
+	const s = await seedGroup(page, browser, info, 'Late delete');
+	const last = monthBefore(s.today);
+	const bill = await addBill(page.request, s, 'Groceries', s.jordanId, 10000, `${last}-15`);
+	await page.goto(`/bills/${bill.id}?group=${s.groupId}&month=${last}`);
+	await expect(page.getByRole('heading', { name: 'Edit bill' })).toBeVisible();
+
+	// Casey settles the month while Jordan has the bill open.
+	const view = await ok<{ version: string }>(
+		await s.casey.get(`/api/v1/groups/${s.groupId}/months/${last}`)
+	);
+	await ok(
+		await s.casey.post(`/api/v1/groups/${s.groupId}/months/${last}/settle`, {
+			headers: origin,
+			data: { version: view.version }
+		})
+	);
+
+	await page.getByRole('button', { name: 'Delete' }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByRole('button', { name: 'Delete' }).click();
+	await expect(dialog).toBeHidden();
+	await expect(
+		page.getByText(`${monthName(last)} is settled. Reopen it in History to change this bill.`)
+	).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Delete' })).toHaveCount(0);
+});

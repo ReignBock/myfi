@@ -174,7 +174,6 @@
 		: ''}
 	confirmLabel="Remove"
 	busyLabel="Removing"
-	danger
 	onconfirm={confirmRemove}
 	onclose={() => (target = null)}
 >

@@ -374,7 +374,6 @@
 	title={target ? `Stop ${target.payee}?` : ''}
 	confirmLabel="Stop"
 	busyLabel="Stopping"
-	danger
 	onconfirm={confirmStop}
 	onclose={() => (target = null)}
 >

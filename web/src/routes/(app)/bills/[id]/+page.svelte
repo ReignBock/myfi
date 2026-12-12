@@ -268,6 +268,15 @@
 
 	// Delete asks first, in a dialog.
 	let deleteDialog = $state<ConfirmDialog>();
+	// What to do once the dialog has closed: move on to Splits, or reload the
+	// bill. Either one removes the dialog, so it waits for the close.
+	let afterDelete: (() => void) | null = null;
+
+	function deleteClosed() {
+		const next = afterDelete;
+		afterDelete = null;
+		next?.();
+	}
 
 	async function confirmDelete(): Promise<string | void> {
 		if (!loaded) return;
@@ -279,14 +288,14 @@
 					params: { path: { groupId, billId: b.id } }
 				})
 			);
-			// The dialog closes, then the page moves on.
-			void goto(splits);
+			afterDelete = () => void goto(splits);
 		} catch (e) {
 			if (gone(e)) {
 				// Already deleted: the result is the same.
-				void goto(splits);
+				afterDelete = () => void goto(splits);
 			} else if (e instanceof ApiError && e.status === 409) {
-				void load(billId, groupId, monthParam);
+				// The month was settled meanwhile: the reload shows it read-only.
+				afterDelete = () => void load(billId, groupId, monthParam);
 			} else {
 				return 'The bill could not be deleted. Try again.';
 			}
@@ -415,8 +424,8 @@
 		title="Delete this bill?"
 		confirmLabel="Delete"
 		busyLabel="Deleting"
-		danger
 		onconfirm={confirmDelete}
+		onclose={deleteClosed}
 	>
 		{#snippet body()}
 			<p>

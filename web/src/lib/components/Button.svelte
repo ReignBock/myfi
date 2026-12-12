@@ -8,7 +8,7 @@
 		onclick,
 		children
 	}: {
-		variant?: 'primary' | 'secondary' | 'danger';
+		variant?: 'primary' | 'secondary';
 		type?: 'button' | 'submit' | 'reset';
 		disabled?: boolean;
 		onclick?: (e: MouseEvent) => void;
@@ -34,12 +34,6 @@
 	}
 	.primary {
 		background: var(--accent);
-		color: var(--on-accent);
-	}
-	/* For actions that remove something. Text contrast on --attention passes AA
-	   in both themes: #111827 on #f59e0b and #ffffff on #b45309. */
-	.danger {
-		background: var(--attention);
 		color: var(--on-accent);
 	}
 	.secondary {
