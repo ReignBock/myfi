@@ -1,52 +1,81 @@
 import { expect, test } from './fixtures';
 import { signIn } from './helpers';
-import { closeSeeds, signInOther } from './seed';
+import type { APIRequestContext } from '@playwright/test';
+import { closeSeeds, ok, origin, signInOther } from './seed';
 
 test.afterEach(closeSeeds);
 
 // The four projects share one database and run in parallel. Sam is the one
 // person this test changes, so only one project runs it.
+/** Restores Sam's access through the admin API when it is removed. */
+async function restoreSam(request: APIRequestContext): Promise<void> {
+	const people = await ok<{ id: number; name: string; accessRemoved: boolean }[]>(
+		await request.get('/api/v1/admin/people')
+	);
+	const sam = people.find((p) => p.name === 'Sam');
+	if (sam?.accessRemoved) {
+		await ok(
+			await request.post(`/api/v1/admin/people/${sam.id}/restore-access`, { headers: origin })
+		);
+	}
+}
+
 test('admin removes and restores access', async ({ page, browser }, info) => {
 	test.skip(
 		info.project.name !== 'phone-dark',
 		'Sam is shared by all projects: one project runs this'
 	);
 
-	await signInOther(browser, 'Sam');
 	await signIn(page, 'Admin Avery');
-	await expect(page.getByRole('heading', { name: 'Admin' })).toBeVisible();
-	await expect(
-		page.getByText(
-			'This is an administrator login. To use your own finances, sign in with your family account.'
-		)
-	).toBeVisible();
+	// A failed earlier run may have left Sam removed.
+	await restoreSam(page.request);
+	await signInOther(browser, 'Sam');
+	await page.reload();
+	try {
+		await expect(page.getByRole('heading', { name: 'Admin' })).toBeVisible();
+		await expect(
+			page.getByText(
+				'This is an administrator login. To use your own finances, sign in with your family account.'
+			)
+		).toBeVisible();
 
-	await page.getByRole('button', { name: 'Remove access for Sam' }).click();
-	const dialog = page.getByRole('dialog', { name: 'Remove access for Sam?' });
-	await dialog.getByRole('button', { name: 'Remove access' }).click();
-	await expect(dialog).toBeHidden();
+		// The new sign-in ID is required.
+		await page.getByRole('button', { name: 'Relink Sam' }).click();
+		const relink = page.getByRole('dialog', { name: 'Relink Sam?' });
+		await relink.getByRole('button', { name: 'Relink', exact: true }).click();
+		await expect(relink.getByText('Enter the new sign-in ID.')).toBeVisible();
+		await expect(relink.getByLabel('New sign-in ID')).toHaveAttribute('aria-invalid', 'true');
+		await relink.getByRole('button', { name: 'Cancel' }).click();
 
-	const other = await browser.newContext();
-	const samPage = await other.newPage();
-	await signIn(samPage, 'Sam');
-	await expect(samPage).toHaveURL(/\/no-access$/);
-	await other.close();
+		await page.getByRole('button', { name: 'Remove access for Sam' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Remove access for Sam?' });
+		await dialog.getByRole('button', { name: 'Remove access' }).click();
+		await expect(dialog).toBeHidden();
 
-	await page.getByRole('button', { name: 'Restore access for Sam' }).click();
-	await page
-		.getByRole('dialog', { name: 'Restore access for Sam?' })
-		.getByRole('button', { name: 'Restore access' })
-		.click();
-	await expect(page.getByRole('button', { name: 'Remove access for Sam' })).toBeVisible();
+		const other = await browser.newContext();
+		const samPage = await other.newPage();
+		await signIn(samPage, 'Sam');
+		await expect(samPage).toHaveURL(/\/no-access$/);
+		await other.close();
 
-	const again = await browser.newContext();
-	const samAgain = await again.newPage();
-	await signIn(samAgain, 'Sam');
-	await expect(samAgain).toHaveURL(/\/splits/);
-	await again.close();
+		await page.getByRole('button', { name: 'Restore access for Sam' }).click();
+		await page
+			.getByRole('dialog', { name: 'Restore access for Sam?' })
+			.getByRole('button', { name: 'Restore access' })
+			.click();
+		await expect(page.getByRole('button', { name: 'Remove access for Sam' })).toBeVisible();
 
-	await page.getByRole('link', { name: 'Log' }).click();
-	await expect(page.getByText('Access removed for Sam').first()).toBeVisible();
+		const again = await browser.newContext();
+		const samAgain = await again.newPage();
+		await signIn(samAgain, 'Sam');
+		await expect(samAgain).toHaveURL(/\/splits/);
+		await again.close();
+
+		await page.getByRole('link', { name: 'Log' }).click();
+		await expect(page.getByText('Access removed for Sam').first()).toBeVisible();
+	} finally {
+		await restoreSam(page.request);
+	}
 });
 
 test('admin pages show no amounts', async ({ page }) => {

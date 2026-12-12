@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { api, call } from '#lib/api/client.ts';
+	import { api, ApiError, call, loginURL } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import Button from '#lib/components/Button.svelte';
 	import Card from '#lib/components/Card.svelte';
@@ -17,6 +17,7 @@
 		try {
 			health = await call<Health>(api.GET('/admin/health'));
 		} catch (err) {
+			if (err instanceof ApiError && err.status === 401) return location.assign(loginURL());
 			error = err instanceof Error ? err.message : 'The health check failed.';
 		}
 	}

@@ -11,6 +11,7 @@
 		confirmLabel,
 		busyLabel,
 		body,
+		validate,
 		onconfirm,
 		onclose
 	}: {
@@ -19,6 +20,8 @@
 		/** The confirm button's text while the action runs, like "Deleting". */
 		busyLabel: string;
 		body?: Snippet;
+		/** Runs before onconfirm. Returning false keeps the dialog open and skips the action. */
+		validate?: () => boolean;
 		onconfirm: () => Promise<string | void>;
 		/** Runs after the dialog closed. returned says whether focus went back to the opener. */
 		onclose?: (returned: boolean) => void;
@@ -56,6 +59,7 @@
 
 	async function confirm() {
 		if (busy) return;
+		if (validate && !validate()) return;
 		busy = true;
 		error = '';
 		try {

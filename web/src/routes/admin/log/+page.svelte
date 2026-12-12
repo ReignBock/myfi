@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { api, call } from '#lib/api/client.ts';
+	import { api, ApiError, call, loginURL } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import Button from '#lib/components/Button.svelte';
 	import Card from '#lib/components/Card.svelte';
@@ -39,6 +39,7 @@
 			entries = log.entries;
 			nextBefore = log.nextBefore;
 		} catch (err) {
+			if (err instanceof ApiError && err.status === 401) return location.assign(loginURL());
 			error = err instanceof Error ? err.message : 'The log could not be loaded.';
 		}
 	}
@@ -54,6 +55,7 @@
 			entries = [...(entries ?? []), ...log.entries];
 			nextBefore = log.nextBefore;
 		} catch (err) {
+			if (err instanceof ApiError && err.status === 401) return location.assign(loginURL());
 			error = err instanceof Error ? err.message : 'More entries could not be loaded.';
 		} finally {
 			loadingMore = false;

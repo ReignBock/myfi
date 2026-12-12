@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { api, ApiError, call } from '#lib/api/client.ts';
+	import { api, ApiError, call, loginURL } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import Button from '#lib/components/Button.svelte';
 	import Card from '#lib/components/Card.svelte';
@@ -19,6 +19,7 @@
 	// The person an open dialog is about.
 	let target = $state<Person | null>(null);
 	let newSub = $state('');
+	let subError = $state('');
 	let relinkDialog = $state<ConfirmDialog>();
 	let removeDialog = $state<ConfirmDialog>();
 	let restoreDialog = $state<ConfirmDialog>();
@@ -30,6 +31,7 @@
 			timeZone = me.timeZone;
 			people = await call<Person[]>(api.GET('/admin/people'));
 		} catch (err) {
+			if (err instanceof ApiError && err.status === 401) return signedOut();
 			people = null;
 			error = err instanceof Error ? err.message : 'The people could not be loaded.';
 		}
@@ -48,6 +50,7 @@
 	function open(dialog: ConfirmDialog | undefined, p: Person, e: MouseEvent) {
 		target = p;
 		newSub = '';
+		subError = '';
 		dialog?.show(e.currentTarget as HTMLElement);
 	}
 
@@ -59,15 +62,24 @@
 		try {
 			await call(run(target.id));
 		} catch (err) {
+			if (err instanceof ApiError && err.status === 401) return signedOut();
 			if (err instanceof ApiError) return err.problem.detail ?? err.problem.title;
 			return 'The change could not be saved. Try again.';
 		}
 		await load();
 	}
 
+	function signedOut(): undefined {
+		location.assign(loginURL());
+	}
+
+	function checkSub(): boolean {
+		subError = newSub.trim() ? '' : 'Enter the new sign-in ID.';
+		return !subError;
+	}
+
 	async function relink(): Promise<string | void> {
 		const sub = newSub.trim();
-		if (!sub) return 'Enter the new sign-in ID.';
 		return act((personId) =>
 			api.POST('/admin/people/{personId}/relink', {
 				params: { path: { personId } },
@@ -162,13 +174,20 @@
 	title={`Relink ${target?.name ?? ''}?`}
 	confirmLabel="Relink"
 	busyLabel="Relinking"
+	validate={checkSub}
 	onconfirm={relink}
 >
 	{#snippet body()}
 		<p>The person signs in again with the new ID. Their data stays.</p>
-		<Field label="New sign-in ID">
+		<Field label="New sign-in ID" error={subError}>
 			{#snippet input({ id, describedby, invalid })}
-				<input {id} aria-describedby={describedby} aria-invalid={invalid} bind:value={newSub} />
+				<input
+					{id}
+					required
+					aria-describedby={describedby}
+					aria-invalid={invalid}
+					bind:value={newSub}
+				/>
 			{/snippet}
 		</Field>
 	{/snippet}
