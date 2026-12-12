@@ -25,16 +25,22 @@
 	const blocked = $derived(needsConnection && !$online);
 </script>
 
-{#if blocked}
-	<span class="offline">
-		<button class={variant} {type} disabled aria-describedby="{uid}-hint" {onclick}>
-			{@render children()}
-		</button>
+<!-- One button in both states, so it keeps focus when the connection drops.
+	Online the wrapper adds no box, so the button lays out as before. -->
+<span class="wrap" class:offline={blocked}>
+	<button
+		class={variant}
+		{type}
+		disabled={disabled || blocked}
+		aria-describedby={blocked ? `${uid}-hint` : undefined}
+		{onclick}
+	>
+		{@render children()}
+	</button>
+	{#if blocked}
 		<span id="{uid}-hint" class="hint">Needs a connection</span>
-	</span>
-{:else}
-	<button class={variant} {type} {disabled} {onclick}>{@render children()}</button>
-{/if}
+	{/if}
+</span>
 
 <style>
 	button {
@@ -63,7 +69,10 @@
 		opacity: 0.5;
 		cursor: not-allowed;
 	}
-	.offline {
+	.wrap {
+		display: contents;
+	}
+	.wrap.offline {
 		display: inline-flex;
 		flex-direction: column;
 		align-items: flex-start;

@@ -35,10 +35,17 @@ onSignOut(clearOfflineData);
 /**
  * Ends the session on the server, runs the registered cleanups, forgets the
  * cached /me, and loads the landing page afresh so no state in memory survives.
- * When the server does not end the session, it throws and changes nothing. After
- * that, a cleanup that fails is logged and does not stop the rest.
+ * The offline data is deleted before the logout and again with the cleanups,
+ * so an answer saved while the logout is in flight does not survive. When the server does not
+ * end the session, it throws and changes nothing else. After that, a cleanup
+ * that fails is logged and does not stop the rest.
  */
 export async function signOut(): Promise<void> {
+	try {
+		await clearOfflineData();
+	} catch (err) {
+		console.warn('Deleting the offline data failed', err);
+	}
 	const res = await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' });
 	if (!res.ok && res.status !== 401) {
 		throw new Error(`Sign-out failed with status ${res.status}`);

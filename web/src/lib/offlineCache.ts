@@ -11,12 +11,17 @@ const apiPrefix = '/api/v1/';
 const mePath = '/api/v1/me';
 
 /** What the service worker does with a request. */
-export type Route = 'api' | 'navigate' | 'shell' | 'pass';
+export type Route = 'api' | 'navigate' | 'shell' | 'signIn' | 'pass';
+
+// Page loads that start a session. Saved answers are deleted first, so every
+// sign-in starts with an empty apiCache.
+const signInPaths = new Set(['/auth/login', '/auth/callback']);
 
 /**
  * Picks how to answer a request. Only GET requests to this origin are
- * answered by the worker. Sign-in and the admin API always go to the network
- * untouched, and nothing from them is saved.
+ * answered by the worker. Nothing from sign-in or the admin API is saved, and
+ * both go to the network unchanged. A page load of the sign-in or its
+ * callback is 'signIn': the worker deletes apiCache before passing it on.
  */
 export function routeOf(
 	request: { method: string; url: string; mode: string },
@@ -27,7 +32,9 @@ export function routeOf(
 	const url = new URL(request.url);
 	if (url.origin !== origin) return 'pass';
 	const path = url.pathname;
-	if (path === '/auth' || path.startsWith('/auth/')) return 'pass';
+	if (path === '/auth' || path.startsWith('/auth/')) {
+		return request.mode === 'navigate' && signInPaths.has(path) ? 'signIn' : 'pass';
+	}
 	if (path.startsWith(apiPrefix)) {
 		return path.startsWith(`${apiPrefix}admin/`) || path === `${apiPrefix}admin` ? 'pass' : 'api';
 	}
@@ -75,6 +82,9 @@ async function personId(res: Response | undefined): Promise<number | null> {
  * The saved /me names the person whose data apiCache holds. When /me now
  * names someone else, or an administrator, apiCache is deleted before the
  * answer reaches the page, so one person never reads another's saved data.
+ * Saved answers with no saved /me are deleted too.
+ *
+ * Answers marked no-store or private, or that set a cookie, are never saved.
  */
 export async function answerApi(request: Request, deps: Deps): Promise<Response> {
 	let res: Response;
@@ -98,8 +108,14 @@ export async function answerApi(request: Request, deps: Deps): Promise<Response>
 			return res;
 		}
 		const before = await personId(await deps.caches.match(request, { cacheName: apiCache }));
-		if (before !== null && before !== now) await deps.caches.delete(apiCache);
+		// Unless the saved /me names this same person, what is saved may be
+		// someone else's: delete it.
+		if (before !== now) await deps.caches.delete(apiCache);
 	}
+
+	// The guard above runs first, so a /me that is not saved still checks the owner.
+	const cacheControl = res.headers.get('Cache-Control')?.toLowerCase() ?? '';
+	if (/\b(no-store|private)\b/.test(cacheControl) || res.headers.has('Set-Cookie')) return res;
 
 	const headers = new Headers(res.headers);
 	headers.set(savedAtHeader, deps.now().toISOString());

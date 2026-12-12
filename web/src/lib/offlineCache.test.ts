@@ -67,10 +67,18 @@ describe('routeOf', () => {
 		expect(route('POST', '/api/v1/groups')).toBe('pass');
 		expect(route('PUT', '/api/v1/groups/3/bills/1')).toBe('pass');
 		expect(route('GET', '/api/v1/admin/people')).toBe('pass');
-		expect(route('GET', '/auth/login', 'navigate')).toBe('pass');
+		expect(route('GET', '/auth/logout')).toBe('pass');
 		expect(
 			routeOf({ method: 'GET', url: 'https://other.example/x.js', mode: 'cors' }, origin, shell)
 		).toBe('pass');
+	});
+
+	it('marks the page loads that start a sign-in', () => {
+		expect(route('GET', '/auth/login', 'navigate')).toBe('signIn');
+		expect(route('GET', '/auth/login?return=%2Fsplits', 'navigate')).toBe('signIn');
+		expect(route('GET', '/auth/callback?code=x&state=y', 'navigate')).toBe('signIn');
+		expect(route('GET', '/auth/login', 'cors')).toBe('pass');
+		expect(route('POST', '/auth/login', 'navigate')).toBe('pass');
 	});
 
 	it('answers page loads and the app shell files', () => {
@@ -192,6 +200,70 @@ describe('answerApi', () => {
 			deps(caches, () => json(admin))
 		);
 		expect(await res.json()).toEqual(admin);
+		expect(stores.has(apiCache)).toBe(false);
+	});
+
+	it('deletes saved answers when /me arrives and no /me was saved', async () => {
+		const { caches, stores } = fakeCaches();
+		await answerApi(
+			get('/api/v1/groups'),
+			deps(caches, () => json([{ name: 'Jordan only' }]))
+		);
+		await answerApi(
+			get('/api/v1/me'),
+			deps(caches, () => json(casey))
+		);
+		expect([...(stores.get(apiCache)?.keys() ?? [])]).toEqual([`${origin}/api/v1/me`]);
+	});
+
+	it('passes a network 500 through even with a saved copy', async () => {
+		const { caches } = fakeCaches();
+		await answerApi(
+			get('/api/v1/groups'),
+			deps(caches, () => json([{ id: 3 }]))
+		);
+		const res = await answerApi(
+			get('/api/v1/groups'),
+			deps(caches, () => json({}, 500))
+		);
+		expect(res.status).toBe(500);
+		expect(res.headers.get(savedAtHeader)).toBeNull();
+	});
+
+	for (const [name, header, value] of [
+		['Cache-Control no-store', 'Cache-Control', 'no-store'],
+		['Cache-Control private', 'Cache-Control', 'private, max-age=0'],
+		['Set-Cookie', 'Set-Cookie', 'a=b']
+	] as const) {
+		it(`does not save an answer with ${name}`, async () => {
+			const { caches } = fakeCaches();
+			const answer = json([{ id: 3 }]);
+			answer.headers.set(header, value);
+			const res = await answerApi(
+				get('/api/v1/groups'),
+				deps(caches, () => answer)
+			);
+			expect(res.status).toBe(200);
+			expect(await caches.match(get('/api/v1/groups'), { cacheName: apiCache })).toBeUndefined();
+		});
+	}
+
+	it('still checks the owner when /me is marked no-store', async () => {
+		const { caches, stores } = fakeCaches();
+		await answerApi(
+			get('/api/v1/me'),
+			deps(caches, () => json(jordan))
+		);
+		await answerApi(
+			get('/api/v1/groups'),
+			deps(caches, () => json([{ name: 'Jordan only' }]))
+		);
+		const me = json(casey);
+		me.headers.set('Cache-Control', 'no-store');
+		await answerApi(
+			get('/api/v1/me'),
+			deps(caches, () => me)
+		);
 		expect(stores.has(apiCache)).toBe(false);
 	});
 });

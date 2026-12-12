@@ -4,7 +4,7 @@
 import { version } from '$app/env';
 import { assets, immutable } from '$app/manifest';
 import { self } from '$app/service-worker';
-import { answerApi, routeOf } from '#lib/offlineCache.ts';
+import { answerApi, apiCache, routeOf } from '#lib/offlineCache.ts';
 
 // Each release gets its own shell cache, so a new release replaces the old files.
 const shellCache = `myfi-shell-${version}`;
@@ -22,6 +22,8 @@ self.addEventListener('install', (event) => {
 		caches
 			.open(shellCache)
 			.then((cache) => cache.addAll(shellFiles))
+			// Trade-off: a new release takes over at once, so an open tab of the old one
+			// can miss an old file it had not loaded yet, until it reloads.
 			.then(() => self.skipWaiting())
 	);
 });
@@ -71,6 +73,11 @@ self.addEventListener('fetch', (event) => {
 			return;
 		case 'shell':
 			event.respondWith(answerShell(request));
+			return;
+		case 'signIn':
+			// Every sign-in starts with nothing saved, so a new session can never
+			// read the answers of one that ended without signing out.
+			event.respondWith(caches.delete(apiCache).then(() => fetch(request)));
 			return;
 		case 'pass':
 			return;

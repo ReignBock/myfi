@@ -81,11 +81,14 @@ describe('signOut', () => {
 });
 
 describe('signOut and offline data', () => {
-	it('deletes the saved API answers before loading the landing page', async () => {
+	it('deletes the saved API answers before the logout and again before the landing page', async () => {
 		const order: string[] = [];
 		vi.stubGlobal(
 			'fetch',
-			vi.fn(async () => new Response(null, { status: 204 }))
+			vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+				order.push(`${init?.method} ${String(input)}`);
+				return new Response(null, { status: 204 });
+			})
 		);
 		vi.stubGlobal('caches', {
 			delete: vi.fn(async (name: string) => {
@@ -96,7 +99,7 @@ describe('signOut and offline data', () => {
 		vi.stubGlobal('location', { assign: (to: string) => order.push(`assign ${to}`) });
 		const { signOut } = await import('./session.ts');
 		await signOut();
-		expect(order).toEqual(['delete myfi-api', 'assign /']);
+		expect(order).toEqual(['delete myfi-api', 'POST /auth/logout', 'delete myfi-api', 'assign /']);
 	});
 });
 

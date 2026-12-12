@@ -34,6 +34,8 @@
 	}
 	select {
 		flex: 1;
+		/* Lets a long group name shrink the select instead of widening the page. */
+		min-width: 0;
 		min-height: 44px;
 		padding: var(--space-1) var(--space-2);
 		border: 1px solid var(--border);

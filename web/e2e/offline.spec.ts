@@ -143,3 +143,43 @@ test('another person signing in clears offline data', async ({ page, context }) 
 
 	await context.setOffline(false);
 });
+
+test('a sign-in starts empty even when the first /me fails', async ({ page, context }) => {
+	const group = await jordanOnlyGroup(page, 'Private failed me');
+	const url = `/splits?group=${group.id}`;
+	await openControlled(page, url);
+	await expect(page.getByRole('heading', { name: new RegExp(group.name) })).toBeVisible();
+	expect(JSON.stringify(await savedAnswers(page))).toContain(group.name);
+
+	// Jordan's session ends without signing out. Casey signs in, and her
+	// first /me fails at the network, so the worker would fall back to a saved one.
+	await context.clearCookies();
+	await context.route('**/api/v1/me', (route) => route.abort(), { times: 1 });
+	await page.goto('/auth/login');
+	await page.getByRole('link', { name: 'Casey', exact: true }).click();
+	await page.waitForURL((u) => u.pathname === '/');
+	await expect(page.getByText('myFi is not reachable right now.')).toBeVisible();
+	await expect(page.getByText(group.name)).toHaveCount(0);
+	expect(JSON.stringify(await savedAnswers(page))).not.toContain(group.name);
+
+	await page.goto(url);
+	await expect(page.getByRole('main')).toBeVisible();
+	await expect(page.getByText(group.name)).toHaveCount(0);
+	expect(JSON.stringify(await savedAnswers(page))).not.toContain(group.name);
+});
+
+test('the landing page offline with nothing saved says myFi is unreachable', async ({
+	page,
+	context
+}) => {
+	await openControlled(page, '/');
+	await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
+	expect(await savedAnswers(page)).toEqual({});
+
+	await context.setOffline(true);
+	await page.reload();
+	await expect(page.getByText('myFi is not reachable right now.')).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toHaveCount(0);
+
+	await context.setOffline(false);
+});
