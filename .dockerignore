@@ -4,10 +4,10 @@
 .direnv
 .superpowers
 .thoughts
-.env
-*.out
-*.test
-coverage.*
+**/.env*
+**/*.out
+**/*.test
+**/coverage.*
 Dockerfile
 .dockerignore
 docs

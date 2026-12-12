@@ -10,7 +10,7 @@ Set each setting as an environment variable.
 | --- | --- | --- |
 | `MYFI_PUBLIC_URL` | required | The URL people open, for example `https://myfi.example.com`. Scheme, host, and optional port only. Use `https`; `http` works only for `localhost`, `127.0.0.1`, and `::1`. |
 | `MYFI_DATABASE_URL` | required | The PostgreSQL connection URL, for example `postgres://myfi:password@db:5432/myfi`. |
-| `MYFI_OIDC_ISSUER` | required | The OIDC provider's issuer URL, for example `https://id.example.com`. |
+| `MYFI_OIDC_ISSUER` | required | The OIDC provider's issuer URL, for example `https://id.example.com`. Use `https`; `http` works only for `localhost`, `127.0.0.1`, and `::1`. |
 | `MYFI_OIDC_CLIENT_ID` | required | The client ID of the OIDC client. |
 | `MYFI_OIDC_CLIENT_SECRET` | required | The client secret of the OIDC client. |
 | `MYFI_API_AUDIENCE` | required | The audience of API access tokens, for example `myfi-api`. It must differ from `MYFI_OIDC_CLIENT_ID`. |
@@ -74,7 +74,12 @@ The image has no shell, so run the checks from the orchestrator over HTTP.
 | Full version | `ghcr.io/reignbock/myfi:1.2.3` |
 
 1. Deploy the major version tag.
-2. To upgrade, back up the database, pull the image, and restart the container. myFi applies database migrations when it starts.
+2. To upgrade, back up the database (see below), then pull the new image and recreate the container. myFi applies database migrations when it starts.
+
+   ```sh
+   docker compose pull myfi
+   docker compose up -d myfi
+   ```
 
 ## Backup and restore
 
@@ -102,10 +107,15 @@ docker compose start myfi
    mkdir secrets
    tr -dc 'a-z0-9' < /dev/urandom | head -c 32 > secrets/db_password
    printf 'postgres://myfi:%s@db:5432/myfi\n' "$(cat secrets/db_password)" > secrets/database_url
-   printf '%s\n' 'the-client-secret-from-the-provider' > secrets/oidc_client_secret
+   printf '%s\n' '<client secret>' > secrets/oidc_client_secret
    chmod 600 secrets/*
-   sudo chown 999 secrets/db_password
    sudo chown 65532 secrets/database_url secrets/oidc_client_secret
+   ```
+
+   With rootless Docker, give the two files to the container's mapped uid instead:
+
+   ```sh
+   sudo chown $(( $(grep "^$USER:" /etc/subuid | cut -d: -f2) + 65531 )) secrets/database_url secrets/oidc_client_secret
    ```
 
 2. Save the Caddy example above as `Caddyfile`.
@@ -122,12 +132,19 @@ docker compose start myfi
        secrets: [db_password]
        volumes:
          - db:/var/lib/postgresql/data
+       healthcheck:
+         test: ["CMD", "pg_isready", "-U", "myfi", "-d", "myfi"]
+         interval: 5s
+         timeout: 5s
+         retries: 12
        networks: [myfi]
        restart: unless-stopped
 
      myfi:
        image: ghcr.io/reignbock/myfi:1
-       depends_on: [db]
+       depends_on:
+         db:
+           condition: service_healthy
        environment:
          MYFI_PUBLIC_URL: https://myfi.example.com
          MYFI_DATABASE_URL_FILE: /run/secrets/database_url

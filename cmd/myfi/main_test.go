@@ -10,7 +10,10 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -167,5 +170,41 @@ func TestSecondSignalEndsDrain(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the second signal did not end the drain")
+	}
+}
+
+func TestSignalRelay(t *testing.T) {
+	sigs := make(chan os.Signal)
+	var calls []string
+	var mu sync.Mutex
+	record := func(s string) func() {
+		return func() { mu.Lock(); calls = append(calls, s); mu.Unlock() }
+	}
+	done := make(chan struct{})
+	go func() {
+		relaySignals(sigs, record("cancel"), record("force"), record("stop"))
+		close(done)
+	}()
+	sigs <- syscall.SIGTERM
+	sigs <- syscall.SIGINT
+	<-done
+	// stop comes before force, so a third signal gets the default action
+	// (the process dies) even while the forced exit is under way.
+	if got := strings.Join(calls, ","); got != "cancel,stop,force" {
+		t.Errorf("calls = %s, want cancel,stop,force", got)
+	}
+}
+
+func TestSignalBeforeBindExitsCleanly(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var out bytes.Buffer
+	srv := &http.Server{Addr: "127.0.0.1:0", Handler: http.NotFoundHandler(), ReadHeaderTimeout: time.Second}
+	code := listenAndServe(ctx, context.Background(), srv, slog.New(slog.NewJSONHandler(&out, nil)))
+	if code != 0 {
+		t.Errorf("exit code %d, want 0", code)
+	}
+	if strings.Contains(out.String(), `"msg":"listen"`) || strings.Contains(out.String(), `"msg":"listening"`) {
+		t.Errorf("log after a signal before the bind: %s", out.String())
 	}
 }

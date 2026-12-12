@@ -41,13 +41,19 @@ func realMain() int {
 	defer cancel()
 	force, forceNow := context.WithCancel(context.Background())
 	defer forceNow()
-	go func() {
-		<-sigs
-		cancel()
-		<-sigs
-		forceNow()
-	}()
+	go relaySignals(sigs, cancel, forceNow, func() { signal.Stop(sigs) })
 	return run(ctx, force, os.Args[1:], os.Getenv, os.Stdout, os.Stderr)
+}
+
+// relaySignals turns the first signal into cancel and the second into force.
+// Before force it calls stop, which hands signals back to their default
+// action, so a third signal kills the process at once.
+func relaySignals(sigs <-chan os.Signal, cancel, force, stop func()) {
+	<-sigs
+	cancel()
+	<-sigs
+	stop()
+	force()
 }
 
 // run is the testable body of main. It returns the process exit code. ctx ends
@@ -133,8 +139,15 @@ func serve(ctx, force context.Context, getenv func(string) string, stdout io.Wri
 // when force ends during the drain (a second signal), it closes every
 // connection and returns at once.
 func listenAndServe(ctx, force context.Context, srv *http.Server, logger *slog.Logger) int {
+	// A signal before the bind is a clean stop, not a failure.
+	if ctx.Err() != nil {
+		return 0
+	}
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", srv.Addr)
 	if err != nil {
+		if ctx.Err() != nil {
+			return 0
+		}
 		logger.Error("listen", "error", err)
 		return 1
 	}

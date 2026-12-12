@@ -509,7 +509,7 @@ func TestTimezoneLocalIsRejected(t *testing.T) {
 	env := validEnv()
 	env["MYFI_TIMEZONE"] = "Local"
 	_, err := load(env, nil)
-	if err == nil || !strings.Contains(err.Error(), "MYFI_TIMEZONE") {
+	if err == nil || !strings.Contains(err.Error(), "MYFI_TIMEZONE must be an IANA time zone name, not Local") {
 		t.Errorf("err = %v", err)
 	}
 }
