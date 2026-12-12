@@ -1,8 +1,17 @@
 import createClient from 'openapi-fetch';
 import type { paths } from './schema';
+import { noteAnswer } from '../offline.ts';
 
 /** The typed client for the myFi API. Every page uses it. */
 export const api = createClient<paths>({ baseUrl: '/api/v1', credentials: 'same-origin' });
+
+// Every answer passes here once, so the offline banner knows when the pages
+// show answers saved on the device.
+api.use({
+	onResponse({ response }) {
+		noteAnswer(response);
+	}
+});
 
 /** What the API says went wrong, from its RFC 9457 problem body. */
 export interface Problem {

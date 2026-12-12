@@ -173,7 +173,9 @@
 
 	<div class="actions">
 		{@render actions?.()}
-		<Button type="submit" disabled={saving || disabled}>{saving ? 'Saving' : 'Save'}</Button>
+		<Button type="submit" needsConnection disabled={saving || disabled}>
+			{saving ? 'Saving' : 'Save'}
+		</Button>
 	</div>
 </form>
 

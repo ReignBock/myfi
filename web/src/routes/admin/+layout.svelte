@@ -86,7 +86,7 @@
 				{/each}
 			</ul>
 		</nav>
-		<Button variant="secondary" disabled={signingOut} onclick={leave}>
+		<Button variant="secondary" needsConnection disabled={signingOut} onclick={leave}>
 			{signingOut ? 'Signing out' : 'Sign out'}
 		</Button>
 	</header>

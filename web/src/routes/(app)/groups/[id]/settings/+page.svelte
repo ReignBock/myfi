@@ -151,7 +151,9 @@
 						{#if renamed}
 							<p class="saved" role="status">Name saved.</p>
 						{/if}
-						<Button type="submit" disabled={renaming}>{renaming ? 'Saving' : 'Save name'}</Button>
+						<Button type="submit" needsConnection disabled={renaming}>
+							{renaming ? 'Saving' : 'Save name'}
+						</Button>
 					</div>
 				</form>
 			</section>

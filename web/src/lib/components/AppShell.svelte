@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import OfflineBanner from './OfflineBanner.svelte';
 	import Sidebar from './Sidebar.svelte';
 	import TabBar from './TabBar.svelte';
 
@@ -22,7 +23,10 @@
 
 <a class="skip" href="#main">Skip to content</a>
 <Sidebar {path} {groups} {groupsError} {groupId} />
-<main id="main" tabindex="-1">{@render children()}</main>
+<main id="main" tabindex="-1">
+	<OfflineBanner />
+	{@render children()}
+</main>
 <TabBar {path} />
 
 <style>

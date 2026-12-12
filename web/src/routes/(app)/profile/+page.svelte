@@ -103,7 +103,7 @@
 		<p><a href={resolve('/(app)/help')}>Help</a></p>
 
 		<div>
-			<Button variant="secondary" onclick={leave} disabled={signingOut}>
+			<Button variant="secondary" needsConnection onclick={leave} disabled={signingOut}>
 				{signingOut ? 'Signing out' : 'Sign out'}
 			</Button>
 			{#if signOutFailed}

@@ -80,6 +80,26 @@ describe('signOut', () => {
 	});
 });
 
+describe('signOut and offline data', () => {
+	it('deletes the saved API answers before loading the landing page', async () => {
+		const order: string[] = [];
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => new Response(null, { status: 204 }))
+		);
+		vi.stubGlobal('caches', {
+			delete: vi.fn(async (name: string) => {
+				order.push(`delete ${name}`);
+				return true;
+			})
+		});
+		vi.stubGlobal('location', { assign: (to: string) => order.push(`assign ${to}`) });
+		const { signOut } = await import('./session.ts');
+		await signOut();
+		expect(order).toEqual(['delete myfi-api', 'assign /']);
+	});
+});
+
 describe('signOut failures', () => {
 	it('still navigates when a cleanup throws', async () => {
 		vi.stubGlobal(

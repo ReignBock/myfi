@@ -17,6 +17,7 @@ func testPages() fstest.MapFS {
 		"index.html":                         {Data: []byte("<!doctype html><title>myFi</title>")},
 		"manifest.webmanifest":               {Data: []byte(`{"name":"myFi"}`)},
 		"_app/version.json":                  {Data: []byte(`{"version":"1"}`)},
+		"service-worker.js":                  {Data: []byte("self.addEventListener('fetch', () => {})")},
 		".well-known/foo":                    {Data: []byte("hidden")},
 		"_app/immutable/entry/start.abc1.js": {Data: []byte("export {}")},
 		"_app/immutable/assets/empty/.keep":  {Data: []byte("")},
@@ -88,8 +89,9 @@ func TestAssetsImmutable(t *testing.T) {
 		t.Errorf("manifest Content-Type = %q", got)
 	}
 	// Files outside _app/immutable keep their names across releases, so
-	// browsers must check them again.
-	for _, path := range []string{"/_app/version.json", "/manifest.webmanifest"} {
+	// browsers must check them again. The service worker must too, or a
+	// new release would not replace the old one.
+	for _, path := range []string{"/_app/version.json", "/manifest.webmanifest", "/service-worker.js"} {
 		rec := do(h, newReq("GET", path, nil))
 		if rec.Code != 200 {
 			t.Fatalf("%s: status %d", path, rec.Code)

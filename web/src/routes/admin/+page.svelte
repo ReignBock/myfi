@@ -100,15 +100,15 @@
 
 {#snippet actions(p: Person)}
 	<div class="actions">
-		<Button variant="secondary" onclick={(e) => open(relinkDialog, p, e)}>
+		<Button variant="secondary" needsConnection onclick={(e) => open(relinkDialog, p, e)}>
 			Relink {p.name}
 		</Button>
 		{#if p.accessRemoved}
-			<Button variant="secondary" onclick={(e) => open(restoreDialog, p, e)}>
+			<Button variant="secondary" needsConnection onclick={(e) => open(restoreDialog, p, e)}>
 				Restore access for {p.name}
 			</Button>
 		{:else}
-			<Button variant="secondary" onclick={(e) => open(removeDialog, p, e)}>
+			<Button variant="secondary" needsConnection onclick={(e) => open(removeDialog, p, e)}>
 				Remove access for {p.name}
 			</Button>
 		{/if}

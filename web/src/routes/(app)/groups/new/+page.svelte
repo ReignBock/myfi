@@ -61,7 +61,9 @@
 			{/snippet}
 		</Field>
 		<div class="actions">
-			<Button type="submit" disabled={saving}>{saving ? 'Creating' : 'Create'}</Button>
+			<Button type="submit" needsConnection disabled={saving}>
+				{saving ? 'Creating' : 'Create'}
+			</Button>
 		</div>
 	</form>
 </Card>

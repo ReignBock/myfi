@@ -93,7 +93,10 @@
 			<p class="blocker">{blockers[view.settleBlocker]}</p>
 		{:else}
 			<div class="action">
-				<Button onclick={(e) => confirmDialog?.show(e.currentTarget as HTMLElement)}>
+				<Button
+					needsConnection
+					onclick={(e) => confirmDialog?.show(e.currentTarget as HTMLElement)}
+				>
 					Mark {name} settled
 				</Button>
 			</div>

@@ -35,6 +35,8 @@ lint: web-deps
     cd web && npm exec --no -- svelte-kit sync
     cd web && npm exec --no -- eslint .
     cd web && npm exec --no -- svelte-check --tsconfig ./tsconfig.json --fail-on-warnings
+    # The service worker has its own tsconfig (worker types, not DOM), so svelte-check skips it.
+    cd web && npm exec --no -- tsc -p src/service-worker
 
 # Go tests against the local PostgreSQL (run `just db` first), then the pages' unit tests.
 test: test-web
@@ -93,3 +95,23 @@ dev: db web-deps
         MYFI_LOG_LEVEL=debug \
         "$bin/myfi" &
     cd web && npm exec --no -- vite dev
+
+# Regenerate the app icons in web/static from the sources in web/icons. usvg
+# turns the letters into paths with the Inter font from the flake, so the SVG
+# and the PNGs look the same on every system. Commit the results.
+icons:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' EXIT
+    for name in icon icon-maskable; do
+        usvg --skip-system-fonts --use-font-file "$MYFI_ICON_FONT" "web/icons/$name.src.svg" "$tmp/$name.svg"
+        # usvg drops the viewBox; without it the SVG does not scale.
+        sed -i '1s|<svg |<svg viewBox="0 0 48 48" |' "$tmp/$name.svg"
+    done
+    cp "$tmp/icon.svg" web/static/icon.svg
+    resvg -w 192 -h 192 "$tmp/icon.svg" web/static/icon-192.png
+    resvg -w 512 -h 512 "$tmp/icon.svg" web/static/icon-512.png
+    resvg -w 512 -h 512 "$tmp/icon-maskable.svg" web/static/icon-maskable-512.png
+    # iOS rounds the corners itself, so the touch icon is the full-bleed one.
+    resvg -w 180 -h 180 "$tmp/icon-maskable.svg" web/static/apple-touch-icon.png

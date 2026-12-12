@@ -226,11 +226,16 @@
 					<li>
 						{@render details(r)}
 						<div class="row-actions">
-							<Button variant="secondary" disabled={saving} onclick={(e) => open(e, r)}>
+							<Button
+								variant="secondary"
+								needsConnection
+								disabled={saving}
+								onclick={(e) => open(e, r)}
+							>
 								<span aria-hidden="true">Edit</span>
 								<span class="visually-hidden">Edit {r.payee}</span>
 							</Button>
-							<Button variant="secondary" onclick={(e) => askStop(e, r)}>
+							<Button variant="secondary" needsConnection onclick={(e) => askStop(e, r)}>
 								<span aria-hidden="true">Stop</span>
 								<span class="visually-hidden">Stop {r.payee}</span>
 							</Button>
@@ -344,7 +349,7 @@
 				</Field>
 				<div class="buttons">
 					<Button variant="secondary" disabled={saving} onclick={close}>Cancel</Button>
-					<Button type="submit" disabled={saving}>
+					<Button type="submit" needsConnection disabled={saving}>
 						{saving ? 'Saving' : 'Save recurring bill'}
 					</Button>
 				</div>
@@ -352,7 +357,7 @@
 		{:else if activeTypes.length === 0}
 			<p class="muted">Add a bill type before adding a recurring bill.</p>
 		{:else}
-			<div><Button onclick={(e) => open(e, null)}>Add recurring bill</Button></div>
+			<div><Button needsConnection onclick={(e) => open(e, null)}>Add recurring bill</Button></div>
 		{/if}
 
 		{#if stopped.length > 0}

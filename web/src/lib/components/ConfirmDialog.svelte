@@ -88,7 +88,7 @@
 		{/if}
 		<div class="buttons">
 			<Button variant="secondary" disabled={busy} onclick={() => dialog?.close()}>Cancel</Button>
-			<Button disabled={busy} onclick={confirm}>
+			<Button needsConnection disabled={busy} onclick={confirm}>
 				{busy ? busyLabel : confirmLabel}
 			</Button>
 		</div>

@@ -64,36 +64,42 @@ test('profile shows the person and their groups', async ({ page }, info) => {
 	}
 });
 
-test('profile says the groups could not be loaded when the server fails', async ({ page }) => {
-	await signIn(page, 'Jordan', '/profile');
-	await page.route('**/api/v1/groups', (route) =>
-		route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"title":"x"}' })
-	);
-	await page.reload();
-	const main = page.getByRole('main');
-	await expect(main.getByText('Groups could not be loaded.')).toBeVisible();
-	await expect(main.getByText('You are not in a group yet.')).toHaveCount(0);
-});
+// page.route does not see requests the service worker answers, so tests that
+// fake the network keep the worker out.
+test.describe('with a faked network', () => {
+	test.use({ serviceWorkers: 'block' });
 
-test('landing says myFi is unreachable when /me answers 500', async ({ page }) => {
-	await page.route('**/api/v1/me', (route) =>
-		route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"title":"x"}' })
-	);
-	await page.goto('/');
-	await expect(page.getByText('myFi is not reachable right now.')).toBeVisible();
-	await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toHaveCount(0);
+	test('profile says the groups could not be loaded when the server fails', async ({ page }) => {
+		await signIn(page, 'Jordan', '/profile');
+		await page.route('**/api/v1/groups', (route) =>
+			route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"title":"x"}' })
+		);
+		await page.reload();
+		const main = page.getByRole('main');
+		await expect(main.getByText('Groups could not be loaded.')).toBeVisible();
+		await expect(main.getByText('You are not in a group yet.')).toHaveCount(0);
+	});
 
-	// Try again asks once more: the server now answers 401, which means signed out.
-	await page.unroute('**/api/v1/me');
-	await page.getByRole('button', { name: 'Try again' }).click();
-	await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
-});
+	test('landing says myFi is unreachable when /me answers 500', async ({ page }) => {
+		await page.route('**/api/v1/me', (route) =>
+			route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"title":"x"}' })
+		);
+		await page.goto('/');
+		await expect(page.getByText('myFi is not reachable right now.')).toBeVisible();
+		await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toHaveCount(0);
 
-test('landing says myFi is unreachable when the request fails', async ({ page }) => {
-	await page.route('**/api/v1/me', (route) => route.abort());
-	await page.goto('/');
-	await expect(page.getByText('myFi is not reachable right now.')).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+		// Try again asks once more: the server now answers 401, which means signed out.
+		await page.unroute('**/api/v1/me');
+		await page.getByRole('button', { name: 'Try again' }).click();
+		await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
+	});
+
+	test('landing says myFi is unreachable when the request fails', async ({ page }) => {
+		await page.route('**/api/v1/me', (route) => route.abort());
+		await page.goto('/');
+		await expect(page.getByText('myFi is not reachable right now.')).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+	});
 });
 
 test('theme override persists after reload', async ({ page }, info) => {

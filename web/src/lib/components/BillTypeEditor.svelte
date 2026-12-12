@@ -197,11 +197,16 @@
 							<span class="meta">{split(t)}</span>
 						</div>
 						<div class="row-actions">
-							<Button variant="secondary" disabled={saving} onclick={(e) => open(e, t)}>
+							<Button
+								variant="secondary"
+								needsConnection
+								disabled={saving}
+								onclick={(e) => open(e, t)}
+							>
 								<span aria-hidden="true">Edit</span>
 								<span class="visually-hidden">Edit {t.name}</span>
 							</Button>
-							<Button variant="secondary" onclick={(e) => askArchive(e, t)}>
+							<Button variant="secondary" needsConnection onclick={(e) => askArchive(e, t)}>
 								<span aria-hidden="true">Archive</span>
 								<span class="visually-hidden">Archive {t.name}</span>
 							</Button>
@@ -242,11 +247,13 @@
 				<PortionsEditor {members} bind:portions={form.portions} {errors} legend="Percentages" />
 				<div class="buttons">
 					<Button variant="secondary" disabled={saving} onclick={close}>Cancel</Button>
-					<Button type="submit" disabled={saving}>{saving ? 'Saving' : 'Save bill type'}</Button>
+					<Button type="submit" needsConnection disabled={saving}>
+						{saving ? 'Saving' : 'Save bill type'}
+					</Button>
 				</div>
 			</form>
 		{:else}
-			<div><Button onclick={(e) => open(e, null)}>Add bill type</Button></div>
+			<div><Button needsConnection onclick={(e) => open(e, null)}>Add bill type</Button></div>
 		{/if}
 
 		{#if archived.length > 0}

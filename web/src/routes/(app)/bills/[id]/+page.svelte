@@ -388,7 +388,9 @@
 			>
 				No
 			</Button>
-			<Button disabled={offerBusy} onclick={acceptOffer}>{offerBusy ? 'Saving' : 'Yes'}</Button>
+			<Button needsConnection disabled={offerBusy} onclick={acceptOffer}>
+				{offerBusy ? 'Saving' : 'Yes'}
+			</Button>
 		</div>
 	</Card>
 {:else}
@@ -409,6 +411,7 @@
 				{#snippet actions()}
 					<Button
 						variant="secondary"
+						needsConnection
 						disabled={saving}
 						onclick={(e) => deleteDialog?.show(e.currentTarget as HTMLElement)}
 					>

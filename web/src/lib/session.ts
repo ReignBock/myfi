@@ -1,5 +1,6 @@
 import { api, call } from './api/client.ts';
 import type { components } from './api/schema';
+import { clearOfflineData } from './offline.ts';
 
 export type Me = components['schemas']['Me'];
 
@@ -27,6 +28,9 @@ const cleanups: Cleanup[] = [];
 export function onSignOut(fn: Cleanup): void {
 	cleanups.push(fn);
 }
+
+// The API answers saved for reading offline belong to this session.
+onSignOut(clearOfflineData);
 
 /**
  * Ends the session on the server, runs the registered cleanups, forgets the

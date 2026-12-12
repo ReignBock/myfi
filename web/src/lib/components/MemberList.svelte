@@ -125,7 +125,7 @@
 			<li>
 				<Avatar name={m.name} picture={m.pictureUrl} />
 				<span class="name">{m.name}{m.id === meId ? ' (you)' : ''}</span>
-				<Button variant="secondary" onclick={(e) => askRemove(e, m)}>
+				<Button variant="secondary" needsConnection onclick={(e) => askRemove(e, m)}>
 					<span aria-hidden="true">Remove</span>
 					<span class="visually-hidden">Remove {m.name}</span>
 				</Button>
@@ -162,7 +162,9 @@
 					</select>
 				{/snippet}
 			</Field>
-			<Button type="submit" disabled={adding}>{adding ? 'Adding' : 'Add member'}</Button>
+			<Button type="submit" needsConnection disabled={adding}>
+				{adding ? 'Adding' : 'Add member'}
+			</Button>
 		</form>
 	{/if}
 </section>

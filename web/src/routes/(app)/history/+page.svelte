@@ -251,7 +251,11 @@
 								{/each}
 								{#if i === 0}
 									<div class="action">
-										<Button variant="secondary" onclick={(e) => askReopen(e, v.month)}>
+										<Button
+											variant="secondary"
+											needsConnection
+											onclick={(e) => askReopen(e, v.month)}
+										>
 											<span aria-hidden="true">Reopen</span>
 											<span class="visually-hidden">Reopen {monthLabel(v.month)}</span>
 										</Button>

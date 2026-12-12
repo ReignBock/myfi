@@ -164,22 +164,6 @@ test('stale settle shows the changed message', async ({ page, browser }, info) =
 	await expect(page.getByText(`To settle ${monthName(month)}`)).toBeVisible();
 });
 
-test('skeleton shows while loading', async ({ page, browser }, info) => {
-	const s = await seedSpecExample(page, browser, info, 'Skeleton');
-	let release: () => void = () => {};
-	const held = new Promise<void>((r) => (release = r));
-	await page.route(/\/api\/v1\/groups\/\d+\/months\/\d{4}-\d{2}$/, async (route) => {
-		await held;
-		await route.continue();
-	});
-	await page.goto(`/splits?group=${s.groupId}`);
-	await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible();
-	await expect(page.getByText('Jordan pays Casey $2,394')).toHaveCount(0);
-	release();
-	await expect(page.getByText('Jordan pays Casey $2,394')).toBeVisible();
-	await expect(page.getByRole('status', { name: 'Loading' })).toHaveCount(0);
-});
-
 test('an unknown group falls back to the first group with a notice', async ({ page }) => {
 	await signIn(page, 'Jordan', '/profile');
 	await ok(
@@ -195,18 +179,40 @@ test('an unknown group falls back to the first group with a notice', async ({ pa
 	await expect(page.getByRole('heading', { name: 'Splits' })).toBeVisible();
 });
 
-test('groups that fail to load offer Try again', async ({ page }) => {
-	await signIn(page, 'Jordan', '/profile');
-	await page.route('**/api/v1/groups', (route) =>
-		route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"title":"x"}' })
-	);
-	await page.goto('/splits');
-	const main = page.getByRole('main');
-	await expect(main.getByText('Groups could not be loaded.')).toBeVisible();
-	await expect(main.getByText('Create a group to start splitting bills')).toHaveCount(0);
+// page.route does not see requests the service worker answers, so tests that
+// fake the network keep the worker out.
+test.describe('with a faked network', () => {
+	test.use({ serviceWorkers: 'block' });
 
-	await page.unroute('**/api/v1/groups');
-	await main.getByRole('button', { name: 'Try again' }).click();
-	await expect(main.getByText('Groups could not be loaded.')).toHaveCount(0);
-	await expect(page).toHaveURL(/\/splits\?group=\d+&month=\d{4}-\d{2}$/);
+	test('skeleton shows while loading', async ({ page, browser }, info) => {
+		const s = await seedSpecExample(page, browser, info, 'Skeleton');
+		let release: () => void = () => {};
+		const held = new Promise<void>((r) => (release = r));
+		await page.route(/\/api\/v1\/groups\/\d+\/months\/\d{4}-\d{2}$/, async (route) => {
+			await held;
+			await route.continue();
+		});
+		await page.goto(`/splits?group=${s.groupId}`);
+		await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible();
+		await expect(page.getByText('Jordan pays Casey $2,394')).toHaveCount(0);
+		release();
+		await expect(page.getByText('Jordan pays Casey $2,394')).toBeVisible();
+		await expect(page.getByRole('status', { name: 'Loading' })).toHaveCount(0);
+	});
+
+	test('groups that fail to load offer Try again', async ({ page }) => {
+		await signIn(page, 'Jordan', '/profile');
+		await page.route('**/api/v1/groups', (route) =>
+			route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"title":"x"}' })
+		);
+		await page.goto('/splits');
+		const main = page.getByRole('main');
+		await expect(main.getByText('Groups could not be loaded.')).toBeVisible();
+		await expect(main.getByText('Create a group to start splitting bills')).toHaveCount(0);
+
+		await page.unroute('**/api/v1/groups');
+		await main.getByRole('button', { name: 'Try again' }).click();
+		await expect(main.getByText('Groups could not be loaded.')).toHaveCount(0);
+		await expect(page).toHaveURL(/\/splits\?group=\d+&month=\d{4}-\d{2}$/);
+	});
 });
