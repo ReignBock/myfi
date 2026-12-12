@@ -1,8 +1,10 @@
 name: PR title
 
-# pull_request_target runs the base branch's workflow and never checks out the pull request's code.
+# The plain pull_request event: the check reads only the title from the event,
+# needs no write access, and reports on the pull request's own commit.
+# GitHub blocks pull_request_target on public repositories by default.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, synchronize, reopened]
 
 permissions:

@@ -29,22 +29,28 @@ jobs:
         with:
           token: ${{ env.TOKEN }}
       - uses: cachix/install-nix-action@v32
-      - id: update
-        uses: DeterminateSystems/update-flake-lock@v29
-        with:
-          token: ${{ env.TOKEN }}
-          path-to-flake-dir: nix
-          branch: ${{ env.BRANCH }}
-          pr-title: "build: update the flake lock"
-          commit-msg: "build: update the flake lock"
+      # Nix cannot read this repository's SHA-256 git objects, so the flake
+      # is always loaded as path:./nix, never as a git flake.
+      - name: Update the lock
+        id: update
+        run: |
+          nix flake update --flake path:./nix 2>&1 | tee "$RUNNER_TEMP/update.log"
+          if git diff --quiet -- nix/flake.lock; then
+            echo "The flake lock is current."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add nix/flake.lock
+          git commit -m "build: update the flake lock"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
       # The flake's Playwright browsers and @playwright/test must match
       # (scripts/check-playwright.sh). When the lock moved Playwright, add the
       # matching bump to the same branch, so the pull request passes CI.
       - name: Match @playwright/test to the flake
-        if: steps.update.outputs.pull-request-number != ''
+        if: steps.update.outputs.changed == 'true'
         run: |
-          git fetch origin "$BRANCH"
-          git checkout -B "$BRANCH" "origin/$BRANCH"
           want="$(nix develop path:./nix --command printenv PLAYWRIGHT_NIX_VERSION)"
           have="$(nix develop path:./nix --command node -p "require('./web/package.json').devDependencies['@playwright/test']")"
           if [ "$want" = "$have" ]; then
@@ -52,8 +58,27 @@ jobs:
             exit 0
           fi
           nix develop path:./nix --command bash -c "cd web && npm install --save-exact --save-dev --ignore-scripts @playwright/test@$want"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add web/package.json web/package-lock.json
           git commit -m "build(deps): match @playwright/test to the flake"
-          git push origin "$BRANCH"
+      # A force push replaces the branch of an open pull request, so a week
+      # with no merge keeps one pull request with the newest lock.
+      - name: Open the pull request
+        if: steps.update.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ env.TOKEN }}
+        run: |
+          git push --force origin "$BRANCH"
+          open="$(gh pr list --head "$BRANCH" --state open --json number --jq 'length')"
+          if [ "$open" != "0" ]; then
+            echo "The pull request is open; its branch now has the new lock."
+            exit 0
+          fi
+          {
+            echo "Updates nix/flake.lock."
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/update.log"
+            echo '```'
+          } > "$RUNNER_TEMP/body.md"
+          gh pr create --base main --head "$BRANCH" \
+            --title "build: update the flake lock" --body-file "$RUNNER_TEMP/body.md"
