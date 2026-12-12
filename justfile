@@ -59,11 +59,13 @@ audit: web-deps
 check: gen-check lint test
 
 # Local development on one origin, http://localhost:5173. Runs PostgreSQL, the
-# fake sign-in provider on :9999, the Go server on :8080, and the Vite dev
-# server on :5173. Vite forwards /api and /auth to the Go server and keeps the
-# Host and Origin headers. The Go server's public URL is the Vite origin, so its
-# Origin check accepts the dev page's unsafe requests and sign-in returns to
-# Vite. Open http://localhost:5173; Ctrl-C stops everything.
+# fake sign-in provider on :9998, the Go server on :8081 (database myfi_dev),
+# and the Vite dev server on :5173. These ports differ from the e2e servers'
+# (:9999 and :8080), so `just dev` and `just e2e` can run side by side. Vite
+# forwards /api and /auth to the Go server and keeps the Host and Origin
+# headers. The Go server's public URL is the Vite origin, so its Origin check
+# accepts the dev page's unsafe requests and sign-in returns to Vite. Open
+# http://localhost:5173; Ctrl-C stops everything.
 dev: db web-deps
     #!/usr/bin/env bash
     set -euo pipefail
@@ -73,16 +75,16 @@ dev: db web-deps
     go build -o "$bin/fake-oidc" ./cmd/fake-oidc
     go build -o "$bin/myfi" ./cmd/myfi
     trap 'kill $(jobs -p) 2>/dev/null' EXIT
-    "$bin/fake-oidc" -addr localhost:9999 -issuer http://localhost:9999 &
+    "$bin/fake-oidc" -addr localhost:9998 -issuer http://localhost:9998 &
     # myFi reads the provider's discovery document at start, so wait for it.
     for _ in $(seq 100); do
-        (exec 3<>/dev/tcp/127.0.0.1/9999) 2>/dev/null && break
+        (exec 3<>/dev/tcp/127.0.0.1/9998) 2>/dev/null && break
         sleep 0.1
     done
-    MYFI_LISTEN_ADDR=localhost:8080 \
+    MYFI_LISTEN_ADDR=localhost:8081 \
         MYFI_PUBLIC_URL=http://localhost:5173 \
         MYFI_DATABASE_URL="postgres:///myfi_dev?host=$PGHOST" \
-        MYFI_OIDC_ISSUER=http://localhost:9999 \
+        MYFI_OIDC_ISSUER=http://localhost:9998 \
         MYFI_OIDC_CLIENT_ID=myfi \
         MYFI_OIDC_CLIENT_SECRET=test-secret \
         MYFI_API_AUDIENCE=myfi-api \

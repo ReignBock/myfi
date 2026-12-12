@@ -30,7 +30,9 @@ export default defineConfig({
 	webServer: {
 		command: '../scripts/e2e-server.sh',
 		url: `${baseURL}/readyz`,
-		reuseExistingServer: !process.env.CI,
+		// Always start a fresh server: a running `just dev` uses other ports
+		// and its own database, and a leftover e2e server may hold old data.
+		reuseExistingServer: false,
 		timeout: 180_000,
 		stdout: 'ignore',
 		stderr: 'pipe'

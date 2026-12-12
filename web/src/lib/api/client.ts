@@ -42,9 +42,30 @@ export function loginURL(): string {
 	return `/auth/login?return=${encodeURIComponent(location.pathname + location.search)}`;
 }
 
+const redirectKey = 'myfi.loginRedirectAt';
+const redirectPause = 30_000;
+
+/**
+ * Reports whether sign-in may start now, and records the time when it may.
+ * A 401 right after signing in again would otherwise loop between the page
+ * and the provider. Without session storage, sign-in always may start.
+ */
+function mayRedirectToLogin(): boolean {
+	const now = Date.now();
+	try {
+		const last = Number(sessionStorage.getItem(redirectKey));
+		if (last && now - last < redirectPause) return false;
+		sessionStorage.setItem(redirectKey, String(now));
+	} catch {
+		// Storage is blocked or missing: redirect without the guard.
+	}
+	return true;
+}
+
 /**
  * Waits for an API call and returns its data. A non-2xx answer throws an
- * ApiError. A 401 also sends the browser to sign in, and comes back here after.
+ * ApiError. A 401 also sends the browser to sign in, and comes back here after,
+ * unless it already did so in the last 30 seconds.
  */
 export async function call<T>(
 	p: Promise<{ data?: T; error?: unknown; response: Response }>
@@ -53,7 +74,7 @@ export async function call<T>(
 	if (response.ok) {
 		return data as T;
 	}
-	if (response.status === 401) {
+	if (response.status === 401 && mayRedirectToLogin()) {
 		location.assign(loginURL());
 	}
 	throw new ApiError(response.status, toProblem(error, response));

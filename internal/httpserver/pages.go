@@ -1,6 +1,9 @@
 package httpserver
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -8,6 +11,7 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -17,11 +21,26 @@ const (
 	cacheRevalidate = "no-cache"
 )
 
-// pagesHandler serves the built pages from fsys. A path without a file
-// extension that names no file gets index.html, so the app's own router
-// handles it. A path with an extension that names no file answers 404. It
-// never lists a directory and never serves a hidden file.
+// contentTypes covers extensions the standard library's table lacks.
+var contentTypes = map[string]string{
+	".webmanifest": "application/manifest+json",
+}
+
+// pagesHandler serves the built pages from fsys.
+//
+// A path whose last segment has no extension and names no file gets
+// index.html, so the app's own router handles it. App routes must therefore
+// never have a dot in their last segment. A missing path with an extension
+// answers 404. A path with any segment that starts with a dot answers 404,
+// with no fallback: it never serves a hidden file, such as the placeholder
+// that keeps the build directory in git, and /.well-known/... is not an app
+// route. It never lists a directory.
+//
+// Each file gets a strong ETag, the hash of its content, so browsers can
+// revalidate with If-None-Match and get 304. The pages never change while the
+// server runs, so each ETag is computed once and kept.
 func pagesHandler(fsys fs.FS) http.Handler {
+	var etags sync.Map // file name -> quoted ETag
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
@@ -33,18 +52,21 @@ func pagesHandler(fsys fs.FS) http.Handler {
 		if name == "" {
 			name = "index.html"
 		}
-		if !hidden(name) && serveFile(w, r, fsys, name) {
+		if hidden(name) {
+			http.NotFound(w, r)
 			return
 		}
-		if path.Ext(clean) == "" && serveFile(w, r, fsys, "index.html") {
+		if serveFile(w, r, fsys, name, &etags) {
+			return
+		}
+		if path.Ext(clean) == "" && serveFile(w, r, fsys, "index.html", &etags) {
 			return
 		}
 		http.NotFound(w, r)
 	})
 }
 
-// hidden reports whether any part of name starts with a dot, such as the
-// placeholder that keeps the build directory in git.
+// hidden reports whether any part of name starts with a dot.
 func hidden(name string) bool {
 	for part := range strings.SplitSeq(name, "/") {
 		if strings.HasPrefix(part, ".") {
@@ -55,7 +77,7 @@ func hidden(name string) bool {
 }
 
 // serveFile writes the regular file name and reports whether it existed.
-func serveFile(w http.ResponseWriter, r *http.Request, fsys fs.FS, name string) bool {
+func serveFile(w http.ResponseWriter, r *http.Request, fsys fs.FS, name string, etags *sync.Map) bool {
 	f, err := fsys.Open(name)
 	if err != nil {
 		return false
@@ -65,22 +87,29 @@ func serveFile(w http.ResponseWriter, r *http.Request, fsys fs.FS, name string) 
 	if err != nil || !info.Mode().IsRegular() {
 		return false
 	}
-	content, ok := f.(io.ReadSeeker)
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return false
+	}
+	etag, ok := etags.Load(name)
 	if !ok {
-		data, err := io.ReadAll(f)
-		if err != nil {
-			return false
-		}
-		content = strings.NewReader(string(data))
+		sum := sha256.Sum256(data)
+		etag, _ = etags.LoadOrStore(name, `"`+hex.EncodeToString(sum[:16])+`"`)
 	}
+	h := w.Header()
+	h.Set("ETag", etag.(string))
 	if strings.HasPrefix(name, immutablePrefix) {
-		w.Header().Set("Cache-Control", cacheImmutable)
+		h.Set("Cache-Control", cacheImmutable)
 	} else {
-		w.Header().Set("Cache-Control", cacheRevalidate)
+		h.Set("Cache-Control", cacheRevalidate)
 	}
-	// ServeContent sets the type from the extension, and handles HEAD and
-	// Range. Embedded files have no modification time, so no Last-Modified.
-	http.ServeContent(w, r, path.Base(name), time.Time{}, content)
+	if ct, ok := contentTypes[path.Ext(name)]; ok {
+		h.Set("Content-Type", ct)
+	}
+	// ServeContent sets any other type from the extension, answers
+	// If-None-Match with 304, and handles HEAD and Range. Embedded files have
+	// no modification time, so there is no Last-Modified.
+	http.ServeContent(w, r, path.Base(name), time.Time{}, bytes.NewReader(data))
 	return true
 }
 

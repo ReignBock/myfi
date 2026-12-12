@@ -65,3 +65,57 @@ describe('call', () => {
 		);
 	});
 });
+
+describe('call 401 loop guard', () => {
+	const assign = vi.fn();
+	let store: Map<string, string>;
+
+	beforeEach(() => {
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date('2026-12-11T12:00:00Z'));
+		store = new Map();
+		vi.stubGlobal('location', { pathname: '/splits', search: '', assign });
+		vi.stubGlobal('sessionStorage', {
+			getItem: (k: string) => store.get(k) ?? null,
+			setItem: (k: string, v: string) => void store.set(k, v),
+			removeItem: (k: string) => void store.delete(k)
+		});
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+		assign.mockReset();
+	});
+
+	const unauthorized = () => call(answer(401, { error: { title: 'Unauthorized' } }));
+
+	it('does not send the browser to sign in again within 30 seconds', async () => {
+		await expect(unauthorized()).rejects.toBeInstanceOf(ApiError);
+		expect(assign).toHaveBeenCalledTimes(1);
+		vi.advanceTimersByTime(29_000);
+		const err = await unauthorized().catch((e: unknown) => e);
+		expect(err).toMatchObject({ status: 401 });
+		expect(assign).toHaveBeenCalledTimes(1);
+	});
+
+	it('sends the browser to sign in again after 30 seconds', async () => {
+		await expect(unauthorized()).rejects.toBeInstanceOf(ApiError);
+		vi.advanceTimersByTime(30_001);
+		await expect(unauthorized()).rejects.toBeInstanceOf(ApiError);
+		expect(assign).toHaveBeenCalledTimes(2);
+	});
+
+	it('still sends the browser to sign in when session storage fails', async () => {
+		vi.stubGlobal('sessionStorage', {
+			getItem: () => {
+				throw new Error('denied');
+			},
+			setItem: () => {
+				throw new Error('denied');
+			}
+		});
+		await expect(unauthorized()).rejects.toBeInstanceOf(ApiError);
+		expect(assign).toHaveBeenCalledTimes(1);
+	});
+});

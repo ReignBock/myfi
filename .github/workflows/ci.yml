@@ -18,6 +18,12 @@ jobs:
         with:
           primary-key: nix-${{ runner.os }}-${{ hashFiles('nix/flake.nix', 'nix/flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-
+      # npm's download cache; `npm ci` still installs from the lockfile.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
       - run: nix develop path:./nix --command just db
       - run: nix develop path:./nix --command just check
 
@@ -30,8 +36,13 @@ jobs:
         with:
           primary-key: nix-${{ runner.os }}-${{ hashFiles('nix/flake.nix', 'nix/flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-
+      - uses: actions/cache@v6
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
       - run: nix develop path:./nix --command just db
-      - run: nix develop path:./nix --command just web-deps
+      # `just e2e` installs the page packages first (web-deps).
       - run: nix develop path:./nix --command just e2e
       - if: failure()
         uses: actions/upload-artifact@v7
