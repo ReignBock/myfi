@@ -24,6 +24,7 @@
           trivy
           just
           actionlint
+          shellcheck
           resvg
         ];
 

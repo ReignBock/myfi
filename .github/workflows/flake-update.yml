@@ -21,13 +21,16 @@ jobs:
       # A pull request opened with the default token does not start CI.
       # FLAKE_UPDATE_TOKEN (a personal access token) does; without it the
       # default token opens the pull request and CI needs a manual re-run.
+      # The fallback needs the repository setting "Allow GitHub Actions to
+      # create and approve pull requests".
       TOKEN: ${{ secrets.FLAKE_UPDATE_TOKEN || secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v7
         with:
           token: ${{ env.TOKEN }}
       - uses: cachix/install-nix-action@v32
-      - uses: DeterminateSystems/update-flake-lock@v29
+      - id: update
+        uses: DeterminateSystems/update-flake-lock@v29
         with:
           token: ${{ env.TOKEN }}
           path-to-flake-dir: nix
@@ -38,11 +41,8 @@ jobs:
       # (scripts/check-playwright.sh). When the lock moved Playwright, add the
       # matching bump to the same branch, so the pull request passes CI.
       - name: Match @playwright/test to the flake
+        if: steps.update.outputs.pull-request-number != ''
         run: |
-          if ! git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
-            echo "The flake lock is current. Nothing to do."
-            exit 0
-          fi
           git fetch origin "$BRANCH"
           git checkout -B "$BRANCH" "origin/$BRANCH"
           want="$(nix develop path:./nix --command printenv PLAYWRIGHT_NIX_VERSION)"
