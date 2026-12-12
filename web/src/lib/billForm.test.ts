@@ -219,3 +219,79 @@ describe('problemErrors', () => {
 		expect(problemErrors({ title: 'x', field: 'month', detail: 'No.' })).toEqual({ top: 'No.' });
 	});
 });
+
+describe('a bill whose split names a former member', () => {
+	// Riley (3) left the group after this bill was entered with 50/25/25.
+	const own = [
+		{ personId: 1, bp: 5000 },
+		{ personId: 2, bp: 2500 },
+		{ personId: 3, bp: 2500 }
+	];
+	function edit(over: Partial<FormState> = {}): FormState {
+		return filled({
+			billTypeId: 4,
+			originalTypeId: 4,
+			ownPortions: own,
+			overrideSplit: true,
+			portions: [
+				{ personId: 1, percent: '50' },
+				{ personId: 2, percent: '25' },
+				{ personId: 3, percent: '25', former: 'Riley' }
+			],
+			...over
+		});
+	}
+
+	it('validates the kept split at 100%', () => {
+		expect(validate(edit())).toEqual({});
+	});
+	it('sends no portions, so the server keeps the split', () => {
+		expect(toInput(edit(), types).portions).toBeUndefined();
+	});
+	it('rejects a changed split that still gives the former member a share', () => {
+		const s = edit({
+			portions: [
+				{ personId: 1, percent: '40' },
+				{ personId: 2, percent: '35' },
+				{ personId: 3, percent: '25', former: 'Riley' }
+			]
+		});
+		expect(validate(s).portions).toMatch(/has left the group/);
+	});
+	it('sends the type split for current members when the change is turned off', () => {
+		const s = edit({
+			overrideSplit: false,
+			portions: [
+				{ personId: 1, percent: '50' },
+				{ personId: 2, percent: '50' }
+			]
+		});
+		expect(validate(s)).toEqual({});
+		expect(toInput(s, types).portions).toEqual([
+			{ personId: 1, bp: 5000 },
+			{ personId: 2, bp: 5000 }
+		]);
+	});
+	it('sends portions when the type changes, even with the same percentages', () => {
+		expect(toInput(edit({ billTypeId: 1 }), types).portions).toBeDefined();
+	});
+});
+
+describe('an edit that keeps a changed split', () => {
+	it('sends no portions when the percentages are unchanged', () => {
+		const s = filled({
+			billTypeId: 4,
+			originalTypeId: 4,
+			ownPortions: [
+				{ personId: 1, bp: 2500 },
+				{ personId: 2, bp: 7500 }
+			],
+			overrideSplit: true,
+			portions: [
+				{ personId: 1, percent: '25' },
+				{ personId: 2, percent: '75' }
+			]
+		});
+		expect(toInput(s, types).portions).toBeUndefined();
+	});
+});

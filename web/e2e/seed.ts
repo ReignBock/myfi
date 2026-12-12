@@ -1,7 +1,7 @@
 import type { APIRequestContext, Browser, BrowserContext, Page, TestInfo } from '@playwright/test';
 import { appURL } from './constants';
 import { expect } from './fixtures';
-import { signIn } from './helpers';
+import { signIn, type TestUser } from './helpers';
 
 // Every test makes its own group through the API, signed in as Jordan, with
 // Casey as the second member. The four projects share one database and run in
@@ -132,4 +132,17 @@ export async function addRecurring(
 /** Closes the contexts seedGroup opened. Run it in test.afterEach. */
 export async function closeSeeds(): Promise<void> {
 	await Promise.all(opened.splice(0).map((c) => c.close()));
+}
+
+/** Signs user in on a new browser context, closed by closeSeeds, and returns its API client and person ID. */
+export async function signInOther(
+	browser: Browser,
+	user: TestUser
+): Promise<{ request: APIRequestContext; id: number }> {
+	const context = await browser.newContext();
+	opened.push(context);
+	const p = await context.newPage();
+	await signIn(p, user);
+	const me = await ok<{ person: { id: number } }>(await p.request.get('/api/v1/me'));
+	return { request: p.request, id: me.person.id };
 }

@@ -8,12 +8,20 @@ import {
 	ok,
 	origin,
 	seedGroup,
+	signInOther,
 	type Seed
 } from './seed';
 
 test.afterEach(closeSeeds);
 
-type Bill = { id: number; payee: string; portions: { personId: number; bp: number }[] };
+type Bill = {
+	id: number;
+	payee: string;
+	portions: { personId: number; bp: number }[];
+	expectedCents?: number;
+	actualCents?: number;
+	recurringBillId?: number;
+};
 type Recurring = { id: number; expectedCents: number };
 
 function splitsURL(s: Seed, month: string): RegExp {
@@ -122,11 +130,18 @@ test('record actual and accept new expected amount', async ({ page, browser }, i
 	await page.getByRole('button', { name: 'Yes' }).click();
 	await expect(page).toHaveURL(splitsURL(s, month));
 	await expect(page.getByText('+$32').filter({ visible: true })).toHaveCount(1);
+	await expect(page.getByText('Casey pays Jordan $106')).toBeVisible();
 
 	const list = await ok<Recurring[]>(
 		await page.request.get(`/api/v1/groups/${s.groupId}/recurring-bills`)
 	);
 	expect(list.find((r) => r.id === recurring.id)?.expectedCents).toBe(21200);
+	// The bill keeps its own expected amount and its link to the recurring bill.
+	const electric = (await billsOf(s, page.request, month)).find(
+		(b) => b.recurringBillId === recurring.id
+	);
+	expect(electric?.expectedCents).toBe(18000);
+	expect(electric?.actualCents).toBe(21200);
 });
 
 test('settled bill is read-only', async ({ page, browser }, info) => {
@@ -155,4 +170,71 @@ test('settled bill is read-only', async ({ page, browser }, info) => {
 	await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Delete' })).toHaveCount(0);
 	await expect(page.getByRole('textbox')).toHaveCount(0);
+});
+
+test('edit keeps a former member share', async ({ page, browser }, info) => {
+	// Riley has a share in last month's bill, then leaves the group while that
+	// month is settled. Reopening the month makes the bill editable again.
+	const s = await seedGroup(page, browser, info, 'Former');
+	const jordan = page.request;
+	const riley = await signInOther(browser, 'Riley');
+	await ok(
+		await jordan.post(`/api/v1/groups/${s.groupId}/members`, {
+			headers: origin,
+			data: { personId: riley.id }
+		})
+	);
+	const last = monthBefore(s.today);
+	const split = [
+		{ personId: s.jordanId, bp: 5000 },
+		{ personId: s.caseyId, bp: 2500 },
+		{ personId: riley.id, bp: 2500 }
+	];
+	await ok(
+		await jordan.post(`/api/v1/groups/${s.groupId}/bills`, {
+			headers: origin,
+			data: {
+				billTypeId: s.billTypeId,
+				payee: 'Cabin rental',
+				payerId: s.jordanId,
+				date: `${last}-15`,
+				actualCents: 40000,
+				portions: split
+			}
+		})
+	);
+	const view = await ok<{ version: string }>(
+		await jordan.get(`/api/v1/groups/${s.groupId}/months/${last}`)
+	);
+	await ok(
+		await jordan.post(`/api/v1/groups/${s.groupId}/months/${last}/settle`, {
+			headers: origin,
+			data: { version: view.version }
+		})
+	);
+	const removed = await jordan.delete(`/api/v1/groups/${s.groupId}/members/${riley.id}`, {
+		headers: origin
+	});
+	expect(removed.ok(), await removed.text()).toBe(true);
+	await ok(
+		await jordan.post(`/api/v1/groups/${s.groupId}/months/${last}/reopen`, { headers: origin })
+	);
+
+	await page.goto(`/splits?group=${s.groupId}&month=${last}`);
+	await page
+		.getByRole('link', { name: /Cabin rental/ })
+		.filter({ visible: true })
+		.click();
+	await expect(page.getByLabel('Change split for this bill')).toBeChecked();
+	const editor = page.getByRole('group', { name: 'Split for this bill' });
+	await expect(editor.getByText('Riley, no longer in the group')).toBeVisible();
+	await expect(editor.getByText('Total 100%')).toBeVisible();
+	await expect(editor.getByLabel('Casey')).toHaveValue('25');
+
+	await page.getByLabel('Comment').fill('Shared with Riley');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page).toHaveURL(splitsURL(s, last));
+	const bill = (await billsOf(s, jordan, last)).find((b) => b.payee === 'Cabin rental');
+	expect(bill?.portions).toHaveLength(3);
+	expect(bill?.portions).toEqual(expect.arrayContaining(split));
 });

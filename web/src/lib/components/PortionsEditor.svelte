@@ -31,22 +31,30 @@
 	<legend>Split for this bill</legend>
 	<div class="fields">
 		{#each portions as p, i (p.personId)}
-			<Field label={nameOf(p.personId)} error={errors[`portion-${p.personId}`]}>
-				{#snippet input({ id, describedby, invalid })}
-					<span class="pct">
-						<input
-							{id}
-							type="text"
-							inputmode="decimal"
-							autocomplete="off"
-							bind:value={portions[i]!.percent}
-							aria-describedby={describedby}
-							aria-invalid={invalid}
-						/>
-						<span aria-hidden="true">%</span>
-					</span>
-				{/snippet}
-			</Field>
+			{#if p.former}
+				<!-- Someone who left the group: the share is shown, not editable. -->
+				<p class="former">
+					<span class="who">{p.former}, no longer in the group</span>
+					<span class="value">{p.percent}%</span>
+				</p>
+			{:else}
+				<Field label={nameOf(p.personId)} error={errors[`portion-${p.personId}`]}>
+					{#snippet input({ id, describedby, invalid })}
+						<span class="pct">
+							<input
+								{id}
+								type="text"
+								inputmode="decimal"
+								autocomplete="off"
+								bind:value={portions[i]!.percent}
+								aria-describedby={describedby}
+								aria-invalid={invalid}
+							/>
+							<span aria-hidden="true">%</span>
+						</span>
+					{/snippet}
+				</Field>
+			{/if}
 		{/each}
 	</div>
 	<p id="{uid}-total" class="total" class:off={total !== 10000} aria-live="polite">
@@ -82,6 +90,21 @@
 	.pct input {
 		width: 100%;
 		min-width: 0;
+	}
+	.former {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-1);
+		margin: 0;
+	}
+	.who {
+		font-size: var(--text-xs);
+		color: var(--muted);
+	}
+	.value {
+		display: flex;
+		align-items: center;
+		min-height: 44px;
 	}
 	.total {
 		display: flex;

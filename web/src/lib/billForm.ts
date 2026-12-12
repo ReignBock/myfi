@@ -10,8 +10,11 @@ type Group = components['schemas']['Group'];
 type Portion = components['schemas']['Portion'];
 export type BillInput = components['schemas']['BillInput'];
 
-/** One member's percentage as typed. */
-export type PortionText = { personId: number; percent: string };
+/**
+ * One person's percentage as typed. former holds the name of someone who is
+ * no longer in the group: their row is read-only.
+ */
+export type PortionText = { personId: number; percent: string; former?: string };
 
 export type FormState = {
 	/** The amount as typed, such as "42.50". */
@@ -143,6 +146,10 @@ export function validate(s: FormState): Record<string, string> {
 		}
 		if (readable && portionsTotal(s.portions) !== 10000) {
 			errors.portions = 'The percentages must add up to 100%.';
+		} else if (readable && formerShare(s) && !keepsOwnSplit(s)) {
+			// The server takes a new split only for current members.
+			errors.portions =
+				'Someone in this split has left the group, so the split can only stay as it is. Turn off "Change split for this bill" to use the bill type percentages.';
 		}
 	}
 	return errors;
@@ -163,9 +170,37 @@ export function splitChanged(own: Portion[], type: BillType | undefined): boolea
 	return !!type && !samePortions(own, type.portions);
 }
 
+// The typed percentages in basis points; an unreadable one counts as 0.
+function typedPortions(portions: PortionText[]): Portion[] {
+	return portions.map((p) => {
+		const r = parsePercent(p.percent);
+		return { personId: p.personId, bp: 'bp' in r ? r.bp : 0 };
+	});
+}
+
+// Whether a former member keeps a share in the typed split.
+function formerShare(s: FormState): boolean {
+	return typedPortions(s.portions.filter((p) => p.former)).some((p) => p.bp > 0);
+}
+
+/**
+ * Whether an edit keeps the bill's own split: same type, and the typed
+ * percentages equal the saved ones. The server then keeps them as they are,
+ * former members' shares included.
+ */
+export function keepsOwnSplit(s: FormState): boolean {
+	return (
+		!!s.ownPortions &&
+		s.billTypeId === s.originalTypeId &&
+		samePortions(typedPortions(s.portions), s.ownPortions)
+	);
+}
+
 /**
  * The request body for a form that validate accepts. Portions go only with a
  * changed split, or on an edit that turns a changed split back to the type's.
+ * A split equal to the bill's own goes without portions, so the server keeps
+ * it, former members' shares included.
  */
 export function toInput(s: FormState, types: BillType[]): BillInput {
 	const body: BillInput = {
@@ -179,17 +214,15 @@ export function toInput(s: FormState, types: BillType[]): BillInput {
 		const r = parseDollars(s.amount);
 		if ('cents' in r) body.actualCents = r.cents;
 	}
+	const current = s.portions.filter((p) => !p.former);
 	if (s.overrideSplit) {
-		body.portions = s.portions.map((p) => {
-			const r = parsePercent(p.percent);
-			return { personId: p.personId, bp: 'bp' in r ? r.bp : 0 };
-		});
+		if (!keepsOwnSplit(s)) body.portions = typedPortions(current);
 	} else if (s.ownPortions && s.billTypeId === s.originalTypeId) {
 		// The server keeps a bill's own split when the type stays: send the
 		// type's split to restore it.
 		const type = types.find((t) => t.id === s.billTypeId);
 		if (type && splitChanged(s.ownPortions, type)) {
-			body.portions = s.portions.map((p) => ({
+			body.portions = current.map((p) => ({
 				personId: p.personId,
 				bp: type.portions.find((x) => x.personId === p.personId)?.bp ?? 0
 			}));

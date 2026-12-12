@@ -13,7 +13,8 @@
 		toInput,
 		typePortions,
 		validate,
-		type FormState
+		type FormState,
+		type PortionText
 	} from '#lib/billForm.ts';
 	import BillForm from '#lib/components/BillForm.svelte';
 	import Button from '#lib/components/Button.svelte';
@@ -103,7 +104,7 @@
 				if (s !== seq) return;
 			}
 			loaded = { group, types, view, bill, recurring };
-			form = formFor(bill, group, types, me.today);
+			form = formFor(bill, group, view, types, me.today);
 			status = 'ready';
 		} catch (e) {
 			if (s !== seq) return;
@@ -111,13 +112,28 @@
 		}
 	}
 
-	function formFor(bill: Bill, group: Group, types: BillType[], today: string): FormState {
+	// The bill's own split names current members first, then anyone who left the
+	// group but keeps a share: their rows are read-only, so the total stays 100%.
+	function formFor(
+		bill: Bill,
+		group: Group,
+		view: MonthView,
+		types: BillType[],
+		today: string
+	): FormState {
 		const type = types.find((t) => t.id === bill.billTypeId);
-		const changed = splitChanged(bill.portions, type);
-		const own = group.members.map((m) => ({
-			personId: m.id,
-			percent: formatBp(bill.portions.find((p) => p.personId === m.id)?.bp ?? 0).slice(0, -1)
-		}));
+		const bp = (id: number) => bill.portions.find((p) => p.personId === id)?.bp ?? 0;
+		const memberIds = new Set(group.members.map((m) => m.id));
+		const former = bill.portions.filter((p) => p.bp > 0 && !memberIds.has(p.personId));
+		const changed = splitChanged(bill.portions, type) || former.length > 0;
+		const own: PortionText[] = [
+			...group.members.map((m) => ({ personId: m.id, percent: formatBp(bp(m.id)).slice(0, -1) })),
+			...former.map((p) => ({
+				personId: p.personId,
+				percent: formatBp(p.bp).slice(0, -1),
+				former: view.people.find((x) => x.id === p.personId)?.name ?? 'Someone'
+			}))
+		];
 		return {
 			amount: bill.actualCents != null ? centsToInput(bill.actualCents) : '',
 			payee: bill.payee,
@@ -204,10 +220,9 @@
 				errors = problemErrors(e.problem);
 				void showErrors();
 			} else if (e instanceof ApiError && e.status === 409) {
-				// The month was settled meanwhile: show the bill as it is now.
+				// The month was settled meanwhile. The reload shows the settled view,
+				// and its notice says why the bill cannot change.
 				await load(billId, groupId, monthParam);
-				errors = { top: 'Someone else changed this bill. Check the new values.' };
-				void showErrors();
 			} else if (gone(e)) {
 				status = 'missing';
 			} else {
@@ -327,7 +342,13 @@
 		<p class="lead">
 			This bill could not be found. It may have been deleted or moved to another month.
 		</p>
-		<a href={resolve('/(app)/splits')}>Go to Splits</a>
+		<a
+			href={Number.isInteger(groupId) && groupId > 0
+				? resolve(`/(app)/splits?group=${groupId}`)
+				: resolve('/(app)/splits')}
+		>
+			Go to Splits
+		</a>
 	</Card>
 {:else if loaded.view.settled}
 	{@const b = loaded.bill}

@@ -48,9 +48,13 @@
 	$effect(() => {
 		const id = named?.id ?? data.groups[0]?.id ?? null;
 		untrack(() => {
+			// A refresh of the same group (the layout reloads the groups) keeps
+			// the form and everything typed in it.
+			if (id !== groupId) {
+				loaded = null;
+				form = null;
+			}
 			groupId = id;
-			loaded = null;
-			form = null;
 			if (id != null) void load(id);
 		});
 	});
@@ -65,8 +69,13 @@
 				call(api.GET('/groups/{groupId}/bill-types', { params: { path: { groupId: id } } }))
 			]);
 			if (s !== seq) return;
+			if (form && loaded?.group.id === id) {
+				// The same group again: keep the whole form as typed.
+				loaded = { group, types };
+				return;
+			}
 			const next = defaults(me, group, types);
-			// A group change keeps what was typed.
+			// A group change keeps the amount, payee, date, and comment.
 			if (form) {
 				next.amount = form.amount;
 				next.payee = form.payee;
