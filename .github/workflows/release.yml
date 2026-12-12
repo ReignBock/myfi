@@ -31,8 +31,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      issues: write
-      pull-requests: write
     outputs:
       version: ${{ steps.release.outputs.version }}
     steps:
@@ -50,16 +48,15 @@ jobs:
       # The conventionalcommits preset (.releaserc.json) is its own package. Its
       # major 10 needs conventional-changelog-writer 9, newer than the 8 that
       # semantic-release 25's release-notes-generator loads, so it stays on 9.
-      # semantic-release tags the commit it releases. A tag on HEAD that was
-      # not there before the run is the new version; none means no release.
+      # semantic-release tags the commit it releases. The version is the v*
+      # tag on HEAD after the run, new or not, so a re-run of a release whose
+      # image or docs job failed builds them again. No tag means no release.
       - id: release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          before="$(git tag --points-at HEAD --list 'v*')"
           nix develop path:./nix --command npx --yes -p semantic-release@25 -p conventional-changelog-conventionalcommits@9 semantic-release
-          after="$(git tag --points-at HEAD --list 'v*')"
-          tag="$(comm -13 <(echo "$before" | sort) <(echo "$after" | sort) | head -n 1)"
+          tag="$(git tag --points-at HEAD --list 'v*' | sort -V | tail -n 1)"
           echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
 
   image:
