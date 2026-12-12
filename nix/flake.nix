@@ -18,7 +18,7 @@
           govulncheck
           oapi-codegen
           goose
-          nodejs_24
+          nodejs_26
           postgresql_17
           playwright-driver.browsers
           trivy

@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # The pages: a static SvelteKit build in /src/web/build.
-FROM node:24 AS web
+FROM node:26 AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
