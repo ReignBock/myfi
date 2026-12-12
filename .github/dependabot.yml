@@ -22,8 +22,15 @@ updates:
       prefix-development: build(deps)
     # @playwright/test follows the Nix flake's Playwright browsers.
     # The flake update workflow bumps it together with the lock.
+    # @types/node follows the flake's Node major version.
+    # TypeScript majors wait until svelte-check, SvelteKit, and
+    # typescript-eslint support them; upgrade those by hand.
     ignore:
       - dependency-name: "@playwright/test"
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
     groups:
       npm-production-minor-patch:
         dependency-type: production

@@ -43,11 +43,9 @@ jobs:
         with:
           primary-key: nix-${{ runner.os }}-${{ hashFiles('nix/flake.nix', 'nix/flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-
-      # semantic-release 26 needs Node 26; the flake has Node 24, so this stays
-      # on 25 until the flake moves to Node 26.
-      # The conventionalcommits preset (.releaserc.json) is its own package. Its
-      # major 10 needs conventional-changelog-writer 9, newer than the 8 that
-      # semantic-release 25's release-notes-generator loads, so it stays on 9.
+      # semantic-release and the conventionalcommits preset (.releaserc.json)
+      # run on their major versions. A new semantic-release major can need a
+      # newer Node than the flake has, so move both with the flake's Node.
       # semantic-release tags the commit it releases. The version is the v*
       # tag on HEAD after the run, new or not, so a re-run of a release whose
       # image or docs job failed builds them again. No tag means no release.
@@ -55,7 +53,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          nix develop path:./nix --command npx --yes -p semantic-release@25 -p conventional-changelog-conventionalcommits@9 semantic-release
+          nix develop path:./nix --command npx --yes -p semantic-release@26 -p conventional-changelog-conventionalcommits@10 semantic-release
           tag="$(git tag --points-at HEAD --list 'v*' | sort -V | tail -n 1)"
           echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
 
