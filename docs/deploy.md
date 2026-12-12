@@ -17,7 +17,7 @@ Set each setting as an environment variable.
 | `MYFI_OIDC_USER_GROUPS` | required | Comma-separated groups whose members use myFi, for example `family`. |
 | `MYFI_OIDC_ADMIN_GROUPS` | none | Comma-separated groups whose members sign in as administrators, for example `myfi-admins`. |
 | `MYFI_OIDC_GROUPS_CLAIM` | `groups` | The claim that holds the user's groups. |
-| `MYFI_TIMEZONE` | `UTC` | The IANA time zone that sets month boundaries and recurring bill dates, for example `America/Chicago`. `Local` is not accepted. |
+| `MYFI_TIMEZONE` | `UTC` | The IANA time zone that sets month boundaries and recurring bill dates, for example `Europe/Berlin`. `Local` is not accepted. |
 | `MYFI_TRUSTED_PROXIES` | none | Comma-separated CIDRs or IP addresses of the reverse proxy. myFi reads forwarded headers only from these addresses. |
 | `MYFI_LISTEN_ADDR` | `:8080` | The address and port the server listens on. |
 | `MYFI_LOG_LEVEL` | `info` | One of `debug`, `info`, `warn`, `error`. |
@@ -133,7 +133,7 @@ docker compose start myfi
        volumes:
          - db:/var/lib/postgresql/data
        healthcheck:
-         test: ["CMD", "pg_isready", "-U", "myfi", "-d", "myfi"]
+         test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "myfi", "-d", "myfi"]
          interval: 5s
          timeout: 5s
          retries: 12
@@ -154,7 +154,7 @@ docker compose start myfi
          MYFI_API_AUDIENCE: myfi-api
          MYFI_OIDC_USER_GROUPS: family
          MYFI_OIDC_ADMIN_GROUPS: myfi-admins
-         MYFI_TIMEZONE: America/Chicago
+         MYFI_TIMEZONE: Europe/Berlin
          MYFI_TRUSTED_PROXIES: 172.30.0.0/24
        secrets: [database_url, oidc_client_secret]
        networks: [myfi]

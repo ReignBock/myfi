@@ -45,7 +45,7 @@ Run part of the suite, or read a failure:
 
 ```sh
 cd web && npm exec --no -- playwright test e2e/bills.spec.ts --project=phone-dark
-cd web && npm exec --no -- playwright test --reporter=html; npm exec --no -- playwright show-report
+cd web && PW_TEST_HTML_REPORT_OPEN=never npm exec --no -- playwright test --reporter=html; npm exec --no -- playwright show-report
 cd web && npm exec --no -- playwright trace open test-results/<test>/trace.zip
 ```
 
