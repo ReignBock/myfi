@@ -1,1 +1,1 @@
-<h1>Group</h1>
+<h1>Group settings</h1>

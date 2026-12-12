@@ -22,7 +22,7 @@
 	<label for={id}>{label}</label>
 	{@render input({ id, describedby: error ? errorId : undefined, invalid: !!error })}
 	{#if error}
-		<p class="error" id={errorId}>{error}</p>
+		<p class="error" id={errorId} role="alert">{error}</p>
 	{/if}
 </div>
 

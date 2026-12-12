@@ -1,9 +1,10 @@
+import { signIn } from './helpers';
 import { expect, test } from './fixtures';
 
 // The phone projects use the Pixel 7 viewport, the desktop ones 1280 px wide.
 test('the shell shows a tab bar on phones and a sidebar on desktop', async ({ page }, info) => {
 	const phone = info.project.name.startsWith('phone');
-	await page.goto('/');
+	await signIn(page, 'Jordan', '/splits');
 	const nav = page.getByRole('navigation', { name: 'Main' });
 	await expect(nav).toHaveCount(1);
 	await expect(nav).toBeVisible();
@@ -25,7 +26,7 @@ test('the shell shows a tab bar on phones and a sidebar on desktop', async ({ pa
 });
 
 test('a link opens its page and takes the active mark', async ({ page }) => {
-	await page.goto('/');
+	await signIn(page, 'Jordan', '/splits');
 	await page
 		.getByRole('navigation', { name: 'Main' })
 		.getByRole('link', { name: 'History' })
@@ -39,7 +40,7 @@ test('a link opens its page and takes the active mark', async ({ page }) => {
 
 test('the theme follows the device and a stored choice wins', async ({ page }, info) => {
 	const dark = info.project.name.endsWith('dark');
-	await page.goto('/');
+	await signIn(page, 'Jordan', '/splits');
 	await expect(page.locator('html')).toHaveAttribute('data-theme', dark ? 'dark' : 'light');
 
 	await page.evaluate((v) => localStorage.setItem('myfi.theme', v), dark ? 'light' : 'dark');

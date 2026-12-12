@@ -11,16 +11,35 @@
 	}: { path: string; groups?: { id: number; name: string }[]; children: Snippet } = $props();
 </script>
 
+<a class="skip" href="#main">Skip to content</a>
 <Sidebar {path} {groups} />
-<main>{@render children()}</main>
+<main id="main" tabindex="-1">{@render children()}</main>
 <TabBar {path} />
 
 <style>
+	.skip {
+		position: absolute;
+		left: var(--space-3);
+		top: var(--space-2);
+		padding: var(--space-2) var(--space-3);
+		border-radius: var(--radius);
+		background: var(--accent);
+		color: var(--on-accent);
+		font-weight: 600;
+		z-index: 1;
+		transform: translateY(-200%);
+	}
+	.skip:focus {
+		transform: none;
+	}
 	main {
 		padding: var(--space-3);
 		/* Room for the fixed tab bar on phones. */
-		padding-bottom: calc(var(--space-5) * 3);
+		padding-bottom: calc(var(--space-5) * 3 + env(safe-area-inset-bottom));
 		max-width: 960px;
+	}
+	main:focus {
+		outline: none;
 	}
 	@media (min-width: 768px) {
 		main {

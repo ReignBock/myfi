@@ -6,8 +6,8 @@
 </script>
 
 <nav class="tabbar" aria-label="Main">
-	{#each tabs as item (item.href)}
-		<a href={resolve(item.href)} aria-current={isActive(path, item.href) ? 'page' : undefined}>
+	{#each tabs as item (item.path)}
+		<a href={resolve(item.route)} aria-current={isActive(path, item.path) ? 'page' : undefined}>
 			{item.label}
 		</a>
 	{/each}
@@ -20,6 +20,7 @@
 		display: flex;
 		background: var(--surface);
 		border-top: 1px solid var(--border);
+		padding-bottom: env(safe-area-inset-bottom);
 	}
 	a {
 		flex: 1;

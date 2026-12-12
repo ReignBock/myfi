@@ -31,3 +31,21 @@ export function applyTheme(choice: ThemeChoice): void {
 	const prefersLight = window.matchMedia('(prefers-color-scheme: light)').matches;
 	document.documentElement.dataset.theme = resolveTheme(choice, prefersLight);
 }
+
+/**
+ * Keeps the theme in step while the page is open: when the device's setting
+ * changes, and when another tab saves a choice. Returns a function that stops it.
+ */
+export function watchTheme(): () => void {
+	const query = window.matchMedia('(prefers-color-scheme: light)');
+	const update = () => applyTheme(loadThemeChoice());
+	const onStorage = (e: StorageEvent) => {
+		if (e.key === key || e.key === null) update();
+	};
+	query.addEventListener('change', update);
+	window.addEventListener('storage', onStorage);
+	return () => {
+		query.removeEventListener('change', update);
+		window.removeEventListener('storage', onStorage);
+	};
+}

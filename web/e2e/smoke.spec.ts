@@ -1,20 +1,19 @@
 import { expect, test } from './fixtures';
+import { signIn } from './helpers';
 
 test('home page loads', async ({ page }) => {
 	await page.goto('/');
 	await expect(page).toHaveTitle('myFi');
-	await expect(page.getByRole('heading', { name: 'Splits' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'myFi' })).toBeVisible();
 });
 
-test('unknown paths load the app', async ({ page }) => {
-	await page.goto('/splits');
+test('a deep link loads the app', async ({ page }) => {
+	await page.goto('/no-access');
 	await expect(page).toHaveTitle('myFi');
 });
 
 test('Jordan signs in through the fake provider', async ({ page }) => {
-	await page.goto('/auth/login');
-	await page.getByRole('link', { name: 'Jordan', exact: true }).click();
-	await page.waitForURL('/');
+	await signIn(page, 'Jordan');
 
 	// The page's own requests carry the session cookie.
 	const me = await page.evaluate(async () => {

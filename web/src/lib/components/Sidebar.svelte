@@ -8,23 +8,20 @@
 <nav class="sidebar" aria-label="Main">
 	<p class="brand">myFi</p>
 	<ul>
-		{#each sidebarItems as item (item.href)}
+		{#each sidebarItems as item (item.path)}
 			<li>
-				<a href={resolve(item.href)} aria-current={isActive(path, item.href) ? 'page' : undefined}>
+				<a href={resolve(item.route)} aria-current={isActive(path, item.path) ? 'page' : undefined}>
 					{item.label}
 				</a>
 			</li>
 		{/each}
 	</ul>
 	{#if groups.length > 0}
-		<p class="heading">Groups</p>
+		<h2 class="heading">Groups</h2>
 		<ul>
 			{#each groups as g (g.id)}
 				<li>
-					<a
-						href={resolve('/groups/[id]', { id: String(g.id) })}
-						aria-current={isActive(path, `/groups/${g.id}`) ? 'page' : undefined}
-					>
+					<a href={resolve(`/(app)/splits?group=${g.id}`)}>
 						{g.name}
 					</a>
 				</li>

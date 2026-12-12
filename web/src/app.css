@@ -76,3 +76,20 @@ a {
 	outline: 2px solid var(--accent);
 	outline-offset: 2px;
 }
+
+/* A device that prefers light gets the light tokens even when theme-init.js
+   did not run (a blocked script). Once data-theme is set, it decides. */
+@media (prefers-color-scheme: light) {
+	:root:not([data-theme]) {
+		--bg: #f9fafb;
+		--surface: #ffffff;
+		--surface2: #f3f4f6;
+		--border: #e5e7eb;
+		--text: #111827;
+		--muted: #6b7280;
+		--accent: #4f46e5;
+		--on-accent: #ffffff;
+		--attention: #b45309;
+		color-scheme: light;
+	}
+}

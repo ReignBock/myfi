@@ -1,0 +1,43 @@
+import { api, call } from './api/client.ts';
+import type { components } from './api/schema';
+
+export type Me = components['schemas']['Me'];
+
+let meCache: Promise<Me> | null = null;
+
+/**
+ * The signed-in session's /me answer. The promise is cached for the page's
+ * life, so every screen shares one request. A failed load is not cached.
+ */
+export function loadMe(): Promise<Me> {
+	if (!meCache) {
+		const p = call<Me>(api.GET('/me'));
+		meCache = p;
+		p.catch(() => {
+			if (meCache === p) meCache = null;
+		});
+	}
+	return meCache;
+}
+
+type Cleanup = () => Promise<void> | void;
+const cleanups: Cleanup[] = [];
+
+/** Registers work to run on sign-out, after the server ends the session. */
+export function onSignOut(fn: Cleanup): void {
+	cleanups.push(fn);
+}
+
+/**
+ * Ends the session on the server, runs the registered cleanups, forgets the
+ * cached /me, and loads the landing page afresh so no state in memory survives.
+ */
+export async function signOut(): Promise<void> {
+	const res = await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' });
+	if (!res.ok && res.status !== 401) {
+		throw new Error(`Sign-out failed with status ${res.status}`);
+	}
+	for (const fn of cleanups) await fn();
+	meCache = null;
+	location.assign('/');
+}

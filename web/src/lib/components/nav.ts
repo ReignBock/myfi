@@ -1,22 +1,27 @@
-export type NavItem = { href: '/' | '/add' | '/history' | '/profile'; label: string };
+// route is the route ID for resolve() (it names the (app) layout group).
+// path is the address the link opens.
+export type NavItem = {
+	route: '/(app)/splits' | '/(app)/add' | '/(app)/history' | '/(app)/profile';
+	path: '/splits' | '/add' | '/history' | '/profile';
+	label: string;
+};
 
-// The phone tab bar. Splits is the home page.
+// The phone tab bar.
 export const tabs: NavItem[] = [
-	{ href: '/', label: 'Splits' },
-	{ href: '/add', label: 'Add' },
-	{ href: '/history', label: 'History' },
-	{ href: '/profile', label: 'Profile' }
+	{ route: '/(app)/splits', path: '/splits', label: 'Splits' },
+	{ route: '/(app)/add', path: '/add', label: 'Add' },
+	{ route: '/(app)/history', path: '/history', label: 'History' },
+	{ route: '/(app)/profile', path: '/profile', label: 'Profile' }
 ];
 
 // The desktop sidebar's fixed links. Adding a bill sits inside each group there.
 export const sidebarItems: NavItem[] = [
-	{ href: '/', label: 'Splits' },
-	{ href: '/history', label: 'History' },
-	{ href: '/profile', label: 'Profile' }
+	{ route: '/(app)/splits', path: '/splits', label: 'Splits' },
+	{ route: '/(app)/history', path: '/history', label: 'History' },
+	{ route: '/(app)/profile', path: '/profile', label: 'Profile' }
 ];
 
-/** Whether the link at href is the current page. Home matches only itself. */
+/** Whether the link at href is the current page. */
 export function isActive(path: string, href: string): boolean {
-	if (href === '/') return path === '/';
 	return path === href || path.startsWith(href + '/');
 }
