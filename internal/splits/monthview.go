@@ -61,6 +61,18 @@ type MonthSummary struct {
 	Settled      bool
 	BillCount    int
 	OverdueCount int
+	// Settlement and People are set for a settled month only: who settled
+	// it, when, the recorded transfers, and the people those name, including
+	// anyone who has left the group.
+	Settlement *SettledSummary
+	People     []Member
+}
+
+// SettledSummary is a month settlement as the month list gives it.
+type SettledSummary struct {
+	At        time.Time
+	By        money.PersonID
+	Transfers []money.Transfer
 }
 
 // transferRecord is a transfer as settled_months.transfers stores it. The
@@ -323,35 +335,89 @@ func loadMember(ctx context.Context, q querier, id int64) (Member, error) {
 }
 
 // ListMonths returns the months of the group that have bills or are
-// settled, newest first.
+// settled, newest first. A settled month carries its settlement and the
+// people it names. One query reads the months and settlements, and one more
+// names everyone the settlements refer to.
 func (s *Service) ListMonths(ctx context.Context, actor money.PersonID, groupID int64) ([]MonthSummary, error) {
 	out := []MonthSummary{}
 	err := s.read(ctx, actor, groupID, func(tx pgx.Tx) error {
 		today := months.Today(s.now(), s.loc)
 		rows, err := tx.Query(ctx, `
-			select month, bool_or(settled), sum(bills)::int, sum(overdue)::int from (
-				select month, false as settled, count(*) as bills,
-					count(*) filter (where actual_cents is null and bill_date < $2) as overdue
-				from bills where group_id = $1 and deleted_at is null group by month
-				union all
-				select month, true, 0, 0 from settled_months where group_id = $1
-			) t group by month order by month desc`, groupID, today)
+			select t.month, t.settled, t.bills, t.overdue, sm.settled_at, sm.settled_by, sm.transfers from (
+				select month, bool_or(settled) as settled, sum(bills)::int as bills, sum(overdue)::int as overdue from (
+					select month, false as settled, count(*) as bills,
+						count(*) filter (where actual_cents is null and bill_date < $2) as overdue
+					from bills where group_id = $1 and deleted_at is null group by month
+					union all
+					select month, true, 0, 0 from settled_months where group_id = $1
+				) u group by month
+			) t left join settled_months sm on sm.group_id = $1 and sm.month = t.month
+			order by t.month desc`, groupID, today)
 		if err != nil {
 			return fmt.Errorf("list months: %w", err)
 		}
-		defer rows.Close()
+		var ids []money.PersonID
 		for rows.Next() {
 			var (
-				d time.Time
-				x MonthSummary
+				d        time.Time
+				x        MonthSummary
+				at       *time.Time
+				by       *int64
+				recorded []byte
 			)
-			if err := rows.Scan(&d, &x.Settled, &x.BillCount, &x.OverdueCount); err != nil {
+			if err := rows.Scan(&d, &x.Settled, &x.BillCount, &x.OverdueCount, &at, &by, &recorded); err != nil {
+				rows.Close()
 				return fmt.Errorf("list months: %w", err)
 			}
 			x.Month = months.Of(d)
+			if at != nil && by != nil {
+				tr, err := decodeTransfers(recorded)
+				if err != nil {
+					rows.Close()
+					return err
+				}
+				x.Settlement = &SettledSummary{At: *at, By: money.PersonID(*by), Transfers: tr}
+				ids = append(ids, x.Settlement.By)
+				for _, t := range tr {
+					ids = append(ids, t.From, t.To)
+				}
+			}
 			out = append(out, x)
 		}
-		return rows.Err()
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("list months: %w", err)
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		people, err := loadPeople(ctx, tx, ids)
+		if err != nil {
+			return err
+		}
+		byID := make(map[money.PersonID]Member, len(people))
+		for _, p := range people {
+			byID[p.ID] = p
+		}
+		for i := range out {
+			st := out[i].Settlement
+			if st == nil {
+				continue
+			}
+			named := []money.PersonID{st.By}
+			for _, t := range st.Transfers {
+				named = append(named, t.From, t.To)
+			}
+			slices.Sort(named)
+			named = slices.Compact(named)
+			out[i].People = make([]Member, 0, len(named))
+			for _, id := range named {
+				if p, ok := byID[id]; ok {
+					out[i].People = append(out[i].People, p)
+				}
+			}
+		}
+		return nil
 	})
 	return out, err
 }

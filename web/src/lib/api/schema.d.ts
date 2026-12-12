@@ -361,7 +361,7 @@ export interface paths {
         };
         /**
          * List months
-         * @description Returns the months that have bills or are settled, newest first. Deleted bills do not count.
+         * @description Returns the months that have bills or are settled, newest first. Deleted bills do not count. A settled month also gives who settled it, when, the recorded transfers, and the people they name.
          */
         get: operations["listMonths"];
         put?: never;
@@ -967,6 +967,7 @@ export interface components {
             /** @description The `version` of the month view that was reviewed. */
             version: string;
         };
+        /** @description One month of the list. A settled month also has `settledAt`, `settledBy`, `transfers`, and `people`; a month that is not settled has none of them. */
         MonthSummary: {
             /** @example 2026-11 */
             month: string;
@@ -975,6 +976,21 @@ export interface components {
             billCount: number;
             /** @example 1 */
             overdueCount: number;
+            /**
+             * Format: date-time
+             * @description When the month was settled.
+             */
+            settledAt?: string;
+            /**
+             * Format: int64
+             * @description The person who settled the month.
+             * @example 12
+             */
+            settledBy?: number;
+            /** @description The transfers recorded when the month was settled. */
+            transfers?: components["schemas"]["Transfer"][];
+            /** @description Every person `settledBy` and `transfers` refer to, by person ID, including people who have left the group, so the page can name them. */
+            people?: components["schemas"]["Person"][];
         };
         /** @description One recorded change. */
         HistoryEntry: {

@@ -14,10 +14,11 @@ var (
 	Jordan     = User{Sub: "jordan", Name: "Jordan", Groups: []string{"family"}}
 	Casey      = User{Sub: "casey", Name: "Casey", Groups: []string{"family"}}
 	Riley      = User{Sub: "riley", Name: "Riley", Groups: []string{"family"}}
+	Sam        = User{Sub: "sam", Name: "Sam", Groups: []string{"family"}}
 	AdminAvery = User{Sub: "admin-avery", Name: "Admin Avery", Groups: []string{"admins", "family"}}
 	Outsider   = User{Sub: "outsider", Name: "Outsider", Groups: []string{}}
 )
 
 func allUsers() []User {
-	return []User{Jordan, Casey, Riley, AdminAvery, Outsider}
+	return []User{Jordan, Casey, Riley, Sam, AdminAvery, Outsider}
 }

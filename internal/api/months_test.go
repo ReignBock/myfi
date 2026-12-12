@@ -2,7 +2,9 @@ package api_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/ReignBock/myfi/internal/api/apitest"
 )
@@ -84,6 +86,12 @@ func TestMonthsReadAndScopes(t *testing.T) {
 	if res.Status != 200 || len(list) != 1 || list[0].Month != "2026-11" || list[0].BillCount != 1 {
 		t.Fatalf("list: %d %s", res.Status, res.Body)
 	}
+	// A month that is not settled has no settled details.
+	for _, key := range []string{"settledAt", "settledBy", "transfers", "people"} {
+		if strings.Contains(string(res.Body), `"`+key+`"`) {
+			t.Fatalf("unsettled month has %s: %s", key, res.Body)
+		}
+	}
 	wantProblem(t, e.AsToken(jordan, "write:splits").Do("GET", base, nil), 403)
 	wantProblem(t, e.AsToken(jordan, "write:splits").Do("GET", base+"/2026-11", nil), 403)
 	if res := e.AsToken(jordan, "read:splits").Do("GET", base+"/2026-11", nil); res.Status != 200 {
@@ -159,6 +167,34 @@ func TestSettleAndReopen(t *testing.T) {
 	e.As(casey).Do("GET", decMonth, nil).Decode(&v)
 	if res := e.As(casey).Do("POST", decMonth+"/settle", map[string]any{"version": v.Version}); res.Status != 200 {
 		t.Fatalf("settle december: %d %s", res.Status, res.Body)
+	}
+	// The month list gives each settlement and names its people.
+	var list []struct {
+		Month     string     `json:"month"`
+		Settled   bool       `json:"settled"`
+		SettledAt *time.Time `json:"settledAt"`
+		SettledBy *int64     `json:"settledBy"`
+		Transfers []struct {
+			FromPersonID int64 `json:"fromPersonId"`
+			ToPersonID   int64 `json:"toPersonId"`
+			Cents        int64 `json:"cents"`
+		} `json:"transfers"`
+		People []struct {
+			ID   int64  `json:"id"`
+			Name string `json:"name"`
+		} `json:"people"`
+	}
+	res = e.As(jordan).Do("GET", fmt.Sprintf("/api/v1/groups/%d/months", g.ID), nil)
+	res.Decode(&list)
+	if res.Status != 200 || len(list) != 2 || list[0].Month != "2026-12" || list[1].Month != "2026-11" {
+		t.Fatalf("list: %d %s", res.Status, res.Body)
+	}
+	for i, want := range []struct{ by, cents int64 }{{int64(casey), 5000}, {int64(jordan), 10000}} {
+		x := list[i]
+		if !x.Settled || x.SettledAt == nil || x.SettledBy == nil || *x.SettledBy != want.by || len(x.Transfers) != 1 ||
+			x.Transfers[0].Cents != want.cents || len(x.People) != 2 || x.People[0].Name == "" {
+			t.Fatalf("list[%d]: %s", i, res.Body)
+		}
 	}
 	if p := wantProblem(t, e.As(casey).Do("POST", month+"/reopen", nil), 409); p.Detail != "only the latest settled month can be reopened" {
 		t.Fatalf("reopen earlier: %+v", p)

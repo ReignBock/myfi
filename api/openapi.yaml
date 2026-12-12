@@ -722,7 +722,8 @@ paths:
       summary: List months
       description: >-
         Returns the months that have bills or are settled, newest first.
-        Deleted bills do not count.
+        Deleted bills do not count. A settled month also gives who settled it, when,
+        the recorded transfers, and the people they name.
       tags:
         - splits
       security:
@@ -1773,6 +1774,10 @@ components:
           description: The `version` of the month view that was reviewed.
     MonthSummary:
       type: object
+      description: >-
+        One month of the list. A settled month also has `settledAt`,
+        `settledBy`, `transfers`, and `people`; a month that is not settled
+        has none of them.
       required:
         - month
         - settled
@@ -1791,6 +1796,28 @@ components:
         overdueCount:
           type: integer
           example: 1
+        settledAt:
+          type: string
+          format: date-time
+          description: When the month was settled.
+        settledBy:
+          type: integer
+          format: int64
+          description: The person who settled the month.
+          example: 12
+        transfers:
+          type: array
+          description: The transfers recorded when the month was settled.
+          items:
+            $ref: "#/components/schemas/Transfer"
+        people:
+          type: array
+          description: >-
+            Every person `settledBy` and `transfers` refer to, by person ID,
+            including people who have left the group, so the page can name
+            them.
+          items:
+            $ref: "#/components/schemas/Person"
     HistoryEntry:
       type: object
       description: One recorded change.

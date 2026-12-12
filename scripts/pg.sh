@@ -10,7 +10,10 @@ data="$PGHOST/data"
 case "${1:-}" in
 start)
   mkdir -p "$PGHOST"
-  if [ ! -d "$data" ]; then
+  # The data directory counts as initialized only when PG_VERSION exists.
+  # Without it, the directory is left over from a failed initdb: start over.
+  if [ ! -f "$data/PG_VERSION" ]; then
+    rm -rf "$data"
     initdb --auth=trust -U postgres -D "$data" >/dev/null
   fi
   if pg_ctl -D "$data" status >/dev/null 2>&1; then

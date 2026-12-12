@@ -303,3 +303,97 @@ func TestForwardedForZoneAndPort(t *testing.T) {
 		t.Fatalf("peer zone kept: %q", got)
 	}
 }
+
+// requestStatus returns the status of the one request line in a JSON log.
+func requestStatus(t *testing.T, log string) float64 {
+	t.Helper()
+	for _, line := range strings.Split(strings.TrimSpace(log), "\n") {
+		var rec map[string]any
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			t.Fatalf("bad log line %q: %v", line, err)
+		}
+		if rec["msg"] == "request" {
+			s, _ := rec["status"].(float64)
+			return s
+		}
+	}
+	t.Fatalf("no request line: %s", log)
+	return 0
+}
+
+func TestRequestLogPassesFlush(t *testing.T) {
+	var buf bytes.Buffer
+	h := newHandler(t, nil, &buf, func(d *httpserver.Deps) {
+		d.API = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			f, ok := w.(http.Flusher)
+			if !ok {
+				t.Error("writer is not an http.Flusher")
+				return
+			}
+			_, _ = w.Write([]byte("part"))
+			f.Flush()
+		})
+	})
+	rec := do(h, newReq("GET", "/api/stream", nil))
+	if !rec.Flushed {
+		t.Fatal("Flush did not reach the underlying writer")
+	}
+	if got := requestStatus(t, buf.String()); got != 200 {
+		t.Fatalf("logged status %v", got)
+	}
+}
+
+func TestRequestLogFlushBeforeWriteIs200(t *testing.T) {
+	var buf bytes.Buffer
+	h := newHandler(t, nil, &buf, func(d *httpserver.Deps) {
+		d.API = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if err := http.NewResponseController(w).Flush(); err != nil {
+				t.Errorf("ResponseController.Flush: %v", err)
+			}
+		})
+	})
+	rec := do(h, newReq("GET", "/api/stream", nil))
+	if !rec.Flushed || rec.Code != 200 {
+		t.Fatalf("flushed %v, code %d", rec.Flushed, rec.Code)
+	}
+	if got := requestStatus(t, buf.String()); got != 200 {
+		t.Fatalf("logged status %v", got)
+	}
+}
+
+func TestRequestLogKeepsReaderFrom(t *testing.T) {
+	var buf bytes.Buffer
+	h := newHandler(t, nil, &buf, func(d *httpserver.Deps) {
+		d.API = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			rf, ok := w.(io.ReaderFrom)
+			if !ok {
+				t.Error("writer is not an io.ReaderFrom")
+				return
+			}
+			if _, err := rf.ReadFrom(strings.NewReader("copied")); err != nil {
+				t.Error(err)
+			}
+		})
+	})
+	rec := do(h, newReq("GET", "/api/file", nil))
+	if rec.Body.String() != "copied" {
+		t.Fatalf("body %q", rec.Body.String())
+	}
+	if got := requestStatus(t, buf.String()); got != 200 {
+		t.Fatalf("logged status %v", got)
+	}
+}
+
+func TestRequestLogSkipsInformationalStatus(t *testing.T) {
+	var buf bytes.Buffer
+	h := newHandler(t, nil, &buf, func(d *httpserver.Deps) {
+		d.API = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusEarlyHints)
+			w.WriteHeader(http.StatusAccepted)
+		})
+	})
+	do(h, newReq("GET", "/api/hints", nil))
+	if got := requestStatus(t, buf.String()); got != 202 {
+		t.Fatalf("logged status %v, want 202", got)
+	}
+}

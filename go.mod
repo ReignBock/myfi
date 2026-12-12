@@ -2,6 +2,9 @@ module github.com/ReignBock/myfi
 
 go 1.27
 
+// The pages' npm packages are not Go code; keep ./... out of them.
+ignore ./web/node_modules
+
 require (
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/getkin/kin-openapi v0.154.0

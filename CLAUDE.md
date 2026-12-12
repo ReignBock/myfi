@@ -10,7 +10,7 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 
 - The design is approved: `docs/superpowers/specs/2026-12-11-myfi-design.md`, with the approved mockup `docs/superpowers/specs/2026-12-11-myfi-visual-direction.html`.
 - The first version's implementation plan: `docs/superpowers/plans/2026-12-11-myfi-bill-splitting.md`. Its "Decisions this plan makes" settle the design's builder's calls.
-- Milestone 1 (Foundation) is built.
+- Milestones 1 to 3 are merged. Milestone 4 (Pages) is built.
 
 ## Commands
 
@@ -19,6 +19,7 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 - One Go test: `go test -race ./internal/money -run 'TestSplit/odd_cent'`.
 - Database tests read `MYFI_TEST_DATABASE_URL`, which the dev shell sets.
 - Outside direnv, run every command as `nix develop path:./nix --command <cmd>`.
+- `just icons` regenerates the app icons in `web/static` from `web/icons`. Commit the results.
 
 ## Rules
 

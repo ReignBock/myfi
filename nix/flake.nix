@@ -35,6 +35,8 @@
           export PLAYWRIGHT_BROWSERS_PATH=${pkgs.playwright-driver.browsers}
           export PLAYWRIGHT_NIX_VERSION=${pkgs.playwright-driver.version}
           export PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+          # The font `just icons` draws the app icon letters with.
+          export MYFI_ICON_FONT=${pkgs.inter}/share/fonts/truetype/Inter.ttc
         '';
       };
     };

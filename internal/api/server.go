@@ -32,6 +32,11 @@ var _ gen.StrictServerInterface = (*Server)(nil)
 // are served under /api/v1. Any other path under /api/ answers a problem 404.
 // The caller supplies the principal in the request context (auth.WithPrincipal).
 // The access check runs before the request is parsed.
+//
+// API answers carry no Cache-Control header, on purpose. The pages' service
+// worker saves answers for offline reading and refuses any marked no-store or
+// private (web/src/lib/offlineCache.ts). Adding `private` here would turn
+// offline reading off.
 func NewHandler(s *Server, log *slog.Logger) http.Handler {
 	if log == nil {
 		log = slog.Default()
