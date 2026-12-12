@@ -10,14 +10,14 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 
 - The design is approved: `docs/superpowers/specs/2026-12-11-myfi-design.md`, with the approved mockup `docs/superpowers/specs/2026-12-11-myfi-visual-direction.html`.
 - The first version (bill splitting) is built: all five milestones of `docs/superpowers/plans/2026-12-11-myfi-bill-splitting.md`. The plan's "Decisions this plan makes" settle the design's builder's calls.
-- CI runs `just audit-web` (the pages' `npm audit`). govulncheck joins CI when the flake's Go reaches 1.27.5.
+- CI runs `just audit-web` (the pages' `npm audit`) and `just audit-image` (govulncheck on the server binary in the built image). The source scan, `just audit`, joins CI when the flake's Go reaches 1.27.5.
 
 ## Commands
 
 - `just db` starts the local PostgreSQL.
 - `just lint` runs the linters. `just test` runs the tests. `just check` runs the generated-code drift check, then both (the CI `check` job).
 - `just gen` regenerates `internal/api/gen` and `web/src/lib/api/schema.d.ts` from `api/openapi.yaml`.
-- `just e2e` runs Playwright, all four projects. `just audit` runs govulncheck and `just audit-web` (`npm audit`).
+- `just e2e` runs Playwright, all four projects. `just audit` runs govulncheck and `just audit-web` (`npm audit`). `just audit-image <image>` runs govulncheck on the binary in an image (default `myfi:ci`).
 - `just dev` runs the app at `http://localhost:5173` with the fake OIDC provider.
 - One Go test: `go test -race ./internal/money -run 'TestSplit/odd_cent'`.
 - One page test: `cd web && npm exec --no -- vitest run src/lib/money.test.ts -t parseDollars`.
