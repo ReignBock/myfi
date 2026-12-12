@@ -52,3 +52,26 @@ jobs:
             web/playwright-report/
             web/test-results/
           retention-days: 14
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      # Build only, no push. load puts the image in the
+      # runner's Docker so Trivy can scan it.
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: myfi:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - uses: cachix/install-nix-action@v32
+      - uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('nix/flake.nix', 'nix/flake.lock') }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-
+      - run: nix develop path:./nix --command trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed myfi:ci
