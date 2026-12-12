@@ -18,7 +18,7 @@ myFi is one container image: `ghcr.io/reignbock/myfi`. It needs:
 - An OIDC provider for sign-in.
 - A reverse proxy that ends TLS.
 
-1. Set up the OIDC client and groups as `docs/deploy.md` describes.
+1. Set up the OIDC client and groups as [docs/deploy.md](docs/deploy.md#oidc-client-setup) describes.
 2. Set the `MYFI_*` environment variables from the settings table in [docs/deploy.md](docs/deploy.md).
 3. Start the image with the [compose example](docs/deploy.md#compose-example), or with your own orchestrator.
 4. Open the public URL and sign in.

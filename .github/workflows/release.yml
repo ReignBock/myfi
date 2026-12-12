@@ -1,8 +1,10 @@
 name: Release
 
 # Runs after CI finishes on main. semantic-release reads the Conventional
-# Commits since the last tag; a feat, fix, or perf commit (or a breaking
-# change) makes a release. A release also pushes the image and the API docs.
+# Commits since the last tag (conventionalcommits preset). A feat, fix, or
+# perf commit, or a breaking change (`!` after the type or a
+# `BREAKING CHANGE:` footer), makes a release. A release also pushes the
+# image and the API docs.
 on:
   workflow_run:
     workflows: [CI]
@@ -11,15 +13,21 @@ on:
 
 permissions: {}
 
-# One release at a time, in order. A queued run never cancels a running one.
+# One release at a time. A queued run never cancels a running one; a newer
+# queued run replaces an older queued one. No release is lost: the newer run
+# releases every commit since the last tag.
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
   release:
-    # Only a successful CI run for a push to main, never one for a pull request.
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    # Only a successful CI run for a push to main of this repository, never
+    # one for a pull request.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -39,6 +47,9 @@ jobs:
           restore-prefixes-first-match: nix-${{ runner.os }}-
       # semantic-release 26 needs Node 26; the flake has Node 24, so this stays
       # on 25 until the flake moves to Node 26.
+      # The conventionalcommits preset (.releaserc.json) is its own package. Its
+      # major 10 needs conventional-changelog-writer 9, newer than the 8 that
+      # semantic-release 25's release-notes-generator loads, so it stays on 9.
       # semantic-release tags the commit it releases. A tag on HEAD that was
       # not there before the run is the new version; none means no release.
       - id: release
@@ -46,7 +57,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           before="$(git tag --points-at HEAD --list 'v*')"
-          nix develop path:./nix --command npx --yes semantic-release@25
+          nix develop path:./nix --command npx --yes -p semantic-release@25 -p conventional-changelog-conventionalcommits@9 semantic-release
           after="$(git tag --points-at HEAD --list 'v*')"
           tag="$(comm -13 <(echo "$before" | sort) <(echo "$after" | sort) | head -n 1)"
           echo "version=${tag#v}" >> "$GITHUB_OUTPUT"

@@ -40,3 +40,5 @@ Database tests read `MYFI_TEST_DATABASE_URL`, which the development shell sets.
 Allowed title types: `feat`, `fix`, `docs`, `build`, `ci`, `refactor`, `test`, `chore`, `perf`, `revert`.
 
 Pull requests are squash merged, and the title becomes the commit message. A `feat`, `fix`, or `perf` title starts a release.
+
+`!` after the type (`feat!:`), or a `BREAKING CHANGE:` footer, makes a major release.
