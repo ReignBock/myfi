@@ -10,7 +10,8 @@ test('the shell shows a tab bar on phones and a sidebar on desktop', async ({ pa
 	await expect(nav).toBeVisible();
 
 	const labels = phone ? ['Splits', 'Add', 'History', 'Profile'] : ['Splits', 'History', 'Profile'];
-	await expect(nav.getByRole('link')).toHaveText(labels);
+	// The sidebar also lists the person's groups; only the fixed links are checked here.
+	await expect(nav.locator('a:not([href*="?group="])')).toHaveText(labels);
 	await expect(nav.getByRole('link', { name: 'Splits' })).toHaveAttribute('aria-current', 'page');
 
 	const box = await nav.boundingBox();

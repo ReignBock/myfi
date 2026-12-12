@@ -31,13 +31,21 @@ export function onSignOut(fn: Cleanup): void {
 /**
  * Ends the session on the server, runs the registered cleanups, forgets the
  * cached /me, and loads the landing page afresh so no state in memory survives.
+ * When the server does not end the session, it throws and changes nothing. After
+ * that, a cleanup that fails is logged and does not stop the rest.
  */
 export async function signOut(): Promise<void> {
 	const res = await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' });
 	if (!res.ok && res.status !== 401) {
 		throw new Error(`Sign-out failed with status ${res.status}`);
 	}
-	for (const fn of cleanups) await fn();
+	for (const fn of cleanups) {
+		try {
+			await fn();
+		} catch (err) {
+			console.warn('A sign-out cleanup failed', err);
+		}
+	}
 	meCache = null;
 	location.assign('/');
 }

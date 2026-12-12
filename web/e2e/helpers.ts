@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { providerURL } from './constants';
 
 export type TestUser = 'Jordan' | 'Casey' | 'Riley' | 'Admin Avery' | 'Outsider';
 
@@ -13,7 +14,7 @@ export async function signIn(page: Page, user: TestUser, returnTo?: string): Pro
 	await page.goto(login);
 	await page.getByRole('link', { name: user, exact: true }).click();
 	await page.waitForURL((url) => {
-		if (url.port === '9999') return false;
+		if (url.origin === providerURL) return false;
 		if (url.pathname.startsWith('/auth')) return false;
 		return returnTo ? true : url.pathname !== '/';
 	});

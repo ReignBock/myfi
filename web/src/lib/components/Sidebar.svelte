@@ -2,7 +2,11 @@
 	import { resolve } from '$app/paths';
 	import { isActive, sidebarItems } from './nav';
 
-	let { path, groups }: { path: string; groups: { id: number; name: string }[] } = $props();
+	let {
+		path,
+		groups,
+		groupsError = false
+	}: { path: string; groups: { id: number; name: string }[]; groupsError?: boolean } = $props();
 </script>
 
 <nav class="sidebar" aria-label="Main">
@@ -16,7 +20,10 @@
 			</li>
 		{/each}
 	</ul>
-	{#if groups.length > 0}
+	{#if groupsError}
+		<h2 class="heading">Groups</h2>
+		<p class="note">Groups could not be loaded.</p>
+	{:else if groups.length > 0}
 		<h2 class="heading">Groups</h2>
 		<ul>
 			{#each groups as g (g.id)}
@@ -54,6 +61,11 @@
 		margin: var(--space-4) 0 var(--space-2);
 		padding: 0 var(--space-3);
 		font-size: var(--text-xs);
+		color: var(--muted);
+	}
+	.note {
+		margin: 0;
+		padding: 0 var(--space-3);
 		color: var(--muted);
 	}
 	ul {

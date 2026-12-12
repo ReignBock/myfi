@@ -79,3 +79,54 @@ describe('signOut', () => {
 		expect(get).toHaveBeenCalledTimes(2);
 	});
 });
+
+describe('signOut failures', () => {
+	it('still navigates when a cleanup throws', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => new Response(null, { status: 204 }))
+		);
+		const assign = vi.fn();
+		vi.stubGlobal('location', { assign });
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const { signOut, onSignOut } = await import('./session.ts');
+		const second = vi.fn();
+		onSignOut(() => {
+			throw new Error('cache is locked');
+		});
+		onSignOut(second);
+		await signOut();
+		expect(second).toHaveBeenCalled();
+		expect(warn).toHaveBeenCalled();
+		expect(assign).toHaveBeenCalledWith('/');
+	});
+
+	it('rejects without navigating or cleaning up on a 403', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => new Response(null, { status: 403 }))
+		);
+		const assign = vi.fn();
+		vi.stubGlobal('location', { assign });
+		const { signOut, onSignOut } = await import('./session.ts');
+		const cleanup = vi.fn();
+		onSignOut(cleanup);
+		await expect(signOut()).rejects.toThrow('403');
+		expect(assign).not.toHaveBeenCalled();
+		expect(cleanup).not.toHaveBeenCalled();
+	});
+
+	it('rejects without navigating on a network error', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => {
+				throw new TypeError('Failed to fetch');
+			})
+		);
+		const assign = vi.fn();
+		vi.stubGlobal('location', { assign });
+		const { signOut } = await import('./session.ts');
+		await expect(signOut()).rejects.toThrow('Failed to fetch');
+		expect(assign).not.toHaveBeenCalled();
+	});
+});

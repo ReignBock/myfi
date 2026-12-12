@@ -7,12 +7,18 @@
 	let {
 		path,
 		groups = [],
+		groupsError = false,
 		children
-	}: { path: string; groups?: { id: number; name: string }[]; children: Snippet } = $props();
+	}: {
+		path: string;
+		groups?: { id: number; name: string }[];
+		groupsError?: boolean;
+		children: Snippet;
+	} = $props();
 </script>
 
 <a class="skip" href="#main">Skip to content</a>
-<Sidebar {path} {groups} />
+<Sidebar {path} {groups} {groupsError} />
 <main id="main" tabindex="-1">{@render children()}</main>
 <TabBar {path} />
 

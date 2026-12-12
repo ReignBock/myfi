@@ -36,11 +36,63 @@ test('signed out landing offers sign in', async ({ page }) => {
 	);
 });
 
-test('profile shows the person and their groups', async ({ page }) => {
+test('profile shows the person and their groups', async ({ page }, info) => {
 	await signIn(page, 'Jordan', '/profile');
 	await expect(page.getByRole('heading', { name: 'Jordan' })).toBeVisible();
 	await expect(page.getByRole('link', { name: 'Help' })).toHaveAttribute('href', '/help');
 	await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+
+	const name = `Maple ${info.project.name}`;
+	const id = await page.evaluate(async (name) => {
+		const res = await fetch('/api/v1/groups', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ name })
+		});
+		return ((await res.json()) as { id: number }).id;
+	}, name);
+	await page.reload();
+	await expect(page.getByRole('main').getByRole('link', { name })).toHaveAttribute(
+		'href',
+		`/groups/${id}/settings`
+	);
+	if (!info.project.name.startsWith('phone')) {
+		await expect(
+			page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name })
+		).toHaveAttribute('href', `/splits?group=${id}`);
+	}
+});
+
+test('profile says the groups could not be loaded when the server fails', async ({ page }) => {
+	await signIn(page, 'Jordan', '/profile');
+	await page.route('**/api/v1/groups', (route) =>
+		route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"title":"x"}' })
+	);
+	await page.reload();
+	const main = page.getByRole('main');
+	await expect(main.getByText('Groups could not be loaded.')).toBeVisible();
+	await expect(main.getByText('You are not in a group yet.')).toHaveCount(0);
+});
+
+test('landing says myFi is unreachable when /me answers 500', async ({ page }) => {
+	await page.route('**/api/v1/me', (route) =>
+		route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"title":"x"}' })
+	);
+	await page.goto('/');
+	await expect(page.getByText('myFi is not reachable right now.')).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toHaveCount(0);
+
+	// Try again asks once more: the server now answers 401, which means signed out.
+	await page.unroute('**/api/v1/me');
+	await page.getByRole('button', { name: 'Try again' }).click();
+	await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
+});
+
+test('landing says myFi is unreachable when the request fails', async ({ page }) => {
+	await page.route('**/api/v1/me', (route) => route.abort());
+	await page.goto('/');
+	await expect(page.getByText('myFi is not reachable right now.')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
 });
 
 test('theme override persists after reload', async ({ page }, info) => {

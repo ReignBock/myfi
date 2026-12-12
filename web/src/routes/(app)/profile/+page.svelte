@@ -8,7 +8,8 @@
 	import { loadMe, signOut, type Me } from '#lib/session.ts';
 	import { applyTheme, loadThemeChoice, saveThemeChoice, type ThemeChoice } from '#lib/theme.ts';
 
-	let { data }: { data: { groups: { id: number; name: string }[] } } = $props();
+	let { data }: { data: { groups: { id: number; name: string }[]; groupsError: boolean } } =
+		$props();
 
 	let me = $state<Me | null>(null);
 	let failed = $state(false);
@@ -66,7 +67,9 @@
 
 		<Card>
 			<h2>Groups</h2>
-			{#if data.groups.length === 0}
+			{#if data.groupsError}
+				<p class="muted">Groups could not be loaded.</p>
+			{:else if data.groups.length === 0}
 				<p class="muted">You are not in a group yet.</p>
 			{:else}
 				<ul>

@@ -174,7 +174,7 @@ func (a *app) do(c *http.Client, req *http.Request) (*reply, string) {
 	if err != nil {
 		a.t.Fatal(err)
 	}
-	return &reply{StatusCode: resp.StatusCode, URL: resp.Request.URL}, string(b)
+	return &reply{StatusCode: resp.StatusCode, URL: resp.Request.URL, Header: resp.Header}, string(b)
 }
 
 // startLogin opens /auth/login and returns the provider's link for the
@@ -539,9 +539,15 @@ func TestStateMismatch(t *testing.T) {
 	assertNoSession(t, a, a.Client)
 
 	// No login cookie at all.
-	resp, _ = a.get(a.newClient(), a.TS.URL+"/auth/callback?state=x&code=y")
+	resp, body = a.get(a.newClient(), a.TS.URL+"/auth/callback?state=x&code=y")
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("callback without login cookie: %d, want 400", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("expired-login page content type %q, want HTML", ct)
+	}
+	if !strings.Contains(body, `<a href="/auth/login">Sign in again</a>`) {
+		t.Errorf("expired-login page has no link to sign in again: %q", body)
 	}
 }
 
@@ -673,6 +679,7 @@ func (a *app) bareClient() *http.Client {
 type reply struct {
 	StatusCode int
 	URL        *url.URL
+	Header     http.Header
 }
 
 func TestAuthorizeAsksForGroupsScope(t *testing.T) {

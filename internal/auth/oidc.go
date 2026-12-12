@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -162,13 +163,13 @@ func setLoginCookie(w http.ResponseWriter, value string, maxAge int) {
 }
 
 // signInError answers a failed sign-in with a small HTML page that links back
-// to the start of sign-in. The message is fixed text, never request input.
+// to the start of sign-in. The message is fixed text, and it is escaped anyway.
 func signInError(w http.ResponseWriter, msg string, status int) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(status)
-	_, _ = fmt.Fprintf(w, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>myFi</title></head><body><p>%s</p><p><a href=\"/auth/login\">Sign in again</a></p></body></html>\n", msg)
+	_, _ = fmt.Fprintf(w, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>myFi</title></head><body><p>%s</p><p><a href=\"/auth/login\">Sign in again</a></p></body></html>\n", html.EscapeString(msg))
 }
 
 func (a *Auth) login(w http.ResponseWriter, r *http.Request) {

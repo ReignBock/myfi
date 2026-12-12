@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const baseURL = 'http://localhost:8080';
+import { appURL as baseURL } from './e2e/constants';
 
 // Every project runs in Chromium, the phone ones too (Pixel 7 emulation).
 // The e2e server runs on http://localhost, and its session cookie is
