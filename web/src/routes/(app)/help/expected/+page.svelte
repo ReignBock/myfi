@@ -5,11 +5,15 @@
 <HelpTopic title="Recurring bills and expected amounts">
 	<h2>Recurring bills</h2>
 	<p>A recurring bill is a bill that comes every month, such as the mortgage.</p>
-	<p>
-		Add one in group settings, under Recurring bills. Choose Add recurring bill. Enter the bill
-		type, the payee, the usual payer, the expected amount, the day of the month, and the start
-		month.
-	</p>
+	<p>Add one in group settings, under Recurring bills. Choose Add recurring bill. Then fill in:</p>
+	<ul>
+		<li>Bill type</li>
+		<li>Payee</li>
+		<li>Usual payer</li>
+		<li>Expected amount</li>
+		<li>Day of month</li>
+		<li>Start month</li>
+	</ul>
 	<p>Each month myFi adds a bill with the expected amount.</p>
 
 	<h2>Expected and actual amounts</h2>
@@ -32,7 +36,6 @@
 		When the actual amount differs, myFi asks if you want to use it as the expected amount from now
 		on. Tap Yes or No.
 	</p>
-	<p>myFi never changes the expected amount without asking.</p>
 	<p>Bills already added keep their expected amounts.</p>
 
 	<h2>Overdue bills</h2>

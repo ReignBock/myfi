@@ -19,17 +19,16 @@
 
 	<h2>Cents that do not divide evenly</h2>
 	<p>myFi works in whole cents. Sometimes a bill does not divide evenly.</p>
+	<p>First, each person gets their share rounded down. That leaves a few cents over.</p>
 	<p>
-		In that case each person first gets their share rounded down. The extra cents then go, one each,
-		to the people whose shares were closest to rounding up.
+		Each leftover cent goes to a different person. The shares closest to rounding up get them first.
 	</p>
 	<p>The same bill always splits the same way.</p>
 
 	<h2>Examples</h2>
 	<p>Jordan and Casey split a $10.01 bill 50/50. Each share is $5.005, so they tie.</p>
 	<p>
-		One of them gets $5.01 and the other gets $5.00. The tie always goes the same way for the same
-		two people.
+		One of them gets $5.01 and the other gets $5.00. The same person gets the extra cent every time.
 	</p>
 	<p>
 		Jordan, Casey, and Riley split a $1.00 bill 33.33%, 33.33%, and 33.34%. Each share rounds down

@@ -5,7 +5,7 @@
 <HelpTopic title="Add and change bills">
 	<h2>Add a bill</h2>
 	<ol>
-		<li>Open Add bill.</li>
+		<li>Tap Add, or Add bill on Splits.</li>
 		<li>Enter the amount, the payee, and the bill type.</li>
 		<li>Choose who paid and the date.</li>
 		<li>Add a comment if you want to. Tap Save.</li>
@@ -19,7 +19,6 @@
 		To use other percentages for one bill, check Change split for this bill. Enter a percentage for
 		each person. The percentages add up to 100.
 	</p>
-	<p>Other bills keep the percentages of their bill type.</p>
 
 	<h2>Edit or delete a bill</h2>
 	<ol>

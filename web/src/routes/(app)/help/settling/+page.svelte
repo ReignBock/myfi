@@ -17,11 +17,12 @@
 	<ol>
 		<li>Make the payments.</li>
 		<li>Open Splits and choose the month.</li>
-		<li>Tap Mark <em>Month</em> settled, for example Mark March settled. Confirm.</li>
+		<li>Tap Mark <em>Month</em> settled, for example Mark March settled.</li>
+		<li>Tap Settle.</li>
 	</ol>
 	<p>Anyone in the group can do this. myFi saves the payments shown at that moment.</p>
 	<p>Settle months in order. An earlier month with bills has to be settled first.</p>
-	<p>Overdue bills do not block settling. They move to the next month.</p>
+	<p>Overdue bills do not block settling. They move to the next month that is not settled.</p>
 
 	<h2>Settled months are locked</h2>
 	<p>You cannot add, edit, or delete bills in a settled month.</p>

@@ -3,7 +3,10 @@
 </script>
 
 <HelpTopic title="Add myFi to your home screen">
-	<p>Add myFi to your home screen to open it like any other app. It opens full screen.</p>
+	<p>
+		Add myFi to your home screen to open it like any other app. It opens full screen, without the
+		browser bars.
+	</p>
 
 	<h2>iPhone</h2>
 	<ol>
@@ -22,5 +25,5 @@
 	</ol>
 
 	<h2>Afterward</h2>
-	<p>Tap the myFi icon on your home screen. myFi opens full screen, without the browser bars.</p>
+	<p>Tap the myFi icon on your home screen.</p>
 </HelpTopic>
