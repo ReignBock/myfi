@@ -29,7 +29,9 @@
         ];
 
         shellHook = ''
-          root="$(git rev-parse --show-toplevel)"
+          # Outside a git checkout (or without git) the shell still opens,
+          # rooted at the directory it was started in.
+          root="$(git rev-parse --show-toplevel 2>/dev/null || echo "$PWD")"
           export PGHOST="$root/.direnv/postgres"
           export PGUSER=postgres
           export PGDATABASE=postgres
