@@ -15,6 +15,7 @@
 	import { formatCents } from '#lib/money.ts';
 	import { monthLabel } from '#lib/months.ts';
 	import Button from './Button.svelte';
+	import ConfirmDialog from './ConfirmDialog.svelte';
 	import Field from './Field.svelte';
 	import Skeleton from './Skeleton.svelte';
 
@@ -163,45 +164,30 @@
 	}
 
 	// Stop asks first, in a dialog.
-	let dialog = $state<HTMLDialogElement>();
-	let stopOpener: HTMLElement | null = null;
+	let stopDialog = $state<ConfirmDialog>();
 	let target = $state<RecurringBill | null>(null);
-	let stopping = $state(false);
-	let stopError = $state('');
 
-	async function askStop(e: MouseEvent, r: RecurringBill) {
-		stopOpener = e.currentTarget as HTMLElement;
-		stopError = '';
+	function askStop(e: MouseEvent, r: RecurringBill) {
 		target = r;
-		await tick();
-		dialog?.showModal();
+		void stopDialog?.show(e.currentTarget as HTMLElement);
 	}
 
-	function dialogClosed() {
-		target = null;
-		if (stopOpener?.isConnected) stopOpener.focus();
-	}
-
-	async function confirmStop() {
-		if (stopping || !target) return;
-		stopping = true;
-		stopError = '';
+	async function confirmStop(): Promise<string | void> {
+		if (!target) return;
+		const r = target;
 		try {
 			await call(
 				api.POST('/groups/{groupId}/recurring-bills/{recurringBillId}/stop', {
-					params: { path: { groupId, recurringBillId: target.id } }
+					params: { path: { groupId, recurringBillId: r.id } }
 				})
 			);
-			if (editing?.bill?.id === target.id) {
+			if (editing?.bill?.id === r.id) {
 				editing = null;
 				form = null;
 			}
 			await load(groupId);
-			dialog?.close();
 		} catch {
-			stopError = 'The recurring bill could not be stopped. Try again.';
-		} finally {
-			stopping = false;
+			return 'The recurring bill could not be stopped. Try again.';
 		}
 	}
 </script>
@@ -383,28 +369,19 @@
 	{/if}
 </section>
 
-<dialog
-	bind:this={dialog}
-	aria-labelledby="{uid}-stop-title"
-	onclose={dialogClosed}
-	oncancel={(e) => {
-		if (stopping) e.preventDefault();
-	}}
+<ConfirmDialog
+	bind:this={stopDialog}
+	title={target ? `Stop ${target.payee}?` : ''}
+	confirmLabel="Stop"
+	busyLabel="Stopping"
+	danger
+	onconfirm={confirmStop}
+	onclose={() => (target = null)}
 >
-	{#if target}
-		<h2 id="{uid}-stop-title">Stop {target.payee}?</h2>
+	{#snippet body()}
 		<p>It makes no more expected bills. The bills it already made stay. This cannot be undone.</p>
-		{#if stopError}
-			<p class="error" role="alert">{stopError}</p>
-		{/if}
-		<div class="buttons">
-			<Button variant="secondary" disabled={stopping} onclick={() => dialog?.close()}>
-				Cancel
-			</Button>
-			<Button disabled={stopping} onclick={confirmStop}>{stopping ? 'Stopping' : 'Stop'}</Button>
-		</div>
-	{/if}
-</dialog>
+	{/snippet}
+</ConfirmDialog>
 
 <style>
 	section,
@@ -491,22 +468,5 @@
 	}
 	.stack :global(.sk-row) {
 		height: 44px;
-	}
-	dialog {
-		width: min(400px, calc(100vw - 2 * var(--space-3)));
-		padding: var(--space-3);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		background: var(--surface);
-		color: var(--text);
-	}
-	dialog::backdrop {
-		background: rgb(0 0 0 / 0.6);
-	}
-	dialog > p {
-		margin-top: var(--space-3);
-	}
-	dialog .buttons {
-		margin-top: var(--space-3);
 	}
 </style>

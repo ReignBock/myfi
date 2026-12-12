@@ -18,6 +18,7 @@
 	} from '#lib/billForm.ts';
 	import BillForm from '#lib/components/BillForm.svelte';
 	import Button from '#lib/components/Button.svelte';
+	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import Card from '#lib/components/Card.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { formatBp, formatCents } from '#lib/money.ts';
@@ -266,52 +267,29 @@
 	}
 
 	// Delete asks first, in a dialog.
-	let dialog = $state<HTMLDialogElement>();
-	let opener = $state<HTMLElement>();
-	let confirming = $state(false);
-	let deleting = $state(false);
-	let deleteFailed = $state(false);
+	let deleteDialog = $state<ConfirmDialog>();
 
-	async function askDelete(e: MouseEvent) {
-		opener = e.currentTarget as HTMLElement;
-		deleteFailed = false;
-		confirming = true;
-		// Render the content first, so showModal focuses Cancel.
-		await tick();
-		dialog?.showModal();
-	}
-
-	function dialogClosed() {
-		confirming = false;
-		if (opener?.isConnected) opener.focus();
-	}
-
-	async function confirmDelete() {
-		if (deleting || !loaded) return;
-		deleting = true;
-		deleteFailed = false;
+	async function confirmDelete(): Promise<string | void> {
+		if (!loaded) return;
 		const b = loaded.bill;
+		const splits = resolve(`/(app)/splits?group=${groupId}&month=${b.month}`);
 		try {
 			await call(
 				api.DELETE('/groups/{groupId}/bills/{billId}', {
 					params: { path: { groupId, billId: b.id } }
 				})
 			);
-			dialog?.close();
-			await goto(resolve(`/(app)/splits?group=${groupId}&month=${b.month}`));
+			// The dialog closes, then the page moves on.
+			void goto(splits);
 		} catch (e) {
 			if (gone(e)) {
 				// Already deleted: the result is the same.
-				dialog?.close();
-				await goto(resolve(`/(app)/splits?group=${groupId}&month=${b.month}`));
+				void goto(splits);
 			} else if (e instanceof ApiError && e.status === 409) {
-				dialog?.close();
-				await load(billId, groupId, monthParam);
+				void load(billId, groupId, monthParam);
 			} else {
-				deleteFailed = true;
+				return 'The bill could not be deleted. Try again.';
 			}
-		} finally {
-			deleting = false;
 		}
 	}
 
@@ -420,40 +398,34 @@
 				onsave={save}
 			>
 				{#snippet actions()}
-					<Button variant="secondary" disabled={saving} onclick={askDelete}>Delete</Button>
+					<Button
+						variant="secondary"
+						disabled={saving}
+						onclick={(e) => deleteDialog?.show(e.currentTarget as HTMLElement)}
+					>
+						Delete
+					</Button>
 				{/snippet}
 			</BillForm>
 		</div>
 	</Card>
 
-	<dialog
-		bind:this={dialog}
-		aria-labelledby="delete-title"
-		onclose={dialogClosed}
-		oncancel={(e) => {
-			if (deleting) e.preventDefault();
-		}}
+	<ConfirmDialog
+		bind:this={deleteDialog}
+		title="Delete this bill?"
+		confirmLabel="Delete"
+		busyLabel="Deleting"
+		danger
+		onconfirm={confirmDelete}
 	>
-		{#if confirming}
-			<h2 id="delete-title">Delete this bill?</h2>
+		{#snippet body()}
 			<p>
-				{loaded.bill.payee}
-				{loaded.bill.actualCents != null ? formatCents(loaded.bill.actualCents) : ''} leaves
-				{monthName(loaded.bill.month)}. The change history keeps a record of it.
+				{loaded!.bill.payee}
+				{loaded!.bill.actualCents != null ? formatCents(loaded!.bill.actualCents) : ''} leaves
+				{monthName(loaded!.bill.month)}. The change history keeps a record of it.
 			</p>
-			{#if deleteFailed}
-				<p class="error" role="alert">The bill could not be deleted. Try again.</p>
-			{/if}
-			<div class="buttons">
-				<Button variant="secondary" disabled={deleting} onclick={() => dialog?.close()}>
-					Cancel
-				</Button>
-				<Button disabled={deleting} onclick={confirmDelete}>
-					{deleting ? 'Deleting' : 'Delete'}
-				</Button>
-			</div>
-		{/if}
-	</dialog>
+		{/snippet}
+	</ConfirmDialog>
 {/if}
 
 <style>
@@ -510,20 +482,6 @@
 		display: flex;
 		justify-content: flex-end;
 		gap: var(--space-2);
-		margin-top: var(--space-3);
-	}
-	dialog {
-		width: min(400px, calc(100vw - 2 * var(--space-3)));
-		padding: var(--space-3);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		background: var(--surface);
-		color: var(--text);
-	}
-	dialog::backdrop {
-		background: rgb(0 0 0 / 0.6);
-	}
-	dialog > p {
 		margin-top: var(--space-3);
 	}
 	@media (min-width: 768px) {

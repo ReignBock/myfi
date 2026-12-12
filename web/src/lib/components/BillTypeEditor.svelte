@@ -12,6 +12,7 @@
 	} from '#lib/groupSettings.ts';
 	import { formatBp } from '#lib/money.ts';
 	import Button from './Button.svelte';
+	import ConfirmDialog from './ConfirmDialog.svelte';
 	import Field from './Field.svelte';
 	import PortionsEditor from './PortionsEditor.svelte';
 	import Skeleton from './Skeleton.svelte';
@@ -142,45 +143,29 @@
 	}
 
 	// Archive asks first, in a dialog.
-	let dialog = $state<HTMLDialogElement>();
-	let archiveOpener: HTMLElement | null = null;
+	let archiveDialog = $state<ConfirmDialog>();
 	let target = $state<BillType | null>(null);
-	let archiving = $state(false);
-	let archiveError = $state('');
 
-	async function askArchive(e: MouseEvent, t: BillType) {
-		archiveOpener = e.currentTarget as HTMLElement;
-		archiveError = '';
+	function askArchive(e: MouseEvent, t: BillType) {
 		target = t;
-		await tick();
-		dialog?.showModal();
+		void archiveDialog?.show(e.currentTarget as HTMLElement);
 	}
 
-	function dialogClosed() {
-		target = null;
-		if (archiveOpener?.isConnected) archiveOpener.focus();
-	}
-
-	async function confirmArchive() {
-		if (archiving || !target) return;
-		archiving = true;
-		archiveError = '';
+	async function confirmArchive(): Promise<string | void> {
+		if (!target) return;
+		const t = target;
 		try {
 			await call(
 				api.POST('/groups/{groupId}/bill-types/{billTypeId}/archive', {
-					params: { path: { groupId, billTypeId: target.id } }
+					params: { path: { groupId, billTypeId: t.id } }
 				})
 			);
-			if (editing?.id === target.id) editing = null;
+			if (editing?.id === t.id) editing = null;
 			await load(groupId);
-			dialog?.close();
 		} catch (err) {
-			archiveError =
-				err instanceof ApiError && err.status === 409
-					? (err.problem.detail ?? err.problem.title)
-					: 'The bill type could not be archived. Try again.';
-		} finally {
-			archiving = false;
+			return err instanceof ApiError && err.status === 409
+				? (err.problem.detail ?? err.problem.title)
+				: 'The bill type could not be archived. Try again.';
 		}
 	}
 </script>
@@ -283,33 +268,22 @@
 	{/if}
 </section>
 
-<dialog
-	bind:this={dialog}
-	aria-labelledby="{uid}-archive-title"
-	onclose={dialogClosed}
-	oncancel={(e) => {
-		if (archiving) e.preventDefault();
-	}}
+<ConfirmDialog
+	bind:this={archiveDialog}
+	title={target ? `Archive ${target.name}?` : ''}
+	confirmLabel="Archive"
+	busyLabel="Archiving"
+	danger
+	onconfirm={confirmArchive}
+	onclose={() => (target = null)}
 >
-	{#if target}
-		<h2 id="{uid}-archive-title">Archive {target.name}?</h2>
+	{#snippet body()}
 		<p>
 			Bills already entered keep this type. New bills and recurring bills cannot use it, and it
 			cannot be changed or restored.
 		</p>
-		{#if archiveError}
-			<p class="error" role="alert">{archiveError}</p>
-		{/if}
-		<div class="buttons">
-			<Button variant="secondary" disabled={archiving} onclick={() => dialog?.close()}>
-				Cancel
-			</Button>
-			<Button disabled={archiving} onclick={confirmArchive}>
-				{archiving ? 'Archiving' : 'Archive'}
-			</Button>
-		</div>
-	{/if}
-</dialog>
+	{/snippet}
+</ConfirmDialog>
 
 <style>
 	section,
@@ -385,22 +359,5 @@
 	}
 	.stack :global(.sk-row) {
 		height: 44px;
-	}
-	dialog {
-		width: min(400px, calc(100vw - 2 * var(--space-3)));
-		padding: var(--space-3);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		background: var(--surface);
-		color: var(--text);
-	}
-	dialog::backdrop {
-		background: rgb(0 0 0 / 0.6);
-	}
-	dialog > p {
-		margin-top: var(--space-3);
-	}
-	dialog .buttons {
-		margin-top: var(--space-3);
 	}
 </style>

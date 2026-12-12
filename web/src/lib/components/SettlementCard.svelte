@@ -5,6 +5,7 @@
 	import Avatar from './Avatar.svelte';
 	import Button from './Button.svelte';
 	import Card from './Card.svelte';
+	import ConfirmDialog from './ConfirmDialog.svelte';
 
 	type MonthView = components['schemas']['MonthView'];
 	type Person = components['schemas']['Person'];
@@ -35,41 +36,18 @@
 	const name = $derived(monthName(view.month));
 	const overdue = $derived(view.bills.filter((b) => b.overdue));
 
-	let dialog = $state<HTMLDialogElement>();
-	let opener = $state<HTMLElement>();
+	let confirmDialog = $state<ConfirmDialog>();
 	let settledHeading = $state<HTMLElement>();
-	let open = $state(false);
-	let busy = $state(false);
-	let failed = $state(false);
 
 	function nameOf(id: number): string {
 		return people.get(id)?.name ?? 'Someone';
 	}
 
-	function show(e: MouseEvent) {
-		opener = e.currentTarget as HTMLElement;
-		failed = false;
-		open = true;
-		dialog?.showModal();
-	}
-
-	function closed() {
-		open = false;
-		// After a settlement the button is gone: focus the settled heading.
-		if (opener?.isConnected) opener.focus();
-		else settledHeading?.focus();
-	}
-
-	async function confirm() {
-		busy = true;
-		failed = false;
+	async function settle(): Promise<string | void> {
 		try {
 			await onsettle();
-			dialog?.close();
 		} catch {
-			failed = true;
-		} finally {
-			busy = false;
+			return `${name} could not be settled. Try again.`;
 		}
 	}
 </script>
@@ -115,22 +93,26 @@
 			<p class="blocker">{blockers[view.settleBlocker]}</p>
 		{:else}
 			<div class="action">
-				<Button onclick={show}>Mark {name} settled</Button>
+				<Button onclick={(e) => confirmDialog?.show(e.currentTarget as HTMLElement)}>
+					Mark {name} settled
+				</Button>
 			</div>
 		{/if}
 	{/if}
 </Card>
 
-<dialog
-	bind:this={dialog}
-	aria-labelledby="settle-title"
-	onclose={closed}
-	oncancel={(e) => {
-		if (busy) e.preventDefault();
+<ConfirmDialog
+	bind:this={confirmDialog}
+	title="Mark {name} settled?"
+	confirmLabel="Settle"
+	busyLabel="Settling"
+	onconfirm={settle}
+	onclose={(returned) => {
+		// After a settlement the button is gone: focus the settled heading.
+		if (!returned) settledHeading?.focus();
 	}}
 >
-	{#if open}
-		<h2 id="settle-title">Mark {name} settled?</h2>
+	{#snippet body()}
 		{#if overdue.length > 0}
 			<h3>These move to {moveTo}</h3>
 			<ul>
@@ -155,15 +137,8 @@
 			<p>Nobody owes anything for {name}.</p>
 		{/if}
 		<p class="muted">Settle after these payments are made. The bills of {name} then lock.</p>
-		{#if failed}
-			<p class="error" role="alert">{name} could not be settled. Try again.</p>
-		{/if}
-		<div class="buttons">
-			<Button variant="secondary" disabled={busy} onclick={() => dialog?.close()}>Cancel</Button>
-			<Button disabled={busy} onclick={confirm}>{busy ? 'Settling' : 'Settle'}</Button>
-		</div>
-	{/if}
-</dialog>
+	{/snippet}
+</ConfirmDialog>
 
 <style>
 	p {
@@ -228,45 +203,23 @@
 		display: grid;
 		margin-top: var(--space-3);
 	}
-	dialog {
-		width: min(400px, calc(100vw - 2 * var(--space-3)));
-		padding: var(--space-3);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		background: var(--surface);
-		color: var(--text);
-	}
-	dialog::backdrop {
-		background: rgb(0 0 0 / 0.6);
-	}
-	dialog h3 {
+	/* The confirm dialog's body. */
+	h3 {
 		margin-top: var(--space-3);
 		font-size: var(--text-sm);
 	}
-	dialog ul {
+	ul {
 		margin: var(--space-2) 0 0;
 		padding: 0;
 		list-style: none;
 	}
-	dialog li {
+	li {
 		display: flex;
 		justify-content: space-between;
 		gap: var(--space-2);
 		padding: var(--space-1) 0;
 	}
-	dialog > p {
-		margin-top: var(--space-3);
-	}
 	.muted {
 		color: var(--muted);
-	}
-	.error {
-		color: var(--attention);
-	}
-	.buttons {
-		display: flex;
-		justify-content: flex-end;
-		gap: var(--space-2);
-		margin-top: var(--space-3);
 	}
 </style>

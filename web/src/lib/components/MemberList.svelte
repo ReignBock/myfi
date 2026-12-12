@@ -1,10 +1,11 @@
 <script lang="ts">
-	import { tick, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import { api, ApiError, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { maxMembers } from '#lib/groupSettings.ts';
 	import Avatar from './Avatar.svelte';
 	import Button from './Button.svelte';
+	import ConfirmDialog from './ConfirmDialog.svelte';
 	import Field from './Field.svelte';
 	import Skeleton from './Skeleton.svelte';
 
@@ -86,30 +87,16 @@
 	}
 
 	// Remove asks first, in a dialog.
-	let dialog = $state<HTMLDialogElement>();
-	let opener = $state<HTMLElement>();
+	let removeDialog = $state<ConfirmDialog>();
 	let target = $state<Person | null>(null);
-	let removing = $state(false);
-	let removeError = $state('');
 
-	async function askRemove(e: MouseEvent, p: Person) {
-		opener = e.currentTarget as HTMLElement;
-		removeError = '';
+	function askRemove(e: MouseEvent, p: Person) {
 		target = p;
-		// Render the content first, so showModal focuses Cancel.
-		await tick();
-		dialog?.showModal();
+		void removeDialog?.show(e.currentTarget as HTMLElement);
 	}
 
-	function dialogClosed() {
-		target = null;
-		if (opener?.isConnected) opener.focus();
-	}
-
-	async function confirmRemove() {
-		if (removing || !target) return;
-		removing = true;
-		removeError = '';
+	async function confirmRemove(): Promise<string | void> {
+		if (!target) return;
 		const p = target;
 		try {
 			const g = await call(
@@ -117,7 +104,6 @@
 					params: { path: { groupId: group.id, personId: p.id } }
 				})
 			);
-			dialog?.close();
 			added = null;
 			if (p.id === meId) {
 				onleft();
@@ -125,12 +111,9 @@
 			}
 			onchange(g);
 		} catch (err) {
-			removeError =
-				err instanceof ApiError && err.status === 409
-					? (err.problem.detail ?? err.problem.title)
-					: 'The member could not be removed. Try again.';
-		} finally {
-			removing = false;
+			return err instanceof ApiError && err.status === 409
+				? (err.problem.detail ?? err.problem.title)
+				: 'The member could not be removed. Try again.';
 		}
 	}
 </script>
@@ -184,37 +167,25 @@
 	{/if}
 </section>
 
-<dialog
-	bind:this={dialog}
-	aria-labelledby="{uid}-remove-title"
-	onclose={dialogClosed}
-	oncancel={(e) => {
-		if (removing) e.preventDefault();
-	}}
+<ConfirmDialog
+	bind:this={removeDialog}
+	title={target
+		? `${target.id === meId ? 'Leave' : `Remove ${target.name} from`} ${group.name}?`
+		: ''}
+	confirmLabel="Remove"
+	busyLabel="Removing"
+	danger
+	onconfirm={confirmRemove}
+	onclose={() => (target = null)}
 >
-	{#if target}
-		<h2 id="{uid}-remove-title">
-			{target.id === meId ? 'Leave' : `Remove ${target.name} from`}
-			{group.name}?
-		</h2>
+	{#snippet body()}
 		<p>
-			{target.id === meId
+			{target?.id === meId
 				? 'You will no longer see this group or its bills.'
-				: `${target.name} will no longer see this group or its bills. Bills already entered keep their split.`}
+				: `${target?.name} will no longer see this group or its bills. Bills already entered keep their split.`}
 		</p>
-		{#if removeError}
-			<p class="error" role="alert">{removeError}</p>
-		{/if}
-		<div class="buttons">
-			<Button variant="secondary" disabled={removing} onclick={() => dialog?.close()}>
-				Cancel
-			</Button>
-			<Button disabled={removing} onclick={confirmRemove}>
-				{removing ? 'Removing' : 'Remove'}
-			</Button>
-		</div>
-	{/if}
-</dialog>
+	{/snippet}
+</ConfirmDialog>
 
 <style>
 	section {
@@ -262,26 +233,6 @@
 	}
 	section :global(.sk-field) {
 		height: 64px;
-	}
-	.buttons {
-		display: flex;
-		justify-content: flex-end;
-		gap: var(--space-2);
-		margin-top: var(--space-3);
-	}
-	dialog {
-		width: min(400px, calc(100vw - 2 * var(--space-3)));
-		padding: var(--space-3);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		background: var(--surface);
-		color: var(--text);
-	}
-	dialog::backdrop {
-		background: rgb(0 0 0 / 0.6);
-	}
-	dialog > p {
-		margin-top: var(--space-3);
 	}
 	@media (min-width: 768px) {
 		.add {
