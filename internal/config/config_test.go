@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"strings"
+	"syscall"
 	"testing"
 	_ "time/tzdata"
 )
@@ -446,5 +447,69 @@ func TestAPIAudienceMustDifferFromClientID(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "myfi-client") {
 		t.Errorf("error echoes the value: %v", err)
+	}
+}
+
+func TestUnreadableFileReportsReason(t *testing.T) {
+	for name, readErr := range map[string]error{
+		"permission denied":   &fs.PathError{Op: "open", Path: "/s", Err: fs.ErrPermission},
+		"file does not exist": &fs.PathError{Op: "open", Path: "/s", Err: syscall.ENOENT},
+		"is a directory":      &fs.PathError{Op: "read", Path: "/s", Err: syscall.EISDIR},
+	} {
+		env := validEnv()
+		delete(env, "MYFI_OIDC_CLIENT_SECRET")
+		env["MYFI_OIDC_CLIENT_SECRET_FILE"] = "/s"
+		_, err := Load(func(k string) string { return env[k] }, func(string) ([]byte, error) { return nil, readErr })
+		if err == nil || !strings.Contains(err.Error(), "MYFI_OIDC_CLIENT_SECRET_FILE cannot be read: "+name) {
+			t.Errorf("%s: err = %v", name, err)
+		}
+		if err != nil && strings.Contains(err.Error(), "missing") {
+			t.Errorf("%s: unreadable file also reported as missing: %v", name, err)
+		}
+	}
+	// An error of unknown shape gives no reason, so it cannot leak a value.
+	env := validEnv()
+	delete(env, "MYFI_OIDC_CLIENT_SECRET")
+	env["MYFI_OIDC_CLIENT_SECRET_FILE"] = "/s"
+	_, err := Load(func(k string) string { return env[k] }, func(string) ([]byte, error) {
+		return nil, &fs.PathError{Op: "open", Path: "/s", Err: errors.New(secretValue)}
+	})
+	if err == nil || strings.Contains(err.Error(), secretValue) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestEmptyFileForRequiredSecretIsReportedEmpty(t *testing.T) {
+	for _, content := range []string{"", "\n"} {
+		env := validEnv()
+		delete(env, "MYFI_OIDC_CLIENT_SECRET")
+		env["MYFI_OIDC_CLIENT_SECRET_FILE"] = "/s"
+		_, err := load(env, map[string]string{"/s": content})
+		if err == nil || !strings.Contains(err.Error(), "MYFI_OIDC_CLIENT_SECRET_FILE names an empty file") {
+			t.Errorf("%q: err = %v", content, err)
+		}
+		if err != nil && strings.Contains(err.Error(), "missing") {
+			t.Errorf("%q: empty file reported as missing: %v", content, err)
+		}
+	}
+}
+
+func TestEmptyFileForOptionalSettingIsError(t *testing.T) {
+	for _, name := range []string{"MYFI_LOG_LEVEL", "MYFI_OIDC_ADMIN_GROUPS", "MYFI_TRUSTED_PROXIES", "MYFI_LISTEN_ADDR"} {
+		env := validEnv()
+		env[name+"_FILE"] = "/empty"
+		_, err := load(env, map[string]string{"/empty": ""})
+		if err == nil || !strings.Contains(err.Error(), name+"_FILE names an empty file") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}
+
+func TestTimezoneLocalIsRejected(t *testing.T) {
+	env := validEnv()
+	env["MYFI_TIMEZONE"] = "Local"
+	_, err := load(env, nil)
+	if err == nil || !strings.Contains(err.Error(), "MYFI_TIMEZONE") {
+		t.Errorf("err = %v", err)
 	}
 }

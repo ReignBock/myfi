@@ -6,11 +6,13 @@ package config
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/netip"
 	"net/url"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -59,16 +61,42 @@ func (l *loader) value(name string) (string, bool) {
 	case path != "":
 		data, err := l.readFile(path)
 		if err != nil {
-			l.fail("%s_FILE cannot be read", full)
+			if reason := readReason(err); reason != "" {
+				l.fail("%s_FILE cannot be read: %s", full, reason)
+			} else {
+				l.fail("%s_FILE cannot be read", full)
+			}
 			return "", false
 		}
 		s := string(data)
 		if strings.HasSuffix(s, "\n") {
 			s = strings.TrimSuffix(strings.TrimSuffix(s, "\n"), "\r")
 		}
-		return s, s != ""
+		// A file is given on purpose, so an empty one is a mistake even for
+		// a setting with a default.
+		if s == "" {
+			l.fail("%s_FILE names an empty file", full)
+			return "", false
+		}
+		return s, true
 	default:
 		return direct, direct != ""
+	}
+}
+
+// readReason names why a file could not be read. It uses only the error kind,
+// never the error text, so a wrapped value cannot reach the message.
+func readReason(err error) string {
+	var errno syscall.Errno
+	switch {
+	case errors.Is(err, fs.ErrPermission):
+		return "permission denied"
+	case errors.Is(err, fs.ErrNotExist):
+		return "file does not exist"
+	case errors.As(err, &errno):
+		return errno.Error()
+	default:
+		return ""
 	}
 }
 
@@ -208,9 +236,13 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 
 	tz := l.optional("TIMEZONE", "UTC")
 	loc, err := time.LoadLocation(tz)
-	if err != nil {
+	switch {
+	case tz == "Local":
+		// Local is the container's zone, not a choice: it must be named.
+		l.fail("MYFI_TIMEZONE must be an IANA time zone name, not Local")
+	case err != nil:
 		l.fail("MYFI_TIMEZONE is not a known IANA time zone")
-	} else {
+	default:
 		cfg.TimeZone = loc
 	}
 
