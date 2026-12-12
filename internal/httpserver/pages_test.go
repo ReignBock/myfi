@@ -36,7 +36,9 @@ func TestSPAFallback(t *testing.T) {
 		if rec.Code != 200 || !strings.Contains(rec.Body.String(), "<title>myFi</title>") {
 			t.Errorf("%s: got %d %q", path, rec.Code, rec.Body.String())
 		}
-		if got := rec.Header().Get("Cache-Control"); got != "no-cache" {
+		// The app page is never kept, so Back after sign-out loads it afresh
+		// instead of showing the previous person's page from memory.
+		if got := rec.Header().Get("Cache-Control"); got != "no-store" {
 			t.Errorf("%s: Cache-Control = %q", path, got)
 		}
 		if got := rec.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/html") {

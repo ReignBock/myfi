@@ -32,6 +32,17 @@ export function onSignOut(fn: Cleanup): void {
 // The API answers saved for reading offline belong to this session.
 onSignOut(clearOfflineData);
 
+// The tab session keeps the last group shown and the time sign-in last
+// started. Neither belongs to the next person who signs in on this tab.
+onSignOut(() => {
+	try {
+		sessionStorage.removeItem('myfi.lastGroup');
+		sessionStorage.removeItem('myfi.loginRedirectAt');
+	} catch {
+		// Storage is blocked or missing: nothing was kept.
+	}
+});
+
 /**
  * Ends the session on the server, runs the registered cleanups, forgets the
  * cached /me, and loads the landing page afresh so no state in memory survives.

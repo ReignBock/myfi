@@ -263,6 +263,8 @@ func (h *handler) authorize(w http.ResponseWriter, r *http.Request) {
 	var b strings.Builder
 	b.WriteString("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">" +
 		"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" +
+		// An empty icon, so a browser does not ask for /favicon.ico and log a 404.
+		"<link rel=\"icon\" href=\"data:,\">" +
 		"<title>Fake sign-in (development only)</title></head><body>" +
 		"<h1>Fake sign-in</h1><p>Development provider. Pick a made-up person.</p><ul>")
 	h.mu.Lock()

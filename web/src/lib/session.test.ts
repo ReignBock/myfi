@@ -153,3 +153,26 @@ describe('signOut failures', () => {
 		expect(assign).not.toHaveBeenCalled();
 	});
 });
+
+describe('signOut and the tab session', () => {
+	it('forgets the last group and the sign-in loop guard', async () => {
+		const store = new Map([
+			['myfi.lastGroup', '4'],
+			['myfi.loginRedirectAt', '1765500000000'],
+			['other', 'kept']
+		]);
+		vi.stubGlobal('sessionStorage', {
+			getItem: (k: string) => store.get(k) ?? null,
+			setItem: (k: string, v: string) => store.set(k, v),
+			removeItem: (k: string) => store.delete(k)
+		});
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => new Response(null, { status: 204 }))
+		);
+		vi.stubGlobal('location', { assign: () => {} });
+		const { signOut } = await import('./session.ts');
+		await signOut();
+		expect([...store.keys()]).toEqual(['other']);
+	});
+});

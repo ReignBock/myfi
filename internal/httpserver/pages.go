@@ -19,6 +19,11 @@ const (
 	immutablePrefix = "_app/immutable/"
 	cacheImmutable  = "public, max-age=31536000, immutable"
 	cacheRevalidate = "no-cache"
+	// cacheNever keeps index.html out of the browser's caches, including the
+	// back-forward cache: Back after sign-out loads the app afresh and never
+	// shows the previous person's page. The service worker still saves it for
+	// offline use, because the Cache API ignores this header.
+	cacheNever = "no-store"
 )
 
 // contentTypes covers extensions the standard library's table lacks.
@@ -98,9 +103,12 @@ func serveFile(w http.ResponseWriter, r *http.Request, fsys fs.FS, name string, 
 	}
 	h := w.Header()
 	h.Set("ETag", etag.(string))
-	if strings.HasPrefix(name, immutablePrefix) {
+	switch {
+	case name == "index.html":
+		h.Set("Cache-Control", cacheNever)
+	case strings.HasPrefix(name, immutablePrefix):
 		h.Set("Cache-Control", cacheImmutable)
-	} else {
+	default:
 		h.Set("Cache-Control", cacheRevalidate)
 	}
 	if ct, ok := contentTypes[path.Ext(name)]; ok {
