@@ -6,10 +6,10 @@
 	import { api, ApiError, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import BillRow from '#lib/components/BillRow.svelte';
-	import Button from '#lib/components/Button.svelte';
 	import ButtonLink from '#lib/components/ButtonLink.svelte';
 	import Card from '#lib/components/Card.svelte';
 	import GroupPicker from '#lib/components/GroupPicker.svelte';
+	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import MonthPicker from '#lib/components/MonthPicker.svelte';
 	import SettlementCard from '#lib/components/SettlementCard.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
@@ -21,7 +21,7 @@
 	type MonthSummary = components['schemas']['MonthSummary'];
 	type Group = { id: number; name: string };
 
-	let { data }: { data: { groups: Group[]; groupsError: boolean } } = $props();
+	let { data }: { data: { groups: Group[]; groupsError: unknown } } = $props();
 
 	// The group and month come from the address. A missing or unknown value
 	// falls back to the first group and its current month, replacing the address.
@@ -33,7 +33,8 @@
 	const month = $derived(isMonth(monthParam) ? monthParam : null);
 
 	let view = $state<MonthView | null>(null);
-	let failed = $state(false);
+	// The error of the last failed load, or null.
+	let failure = $state<unknown>(null);
 	let months = $state<MonthSummary[] | null>(null);
 	let monthsFailed = $state(false);
 	// A short note when the address named a group the person cannot open.
@@ -97,7 +98,7 @@
 	async function openCurrentMonth(g: Group) {
 		const s = ++seq;
 		view = null;
-		failed = false;
+		failure = null;
 		try {
 			const full = await call(
 				api.GET('/groups/{groupId}', { params: { path: { groupId: g.id } } })
@@ -107,7 +108,7 @@
 		} catch (e) {
 			if (s !== seq) return;
 			if (gone(e)) await lose(g);
-			else failed = true;
+			else failure = e;
 		}
 	}
 
@@ -133,7 +134,7 @@
 	async function load(g: Group, m: string) {
 		const s = ++seq;
 		view = null;
-		failed = false;
+		failure = null;
 		changed = false;
 		void loadMonths(g.id, s);
 		try {
@@ -142,7 +143,7 @@
 		} catch (e) {
 			if (s !== seq) return;
 			if (gone(e)) await lose(g);
-			else failed = true;
+			else failure = e;
 		}
 	}
 
@@ -191,10 +192,10 @@
 					changed = true;
 					void loadMonths(g.id, s);
 				}
-			} catch {
+			} catch (err) {
 				if (s === seq) {
 					view = null;
-					failed = true;
+					failure = err;
 				}
 			}
 			return 'stale';
@@ -222,8 +223,11 @@
 {#if data.groupsError}
 	<h1>Splits</h1>
 	<Card>
-		<p class="lead">Groups could not be loaded.</p>
-		<Button variant="secondary" onclick={() => refreshAll()}>Try again</Button>
+		<LoadFailed
+			text="Groups could not be loaded."
+			error={data.groupsError}
+			onretry={() => refreshAll()}
+		/>
 	</Card>
 {:else if groups.length === 0}
 	<h1>Splits</h1>
@@ -264,10 +268,9 @@
 		<p class="notice" role="status">{notice.text}</p>
 	{/if}
 
-	{#if failed}
+	{#if failure != null}
 		<Card>
-			<p class="lead">This month could not be loaded.</p>
-			<Button variant="secondary" onclick={retry}>Try again</Button>
+			<LoadFailed text="This month could not be loaded." error={failure} onretry={retry} />
 		</Card>
 	{:else if !view || !group}
 		<div class="grid" role="status" aria-label="Loading">
@@ -453,7 +456,7 @@
 		border-bottom: 1px solid var(--border);
 		color: var(--muted);
 		font-size: var(--text-xs);
-		font-weight: 500;
+		font-weight: 600;
 		text-align: left;
 	}
 	td {

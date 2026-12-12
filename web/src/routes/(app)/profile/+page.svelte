@@ -1,14 +1,16 @@
 <script lang="ts">
+	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import Avatar from '#lib/components/Avatar.svelte';
 	import Button from '#lib/components/Button.svelte';
 	import ButtonLink from '#lib/components/ButtonLink.svelte';
 	import Card from '#lib/components/Card.svelte';
+	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { loadMe, signOut, type Me } from '#lib/session.ts';
 	import { applyTheme, loadThemeChoice, saveThemeChoice, type ThemeChoice } from '#lib/theme.ts';
 
-	let { data }: { data: { groups: { id: number; name: string }[]; groupsError: boolean } } =
+	let { data }: { data: { groups: { id: number; name: string }[]; groupsError: unknown } } =
 		$props();
 
 	let me = $state<Me | null>(null);
@@ -68,17 +70,23 @@
 		<Card>
 			<h2>Groups</h2>
 			{#if data.groupsError}
-				<p class="muted">Groups could not be loaded.</p>
-			{:else if data.groups.length === 0}
-				<p class="muted">You are not in a group yet.</p>
+				<LoadFailed
+					text="Groups could not be loaded."
+					error={data.groupsError}
+					onretry={() => refreshAll()}
+				/>
 			{:else}
-				<ul>
-					{#each data.groups as g (g.id)}
-						<li>
-							<a href={resolve('/(app)/groups/[id]/settings', { id: String(g.id) })}>{g.name}</a>
-						</li>
-					{/each}
-				</ul>
+				{#if data.groups.length === 0}
+					<p class="muted">You are not in a group yet.</p>
+				{:else}
+					<ul>
+						{#each data.groups as g (g.id)}
+							<li>
+								<a href={resolve('/(app)/groups/[id]/settings', { id: String(g.id) })}>{g.name}</a>
+							</li>
+						{/each}
+					</ul>
+				{/if}
 			{/if}
 		</Card>
 

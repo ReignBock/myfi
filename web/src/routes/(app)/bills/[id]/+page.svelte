@@ -20,6 +20,7 @@
 	import Button from '#lib/components/Button.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import Card from '#lib/components/Card.svelte';
+	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { formatBp, formatCents } from '#lib/money.ts';
 	import { isMonth, monthName } from '#lib/months.ts';
@@ -49,6 +50,8 @@
 	let loaded = $state<Loaded | null>(null);
 	let form = $state<FormState | null>(null);
 	let status = $state<'loading' | 'ready' | 'failed' | 'missing'>('loading');
+	// The error of the last failed load, or null.
+	let failure = $state<unknown>(null);
 	let saving = $state(false);
 	let errors = $state<Record<string, string>>({});
 	let formEl = $state<HTMLElement>();
@@ -109,6 +112,7 @@
 			status = 'ready';
 		} catch (e) {
 			if (s !== seq) return;
+			failure = e;
 			status = gone(e) ? 'missing' : 'failed';
 		}
 	}
@@ -320,8 +324,11 @@
 {:else if status === 'failed'}
 	<h1>Bill</h1>
 	<Card>
-		<p class="lead">This bill could not be loaded.</p>
-		<Button variant="secondary" onclick={() => load(billId, groupId, monthParam)}>Try again</Button>
+		<LoadFailed
+			text="This bill could not be loaded."
+			error={failure}
+			onretry={() => load(billId, groupId, monthParam)}
+		/>
 	</Card>
 {:else if status === 'missing' || !loaded || !form}
 	<h1>Bill</h1>

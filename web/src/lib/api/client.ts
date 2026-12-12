@@ -71,6 +71,22 @@ function mayRedirectToLogin(): boolean {
 	return true;
 }
 
+/** Whether err is the API saying the session has ended (a 401). */
+export function isSignedOut(err: unknown): boolean {
+	return err instanceof ApiError && err.status === 401;
+}
+
+/**
+ * Sends the browser to sign in, back to the current page after, unless it
+ * already did so in the last 30 seconds. Reports whether it did. Every
+ * automatic sign-in redirect goes through here.
+ */
+function redirectToLogin(): boolean {
+	if (!mayRedirectToLogin()) return false;
+	location.assign(loginURL());
+	return true;
+}
+
 /**
  * Waits for an API call and returns its data. A non-2xx answer throws an
  * ApiError. A 401 also sends the browser to sign in, and comes back here after,
@@ -83,8 +99,6 @@ export async function call<T>(
 	if (response.ok) {
 		return data as T;
 	}
-	if (response.status === 401 && mayRedirectToLogin()) {
-		location.assign(loginURL());
-	}
+	if (response.status === 401) redirectToLogin();
 	throw new ApiError(response.status, toProblem(error, response));
 }

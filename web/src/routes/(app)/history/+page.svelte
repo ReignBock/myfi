@@ -10,12 +10,14 @@
 	import Card from '#lib/components/Card.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import GroupPicker from '#lib/components/GroupPicker.svelte';
+	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import {
 		billLink,
 		formatDay,
 		formatDayTime,
 		historyText,
+		latestBillMonths,
 		type HistoryEntry
 	} from '#lib/historyText.ts';
 	import { loadLastGroup } from '#lib/lastGroup.ts';
@@ -26,7 +28,7 @@
 	type MonthSummary = components['schemas']['MonthSummary'];
 	type Group = { id: number; name: string };
 
-	let { data }: { data: { groups: Group[]; groupsError: boolean } } = $props();
+	let { data }: { data: { groups: Group[]; groupsError: unknown } } = $props();
 
 	// The group comes from ?group=, else the last group shown on Splits, else
 	// the first group.
@@ -42,11 +44,11 @@
 	// Settled months, newest first, each with its settlement. Only the newest
 	// can be reopened.
 	let settled = $state<MonthSummary[] | null>(null);
-	let settledFailed = $state(false);
+	let settledFailure = $state<unknown>(null);
 
 	// The change history, newest first, read a page at a time.
 	let entries = $state<HistoryEntry[] | null>(null);
-	let historyFailed = $state(false);
+	let historyFailure = $state<unknown>(null);
 	let nextBefore = $state<number | null>(null);
 	let loadingMore = $state(false);
 	let moreFailed = $state(false);
@@ -79,7 +81,7 @@
 
 	async function loadSettled(groupId: number, s: number) {
 		settled = null;
-		settledFailed = false;
+		settledFailure = null;
 		try {
 			const [list] = await Promise.all([
 				call(api.GET('/groups/{groupId}/months', { params: { path: { groupId } } })),
@@ -88,8 +90,8 @@
 			if (s !== seq) return;
 			// Newest first, as the server lists them.
 			settled = list.filter((m) => m.settled && m.settledAt && m.settledBy != null);
-		} catch {
-			if (s === seq) settledFailed = true;
+		} catch (err) {
+			if (s === seq) settledFailure = err;
 		}
 	}
 
@@ -115,7 +117,7 @@
 
 	async function loadHistory(groupId: number, s: number) {
 		entries = null;
-		historyFailed = false;
+		historyFailure = null;
 		moreFailed = false;
 		loadingMore = false;
 		nextBefore = null;
@@ -130,8 +132,8 @@
 			types = typeNames;
 			entries = first.entries;
 			nextBefore = first.nextBefore;
-		} catch {
-			if (s === seq) historyFailed = true;
+		} catch (err) {
+			if (s === seq) historyFailure = err;
 		}
 	}
 
@@ -161,6 +163,9 @@
 				.map((e) => e.billId!)
 		)
 	);
+
+	// Older entries of a bill link to the month the bill is in now.
+	const latestMonths = $derived(latestBillMonths(entries ?? []));
 
 	function nameIn(v: MonthSummary, id: number): string {
 		return v.people?.find((p) => p.id === id)?.name ?? 'Someone';
@@ -205,8 +210,11 @@
 
 {#if data.groupsError}
 	<Card>
-		<p class="lead">Groups could not be loaded.</p>
-		<Button variant="secondary" onclick={() => refreshAll()}>Try again</Button>
+		<LoadFailed
+			text="Groups could not be loaded."
+			error={data.groupsError}
+			onretry={() => refreshAll()}
+		/>
 	</Card>
 {:else if !group}
 	<Card>
@@ -221,9 +229,12 @@
 		<section aria-labelledby="settled-title">
 			<Card>
 				<h2 id="settled-title" tabindex="-1" bind:this={settledHeading}>Settled months</h2>
-				{#if settledFailed}
-					<p class="lead">Settled months could not be loaded.</p>
-					<Button variant="secondary" onclick={() => loadSettled(group.id, seq)}>Try again</Button>
+				{#if settledFailure != null}
+					<LoadFailed
+						text="Settled months could not be loaded."
+						error={settledFailure}
+						onretry={() => loadSettled(group.id, seq)}
+					/>
 				{:else if settled === null}
 					<div class="stack" role="status" aria-label="Loading settled months">
 						<Skeleton class="short" />
@@ -271,9 +282,12 @@
 		<section aria-labelledby="changes-title">
 			<Card>
 				<h2 id="changes-title">Changes</h2>
-				{#if historyFailed}
-					<p class="lead">The change history could not be loaded.</p>
-					<Button variant="secondary" onclick={() => loadHistory(group.id, seq)}>Try again</Button>
+				{#if historyFailure != null}
+					<LoadFailed
+						text="The change history could not be loaded."
+						error={historyFailure}
+						onretry={() => loadHistory(group.id, seq)}
+					/>
 				{:else if entries === null}
 					<div class="stack" role="status" aria-label="Loading changes">
 						{#each [1, 2, 3] as n (n)}
@@ -287,7 +301,7 @@
 					<ul class="list">
 						{#each entries as e (e.id)}
 							{@const text = historyText(e, names, types)}
-							{@const link = billLink(e, deletedBills)}
+							{@const link = billLink(e, deletedBills, latestMonths)}
 							<li>
 								<h3>
 									{#if link}

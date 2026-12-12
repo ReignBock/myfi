@@ -114,6 +114,9 @@ export async function answerApi(request: Request, deps: Deps): Promise<Response>
 	}
 
 	// The guard above runs first, so a /me that is not saved still checks the owner.
+	// The Go API sends no Cache-Control on purpose (internal/api/server.go,
+	// NewHandler). If it ever marks answers private, this check stops all
+	// offline reading.
 	const cacheControl = res.headers.get('Cache-Control')?.toLowerCase() ?? '';
 	if (/\b(no-store|private)\b/.test(cacheControl) || res.headers.has('Set-Cookie')) return res;
 

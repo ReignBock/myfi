@@ -14,17 +14,17 @@
 		type FormState
 	} from '#lib/billForm.ts';
 	import BillForm from '#lib/components/BillForm.svelte';
-	import Button from '#lib/components/Button.svelte';
 	import ButtonLink from '#lib/components/ButtonLink.svelte';
 	import Card from '#lib/components/Card.svelte';
 	import Field from '#lib/components/Field.svelte';
+	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { loadMe } from '#lib/session.ts';
 
 	type Group = components['schemas']['Group'];
 	type BillType = components['schemas']['BillType'];
 
-	let { data }: { data: { groups: { id: number; name: string }[]; groupsError: boolean } } =
+	let { data }: { data: { groups: { id: number; name: string }[]; groupsError: unknown } } =
 		$props();
 
 	// The group comes from ?group=. Without one, or with one the person cannot
@@ -37,7 +37,8 @@
 	let groupId = $state<number | null>(null);
 	let loaded = $state<{ group: Group; types: BillType[] } | null>(null);
 	let form = $state<FormState | null>(null);
-	let failed = $state(false);
+	// The error of the last failed load, or null.
+	let failure = $state<unknown>(null);
 	let switching = $state(false);
 	let saving = $state(false);
 	let errors = $state<Record<string, string>>({});
@@ -61,7 +62,7 @@
 
 	async function load(id: number) {
 		const s = ++seq;
-		failed = false;
+		failure = null;
 		try {
 			const [me, group, types] = await Promise.all([
 				loadMe(),
@@ -85,8 +86,8 @@
 			loaded = { group, types };
 			form = next;
 			errors = {};
-		} catch {
-			if (s === seq) failed = true;
+		} catch (err) {
+			if (s === seq) failure = err;
 		} finally {
 			if (s === seq) switching = false;
 		}
@@ -147,8 +148,11 @@
 
 {#if data.groupsError}
 	<Card>
-		<p class="lead">Groups could not be loaded.</p>
-		<Button variant="secondary" onclick={() => refreshAll()}>Try again</Button>
+		<LoadFailed
+			text="Groups could not be loaded."
+			error={data.groupsError}
+			onretry={() => refreshAll()}
+		/>
 	</Card>
 {:else if data.groups.length === 0}
 	<Card>
@@ -170,9 +174,8 @@
 				</Field>
 			{/if}
 
-			{#if failed}
-				<p class="lead">This form could not be loaded.</p>
-				<div><Button variant="secondary" onclick={retry}>Try again</Button></div>
+			{#if failure != null}
+				<LoadFailed text="This form could not be loaded." error={failure} onretry={retry} />
 			{:else if !loaded || !form}
 				<div class="stack" role="status" aria-label="Loading">
 					{#each [1, 2, 3, 4, 5] as n (n)}

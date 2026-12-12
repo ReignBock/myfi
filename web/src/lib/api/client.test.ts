@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, call } from './client';
+import { ApiError, call, isSignedOut } from './client';
 
 function answer<T>(status: number, body: { data?: T; error?: unknown }, statusText = '') {
 	return Promise.resolve({ ...body, response: new Response(null, { status, statusText }) });
@@ -117,5 +117,14 @@ describe('call 401 loop guard', () => {
 		});
 		await expect(unauthorized()).rejects.toBeInstanceOf(ApiError);
 		expect(assign).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('isSignedOut', () => {
+	it('is true only for a 401 from the API', () => {
+		expect(isSignedOut(new ApiError(401, { title: 'Unauthorized' }))).toBe(true);
+		expect(isSignedOut(new ApiError(403, { title: 'Forbidden' }))).toBe(false);
+		expect(isSignedOut(new TypeError('Failed to fetch'))).toBe(false);
+		expect(isSignedOut(null)).toBe(false);
 	});
 });

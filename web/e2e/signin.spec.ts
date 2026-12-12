@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures';
 import { signIn } from './helpers';
+import { ok, origin } from './seed';
 
 test('person lands on splits', async ({ page }) => {
 	await signIn(page, 'Jordan');
@@ -78,6 +79,36 @@ test.describe('with a faked network', () => {
 		const main = page.getByRole('main');
 		await expect(main.getByText('Groups could not be loaded.')).toBeVisible();
 		await expect(main.getByText('You are not in a group yet.')).toHaveCount(0);
+
+		// Try again asks once more, and the server now answers.
+		await page.unroute('**/api/v1/groups');
+		await main.getByRole('button', { name: 'Try again' }).click();
+		await expect(main.getByText('Groups could not be loaded.')).toHaveCount(0);
+	});
+
+	test('a 401 the sign-in guard holds back offers Sign in again', async ({ page }, info) => {
+		await signIn(page, 'Jordan', '/profile');
+		const group = await ok<{ id: number }>(
+			await page.request.post('/api/v1/groups', {
+				headers: origin,
+				data: { name: `Ended ${info.project.name} ${Date.now()}` }
+			})
+		);
+		// Sign-in started a moment ago, so the guard holds the next redirect back.
+		await page.evaluate(() => sessionStorage.setItem('myfi.loginRedirectAt', String(Date.now())));
+		await page.route('**/api/v1/groups/*', (route) =>
+			route.fulfill({ status: 401, contentType: 'application/problem+json', body: '{"title":"x"}' })
+		);
+		const path = `/splits?group=${group.id}`;
+		await page.goto(path);
+		const main = page.getByRole('main');
+		await expect(main.getByText('This month could not be loaded.')).toBeVisible();
+		await expect(main.getByText('Your sign-in has ended.')).toBeVisible();
+		await expect(main.getByRole('link', { name: 'Sign in again' })).toHaveAttribute(
+			'href',
+			`/auth/login?return=${encodeURIComponent(path)}`
+		);
+		await expect(main.getByRole('button', { name: 'Try again' })).toHaveCount(0);
 	});
 
 	test('landing says myFi is unreachable when /me answers 500', async ({ page }) => {

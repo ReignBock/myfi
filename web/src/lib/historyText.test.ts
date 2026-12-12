@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { billLink, formatDay, formatDayTime, historyText, type HistoryEntry } from './historyText';
+import {
+	billLink,
+	formatDay,
+	formatDayTime,
+	historyText,
+	latestBillMonths,
+	type HistoryEntry
+} from './historyText';
 
 const jordan = { id: 1, name: 'Jordan' };
 const casey = { id: 2, name: 'Casey' };
@@ -276,6 +283,22 @@ describe('billLink', () => {
 		expect(billLink(entry({ kind: 'bill.deleted', before: electric }), new Set())).toBe(null);
 		expect(billLink(entry({ kind: 'bill.created', after: electric }), new Set([7]))).toBe(null);
 		expect(billLink(entry({ kind: 'month.settled', billId: null }), new Set())).toBe(null);
+	});
+	it('links every entry of a bill to the newest month seen for it', () => {
+		// Newest first: settling moved the bill from November to December.
+		const moved = entry({
+			id: 3,
+			kind: 'bill.updated',
+			before: electric,
+			after: { ...electric, month: '2026-12' }
+		});
+		const edited = entry({ id: 2, kind: 'bill.updated', before: electric, after: electric });
+		const created = entry({ id: 1, kind: 'bill.created', after: electric });
+		const other = entry({ id: 4, kind: 'bill.created', billId: 8, after: { ...electric, id: 8 } });
+		const latest = latestBillMonths([other, moved, edited, created]);
+		expect(billLink(edited, new Set(), latest)?.month).toBe('2026-12');
+		expect(billLink(created, new Set(), latest)?.month).toBe('2026-12');
+		expect(billLink(other, new Set(), latest)?.month).toBe('2026-11');
 	});
 	it('does not link an entry whose kind is not a string', () => {
 		const e = entry({ kind: null as unknown as HistoryEntry['kind'], after: electric });

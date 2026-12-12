@@ -102,3 +102,16 @@ test('person visiting /admin sees not found', async ({ page }) => {
 	await expect(page.getByRole('link', { name: 'People' })).toHaveCount(0);
 	expect(adminCalls).toEqual([]);
 });
+
+test('admin opening a person page goes to the admin pages', async ({ page }) => {
+	await signIn(page, 'Admin Avery');
+	for (const path of ['/splits', '/profile']) {
+		await page.goto(path);
+		await expect(page).toHaveURL(/\/admin$/);
+		await expect(page.getByRole('heading', { name: 'Admin', level: 1 })).toBeVisible();
+		await expect(page.getByText('Groups could not be loaded.')).toHaveCount(0);
+	}
+	await expect(
+		page.getByRole('navigation', { name: 'Administration' }).getByRole('link', { name: 'People' })
+	).toHaveAttribute('aria-current', 'page');
+});

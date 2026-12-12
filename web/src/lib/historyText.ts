@@ -216,23 +216,47 @@ export function historyText(
 	}
 }
 
+function isBillChange(e: HistoryEntry): boolean {
+	return typeof e.kind === 'string' && e.kind.startsWith('bill.') && e.kind !== 'bill.deleted';
+}
+
+/** The month a bill entry leaves its bill in, or null. */
+function entryMonth(e: HistoryEntry): string | null {
+	const recMonth = isRec(e.after) ? e.after.month : undefined;
+	const month = typeof recMonth === 'string' && isMonth(recMonth) ? recMonth : e.month;
+	return isMonth(month) ? month : null;
+}
+
+/**
+ * The newest month seen for each bill among entries listed newest first.
+ * Settling moves overdue bills to a later month, so older entries of a bill
+ * name a month the bill has left.
+ */
+export function latestBillMonths(entries: HistoryEntry[]): Map<number, string> {
+	const out = new Map<number, string>();
+	for (const e of entries) {
+		if (e.billId == null || out.has(e.billId) || !isBillChange(e)) continue;
+		const month = entryMonth(e);
+		if (month) out.set(e.billId, month);
+	}
+	return out;
+}
+
 /**
  * Where an entry's bill can be opened: its ID and month. Null for a month
  * change, a deleted bill, or a bill deleted later (deleted). A bill in a
- * settled month links too: its page shows it read-only. The bill may have
- * moved since; the page then says it cannot find it.
+ * settled month links too: its page shows it read-only. The month is the
+ * bill's newest one in latest (from latestBillMonths), else the entry's own.
  */
 export function billLink(
 	e: HistoryEntry,
-	deleted: Set<number>
+	deleted: Set<number>,
+	latest: Map<number, string> = new Map()
 ): { billId: number; month: string } | null {
-	if (typeof e.kind !== 'string' || !e.kind.startsWith('bill.') || e.kind === 'bill.deleted') {
-		return null;
-	}
+	if (!isBillChange(e)) return null;
 	if (e.billId == null || deleted.has(e.billId)) return null;
-	const recMonth = isRec(e.after) ? e.after.month : undefined;
-	const month = typeof recMonth === 'string' && isMonth(recMonth) ? recMonth : e.month;
-	if (!isMonth(month)) return null;
+	const month = latest.get(e.billId) ?? entryMonth(e);
+	if (!month) return null;
 	return { billId: e.billId, month };
 }
 

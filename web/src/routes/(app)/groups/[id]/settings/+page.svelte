@@ -9,6 +9,7 @@
 	import Button from '#lib/components/Button.svelte';
 	import Card from '#lib/components/Card.svelte';
 	import Field from '#lib/components/Field.svelte';
+	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import MemberList from '#lib/components/MemberList.svelte';
 	import RecurringEditor from '#lib/components/RecurringEditor.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
@@ -23,6 +24,8 @@
 	let group = $state<Group | null>(null);
 	let me = $state<Me | null>(null);
 	let status = $state<'loading' | 'ready' | 'failed' | 'missing'>('loading');
+	// The error of the last failed load, or null.
+	let failure = $state<unknown>(null);
 	let types = $state<BillType[] | null>(null);
 
 	let seq = 0;
@@ -53,6 +56,7 @@
 			status = 'ready';
 		} catch (e) {
 			if (s !== seq) return;
+			failure = e;
 			status =
 				e instanceof ApiError && (e.status === 403 || e.status === 404) ? 'missing' : 'failed';
 		}
@@ -114,8 +118,11 @@
 {:else if status === 'failed'}
 	<h1>Group settings</h1>
 	<Card>
-		<p class="lead">This group could not be loaded.</p>
-		<Button variant="secondary" onclick={() => load(groupId)}>Try again</Button>
+		<LoadFailed
+			text="This group could not be loaded."
+			error={failure}
+			onretry={() => load(groupId)}
+		/>
 	</Card>
 {:else if status === 'missing' || !group}
 	<h1>Group settings</h1>

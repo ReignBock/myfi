@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { api, ApiError, call, loginURL } from '#lib/api/client.ts';
+	import { api, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import Button from '#lib/components/Button.svelte';
 	import Card from '#lib/components/Card.svelte';
+	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { formatDayTime } from '#lib/historyText.ts';
 	import { loadMe } from '#lib/session.ts';
@@ -22,11 +23,13 @@
 	let nextBefore = $state<number | null>(null);
 	let names = $state(new Map<number, string>());
 	let timeZone = $state('UTC');
-	let error = $state('');
+	// The error of the last failed first load, or null.
+	let failure = $state<unknown>(null);
+	let moreFailed = $state(false);
 	let loadingMore = $state(false);
 
 	async function first() {
-		error = '';
+		failure = null;
 		entries = null;
 		try {
 			const me = await loadMe();
@@ -39,24 +42,22 @@
 			entries = log.entries;
 			nextBefore = log.nextBefore;
 		} catch (err) {
-			if (err instanceof ApiError && err.status === 401) return location.assign(loginURL());
-			error = err instanceof Error ? err.message : 'The log could not be loaded.';
+			failure = err;
 		}
 	}
 
 	async function more() {
 		if (loadingMore || nextBefore === null) return;
 		loadingMore = true;
-		error = '';
+		moreFailed = false;
 		try {
 			const log = await call<Page>(
 				api.GET('/admin/log', { params: { query: { before: nextBefore, limit: 50 } } })
 			);
 			entries = [...(entries ?? []), ...log.entries];
 			nextBefore = log.nextBefore;
-		} catch (err) {
-			if (err instanceof ApiError && err.status === 401) return location.assign(loginURL());
-			error = err instanceof Error ? err.message : 'More entries could not be loaded.';
+		} catch {
+			moreFailed = true;
 		} finally {
 			loadingMore = false;
 		}
@@ -71,11 +72,10 @@
 </script>
 
 <h2>Log</h2>
-{#if error && !entries}
-	<p class="error" role="alert">The log could not be loaded: {error}</p>
-	<Button onclick={first}>Try again</Button>
+{#if failure != null}
+	<LoadFailed text="The log could not be loaded." error={failure} onretry={first} />
 {:else if !entries}
-	<div class="stack" aria-busy="true">
+	<div class="stack" role="status" aria-label="Loading">
 		<Skeleton class="row" /><Skeleton class="row" /><Skeleton class="row" />
 	</div>
 {:else if entries.length === 0}
@@ -92,13 +92,13 @@
 			</li>
 		{/each}
 	</ul>
-	{#if error}
-		<p class="error" role="alert">{error}</p>
+	{#if moreFailed}
+		<p class="error" role="alert">More entries could not be loaded.</p>
 	{/if}
 	{#if nextBefore !== null}
 		<div class="more">
 			<Button variant="secondary" disabled={loadingMore} onclick={more}>
-				{loadingMore ? 'Loading' : 'Load more'}
+				{loadingMore ? 'Loading' : moreFailed ? 'Try again' : 'Load more'}
 			</Button>
 		</div>
 	{/if}

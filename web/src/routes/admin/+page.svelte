@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { api, ApiError, call, loginURL } from '#lib/api/client.ts';
+	import { api, ApiError, call, isSignedOut } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import Button from '#lib/components/Button.svelte';
 	import Card from '#lib/components/Card.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import Field from '#lib/components/Field.svelte';
+	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { formatDayTime } from '#lib/historyText.ts';
 	import { loadMe } from '#lib/session.ts';
@@ -13,7 +14,8 @@
 	type Person = components['schemas']['AdminPerson'];
 
 	let people = $state<Person[] | null>(null);
-	let error = $state('');
+	// The last failure the page shows in place of the list, or null.
+	let failure = $state<{ text: string; error: unknown } | null>(null);
 	let timeZone = $state('UTC');
 
 	// The person an open dialog is about.
@@ -25,15 +27,14 @@
 	let restoreDialog = $state<ConfirmDialog>();
 
 	async function load() {
-		error = '';
+		failure = null;
 		try {
 			const me = await loadMe();
 			timeZone = me.timeZone;
 			people = await call<Person[]>(api.GET('/admin/people'));
 		} catch (err) {
-			if (err instanceof ApiError && err.status === 401) return signedOut();
 			people = null;
-			error = err instanceof Error ? err.message : 'The people could not be loaded.';
+			failure = { text: 'The people could not be loaded.', error: err };
 		}
 	}
 
@@ -62,15 +63,16 @@
 		try {
 			await call(run(target.id));
 		} catch (err) {
-			if (err instanceof ApiError && err.status === 401) return signedOut();
+			// A 401 has already sent the browser to sign in, unless it did so in
+			// the last 30 seconds. The page then offers Sign in again.
+			if (isSignedOut(err)) {
+				failure = { text: 'The change could not be saved.', error: err };
+				return;
+			}
 			if (err instanceof ApiError) return err.problem.detail ?? err.problem.title;
 			return 'The change could not be saved. Try again.';
 		}
 		await load();
-	}
-
-	function signedOut(): undefined {
-		location.assign(loginURL());
 	}
 
 	function checkSub(): boolean {
@@ -116,11 +118,10 @@
 {/snippet}
 
 <h2>People</h2>
-{#if error}
-	<p class="error" role="alert">The people could not be loaded: {error}</p>
-	<Button onclick={load}>Try again</Button>
+{#if failure}
+	<LoadFailed text={failure.text} error={failure.error} onretry={load} />
 {:else if !people}
-	<div class="stack" aria-busy="true">
+	<div class="stack" role="status" aria-label="Loading">
 		<Skeleton class="row" /><Skeleton class="row" /><Skeleton class="row" />
 	</div>
 {:else if people.length === 0}
@@ -292,9 +293,5 @@
 		flex-wrap: wrap;
 		gap: var(--space-2);
 		margin-top: var(--space-2);
-	}
-	.error {
-		margin-bottom: var(--space-3);
-		color: var(--attention);
 	}
 </style>

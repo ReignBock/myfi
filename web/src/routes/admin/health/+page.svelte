@@ -1,24 +1,24 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { api, ApiError, call, loginURL } from '#lib/api/client.ts';
+	import { api, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import Button from '#lib/components/Button.svelte';
 	import Card from '#lib/components/Card.svelte';
+	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 
 	type Health = components['schemas']['AdminHealth'];
 
 	let health = $state<Health | null>(null);
-	let error = $state('');
+	// The error of the last failed load, or null.
+	let failure = $state<unknown>(null);
 
 	async function load() {
-		error = '';
+		failure = null;
 		health = null;
 		try {
 			health = await call<Health>(api.GET('/admin/health'));
 		} catch (err) {
-			if (err instanceof ApiError && err.status === 401) return location.assign(loginURL());
-			error = err instanceof Error ? err.message : 'The health check failed.';
+			failure = err;
 		}
 	}
 
@@ -26,12 +26,11 @@
 </script>
 
 <h2>Health</h2>
-{#if error}
-	<p class="error" role="alert">The health check failed: {error}</p>
-	<Button onclick={load}>Try again</Button>
+{#if failure != null}
+	<LoadFailed text="The health check could not be loaded." error={failure} onretry={load} />
 {:else if !health}
 	<Card>
-		<div class="stack" aria-busy="true"><Skeleton /><Skeleton /><Skeleton /></div>
+		<div class="stack" role="status" aria-label="Loading"><Skeleton /><Skeleton /><Skeleton /></div>
 	</Card>
 {:else}
 	<Card>
@@ -69,8 +68,5 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-2);
-	}
-	.error {
-		color: var(--attention);
 	}
 </style>

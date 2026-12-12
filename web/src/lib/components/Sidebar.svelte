@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import Button from './Button.svelte';
 	import { isActive, sidebarItems } from './nav';
 
 	let {
@@ -26,11 +28,13 @@
 			</li>
 		{/each}
 	</ul>
+	<h2 class="heading">Groups</h2>
 	{#if groupsError}
-		<h2 class="heading">Groups</h2>
 		<p class="note">Groups could not be loaded.</p>
-	{:else if groups.length > 0}
-		<h2 class="heading">Groups</h2>
+		<div class="retry">
+			<Button variant="secondary" onclick={() => refreshAll()}>Try again</Button>
+		</div>
+	{:else}
 		<ul>
 			{#each groups as g (g.id)}
 				<li>
@@ -76,6 +80,10 @@
 		margin: 0;
 		padding: 0 var(--space-3);
 		color: var(--muted);
+	}
+	.retry {
+		margin-top: var(--space-2);
+		padding: 0 var(--space-3);
 	}
 	ul {
 		margin: 0;

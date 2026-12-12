@@ -2,8 +2,8 @@
 	import { onMount, type Snippet } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { ApiError } from '#lib/api/client.ts';
 	import Button from '#lib/components/Button.svelte';
+	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { loadMe, signOut } from '#lib/session.ts';
 
@@ -13,6 +13,8 @@
 	// layout reads /me first and calls no admin endpoint unless the session
 	// is an administrator's.
 	let view = $state<'loading' | 'admin' | 'person' | 'failed'>('loading');
+	// The error of the last failed load, or null.
+	let failure = $state<unknown>(null);
 	let signingOut = $state(false);
 	let signOutError = $state('');
 
@@ -22,10 +24,9 @@
 			const me = await loadMe();
 			view = me.kind === 'admin' ? 'admin' : 'person';
 		} catch (err) {
-			if (err instanceof ApiError && err.status === 401) {
-				location.assign('/auth/login?return=/admin');
-				return;
-			}
+			// A 401 has already sent the browser to sign in, unless it did so in
+			// the last 30 seconds. Then the page offers Sign in again.
+			failure = err;
 			view = 'failed';
 		}
 	}
@@ -53,7 +54,7 @@
 <svelte:head><title>Admin - myFi</title></svelte:head>
 
 {#if view === 'loading'}
-	<main class="narrow" aria-busy="true">
+	<main class="narrow" role="status" aria-label="Loading">
 		<Skeleton class="line" />
 		<Skeleton class="block" />
 	</main>
@@ -66,8 +67,7 @@
 {:else if view === 'failed'}
 	<main class="narrow">
 		<h1>Admin</h1>
-		<p class="error" role="alert">The page could not be loaded.</p>
-		<Button onclick={start}>Try again</Button>
+		<LoadFailed text="The page could not be loaded." error={failure} onretry={start} />
 	</main>
 {:else}
 	<header>
@@ -134,7 +134,8 @@
 		text-decoration: none;
 	}
 	nav a[aria-current='page'] {
-		background: var(--surface2);
+		background: var(--accent);
+		color: var(--on-accent);
 		font-weight: 600;
 	}
 	.notice {

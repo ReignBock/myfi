@@ -6,7 +6,7 @@
 	let {
 		data,
 		children
-	}: { data: { groups: { id: number; name: string }[]; groupsError: boolean }; children: Snippet } =
+	}: { data: { groups: { id: number; name: string }[]; groupsError: unknown }; children: Snippet } =
 		$props();
 
 	// The Splits page names its group in the address; the sidebar marks that group.
@@ -17,6 +17,11 @@
 	});
 </script>
 
-<AppShell path={page.url.pathname} groups={data.groups} groupsError={data.groupsError} {groupId}>
+<AppShell
+	path={page.url.pathname}
+	groups={data.groups}
+	groupsError={data.groupsError != null}
+	{groupId}
+>
 	{@render children()}
 </AppShell>
