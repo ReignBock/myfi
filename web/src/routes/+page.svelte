@@ -1,1 +1,1 @@
-<h1>myFi</h1>
+<h1>Splits</h1>

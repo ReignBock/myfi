@@ -1,0 +1,82 @@
+<script lang="ts">
+	import { resolve } from '$app/paths';
+	import { isActive, sidebarItems } from './nav';
+
+	let { path, groups }: { path: string; groups: { id: number; name: string }[] } = $props();
+</script>
+
+<nav class="sidebar" aria-label="Main">
+	<p class="brand">myFi</p>
+	<ul>
+		{#each sidebarItems as item (item.href)}
+			<li>
+				<a href={resolve(item.href)} aria-current={isActive(path, item.href) ? 'page' : undefined}>
+					{item.label}
+				</a>
+			</li>
+		{/each}
+	</ul>
+	{#if groups.length > 0}
+		<p class="heading">Groups</p>
+		<ul>
+			{#each groups as g (g.id)}
+				<li>
+					<a
+						href={resolve('/groups/[id]', { id: String(g.id) })}
+						aria-current={isActive(path, `/groups/${g.id}`) ? 'page' : undefined}
+					>
+						{g.name}
+					</a>
+				</li>
+			{/each}
+		</ul>
+	{/if}
+</nav>
+
+<style>
+	.sidebar {
+		display: none;
+	}
+	@media (min-width: 768px) {
+		.sidebar {
+			display: block;
+			position: fixed;
+			inset: 0 auto 0 0;
+			width: 220px;
+			padding: var(--space-3);
+			background: var(--surface);
+			border-right: 1px solid var(--border);
+			overflow-y: auto;
+		}
+	}
+	.brand {
+		margin: 0 0 var(--space-4);
+		font-weight: 700;
+	}
+	.heading {
+		margin: var(--space-4) 0 var(--space-2);
+		padding: 0 var(--space-3);
+		font-size: var(--text-xs);
+		color: var(--muted);
+	}
+	ul {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	li {
+		margin-bottom: var(--space-1);
+	}
+	a {
+		display: block;
+		padding: var(--space-2) var(--space-3);
+		border-radius: var(--radius);
+		color: var(--muted);
+		text-decoration: none;
+	}
+	a[aria-current='page'] {
+		background: var(--accent);
+		color: var(--on-accent);
+		font-weight: 600;
+	}
+</style>

@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 test('home page loads', async ({ page }) => {
 	await page.goto('/');
 	await expect(page).toHaveTitle('myFi');
-	await expect(page.getByRole('heading', { name: 'myFi' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Splits' })).toBeVisible();
 });
 
 test('unknown paths load the app', async ({ page }) => {
