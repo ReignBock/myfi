@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { providerURL } from './constants';
 
-export type TestUser = 'Jordan' | 'Casey' | 'Riley' | 'Admin Avery' | 'Outsider';
+export type TestUser = 'Jordan' | 'Casey' | 'Riley' | 'Sam' | 'Admin Avery' | 'Outsider';
 
 /**
  * Signs in through the fake provider as the given user. It starts at the

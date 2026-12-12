@@ -68,7 +68,7 @@ type handler struct {
 }
 
 // Start runs a provider on a local test server. With no users it knows all
-// five made-up people.
+// six made-up people.
 func Start(t testing.TB, users ...User) *Provider {
 	t.Helper()
 	if len(users) == 0 {
