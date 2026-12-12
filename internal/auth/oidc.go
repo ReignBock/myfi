@@ -161,6 +161,16 @@ func setLoginCookie(w http.ResponseWriter, value string, maxAge int) {
 	})
 }
 
+// signInError answers a failed sign-in with a small HTML page that links back
+// to the start of sign-in. The message is fixed text, never request input.
+func signInError(w http.ResponseWriter, msg string, status int) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(status)
+	_, _ = fmt.Fprintf(w, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>myFi</title></head><body><p>%s</p><p><a href=\"/auth/login\">Sign in again</a></p></body></html>\n", msg)
+}
+
 func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 	st := loginState{
 		State:    randomString(),
@@ -170,7 +180,7 @@ func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, err := json.Marshal(st)
 	if err != nil {
-		http.Error(w, "Sign-in could not start.", http.StatusInternalServerError)
+		signInError(w, "Sign-in could not start.", http.StatusInternalServerError)
 		return
 	}
 	setLoginCookie(w, base64.RawURLEncoding.EncodeToString(raw), int(loginLifetime.Seconds()))
@@ -214,11 +224,11 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
-		http.Error(w, "Sign-in expired or started in another browser. Start again.", http.StatusBadRequest)
+		signInError(w, "Sign-in expired or started in another browser. Start again.", http.StatusBadRequest)
 		return
 	}
 	if subtle.ConstantTimeCompare([]byte(q.Get("state")), []byte(st.State)) != 1 {
-		http.Error(w, "Sign-in could not be checked. Start again.", http.StatusBadRequest)
+		signInError(w, "Sign-in could not be checked. Start again.", http.StatusBadRequest)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), providerTimeout)
@@ -226,7 +236,7 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 	id, reason := a.verify(ctx, q.Get("code"), st)
 	if reason != "" {
 		a.log().LogAttrs(r.Context(), slog.LevelWarn, "sign-in failed", slog.String("reason", reason))
-		http.Error(w, "Sign-in failed. Start again.", http.StatusBadRequest)
+		signInError(w, "Sign-in failed. Start again.", http.StatusBadRequest)
 		return
 	}
 	a.finish(w, r, id, st.Return)
@@ -428,7 +438,7 @@ func (a *Auth) finish(w http.ResponseWriter, r *http.Request, id identity, ret s
 	log := a.log()
 	fail := func(what string, err error) {
 		log.LogAttrs(ctx, slog.LevelError, what, slog.String("sub", id.sub), slog.Any("error", err))
-		http.Error(w, "Sign-in failed. Start again.", http.StatusInternalServerError)
+		signInError(w, "Sign-in failed. Start again.", http.StatusInternalServerError)
 	}
 	if intersects(id.groups, a.cfg.AdminGroups) {
 		if err := a.endPersonAccess(ctx, id); err != nil {

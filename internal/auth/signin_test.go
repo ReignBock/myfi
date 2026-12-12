@@ -527,6 +527,9 @@ func TestStateMismatch(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status %d, want 400", resp.StatusCode)
 	}
+	if !strings.Contains(body, `<a href="/auth/login">Sign in again</a>`) {
+		t.Errorf("error page has no link to sign in again: %q", body)
+	}
 	if strings.Contains(body, "not-the-state") || strings.Contains(body, resp.URL.Query().Get("code")) {
 		t.Errorf("error page echoes request values: %q", body)
 	}
