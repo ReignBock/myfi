@@ -47,6 +47,11 @@ func NewService(db *pgxpool.Pool, box *secret.Box, sf *simplefin.Client, loc *ti
 // it. Both answer the same, so private data is not revealed.
 var ErrNotFound = errors.New("not found")
 
+// ErrForbidden means the actor can see the account but their rights do not
+// allow this action: view rights asked for edit, or edit rights asked for an
+// owner-only action.
+var ErrForbidden = errors.New("forbidden")
+
 // ValidationError means a request value is not valid. Field names it as the
 // API does, for example "setupToken".
 type ValidationError struct {
@@ -151,19 +156,18 @@ func rightsOn(ctx context.Context, q querier, actor money.PersonID, accountID in
 	return Rights(*share), nil
 }
 
-// need turns "the actor has too few rights" into a ConflictError. The actor
-// can already see the account, so nothing is revealed.
-func need(have, want Rights, what string) error {
+// need returns ErrForbidden when have is below want. The actor can already
+// see the account, so nothing is revealed.
+func need(have, want Rights) error {
 	if have.atLeast(want) {
 		return nil
 	}
-	return &ConflictError{Reason: what}
+	return ErrForbidden
 }
 
 // writeAccount runs fn in a transaction that first locks the account's row
 // and checks that the actor has at least the rights need. No rights at all
-// gives ErrNotFound. Visible but too few rights gives a ConflictError saying
-// so. fn gets the actor's rights.
+// gives ErrNotFound. Visible but too few rights gives ErrForbidden. fn gets the actor's rights.
 func (s *Service) writeAccount(ctx context.Context, actor money.PersonID, id int64, want Rights, fn func(tx pgx.Tx, have Rights) error) error {
 	if actor <= 0 {
 		return ErrNotFound
@@ -181,18 +185,11 @@ func (s *Service) writeAccount(ctx context.Context, actor money.PersonID, id int
 		if err != nil {
 			return err
 		}
-		if err := need(have, want, deniedReason(want)); err != nil {
+		if err := need(have, want); err != nil {
 			return err
 		}
 		return fn(tx, have)
 	})
-}
-
-func deniedReason(want Rights) string {
-	if want == RightsOwner {
-		return "Only the owner of an account can do this."
-	}
-	return "You can only view this account."
 }
 
 // readAccount runs fn in a read-only REPEATABLE READ transaction after
@@ -206,7 +203,7 @@ func (s *Service) readAccount(ctx context.Context, actor money.PersonID, id int6
 		if err != nil {
 			return err
 		}
-		if err := need(have, want, deniedReason(want)); err != nil {
+		if err := need(have, want); err != nil {
 			return err
 		}
 		return fn(tx, have)

@@ -44,7 +44,7 @@ func (s *Service) Share(ctx context.Context, actor money.PersonID, id int64, per
 			if _, err := tx.Exec(ctx, `delete from account_shares where account_id = $1 and person_id = $2`, id, int64(person)); err != nil {
 				return fmt.Errorf("remove share: %w", err)
 			}
-			return record(ctx, tx, id, actor, ActionShareRemoved, before, nil)
+			return record(ctx, tx, id, &actor, ActionShareRemoved, before, nil)
 		}
 		if person == actor {
 			return &ValidationError{Field: "person", Message: "You own this account already."}
@@ -64,7 +64,7 @@ func (s *Service) Share(ctx context.Context, actor money.PersonID, id int64, per
 			on conflict (account_id, person_id) do update set rights = excluded.rights`, id, int64(person), string(r)); err != nil {
 			return fmt.Errorf("set share: %w", err)
 		}
-		return record(ctx, tx, id, actor, ActionShareSet, before, shareRecord{person, r})
+		return record(ctx, tx, id, &actor, ActionShareSet, before, shareRecord{person, r})
 	})
 }
 

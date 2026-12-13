@@ -242,7 +242,7 @@ func TestPrivateByDefault(t *testing.T) {
 	}
 	for _, v := range []accounts.View{accounts.ViewOurs, accounts.ViewMine} {
 		list, err := f.svc.ListAccounts(f.ctx, casey, v)
-		if err != nil || len(list) != 0 {
+		if err != nil || list == nil || len(list) != 0 {
 			t.Fatalf("%s list = %v, %v", v, list, err)
 		}
 	}
@@ -342,7 +342,7 @@ func TestViewCannotEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := f.svc.UpdateAccount(f.ctx, casey, a.ID, accounts.AccountUpdate{DisplayName: ptr("Mine now")})
-	if conflictReason(err) == "" {
+	if !errors.Is(err, accounts.ErrForbidden) {
 		t.Fatalf("view rename = %v", err)
 	}
 	got, err := f.svc.GetAccount(f.ctx, casey, a.ID)
@@ -366,16 +366,16 @@ func TestEditCannotShare(t *testing.T) {
 	if err := f.svc.Share(f.ctx, jordan, a.ID, casey, "edit"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.svc.Share(f.ctx, casey, a.ID, riley, "view"); conflictReason(err) == "" {
+	if err := f.svc.Share(f.ctx, casey, a.ID, riley, "view"); !errors.Is(err, accounts.ErrForbidden) {
 		t.Fatalf("edit share = %v", err)
 	}
 	for name, in := range map[string]accounts.AccountUpdate{
 		"kind": {Kind: ptr("savings")}, "hidden": {Hidden: ptr(true)}} {
-		if _, err := f.svc.UpdateAccount(f.ctx, casey, a.ID, in); conflictReason(err) == "" {
+		if _, err := f.svc.UpdateAccount(f.ctx, casey, a.ID, in); !errors.Is(err, accounts.ErrForbidden) {
 			t.Fatalf("edit %s = %v", name, err)
 		}
 	}
-	if err := f.svc.RemoveAccount(f.ctx, casey, a.ID); conflictReason(err) == "" {
+	if err := f.svc.RemoveAccount(f.ctx, casey, a.ID); !errors.Is(err, accounts.ErrForbidden) {
 		t.Fatalf("edit remove = %v", err)
 	}
 	if _, err := f.svc.GetAccount(f.ctx, riley, a.ID); !isNotFound(err) {
@@ -429,11 +429,13 @@ func TestHiddenAccount(t *testing.T) {
 	if err != nil || !got.Hidden {
 		t.Fatalf("hide = %+v, %v", got, err)
 	}
-	mine, _ := f.svc.ListAccounts(f.ctx, jordan, accounts.ViewMine)
+	mine, err := f.svc.ListAccounts(f.ctx, jordan, accounts.ViewMine)
+	f.check(err)
 	if len(mine) != 1 || !mine[0].Hidden {
 		t.Fatalf("owner list = %+v", mine)
 	}
-	ours, _ := f.svc.ListAccounts(f.ctx, casey, accounts.ViewOurs)
+	ours, err := f.svc.ListAccounts(f.ctx, casey, accounts.ViewOurs)
+	f.check(err)
 	if len(ours) != 0 {
 		t.Fatalf("shared list shows hidden: %+v", ours)
 	}
@@ -546,11 +548,12 @@ func TestUpdateKindConfirms(t *testing.T) {
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	acct, _ := f.synced(jordan, "S1")
-	got, _ := f.svc.GetAccount(f.ctx, jordan, acct)
+	got, err := f.svc.GetAccount(f.ctx, jordan, acct)
+	f.check(err)
 	if got.KindConfirmed {
 		t.Fatal("confirmed before edit")
 	}
-	got, err := f.svc.UpdateAccount(f.ctx, jordan, acct, accounts.AccountUpdate{Kind: ptr("checking")})
+	got, err = f.svc.UpdateAccount(f.ctx, jordan, acct, accounts.AccountUpdate{Kind: ptr("checking")})
 	if err != nil || !got.KindConfirmed {
 		t.Fatalf("confirm = %+v, %v", got, err)
 	}
@@ -653,7 +656,9 @@ func TestRemoveAccount(t *testing.T) {
 			t.Fatalf("GetAccount after remove = %v", err)
 		}
 		for _, v := range []accounts.View{accounts.ViewOurs, accounts.ViewMine} {
-			if l, _ := f.svc.ListAccounts(f.ctx, who, v); len(l) != 0 && who == jordan {
+			l, err := f.svc.ListAccounts(f.ctx, who, v)
+			f.check(err)
+			if l == nil || len(l) != 0 {
 				t.Fatalf("list after remove = %+v", l)
 			}
 		}
@@ -713,4 +718,50 @@ func (f *fixture) check(err error) {
 func (f *fixture) must(_ any, err error) {
 	f.t.Helper()
 	f.check(err)
+}
+
+func TestConnectReopensDisconnected(t *testing.T) {
+	f := newFixture(t)
+	jordan := f.person("Jordan")
+	first, err := f.svc.Connect(f.ctx, jordan, f.bank.SetupToken())
+	f.check(err)
+	f.exec(`insert into accounts (owner_id, connection_id, simplefin_id, bank_name, name, kind)
+		values ($1, $2, 'a1', 'Test Bank', 'Main', 'checking')`, int64(jordan), first.ID)
+	f.check(f.svc.Disconnect(f.ctx, jordan, first.ID))
+	second, err := f.svc.Connect(f.ctx, jordan, f.bank.SetupToken())
+	f.check(err)
+	if second.ID != first.ID || second.DisconnectedAt != nil {
+		t.Fatalf("second = %+v, first id %d", second, first.ID)
+	}
+	if n := f.scalar(`select count(*) from simplefin_connections`); n != 1 {
+		t.Fatalf("connections = %d", n)
+	}
+	if n := f.scalar(`select count(*) from accounts where connection_id = $1`, first.ID); n != 1 {
+		t.Fatal("account detached")
+	}
+	var stored []byte
+	f.check(f.db.QueryRow(f.ctx, `select access_url_enc from simplefin_connections where id = $1`, first.ID).Scan(&stored))
+	plain, err := f.box.Open(stored, "simplefin:"+itoa(first.ID))
+	if err != nil || string(plain) != f.bank.AccessURL() {
+		t.Fatalf("open = %q, %v", plain, err)
+	}
+}
+
+func TestBlankDisplayNameRejected(t *testing.T) {
+	f := newFixture(t)
+	jordan := f.person("Jordan")
+	a := f.manual(jordan, "Checking")
+	var v *accounts.ValidationError
+	if _, err := f.svc.UpdateAccount(f.ctx, jordan, a.ID, accounts.AccountUpdate{DisplayName: ptr("   ")}); !errors.As(err, &v) || v.Field != "displayName" {
+		t.Fatalf("blank = %v", err)
+	}
+}
+
+func TestListAccountsEmptyIsNotNil(t *testing.T) {
+	f := newFixture(t)
+	jordan := f.person("Jordan")
+	l, err := f.svc.ListAccounts(f.ctx, jordan, accounts.ViewOurs)
+	if err != nil || l == nil || len(l) != 0 {
+		t.Fatalf("list = %#v, %v", l, err)
+	}
 }

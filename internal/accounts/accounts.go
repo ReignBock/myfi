@@ -152,7 +152,7 @@ func (s *Service) ListAccounts(ctx context.Context, actor money.PersonID, v View
 	if err := requirePerson(ctx, s.db, actor); err != nil {
 		return nil, err
 	}
-	var out []Account
+	out := []Account{}
 	err := s.snapshot(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `select `+accountColumns+` `+accountFrom+`
 			where a.removed_at is null
@@ -218,7 +218,7 @@ func (s *Service) CreateManual(ctx context.Context, actor money.PersonID, in Man
 			values ($1, $2, $3, $4)`, id, on, int64(in.StartingBalance), int64(actor)); err != nil {
 			return fmt.Errorf("store starting balance: %w", err)
 		}
-		if err := record(ctx, tx, id, actor, ActionCreated, nil, createdRecord{name, in.Kind, in.StartingBalance, on.Format("2006-01-02")}); err != nil {
+		if err := record(ctx, tx, id, &actor, ActionCreated, nil, createdRecord{name, in.Kind, in.StartingBalance, on.Format("2006-01-02")}); err != nil {
 			return err
 		}
 		var err error
@@ -246,15 +246,18 @@ func (s *Service) UpdateAccount(ctx context.Context, actor money.PersonID, id in
 	err := s.writeAccount(ctx, actor, id, RightsView, func(tx pgx.Tx, have Rights) error {
 		if in.DisplayName != nil {
 			if !have.atLeast(RightsEdit) {
-				return &ConflictError{Reason: deniedReason(RightsEdit)}
+				return ErrForbidden
 			}
 		}
 		if (in.Kind != nil || in.Hidden != nil) && have != RightsOwner {
-			return &ConflictError{Reason: deniedReason(RightsOwner)}
+			return ErrForbidden
 		}
 		var name *string
 		if in.DisplayName != nil {
 			n := strings.TrimSpace(*in.DisplayName)
+			if n == "" && *in.DisplayName != "" {
+				return &ValidationError{Field: "displayName", Message: "A name is 1 to 60 characters."}
+			}
 			if n != "" {
 				if c := utf8.RuneCountInString(n); c > maxName {
 					return &ValidationError{Field: "displayName", Message: "A name is 1 to 60 characters."}
@@ -279,7 +282,7 @@ func (s *Service) UpdateAccount(ctx context.Context, actor money.PersonID, id in
 			if _, err := tx.Exec(ctx, `update accounts set display_name = $2 where id = $1`, id, name); err != nil {
 				return fmt.Errorf("rename account: %w", err)
 			}
-			if err := record(ctx, tx, id, actor, ActionRenamed, nameRecord{cur.display}, nameRecord{name}); err != nil {
+			if err := record(ctx, tx, id, &actor, ActionRenamed, nameRecord{cur.display}, nameRecord{name}); err != nil {
 				return err
 			}
 		}
@@ -287,7 +290,7 @@ func (s *Service) UpdateAccount(ctx context.Context, actor money.PersonID, id in
 			if _, err := tx.Exec(ctx, `update accounts set kind = $2, kind_confirmed = true where id = $1`, id, *in.Kind); err != nil {
 				return fmt.Errorf("set kind: %w", err)
 			}
-			if err := record(ctx, tx, id, actor, ActionKind, kindRecord{cur.kind, cur.confirmed}, kindRecord{*in.Kind, true}); err != nil {
+			if err := record(ctx, tx, id, &actor, ActionKind, kindRecord{cur.kind, cur.confirmed}, kindRecord{*in.Kind, true}); err != nil {
 				return err
 			}
 		}
@@ -295,7 +298,7 @@ func (s *Service) UpdateAccount(ctx context.Context, actor money.PersonID, id in
 			if _, err := tx.Exec(ctx, `update accounts set hidden = $2 where id = $1`, id, *in.Hidden); err != nil {
 				return fmt.Errorf("set hidden: %w", err)
 			}
-			if err := record(ctx, tx, id, actor, ActionHidden, hiddenRecord{cur.hidden}, hiddenRecord{*in.Hidden}); err != nil {
+			if err := record(ctx, tx, id, &actor, ActionHidden, hiddenRecord{cur.hidden}, hiddenRecord{*in.Hidden}); err != nil {
 				return err
 			}
 		}
@@ -351,16 +354,14 @@ func (s *Service) RemoveAccount(ctx context.Context, actor money.PersonID, id in
 			{"delete connection errors", `delete from connection_errors where account_id = $1`},
 			{"delete auto confirm", `delete from auto_confirm where target_kind = 'account' and target_id = $1`},
 			{"delete history", `delete from account_history where account_id = $1`},
-			{"mark removed", `update accounts set removed_at = $2 where id = $1 and removed_at is null`},
 		}
 		for _, st := range steps {
-			args := []any{id}
-			if st.what == "mark removed" {
-				args = append(args, s.now())
-			}
-			if _, err := tx.Exec(ctx, st.sql, args...); err != nil {
+			if _, err := tx.Exec(ctx, st.sql, id); err != nil {
 				return fmt.Errorf("remove account %d: %s: %w", id, st.what, err)
 			}
+		}
+		if _, err := tx.Exec(ctx, `update accounts set removed_at = $2 where id = $1 and removed_at is null`, id, s.now()); err != nil {
+			return fmt.Errorf("remove account %d: mark removed: %w", id, err)
 		}
 		return nil
 	})

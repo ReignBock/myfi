@@ -31,8 +31,8 @@ type Connection struct {
 func ConnectionAAD(id int64) string { return "simplefin:" + strconv.FormatInt(id, 10) }
 
 // Connect claims a SimpleFIN setup token and stores the access URL, sealed.
-// A person has one open connection. When they already have one, Connect
-// replaces its access URL and keeps its accounts. Connect runs no sync.
+// A person has one connection. When they already have one, open or closed, Connect
+// replaces its access URL, reopens it if closed, and keeps its accounts. Connect runs no sync.
 func (s *Service) Connect(ctx context.Context, actor money.PersonID, setupToken string) (Connection, error) {
 	if err := requirePerson(ctx, s.db, actor); err != nil {
 		return Connection{}, err
@@ -55,11 +55,19 @@ func (s *Service) Connect(ctx context.Context, actor money.PersonID, setupToken 
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		// Serialize one person's connects.
 		var lock int64
-		if err := tx.QueryRow(ctx, `select id from people where id = $1 for update`, int64(actor)).Scan(&lock); err != nil {
+		if err := tx.QueryRow(ctx, `select id from people where id = $1 for no key update`, int64(actor)).Scan(&lock); err != nil {
 			return fmt.Errorf("lock person: %w", err)
 		}
 		err := tx.QueryRow(ctx, `select id from simplefin_connections
 			where person_id = $1 and disconnected_at is null for update`, int64(actor)).Scan(&conn.ID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Reopen the most recent closed connection, so its accounts stay attached.
+			err = tx.QueryRow(ctx, `select id from simplefin_connections
+				where person_id = $1 order by id desc limit 1 for update`, int64(actor)).Scan(&conn.ID)
+			if err == nil {
+				_, err = tx.Exec(ctx, `update simplefin_connections set disconnected_at = null where id = $1`, conn.ID)
+			}
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			minute, rerr := rand.Int(rand.Reader, big.NewInt(1440))
 			if rerr != nil {

@@ -35,7 +35,12 @@ type HistoryEntry struct {
 
 // record writes a history row in tx, so the change and its record commit
 // together. before and after are stored as JSON; nil stores null.
-func record(ctx context.Context, tx pgx.Tx, accountID int64, actor money.PersonID, action string, before, after any) error {
+func record(ctx context.Context, tx pgx.Tx, accountID int64, actor *money.PersonID, action string, before, after any) error {
+	var actorID *int64
+	if actor != nil {
+		a := int64(*actor)
+		actorID = &a
+	}
 	b, err := jsonOrNull(before)
 	if err != nil {
 		return err
@@ -45,7 +50,7 @@ func record(ctx context.Context, tx pgx.Tx, accountID int64, actor money.PersonI
 		return err
 	}
 	if _, err := tx.Exec(ctx, `insert into account_history (account_id, actor_id, action, before, after)
-		values ($1, $2, $3, $4::jsonb, $5::jsonb)`, accountID, int64(actor), action, b, a); err != nil {
+		values ($1, $2, $3, $4::jsonb, $5::jsonb)`, accountID, actorID, action, b, a); err != nil {
 		return fmt.Errorf("record %s: %w", action, err)
 	}
 	return nil
