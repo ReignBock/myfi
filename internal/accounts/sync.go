@@ -24,6 +24,7 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -43,8 +44,9 @@ const (
 	ledgerLimit   = 24       // requests per connection in 24 hours
 	manualLimit   = 10       // Sync now requests in 24 hours
 	manualSpacing = 15 * time.Minute
-	backfillLimit = 12 // backfill requests in 24 hours
-	emptyToStop   = 2  // consecutive empty backfill windows that end backfill
+	backfillLimit = 12        // backfill requests in 24 hours
+	emptyToStop   = 2         // consecutive empty backfill windows that end backfill
+	retryAfter    = time.Hour // wait before the one retry of a failed daily sync
 )
 
 // The sync kinds, as stored in simplefin_requests.kind.
@@ -320,19 +322,28 @@ func loadConn(ctx context.Context, q querier, id int64) (connState, error) {
 
 // dailyDue reports whether the daily sync should run: now is at or after
 // today's sync minute in the install time zone, and no daily request was made
-// since then.
+// since then. When that day's only daily request failed, it runs once more,
+// at least retryAfter later.
 func (s *Service) dailyDue(ctx context.Context, db *pgxpool.Conn, c connState, now time.Time) (bool, error) {
 	n := now.In(s.loc)
 	slot := time.Date(n.Year(), n.Month(), n.Day(), c.syncMinute/60, c.syncMinute%60, 0, 0, s.loc)
 	if now.Before(slot) {
 		return false, nil
 	}
-	var done bool
-	if err := db.QueryRow(ctx, `select exists (select 1 from simplefin_requests
-		where connection_id = $1 and kind = 'daily' and at >= $2)`, c.id, slot).Scan(&done); err != nil {
+	var count int
+	var anyOK bool
+	var last *time.Time
+	if err := db.QueryRow(ctx, `select count(*), coalesce(bool_or(ok), false), max(at) from simplefin_requests
+		where connection_id = $1 and kind = 'daily' and at >= $2`, c.id, slot).Scan(&count, &anyOK, &last); err != nil {
 		return false, fmt.Errorf("check daily sync: %w", err)
 	}
-	return !done, nil
+	switch {
+	case count == 0:
+		return true, nil
+	case count == 1 && !anyOK:
+		return !now.Before(last.Add(retryAfter)), nil
+	}
+	return false, nil
 }
 
 // request is one ledger row.
@@ -652,7 +663,7 @@ func (s *Service) apply(ctx context.Context, db *pgxpool.Conn, c connState, w wi
 		var disconnected, accessRemoved bool
 		if err := tx.QueryRow(ctx, `select c.person_id, c.disconnected_at is not null, p.access_removed_at is not null
 			from simplefin_connections c join people p on p.id = c.person_id
-			where c.id = $1 for no key update of c`, c.id).Scan(&owner, &disconnected, &accessRemoved); err != nil {
+			where c.id = $1 for no key update of c for share of p`, c.id).Scan(&owner, &disconnected, &accessRemoved); err != nil {
 			return fmt.Errorf("lock connection %d: %w", c.id, err)
 		}
 		if disconnected || accessRemoved {
@@ -684,7 +695,9 @@ func (s *Service) apply(ctx context.Context, db *pgxpool.Conn, c connState, w wi
 		}
 		for _, a := range set.Accounts {
 			for _, t := range a.Transactions {
-				if !t.Pending {
+				// Only a transaction inside the window shows there is history
+				// there; a bank may send others.
+				if !t.Pending && !t.Posted.Before(w.start) && t.Posted.Before(w.end) {
 					o.posted++
 				}
 			}
@@ -755,16 +768,24 @@ func (s *Service) apply(ctx context.Context, db *pgxpool.Conn, c connState, w wi
 		}
 
 		today := s.dayOf(now)
+		held := heldAccounts(set)
 		for _, a := range set.Accounts {
 			k := known[a.ID]
 			if k.removed {
 				continue
 			}
-			if _, err := tx.Exec(ctx, `insert into account_balances (account_id, day, balance_cents, available_cents)
-				values ($1, $2, $3, $4)
-				on conflict (account_id, day) do update set balance_cents = excluded.balance_cents, available_cents = excluded.available_cents`,
-				k.id, today, int64(a.Balance), centsPtr(a.Available)); err != nil {
-				return fmt.Errorf("store balance: %w", err)
+			// An account with an error may report a stale balance: keep its
+			// last balance and last synced time.
+			if !held(a) {
+				if _, err := tx.Exec(ctx, `insert into account_balances (account_id, day, balance_cents, available_cents)
+					values ($1, $2, $3, $4)
+					on conflict (account_id, day) do update set balance_cents = excluded.balance_cents, available_cents = excluded.available_cents`,
+					k.id, today, int64(a.Balance), centsPtr(a.Available)); err != nil {
+					return fmt.Errorf("store balance: %w", err)
+				}
+				if _, err := tx.Exec(ctx, `update accounts set last_synced_at = $2 where id = $1`, k.id, now); err != nil {
+					return fmt.Errorf("store last synced: %w", err)
+				}
 			}
 			for _, t := range a.Transactions {
 				if t.ID == "" {
@@ -793,7 +814,7 @@ func (s *Service) apply(ctx context.Context, db *pgxpool.Conn, c connState, w wi
 							description = excluded.description, pending = false
 						where (transactions.posted_on, transactions.amount_cents, transactions.description, transactions.pending)
 							is distinct from (excluded.posted_on, excluded.amount_cents, excluded.description, false)
-					returning xmax = 0`, k.id, t.ID, s.dayOf(t.Posted), int64(t.Amount), t.Description).Scan(&inserted)
+					returning xmax = 0`, k.id, t.ID, s.postedDay(t.Posted), int64(t.Amount), t.Description).Scan(&inserted)
 				switch {
 				case errors.Is(err, pgx.ErrNoRows): // unchanged
 				case err != nil:
@@ -879,6 +900,36 @@ func (s *Service) applyErrors(ctx context.Context, tx pgx.Tx, connID int64, set 
 	return nil
 }
 
+// heldAccounts reports which accounts of a response an error holds back: an
+// error naming the account, or an error naming no account for its bank (or
+// for every bank when it names none). act.missingdata holds nothing back.
+func heldAccounts(set simplefin.Set) func(simplefin.Account) bool {
+	accts, banks, all := map[string]bool{}, map[string]bool{}, false
+	for _, e := range set.Errors {
+		switch {
+		case e.Code == codeNoMoreData:
+		case e.AccountID != "":
+			accts[e.AccountID] = true
+		case e.ConnID != "":
+			banks[e.ConnID] = true
+		default:
+			all = true
+		}
+	}
+	return func(a simplefin.Account) bool { return all || accts[a.ID] || banks[a.ConnID] }
+}
+
+// postedDay returns a posted transaction's date, as 00:00 UTC. A bank that
+// knows only the date sends 00:00:00 UTC, so that time is the date itself.
+// Any other time is a moment, and its date is the install time zone's.
+func (s *Service) postedDay(t time.Time) time.Time {
+	u := t.UTC()
+	if u.Hour() == 0 && u.Minute() == 0 && u.Second() == 0 && u.Nanosecond() == 0 {
+		return time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, time.UTC)
+	}
+	return s.dayOf(t)
+}
+
 func pendingKey(accountID int64, sfID string) string { return fmt.Sprint(accountID, "/", sfID) }
 
 func centsPtr(c *money.Cents) *int64 {
@@ -913,25 +964,29 @@ type syncedRecord struct {
 	Bank string `json:"bankName"`
 }
 
-// guessKind guesses a new synced account's kind from its name, then from
-// its balance (plan decision P5).
+// guessKind guesses a new synced account's kind from the whole words of its
+// name, then from its balance (plan decision P5). Savings words come first, so
+// "Credit Union Share Savings" is savings.
 func guessKind(name string, balance money.Cents) string {
-	n := strings.ToLower(name)
-	has := func(words ...string) bool {
-		for _, w := range words {
-			if strings.Contains(n, w) {
+	words := map[string]bool{}
+	for _, w := range strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return !unicode.IsLetter(r) }) {
+		words[w] = true
+	}
+	has := func(list ...string) bool {
+		for _, w := range list {
+			if words[w] {
 				return true
 			}
 		}
 		return false
 	}
 	switch {
+	case has("saving", "savings"):
+		return KindSavings
 	case has("card", "credit", "visa", "mastercard", "amex", "discover"):
 		return KindCard
 	case has("loan", "mortgage", "auto"):
 		return KindLoan
-	case has("saving"):
-		return KindSavings
 	case balance < 0:
 		return KindCard
 	}

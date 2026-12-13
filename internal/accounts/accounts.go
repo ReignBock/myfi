@@ -87,13 +87,12 @@ type AccountUpdate struct {
 
 const accountColumns = `a.id, a.owner_id, o.display_name, a.connection_id, a.bank_name, a.name, a.display_name,
 	a.kind, a.kind_confirmed, a.currency, a.manual, a.hidden,
-	coalesce(b.bal, 0), b.avail, b.day, c.last_synced_at,
+	coalesce(b.bal, 0), b.avail, b.day, a.last_synced_at,
 	case when a.owner_id = $1 then 'owner' else s.rights end`
 
 const accountFrom = `from accounts a
 	join people o on o.id = a.owner_id
 	left join account_shares s on s.account_id = a.id and s.person_id = $1
-	left join simplefin_connections c on c.id = a.connection_id
 	left join lateral (
 		select bal, avail, day from (
 			select balance_cents bal, available_cents avail, day, 0 tie from account_balances

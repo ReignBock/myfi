@@ -626,6 +626,9 @@ func TestNewAccountNeedsKindConfirm(t *testing.T) {
 		"High Yield Savings": "savings",
 		"Line of Trust":      "card", // negative balance
 		"Plain":              "checking",
+		// Whole words only, and savings before the card words.
+		"Credit Union Share Savings": "savings",
+		"Autopay Checking":           "checking",
 	}
 	i := 0
 	for name := range kinds {
@@ -1093,5 +1096,174 @@ func TestOpenErrorNotRewritten(t *testing.T) {
 	}
 	if after := xmins(); after != before {
 		t.Fatalf("a repeated key error was rewritten every tick: %s, then %s", before, after)
+	}
+}
+
+func TestLastSyncedPerAccount(t *testing.T) {
+	f := newSyncFixture(t, time.UTC, start.Add(8*time.Hour))
+	jordan := f.person("Jordan")
+	f.bankAccount("a1", "Everyday Checking", 100000)
+	f.bankAccount("a2", "Rainy Day Savings", 50000)
+	conn := f.connect(jordan)
+	first := f.clk.now()
+	f.syncNow(jordan, conn.ID)
+	ids := map[string]int64{}
+	for _, sf := range []string{"a1", "a2"} {
+		ids[sf] = f.scalar(`select id from accounts where simplefin_id = $1`, sf)
+	}
+
+	f.bank.AddError(simplefin.Error{Code: "con.auth", Message: "Sign in again.", ConnID: "c1", AccountID: "a1"})
+	f.bank.SetBalance("a1", 1)
+	f.bank.SetBalance("a2", 2)
+	f.clk.add(24 * time.Hour)
+	f.syncNow(jordan, conn.ID)
+
+	last := func(sf string) time.Time {
+		a, err := f.svc.GetAccount(f.ctx, jordan, ids[sf])
+		if err != nil || a.LastSyncedAt == nil {
+			t.Fatalf("%s: %+v, %v", sf, a, err)
+		}
+		return *a.LastSyncedAt
+	}
+	if got := last("a1"); !got.Equal(first) {
+		t.Fatalf("a1 with an error: LastSyncedAt = %v, want %v", got, first)
+	}
+	if got := last("a2"); !got.Equal(f.clk.now()) {
+		t.Fatalf("a2: LastSyncedAt = %v, want %v", got, f.clk.now())
+	}
+	if n := f.scalar(`select count(*) from account_balances where account_id = $1`, ids["a1"]); n != 1 {
+		t.Fatalf("a1 balance rows = %d, want 1 (none for the day with an error)", n)
+	}
+	if n := f.scalar(`select count(*) from account_balances where account_id = $1 and balance_cents = 2`, ids["a2"]); n != 1 {
+		t.Fatalf("a2 balance rows for the new day = %d, want 1", n)
+	}
+}
+
+func TestFailedDailyRetriesOnce(t *testing.T) {
+	f := newSyncFixture(t, time.UTC, start)
+	jordan := f.person("Jordan")
+	f.bankAccount("a1", "Everyday Checking", 100000)
+	f.connect(jordan)
+	f.bank.Status(http.StatusInternalServerError)
+	for _, step := range []struct {
+		at   time.Duration
+		want int64
+	}{
+		{10 * time.Hour, 1},
+		{10*time.Hour + 59*time.Minute, 1},
+		{11 * time.Hour, 2},
+		{12 * time.Hour, 2},
+		{20 * time.Hour, 2},
+	} {
+		f.clk.set(start.Add(step.at))
+		f.svc.Tick(f.ctx)
+		if n := f.requests("daily"); n != step.want {
+			t.Fatalf("at %v: daily requests = %d, want %d", step.at, n, step.want)
+		}
+	}
+}
+
+func TestBackfillCountsOnlyInWindow(t *testing.T) {
+	f := newSyncFixture(t, time.UTC, start)
+	jordan := f.person("Jordan")
+	f.bankAccount("a1", "Everyday Checking", 100000)
+	f.bank.AddTransaction("a1", simplefin.Transaction{ID: "t1", Posted: daysAgo(start, 2), Amount: -1250, Description: "Coffee"})
+	f.bank.IgnoreDates()
+	conn := f.connect(jordan)
+	f.syncNow(jordan, conn.ID)
+	for m := 1; m <= 3; m++ {
+		f.clk.set(start.Add(time.Duration(m) * time.Minute))
+		f.svc.Tick(f.ctx)
+	}
+	if n := f.requests("backfill"); n != 2 {
+		t.Fatalf("backfill requests = %d, want 2 (a transaction outside the window is not history)", n)
+	}
+	if n := f.scalar(`select count(*) from simplefin_connections where id = $1 and backfill_done_at is not null`, conn.ID); n != 1 {
+		t.Fatal("backfill did not end")
+	}
+}
+
+func TestPostedDates(t *testing.T) {
+	chicago, err := time.LoadLocation("America/Chicago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newSyncFixture(t, chicago, start)
+	jordan := f.person("Jordan")
+	f.bankAccount("a1", "Everyday Checking", 100000)
+	want := map[string]string{}
+	for id, tc := range map[string]struct {
+		posted time.Time
+		day    string
+	}{
+		"midnight": {time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC), "2026-11-10"}, // a date
+		"evening":  {time.Date(2026, 11, 10, 3, 0, 0, 0, time.UTC), "2026-11-09"}, // 21:00 in Chicago
+		"midday":   {time.Date(2026, 11, 10, 18, 0, 0, 0, time.UTC), "2026-11-10"},
+	} {
+		f.bank.AddTransaction("a1", simplefin.Transaction{ID: id, Posted: tc.posted, Amount: -100, Description: id})
+		want[id] = tc.day
+	}
+	conn := f.connect(jordan)
+	f.syncNow(jordan, conn.ID)
+	for id, day := range want {
+		var on time.Time
+		if err := f.db.QueryRow(f.ctx, `select posted_on from transactions where simplefin_id = $1`, id).Scan(&on); err != nil {
+			t.Fatal(err)
+		}
+		if on.Format("2006-01-02") != day {
+			t.Errorf("%s: posted_on = %s, want %s", id, on.Format("2006-01-02"), day)
+		}
+	}
+}
+
+func TestAccessRemovalSerializesWithApply(t *testing.T) {
+	f := newSyncFixture(t, time.UTC, start)
+	jordan := f.person("Jordan")
+	f.bankAccount("a1", "Everyday Checking", 100000)
+	conn := f.connect(jordan)
+	ctx, cancel := context.WithTimeout(f.ctx, 20*time.Second)
+	defer cancel()
+
+	// While the request runs, an administrator starts removing Jordan's
+	// access and has not committed yet. It commits once a sync waits on a
+	// lock, or after five seconds.
+	done := make(chan error, 1)
+	f.rec.during = func() {
+		f.rec.during = nil
+		tx, err := f.db.Begin(ctx)
+		if err != nil {
+			done <- err
+			return
+		}
+		if _, err := tx.Exec(ctx, `update people set access_removed_at = now() where id = $1`, int64(jordan)); err != nil {
+			done <- err
+			return
+		}
+		go func() {
+			deadline := time.Now().Add(5 * time.Second)
+			for time.Now().Before(deadline) {
+				var waiting bool
+				if err := f.db.QueryRow(ctx, `select exists (select 1 from pg_stat_activity
+					where datname = current_database() and wait_event_type = 'Lock')`).Scan(&waiting); err != nil {
+					done <- err
+					return
+				}
+				if waiting {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			done <- tx.Commit(ctx)
+		}()
+	}
+	_, err := f.svc.SyncNow(ctx, jordan, conn.ID)
+	if cerr := <-done; cerr != nil {
+		t.Fatal(cerr)
+	}
+	if conflictReason(err) == "" {
+		t.Fatalf("Sync now = %v, want a conflict: access was removed before the sync wrote", err)
+	}
+	if n := f.scalar(`select count(*) from accounts`); n != 0 {
+		t.Fatalf("accounts = %d: the sync wrote after access was removed", n)
 	}
 }

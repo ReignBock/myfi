@@ -218,13 +218,10 @@ func TestParseCents(t *testing.T) {
 }
 
 func TestBadAmountIsError(t *testing.T) {
-	srv, access := seeded(t)
-	srv.AddTransaction("a1", simplefin.Transaction{ID: "bad", Posted: time.Unix(1699000001, 0), Amount: 1})
 	hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"accounts":[{"id":"a","balance":"1.00","transactions":[{"id":"x","posted":5,"amount":"12.345"}]}]}`))
 	}))
 	defer hs.Close()
-	_ = access
 	_, err := (&simplefin.Client{}).Accounts(context.Background(), "http://u:p@"+strings.TrimPrefix(hs.URL, "http://"), simplefin.Query{})
 	if err == nil {
 		t.Fatal("want error for 12.345")
@@ -292,5 +289,61 @@ func TestAccessURLNeverInErrors(t *testing.T) {
 	_, err = c.Claim(context.Background(), tok("http://"+host+"/claim/"+pass))
 	if err == nil || strings.Contains(err.Error(), pass) {
 		t.Errorf("claim error: %v", err)
+	}
+}
+
+// redirectTarget counts the requests a redirect target gets and keeps their
+// Authorization headers.
+type redirectTarget struct {
+	hits  int
+	auths []string
+}
+
+// redirectPair starts a server that redirects every request to a new
+// target.
+func redirectPair(t *testing.T) (from string, target *redirectTarget) {
+	t.Helper()
+	target = &redirectTarget{}
+	to := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		target.hits++
+		target.auths = append(target.auths, r.Header.Get("Authorization"))
+		_, _ = w.Write([]byte(`{"accounts":[]}`))
+	}))
+	t.Cleanup(to.Close)
+	src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, to.URL+"/landing", http.StatusFound)
+	}))
+	t.Cleanup(src.Close)
+	return src.URL, target
+}
+
+func TestRedirectNotFollowed(t *testing.T) {
+	from, target := redirectPair(t)
+	for _, c := range []*simplefin.Client{{}, {HTTP: &http.Client{Timeout: 5 * time.Second}}} {
+		_, err := c.Accounts(context.Background(), "http://ruser:rpass@"+strings.TrimPrefix(from, "http://")+"/simplefin", simplefin.Query{})
+		if err == nil {
+			t.Fatal("Accounts followed a redirect")
+		}
+		if _, err := c.Claim(context.Background(), tok(from+"/claim/x")); err == nil {
+			t.Fatal("Claim followed a redirect")
+		}
+	}
+	if target.hits != 0 {
+		t.Fatalf("the redirect target got %d requests, with Authorization %q", target.hits, target.auths)
+	}
+}
+
+func TestClaimTransportErrorIsFixed(t *testing.T) {
+	hs := httptest.NewServer(http.NotFoundHandler())
+	base := hs.URL
+	hs.Close() // nothing listens there now
+	_, err := (&simplefin.Client{}).Claim(context.Background(), tok(base+"/claim/secretclaimid42"))
+	if err == nil || err.Error() != "simplefin: claim request failed" {
+		t.Fatalf("err = %v, want the fixed claim error", err)
+	}
+	for _, part := range []string{"secretclaimid42", strings.TrimPrefix(base, "http://")} {
+		if strings.Contains(err.Error(), part) {
+			t.Fatalf("error %q contains %q", err, part)
+		}
 	}
 }

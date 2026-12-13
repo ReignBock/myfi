@@ -38,6 +38,8 @@ type Server struct {
 	conns    []simplefin.Connection
 	status   int
 	requests int
+	// ignoreDates serves every posted transaction, whatever the window.
+	ignoreDates bool
 }
 
 // New returns a Server with no listener. Serve its Handler.
@@ -158,6 +160,15 @@ func (s *Server) ClearErrors() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.errs = nil
+}
+
+// IgnoreDates makes every later accounts response include every posted
+// transaction, whatever start-date and end-date ask for, as a careless bank
+// might.
+func (s *Server) IgnoreDates() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ignoreDates = true
 }
 
 // Status makes every later accounts request answer with code. Zero restores
@@ -286,7 +297,7 @@ func (s *Server) listAccounts(w http.ResponseWriter, r *http.Request) {
 				if isPending && !pending {
 					continue
 				}
-				if !isPending {
+				if !isPending && !s.ignoreDates {
 					p := t.Posted.Unix()
 					if hasStart && p < start || hasEnd && p >= end {
 						continue

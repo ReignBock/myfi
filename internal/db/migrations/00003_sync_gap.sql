@@ -7,3 +7,7 @@ alter table simplefin_connections
     add column gap_until timestamptz,
     add constraint simplefin_connections_gap_check
         check ((gap_from is null) = (gap_until is null) and (gap_from is null or gap_from < gap_until));
+
+-- When a sync last read this account without an error for it. Null for a
+-- manual account and for a synced account never read cleanly.
+alter table accounts add column last_synced_at timestamptz;

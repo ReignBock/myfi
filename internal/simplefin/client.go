@@ -77,11 +77,16 @@ type Connection struct{ ID, Name, OrgID string }
 // Error is one entry of the Bridge errlist, kept for the caller to show.
 type Error struct{ Code, Message, ConnID, AccountID string }
 
+// client returns a copy of the configured client, or a default one, that
+// never follows a redirect: a 3xx answer is a failed status, so credentials
+// never reach another address.
 func (c *Client) client() *http.Client {
+	h := http.Client{Timeout: timeout}
 	if c != nil && c.HTTP != nil {
-		return c.HTTP
+		h = *c.HTTP
 	}
-	return &http.Client{Timeout: timeout}
+	h.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &h
 }
 
 // checkScheme applies the MYFI_PUBLIC_URL rule: https, or http for loopback.
@@ -117,7 +122,7 @@ func (c *Client) Claim(ctx context.Context, setupToken string) (string, error) {
 	}
 	resp, err := c.client().Do(req)
 	if err != nil {
-		return "", redact(err, claim)
+		return "", claimFailed(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	switch resp.StatusCode {
@@ -131,7 +136,7 @@ func (c *Client) Claim(ctx context.Context, setupToken string) (string, error) {
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxClaimBody))
 	if err != nil {
-		return "", redact(err, claim)
+		return "", claimFailed(err)
 	}
 	access := strings.TrimSpace(string(body))
 	u, err := url.Parse(access)
@@ -206,6 +211,18 @@ func (c *Client) Accounts(ctx context.Context, accessURL string, q Query) (Set, 
 		return Set{}, errors.New("simplefin: response is not valid JSON")
 	}
 	return w.convert()
+}
+
+// claimFailed turns a claim transport error into a fixed error. The claim
+// URL is the setup token, so no part of the error text is kept.
+func claimFailed(err error) error {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return errors.New("simplefin: request timed out")
+	case errors.Is(err, context.Canceled):
+		return context.Canceled
+	}
+	return errors.New("simplefin: claim request failed")
 }
 
 // redact drops the URL, user, and password from a transport error.
