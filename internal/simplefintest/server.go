@@ -120,6 +120,19 @@ func (s *Server) RemoveTransaction(accountID, txID string) {
 	panic("simplefintest: no account " + accountID)
 }
 
+// RemoveAccount stops serving the account with the given ID.
+func (s *Server) RemoveAccount(accountID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.accounts {
+		if s.accounts[i].ID == accountID {
+			s.accounts = append(s.accounts[:i], s.accounts[i+1:]...)
+			return
+		}
+	}
+	panic("simplefintest: no account " + accountID)
+}
+
 // SetBalance changes the balance of the account with the given ID.
 func (s *Server) SetBalance(accountID string, balance money.Cents) {
 	s.mu.Lock()

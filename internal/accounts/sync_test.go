@@ -2,6 +2,7 @@ package accounts_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
 	"log/slog"
@@ -11,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/money"
@@ -51,11 +54,13 @@ type recorder struct {
 	mu      sync.Mutex
 	windows []window
 	fail    bool
+	// during runs during each accounts request, before the Bridge answers.
+	during func()
 }
 
 func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
 	r.mu.Lock()
-	fail := r.fail
+	fail, during := r.fail, r.during
 	if strings.HasSuffix(req.URL.Path, "/accounts") {
 		q := req.URL.Query()
 		w := window{pending: q.Get("pending") == "1"}
@@ -68,6 +73,9 @@ func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
 		r.windows = append(r.windows, w)
 	}
 	r.mu.Unlock()
+	if during != nil {
+		during()
+	}
 	if fail {
 		return nil, errors.New("dial failed for " + req.URL.String() + " with " + req.Header.Get("Authorization"))
 	}
@@ -416,14 +424,17 @@ func TestRequestLedgerNeverExceeds24(t *testing.T) {
 }
 
 func TestBackfillNewestFirst(t *testing.T) {
-	f := newSyncFixture(t, time.UTC, start)
+	// The first sync starts at noon, so its window does not start at midnight.
+	noon := start.Add(12 * time.Hour)
+	f := newSyncFixture(t, time.UTC, noon)
 	jordan := f.person("Jordan")
 	f.bankAccount("a1", "Everyday Checking", 100000)
-	f.history(start)
+	f.history(noon)
 	conn := f.connect(jordan)
+	f.exec(`update simplefin_connections set sync_minute = 1439 where id = $1`, conn.ID)
 	f.syncNow(jordan, conn.ID)
 	for m := 1; m <= 30; m++ {
-		f.clk.set(start.Add(time.Duration(m) * time.Minute))
+		f.clk.set(noon.Add(time.Duration(m) * time.Minute))
 		f.svc.Tick(f.ctx)
 	}
 	ws := f.rec.all()
@@ -440,11 +451,14 @@ func TestBackfillNewestFirst(t *testing.T) {
 	}
 	prev := first
 	for i, w := range back {
-		if w.end.Sub(w.start) > 90*24*time.Hour {
-			t.Fatalf("window %d is longer than 90 days: %+v", i, w)
+		if w.end.Sub(w.start) != 90*24*time.Hour {
+			t.Fatalf("window %d is not 90 days: %+v", i, w)
 		}
-		if !w.start.Before(prev.start) || w.end.Before(prev.start) {
-			t.Fatalf("window %d %+v is not just before %+v", i, w, prev)
+		// Each window overlaps the one before by at least a day, and by
+		// exactly a day once windows start at midnight.
+		over := w.end.Sub(prev.start)
+		if !w.start.Before(prev.start) || over < 24*time.Hour || i > 0 && over != 24*time.Hour {
+			t.Fatalf("window %d %+v does not overlap %+v by one day (%v)", i, w, prev, over)
 		}
 		prev = w
 	}
@@ -452,7 +466,7 @@ func TestBackfillNewestFirst(t *testing.T) {
 	if err := f.db.QueryRow(f.ctx, `select backfilled_until from simplefin_connections where id = $1`, conn.ID).Scan(&oldest); err != nil {
 		t.Fatal(err)
 	}
-	if want := back[len(back)-1].start.Truncate(24 * time.Hour); !oldest.Equal(want) {
+	if want := back[len(back)-1].start; !oldest.Equal(want) {
 		t.Fatalf("backfilled_until = %v, want %v", oldest, want)
 	}
 }
@@ -641,8 +655,12 @@ func TestNewAccountNeedsKindConfirm(t *testing.T) {
 			plain = a
 		}
 	}
-	if n := len(f.attention(jordan, "kind")); n != len(kinds) {
+	kindItems := f.attention(jordan, "kind")
+	if n := len(kindItems); n != len(kinds) {
 		t.Fatalf("kind items = %d, want %d", n, len(kinds))
+	}
+	if m := kindItems[0].Message; m != "Check this account's kind. myFi guessed it." {
+		t.Fatalf("kind message = %q", m)
 	}
 	savings := "savings"
 	if _, err := f.svc.UpdateAccount(f.ctx, jordan, plain.ID, accounts.AccountUpdate{Kind: &savings}); err != nil {
@@ -784,6 +802,15 @@ func TestRemovedAccountNotRecreated(t *testing.T) {
 	if got, _ := f.svc.NeedsAttention(f.ctx, jordan); len(got) != 0 {
 		t.Fatalf("attention = %+v", got)
 	}
+	// The removed account's error does not hold the window or backfill.
+	if n := f.scalar(`select count(*) from simplefin_connections where id = $1 and synced_until = $2`, conn.ID, f.clk.now()); n != 1 {
+		t.Fatal("an error about a removed account held synced_until")
+	}
+	f.clk.add(time.Minute)
+	f.svc.Tick(f.ctx)
+	if n := f.requests("backfill"); n != 1 {
+		t.Fatalf("backfill requests = %d, want 1", n)
+	}
 }
 
 func TestBalancePerDay(t *testing.T) {
@@ -842,7 +869,8 @@ func TestLongWindowFillsGapNewestFirst(t *testing.T) {
 		t.Fatalf("requests = %d, want 1 + 2 gap windows", len(ws))
 	}
 	gapStart := daysAgo(start, 255)
-	if !ws[1].end.Equal(ws[0].start) || !ws[2].end.Equal(ws[1].start) || !ws[2].start.Equal(gapStart) {
+	// Each gap window overlaps the newer one by a day.
+	if !ws[1].end.Equal(ws[0].start.Add(24*time.Hour)) || !ws[2].end.Equal(ws[1].start.Add(24*time.Hour)) || !ws[2].start.Equal(gapStart) {
 		t.Fatalf("gap windows = %+v, want newest first down to %v", ws[1:], gapStart)
 	}
 	if n := f.scalar(`select count(*) from transactions`); n != 3 {
@@ -891,5 +919,179 @@ func TestLogsNeverContainAccessURL(t *testing.T) {
 				t.Fatalf("%q leaked:\n%s", secretText, where)
 			}
 		}
+	}
+}
+
+func TestSyncsUseOneConnectionEach(t *testing.T) {
+	f := newSyncFixture(t, time.UTC, start)
+	f.bankAccount("a1", "Everyday Checking", 100000)
+	var who []money.PersonID
+	var conns []int64
+	for _, name := range []string{"Jordan", "Casey", "Riley"} {
+		p := f.person(name)
+		who = append(who, p)
+		conns = append(conns, f.connect(p).ID)
+	}
+	cfg := f.db.Config().Copy()
+	cfg.MaxConns = 2
+	small, err := pgxpool.NewWithConfig(f.ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer small.Close()
+	svc := accounts.NewService(small, f.box, &simplefin.Client{HTTP: &http.Client{Transport: f.rec}}, time.UTC, f.clk.now)
+
+	// Each request waits until two syncs are in flight (or two seconds pass),
+	// so two syncs hold their connections at once.
+	var mu sync.Mutex
+	inFlight := 0
+	f.rec.during = func() {
+		mu.Lock()
+		inFlight++
+		mu.Unlock()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			mu.Lock()
+			n := inFlight
+			mu.Unlock()
+			if n >= 2 {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	ctx, cancel := context.WithTimeout(f.ctx, 20*time.Second)
+	defer cancel()
+	errs := make(chan error, len(conns))
+	for i := range conns {
+		go func() {
+			_, err := svc.SyncNow(ctx, who[i], conns[i])
+			errs <- err
+		}()
+	}
+	for range conns {
+		if err := <-errs; err != nil {
+			t.Fatalf("Sync now with a 2-connection pool: %v", err)
+		}
+	}
+	if n := f.scalar(`select count(*) from accounts`); n != 3 {
+		t.Fatalf("accounts = %d, want one per connection", n)
+	}
+}
+
+func TestApplyStopsWhenStoppedMidSync(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		stop func(f *syncFixture, who money.PersonID, conn int64)
+	}{
+		{"disconnected", func(f *syncFixture, who money.PersonID, conn int64) {
+			if err := f.svc.Disconnect(f.ctx, who, conn); err != nil {
+				f.t.Error(err)
+			}
+		}},
+		{"access removed", func(f *syncFixture, who money.PersonID, _ int64) {
+			if _, err := f.db.Exec(f.ctx, `update people set access_removed_at = now() where id = $1`, int64(who)); err != nil {
+				f.t.Error(err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSyncFixture(t, time.UTC, start)
+			jordan := f.person("Jordan")
+			f.bankAccount("a1", "Everyday Checking", 100000)
+			f.bank.AddTransaction("a1", simplefin.Transaction{ID: "t1", Posted: daysAgo(start, 2), Amount: -1250, Description: "Coffee"})
+			conn := f.connect(jordan)
+			f.rec.during = func() { tc.stop(f, jordan, conn.ID) }
+			if _, err := f.svc.SyncNow(f.ctx, jordan, conn.ID); conflictReason(err) == "" {
+				t.Fatalf("Sync now = %v, want a conflict", err)
+			}
+			for _, q := range []string{
+				`select count(*) from accounts`,
+				`select count(*) from transactions`,
+				`select count(*) from account_balances`,
+				`select count(*) from simplefin_connections where synced_until is not null or last_synced_at is not null`,
+			} {
+				if n := f.scalar(q); n != 0 {
+					t.Fatalf("%s = %d: a stopped sync wrote", q, n)
+				}
+			}
+		})
+	}
+}
+
+func TestPendingKeptForAccountsMissingFromResponse(t *testing.T) {
+	f := newSyncFixture(t, time.UTC, start)
+	jordan := f.person("Jordan")
+	f.bankAccount("a1", "Everyday Checking", 100000)
+	f.bankAccount("a2", "Rainy Day Savings", 50000)
+	f.bank.AddTransaction("a1", simplefin.Transaction{ID: "p1", Pending: true, Amount: -300, Description: "Snack"})
+	f.bank.AddTransaction("a2", simplefin.Transaction{ID: "p2", Pending: true, Amount: 1000, Description: "Transfer"})
+	conn := f.connect(jordan)
+	f.syncNow(jordan, conn.ID)
+	f.bank.RemoveAccount("a2")
+	f.clk.add(15 * time.Minute)
+	f.syncNow(jordan, conn.ID)
+	if n := f.scalar(`select count(*) from transactions where pending and simplefin_id in ('p1', 'p2')`); n != 2 {
+		t.Fatalf("pending rows = %d, want 2 (an account missing from the response keeps its own)", n)
+	}
+}
+
+func TestNoMoreDataNotShown(t *testing.T) {
+	f := newSyncFixture(t, time.UTC, start)
+	jordan := f.person("Jordan")
+	f.bankAccount("a1", "Everyday Checking", 100000)
+	f.bank.AddError(simplefin.Error{Code: "act.missingdata", Message: "No more data.", ConnID: "c1", AccountID: "a1"})
+	conn := f.connect(jordan)
+	f.syncNow(jordan, conn.ID)
+	f.clk.add(time.Minute)
+	f.svc.Tick(f.ctx)
+	if got := f.attention(jordan, "error"); len(got) != 0 {
+		t.Fatalf("errors = %+v, want none for act.missingdata", got)
+	}
+	if n := f.scalar(`select count(*) from connection_errors`); n != 0 {
+		t.Fatalf("connection_errors = %d", n)
+	}
+	if n := f.scalar(`select count(*) from simplefin_connections where id = $1 and backfill_done_at is not null`, conn.ID); n != 1 {
+		t.Fatal("act.missingdata on every account did not end backfill")
+	}
+}
+
+func TestOpenErrorNotRewritten(t *testing.T) {
+	f := newSyncFixture(t, time.UTC, start)
+	jordan := f.person("Jordan")
+	f.bankAccount("a1", "Everyday Checking", 100000)
+	conn := f.connect(jordan)
+	xmins := func() string {
+		var s string
+		if err := f.db.QueryRow(f.ctx, `select coalesce(string_agg(xmin::text, ',' order by id), '') from connection_errors`).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+
+	f.bank.AddError(simplefin.Error{Code: "con.auth", Message: "Sign in again.", ConnID: "c1"})
+	f.syncNow(jordan, conn.ID)
+	before := xmins()
+	f.clk.add(15 * time.Minute)
+	f.syncNow(jordan, conn.ID)
+	if after := xmins(); after != before {
+		t.Fatalf("a repeated SimpleFIN error was rewritten: %s, then %s", before, after)
+	}
+
+	f.bank.ClearErrors()
+	other, err := secret.New([]byte(strings.Repeat("o", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.svc = f.syncService(other)
+	f.clk.set(start.Add(10 * time.Hour))
+	f.svc.Tick(f.ctx)
+	before = xmins()
+	for m := 1; m <= 3; m++ {
+		f.clk.add(time.Minute)
+		f.svc.Tick(f.ctx)
+	}
+	if after := xmins(); after != before {
+		t.Fatalf("a repeated key error was rewritten every tick: %s, then %s", before, after)
 	}
 }
