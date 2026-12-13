@@ -1,0 +1,164 @@
+package accounts
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/ReignBock/myfi/internal/money"
+)
+
+// shareRecord is how a share appears in the history.
+type shareRecord struct {
+	PersonID money.PersonID `json:"personId"`
+	Rights   Rights         `json:"rights"`
+}
+
+// Share gives person view or edit rights on an account, or removes them when
+// r is empty. Only the owner shares. The person must exist, must still have
+// access, and must not be the owner.
+func (s *Service) Share(ctx context.Context, actor money.PersonID, id int64, person money.PersonID, r Rights) error {
+	return s.writeAccount(ctx, actor, id, RightsOwner, func(tx pgx.Tx, _ Rights) error {
+		if r != "" && r != RightsView && r != RightsEdit {
+			return &ValidationError{Field: "rights", Message: "Choose view or edit."}
+		}
+		var prev *string
+		err := tx.QueryRow(ctx, `select rights from account_shares where account_id = $1 and person_id = $2`,
+			id, int64(person)).Scan(&prev)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("read share: %w", err)
+		}
+		var before any
+		if prev != nil {
+			before = shareRecord{person, Rights(*prev)}
+		}
+		if r == "" {
+			if prev == nil {
+				return nil
+			}
+			if _, err := tx.Exec(ctx, `delete from account_shares where account_id = $1 and person_id = $2`, id, int64(person)); err != nil {
+				return fmt.Errorf("remove share: %w", err)
+			}
+			return record(ctx, tx, id, actor, ActionShareRemoved, before, nil)
+		}
+		if person == actor {
+			return &ValidationError{Field: "person", Message: "You own this account already."}
+		}
+		var ok bool
+		if err := tx.QueryRow(ctx, `select exists (select 1 from people where id = $1 and access_removed_at is null)`,
+			int64(person)).Scan(&ok); err != nil {
+			return fmt.Errorf("check person: %w", err)
+		}
+		if !ok {
+			return &ValidationError{Field: "person", Message: "Choose a person from the list."}
+		}
+		if prev != nil && Rights(*prev) == r {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `insert into account_shares (account_id, person_id, rights) values ($1, $2, $3)
+			on conflict (account_id, person_id) do update set rights = excluded.rights`, id, int64(person), string(r)); err != nil {
+			return fmt.Errorf("set share: %w", err)
+		}
+		return record(ctx, tx, id, actor, ActionShareSet, before, shareRecord{person, r})
+	})
+}
+
+// Comment is a note on a transaction.
+type Comment struct {
+	ID            int64
+	TransactionID int64
+	PersonID      money.PersonID
+	PersonName    string
+	Body          string
+	At            time.Time
+}
+
+const maxComment = 500
+
+// accountOfTransaction returns the account a transaction belongs to. It does
+// not check rights: callers must go on to check them on the account, and
+// answer ErrNotFound for both a missing transaction and a hidden one.
+func accountOfTransaction(ctx context.Context, q querier, txID int64) (int64, error) {
+	var acct int64
+	err := q.QueryRow(ctx, `select account_id from transactions where id = $1`, txID).Scan(&acct)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	if err != nil {
+		return 0, fmt.Errorf("find transaction %d: %w", txID, err)
+	}
+	return acct, nil
+}
+
+// Comment adds a comment to a transaction. Anyone with view rights on the
+// transaction's account can comment.
+func (s *Service) Comment(ctx context.Context, actor money.PersonID, txID int64, body string) (Comment, error) {
+	body = strings.TrimSpace(body)
+	var c Comment
+	acct, err := accountOfTransaction(ctx, s.db, txID)
+	if err != nil {
+		return c, err
+	}
+	err = s.writeAccount(ctx, actor, acct, RightsView, func(tx pgx.Tx, _ Rights) error {
+		// The transaction may have gone while we waited for the lock.
+		if got, err := accountOfTransaction(ctx, tx, txID); err != nil || got != acct {
+			return ErrNotFound
+		}
+		if n := utf8.RuneCountInString(body); n < 1 || n > maxComment {
+			return &ValidationError{Field: "body", Message: "A comment is 1 to 500 characters."}
+		}
+		var person string
+		if err := tx.QueryRow(ctx, `select display_name from people where id = $1`, int64(actor)).Scan(&person); err != nil {
+			return fmt.Errorf("read person: %w", err)
+		}
+		c = Comment{TransactionID: txID, PersonID: actor, PersonName: person, Body: body}
+		if err := tx.QueryRow(ctx, `insert into transaction_comments (transaction_id, person_id, body, at)
+			values ($1, $2, $3, $4) returning id, at`, txID, int64(actor), body, s.now()).Scan(&c.ID, &c.At); err != nil {
+			return fmt.Errorf("add comment: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return Comment{}, err
+	}
+	return c, nil
+}
+
+// Comments lists a transaction's comments, oldest first, for anyone with view
+// rights on its account.
+func (s *Service) Comments(ctx context.Context, actor money.PersonID, txID int64) ([]Comment, error) {
+	acct, err := accountOfTransaction(ctx, s.db, txID)
+	if err != nil {
+		return nil, err
+	}
+	var out []Comment
+	err = s.readAccount(ctx, actor, acct, RightsView, func(tx pgx.Tx, _ Rights) error {
+		rows, err := tx.Query(ctx, `select c.id, c.transaction_id, c.person_id, p.display_name, c.body, c.at
+			from transaction_comments c join people p on p.id = c.person_id
+			join transactions t on t.id = c.transaction_id
+			where c.transaction_id = $1 and t.account_id = $2 order by c.id`, txID, acct)
+		if err != nil {
+			return fmt.Errorf("list comments: %w", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var c Comment
+			var pid int64
+			if err := rows.Scan(&c.ID, &c.TransactionID, &pid, &c.PersonName, &c.Body, &c.At); err != nil {
+				return fmt.Errorf("scan comment: %w", err)
+			}
+			c.PersonID = money.PersonID(pid)
+			out = append(out, c)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
