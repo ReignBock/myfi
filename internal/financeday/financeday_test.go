@@ -75,6 +75,8 @@ func TestFor(t *testing.T) {
 		{"31 clamps in leap February", Days{31}, date(2028, time.March, 1), date(2028, time.February, 29), true},
 		{"30 clamps in February", Days{30}, date(2026, time.February, 28), date(2026, time.January, 30), true},
 		{"31 reaches back over a short month", Days{31}, date(2026, time.May, 1), date(2026, time.April, 30), true},
+		{"unsorted days", Days{15, 1}, date(2026, time.December, 16), date(2026, time.December, 15), true},
+		{"due with a time of day", Days{1, 15}, time.Date(2026, time.December, 15, 10, 0, 0, 0, time.UTC), date(2026, time.December, 1), true},
 		{"empty", Days{}, date(2026, time.December, 10), time.Time{}, false},
 		{"nil", nil, date(2026, time.December, 10), time.Time{}, false},
 	}

@@ -17,6 +17,7 @@ func TestMonthlyInterest(t *testing.T) {
 		want money.Cents
 	}{
 		{"half_up", 100000, 2499, 2083},
+		{"rounds_down", 1000, 1000, 8},
 		{"zero_owed", 0, 2499, 0},
 		{"zero_rate", 100000, 0, 0},
 		{"full_rate", 120000, 10000, 10000},

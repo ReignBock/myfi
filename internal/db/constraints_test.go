@@ -100,6 +100,9 @@ func TestAccountConstraintsRejectBadRows(t *testing.T) {
 		 values (1, 1, 1, 'ext-1', 'Test Bank', 'Main', 'checking', false)`,
 		`insert into transactions (id, account_id, simplefin_id, posted_on, amount_cents, description, source)
 		 values (1, 1, 'tx-1', '2026-01-01', -500, 'Coffee', 'synced')`,
+		`insert into accounts (id, owner_id, bank_name, name, kind, manual) values (2, 2, 'B', 'Card', 'card', true)`,
+		`insert into promotions (id, account_id, name, purchase_on, end_on, payment_cents, post_promo_rate_bp)
+		 values (1, 2, 'Sofa', '2026-01-01', '2027-01-01', 5000, 2000)`,
 	}
 	for _, q := range setup {
 		if _, err := pool.Exec(ctx, q); err != nil {
@@ -129,6 +132,20 @@ func TestAccountConstraintsRejectBadRows(t *testing.T) {
 		{"details with rate above 100 percent", `insert into account_details (account_id, due_day, rate_bp) values (1, 5, 10001)`, "23514"},
 		{"suggestion with an unknown state", `insert into suggestions (transaction_id, person_id, target_kind, target_id, score, state)
 			values (1, 1, 'bill', 1, 5, 'accepted')`, "23514"},
+		{"account with a connection and no simplefin id", `insert into accounts (owner_id, connection_id, bank_name, name, kind, manual)
+			values (1, 1, 'B', 'N', 'checking', false)`, "23514"},
+		{"account with a simplefin id and no connection", `insert into accounts (owner_id, simplefin_id, bank_name, name, kind, manual)
+			values (1, 'x', 'B', 'N', 'checking', true)`, "23514"},
+		{"synced transaction without a simplefin id", `insert into transactions (account_id, posted_on, amount_cents, description, source)
+			values (1, '2026-01-02', 1, 'x', 'synced')`, "23514"},
+		{"manual transaction with a simplefin id", `insert into transactions (account_id, simplefin_id, posted_on, amount_cents, description, source)
+			values (1, 'tx-9', '2026-01-02', 1, 'x', 'manual')`, "23514"},
+		{"pending manual transaction", `insert into transactions (account_id, posted_on, amount_cents, description, source, pending)
+			values (1, '2026-01-02', 1, 'x', 'manual', true)`, "23514"},
+		{"confirmed balance naming another account's promotion", `insert into confirmed_balances (account_id, promotion_id, on_day, balance_cents, confirmed_by)
+			values (1, 1, '2026-01-01', 0, 1)`, "23503"},
+		{"second open connection for one person", `insert into simplefin_connections (person_id, access_url_enc, sync_minute) values (1, '\x00', 20)`, "23505"},
+		{"negative empty backfill windows", `update simplefin_connections set backfill_empty_windows = -1`, "23514"},
 		{"auto-confirm with an unknown target kind", `insert into auto_confirm (person_id, target_kind, target_id, "on", streak)
 			values (1, 'bill', 1, true, 0)`, "23514"},
 	}
@@ -193,10 +210,7 @@ func TestBillLinkKeepsSnapshotWhenTransactionIsRemoved(t *testing.T) {
 	}
 }
 
-// The schema does not stop one transaction from being in a bill link, a
-// payment link and a transfer pair at once. The service enforces "at most
-// one" (Task 10). This test documents that gap.
-func TestTransactionLinkExclusivityIsNotInTheSchema(t *testing.T) {
+func TestTransactionDeleteCascades(t *testing.T) {
 	ctx := context.Background()
 	pool := testdb.New(t)
 	setup := []string{
@@ -205,15 +219,60 @@ func TestTransactionLinkExclusivityIsNotInTheSchema(t *testing.T) {
 		 values (1, 1, 'B', 'A', 'checking', true), (2, 1, 'B', 'Card', 'card', true)`,
 		`insert into transactions (id, account_id, posted_on, amount_cents, description, source)
 		 values (1, 1, '2026-01-01', -100, 'Pay', 'manual'), (2, 2, '2026-01-01', 100, 'Pay', 'manual')`,
-		`insert into payment_links (transaction_id, target_account_id, linked_by, automatic) values (1, 2, 1, false)`,
+		`insert into transaction_comments (transaction_id, person_id, body) values (1, 1, 'note')`,
+		`insert into suggestions (transaction_id, person_id, target_kind, target_id, score) values (1, 1, 'bill', 1, 5)`,
+		`insert into transfer_pairs (out_transaction_id, in_transaction_id, linked_by) values (1, 2, 1)`,
 	}
 	for _, q := range setup {
 		if _, err := pool.Exec(ctx, q); err != nil {
 			t.Fatalf("setup %q: %v", q, err)
 		}
 	}
-	_, err := pool.Exec(ctx, `insert into transfer_pairs (out_transaction_id, in_transaction_id, linked_by, automatic) values (1, 2, 1, false)`)
-	if err != nil {
-		t.Errorf("transfer pair on a payment-linked transaction rejected: %v", err)
+	if _, err := pool.Exec(ctx, `delete from transactions where id = 1`); err != nil {
+		t.Fatalf("delete transaction: %v", err)
+	}
+	for _, table := range []string{"transaction_comments", "suggestions", "transfer_pairs"} {
+		var n int
+		if err := pool.QueryRow(ctx, `select count(*) from `+table).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n != 0 {
+			t.Errorf("%s has %d rows after the transaction was deleted, want 0", table, n)
+		}
+	}
+}
+
+func TestPaymentLinkKeepsSnapshotWhenTransactionIsRemoved(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.New(t)
+	setup := []string{
+		`insert into people (id, sub, display_name) values (1, 's1', 'Jordan')`,
+		`insert into accounts (id, owner_id, bank_name, name, kind, manual)
+		 values (1, 1, 'B', 'Hand', 'checking', true), (2, 1, 'B', 'Card', 'card', true)`,
+		`insert into transactions (id, account_id, posted_on, amount_cents, description, source)
+		 values (1, 1, '2026-01-01', -100, 'Pay', 'manual')`,
+		`insert into payment_links (transaction_id, target_account_id, linked_by, automatic, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
+		 values (1, 2, 1, false, '2026-01-01', -100, 'Pay', 'Hand')`,
+	}
+	for _, q := range setup {
+		if _, err := pool.Exec(ctx, q); err != nil {
+			t.Fatalf("setup %q: %v", q, err)
+		}
+	}
+	dup := `insert into payment_links (transaction_id, target_account_id, linked_by, automatic, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
+		values (1, 2, 1, false, '2026-01-01', -100, 'Pay', 'Hand')`
+	if _, err := pool.Exec(ctx, dup); err == nil {
+		t.Error("second link of one transaction succeeded, want a unique violation")
+	}
+	if _, err := pool.Exec(ctx, `delete from transactions where id = 1`); err != nil {
+		t.Fatalf("delete transaction: %v", err)
+	}
+	var name string
+	var txID *int64
+	if err := pool.QueryRow(ctx, `select snap_account_name, transaction_id from payment_links`).Scan(&name, &txID); err != nil {
+		t.Fatalf("read link: %v", err)
+	}
+	if name != "Hand" || txID != nil {
+		t.Errorf("link = (%q, %v), want snapshot kept and transaction_id null", name, txID)
 	}
 }

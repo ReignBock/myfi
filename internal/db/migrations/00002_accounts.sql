@@ -11,10 +11,13 @@ create table simplefin_connections (
     last_synced_at  timestamptz,
     synced_until    timestamptz,
     backfilled_until date,
+    backfill_done_at timestamptz,
+    backfill_empty_windows int not null default 0 check (backfill_empty_windows >= 0),
     disconnected_at timestamptz,
     created_at      timestamptz not null default now()
 );
 create index simplefin_connections_person_id_idx on simplefin_connections (person_id);
+create unique index simplefin_connections_person_id_open_key on simplefin_connections (person_id) where disconnected_at is null;
 
 create table simplefin_requests (
     id            bigserial primary key,
@@ -41,7 +44,8 @@ create table accounts (
     created_at     timestamptz not null default now(),
     removed_at     timestamptz,
     unique (connection_id, simplefin_id),
-    check (manual = (connection_id is null))
+    check (manual = (connection_id is null)),
+    check ((connection_id is null) = (simplefin_id is null))
 );
 create index accounts_owner_id_idx on accounts (owner_id);
 create index accounts_connection_id_idx on accounts (connection_id) where connection_id is not null;
@@ -77,13 +81,15 @@ create table transactions (
     source       text not null check (source in ('synced', 'manual', 'expected')),
     created_by   bigint references people (id) on delete restrict,
     created_at   timestamptz not null default now(),
-    unique (account_id, simplefin_id)
+    unique (account_id, simplefin_id),
+    check ((source = 'synced') = (simplefin_id is not null)),
+    check (not pending or source = 'synced')
 );
 create index transactions_account_id_posted_on_idx on transactions (account_id, posted_on);
 
 create table transaction_comments (
     id             bigserial primary key,
-    transaction_id bigint not null references transactions (id) on delete restrict,
+    transaction_id bigint not null references transactions (id) on delete cascade,
     person_id      bigint not null references people (id) on delete restrict,
     body           text not null check (length(body) between 1 and 500),
     at             timestamptz not null default now()
@@ -127,7 +133,8 @@ create table promotions (
     end_on             date not null,
     payment_cents      bigint not null check (payment_cents > 0),
     post_promo_rate_bp int not null check (post_promo_rate_bp between 0 and 10000),
-    created_at         timestamptz not null default now()
+    created_at         timestamptz not null default now(),
+    unique (account_id, id)
 );
 create index promotions_account_id_idx on promotions (account_id);
 
@@ -139,13 +146,14 @@ create table planned_payments (
 );
 
 create table confirmed_balances (
-    id           bigserial primary key,
-    account_id   bigint not null references accounts (id) on delete restrict,
-    promotion_id bigint references promotions (id) on delete restrict,
-    on_day       date not null,
+    id            bigserial primary key,
+    account_id    bigint not null references accounts (id) on delete restrict,
+    promotion_id  bigint,
+    on_day        date not null,
     balance_cents bigint not null,
-    confirmed_by bigint not null references people (id) on delete restrict,
-    at           timestamptz not null default now()
+    confirmed_by  bigint not null references people (id) on delete restrict,
+    at            timestamptz not null default now(),
+    foreign key (account_id, promotion_id) references promotions (account_id, id) on delete restrict
 );
 create index confirmed_balances_account_id_on_day_idx on confirmed_balances (account_id, on_day);
 create index confirmed_balances_promotion_id_idx on confirmed_balances (promotion_id) where promotion_id is not null;
@@ -159,7 +167,7 @@ create table due_handled (
     primary key (account_id, due_on)
 );
 
--- A removed account keeps the bill's record: transaction_id becomes null and
+-- A removed account keeps the link's record: transaction_id becomes null and
 -- the snapshot columns stay.
 create table bill_links (
     id                bigserial primary key,
@@ -179,18 +187,23 @@ create index bill_links_linked_by_idx on bill_links (linked_by);
 
 create table payment_links (
     id                bigserial primary key,
-    transaction_id    bigint not null unique references transactions (id) on delete restrict,
+    transaction_id    bigint references transactions (id) on delete set null,
     target_account_id bigint not null references accounts (id) on delete restrict,
     linked_by         bigint not null references people (id) on delete restrict,
     automatic         bool not null default false,
+    snap_posted_on    date not null,
+    snap_amount_cents bigint not null,
+    snap_description  text not null,
+    snap_account_name text not null,
     at                timestamptz not null default now()
 );
+create unique index payment_links_transaction_id_key on payment_links (transaction_id) where transaction_id is not null;
 create index payment_links_target_account_id_idx on payment_links (target_account_id);
 create index payment_links_linked_by_idx on payment_links (linked_by);
 
 create table transfer_pairs (
-    out_transaction_id bigint not null unique references transactions (id) on delete restrict,
-    in_transaction_id  bigint not null unique references transactions (id) on delete restrict,
+    out_transaction_id bigint not null unique references transactions (id) on delete cascade,
+    in_transaction_id  bigint not null unique references transactions (id) on delete cascade,
     linked_by          bigint not null references people (id) on delete restrict,
     automatic          bool not null default false,
     at                 timestamptz not null default now(),
@@ -200,7 +213,7 @@ create index transfer_pairs_linked_by_idx on transfer_pairs (linked_by);
 
 create table suggestions (
     id             bigserial primary key,
-    transaction_id bigint not null references transactions (id) on delete restrict,
+    transaction_id bigint not null references transactions (id) on delete cascade,
     person_id      bigint not null references people (id) on delete restrict,
     target_kind    text not null check (target_kind in ('bill', 'payment', 'transfer', 'expected')),
     target_id      bigint not null,
@@ -232,3 +245,15 @@ create table account_history (
 );
 create index account_history_account_id_at_idx on account_history (account_id, at);
 create index account_history_actor_id_idx on account_history (actor_id) where actor_id is not null;
+
+comment on column account_balances.balance_cents is 'As the bank reports it: negative when owed on a card or loan.';
+comment on column account_balances.available_cents is 'As the bank reports it.';
+comment on column confirmed_balances.balance_cents is 'As the bank reports it: negative when owed on a card or loan.';
+comment on column transactions.amount_cents is 'Keeps the SimpleFIN sign: positive is money into the account.';
+comment on column bill_links.snap_amount_cents is 'Keeps the SimpleFIN sign: positive is money into the account.';
+comment on column payment_links.snap_amount_cents is 'Keeps the SimpleFIN sign: positive is money into the account.';
+comment on column account_details.min_payment_cents is 'Positive.';
+comment on column account_details.min_payment_floor_cents is 'Positive.';
+comment on column account_details.payment_cents is 'Positive.';
+comment on column promotions.payment_cents is 'Positive.';
+comment on column planned_payments.amount_cents is 'Positive.';

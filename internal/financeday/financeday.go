@@ -64,16 +64,24 @@ func latestBefore(day time.Time, d Days, inclusive bool) (time.Time, bool) {
 	if len(d) == 0 {
 		return time.Time{}, false
 	}
-	year, month, _ := day.Date()
+	year, month, dd := day.Date()
+	day = time.Date(year, month, dd, 0, 0, 0, 0, time.UTC)
+	var best time.Time
+	found := false
 	for i := 0; i < 2; i++ {
-		for j := len(d) - 1; j >= 0; j-- {
-			c := OnDate(d[j], year, month)
-			if c.Before(day) || (inclusive && c.Equal(day)) {
-				return c, true
+		for _, n := range d {
+			c := OnDate(n, year, month)
+			if !c.Before(day) && (!inclusive || !c.Equal(day)) {
+				continue
+			}
+			if !found || c.After(best) {
+				best, found = c, true
 			}
 		}
-		prev := time.Date(year, month-1, 1, 0, 0, 0, 0, time.UTC)
-		year, month, _ = prev.Date()
+		if found {
+			return best, true
+		}
+		year, month, _ = time.Date(year, month-1, 1, 0, 0, 0, 0, time.UTC).Date()
 	}
 	return time.Time{}, false
 }
