@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/simplefin"
 )
 
@@ -92,6 +93,40 @@ func (s *Server) AddTransaction(accountID string, t simplefin.Transaction) {
 	for i := range s.accounts {
 		if s.accounts[i].ID == accountID {
 			s.accounts[i].Transactions = append(s.accounts[i].Transactions, t)
+			return
+		}
+	}
+	panic("simplefintest: no account " + accountID)
+}
+
+// RemoveTransaction removes a transaction by ID from the account with the
+// given ID.
+func (s *Server) RemoveTransaction(accountID, txID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.accounts {
+		if s.accounts[i].ID != accountID {
+			continue
+		}
+		kept := s.accounts[i].Transactions[:0]
+		for _, t := range s.accounts[i].Transactions {
+			if t.ID != txID {
+				kept = append(kept, t)
+			}
+		}
+		s.accounts[i].Transactions = kept
+		return
+	}
+	panic("simplefintest: no account " + accountID)
+}
+
+// SetBalance changes the balance of the account with the given ID.
+func (s *Server) SetBalance(accountID string, balance money.Cents) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.accounts {
+		if s.accounts[i].ID == accountID {
+			s.accounts[i].Balance = balance
 			return
 		}
 	}

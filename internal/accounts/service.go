@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -34,13 +35,16 @@ type Service struct {
 	sf  *simplefin.Client
 	loc *time.Location
 	now func() time.Time
+	// log receives what background work, such as the sync scheduler, cannot
+	// return to a caller. It never gets an access URL or a setup token.
+	log *slog.Logger
 }
 
 // NewService returns a service. box seals the SimpleFIN access URLs and may
 // be nil: then Connect answers a ConflictError and manual accounts still
 // work. loc is the install time zone; now is the clock.
 func NewService(db *pgxpool.Pool, box *secret.Box, sf *simplefin.Client, loc *time.Location, now func() time.Time) *Service {
-	return &Service{db: db, box: box, sf: sf, loc: loc, now: now}
+	return &Service{db: db, box: box, sf: sf, loc: loc, now: now, log: slog.Default()}
 }
 
 // ErrNotFound means the thing does not exist, or the actor has no rights on
