@@ -513,3 +513,73 @@ func TestTimezoneLocalIsRejected(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// A made-up 32-byte key: 32 bytes of 'k', standard base64 with padding.
+const keyValue = "a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s="
+
+func TestEncryptionKeyOptional(t *testing.T) {
+	cfg, err := load(validEnv(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.EncryptionKey != nil {
+		t.Errorf("EncryptionKey = %v, want nil", cfg.EncryptionKey)
+	}
+}
+
+func TestEncryptionKeyBase64(t *testing.T) {
+	env := validEnv()
+	env["MYFI_ENCRYPTION_KEY"] = keyValue
+	cfg, err := load(env, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(cfg.EncryptionKey) != strings.Repeat("k", 32) {
+		t.Errorf("EncryptionKey = %q", cfg.EncryptionKey)
+	}
+}
+
+func TestEncryptionKeyFile(t *testing.T) {
+	env := validEnv()
+	env["MYFI_ENCRYPTION_KEY_FILE"] = "/run/secrets/key"
+	cfg, err := load(env, map[string]string{"/run/secrets/key": " " + keyValue + "\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(cfg.EncryptionKey) != strings.Repeat("k", 32) {
+		t.Errorf("EncryptionKey = %q", cfg.EncryptionKey)
+	}
+}
+
+func TestEncryptionKeyInvalid(t *testing.T) {
+	cases := map[string]string{
+		"short":      "c2hvcnQ=",
+		"not base64": "not-base64-!!!-leaky-value",
+		"too long":   strings.Repeat("a2tr", 12),
+	}
+	for name, v := range cases {
+		t.Run(name, func(t *testing.T) {
+			env := validEnv()
+			env["MYFI_ENCRYPTION_KEY"] = v
+			_, err := load(env, nil)
+			if err == nil {
+				t.Fatal("no error")
+			}
+			if !strings.Contains(err.Error(), "MYFI_ENCRYPTION_KEY") {
+				t.Errorf("error does not name the setting: %v", err)
+			}
+			if strings.Contains(err.Error(), v) {
+				t.Errorf("error contains the value: %v", err)
+			}
+		})
+	}
+}
+
+func TestEncryptionKeyWrongLengthFromFile(t *testing.T) {
+	env := validEnv()
+	env["MYFI_ENCRYPTION_KEY_FILE"] = "/k"
+	_, err := load(env, map[string]string{"/k": "c2hvcnQ=\n"})
+	if err == nil || !strings.Contains(err.Error(), "MYFI_ENCRYPTION_KEY") || strings.Contains(err.Error(), "c2hvcnQ=") {
+		t.Fatalf("err = %v", err)
+	}
+}

@@ -30,4 +30,11 @@
 //
 // Example: nets of -100, 100, -50, 50 for persons 1 to 4 form two groups.
 // Person 1 pays person 2 100 cents, and person 3 pays person 4 50 cents.
+//
+// MonthlyInterest and PredictBalance estimate a card or loan balance. They
+// are estimates, because lenders differ. Monthly interest is the owed amount
+// times the annual rate in basis points, divided by 120000, rounded half up
+// to a cent. Interest applies to the balance owed after the period's
+// payments, and that balance is never below zero. A 0% promotion accrues
+// nothing before its end date: the caller passes accrues as false.
 package money
