@@ -19,10 +19,19 @@ Set each setting as an environment variable.
 | `MYFI_OIDC_GROUPS_CLAIM` | `groups` | The claim that holds the user's groups. |
 | `MYFI_TIMEZONE` | `UTC` | The IANA time zone that sets month boundaries and recurring bill dates, for example `Europe/Berlin`. `Local` is not accepted. |
 | `MYFI_TRUSTED_PROXIES` | none | Comma-separated CIDRs or IP addresses of the reverse proxy. myFi reads forwarded headers only from these addresses. |
+| `MYFI_ENCRYPTION_KEY` | none | A base64 key of 32 bytes. It encrypts stored bank credentials. Setting it enables bank sync. See [Bank sync](#bank-sync). |
 | `MYFI_LISTEN_ADDR` | `:8080` | The address and port the server listens on. |
 | `MYFI_LOG_LEVEL` | `info` | One of `debug`, `info`, `warn`, `error`. |
 
 To read a setting from a file, set `MYFI_<NAME>_FILE` to the file's path instead of `MYFI_<NAME>`, for example `MYFI_OIDC_CLIENT_SECRET_FILE=/run/secrets/oidc_client_secret`.
+
+## Bank sync
+
+1. Generate a key: `head -c 32 /dev/urandom | base64`.
+2. Set `MYFI_ENCRYPTION_KEY`, or `MYFI_ENCRYPTION_KEY_FILE` for a file that holds the key.
+3. Allow outbound HTTPS from the server to the SimpleFIN Bridge host named in each setup token.
+
+Without the key, manual accounts work and connecting SimpleFIN answers 409. Losing or changing the key means reconnecting every SimpleFIN connection.
 
 ## OIDC client setup
 

@@ -4,6 +4,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -31,6 +32,9 @@ type Config struct {
 	TimeZone       *time.Location
 	TrustedProxies []netip.Prefix
 	LogLevel       slog.Level
+	// EncryptionKey is the 32-byte key that encrypts stored bank
+	// credentials. It is nil when bank sync is not set up.
+	EncryptionKey []byte
 }
 
 const prefix = "MYFI_"
@@ -257,6 +261,18 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 				l.fail("MYFI_TRUSTED_PROXIES has an item that is not a CIDR or an IP address")
 				break
 			}
+		}
+	}
+
+	if raw, ok := l.value("ENCRYPTION_KEY"); ok {
+		key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(raw))
+		switch {
+		case err != nil:
+			l.fail("MYFI_ENCRYPTION_KEY must be base64")
+		case len(key) != 32:
+			l.fail("MYFI_ENCRYPTION_KEY must decode to exactly 32 bytes")
+		default:
+			cfg.EncryptionKey = key
 		}
 	}
 
