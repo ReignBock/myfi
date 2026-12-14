@@ -582,3 +582,123 @@ func TestBillDateWindow(t *testing.T) {
 		t.Fatalf("update to the earliest date: %v", err)
 	}
 }
+
+// linkSQL stores a synced transaction of Jordan's account "Everyday" and
+// links it to the bill, as the accounts service does. amount keeps the
+// bank's sign.
+func (b billGroup) linkSQL(t *testing.T, billID int64, on string, amount money.Cents, desc string) int64 {
+	t.Helper()
+	f := b.f
+	acct := f.scalar(`select id from accounts where name = 'Everyday'`)
+	if acct == 0 {
+		t.Fatal("no account")
+	}
+	tx := f.scalar(`insert into transactions (account_id, simplefin_id, posted_on, amount_cents, description, source)
+		values ($1, 'sf' || nextval('transactions_id_seq'), $2, $3, $4, 'synced') returning id`, acct, day(t, on), int64(amount), desc)
+	f.exec(`insert into bill_links (bill_id, transaction_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
+		values ($1, $2, $3, $4, $5, $6, 'Everyday')`, billID, tx, int64(b.jordan), day(t, on), int64(amount), desc)
+	return tx
+}
+
+// everyday makes Jordan's manual account "Everyday".
+func (b billGroup) everyday() {
+	b.f.exec(`insert into accounts (owner_id, connection_id, simplefin_id, bank_name, name, kind, manual)
+		values ($1, null, null, 'Manual', 'Everyday', 'checking', true)`, int64(b.jordan))
+}
+
+func TestBillLinksForMembersOnly(t *testing.T) {
+	b := newBillGroup(t)
+	f := b.f
+	b.everyday()
+	bill := b.create(t, b.input(t, "2026-11-03"))
+	later := b.linkSQL(t, bill.ID, "2026-11-04", -7000, "B")
+	earlier := b.linkSQL(t, bill.ID, "2026-11-02", -5000, "A")
+	got, err := f.svc.BillLinks(f.ctx, b.casey, b.group.ID, bill.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || *got[0].TransactionID != earlier || *got[1].TransactionID != later || got[0].Amount != -5000 ||
+		got[0].Description != "A" || got[0].AccountName != "Everyday" || !got[0].PostedOn.Equal(day(t, "2026-11-02")) {
+		t.Fatalf("links = %+v", got)
+	}
+	if _, err := f.svc.BillLinks(f.ctx, f.person("Riley"), b.group.ID, bill.ID); !errors.Is(err, splits.ErrNotFound) {
+		t.Fatalf("non-member: %v", err)
+	}
+	if _, err := f.svc.BillLinks(f.ctx, b.jordan, b.group.ID, bill.ID+1000); !errors.Is(err, splits.ErrNotFound) {
+		t.Fatalf("missing bill: %v", err)
+	}
+	none, err := f.svc.BillLinks(f.ctx, b.jordan, b.group.ID, b.create(t, b.input(t, "2026-11-03")).ID)
+	if err != nil || none == nil || len(none) != 0 {
+		t.Fatalf("unlinked bill: %v, %v", none, err)
+	}
+}
+
+func TestSetLinkedActual(t *testing.T) {
+	b := newBillGroup(t)
+	f := b.f
+	b.everyday()
+	bill := b.create(t, b.input(t, "2026-11-03"))
+	b.linkSQL(t, bill.ID, "2026-11-02", -5000, "A")
+	b.linkSQL(t, bill.ID, "2026-11-04", -2001, "B")
+	riley := f.person("Riley")
+	tx, err := f.db.Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(f.ctx) }()
+	if _, err := f.svc.LockBillForLink(f.ctx, tx, b.jordan, b.group.ID, bill.ID); err != nil {
+		t.Fatal(err)
+	}
+	casey := b.casey
+	got, err := f.svc.SetLinkedActual(f.ctx, tx, b.jordan, b.group.ID, bill.ID, &casey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Actual == nil || *got.Actual != 7001 || got.Payer != casey || got.Revision != bill.Revision+1 {
+		t.Fatalf("bill = %+v", got)
+	}
+	var c *splits.ConflictError
+	if _, err := f.svc.SetLinkedActual(f.ctx, tx, b.jordan, b.group.ID, bill.ID, &riley); !errors.As(err, &c) {
+		t.Fatalf("payer outside the group: %v", err)
+	}
+}
+
+func TestLockBillForLinkRules(t *testing.T) {
+	b := newBillGroup(t)
+	f := b.f
+	bill := b.create(t, b.input(t, "2026-10-03"))
+	riley := f.person("Riley")
+	f.settle(b.group.ID, "2026-10-01", b.jordan)
+	tx, err := f.db.Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(f.ctx) }()
+	if _, err := f.svc.LockBillForLink(f.ctx, tx, riley, b.group.ID, bill.ID); !errors.Is(err, splits.ErrNotFound) {
+		t.Fatalf("non-member: %v", err)
+	}
+	var c *splits.ConflictError
+	if _, err := f.svc.LockBillForLink(f.ctx, tx, b.jordan, b.group.ID, bill.ID); !errors.As(err, &c) {
+		t.Fatalf("settled month: %v", err)
+	}
+}
+
+func TestLinkedActualLocked(t *testing.T) {
+	b := newBillGroup(t)
+	f := b.f
+	b.everyday()
+	in := b.input(t, "2026-11-03")
+	bill := b.create(t, in)
+	b.linkSQL(t, bill.ID, "2026-11-02", -12000, "A")
+	in.Actual = cents(12001)
+	_, err := f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, in)
+	var c *splits.ConflictError
+	if !errors.As(err, &c) || c.Reason != "This bill's amount comes from its linked transactions." {
+		t.Fatalf("typed over linked actual: %v", err)
+	}
+	in.Actual = cents(12000)
+	in.Comment = "Linked"
+	if _, err := f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, in); err != nil {
+		t.Fatal(err)
+	}
+}

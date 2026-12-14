@@ -115,7 +115,8 @@ func (s *Service) addEntry(ctx context.Context, actor money.PersonID, accountID 
 
 // UpdateEntry changes a hand-entered or expected transaction. It needs edit
 // rights on its account. A synced transaction is never changed. A transaction
-// linked to a bill or a payment must be unlinked first: a ConflictError.
+// linked to a bill, a payment or a transfer must be unlinked first: a
+// ConflictError.
 func (s *Service) UpdateEntry(ctx context.Context, actor money.PersonID, txID int64, in EntryInput) (Transaction, error) {
 	var out Transaction
 	err := s.writeEntry(ctx, actor, txID, func(tx pgx.Tx, cur Transaction) error {
@@ -142,8 +143,8 @@ func (s *Service) UpdateEntry(ctx context.Context, actor money.PersonID, txID in
 
 // DeleteEntry removes a hand-entered or expected transaction. It needs edit
 // rights on its account. A synced transaction is never removed this way. A
-// transaction linked to a bill or a payment must be unlinked first: a
-// ConflictError.
+// transaction linked to a bill, a payment or a transfer must be unlinked
+// first: a ConflictError.
 func (s *Service) DeleteEntry(ctx context.Context, actor money.PersonID, txID int64) error {
 	return s.writeEntry(ctx, actor, txID, func(tx pgx.Tx, cur Transaction) error {
 		if _, err := tx.Exec(ctx, `delete from transactions where id = $1`, txID); err != nil {
@@ -177,7 +178,8 @@ func (s *Service) writeEntry(ctx context.Context, actor money.PersonID, txID int
 		}
 		var linked bool
 		if err := tx.QueryRow(ctx, `select exists (select 1 from bill_links where transaction_id = $1)
-			or exists (select 1 from payment_links where transaction_id = $1)`, txID).Scan(&linked); err != nil {
+			or exists (select 1 from payment_links where transaction_id = $1)
+			or exists (select 1 from transfer_pairs where out_transaction_id = $1 or in_transaction_id = $1)`, txID).Scan(&linked); err != nil {
 			return fmt.Errorf("check links: %w", err)
 		}
 		if linked {

@@ -1,0 +1,638 @@
+package accounts_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ReignBock/myfi/internal/accounts"
+	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
+	"github.com/ReignBock/myfi/internal/splits"
+)
+
+// linkFixture is a due fixture, today 2026-11-15, with a splits service on
+// the same database and clock. Jordan and Casey share the group House with an
+// Electric type at 60/40. Riley is in no group. Jordan owns a synced
+// checking account, Everyday.
+type linkFixture struct {
+	*dueFixture
+	sp                   *splits.Service
+	jordan, casey, riley money.PersonID
+	group, electric      int64
+	everyday             int64
+}
+
+func newLinkFixture(t *testing.T) *linkFixture {
+	t.Helper()
+	d := newDueFixture(t, "2026-11-15")
+	f := &linkFixture{dueFixture: d}
+	f.sp = splits.NewService(f.db, time.UTC, f.clk.now).WithAccessGroups([]string{"family"}, []string{"admins"})
+	f.svc = f.svc.WithSplits(f.sp)
+	f.jordan, f.casey, f.riley = f.person("Jordan"), f.person("Casey"), f.person("Riley")
+	g, err := f.sp.CreateGroup(f.ctx, f.jordan, "House")
+	f.check(err)
+	_, err = f.sp.AddMember(f.ctx, f.jordan, g.ID, f.casey)
+	f.check(err)
+	f.group = g.ID
+	bt, err := f.sp.CreateBillType(f.ctx, f.jordan, g.ID, "Electric",
+		[]money.Portion{{Person: f.jordan, BP: 6000}, {Person: f.casey, BP: 4000}})
+	f.check(err)
+	f.electric = bt.ID
+	f.everyday = f.syncedAccount(f.jordan, accounts.KindChecking, "Everyday")
+	return f
+}
+
+// tx stores a synced transaction. amount keeps the bank's sign.
+func (f *linkFixture) tx(acct int64, on string, amount money.Cents, desc string) int64 {
+	f.t.Helper()
+	return f.scalar(`insert into transactions (account_id, simplefin_id, posted_on, amount_cents, description, source)
+		values ($1, 'sf' || nextval('transactions_id_seq'), $2, $3, $4, 'synced') returning id`, acct, day(on), int64(amount), desc)
+}
+
+// bill creates an Electric bill paid by payer.
+func (f *linkFixture) bill(payer money.PersonID, date string, actual money.Cents) splits.Bill {
+	f.t.Helper()
+	b, err := f.sp.CreateBill(f.ctx, f.jordan, f.group, splits.BillInput{BillTypeID: f.electric, Payee: "Utility Co",
+		Payer: payer, Date: day(date), Actual: &actual})
+	f.check(err)
+	return b
+}
+
+func (f *linkFixture) getBill(id int64) splits.Bill {
+	f.t.Helper()
+	m, err := f.sp.ListMonths(f.ctx, f.jordan, f.group)
+	f.check(err)
+	for _, s := range m {
+		v, err := f.sp.GetMonth(f.ctx, f.jordan, f.group, s.Month)
+		f.check(err)
+		for _, b := range v.Bills {
+			if b.ID == id {
+				return b
+			}
+		}
+	}
+	f.t.Fatalf("bill %d not found", id)
+	return splits.Bill{}
+}
+
+func (f *linkFixture) links(who money.PersonID, billID int64) []splits.BillLink {
+	f.t.Helper()
+	l, err := f.sp.BillLinks(f.ctx, who, f.group, billID)
+	f.check(err)
+	return l
+}
+
+func (f *linkFixture) share(acct int64, who money.PersonID, r accounts.Rights) {
+	f.t.Helper()
+	owner := money.PersonID(f.scalar(`select owner_id from accounts where id = $1`, acct))
+	f.check(f.svc.Share(f.ctx, owner, acct, who, r))
+}
+
+func (f *linkFixture) actions(acct int64) []string {
+	f.t.Helper()
+	h, err := f.svc.History(f.ctx, money.PersonID(f.scalar(`select owner_id from accounts where id = $1`, acct)), acct)
+	f.check(err)
+	var out []string
+	for _, e := range h {
+		if e.Action == accounts.ActionLink || e.Action == accounts.ActionUnlink {
+			out = append(out, e.Action)
+		}
+	}
+	return out
+}
+
+func isValidation(err error) bool {
+	var v *accounts.ValidationError
+	return errors.As(err, &v)
+}
+
+func actual(b splits.Bill) money.Cents {
+	if b.Actual == nil {
+		return -1
+	}
+	return *b.Actual
+}
+
+func TestLinkNeedsEditOnSourceAccount(t *testing.T) {
+	f := newLinkFixture(t)
+	b := f.bill(f.casey, "2026-11-10", 10000)
+	tx := f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO")
+
+	if err := f.svc.LinkToBill(f.ctx, f.casey, tx, f.group, b.ID); !isNotFound(err) {
+		t.Fatalf("no rights: %v", err)
+	}
+	f.share(f.everyday, f.casey, accounts.RightsView)
+	if err := f.svc.LinkToBill(f.ctx, f.casey, tx, f.group, b.ID); !errors.Is(err, accounts.ErrForbidden) {
+		t.Fatalf("view rights: %v", err)
+	}
+	if n := f.scalar(`select count(*) from bill_links`); n != 0 {
+		t.Fatalf("%d links after refusals", n)
+	}
+	f.share(f.everyday, f.casey, accounts.RightsEdit)
+	f.check(f.svc.LinkToBill(f.ctx, f.casey, tx, f.group, b.ID))
+	got := f.getBill(b.ID)
+	if actual(got) != 12000 || got.Payer != f.jordan {
+		t.Fatalf("bill = %+v, want actual 12000 paid by the account's owner", got)
+	}
+	if a := f.actions(f.everyday); len(a) != 1 || a[0] != accounts.ActionLink {
+		t.Fatalf("account history = %v", a)
+	}
+}
+
+func TestLinkToBillNeedsGroupMembership(t *testing.T) {
+	f := newLinkFixture(t)
+	b := f.bill(f.jordan, "2026-11-10", 10000)
+	tx := f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO")
+	f.share(f.everyday, f.riley, accounts.RightsEdit)
+	if err := f.svc.LinkToBill(f.ctx, f.riley, tx, f.group, b.ID); !isNotFound(err) {
+		t.Fatalf("non-member: %v", err)
+	}
+	if _, err := f.svc.CreateBillFrom(f.ctx, f.riley, tx, f.group, splits.BillInput{BillTypeID: f.electric, Payee: "Utility Co"}); !isNotFound(err) {
+		t.Fatalf("non-member create: %v", err)
+	}
+	if err := f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, 999999); !isNotFound(err) {
+		t.Fatalf("missing bill: %v", err)
+	}
+	if n := f.scalar(`select count(*) from bill_links`); n != 0 {
+		t.Fatalf("%d links", n)
+	}
+	if got := f.getBill(b.ID); actual(got) != 10000 {
+		t.Fatalf("bill changed: %+v", got)
+	}
+}
+
+func TestLinkSetsActualAndSplit(t *testing.T) {
+	f := newLinkFixture(t)
+	b := f.bill(f.casey, "2026-11-10", 10000)
+	tx := f.tx(f.everyday, "2026-11-11", -12345, "UTILITY CO")
+	f.check(f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, b.ID))
+
+	v, err := f.sp.GetMonth(f.ctx, f.jordan, f.group, months.Month{Year: 2026, Month: time.November})
+	f.check(err)
+	if len(v.Bills) != 1 || actual(v.Bills[0]) != 12345 || v.Bills[0].Payer != f.jordan || v.Bills[0].Revision != b.Revision+1 {
+		t.Fatalf("bills = %+v", v.Bills)
+	}
+	// Casey's 40% of 12345 is 4938: Casey pays Jordan.
+	want := []money.Transfer{{From: f.casey, To: f.jordan, Amount: 4938}}
+	if len(v.Transfers) != 1 || v.Transfers[0] != want[0] {
+		t.Fatalf("transfers = %+v, want %+v", v.Transfers, want)
+	}
+	h, err := f.sp.ListHistory(f.ctx, f.jordan, f.group, 0, 10)
+	f.check(err)
+	if h.Entries[0].Kind != splits.KindBillUpdated || !strings.Contains(string(h.Entries[0].After), `"actualCents": 12345`) {
+		t.Fatalf("latest bill history = %+v", h.Entries[0])
+	}
+}
+
+func TestTwoLinksSumActual(t *testing.T) {
+	f := newLinkFixture(t)
+	b := f.bill(f.jordan, "2026-11-10", 10000)
+	later := f.tx(f.everyday, "2026-11-12", -2500, "UTILITY CO PART 2")
+	earlier := f.tx(f.everyday, "2026-11-10", -5000, "UTILITY CO PART 1")
+	f.check(f.svc.LinkToBill(f.ctx, f.jordan, later, f.group, b.ID))
+	f.check(f.svc.LinkToBill(f.ctx, f.jordan, earlier, f.group, b.ID))
+	if got := f.getBill(b.ID); actual(got) != 7500 {
+		t.Fatalf("actual = %d, want 7500", actual(got))
+	}
+	l := f.links(f.jordan, b.ID)
+	if len(l) != 2 || l[0].Description != "UTILITY CO PART 1" || l[1].Description != "UTILITY CO PART 2" ||
+		l[0].Amount != -5000 || l[0].AccountName != "Everyday" || l[0].Automatic ||
+		l[0].TransactionID == nil || *l[0].TransactionID != earlier || !l[0].PostedOn.Equal(day("2026-11-10")) {
+		t.Fatalf("links = %+v", l)
+	}
+}
+
+func TestLinksFromOneOwnerOnly(t *testing.T) {
+	f := newLinkFixture(t)
+	b := f.bill(f.jordan, "2026-11-10", 10000)
+	f.check(f.svc.LinkToBill(f.ctx, f.jordan, f.tx(f.everyday, "2026-11-10", -5000, "A"), f.group, b.ID))
+	caseys := f.syncedAccount(f.casey, accounts.KindChecking, "Casey checking")
+	err := f.svc.LinkToBill(f.ctx, f.casey, f.tx(caseys, "2026-11-10", -2500, "B"), f.group, b.ID)
+	if conflictReason(err) != "All of a bill's transactions must come from one person's accounts." {
+		t.Fatalf("second owner: %v", err)
+	}
+	if got := f.getBill(b.ID); actual(got) != 5000 {
+		t.Fatalf("actual = %d", actual(got))
+	}
+}
+
+func TestLinkNeedsOwnerInGroup(t *testing.T) {
+	f := newLinkFixture(t)
+	b := f.bill(f.jordan, "2026-11-10", 10000)
+	rileys := f.syncedAccount(f.riley, accounts.KindChecking, "Riley checking")
+	f.share(rileys, f.casey, accounts.RightsEdit)
+	err := f.svc.LinkToBill(f.ctx, f.casey, f.tx(rileys, "2026-11-10", -5000, "A"), f.group, b.ID)
+	if conflictReason(err) == "" {
+		t.Fatalf("owner outside the group: %v", err)
+	}
+	if n := f.scalar(`select count(*) from bill_links`); n != 0 {
+		t.Fatalf("%d links", n)
+	}
+}
+
+func TestLinkNeedsMoneyOut(t *testing.T) {
+	f := newLinkFixture(t)
+	b := f.bill(f.jordan, "2026-11-10", 10000)
+	if err := f.svc.LinkToBill(f.ctx, f.jordan, f.tx(f.everyday, "2026-11-10", 5000, "REFUND"), f.group, b.ID); !isValidation(err) {
+		t.Fatalf("money in: %v", err)
+	}
+}
+
+func TestActualLockedWhileLinked(t *testing.T) {
+	f := newLinkFixture(t)
+	b := f.bill(f.jordan, "2026-11-10", 10000)
+	f.check(f.svc.LinkToBill(f.ctx, f.jordan, f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO"), f.group, b.ID))
+	in := splits.BillInput{BillTypeID: f.electric, Payee: "Utility Co", Payer: f.jordan, Date: day("2026-11-10"), Actual: ptr[money.Cents](9999)}
+	_, err := f.sp.UpdateBill(f.ctx, f.jordan, f.group, b.ID, in)
+	var c *splits.ConflictError
+	if !errors.As(err, &c) || c.Reason != "This bill's amount comes from its linked transactions." {
+		t.Fatalf("typed over a linked actual: %v", err)
+	}
+	// The same amount with another change saves, and the payer can change.
+	in.Actual = ptr[money.Cents](12000)
+	in.Payee = "Power Co"
+	in.Payer = f.casey
+	got, err := f.sp.UpdateBill(f.ctx, f.jordan, f.group, b.ID, in)
+	f.check(err)
+	if got.Payee != "Power Co" || got.Payer != f.casey || actual(got) != 12000 {
+		t.Fatalf("bill = %+v", got)
+	}
+}
+
+func TestUnlinkRestoresManualEntry(t *testing.T) {
+	f := newLinkFixture(t)
+	b := f.bill(f.jordan, "2026-11-10", 10000)
+	tx := f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO")
+	f.check(f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, b.ID))
+	f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
+	got := f.getBill(b.ID)
+	if actual(got) != 12000 {
+		t.Fatalf("actual after unlink = %d, want it kept at 12000", actual(got))
+	}
+	if l := f.links(f.jordan, b.ID); len(l) != 0 {
+		t.Fatalf("links = %+v", l)
+	}
+	in := splits.BillInput{BillTypeID: f.electric, Payee: "Utility Co", Payer: f.jordan, Date: day("2026-11-10"), Actual: ptr[money.Cents](9999)}
+	if got, err := f.sp.UpdateBill(f.ctx, f.jordan, f.group, b.ID, in); err != nil || actual(got) != 9999 {
+		t.Fatalf("typed amount after unlink: %+v, %v", got, err)
+	}
+	if a := f.actions(f.everyday); len(a) != 2 || a[1] != accounts.ActionUnlink {
+		t.Fatalf("account history = %v", a)
+	}
+	// The transaction is linkable again.
+	f.check(f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, b.ID))
+	if err := f.svc.Unlink(f.ctx, f.jordan, f.tx(f.everyday, "2026-11-10", -1, "X")); conflictReason(err) == "" {
+		t.Fatalf("unlink of an unlinked transaction: %v", err)
+	}
+	f.share(f.everyday, f.casey, accounts.RightsView)
+	if err := f.svc.Unlink(f.ctx, f.casey, tx); !errors.Is(err, accounts.ErrForbidden) {
+		t.Fatalf("unlink with view rights: %v", err)
+	}
+}
+
+func TestNoLinkInSettledMonth(t *testing.T) {
+	f := newLinkFixture(t)
+	oct := f.bill(f.jordan, "2026-10-10", 10000)
+	nov := f.bill(f.jordan, "2026-11-10", 10000)
+	linked := f.tx(f.everyday, "2026-10-10", -12000, "OCT")
+	f.check(f.svc.LinkToBill(f.ctx, f.jordan, linked, f.group, oct.ID))
+	f.exec(`insert into settled_months (group_id, month, settled_at, settled_by, transfers) values ($1, '2026-10-01', now(), $2, '[]')`,
+		f.group, int64(f.jordan))
+	const reason = "This bill's month is settled. Reopen the month to change it."
+	if err := f.svc.LinkToBill(f.ctx, f.jordan, f.tx(f.everyday, "2026-10-11", -100, "MORE"), f.group, oct.ID); conflictReason(err) != reason {
+		t.Fatalf("link in a settled month: %v", err)
+	}
+	if err := f.svc.Unlink(f.ctx, f.jordan, linked); conflictReason(err) != reason {
+		t.Fatalf("unlink in a settled month: %v", err)
+	}
+	// Deleting the bill is refused too, so the link stays.
+	if err := f.sp.DeleteBill(f.ctx, f.jordan, f.group, oct.ID); err == nil {
+		t.Fatal("deleted a settled bill")
+	}
+	f.check(f.svc.LinkToBill(f.ctx, f.jordan, f.tx(f.everyday, "2026-11-11", -100, "NOV"), f.group, nov.ID))
+}
+
+func TestPendingCannotLink(t *testing.T) {
+	f := newLinkFixture(t)
+	b := f.bill(f.jordan, "2026-11-10", 10000)
+	card := f.visa()
+	pending := f.tx(f.everyday, "2026-11-10", -12000, "PENDING")
+	f.exec(`update transactions set pending = true where id = $1`, pending)
+	cardIn := f.tx(card, "2026-11-10", 12000, "PAYMENT")
+	if err := f.svc.LinkToBill(f.ctx, f.jordan, pending, f.group, b.ID); !isValidation(err) {
+		t.Fatalf("bill: %v", err)
+	}
+	if _, err := f.svc.CreateBillFrom(f.ctx, f.jordan, pending, f.group, splits.BillInput{BillTypeID: f.electric, Payee: "Utility Co"}); !isValidation(err) {
+		t.Fatalf("create: %v", err)
+	}
+	if err := f.svc.LinkPayment(f.ctx, f.jordan, pending, card); !isValidation(err) {
+		t.Fatalf("payment: %v", err)
+	}
+	if err := f.svc.LinkTransfer(f.ctx, f.jordan, pending, cardIn); !isValidation(err) {
+		t.Fatalf("transfer: %v", err)
+	}
+	// Expected transactions never link either.
+	cash := f.manualOf(f.jordan, accounts.KindChecking, "Cash", 10000, "2026-11-01")
+	exp, err := f.svc.AddExpected(f.ctx, f.jordan, cash, accounts.EntryInput{PostedOn: day("2026-11-20"), Amount: -12000, Description: "Rent"})
+	f.check(err)
+	if err := f.svc.LinkToBill(f.ctx, f.jordan, exp.ID, f.group, b.ID); !isValidation(err) {
+		t.Fatalf("expected to bill: %v", err)
+	}
+	if err := f.svc.LinkPayment(f.ctx, f.jordan, exp.ID, card); !isValidation(err) {
+		t.Fatalf("expected to payment: %v", err)
+	}
+	if n := f.scalar(`select (select count(*) from bill_links) + (select count(*) from payment_links) + (select count(*) from transfer_pairs)`); n != 0 {
+		t.Fatalf("%d links", n)
+	}
+}
+
+func TestTransactionLinksOnce(t *testing.T) {
+	f := newLinkFixture(t)
+	a := f.bill(f.jordan, "2026-11-10", 10000)
+	b := f.bill(f.jordan, "2026-11-11", 10000)
+	card := f.visa()
+	tx := f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO")
+	cardIn := f.tx(card, "2026-11-10", 12000, "PAYMENT")
+	f.check(f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, a.ID))
+	const reason = "This transaction is already linked."
+	if err := f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, b.ID); conflictReason(err) != reason {
+		t.Fatalf("second bill: %v", err)
+	}
+	if _, err := f.svc.CreateBillFrom(f.ctx, f.jordan, tx, f.group, splits.BillInput{BillTypeID: f.electric, Payee: "Utility Co"}); conflictReason(err) != reason {
+		t.Fatalf("new bill: %v", err)
+	}
+	if err := f.svc.LinkPayment(f.ctx, f.jordan, tx, card); conflictReason(err) != reason {
+		t.Fatalf("payment: %v", err)
+	}
+	if err := f.svc.LinkTransfer(f.ctx, f.jordan, tx, cardIn); conflictReason(err) != reason {
+		t.Fatalf("transfer: %v", err)
+	}
+
+	// A payment link and a transfer pair may share a transaction, but each
+	// only once, and a bill link takes neither.
+	pay := f.tx(f.everyday, "2026-11-12", -3000, "VISA PAYMENT")
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
+	if err := f.svc.LinkPayment(f.ctx, f.jordan, pay, card); conflictReason(err) != reason {
+		t.Fatalf("second payment: %v", err)
+	}
+	if err := f.svc.LinkToBill(f.ctx, f.jordan, pay, f.group, b.ID); conflictReason(err) != reason {
+		t.Fatalf("paid then bill: %v", err)
+	}
+	payIn := f.tx(card, "2026-11-13", 3000, "THANK YOU")
+	f.check(f.svc.LinkTransfer(f.ctx, f.jordan, pay, payIn))
+	if err := f.svc.LinkTransfer(f.ctx, f.jordan, pay, payIn); conflictReason(err) != reason {
+		t.Fatalf("second transfer: %v", err)
+	}
+	if err := f.svc.LinkToBill(f.ctx, f.jordan, payIn, f.group, b.ID); conflictReason(err) != reason {
+		t.Fatalf("paired then bill: %v", err)
+	}
+}
+
+func TestGroupSeesLinkedTransactionOnly(t *testing.T) {
+	f := newLinkFixture(t)
+	b := f.bill(f.jordan, "2026-11-10", 10000)
+	tx := f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO")
+	f.tx(f.everyday, "2026-11-09", -999, "PRIVATE PURCHASE")
+	f.check(f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, b.ID))
+
+	l := f.links(f.casey, b.ID)
+	if len(l) != 1 || l[0].Description != "UTILITY CO" || l[0].Amount != -12000 || l[0].AccountName != "Everyday" ||
+		!l[0].PostedOn.Equal(day("2026-11-10")) {
+		t.Fatalf("Casey sees %+v", l)
+	}
+	if _, err := f.svc.GetAccount(f.ctx, f.casey, f.everyday); !isNotFound(err) {
+		t.Fatalf("account: %v", err)
+	}
+	if _, err := f.svc.Transactions(f.ctx, f.casey, f.everyday, nil); !isNotFound(err) {
+		t.Fatalf("transactions: %v", err)
+	}
+	if _, err := f.svc.Comments(f.ctx, f.casey, tx); !isNotFound(err) {
+		t.Fatalf("comments: %v", err)
+	}
+	if _, err := f.svc.History(f.ctx, f.casey, f.everyday); !isNotFound(err) {
+		t.Fatalf("history: %v", err)
+	}
+	if _, err := f.sp.BillLinks(f.ctx, f.riley, f.group, b.ID); !errors.Is(err, splits.ErrNotFound) {
+		t.Fatalf("non-member reads links: %v", err)
+	}
+	if err := f.svc.Unlink(f.ctx, f.casey, tx); !isNotFound(err) {
+		t.Fatalf("Casey unlinks: %v", err)
+	}
+}
+
+func TestPaymentNeedsEditOnBoth(t *testing.T) {
+	f := newLinkFixture(t)
+	card := f.visa()
+	f.balance(card, "2026-10-15", -40000)
+	pay := f.tx(f.everyday, "2026-11-05", -15000, "VISA PAYMENT")
+	f.share(f.everyday, f.casey, accounts.RightsEdit)
+
+	if err := f.svc.LinkPayment(f.ctx, f.casey, pay, card); !isNotFound(err) {
+		t.Fatalf("no rights on target: %v", err)
+	}
+	f.share(card, f.casey, accounts.RightsView)
+	if err := f.svc.LinkPayment(f.ctx, f.casey, pay, card); !errors.Is(err, accounts.ErrForbidden) {
+		t.Fatalf("view on target: %v", err)
+	}
+	if err := f.svc.LinkPayment(f.ctx, f.jordan, pay, f.everyday); !isValidation(err) {
+		t.Fatalf("payment to itself: %v", err)
+	}
+	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
+	if err := f.svc.LinkPayment(f.ctx, f.jordan, pay, savings); !isValidation(err) {
+		t.Fatalf("payment to savings: %v", err)
+	}
+	if n := f.scalar(`select count(*) from payment_links`); n != 0 {
+		t.Fatalf("%d links after refusals", n)
+	}
+	f.share(card, f.casey, accounts.RightsEdit)
+	f.check(f.svc.LinkPayment(f.ctx, f.casey, pay, card))
+	if d := f.dueOn(f.dueFor(f.jordan, card), "2026-11-20"); d.Paid != 15000 {
+		t.Fatalf("due = %+v, want 15000 paid", d)
+	}
+	for _, acct := range []int64{f.everyday, card} {
+		if a := f.actions(acct); len(a) != 1 || a[0] != accounts.ActionLink {
+			t.Fatalf("history of %d = %v", acct, a)
+		}
+	}
+	f.check(f.svc.Unlink(f.ctx, f.casey, pay))
+	if d := f.dueOn(f.dueFor(f.jordan, card), "2026-11-20"); d.Paid != 0 {
+		t.Fatalf("due after unlink = %+v", d)
+	}
+}
+
+func TestPaymentPairsMatchingTransfer(t *testing.T) {
+	f := newLinkFixture(t)
+	card := f.visa()
+	pay := f.tx(f.everyday, "2026-11-05", -15000, "VISA PAYMENT")
+	f.tx(card, "2026-11-01", 15000, "TOO EARLY")
+	in := f.tx(card, "2026-11-07", 15000, "THANK YOU")
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
+	if n := f.scalar(`select count(*) from transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, pay, in); n != 1 {
+		t.Fatal("the matching incoming payment was not paired")
+	}
+	// Unlinking the payment removes its pair too.
+	f.check(f.svc.Unlink(f.ctx, f.jordan, pay))
+	if n := f.scalar(`select count(*) from transfer_pairs`); n != 0 {
+		t.Fatalf("%d pairs after unlink", n)
+	}
+
+	// Two candidates: no pair is guessed.
+	f.tx(card, "2026-11-06", 15000, "THANK YOU AGAIN")
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
+	if n := f.scalar(`select count(*) from transfer_pairs`); n != 0 {
+		t.Fatalf("%d pairs with two candidates", n)
+	}
+}
+
+func TestTransferNotCountedTwice(t *testing.T) {
+	f := newLinkFixture(t)
+	f.balance(f.everyday, "2026-11-14", 100000)
+	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
+	f.balance(savings, "2026-11-14", 50000)
+	card := f.visa()
+	f.balance(card, "2026-10-15", -30000)
+	out := f.tx(f.everyday, "2026-11-10", -20000, "TO SAVINGS")
+	in := f.tx(savings, "2026-11-11", 20000, "FROM CHECKING")
+	payOut := f.tx(f.everyday, "2026-11-12", -5000, "VISA PAYMENT")
+	payIn := f.tx(card, "2026-11-13", 5000, "THANK YOU")
+
+	before := f.overview(f.jordan, accounts.ViewMine)
+	if len(before.Due) == 0 || before.Due[0].Paid != 0 {
+		t.Fatalf("want an unpaid amount due, got %+v", before.Due)
+	}
+	if err := f.svc.LinkTransfer(f.ctx, f.jordan, out, f.tx(savings, "2026-11-11", 19999, "WRONG")); !isValidation(err) {
+		t.Fatalf("amounts differ: %v", err)
+	}
+	if err := f.svc.LinkTransfer(f.ctx, f.jordan, out, f.tx(savings, "2026-11-14", 20000, "LATE")); !isValidation(err) {
+		t.Fatalf("four days apart: %v", err)
+	}
+	if err := f.svc.LinkTransfer(f.ctx, f.jordan, out, f.tx(f.everyday, "2026-11-10", 20000, "SAME ACCOUNT")); !isValidation(err) {
+		t.Fatalf("same account: %v", err)
+	}
+	if err := f.svc.LinkTransfer(f.ctx, f.jordan, in, out); !isValidation(err) {
+		t.Fatalf("reversed: %v", err)
+	}
+	f.check(f.svc.LinkTransfer(f.ctx, f.jordan, out, in))
+	f.check(f.svc.LinkTransfer(f.ctx, f.jordan, payOut, payIn))
+	after := f.overview(f.jordan, accounts.ViewMine)
+	if after.Cash != before.Cash || after.LeftAfter != before.LeftAfter || len(after.Due) != len(before.Due) {
+		t.Fatalf("overview changed: before %+v, after %+v", before, after)
+	}
+	for i := range after.Due {
+		if after.Due[i] != before.Due[i] {
+			t.Fatalf("due changed: %+v, was %+v", after.Due[i], before.Due[i])
+		}
+	}
+	if after.Cash != 150000 {
+		t.Fatalf("cash = %d", after.Cash)
+	}
+	for _, acct := range []int64{f.everyday, savings} {
+		if a := f.actions(acct); len(a) == 0 || a[0] != accounts.ActionLink {
+			t.Fatalf("history of %d = %v", acct, a)
+		}
+	}
+	// Unlinking from the incoming side removes the pair.
+	f.check(f.svc.Unlink(f.ctx, f.jordan, in))
+	if n := f.scalar(`select count(*) from transfer_pairs where out_transaction_id = $1`, out); n != 0 {
+		t.Fatal("pair kept")
+	}
+}
+
+func TestCreateBillFromTransaction(t *testing.T) {
+	f := newLinkFixture(t)
+	f.share(f.everyday, f.casey, accounts.RightsEdit)
+	tx := f.tx(f.everyday, "2026-11-09", -4321, "WATER DEPT")
+	b, err := f.svc.CreateBillFrom(f.ctx, f.casey, tx, f.group, splits.BillInput{BillTypeID: f.electric, Payee: "Water",
+		Actual: ptr[money.Cents](1)})
+	f.check(err)
+	if actual(b) != 4321 || b.Payer != f.jordan || !b.Date.Equal(day("2026-11-09")) || b.Payee != "Water" ||
+		len(b.Portions) != 2 || b.Month != (months.Month{Year: 2026, Month: time.November}) {
+		t.Fatalf("bill = %+v", b)
+	}
+	if l := f.links(f.jordan, b.ID); len(l) != 1 || l[0].TransactionID == nil || *l[0].TransactionID != tx {
+		t.Fatalf("links = %+v", l)
+	}
+	// A given payer and date win.
+	tx2 := f.tx(f.everyday, "2026-11-09", -100, "WATER FEE")
+	b2, err := f.svc.CreateBillFrom(f.ctx, f.jordan, tx2, f.group, splits.BillInput{BillTypeID: f.electric, Payee: "Water",
+		Payer: f.casey, Date: day("2026-11-01")})
+	f.check(err)
+	if b2.Payer != f.casey || !b2.Date.Equal(day("2026-11-01")) || actual(b2) != 100 {
+		t.Fatalf("bill = %+v", b2)
+	}
+	// Bill rules still apply, and a refused bill leaves no link.
+	tx3 := f.tx(f.everyday, "2026-11-09", -100, "X")
+	if _, err := f.svc.CreateBillFrom(f.ctx, f.jordan, tx3, f.group, splits.BillInput{BillTypeID: f.electric, Payee: ""}); !isValidation(err) {
+		t.Fatalf("empty payee: %v", err)
+	}
+	if n := f.scalar(`select count(*) from bill_links where transaction_id = $1`, tx3); n != 0 {
+		t.Fatal("refused bill left a link")
+	}
+}
+
+func TestDeleteBillFreesLinkedTransactions(t *testing.T) {
+	f := newLinkFixture(t)
+	b := f.bill(f.jordan, "2026-11-10", 10000)
+	tx := f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO")
+	f.check(f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, b.ID))
+	f.check(f.sp.DeleteBill(f.ctx, f.casey, f.group, b.ID))
+	if n := f.scalar(`select count(*) from bill_links`); n != 0 {
+		t.Fatalf("%d links after delete", n)
+	}
+	if a := f.actions(f.everyday); len(a) != 2 || a[1] != accounts.ActionUnlink {
+		t.Fatalf("account history = %v", a)
+	}
+	f.check(f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, f.bill(f.jordan, "2026-11-10", 1).ID))
+}
+
+func TestEntryInTransferMustBeUnlinked(t *testing.T) {
+	f := newLinkFixture(t)
+	cash := f.manualOf(f.jordan, accounts.KindChecking, "Cash", 10000, "2026-11-01")
+	e, err := f.svc.AddEntry(f.ctx, f.jordan, cash, accounts.EntryInput{PostedOn: day("2026-11-10"), Amount: -2000, Description: "Deposit"})
+	f.check(err)
+	in := f.tx(f.everyday, "2026-11-10", 2000, "CASH DEPOSIT")
+	f.check(f.svc.LinkTransfer(f.ctx, f.jordan, e.ID, in))
+	if err := f.svc.DeleteEntry(f.ctx, f.jordan, e.ID); conflictReason(err) != "Unlink this transaction first." {
+		t.Fatalf("delete: %v", err)
+	}
+	if _, err := f.svc.UpdateEntry(f.ctx, f.jordan, e.ID, accounts.EntryInput{PostedOn: day("2026-11-10"), Amount: -2001, Description: "Deposit"}); conflictReason(err) != "Unlink this transaction first." {
+		t.Fatalf("update: %v", err)
+	}
+}
+
+func TestRemoveAccountKeepsBillSnapshots(t *testing.T) {
+	f := newLinkFixture(t)
+	b := f.bill(f.casey, "2026-11-10", 10000)
+	tx := f.tx(f.everyday, "2026-11-10", -12345, "UTILITY CO")
+	f.check(f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, b.ID))
+	f.must(f.svc.UpdateAccount(f.ctx, f.jordan, f.everyday, accounts.AccountUpdate{DisplayName: ptr("Joint bills")}))
+	nov := months.Month{Year: 2026, Month: time.November}
+	v, err := f.sp.GetMonth(f.ctx, f.jordan, f.group, nov)
+	f.check(err)
+	settled, err := f.sp.SettleMonth(f.ctx, f.jordan, f.group, nov, v.Version)
+	f.check(err)
+
+	f.check(f.svc.RemoveAccount(f.ctx, f.jordan, f.everyday))
+	after, err := f.sp.GetMonth(f.ctx, f.casey, f.group, nov)
+	f.check(err)
+	if after.Version != settled.Version || len(after.Transfers) != 1 || after.Transfers[0] != settled.Transfers[0] ||
+		actual(after.Bills[0]) != 12345 {
+		t.Fatalf("settled month changed: %+v, was %+v", after, settled)
+	}
+	l := f.links(f.casey, b.ID)
+	if len(l) != 1 || l[0].TransactionID != nil || l[0].AccountName != "Joint bills" || l[0].Description != "UTILITY CO" ||
+		l[0].Amount != -12345 || !l[0].PostedOn.Equal(day("2026-11-10")) {
+		t.Fatalf("links = %+v", l)
+	}
+}
+
+// visa makes Jordan's synced card Visa, due on the 20th, created on
+// 2026-10-01 so November's due date counts.
+func (f *linkFixture) visa() int64 {
+	f.t.Helper()
+	card := f.card(f.jordan, "Visa", 20)
+	f.exec(`update accounts set created_at = '2026-10-01T00:00:00Z' where id = $1`, card)
+	return card
+}

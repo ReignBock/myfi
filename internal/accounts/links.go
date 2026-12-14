@@ -1,0 +1,547 @@
+package accounts
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/splits"
+)
+
+// Linking transactions (design 7). A transaction links whole: to one shared
+// bill, where it becomes the bill's actual amount; to a card, loan or
+// promotion as a payment; or to its other half on another account as a
+// transfer. A bill link excludes every other link. A payment link and a
+// transfer pair may share a transaction, each once.
+//
+// Privacy: a transaction linked to a bill is visible to the bill's group
+// through splits.BillLinks: its date, amount, description and the account's
+// name. Nothing else of the account is. Linking needs edit rights on the
+// transaction's account, so no one publishes another person's private
+// transaction; a bill link also needs membership of the bill's group.
+//
+// Lock order: a write that touches a bill locks the group's row first (in
+// splits), then the accounts' rows in ID order. Each link or unlink runs in
+// one database transaction.
+
+// History actions for links.
+const (
+	ActionLink   = "link"
+	ActionUnlink = "unlink"
+)
+
+// Link kinds, as the history records them.
+const (
+	linkBill     = "bill"
+	linkPayment  = "payment"
+	linkTransfer = "transfer"
+)
+
+// transferDays is the most days apart the two halves of a transfer may post.
+const transferDays = 3
+
+const reasonLinked = "This transaction is already linked."
+
+// linkRecord is a link as account_history stores it: in After for a link, in
+// Before for an unlink. TransactionID is the linked transaction: for a
+// payment the paying one, for a transfer the outgoing half.
+type linkRecord struct {
+	Kind            string `json:"kind"`
+	TransactionID   int64  `json:"transactionId"`
+	GroupID         *int64 `json:"groupId,omitempty"`
+	BillID          *int64 `json:"billId,omitempty"`
+	TargetAccountID *int64 `json:"targetAccountId,omitempty"`
+	InTransactionID *int64 `json:"inTransactionId,omitempty"`
+	Automatic       bool   `json:"automatic"`
+}
+
+// WithSplits sets the bill splitting service that bill links use, and
+// returns s. Until then linking to a bill fails.
+func (s *Service) WithSplits(sp *splits.Service) *Service {
+	s.splits = sp
+	return s
+}
+
+var errNoSplits = errors.New("accounts: no splits service set")
+
+// fromSplits turns an error of the splits service into this package's kind.
+func fromSplits(err error) error {
+	var v *splits.ValidationError
+	var c *splits.ConflictError
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, splits.ErrNotFound):
+		return ErrNotFound
+	case errors.As(err, &v):
+		return &ValidationError{Field: v.Field, Message: v.Message}
+	case errors.As(err, &c):
+		return &ConflictError{Reason: c.Reason}
+	}
+	return err
+}
+
+// lockForEdit locks the accounts' rows in ID order and checks that the actor
+// has edit rights on each. No rights on any is ErrNotFound; visible but too
+// few rights is ErrForbidden.
+func lockForEdit(ctx context.Context, tx pgx.Tx, actor money.PersonID, ids ...int64) error {
+	sorted := slices.Clone(ids)
+	slices.Sort(sorted)
+	sorted = slices.Compact(sorted)
+	for _, id := range sorted {
+		var locked int64
+		err := tx.QueryRow(ctx, `select id from accounts where id = $1 for update`, id).Scan(&locked)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("lock account %d: %w", id, err)
+		}
+	}
+	forbidden := false
+	for _, id := range sorted {
+		have, err := rightsOn(ctx, tx, actor, id)
+		if err != nil {
+			return err
+		}
+		if !have.atLeast(RightsEdit) {
+			forbidden = true
+		}
+	}
+	if forbidden {
+		return ErrForbidden
+	}
+	return nil
+}
+
+// linkAccount is what a link reads about an account.
+type linkAccount struct {
+	owner  money.PersonID
+	name   string
+	kind   string
+	manual bool
+}
+
+func readLinkAccount(ctx context.Context, q querier, id int64) (linkAccount, error) {
+	var a linkAccount
+	var owner int64
+	if err := q.QueryRow(ctx, `select owner_id, coalesce(display_name, name), kind, manual from accounts where id = $1`, id).
+		Scan(&owner, &a.name, &a.kind, &a.manual); err != nil {
+		return linkAccount{}, fmt.Errorf("read account %d: %w", id, err)
+	}
+	a.owner = money.PersonID(owner)
+	return a, nil
+}
+
+// linkable reads a transaction of the account, with the account locked. A
+// missing one is ErrNotFound. A pending or expected one is a ValidationError:
+// it never links.
+func linkable(ctx context.Context, q querier, txID, acct int64, field string) (Transaction, error) {
+	t, err := scanTransaction(q.QueryRow(ctx, `select `+transactionColumns+` from transactions where id = $1 and account_id = $2`, txID, acct))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Transaction{}, ErrNotFound
+	}
+	if err != nil {
+		return Transaction{}, fmt.Errorf("read transaction %d: %w", txID, err)
+	}
+	if t.Pending || t.Source == SourceExpected {
+		return Transaction{}, &ValidationError{Field: field, Message: "Pending and expected transactions cannot be linked."}
+	}
+	return t, nil
+}
+
+// links reports which links a transaction is in.
+type links struct{ bill, payment, transfer bool }
+
+func linksOf(ctx context.Context, q querier, txID int64) (links, error) {
+	var l links
+	if err := q.QueryRow(ctx, `select
+			exists (select 1 from bill_links where transaction_id = $1),
+			exists (select 1 from payment_links where transaction_id = $1),
+			exists (select 1 from transfer_pairs where out_transaction_id = $1 or in_transaction_id = $1)`, txID).
+		Scan(&l.bill, &l.payment, &l.transfer); err != nil {
+		return links{}, fmt.Errorf("read links of transaction %d: %w", txID, err)
+	}
+	return l, nil
+}
+
+// billSource checks that a transaction may become a bill's: money out, and
+// in no link at all.
+func billSource(ctx context.Context, q querier, t Transaction) error {
+	l, err := linksOf(ctx, q, t.ID)
+	if err != nil {
+		return err
+	}
+	if l.bill || l.payment || l.transfer {
+		return &ConflictError{Reason: reasonLinked}
+	}
+	if t.Amount >= 0 {
+		return &ValidationError{Field: "transactionId", Message: "Only money out of an account can pay a bill."}
+	}
+	return nil
+}
+
+// LinkToBill links a transaction to a bill of a group, whose actual amount
+// becomes the total of its links. It needs edit rights on the transaction's
+// account and membership of the group. The first link makes the account's
+// owner the bill's payer; every link of a bill comes from accounts of that
+// one owner. A bill in a settled month takes no link.
+func (s *Service) LinkToBill(ctx context.Context, actor money.PersonID, txID, groupID, billID int64) error {
+	if s.splits == nil {
+		return errNoSplits
+	}
+	acct, err := accountOfTransaction(ctx, s.db, txID)
+	if err != nil {
+		return err
+	}
+	return fromSplits(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if _, err := s.splits.LockBillForLink(ctx, tx, actor, groupID, billID); err != nil {
+			return err
+		}
+		if err := lockForEdit(ctx, tx, actor, acct); err != nil {
+			return err
+		}
+		t, err := linkable(ctx, tx, txID, acct, "transactionId")
+		if err != nil {
+			return err
+		}
+		if err := billSource(ctx, tx, t); err != nil {
+			return err
+		}
+		a, err := readLinkAccount(ctx, tx, acct)
+		if err != nil {
+			return err
+		}
+		var first, other bool
+		if err := tx.QueryRow(ctx, `select
+				not exists (select 1 from bill_links where bill_id = $1),
+				exists (select 1 from bill_links l join transactions t on t.id = l.transaction_id
+					join accounts a on a.id = t.account_id where l.bill_id = $1 and a.owner_id <> $2)`,
+			billID, int64(a.owner)).Scan(&first, &other); err != nil {
+			return fmt.Errorf("read bill links: %w", err)
+		}
+		if other {
+			return &ConflictError{Reason: "All of a bill's transactions must come from one person's accounts."}
+		}
+		if err := insertBillLink(ctx, tx, actor, billID, t, a); err != nil {
+			return err
+		}
+		var payer *money.PersonID
+		if first {
+			payer = &a.owner
+		}
+		if _, err := s.splits.SetLinkedActual(ctx, tx, actor, groupID, billID, payer); err != nil {
+			return err
+		}
+		return record(ctx, tx, acct, &actor, ActionLink, nil, linkRecord{Kind: linkBill, TransactionID: txID, GroupID: &groupID, BillID: &billID})
+	}))
+}
+
+func insertBillLink(ctx context.Context, tx pgx.Tx, actor money.PersonID, billID int64, t Transaction, a linkAccount) error {
+	if _, err := tx.Exec(ctx, `insert into bill_links (bill_id, transaction_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
+		values ($1, $2, $3, $4, $5, $6, $7)`, billID, t.ID, int64(actor), t.PostedOn, int64(t.Amount), t.Description, a.name); err != nil {
+		return fmt.Errorf("link to bill: %w", err)
+	}
+	return nil
+}
+
+// CreateBillFrom creates a bill in a group from a transaction and links it.
+// The bill's actual amount comes from the transaction, whatever in.Actual
+// says. A zero in.Payer means the account's owner; a zero in.Date means the
+// day the transaction posted. Every other rule of splits CreateBill applies,
+// and the rights of LinkToBill.
+func (s *Service) CreateBillFrom(ctx context.Context, actor money.PersonID, txID, groupID int64, in splits.BillInput) (splits.Bill, error) {
+	if s.splits == nil {
+		return splits.Bill{}, errNoSplits
+	}
+	acct, err := accountOfTransaction(ctx, s.db, txID)
+	if err != nil {
+		return splits.Bill{}, err
+	}
+	var b splits.Bill
+	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if err := s.splits.LockGroupForLink(ctx, tx, actor, groupID); err != nil {
+			return err
+		}
+		if err := lockForEdit(ctx, tx, actor, acct); err != nil {
+			return err
+		}
+		t, err := linkable(ctx, tx, txID, acct, "transactionId")
+		if err != nil {
+			return err
+		}
+		if err := billSource(ctx, tx, t); err != nil {
+			return err
+		}
+		a, err := readLinkAccount(ctx, tx, acct)
+		if err != nil {
+			return err
+		}
+		amount := -t.Amount
+		in.Actual = &amount
+		if in.Payer == 0 {
+			in.Payer = a.owner
+		}
+		if in.Date.IsZero() {
+			in.Date = t.PostedOn
+		}
+		if b, err = s.splits.CreateBillForLink(ctx, tx, actor, groupID, in); err != nil {
+			return err
+		}
+		if err := insertBillLink(ctx, tx, actor, b.ID, t, a); err != nil {
+			return err
+		}
+		return record(ctx, tx, acct, &actor, ActionLink, nil, linkRecord{Kind: linkBill, TransactionID: txID, GroupID: &groupID, BillID: &b.ID})
+	})
+	if err != nil {
+		return splits.Bill{}, fromSplits(err)
+	}
+	return b, nil
+}
+
+// LinkPayment records a transaction as a payment to a card, loan or
+// promotion account. It needs edit rights on both accounts. The transaction
+// must be money out, and in no bill link or other payment link. When the
+// target is synced and exactly one transaction of it is the matching money
+// in (the opposite amount, posted at most 3 days apart, in no transfer pair
+// or bill link), the two are also paired as a transfer, unless the payment
+// already is in one.
+func (s *Service) LinkPayment(ctx context.Context, actor money.PersonID, txID, targetAccountID int64) error {
+	acct, err := accountOfTransaction(ctx, s.db, txID)
+	if err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if err := lockForEdit(ctx, tx, actor, acct, targetAccountID); err != nil {
+			return err
+		}
+		if acct == targetAccountID {
+			return &ValidationError{Field: "targetAccountId", Message: "A payment goes to another account."}
+		}
+		target, err := readLinkAccount(ctx, tx, targetAccountID)
+		if err != nil {
+			return err
+		}
+		if target.kind != KindCard && target.kind != KindLoan && target.kind != KindPromotion {
+			return &ValidationError{Field: "targetAccountId", Message: "Payments go to a card, loan, or promotion."}
+		}
+		t, err := linkable(ctx, tx, txID, acct, "transactionId")
+		if err != nil {
+			return err
+		}
+		if t.Amount >= 0 {
+			return &ValidationError{Field: "transactionId", Message: "Only money out of an account can be a payment."}
+		}
+		l, err := linksOf(ctx, tx, txID)
+		if err != nil {
+			return err
+		}
+		if l.bill || l.payment {
+			return &ConflictError{Reason: reasonLinked}
+		}
+		src, err := readLinkAccount(ctx, tx, acct)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `insert into payment_links (transaction_id, target_account_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
+			values ($1, $2, $3, $4, $5, $6, $7)`, txID, targetAccountID, int64(actor), t.PostedOn, int64(t.Amount), t.Description, src.name); err != nil {
+			return fmt.Errorf("link payment: %w", err)
+		}
+		rec := linkRecord{Kind: linkPayment, TransactionID: txID, TargetAccountID: &targetAccountID}
+		for _, id := range []int64{acct, targetAccountID} {
+			if err := record(ctx, tx, id, &actor, ActionLink, nil, rec); err != nil {
+				return err
+			}
+		}
+		if target.manual || l.transfer {
+			return nil
+		}
+		rows, err := tx.Query(ctx, `select t.id from transactions t
+			where t.account_id = $1 and t.amount_cents = $2 and t.source = 'synced' and not t.pending
+			  and abs(t.posted_on - $3::date) <= $4
+			  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
+			  and not exists (select 1 from bill_links b where b.transaction_id = t.id)
+			order by t.id limit 2`, targetAccountID, -int64(t.Amount), t.PostedOn, transferDays)
+		if err != nil {
+			return fmt.Errorf("find the incoming payment: %w", err)
+		}
+		match, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return fmt.Errorf("find the incoming payment: %w", err)
+		}
+		if len(match) != 1 {
+			return nil
+		}
+		return pairTransfer(ctx, tx, actor, t.ID, acct, match[0], targetAccountID)
+	})
+}
+
+// pairTransfer stores a transfer pair and records it on both accounts.
+func pairTransfer(ctx context.Context, tx pgx.Tx, actor money.PersonID, outID, outAcct, inID, inAcct int64) error {
+	if _, err := tx.Exec(ctx, `insert into transfer_pairs (out_transaction_id, in_transaction_id, linked_by) values ($1, $2, $3)`,
+		outID, inID, int64(actor)); err != nil {
+		return fmt.Errorf("link transfer: %w", err)
+	}
+	rec := linkRecord{Kind: linkTransfer, TransactionID: outID, InTransactionID: &inID}
+	for _, id := range []int64{outAcct, inAcct} {
+		if err := record(ctx, tx, id, &actor, ActionLink, nil, rec); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// LinkTransfer marks two transactions as one transfer between two accounts:
+// outTxID is money out of one, inTxID the same amount into another, posted at
+// most 3 days apart. It needs edit rights on both accounts. Neither may be in
+// a bill link or another transfer pair. A transfer pair changes no total and
+// never counts as a payment.
+func (s *Service) LinkTransfer(ctx context.Context, actor money.PersonID, outTxID, inTxID int64) error {
+	outAcct, err := accountOfTransaction(ctx, s.db, outTxID)
+	if err != nil {
+		return err
+	}
+	inAcct, err := accountOfTransaction(ctx, s.db, inTxID)
+	if err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if err := lockForEdit(ctx, tx, actor, outAcct, inAcct); err != nil {
+			return err
+		}
+		out, err := linkable(ctx, tx, outTxID, outAcct, "outTransactionId")
+		if err != nil {
+			return err
+		}
+		in, err := linkable(ctx, tx, inTxID, inAcct, "inTransactionId")
+		if err != nil {
+			return err
+		}
+		if outAcct == inAcct {
+			return &ValidationError{Field: "inTransactionId", Message: "A transfer is between two accounts."}
+		}
+		if out.Amount >= 0 {
+			return &ValidationError{Field: "outTransactionId", Message: "Choose the money out first."}
+		}
+		if in.Amount != -out.Amount {
+			return &ValidationError{Field: "inTransactionId", Message: "The two amounts must match."}
+		}
+		if gap := in.PostedOn.Sub(out.PostedOn).Hours() / 24; gap > transferDays || gap < -transferDays {
+			return &ValidationError{Field: "inTransactionId", Message: "The two dates must be at most 3 days apart."}
+		}
+		for _, id := range []int64{outTxID, inTxID} {
+			l, err := linksOf(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+			if l.bill || l.transfer {
+				return &ConflictError{Reason: reasonLinked}
+			}
+		}
+		return pairTransfer(ctx, tx, actor, outTxID, outAcct, inTxID, inAcct)
+	})
+}
+
+// Unlink removes a transaction's links: its bill link, or else its payment
+// link and its transfer pair. It needs edit rights on the transaction's
+// account, and for a bill link membership of the bill's group. A bill in a
+// settled month keeps its links. The bill's actual amount becomes the total
+// of its other links; without any it stays as it was and can be typed
+// again. A transaction with no link is a ConflictError.
+func (s *Service) Unlink(ctx context.Context, actor money.PersonID, txID int64) error {
+	acct, err := accountOfTransaction(ctx, s.db, txID)
+	if err != nil {
+		return err
+	}
+	// The bill decides which group to lock, and the group locks first.
+	var groupID, billID int64
+	err = s.db.QueryRow(ctx, `select b.group_id, b.id from bill_links l join bills b on b.id = l.bill_id
+		where l.transaction_id = $1`, txID).Scan(&groupID, &billID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("read bill link: %w", err)
+	}
+	return fromSplits(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if billID != 0 {
+			if s.splits == nil {
+				return errNoSplits
+			}
+			if _, err := s.splits.LockBillForLink(ctx, tx, actor, groupID, billID); err != nil {
+				return err
+			}
+		}
+		if err := lockForEdit(ctx, tx, actor, acct); err != nil {
+			return err
+		}
+		var nowBill int64
+		var automatic bool
+		err := tx.QueryRow(ctx, `delete from bill_links where transaction_id = $1 returning bill_id, automatic`, txID).Scan(&nowBill, &automatic)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			if billID != 0 {
+				// The bill link went while we waited.
+				return &ConflictError{Reason: "This transaction is not linked."}
+			}
+		case err != nil:
+			return fmt.Errorf("unlink from bill: %w", err)
+		case nowBill != billID:
+			return &ConflictError{Reason: "This transaction's link changed. Try again."}
+		default:
+			if _, err := s.splits.SetLinkedActual(ctx, tx, actor, groupID, billID, nil); err != nil {
+				return err
+			}
+			return record(ctx, tx, acct, &actor, ActionUnlink,
+				linkRecord{Kind: linkBill, TransactionID: txID, GroupID: &groupID, BillID: &billID, Automatic: automatic}, nil)
+		}
+		return s.unlinkPaymentAndTransfer(ctx, tx, actor, txID, acct)
+	}))
+}
+
+// unlinkPaymentAndTransfer removes a transaction's payment link and transfer
+// pair and records each on the accounts involved.
+func (s *Service) unlinkPaymentAndTransfer(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct int64) error {
+	found := false
+	var target int64
+	var automatic bool
+	err := tx.QueryRow(ctx, `delete from payment_links where transaction_id = $1 returning target_account_id, automatic`, txID).
+		Scan(&target, &automatic)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return fmt.Errorf("unlink payment: %w", err)
+	default:
+		found = true
+		rec := linkRecord{Kind: linkPayment, TransactionID: txID, TargetAccountID: &target, Automatic: automatic}
+		for _, id := range []int64{acct, target} {
+			if err := record(ctx, tx, id, &actor, ActionUnlink, rec, nil); err != nil {
+				return err
+			}
+		}
+	}
+	var outID, inID, outAcct, inAcct int64
+	err = tx.QueryRow(ctx, `delete from transfer_pairs p where p.out_transaction_id = $1 or p.in_transaction_id = $1
+		returning p.out_transaction_id, p.in_transaction_id, p.automatic,
+			(select account_id from transactions where id = p.out_transaction_id),
+			(select account_id from transactions where id = p.in_transaction_id)`, txID).
+		Scan(&outID, &inID, &automatic, &outAcct, &inAcct)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return fmt.Errorf("unlink transfer: %w", err)
+	default:
+		found = true
+		rec := linkRecord{Kind: linkTransfer, TransactionID: outID, InTransactionID: &inID, Automatic: automatic}
+		for _, id := range []int64{outAcct, inAcct} {
+			if err := record(ctx, tx, id, &actor, ActionUnlink, rec, nil); err != nil {
+				return err
+			}
+		}
+	}
+	if !found {
+		return &ConflictError{Reason: "This transaction is not linked."}
+	}
+	return nil
+}

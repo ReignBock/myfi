@@ -118,7 +118,8 @@ func serve(ctx, force context.Context, getenv func(string) string, stdout io.Wri
 			return 1
 		}
 	}
-	accts := accounts.NewService(pool, box, &simplefin.Client{}, cfg.TimeZone, time.Now).WithLogger(logger)
+	accts := accounts.NewService(pool, box, &simplefin.Client{}, cfg.TimeZone, time.Now).WithLogger(logger).
+		WithSplits(svc)
 	// Bank sync: each connection's daily sync, and history backfill. The job
 	// stops with the server context.
 	go accts.RunScheduler(ctx, time.Minute)
