@@ -335,27 +335,50 @@ describe('accountHistoryText', () => {
 		actor: jordan,
 		...over
 	});
-	const text = (over: Partial<AccountHistoryEntry>, kind: Parameters<typeof accountHistoryText>[2] = 'card') =>
-		accountHistoryText(entry(over), names, kind);
+	const text = (
+		over: Partial<AccountHistoryEntry>,
+		kind: Parameters<typeof accountHistoryText>[2] = 'card'
+	) => accountHistoryText(entry(over), names, kind);
 
 	it('describes a manual account with its starting balance owed', () => {
 		expect(
 			text({
-				after: { name: 'Store card', kind: 'card', startingBalanceCents: -128410, startingOn: '2026-11-30' }
+				after: {
+					name: 'Store card',
+					kind: 'card',
+					startingBalanceCents: -128410,
+					startingOn: '2026-11-30'
+				}
 			})
 		).toEqual({
 			title: 'Jordan added Store card',
-			changes: ['Kind Credit card', 'Starting balance Owes $1,284.10 at the end of 30 November 2026']
+			changes: [
+				'Kind Credit card',
+				'Starting balance Owes $1,284.10 at the end of 30 November 2026'
+			]
 		});
 	});
 	it('describes a synced account added by a sync', () => {
 		expect(
-			text({ actor: undefined, after: { name: 'Everyday', kind: 'checking', bankName: 'Example Bank' } }, 'checking')
-		).toEqual({ title: 'Bank sync added Everyday', changes: ['Bank Example Bank', 'Kind Checking'] });
+			text(
+				{
+					actor: undefined,
+					after: { name: 'Everyday', kind: 'checking', bankName: 'Example Bank' }
+				},
+				'checking'
+			)
+		).toEqual({
+			title: 'Bank sync added Everyday',
+			changes: ['Bank Example Bank', 'Kind Checking']
+		});
 	});
 	it('describes names, kinds and hiding', () => {
 		expect(
-			text({ action: 'account.renamed', before: { displayName: null }, after: { displayName: 'Bills' } })
+			text({
+				action: 'account.renamed',
+				before: { displayName: null },
+				after: { displayName: 'Bills' }
+			})
 		).toEqual({ title: 'Jordan renamed the account', changes: ['Name set to "Bills"'] });
 		expect(
 			text({
@@ -411,7 +434,13 @@ describe('accountHistoryText', () => {
 		]);
 	});
 	it('describes entries with their sign', () => {
-		const e = { id: 4, source: 'manual', postedOn: '2026-11-05', amountCents: -1250, description: 'Lunch' };
+		const e = {
+			id: 4,
+			source: 'manual',
+			postedOn: '2026-11-05',
+			amountCents: -1250,
+			description: 'Lunch'
+		};
 		expect(text({ action: 'transaction.added', after: e }, 'checking')).toEqual({
 			title: 'Jordan added "Lunch"',
 			changes: ['Amount -$12.50', 'Date 5 November 2026']
@@ -430,9 +459,9 @@ describe('accountHistoryText', () => {
 		);
 	});
 	it('describes links by kind', () => {
-		expect(text({ action: 'link', after: { kind: 'bill', transactionId: 4, automatic: false } }).title).toBe(
-			'Jordan linked a transaction to a bill'
-		);
+		expect(
+			text({ action: 'link', after: { kind: 'bill', transactionId: 4, automatic: false } }).title
+		).toBe('Jordan linked a transaction to a bill');
 		expect(
 			text({ action: 'link', after: { kind: 'payment', transactionId: 4, automatic: true } })
 		).toEqual({ title: 'Jordan linked a payment', changes: ['Automatic'] });
@@ -449,7 +478,10 @@ describe('accountHistoryText', () => {
 		});
 		expect(
 			text({ action: 'planned.set', after: { dueOn: '2026-12-10', amountCents: 20000 } })
-		).toEqual({ title: 'Jordan planned a payment due 10 December 2026', changes: ['Amount set to $200'] });
+		).toEqual({
+			title: 'Jordan planned a payment due 10 December 2026',
+			changes: ['Amount set to $200']
+		});
 		expect(
 			text({ action: 'planned.removed', before: { dueOn: '2026-12-10', amountCents: 20000 } }).title
 		).toBe('Jordan removed the planned payment due 10 December 2026');
@@ -459,7 +491,15 @@ describe('accountHistoryText', () => {
 		expect(
 			text({
 				action: 'promotion.added',
-				after: { id: 3, name: 'Sofa', purchaseOn: '2026-10-01', endOn: '2027-10-01', paymentCents: 5000, postPromoRateBp: 2699, balanceCents: -60000 }
+				after: {
+					id: 3,
+					name: 'Sofa',
+					purchaseOn: '2026-10-01',
+					endOn: '2027-10-01',
+					paymentCents: 5000,
+					postPromoRateBp: 2699,
+					balanceCents: -60000
+				}
 			})
 		).toEqual({
 			title: 'Jordan added the promotion Sofa',

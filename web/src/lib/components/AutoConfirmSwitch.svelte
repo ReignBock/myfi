@@ -58,7 +58,9 @@
 		} catch (e) {
 			error = problemText(
 				e,
-				on ? 'Auto-confirm could not be turned on. Try again.' : 'Auto-confirm could not be turned off. Try again.'
+				on
+					? 'Auto-confirm could not be turned on. Try again.'
+					: 'Auto-confirm could not be turned off. Try again.'
 			);
 		} finally {
 			busy = false;

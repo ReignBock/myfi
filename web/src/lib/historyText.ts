@@ -324,7 +324,8 @@ const detailFields: [string, string, (v: unknown) => string | null][] = [
 function detailChanges(before: Rec, after: Rec): string[] {
 	const out: string[] = [];
 	for (const [key, label, read] of detailFields) {
-		if (!same(key, before[key], after[key])) out.push(line(label, read(before[key]), read(after[key])));
+		if (!same(key, before[key], after[key]))
+			out.push(line(label, read(before[key]), read(after[key])));
 	}
 	return out;
 }
@@ -352,14 +353,16 @@ export function accountHistoryText(
 	const generic = { title: `${who} made a change`, changes: [] };
 	const before = isRec(e.before) ? e.before : null;
 	const after = isRec(e.after) ? e.after : null;
-	const balance = (v: unknown) => (isInt(v) ? balanceText({ kind, balanceCents: v, currency }) : null);
+	const balance = (v: unknown) =>
+		isInt(v) ? balanceText({ kind, balanceCents: v, currency }) : null;
 	const desc = (r: Rec | null) => quoted(r?.description);
 
 	switch (e.action) {
 		case 'account.created': {
 			const name = typeof after?.name === 'string' && after.name ? after.name : 'the account';
 			const changes: string[] = [];
-			if (typeof after?.bankName === 'string' && after.bankName) changes.push(`Bank ${after.bankName}`);
+			if (typeof after?.bankName === 'string' && after.bankName)
+				changes.push(`Bank ${after.bankName}`);
 			const k = kindText(after?.kind);
 			if (k) changes.push(`Kind ${k}`);
 			const start = balance(after?.startingBalanceCents);
@@ -370,7 +373,10 @@ export function accountHistoryText(
 		case 'account.renamed':
 			return {
 				title: `${who} renamed the account`,
-				changes: before || after ? [line('Name', quoted(before?.displayName), quoted(after?.displayName))] : []
+				changes:
+					before || after
+						? [line('Name', quoted(before?.displayName), quoted(after?.displayName))]
+						: []
 			};
 		case 'account.kind': {
 			const from = kindText(before?.kind);
@@ -401,7 +407,10 @@ export function accountHistoryText(
 				changes: []
 			};
 		case 'details.set':
-			return { title: `${who} changed the details`, changes: detailChanges(before ?? {}, after ?? {}) };
+			return {
+				title: `${who} changed the details`,
+				changes: detailChanges(before ?? {}, after ?? {})
+			};
 		case 'promotion.added': {
 			if (!after) return generic;
 			const changes: string[] = [];
@@ -481,7 +490,9 @@ export function accountHistoryText(
 		case 'unlink': {
 			const r = e.action === 'link' ? after : before;
 			const titles =
-				typeof r?.kind === 'string' && Object.hasOwn(linkTitles, r.kind) ? linkTitles[r.kind] : undefined;
+				typeof r?.kind === 'string' && Object.hasOwn(linkTitles, r.kind)
+					? linkTitles[r.kind]
+					: undefined;
 			if (!r || !titles) return generic;
 			return {
 				title: `${who} ${e.action === 'link' ? titles[0] : titles[1]}`,

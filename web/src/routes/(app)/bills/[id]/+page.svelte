@@ -401,7 +401,11 @@
 		<BillTransactions links={b.links} settled onchanged={reloadBill} />
 	{/if}
 	{#if b.recurringBillId != null}
-		<AutoConfirmSwitch targetKind="recurring" targetId={b.recurringBillId} noun="this recurring bill" />
+		<AutoConfirmSwitch
+			targetKind="recurring"
+			targetId={b.recurringBillId}
+			noun="this recurring bill"
+		/>
 	{/if}
 {:else if offer}
 	<h1>{loaded.bill.payee}</h1>
