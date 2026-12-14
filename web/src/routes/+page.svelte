@@ -13,6 +13,7 @@
 	// /me is read directly, not through call(), so a 401 shows the signed-out
 	// page here instead of redirecting. Only a 401 means signed out: a server
 	// error or a failed request means myFi cannot be reached right now.
+
 	// Sign-in lands here. A person who can see an account opens Overview,
 	// anyone else Splits. When the accounts cannot be read, Splits it is.
 	// Neither page sends anyone back here, so this cannot loop.

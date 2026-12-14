@@ -46,6 +46,11 @@ function toProblem(error: unknown, response: Response): Problem {
 	return problem;
 }
 
+/** What a failed write says to the person: the API's detail, else fallback. */
+export function problemText(err: unknown, fallback: string): string {
+	return err instanceof ApiError && err.problem.detail ? err.problem.detail : fallback;
+}
+
 /** The sign-in URL that comes back to the current page afterwards. */
 export function loginURL(): string {
 	return `/auth/login?return=${encodeURIComponent(location.pathname + location.search)}`;

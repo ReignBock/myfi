@@ -122,3 +122,18 @@ export function landingPath(
 	if (kind === 'admin') return '/admin';
 	return accountCount > 0 ? '/overview' : '/splits';
 }
+
+/**
+ * A key for a Needs attention item: its kind, its account (or connection),
+ * its code and its time. Two items never share all four.
+ */
+export function attentionKey(a: {
+	kind: string;
+	accountId?: number;
+	connectionId?: number;
+	code: string;
+	at: string;
+}): string {
+	const about = a.accountId != null ? `a${a.accountId}` : `c${a.connectionId ?? ''}`;
+	return `${a.kind} ${about} ${a.code} ${a.at}`;
+}

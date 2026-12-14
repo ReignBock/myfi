@@ -1,13 +1,13 @@
 <script lang="ts">
-	import { api, ApiError, call } from '#lib/api/client.ts';
+	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { msUntil, syncNowReady, syncResultText } from '#lib/bankConnection.ts';
 	import { formatDayTime } from '#lib/historyText.ts';
 	import Button from './Button.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import Field from './Field.svelte';
 	import LoadFailed from './LoadFailed.svelte';
 	import Skeleton from './Skeleton.svelte';
+	import SyncNowControl from './SyncNowControl.svelte';
 
 	type Connection = components['schemas']['Connection'];
 
@@ -26,26 +26,14 @@
 	let connecting = $state(false);
 	let connectError = $state('');
 	let syncing = $state(false);
-	let syncMessage = $state('');
-	let syncError = $state('');
-	let now = $state(new Date());
 	let disconnectDialog = $state<ConfirmDialog>();
 
 	// A person has one connection: the open one, else the latest.
 	const conn = $derived(conns?.find((c) => c.status === 'connected') ?? conns?.at(-1));
 	const connected = $derived(conn?.status === 'connected');
-	const ready = $derived(syncNowReady(conn?.nextSyncNowAt, now));
 
 	$effect(() => {
 		void load();
-	});
-
-	// Enable Sync now again when its time comes.
-	$effect(() => {
-		const wait = msUntil(conn?.nextSyncNowAt, now);
-		if (wait === 0) return;
-		const timer = setTimeout(() => (now = new Date()), wait + 1000);
-		return () => clearTimeout(timer);
 	});
 
 	// A quiet load keeps what the section shows when it fails.
@@ -53,14 +41,9 @@
 		if (!quiet) loadError = null;
 		try {
 			conns = await call(api.GET('/connections'));
-			now = new Date();
 		} catch (err) {
 			if (!quiet) loadError = err ?? new Error('The bank connection could not be loaded');
 		}
-	}
-
-	function problemText(err: unknown, fallback: string): string {
-		return err instanceof ApiError && err.problem.detail ? err.problem.detail : fallback;
 	}
 
 	async function connect(e: SubmitEvent) {
@@ -68,8 +51,6 @@
 		const setupToken = token.trim();
 		token = '';
 		connectError = '';
-		syncMessage = '';
-		syncError = '';
 		if (!setupToken) {
 			connectError = 'Paste the setup token from SimpleFIN Bridge.';
 			return;
@@ -85,29 +66,6 @@
 		}
 	}
 
-	async function sync() {
-		if (!conn) return;
-		const id = conn.id;
-		syncing = true;
-		syncMessage = '';
-		syncError = '';
-		try {
-			const r = await call(
-				api.POST('/connections/{connectionId}/sync', { params: { path: { connectionId: id } } })
-			);
-			syncMessage = syncResultText(r);
-			conns = (conns ?? []).map((c) => (c.id === id ? { ...c, nextSyncNowAt: r.nextAllowed } : c));
-			now = new Date();
-		} catch (err) {
-			syncError = problemText(err, 'The sync did not run. Try again.');
-		} finally {
-			syncing = false;
-		}
-		// The list holds the new last synced time, or after a refusal the
-		// time Sync now can run again.
-		await load(true);
-	}
-
 	async function disconnect(): Promise<string | void> {
 		if (!conn) return;
 		try {
@@ -119,8 +77,6 @@
 		} catch (err) {
 			return problemText(err, 'Could not disconnect. Try again.');
 		}
-		syncMessage = '';
-		syncError = '';
 		await load(true);
 	}
 </script>
@@ -149,30 +105,18 @@
 			{#if conn.lastSyncedAt && !conn.historyComplete}
 				<p class="muted">Older history is still being read. This can take a few days.</p>
 			{/if}
-			<div class="actions">
-				<Button needsConnection disabled={!ready || syncing} onclick={sync}>
-					{syncing ? 'Syncing' : 'Sync now'}
-				</Button>
-				<Button
-					variant="secondary"
-					needsConnection
-					disabled={syncing}
-					onclick={(e) => disconnectDialog?.show(e.currentTarget as HTMLElement)}
-				>
-					Disconnect
-				</Button>
-			</div>
-			{#if !ready && conn.nextSyncNowAt}
-				<p class="muted">
-					You can use Sync now again from {formatDayTime(conn.nextSyncNowAt, timeZone)}.
-				</p>
-			{/if}
-			{#if syncMessage}
-				<p role="status">{syncMessage}</p>
-			{/if}
-			{#if syncError}
-				<p class="error" role="alert">{syncError}</p>
-			{/if}
+			<SyncNowControl {conn} {timeZone} onsynced={() => load(true)} bind:syncing>
+				{#snippet actions()}
+					<Button
+						variant="secondary"
+						needsConnection
+						disabled={syncing}
+						onclick={(e) => disconnectDialog?.show(e.currentTarget as HTMLElement)}
+					>
+						Disconnect
+					</Button>
+				{/snippet}
+			</SyncNowControl>
 		{:else}
 			{#if conn}
 				<p>
@@ -234,14 +178,6 @@
 	}
 	.muted {
 		color: var(--muted);
-	}
-	.error {
-		color: var(--attention);
-	}
-	.actions {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--space-2);
 	}
 	.loading {
 		display: flex;

@@ -54,7 +54,7 @@
 			]
 		}
 	],
-	"errors": [
+	"scoped_errors": [
 		{ "code": "con.auth", "message": "Sign in again at Example Credit Union.", "conn_id": "c2" }
 	]
 }

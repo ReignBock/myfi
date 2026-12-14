@@ -1,18 +1,18 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { api, ApiError, call } from '#lib/api/client.ts';
+	import { api, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { msUntil, syncNowReady, syncResultText } from '#lib/bankConnection.ts';
-	import Button from '#lib/components/Button.svelte';
 	import Card from '#lib/components/Card.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
+	import SyncNowControl from '#lib/components/SyncNowControl.svelte';
 	import { formatDayTime } from '#lib/historyText.ts';
 	import { formatCents } from '#lib/money.ts';
 	import { shortDate } from '#lib/months.ts';
 	import {
 		accountNote,
+		attentionKey,
 		balanceText,
 		cashAccounts,
 		dueGroups,
@@ -38,11 +38,6 @@
 	// The person's open SimpleFIN connection, for Sync now. None when they
 	// have not connected or it failed to load: Profile has the details.
 	let conn = $state<Connection | null>(null);
-	let syncing = $state(false);
-	let syncMessage = $state('');
-	let syncError = $state('');
-	let now = $state(new Date());
-	const ready = $derived(syncNowReady(conn?.nextSyncNowAt, now));
 
 	const groups = $derived(overview ? dueGroups(overview.due, overview.financeDaysSet) : []);
 	const cash = $derived(overview ? cashAccounts(overview.accounts) : []);
@@ -58,14 +53,6 @@
 	$effect(() => {
 		void zone();
 		void loadConnection();
-	});
-
-	// Enable Sync now again when its time comes.
-	$effect(() => {
-		const wait = msUntil(conn?.nextSyncNowAt, now);
-		if (wait === 0) return;
-		const timer = setTimeout(() => (now = new Date()), wait + 1000);
-		return () => clearTimeout(timer);
 	});
 
 	async function zone() {
@@ -95,33 +82,13 @@
 		try {
 			const list = await call(api.GET('/connections'));
 			conn = list.find((c) => c.status === 'connected') ?? null;
-			now = new Date();
 		} catch {
 			// Sync now stays hidden; Profile shows the connection and its errors.
 		}
 	}
 
-	async function sync() {
-		if (!conn) return;
-		const id = conn.id;
-		syncing = true;
-		syncMessage = '';
-		syncError = '';
-		try {
-			const r = await call(
-				api.POST('/connections/{connectionId}/sync', { params: { path: { connectionId: id } } })
-			);
-			syncMessage = syncResultText(r);
-			if (conn?.id === id) conn = { ...conn, nextSyncNowAt: r.nextAllowed };
-			now = new Date();
-		} catch (err) {
-			syncError =
-				err instanceof ApiError && err.problem.detail
-					? err.problem.detail
-					: 'The sync did not run. Try again.';
-		} finally {
-			syncing = false;
-		}
+	// After Sync now, the overview and the last synced time may have changed.
+	async function synced() {
 		await Promise.all([load(data.view, true), loadConnection()]);
 	}
 </script>
@@ -143,25 +110,12 @@
 
 {#if conn}
 	<div class="sync">
-		<Button variant="secondary" needsConnection disabled={!ready || syncing} onclick={sync}>
-			{syncing ? 'Syncing' : 'Sync now'}
-		</Button>
 		<p class="muted">
 			{conn.lastSyncedAt
 				? `Last synced ${formatDayTime(conn.lastSyncedAt, timeZone)}.`
 				: 'Not synced yet.'}
 		</p>
-		{#if !ready && conn.nextSyncNowAt}
-			<p class="muted">
-				You can use Sync now again from {formatDayTime(conn.nextSyncNowAt, timeZone)}.
-			</p>
-		{/if}
-		{#if syncMessage}
-			<p role="status">{syncMessage}</p>
-		{/if}
-		{#if syncError}
-			<p class="error" role="alert">{syncError}</p>
-		{/if}
+		<SyncNowControl {conn} {timeZone} onsynced={synced} />
 	</div>
 {/if}
 
@@ -296,7 +250,7 @@
 				<Card>
 					<h2 id="attention-title">Needs attention</h2>
 					<ul>
-						{#each overview.attention as item, i (i)}
+						{#each overview.attention as item (attentionKey(item))}
 							<li>
 								<span class="name">
 									{#if item.accountName}<strong>{item.accountName}</strong>{/if}
@@ -344,9 +298,8 @@
 	}
 	.sync {
 		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: var(--space-2) var(--space-3);
+		flex-direction: column;
+		gap: var(--space-2);
 		margin-bottom: var(--space-3);
 	}
 	.muted,
@@ -358,7 +311,6 @@
 		font-size: var(--text-xs);
 		font-weight: 400;
 	}
-	.error,
 	.warn {
 		color: var(--attention);
 	}

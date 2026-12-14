@@ -1,0 +1,117 @@
+<script lang="ts">
+	import type { Snippet } from 'svelte';
+	import { api, call, problemText } from '#lib/api/client.ts';
+	import type { components } from '#lib/api/schema.d.ts';
+	import { msUntil, syncNowReady, syncResultText } from '#lib/bankConnection.ts';
+	import { formatDayTime } from '#lib/historyText.ts';
+	import Button from './Button.svelte';
+
+	type Connection = components['schemas']['Connection'];
+
+	// Sync now for an open connection: the button, the time it can run again,
+	// and what the sync did. It is disabled offline, while a sync runs, and
+	// until the connection's next allowed time, and a timer turns it back on.
+	// onsynced runs after every attempt, so the page can reload what changed.
+	// actions are more buttons beside it; syncing is bindable so they can
+	// wait for the sync too.
+
+	let {
+		conn,
+		timeZone,
+		onsynced,
+		actions,
+		syncing = $bindable(false)
+	}: {
+		conn: Connection;
+		timeZone: string;
+		onsynced: () => Promise<void> | void;
+		actions?: Snippet;
+		syncing?: boolean;
+	} = $props();
+
+	let message = $state('');
+	let error = $state('');
+	let now = $state(new Date());
+	// The next allowed time a sync answered with, until the page's own
+	// connection holds it.
+	let answered = $state<{ id: number; at: string } | null>(null);
+
+	const next = $derived.by(() => {
+		const own = conn.nextSyncNowAt;
+		const got = answered?.id === conn.id ? answered.at : undefined;
+		if (!own || !got) return own ?? got;
+		return Date.parse(got) > Date.parse(own) ? got : own;
+	});
+	const ready = $derived(syncNowReady(next, now));
+
+	// Enable Sync now again when its time comes.
+	$effect(() => {
+		const wait = msUntil(next, now);
+		if (wait === 0) return;
+		const timer = setTimeout(() => (now = new Date()), wait + 1000);
+		return () => clearTimeout(timer);
+	});
+
+	async function sync() {
+		const id = conn.id;
+		syncing = true;
+		message = '';
+		error = '';
+		try {
+			const r = await call(
+				api.POST('/connections/{connectionId}/sync', { params: { path: { connectionId: id } } })
+			);
+			message = syncResultText(r);
+			answered = { id, at: r.nextAllowed };
+		} catch (err) {
+			error = problemText(err, 'The sync did not run. Try again.');
+		} finally {
+			syncing = false;
+			now = new Date();
+		}
+		// The page reloads the new last synced time, or after a refusal the
+		// time Sync now can run again.
+		await onsynced();
+		now = new Date();
+	}
+</script>
+
+<div class="sync">
+	<div class="actions">
+		<Button needsConnection disabled={!ready || syncing} onclick={sync}>
+			{syncing ? 'Syncing' : 'Sync now'}
+		</Button>
+		{@render actions?.()}
+	</div>
+	{#if !ready && next}
+		<p class="muted">You can use Sync now again from {formatDayTime(next, timeZone)}.</p>
+	{/if}
+	{#if message}
+		<p role="status">{message}</p>
+	{/if}
+	{#if error}
+		<p class="error" role="alert">{error}</p>
+	{/if}
+</div>
+
+<style>
+	.sync {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-3);
+	}
+	p {
+		margin: 0;
+	}
+	.muted {
+		color: var(--muted);
+	}
+	.error {
+		color: var(--attention);
+	}
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+	}
+</style>

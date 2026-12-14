@@ -3,6 +3,9 @@
 //
 // GET /setup-token returns a fresh setup token as plain text. Claiming it
 // returns an http loopback access URL that points back at this server.
+// GET /setup-token?errors=1 returns an errors token: only the connection it
+// makes also gets the seed's "scoped_errors", so one test can see an error
+// while every other connection syncs clean. "errors" go to every connection.
 //
 // The -seed file is JSON. Amounts are decimal strings and times are Unix
 // seconds, as on the real Bridge. Every field is optional. A transaction with
@@ -19,7 +22,8 @@
 //	      {"id": "t2", "posted": 0, "amount": "-20.00", "description": "Pending", "pending": true}
 //	    ]
 //	  }],
-//	  "errors": [{"code": "con.auth", "message": "Sign in again", "conn_id": "c1"}]
+//	  "errors": [{"code": "con.auth", "message": "Sign in again", "conn_id": "c1"}],
+//	  "scoped_errors": [{"code": "con.auth", "message": "Sign in again", "conn_id": "c2"}]
 //	}
 package main
 
@@ -66,6 +70,12 @@ type seedFile struct {
 		ConnID    string `json:"conn_id"`
 		AccountID string `json:"account_id"`
 	} `json:"errors"`
+	ScopedErrors []struct {
+		Code      string `json:"code"`
+		Message   string `json:"message"`
+		ConnID    string `json:"conn_id"`
+		AccountID string `json:"account_id"`
+	} `json:"scoped_errors"`
 }
 
 func load(srv *simplefintest.Server, path string) error {
@@ -105,6 +115,9 @@ func load(srv *simplefintest.Server, path string) error {
 	for _, e := range f.Errors {
 		srv.AddError(simplefin.Error{Code: e.Code, Message: e.Message, ConnID: e.ConnID, AccountID: e.AccountID})
 	}
+	for _, e := range f.ScopedErrors {
+		srv.AddScopedError(simplefin.Error{Code: e.Code, Message: e.Message, ConnID: e.ConnID, AccountID: e.AccountID})
+	}
 	return nil
 }
 
@@ -123,7 +136,11 @@ func main() {
 	mux.Handle("/", srv.Handler())
 	mux.HandleFunc("GET /setup-token", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
-		_, _ = w.Write([]byte(srv.TokenFor("http://" + r.Host))) //nolint:gosec // plain text, dev fake
+		token := srv.TokenFor
+		if r.URL.Query().Get("errors") == "1" {
+			token = srv.ErrorsTokenFor
+		}
+		_, _ = w.Write([]byte(token("http://" + r.Host))) //nolint:gosec // plain text, dev fake
 	})
 	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", *addr)
 	if err != nil {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, call, isSignedOut } from './client';
+import { ApiError, call, isSignedOut, problemText } from './client';
 
 function answer<T>(status: number, body: { data?: T; error?: unknown }, statusText = '') {
 	return Promise.resolve({ ...body, response: new Response(null, { status, statusText }) });
@@ -126,5 +126,21 @@ describe('isSignedOut', () => {
 		expect(isSignedOut(new ApiError(403, { title: 'Forbidden' }))).toBe(false);
 		expect(isSignedOut(new TypeError('Failed to fetch'))).toBe(false);
 		expect(isSignedOut(null)).toBe(false);
+	});
+});
+
+describe('problemText', () => {
+	it('shows the API detail', () => {
+		const err = new ApiError(409, {
+			title: 'Conflict',
+			detail: 'Sync now ran less than 15 minutes ago.'
+		});
+		expect(problemText(err, 'Try again.')).toBe('Sync now ran less than 15 minutes ago.');
+	});
+	it('falls back without a detail or for other errors', () => {
+		expect(problemText(new ApiError(500, { title: 'Internal Server Error' }), 'Try again.')).toBe(
+			'Try again.'
+		);
+		expect(problemText(new TypeError('Failed to fetch'), 'Try again.')).toBe('Try again.');
 	});
 });

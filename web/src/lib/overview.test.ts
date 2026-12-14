@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	accountNote,
+	attentionKey,
 	balanceText,
 	cashAccounts,
 	dueGroups,
@@ -173,5 +174,20 @@ describe('accountNote', () => {
 		expect(
 			accountNote({ kind: 'savings', rights: 'edit', ownerName: 'Riley', currency: 'EUR' })
 		).toBe('Savings, shared by Riley. In EUR, not counted in totals.');
+	});
+});
+
+describe('attentionKey', () => {
+	const at = '2026-12-14T20:59:00Z';
+	it('tells apart items of different accounts, kinds, codes and times', () => {
+		const keys = [
+			attentionKey({ kind: 'kind', accountId: 1, code: '', at }),
+			attentionKey({ kind: 'kind', accountId: 2, code: '', at }),
+			attentionKey({ kind: 'error', accountId: 1, code: 'con.auth', at }),
+			attentionKey({ kind: 'error', connectionId: 7, code: 'con.auth', at }),
+			attentionKey({ kind: 'error', connectionId: 7, code: 'http.402', at }),
+			attentionKey({ kind: 'error', connectionId: 7, code: 'con.auth', at: '2026-12-15T09:00:00Z' })
+		];
+		expect(new Set(keys).size).toBe(keys.length);
 	});
 });

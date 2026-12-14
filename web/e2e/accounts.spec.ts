@@ -7,8 +7,9 @@ import { ok, origin } from './seed';
 // Each test signs in as people of its own, named for the test and the
 // project, so a connection, finance days and Sync now limits never meet
 // another project's. The fake Bridge serves web/e2e/simplefin-seed.json:
-// checking 4102.55 and 1317.63, savings 1000.00, a card owing 1284.10, and a
-// con.auth error for a second bank.
+// checking 4102.55 and 1317.63, savings 1000.00, a card owing 1284.10. A
+// connection made with an errors token also gets a con.auth error for a
+// second bank; every other connection syncs clean.
 
 const opened: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -28,9 +29,13 @@ async function me(request: APIRequestContext): Promise<{ person: { id: number };
 	return ok(await request.get('/api/v1/me'));
 }
 
-/** Connects the signed-in person to the fake Bridge and returns the connection's ID. */
-async function connect(page: Page): Promise<number> {
-	const token = await (await page.request.get(`${simplefinURL}/setup-token`)).text();
+/**
+ * Connects the signed-in person to the fake Bridge and returns the
+ * connection's ID. With errors, the connection gets the seed's scoped errors.
+ */
+async function connect(page: Page, errors = false): Promise<number> {
+	const path = errors ? '/setup-token?errors=1' : '/setup-token';
+	const token = await (await page.request.get(`${simplefinURL}${path}`)).text();
 	const conn = await ok<{ id: number }>(
 		await page.request.post('/api/v1/connections', {
 			headers: origin,
@@ -44,7 +49,7 @@ test('overview totals', async ({ page, browser }, info) => {
 	// The person whose overview this is: synced accounts, one finance day.
 	await signInNew(page, info, 'Overview');
 	const self = await me(page.request);
-	const conn = await connect(page);
+	const conn = await connect(page, true);
 	await ok(await page.request.post(`/api/v1/connections/${conn}/sync`, { headers: origin }));
 	const mine = await ok<Account[]>(await page.request.get('/api/v1/accounts?view=mine'));
 	const card = mine.find((a) => a.name === 'Rewards Card')!;
