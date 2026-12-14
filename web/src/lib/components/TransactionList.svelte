@@ -219,7 +219,7 @@
 							{linkText(l)}
 							{#if l.automatic}
 								<span class="tag">Automatic</span>
-								{#if canUndo(l, editable)}
+								{#if canUndo(l, t.links, editable)}
 									<Button
 										variant="secondary"
 										needsConnection

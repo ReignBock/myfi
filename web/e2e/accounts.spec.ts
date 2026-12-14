@@ -293,6 +293,26 @@ test('card due opens to its transactions', async ({ page }, info) => {
 	await list.getByRole('link', { name: 'Show all' }).click();
 	await expect(list.getByText('Old charge')).toBeVisible();
 	await expect(list.getByText('New charge')).toBeVisible();
+
+	// The account screen's own amount due opens at the same day.
+	const due = page.getByRole('region', { name: 'Amounts due' });
+	const item = due.getByRole('listitem').first();
+	await expect(item.getByRole('link', { name: /^Due / })).toHaveAttribute(
+		'href',
+		`/accounts/${card.id}?since=${paid}`
+	);
+
+	// A planned payment shows on its item and fills the field when changed.
+	await item.getByRole('button', { name: 'Plan a payment' }).click();
+	await expect(item.getByRole('button', { name: 'Pay the full amount' })).toHaveCount(0);
+	await item.getByLabel('Planned payment').fill('300');
+	await item.getByRole('button', { name: 'Save plan' }).click();
+	await expect(item.getByText('Planned payment $300')).toBeVisible();
+	await expect(item.getByText('$300', { exact: true })).toBeVisible();
+	await item.getByRole('button', { name: 'Plan a payment' }).click();
+	await expect(item.getByLabel('Planned payment')).toHaveValue('300');
+	await item.getByRole('button', { name: 'Pay the full amount' }).click();
+	await expect(item.getByText('Planned payment $300')).toHaveCount(0);
 });
 
 test('confirm and adjust a prediction', async ({ page }, info) => {
@@ -333,10 +353,11 @@ test('confirm and adjust a prediction', async ({ page }, info) => {
 	const last = after[after.length - 1]!;
 	const lastRow = rows.last();
 	await lastRow.getByRole('button', { name: 'Adjust' }).click();
-	const field = lastRow.getByLabel('Amount owed');
+	const field = lastRow.getByLabel('Amount', { exact: true });
 	const owed = -last.balanceCents;
 	const asInput = `${Math.floor(owed / 100)}${owed % 100 ? '.' + String(owed % 100).padStart(2, '0') : ''}`;
 	await expect(field).toHaveValue(asInput);
+	await expect(lastRow.getByLabel('Balance is')).toHaveValue('owed');
 	await field.fill('4500');
 	await lastRow.getByRole('button', { name: 'Save' }).click();
 
@@ -385,6 +406,21 @@ test('share with view then edit', async ({ page, browser }, info) => {
 	await expect(other.getByRole('region', { name: 'Sharing' })).toHaveCount(0);
 	await expect(other.getByRole('button', { name: 'Remove account' })).toHaveCount(0);
 	await expect(other.getByRole('button', { name: 'Add transaction' })).toHaveCount(0);
+
+	// A change the server refuses puts the select back.
+	await page.route('**/api/v1/accounts/*/shares/*', (r) =>
+		r.request().method() === 'PUT'
+			? r.fulfill({
+					status: 500,
+					contentType: 'application/problem+json',
+					body: JSON.stringify({ title: 'Internal Server Error', status: 500 })
+				})
+			: r.fallback()
+	);
+	await sharing.getByLabel(`Rights for ${casey}`).selectOption('edit');
+	await expect(sharing.getByText('Sharing could not be changed. Try again.')).toBeVisible();
+	await expect(sharing.getByLabel(`Rights for ${casey}`)).toHaveValue('view');
+	await page.unroute('**/api/v1/accounts/*/shares/*');
 
 	// The owner gives edit rights.
 	await sharing.getByLabel(`Rights for ${casey}`).selectOption('edit');

@@ -88,8 +88,11 @@
 		}
 	}
 
-	async function change(s: Share, r: Rights) {
+	// A refused change puts the select back to the saved rights.
+	async function change(s: Share, select: HTMLSelectElement) {
+		const r = select.value as Rights;
 		if (await put(s.personId, r)) message = `${s.personName} can now ${r}.`;
+		else select.value = s.rights;
 	}
 
 	async function stop(s: Share) {
@@ -125,7 +128,7 @@
 										{id}
 										value={s.rights}
 										disabled={busy || !$online}
-										onchange={(e) => change(s, e.currentTarget.value as Rights)}
+										onchange={(e) => change(s, e.currentTarget)}
 									>
 										<option value="view">View</option>
 										<option value="edit">Edit</option>

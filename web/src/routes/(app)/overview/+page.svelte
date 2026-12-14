@@ -7,7 +7,7 @@
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import SyncNowControl from '#lib/components/SyncNowControl.svelte';
-	import { dueSince, sinceQuery } from '#lib/account.ts';
+	import { sinceQuery } from '#lib/account.ts';
 	import { formatDayTime } from '#lib/historyText.ts';
 	import { formatCents } from '#lib/money.ts';
 	import { shortDate } from '#lib/months.ts';
@@ -24,7 +24,6 @@
 
 	type Overview = components['schemas']['Overview'];
 	type Connection = components['schemas']['Connection'];
-	type Due = components['schemas']['Due'];
 
 	// Cash right now, what is due by finance day, what is left after it, the
 	// accounts, and what needs attention, for one view: ours or mine. Every
@@ -40,11 +39,6 @@
 	// The person's open SimpleFIN connection, for Sync now. None when they
 	// have not connected or it failed to load: Profile has the details.
 	let conn = $state<Connection | null>(null);
-
-	// Where each amount due opens its account: since the newest payment, else
-	// the due date before it. The link shows once that is known.
-	let sinces = $state<Record<string, string | null>>({});
-	const dueKey = (d: Due) => `${d.accountId} ${d.dueOn}`;
 
 	const groups = $derived(overview ? dueGroups(overview.due, overview.financeDaysSet) : []);
 	const cash = $derived(overview ? cashAccounts(overview.accounts) : []);
@@ -79,32 +73,10 @@
 		}
 		try {
 			const o = await call(api.GET('/overview', { params: { query: { view: v } } }));
-			if (s === seq) {
-				overview = o;
-				void loadSinces(o.due, s);
-			}
+			if (s === seq) overview = o;
 		} catch (err) {
 			if (s === seq && !quiet) failure = err ?? new Error('The overview could not be loaded');
 		}
-	}
-
-	// One read of payments and amounts due per account in the due list.
-	async function loadSinces(due: Due[], s: number) {
-		const next: Record<string, string | null> = {};
-		const ids = [...new Set(due.map((d) => d.accountId))];
-		await Promise.all(
-			ids.map(async (accountId) => {
-				const path = { params: { path: { accountId } } };
-				const [payments, list] = await Promise.all([
-					call(api.GET('/accounts/{accountId}/payments', path)).catch(() => []),
-					call(api.GET('/accounts/{accountId}/due', path)).catch(() => [])
-				]);
-				for (const d of due) {
-					if (d.accountId === accountId) next[dueKey(d)] = dueSince(payments, list, d.dueOn);
-				}
-			})
-		);
-		if (s === seq) sinces = next;
 	}
 
 	async function loadConnection() {
@@ -229,17 +201,13 @@
 						{#each g.items as d (`${d.accountId} ${d.dueOn}`)}
 							<li>
 								<span class="name">
-									{#if dueKey(d) in sinces}
-										<a
-											href="{resolve('/(app)/accounts/[id]', {
-												id: String(d.accountId)
-											})}{sinceQuery(sinces[dueKey(d)] ?? null)}"
-										>
-											{d.accountName}
-										</a>
-									{:else}
+									<a
+										href="{resolve('/(app)/accounts/[id]', {
+											id: String(d.accountId)
+										})}{sinceQuery(d.sinceOn)}"
+									>
 										{d.accountName}
-									{/if}
+									</a>
 									<span class="meta">Due {shortDate(d.dueOn)}</span>
 								</span>
 								<span class="amount">

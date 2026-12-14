@@ -23,22 +23,6 @@ export function canEdit(rights: Rights): boolean {
 	return rights === 'owner' || rights === 'edit';
 }
 
-/**
- * Where an amount due's transactions start: the newest linked payment, else
- * the due date before this one, else null (all of them).
- */
-export function dueSince(
-	payments: { postedOn: string }[],
-	due: { dueOn: string }[],
-	dueOn: string
-): string | null {
-	let since: string | null = null;
-	for (const p of payments) if (since === null || p.postedOn > since) since = p.postedOn;
-	if (since !== null) return since;
-	for (const d of due) if (d.dueOn < dueOn && (since === null || d.dueOn > since)) since = d.dueOn;
-	return since;
-}
-
 /** The query that lists an account's transactions since a day, when given. */
 export function sinceQuery(since: string | null): string {
 	return since ? `?since=${since}` : '';
@@ -76,10 +60,30 @@ export function linkText(l: LinkSummary): string {
 
 /**
  * Whether a link gets Undo: only an automatic one, only with edit rights,
- * and for a bill only for a member of its group (a member sees its group).
+ * and only the link that unlinking the row removes. That is the row's bill
+ * link when it has one, which needs membership of the bill's group (a member
+ * sees its group); else its payment link and transfer pair.
  */
-export function canUndo(l: LinkSummary, editable: boolean): boolean {
-	return editable && l.automatic && (l.kind !== 'bill' || l.groupId != null);
+export function canUndo(l: LinkSummary, links: LinkSummary[], editable: boolean): boolean {
+	if (!editable || !l.automatic) return false;
+	if (l.kind === 'bill') return l.groupId != null;
+	return !links.some((x) => x.kind === 'bill');
+}
+
+/**
+ * The note under an amount due: its finance day, its planned payment, and
+ * whether it was marked handled, joined with commas.
+ */
+export function dueNote(d: {
+	financeDay?: string;
+	plannedCents?: number;
+	handled: boolean;
+}): string {
+	const parts: string[] = [];
+	if (d.financeDay) parts.push(`Finance day ${shortDate(d.financeDay)}`);
+	if (d.plannedCents != null) parts.push(`Planned payment ${formatCents(d.plannedCents)}`);
+	if (d.handled) parts.push('Marked handled');
+	return parts.join(', ');
 }
 
 export type EntryForm = {
@@ -127,20 +131,25 @@ function parseAmountOrZero(s: string): { cents: number } | { error: string } {
 	return parseDollars(t);
 }
 
-/** What is owed, typed as dollars, as a balance with the bank's sign. */
-export function parseOwed(s: string): { cents: number } | { error: string } {
+/**
+ * A card, loan or promotion balance typed as dollars, as a balance with the
+ * bank's sign: owed is negative, a credit positive.
+ */
+export function parseOwed(s: string, credit = false): { cents: number } | { error: string } {
 	const r = parseAmountOrZero(s);
-	return 'error' in r ? r : { cents: r.cents === 0 ? 0 : -r.cents };
+	if ('error' in r || r.cents === 0) return r;
+	return { cents: credit ? r.cents : -r.cents };
 }
 
-/** An owed balance as the Adjust field shows it. A credit is owed nothing. */
-export function owedInput(balanceCents: number): string {
-	return centsToInput(Math.max(0, -balanceCents));
+/** A balance as the Adjust fields show it: the amount, and whether it is a credit. */
+export function owedInput(balanceCents: number): { amount: string; credit: boolean } {
+	return { amount: centsToInput(Math.abs(balanceCents)), credit: balanceCents > 0 };
 }
 
-/** A predicted balance as people read it: what is owed. */
+/** A predicted balance as people read it: what is owed, or a credit. */
 export function predictionLabel(p: { balanceCents: number }): string {
-	return `Owes ${formatCents(Math.max(0, -p.balanceCents))}`;
+	if (p.balanceCents > 0) return `Credit ${formatCents(p.balanceCents)}`;
+	return `Owes ${formatCents(-p.balanceCents)}`;
 }
 
 /**

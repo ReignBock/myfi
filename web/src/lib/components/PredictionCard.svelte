@@ -12,9 +12,10 @@
 
 	// Predicted balances, each labeled Predicted until someone confirms it.
 	// With edit rights each has Confirm, which stores the predicted value as
-	// the confirmed balance, and Adjust, which stores the amount typed
-	// instead. Both post a confirmation for the prediction's day. onchanged
-	// runs after each, so the page reloads the predictions and the balance.
+	// the confirmed balance, and Adjust, which stores the amount typed instead,
+	// owed or a credit. Both post a confirmation for the prediction's day.
+	// onchanged runs after each, so the page reloads the predictions and the
+	// balance.
 	let {
 		accountId,
 		predictions,
@@ -34,6 +35,7 @@
 
 	let adjusting = $state<string | null>(null);
 	let amount = $state('');
+	let credit = $state(false);
 	let fieldError = $state('');
 	let busy = $state<string | null>(null);
 	let error = $state<{ key: string; text: string } | null>(null);
@@ -46,7 +48,7 @@
 
 	function startAdjust(p: Prediction) {
 		adjusting = keyOf(p);
-		amount = owedInput(p.balanceCents);
+		({ amount, credit } = owedInput(p.balanceCents));
 		fieldError = '';
 		error = null;
 	}
@@ -81,7 +83,7 @@
 
 	function saveAdjust(e: SubmitEvent, p: Prediction) {
 		e.preventDefault();
-		const r = parseOwed(amount);
+		const r = parseOwed(amount, credit);
 		if ('error' in r) {
 			fieldError = r.error;
 			return;
@@ -118,7 +120,7 @@
 						{#if editable}
 							{#if adjusting === key}
 								<form onsubmit={(e) => saveAdjust(e, p)} novalidate>
-									<Field label="Amount owed" error={fieldError}>
+									<Field label="Amount" error={fieldError}>
 										{#snippet input({ id, describedby, invalid })}
 											<input
 												{id}
@@ -128,6 +130,18 @@
 												aria-describedby={describedby}
 												aria-invalid={invalid}
 											/>
+										{/snippet}
+									</Field>
+									<Field label="Balance is">
+										{#snippet input({ id })}
+											<select
+												{id}
+												value={credit ? 'credit' : 'owed'}
+												onchange={(e) => (credit = e.currentTarget.value === 'credit')}
+											>
+												<option value="owed">Owed</option>
+												<option value="credit">A credit</option>
+											</select>
 										{/snippet}
 									</Field>
 									<div class="buttons">

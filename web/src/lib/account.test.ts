@@ -5,7 +5,7 @@ import {
 	detailsFormOf,
 	detailsLines,
 	detailsToInput,
-	dueSince,
+	dueNote,
 	entryInput,
 	linkText,
 	owedInput,
@@ -17,32 +17,28 @@ import {
 	startingBalance
 } from './account.ts';
 
-describe('dueSince', () => {
-	const due = [{ dueOn: '2026-10-15' }, { dueOn: '2026-11-15' }, { dueOn: '2026-12-15' }];
-
-	it('is the newest payment date', () => {
-		const payments = [{ postedOn: '2026-12-04' }, { postedOn: '2026-11-03' }];
-		expect(dueSince(payments, due, '2026-12-15')).toBe('2026-12-04');
-	});
-
-	it('takes the newest even out of order', () => {
-		const payments = [{ postedOn: '2026-11-03' }, { postedOn: '2026-12-04' }];
-		expect(dueSince(payments, due, '2026-12-15')).toBe('2026-12-04');
-	});
-
-	it('is the previous due date without a payment', () => {
-		expect(dueSince([], due, '2026-12-15')).toBe('2026-11-15');
-	});
-
-	it('is null without a payment or an earlier due date', () => {
-		expect(dueSince([], due, '2026-10-15')).toBeNull();
-	});
-});
-
 describe('sinceQuery', () => {
 	it('adds since when there is one', () => {
 		expect(sinceQuery('2026-12-04')).toBe('?since=2026-12-04');
 		expect(sinceQuery(null)).toBe('');
+	});
+});
+
+describe('dueNote', () => {
+	it('joins its parts with commas', () => {
+		expect(dueNote({ financeDay: '2026-12-10', handled: true })).toBe(
+			'Finance day Dec 10, Marked handled'
+		);
+		expect(dueNote({ financeDay: '2026-12-10', handled: false })).toBe('Finance day Dec 10');
+		expect(dueNote({ handled: true })).toBe('Marked handled');
+		expect(dueNote({ handled: false })).toBe('');
+	});
+
+	it('names a planned payment', () => {
+		expect(dueNote({ handled: false, plannedCents: 30000 })).toBe('Planned payment $300');
+		expect(dueNote({ financeDay: '2026-12-01', handled: false, plannedCents: 30000 })).toBe(
+			'Finance day Dec 1, Planned payment $300'
+		);
 	});
 });
 
@@ -147,17 +143,29 @@ describe('owed amounts', () => {
 		expect(parseOwed('abc')).toEqual({ error: 'Enter an amount like 12.50.' });
 	});
 
-	it('fills the field with what is owed', () => {
-		expect(owedInput(-811809)).toBe('8118.09');
-		expect(owedInput(-450000)).toBe('4500');
-		expect(owedInput(0)).toBe('0');
-		// A credit is owed nothing.
-		expect(owedInput(1200)).toBe('0');
+	it('reads a credit as a positive balance', () => {
+		expect(parseOwed('12', true)).toEqual({ cents: 1200 });
+		expect(parseOwed('0', true)).toEqual({ cents: 0 });
 	});
 
-	it('labels a prediction', () => {
+	it('fills the field with what is owed or the credit', () => {
+		expect(owedInput(-811809)).toEqual({ amount: '8118.09', credit: false });
+		expect(owedInput(-450000)).toEqual({ amount: '4500', credit: false });
+		expect(owedInput(0)).toEqual({ amount: '0', credit: false });
+		expect(owedInput(1200)).toEqual({ amount: '12', credit: true });
+	});
+
+	it('stores an unchanged field as the same balance', () => {
+		for (const b of [-811809, -450000, 0, 1200, 1]) {
+			const f = owedInput(b);
+			expect(parseOwed(f.amount, f.credit)).toEqual({ cents: b });
+		}
+	});
+
+	it('labels a prediction as owed or a credit', () => {
 		expect(predictionLabel({ balanceCents: -811809 })).toBe('Owes $8,118.09');
 		expect(predictionLabel({ balanceCents: 0 })).toBe('Owes $0');
+		expect(predictionLabel({ balanceCents: 1200 })).toBe('Credit $12');
 	});
 });
 
@@ -277,14 +285,27 @@ describe('details', () => {
 });
 
 describe('canUndo', () => {
+	const pay = { kind: 'payment' as const, automatic: true };
+	const bill = { kind: 'bill' as const, automatic: true, groupId: 3 };
+
 	it('offers Undo on an automatic link to people who can unlink it', () => {
-		expect(canUndo({ kind: 'payment', automatic: true }, true)).toBe(true);
-		expect(canUndo({ kind: 'bill', automatic: true, groupId: 3 }, true)).toBe(true);
+		expect(canUndo(pay, [pay], true)).toBe(true);
+		expect(canUndo(bill, [bill], true)).toBe(true);
+		const transfer = { kind: 'transfer' as const, automatic: true };
+		expect(canUndo(transfer, [pay, transfer], true)).toBe(true);
 	});
 
 	it('never offers it without edit rights, outside the bill group, or on a hand-made link', () => {
-		expect(canUndo({ kind: 'payment', automatic: true }, false)).toBe(false);
-		expect(canUndo({ kind: 'bill', automatic: true }, true)).toBe(false);
-		expect(canUndo({ kind: 'payment', automatic: false }, true)).toBe(false);
+		expect(canUndo(pay, [pay], false)).toBe(false);
+		const outside = { kind: 'bill' as const, automatic: true };
+		expect(canUndo(outside, [outside], true)).toBe(false);
+		const manual = { kind: 'payment' as const, automatic: false };
+		expect(canUndo(manual, [manual], true)).toBe(false);
+	});
+
+	it('offers it only on the link that unlinking removes', () => {
+		// Unlinking removes the bill link first, so a payment beside it gets no Undo.
+		expect(canUndo(pay, [bill, pay], true)).toBe(false);
+		expect(canUndo(bill, [bill, pay], true)).toBe(true);
 	});
 });

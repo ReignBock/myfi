@@ -4,7 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { canEdit, dueSince, owedKinds, sinceQuery } from '#lib/account.ts';
+	import { canEdit, dueNote, owedKinds, sinceQuery } from '#lib/account.ts';
 	import Button from '#lib/components/Button.svelte';
 	import Card from '#lib/components/Card.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
@@ -17,6 +17,7 @@
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import TransactionList from '#lib/components/TransactionList.svelte';
 	import { formatDayTime } from '#lib/historyText.ts';
+	import { centsToInput } from '#lib/billForm.ts';
 	import { formatCents, parseDollars } from '#lib/money.ts';
 	import { shortDate } from '#lib/months.ts';
 	import { balanceText, dueStatus, formatMoney, kindLabel } from '#lib/overview.ts';
@@ -383,20 +384,18 @@
 					{:else}
 						<ul>
 							{#each loaded.due as d (d.dueOn)}
-								{@const since = dueSince(loaded.payments, loaded.due, d.dueOn)}
 								<li>
 									<div class="line">
 										<span class="name">
 											<a
 												href="{resolve('/(app)/accounts/[id]', {
 													id: String(account.id)
-												})}{sinceQuery(since)}"
+												})}{sinceQuery(d.sinceOn)}"
 											>
 												Due {shortDate(d.dueOn)}
 											</a>
 											<span class="meta">
-												{d.financeDay ? `Finance day ${shortDate(d.financeDay)}` : ''}
-												{d.handled ? 'Marked handled' : ''}
+												{dueNote(d)}
 											</span>
 										</span>
 										<span class="amount">
@@ -424,14 +423,16 @@
 													<Button variant="secondary" onclick={() => (planning = null)}>
 														Cancel
 													</Button>
-													<Button
-														variant="secondary"
-														needsConnection
-														disabled={dueBusy !== null}
-														onclick={() => clearPlan(d.dueOn)}
-													>
-														Pay the full amount
-													</Button>
+													{#if d.plannedCents != null}
+														<Button
+															variant="secondary"
+															needsConnection
+															disabled={dueBusy !== null}
+															onclick={() => clearPlan(d.dueOn)}
+														>
+															Pay the full amount
+														</Button>
+													{/if}
 													<Button type="submit" needsConnection disabled={dueBusy !== null}>
 														{dueBusy === d.dueOn ? 'Saving' : 'Save plan'}
 													</Button>
@@ -444,7 +445,8 @@
 														variant="secondary"
 														onclick={() => {
 															planning = d.dueOn;
-															planAmount = '';
+															planAmount =
+																d.plannedCents != null ? centsToInput(d.plannedCents) : '';
 															planError = '';
 														}}
 													>
