@@ -33,9 +33,12 @@ const maxName = 60
 
 // Account is an account as one actor sees it. Rights is the actor's rights.
 // Balance keeps the bank's sign: negative when owed on a card or loan.
-// Balance is the latest synced balance, or for a manual account the latest
-// confirmed balance outside any promotion. It is 0 with a zero BalanceOn when
-// there is none. Predicted is false until predictions exist.
+// Balance is the latest synced balance. For a manual account it is the latest
+// confirmed balance outside any promotion, or the latest prediction after it,
+// plus the hand-entered transactions and linked payments since, up to today;
+// BalanceOn is then the day of that confirmed balance or prediction, and
+// Predicted is true when a prediction is part of it. Expected transactions
+// never count. Balance is 0 with a zero BalanceOn when there is none.
 type Account struct {
 	ID            int64
 	OwnerID       money.PersonID
@@ -53,6 +56,7 @@ type Account struct {
 	Available     *money.Cents
 	BalanceOn     time.Time
 	LastSyncedAt  *time.Time
+	CreatedAt     time.Time
 	Rights        Rights
 	Predicted     bool
 }
@@ -87,7 +91,7 @@ type AccountUpdate struct {
 
 const accountColumns = `a.id, a.owner_id, o.display_name, a.connection_id, a.bank_name, a.name, a.display_name,
 	a.kind, a.kind_confirmed, a.currency, a.manual, a.hidden,
-	coalesce(b.bal, 0), b.avail, b.day, a.last_synced_at,
+	coalesce(b.bal, 0), b.avail, b.day, a.last_synced_at, a.created_at,
 	case when a.owner_id = $1 then 'owner' else s.rights end`
 
 const accountFrom = `from accounts a
@@ -112,7 +116,7 @@ func scanAccount(row pgx.Row) (Account, error) {
 	var rights string
 	err := row.Scan(&a.ID, &owner, &a.OwnerName, &a.ConnectionID, &a.BankName, &a.Name, &a.DisplayName,
 		&a.Kind, &a.KindConfirmed, &a.Currency, &a.Manual, &a.Hidden,
-		&balance, &avail, &day, &a.LastSyncedAt, &rights)
+		&balance, &avail, &day, &a.LastSyncedAt, &a.CreatedAt, &rights)
 	if err != nil {
 		return Account{}, err
 	}
@@ -129,14 +133,17 @@ func scanAccount(row pgx.Row) (Account, error) {
 	return a, nil
 }
 
-// getAccount reads one account the actor can see.
-func getAccount(ctx context.Context, q querier, actor money.PersonID, id int64) (Account, error) {
+// getAccount reads one account the actor can see, with balances as of today.
+func getAccount(ctx context.Context, q querier, actor money.PersonID, id int64, today time.Time) (Account, error) {
 	if _, err := rightsOn(ctx, q, actor, id); err != nil {
 		return Account{}, err
 	}
 	a, err := scanAccount(q.QueryRow(ctx, `select `+accountColumns+` `+accountFrom+` where a.id = $2`, int64(actor), id))
 	if err != nil {
 		return Account{}, fmt.Errorf("read account %d: %w", id, err)
+	}
+	if err := fillManual(ctx, q, &a, today); err != nil {
+		return Account{}, err
 	}
 	return a, nil
 }
@@ -151,14 +158,30 @@ func (s *Service) ListAccounts(ctx context.Context, actor money.PersonID, v View
 	if err := requirePerson(ctx, s.db, actor); err != nil {
 		return nil, err
 	}
+	var out []Account
+	err := s.snapshot(ctx, func(tx pgx.Tx) (err error) {
+		out, err = listAccounts(ctx, tx, actor, v, true, s.today())
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// listAccounts lists the accounts the actor can see in a view. withHidden
+// adds the actor's own hidden accounts; others' hidden accounts never show.
+// Balances are as of today.
+func listAccounts(ctx context.Context, q querier, actor money.PersonID, v View, withHidden bool, today time.Time) ([]Account, error) {
 	out := []Account{}
-	err := s.snapshot(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `select `+accountColumns+` `+accountFrom+`
+	err := func() error {
+		rows, err := q.Query(ctx, `select `+accountColumns+` `+accountFrom+`
 			where a.removed_at is null
 			  and (a.owner_id = $1 or ($2 = 'ours' and not a.hidden and s.person_id is not null))
+			  and ($3 or not a.hidden)
 			order by (a.owner_id <> $1),
 			  case a.kind when 'checking' then 1 when 'savings' then 2 when 'card' then 3 when 'loan' then 4 else 5 end,
-			  lower(coalesce(a.display_name, a.name)), a.id`, int64(actor), string(v))
+			  lower(coalesce(a.display_name, a.name)), a.id`, int64(actor), string(v), withHidden)
 		if err != nil {
 			return fmt.Errorf("list accounts: %w", err)
 		}
@@ -171,9 +194,14 @@ func (s *Service) ListAccounts(ctx context.Context, actor money.PersonID, v View
 			out = append(out, a)
 		}
 		return rows.Err()
-	})
+	}()
 	if err != nil {
 		return nil, err
+	}
+	for i := range out {
+		if err := fillManual(ctx, q, &out[i], today); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
@@ -183,7 +211,7 @@ func (s *Service) ListAccounts(ctx context.Context, actor money.PersonID, v View
 func (s *Service) GetAccount(ctx context.Context, actor money.PersonID, id int64) (Account, error) {
 	var a Account
 	err := s.readAccount(ctx, actor, id, RightsView, func(tx pgx.Tx, _ Rights) (err error) {
-		a, err = getAccount(ctx, tx, actor, id)
+		a, err = getAccount(ctx, tx, actor, id, s.today())
 		return err
 	})
 	return a, err
@@ -221,7 +249,7 @@ func (s *Service) CreateManual(ctx context.Context, actor money.PersonID, in Man
 			return err
 		}
 		var err error
-		out, err = getAccount(ctx, tx, actor, id)
+		out, err = getAccount(ctx, tx, actor, id, s.today())
 		return err
 	})
 	if err != nil {
@@ -239,7 +267,9 @@ type createdRecord struct {
 
 // UpdateAccount changes an account's display name (edit rights), kind or
 // hidden flag (owner). Each change writes a history row. A value that does not
-// change writes nothing.
+// change writes nothing. A new kind removes the details it would refuse, and
+// a card's promotions and planned payments when it stops being a card; the
+// kind's history row names what went.
 func (s *Service) UpdateAccount(ctx context.Context, actor money.PersonID, id int64, in AccountUpdate) (Account, error) {
 	var out Account
 	err := s.writeAccount(ctx, actor, id, RightsView, func(tx pgx.Tx, have Rights) error {
@@ -289,7 +319,13 @@ func (s *Service) UpdateAccount(ctx context.Context, actor money.PersonID, id in
 			if _, err := tx.Exec(ctx, `update accounts set kind = $2, kind_confirmed = true where id = $1`, id, *in.Kind); err != nil {
 				return fmt.Errorf("set kind: %w", err)
 			}
-			if err := record(ctx, tx, id, &actor, ActionKind, kindRecord{cur.kind, cur.confirmed}, kindRecord{*in.Kind, true}); err != nil {
+			before := kindRecord{Kind: cur.kind, Confirmed: cur.confirmed}
+			if *in.Kind != cur.kind {
+				if err := dropForKind(ctx, tx, id, cur.kind, *in.Kind, &before); err != nil {
+					return err
+				}
+			}
+			if err := record(ctx, tx, id, &actor, ActionKind, before, kindRecord{Kind: *in.Kind, Confirmed: true}); err != nil {
 				return err
 			}
 		}
@@ -302,7 +338,7 @@ func (s *Service) UpdateAccount(ctx context.Context, actor money.PersonID, id in
 			}
 		}
 		var err error
-		out, err = getAccount(ctx, tx, actor, id)
+		out, err = getAccount(ctx, tx, actor, id, s.today())
 		return err
 	})
 	if err != nil {
@@ -314,10 +350,71 @@ func (s *Service) UpdateAccount(ctx context.Context, actor money.PersonID, id in
 type nameRecord struct {
 	DisplayName *string `json:"displayName"`
 }
+
+// kindRecord is a kind change as history stores it. In Before, Details,
+// Promotions and PlannedPayments are what the change removed.
 type kindRecord struct {
-	Kind      string `json:"kind"`
-	Confirmed bool   `json:"confirmed"`
+	Kind            string            `json:"kind"`
+	Confirmed       bool              `json:"confirmed"`
+	Details         *detailsRecord    `json:"details,omitempty"`
+	Promotions      []promotionRecord `json:"promotions,omitempty"`
+	PlannedPayments []plannedRecord   `json:"plannedPayments,omitempty"`
 }
+
+// dropForKind removes what an account of kind to would not take, when its
+// kind changes from from: details the new kind refuses, and a card's
+// promotions, their balances and its planned payments when it stops being a
+// card. It adds what it removed to rec.
+func dropForKind(ctx context.Context, tx pgx.Tx, id int64, from, to string, rec *kindRecord) error {
+	det, err := readDetails(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if det != nil {
+		if _, err := det.validate(to); err != nil {
+			r := det.record()
+			rec.Details = &r
+			if _, err := tx.Exec(ctx, `delete from account_details where account_id = $1`, id); err != nil {
+				return fmt.Errorf("remove details: %w", err)
+			}
+		}
+	}
+	if from != KindCard || to == KindCard {
+		return nil
+	}
+	promos, err := readPromotions(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	for _, p := range promos {
+		rec.Promotions = append(rec.Promotions, promotionRecord{p.ID, p.Name, p.PurchaseOn.Format("2006-01-02"),
+			p.EndOn.Format("2006-01-02"), p.PaymentCents, p.PostPromoRateBP, p.Balance})
+	}
+	err = collect(ctx, tx, `select due_on, amount_cents from planned_payments where account_id = $1 order by due_on`, id, func(r pgx.Rows) error {
+		var on time.Time
+		var amount int64
+		if err := r.Scan(&on, &amount); err != nil {
+			return err
+		}
+		c := money.Cents(amount)
+		rec.PlannedPayments = append(rec.PlannedPayments, plannedRecord{on.Format("2006-01-02"), &c})
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("read planned payments: %w", err)
+	}
+	for _, st := range []struct{ what, sql string }{
+		{"promotion balances", `delete from confirmed_balances where account_id = $1 and promotion_id is not null`},
+		{"promotions", `delete from promotions where account_id = $1`},
+		{"planned payments", `delete from planned_payments where account_id = $1`},
+	} {
+		if _, err := tx.Exec(ctx, st.sql, id); err != nil {
+			return fmt.Errorf("remove %s: %w", st.what, err)
+		}
+	}
+	return nil
+}
+
 type hiddenRecord struct {
 	Hidden bool `json:"hidden"`
 }
@@ -342,6 +439,8 @@ func (s *Service) RemoveAccount(ctx context.Context, actor money.PersonID, id in
 			{"refresh payment link names", `update payment_links set snap_account_name = (select coalesce(display_name, name) from accounts where id = $1)
 				where transaction_id in (select id from transactions where account_id = $1)`},
 			{"delete payment links to the account", `delete from payment_links where target_account_id = $1`},
+			{"delete suggestions to the account", `delete from suggestions where (target_kind = 'payment' and target_id = $1)
+				or (target_kind in ('transfer', 'expected') and target_id in (select id from transactions where account_id = $1))`},
 			{"delete transactions", `delete from transactions where account_id = $1`},
 			{"delete balances", `delete from account_balances where account_id = $1`},
 			{"delete shares", `delete from account_shares where account_id = $1`},

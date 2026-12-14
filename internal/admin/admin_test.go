@@ -569,3 +569,48 @@ func TestRelinkRaceWithSignInIsConflict(t *testing.T) {
 		t.Errorf("%d log rows for a refused relink", n)
 	}
 }
+
+// TestRelinkOntoPersonWithAccountDataIs409 covers phase 2 data: a person
+// named only by account data still has data, so relinking onto them is a
+// conflict, not a failed delete.
+func TestRelinkOntoPersonWithAccountDataIs409(t *testing.T) {
+	e := apitest.New(t)
+	jordan := e.Person("Jordan")
+	ctx := context.Background()
+	var acct, txn int64
+	if err := e.DB.QueryRow(ctx, `insert into accounts (owner_id, bank_name, name, kind, manual)
+		values ($1, 'Manual', 'Cash', 'checking', true) returning id`, int64(jordan)).Scan(&acct); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.DB.QueryRow(ctx, `insert into transactions (account_id, posted_on, amount_cents, description, source)
+		values ($1, '2026-12-01', -500, 'GROCER', 'manual') returning id`, acct).Scan(&txn); err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]string{
+		"account owner":   `insert into accounts (owner_id, bank_name, name, kind, manual) values ($1, 'Manual', 'Wallet', 'checking', true)`,
+		"finance day":     `insert into finance_days (person_id, day) values ($1, 15)`,
+		"connection":      `insert into simplefin_connections (person_id, access_url_enc, sync_minute) values ($1, '\x00', 0)`,
+		"suggestion":      fmt.Sprintf(`insert into suggestions (transaction_id, person_id, target_kind, target_id, score) values (%d, $1, 'payment', %d, 1)`, txn, acct),
+		"auto confirm":    fmt.Sprintf(`insert into auto_confirm (person_id, target_kind, target_id) values ($1, 'account', %d)`, acct),
+		"account share":   fmt.Sprintf(`insert into account_shares (account_id, person_id, rights) values (%d, $1, 'view')`, acct),
+		"account history": fmt.Sprintf(`insert into account_history (account_id, actor_id, action) values (%d, $1, 'renamed')`, acct),
+	}
+	svc := admin.New(e.DB, auth.NewSessions(e.DB))
+	i := 0
+	for name, insert := range cases {
+		i++
+		sub := fmt.Sprintf("test|other%d", i)
+		var other int64
+		if err := e.DB.QueryRow(ctx, `insert into people (sub, display_name, groups) values ($1, 'Riley', '{family}') returning id`, sub).Scan(&other); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.DB.Exec(ctx, insert, other); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		err := svc.Relink(ctx, avery, jordan, sub)
+		var ce *admin.ConflictError
+		if !errors.As(err, &ce) {
+			t.Errorf("%s: relink err = %v, want a ConflictError", name, err)
+		}
+	}
+}

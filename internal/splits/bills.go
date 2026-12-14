@@ -64,7 +64,18 @@ type BillInput struct {
 // from 24 months before to 12 months after today in the install time zone.
 func (s *Service) CreateBill(ctx context.Context, actor money.PersonID, groupID int64, in BillInput) (Bill, error) {
 	var b Bill
-	err := s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
+	err := s.write(ctx, actor, groupID, func(tx pgx.Tx) (err error) {
+		b, err = s.createBill(ctx, tx, actor, groupID, in)
+		return err
+	})
+	return b, err
+}
+
+// createBill is CreateBill in tx, after the group is locked and the actor's
+// membership checked.
+func (s *Service) createBill(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID int64, in BillInput) (Bill, error) {
+	var b Bill
+	err := func() error {
 		bt, err := billTypeFor(ctx, tx, groupID, in.BillTypeID)
 		if err != nil {
 			return err
@@ -103,7 +114,7 @@ func (s *Service) CreateBill(ctx context.Context, actor money.PersonID, groupID 
 		}
 		return s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: KindBillCreated,
 			BillID: &id, Month: &b.Month, After: recordOf(b)})
-	})
+	}()
 	return b, err
 }
 
@@ -114,9 +125,10 @@ func (s *Service) CreateBill(ctx context.Context, actor money.PersonID, groupID 
 // copies the new type's percentages. Without Portions and with the same
 // type, the bill keeps its own, even when they name a removed member. A new
 // payer must be a member; an unchanged payer need not be. Actual may be nil
-// only for a bill with an expected amount. The expected amount never
-// changes here. A new date must be in the window of CreateBill; an
-// unchanged date need not be. A save that changes nothing writes nothing:
+// only for a bill with an expected amount. While the bill has linked
+// transactions, Actual must equal their total: any other amount is a
+// ConflictError. The expected amount never changes here. A new date must
+// be in the window of CreateBill; an unchanged date need not be. A save that changes nothing writes nothing:
 // the revision, the month's version, and the history stay as they were.
 func (s *Service) UpdateBill(ctx context.Context, actor money.PersonID, groupID, billID int64, in BillInput) (Bill, error) {
 	var b Bill
@@ -140,6 +152,13 @@ func (s *Service) UpdateBill(ctx context.Context, actor money.PersonID, groupID,
 		v, err := checkBillInput(ctx, tx, groupID, in, &cur, s.today())
 		if err != nil {
 			return err
+		}
+		n, total, err := linkedTotal(ctx, tx, billID)
+		if err != nil {
+			return err
+		}
+		if n > 0 && (in.Actual == nil || *in.Actual != total) {
+			return &ConflictError{Reason: reasonLinkedActual}
 		}
 		switch {
 		case p != nil:
@@ -184,12 +203,16 @@ func (s *Service) UpdateBill(ctx context.Context, actor money.PersonID, groupID,
 }
 
 // DeleteBill deletes a bill of the group. The row stays, marked deleted, so
-// an expected bill is never made again. The rules of UpdateBill for missing
-// bills and settled months apply.
+// an expected bill is never made again. Its links go, so their transactions
+// can be linked again. The rules of UpdateBill for missing bills and settled
+// months apply.
 func (s *Service) DeleteBill(ctx context.Context, actor money.PersonID, groupID, billID int64) error {
 	return s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
 		cur, _, err := s.editableBill(ctx, tx, groupID, billID)
 		if err != nil {
+			return err
+		}
+		if err := dropBillLinks(ctx, tx, actor, groupID, billID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `

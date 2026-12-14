@@ -26,6 +26,7 @@ import (
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/secret"
 	"github.com/ReignBock/myfi/internal/simplefin"
+	"github.com/ReignBock/myfi/internal/splits"
 )
 
 // Service runs accounts over the database.
@@ -33,8 +34,10 @@ type Service struct {
 	db  *pgxpool.Pool
 	box *secret.Box // nil when no encryption key is configured
 	sf  *simplefin.Client
-	loc *time.Location
-	now func() time.Time
+	// splits runs bill rules for bill links. Set by WithSplits.
+	splits *splits.Service
+	loc    *time.Location
+	now    func() time.Time
 	// log receives what background work, such as the sync scheduler, cannot
 	// return to a caller. It never gets an access URL or a setup token.
 	log *slog.Logger
