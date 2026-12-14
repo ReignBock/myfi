@@ -1,6 +1,7 @@
 package accounts_test
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -104,5 +105,86 @@ func TestSetDetailsRightsAndHistory(t *testing.T) {
 	if n := f.scalar(`select (before->>'dueDay')::int * 100 + (after->>'dueDay')::int from account_history
 		where account_id = $1 and action = 'details.set' order by id desc limit 1`, card); n != 1012 {
 		t.Fatalf("last history before/after due day = %d, want 10 then 12", n)
+	}
+}
+
+// TestKindChangeDropsWhatTheNewKindRefuses: a kind change removes the details
+// the new kind would refuse, and a card's promotions and planned payments
+// when it stops being a card. One history row records what went (R50).
+func TestKindChangeDropsWhatTheNewKindRefuses(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan := f.person("Jordan")
+	f.days(jordan, 1)
+
+	loan := f.loan(jordan, "Car", 10, 33430)
+	f.balance(loan, "2026-12-01", -841200)
+	f.must(f.svc.UpdateAccount(f.ctx, jordan, loan, accounts.AccountUpdate{Kind: ptr(accounts.KindCard)}))
+	if got, err := f.svc.Details(f.ctx, jordan, loan); err != nil || got != nil {
+		t.Fatalf("loan re-kinded as card: details = %+v, %v", got, err)
+	}
+	if items := f.dueFor(jordan, loan); len(items) != 0 {
+		t.Fatalf("loan re-kinded as card: due = %+v", items)
+	}
+	var before struct {
+		Kind    string `json:"kind"`
+		Details *struct {
+			PaymentCents money.Cents `json:"paymentCents"`
+		} `json:"details"`
+	}
+	h, err := f.svc.History(f.ctx, jordan, loan)
+	f.check(err)
+	var kindRows int
+	for _, e := range h {
+		if e.Action == accounts.ActionKind {
+			kindRows++
+			f.check(json.Unmarshal(e.Before, &before))
+		}
+	}
+	if kindRows != 1 || before.Kind != accounts.KindLoan || before.Details == nil || before.Details.PaymentCents != 33430 {
+		t.Fatalf("kind history rows = %d, before = %+v", kindRows, before)
+	}
+
+	card := f.card(jordan, "Visa", 10)
+	f.balance(card, "2026-12-01", -150000)
+	f.must(f.svc.AddPromotion(f.ctx, jordan, card, accounts.PromotionInput{
+		Name: "Sofa", PurchaseOn: day("2026-06-15"), EndOn: day("2027-06-15"),
+		PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 100000}))
+	f.check(f.svc.SetPlannedPayment(f.ctx, jordan, card, day("2026-12-10"), ptr[money.Cents](25000)))
+	f.must(f.svc.UpdateAccount(f.ctx, jordan, card, accounts.AccountUpdate{Kind: ptr(accounts.KindLoan)}))
+	if p, err := f.svc.Promotions(f.ctx, jordan, card); err != nil || len(p) != 0 {
+		t.Fatalf("card re-kinded as loan: promotions = %+v, %v", p, err)
+	}
+	for _, table := range []string{"promotions", "planned_payments", "account_details"} {
+		if n := f.scalar(`select count(*) from `+table+` where account_id = $1`, card); n != 0 {
+			t.Fatalf("card re-kinded as loan: %d rows in %s", n, table)
+		}
+	}
+	if n := f.scalar(`select count(*) from confirmed_balances where account_id = $1 and promotion_id is not null`, card); n != 0 {
+		t.Fatalf("card re-kinded as loan: %d promotion balances", n)
+	}
+	if n := f.scalar(`select count(*) from account_history where account_id = $1 and action = $2
+		and jsonb_array_length(before->'promotions') = 1 and jsonb_array_length(before->'plannedPayments') = 1
+		and before->'details' is not null and after->>'kind' = 'loan'`, card, accounts.ActionKind); n != 1 {
+		t.Fatalf("card re-kinded as loan: %d kind rows naming what went", n)
+	}
+
+	// Confirming the same kind removes nothing.
+	same := f.card(jordan, "Same", 10)
+	f.must(f.svc.UpdateAccount(f.ctx, jordan, same, accounts.AccountUpdate{Kind: ptr(accounts.KindCard)}))
+	if got, err := f.svc.Details(f.ctx, jordan, same); err != nil || got == nil {
+		t.Fatalf("same kind: details = %+v, %v", got, err)
+	}
+}
+
+// TestCardDueNeverUsesPaymentCents: a stray payment amount on a card's
+// details never becomes its amount due (R50).
+func TestCardDueNeverUsesPaymentCents(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan := f.person("Jordan")
+	f.days(jordan, 1)
+	card := f.syncedAccount(jordan, accounts.KindCard, "Card")
+	f.exec(`insert into account_details (account_id, due_day, rate_bp, min_payment_cents, payment_cents) values ($1, 10, 2499, 3500, 33430)`, card)
+	if items := f.dueFor(jordan, card); len(items) != 0 {
+		t.Fatalf("card without a balance: due = %+v", items)
 	}
 }

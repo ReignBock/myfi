@@ -27,8 +27,10 @@ import (
 // first, each cent once; a handled item takes none. Covered means Paid is
 // at least Amount. Handled means someone marked a past due date handled.
 // Overdue means the due date has passed, not covered and not handled.
-// Predicted is true when the amount used a predicted balance: a manual
-// account's, or a promotion's inside a card. A planned payment never is.
+// Predicted is true when a predicted balance set the amount: a manual card's
+// balance or a promotion's inside a card, or a manual loan or promotion
+// account's balance when it is less than the payment. A planned payment
+// never is.
 type Due struct {
 	AccountID     int64
 	AccountName   string
@@ -209,9 +211,12 @@ func dueItems(ctx context.Context, q querier, a dueAccount, days financeday.Days
 				var inPromos bool
 				d.Amount, inPromos = cardAmount(owed, promos, det.DueDay, start, due, today)
 				d.Predicted = predicted || inPromos
+			case a.kind == KindCard:
+				// A card's amount comes from its balance only.
 			case det.PaymentCents != nil && known:
 				d.Amount = min(*det.PaymentCents, owed)
-				d.Predicted = predicted
+				// Predicted only when the prediction set the amount.
+				d.Predicted = predicted && owed < *det.PaymentCents
 			case det.PaymentCents != nil:
 				d.Amount = *det.PaymentCents
 			}

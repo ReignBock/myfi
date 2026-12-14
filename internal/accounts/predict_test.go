@@ -69,23 +69,44 @@ func TestPredictionAfterDueDate(t *testing.T) {
 		t.Fatalf("account = %+v, want predicted -811809 on Nov 10", a)
 	}
 
-	// The Dec 10 item reads the balance on Nov 10, which is predicted.
+	// The Dec 10 item reads the balance on Nov 10, which is predicted. The
+	// predicted balance is more than the payment, so it does not change the
+	// amount, and the item is not predicted (ruling R53).
 	items := f.dueFor(jordan, loan)
 	if d := f.dueOn(items, "2026-11-10"); d.Predicted {
 		t.Fatalf("Nov 10 item read no prediction: %+v", d)
 	}
-	if d := f.dueOn(items, "2026-12-10"); !d.Predicted || d.Amount != 33430 {
-		t.Fatalf("Dec 10 item = %+v, want predicted 33430", d)
+	if d := f.dueOn(items, "2026-12-10"); d.Predicted || d.Amount != 33430 {
+		t.Fatalf("Dec 10 item = %+v, want 33430, not predicted", d)
 	}
 
-	// The overview carries the flag.
+	// The overview carries the account's flag.
 	f.days(jordan, 15)
 	o := f.overview(jordan, accounts.ViewMine)
-	if len(o.Due) != 1 || !o.Due[0].Predicted || !o.Due[0].DueOn.Equal(day("2026-12-10")) {
+	if len(o.Due) != 1 || o.Due[0].Predicted || !o.Due[0].DueOn.Equal(day("2026-12-10")) {
 		t.Fatalf("overview due = %+v", o.Due)
 	}
 	if len(o.Accounts) != 1 || !o.Accounts[0].Predicted || o.Accounts[0].Balance != -811809 {
 		t.Fatalf("overview accounts = %+v", o.Accounts)
+	}
+}
+
+// TestLoanDuePredictedWhenPredictionCapsIt: a loan's item is predicted only
+// when the predicted balance owed is less than the payment, so the
+// prediction sets the amount (ruling R53).
+func TestLoanDuePredictedWhenPredictionCapsIt(t *testing.T) {
+	f := newDueFixture(t, "2026-11-15")
+	jordan := f.person("Jordan")
+	loan := f.manualOf(jordan, accounts.KindLoan, "Small loan", -40000, "2026-11-01")
+	f.check(f.svc.SetDetails(f.ctx, jordan, loan, accounts.Details{DueDay: 10, RateBP: 600, PaymentCents: ptr[money.Cents](33430), TermMonths: ptr(60)}))
+	f.payment(loan, jordan, "2026-11-05", -33430)
+	// 40000 - 33430 = 6570 owed, plus round_half_up(6570 * 600 / 120000) = 33.
+	if d := f.dueOn(f.dueFor(jordan, loan), "2026-12-10"); !d.Predicted || d.Amount != 6603 {
+		t.Fatalf("Dec 10 item = %+v, want predicted 6603", d)
+	}
+	f.days(jordan, 15)
+	if o := f.overview(jordan, accounts.ViewMine); len(o.Due) != 1 || !o.Due[0].Predicted || o.Due[0].Amount != 6603 {
+		t.Fatalf("overview due = %+v", o.Due)
 	}
 }
 

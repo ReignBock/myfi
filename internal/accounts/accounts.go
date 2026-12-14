@@ -267,7 +267,9 @@ type createdRecord struct {
 
 // UpdateAccount changes an account's display name (edit rights), kind or
 // hidden flag (owner). Each change writes a history row. A value that does not
-// change writes nothing.
+// change writes nothing. A new kind removes the details it would refuse, and
+// a card's promotions and planned payments when it stops being a card; the
+// kind's history row names what went.
 func (s *Service) UpdateAccount(ctx context.Context, actor money.PersonID, id int64, in AccountUpdate) (Account, error) {
 	var out Account
 	err := s.writeAccount(ctx, actor, id, RightsView, func(tx pgx.Tx, have Rights) error {
@@ -317,7 +319,13 @@ func (s *Service) UpdateAccount(ctx context.Context, actor money.PersonID, id in
 			if _, err := tx.Exec(ctx, `update accounts set kind = $2, kind_confirmed = true where id = $1`, id, *in.Kind); err != nil {
 				return fmt.Errorf("set kind: %w", err)
 			}
-			if err := record(ctx, tx, id, &actor, ActionKind, kindRecord{cur.kind, cur.confirmed}, kindRecord{*in.Kind, true}); err != nil {
+			before := kindRecord{Kind: cur.kind, Confirmed: cur.confirmed}
+			if *in.Kind != cur.kind {
+				if err := dropForKind(ctx, tx, id, cur.kind, *in.Kind, &before); err != nil {
+					return err
+				}
+			}
+			if err := record(ctx, tx, id, &actor, ActionKind, before, kindRecord{Kind: *in.Kind, Confirmed: true}); err != nil {
 				return err
 			}
 		}
@@ -342,9 +350,68 @@ func (s *Service) UpdateAccount(ctx context.Context, actor money.PersonID, id in
 type nameRecord struct {
 	DisplayName *string `json:"displayName"`
 }
+// kindRecord is a kind change as history stores it. In Before, Details,
+// Promotions and PlannedPayments are what the change removed.
 type kindRecord struct {
-	Kind      string `json:"kind"`
-	Confirmed bool   `json:"confirmed"`
+	Kind            string            `json:"kind"`
+	Confirmed       bool              `json:"confirmed"`
+	Details         *detailsRecord    `json:"details,omitempty"`
+	Promotions      []promotionRecord `json:"promotions,omitempty"`
+	PlannedPayments []plannedRecord   `json:"plannedPayments,omitempty"`
+}
+
+// dropForKind removes what an account of kind to would not take, when its
+// kind changes from from: details the new kind refuses, and a card's
+// promotions, their balances and its planned payments when it stops being a
+// card. It adds what it removed to rec.
+func dropForKind(ctx context.Context, tx pgx.Tx, id int64, from, to string, rec *kindRecord) error {
+	det, err := readDetails(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if det != nil {
+		if _, err := det.validate(to); err != nil {
+			r := det.record()
+			rec.Details = &r
+			if _, err := tx.Exec(ctx, `delete from account_details where account_id = $1`, id); err != nil {
+				return fmt.Errorf("remove details: %w", err)
+			}
+		}
+	}
+	if from != KindCard || to == KindCard {
+		return nil
+	}
+	promos, err := readPromotions(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	for _, p := range promos {
+		rec.Promotions = append(rec.Promotions, promotionRecord{p.ID, p.Name, p.PurchaseOn.Format("2006-01-02"),
+			p.EndOn.Format("2006-01-02"), p.PaymentCents, p.PostPromoRateBP, p.Balance})
+	}
+	err = collect(ctx, tx, `select due_on, amount_cents from planned_payments where account_id = $1 order by due_on`, id, func(r pgx.Rows) error {
+		var on time.Time
+		var amount int64
+		if err := r.Scan(&on, &amount); err != nil {
+			return err
+		}
+		c := money.Cents(amount)
+		rec.PlannedPayments = append(rec.PlannedPayments, plannedRecord{on.Format("2006-01-02"), &c})
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("read planned payments: %w", err)
+	}
+	for _, st := range []struct{ what, sql string }{
+		{"promotion balances", `delete from confirmed_balances where account_id = $1 and promotion_id is not null`},
+		{"promotions", `delete from promotions where account_id = $1`},
+		{"planned payments", `delete from planned_payments where account_id = $1`},
+	} {
+		if _, err := tx.Exec(ctx, st.sql, id); err != nil {
+			return fmt.Errorf("remove %s: %w", st.what, err)
+		}
+	}
+	return nil
 }
 type hiddenRecord struct {
 	Hidden bool `json:"hidden"`
