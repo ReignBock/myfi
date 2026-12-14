@@ -100,3 +100,12 @@ export function autoConfirmKey(
 	if (s.targetKind === 'payment') return { kind: 'account', id: s.targetId };
 	return null;
 }
+
+/**
+ * Whether an auto-confirm switch shows on the account or bill screen: when
+ * it is on, so it can be turned off, or when it is offered, also after Not
+ * now.
+ */
+export function autoConfirmShown(sw: { on: boolean; offered: boolean }): boolean {
+	return sw.on || sw.offered;
+}

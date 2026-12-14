@@ -181,6 +181,8 @@ test('accept a bill suggestion', async ({ page, browser }, info) => {
 	await expect(
 		page.getByText("This bill's amount comes from its linked transactions.")
 	).toBeVisible();
+	// One accepted suggestion does not offer the recurring bill's switch.
+	await expect(page.getByRole('region', { name: 'Auto-confirm' })).toHaveCount(0);
 
 	// Casey sees the transaction on the bill, with no way into the account.
 	await f.casey.goto(billPath(f, bill));
@@ -246,13 +248,33 @@ test('auto-confirm offered after three', async ({ page }, info) => {
 			'From now on, a matching transaction from an account you can edit links to Rewards Card without asking.'
 		)
 	).toBeVisible();
-	await offer.getByRole('button', { name: 'Turn on' }).click();
-	await expect(offer.getByText('Auto-confirm is on for Rewards Card.')).toBeVisible();
+	await offer.getByRole('button', { name: 'Not now' }).click();
+	await expect(offer).toHaveCount(0);
 
+	// After Not now, the card's screen still offers the switch.
+	await page.goto(`/accounts/${card.id}`);
+	const auto = page.getByRole('region', { name: 'Auto-confirm' });
+	await expect(auto.getByText(/^Off\./)).toBeVisible();
+	await auto.getByRole('button', { name: 'Turn on' }).click();
+	await expect(auto.getByText(/^On\./)).toBeVisible();
 	const sw = await ok<{ on: boolean }>(
 		await page.request.get(`/api/v1/auto-confirm/account/${card.id}`)
 	);
 	expect(sw.on).toBe(true);
+
+	// Turning it off is always allowed, and the switch stays offered.
+	await auto.getByRole('button', { name: 'Turn off' }).click();
+	await expect(auto.getByText(/^Off\./)).toBeVisible();
+	await expect(auto.getByRole('button', { name: 'Turn on' })).toBeVisible();
+	const off = await ok<{ on: boolean }>(
+		await page.request.get(`/api/v1/auto-confirm/account/${card.id}`)
+	);
+	expect(off.on).toBe(false);
+
+	// The checking account takes no payments, so it has no switch.
+	await page.goto(`/accounts/${checking.id}`);
+	await expect(page.getByRole('heading', { name: 'Transactions' })).toBeVisible();
+	await expect(page.getByRole('region', { name: 'Auto-confirm' })).toHaveCount(0);
 });
 
 test('undo an automatic link', async ({ page }, info) => {

@@ -23,6 +23,7 @@
 	import Card from '#lib/components/Card.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
+	import AutoConfirmSwitch from '#lib/components/AutoConfirmSwitch.svelte';
 	import BillTransactions from '#lib/components/BillTransactions.svelte';
 	import { formatBp, formatCents } from '#lib/money.ts';
 	import { isMonth, monthName } from '#lib/months.ts';
@@ -399,6 +400,9 @@
 	{#if b.links?.length}
 		<BillTransactions links={b.links} settled onchanged={reloadBill} />
 	{/if}
+	{#if b.recurringBillId != null}
+		<AutoConfirmSwitch targetKind="recurring" targetId={b.recurringBillId} noun="this recurring bill" />
+	{/if}
 {:else if offer}
 	<h1>{loaded.bill.payee}</h1>
 	<Card>
@@ -453,6 +457,13 @@
 	</Card>
 	{#if loaded.bill.links?.length}
 		<BillTransactions links={loaded.bill.links} settled={false} onchanged={reloadBill} />
+	{/if}
+	{#if loaded.bill.recurringBillId != null}
+		<AutoConfirmSwitch
+			targetKind="recurring"
+			targetId={loaded.bill.recurringBillId}
+			noun="this recurring bill"
+		/>
 	{/if}
 
 	<ConfirmDialog

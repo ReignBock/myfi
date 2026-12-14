@@ -6,6 +6,7 @@
 	import type { components } from '#lib/api/schema.d.ts';
 	import { canEdit, dueNote, owedKinds, sinceQuery } from '#lib/account.ts';
 	import AccountHistory from '#lib/components/AccountHistory.svelte';
+	import AutoConfirmSwitch from '#lib/components/AutoConfirmSwitch.svelte';
 	import Button from '#lib/components/Button.svelte';
 	import Card from '#lib/components/Card.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
@@ -522,6 +523,10 @@
 					{/if}
 				</Card>
 			</section>
+
+			{#if editable}
+				<AutoConfirmSwitch targetKind="account" targetId={account.id} noun="this account" />
+			{/if}
 		{/if}
 
 		{#if showPredictions}

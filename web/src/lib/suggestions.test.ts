@@ -3,6 +3,7 @@ import {
 	afterAccept,
 	afterReject,
 	autoConfirmKey,
+	autoConfirmShown,
 	countText,
 	groupSuggestions,
 	targetText,
@@ -115,5 +116,17 @@ describe('autoConfirmKey', () => {
 		expect(autoConfirmKey(s(1, 1, 'bill', 5))).toBeNull();
 		expect(autoConfirmKey(s(1, 1, 'transfer', 9))).toBeNull();
 		expect(autoConfirmKey(s(1, 1, 'expected', 11))).toBeNull();
+	});
+});
+
+describe('autoConfirmShown', () => {
+	it('shows the switch when it is on or offered', () => {
+		expect(autoConfirmShown({ on: true, offered: true, streak: 3 })).toBe(true);
+		expect(autoConfirmShown({ on: false, offered: true, streak: 0 })).toBe(true);
+		// On without an offer: a later Reject reset the streak. Turning off stays possible.
+		expect(autoConfirmShown({ on: true, offered: false, streak: 0 })).toBe(true);
+	});
+	it('hides a switch that was never offered', () => {
+		expect(autoConfirmShown({ on: false, offered: false, streak: 2 })).toBe(false);
 	});
 });
