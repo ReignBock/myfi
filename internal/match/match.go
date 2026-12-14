@@ -101,6 +101,12 @@ func InRange(t Txn, c Candidate) bool {
 	return t.Amount == c.Expected || (t.Amount >= c.Low && t.Amount <= c.High)
 }
 
+// DescriptionMatches reports whether t's description gives a signal for c:
+// the same as a past linked description, or a word shared with c's name.
+func DescriptionMatches(t Txn, c Candidate) bool {
+	return pastMatch(t.Description, c.PastDescriptions) || shareWord(t.Description, c.Name)
+}
+
 // Around returns the range of bp basis points either side of expected,
 // rounded outward to whole cents: the low end down, the high end up.
 func Around(expected money.Cents, bp money.BasisPoints) (low, high money.Cents) {

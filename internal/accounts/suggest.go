@@ -29,7 +29,8 @@ import (
 //   - bill: an expected bill of a recurring bill, in an unsettled month, with
 //     no actual amount and no link. Money out only.
 //   - payment: a card, loan or promotion the person can edit, with an amount
-//     due that is not covered or handled. Money out only.
+//     due that is not covered or handled. Money out only, and only with the
+//     exact amount due or a description signal (ruling R47).
 //   - transfer: money in on another account the person can edit, the same
 //     amount, at most 3 days apart, in no transfer pair or bill link. Money
 //     out only. An account that is already a payment candidate gives no
@@ -470,11 +471,14 @@ func (s *Service) paymentCandidates(ctx context.Context, q querier, p money.Pers
 		if best == nil {
 			continue
 		}
-		out = append(out, candidate{
-			Candidate: match.Candidate{Kind: TargetPayment, ID: pt.id, Name: pt.name, Expected: best.Amount,
-				Low: 1, High: best.Amount, On: best.DueOn, PastDescriptions: pt.past},
-			key: &autoKey{AutoAccount, pt.id},
-		})
+		c := match.Candidate{Kind: TargetPayment, ID: pt.id, Name: pt.name, Expected: best.Amount,
+			Low: 1, High: best.Amount, On: best.DueOn, PastDescriptions: pt.past}
+		// Ruling R47: the range is wide, so a payment needs the exact amount
+		// due or a description signal. Range and date alone never suggest one.
+		if txn := txnOf(t); txn.Amount != c.Expected && !match.DescriptionMatches(txn, c) {
+			continue
+		}
+		out = append(out, candidate{Candidate: c, key: &autoKey{AutoAccount, pt.id}})
 	}
 	return out, nil
 }

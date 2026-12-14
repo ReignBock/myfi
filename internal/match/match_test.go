@@ -106,3 +106,21 @@ func TestWords(t *testing.T) {
 		t.Fatalf("Words = %q, want %q", got, want)
 	}
 }
+
+func TestDescriptionMatches(t *testing.T) {
+	c := mortgage()
+	tests := []struct {
+		desc string
+		want bool
+	}{
+		{"MORTGAGE PMT", true},
+		{"home loan servicer pmt", true},
+		{"HOME LOAN", false},
+		{"ACH DEBIT", false},
+	}
+	for _, tt := range tests {
+		if got := match.DescriptionMatches(match.Txn{Description: tt.desc}, c); got != tt.want {
+			t.Fatalf("DescriptionMatches(%q) = %v, want %v", tt.desc, got, tt.want)
+		}
+	}
+}
