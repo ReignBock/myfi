@@ -255,7 +255,11 @@ export interface paths {
             };
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Show a bill
+         * @description Returns one bill of the group with its linked bank transactions. Each link shows its date, amount, description and account name to every member of the group, even when the account is private.
+         */
+        get: operations["getBill"];
         /**
          * Change a bill
          * @description Replaces what was entered for a bill. A new date moves the bill to the first unsettled month on or after the month of that date. A new bill type must be active; without `portions` the bill then copies its percentages. Without `portions` and with the same type, the bill keeps its own percentages. `actualCents` may be left out only for an expected bill. The expected amount does not change here. A bill in a settled month answers 409. The change is recorded in the history. A save that changes nothing writes nothing: the revision, the month's `version`, and the history stay as they were.
@@ -462,6 +466,734 @@ export interface paths {
          * @description Returns the recorded changes of the group, newest first: bills created, changed, or deleted, and months settled or reopened. A page holds at most `limit` entries. To read the next page, send the `nextBefore` of the last page as `before`. `nextBefore` is null when the page holds fewer than `limit` entries. After a full last page the next page can be empty. A `limit` outside 1 to 100 (default 50), or a negative `before`, answers 422 with the field `limit` or `before`. `actor` is null for a change no person made, such as a bill the recurring schedule created. `before` and `after` hold the record as it was stored, or null when the change has none. A bill record has the fields `id`, `billTypeId`, `payee`, `payerId`, `date`, `month`, `expectedCents`, `actualCents`, `comment`, `recurringBillId`, and `portions` (a list of `personId` and `bp`). A settlement record has the fields `settledAt`, `settledBy` (a person ID), and `transfers` (a list of `fromPersonId`, `toPersonId`, and `cents`).
          */
         get: operations["listHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the overview
+         * @description Returns the caller's overview in one view. `ours` holds the caller's accounts and every account shared with them; `mine` only their own. Cash is the total of US dollar checking and savings balances. Due lists what belongs to the caller's current finance day plus anything overdue; without finance days, each account's next amount due plus anything overdue. Left after is cash minus what is still unpaid on items in due that are not covered. Hidden accounts are left out. Accounts in another currency are listed but count in no total. An unknown view answers 422.
+         */
+        get: operations["getOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List accounts
+         * @description Returns the accounts the caller can see in one view: their own first, then by kind and name. The caller's own hidden accounts are listed; another person's hidden accounts never are. An unknown view answers 422.
+         */
+        get: operations["listAccounts"];
+        put?: never;
+        /**
+         * Add a manual account
+         * @description Adds a US dollar account the caller keeps by hand, with a confirmed starting balance on a date. The change is recorded in the account's history.
+         */
+        post: operations["createManualAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{accountId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Show an account
+         * @description Returns one account. An account the caller cannot see answers 404, the same as a missing one.
+         */
+        get: operations["getAccount"];
+        put?: never;
+        post?: never;
+        /**
+         * Remove an account
+         * @description Removes the account from myFi, with its transactions, balances, shares, details and history. Transactions linked to shared bills or as payments stay on those as a record: date, amount, description and the account's name. Only the owner can remove it.
+         */
+        delete: operations["removeAccount"];
+        options?: never;
+        head?: never;
+        /**
+         * Change an account
+         * @description Changes the fields sent. A display name needs edit rights; a kind or the hidden flag needs the owner. Setting a kind, even the same one, confirms it. A new kind removes the details, promotions and planned payments it does not take. Too few rights answer 403. Each change is recorded in the account's history. Synced amounts, dates, descriptions and balances are never writable.
+         */
+        patch: operations["updateAccount"];
+        trace?: never;
+    };
+    "/accounts/{accountId}/shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List who an account is shared with
+         * @description Returns the people the account is shared with, by name. Only the owner can read them.
+         */
+        get: operations["listAccountShares"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{accountId}/shares/{personId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+                /** @description The person the account is shared with. */
+                personId: components["parameters"]["SharePersonId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Share an account
+         * @description Gives a person view or edit rights on the account, or removes their rights with `none`. Only the owner shares. The change is recorded in the account's history.
+         */
+        put: operations["setAccountShare"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{accountId}/details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Show a card, loan or promotion's details
+         * @description Returns the account's details. `details` is left out when none are set.
+         */
+        get: operations["getAccountDetails"];
+        /**
+         * Set a card, loan or promotion's details
+         * @description Replaces the account's details. It needs edit rights. Each kind takes its own fields; a field the kind does not take answers 422. The change is recorded in the account's history.
+         */
+        put: operations["setAccountDetails"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{accountId}/promotions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List the promotions inside a card
+         * @description Returns the 0% promotions inside the card, by purchase date.
+         */
+        get: operations["listPromotions"];
+        put?: never;
+        /**
+         * Add a promotion inside a card
+         * @description Adds a 0% promotion inside a card. It needs edit rights. Its balance is stored as confirmed today. An account that is not a card answers 409.
+         */
+        post: operations["addPromotion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{accountId}/due": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List an account's amounts due
+         * @description Returns the account's amounts due as the caller sees them, oldest first: each due date from when the account was added, at most 12 months back, through the next one on or after today and any later one that belongs to the current finance day. The caller's own finance days apply. Handled items stay in this list.
+         */
+        get: operations["listAccountDue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{accountId}/planned-payments/{dueOn}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+                /** @description One of the account's due dates. */
+                dueOn: components["parameters"]["DueOn"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Plan a card payment
+         * @description Sets what the caller plans to pay on a card for one due date. It needs edit rights. `dueOn` must be one of the card's due dates. An account that is not a card answers 409.
+         */
+        put: operations["setPlannedPayment"];
+        post?: never;
+        /**
+         * Remove a planned card payment
+         * @description Removes the planned payment for one due date. It needs edit rights.
+         */
+        delete: operations["removePlannedPayment"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{accountId}/handled/{dueOn}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+                /** @description One of the account's due dates. */
+                dueOn: components["parameters"]["DueOn"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark a past amount due handled
+         * @description Marks a past due date of a card, loan or promotion handled, so it is no longer overdue for anyone. It needs edit rights. Marking it again changes nothing.
+         */
+        post: operations["markDueHandled"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{accountId}/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List an account's transactions
+         * @description Returns a page of the account's transactions, newest first: synced, pending, hand-entered and expected, at most 100. To read the next page, send the page's `nextCursor` as `cursor`. `nextCursor` is left out on the last page. `since` keeps only transactions posted on or after that day. A cursor that does not parse answers 422.
+         */
+        get: operations["listTransactions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{accountId}/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enter a transaction by hand
+         * @description Adds a hand-entered transaction to a manual account. It needs edit rights. A synced account takes none: 422. The change is recorded in the account's history.
+         */
+        post: operations["addEntry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{accountId}/expected": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add an expected transaction
+         * @description Adds an expected future transaction to any account. It needs edit rights. It changes no total, amount due, coverage or prediction. The change is recorded in the account's history.
+         */
+        post: operations["addExpected"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/entries/{transactionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction. */
+                transactionId: components["parameters"]["TransactionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a hand-entered or expected transaction
+         * @description Removes a hand-entered or expected transaction. It needs edit rights on its account. A synced transaction answers 422. A linked one answers 409: unlink it first.
+         */
+        delete: operations["deleteEntry"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a hand-entered or expected transaction
+         * @description Replaces the date, amount and description of a hand-entered or expected transaction. It needs edit rights on its account. A synced transaction answers 422. A linked one answers 409: unlink it first.
+         */
+        patch: operations["updateEntry"];
+        trace?: never;
+    };
+    "/accounts/{accountId}/predictions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List an account's predicted balances
+         * @description Returns the predicted balances in date order, the account's own before its promotions'. A manual card, loan or promotion account with details has one at each due date after its last confirmed balance, up to today. Each promotion inside a card has its own. A prediction is never a confirmed value: confirm or adjust it with `POST /accounts/{accountId}/confirmations`.
+         */
+        get: operations["listPredictions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{accountId}/confirmations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm or adjust a balance
+         * @description Stores a confirmed balance on a day, so later predictions start from it. To confirm a prediction, send its balance; to adjust it, send the real one. It needs edit rights. Without `promotionId` it is the account's balance, and only a manual account takes one. With `promotionId` it is that promotion's remaining balance. The change is recorded in the account's history.
+         */
+        post: operations["confirmBalance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{accountId}/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List payments to a card, loan or promotion
+         * @description Returns the payments linked to the account, newest first. Anyone who can see the account sees each payment and the paying account's name. `transactionId` is there only for people who can edit the paying account.
+         */
+        get: operations["listAccountPayments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{accountId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List an account's history
+         * @description Returns the account's recorded changes, oldest first: details, expected and hand-entered transactions, links, predictions confirmed, sharing, and names. `actor` is left out for a change no person made, such as a sync. `before` and `after` hold the record as it was stored, or are left out when the change has none. A link record names its group and bill only to members of that group, and another account or a transaction on it only to someone who can see that account.
+         */
+        get: operations["listAccountHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transactions/{transactionId}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction. */
+                transactionId: components["parameters"]["TransactionId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List a transaction's comments
+         * @description Returns the comments on a transaction, oldest first, for anyone who can see its account.
+         */
+        get: operations["listComments"];
+        put?: never;
+        /**
+         * Comment on a transaction
+         * @description Adds a comment. Anyone who can see the transaction's account can comment.
+         */
+        post: operations["addComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transactions/{transactionId}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction. */
+                transactionId: components["parameters"]["TransactionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Link a transaction
+         * @description Links a posted transaction whole: to a shared bill, whose actual amount becomes the total of its links; to a card, loan or promotion as a payment; or as a transfer, with this transaction as the money out and `inTransactionId` as the money in. It needs edit rights on each account involved, and for a bill membership of its group. A transaction already linked answers 409, as does a bill in a settled month. Each link is recorded in the history of each account involved.
+         */
+        post: operations["linkTransaction"];
+        /**
+         * Unlink a transaction
+         * @description Removes the transaction's bill link, or else its payment link and transfer pair. It needs edit rights on its account, and for a bill link membership of the bill's group. A bill in a settled month keeps its links: 409. A transaction with no link answers 409. Undoing an automatic link returns the transaction to the suggestions.
+         */
+        delete: operations["unlinkTransaction"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transactions/{transactionId}/bills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction. */
+                transactionId: components["parameters"]["TransactionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a shared bill from a transaction
+         * @description Creates a bill in a group from a posted transaction and links the two. The bill's amount is what the transaction spent. Without `payerId` the payer is the account's owner; without `date` the bill is dated the day the transaction posted. The rules of `POST /groups/{groupId}/bills` and of linking apply.
+         */
+        post: operations["createBillFromTransaction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List link suggestions
+         * @description Returns the caller's open link suggestions, newest transaction first, then best first. Only transactions of accounts the caller can edit get suggestions.
+         */
+        get: operations["listSuggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/suggestions/{suggestionId}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The suggestion. */
+                suggestionId: components["parameters"]["SuggestionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept a suggestion
+         * @description Makes the link the suggestion proposes, by the rules of linking. For an expected transaction it removes the expected one instead. A transaction linked meanwhile answers 409.
+         */
+        post: operations["acceptSuggestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/suggestions/{suggestionId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The suggestion. */
+                suggestionId: components["parameters"]["SuggestionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject a suggestion
+         * @description Turns the suggestion down. It never comes back.
+         */
+        post: operations["rejectSuggestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auto-confirm/{targetKind}/{targetId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A recurring bill, or a card, loan or promotion account. */
+                targetKind: "recurring" | "account";
+                /** @description The recurring bill or the account. */
+                targetId: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * Show an auto-confirm switch
+         * @description Returns the caller's own auto-confirm switch for a recurring bill (membership of its group needed) or a card, loan or promotion (edit rights needed).
+         */
+        get: operations["getAutoConfirm"];
+        /**
+         * Turn auto-confirm on or off
+         * @description Turns the caller's own auto-confirm switch on or off. With it on, matching suggestions for the caller link without asking. Turning it on before three suggestions in a row were accepted answers 409. Turning it off is always allowed.
+         */
+        put: operations["setAutoConfirm"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/finance-days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show my finance days
+         * @description Returns the days of the month on which the caller does their finances.
+         */
+        get: operations["getFinanceDays"];
+        /**
+         * Set my finance days
+         * @description Replaces the caller's finance days. A finance day on the 29th to 31st falls on the last day of a shorter month. An empty list clears them.
+         */
+        put: operations["setFinanceDays"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List my SimpleFIN connections
+         * @description Returns the caller's own SimpleFIN connections, oldest first. No answer ever holds a setup token or an access URL.
+         */
+        get: operations["listConnections"];
+        put?: never;
+        /**
+         * Connect SimpleFIN Bridge
+         * @description Claims a SimpleFIN setup token and stores the access URL it gives, encrypted. A person has one connection: connecting again replaces its access URL and keeps its accounts. It does not sync; call `POST /connections/{connectionId}/sync` next. A token that is not valid or was used answers 422. A server without an encryption key answers 409.
+         */
+        post: operations["connectSimplefin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connections/{connectionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The SimpleFIN connection. */
+                connectionId: components["parameters"]["ConnectionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect SimpleFIN Bridge
+         * @description Drops the connection's credentials. Its accounts and their history stay and stop syncing. Only the caller's own open connection can be disconnected.
+         */
+        delete: operations["disconnectSimplefin"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connections/{connectionId}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The SimpleFIN connection. */
+                connectionId: components["parameters"]["ConnectionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sync now
+         * @description Syncs the caller's own connection at once. Sync now runs at most every 15 minutes and 10 times a day per connection; sooner answers 409 with `nextAllowed`. A disconnected connection, or a sync already running, answers 409. A problem SimpleFIN reports is not an error here: it shows under `GET /attention`. The sync finishes even when the caller goes away.
+         */
+        post: operations["syncNow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/attention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what needs attention
+         * @description Returns what the caller should look at, newest first: open errors of their connections with SimpleFIN's own message or a plain one, their synced accounts whose guessed kind is not confirmed, and their disconnected connections that still have accounts.
+         */
+        get: operations["listAttention"];
         put?: never;
         post?: never;
         delete?: never;
@@ -681,6 +1413,11 @@ export interface components {
              * @example name
              */
             field?: string;
+            /**
+             * Format: date-time
+             * @description For a 409 from Sync now, when it can next be used.
+             */
+            nextAllowed?: string;
         };
         Person: {
             /**
@@ -843,6 +1580,8 @@ export interface components {
             portions: components["schemas"]["Portion"][];
             /** @description True when the bill has no amount yet and its date has passed. */
             overdue: boolean;
+            /** @description The bank transactions linked to the bill, oldest first. Only `GET /groups/{groupId}/bills/{billId}` lists them. While a bill has a link, its actual amount is their total. */
+            links?: components["schemas"]["BillLink"][];
             /**
              * Format: int64
              * @description Goes up by one with every change.
@@ -1195,6 +1934,690 @@ export interface components {
              */
             startMonth: string;
         };
+        /** @description A bank transaction linked to the bill, as the bill's group sees it. This is all of the account the group sees. */
+        BillLink: {
+            /**
+             * Format: date
+             * @example 2026-11-10
+             */
+            postedOn: string;
+            /**
+             * Format: int64
+             * @description What the transaction spent, in cents, as a positive number. The bank shows it as money out of the account.
+             * @example 12450
+             */
+            amountCents: number;
+            /** @example UTILITY CO */
+            description: string;
+            /**
+             * @description The account's name, or its name when it was removed.
+             * @example Everyday
+             */
+            accountName: string;
+            /** @description True when myFi made the link by itself (auto-confirm). */
+            automatic: boolean;
+            /**
+             * Format: int64
+             * @description The linked transaction. Only for people who can edit its account, and left out once the account is removed.
+             */
+            transactionId?: number;
+        };
+        Account: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            id: number;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            ownerId: number;
+            /** @example Jordan */
+            ownerName: string;
+            /**
+             * @description The bank's name, or Manual for a manual account.
+             * @example Test Bank
+             */
+            bankName: string;
+            /**
+             * @description The bank's name for the account, or the name a manual account was given.
+             * @example Everyday Checking
+             */
+            name: string;
+            /**
+             * @description The name people in myFi gave it, when set.
+             * @example Everyday
+             */
+            displayName?: string;
+            /**
+             * @description The display name when set, else `name`.
+             * @example Everyday
+             */
+            shownName: string;
+            kind: components["schemas"]["AccountKind"];
+            /** @description False while myFi's guess of a synced account's kind is not confirmed. */
+            kindConfirmed: boolean;
+            /**
+             * @description The account's currency. Only US dollar accounts count in totals and amounts due.
+             * @example USD
+             */
+            currency: string;
+            /** @description True for an account kept by hand, false for a synced one. */
+            manual: boolean;
+            /** @description Hidden accounts show only to their owner and count in no total. */
+            hidden: boolean;
+            /**
+             * Format: int64
+             * @description The balance in cents with the bank's sign: negative when owed on a card or loan. A synced account's latest synced balance. A manual account's latest confirmed balance, or its latest prediction after it, plus hand-entered and linked transactions since. 0 when there is none.
+             * @example 523400
+             */
+            balanceCents: number;
+            /** @description True when a predicted balance is part of `balanceCents`. */
+            predicted: boolean;
+            /**
+             * Format: int64
+             * @description The available balance the bank reported, with the bank's sign.
+             * @example 500000
+             */
+            availableCents?: number;
+            /**
+             * Format: date
+             * @description The day of the balance, or for a manual account the day of the confirmed balance or prediction it starts from. Left out when there is no balance.
+             * @example 2026-11-14
+             */
+            balanceOn?: string;
+            /**
+             * Format: date-time
+             * @description When a sync last read this account without an error. Left out for a manual account.
+             */
+            lastSyncedAt?: string;
+            rights: components["schemas"]["Rights"];
+        };
+        /**
+         * @description The account's kind. promotion is a 0% deferred-interest promotion account.
+         * @enum {string}
+         */
+        AccountKind: "checking" | "savings" | "card" | "loan" | "promotion";
+        /**
+         * @description What the caller may do with the account.
+         * @enum {string}
+         */
+        Rights: "owner" | "edit" | "view";
+        ManualAccountInput: {
+            /**
+             * @description 1 to 60 characters. Spaces around it are dropped.
+             * @example Cash box
+             */
+            name: string;
+            kind: components["schemas"]["AccountKind"];
+            /**
+             * Format: int64
+             * @description The starting balance in cents, with the bank's sign. Negative when owed.
+             * @example 10000
+             */
+            startingBalanceCents: number;
+            /**
+             * Format: date
+             * @description The day of the starting balance.
+             * @example 2026-11-01
+             */
+            startingOn: string;
+        };
+        /** @description Fields left out stay as they are. */
+        AccountUpdate: {
+            /**
+             * @description Up to 60 characters. Spaces around it are dropped. An empty string clears it. Needs edit rights.
+             * @example Everyday
+             */
+            displayName?: string;
+            kind?: components["schemas"]["AccountKind"];
+            /** @description Owner only. */
+            hidden?: boolean;
+        };
+        Share: {
+            /**
+             * Format: int64
+             * @example 2
+             */
+            personId: number;
+            /** @example Casey */
+            personName: string;
+            /** @enum {string} */
+            rights: "view" | "edit";
+        };
+        ShareInput: {
+            /**
+             * @description none removes the person's rights.
+             * @enum {string}
+             */
+            rights: "view" | "edit" | "none";
+        };
+        /** @description What SimpleFIN never supplies. A card takes `dueDay`, `rateBp`, and either `minPaymentCents` or `minPaymentBp` (with an optional `minPaymentFloorCents`). A loan takes `dueDay`, `rateBp`, `paymentCents`, and either `termMonths` or `payoffOn`. A promotion account takes `dueDay`, `rateBp`, `paymentCents`, `promoEndOn` and `postPromoRateBp`. Amounts are positive cents. Rates are basis points a year: 2499 is 24.99%. */
+        AccountDetails: {
+            /**
+             * @description The day of the month a payment is due. A day past the end of a month falls on its last day.
+             * @example 10
+             */
+            dueDay: number;
+            /** @example 2499 */
+            rateBp: number;
+            /**
+             * Format: int64
+             * @example 3500
+             */
+            minPaymentCents?: number;
+            /** @example 200 */
+            minPaymentBp?: number;
+            /**
+             * Format: int64
+             * @example 2500
+             */
+            minPaymentFloorCents?: number;
+            /**
+             * Format: int64
+             * @example 33430
+             */
+            paymentCents?: number;
+            /** @example 60 */
+            termMonths?: number;
+            /** Format: date */
+            payoffOn?: string;
+            /** Format: date */
+            promoEndOn?: string;
+            /** @example 2999 */
+            postPromoRateBp?: number;
+        };
+        DetailsView: {
+            details?: components["schemas"]["AccountDetails"];
+        };
+        PromotionInput: {
+            /**
+             * @description 1 to 60 characters.
+             * @example Sofa
+             */
+            name: string;
+            /** Format: date */
+            purchaseOn: string;
+            /**
+             * Format: date
+             * @description After `purchaseOn`.
+             */
+            endOn: string;
+            /**
+             * Format: int64
+             * @description The payment each due date, positive cents.
+             * @example 5000
+             */
+            paymentCents: number;
+            /**
+             * @description The rate after the promotion ends, stored for later use.
+             * @example 2999
+             */
+            postPromoRateBp: number;
+            /**
+             * Format: int64
+             * @description What the promotion still owes today, positive cents.
+             * @example 60000
+             */
+            balanceCents: number;
+        };
+        Promotion: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            accountId: number;
+            /** @example Sofa */
+            name: string;
+            /** Format: date */
+            purchaseOn: string;
+            /** Format: date */
+            endOn: string;
+            /**
+             * Format: int64
+             * @description Positive cents.
+             * @example 5000
+             */
+            paymentCents: number;
+            /** @example 2999 */
+            postPromoRateBp: number;
+            /**
+             * Format: int64
+             * @description The latest confirmed remaining balance, with the bank's sign: negative when owed. Predictions are in `GET /accounts/{accountId}/predictions`.
+             * @example -60000
+             */
+            balanceCents: number;
+            /** Format: date */
+            balanceOn: string;
+        };
+        /** @description One amount due on a card, loan or promotion, as the caller sees it. */
+        Due: {
+            /** Format: int64 */
+            accountId: number;
+            /** @example Visa */
+            accountName: string;
+            kind: components["schemas"]["AccountKind"];
+            /**
+             * Format: date
+             * @description The real due date.
+             * @example 2026-12-10
+             */
+            dueOn: string;
+            /**
+             * Format: date
+             * @description The caller's last finance day strictly before the due date. Left out when the caller has set no finance days.
+             * @example 2026-12-01
+             */
+            financeDay?: string;
+            /**
+             * Format: int64
+             * @description The amount due, positive cents.
+             * @example 50000
+             */
+            amountCents: number;
+            /**
+             * Format: int64
+             * @description Linked payments given to this item, positive cents.
+             * @example 0
+             */
+            paidCents: number;
+            /** @description True when `paidCents` is at least `amountCents`. */
+            covered: boolean;
+            /** @description The due date has passed and the item is neither covered nor handled. */
+            overdue: boolean;
+            /** @description Someone marked this past due date handled. */
+            handled: boolean;
+            /** @description True when a predicted balance set `amountCents`. */
+            predicted: boolean;
+        };
+        PlannedPaymentInput: {
+            /**
+             * Format: int64
+             * @description What the caller plans to pay, 1 to 99999999999 cents.
+             * @example 30000
+             */
+            amountCents: number;
+        };
+        /** @description One link of a transaction, as the caller sees it. A bill's payee, group and bill show only to members of its group. Another account's name and ID show only to people who can see that account. */
+        LinkSummary: {
+            /**
+             * @description bill: a shared bill. payment: a payment to a card, loan or promotion. transfer: the other half of a transfer between accounts.
+             * @enum {string}
+             */
+            kind: "bill" | "payment" | "transfer";
+            /**
+             * @description The bill's payee, or the other account's shown name.
+             * @example Utility Co
+             */
+            targetName?: string;
+            /** @description True when myFi made the link by itself (auto-confirm). */
+            automatic: boolean;
+            /** Format: int64 */
+            groupId?: number;
+            /** Format: int64 */
+            billId?: number;
+            /**
+             * Format: int64
+             * @description The card, loan or promotion paid, or the account of the transfer's other half.
+             */
+            targetAccountId?: number;
+        };
+        Transaction: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            accountId: number;
+            /**
+             * Format: date
+             * @example 2026-11-13
+             */
+            postedOn: string;
+            /**
+             * Format: int64
+             * @description The amount in cents with the bank's sign: positive is money into the account. On a card or loan a charge is negative and a payment positive.
+             * @example -1250
+             */
+            amountCents: number;
+            /** @example Coffee */
+            description: string;
+            /**
+             * @description synced came from the bank and is never writable. manual was entered by hand. expected changes no total, amount due, coverage or prediction.
+             * @enum {string}
+             */
+            source: "synced" | "manual" | "expected";
+            /** @description Only a synced transaction can be pending. Pending ones are never linked. */
+            pending: boolean;
+            /** @description The transaction's links as the caller sees them. A write that answers with one transaction always lists none: a new entry has no links, and a linked one cannot be changed until it is unlinked. */
+            links: components["schemas"]["LinkSummary"][];
+        };
+        TransactionPage: {
+            transactions: components["schemas"]["Transaction"][];
+            /** @description Send as `cursor` for the next page. Left out on the last page. */
+            nextCursor?: string;
+        };
+        EntryInput: {
+            /**
+             * Format: date
+             * @example 2026-11-03
+             */
+            postedOn: string;
+            /**
+             * Format: int64
+             * @description The amount in cents with the bank's sign: positive is money into the account. Not 0, at most 99999999999 either way.
+             * @example -2500
+             */
+            amountCents: number;
+            /**
+             * @description 1 to 200 characters. Spaces around it are dropped.
+             * @example Groceries
+             */
+            description: string;
+        };
+        /** @description A predicted balance on one due date, of the account or of a promotion inside it. It is computed when read and never stored. */
+        Prediction: {
+            /** Format: int64 */
+            accountId: number;
+            /**
+             * Format: int64
+             * @description The promotion inside the card. Left out for the account's own balance.
+             */
+            promotionId?: number;
+            /**
+             * Format: date
+             * @example 2026-11-10
+             */
+            onDay: string;
+            /**
+             * Format: int64
+             * @description The predicted balance with the bank's sign. Negative when owed.
+             * @example -811809
+             */
+            balanceCents: number;
+            /** @description Always true. A prediction is never a confirmed value. */
+            predicted: boolean;
+            /**
+             * Format: int64
+             * @description The confirmed balance the predictions start from, with the bank's sign.
+             * @example -841200
+             */
+            lastConfirmedCents: number;
+            /** Format: date */
+            lastConfirmedOn: string;
+        };
+        ConfirmationInput: {
+            /**
+             * Format: int64
+             * @description A promotion inside this card. Leave it out for the account's own balance.
+             */
+            promotionId?: number;
+            /**
+             * Format: date
+             * @description Not in the future.
+             * @example 2026-11-10
+             */
+            onDay: string;
+            /**
+             * Format: int64
+             * @description The balance with the bank's sign: negative when owed. A promotion's is 0 or negative.
+             * @example -811809
+             */
+            balanceCents: number;
+        };
+        PaymentLink: {
+            /** Format: date */
+            postedOn: string;
+            /**
+             * Format: int64
+             * @description The payment, positive cents.
+             * @example 50000
+             */
+            amountCents: number;
+            /** @example VISA PAYMENT */
+            description: string;
+            /**
+             * @description The paying account's name, or its name when it was removed.
+             * @example Everyday
+             */
+            accountName: string;
+            /** @description True when myFi made the link by itself (auto-confirm). */
+            automatic: boolean;
+            /**
+             * Format: int64
+             * @description The paying transaction. Only for people who can edit the paying account.
+             */
+            transactionId?: number;
+        };
+        AccountHistoryEntry: {
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            at: string;
+            actor?: components["schemas"]["Person"];
+            /**
+             * @description What changed, for example account.renamed, details.set, transaction.added, link, unlink, balance.confirmed or share.set.
+             * @example details.set
+             */
+            action: string;
+            /** @description The record before the change. */
+            before?: {
+                [key: string]: unknown;
+            };
+            /** @description The record after the change. */
+            after?: {
+                [key: string]: unknown;
+            };
+        };
+        Comment: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            transactionId: number;
+            person: components["schemas"]["Person"];
+            /** @example Birthday dinner */
+            body: string;
+            /** Format: date-time */
+            at: string;
+        };
+        CommentInput: {
+            /**
+             * @description 1 to 500 characters. Spaces around it are dropped.
+             * @example Birthday dinner
+             */
+            body: string;
+        };
+        /** @description What to link to. bill needs `groupId` and `billId`; payment needs `targetAccountId`; transfer needs `inTransactionId`. */
+        LinkInput: {
+            /** @enum {string} */
+            kind: "bill" | "payment" | "transfer";
+            /** Format: int64 */
+            groupId?: number;
+            /** Format: int64 */
+            billId?: number;
+            /**
+             * Format: int64
+             * @description The card, loan or promotion paid.
+             */
+            targetAccountId?: number;
+            /**
+             * Format: int64
+             * @description The money in on another account, for a transfer.
+             */
+            inTransactionId?: number;
+        };
+        BillFromTransactionInput: {
+            /** Format: int64 */
+            groupId: number;
+            /** Format: int64 */
+            billTypeId: number;
+            /**
+             * @description 1 to 80 characters.
+             * @example Utility Co
+             */
+            payee: string;
+            /**
+             * Format: int64
+             * @description The member who paid. Defaults to the account's owner.
+             */
+            payerId?: number;
+            /**
+             * Format: date
+             * @description Defaults to the day the transaction posted.
+             */
+            date?: string;
+            /** @description Up to 500 characters. */
+            comment?: string;
+            /** @description Percentages for this bill only. Leave it out to use the bill type's. */
+            portions?: components["schemas"]["Portion"][];
+        };
+        Suggestion: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            transactionId: number;
+            /** Format: int64 */
+            accountId: number;
+            /** @example Everyday */
+            accountName: string;
+            /** Format: date */
+            postedOn: string;
+            /**
+             * Format: int64
+             * @description The transaction's amount with the bank's sign.
+             * @example -12450
+             */
+            amountCents: number;
+            /** @example UTILITY CO */
+            description: string;
+            /** @enum {string} */
+            targetKind: "bill" | "payment" | "transfer" | "expected";
+            /**
+             * Format: int64
+             * @description The bill, the card, loan or promotion account, the transfer's money in, or the expected transaction.
+             */
+            targetId: number;
+            /**
+             * @description The bill's payee, the account's name, or the expected transaction's description.
+             * @example Utility Co
+             */
+            targetName: string;
+            /**
+             * Format: int64
+             * @description The bill's group. Only for a bill.
+             */
+            groupId?: number;
+            /**
+             * @description How well it matches, 0 to 100.
+             * @example 85
+             */
+            score: number;
+        };
+        AutoConfirm: {
+            on: boolean;
+            /**
+             * @description How many suggestions for this target the caller accepted in a row.
+             * @example 3
+             */
+            streak: number;
+            /** @description True once the switch may be turned on. */
+            offered: boolean;
+        };
+        AutoConfirmInput: {
+            on: boolean;
+        };
+        FinanceDays: {
+            /**
+             * @description Days of the month, 1 to 31, each once.
+             * @example [
+             *       1,
+             *       15
+             *     ]
+             */
+            days: number[];
+        };
+        /** @description One of the caller's SimpleFIN connections. It never holds credentials. */
+        Connection: {
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            status: "connected" | "disconnected";
+            /**
+             * Format: date-time
+             * @description When the connection last synced. Left out before the first sync.
+             */
+            lastSyncedAt?: string;
+            /**
+             * Format: date-time
+             * @description When Sync now can next be used. Left out for a disconnected connection.
+             */
+            nextSyncNowAt?: string;
+            /**
+             * Format: date-time
+             * @description Start of history a long break left unread, which myFi reads over the next days.
+             */
+            gapFrom?: string;
+            /** Format: date-time */
+            gapUntil?: string;
+            /** @description True once myFi has read all the history the banks offer. */
+            historyComplete: boolean;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        ConnectInput: {
+            /** @description The setup token from SimpleFIN Bridge. It is claimed once and never stored or shown. */
+            setupToken: string;
+        };
+        SyncResult: {
+            /**
+             * Format: date-time
+             * @description When Sync now can next be used.
+             */
+            nextAllowed: string;
+            /** @description Transactions added. */
+            added: number;
+            /** @description Transactions updated. */
+            updated: number;
+        };
+        Attention: {
+            /**
+             * @description error: SimpleFIN or myFi could not sync. kind: confirm a synced account's guessed kind. disconnected: a disconnected connection still has accounts.
+             * @enum {string}
+             */
+            kind: "error" | "kind" | "disconnected";
+            /** Format: int64 */
+            connectionId?: number;
+            /** Format: int64 */
+            accountId?: number;
+            /** @description The account's name, or empty when the item is not about one account. */
+            accountName: string;
+            /** @description The error code, for example http.402. Empty when kind is not error. */
+            code: string;
+            /** @description What happened and what to do. */
+            message: string;
+            /** Format: date-time */
+            at: string;
+        };
+        Overview: {
+            /**
+             * Format: int64
+             * @description The total of US dollar checking and savings balances, with the bank's sign.
+             * @example 523400
+             */
+            cashCents: number;
+            /** @description Overdue items first, then by due date. */
+            due: components["schemas"]["Due"][];
+            /**
+             * Format: int64
+             * @description Cash minus what is still unpaid on the items in `due` that are not covered.
+             * @example 473400
+             */
+            leftAfterCents: number;
+            /** @description True when a predicted amount is part of `leftAfterCents`. */
+            leftAfterPredicted: boolean;
+            accounts: components["schemas"]["Account"][];
+            attention: components["schemas"]["Attention"][];
+            /** @description False until the caller sets finance days. Then `due` lists by due date. */
+            financeDaysSet: boolean;
+        };
     };
     responses: {
         /** @description The request failed. */
@@ -1220,6 +2643,20 @@ export interface components {
         RecurringBillId: number;
         /** @description The person. */
         AdminPersonId: number;
+        /** @description The person the account is shared with. */
+        SharePersonId: number;
+        /** @description The account. */
+        AccountId: number;
+        /** @description The transaction. */
+        TransactionId: number;
+        /** @description The suggestion. */
+        SuggestionId: number;
+        /** @description The SimpleFIN connection. */
+        ConnectionId: number;
+        /** @description One of the account's due dates. */
+        DueOn: string;
+        /** @description ours (the default): the caller's accounts and every account shared with them. mine: only the caller's own. */
+        View: "ours" | "mine";
     };
     requestBodies: never;
     headers: never;
@@ -1610,6 +3047,36 @@ export interface operations {
             500: components["responses"]["Problem"];
         };
     };
+    getBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The split group. */
+                groupId: components["parameters"]["GroupId"];
+                /** @description The bill. */
+                billId: components["parameters"]["BillId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bill and its links. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bill"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
     updateBill: {
         parameters: {
             query?: never;
@@ -1958,6 +3425,1248 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    getOverview: {
+        parameters: {
+            query?: {
+                /** @description ours (the default): the caller's accounts and every account shared with them. mine: only the caller's own. */
+                view?: components["parameters"]["View"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The overview. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Overview"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listAccounts: {
+        parameters: {
+            query?: {
+                /** @description ours (the default): the caller's accounts and every account shared with them. mine: only the caller's own. */
+                view?: components["parameters"]["View"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The accounts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    createManualAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManualAccountInput"];
+            };
+        };
+        responses: {
+            /** @description The new account. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    getAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    removeAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account is removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    updateAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountUpdate"];
+            };
+        };
+        responses: {
+            /** @description The changed account. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listAccountShares: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The shares, by name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Share"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    setAccountShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+                /** @description The person the account is shared with. */
+                personId: components["parameters"]["SharePersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShareInput"];
+            };
+        };
+        responses: {
+            /** @description The rights are set. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    getAccountDetails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The details. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailsView"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    setAccountDetails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountDetails"];
+            };
+        };
+        responses: {
+            /** @description The details are set. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listPromotions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The promotions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Promotion"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    addPromotion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromotionInput"];
+            };
+        };
+        responses: {
+            /** @description The new promotion. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Promotion"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listAccountDue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The amounts due. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Due"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    setPlannedPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+                /** @description One of the account's due dates. */
+                dueOn: components["parameters"]["DueOn"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlannedPaymentInput"];
+            };
+        };
+        responses: {
+            /** @description The planned payment is set. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    removePlannedPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+                /** @description One of the account's due dates. */
+                dueOn: components["parameters"]["DueOn"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No payment is planned for that date. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    markDueHandled: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+                /** @description One of the account's due dates. */
+                dueOn: components["parameters"]["DueOn"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The due date is handled. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listTransactions: {
+        parameters: {
+            query?: {
+                /** @description The `nextCursor` of the previous page. */
+                cursor?: string;
+                /** @description Only transactions posted on or after this day. */
+                since?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of transactions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    addEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntryInput"];
+            };
+        };
+        responses: {
+            /** @description The new transaction. It has no links yet. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Transaction"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    addExpected: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntryInput"];
+            };
+        };
+        responses: {
+            /** @description The new expected transaction. It has no links yet. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Transaction"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    deleteEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction. */
+                transactionId: components["parameters"]["TransactionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The transaction is removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    updateEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction. */
+                transactionId: components["parameters"]["TransactionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntryInput"];
+            };
+        };
+        responses: {
+            /** @description The changed transaction. It has no links, since a linked one cannot be changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Transaction"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listPredictions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The predictions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Prediction"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    confirmBalance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmationInput"];
+            };
+        };
+        responses: {
+            /** @description The balance is confirmed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listAccountPayments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The payments. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentLink"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listAccountHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The history. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountHistoryEntry"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listComments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction. */
+                transactionId: components["parameters"]["TransactionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The comments. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Comment"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    addComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction. */
+                transactionId: components["parameters"]["TransactionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommentInput"];
+            };
+        };
+        responses: {
+            /** @description The new comment. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Comment"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    linkTransaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction. */
+                transactionId: components["parameters"]["TransactionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkInput"];
+            };
+        };
+        responses: {
+            /** @description The transaction is linked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    unlinkTransaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction. */
+                transactionId: components["parameters"]["TransactionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The transaction is unlinked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    createBillFromTransaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction. */
+                transactionId: components["parameters"]["TransactionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillFromTransactionInput"];
+            };
+        };
+        responses: {
+            /** @description The new bill. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bill"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listSuggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The suggestions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Suggestion"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    acceptSuggestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The suggestion. */
+                suggestionId: components["parameters"]["SuggestionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The suggestion is accepted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    rejectSuggestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The suggestion. */
+                suggestionId: components["parameters"]["SuggestionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The suggestion is rejected. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    getAutoConfirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A recurring bill, or a card, loan or promotion account. */
+                targetKind: "recurring" | "account";
+                /** @description The recurring bill or the account. */
+                targetId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The switch. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoConfirm"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    setAutoConfirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A recurring bill, or a card, loan or promotion account. */
+                targetKind: "recurring" | "account";
+                /** @description The recurring bill or the account. */
+                targetId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutoConfirmInput"];
+            };
+        };
+        responses: {
+            /** @description The switch. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoConfirm"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    getFinanceDays: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The finance days. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinanceDays"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    setFinanceDays: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FinanceDays"];
+            };
+        };
+        responses: {
+            /** @description The finance days. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinanceDays"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listConnections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The connections. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connection"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    connectSimplefin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectInput"];
+            };
+        };
+        responses: {
+            /** @description The connection. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connection"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    disconnectSimplefin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The SimpleFIN connection. */
+                connectionId: components["parameters"]["ConnectionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The connection is disconnected. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    syncNow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The SimpleFIN connection. */
+                connectionId: components["parameters"]["ConnectionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the sync did. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listAttention: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The items. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Attention"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

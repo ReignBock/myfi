@@ -23,6 +23,15 @@ tags:
     description: >-
       Bill splitting for people. Administrators are refused. Reads need the
       read:splits scope and changes need write:splits.
+  - name: accounts
+    description: >-
+      Bank accounts, bank sync, links, and the overview, for people.
+      Administrators are refused. Reads need the read:accounts scope and
+      changes need write:accounts. An account the caller cannot see answers
+      404, the same as a missing one. An account they can see but whose
+      rights do not allow the change answers 403. A request value that is
+      not valid answers 422 with `field`. No answer ever holds a SimpleFIN
+      setup token or access URL.
   - name: admin
     description: Operations for administrators only. Bearer tokens are refused.
   - name: auth
@@ -493,6 +502,36 @@ paths:
     parameters:
       - $ref: "#/components/parameters/GroupId"
       - $ref: "#/components/parameters/BillId"
+    get:
+      operationId: getBill
+      summary: Show a bill
+      description: >-
+        Returns one bill of the group with its linked bank transactions. Each
+        link shows its date, amount, description and account name to every
+        member of the group, even when the account is private.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - read:splits
+      responses:
+        "200":
+          description: The bill and its links.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Bill"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
     put:
       operationId: updateBill
       summary: Change a bill
@@ -940,6 +979,1527 @@ paths:
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
+  /overview:
+    get:
+      operationId: getOverview
+      summary: Show the overview
+      description: >-
+        Returns the caller's overview in one view. `ours` holds the caller's
+        accounts and every account shared with them; `mine` only their own.
+        Cash is the total of US dollar checking and savings balances. Due
+        lists what belongs to the caller's current finance day plus anything
+        overdue; without finance days, each account's next amount due plus
+        anything overdue. Left after is cash minus what is still unpaid on
+        items in due that are not covered. Hidden accounts are left out.
+        Accounts in another currency are listed but count in no total. An
+        unknown view answers 422.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      parameters:
+        - $ref: "#/components/parameters/View"
+      responses:
+        "200":
+          description: The overview.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Overview"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts:
+    get:
+      operationId: listAccounts
+      summary: List accounts
+      description: >-
+        Returns the accounts the caller can see in one view: their own first,
+        then by kind and name. The caller's own hidden accounts are listed;
+        another person's hidden accounts never are. An unknown view answers
+        422.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      parameters:
+        - $ref: "#/components/parameters/View"
+      responses:
+        "200":
+          description: The accounts.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Account"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createManualAccount
+      summary: Add a manual account
+      description: >-
+        Adds a US dollar account the caller keeps by hand, with a confirmed
+        starting balance on a date. The change is recorded in the account's
+        history.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManualAccountInput"
+      responses:
+        "201":
+          description: The new account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts/{accountId}:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+    get:
+      operationId: getAccount
+      summary: Show an account
+      description: >-
+        Returns one account. An account the caller cannot see answers 404,
+        the same as a missing one.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      responses:
+        "200":
+          description: The account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    patch:
+      operationId: updateAccount
+      summary: Change an account
+      description: >-
+        Changes the fields sent. A display name needs edit rights; a kind or
+        the hidden flag needs the owner. Setting a kind, even the same one,
+        confirms it. A new kind removes the details, promotions and planned
+        payments it does not take. Too few rights answer 403. Each change is
+        recorded in the account's history. Synced amounts, dates,
+        descriptions and balances are never writable.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccountUpdate"
+      responses:
+        "200":
+          description: The changed account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: removeAccount
+      summary: Remove an account
+      description: >-
+        Removes the account from myFi, with its transactions, balances,
+        shares, details and history. Transactions linked to shared bills or
+        as payments stay on those as a record: date, amount, description and
+        the account's name. Only the owner can remove it.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      responses:
+        "204":
+          description: The account is removed.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/shares:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+    get:
+      operationId: listAccountShares
+      summary: List who an account is shared with
+      description: Returns the people the account is shared with, by name. Only the owner can read them.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      responses:
+        "200":
+          description: The shares, by name.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Share"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/shares/{personId}:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+      - $ref: "#/components/parameters/SharePersonId"
+    put:
+      operationId: setAccountShare
+      summary: Share an account
+      description: >-
+        Gives a person view or edit rights on the account, or removes their
+        rights with `none`. Only the owner shares. The change is recorded in
+        the account's history.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShareInput"
+      responses:
+        "204":
+          description: The rights are set.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/details:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+    get:
+      operationId: getAccountDetails
+      summary: Show a card, loan or promotion's details
+      description: Returns the account's details. `details` is left out when none are set.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      responses:
+        "200":
+          description: The details.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DetailsView"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    put:
+      operationId: setAccountDetails
+      summary: Set a card, loan or promotion's details
+      description: >-
+        Replaces the account's details. It needs edit rights. Each kind takes
+        its own fields; a field the kind does not take answers 422. The
+        change is recorded in the account's history.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccountDetails"
+      responses:
+        "204":
+          description: The details are set.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/promotions:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+    get:
+      operationId: listPromotions
+      summary: List the promotions inside a card
+      description: Returns the 0% promotions inside the card, by purchase date.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      responses:
+        "200":
+          description: The promotions.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Promotion"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: addPromotion
+      summary: Add a promotion inside a card
+      description: >-
+        Adds a 0% promotion inside a card. It needs edit rights. Its balance
+        is stored as confirmed today. An account that is not a card answers
+        409.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PromotionInput"
+      responses:
+        "201":
+          description: The new promotion.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Promotion"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/due:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+    get:
+      operationId: listAccountDue
+      summary: List an account's amounts due
+      description: >-
+        Returns the account's amounts due as the caller sees them, oldest
+        first: each due date from when the account was added, at most 12
+        months back, through the next one on or after today and any later one
+        that belongs to the current finance day. The caller's own finance
+        days apply. Handled items stay in this list.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      responses:
+        "200":
+          description: The amounts due.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Due"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/planned-payments/{dueOn}:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+      - $ref: "#/components/parameters/DueOn"
+    put:
+      operationId: setPlannedPayment
+      summary: Plan a card payment
+      description: >-
+        Sets what the caller plans to pay on a card for one due date. It
+        needs edit rights. `dueOn` must be one of the card's due dates. An
+        account that is not a card answers 409.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlannedPaymentInput"
+      responses:
+        "204":
+          description: The planned payment is set.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: removePlannedPayment
+      summary: Remove a planned card payment
+      description: Removes the planned payment for one due date. It needs edit rights.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      responses:
+        "204":
+          description: No payment is planned for that date.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/handled/{dueOn}:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+      - $ref: "#/components/parameters/DueOn"
+    post:
+      operationId: markDueHandled
+      summary: Mark a past amount due handled
+      description: >-
+        Marks a past due date of a card, loan or promotion handled, so it is
+        no longer overdue for anyone. It needs edit rights. Marking it again
+        changes nothing.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      responses:
+        "204":
+          description: The due date is handled.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/transactions:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+    get:
+      operationId: listTransactions
+      summary: List an account's transactions
+      description: >-
+        Returns a page of the account's transactions, newest first: synced,
+        pending, hand-entered and expected, at most 100. To read the next
+        page, send the page's `nextCursor` as `cursor`. `nextCursor` is left
+        out on the last page. `since` keeps only transactions posted on or
+        after that day. A cursor that does not parse answers 422.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          description: The `nextCursor` of the previous page.
+          schema:
+            type: string
+        - name: since
+          in: query
+          required: false
+          description: Only transactions posted on or after this day.
+          schema:
+            type: string
+            format: date
+            example: "2026-11-01"
+      responses:
+        "200":
+          description: A page of transactions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionPage"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/entries:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+    post:
+      operationId: addEntry
+      summary: Enter a transaction by hand
+      description: >-
+        Adds a hand-entered transaction to a manual account. It needs edit
+        rights. A synced account takes none: 422. The change is recorded in
+        the account's history.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EntryInput"
+      responses:
+        "201":
+          description: The new transaction. It has no links yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transaction"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/expected:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+    post:
+      operationId: addExpected
+      summary: Add an expected transaction
+      description: >-
+        Adds an expected future transaction to any account. It needs edit
+        rights. It changes no total, amount due, coverage or prediction. The
+        change is recorded in the account's history.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EntryInput"
+      responses:
+        "201":
+          description: The new expected transaction. It has no links yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transaction"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /entries/{transactionId}:
+    parameters:
+      - $ref: "#/components/parameters/TransactionId"
+    patch:
+      operationId: updateEntry
+      summary: Change a hand-entered or expected transaction
+      description: >-
+        Replaces the date, amount and description of a hand-entered or
+        expected transaction. It needs edit rights on its account. A synced
+        transaction answers 422. A linked one answers 409: unlink it first.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EntryInput"
+      responses:
+        "200":
+          description: The changed transaction. It has no links, since a linked one cannot be changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transaction"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteEntry
+      summary: Remove a hand-entered or expected transaction
+      description: >-
+        Removes a hand-entered or expected transaction. It needs edit rights
+        on its account. A synced transaction answers 422. A linked one
+        answers 409: unlink it first.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      responses:
+        "204":
+          description: The transaction is removed.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/predictions:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+    get:
+      operationId: listPredictions
+      summary: List an account's predicted balances
+      description: >-
+        Returns the predicted balances in date order, the account's own
+        before its promotions'. A manual card, loan or promotion account with
+        details has one at each due date after its last confirmed balance, up
+        to today. Each promotion inside a card has its own. A prediction is
+        never a confirmed value: confirm or adjust it with
+        `POST /accounts/{accountId}/confirmations`.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      responses:
+        "200":
+          description: The predictions.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Prediction"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/confirmations:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+    post:
+      operationId: confirmBalance
+      summary: Confirm or adjust a balance
+      description: >-
+        Stores a confirmed balance on a day, so later predictions start from
+        it. To confirm a prediction, send its balance; to adjust it, send the
+        real one. It needs edit rights. Without `promotionId` it is the
+        account's balance, and only a manual account takes one. With
+        `promotionId` it is that promotion's remaining balance. The change is
+        recorded in the account's history.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmationInput"
+      responses:
+        "204":
+          description: The balance is confirmed.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/payments:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+    get:
+      operationId: listAccountPayments
+      summary: List payments to a card, loan or promotion
+      description: >-
+        Returns the payments linked to the account, newest first. Anyone who
+        can see the account sees each payment and the paying account's name.
+        `transactionId` is there only for people who can edit the paying
+        account.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      responses:
+        "200":
+          description: The payments.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PaymentLink"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/history:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+    get:
+      operationId: listAccountHistory
+      summary: List an account's history
+      description: >-
+        Returns the account's recorded changes, oldest first: details,
+        expected and hand-entered transactions, links, predictions confirmed,
+        sharing, and names. `actor` is left out for a change no person made,
+        such as a sync. `before` and `after` hold the record as it was
+        stored, or are left out when the change has none. A link record
+        names its group and bill only to members of that group, and another
+        account or a transaction on it only to someone who can see that
+        account.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      responses:
+        "200":
+          description: The history.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AccountHistoryEntry"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /transactions/{transactionId}/comments:
+    parameters:
+      - $ref: "#/components/parameters/TransactionId"
+    get:
+      operationId: listComments
+      summary: List a transaction's comments
+      description: Returns the comments on a transaction, oldest first, for anyone who can see its account.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      responses:
+        "200":
+          description: The comments.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Comment"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: addComment
+      summary: Comment on a transaction
+      description: Adds a comment. Anyone who can see the transaction's account can comment.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommentInput"
+      responses:
+        "201":
+          description: The new comment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Comment"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /transactions/{transactionId}/links:
+    parameters:
+      - $ref: "#/components/parameters/TransactionId"
+    post:
+      operationId: linkTransaction
+      summary: Link a transaction
+      description: >-
+        Links a posted transaction whole: to a shared bill, whose actual
+        amount becomes the total of its links; to a card, loan or promotion
+        as a payment; or as a transfer, with this transaction as the money
+        out and `inTransactionId` as the money in. It needs edit rights on
+        each account involved, and for a bill membership of its group. A
+        transaction already linked answers 409, as does a bill in a settled
+        month. Each link is recorded in the history of each account involved.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LinkInput"
+      responses:
+        "204":
+          description: The transaction is linked.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: unlinkTransaction
+      summary: Unlink a transaction
+      description: >-
+        Removes the transaction's bill link, or else its payment link and
+        transfer pair. It needs edit rights on its account, and for a bill
+        link membership of the bill's group. A bill in a settled month keeps
+        its links: 409. A transaction with no link answers 409. Undoing an
+        automatic link returns the transaction to the suggestions.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      responses:
+        "204":
+          description: The transaction is unlinked.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /transactions/{transactionId}/bills:
+    parameters:
+      - $ref: "#/components/parameters/TransactionId"
+    post:
+      operationId: createBillFromTransaction
+      summary: Make a shared bill from a transaction
+      description: >-
+        Creates a bill in a group from a posted transaction and links the
+        two. The bill's amount is what the transaction spent. Without
+        `payerId` the payer is the account's owner; without `date` the bill
+        is dated the day the transaction posted. The rules of
+        `POST /groups/{groupId}/bills` and of linking apply.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BillFromTransactionInput"
+      responses:
+        "201":
+          description: The new bill.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Bill"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /suggestions:
+    get:
+      operationId: listSuggestions
+      summary: List link suggestions
+      description: >-
+        Returns the caller's open link suggestions, newest transaction first,
+        then best first. Only transactions of accounts the caller can edit
+        get suggestions.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      responses:
+        "200":
+          description: The suggestions.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Suggestion"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /suggestions/{suggestionId}/accept:
+    parameters:
+      - $ref: "#/components/parameters/SuggestionId"
+    post:
+      operationId: acceptSuggestion
+      summary: Accept a suggestion
+      description: >-
+        Makes the link the suggestion proposes, by the rules of linking. For
+        an expected transaction it removes the expected one instead. A
+        transaction linked meanwhile answers 409.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      responses:
+        "204":
+          description: The suggestion is accepted.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /suggestions/{suggestionId}/reject:
+    parameters:
+      - $ref: "#/components/parameters/SuggestionId"
+    post:
+      operationId: rejectSuggestion
+      summary: Reject a suggestion
+      description: Turns the suggestion down. It never comes back.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      responses:
+        "204":
+          description: The suggestion is rejected.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /auto-confirm/{targetKind}/{targetId}:
+    parameters:
+      - name: targetKind
+        in: path
+        required: true
+        description: A recurring bill, or a card, loan or promotion account.
+        schema:
+          type: string
+          enum:
+            - recurring
+            - account
+      - name: targetId
+        in: path
+        required: true
+        description: The recurring bill or the account.
+        schema:
+          type: integer
+          format: int64
+    get:
+      operationId: getAutoConfirm
+      summary: Show an auto-confirm switch
+      description: >-
+        Returns the caller's own auto-confirm switch for a recurring bill
+        (membership of its group needed) or a card, loan or promotion (edit
+        rights needed).
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      responses:
+        "200":
+          description: The switch.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutoConfirm"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    put:
+      operationId: setAutoConfirm
+      summary: Turn auto-confirm on or off
+      description: >-
+        Turns the caller's own auto-confirm switch on or off. With it on,
+        matching suggestions for the caller link without asking. Turning it
+        on before three suggestions in a row were accepted answers 409.
+        Turning it off is always allowed.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutoConfirmInput"
+      responses:
+        "200":
+          description: The switch.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutoConfirm"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /me/finance-days:
+    get:
+      operationId: getFinanceDays
+      summary: Show my finance days
+      description: Returns the days of the month on which the caller does their finances.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      responses:
+        "200":
+          description: The finance days.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FinanceDays"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    put:
+      operationId: setFinanceDays
+      summary: Set my finance days
+      description: >-
+        Replaces the caller's finance days. A finance day on the 29th to 31st
+        falls on the last day of a shorter month. An empty list clears them.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FinanceDays"
+      responses:
+        "200":
+          description: The finance days.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FinanceDays"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /connections:
+    get:
+      operationId: listConnections
+      summary: List my SimpleFIN connections
+      description: >-
+        Returns the caller's own SimpleFIN connections, oldest first. No
+        answer ever holds a setup token or an access URL.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      responses:
+        "200":
+          description: The connections.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Connection"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: connectSimplefin
+      summary: Connect SimpleFIN Bridge
+      description: >-
+        Claims a SimpleFIN setup token and stores the access URL it gives,
+        encrypted. A person has one connection: connecting again replaces its
+        access URL and keeps its accounts. It does not sync; call
+        `POST /connections/{connectionId}/sync` next. A token that is not
+        valid or was used answers 422. A server without an encryption key
+        answers 409.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConnectInput"
+      responses:
+        "201":
+          description: The connection.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Connection"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /connections/{connectionId}:
+    parameters:
+      - $ref: "#/components/parameters/ConnectionId"
+    delete:
+      operationId: disconnectSimplefin
+      summary: Disconnect SimpleFIN Bridge
+      description: >-
+        Drops the connection's credentials. Its accounts and their history
+        stay and stop syncing. Only the caller's own open connection can be
+        disconnected.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      responses:
+        "204":
+          description: The connection is disconnected.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /connections/{connectionId}/sync:
+    parameters:
+      - $ref: "#/components/parameters/ConnectionId"
+    post:
+      operationId: syncNow
+      summary: Sync now
+      description: >-
+        Syncs the caller's own connection at once. Sync now runs at most every
+        15 minutes and 10 times a day per connection; sooner answers 409 with
+        `nextAllowed`. A disconnected connection, or a sync already running,
+        answers 409. A problem SimpleFIN reports is not an error here: it
+        shows under `GET /attention`. The sync finishes even when the caller
+        goes away.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      responses:
+        "200":
+          description: What the sync did.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncResult"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /attention:
+    get:
+      operationId: listAttention
+      summary: List what needs attention
+      description: >-
+        Returns what the caller should look at, newest first: open errors of
+        their connections with SimpleFIN's own message or a plain one, their
+        synced accounts whose guessed kind is not confirmed, and their
+        disconnected connections that still have accounts.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      responses:
+        "200":
+          description: The items.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Attention"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
   /admin/people:
     get:
       operationId: adminListPeople
@@ -1267,6 +2827,8 @@ components:
           scopes:
             read:splits: Read bill splitting data.
             write:splits: Change bill splitting data.
+            read:accounts: Read accounts, transactions, bank sync status, and the overview.
+            write:accounts: Change accounts, link transactions, and run bank sync.
   parameters:
     GroupId:
       name: groupId
@@ -1316,6 +2878,67 @@ components:
       schema:
         type: integer
         format: int64
+    SharePersonId:
+      name: personId
+      in: path
+      required: true
+      description: The person the account is shared with.
+      schema:
+        type: integer
+        format: int64
+    AccountId:
+      name: accountId
+      in: path
+      required: true
+      description: The account.
+      schema:
+        type: integer
+        format: int64
+    TransactionId:
+      name: transactionId
+      in: path
+      required: true
+      description: The transaction.
+      schema:
+        type: integer
+        format: int64
+    SuggestionId:
+      name: suggestionId
+      in: path
+      required: true
+      description: The suggestion.
+      schema:
+        type: integer
+        format: int64
+    ConnectionId:
+      name: connectionId
+      in: path
+      required: true
+      description: The SimpleFIN connection.
+      schema:
+        type: integer
+        format: int64
+    DueOn:
+      name: dueOn
+      in: path
+      required: true
+      description: One of the account's due dates.
+      schema:
+        type: string
+        format: date
+        example: "2026-12-10"
+    View:
+      name: view
+      in: query
+      required: false
+      description: >-
+        ours (the default): the caller's accounts and every account shared
+        with them. mine: only the caller's own.
+      schema:
+        type: string
+        enum:
+          - ours
+          - mine
   responses:
     Problem:
       description: The request failed.
@@ -1347,8 +2970,13 @@ components:
           description: What went wrong, in a sentence.
         field:
           type: string
-          description: For a 422, the request field that is not valid.
+          description: >-
+            For a 422, the request field that is not valid.
           example: name
+        nextAllowed:
+          type: string
+          format: date-time
+          description: For a 409 from Sync now, when it can next be used.
     Person:
       type: object
       required:
@@ -1578,6 +3206,14 @@ components:
         overdue:
           type: boolean
           description: True when the bill has no amount yet and its date has passed.
+        links:
+          type: array
+          description: >-
+            The bank transactions linked to the bill, oldest first. Only
+            `GET /groups/{groupId}/bills/{billId}` lists them. While a bill has
+            a link, its actual amount is their total.
+          items:
+            $ref: "#/components/schemas/BillLink"
         revision:
           type: integer
           format: int64
@@ -2135,3 +3771,1016 @@ components:
             422 with the field `startMonth` and a message naming the allowed
             range. A change that keeps the start month is exempt.
           example: "2026-11"
+    BillLink:
+      type: object
+      description: >-
+        A bank transaction linked to the bill, as the bill's group sees it.
+        This is all of the account the group sees.
+      required:
+        - postedOn
+        - amountCents
+        - description
+        - accountName
+        - automatic
+      properties:
+        postedOn:
+          type: string
+          format: date
+          example: "2026-11-10"
+        amountCents:
+          type: integer
+          format: int64
+          description: >-
+            What the transaction spent, in cents, as a positive number. The
+            bank shows it as money out of the account.
+          example: 12450
+        description:
+          type: string
+          example: UTILITY CO
+        accountName:
+          type: string
+          description: The account's name, or its name when it was removed.
+          example: Everyday
+        automatic:
+          type: boolean
+          description: True when myFi made the link by itself (auto-confirm).
+        transactionId:
+          type: integer
+          format: int64
+          description: >-
+            The linked transaction. Only for people who can edit its account,
+            and left out once the account is removed.
+    Account:
+      type: object
+      required:
+        - id
+        - ownerId
+        - ownerName
+        - bankName
+        - name
+        - shownName
+        - kind
+        - kindConfirmed
+        - currency
+        - manual
+        - hidden
+        - balanceCents
+        - predicted
+        - rights
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        ownerId:
+          type: integer
+          format: int64
+          example: 1
+        ownerName:
+          type: string
+          example: Jordan
+        bankName:
+          type: string
+          description: The bank's name, or Manual for a manual account.
+          example: Test Bank
+        name:
+          type: string
+          description: The bank's name for the account, or the name a manual account was given.
+          example: Everyday Checking
+        displayName:
+          type: string
+          description: The name people in myFi gave it, when set.
+          example: Everyday
+        shownName:
+          type: string
+          description: The display name when set, else `name`.
+          example: Everyday
+        kind:
+          $ref: "#/components/schemas/AccountKind"
+        kindConfirmed:
+          type: boolean
+          description: False while myFi's guess of a synced account's kind is not confirmed.
+        currency:
+          type: string
+          description: >-
+            The account's currency. Only US dollar accounts count in totals and
+            amounts due.
+          example: USD
+        manual:
+          type: boolean
+          description: True for an account kept by hand, false for a synced one.
+        hidden:
+          type: boolean
+          description: Hidden accounts show only to their owner and count in no total.
+        balanceCents:
+          type: integer
+          format: int64
+          description: >-
+            The balance in cents with the bank's sign: negative when owed on a
+            card or loan. A synced account's latest synced balance. A manual
+            account's latest confirmed balance, or its latest prediction after
+            it, plus hand-entered and linked transactions since. 0 when there
+            is none.
+          example: 523400
+        predicted:
+          type: boolean
+          description: True when a predicted balance is part of `balanceCents`.
+        availableCents:
+          type: integer
+          format: int64
+          description: The available balance the bank reported, with the bank's sign.
+          example: 500000
+        balanceOn:
+          type: string
+          format: date
+          description: >-
+            The day of the balance, or for a manual account the day of the
+            confirmed balance or prediction it starts from. Left out when there
+            is no balance.
+          example: "2026-11-14"
+        lastSyncedAt:
+          type: string
+          format: date-time
+          description: When a sync last read this account without an error. Left out for a manual account.
+        rights:
+          $ref: "#/components/schemas/Rights"
+    AccountKind:
+      type: string
+      enum:
+        - checking
+        - savings
+        - card
+        - loan
+        - promotion
+      description: The account's kind. promotion is a 0% deferred-interest promotion account.
+    Rights:
+      type: string
+      enum:
+        - owner
+        - edit
+        - view
+      description: What the caller may do with the account.
+    ManualAccountInput:
+      type: object
+      required:
+        - name
+        - kind
+        - startingBalanceCents
+        - startingOn
+      properties:
+        name:
+          type: string
+          description: 1 to 60 characters. Spaces around it are dropped.
+          example: Cash box
+        kind:
+          $ref: "#/components/schemas/AccountKind"
+        startingBalanceCents:
+          type: integer
+          format: int64
+          description: The starting balance in cents, with the bank's sign. Negative when owed.
+          example: 10000
+        startingOn:
+          type: string
+          format: date
+          description: The day of the starting balance.
+          example: "2026-11-01"
+    AccountUpdate:
+      type: object
+      description: Fields left out stay as they are.
+      properties:
+        displayName:
+          type: string
+          description: >-
+            Up to 60 characters. Spaces around it are dropped. An empty string
+            clears it. Needs edit rights.
+          example: Everyday
+        kind:
+          $ref: "#/components/schemas/AccountKind"
+        hidden:
+          type: boolean
+          description: Owner only.
+    Share:
+      type: object
+      required:
+        - personId
+        - personName
+        - rights
+      properties:
+        personId:
+          type: integer
+          format: int64
+          example: 2
+        personName:
+          type: string
+          example: Casey
+        rights:
+          type: string
+          enum:
+            - view
+            - edit
+    ShareInput:
+      type: object
+      required:
+        - rights
+      properties:
+        rights:
+          type: string
+          enum:
+            - view
+            - edit
+            - none
+          description: none removes the person's rights.
+    AccountDetails:
+      type: object
+      description: >-
+        What SimpleFIN never supplies. A card takes `dueDay`, `rateBp`, and
+        either `minPaymentCents` or `minPaymentBp` (with an optional
+        `minPaymentFloorCents`). A loan takes `dueDay`, `rateBp`,
+        `paymentCents`, and either `termMonths` or `payoffOn`. A promotion
+        account takes `dueDay`, `rateBp`, `paymentCents`, `promoEndOn` and
+        `postPromoRateBp`. Amounts are positive cents. Rates are basis
+        points a year: 2499 is 24.99%.
+      required:
+        - dueDay
+        - rateBp
+      properties:
+        dueDay:
+          type: integer
+          minimum: 1
+          maximum: 31
+          description: The day of the month a payment is due. A day past the end of a month falls on its last day.
+          example: 10
+        rateBp:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          example: 2499
+        minPaymentCents:
+          type: integer
+          format: int64
+          example: 3500
+        minPaymentBp:
+          type: integer
+          minimum: 1
+          maximum: 10000
+          example: 200
+        minPaymentFloorCents:
+          type: integer
+          format: int64
+          example: 2500
+        paymentCents:
+          type: integer
+          format: int64
+          example: 33430
+        termMonths:
+          type: integer
+          minimum: 1
+          maximum: 1200
+          example: 60
+        payoffOn:
+          type: string
+          format: date
+        promoEndOn:
+          type: string
+          format: date
+        postPromoRateBp:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          example: 2999
+    DetailsView:
+      type: object
+      properties:
+        details:
+          $ref: "#/components/schemas/AccountDetails"
+    PromotionInput:
+      type: object
+      required:
+        - name
+        - purchaseOn
+        - endOn
+        - paymentCents
+        - postPromoRateBp
+        - balanceCents
+      properties:
+        name:
+          type: string
+          description: 1 to 60 characters.
+          example: Sofa
+        purchaseOn:
+          type: string
+          format: date
+        endOn:
+          type: string
+          format: date
+          description: After `purchaseOn`.
+        paymentCents:
+          type: integer
+          format: int64
+          description: The payment each due date, positive cents.
+          example: 5000
+        postPromoRateBp:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          description: The rate after the promotion ends, stored for later use.
+          example: 2999
+        balanceCents:
+          type: integer
+          format: int64
+          description: What the promotion still owes today, positive cents.
+          example: 60000
+    Promotion:
+      type: object
+      required:
+        - id
+        - accountId
+        - name
+        - purchaseOn
+        - endOn
+        - paymentCents
+        - postPromoRateBp
+        - balanceCents
+        - balanceOn
+      properties:
+        id:
+          type: integer
+          format: int64
+        accountId:
+          type: integer
+          format: int64
+        name:
+          type: string
+          example: Sofa
+        purchaseOn:
+          type: string
+          format: date
+        endOn:
+          type: string
+          format: date
+        paymentCents:
+          type: integer
+          format: int64
+          description: Positive cents.
+          example: 5000
+        postPromoRateBp:
+          type: integer
+          example: 2999
+        balanceCents:
+          type: integer
+          format: int64
+          description: >-
+            The latest confirmed remaining balance, with the bank's sign:
+            negative when owed. Predictions are in
+            `GET /accounts/{accountId}/predictions`.
+          example: -60000
+        balanceOn:
+          type: string
+          format: date
+    Due:
+      type: object
+      description: One amount due on a card, loan or promotion, as the caller sees it.
+      required:
+        - accountId
+        - accountName
+        - kind
+        - dueOn
+        - amountCents
+        - paidCents
+        - covered
+        - overdue
+        - handled
+        - predicted
+      properties:
+        accountId:
+          type: integer
+          format: int64
+        accountName:
+          type: string
+          example: Visa
+        kind:
+          $ref: "#/components/schemas/AccountKind"
+        dueOn:
+          type: string
+          format: date
+          description: The real due date.
+          example: "2026-12-10"
+        financeDay:
+          type: string
+          format: date
+          description: >-
+            The caller's last finance day strictly before the due date. Left
+            out when the caller has set no finance days.
+          example: "2026-12-01"
+        amountCents:
+          type: integer
+          format: int64
+          description: The amount due, positive cents.
+          example: 50000
+        paidCents:
+          type: integer
+          format: int64
+          description: Linked payments given to this item, positive cents.
+          example: 0
+        covered:
+          type: boolean
+          description: True when `paidCents` is at least `amountCents`.
+        overdue:
+          type: boolean
+          description: The due date has passed and the item is neither covered nor handled.
+        handled:
+          type: boolean
+          description: Someone marked this past due date handled.
+        predicted:
+          type: boolean
+          description: True when a predicted balance set `amountCents`.
+    PlannedPaymentInput:
+      type: object
+      required:
+        - amountCents
+      properties:
+        amountCents:
+          type: integer
+          format: int64
+          description: What the caller plans to pay, 1 to 99999999999 cents.
+          example: 30000
+    LinkSummary:
+      type: object
+      description: >-
+        One link of a transaction, as the caller sees it. A bill's payee,
+        group and bill show only to members of its group. Another account's
+        name and ID show only to people who can see that account.
+      required:
+        - kind
+        - automatic
+      properties:
+        kind:
+          type: string
+          enum:
+            - bill
+            - payment
+            - transfer
+          description: >-
+            bill: a shared bill. payment: a payment to a card, loan or
+            promotion. transfer: the other half of a transfer between accounts.
+        targetName:
+          type: string
+          description: The bill's payee, or the other account's shown name.
+          example: Utility Co
+        automatic:
+          type: boolean
+          description: True when myFi made the link by itself (auto-confirm).
+        groupId:
+          type: integer
+          format: int64
+        billId:
+          type: integer
+          format: int64
+        targetAccountId:
+          type: integer
+          format: int64
+          description: The card, loan or promotion paid, or the account of the transfer's other half.
+    Transaction:
+      type: object
+      required:
+        - id
+        - accountId
+        - postedOn
+        - amountCents
+        - description
+        - source
+        - pending
+        - links
+      properties:
+        id:
+          type: integer
+          format: int64
+        accountId:
+          type: integer
+          format: int64
+        postedOn:
+          type: string
+          format: date
+          example: "2026-11-13"
+        amountCents:
+          type: integer
+          format: int64
+          description: >-
+            The amount in cents with the bank's sign: positive is money into
+            the account. On a card or loan a charge is negative and a payment
+            positive.
+          example: -1250
+        description:
+          type: string
+          example: Coffee
+        source:
+          type: string
+          enum:
+            - synced
+            - manual
+            - expected
+          description: >-
+            synced came from the bank and is never writable. manual was
+            entered by hand. expected changes no total, amount due, coverage
+            or prediction.
+        pending:
+          type: boolean
+          description: Only a synced transaction can be pending. Pending ones are never linked.
+        links:
+          type: array
+          description: >-
+            The transaction's links as the caller sees them. A write that
+            answers with one transaction always lists none: a new entry has
+            no links, and a linked one cannot be changed until it is unlinked.
+          items:
+            $ref: "#/components/schemas/LinkSummary"
+    TransactionPage:
+      type: object
+      required:
+        - transactions
+      properties:
+        transactions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Transaction"
+        nextCursor:
+          type: string
+          description: Send as `cursor` for the next page. Left out on the last page.
+    EntryInput:
+      type: object
+      required:
+        - postedOn
+        - amountCents
+        - description
+      properties:
+        postedOn:
+          type: string
+          format: date
+          example: "2026-11-03"
+        amountCents:
+          type: integer
+          format: int64
+          description: >-
+            The amount in cents with the bank's sign: positive is money into
+            the account. Not 0, at most 99999999999 either way.
+          example: -2500
+        description:
+          type: string
+          description: 1 to 200 characters. Spaces around it are dropped.
+          example: Groceries
+    Prediction:
+      type: object
+      description: >-
+        A predicted balance on one due date, of the account or of a promotion
+        inside it. It is computed when read and never stored.
+      required:
+        - accountId
+        - onDay
+        - balanceCents
+        - predicted
+        - lastConfirmedCents
+        - lastConfirmedOn
+      properties:
+        accountId:
+          type: integer
+          format: int64
+        promotionId:
+          type: integer
+          format: int64
+          description: The promotion inside the card. Left out for the account's own balance.
+        onDay:
+          type: string
+          format: date
+          example: "2026-11-10"
+        balanceCents:
+          type: integer
+          format: int64
+          description: The predicted balance with the bank's sign. Negative when owed.
+          example: -811809
+        predicted:
+          type: boolean
+          description: Always true. A prediction is never a confirmed value.
+        lastConfirmedCents:
+          type: integer
+          format: int64
+          description: The confirmed balance the predictions start from, with the bank's sign.
+          example: -841200
+        lastConfirmedOn:
+          type: string
+          format: date
+    ConfirmationInput:
+      type: object
+      required:
+        - onDay
+        - balanceCents
+      properties:
+        promotionId:
+          type: integer
+          format: int64
+          description: A promotion inside this card. Leave it out for the account's own balance.
+        onDay:
+          type: string
+          format: date
+          description: Not in the future.
+          example: "2026-11-10"
+        balanceCents:
+          type: integer
+          format: int64
+          description: >-
+            The balance with the bank's sign: negative when owed. A promotion's
+            is 0 or negative.
+          example: -811809
+    PaymentLink:
+      type: object
+      required:
+        - postedOn
+        - amountCents
+        - description
+        - accountName
+        - automatic
+      properties:
+        postedOn:
+          type: string
+          format: date
+        amountCents:
+          type: integer
+          format: int64
+          description: The payment, positive cents.
+          example: 50000
+        description:
+          type: string
+          example: VISA PAYMENT
+        accountName:
+          type: string
+          description: The paying account's name, or its name when it was removed.
+          example: Everyday
+        automatic:
+          type: boolean
+          description: True when myFi made the link by itself (auto-confirm).
+        transactionId:
+          type: integer
+          format: int64
+          description: The paying transaction. Only for people who can edit the paying account.
+    AccountHistoryEntry:
+      type: object
+      required:
+        - id
+        - at
+        - action
+      properties:
+        id:
+          type: integer
+          format: int64
+        at:
+          type: string
+          format: date-time
+        actor:
+          $ref: "#/components/schemas/Person"
+        action:
+          type: string
+          description: >-
+            What changed, for example account.renamed, details.set,
+            transaction.added, link, unlink, balance.confirmed or share.set.
+          example: details.set
+        before:
+          type: object
+          additionalProperties: true
+          description: The record before the change.
+        after:
+          type: object
+          additionalProperties: true
+          description: The record after the change.
+    Comment:
+      type: object
+      required:
+        - id
+        - transactionId
+        - person
+        - body
+        - at
+      properties:
+        id:
+          type: integer
+          format: int64
+        transactionId:
+          type: integer
+          format: int64
+        person:
+          $ref: "#/components/schemas/Person"
+        body:
+          type: string
+          example: Birthday dinner
+        at:
+          type: string
+          format: date-time
+    CommentInput:
+      type: object
+      required:
+        - body
+      properties:
+        body:
+          type: string
+          description: 1 to 500 characters. Spaces around it are dropped.
+          example: Birthday dinner
+    LinkInput:
+      type: object
+      description: >-
+        What to link to. bill needs `groupId` and `billId`; payment needs
+        `targetAccountId`; transfer needs `inTransactionId`.
+      required:
+        - kind
+      properties:
+        kind:
+          type: string
+          enum:
+            - bill
+            - payment
+            - transfer
+        groupId:
+          type: integer
+          format: int64
+        billId:
+          type: integer
+          format: int64
+        targetAccountId:
+          type: integer
+          format: int64
+          description: The card, loan or promotion paid.
+        inTransactionId:
+          type: integer
+          format: int64
+          description: The money in on another account, for a transfer.
+    BillFromTransactionInput:
+      type: object
+      required:
+        - groupId
+        - billTypeId
+        - payee
+      properties:
+        groupId:
+          type: integer
+          format: int64
+        billTypeId:
+          type: integer
+          format: int64
+        payee:
+          type: string
+          description: 1 to 80 characters.
+          example: Utility Co
+        payerId:
+          type: integer
+          format: int64
+          description: The member who paid. Defaults to the account's owner.
+        date:
+          type: string
+          format: date
+          description: Defaults to the day the transaction posted.
+        comment:
+          type: string
+          description: Up to 500 characters.
+        portions:
+          type: array
+          description: Percentages for this bill only. Leave it out to use the bill type's.
+          items:
+            $ref: "#/components/schemas/Portion"
+    Suggestion:
+      type: object
+      required:
+        - id
+        - transactionId
+        - accountId
+        - accountName
+        - postedOn
+        - amountCents
+        - description
+        - targetKind
+        - targetId
+        - targetName
+        - score
+      properties:
+        id:
+          type: integer
+          format: int64
+        transactionId:
+          type: integer
+          format: int64
+        accountId:
+          type: integer
+          format: int64
+        accountName:
+          type: string
+          example: Everyday
+        postedOn:
+          type: string
+          format: date
+        amountCents:
+          type: integer
+          format: int64
+          description: The transaction's amount with the bank's sign.
+          example: -12450
+        description:
+          type: string
+          example: UTILITY CO
+        targetKind:
+          type: string
+          enum:
+            - bill
+            - payment
+            - transfer
+            - expected
+        targetId:
+          type: integer
+          format: int64
+          description: >-
+            The bill, the card, loan or promotion account, the transfer's money
+            in, or the expected transaction.
+        targetName:
+          type: string
+          description: The bill's payee, the account's name, or the expected transaction's description.
+          example: Utility Co
+        groupId:
+          type: integer
+          format: int64
+          description: The bill's group. Only for a bill.
+        score:
+          type: integer
+          description: How well it matches, 0 to 100.
+          example: 85
+    AutoConfirm:
+      type: object
+      required:
+        - "on"
+        - streak
+        - offered
+      properties:
+        "on":
+          type: boolean
+        streak:
+          type: integer
+          description: How many suggestions for this target the caller accepted in a row.
+          example: 3
+        offered:
+          type: boolean
+          description: True once the switch may be turned on.
+    AutoConfirmInput:
+      type: object
+      required:
+        - "on"
+      properties:
+        "on":
+          type: boolean
+    FinanceDays:
+      type: object
+      required:
+        - days
+      properties:
+        days:
+          type: array
+          description: Days of the month, 1 to 31, each once.
+          items:
+            type: integer
+            minimum: 1
+            maximum: 31
+          example:
+            - 1
+            - 15
+    Connection:
+      type: object
+      description: One of the caller's SimpleFIN connections. It never holds credentials.
+      required:
+        - id
+        - status
+        - historyComplete
+        - createdAt
+      properties:
+        id:
+          type: integer
+          format: int64
+        status:
+          type: string
+          enum:
+            - connected
+            - disconnected
+        lastSyncedAt:
+          type: string
+          format: date-time
+          description: When the connection last synced. Left out before the first sync.
+        nextSyncNowAt:
+          type: string
+          format: date-time
+          description: When Sync now can next be used. Left out for a disconnected connection.
+        gapFrom:
+          type: string
+          format: date-time
+          description: Start of history a long break left unread, which myFi reads over the next days.
+        gapUntil:
+          type: string
+          format: date-time
+        historyComplete:
+          type: boolean
+          description: True once myFi has read all the history the banks offer.
+        createdAt:
+          type: string
+          format: date-time
+    ConnectInput:
+      type: object
+      required:
+        - setupToken
+      properties:
+        setupToken:
+          type: string
+          description: The setup token from SimpleFIN Bridge. It is claimed once and never stored or shown.
+    SyncResult:
+      type: object
+      required:
+        - nextAllowed
+        - added
+        - updated
+      properties:
+        nextAllowed:
+          type: string
+          format: date-time
+          description: When Sync now can next be used.
+        added:
+          type: integer
+          description: Transactions added.
+        updated:
+          type: integer
+          description: Transactions updated.
+    Attention:
+      type: object
+      required:
+        - kind
+        - accountName
+        - code
+        - message
+        - at
+      properties:
+        kind:
+          type: string
+          enum:
+            - error
+            - kind
+            - disconnected
+          description: >-
+            error: SimpleFIN or myFi could not sync. kind: confirm a synced
+            account's guessed kind. disconnected: a disconnected connection
+            still has accounts.
+        connectionId:
+          type: integer
+          format: int64
+        accountId:
+          type: integer
+          format: int64
+        accountName:
+          type: string
+          description: The account's name, or empty when the item is not about one account.
+        code:
+          type: string
+          description: The error code, for example http.402. Empty when kind is not error.
+        message:
+          type: string
+          description: What happened and what to do.
+        at:
+          type: string
+          format: date-time
+    Overview:
+      type: object
+      required:
+        - cashCents
+        - due
+        - leftAfterCents
+        - leftAfterPredicted
+        - accounts
+        - attention
+        - financeDaysSet
+      properties:
+        cashCents:
+          type: integer
+          format: int64
+          description: The total of US dollar checking and savings balances, with the bank's sign.
+          example: 523400
+        due:
+          type: array
+          description: Overdue items first, then by due date.
+          items:
+            $ref: "#/components/schemas/Due"
+        leftAfterCents:
+          type: integer
+          format: int64
+          description: Cash minus what is still unpaid on the items in `due` that are not covered.
+          example: 473400
+        leftAfterPredicted:
+          type: boolean
+          description: True when a predicted amount is part of `leftAfterCents`.
+        accounts:
+          type: array
+          items:
+            $ref: "#/components/schemas/Account"
+        attention:
+          type: array
+          items:
+            $ref: "#/components/schemas/Attention"
+        financeDaysSet:
+          type: boolean
+          description: False until the caller sets finance days. Then `due` lists by due date.

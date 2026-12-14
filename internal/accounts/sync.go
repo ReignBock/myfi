@@ -366,7 +366,7 @@ type request struct {
 
 // recentRequests returns the connection's ledger rows in the 24 hours before
 // now, newest first.
-func (s *Service) recentRequests(ctx context.Context, db *pgxpool.Conn, connID int64, now time.Time) ([]request, error) {
+func (s *Service) recentRequests(ctx context.Context, db querier, connID int64, now time.Time) ([]request, error) {
 	rows, err := db.Query(ctx, `select at, kind from simplefin_requests
 		where connection_id = $1 and at > $2 order by at desc`, connID, now.Add(-day))
 	if err != nil {

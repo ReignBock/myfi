@@ -33,7 +33,8 @@ const maxDescription = 200
 // positive is money into the account, so on a card or loan a charge is
 // negative and a payment positive. Source is synced, manual (entered by hand)
 // or expected. An expected transaction changes no total, amount due, coverage
-// or prediction. Only a synced transaction can be pending.
+// or prediction. Only a synced transaction can be pending. Links are its
+// links as the reader sees them; only the list readers fill them in.
 type Transaction struct {
 	ID          int64
 	AccountID   int64
@@ -42,6 +43,7 @@ type Transaction struct {
 	Description string
 	Source      string
 	Pending     bool
+	Links       []LinkSummary
 }
 
 // EntryInput is a hand-entered or expected transaction. Amount keeps the
@@ -133,7 +135,7 @@ func (s *Service) UpdateEntry(ctx context.Context, actor money.PersonID, txID in
 		}
 		out = cur
 		out.PostedOn, out.Amount, out.Description = v.PostedOn, v.Amount, v.Description
-		if out == cur {
+		if out.record() == cur.record() {
 			return nil
 		}
 		if _, err := tx.Exec(ctx, `update transactions set posted_on = $2, amount_cents = $3, description = $4 where id = $1`,
@@ -207,29 +209,16 @@ func scanTransaction(row pgx.Row) (Transaction, error) {
 }
 
 // Transactions lists an account's transactions, newest first: synced,
-// pending, hand-entered and expected, each with its Source. since, when set,
-// keeps only those posted on or after that day. Anyone who can see the
-// account can read them.
+// pending, hand-entered and expected, each with its Source and its links as
+// the actor sees them. since, when set, keeps only those posted on or after
+// that day. Anyone who can see the account can read them.
 func (s *Service) Transactions(ctx context.Context, actor money.PersonID, accountID int64, since *time.Time) ([]Transaction, error) {
-	var from *time.Time
-	if since != nil {
-		d := dateOf(*since)
-		from = &d
-	}
-	out := []Transaction{}
-	err := s.readAccount(ctx, actor, accountID, RightsView, func(tx pgx.Tx, _ Rights) error {
-		rows, err := tx.Query(ctx, `select `+transactionColumns+` from transactions
-			where account_id = $1 and ($2::date is null or posted_on >= $2)
-			order by posted_on desc, id desc`, accountID, from)
-		if err != nil {
-			return fmt.Errorf("list transactions: %w", err)
+	var out []Transaction
+	err := s.readAccount(ctx, actor, accountID, RightsView, func(tx pgx.Tx, _ Rights) (err error) {
+		if out, err = listTransactions(ctx, tx, accountID, since, nil, 0); err != nil {
+			return err
 		}
-		got, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Transaction, error) { return scanTransaction(r) })
-		if err != nil {
-			return fmt.Errorf("list transactions: %w", err)
-		}
-		out = append(out, got...)
-		return nil
+		return fillLinks(ctx, tx, actor, out)
 	})
 	if err != nil {
 		return nil, err

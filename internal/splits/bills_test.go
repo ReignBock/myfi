@@ -742,3 +742,33 @@ func TestLastUnlinkRecorded(t *testing.T) {
 		t.Fatalf("%d bill.updated rows after the last unlink, want 1", n)
 	}
 }
+
+func TestGetBill(t *testing.T) {
+	b := newBillGroup(t)
+	f := b.f
+	bill, err := f.svc.CreateBill(f.ctx, b.jordan, b.group.ID, b.input(t, "2026-11-02"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.svc.GetBill(f.ctx, b.casey, b.group.ID, bill.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != bill.ID || got.Payee != "Utility Co" || got.Actual == nil || *got.Actual != 12000 || len(got.Portions) != 2 {
+		t.Fatalf("bill = %+v", got)
+	}
+	riley := f.person("Riley")
+	if _, err := f.svc.GetBill(f.ctx, riley, b.group.ID, bill.ID); !errors.Is(err, splits.ErrNotFound) {
+		t.Fatalf("non-member: %v", err)
+	}
+	other := f.house(b.jordan)
+	if _, err := f.svc.GetBill(f.ctx, b.jordan, other.ID, bill.ID); !errors.Is(err, splits.ErrNotFound) {
+		t.Fatalf("wrong group: %v", err)
+	}
+	if err := f.svc.DeleteBill(f.ctx, b.jordan, b.group.ID, bill.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.GetBill(f.ctx, b.jordan, b.group.ID, bill.ID); !errors.Is(err, splits.ErrNotFound) {
+		t.Fatalf("deleted: %v", err)
+	}
+}

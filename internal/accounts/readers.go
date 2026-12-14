@@ -1,0 +1,494 @@
+package accounts
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/splits"
+)
+
+// Readers the API needs on top of the account rules: link summaries,
+// payments to an account, a bill's links as one person sees them, a
+// person's connections, and an account's shares.
+
+// LinkSummary is one link of a transaction as one person sees it. Kind is
+// bill, payment or transfer. For a bill, TargetName is the payee and GroupID
+// and BillID name it, all only for members of the bill's group. For a
+// payment, the target is the card, loan or promotion; for a transfer, the
+// account of the other half. TargetName is that account's shown name and
+// TargetAccountID its ID, both only for people who can see that account.
+// Otherwise TargetName is empty and the IDs are nil. Automatic is true for a
+// link myFi made by itself.
+type LinkSummary struct {
+	Kind            string
+	TargetName      string
+	Automatic       bool
+	GroupID         *int64
+	BillID          *int64
+	TargetAccountID *int64
+}
+
+// linkRow is one link of a transaction before the privacy filter.
+type linkRow struct {
+	txID      int64
+	kind      string
+	automatic bool
+	groupID   *int64
+	billID    *int64
+	payee     string
+	member    bool
+	accountID *int64
+	name      string
+}
+
+// fillLinks sets the Links of each transaction as actor sees them. Each gets
+// a list, empty when it has no link.
+func fillLinks(ctx context.Context, q querier, actor money.PersonID, ts []Transaction) error {
+	if len(ts) == 0 {
+		return nil
+	}
+	ids := make([]int64, len(ts))
+	at := make(map[int64]int, len(ts))
+	for i := range ts {
+		ts[i].Links = []LinkSummary{}
+		ids[i] = ts[i].ID
+		at[ts[i].ID] = i
+	}
+	rows, err := q.Query(ctx, `select transaction_id, kind, automatic, group_id, bill_id, payee, member, account_id, account_name from (
+			select l.transaction_id, 'bill' kind, l.automatic, b.group_id, b.id bill_id, b.payee,
+				exists (select 1 from group_members m where m.group_id = b.group_id and m.person_id = $2) member,
+				null::bigint account_id, ''::text account_name, 1 ord
+			from bill_links l join bills b on b.id = l.bill_id where l.transaction_id = any($1)
+			union all
+			select l.transaction_id, 'payment', l.automatic, null, null, '', false, a.id, coalesce(a.display_name, a.name), 2
+			from payment_links l join accounts a on a.id = l.target_account_id where l.transaction_id = any($1)
+			union all
+			select p.out_transaction_id, 'transfer', p.automatic, null, null, '', false, a.id, coalesce(a.display_name, a.name), 3
+			from transfer_pairs p join transactions t on t.id = p.in_transaction_id join accounts a on a.id = t.account_id
+			where p.out_transaction_id = any($1)
+			union all
+			select p.in_transaction_id, 'transfer', p.automatic, null, null, '', false, a.id, coalesce(a.display_name, a.name), 3
+			from transfer_pairs p join transactions t on t.id = p.out_transaction_id join accounts a on a.id = t.account_id
+			where p.in_transaction_id = any($1)
+		) x order by transaction_id, ord`, ids, int64(actor))
+	if err != nil {
+		return fmt.Errorf("list links: %w", err)
+	}
+	links, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (linkRow, error) {
+		var l linkRow
+		err := r.Scan(&l.txID, &l.kind, &l.automatic, &l.groupID, &l.billID, &l.payee, &l.member, &l.accountID, &l.name)
+		return l, err
+	})
+	if err != nil {
+		return fmt.Errorf("list links: %w", err)
+	}
+	seen := map[int64]bool{}
+	sees := func(acct int64) (bool, error) {
+		if v, ok := seen[acct]; ok {
+			return v, nil
+		}
+		_, err := rightsOn(ctx, q, actor, acct)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return false, err
+		}
+		seen[acct] = err == nil
+		return err == nil, nil
+	}
+	for _, l := range links {
+		s := LinkSummary{Kind: l.kind, Automatic: l.automatic}
+		switch {
+		case l.kind == linkBill && l.member:
+			s.TargetName, s.GroupID, s.BillID = l.payee, l.groupID, l.billID
+		case l.accountID != nil:
+			ok, err := sees(*l.accountID)
+			if err != nil {
+				return err
+			}
+			if ok {
+				s.TargetName, s.TargetAccountID = l.name, l.accountID
+			}
+		}
+		i := at[l.txID]
+		ts[i].Links = append(ts[i].Links, s)
+	}
+	return nil
+}
+
+// TxCursor marks where a page of transactions ended: the last row's posted
+// day and ID. The next page starts after it.
+type TxCursor struct {
+	PostedOn time.Time
+	ID       int64
+}
+
+// listTransactions lists an account's transactions newest first, on or after
+// since when set, after the cursor when set. limit 0 means all.
+func listTransactions(ctx context.Context, q querier, accountID int64, since *time.Time, after *TxCursor, limit int) ([]Transaction, error) {
+	var from, afterOn *time.Time
+	var afterID *int64
+	if since != nil {
+		d := dateOf(*since)
+		from = &d
+	}
+	if after != nil {
+		d := dateOf(after.PostedOn)
+		afterOn, afterID = &d, &after.ID
+	}
+	var lim *int
+	if limit > 0 {
+		lim = &limit
+	}
+	rows, err := q.Query(ctx, `select `+transactionColumns+` from transactions
+		where account_id = $1 and ($2::date is null or posted_on >= $2)
+		  and ($3::date is null or (posted_on, id) < ($3::date, $4::bigint))
+		order by posted_on desc, id desc limit $5`, accountID, from, afterOn, afterID, lim)
+	if err != nil {
+		return nil, fmt.Errorf("list transactions: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Transaction, error) { return scanTransaction(r) })
+	if err != nil {
+		return nil, fmt.Errorf("list transactions: %w", err)
+	}
+	if out == nil {
+		out = []Transaction{}
+	}
+	return out, nil
+}
+
+// TransactionPage lists one page of an account's transactions, newest first,
+// with their links as the actor sees them: at most limit rows (100 when
+// limit is not positive), posted on or after since when set, after the
+// cursor when set. next is nil on the last page. Anyone who can see the
+// account can read them.
+func (s *Service) TransactionPage(ctx context.Context, actor money.PersonID, accountID int64, since *time.Time, after *TxCursor, limit int) (page []Transaction, next *TxCursor, err error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	err = s.readAccount(ctx, actor, accountID, RightsView, func(tx pgx.Tx, _ Rights) error {
+		got, err := listTransactions(ctx, tx, accountID, since, after, limit+1)
+		if err != nil {
+			return err
+		}
+		if len(got) > limit {
+			got = got[:limit]
+			last := got[limit-1]
+			next = &TxCursor{PostedOn: last.PostedOn, ID: last.ID}
+		}
+		page = got
+		return fillLinks(ctx, tx, actor, page)
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return page, next, nil
+}
+
+// PaymentLink is a payment linked to a card, loan or promotion account, as
+// one person sees it. Amount is the payment, positive. AccountName is the
+// paying account's shown name, or its name when it was removed.
+// TransactionID is the paying transaction, only for people who can edit
+// the paying account; nil otherwise and once that account is removed.
+type PaymentLink struct {
+	PostedOn      time.Time
+	Amount        money.Cents
+	Description   string
+	AccountName   string
+	Automatic     bool
+	TransactionID *int64
+}
+
+// PaymentLinks lists the payments linked to an account, newest first.
+// Anyone who can see the account sees them and the paying account's name,
+// even when they cannot see that account (design 7).
+func (s *Service) PaymentLinks(ctx context.Context, actor money.PersonID, accountID int64) ([]PaymentLink, error) {
+	out := []PaymentLink{}
+	err := s.readAccount(ctx, actor, accountID, RightsView, func(tx pgx.Tx, _ Rights) error {
+		type row struct {
+			link PaymentLink
+			acct *int64
+		}
+		rows, err := tx.Query(ctx, `select l.snap_posted_on, abs(l.snap_amount_cents), l.snap_description,
+				coalesce(a.display_name, a.name, l.snap_account_name), l.automatic, l.transaction_id, t.account_id
+			from payment_links l
+			left join transactions t on t.id = l.transaction_id
+			left join accounts a on a.id = t.account_id
+			where l.target_account_id = $1
+			order by l.snap_posted_on desc, l.id desc`, accountID)
+		if err != nil {
+			return fmt.Errorf("list payments: %w", err)
+		}
+		got, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
+			var x row
+			var amount int64
+			err := r.Scan(&x.link.PostedOn, &amount, &x.link.Description, &x.link.AccountName, &x.link.Automatic,
+				&x.link.TransactionID, &x.acct)
+			x.link.Amount = money.Cents(amount)
+			return x, err
+		})
+		if err != nil {
+			return fmt.Errorf("list payments: %w", err)
+		}
+		for _, x := range got {
+			if x.acct == nil {
+				x.link.TransactionID = nil
+			} else if ok, err := canEdit(ctx, tx, actor, *x.acct); err != nil {
+				return err
+			} else if !ok {
+				x.link.TransactionID = nil
+			}
+			out = append(out, x.link)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// BillLinks lists a bill's linked transactions as splits.BillLinks does,
+// for any member of the bill's group, but keeps each TransactionID only when
+// the actor can edit that transaction's account.
+func (s *Service) BillLinks(ctx context.Context, actor money.PersonID, groupID, billID int64) ([]splits.BillLink, error) {
+	if s.splits == nil {
+		return nil, errNoSplits
+	}
+	links, err := s.splits.BillLinks(ctx, actor, groupID, billID)
+	if err != nil {
+		return nil, fromSplits(err)
+	}
+	for i := range links {
+		id := links[i].TransactionID
+		if id == nil {
+			continue
+		}
+		links[i].TransactionID = nil
+		acct, err := accountOfTransaction(ctx, s.db, *id)
+		if errors.Is(err, ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		ok, err := canEdit(ctx, s.db, actor, acct)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			links[i].TransactionID = id
+		}
+	}
+	return links, nil
+}
+
+// hideLinkDetails removes from link and unlink records in history what the
+// actor may not see. groupId and billId go for someone outside that group
+// (ruling R54). targetAccountId goes for someone who cannot see that
+// account, and transactionId and inTransactionId for someone who cannot see
+// that transaction's account (ruling R61).
+func hideLinkDetails(ctx context.Context, q querier, actor money.PersonID, entries []HistoryEntry) error {
+	member := map[int64]bool{}
+	sees := map[int64]bool{}
+	canSee := func(acct int64) (bool, error) {
+		if v, ok := sees[acct]; ok {
+			return v, nil
+		}
+		_, err := rightsOn(ctx, q, actor, acct)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return false, err
+		}
+		sees[acct] = err == nil
+		return err == nil, nil
+	}
+	canSeeTx := func(txID int64) (bool, error) {
+		acct, err := accountOfTransaction(ctx, q, txID)
+		if errors.Is(err, ErrNotFound) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		return canSee(acct)
+	}
+	inGroup := func(group int64) (bool, error) {
+		if v, ok := member[group]; ok {
+			return v, nil
+		}
+		var in bool
+		if err := q.QueryRow(ctx, `select exists (select 1 from group_members where group_id = $1 and person_id = $2)`,
+			group, int64(actor)).Scan(&in); err != nil {
+			return false, fmt.Errorf("check group member: %w", err)
+		}
+		member[group] = in
+		return in, nil
+	}
+	// drop removes the keys when keep says the ID in m[key] is not visible.
+	drop := func(m map[string]json.RawMessage, key string, keep func(int64) (bool, error), also ...string) (bool, error) {
+		raw, ok := m[key]
+		if !ok || string(raw) == "null" {
+			return false, nil
+		}
+		var id int64
+		if err := json.Unmarshal(raw, &id); err != nil {
+			return false, fmt.Errorf("read history %s: %w", key, err)
+		}
+		visible, err := keep(id)
+		if err != nil || visible {
+			return false, err
+		}
+		delete(m, key)
+		for _, k := range also {
+			delete(m, k)
+		}
+		return true, nil
+	}
+	hide := func(raw json.RawMessage) (json.RawMessage, error) {
+		if len(raw) == 0 || string(raw) == "null" {
+			return raw, nil
+		}
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &m); err != nil {
+			return nil, fmt.Errorf("read history value: %w", err)
+		}
+		changed := false
+		for _, d := range []struct {
+			key  string
+			keep func(int64) (bool, error)
+			also []string
+		}{
+			{"groupId", inGroup, []string{"billId"}},
+			{"targetAccountId", canSee, nil},
+			{"transactionId", canSeeTx, nil},
+			{"inTransactionId", canSeeTx, nil},
+		} {
+			c, err := drop(m, d.key, d.keep, d.also...)
+			if err != nil {
+				return nil, err
+			}
+			changed = changed || c
+		}
+		if !changed {
+			return raw, nil
+		}
+		b, err := json.Marshal(m)
+		if err != nil {
+			return nil, fmt.Errorf("write history value: %w", err)
+		}
+		return b, nil
+	}
+	for i := range entries {
+		e := &entries[i]
+		if e.Action != ActionLink && e.Action != ActionUnlink {
+			continue
+		}
+		var err error
+		if e.Before, err = hide(e.Before); err != nil {
+			return err
+		}
+		if e.After, err = hide(e.After); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ConnectionInfo is one of a person's SimpleFIN connections as its owner
+// sees it. It never carries the access URL or the setup token. NextSyncNow
+// is when Sync now may next run, not before now; zero for a disconnected
+// connection. GapFrom and GapUntil bound history a long break left for
+// backfill to read. BackfillDone is true once older history is read.
+type ConnectionInfo struct {
+	ID           int64
+	Connected    bool
+	LastSyncedAt *time.Time
+	NextSyncNow  time.Time
+	GapFrom      *time.Time
+	GapUntil     *time.Time
+	BackfillDone bool
+	CreatedAt    time.Time
+}
+
+// Connections lists the actor's own SimpleFIN connections, oldest first.
+func (s *Service) Connections(ctx context.Context, actor money.PersonID) ([]ConnectionInfo, error) {
+	if err := requirePerson(ctx, s.db, actor); err != nil {
+		return nil, err
+	}
+	out := []ConnectionInfo{}
+	err := s.snapshot(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `select id, disconnected_at is null, last_synced_at, gap_from, gap_until,
+				backfill_done_at is not null, created_at
+			from simplefin_connections where person_id = $1 order by id`, int64(actor))
+		if err != nil {
+			return fmt.Errorf("list connections: %w", err)
+		}
+		got, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (ConnectionInfo, error) {
+			var c ConnectionInfo
+			err := r.Scan(&c.ID, &c.Connected, &c.LastSyncedAt, &c.GapFrom, &c.GapUntil, &c.BackfillDone, &c.CreatedAt)
+			return c, err
+		})
+		if err != nil {
+			return fmt.Errorf("list connections: %w", err)
+		}
+		now := s.now()
+		for i := range got {
+			if !got[i].Connected {
+				continue
+			}
+			reqs, err := s.recentRequests(ctx, tx, got[i].ID, now)
+			if err != nil {
+				return err
+			}
+			got[i].NextSyncNow = nextAllowed(reqs, syncManual, now)
+		}
+		out = append(out, got...)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Share is one person an account is shared with.
+type Share struct {
+	PersonID   money.PersonID
+	PersonName string
+	Rights     Rights
+}
+
+// Shares lists who an account is shared with, by name. Only the owner can
+// read them: anyone else who can see the account gets ErrForbidden.
+func (s *Service) Shares(ctx context.Context, actor money.PersonID, accountID int64) ([]Share, error) {
+	out := []Share{}
+	err := s.readAccount(ctx, actor, accountID, RightsOwner, func(tx pgx.Tx, _ Rights) error {
+		rows, err := tx.Query(ctx, `select s.person_id, p.display_name, s.rights
+			from account_shares s join people p on p.id = s.person_id
+			where s.account_id = $1 order by lower(p.display_name), s.person_id`, accountID)
+		if err != nil {
+			return fmt.Errorf("list shares: %w", err)
+		}
+		got, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Share, error) {
+			var sh Share
+			var id int64
+			var rights string
+			err := r.Scan(&id, &sh.PersonName, &rights)
+			sh.PersonID, sh.Rights = money.PersonID(id), Rights(rights)
+			return sh, err
+		})
+		if err != nil {
+			return fmt.Errorf("list shares: %w", err)
+		}
+		out = append(out, got...)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}

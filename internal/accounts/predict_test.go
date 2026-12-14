@@ -105,8 +105,13 @@ func TestLoanDuePredictedWhenPredictionCapsIt(t *testing.T) {
 		t.Fatalf("Dec 10 item = %+v, want predicted 6603", d)
 	}
 	f.days(jordan, 15)
-	if o := f.overview(jordan, accounts.ViewMine); len(o.Due) != 1 || !o.Due[0].Predicted || o.Due[0].Amount != 6603 {
+	o := f.overview(jordan, accounts.ViewMine)
+	if len(o.Due) != 1 || !o.Due[0].Predicted || o.Due[0].Amount != 6603 {
 		t.Fatalf("overview due = %+v", o.Due)
+	}
+	// A predicted amount still unpaid makes what is left predicted too.
+	if !o.LeftAfterPredicted || o.LeftAfter != -6603 {
+		t.Fatalf("left after = %d predicted %v, want -6603 predicted", o.LeftAfter, o.LeftAfterPredicted)
 	}
 }
 

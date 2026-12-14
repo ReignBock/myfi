@@ -10,15 +10,20 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/admin"
 	"github.com/ReignBock/myfi/internal/api"
 	"github.com/ReignBock/myfi/internal/auth"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/secret"
+	"github.com/ReignBock/myfi/internal/simplefin"
+	"github.com/ReignBock/myfi/internal/simplefintest"
 	"github.com/ReignBock/myfi/internal/splits"
 	"github.com/ReignBock/myfi/internal/testdb"
 )
@@ -32,25 +37,59 @@ var (
 	AdminGroups = []string{"admins"}
 )
 
-// Env is a running API with its own database and a fixed clock.
+// Env is a running API with its own database, a fixed clock, and a fake
+// SimpleFIN Bridge.
 type Env struct {
 	t      *testing.T
 	DB     *pgxpool.Pool
 	Server *api.Server
 	HTTP   *httptest.Server
+	Bank   *simplefintest.Server
+	// Log holds everything the API and the accounts service logged.
+	Log *LogBuffer
+}
+
+// LogBuffer is a log destination that is safe for concurrent use.
+type LogBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *LogBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+// String returns what was logged so far.
+func (b *LogBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 // New starts the API over a fresh migrated database. The zone is UTC and the
-// clock reads 2026-11-15 12:00 UTC.
+// clock reads 2026-11-15 12:00 UTC. Bank sync has an encryption key and
+// reaches Bank.
 func New(t *testing.T) *Env {
 	t.Helper()
 	pool := testdb.New(t)
 	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
-	srv := &api.Server{
-		Splits: splits.NewService(pool, time.UTC, func() time.Time { return now }).WithAccessGroups(UserGroups, AdminGroups),
-		Admin:  admin.New(pool, auth.NewSessions(pool)),
+	clock := func() time.Time { return now }
+	sp := splits.NewService(pool, time.UTC, clock).WithAccessGroups(UserGroups, AdminGroups)
+	box, err := secret.New(bytes.Repeat([]byte("k"), 32))
+	if err != nil {
+		t.Fatal(err)
 	}
-	h := api.NewHandler(srv, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	bank := simplefintest.NewServer(t)
+	logs := &LogBuffer{}
+	log := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	srv := &api.Server{
+		Splits:   sp,
+		Admin:    admin.New(pool, auth.NewSessions(pool)),
+		Accounts: accounts.NewService(pool, box, &simplefin.Client{}, time.UTC, clock).WithSplits(sp).WithLogger(log),
+	}
+	h := api.NewHandler(srv, log)
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if raw := r.Header.Get(principalHeader); raw != "" {
 			var p auth.Principal
@@ -63,7 +102,7 @@ func New(t *testing.T) *Env {
 		h.ServeHTTP(w, r)
 	}))
 	t.Cleanup(ts.Close)
-	return &Env{t: t, DB: pool, Server: srv, HTTP: ts}
+	return &Env{t: t, DB: pool, Server: srv, HTTP: ts, Bank: bank, Log: logs}
 }
 
 // Person inserts a person in the family group and returns the ID.

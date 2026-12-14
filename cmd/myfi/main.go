@@ -132,7 +132,7 @@ func serve(ctx, force context.Context, getenv func(string) string, stdout io.Wri
 	if err := httpserver.CheckPages(pages); err != nil {
 		logger.Warn("pages not built: run `npm run build` in web before building the server", "error", err)
 	}
-	apiHandler := signIn.Middleware(api.NewHandler(&api.Server{Splits: svc, Admin: admin.New(pool, auth.NewSessions(pool))}, logger))
+	apiHandler := signIn.Middleware(api.NewHandler(&api.Server{Splits: svc, Admin: admin.New(pool, auth.NewSessions(pool)), Accounts: accts}, logger))
 
 	srv := &http.Server{
 		Addr: cfg.ListenAddr,

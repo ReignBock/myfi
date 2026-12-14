@@ -92,8 +92,8 @@ func TestLeftAfterSubtractsUncovered(t *testing.T) {
 		t.Fatalf("due = %+v", o.Due)
 	}
 	// 300000 - (50000 - 20000) - 20000; the paid card takes nothing.
-	if o.LeftAfter != 250000 {
-		t.Fatalf("left after = %d, want 250000", o.LeftAfter)
+	if o.LeftAfter != 250000 || o.LeftAfterPredicted {
+		t.Fatalf("left after = %d predicted %v, want 250000 not predicted", o.LeftAfter, o.LeftAfterPredicted)
 	}
 }
 

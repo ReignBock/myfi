@@ -75,7 +75,9 @@ func jsonOrNull(v any) (*string, error) {
 }
 
 // History returns the account's change history, oldest first. Anyone who can
-// see the account can read it.
+// see the account can read it. A link record names its group and bill only
+// to members of that group, and another account or its transaction only to
+// someone who can see that account.
 func (s *Service) History(ctx context.Context, actor money.PersonID, accountID int64) ([]HistoryEntry, error) {
 	var out []HistoryEntry
 	err := s.readAccount(ctx, actor, accountID, RightsView, func(tx pgx.Tx, _ Rights) error {
@@ -98,7 +100,11 @@ func (s *Service) History(ctx context.Context, actor money.PersonID, accountID i
 			}
 			out = append(out, e)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows.Close()
+		return hideLinkDetails(ctx, tx, actor, out)
 	})
 	if err != nil {
 		return nil, err
