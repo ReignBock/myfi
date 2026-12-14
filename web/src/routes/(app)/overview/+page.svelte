@@ -21,6 +21,7 @@
 		type View
 	} from '#lib/overview.ts';
 	import { loadMe } from '#lib/session.ts';
+	import { countText, transactionCount } from '#lib/suggestions.ts';
 
 	type Overview = components['schemas']['Overview'];
 	type Connection = components['schemas']['Connection'];
@@ -54,6 +55,7 @@
 	$effect(() => {
 		void zone();
 		void loadConnection();
+		void loadSuggestions();
 	});
 
 	async function zone() {
@@ -88,9 +90,21 @@
 		}
 	}
 
+	// How many transactions wait in the suggestions. The link shows only when
+	// some do.
+	let suggestions = $state(0);
+
+	async function loadSuggestions() {
+		try {
+			suggestions = transactionCount(await call(api.GET('/suggestions')));
+		} catch {
+			// The link stays hidden; the suggestions screen shows its own errors.
+		}
+	}
+
 	// After Sync now, the overview and the last synced time may have changed.
 	async function synced() {
-		await Promise.all([load(data.view, true), loadConnection()]);
+		await Promise.all([load(data.view, true), loadConnection(), loadSuggestions()]);
 	}
 </script>
 
@@ -108,6 +122,10 @@
 		</a>
 	</nav>
 </header>
+
+{#if suggestions > 0}
+	<p class="suggest"><a href={resolve('/(app)/suggestions')}>{countText(suggestions)}</a></p>
+{/if}
 
 {#if conn}
 	<div class="sync">
@@ -405,5 +423,8 @@
 		.grid {
 			grid-template-columns: 1fr 1fr;
 		}
+	}
+	.suggest {
+		margin: 0 0 var(--space-3);
 	}
 </style>

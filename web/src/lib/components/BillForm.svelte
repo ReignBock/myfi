@@ -19,6 +19,7 @@
 	//   types       the bill types to offer, most used first
 	//   errors      messages by field; `top` shows above the form
 	//   expected    an expected bill's expected amount, in cents
+	//   lockedAmount  why the amount cannot be typed: it shows read-only with this note
 	//   actions     more buttons beside Save, such as Delete
 	let {
 		form = $bindable(),
@@ -29,6 +30,7 @@
 		saving,
 		amountLabel = 'Amount',
 		expected,
+		lockedAmount,
 		focusAmount = false,
 		disabled = false,
 		onsave,
@@ -42,6 +44,7 @@
 		saving: boolean;
 		amountLabel?: string;
 		expected?: number;
+		lockedAmount?: string;
 		focusAmount?: boolean;
 		disabled?: boolean;
 		onsave: () => void;
@@ -90,10 +93,13 @@
 				inputmode="decimal"
 				autocomplete="off"
 				bind:value={form.amount}
-				aria-describedby={describedby}
+				readonly={!!lockedAmount}
+				aria-describedby={[lockedAmount && `${id}-locked`, describedby].filter(Boolean).join(' ') ||
+					undefined}
 				aria-invalid={invalid}
-				{@attach focusAmount && focusOnMount}
+				{@attach focusAmount && !lockedAmount && focusOnMount}
 			/>
+			{#if lockedAmount}<p class="locked" id="{id}-locked">{lockedAmount}</p>{/if}
 		{/snippet}
 	</Field>
 
@@ -199,6 +205,14 @@
 	}
 	textarea {
 		resize: vertical;
+	}
+	input[readonly] {
+		background: var(--bg);
+		color: var(--muted);
+	}
+	.locked {
+		color: var(--muted);
+		font-size: var(--text-sm);
 	}
 	.switch {
 		display: flex;

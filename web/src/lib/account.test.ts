@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	canEdit,
 	canUndo,
+	canUnlink,
 	detailsFormOf,
 	detailsLines,
 	detailsToInput,
@@ -307,5 +308,27 @@ describe('canUndo', () => {
 		// Unlinking removes the bill link first, so a payment beside it gets no Undo.
 		expect(canUndo(pay, [bill, pay], true)).toBe(false);
 		expect(canUndo(bill, [bill, pay], true)).toBe(true);
+	});
+});
+
+describe('canUnlink', () => {
+	const pay = { kind: 'payment' as const, automatic: false };
+	const bill = { kind: 'bill' as const, automatic: false, groupId: 3 };
+
+	it('offers Unlink on a hand-made link to people who can remove it', () => {
+		expect(canUnlink(pay, [pay], true)).toBe(true);
+		expect(canUnlink(bill, [bill], true)).toBe(true);
+	});
+
+	it('never offers it on an automatic link: that one gets Undo', () => {
+		const auto = { kind: 'payment' as const, automatic: true };
+		expect(canUnlink(auto, [auto], true)).toBe(false);
+	});
+
+	it('follows the rights and the link that unlinking removes, as Undo does', () => {
+		expect(canUnlink(pay, [pay], false)).toBe(false);
+		const outside = { kind: 'bill' as const, automatic: false };
+		expect(canUnlink(outside, [outside], true)).toBe(false);
+		expect(canUnlink(pay, [bill, pay], true)).toBe(false);
 	});
 });

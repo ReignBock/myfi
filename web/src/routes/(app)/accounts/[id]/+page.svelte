@@ -19,6 +19,7 @@
 	import { formatDayTime } from '#lib/historyText.ts';
 	import { centsToInput } from '#lib/billForm.ts';
 	import { formatCents, parseDollars } from '#lib/money.ts';
+	import { countText, transactionCount } from '#lib/suggestions.ts';
 	import { shortDate } from '#lib/months.ts';
 	import { balanceText, dueStatus, formatMoney, kindLabel } from '#lib/overview.ts';
 	import { loadMe } from '#lib/session.ts';
@@ -110,6 +111,8 @@
 			]);
 			if (s !== seq) return;
 			loaded = { account, details, promotions, due, payments, predictions };
+			if (canEdit(account.rights)) void loadSuggestions(id, s);
+			else suggestions = 0;
 			status = 'ready';
 		} catch (e) {
 			if (s !== seq || quiet) return;
@@ -118,7 +121,21 @@
 		}
 	}
 
+	// A reload also counts the suggestions again: a link may have used some.
 	const reload = () => load(data.id, true);
+
+	// How many of this account's transactions wait in the suggestions. Only
+	// people with edit rights get suggestions.
+	let suggestions = $state(0);
+
+	async function loadSuggestions(id: number, s: number) {
+		try {
+			const list = await call(api.GET('/suggestions'));
+			if (s === seq) suggestions = transactionCount(list.filter((x) => x.accountId === id));
+		} catch {
+			// The link stays hidden; the suggestions screen shows its own errors.
+		}
+	}
 
 	const account = $derived(loaded?.account);
 	const editable = $derived(!!account && canEdit(account.rights));
@@ -528,9 +545,15 @@
 		<section aria-labelledby="transactions-title" class="wide">
 			<Card>
 				<h2 id="transactions-title">Transactions</h2>
+				{#if suggestions > 0}
+					<p class="suggest">
+						<a href={resolve('/(app)/suggestions')}>{countText(suggestions)}</a>
+					</p>
+				{/if}
 				<TransactionList
 					bind:this={list}
 					accountId={account.id}
+					ownerId={account.ownerId}
 					since={data.since}
 					{editable}
 					{timeZone}
@@ -778,5 +801,9 @@
 		.wide {
 			grid-column: 1 / -1;
 		}
+	}
+	.suggest {
+		margin: 0 0 var(--space-2);
+		font-size: var(--text-sm);
 	}
 </style>

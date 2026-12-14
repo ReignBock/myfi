@@ -3,12 +3,14 @@
 	import { resolve } from '$app/paths';
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { canUndo, entryFormOf, linkText, rowControls, rowTag } from '#lib/account.ts';
+	import { canUndo, canUnlink, entryFormOf, linkText, rowControls, rowTag } from '#lib/account.ts';
+	import { canLink } from '#lib/links.ts';
 	import { formatCents } from '#lib/money.ts';
 	import { shortDate } from '#lib/months.ts';
 	import Button from './Button.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import EntryForm from './EntryForm.svelte';
+	import LinkPicker from './LinkPicker.svelte';
 	import LoadFailed from './LoadFailed.svelte';
 	import Skeleton from './Skeleton.svelte';
 	import TransactionComments from './TransactionComments.svelte';
@@ -20,17 +22,20 @@
 	// pending, hand-entered and expected. With since, only those posted on or
 	// after it, and a link to show all. Synced rows have no edit or delete
 	// control; with edit rights, hand-entered rows can be changed and removed,
-	// expected rows removed, and an automatic link undone. Anyone who can see
-	// the account can comment. onchanged runs after each change, so the page
-	// can reload the balance.
+	// expected rows removed, a posted row with no link linked, an automatic
+	// link undone and another unlinked. Anyone who can see the account can
+	// comment. onchanged runs after each change, so the page can reload the
+	// balance.
 	let {
 		accountId,
+		ownerId,
 		since,
 		editable,
 		timeZone,
 		onchanged
 	}: {
 		accountId: number;
+		ownerId: number;
 		since: string | null;
 		editable: boolean;
 		timeZone: string;
@@ -43,6 +48,7 @@
 	let more = $state(false);
 	let moreError = $state('');
 	let editing = $state<number | null>(null);
+	let linking = $state<number | null>(null);
 	let open = $state<number | null>(null);
 	let rowError = $state<{ id: number; text: string } | null>(null);
 	let undoing = $state<number | null>(null);
@@ -76,6 +82,7 @@
 			failure = null;
 		}
 		editing = null;
+		linking = null;
 		try {
 			const page = await call(
 				api.GET('/accounts/{accountId}/transactions', {
@@ -146,7 +153,8 @@
 		onchanged();
 	}
 
-	async function undo(t: Transaction) {
+	// Undo removes an automatic link, Unlink a hand-made one: the same request.
+	async function unlink(t: Transaction, automatic: boolean) {
 		if (undoing !== null) return;
 		undoing = t.id;
 		rowError = null;
@@ -159,10 +167,19 @@
 			await reload();
 			onchanged();
 		} catch (e) {
-			rowError = { id: t.id, text: problemText(e, 'The link could not be undone. Try again.') };
+			const fallback = automatic
+				? 'The link could not be undone. Try again.'
+				: 'The link could not be removed. Try again.';
+			rowError = { id: t.id, text: problemText(e, fallback) };
 		} finally {
 			undoing = null;
 		}
+	}
+
+	async function linked() {
+		linking = null;
+		await reload();
+		onchanged();
 	}
 </script>
 
@@ -217,39 +234,55 @@
 					{#each t.links as l, i (i)}
 						<p class="link">
 							{linkText(l)}
-							{#if l.automatic}
-								<span class="tag">Automatic</span>
-								{#if canUndo(l, t.links, editable)}
-									<Button
-										variant="secondary"
-										needsConnection
-										disabled={undoing === t.id}
-										onclick={() => undo(t)}
-									>
+							{#if l.automatic}<span class="tag">Automatic</span>{/if}
+							{#if canUndo(l, t.links, editable) || canUnlink(l, t.links, editable)}
+								<Button
+									variant="secondary"
+									needsConnection
+									disabled={undoing === t.id}
+									onclick={() => unlink(t, l.automatic)}
+								>
+									{#if l.automatic}
 										{undoing === t.id ? 'Undoing' : 'Undo'}
-									</Button>
-								{/if}
+									{:else}
+										{undoing === t.id ? 'Unlinking' : 'Unlink'}
+									{/if}
+								</Button>
 							{/if}
 						</p>
 					{/each}
 					{#if rowError?.id === t.id}<p class="error" role="alert">{rowError.text}</p>{/if}
-					<div class="buttons">
-						<Button
-							variant="secondary"
-							onclick={() => (open = open === t.id ? null : t.id)}
-							expanded={open === t.id}
-						>
-							Comments
-						</Button>
-						{#if controls.edit}
-							<Button variant="secondary" onclick={() => (editing = t.id)}>Edit</Button>
-						{/if}
-						{#if controls.remove}
-							<Button variant="secondary" needsConnection onclick={(e) => askRemove(t, e)}>
-								Delete
+					{#if linking === t.id}
+						<LinkPicker
+							transaction={t}
+							{ownerId}
+							onlinked={linked}
+							oncancel={() => (linking = null)}
+						/>
+					{:else}
+						<div class="buttons">
+							<Button
+								variant="secondary"
+								onclick={() => (open = open === t.id ? null : t.id)}
+								expanded={open === t.id}
+							>
+								Comments
 							</Button>
-						{/if}
-					</div>
+							{#if canLink(t, editable)}
+								<Button variant="secondary" needsConnection onclick={() => (linking = t.id)}>
+									Link
+								</Button>
+							{/if}
+							{#if controls.edit}
+								<Button variant="secondary" onclick={() => (editing = t.id)}>Edit</Button>
+							{/if}
+							{#if controls.remove}
+								<Button variant="secondary" needsConnection onclick={(e) => askRemove(t, e)}>
+									Delete
+								</Button>
+							{/if}
+						</div>
+					{/if}
 					{#if open === t.id}
 						<TransactionComments transactionId={t.id} {timeZone} />
 					{/if}

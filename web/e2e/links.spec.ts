@@ -1,0 +1,385 @@
+import type { APIRequestContext, Browser, BrowserContext, Page, TestInfo } from '@playwright/test';
+import { expect, test } from './fixtures';
+import { signIn, signInNew } from './helpers';
+import { ok, origin } from './seed';
+
+// Each test signs in as an owner of its own, named for the test, the project
+// and the retry, so suggestions and auto-confirm streaks never meet another
+// test's. The owner makes a group with Casey and keeps a manual checking
+// account: a hand-entered transaction gets suggestions just as a synced one
+// does after a sync.
+
+const opened: BrowserContext[] = [];
+test.afterEach(async () => {
+	await Promise.all(opened.splice(0).map((c) => c.close()));
+});
+
+type Family = {
+	ownerId: number;
+	caseyId: number;
+	groupId: number;
+	groupName: string;
+	billTypeId: number;
+	today: string;
+	casey: Page;
+};
+
+/** Signs in a new owner on page and Casey on a second context, in a group of the two. */
+async function family(page: Page, browser: Browser, info: TestInfo, name: string): Promise<Family> {
+	const context = await browser.newContext();
+	opened.push(context);
+	const casey = await context.newPage();
+	await signIn(casey, 'Casey');
+	const caseyMe = await ok<{ person: { id: number } }>(await casey.request.get('/api/v1/me'));
+
+	const owner = await signInNew(page, info, name);
+	const me = await ok<{ person: { id: number }; today: string }>(
+		await page.request.get('/api/v1/me')
+	);
+	const group = await ok<{ id: number }>(
+		await page.request.post('/api/v1/groups', { headers: origin, data: { name: owner } })
+	);
+	await ok(
+		await page.request.post(`/api/v1/groups/${group.id}/members`, {
+			headers: origin,
+			data: { personId: caseyMe.person.id }
+		})
+	);
+	const type = await ok<{ id: number }>(
+		await page.request.post(`/api/v1/groups/${group.id}/bill-types`, {
+			headers: origin,
+			data: {
+				name: 'Household',
+				portions: [
+					{ personId: me.person.id, bp: 5000 },
+					{ personId: caseyMe.person.id, bp: 5000 }
+				]
+			}
+		})
+	);
+	return {
+		ownerId: me.person.id,
+		caseyId: caseyMe.person.id,
+		groupId: group.id,
+		groupName: owner,
+		billTypeId: type.id,
+		today: me.today,
+		casey
+	};
+}
+
+/** "2026-12-14" moved by days. */
+function addDays(d: string, days: number): string {
+	const t = new Date(`${d}T00:00:00Z`);
+	t.setUTCDate(t.getUTCDate() + days);
+	return t.toISOString().slice(0, 10);
+}
+
+async function manualAccount(
+	request: APIRequestContext,
+	name: string,
+	kind: string,
+	startingBalanceCents: number,
+	startingOn: string
+): Promise<{ id: number }> {
+	return ok(
+		await request.post('/api/v1/accounts', {
+			headers: origin,
+			data: { name, kind, startingBalanceCents, startingOn }
+		})
+	);
+}
+
+async function entry(
+	request: APIRequestContext,
+	accountId: number,
+	postedOn: string,
+	amountCents: number,
+	description: string
+): Promise<{ id: number }> {
+	return ok(
+		await request.post(`/api/v1/accounts/${accountId}/entries`, {
+			headers: origin,
+			data: { postedOn, amountCents, description }
+		})
+	);
+}
+
+/** A monthly City Electric bill of 120 dollars on day 1, from a month on. */
+async function electric(page: Page, f: Family, startMonth: string): Promise<{ id: number }> {
+	return ok(
+		await page.request.post(`/api/v1/groups/${f.groupId}/recurring-bills`, {
+			headers: origin,
+			data: {
+				billTypeId: f.billTypeId,
+				payee: 'City Electric',
+				payerId: f.ownerId,
+				expectedCents: 12000,
+				dayOfMonth: 1,
+				startMonth
+			}
+		})
+	);
+}
+
+/** The group's bill for a payee in a month. */
+async function billIn(
+	request: APIRequestContext,
+	f: Family,
+	month: string,
+	payee: string
+): Promise<{ id: number; month: string }> {
+	const view = await ok<{ bills: { id: number; payee: string; month: string }[] }>(
+		await request.get(`/api/v1/groups/${f.groupId}/months/${month}`)
+	);
+	const bill = view.bills.find((b) => b.payee === payee);
+	expect(bill, `no ${payee} bill in ${month}`).toBeTruthy();
+	return bill!;
+}
+
+function billPath(f: Family, bill: { id: number; month: string }): string {
+	return `/bills/${bill.id}?group=${f.groupId}&month=${bill.month}`;
+}
+
+test('accept a bill suggestion', async ({ page, browser }, info) => {
+	const f = await family(page, browser, info, 'Accept');
+	const month = f.today.slice(0, 7);
+	await electric(page, f, month);
+	const checking = await manualAccount(
+		page.request,
+		'Links checking',
+		'checking',
+		300000,
+		addDays(f.today, -100)
+	);
+	await entry(page.request, checking.id, `${month}-01`, -12000, 'CITY ELECTRIC');
+
+	// The overview counts it and opens the suggestions.
+	await page.goto('/overview');
+	await page.getByRole('link', { name: '1 suggestion' }).click();
+	await page.waitForURL((u) => u.pathname === '/suggestions');
+
+	const item = page.getByRole('article', { name: 'CITY ELECTRIC' });
+	await expect(item.getByText('Links checking')).toBeVisible();
+	await expect(item.getByText('-$120', { exact: true })).toBeVisible();
+	const target = item.getByRole('listitem').filter({ hasText: 'Bill: City Electric' });
+	await target.getByRole('button', { name: 'Accept' }).click();
+	await expect(item).toHaveCount(0);
+	await expect(page.getByText('No suggestions waiting.')).toBeVisible();
+	// One accepted suggestion is not yet a streak worth offering auto-confirm.
+	await expect(page.getByRole('button', { name: 'Turn on' })).toHaveCount(0);
+
+	// The bill shows the transaction and its account, and keeps its amount.
+	const bill = await billIn(page.request, f, month, 'City Electric');
+	await page.goto(billPath(f, bill));
+	const links = page.getByRole('region', { name: 'Transactions' });
+	await expect(links.getByText('CITY ELECTRIC')).toBeVisible();
+	await expect(links.getByText('Links checking')).toBeVisible();
+	await expect(links.getByRole('button', { name: 'Unlink' })).toBeVisible();
+	await expect(page.getByLabel('Actual amount')).toHaveValue('120');
+	await expect(page.getByLabel('Actual amount')).not.toBeEditable();
+	await expect(
+		page.getByText("This bill's amount comes from its linked transactions.")
+	).toBeVisible();
+
+	// Casey sees the transaction on the bill, with no way into the account.
+	await f.casey.goto(billPath(f, bill));
+	const caseyLinks = f.casey.getByRole('region', { name: 'Transactions' });
+	await expect(caseyLinks.getByText('CITY ELECTRIC')).toBeVisible();
+	await expect(caseyLinks.getByText('Links checking')).toBeVisible();
+	await expect(caseyLinks.getByRole('link')).toHaveCount(0);
+	await expect(caseyLinks.getByRole('button')).toHaveCount(0);
+	await f.casey.goto(`/accounts/${checking.id}`);
+	await expect(f.casey.getByText('This account is not here.', { exact: false })).toBeVisible();
+});
+
+/**
+ * A checking account and a card owing 500 dollars, due in three days, so
+ * payments from checking that name the card are suggested for it.
+ */
+async function cardWithDue(
+	page: Page,
+	today: string,
+	prefix: string
+): Promise<{ checking: { id: number }; card: { id: number } }> {
+	const start = addDays(today, -40);
+	const checking = await manualAccount(
+		page.request,
+		`${prefix} checking`,
+		'checking',
+		300000,
+		start
+	);
+	const card = await manualAccount(page.request, 'Rewards Card', 'card', -50000, start);
+	const dueDay = Number(addDays(today, 3).slice(8));
+	const details = await page.request.put(`/api/v1/accounts/${card.id}/details`, {
+		headers: origin,
+		data: { dueDay, rateBp: 0, minPaymentCents: 3500 }
+	});
+	expect(details.ok(), await details.text()).toBe(true);
+	return { checking, card };
+}
+
+test('auto-confirm offered after three', async ({ page }, info) => {
+	await signInNew(page, info, 'Auto offer');
+	const { today } = await ok<{ today: string }>(await page.request.get('/api/v1/me'));
+	const { checking, card } = await cardWithDue(page, today, 'Offer');
+	const names = ['REWARDS CARD PAYMENT A', 'REWARDS CARD PAYMENT B', 'REWARDS CARD PAYMENT C'];
+	for (const name of names) await entry(page.request, checking.id, today, -1000, name);
+
+	await page.goto('/suggestions');
+	for (let i = 0; i < 3; i++) {
+		const item = page.getByRole('article', { name: names[i] });
+		const target = item.getByRole('listitem').filter({ hasText: 'Payment to Rewards Card' });
+		await target.getByRole('button', { name: 'Accept' }).click();
+		if (i < 2) {
+			await expect(item).toHaveCount(0);
+			await expect(page.getByRole('button', { name: 'Turn on' })).toHaveCount(0);
+		}
+	}
+
+	// The third in a row offers the switch in place, with what it does.
+	const offer = page.getByRole('region', { name: 'Link Rewards Card automatically?' });
+	await expect(offer).toBeVisible();
+	await expect(
+		offer.getByText(
+			'From now on, a matching transaction from an account you can edit links to Rewards Card without asking.'
+		)
+	).toBeVisible();
+	await offer.getByRole('button', { name: 'Turn on' }).click();
+	await expect(offer.getByText('Auto-confirm is on for Rewards Card.')).toBeVisible();
+
+	const sw = await ok<{ on: boolean }>(
+		await page.request.get(`/api/v1/auto-confirm/account/${card.id}`)
+	);
+	expect(sw.on).toBe(true);
+});
+
+test('undo an automatic link', async ({ page }, info) => {
+	await signInNew(page, info, 'Undo auto');
+	const { today } = await ok<{ today: string }>(await page.request.get('/api/v1/me'));
+	const { checking, card } = await cardWithDue(page, today, 'Undo');
+
+	// Three accepted in a row, then the switch on.
+	for (let i = 0; i < 3; i++) {
+		const t = await entry(page.request, checking.id, today, -1000, 'REWARDS CARD PAYMENT');
+		const list = await ok<{ id: number; transactionId: number; targetId: number }[]>(
+			await page.request.get('/api/v1/suggestions')
+		);
+		const s = list.find((x) => x.transactionId === t.id && x.targetId === card.id);
+		expect(s, `no suggestion for payment ${i + 1}`).toBeTruthy();
+		const accepted = await page.request.post(`/api/v1/suggestions/${s!.id}/accept`, {
+			headers: origin
+		});
+		expect(accepted.status(), await accepted.text()).toBe(204);
+	}
+	const on = await page.request.put(`/api/v1/auto-confirm/account/${card.id}`, {
+		headers: origin,
+		data: { on: true }
+	});
+	expect(on.ok(), await on.text()).toBe(true);
+
+	// The next payment with the same description links by itself.
+	const auto = await entry(page.request, checking.id, today, -1234, 'REWARDS CARD PAYMENT');
+
+	await page.goto(`/accounts/${checking.id}`);
+	const row = page
+		.getByRole('region', { name: 'Transactions' })
+		.getByRole('listitem')
+		.filter({ hasText: '-$12.34' });
+	await expect(row.getByText('Payment to Rewards Card')).toBeVisible();
+	await expect(row.getByText('Automatic')).toBeVisible();
+	await row.getByRole('button', { name: 'Undo' }).click();
+	await expect(row.getByText('Automatic')).toHaveCount(0);
+	await expect(row.getByText('Payment to Rewards Card')).toHaveCount(0);
+	await expect(row.getByRole('button', { name: 'Link' })).toBeVisible();
+
+	// Undoing returns it to the suggestions.
+	await page.goto('/suggestions');
+	const back = page.getByRole('article').filter({ hasText: '-$12.34' });
+	await expect(back.getByText('Payment to Rewards Card')).toBeVisible();
+	const list = await ok<{ transactionId: number }[]>(await page.request.get('/api/v1/suggestions'));
+	expect(list.some((x) => x.transactionId === auto.id)).toBe(true);
+});
+
+test('link a card payment', async ({ page }, info) => {
+	await signInNew(page, info, 'Link payment');
+	const { today } = await ok<{ today: string }>(await page.request.get('/api/v1/me'));
+	const checking = await manualAccount(
+		page.request,
+		'Paying checking',
+		'checking',
+		300000,
+		addDays(today, -40)
+	);
+	const card = await manualAccount(page.request, 'Paid card', 'card', -50000, addDays(today, -40));
+	const details = await page.request.put(`/api/v1/accounts/${card.id}/details`, {
+		headers: origin,
+		data: { dueDay: 15, rateBp: 0, minPaymentCents: 3500 }
+	});
+	expect(details.ok(), await details.text()).toBe(true);
+	const due = await ok<{ amountCents: number; covered: boolean }[]>(
+		await page.request.get(`/api/v1/accounts/${card.id}/due`)
+	);
+	expect(due.length).toBeGreaterThan(0);
+	const owed = due.filter((d) => !d.covered).reduce((sum, d) => sum + d.amountCents, 0);
+	expect(owed).toBeGreaterThan(0);
+	await entry(page.request, checking.id, today, -owed, 'ONLINE TRANSFER OUT');
+
+	await page.goto(`/accounts/${checking.id}`);
+	const row = page
+		.getByRole('region', { name: 'Transactions' })
+		.getByRole('listitem')
+		.filter({ hasText: 'ONLINE TRANSFER OUT' });
+	await row.getByRole('button', { name: 'Link' }).click();
+	await row.getByLabel('A payment to a card, loan or promotion').check();
+	await row.getByLabel('Account').selectOption({ label: 'Paid card' });
+	await row.getByRole('button', { name: 'Link', exact: true }).click();
+	await expect(row.getByText('Payment to Paid card')).toBeVisible();
+
+	await page.goto(`/accounts/${card.id}`);
+	const items = page.getByRole('region', { name: 'Amounts due' }).getByRole('listitem');
+	await expect(items.first()).toBeVisible();
+	for (const item of await items.all()) {
+		await expect(item.getByText('Covered')).toBeVisible();
+	}
+});
+
+test('create a bill from a transaction', async ({ page, browser }, info) => {
+	const f = await family(page, browser, info, 'New bill');
+	const checking = await manualAccount(
+		page.request,
+		'Bill checking',
+		'checking',
+		300000,
+		addDays(f.today, -30)
+	);
+	const posted = addDays(f.today, -2);
+	await entry(page.request, checking.id, posted, -4567, 'HARDWARE STORE');
+
+	await page.goto(`/accounts/${checking.id}`);
+	const row = page
+		.getByRole('region', { name: 'Transactions' })
+		.getByRole('listitem')
+		.filter({ hasText: 'HARDWARE STORE' });
+	await row.getByRole('button', { name: 'Link' }).click();
+	await row.getByLabel('A new shared bill').check();
+	await row.getByLabel('Group').selectOption({ label: f.groupName });
+	await expect(row.getByLabel('Amount')).toHaveValue('45.67');
+	await expect(row.getByLabel('Amount')).not.toBeEditable();
+	await expect(row.getByLabel('Payee')).toHaveValue('HARDWARE STORE');
+	await expect(row.getByLabel('Date')).toHaveValue(posted);
+	await row.getByLabel('Payee').fill('Hardware Store');
+	await row.getByRole('button', { name: 'Save' }).click();
+	await expect(row.getByText('Bill: Hardware Store')).toBeVisible();
+
+	// The bill holds the transaction, and Casey sees it.
+	const bill = await billIn(page.request, f, posted.slice(0, 7), 'Hardware Store');
+	await f.casey.goto(billPath(f, bill));
+	const links = f.casey.getByRole('region', { name: 'Transactions' });
+	await expect(links.getByText('HARDWARE STORE')).toBeVisible();
+	await expect(links.getByText('Bill checking')).toBeVisible();
+	await expect(f.casey.getByLabel('Actual amount').or(f.casey.getByLabel('Amount'))).toHaveValue(
+		'45.67'
+	);
+});

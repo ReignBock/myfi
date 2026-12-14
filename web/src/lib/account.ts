@@ -65,7 +65,19 @@ export function linkText(l: LinkSummary): string {
  * sees its group); else its payment link and transfer pair.
  */
 export function canUndo(l: LinkSummary, links: LinkSummary[], editable: boolean): boolean {
-	if (!editable || !l.automatic) return false;
+	return l.automatic && removable(l, links, editable);
+}
+
+/**
+ * Whether a hand-made link gets Unlink, by the same rule as Undo: an
+ * automatic link gets Undo instead.
+ */
+export function canUnlink(l: LinkSummary, links: LinkSummary[], editable: boolean): boolean {
+	return !l.automatic && removable(l, links, editable);
+}
+
+function removable(l: LinkSummary, links: LinkSummary[], editable: boolean): boolean {
+	if (!editable) return false;
 	if (l.kind === 'bill') return l.groupId != null;
 	return !links.some((x) => x.kind === 'bill');
 }
