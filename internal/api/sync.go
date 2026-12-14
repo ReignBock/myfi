@@ -1,0 +1,146 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/ReignBock/myfi/internal/accounts"
+	"github.com/ReignBock/myfi/internal/api/gen"
+)
+
+// syncTimeout bounds one Sync now. The sync runs apart from the request, so
+// a closed page does not waste a counted request (ruling R31).
+const syncTimeout = 2 * time.Minute
+
+func toConnection(c accounts.ConnectionInfo) gen.Connection {
+	out := gen.Connection{Id: c.ID, Status: gen.ConnectionStatusConnected, LastSyncedAt: c.LastSyncedAt,
+		GapFrom: c.GapFrom, GapUntil: c.GapUntil, HistoryComplete: c.BackfillDone, CreatedAt: c.CreatedAt}
+	if !c.Connected {
+		out.Status = gen.ConnectionStatusDisconnected
+	}
+	if !c.NextSyncNow.IsZero() {
+		next := c.NextSyncNow.UTC()
+		out.NextSyncNowAt = &next
+	}
+	return out
+}
+
+// ListConnections lists the caller's SimpleFIN connections.
+func (s *Server) ListConnections(ctx context.Context, _ gen.ListConnectionsRequestObject) (gen.ListConnectionsResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cs, err := s.Accounts.Connections(ctx, me)
+	if err != nil {
+		return nil, err
+	}
+	out := make(gen.ListConnections200JSONResponse, 0, len(cs))
+	for _, c := range cs {
+		out = append(out, toConnection(c))
+	}
+	return out, nil
+}
+
+// ConnectSimplefin claims a setup token. The answer is the connection as
+// the list shows it, never the token or the access URL.
+func (s *Server) ConnectSimplefin(ctx context.Context, req gen.ConnectSimplefinRequestObject) (gen.ConnectSimplefinResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c, err := s.Accounts.Connect(ctx, me, req.Body.SetupToken)
+	if err != nil {
+		return nil, err
+	}
+	cs, err := s.Accounts.Connections(ctx, me)
+	if err != nil {
+		return nil, err
+	}
+	for _, x := range cs {
+		if x.ID == c.ID {
+			return gen.ConnectSimplefin201JSONResponse(toConnection(x)), nil
+		}
+	}
+	return nil, errors.New("connected, but the connection is not listed")
+}
+
+// DisconnectSimplefin disconnects the caller's connection.
+func (s *Server) DisconnectSimplefin(ctx context.Context, req gen.DisconnectSimplefinRequestObject) (gen.DisconnectSimplefinResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Accounts.Disconnect(ctx, me, req.ConnectionId); err != nil {
+		return nil, err
+	}
+	return gen.DisconnectSimplefin204Response{}, nil
+}
+
+// SyncNow syncs the caller's connection at once. It runs to the end even if
+// the caller goes away, within its own time limit.
+func (s *Server) SyncNow(ctx context.Context, req gen.SyncNowRequestObject) (gen.SyncNowResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), syncTimeout)
+	defer cancel()
+	r, err := s.Accounts.SyncNow(sctx, me, req.ConnectionId)
+	if err != nil {
+		return nil, err
+	}
+	return gen.SyncNow200JSONResponse(gen.SyncResult{NextAllowed: r.NextAllowed.UTC(), Added: r.Added, Updated: r.Updated}), nil
+}
+
+func toAttention(as []accounts.Attention) []gen.Attention {
+	out := make([]gen.Attention, 0, len(as))
+	for _, a := range as {
+		out = append(out, gen.Attention{Kind: gen.AttentionKind(a.Kind), ConnectionId: a.ConnectionID, AccountId: a.AccountID,
+			AccountName: a.AccountName, Code: a.Code, Message: a.Message, At: a.At})
+	}
+	return out
+}
+
+// ListAttention lists what needs the caller's attention.
+func (s *Server) ListAttention(ctx context.Context, _ gen.ListAttentionRequestObject) (gen.ListAttentionResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	as, err := s.Accounts.NeedsAttention(ctx, me)
+	if err != nil {
+		return nil, err
+	}
+	return gen.ListAttention200JSONResponse(toAttention(as)), nil
+}
+
+// GetFinanceDays shows the caller's finance days.
+func (s *Server) GetFinanceDays(ctx context.Context, _ gen.GetFinanceDaysRequestObject) (gen.GetFinanceDaysResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	days, err := s.Accounts.FinanceDays(ctx, me)
+	if err != nil {
+		return nil, err
+	}
+	return gen.GetFinanceDays200JSONResponse(gen.FinanceDays{Days: days}), nil
+}
+
+// SetFinanceDays replaces the caller's finance days.
+func (s *Server) SetFinanceDays(ctx context.Context, req gen.SetFinanceDaysRequestObject) (gen.SetFinanceDaysResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Accounts.SetFinanceDays(ctx, me, req.Body.Days); err != nil {
+		return nil, err
+	}
+	days, err := s.Accounts.FinanceDays(ctx, me)
+	if err != nil {
+		return nil, err
+	}
+	return gen.SetFinanceDays200JSONResponse(gen.FinanceDays{Days: days}), nil
+}

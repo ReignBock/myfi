@@ -23,6 +23,33 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AccountKind.
+const (
+	AccountKindCard      AccountKind = "card"
+	AccountKindChecking  AccountKind = "checking"
+	AccountKindLoan      AccountKind = "loan"
+	AccountKindPromotion AccountKind = "promotion"
+	AccountKindSavings   AccountKind = "savings"
+)
+
+// Valid indicates whether the value is a known member of the AccountKind enum.
+func (e AccountKind) Valid() bool {
+	switch e {
+	case AccountKindCard:
+		return true
+	case AccountKindChecking:
+		return true
+	case AccountKindLoan:
+		return true
+	case AccountKindPromotion:
+		return true
+	case AccountKindSavings:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AdminLogEntryAction.
 const (
 	PersonAccessRemoved  AdminLogEntryAction = "person.access_removed"
@@ -38,6 +65,45 @@ func (e AdminLogEntryAction) Valid() bool {
 	case PersonAccessRestored:
 		return true
 	case PersonRelinked:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AttentionKind.
+const (
+	AttentionKindDisconnected AttentionKind = "disconnected"
+	AttentionKindError        AttentionKind = "error"
+	AttentionKindKind         AttentionKind = "kind"
+)
+
+// Valid indicates whether the value is a known member of the AttentionKind enum.
+func (e AttentionKind) Valid() bool {
+	switch e {
+	case AttentionKindDisconnected:
+		return true
+	case AttentionKindError:
+		return true
+	case AttentionKindKind:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ConnectionStatus.
+const (
+	ConnectionStatusConnected    ConnectionStatus = "connected"
+	ConnectionStatusDisconnected ConnectionStatus = "disconnected"
+)
+
+// Valid indicates whether the value is a known member of the ConnectionStatus enum.
+func (e ConnectionStatus) Valid() bool {
+	switch e {
+	case ConnectionStatusConnected:
+		return true
+	case ConnectionStatusDisconnected:
 		return true
 	default:
 		return false
@@ -65,6 +131,48 @@ func (e HistoryEntryKind) Valid() bool {
 	case MonthReopened:
 		return true
 	case MonthSettled:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LinkInputKind.
+const (
+	LinkInputKindBill     LinkInputKind = "bill"
+	LinkInputKindPayment  LinkInputKind = "payment"
+	LinkInputKindTransfer LinkInputKind = "transfer"
+)
+
+// Valid indicates whether the value is a known member of the LinkInputKind enum.
+func (e LinkInputKind) Valid() bool {
+	switch e {
+	case LinkInputKindBill:
+		return true
+	case LinkInputKindPayment:
+		return true
+	case LinkInputKindTransfer:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LinkSummaryKind.
+const (
+	LinkSummaryKindBill     LinkSummaryKind = "bill"
+	LinkSummaryKindPayment  LinkSummaryKind = "payment"
+	LinkSummaryKindTransfer LinkSummaryKind = "transfer"
+)
+
+// Valid indicates whether the value is a known member of the LinkSummaryKind enum.
+func (e LinkSummaryKind) Valid() bool {
+	switch e {
+	case LinkSummaryKindBill:
+		return true
+	case LinkSummaryKindPayment:
+		return true
+	case LinkSummaryKindTransfer:
 		return true
 	default:
 		return false
@@ -111,6 +219,303 @@ func (e MonthViewSettleBlocker) Valid() bool {
 	default:
 		return false
 	}
+}
+
+// Defines values for Rights.
+const (
+	RightsEdit  Rights = "edit"
+	RightsOwner Rights = "owner"
+	RightsView  Rights = "view"
+)
+
+// Valid indicates whether the value is a known member of the Rights enum.
+func (e Rights) Valid() bool {
+	switch e {
+	case RightsEdit:
+		return true
+	case RightsOwner:
+		return true
+	case RightsView:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ShareRights.
+const (
+	ShareRightsEdit ShareRights = "edit"
+	ShareRightsView ShareRights = "view"
+)
+
+// Valid indicates whether the value is a known member of the ShareRights enum.
+func (e ShareRights) Valid() bool {
+	switch e {
+	case ShareRightsEdit:
+		return true
+	case ShareRightsView:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ShareInputRights.
+const (
+	ShareInputRightsEdit ShareInputRights = "edit"
+	ShareInputRightsNone ShareInputRights = "none"
+	ShareInputRightsView ShareInputRights = "view"
+)
+
+// Valid indicates whether the value is a known member of the ShareInputRights enum.
+func (e ShareInputRights) Valid() bool {
+	switch e {
+	case ShareInputRightsEdit:
+		return true
+	case ShareInputRightsNone:
+		return true
+	case ShareInputRightsView:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SuggestionTargetKind.
+const (
+	SuggestionTargetKindBill     SuggestionTargetKind = "bill"
+	SuggestionTargetKindExpected SuggestionTargetKind = "expected"
+	SuggestionTargetKindPayment  SuggestionTargetKind = "payment"
+	SuggestionTargetKindTransfer SuggestionTargetKind = "transfer"
+)
+
+// Valid indicates whether the value is a known member of the SuggestionTargetKind enum.
+func (e SuggestionTargetKind) Valid() bool {
+	switch e {
+	case SuggestionTargetKindBill:
+		return true
+	case SuggestionTargetKindExpected:
+		return true
+	case SuggestionTargetKindPayment:
+		return true
+	case SuggestionTargetKindTransfer:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TransactionSource.
+const (
+	TransactionSourceExpected TransactionSource = "expected"
+	TransactionSourceManual   TransactionSource = "manual"
+	TransactionSourceSynced   TransactionSource = "synced"
+)
+
+// Valid indicates whether the value is a known member of the TransactionSource enum.
+func (e TransactionSource) Valid() bool {
+	switch e {
+	case TransactionSourceExpected:
+		return true
+	case TransactionSourceManual:
+		return true
+	case TransactionSourceSynced:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for View.
+const (
+	ViewMine View = "mine"
+	ViewOurs View = "ours"
+)
+
+// Valid indicates whether the value is a known member of the View enum.
+func (e View) Valid() bool {
+	switch e {
+	case ViewMine:
+		return true
+	case ViewOurs:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListAccountsParamsView.
+const (
+	ListAccountsParamsViewMine ListAccountsParamsView = "mine"
+	ListAccountsParamsViewOurs ListAccountsParamsView = "ours"
+)
+
+// Valid indicates whether the value is a known member of the ListAccountsParamsView enum.
+func (e ListAccountsParamsView) Valid() bool {
+	switch e {
+	case ListAccountsParamsViewMine:
+		return true
+	case ListAccountsParamsViewOurs:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetOverviewParamsView.
+const (
+	GetOverviewParamsViewMine GetOverviewParamsView = "mine"
+	GetOverviewParamsViewOurs GetOverviewParamsView = "ours"
+)
+
+// Valid indicates whether the value is a known member of the GetOverviewParamsView enum.
+func (e GetOverviewParamsView) Valid() bool {
+	switch e {
+	case GetOverviewParamsViewMine:
+		return true
+	case GetOverviewParamsViewOurs:
+		return true
+	default:
+		return false
+	}
+}
+
+// Account defines model for Account.
+type Account struct {
+	// AvailableCents The available balance the bank reported, with the bank's sign.
+	//
+	// Example: 500000
+	AvailableCents *int64 `json:"availableCents,omitempty"`
+
+	// BalanceCents The balance in cents with the bank's sign: negative when owed on a card or loan. A synced account's latest synced balance. A manual account's latest confirmed balance, or its latest prediction after it, plus hand-entered and linked transactions since. 0 when there is none.
+	//
+	// Example: 523400
+	BalanceCents int64 `json:"balanceCents"`
+
+	// BalanceOn The day of the balance, or for a manual account the day of the confirmed balance or prediction it starts from. Left out when there is no balance.
+	//
+	// Example: 2026-11-14
+	BalanceOn *openapi_types.Date `json:"balanceOn,omitempty"`
+
+	// BankName The bank's name, or Manual for a manual account.
+	//
+	// Example: Test Bank
+	BankName string `json:"bankName"`
+
+	// Currency The account's currency. Only US dollar accounts count in totals and amounts due.
+	//
+	// Example: USD
+	Currency string `json:"currency"`
+
+	// DisplayName The name people in myFi gave it, when set.
+	//
+	// Example: Everyday
+	DisplayName *string `json:"displayName,omitempty"`
+
+	// Hidden Hidden accounts show only to their owner and count in no total.
+	Hidden bool `json:"hidden"`
+
+	// Id Example: 1
+	Id int64 `json:"id"`
+
+	// Kind The account's kind. promotion is a 0% deferred-interest promotion account.
+	Kind AccountKind `json:"kind"`
+
+	// KindConfirmed False while myFi's guess of a synced account's kind is not confirmed.
+	KindConfirmed bool `json:"kindConfirmed"`
+
+	// LastSyncedAt When a sync last read this account without an error. Left out for a manual account.
+	LastSyncedAt *time.Time `json:"lastSyncedAt,omitempty"`
+
+	// Manual True for an account kept by hand, false for a synced one.
+	Manual bool `json:"manual"`
+
+	// Name The bank's name for the account, or the name a manual account was given.
+	//
+	// Example: Everyday Checking
+	Name string `json:"name"`
+
+	// OwnerId Example: 1
+	OwnerId int64 `json:"ownerId"`
+
+	// OwnerName Example: Jordan
+	OwnerName string `json:"ownerName"`
+
+	// Predicted True when a predicted balance is part of `balanceCents`.
+	Predicted bool `json:"predicted"`
+
+	// Rights What the caller may do with the account.
+	Rights Rights `json:"rights"`
+
+	// ShownName The display name when set, else `name`.
+	//
+	// Example: Everyday
+	ShownName string `json:"shownName"`
+}
+
+// AccountDetails What SimpleFIN never supplies. A card takes `dueDay`, `rateBp`, and either `minPaymentCents` or `minPaymentBp` (with an optional `minPaymentFloorCents`). A loan takes `dueDay`, `rateBp`, `paymentCents`, and either `termMonths` or `payoffOn`. A promotion account takes `dueDay`, `rateBp`, `paymentCents`, `promoEndOn` and `postPromoRateBp`. Amounts are positive cents. Rates are basis points a year: 2499 is 24.99%.
+type AccountDetails struct {
+	// DueDay The day of the month a payment is due. A day past the end of a month falls on its last day.
+	//
+	// Example: 10
+	DueDay int `json:"dueDay"`
+
+	// MinPaymentBp Example: 200
+	MinPaymentBp *int `json:"minPaymentBp,omitempty"`
+
+	// MinPaymentCents Example: 3500
+	MinPaymentCents *int64 `json:"minPaymentCents,omitempty"`
+
+	// MinPaymentFloorCents Example: 2500
+	MinPaymentFloorCents *int64 `json:"minPaymentFloorCents,omitempty"`
+
+	// PaymentCents Example: 33430
+	PaymentCents *int64              `json:"paymentCents,omitempty"`
+	PayoffOn     *openapi_types.Date `json:"payoffOn,omitempty"`
+
+	// PostPromoRateBp Example: 2999
+	PostPromoRateBp *int                `json:"postPromoRateBp,omitempty"`
+	PromoEndOn      *openapi_types.Date `json:"promoEndOn,omitempty"`
+
+	// RateBp Example: 2499
+	RateBp int `json:"rateBp"`
+
+	// TermMonths Example: 60
+	TermMonths *int `json:"termMonths,omitempty"`
+}
+
+// AccountHistoryEntry defines model for AccountHistoryEntry.
+type AccountHistoryEntry struct {
+	// Action What changed, for example account.renamed, details.set, transaction.added, link, unlink, balance.confirmed or share.set.
+	//
+	// Example: details.set
+	Action string  `json:"action"`
+	Actor  *Person `json:"actor,omitempty"`
+
+	// After The record after the change.
+	After *map[string]any `json:"after,omitempty"`
+	At    time.Time       `json:"at"`
+
+	// Before The record before the change.
+	Before *map[string]any `json:"before,omitempty"`
+	Id     int64           `json:"id"`
+}
+
+// AccountKind The account's kind. promotion is a 0% deferred-interest promotion account.
+type AccountKind string
+
+// AccountUpdate Fields left out stay as they are.
+type AccountUpdate struct {
+	// DisplayName Up to 60 characters. Spaces around it are dropped. An empty string clears it. Needs edit rights.
+	//
+	// Example: Everyday
+	DisplayName *string `json:"displayName,omitempty"`
+
+	// Hidden Owner only.
+	Hidden *bool `json:"hidden,omitempty"`
+
+	// Kind The account's kind. promotion is a 0% deferred-interest promotion account.
+	Kind *AccountKind `json:"kind,omitempty"`
 }
 
 // AdminHealth defines model for AdminHealth.
@@ -186,6 +591,45 @@ type AdminPerson struct {
 	Sub string `json:"sub"`
 }
 
+// Attention defines model for Attention.
+type Attention struct {
+	AccountId *int64 `json:"accountId,omitempty"`
+
+	// AccountName The account's name, or empty when the item is not about one account.
+	AccountName string    `json:"accountName"`
+	At          time.Time `json:"at"`
+
+	// Code The error code, for example http.402. Empty when kind is not error.
+	Code         string `json:"code"`
+	ConnectionId *int64 `json:"connectionId,omitempty"`
+
+	// Kind error: SimpleFIN or myFi could not sync. kind: confirm a synced account's guessed kind. disconnected: a disconnected connection still has accounts.
+	Kind AttentionKind `json:"kind"`
+
+	// Message What happened and what to do.
+	Message string `json:"message"`
+}
+
+// AttentionKind error: SimpleFIN or myFi could not sync. kind: confirm a synced account's guessed kind. disconnected: a disconnected connection still has accounts.
+type AttentionKind string
+
+// AutoConfirm defines model for AutoConfirm.
+type AutoConfirm struct {
+	// Offered True once the switch may be turned on.
+	Offered bool `json:"offered"`
+	On      bool `json:"on"`
+
+	// Streak How many suggestions for this target the caller accepted in a row.
+	//
+	// Example: 3
+	Streak int `json:"streak"`
+}
+
+// AutoConfirmInput defines model for AutoConfirmInput.
+type AutoConfirmInput struct {
+	On bool `json:"on"`
+}
+
 // Balance What one person paid and owes in a month, from bills with an actual amount.
 type Balance struct {
 	// BalanceCents Paid minus share. Negative means the person owes money.
@@ -239,6 +683,9 @@ type Bill struct {
 	// Id Example: 1
 	Id int64 `json:"id"`
 
+	// Links The bank transactions linked to the bill, oldest first. Only `GET /groups/{groupId}/bills/{billId}` lists them. While a bill has a link, its actual amount is their total.
+	Links *[]BillLink `json:"links,omitempty"`
+
 	// Month The month the bill counts in: the first unsettled month on or after the month of its date, when it was entered or its date changed.
 	//
 	// Example: 2026-11
@@ -266,6 +713,29 @@ type Bill struct {
 	// Example: 0
 	Revision  int64     `json:"revision"`
 	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// BillFromTransactionInput defines model for BillFromTransactionInput.
+type BillFromTransactionInput struct {
+	BillTypeId int64 `json:"billTypeId"`
+
+	// Comment Up to 500 characters.
+	Comment *string `json:"comment,omitempty"`
+
+	// Date Defaults to the day the transaction posted.
+	Date    *openapi_types.Date `json:"date,omitempty"`
+	GroupId int64               `json:"groupId"`
+
+	// Payee 1 to 80 characters.
+	//
+	// Example: Utility Co
+	Payee string `json:"payee"`
+
+	// PayerId The member who paid. Defaults to the account's owner.
+	PayerId *int64 `json:"payerId,omitempty"`
+
+	// Portions Percentages for this bill only. Leave it out to use the bill type's.
+	Portions *[]Portion `json:"portions,omitempty"`
 }
 
 // BillInput defines model for BillInput.
@@ -302,6 +772,31 @@ type BillInput struct {
 	Portions *[]Portion `json:"portions,omitempty"`
 }
 
+// BillLink A bank transaction linked to the bill, as the bill's group sees it. This is all of the account the group sees.
+type BillLink struct {
+	// AccountName The account's name, or its name when it was removed.
+	//
+	// Example: Everyday
+	AccountName string `json:"accountName"`
+
+	// AmountCents What the transaction spent, in cents, as a positive number. The bank shows it as money out of the account.
+	//
+	// Example: 12450
+	AmountCents int64 `json:"amountCents"`
+
+	// Automatic True when myFi made the link by itself (auto-confirm).
+	Automatic bool `json:"automatic"`
+
+	// Description Example: UTILITY CO
+	Description string `json:"description"`
+
+	// PostedOn Example: 2026-11-10
+	PostedOn openapi_types.Date `json:"postedOn"`
+
+	// TransactionId The linked transaction. Only for people who can edit its account, and left out once the account is removed.
+	TransactionId *int64 `json:"transactionId,omitempty"`
+}
+
 // BillType defines model for BillType.
 type BillType struct {
 	Archived bool `json:"archived"`
@@ -333,6 +828,143 @@ type BillTypeInput struct {
 
 	// Portions Every current member once. The percentages add up to 10000.
 	Portions []Portion `json:"portions"`
+}
+
+// Comment defines model for Comment.
+type Comment struct {
+	At time.Time `json:"at"`
+
+	// Body Example: Birthday dinner
+	Body          string `json:"body"`
+	Id            int64  `json:"id"`
+	Person        Person `json:"person"`
+	TransactionId int64  `json:"transactionId"`
+}
+
+// CommentInput defines model for CommentInput.
+type CommentInput struct {
+	// Body 1 to 500 characters. Spaces around it are dropped.
+	//
+	// Example: Birthday dinner
+	Body string `json:"body"`
+}
+
+// ConfirmationInput defines model for ConfirmationInput.
+type ConfirmationInput struct {
+	// BalanceCents The balance with the bank's sign: negative when owed. A promotion's is 0 or negative.
+	//
+	// Example: -811809
+	BalanceCents int64 `json:"balanceCents"`
+
+	// OnDay Not in the future.
+	//
+	// Example: 2026-11-10
+	OnDay openapi_types.Date `json:"onDay"`
+
+	// PromotionId A promotion inside this card. Leave it out for the account's own balance.
+	PromotionId *int64 `json:"promotionId,omitempty"`
+}
+
+// ConnectInput defines model for ConnectInput.
+type ConnectInput struct {
+	// SetupToken The setup token from SimpleFIN Bridge. It is claimed once and never stored or shown.
+	SetupToken string `json:"setupToken"`
+}
+
+// Connection One of the caller's SimpleFIN connections. It never holds credentials.
+type Connection struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// GapFrom Start of history a long break left unread, which myFi reads over the next days.
+	GapFrom  *time.Time `json:"gapFrom,omitempty"`
+	GapUntil *time.Time `json:"gapUntil,omitempty"`
+
+	// HistoryComplete True once myFi has read all the history the banks offer.
+	HistoryComplete bool  `json:"historyComplete"`
+	Id              int64 `json:"id"`
+
+	// LastSyncedAt When the connection last synced. Left out before the first sync.
+	LastSyncedAt *time.Time `json:"lastSyncedAt,omitempty"`
+
+	// NextSyncNowAt When Sync now can next be used. Left out for a disconnected connection.
+	NextSyncNowAt *time.Time       `json:"nextSyncNowAt,omitempty"`
+	Status        ConnectionStatus `json:"status"`
+}
+
+// ConnectionStatus defines model for Connection.Status.
+type ConnectionStatus string
+
+// DetailsView defines model for DetailsView.
+type DetailsView struct {
+	// Details What SimpleFIN never supplies. A card takes `dueDay`, `rateBp`, and either `minPaymentCents` or `minPaymentBp` (with an optional `minPaymentFloorCents`). A loan takes `dueDay`, `rateBp`, `paymentCents`, and either `termMonths` or `payoffOn`. A promotion account takes `dueDay`, `rateBp`, `paymentCents`, `promoEndOn` and `postPromoRateBp`. Amounts are positive cents. Rates are basis points a year: 2499 is 24.99%.
+	Details *AccountDetails `json:"details,omitempty"`
+}
+
+// Due One amount due on a card, loan or promotion, as the caller sees it.
+type Due struct {
+	AccountId int64 `json:"accountId"`
+
+	// AccountName Example: Visa
+	AccountName string `json:"accountName"`
+
+	// AmountCents The amount due, positive cents.
+	//
+	// Example: 50000
+	AmountCents int64 `json:"amountCents"`
+
+	// Covered True when `paidCents` is at least `amountCents`.
+	Covered bool `json:"covered"`
+
+	// DueOn The real due date.
+	//
+	// Example: 2026-12-10
+	DueOn openapi_types.Date `json:"dueOn"`
+
+	// FinanceDay The caller's last finance day strictly before the due date. Left out when the caller has set no finance days.
+	//
+	// Example: 2026-12-01
+	FinanceDay *openapi_types.Date `json:"financeDay,omitempty"`
+
+	// Handled Someone marked this past due date handled.
+	Handled bool `json:"handled"`
+
+	// Kind The account's kind. promotion is a 0% deferred-interest promotion account.
+	Kind AccountKind `json:"kind"`
+
+	// Overdue The due date has passed and the item is neither covered nor handled.
+	Overdue bool `json:"overdue"`
+
+	// PaidCents Linked payments given to this item, positive cents.
+	//
+	// Example: 0
+	PaidCents int64 `json:"paidCents"`
+
+	// Predicted True when a predicted balance set `amountCents`.
+	Predicted bool `json:"predicted"`
+}
+
+// EntryInput defines model for EntryInput.
+type EntryInput struct {
+	// AmountCents The amount in cents with the bank's sign: positive is money into the account. Not 0, at most 99999999999 either way.
+	//
+	// Example: -2500
+	AmountCents int64 `json:"amountCents"`
+
+	// Description 1 to 200 characters. Spaces around it are dropped.
+	//
+	// Example: Groceries
+	Description string `json:"description"`
+
+	// PostedOn Example: 2026-11-03
+	PostedOn openapi_types.Date `json:"postedOn"`
+}
+
+// FinanceDays defines model for FinanceDays.
+type FinanceDays struct {
+	// Days Days of the month, 1 to 31, each once.
+	//
+	// Example: [1,15]
+	Days []int `json:"days"`
 }
 
 // Group defines model for Group.
@@ -397,6 +1029,65 @@ type HistoryPage struct {
 
 	// People Every person the page's entries refer to, by person ID: the actors, the `payerId` and portion `personId` values in bill records, and the `settledBy`, `fromPersonId`, and `toPersonId` values in settlement records. It includes people who have left the group, so the page can name them.
 	People []Person `json:"people"`
+}
+
+// LinkInput What to link to. bill needs `groupId` and `billId`; payment needs `targetAccountId`; transfer needs `inTransactionId`.
+type LinkInput struct {
+	BillId  *int64 `json:"billId,omitempty"`
+	GroupId *int64 `json:"groupId,omitempty"`
+
+	// InTransactionId The money in on another account, for a transfer.
+	InTransactionId *int64        `json:"inTransactionId,omitempty"`
+	Kind            LinkInputKind `json:"kind"`
+
+	// TargetAccountId The card, loan or promotion paid.
+	TargetAccountId *int64 `json:"targetAccountId,omitempty"`
+}
+
+// LinkInputKind defines model for LinkInput.Kind.
+type LinkInputKind string
+
+// LinkSummary One link of a transaction, as the caller sees it. A bill's payee, group and bill show only to members of its group. Another account's name and ID show only to people who can see that account.
+type LinkSummary struct {
+	// Automatic True when myFi made the link by itself (auto-confirm).
+	Automatic bool   `json:"automatic"`
+	BillId    *int64 `json:"billId,omitempty"`
+	GroupId   *int64 `json:"groupId,omitempty"`
+
+	// Kind bill: a shared bill. payment: a payment to a card, loan or promotion. transfer: the other half of a transfer between accounts.
+	Kind LinkSummaryKind `json:"kind"`
+
+	// TargetAccountId The card, loan or promotion paid, or the account of the transfer's other half.
+	TargetAccountId *int64 `json:"targetAccountId,omitempty"`
+
+	// TargetName The bill's payee, or the other account's shown name.
+	//
+	// Example: Utility Co
+	TargetName *string `json:"targetName,omitempty"`
+}
+
+// LinkSummaryKind bill: a shared bill. payment: a payment to a card, loan or promotion. transfer: the other half of a transfer between accounts.
+type LinkSummaryKind string
+
+// ManualAccountInput defines model for ManualAccountInput.
+type ManualAccountInput struct {
+	// Kind The account's kind. promotion is a 0% deferred-interest promotion account.
+	Kind AccountKind `json:"kind"`
+
+	// Name 1 to 60 characters. Spaces around it are dropped.
+	//
+	// Example: Cash box
+	Name string `json:"name"`
+
+	// StartingBalanceCents The starting balance in cents, with the bank's sign. Negative when owed.
+	//
+	// Example: 10000
+	StartingBalanceCents int64 `json:"startingBalanceCents"`
+
+	// StartingOn The day of the starting balance.
+	//
+	// Example: 2026-11-01
+	StartingOn openapi_types.Date `json:"startingOn"`
 }
 
 // Me defines model for Me.
@@ -485,6 +1176,54 @@ type NewMember struct {
 	PersonId int64 `json:"personId"`
 }
 
+// Overview defines model for Overview.
+type Overview struct {
+	Accounts  []Account   `json:"accounts"`
+	Attention []Attention `json:"attention"`
+
+	// CashCents The total of US dollar checking and savings balances, with the bank's sign.
+	//
+	// Example: 523400
+	CashCents int64 `json:"cashCents"`
+
+	// Due Overdue items first, then by due date.
+	Due []Due `json:"due"`
+
+	// FinanceDaysSet False until the caller sets finance days. Then `due` lists by due date.
+	FinanceDaysSet bool `json:"financeDaysSet"`
+
+	// LeftAfterCents Cash minus what is still unpaid on the items in `due` that are not covered.
+	//
+	// Example: 473400
+	LeftAfterCents int64 `json:"leftAfterCents"`
+
+	// LeftAfterPredicted True when a predicted amount is part of `leftAfterCents`.
+	LeftAfterPredicted bool `json:"leftAfterPredicted"`
+}
+
+// PaymentLink defines model for PaymentLink.
+type PaymentLink struct {
+	// AccountName The paying account's name, or its name when it was removed.
+	//
+	// Example: Everyday
+	AccountName string `json:"accountName"`
+
+	// AmountCents The payment, positive cents.
+	//
+	// Example: 50000
+	AmountCents int64 `json:"amountCents"`
+
+	// Automatic True when myFi made the link by itself (auto-confirm).
+	Automatic bool `json:"automatic"`
+
+	// Description Example: VISA PAYMENT
+	Description string             `json:"description"`
+	PostedOn    openapi_types.Date `json:"postedOn"`
+
+	// TransactionId The paying transaction. Only for people who can edit the paying account.
+	TransactionId *int64 `json:"transactionId,omitempty"`
+}
+
 // Person defines model for Person.
 type Person struct {
 	// Id Example: 1
@@ -495,6 +1234,14 @@ type Person struct {
 
 	// PictureUrl Profile picture address, when the identity provider gave one.
 	PictureUrl *string `json:"pictureUrl,omitempty"`
+}
+
+// PlannedPaymentInput defines model for PlannedPaymentInput.
+type PlannedPaymentInput struct {
+	// AmountCents What the caller plans to pay, 1 to 99999999999 cents.
+	//
+	// Example: 30000
+	AmountCents int64 `json:"amountCents"`
 }
 
 // Portion One person's percentage, in basis points.
@@ -508,15 +1255,43 @@ type Portion struct {
 	PersonId int64 `json:"personId"`
 }
 
+// Prediction A predicted balance on one due date, of the account or of a promotion inside it. It is computed when read and never stored.
+type Prediction struct {
+	AccountId int64 `json:"accountId"`
+
+	// BalanceCents The predicted balance with the bank's sign. Negative when owed.
+	//
+	// Example: -811809
+	BalanceCents int64 `json:"balanceCents"`
+
+	// LastConfirmedCents The confirmed balance the predictions start from, with the bank's sign.
+	//
+	// Example: -841200
+	LastConfirmedCents int64              `json:"lastConfirmedCents"`
+	LastConfirmedOn    openapi_types.Date `json:"lastConfirmedOn"`
+
+	// OnDay Example: 2026-11-10
+	OnDay openapi_types.Date `json:"onDay"`
+
+	// Predicted Always true. A prediction is never a confirmed value.
+	Predicted bool `json:"predicted"`
+
+	// PromotionId The promotion inside the card. Left out for the account's own balance.
+	PromotionId *int64 `json:"promotionId,omitempty"`
+}
+
 // Problem An error in the RFC 9457 problem format.
 type Problem struct {
 	// Detail What went wrong, in a sentence.
 	Detail *string `json:"detail,omitempty"`
 
-	// Field For a 422, the request field that is not valid.
+	// Field For a 422, or a 400 from an accounts operation, the request field that is not valid.
 	//
 	// Example: name
 	Field *string `json:"field,omitempty"`
+
+	// NextAllowed For a 409 from Sync now, when it can next be used.
+	NextAllowed *time.Time `json:"nextAllowed,omitempty"`
 
 	// Status Example: 403
 	Status int `json:"status"`
@@ -528,6 +1303,58 @@ type Problem struct {
 	//
 	// Example: about:blank
 	Type string `json:"type"`
+}
+
+// Promotion defines model for Promotion.
+type Promotion struct {
+	AccountId int64 `json:"accountId"`
+
+	// BalanceCents The latest confirmed remaining balance, with the bank's sign: negative when owed. Predictions are in `GET /accounts/{accountId}/predictions`.
+	//
+	// Example: -60000
+	BalanceCents int64              `json:"balanceCents"`
+	BalanceOn    openapi_types.Date `json:"balanceOn"`
+	EndOn        openapi_types.Date `json:"endOn"`
+	Id           int64              `json:"id"`
+
+	// Name Example: Sofa
+	Name string `json:"name"`
+
+	// PaymentCents Positive cents.
+	//
+	// Example: 5000
+	PaymentCents int64 `json:"paymentCents"`
+
+	// PostPromoRateBp Example: 2999
+	PostPromoRateBp int                `json:"postPromoRateBp"`
+	PurchaseOn      openapi_types.Date `json:"purchaseOn"`
+}
+
+// PromotionInput defines model for PromotionInput.
+type PromotionInput struct {
+	// BalanceCents What the promotion still owes today, positive cents.
+	//
+	// Example: 60000
+	BalanceCents int64 `json:"balanceCents"`
+
+	// EndOn After `purchaseOn`.
+	EndOn openapi_types.Date `json:"endOn"`
+
+	// Name 1 to 60 characters.
+	//
+	// Example: Sofa
+	Name string `json:"name"`
+
+	// PaymentCents The payment each due date, positive cents.
+	//
+	// Example: 5000
+	PaymentCents int64 `json:"paymentCents"`
+
+	// PostPromoRateBp The rate after the promotion ends, stored for later use.
+	//
+	// Example: 2999
+	PostPromoRateBp int                `json:"postPromoRateBp"`
+	PurchaseOn      openapi_types.Date `json:"purchaseOn"`
 }
 
 // RecurringBill defines model for RecurringBill.
@@ -607,6 +1434,9 @@ type RelinkInput struct {
 	Sub string `json:"sub"`
 }
 
+// Rights What the caller may do with the account.
+type Rights string
+
 // SettleInput defines model for SettleInput.
 type SettleInput struct {
 	// Version The `version` of the month view that was reviewed.
@@ -618,6 +1448,113 @@ type Settlement struct {
 	At        time.Time  `json:"at"`
 	By        Person     `json:"by"`
 	Transfers []Transfer `json:"transfers"`
+}
+
+// Share defines model for Share.
+type Share struct {
+	// PersonId Example: 2
+	PersonId int64 `json:"personId"`
+
+	// PersonName Example: Casey
+	PersonName string      `json:"personName"`
+	Rights     ShareRights `json:"rights"`
+}
+
+// ShareRights defines model for Share.Rights.
+type ShareRights string
+
+// ShareInput defines model for ShareInput.
+type ShareInput struct {
+	// Rights none removes the person's rights.
+	Rights ShareInputRights `json:"rights"`
+}
+
+// ShareInputRights none removes the person's rights.
+type ShareInputRights string
+
+// Suggestion defines model for Suggestion.
+type Suggestion struct {
+	AccountId int64 `json:"accountId"`
+
+	// AccountName Example: Everyday
+	AccountName string `json:"accountName"`
+
+	// AmountCents The transaction's amount with the bank's sign.
+	//
+	// Example: -12450
+	AmountCents int64 `json:"amountCents"`
+
+	// Description Example: UTILITY CO
+	Description string `json:"description"`
+
+	// GroupId The bill's group. Only for a bill.
+	GroupId  *int64             `json:"groupId,omitempty"`
+	Id       int64              `json:"id"`
+	PostedOn openapi_types.Date `json:"postedOn"`
+
+	// Score How well it matches, 0 to 100.
+	//
+	// Example: 85
+	Score int `json:"score"`
+
+	// TargetId The bill, the card, loan or promotion account, the transfer's money in, or the expected transaction.
+	TargetId   int64                `json:"targetId"`
+	TargetKind SuggestionTargetKind `json:"targetKind"`
+
+	// TargetName The bill's payee, the account's name, or the expected transaction's description.
+	//
+	// Example: Utility Co
+	TargetName    string `json:"targetName"`
+	TransactionId int64  `json:"transactionId"`
+}
+
+// SuggestionTargetKind defines model for Suggestion.TargetKind.
+type SuggestionTargetKind string
+
+// SyncResult defines model for SyncResult.
+type SyncResult struct {
+	// Added Transactions added.
+	Added int `json:"added"`
+
+	// NextAllowed When Sync now can next be used.
+	NextAllowed time.Time `json:"nextAllowed"`
+
+	// Updated Transactions updated.
+	Updated int `json:"updated"`
+}
+
+// Transaction defines model for Transaction.
+type Transaction struct {
+	AccountId int64 `json:"accountId"`
+
+	// AmountCents The amount in cents with the bank's sign: positive is money into the account. On a card or loan a charge is negative and a payment positive.
+	//
+	// Example: -1250
+	AmountCents int64 `json:"amountCents"`
+
+	// Description Example: Coffee
+	Description string        `json:"description"`
+	Id          int64         `json:"id"`
+	Links       []LinkSummary `json:"links"`
+
+	// Pending Only a synced transaction can be pending. Pending ones are never linked.
+	Pending bool `json:"pending"`
+
+	// PostedOn Example: 2026-11-13
+	PostedOn openapi_types.Date `json:"postedOn"`
+
+	// Source synced came from the bank and is never writable. manual was entered by hand. expected changes no total, amount due, coverage or prediction.
+	Source TransactionSource `json:"source"`
+}
+
+// TransactionSource synced came from the bank and is never writable. manual was entered by hand. expected changes no total, amount due, coverage or prediction.
+type TransactionSource string
+
+// TransactionPage defines model for TransactionPage.
+type TransactionPage struct {
+	// NextCursor Send as `cursor` for the next page. Left out on the last page.
+	NextCursor   *string       `json:"nextCursor,omitempty"`
+	Transactions []Transaction `json:"transactions"`
 }
 
 // Transfer A payment from one person to another that settles the month.
@@ -632,6 +1569,9 @@ type Transfer struct {
 	ToPersonId int64 `json:"toPersonId"`
 }
 
+// AccountId defines model for AccountId.
+type AccountId = int64
+
 // AdminPersonId defines model for AdminPersonId.
 type AdminPersonId = int64
 
@@ -641,6 +1581,12 @@ type BillId = int64
 // BillTypeId defines model for BillTypeId.
 type BillTypeId = int64
 
+// ConnectionId defines model for ConnectionId.
+type ConnectionId = int64
+
+// DueOn Example: 2026-12-10
+type DueOn = openapi_types.Date
+
 // GroupId defines model for GroupId.
 type GroupId = int64
 
@@ -649,6 +1595,36 @@ type Month = string
 
 // RecurringBillId defines model for RecurringBillId.
 type RecurringBillId = int64
+
+// SharePersonId defines model for SharePersonId.
+type SharePersonId = int64
+
+// SuggestionId defines model for SuggestionId.
+type SuggestionId = int64
+
+// TransactionId defines model for TransactionId.
+type TransactionId = int64
+
+// View defines model for View.
+type View string
+
+// ListAccountsParams defines parameters for ListAccounts.
+type ListAccountsParams struct {
+	// View ours (the default): the caller's accounts and every account shared with them. mine: only the caller's own.
+	View *ListAccountsParamsView `form:"view,omitempty" json:"view,omitempty"`
+}
+
+// ListAccountsParamsView defines parameters for ListAccounts.
+type ListAccountsParamsView string
+
+// ListTransactionsParams defines parameters for ListTransactions.
+type ListTransactionsParams struct {
+	// Cursor The `nextCursor` of the previous page.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Since Only transactions posted on or after this day.
+	Since *openapi_types.Date `form:"since,omitempty" json:"since,omitempty"`
+}
 
 // AdminListLogParams defines parameters for AdminListLog.
 type AdminListLogParams struct {
@@ -668,8 +1644,53 @@ type ListHistoryParams struct {
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// GetOverviewParams defines parameters for GetOverview.
+type GetOverviewParams struct {
+	// View ours (the default): the caller's accounts and every account shared with them. mine: only the caller's own.
+	View *GetOverviewParamsView `form:"view,omitempty" json:"view,omitempty"`
+}
+
+// GetOverviewParamsView defines parameters for GetOverview.
+type GetOverviewParamsView string
+
+// CreateManualAccountJSONRequestBody defines body for CreateManualAccount for application/json ContentType.
+type CreateManualAccountJSONRequestBody = ManualAccountInput
+
+// UpdateAccountJSONRequestBody defines body for UpdateAccount for application/json ContentType.
+type UpdateAccountJSONRequestBody = AccountUpdate
+
+// ConfirmBalanceJSONRequestBody defines body for ConfirmBalance for application/json ContentType.
+type ConfirmBalanceJSONRequestBody = ConfirmationInput
+
+// SetAccountDetailsJSONRequestBody defines body for SetAccountDetails for application/json ContentType.
+type SetAccountDetailsJSONRequestBody = AccountDetails
+
+// AddEntryJSONRequestBody defines body for AddEntry for application/json ContentType.
+type AddEntryJSONRequestBody = EntryInput
+
+// AddExpectedJSONRequestBody defines body for AddExpected for application/json ContentType.
+type AddExpectedJSONRequestBody = EntryInput
+
+// SetPlannedPaymentJSONRequestBody defines body for SetPlannedPayment for application/json ContentType.
+type SetPlannedPaymentJSONRequestBody = PlannedPaymentInput
+
+// AddPromotionJSONRequestBody defines body for AddPromotion for application/json ContentType.
+type AddPromotionJSONRequestBody = PromotionInput
+
+// SetAccountShareJSONRequestBody defines body for SetAccountShare for application/json ContentType.
+type SetAccountShareJSONRequestBody = ShareInput
+
 // AdminRelinkPersonJSONRequestBody defines body for AdminRelinkPerson for application/json ContentType.
 type AdminRelinkPersonJSONRequestBody = RelinkInput
+
+// SetAutoConfirmJSONRequestBody defines body for SetAutoConfirm for application/json ContentType.
+type SetAutoConfirmJSONRequestBody = AutoConfirmInput
+
+// ConnectSimplefinJSONRequestBody defines body for ConnectSimplefin for application/json ContentType.
+type ConnectSimplefinJSONRequestBody = ConnectInput
+
+// UpdateEntryJSONRequestBody defines body for UpdateEntry for application/json ContentType.
+type UpdateEntryJSONRequestBody = EntryInput
 
 // CreateGroupJSONRequestBody defines body for CreateGroup for application/json ContentType.
 type CreateGroupJSONRequestBody = GroupName
@@ -701,8 +1722,86 @@ type CreateRecurringBillJSONRequestBody = RecurringBillInput
 // UpdateRecurringBillJSONRequestBody defines body for UpdateRecurringBill for application/json ContentType.
 type UpdateRecurringBillJSONRequestBody = RecurringBillInput
 
+// SetFinanceDaysJSONRequestBody defines body for SetFinanceDays for application/json ContentType.
+type SetFinanceDaysJSONRequestBody = FinanceDays
+
+// CreateBillFromTransactionJSONRequestBody defines body for CreateBillFromTransaction for application/json ContentType.
+type CreateBillFromTransactionJSONRequestBody = BillFromTransactionInput
+
+// AddCommentJSONRequestBody defines body for AddComment for application/json ContentType.
+type AddCommentJSONRequestBody = CommentInput
+
+// LinkTransactionJSONRequestBody defines body for LinkTransaction for application/json ContentType.
+type LinkTransactionJSONRequestBody = LinkInput
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListAccounts List accounts
+	// (GET /accounts)
+	ListAccounts(w http.ResponseWriter, r *http.Request, params ListAccountsParams)
+	// CreateManualAccount Add a manual account
+	// (POST /accounts)
+	CreateManualAccount(w http.ResponseWriter, r *http.Request)
+	// RemoveAccount Remove an account
+	// (DELETE /accounts/{accountId})
+	RemoveAccount(w http.ResponseWriter, r *http.Request, accountId AccountId)
+	// GetAccount Show an account
+	// (GET /accounts/{accountId})
+	GetAccount(w http.ResponseWriter, r *http.Request, accountId AccountId)
+	// UpdateAccount Change an account
+	// (PATCH /accounts/{accountId})
+	UpdateAccount(w http.ResponseWriter, r *http.Request, accountId AccountId)
+	// ConfirmBalance Confirm or adjust a balance
+	// (POST /accounts/{accountId}/confirmations)
+	ConfirmBalance(w http.ResponseWriter, r *http.Request, accountId AccountId)
+	// GetAccountDetails Show a card, loan or promotion's details
+	// (GET /accounts/{accountId}/details)
+	GetAccountDetails(w http.ResponseWriter, r *http.Request, accountId AccountId)
+	// SetAccountDetails Set a card, loan or promotion's details
+	// (PUT /accounts/{accountId}/details)
+	SetAccountDetails(w http.ResponseWriter, r *http.Request, accountId AccountId)
+	// ListAccountDue List an account's amounts due
+	// (GET /accounts/{accountId}/due)
+	ListAccountDue(w http.ResponseWriter, r *http.Request, accountId AccountId)
+	// AddEntry Enter a transaction by hand
+	// (POST /accounts/{accountId}/entries)
+	AddEntry(w http.ResponseWriter, r *http.Request, accountId AccountId)
+	// AddExpected Add an expected transaction
+	// (POST /accounts/{accountId}/expected)
+	AddExpected(w http.ResponseWriter, r *http.Request, accountId AccountId)
+	// MarkDueHandled Mark a past amount due handled
+	// (POST /accounts/{accountId}/handled/{dueOn})
+	MarkDueHandled(w http.ResponseWriter, r *http.Request, accountId AccountId, dueOn DueOn)
+	// ListAccountHistory List an account's history
+	// (GET /accounts/{accountId}/history)
+	ListAccountHistory(w http.ResponseWriter, r *http.Request, accountId AccountId)
+	// ListAccountPayments List payments to a card, loan or promotion
+	// (GET /accounts/{accountId}/payments)
+	ListAccountPayments(w http.ResponseWriter, r *http.Request, accountId AccountId)
+	// RemovePlannedPayment Remove a planned card payment
+	// (DELETE /accounts/{accountId}/planned-payments/{dueOn})
+	RemovePlannedPayment(w http.ResponseWriter, r *http.Request, accountId AccountId, dueOn DueOn)
+	// SetPlannedPayment Plan a card payment
+	// (PUT /accounts/{accountId}/planned-payments/{dueOn})
+	SetPlannedPayment(w http.ResponseWriter, r *http.Request, accountId AccountId, dueOn DueOn)
+	// ListPredictions List an account's predicted balances
+	// (GET /accounts/{accountId}/predictions)
+	ListPredictions(w http.ResponseWriter, r *http.Request, accountId AccountId)
+	// ListPromotions List the promotions inside a card
+	// (GET /accounts/{accountId}/promotions)
+	ListPromotions(w http.ResponseWriter, r *http.Request, accountId AccountId)
+	// AddPromotion Add a promotion inside a card
+	// (POST /accounts/{accountId}/promotions)
+	AddPromotion(w http.ResponseWriter, r *http.Request, accountId AccountId)
+	// ListAccountShares List who an account is shared with
+	// (GET /accounts/{accountId}/shares)
+	ListAccountShares(w http.ResponseWriter, r *http.Request, accountId AccountId)
+	// SetAccountShare Share an account
+	// (PUT /accounts/{accountId}/shares/{personId})
+	SetAccountShare(w http.ResponseWriter, r *http.Request, accountId AccountId, personId SharePersonId)
+	// ListTransactions List an account's transactions
+	// (GET /accounts/{accountId}/transactions)
+	ListTransactions(w http.ResponseWriter, r *http.Request, accountId AccountId, params ListTransactionsParams)
 	// AdminGetHealth Show instance health
 	// (GET /admin/health)
 	AdminGetHealth(w http.ResponseWriter, r *http.Request)
@@ -721,6 +1820,33 @@ type ServerInterface interface {
 	// AdminRestoreAccess Restore a person's access
 	// (POST /admin/people/{personId}/restore-access)
 	AdminRestoreAccess(w http.ResponseWriter, r *http.Request, personId AdminPersonId)
+	// ListAttention List what needs attention
+	// (GET /attention)
+	ListAttention(w http.ResponseWriter, r *http.Request)
+	// GetAutoConfirm Show an auto-confirm switch
+	// (GET /auto-confirm/{targetKind}/{targetId})
+	GetAutoConfirm(w http.ResponseWriter, r *http.Request, targetKind string, targetId int64)
+	// SetAutoConfirm Turn auto-confirm on or off
+	// (PUT /auto-confirm/{targetKind}/{targetId})
+	SetAutoConfirm(w http.ResponseWriter, r *http.Request, targetKind string, targetId int64)
+	// ListConnections List my SimpleFIN connections
+	// (GET /connections)
+	ListConnections(w http.ResponseWriter, r *http.Request)
+	// ConnectSimplefin Connect SimpleFIN Bridge
+	// (POST /connections)
+	ConnectSimplefin(w http.ResponseWriter, r *http.Request)
+	// DisconnectSimplefin Disconnect SimpleFIN Bridge
+	// (DELETE /connections/{connectionId})
+	DisconnectSimplefin(w http.ResponseWriter, r *http.Request, connectionId ConnectionId)
+	// SyncNow Sync now
+	// (POST /connections/{connectionId}/sync)
+	SyncNow(w http.ResponseWriter, r *http.Request, connectionId ConnectionId)
+	// DeleteEntry Remove a hand-entered or expected transaction
+	// (DELETE /entries/{transactionId})
+	DeleteEntry(w http.ResponseWriter, r *http.Request, transactionId TransactionId)
+	// UpdateEntry Change a hand-entered or expected transaction
+	// (PATCH /entries/{transactionId})
+	UpdateEntry(w http.ResponseWriter, r *http.Request, transactionId TransactionId)
 	// ListGroups List my split groups
 	// (GET /groups)
 	ListGroups(w http.ResponseWriter, r *http.Request)
@@ -751,6 +1877,9 @@ type ServerInterface interface {
 	// DeleteBill Delete a bill
 	// (DELETE /groups/{groupId}/bills/{billId})
 	DeleteBill(w http.ResponseWriter, r *http.Request, groupId GroupId, billId BillId)
+	// GetBill Show a bill
+	// (GET /groups/{groupId}/bills/{billId})
+	GetBill(w http.ResponseWriter, r *http.Request, groupId GroupId, billId BillId)
 	// UpdateBill Change a bill
 	// (PUT /groups/{groupId}/bills/{billId})
 	UpdateBill(w http.ResponseWriter, r *http.Request, groupId GroupId, billId BillId)
@@ -790,9 +1919,42 @@ type ServerInterface interface {
 	// GetMe Show the signed-in account
 	// (GET /me)
 	GetMe(w http.ResponseWriter, r *http.Request)
+	// GetFinanceDays Show my finance days
+	// (GET /me/finance-days)
+	GetFinanceDays(w http.ResponseWriter, r *http.Request)
+	// SetFinanceDays Set my finance days
+	// (PUT /me/finance-days)
+	SetFinanceDays(w http.ResponseWriter, r *http.Request)
+	// GetOverview Show the overview
+	// (GET /overview)
+	GetOverview(w http.ResponseWriter, r *http.Request, params GetOverviewParams)
 	// ListPeople List people
 	// (GET /people)
 	ListPeople(w http.ResponseWriter, r *http.Request)
+	// ListSuggestions List link suggestions
+	// (GET /suggestions)
+	ListSuggestions(w http.ResponseWriter, r *http.Request)
+	// AcceptSuggestion Accept a suggestion
+	// (POST /suggestions/{suggestionId}/accept)
+	AcceptSuggestion(w http.ResponseWriter, r *http.Request, suggestionId SuggestionId)
+	// RejectSuggestion Reject a suggestion
+	// (POST /suggestions/{suggestionId}/reject)
+	RejectSuggestion(w http.ResponseWriter, r *http.Request, suggestionId SuggestionId)
+	// CreateBillFromTransaction Make a shared bill from a transaction
+	// (POST /transactions/{transactionId}/bills)
+	CreateBillFromTransaction(w http.ResponseWriter, r *http.Request, transactionId TransactionId)
+	// ListComments List a transaction's comments
+	// (GET /transactions/{transactionId}/comments)
+	ListComments(w http.ResponseWriter, r *http.Request, transactionId TransactionId)
+	// AddComment Comment on a transaction
+	// (POST /transactions/{transactionId}/comments)
+	AddComment(w http.ResponseWriter, r *http.Request, transactionId TransactionId)
+	// UnlinkTransaction Unlink a transaction
+	// (DELETE /transactions/{transactionId}/links)
+	UnlinkTransaction(w http.ResponseWriter, r *http.Request, transactionId TransactionId)
+	// LinkTransaction Link a transaction
+	// (POST /transactions/{transactionId}/links)
+	LinkTransaction(w http.ResponseWriter, r *http.Request, transactionId TransactionId)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -803,6 +1965,638 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// ListAccounts operation middleware
+func (siw *ServerInterfaceWrapper) ListAccounts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAccountsParams
+
+	// ------------- Optional query parameter "view" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "view", r.URL.Query(), &params.View, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "view"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "view", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAccounts(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateManualAccount operation middleware
+func (siw *ServerInterfaceWrapper) CreateManualAccount(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateManualAccount(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveAccount operation middleware
+func (siw *ServerInterfaceWrapper) RemoveAccount(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "accountId" -------------
+	var accountId AccountId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "accountId", r.PathValue("accountId"), &accountId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "accountId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveAccount(w, r, accountId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAccount operation middleware
+func (siw *ServerInterfaceWrapper) GetAccount(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "accountId" -------------
+	var accountId AccountId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "accountId", r.PathValue("accountId"), &accountId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "accountId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAccount(w, r, accountId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateAccount operation middleware
+func (siw *ServerInterfaceWrapper) UpdateAccount(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "accountId" -------------
+	var accountId AccountId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "accountId", r.PathValue("accountId"), &accountId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "accountId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateAccount(w, r, accountId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ConfirmBalance operation middleware
+func (siw *ServerInterfaceWrapper) ConfirmBalance(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "accountId" -------------
+	var accountId AccountId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "accountId", r.PathValue("accountId"), &accountId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "accountId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ConfirmBalance(w, r, accountId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAccountDetails operation middleware
+func (siw *ServerInterfaceWrapper) GetAccountDetails(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "accountId" -------------
+	var accountId AccountId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "accountId", r.PathValue("accountId"), &accountId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "accountId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAccountDetails(w, r, accountId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetAccountDetails operation middleware
+func (siw *ServerInterfaceWrapper) SetAccountDetails(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "accountId" -------------
+	var accountId AccountId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "accountId", r.PathValue("accountId"), &accountId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "accountId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetAccountDetails(w, r, accountId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAccountDue operation middleware
+func (siw *ServerInterfaceWrapper) ListAccountDue(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "accountId" -------------
+	var accountId AccountId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "accountId", r.PathValue("accountId"), &accountId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "accountId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAccountDue(w, r, accountId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddEntry operation middleware
+func (siw *ServerInterfaceWrapper) AddEntry(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "accountId" -------------
+	var accountId AccountId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "accountId", r.PathValue("accountId"), &accountId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "accountId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddEntry(w, r, accountId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddExpected operation middleware
+func (siw *ServerInterfaceWrapper) AddExpected(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "accountId" -------------
+	var accountId AccountId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "accountId", r.PathValue("accountId"), &accountId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "accountId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddExpected(w, r, accountId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MarkDueHandled operation middleware
+func (siw *ServerInterfaceWrapper) MarkDueHandled(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "accountId" -------------
+	var accountId AccountId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "accountId", r.PathValue("accountId"), &accountId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "accountId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "dueOn" -------------
+	var dueOn DueOn
+
+	err = runtime.BindStyledParameterWithOptions("simple", "dueOn", r.PathValue("dueOn"), &dueOn, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "date", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "dueOn", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MarkDueHandled(w, r, accountId, dueOn)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAccountHistory operation middleware
+func (siw *ServerInterfaceWrapper) ListAccountHistory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "accountId" -------------
+	var accountId AccountId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "accountId", r.PathValue("accountId"), &accountId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "accountId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAccountHistory(w, r, accountId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAccountPayments operation middleware
+func (siw *ServerInterfaceWrapper) ListAccountPayments(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "accountId" -------------
+	var accountId AccountId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "accountId", r.PathValue("accountId"), &accountId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "accountId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAccountPayments(w, r, accountId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemovePlannedPayment operation middleware
+func (siw *ServerInterfaceWrapper) RemovePlannedPayment(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "accountId" -------------
+	var accountId AccountId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "accountId", r.PathValue("accountId"), &accountId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "accountId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "dueOn" -------------
+	var dueOn DueOn
+
+	err = runtime.BindStyledParameterWithOptions("simple", "dueOn", r.PathValue("dueOn"), &dueOn, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "date", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "dueOn", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemovePlannedPayment(w, r, accountId, dueOn)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetPlannedPayment operation middleware
+func (siw *ServerInterfaceWrapper) SetPlannedPayment(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "accountId" -------------
+	var accountId AccountId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "accountId", r.PathValue("accountId"), &accountId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "accountId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "dueOn" -------------
+	var dueOn DueOn
+
+	err = runtime.BindStyledParameterWithOptions("simple", "dueOn", r.PathValue("dueOn"), &dueOn, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "date", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "dueOn", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetPlannedPayment(w, r, accountId, dueOn)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListPredictions operation middleware
+func (siw *ServerInterfaceWrapper) ListPredictions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "accountId" -------------
+	var accountId AccountId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "accountId", r.PathValue("accountId"), &accountId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "accountId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListPredictions(w, r, accountId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListPromotions operation middleware
+func (siw *ServerInterfaceWrapper) ListPromotions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "accountId" -------------
+	var accountId AccountId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "accountId", r.PathValue("accountId"), &accountId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "accountId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListPromotions(w, r, accountId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddPromotion operation middleware
+func (siw *ServerInterfaceWrapper) AddPromotion(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "accountId" -------------
+	var accountId AccountId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "accountId", r.PathValue("accountId"), &accountId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "accountId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddPromotion(w, r, accountId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAccountShares operation middleware
+func (siw *ServerInterfaceWrapper) ListAccountShares(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "accountId" -------------
+	var accountId AccountId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "accountId", r.PathValue("accountId"), &accountId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "accountId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAccountShares(w, r, accountId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetAccountShare operation middleware
+func (siw *ServerInterfaceWrapper) SetAccountShare(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "accountId" -------------
+	var accountId AccountId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "accountId", r.PathValue("accountId"), &accountId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "accountId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "personId" -------------
+	var personId SharePersonId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "personId", r.PathValue("personId"), &personId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "personId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetAccountShare(w, r, accountId, personId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListTransactions operation middleware
+func (siw *ServerInterfaceWrapper) ListTransactions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "accountId" -------------
+	var accountId AccountId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "accountId", r.PathValue("accountId"), &accountId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "accountId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListTransactionsParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "since" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "since", r.URL.Query(), &params.Since, runtime.BindQueryParameterOptions{Type: "string", Format: "date"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "since"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "since", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTransactions(w, r, accountId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // AdminGetHealth operation middleware
 func (siw *ServerInterfaceWrapper) AdminGetHealth(w http.ResponseWriter, r *http.Request) {
@@ -947,6 +2741,222 @@ func (siw *ServerInterfaceWrapper) AdminRestoreAccess(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminRestoreAccess(w, r, personId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAttention operation middleware
+func (siw *ServerInterfaceWrapper) ListAttention(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAttention(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAutoConfirm operation middleware
+func (siw *ServerInterfaceWrapper) GetAutoConfirm(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "targetKind" -------------
+	var targetKind string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "targetKind", r.PathValue("targetKind"), &targetKind, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "targetKind", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "targetId" -------------
+	var targetId int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "targetId", r.PathValue("targetId"), &targetId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "targetId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAutoConfirm(w, r, targetKind, targetId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetAutoConfirm operation middleware
+func (siw *ServerInterfaceWrapper) SetAutoConfirm(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "targetKind" -------------
+	var targetKind string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "targetKind", r.PathValue("targetKind"), &targetKind, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "targetKind", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "targetId" -------------
+	var targetId int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "targetId", r.PathValue("targetId"), &targetId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "targetId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetAutoConfirm(w, r, targetKind, targetId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListConnections operation middleware
+func (siw *ServerInterfaceWrapper) ListConnections(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListConnections(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ConnectSimplefin operation middleware
+func (siw *ServerInterfaceWrapper) ConnectSimplefin(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ConnectSimplefin(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DisconnectSimplefin operation middleware
+func (siw *ServerInterfaceWrapper) DisconnectSimplefin(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "connectionId" -------------
+	var connectionId ConnectionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "connectionId", r.PathValue("connectionId"), &connectionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "connectionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DisconnectSimplefin(w, r, connectionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SyncNow operation middleware
+func (siw *ServerInterfaceWrapper) SyncNow(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "connectionId" -------------
+	var connectionId ConnectionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "connectionId", r.PathValue("connectionId"), &connectionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "connectionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SyncNow(w, r, connectionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteEntry operation middleware
+func (siw *ServerInterfaceWrapper) DeleteEntry(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "transactionId" -------------
+	var transactionId TransactionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "transactionId", r.PathValue("transactionId"), &transactionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "transactionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteEntry(w, r, transactionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateEntry operation middleware
+func (siw *ServerInterfaceWrapper) UpdateEntry(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "transactionId" -------------
+	var transactionId TransactionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "transactionId", r.PathValue("transactionId"), &transactionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "transactionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateEntry(w, r, transactionId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1210,6 +3220,41 @@ func (siw *ServerInterfaceWrapper) DeleteBill(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DeleteBill(w, r, groupId, billId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBill operation middleware
+func (siw *ServerInterfaceWrapper) GetBill(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", r.PathValue("groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "billId" -------------
+	var billId BillId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "billId", r.PathValue("billId"), &billId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "billId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBill(w, r, groupId, billId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1637,11 +3682,268 @@ func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request)
 	handler.ServeHTTP(w, r)
 }
 
+// GetFinanceDays operation middleware
+func (siw *ServerInterfaceWrapper) GetFinanceDays(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetFinanceDays(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetFinanceDays operation middleware
+func (siw *ServerInterfaceWrapper) SetFinanceDays(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetFinanceDays(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetOverview operation middleware
+func (siw *ServerInterfaceWrapper) GetOverview(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetOverviewParams
+
+	// ------------- Optional query parameter "view" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "view", r.URL.Query(), &params.View, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "view"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "view", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOverview(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListPeople operation middleware
 func (siw *ServerInterfaceWrapper) ListPeople(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListPeople(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListSuggestions operation middleware
+func (siw *ServerInterfaceWrapper) ListSuggestions(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSuggestions(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AcceptSuggestion operation middleware
+func (siw *ServerInterfaceWrapper) AcceptSuggestion(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "suggestionId" -------------
+	var suggestionId SuggestionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "suggestionId", r.PathValue("suggestionId"), &suggestionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "suggestionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AcceptSuggestion(w, r, suggestionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RejectSuggestion operation middleware
+func (siw *ServerInterfaceWrapper) RejectSuggestion(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "suggestionId" -------------
+	var suggestionId SuggestionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "suggestionId", r.PathValue("suggestionId"), &suggestionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "suggestionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RejectSuggestion(w, r, suggestionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateBillFromTransaction operation middleware
+func (siw *ServerInterfaceWrapper) CreateBillFromTransaction(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "transactionId" -------------
+	var transactionId TransactionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "transactionId", r.PathValue("transactionId"), &transactionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "transactionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateBillFromTransaction(w, r, transactionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListComments operation middleware
+func (siw *ServerInterfaceWrapper) ListComments(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "transactionId" -------------
+	var transactionId TransactionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "transactionId", r.PathValue("transactionId"), &transactionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "transactionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListComments(w, r, transactionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddComment operation middleware
+func (siw *ServerInterfaceWrapper) AddComment(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "transactionId" -------------
+	var transactionId TransactionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "transactionId", r.PathValue("transactionId"), &transactionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "transactionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddComment(w, r, transactionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UnlinkTransaction operation middleware
+func (siw *ServerInterfaceWrapper) UnlinkTransaction(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "transactionId" -------------
+	var transactionId TransactionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "transactionId", r.PathValue("transactionId"), &transactionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "transactionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UnlinkTransaction(w, r, transactionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// LinkTransaction operation middleware
+func (siw *ServerInterfaceWrapper) LinkTransaction(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "transactionId" -------------
+	var transactionId TransactionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "transactionId", r.PathValue("transactionId"), &transactionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "transactionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.LinkTransaction(w, r, transactionId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1785,6 +4087,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups/{groupId}/bill-types/{billTypeId}/archive", wrapper.ArchiveBillType)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups/{groupId}/bills", wrapper.CreateBill)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/groups/{groupId}/bills/{billId}", wrapper.DeleteBill)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/groups/{groupId}/bills/{billId}", wrapper.GetBill)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/groups/{groupId}/bills/{billId}", wrapper.UpdateBill)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/groups/{groupId}/recurring-bills", wrapper.ListRecurringBills)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups/{groupId}/recurring-bills", wrapper.CreateRecurringBill)
@@ -1795,6 +4098,48 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups/{groupId}/months/{month}/settle", wrapper.SettleMonth)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups/{groupId}/months/{month}/reopen", wrapper.ReopenMonth)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/groups/{groupId}/history", wrapper.ListHistory)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/overview", wrapper.GetOverview)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/accounts", wrapper.ListAccounts)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/accounts", wrapper.CreateManualAccount)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/accounts/{accountId}", wrapper.RemoveAccount)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/accounts/{accountId}", wrapper.GetAccount)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/accounts/{accountId}", wrapper.UpdateAccount)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/accounts/{accountId}/shares", wrapper.ListAccountShares)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/accounts/{accountId}/shares/{personId}", wrapper.SetAccountShare)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/accounts/{accountId}/details", wrapper.GetAccountDetails)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/accounts/{accountId}/details", wrapper.SetAccountDetails)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/accounts/{accountId}/promotions", wrapper.ListPromotions)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/accounts/{accountId}/promotions", wrapper.AddPromotion)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/accounts/{accountId}/due", wrapper.ListAccountDue)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/accounts/{accountId}/planned-payments/{dueOn}", wrapper.RemovePlannedPayment)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/accounts/{accountId}/planned-payments/{dueOn}", wrapper.SetPlannedPayment)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/accounts/{accountId}/handled/{dueOn}", wrapper.MarkDueHandled)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/accounts/{accountId}/transactions", wrapper.ListTransactions)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/accounts/{accountId}/entries", wrapper.AddEntry)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/accounts/{accountId}/expected", wrapper.AddExpected)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/entries/{transactionId}", wrapper.DeleteEntry)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/entries/{transactionId}", wrapper.UpdateEntry)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/accounts/{accountId}/predictions", wrapper.ListPredictions)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/accounts/{accountId}/confirmations", wrapper.ConfirmBalance)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/accounts/{accountId}/payments", wrapper.ListAccountPayments)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/accounts/{accountId}/history", wrapper.ListAccountHistory)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/transactions/{transactionId}/comments", wrapper.ListComments)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/transactions/{transactionId}/comments", wrapper.AddComment)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/transactions/{transactionId}/links", wrapper.UnlinkTransaction)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/transactions/{transactionId}/links", wrapper.LinkTransaction)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/transactions/{transactionId}/bills", wrapper.CreateBillFromTransaction)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/suggestions", wrapper.ListSuggestions)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/suggestions/{suggestionId}/accept", wrapper.AcceptSuggestion)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/suggestions/{suggestionId}/reject", wrapper.RejectSuggestion)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/auto-confirm/{targetKind}/{targetId}", wrapper.GetAutoConfirm)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/auto-confirm/{targetKind}/{targetId}", wrapper.SetAutoConfirm)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/finance-days", wrapper.GetFinanceDays)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/me/finance-days", wrapper.SetFinanceDays)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/connections", wrapper.ListConnections)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/connections", wrapper.ConnectSimplefin)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/connections/{connectionId}", wrapper.DisconnectSimplefin)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/connections/{connectionId}/sync", wrapper.SyncNow)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/attention", wrapper.ListAttention)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/admin/people", wrapper.AdminListPeople)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/admin/people/{personId}/relink", wrapper.AdminRelinkPerson)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/admin/people/{personId}/remove-access", wrapper.AdminRemoveAccess)
@@ -1806,6 +4151,2059 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 }
 
 type ProblemApplicationProblemPlusJSONResponse Problem
+
+type ListAccountsRequestObject struct {
+	Params ListAccountsParams
+}
+
+type ListAccountsResponseObject interface {
+	VisitListAccountsResponse(w http.ResponseWriter) error
+}
+
+type ListAccounts200JSONResponse []Account
+
+func (response ListAccounts200JSONResponse) VisitListAccountsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccounts400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListAccounts400ApplicationProblemPlusJSONResponse) VisitListAccountsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccounts401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListAccounts401ApplicationProblemPlusJSONResponse) VisitListAccountsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccounts403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListAccounts403ApplicationProblemPlusJSONResponse) VisitListAccountsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccounts500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListAccounts500ApplicationProblemPlusJSONResponse) VisitListAccountsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateManualAccountRequestObject struct {
+	Body *CreateManualAccountJSONRequestBody
+}
+
+type CreateManualAccountResponseObject interface {
+	VisitCreateManualAccountResponse(w http.ResponseWriter) error
+}
+
+type CreateManualAccount201JSONResponse Account
+
+func (response CreateManualAccount201JSONResponse) VisitCreateManualAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateManualAccount400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response CreateManualAccount400ApplicationProblemPlusJSONResponse) VisitCreateManualAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateManualAccount401ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateManualAccount401ApplicationProblemPlusJSONResponse) VisitCreateManualAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateManualAccount403ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateManualAccount403ApplicationProblemPlusJSONResponse) VisitCreateManualAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateManualAccount500ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateManualAccount500ApplicationProblemPlusJSONResponse) VisitCreateManualAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveAccountRequestObject struct {
+	AccountId AccountId `json:"accountId"`
+}
+
+type RemoveAccountResponseObject interface {
+	VisitRemoveAccountResponse(w http.ResponseWriter) error
+}
+
+type RemoveAccount204Response struct {
+}
+
+func (response RemoveAccount204Response) VisitRemoveAccountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RemoveAccount400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response RemoveAccount400ApplicationProblemPlusJSONResponse) VisitRemoveAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveAccount401ApplicationProblemPlusJSONResponse Problem
+
+func (response RemoveAccount401ApplicationProblemPlusJSONResponse) VisitRemoveAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveAccount403ApplicationProblemPlusJSONResponse Problem
+
+func (response RemoveAccount403ApplicationProblemPlusJSONResponse) VisitRemoveAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveAccount404ApplicationProblemPlusJSONResponse Problem
+
+func (response RemoveAccount404ApplicationProblemPlusJSONResponse) VisitRemoveAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveAccount500ApplicationProblemPlusJSONResponse Problem
+
+func (response RemoveAccount500ApplicationProblemPlusJSONResponse) VisitRemoveAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAccountRequestObject struct {
+	AccountId AccountId `json:"accountId"`
+}
+
+type GetAccountResponseObject interface {
+	VisitGetAccountResponse(w http.ResponseWriter) error
+}
+
+type GetAccount200JSONResponse Account
+
+func (response GetAccount200JSONResponse) VisitGetAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAccount400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetAccount400ApplicationProblemPlusJSONResponse) VisitGetAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAccount401ApplicationProblemPlusJSONResponse Problem
+
+func (response GetAccount401ApplicationProblemPlusJSONResponse) VisitGetAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAccount403ApplicationProblemPlusJSONResponse Problem
+
+func (response GetAccount403ApplicationProblemPlusJSONResponse) VisitGetAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAccount404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetAccount404ApplicationProblemPlusJSONResponse) VisitGetAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAccount500ApplicationProblemPlusJSONResponse Problem
+
+func (response GetAccount500ApplicationProblemPlusJSONResponse) VisitGetAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAccountRequestObject struct {
+	AccountId AccountId `json:"accountId"`
+	Body      *UpdateAccountJSONRequestBody
+}
+
+type UpdateAccountResponseObject interface {
+	VisitUpdateAccountResponse(w http.ResponseWriter) error
+}
+
+type UpdateAccount200JSONResponse Account
+
+func (response UpdateAccount200JSONResponse) VisitUpdateAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAccount400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateAccount400ApplicationProblemPlusJSONResponse) VisitUpdateAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAccount401ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateAccount401ApplicationProblemPlusJSONResponse) VisitUpdateAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAccount403ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateAccount403ApplicationProblemPlusJSONResponse) VisitUpdateAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAccount404ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateAccount404ApplicationProblemPlusJSONResponse) VisitUpdateAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAccount500ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateAccount500ApplicationProblemPlusJSONResponse) VisitUpdateAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmBalanceRequestObject struct {
+	AccountId AccountId `json:"accountId"`
+	Body      *ConfirmBalanceJSONRequestBody
+}
+
+type ConfirmBalanceResponseObject interface {
+	VisitConfirmBalanceResponse(w http.ResponseWriter) error
+}
+
+type ConfirmBalance204Response struct {
+}
+
+func (response ConfirmBalance204Response) VisitConfirmBalanceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ConfirmBalance400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ConfirmBalance400ApplicationProblemPlusJSONResponse) VisitConfirmBalanceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmBalance401ApplicationProblemPlusJSONResponse Problem
+
+func (response ConfirmBalance401ApplicationProblemPlusJSONResponse) VisitConfirmBalanceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmBalance403ApplicationProblemPlusJSONResponse Problem
+
+func (response ConfirmBalance403ApplicationProblemPlusJSONResponse) VisitConfirmBalanceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmBalance404ApplicationProblemPlusJSONResponse Problem
+
+func (response ConfirmBalance404ApplicationProblemPlusJSONResponse) VisitConfirmBalanceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmBalance500ApplicationProblemPlusJSONResponse Problem
+
+func (response ConfirmBalance500ApplicationProblemPlusJSONResponse) VisitConfirmBalanceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAccountDetailsRequestObject struct {
+	AccountId AccountId `json:"accountId"`
+}
+
+type GetAccountDetailsResponseObject interface {
+	VisitGetAccountDetailsResponse(w http.ResponseWriter) error
+}
+
+type GetAccountDetails200JSONResponse DetailsView
+
+func (response GetAccountDetails200JSONResponse) VisitGetAccountDetailsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAccountDetails400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetAccountDetails400ApplicationProblemPlusJSONResponse) VisitGetAccountDetailsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAccountDetails401ApplicationProblemPlusJSONResponse Problem
+
+func (response GetAccountDetails401ApplicationProblemPlusJSONResponse) VisitGetAccountDetailsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAccountDetails403ApplicationProblemPlusJSONResponse Problem
+
+func (response GetAccountDetails403ApplicationProblemPlusJSONResponse) VisitGetAccountDetailsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAccountDetails404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetAccountDetails404ApplicationProblemPlusJSONResponse) VisitGetAccountDetailsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAccountDetails500ApplicationProblemPlusJSONResponse Problem
+
+func (response GetAccountDetails500ApplicationProblemPlusJSONResponse) VisitGetAccountDetailsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAccountDetailsRequestObject struct {
+	AccountId AccountId `json:"accountId"`
+	Body      *SetAccountDetailsJSONRequestBody
+}
+
+type SetAccountDetailsResponseObject interface {
+	VisitSetAccountDetailsResponse(w http.ResponseWriter) error
+}
+
+type SetAccountDetails204Response struct {
+}
+
+func (response SetAccountDetails204Response) VisitSetAccountDetailsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetAccountDetails400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response SetAccountDetails400ApplicationProblemPlusJSONResponse) VisitSetAccountDetailsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAccountDetails401ApplicationProblemPlusJSONResponse Problem
+
+func (response SetAccountDetails401ApplicationProblemPlusJSONResponse) VisitSetAccountDetailsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAccountDetails403ApplicationProblemPlusJSONResponse Problem
+
+func (response SetAccountDetails403ApplicationProblemPlusJSONResponse) VisitSetAccountDetailsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAccountDetails404ApplicationProblemPlusJSONResponse Problem
+
+func (response SetAccountDetails404ApplicationProblemPlusJSONResponse) VisitSetAccountDetailsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAccountDetails500ApplicationProblemPlusJSONResponse Problem
+
+func (response SetAccountDetails500ApplicationProblemPlusJSONResponse) VisitSetAccountDetailsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccountDueRequestObject struct {
+	AccountId AccountId `json:"accountId"`
+}
+
+type ListAccountDueResponseObject interface {
+	VisitListAccountDueResponse(w http.ResponseWriter) error
+}
+
+type ListAccountDue200JSONResponse []Due
+
+func (response ListAccountDue200JSONResponse) VisitListAccountDueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccountDue400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListAccountDue400ApplicationProblemPlusJSONResponse) VisitListAccountDueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccountDue401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListAccountDue401ApplicationProblemPlusJSONResponse) VisitListAccountDueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccountDue403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListAccountDue403ApplicationProblemPlusJSONResponse) VisitListAccountDueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccountDue404ApplicationProblemPlusJSONResponse Problem
+
+func (response ListAccountDue404ApplicationProblemPlusJSONResponse) VisitListAccountDueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccountDue500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListAccountDue500ApplicationProblemPlusJSONResponse) VisitListAccountDueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddEntryRequestObject struct {
+	AccountId AccountId `json:"accountId"`
+	Body      *AddEntryJSONRequestBody
+}
+
+type AddEntryResponseObject interface {
+	VisitAddEntryResponse(w http.ResponseWriter) error
+}
+
+type AddEntry201JSONResponse Transaction
+
+func (response AddEntry201JSONResponse) VisitAddEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddEntry400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response AddEntry400ApplicationProblemPlusJSONResponse) VisitAddEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddEntry401ApplicationProblemPlusJSONResponse Problem
+
+func (response AddEntry401ApplicationProblemPlusJSONResponse) VisitAddEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddEntry403ApplicationProblemPlusJSONResponse Problem
+
+func (response AddEntry403ApplicationProblemPlusJSONResponse) VisitAddEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddEntry404ApplicationProblemPlusJSONResponse Problem
+
+func (response AddEntry404ApplicationProblemPlusJSONResponse) VisitAddEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddEntry500ApplicationProblemPlusJSONResponse Problem
+
+func (response AddEntry500ApplicationProblemPlusJSONResponse) VisitAddEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddExpectedRequestObject struct {
+	AccountId AccountId `json:"accountId"`
+	Body      *AddExpectedJSONRequestBody
+}
+
+type AddExpectedResponseObject interface {
+	VisitAddExpectedResponse(w http.ResponseWriter) error
+}
+
+type AddExpected201JSONResponse Transaction
+
+func (response AddExpected201JSONResponse) VisitAddExpectedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddExpected400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response AddExpected400ApplicationProblemPlusJSONResponse) VisitAddExpectedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddExpected401ApplicationProblemPlusJSONResponse Problem
+
+func (response AddExpected401ApplicationProblemPlusJSONResponse) VisitAddExpectedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddExpected403ApplicationProblemPlusJSONResponse Problem
+
+func (response AddExpected403ApplicationProblemPlusJSONResponse) VisitAddExpectedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddExpected404ApplicationProblemPlusJSONResponse Problem
+
+func (response AddExpected404ApplicationProblemPlusJSONResponse) VisitAddExpectedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddExpected500ApplicationProblemPlusJSONResponse Problem
+
+func (response AddExpected500ApplicationProblemPlusJSONResponse) VisitAddExpectedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MarkDueHandledRequestObject struct {
+	AccountId AccountId `json:"accountId"`
+	DueOn     DueOn     `json:"dueOn"`
+}
+
+type MarkDueHandledResponseObject interface {
+	VisitMarkDueHandledResponse(w http.ResponseWriter) error
+}
+
+type MarkDueHandled204Response struct {
+}
+
+func (response MarkDueHandled204Response) VisitMarkDueHandledResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type MarkDueHandled400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response MarkDueHandled400ApplicationProblemPlusJSONResponse) VisitMarkDueHandledResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MarkDueHandled401ApplicationProblemPlusJSONResponse Problem
+
+func (response MarkDueHandled401ApplicationProblemPlusJSONResponse) VisitMarkDueHandledResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MarkDueHandled403ApplicationProblemPlusJSONResponse Problem
+
+func (response MarkDueHandled403ApplicationProblemPlusJSONResponse) VisitMarkDueHandledResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MarkDueHandled404ApplicationProblemPlusJSONResponse Problem
+
+func (response MarkDueHandled404ApplicationProblemPlusJSONResponse) VisitMarkDueHandledResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MarkDueHandled500ApplicationProblemPlusJSONResponse Problem
+
+func (response MarkDueHandled500ApplicationProblemPlusJSONResponse) VisitMarkDueHandledResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccountHistoryRequestObject struct {
+	AccountId AccountId `json:"accountId"`
+}
+
+type ListAccountHistoryResponseObject interface {
+	VisitListAccountHistoryResponse(w http.ResponseWriter) error
+}
+
+type ListAccountHistory200JSONResponse []AccountHistoryEntry
+
+func (response ListAccountHistory200JSONResponse) VisitListAccountHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccountHistory400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListAccountHistory400ApplicationProblemPlusJSONResponse) VisitListAccountHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccountHistory401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListAccountHistory401ApplicationProblemPlusJSONResponse) VisitListAccountHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccountHistory403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListAccountHistory403ApplicationProblemPlusJSONResponse) VisitListAccountHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccountHistory404ApplicationProblemPlusJSONResponse Problem
+
+func (response ListAccountHistory404ApplicationProblemPlusJSONResponse) VisitListAccountHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccountHistory500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListAccountHistory500ApplicationProblemPlusJSONResponse) VisitListAccountHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccountPaymentsRequestObject struct {
+	AccountId AccountId `json:"accountId"`
+}
+
+type ListAccountPaymentsResponseObject interface {
+	VisitListAccountPaymentsResponse(w http.ResponseWriter) error
+}
+
+type ListAccountPayments200JSONResponse []PaymentLink
+
+func (response ListAccountPayments200JSONResponse) VisitListAccountPaymentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccountPayments400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListAccountPayments400ApplicationProblemPlusJSONResponse) VisitListAccountPaymentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccountPayments401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListAccountPayments401ApplicationProblemPlusJSONResponse) VisitListAccountPaymentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccountPayments403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListAccountPayments403ApplicationProblemPlusJSONResponse) VisitListAccountPaymentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccountPayments404ApplicationProblemPlusJSONResponse Problem
+
+func (response ListAccountPayments404ApplicationProblemPlusJSONResponse) VisitListAccountPaymentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccountPayments500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListAccountPayments500ApplicationProblemPlusJSONResponse) VisitListAccountPaymentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemovePlannedPaymentRequestObject struct {
+	AccountId AccountId `json:"accountId"`
+	DueOn     DueOn     `json:"dueOn"`
+}
+
+type RemovePlannedPaymentResponseObject interface {
+	VisitRemovePlannedPaymentResponse(w http.ResponseWriter) error
+}
+
+type RemovePlannedPayment204Response struct {
+}
+
+func (response RemovePlannedPayment204Response) VisitRemovePlannedPaymentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RemovePlannedPayment400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response RemovePlannedPayment400ApplicationProblemPlusJSONResponse) VisitRemovePlannedPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemovePlannedPayment401ApplicationProblemPlusJSONResponse Problem
+
+func (response RemovePlannedPayment401ApplicationProblemPlusJSONResponse) VisitRemovePlannedPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemovePlannedPayment403ApplicationProblemPlusJSONResponse Problem
+
+func (response RemovePlannedPayment403ApplicationProblemPlusJSONResponse) VisitRemovePlannedPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemovePlannedPayment404ApplicationProblemPlusJSONResponse Problem
+
+func (response RemovePlannedPayment404ApplicationProblemPlusJSONResponse) VisitRemovePlannedPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemovePlannedPayment409ApplicationProblemPlusJSONResponse Problem
+
+func (response RemovePlannedPayment409ApplicationProblemPlusJSONResponse) VisitRemovePlannedPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemovePlannedPayment500ApplicationProblemPlusJSONResponse Problem
+
+func (response RemovePlannedPayment500ApplicationProblemPlusJSONResponse) VisitRemovePlannedPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPlannedPaymentRequestObject struct {
+	AccountId AccountId `json:"accountId"`
+	DueOn     DueOn     `json:"dueOn"`
+	Body      *SetPlannedPaymentJSONRequestBody
+}
+
+type SetPlannedPaymentResponseObject interface {
+	VisitSetPlannedPaymentResponse(w http.ResponseWriter) error
+}
+
+type SetPlannedPayment204Response struct {
+}
+
+func (response SetPlannedPayment204Response) VisitSetPlannedPaymentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetPlannedPayment400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response SetPlannedPayment400ApplicationProblemPlusJSONResponse) VisitSetPlannedPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPlannedPayment401ApplicationProblemPlusJSONResponse Problem
+
+func (response SetPlannedPayment401ApplicationProblemPlusJSONResponse) VisitSetPlannedPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPlannedPayment403ApplicationProblemPlusJSONResponse Problem
+
+func (response SetPlannedPayment403ApplicationProblemPlusJSONResponse) VisitSetPlannedPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPlannedPayment404ApplicationProblemPlusJSONResponse Problem
+
+func (response SetPlannedPayment404ApplicationProblemPlusJSONResponse) VisitSetPlannedPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPlannedPayment409ApplicationProblemPlusJSONResponse Problem
+
+func (response SetPlannedPayment409ApplicationProblemPlusJSONResponse) VisitSetPlannedPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPlannedPayment500ApplicationProblemPlusJSONResponse Problem
+
+func (response SetPlannedPayment500ApplicationProblemPlusJSONResponse) VisitSetPlannedPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPredictionsRequestObject struct {
+	AccountId AccountId `json:"accountId"`
+}
+
+type ListPredictionsResponseObject interface {
+	VisitListPredictionsResponse(w http.ResponseWriter) error
+}
+
+type ListPredictions200JSONResponse []Prediction
+
+func (response ListPredictions200JSONResponse) VisitListPredictionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPredictions400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListPredictions400ApplicationProblemPlusJSONResponse) VisitListPredictionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPredictions401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListPredictions401ApplicationProblemPlusJSONResponse) VisitListPredictionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPredictions403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListPredictions403ApplicationProblemPlusJSONResponse) VisitListPredictionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPredictions404ApplicationProblemPlusJSONResponse Problem
+
+func (response ListPredictions404ApplicationProblemPlusJSONResponse) VisitListPredictionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPredictions500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListPredictions500ApplicationProblemPlusJSONResponse) VisitListPredictionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPromotionsRequestObject struct {
+	AccountId AccountId `json:"accountId"`
+}
+
+type ListPromotionsResponseObject interface {
+	VisitListPromotionsResponse(w http.ResponseWriter) error
+}
+
+type ListPromotions200JSONResponse []Promotion
+
+func (response ListPromotions200JSONResponse) VisitListPromotionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPromotions400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListPromotions400ApplicationProblemPlusJSONResponse) VisitListPromotionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPromotions401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListPromotions401ApplicationProblemPlusJSONResponse) VisitListPromotionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPromotions403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListPromotions403ApplicationProblemPlusJSONResponse) VisitListPromotionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPromotions404ApplicationProblemPlusJSONResponse Problem
+
+func (response ListPromotions404ApplicationProblemPlusJSONResponse) VisitListPromotionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPromotions500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListPromotions500ApplicationProblemPlusJSONResponse) VisitListPromotionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddPromotionRequestObject struct {
+	AccountId AccountId `json:"accountId"`
+	Body      *AddPromotionJSONRequestBody
+}
+
+type AddPromotionResponseObject interface {
+	VisitAddPromotionResponse(w http.ResponseWriter) error
+}
+
+type AddPromotion201JSONResponse Promotion
+
+func (response AddPromotion201JSONResponse) VisitAddPromotionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddPromotion400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response AddPromotion400ApplicationProblemPlusJSONResponse) VisitAddPromotionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddPromotion401ApplicationProblemPlusJSONResponse Problem
+
+func (response AddPromotion401ApplicationProblemPlusJSONResponse) VisitAddPromotionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddPromotion403ApplicationProblemPlusJSONResponse Problem
+
+func (response AddPromotion403ApplicationProblemPlusJSONResponse) VisitAddPromotionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddPromotion404ApplicationProblemPlusJSONResponse Problem
+
+func (response AddPromotion404ApplicationProblemPlusJSONResponse) VisitAddPromotionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddPromotion409ApplicationProblemPlusJSONResponse Problem
+
+func (response AddPromotion409ApplicationProblemPlusJSONResponse) VisitAddPromotionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddPromotion500ApplicationProblemPlusJSONResponse Problem
+
+func (response AddPromotion500ApplicationProblemPlusJSONResponse) VisitAddPromotionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccountSharesRequestObject struct {
+	AccountId AccountId `json:"accountId"`
+}
+
+type ListAccountSharesResponseObject interface {
+	VisitListAccountSharesResponse(w http.ResponseWriter) error
+}
+
+type ListAccountShares200JSONResponse []Share
+
+func (response ListAccountShares200JSONResponse) VisitListAccountSharesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccountShares400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListAccountShares400ApplicationProblemPlusJSONResponse) VisitListAccountSharesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccountShares401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListAccountShares401ApplicationProblemPlusJSONResponse) VisitListAccountSharesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccountShares403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListAccountShares403ApplicationProblemPlusJSONResponse) VisitListAccountSharesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccountShares404ApplicationProblemPlusJSONResponse Problem
+
+func (response ListAccountShares404ApplicationProblemPlusJSONResponse) VisitListAccountSharesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccountShares500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListAccountShares500ApplicationProblemPlusJSONResponse) VisitListAccountSharesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAccountShareRequestObject struct {
+	AccountId AccountId     `json:"accountId"`
+	PersonId  SharePersonId `json:"personId"`
+	Body      *SetAccountShareJSONRequestBody
+}
+
+type SetAccountShareResponseObject interface {
+	VisitSetAccountShareResponse(w http.ResponseWriter) error
+}
+
+type SetAccountShare204Response struct {
+}
+
+func (response SetAccountShare204Response) VisitSetAccountShareResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetAccountShare400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response SetAccountShare400ApplicationProblemPlusJSONResponse) VisitSetAccountShareResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAccountShare401ApplicationProblemPlusJSONResponse Problem
+
+func (response SetAccountShare401ApplicationProblemPlusJSONResponse) VisitSetAccountShareResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAccountShare403ApplicationProblemPlusJSONResponse Problem
+
+func (response SetAccountShare403ApplicationProblemPlusJSONResponse) VisitSetAccountShareResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAccountShare404ApplicationProblemPlusJSONResponse Problem
+
+func (response SetAccountShare404ApplicationProblemPlusJSONResponse) VisitSetAccountShareResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAccountShare500ApplicationProblemPlusJSONResponse Problem
+
+func (response SetAccountShare500ApplicationProblemPlusJSONResponse) VisitSetAccountShareResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTransactionsRequestObject struct {
+	AccountId AccountId `json:"accountId"`
+	Params    ListTransactionsParams
+}
+
+type ListTransactionsResponseObject interface {
+	VisitListTransactionsResponse(w http.ResponseWriter) error
+}
+
+type ListTransactions200JSONResponse TransactionPage
+
+func (response ListTransactions200JSONResponse) VisitListTransactionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTransactions400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListTransactions400ApplicationProblemPlusJSONResponse) VisitListTransactionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTransactions401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListTransactions401ApplicationProblemPlusJSONResponse) VisitListTransactionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTransactions403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListTransactions403ApplicationProblemPlusJSONResponse) VisitListTransactionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTransactions404ApplicationProblemPlusJSONResponse Problem
+
+func (response ListTransactions404ApplicationProblemPlusJSONResponse) VisitListTransactionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTransactions500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListTransactions500ApplicationProblemPlusJSONResponse) VisitListTransactionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type AdminGetHealthRequestObject struct {
 }
@@ -2313,6 +6711,870 @@ func (response AdminRestoreAccess404ApplicationProblemPlusJSONResponse) VisitAdm
 type AdminRestoreAccess500ApplicationProblemPlusJSONResponse Problem
 
 func (response AdminRestoreAccess500ApplicationProblemPlusJSONResponse) VisitAdminRestoreAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAttentionRequestObject struct {
+}
+
+type ListAttentionResponseObject interface {
+	VisitListAttentionResponse(w http.ResponseWriter) error
+}
+
+type ListAttention200JSONResponse []Attention
+
+func (response ListAttention200JSONResponse) VisitListAttentionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAttention400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListAttention400ApplicationProblemPlusJSONResponse) VisitListAttentionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAttention401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListAttention401ApplicationProblemPlusJSONResponse) VisitListAttentionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAttention403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListAttention403ApplicationProblemPlusJSONResponse) VisitListAttentionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAttention500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListAttention500ApplicationProblemPlusJSONResponse) VisitListAttentionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAutoConfirmRequestObject struct {
+	TargetKind string `json:"targetKind"`
+	TargetId   int64  `json:"targetId"`
+}
+
+type GetAutoConfirmResponseObject interface {
+	VisitGetAutoConfirmResponse(w http.ResponseWriter) error
+}
+
+type GetAutoConfirm200JSONResponse AutoConfirm
+
+func (response GetAutoConfirm200JSONResponse) VisitGetAutoConfirmResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAutoConfirm400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetAutoConfirm400ApplicationProblemPlusJSONResponse) VisitGetAutoConfirmResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAutoConfirm401ApplicationProblemPlusJSONResponse Problem
+
+func (response GetAutoConfirm401ApplicationProblemPlusJSONResponse) VisitGetAutoConfirmResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAutoConfirm403ApplicationProblemPlusJSONResponse Problem
+
+func (response GetAutoConfirm403ApplicationProblemPlusJSONResponse) VisitGetAutoConfirmResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAutoConfirm404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetAutoConfirm404ApplicationProblemPlusJSONResponse) VisitGetAutoConfirmResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAutoConfirm500ApplicationProblemPlusJSONResponse Problem
+
+func (response GetAutoConfirm500ApplicationProblemPlusJSONResponse) VisitGetAutoConfirmResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAutoConfirmRequestObject struct {
+	TargetKind string `json:"targetKind"`
+	TargetId   int64  `json:"targetId"`
+	Body       *SetAutoConfirmJSONRequestBody
+}
+
+type SetAutoConfirmResponseObject interface {
+	VisitSetAutoConfirmResponse(w http.ResponseWriter) error
+}
+
+type SetAutoConfirm200JSONResponse AutoConfirm
+
+func (response SetAutoConfirm200JSONResponse) VisitSetAutoConfirmResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAutoConfirm400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response SetAutoConfirm400ApplicationProblemPlusJSONResponse) VisitSetAutoConfirmResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAutoConfirm401ApplicationProblemPlusJSONResponse Problem
+
+func (response SetAutoConfirm401ApplicationProblemPlusJSONResponse) VisitSetAutoConfirmResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAutoConfirm403ApplicationProblemPlusJSONResponse Problem
+
+func (response SetAutoConfirm403ApplicationProblemPlusJSONResponse) VisitSetAutoConfirmResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAutoConfirm404ApplicationProblemPlusJSONResponse Problem
+
+func (response SetAutoConfirm404ApplicationProblemPlusJSONResponse) VisitSetAutoConfirmResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAutoConfirm409ApplicationProblemPlusJSONResponse Problem
+
+func (response SetAutoConfirm409ApplicationProblemPlusJSONResponse) VisitSetAutoConfirmResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAutoConfirm500ApplicationProblemPlusJSONResponse Problem
+
+func (response SetAutoConfirm500ApplicationProblemPlusJSONResponse) VisitSetAutoConfirmResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListConnectionsRequestObject struct {
+}
+
+type ListConnectionsResponseObject interface {
+	VisitListConnectionsResponse(w http.ResponseWriter) error
+}
+
+type ListConnections200JSONResponse []Connection
+
+func (response ListConnections200JSONResponse) VisitListConnectionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListConnections400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListConnections400ApplicationProblemPlusJSONResponse) VisitListConnectionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListConnections401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListConnections401ApplicationProblemPlusJSONResponse) VisitListConnectionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListConnections403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListConnections403ApplicationProblemPlusJSONResponse) VisitListConnectionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListConnections500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListConnections500ApplicationProblemPlusJSONResponse) VisitListConnectionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConnectSimplefinRequestObject struct {
+	Body *ConnectSimplefinJSONRequestBody
+}
+
+type ConnectSimplefinResponseObject interface {
+	VisitConnectSimplefinResponse(w http.ResponseWriter) error
+}
+
+type ConnectSimplefin201JSONResponse Connection
+
+func (response ConnectSimplefin201JSONResponse) VisitConnectSimplefinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConnectSimplefin400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ConnectSimplefin400ApplicationProblemPlusJSONResponse) VisitConnectSimplefinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConnectSimplefin401ApplicationProblemPlusJSONResponse Problem
+
+func (response ConnectSimplefin401ApplicationProblemPlusJSONResponse) VisitConnectSimplefinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConnectSimplefin403ApplicationProblemPlusJSONResponse Problem
+
+func (response ConnectSimplefin403ApplicationProblemPlusJSONResponse) VisitConnectSimplefinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConnectSimplefin409ApplicationProblemPlusJSONResponse Problem
+
+func (response ConnectSimplefin409ApplicationProblemPlusJSONResponse) VisitConnectSimplefinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConnectSimplefin500ApplicationProblemPlusJSONResponse Problem
+
+func (response ConnectSimplefin500ApplicationProblemPlusJSONResponse) VisitConnectSimplefinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisconnectSimplefinRequestObject struct {
+	ConnectionId ConnectionId `json:"connectionId"`
+}
+
+type DisconnectSimplefinResponseObject interface {
+	VisitDisconnectSimplefinResponse(w http.ResponseWriter) error
+}
+
+type DisconnectSimplefin204Response struct {
+}
+
+func (response DisconnectSimplefin204Response) VisitDisconnectSimplefinResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DisconnectSimplefin400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response DisconnectSimplefin400ApplicationProblemPlusJSONResponse) VisitDisconnectSimplefinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisconnectSimplefin401ApplicationProblemPlusJSONResponse Problem
+
+func (response DisconnectSimplefin401ApplicationProblemPlusJSONResponse) VisitDisconnectSimplefinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisconnectSimplefin403ApplicationProblemPlusJSONResponse Problem
+
+func (response DisconnectSimplefin403ApplicationProblemPlusJSONResponse) VisitDisconnectSimplefinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisconnectSimplefin404ApplicationProblemPlusJSONResponse Problem
+
+func (response DisconnectSimplefin404ApplicationProblemPlusJSONResponse) VisitDisconnectSimplefinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisconnectSimplefin500ApplicationProblemPlusJSONResponse Problem
+
+func (response DisconnectSimplefin500ApplicationProblemPlusJSONResponse) VisitDisconnectSimplefinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncNowRequestObject struct {
+	ConnectionId ConnectionId `json:"connectionId"`
+}
+
+type SyncNowResponseObject interface {
+	VisitSyncNowResponse(w http.ResponseWriter) error
+}
+
+type SyncNow200JSONResponse SyncResult
+
+func (response SyncNow200JSONResponse) VisitSyncNowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncNow400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response SyncNow400ApplicationProblemPlusJSONResponse) VisitSyncNowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncNow401ApplicationProblemPlusJSONResponse Problem
+
+func (response SyncNow401ApplicationProblemPlusJSONResponse) VisitSyncNowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncNow403ApplicationProblemPlusJSONResponse Problem
+
+func (response SyncNow403ApplicationProblemPlusJSONResponse) VisitSyncNowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncNow404ApplicationProblemPlusJSONResponse Problem
+
+func (response SyncNow404ApplicationProblemPlusJSONResponse) VisitSyncNowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncNow409ApplicationProblemPlusJSONResponse Problem
+
+func (response SyncNow409ApplicationProblemPlusJSONResponse) VisitSyncNowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncNow500ApplicationProblemPlusJSONResponse Problem
+
+func (response SyncNow500ApplicationProblemPlusJSONResponse) VisitSyncNowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteEntryRequestObject struct {
+	TransactionId TransactionId `json:"transactionId"`
+}
+
+type DeleteEntryResponseObject interface {
+	VisitDeleteEntryResponse(w http.ResponseWriter) error
+}
+
+type DeleteEntry204Response struct {
+}
+
+func (response DeleteEntry204Response) VisitDeleteEntryResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteEntry400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteEntry400ApplicationProblemPlusJSONResponse) VisitDeleteEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteEntry401ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteEntry401ApplicationProblemPlusJSONResponse) VisitDeleteEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteEntry403ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteEntry403ApplicationProblemPlusJSONResponse) VisitDeleteEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteEntry404ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteEntry404ApplicationProblemPlusJSONResponse) VisitDeleteEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteEntry409ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteEntry409ApplicationProblemPlusJSONResponse) VisitDeleteEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteEntry500ApplicationProblemPlusJSONResponse Problem
+
+func (response DeleteEntry500ApplicationProblemPlusJSONResponse) VisitDeleteEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateEntryRequestObject struct {
+	TransactionId TransactionId `json:"transactionId"`
+	Body          *UpdateEntryJSONRequestBody
+}
+
+type UpdateEntryResponseObject interface {
+	VisitUpdateEntryResponse(w http.ResponseWriter) error
+}
+
+type UpdateEntry200JSONResponse Transaction
+
+func (response UpdateEntry200JSONResponse) VisitUpdateEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateEntry400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateEntry400ApplicationProblemPlusJSONResponse) VisitUpdateEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateEntry401ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateEntry401ApplicationProblemPlusJSONResponse) VisitUpdateEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateEntry403ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateEntry403ApplicationProblemPlusJSONResponse) VisitUpdateEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateEntry404ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateEntry404ApplicationProblemPlusJSONResponse) VisitUpdateEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateEntry409ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateEntry409ApplicationProblemPlusJSONResponse) VisitUpdateEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateEntry500ApplicationProblemPlusJSONResponse Problem
+
+func (response UpdateEntry500ApplicationProblemPlusJSONResponse) VisitUpdateEntryResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -3331,6 +8593,101 @@ func (response DeleteBill409ApplicationProblemPlusJSONResponse) VisitDeleteBillR
 type DeleteBill500ApplicationProblemPlusJSONResponse Problem
 
 func (response DeleteBill500ApplicationProblemPlusJSONResponse) VisitDeleteBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBillRequestObject struct {
+	GroupId GroupId `json:"groupId"`
+	BillId  BillId  `json:"billId"`
+}
+
+type GetBillResponseObject interface {
+	VisitGetBillResponse(w http.ResponseWriter) error
+}
+
+type GetBill200JSONResponse Bill
+
+func (response GetBill200JSONResponse) VisitGetBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBill400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetBill400ApplicationProblemPlusJSONResponse) VisitGetBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBill401ApplicationProblemPlusJSONResponse Problem
+
+func (response GetBill401ApplicationProblemPlusJSONResponse) VisitGetBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBill403ApplicationProblemPlusJSONResponse Problem
+
+func (response GetBill403ApplicationProblemPlusJSONResponse) VisitGetBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBill404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetBill404ApplicationProblemPlusJSONResponse) VisitGetBillResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBill500ApplicationProblemPlusJSONResponse Problem
+
+func (response GetBill500ApplicationProblemPlusJSONResponse) VisitGetBillResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -4724,6 +10081,245 @@ func (response GetMe500ApplicationProblemPlusJSONResponse) VisitGetMeResponse(w 
 	return err
 }
 
+type GetFinanceDaysRequestObject struct {
+}
+
+type GetFinanceDaysResponseObject interface {
+	VisitGetFinanceDaysResponse(w http.ResponseWriter) error
+}
+
+type GetFinanceDays200JSONResponse FinanceDays
+
+func (response GetFinanceDays200JSONResponse) VisitGetFinanceDaysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetFinanceDays400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetFinanceDays400ApplicationProblemPlusJSONResponse) VisitGetFinanceDaysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetFinanceDays401ApplicationProblemPlusJSONResponse Problem
+
+func (response GetFinanceDays401ApplicationProblemPlusJSONResponse) VisitGetFinanceDaysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetFinanceDays403ApplicationProblemPlusJSONResponse Problem
+
+func (response GetFinanceDays403ApplicationProblemPlusJSONResponse) VisitGetFinanceDaysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetFinanceDays500ApplicationProblemPlusJSONResponse Problem
+
+func (response GetFinanceDays500ApplicationProblemPlusJSONResponse) VisitGetFinanceDaysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetFinanceDaysRequestObject struct {
+	Body *SetFinanceDaysJSONRequestBody
+}
+
+type SetFinanceDaysResponseObject interface {
+	VisitSetFinanceDaysResponse(w http.ResponseWriter) error
+}
+
+type SetFinanceDays200JSONResponse FinanceDays
+
+func (response SetFinanceDays200JSONResponse) VisitSetFinanceDaysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetFinanceDays400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response SetFinanceDays400ApplicationProblemPlusJSONResponse) VisitSetFinanceDaysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetFinanceDays401ApplicationProblemPlusJSONResponse Problem
+
+func (response SetFinanceDays401ApplicationProblemPlusJSONResponse) VisitSetFinanceDaysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetFinanceDays403ApplicationProblemPlusJSONResponse Problem
+
+func (response SetFinanceDays403ApplicationProblemPlusJSONResponse) VisitSetFinanceDaysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetFinanceDays500ApplicationProblemPlusJSONResponse Problem
+
+func (response SetFinanceDays500ApplicationProblemPlusJSONResponse) VisitSetFinanceDaysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOverviewRequestObject struct {
+	Params GetOverviewParams
+}
+
+type GetOverviewResponseObject interface {
+	VisitGetOverviewResponse(w http.ResponseWriter) error
+}
+
+type GetOverview200JSONResponse Overview
+
+func (response GetOverview200JSONResponse) VisitGetOverviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOverview400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetOverview400ApplicationProblemPlusJSONResponse) VisitGetOverviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOverview401ApplicationProblemPlusJSONResponse Problem
+
+func (response GetOverview401ApplicationProblemPlusJSONResponse) VisitGetOverviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOverview403ApplicationProblemPlusJSONResponse Problem
+
+func (response GetOverview403ApplicationProblemPlusJSONResponse) VisitGetOverviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOverview500ApplicationProblemPlusJSONResponse Problem
+
+func (response GetOverview500ApplicationProblemPlusJSONResponse) VisitGetOverviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListPeopleRequestObject struct {
 }
 
@@ -4789,8 +10385,846 @@ func (response ListPeople500ApplicationProblemPlusJSONResponse) VisitListPeopleR
 	return err
 }
 
+type ListSuggestionsRequestObject struct {
+}
+
+type ListSuggestionsResponseObject interface {
+	VisitListSuggestionsResponse(w http.ResponseWriter) error
+}
+
+type ListSuggestions200JSONResponse []Suggestion
+
+func (response ListSuggestions200JSONResponse) VisitListSuggestionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSuggestions400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListSuggestions400ApplicationProblemPlusJSONResponse) VisitListSuggestionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSuggestions401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListSuggestions401ApplicationProblemPlusJSONResponse) VisitListSuggestionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSuggestions403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListSuggestions403ApplicationProblemPlusJSONResponse) VisitListSuggestionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSuggestions500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListSuggestions500ApplicationProblemPlusJSONResponse) VisitListSuggestionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcceptSuggestionRequestObject struct {
+	SuggestionId SuggestionId `json:"suggestionId"`
+}
+
+type AcceptSuggestionResponseObject interface {
+	VisitAcceptSuggestionResponse(w http.ResponseWriter) error
+}
+
+type AcceptSuggestion204Response struct {
+}
+
+func (response AcceptSuggestion204Response) VisitAcceptSuggestionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type AcceptSuggestion400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response AcceptSuggestion400ApplicationProblemPlusJSONResponse) VisitAcceptSuggestionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcceptSuggestion401ApplicationProblemPlusJSONResponse Problem
+
+func (response AcceptSuggestion401ApplicationProblemPlusJSONResponse) VisitAcceptSuggestionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcceptSuggestion403ApplicationProblemPlusJSONResponse Problem
+
+func (response AcceptSuggestion403ApplicationProblemPlusJSONResponse) VisitAcceptSuggestionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcceptSuggestion404ApplicationProblemPlusJSONResponse Problem
+
+func (response AcceptSuggestion404ApplicationProblemPlusJSONResponse) VisitAcceptSuggestionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcceptSuggestion409ApplicationProblemPlusJSONResponse Problem
+
+func (response AcceptSuggestion409ApplicationProblemPlusJSONResponse) VisitAcceptSuggestionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcceptSuggestion500ApplicationProblemPlusJSONResponse Problem
+
+func (response AcceptSuggestion500ApplicationProblemPlusJSONResponse) VisitAcceptSuggestionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RejectSuggestionRequestObject struct {
+	SuggestionId SuggestionId `json:"suggestionId"`
+}
+
+type RejectSuggestionResponseObject interface {
+	VisitRejectSuggestionResponse(w http.ResponseWriter) error
+}
+
+type RejectSuggestion204Response struct {
+}
+
+func (response RejectSuggestion204Response) VisitRejectSuggestionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RejectSuggestion400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response RejectSuggestion400ApplicationProblemPlusJSONResponse) VisitRejectSuggestionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RejectSuggestion401ApplicationProblemPlusJSONResponse Problem
+
+func (response RejectSuggestion401ApplicationProblemPlusJSONResponse) VisitRejectSuggestionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RejectSuggestion403ApplicationProblemPlusJSONResponse Problem
+
+func (response RejectSuggestion403ApplicationProblemPlusJSONResponse) VisitRejectSuggestionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RejectSuggestion404ApplicationProblemPlusJSONResponse Problem
+
+func (response RejectSuggestion404ApplicationProblemPlusJSONResponse) VisitRejectSuggestionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RejectSuggestion500ApplicationProblemPlusJSONResponse Problem
+
+func (response RejectSuggestion500ApplicationProblemPlusJSONResponse) VisitRejectSuggestionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBillFromTransactionRequestObject struct {
+	TransactionId TransactionId `json:"transactionId"`
+	Body          *CreateBillFromTransactionJSONRequestBody
+}
+
+type CreateBillFromTransactionResponseObject interface {
+	VisitCreateBillFromTransactionResponse(w http.ResponseWriter) error
+}
+
+type CreateBillFromTransaction201JSONResponse Bill
+
+func (response CreateBillFromTransaction201JSONResponse) VisitCreateBillFromTransactionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBillFromTransaction400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response CreateBillFromTransaction400ApplicationProblemPlusJSONResponse) VisitCreateBillFromTransactionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBillFromTransaction401ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateBillFromTransaction401ApplicationProblemPlusJSONResponse) VisitCreateBillFromTransactionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBillFromTransaction403ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateBillFromTransaction403ApplicationProblemPlusJSONResponse) VisitCreateBillFromTransactionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBillFromTransaction404ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateBillFromTransaction404ApplicationProblemPlusJSONResponse) VisitCreateBillFromTransactionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBillFromTransaction409ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateBillFromTransaction409ApplicationProblemPlusJSONResponse) VisitCreateBillFromTransactionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBillFromTransaction500ApplicationProblemPlusJSONResponse Problem
+
+func (response CreateBillFromTransaction500ApplicationProblemPlusJSONResponse) VisitCreateBillFromTransactionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCommentsRequestObject struct {
+	TransactionId TransactionId `json:"transactionId"`
+}
+
+type ListCommentsResponseObject interface {
+	VisitListCommentsResponse(w http.ResponseWriter) error
+}
+
+type ListComments200JSONResponse []Comment
+
+func (response ListComments200JSONResponse) VisitListCommentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListComments400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListComments400ApplicationProblemPlusJSONResponse) VisitListCommentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListComments401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListComments401ApplicationProblemPlusJSONResponse) VisitListCommentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListComments403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListComments403ApplicationProblemPlusJSONResponse) VisitListCommentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListComments404ApplicationProblemPlusJSONResponse Problem
+
+func (response ListComments404ApplicationProblemPlusJSONResponse) VisitListCommentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListComments500ApplicationProblemPlusJSONResponse Problem
+
+func (response ListComments500ApplicationProblemPlusJSONResponse) VisitListCommentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddCommentRequestObject struct {
+	TransactionId TransactionId `json:"transactionId"`
+	Body          *AddCommentJSONRequestBody
+}
+
+type AddCommentResponseObject interface {
+	VisitAddCommentResponse(w http.ResponseWriter) error
+}
+
+type AddComment201JSONResponse Comment
+
+func (response AddComment201JSONResponse) VisitAddCommentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddComment400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response AddComment400ApplicationProblemPlusJSONResponse) VisitAddCommentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddComment401ApplicationProblemPlusJSONResponse Problem
+
+func (response AddComment401ApplicationProblemPlusJSONResponse) VisitAddCommentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddComment403ApplicationProblemPlusJSONResponse Problem
+
+func (response AddComment403ApplicationProblemPlusJSONResponse) VisitAddCommentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddComment404ApplicationProblemPlusJSONResponse Problem
+
+func (response AddComment404ApplicationProblemPlusJSONResponse) VisitAddCommentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddComment500ApplicationProblemPlusJSONResponse Problem
+
+func (response AddComment500ApplicationProblemPlusJSONResponse) VisitAddCommentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnlinkTransactionRequestObject struct {
+	TransactionId TransactionId `json:"transactionId"`
+}
+
+type UnlinkTransactionResponseObject interface {
+	VisitUnlinkTransactionResponse(w http.ResponseWriter) error
+}
+
+type UnlinkTransaction204Response struct {
+}
+
+func (response UnlinkTransaction204Response) VisitUnlinkTransactionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type UnlinkTransaction400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response UnlinkTransaction400ApplicationProblemPlusJSONResponse) VisitUnlinkTransactionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnlinkTransaction401ApplicationProblemPlusJSONResponse Problem
+
+func (response UnlinkTransaction401ApplicationProblemPlusJSONResponse) VisitUnlinkTransactionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnlinkTransaction403ApplicationProblemPlusJSONResponse Problem
+
+func (response UnlinkTransaction403ApplicationProblemPlusJSONResponse) VisitUnlinkTransactionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnlinkTransaction404ApplicationProblemPlusJSONResponse Problem
+
+func (response UnlinkTransaction404ApplicationProblemPlusJSONResponse) VisitUnlinkTransactionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnlinkTransaction409ApplicationProblemPlusJSONResponse Problem
+
+func (response UnlinkTransaction409ApplicationProblemPlusJSONResponse) VisitUnlinkTransactionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnlinkTransaction500ApplicationProblemPlusJSONResponse Problem
+
+func (response UnlinkTransaction500ApplicationProblemPlusJSONResponse) VisitUnlinkTransactionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LinkTransactionRequestObject struct {
+	TransactionId TransactionId `json:"transactionId"`
+	Body          *LinkTransactionJSONRequestBody
+}
+
+type LinkTransactionResponseObject interface {
+	VisitLinkTransactionResponse(w http.ResponseWriter) error
+}
+
+type LinkTransaction204Response struct {
+}
+
+func (response LinkTransaction204Response) VisitLinkTransactionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type LinkTransaction400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response LinkTransaction400ApplicationProblemPlusJSONResponse) VisitLinkTransactionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LinkTransaction401ApplicationProblemPlusJSONResponse Problem
+
+func (response LinkTransaction401ApplicationProblemPlusJSONResponse) VisitLinkTransactionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LinkTransaction403ApplicationProblemPlusJSONResponse Problem
+
+func (response LinkTransaction403ApplicationProblemPlusJSONResponse) VisitLinkTransactionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LinkTransaction404ApplicationProblemPlusJSONResponse Problem
+
+func (response LinkTransaction404ApplicationProblemPlusJSONResponse) VisitLinkTransactionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LinkTransaction409ApplicationProblemPlusJSONResponse Problem
+
+func (response LinkTransaction409ApplicationProblemPlusJSONResponse) VisitLinkTransactionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LinkTransaction500ApplicationProblemPlusJSONResponse Problem
+
+func (response LinkTransaction500ApplicationProblemPlusJSONResponse) VisitLinkTransactionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// ListAccounts List accounts
+	// (GET /accounts)
+	ListAccounts(ctx context.Context, request ListAccountsRequestObject) (ListAccountsResponseObject, error)
+	// CreateManualAccount Add a manual account
+	// (POST /accounts)
+	CreateManualAccount(ctx context.Context, request CreateManualAccountRequestObject) (CreateManualAccountResponseObject, error)
+	// RemoveAccount Remove an account
+	// (DELETE /accounts/{accountId})
+	RemoveAccount(ctx context.Context, request RemoveAccountRequestObject) (RemoveAccountResponseObject, error)
+	// GetAccount Show an account
+	// (GET /accounts/{accountId})
+	GetAccount(ctx context.Context, request GetAccountRequestObject) (GetAccountResponseObject, error)
+	// UpdateAccount Change an account
+	// (PATCH /accounts/{accountId})
+	UpdateAccount(ctx context.Context, request UpdateAccountRequestObject) (UpdateAccountResponseObject, error)
+	// ConfirmBalance Confirm or adjust a balance
+	// (POST /accounts/{accountId}/confirmations)
+	ConfirmBalance(ctx context.Context, request ConfirmBalanceRequestObject) (ConfirmBalanceResponseObject, error)
+	// GetAccountDetails Show a card, loan or promotion's details
+	// (GET /accounts/{accountId}/details)
+	GetAccountDetails(ctx context.Context, request GetAccountDetailsRequestObject) (GetAccountDetailsResponseObject, error)
+	// SetAccountDetails Set a card, loan or promotion's details
+	// (PUT /accounts/{accountId}/details)
+	SetAccountDetails(ctx context.Context, request SetAccountDetailsRequestObject) (SetAccountDetailsResponseObject, error)
+	// ListAccountDue List an account's amounts due
+	// (GET /accounts/{accountId}/due)
+	ListAccountDue(ctx context.Context, request ListAccountDueRequestObject) (ListAccountDueResponseObject, error)
+	// AddEntry Enter a transaction by hand
+	// (POST /accounts/{accountId}/entries)
+	AddEntry(ctx context.Context, request AddEntryRequestObject) (AddEntryResponseObject, error)
+	// AddExpected Add an expected transaction
+	// (POST /accounts/{accountId}/expected)
+	AddExpected(ctx context.Context, request AddExpectedRequestObject) (AddExpectedResponseObject, error)
+	// MarkDueHandled Mark a past amount due handled
+	// (POST /accounts/{accountId}/handled/{dueOn})
+	MarkDueHandled(ctx context.Context, request MarkDueHandledRequestObject) (MarkDueHandledResponseObject, error)
+	// ListAccountHistory List an account's history
+	// (GET /accounts/{accountId}/history)
+	ListAccountHistory(ctx context.Context, request ListAccountHistoryRequestObject) (ListAccountHistoryResponseObject, error)
+	// ListAccountPayments List payments to a card, loan or promotion
+	// (GET /accounts/{accountId}/payments)
+	ListAccountPayments(ctx context.Context, request ListAccountPaymentsRequestObject) (ListAccountPaymentsResponseObject, error)
+	// RemovePlannedPayment Remove a planned card payment
+	// (DELETE /accounts/{accountId}/planned-payments/{dueOn})
+	RemovePlannedPayment(ctx context.Context, request RemovePlannedPaymentRequestObject) (RemovePlannedPaymentResponseObject, error)
+	// SetPlannedPayment Plan a card payment
+	// (PUT /accounts/{accountId}/planned-payments/{dueOn})
+	SetPlannedPayment(ctx context.Context, request SetPlannedPaymentRequestObject) (SetPlannedPaymentResponseObject, error)
+	// ListPredictions List an account's predicted balances
+	// (GET /accounts/{accountId}/predictions)
+	ListPredictions(ctx context.Context, request ListPredictionsRequestObject) (ListPredictionsResponseObject, error)
+	// ListPromotions List the promotions inside a card
+	// (GET /accounts/{accountId}/promotions)
+	ListPromotions(ctx context.Context, request ListPromotionsRequestObject) (ListPromotionsResponseObject, error)
+	// AddPromotion Add a promotion inside a card
+	// (POST /accounts/{accountId}/promotions)
+	AddPromotion(ctx context.Context, request AddPromotionRequestObject) (AddPromotionResponseObject, error)
+	// ListAccountShares List who an account is shared with
+	// (GET /accounts/{accountId}/shares)
+	ListAccountShares(ctx context.Context, request ListAccountSharesRequestObject) (ListAccountSharesResponseObject, error)
+	// SetAccountShare Share an account
+	// (PUT /accounts/{accountId}/shares/{personId})
+	SetAccountShare(ctx context.Context, request SetAccountShareRequestObject) (SetAccountShareResponseObject, error)
+	// ListTransactions List an account's transactions
+	// (GET /accounts/{accountId}/transactions)
+	ListTransactions(ctx context.Context, request ListTransactionsRequestObject) (ListTransactionsResponseObject, error)
 	// AdminGetHealth Show instance health
 	// (GET /admin/health)
 	AdminGetHealth(ctx context.Context, request AdminGetHealthRequestObject) (AdminGetHealthResponseObject, error)
@@ -4809,6 +11243,33 @@ type StrictServerInterface interface {
 	// AdminRestoreAccess Restore a person's access
 	// (POST /admin/people/{personId}/restore-access)
 	AdminRestoreAccess(ctx context.Context, request AdminRestoreAccessRequestObject) (AdminRestoreAccessResponseObject, error)
+	// ListAttention List what needs attention
+	// (GET /attention)
+	ListAttention(ctx context.Context, request ListAttentionRequestObject) (ListAttentionResponseObject, error)
+	// GetAutoConfirm Show an auto-confirm switch
+	// (GET /auto-confirm/{targetKind}/{targetId})
+	GetAutoConfirm(ctx context.Context, request GetAutoConfirmRequestObject) (GetAutoConfirmResponseObject, error)
+	// SetAutoConfirm Turn auto-confirm on or off
+	// (PUT /auto-confirm/{targetKind}/{targetId})
+	SetAutoConfirm(ctx context.Context, request SetAutoConfirmRequestObject) (SetAutoConfirmResponseObject, error)
+	// ListConnections List my SimpleFIN connections
+	// (GET /connections)
+	ListConnections(ctx context.Context, request ListConnectionsRequestObject) (ListConnectionsResponseObject, error)
+	// ConnectSimplefin Connect SimpleFIN Bridge
+	// (POST /connections)
+	ConnectSimplefin(ctx context.Context, request ConnectSimplefinRequestObject) (ConnectSimplefinResponseObject, error)
+	// DisconnectSimplefin Disconnect SimpleFIN Bridge
+	// (DELETE /connections/{connectionId})
+	DisconnectSimplefin(ctx context.Context, request DisconnectSimplefinRequestObject) (DisconnectSimplefinResponseObject, error)
+	// SyncNow Sync now
+	// (POST /connections/{connectionId}/sync)
+	SyncNow(ctx context.Context, request SyncNowRequestObject) (SyncNowResponseObject, error)
+	// DeleteEntry Remove a hand-entered or expected transaction
+	// (DELETE /entries/{transactionId})
+	DeleteEntry(ctx context.Context, request DeleteEntryRequestObject) (DeleteEntryResponseObject, error)
+	// UpdateEntry Change a hand-entered or expected transaction
+	// (PATCH /entries/{transactionId})
+	UpdateEntry(ctx context.Context, request UpdateEntryRequestObject) (UpdateEntryResponseObject, error)
 	// ListGroups List my split groups
 	// (GET /groups)
 	ListGroups(ctx context.Context, request ListGroupsRequestObject) (ListGroupsResponseObject, error)
@@ -4839,6 +11300,9 @@ type StrictServerInterface interface {
 	// DeleteBill Delete a bill
 	// (DELETE /groups/{groupId}/bills/{billId})
 	DeleteBill(ctx context.Context, request DeleteBillRequestObject) (DeleteBillResponseObject, error)
+	// GetBill Show a bill
+	// (GET /groups/{groupId}/bills/{billId})
+	GetBill(ctx context.Context, request GetBillRequestObject) (GetBillResponseObject, error)
 	// UpdateBill Change a bill
 	// (PUT /groups/{groupId}/bills/{billId})
 	UpdateBill(ctx context.Context, request UpdateBillRequestObject) (UpdateBillResponseObject, error)
@@ -4878,9 +11342,42 @@ type StrictServerInterface interface {
 	// GetMe Show the signed-in account
 	// (GET /me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
+	// GetFinanceDays Show my finance days
+	// (GET /me/finance-days)
+	GetFinanceDays(ctx context.Context, request GetFinanceDaysRequestObject) (GetFinanceDaysResponseObject, error)
+	// SetFinanceDays Set my finance days
+	// (PUT /me/finance-days)
+	SetFinanceDays(ctx context.Context, request SetFinanceDaysRequestObject) (SetFinanceDaysResponseObject, error)
+	// GetOverview Show the overview
+	// (GET /overview)
+	GetOverview(ctx context.Context, request GetOverviewRequestObject) (GetOverviewResponseObject, error)
 	// ListPeople List people
 	// (GET /people)
 	ListPeople(ctx context.Context, request ListPeopleRequestObject) (ListPeopleResponseObject, error)
+	// ListSuggestions List link suggestions
+	// (GET /suggestions)
+	ListSuggestions(ctx context.Context, request ListSuggestionsRequestObject) (ListSuggestionsResponseObject, error)
+	// AcceptSuggestion Accept a suggestion
+	// (POST /suggestions/{suggestionId}/accept)
+	AcceptSuggestion(ctx context.Context, request AcceptSuggestionRequestObject) (AcceptSuggestionResponseObject, error)
+	// RejectSuggestion Reject a suggestion
+	// (POST /suggestions/{suggestionId}/reject)
+	RejectSuggestion(ctx context.Context, request RejectSuggestionRequestObject) (RejectSuggestionResponseObject, error)
+	// CreateBillFromTransaction Make a shared bill from a transaction
+	// (POST /transactions/{transactionId}/bills)
+	CreateBillFromTransaction(ctx context.Context, request CreateBillFromTransactionRequestObject) (CreateBillFromTransactionResponseObject, error)
+	// ListComments List a transaction's comments
+	// (GET /transactions/{transactionId}/comments)
+	ListComments(ctx context.Context, request ListCommentsRequestObject) (ListCommentsResponseObject, error)
+	// AddComment Comment on a transaction
+	// (POST /transactions/{transactionId}/comments)
+	AddComment(ctx context.Context, request AddCommentRequestObject) (AddCommentResponseObject, error)
+	// UnlinkTransaction Unlink a transaction
+	// (DELETE /transactions/{transactionId}/links)
+	UnlinkTransaction(ctx context.Context, request UnlinkTransactionRequestObject) (UnlinkTransactionResponseObject, error)
+	// LinkTransaction Link a transaction
+	// (POST /transactions/{transactionId}/links)
+	LinkTransaction(ctx context.Context, request LinkTransactionRequestObject) (LinkTransactionResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -4923,6 +11420,644 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// ListAccounts operation middleware
+func (sh *strictHandler) ListAccounts(w http.ResponseWriter, r *http.Request, params ListAccountsParams) {
+	var request ListAccountsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListAccounts(ctx, request.(ListAccountsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAccounts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAccountsResponseObject); ok {
+		if err := validResponse.VisitListAccountsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateManualAccount operation middleware
+func (sh *strictHandler) CreateManualAccount(w http.ResponseWriter, r *http.Request) {
+	var request CreateManualAccountRequestObject
+
+	var body CreateManualAccountJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateManualAccount(ctx, request.(CreateManualAccountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateManualAccount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateManualAccountResponseObject); ok {
+		if err := validResponse.VisitCreateManualAccountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RemoveAccount operation middleware
+func (sh *strictHandler) RemoveAccount(w http.ResponseWriter, r *http.Request, accountId AccountId) {
+	var request RemoveAccountRequestObject
+
+	request.AccountId = accountId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RemoveAccount(ctx, request.(RemoveAccountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RemoveAccount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RemoveAccountResponseObject); ok {
+		if err := validResponse.VisitRemoveAccountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAccount operation middleware
+func (sh *strictHandler) GetAccount(w http.ResponseWriter, r *http.Request, accountId AccountId) {
+	var request GetAccountRequestObject
+
+	request.AccountId = accountId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetAccount(ctx, request.(GetAccountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAccount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAccountResponseObject); ok {
+		if err := validResponse.VisitGetAccountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateAccount operation middleware
+func (sh *strictHandler) UpdateAccount(w http.ResponseWriter, r *http.Request, accountId AccountId) {
+	var request UpdateAccountRequestObject
+
+	request.AccountId = accountId
+
+	var body UpdateAccountJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateAccount(ctx, request.(UpdateAccountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateAccount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateAccountResponseObject); ok {
+		if err := validResponse.VisitUpdateAccountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ConfirmBalance operation middleware
+func (sh *strictHandler) ConfirmBalance(w http.ResponseWriter, r *http.Request, accountId AccountId) {
+	var request ConfirmBalanceRequestObject
+
+	request.AccountId = accountId
+
+	var body ConfirmBalanceJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ConfirmBalance(ctx, request.(ConfirmBalanceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ConfirmBalance")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ConfirmBalanceResponseObject); ok {
+		if err := validResponse.VisitConfirmBalanceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAccountDetails operation middleware
+func (sh *strictHandler) GetAccountDetails(w http.ResponseWriter, r *http.Request, accountId AccountId) {
+	var request GetAccountDetailsRequestObject
+
+	request.AccountId = accountId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetAccountDetails(ctx, request.(GetAccountDetailsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAccountDetails")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAccountDetailsResponseObject); ok {
+		if err := validResponse.VisitGetAccountDetailsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetAccountDetails operation middleware
+func (sh *strictHandler) SetAccountDetails(w http.ResponseWriter, r *http.Request, accountId AccountId) {
+	var request SetAccountDetailsRequestObject
+
+	request.AccountId = accountId
+
+	var body SetAccountDetailsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetAccountDetails(ctx, request.(SetAccountDetailsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetAccountDetails")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetAccountDetailsResponseObject); ok {
+		if err := validResponse.VisitSetAccountDetailsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListAccountDue operation middleware
+func (sh *strictHandler) ListAccountDue(w http.ResponseWriter, r *http.Request, accountId AccountId) {
+	var request ListAccountDueRequestObject
+
+	request.AccountId = accountId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListAccountDue(ctx, request.(ListAccountDueRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAccountDue")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAccountDueResponseObject); ok {
+		if err := validResponse.VisitListAccountDueResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddEntry operation middleware
+func (sh *strictHandler) AddEntry(w http.ResponseWriter, r *http.Request, accountId AccountId) {
+	var request AddEntryRequestObject
+
+	request.AccountId = accountId
+
+	var body AddEntryJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AddEntry(ctx, request.(AddEntryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddEntry")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddEntryResponseObject); ok {
+		if err := validResponse.VisitAddEntryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddExpected operation middleware
+func (sh *strictHandler) AddExpected(w http.ResponseWriter, r *http.Request, accountId AccountId) {
+	var request AddExpectedRequestObject
+
+	request.AccountId = accountId
+
+	var body AddExpectedJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AddExpected(ctx, request.(AddExpectedRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddExpected")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddExpectedResponseObject); ok {
+		if err := validResponse.VisitAddExpectedResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// MarkDueHandled operation middleware
+func (sh *strictHandler) MarkDueHandled(w http.ResponseWriter, r *http.Request, accountId AccountId, dueOn DueOn) {
+	var request MarkDueHandledRequestObject
+
+	request.AccountId = accountId
+	request.DueOn = dueOn
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.MarkDueHandled(ctx, request.(MarkDueHandledRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MarkDueHandled")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(MarkDueHandledResponseObject); ok {
+		if err := validResponse.VisitMarkDueHandledResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListAccountHistory operation middleware
+func (sh *strictHandler) ListAccountHistory(w http.ResponseWriter, r *http.Request, accountId AccountId) {
+	var request ListAccountHistoryRequestObject
+
+	request.AccountId = accountId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListAccountHistory(ctx, request.(ListAccountHistoryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAccountHistory")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAccountHistoryResponseObject); ok {
+		if err := validResponse.VisitListAccountHistoryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListAccountPayments operation middleware
+func (sh *strictHandler) ListAccountPayments(w http.ResponseWriter, r *http.Request, accountId AccountId) {
+	var request ListAccountPaymentsRequestObject
+
+	request.AccountId = accountId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListAccountPayments(ctx, request.(ListAccountPaymentsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAccountPayments")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAccountPaymentsResponseObject); ok {
+		if err := validResponse.VisitListAccountPaymentsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RemovePlannedPayment operation middleware
+func (sh *strictHandler) RemovePlannedPayment(w http.ResponseWriter, r *http.Request, accountId AccountId, dueOn DueOn) {
+	var request RemovePlannedPaymentRequestObject
+
+	request.AccountId = accountId
+	request.DueOn = dueOn
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RemovePlannedPayment(ctx, request.(RemovePlannedPaymentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RemovePlannedPayment")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RemovePlannedPaymentResponseObject); ok {
+		if err := validResponse.VisitRemovePlannedPaymentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetPlannedPayment operation middleware
+func (sh *strictHandler) SetPlannedPayment(w http.ResponseWriter, r *http.Request, accountId AccountId, dueOn DueOn) {
+	var request SetPlannedPaymentRequestObject
+
+	request.AccountId = accountId
+	request.DueOn = dueOn
+
+	var body SetPlannedPaymentJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetPlannedPayment(ctx, request.(SetPlannedPaymentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetPlannedPayment")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetPlannedPaymentResponseObject); ok {
+		if err := validResponse.VisitSetPlannedPaymentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListPredictions operation middleware
+func (sh *strictHandler) ListPredictions(w http.ResponseWriter, r *http.Request, accountId AccountId) {
+	var request ListPredictionsRequestObject
+
+	request.AccountId = accountId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListPredictions(ctx, request.(ListPredictionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPredictions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListPredictionsResponseObject); ok {
+		if err := validResponse.VisitListPredictionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListPromotions operation middleware
+func (sh *strictHandler) ListPromotions(w http.ResponseWriter, r *http.Request, accountId AccountId) {
+	var request ListPromotionsRequestObject
+
+	request.AccountId = accountId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListPromotions(ctx, request.(ListPromotionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPromotions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListPromotionsResponseObject); ok {
+		if err := validResponse.VisitListPromotionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddPromotion operation middleware
+func (sh *strictHandler) AddPromotion(w http.ResponseWriter, r *http.Request, accountId AccountId) {
+	var request AddPromotionRequestObject
+
+	request.AccountId = accountId
+
+	var body AddPromotionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AddPromotion(ctx, request.(AddPromotionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddPromotion")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddPromotionResponseObject); ok {
+		if err := validResponse.VisitAddPromotionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListAccountShares operation middleware
+func (sh *strictHandler) ListAccountShares(w http.ResponseWriter, r *http.Request, accountId AccountId) {
+	var request ListAccountSharesRequestObject
+
+	request.AccountId = accountId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListAccountShares(ctx, request.(ListAccountSharesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAccountShares")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAccountSharesResponseObject); ok {
+		if err := validResponse.VisitListAccountSharesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetAccountShare operation middleware
+func (sh *strictHandler) SetAccountShare(w http.ResponseWriter, r *http.Request, accountId AccountId, personId SharePersonId) {
+	var request SetAccountShareRequestObject
+
+	request.AccountId = accountId
+	request.PersonId = personId
+
+	var body SetAccountShareJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetAccountShare(ctx, request.(SetAccountShareRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetAccountShare")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetAccountShareResponseObject); ok {
+		if err := validResponse.VisitSetAccountShareResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListTransactions operation middleware
+func (sh *strictHandler) ListTransactions(w http.ResponseWriter, r *http.Request, accountId AccountId, params ListTransactionsParams) {
+	var request ListTransactionsRequestObject
+
+	request.AccountId = accountId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListTransactions(ctx, request.(ListTransactionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTransactions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTransactionsResponseObject); ok {
+		if err := validResponse.VisitListTransactionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // AdminGetHealth operation middleware
@@ -5077,6 +12212,257 @@ func (sh *strictHandler) AdminRestoreAccess(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AdminRestoreAccessResponseObject); ok {
 		if err := validResponse.VisitAdminRestoreAccessResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListAttention operation middleware
+func (sh *strictHandler) ListAttention(w http.ResponseWriter, r *http.Request) {
+	var request ListAttentionRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListAttention(ctx, request.(ListAttentionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAttention")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAttentionResponseObject); ok {
+		if err := validResponse.VisitListAttentionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAutoConfirm operation middleware
+func (sh *strictHandler) GetAutoConfirm(w http.ResponseWriter, r *http.Request, targetKind string, targetId int64) {
+	var request GetAutoConfirmRequestObject
+
+	request.TargetKind = targetKind
+	request.TargetId = targetId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetAutoConfirm(ctx, request.(GetAutoConfirmRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAutoConfirm")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAutoConfirmResponseObject); ok {
+		if err := validResponse.VisitGetAutoConfirmResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetAutoConfirm operation middleware
+func (sh *strictHandler) SetAutoConfirm(w http.ResponseWriter, r *http.Request, targetKind string, targetId int64) {
+	var request SetAutoConfirmRequestObject
+
+	request.TargetKind = targetKind
+	request.TargetId = targetId
+
+	var body SetAutoConfirmJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetAutoConfirm(ctx, request.(SetAutoConfirmRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetAutoConfirm")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetAutoConfirmResponseObject); ok {
+		if err := validResponse.VisitSetAutoConfirmResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListConnections operation middleware
+func (sh *strictHandler) ListConnections(w http.ResponseWriter, r *http.Request) {
+	var request ListConnectionsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListConnections(ctx, request.(ListConnectionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListConnections")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListConnectionsResponseObject); ok {
+		if err := validResponse.VisitListConnectionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ConnectSimplefin operation middleware
+func (sh *strictHandler) ConnectSimplefin(w http.ResponseWriter, r *http.Request) {
+	var request ConnectSimplefinRequestObject
+
+	var body ConnectSimplefinJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ConnectSimplefin(ctx, request.(ConnectSimplefinRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ConnectSimplefin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ConnectSimplefinResponseObject); ok {
+		if err := validResponse.VisitConnectSimplefinResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DisconnectSimplefin operation middleware
+func (sh *strictHandler) DisconnectSimplefin(w http.ResponseWriter, r *http.Request, connectionId ConnectionId) {
+	var request DisconnectSimplefinRequestObject
+
+	request.ConnectionId = connectionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DisconnectSimplefin(ctx, request.(DisconnectSimplefinRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DisconnectSimplefin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DisconnectSimplefinResponseObject); ok {
+		if err := validResponse.VisitDisconnectSimplefinResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SyncNow operation middleware
+func (sh *strictHandler) SyncNow(w http.ResponseWriter, r *http.Request, connectionId ConnectionId) {
+	var request SyncNowRequestObject
+
+	request.ConnectionId = connectionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SyncNow(ctx, request.(SyncNowRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SyncNow")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SyncNowResponseObject); ok {
+		if err := validResponse.VisitSyncNowResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteEntry operation middleware
+func (sh *strictHandler) DeleteEntry(w http.ResponseWriter, r *http.Request, transactionId TransactionId) {
+	var request DeleteEntryRequestObject
+
+	request.TransactionId = transactionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteEntry(ctx, request.(DeleteEntryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteEntry")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteEntryResponseObject); ok {
+		if err := validResponse.VisitDeleteEntryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateEntry operation middleware
+func (sh *strictHandler) UpdateEntry(w http.ResponseWriter, r *http.Request, transactionId TransactionId) {
+	var request UpdateEntryRequestObject
+
+	request.TransactionId = transactionId
+
+	var body UpdateEntryJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateEntry(ctx, request.(UpdateEntryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateEntry")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateEntryResponseObject); ok {
+		if err := validResponse.VisitUpdateEntryResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -5371,6 +12757,33 @@ func (sh *strictHandler) DeleteBill(w http.ResponseWriter, r *http.Request, grou
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeleteBillResponseObject); ok {
 		if err := validResponse.VisitDeleteBillResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetBill operation middleware
+func (sh *strictHandler) GetBill(w http.ResponseWriter, r *http.Request, groupId GroupId, billId BillId) {
+	var request GetBillRequestObject
+
+	request.GroupId = groupId
+	request.BillId = billId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetBill(ctx, request.(GetBillRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBill")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBillResponseObject); ok {
+		if err := validResponse.VisitGetBillResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -5757,6 +13170,87 @@ func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// GetFinanceDays operation middleware
+func (sh *strictHandler) GetFinanceDays(w http.ResponseWriter, r *http.Request) {
+	var request GetFinanceDaysRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetFinanceDays(ctx, request.(GetFinanceDaysRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetFinanceDays")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetFinanceDaysResponseObject); ok {
+		if err := validResponse.VisitGetFinanceDaysResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetFinanceDays operation middleware
+func (sh *strictHandler) SetFinanceDays(w http.ResponseWriter, r *http.Request) {
+	var request SetFinanceDaysRequestObject
+
+	var body SetFinanceDaysJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetFinanceDays(ctx, request.(SetFinanceDaysRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetFinanceDays")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetFinanceDaysResponseObject); ok {
+		if err := validResponse.VisitSetFinanceDaysResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetOverview operation middleware
+func (sh *strictHandler) GetOverview(w http.ResponseWriter, r *http.Request, params GetOverviewParams) {
+	var request GetOverviewRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetOverview(ctx, request.(GetOverviewRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetOverview")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetOverviewResponseObject); ok {
+		if err := validResponse.VisitGetOverviewResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListPeople operation middleware
 func (sh *strictHandler) ListPeople(w http.ResponseWriter, r *http.Request) {
 	var request ListPeopleRequestObject
@@ -5781,149 +13275,530 @@ func (sh *strictHandler) ListPeople(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// ListSuggestions operation middleware
+func (sh *strictHandler) ListSuggestions(w http.ResponseWriter, r *http.Request) {
+	var request ListSuggestionsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListSuggestions(ctx, request.(ListSuggestionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSuggestions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSuggestionsResponseObject); ok {
+		if err := validResponse.VisitListSuggestionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AcceptSuggestion operation middleware
+func (sh *strictHandler) AcceptSuggestion(w http.ResponseWriter, r *http.Request, suggestionId SuggestionId) {
+	var request AcceptSuggestionRequestObject
+
+	request.SuggestionId = suggestionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AcceptSuggestion(ctx, request.(AcceptSuggestionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AcceptSuggestion")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AcceptSuggestionResponseObject); ok {
+		if err := validResponse.VisitAcceptSuggestionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RejectSuggestion operation middleware
+func (sh *strictHandler) RejectSuggestion(w http.ResponseWriter, r *http.Request, suggestionId SuggestionId) {
+	var request RejectSuggestionRequestObject
+
+	request.SuggestionId = suggestionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RejectSuggestion(ctx, request.(RejectSuggestionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RejectSuggestion")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RejectSuggestionResponseObject); ok {
+		if err := validResponse.VisitRejectSuggestionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateBillFromTransaction operation middleware
+func (sh *strictHandler) CreateBillFromTransaction(w http.ResponseWriter, r *http.Request, transactionId TransactionId) {
+	var request CreateBillFromTransactionRequestObject
+
+	request.TransactionId = transactionId
+
+	var body CreateBillFromTransactionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateBillFromTransaction(ctx, request.(CreateBillFromTransactionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateBillFromTransaction")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateBillFromTransactionResponseObject); ok {
+		if err := validResponse.VisitCreateBillFromTransactionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListComments operation middleware
+func (sh *strictHandler) ListComments(w http.ResponseWriter, r *http.Request, transactionId TransactionId) {
+	var request ListCommentsRequestObject
+
+	request.TransactionId = transactionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListComments(ctx, request.(ListCommentsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListComments")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListCommentsResponseObject); ok {
+		if err := validResponse.VisitListCommentsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddComment operation middleware
+func (sh *strictHandler) AddComment(w http.ResponseWriter, r *http.Request, transactionId TransactionId) {
+	var request AddCommentRequestObject
+
+	request.TransactionId = transactionId
+
+	var body AddCommentJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AddComment(ctx, request.(AddCommentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddComment")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddCommentResponseObject); ok {
+		if err := validResponse.VisitAddCommentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UnlinkTransaction operation middleware
+func (sh *strictHandler) UnlinkTransaction(w http.ResponseWriter, r *http.Request, transactionId TransactionId) {
+	var request UnlinkTransactionRequestObject
+
+	request.TransactionId = transactionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UnlinkTransaction(ctx, request.(UnlinkTransactionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UnlinkTransaction")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UnlinkTransactionResponseObject); ok {
+		if err := validResponse.VisitUnlinkTransactionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// LinkTransaction operation middleware
+func (sh *strictHandler) LinkTransaction(w http.ResponseWriter, r *http.Request, transactionId TransactionId) {
+	var request LinkTransactionRequestObject
+
+	request.TransactionId = transactionId
+
+	var body LinkTransactionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.LinkTransaction(ctx, request.(LinkTransactionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "LinkTransaction")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(LinkTransactionResponseObject); ok {
+		if err := validResponse.VisitLinkTransactionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // Base64 encoded, compressed with deflate, json marshaled OpenAPI spec.
 // Stored as a slice of fixed-width chunks rather than one concatenated
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
+	"BYYQwy6vsPbI5/9/AA==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

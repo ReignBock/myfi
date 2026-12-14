@@ -19,7 +19,7 @@ Set each setting as an environment variable.
 | `MYFI_OIDC_GROUPS_CLAIM` | `groups` | The claim that holds the user's groups. |
 | `MYFI_TIMEZONE` | `UTC` | The IANA time zone that sets month boundaries and recurring bill dates, for example `Europe/Berlin`. `Local` is not accepted. |
 | `MYFI_TRUSTED_PROXIES` | none | Comma-separated CIDRs or IP addresses of the reverse proxy. myFi reads forwarded headers only from these addresses. |
-| `MYFI_ENCRYPTION_KEY` | none | A base64 key of 32 bytes. It encrypts stored bank credentials. See [Bank sync](#bank-sync). |
+| `MYFI_ENCRYPTION_KEY` | none | A base64 key of 32 bytes. It encrypts stored bank credentials. Setting it enables bank sync. See [Bank sync](#bank-sync). |
 | `MYFI_LISTEN_ADDR` | `:8080` | The address and port the server listens on. |
 | `MYFI_LOG_LEVEL` | `info` | One of `debug`, `info`, `warn`, `error`. |
 
@@ -31,7 +31,7 @@ To read a setting from a file, set `MYFI_<NAME>_FILE` to the file's path instead
 2. Set `MYFI_ENCRYPTION_KEY`, or `MYFI_ENCRYPTION_KEY_FILE` for a file that holds the key.
 3. Allow outbound HTTPS from the server to the SimpleFIN Bridge host named in each setup token.
 
-Losing or changing the key means reconnecting every SimpleFIN connection.
+Without the key, manual accounts work and connecting SimpleFIN answers 409. Losing or changing the key means reconnecting every SimpleFIN connection.
 
 ## OIDC client setup
 
@@ -39,7 +39,7 @@ Losing or changing the key means reconnecting every SimpleFIN connection.
 2. Set its redirect URL to `<public URL>/auth/callback`, for example `https://myfi.example.com/auth/callback`.
 3. Set `MYFI_OIDC_ISSUER`, `MYFI_OIDC_CLIENT_ID`, and `MYFI_OIDC_CLIENT_SECRET` from the client.
 4. Create an API resource with the audience `myfi-api`.
-5. Add two permissions to the API resource: `read:splits` and `write:splits`.
+5. Add four permissions to the API resource: `read:splits`, `write:splits`, `read:accounts`, and `write:accounts`.
 6. Configure the provider to issue access tokens for the API resource as signed JWTs, with the granted permissions in the `scope` claim.
 7. Set `MYFI_API_AUDIENCE` to the API resource's audience.
 8. Create a user group, for example `family`, and add each person who uses myFi.

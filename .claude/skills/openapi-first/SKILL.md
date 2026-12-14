@@ -22,6 +22,7 @@ The route guard reads each operation's tags and security from the embedded spec.
 - Every operation not tagged `admin` or `auth` lists `security` explicitly. Never use `security: []` or an empty requirement.
 - List `bearer` at most once per operation.
 - An operation not tagged `admin` or `common` is for a person only. The guard never reads the `splits` tag; tag such operations `splits` for the docs. Reads list `bearer: [read:splits]`; changes list `bearer: [write:splits]`. Also list `session: []`.
+- Bank accounts, sync, links and the overview are tagged `accounts`: reads list `bearer: [read:accounts]`, changes `bearer: [write:accounts]`, and `session: []`. `TestAccountsPolicies` checks this.
 - Tag `common`: a person or an administrator (for example `GET /me`).
 - Tag `admin`: an administrator cookie session only. List `session: []` and no `bearer`.
 - Tag `auth`: browser redirects served by `internal/auth`. oapi-codegen excludes them; they get no handler here.
@@ -34,7 +35,9 @@ The route guard reads each operation's tags and security from the embedded spec.
 - A request that does not parse: 400.
 - A group the caller is not in answers 404, the same as a missing one. Return `splits.ErrNotFound`; never 403.
 - An unknown path, or a known path with a method it lacks: 404, never 405.
-- `serviceError` in `internal/api/errors.go` maps the errors of both services, `internal/splits` and `internal/admin`. `ErrNotFound` becomes 404. `*ValidationError{Field, Message}` (for example `*splits.ValidationError`) becomes 422 with `field`. `*ConflictError{Reason}` (for example `*splits.ConflictError`) becomes 409. Any other error is logged and answers 500 with no detail.
+- `serviceError` in `internal/api/errors.go` maps the errors of the services `internal/splits`, `internal/admin` and `internal/accounts`. `ErrNotFound` becomes 404. `*ValidationError{Field, Message}` (for example `*splits.ValidationError`) becomes 422 with `field`. `*ConflictError{Reason}` (for example `*splits.ConflictError`) becomes 409. Any other error is logged and answers 500 with no detail.
+- `internal/accounts` differs: `ErrNotFound` is 404, `ErrForbidden` (visible, rights too low) is 403, `*ValidationError` is 400 with `field`, `*ConflictError` is 409, and `*SyncLimitError` is 409 with `nextAllowed`.
+- No response schema may hold a credential: `TestNoSecretInAnyResponse` walks every response for names like `token` or `url`.
 - Every error body is an RFC 9457 problem (`Problem` schema). List each possible status under `responses` with `$ref: "#/components/responses/Problem"`.
 
 ## Handlers

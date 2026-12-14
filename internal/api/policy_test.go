@@ -173,3 +173,165 @@ func TestAnonymousGets401OnEveryOperation(t *testing.T) {
 		t.Fatal("no operations checked")
 	}
 }
+
+// accountsOps returns every operation tagged accounts, with its path filled
+// in with 1 for each parameter (a date for dueOn, account for targetKind).
+func accountsOps(t *testing.T) []struct{ method, target, id string } {
+	t.Helper()
+	doc, err := gen.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []struct{ method, target, id string }
+	for path, item := range doc.Paths.Map() {
+		for method, op := range item.Operations() {
+			if !slices.Contains(op.Tags, "accounts") {
+				continue
+			}
+			target := basePath + path
+			target = strings.ReplaceAll(target, "{dueOn}", "2026-12-10")
+			target = strings.ReplaceAll(target, "{targetKind}", "account")
+			for strings.Contains(target, "{") {
+				i, j := strings.Index(target, "{"), strings.Index(target, "}")
+				target = target[:i] + "1" + target[j+1:]
+			}
+			out = append(out, struct{ method, target, id string }{method, target, op.OperationID})
+		}
+	}
+	if len(out) < 40 {
+		t.Fatalf("only %d accounts operations", len(out))
+	}
+	return out
+}
+
+// TestAccountsPolicies: every accounts operation takes a session or a bearer
+// token, reads need read:accounts and changes write:accounts, and a token
+// with only read:accounts or only the splits scopes cannot change anything.
+func TestAccountsPolicies(t *testing.T) {
+	doc, err := gen.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pols, err := loadPolicies(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, item := range doc.Paths.Map() {
+		for method, op := range item.Operations() {
+			if !slices.Contains(op.Tags, "accounts") {
+				continue
+			}
+			want := "write:accounts"
+			if method == http.MethodGet {
+				want = "read:accounts"
+			}
+			p := pols[op.OperationID]
+			if p.admin || p.common || !p.bearerOK || !slices.Equal(p.bearerScopes, []string{want}) {
+				t.Errorf("%s %s: policy %+v, want person only with bearer %s", method, path, p, want)
+			}
+			session := false
+			for _, req := range *op.Security {
+				_, ok := req["session"]
+				session = session || ok
+			}
+			if !session {
+				t.Errorf("%s %s: no session requirement", method, path)
+			}
+		}
+	}
+	h := NewHandler(&Server{}, nil)
+	for _, op := range accountsOps(t) {
+		scopes := [][]string{{"read:splits", "write:splits"}}
+		if op.method != http.MethodGet {
+			scopes = append(scopes, []string{"read:accounts"})
+		} else {
+			scopes = append(scopes, []string{"write:accounts"})
+		}
+		for _, s := range scopes {
+			p := auth.Principal{Kind: auth.KindPerson, Via: auth.ViaToken, PersonID: 1, Scopes: s}
+			if code := serveAs(h, op.method, op.target, &p); code != http.StatusForbidden {
+				t.Errorf("%s %s with %v: %d, want 403", op.method, op.target, s, code)
+			}
+		}
+	}
+}
+
+// TestAdminGets403OnAccounts: an administrator gets 403 on every accounts
+// operation, before anything is read.
+func TestAdminGets403OnAccounts(t *testing.T) {
+	h := NewHandler(&Server{}, nil)
+	admin := auth.Principal{Kind: auth.KindAdmin, Via: auth.ViaSession, Sub: "admin|avery", Name: "Admin Avery"}
+	for _, op := range accountsOps(t) {
+		if code := serveAs(h, op.method, op.target, &admin); code != http.StatusForbidden {
+			t.Errorf("%s %s: %d, want 403", op.method, op.target, code)
+		}
+	}
+}
+
+func serveAs(h http.Handler, method, target string, p *auth.Principal) int {
+	req := httptest.NewRequestWithContext(context.Background(), method, target, strings.NewReader("{}"))
+	req.Header.Set("Content-Type", "application/json")
+	if p != nil {
+		req = req.WithContext(auth.WithPrincipal(req.Context(), *p))
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec.Code
+}
+
+// TestNoSecretInAnyResponse walks every response schema of every operation
+// and fails on a property whose name suggests a credential: a SimpleFIN
+// access URL or setup token must never be in an answer.
+func TestNoSecretInAnyResponse(t *testing.T) {
+	doc, err := gen.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// pictureUrl is a person's profile picture from the identity provider.
+	allowed := map[string]bool{"pictureUrl": true}
+	bad := []string{"accessurl", "token", "url", "secret", "password", "credential", "setup"}
+	seen := map[*openapi3.Schema]bool{}
+	var walk func(where string, s *openapi3.SchemaRef)
+	walk = func(where string, s *openapi3.SchemaRef) {
+		if s == nil || s.Value == nil || seen[s.Value] {
+			return
+		}
+		seen[s.Value] = true
+		v := s.Value
+		for name, p := range v.Properties {
+			lower := strings.ToLower(name)
+			for _, b := range bad {
+				if strings.Contains(lower, b) && !allowed[name] {
+					t.Errorf("%s: property %q", where, name)
+				}
+			}
+			walk(where+"."+name, p)
+		}
+		walk(where+"[]", v.Items)
+		if v.AdditionalProperties.Schema != nil {
+			walk(where+"{}", v.AdditionalProperties.Schema)
+		}
+		for _, list := range [][]*openapi3.SchemaRef{v.AllOf, v.AnyOf, v.OneOf} {
+			for _, x := range list {
+				walk(where, x)
+			}
+		}
+	}
+	n := 0
+	for path, item := range doc.Paths.Map() {
+		for method, op := range item.Operations() {
+			for code, r := range op.Responses.Map() {
+				if r.Value == nil {
+					continue
+				}
+				for _, mt := range r.Value.Content {
+					walk(method+" "+path+" "+code, mt.Schema)
+					n++
+				}
+			}
+		}
+	}
+	if c := doc.Components.Schemas["Connection"]; n == 0 || c == nil || !seen[c.Value] {
+		t.Fatalf("walked %d responses; Connection not reached", n)
+	}
+}

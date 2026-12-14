@@ -1,0 +1,983 @@
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ReignBock/myfi/internal/accounts"
+	"github.com/ReignBock/myfi/internal/api/apitest"
+	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/simplefin"
+)
+
+type accountBody struct {
+	ID            int64   `json:"id"`
+	OwnerID       int64   `json:"ownerId"`
+	OwnerName     string  `json:"ownerName"`
+	BankName      string  `json:"bankName"`
+	Name          string  `json:"name"`
+	DisplayName   *string `json:"displayName"`
+	ShownName     string  `json:"shownName"`
+	Kind          string  `json:"kind"`
+	KindConfirmed bool    `json:"kindConfirmed"`
+	Currency      string  `json:"currency"`
+	Manual        bool    `json:"manual"`
+	Hidden        bool    `json:"hidden"`
+	Balance       int64   `json:"balanceCents"`
+	Predicted     *bool   `json:"predicted"`
+	Available     *int64  `json:"availableCents"`
+	BalanceOn     string  `json:"balanceOn"`
+	LastSyncedAt  *string `json:"lastSyncedAt"`
+	Rights        string  `json:"rights"`
+}
+
+type linkSummaryBody struct {
+	Kind            string `json:"kind"`
+	TargetName      string `json:"targetName"`
+	Automatic       bool   `json:"automatic"`
+	GroupID         *int64 `json:"groupId"`
+	BillID          *int64 `json:"billId"`
+	TargetAccountID *int64 `json:"targetAccountId"`
+}
+
+type txBody struct {
+	ID          int64             `json:"id"`
+	AccountID   int64             `json:"accountId"`
+	PostedOn    string            `json:"postedOn"`
+	Amount      int64             `json:"amountCents"`
+	Description string            `json:"description"`
+	Source      string            `json:"source"`
+	Pending     bool              `json:"pending"`
+	Links       []linkSummaryBody `json:"links"`
+}
+
+type txPageBody struct {
+	Transactions []txBody `json:"transactions"`
+	NextCursor   *string  `json:"nextCursor"`
+}
+
+type dueBody struct {
+	AccountID  int64  `json:"accountId"`
+	DueOn      string `json:"dueOn"`
+	FinanceDay string `json:"financeDay"`
+	Amount     int64  `json:"amountCents"`
+	Paid       int64  `json:"paidCents"`
+	Covered    bool   `json:"covered"`
+	Overdue    bool   `json:"overdue"`
+	Handled    bool   `json:"handled"`
+	Predicted  *bool  `json:"predicted"`
+}
+
+func at(path string, args ...any) string { return fmt.Sprintf("/api/v1"+path, args...) }
+
+func wantStatus(t *testing.T, res *apitest.Response, status int) {
+	t.Helper()
+	if res.Status != status {
+		t.Fatalf("status = %d, want %d: %s", res.Status, status, res.Body)
+	}
+}
+
+// createManual adds a manual account through the API. Its created_at is set
+// to 2026-11-01, so its due dates fit the test clock (2026-11-15).
+func createManual(t *testing.T, e *apitest.Env, who money.PersonID, name, kind string, start int64, on string) accountBody {
+	t.Helper()
+	res := e.As(who).Do("POST", at("/accounts"), map[string]any{"name": name, "kind": kind,
+		"startingBalanceCents": start, "startingOn": on})
+	wantStatus(t, res, 201)
+	var a accountBody
+	res.Decode(&a)
+	scalar(t, e, `update accounts set created_at = '2026-11-01T00:00:00Z' where id = $1 returning 0`, a.ID)
+	return a
+}
+
+func scalar(t *testing.T, e *apitest.Env, sql string, args ...any) int64 {
+	t.Helper()
+	var n int64
+	if err := e.DB.QueryRow(context.Background(), sql, args...).Scan(&n); err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+	return n
+}
+
+// syncedAccount stores a synced account for who, as a sync would.
+func syncedAccount(t *testing.T, e *apitest.Env, who money.PersonID, name, kind string, balance int64) int64 {
+	t.Helper()
+	conn := scalar(t, e, `select coalesce((select id from simplefin_connections where person_id = $1),
+		(select 0))`, int64(who))
+	if conn == 0 {
+		conn = scalar(t, e, `insert into simplefin_connections (person_id, access_url_enc, sync_minute) values ($1, '\x00', 5) returning id`, int64(who))
+	}
+	acct := scalar(t, e, `insert into accounts (owner_id, connection_id, simplefin_id, bank_name, name, kind, kind_confirmed, created_at)
+		values ($1, $2, $3, 'Test Bank', $3, $4, true, '2026-10-01T00:00:00Z') returning id`, int64(who), conn, name, kind)
+	scalar(t, e, `insert into account_balances (account_id, day, balance_cents) values ($1, '2026-11-14', $2) returning 0`, acct, balance)
+	return acct
+}
+
+// syncedTx stores a synced transaction. amount keeps the bank's sign.
+func syncedTx(t *testing.T, e *apitest.Env, acct int64, on string, amount int64, desc string) int64 {
+	t.Helper()
+	return scalar(t, e, `insert into transactions (account_id, simplefin_id, posted_on, amount_cents, description, source)
+		values ($1, 'sf' || nextval('transactions_id_seq'), $2::date, $3, $4, 'synced') returning id`, acct, on, amount, desc)
+}
+
+func TestManualAccountFlow(t *testing.T) {
+	e := apitest.New(t)
+	jordan, casey, riley := e.Person("Jordan"), e.Person("Casey"), e.Person("Riley")
+	a := createManual(t, e, jordan, " Cash box ", "checking", 12345, "2026-11-01")
+	if a.Name != "Cash box" || a.ShownName != "Cash box" || a.BankName != "Manual" || !a.Manual || a.Kind != "checking" ||
+		!a.KindConfirmed || a.Currency != "USD" || a.Balance != 12345 || a.Predicted == nil || *a.Predicted ||
+		a.BalanceOn != "2026-11-01" || a.Rights != "owner" || a.OwnerID != int64(jordan) || a.OwnerName != "Jordan" ||
+		a.LastSyncedAt != nil || a.DisplayName != nil {
+		t.Fatalf("created = %+v", a)
+	}
+	one := at("/accounts/%d", a.ID)
+
+	var list []accountBody
+	e.As(jordan).Do("GET", at("/accounts?view=mine"), nil).Decode(&list)
+	if len(list) != 1 || list[0].ID != a.ID {
+		t.Fatalf("mine = %+v", list)
+	}
+	if p := wantProblem(t, e.As(jordan).Do("GET", at("/accounts?view=theirs"), nil), 400); p.Field != "view" {
+		t.Fatalf("bad view: %+v", p)
+	}
+	if p := wantProblem(t, e.As(jordan).Do("POST", at("/accounts"), map[string]any{"name": "", "kind": "checking",
+		"startingBalanceCents": 1, "startingOn": "2026-11-01"}), 400); p.Field != "name" || p.Detail == "" {
+		t.Fatalf("empty name: %+v", p)
+	}
+	wantProblem(t, e.As(jordan).Do("POST", at("/accounts"), json.RawMessage(`{"name": "X", "kind": "checking",
+		"startingBalanceCents": 1.5, "startingOn": "2026-11-01"}`)), 400)
+
+	var got accountBody
+	res := e.As(jordan).Do("PATCH", one, map[string]any{"displayName": "Box"})
+	res.Decode(&got)
+	if res.Status != 200 || got.ShownName != "Box" || got.DisplayName == nil || *got.DisplayName != "Box" || got.Name != "Cash box" {
+		t.Fatalf("rename: %d %s", res.Status, res.Body)
+	}
+
+	wantProblem(t, e.As(casey).Do("GET", one, nil), 404)
+	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/shares/%d", a.ID, casey), map[string]any{"rights": "view"}), 204)
+	res = e.As(casey).Do("GET", one, nil)
+	res.Decode(&got)
+	if res.Status != 200 || got.Rights != "view" {
+		t.Fatalf("shared get: %d %s", res.Status, res.Body)
+	}
+	e.As(casey).Do("GET", at("/accounts"), nil).Decode(&list)
+	if len(list) != 1 || list[0].ID != a.ID {
+		t.Fatalf("Casey ours = %+v", list)
+	}
+	e.As(casey).Do("GET", at("/accounts?view=mine"), nil).Decode(&list)
+	if len(list) != 0 {
+		t.Fatalf("Casey mine = %+v", list)
+	}
+	wantProblem(t, e.As(casey).Do("PATCH", one, map[string]any{"displayName": "Mine now"}), 403)
+	wantProblem(t, e.As(casey).Do("GET", at("/accounts/%d/shares", a.ID), nil), 403)
+	wantProblem(t, e.As(casey).Do("DELETE", one, nil), 403)
+	wantProblem(t, e.As(riley).Do("GET", one, nil), 404)
+
+	var shares []struct {
+		PersonID   int64  `json:"personId"`
+		PersonName string `json:"personName"`
+		Rights     string `json:"rights"`
+	}
+	e.As(jordan).Do("GET", at("/accounts/%d/shares", a.ID), nil).Decode(&shares)
+	if len(shares) != 1 || shares[0].PersonID != int64(casey) || shares[0].PersonName != "Casey" || shares[0].Rights != "view" {
+		t.Fatalf("shares = %+v", shares)
+	}
+	if p := wantProblem(t, e.As(jordan).Do("PUT", at("/accounts/%d/shares/%d", a.ID, casey), map[string]any{"rights": "all"}), 400); p.Field != "rights" {
+		t.Fatalf("bad rights: %+v", p)
+	}
+	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/shares/%d", a.ID, casey), map[string]any{"rights": "none"}), 204)
+	wantProblem(t, e.As(casey).Do("GET", one, nil), 404)
+
+	var hist []struct {
+		Action string         `json:"action"`
+		Actor  *personBody    `json:"actor"`
+		Before map[string]any `json:"before"`
+		After  map[string]any `json:"after"`
+	}
+	e.As(jordan).Do("GET", at("/accounts/%d/history", a.ID), nil).Decode(&hist)
+	if len(hist) < 3 || hist[0].Action != accounts.ActionCreated || hist[0].Actor == nil || hist[0].Actor.ID != int64(jordan) ||
+		hist[0].Before != nil || hist[0].After["startingBalanceCents"] != float64(12345) {
+		t.Fatalf("history = %+v", hist)
+	}
+
+	wantStatus(t, e.As(jordan).Do("DELETE", one, nil), 204)
+	wantProblem(t, e.As(jordan).Do("GET", one, nil), 404)
+}
+
+type personBody struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// TestPrivateAccountIs404: someone the account is not shared with gets 404
+// from every operation on it or its transactions, the same as for a missing
+// account.
+func TestPrivateAccountIs404(t *testing.T) {
+	e := apitest.New(t)
+	jordan, riley := e.Person("Jordan"), e.Person("Riley")
+	a := createManual(t, e, jordan, "Private", "card", -5000, "2026-11-01")
+	tx := syncedTx(t, e, syncedAccount(t, e, jordan, "Everyday", "checking", 1000), "2026-11-10", -500, "Coffee")
+	entry := scalar(t, e, `insert into transactions (account_id, posted_on, amount_cents, description, source, created_by)
+		values ($1, '2026-11-05', -100, 'Snack', 'manual', $2) returning id`, a.ID, int64(jordan))
+	entryBody := map[string]any{"postedOn": "2026-11-05", "amountCents": -100, "description": "Snack"}
+	for _, r := range []struct {
+		method, path string
+		body         any
+	}{
+		{"GET", at("/accounts/%d", a.ID), nil},
+		{"PATCH", at("/accounts/%d", a.ID), map[string]any{"displayName": "Mine"}},
+		{"DELETE", at("/accounts/%d", a.ID), nil},
+		{"GET", at("/accounts/%d/shares", a.ID), nil},
+		{"PUT", at("/accounts/%d/shares/%d", a.ID, riley), map[string]any{"rights": "edit"}},
+		{"GET", at("/accounts/%d/details", a.ID), nil},
+		{"PUT", at("/accounts/%d/details", a.ID), map[string]any{"dueDay": 10, "rateBp": 2499, "minPaymentCents": 3500}},
+		{"GET", at("/accounts/%d/promotions", a.ID), nil},
+		{"POST", at("/accounts/%d/promotions", a.ID), map[string]any{"name": "Sofa", "purchaseOn": "2026-10-01",
+			"endOn": "2027-10-01", "paymentCents": 5000, "postPromoRateBp": 2999, "balanceCents": 60000}},
+		{"GET", at("/accounts/%d/due", a.ID), nil},
+		{"PUT", at("/accounts/%d/planned-payments/2026-12-10", a.ID), map[string]any{"amountCents": 100}},
+		{"DELETE", at("/accounts/%d/planned-payments/2026-12-10", a.ID), nil},
+		{"POST", at("/accounts/%d/handled/2026-11-10", a.ID), nil},
+		{"GET", at("/accounts/%d/transactions", a.ID), nil},
+		{"POST", at("/accounts/%d/entries", a.ID), entryBody},
+		{"POST", at("/accounts/%d/expected", a.ID), entryBody},
+		{"GET", at("/accounts/%d/predictions", a.ID), nil},
+		{"POST", at("/accounts/%d/confirmations", a.ID), map[string]any{"onDay": "2026-11-10", "balanceCents": -100}},
+		{"GET", at("/accounts/%d/payments", a.ID), nil},
+		{"GET", at("/accounts/%d/history", a.ID), nil},
+		{"PATCH", at("/entries/%d", entry), entryBody},
+		{"DELETE", at("/entries/%d", entry), nil},
+		{"GET", at("/transactions/%d/comments", tx), nil},
+		{"POST", at("/transactions/%d/comments", tx), map[string]any{"body": "Hi"}},
+		{"POST", at("/transactions/%d/links", tx), map[string]any{"kind": "payment", "targetAccountId": a.ID}},
+		{"DELETE", at("/transactions/%d/links", tx), nil},
+		{"GET", at("/auto-confirm/account/%d", a.ID), nil},
+		{"PUT", at("/auto-confirm/account/%d", a.ID), map[string]any{"on": false}},
+	} {
+		res := e.As(riley).Do(r.method, r.path, r.body)
+		if res.Status != 404 || res.ContentType != "application/problem+json" {
+			t.Errorf("%s %s: %d %s", r.method, r.path, res.Status, res.Body)
+		}
+	}
+	if n := scalar(t, e, `select count(*) from account_history where actor_id = $1`, int64(riley)); n != 0 {
+		t.Fatalf("Riley changed something: %d history rows", n)
+	}
+}
+
+func TestEntriesAndTransactionPages(t *testing.T) {
+	e := apitest.New(t)
+	jordan, casey := e.Person("Jordan"), e.Person("Casey")
+	a := createManual(t, e, jordan, "Cash box", "checking", 10000, "2026-11-01")
+	base := at("/accounts/%d/entries", a.ID)
+
+	var tx txBody
+	res := e.As(jordan).Do("POST", base, map[string]any{"postedOn": "2026-11-03", "amountCents": -2500, "description": " Groceries "})
+	res.Decode(&tx)
+	if res.Status != 201 || tx.Amount != -2500 || tx.Description != "Groceries" || tx.Source != "manual" || tx.Pending ||
+		tx.PostedOn != "2026-11-03" || tx.AccountID != a.ID || tx.Links == nil || len(tx.Links) != 0 {
+		t.Fatalf("add: %d %s", res.Status, res.Body)
+	}
+	if p := wantProblem(t, e.As(jordan).Do("POST", base, map[string]any{"postedOn": "2026-11-03", "amountCents": 0, "description": "X"}), 400); p.Field != "amountCents" {
+		t.Fatalf("zero amount: %+v", p)
+	}
+	res = e.As(jordan).Do("PATCH", at("/entries/%d", tx.ID), map[string]any{"postedOn": "2026-11-04", "amountCents": -3000, "description": "Market"})
+	res.Decode(&tx)
+	if res.Status != 200 || tx.Amount != -3000 || tx.PostedOn != "2026-11-04" {
+		t.Fatalf("update: %d %s", res.Status, res.Body)
+	}
+	var exp txBody
+	res = e.As(jordan).Do("POST", at("/accounts/%d/expected", a.ID), map[string]any{"postedOn": "2026-12-01", "amountCents": -9000, "description": "Rent"})
+	res.Decode(&exp)
+	if res.Status != 201 || exp.Source != "expected" {
+		t.Fatalf("expected: %d %s", res.Status, res.Body)
+	}
+	var acct accountBody
+	e.As(jordan).Do("GET", at("/accounts/%d", a.ID), nil).Decode(&acct)
+	if acct.Balance != 7000 {
+		t.Fatalf("balance = %d, want 7000: the expected row changes no total", acct.Balance)
+	}
+
+	// A synced account takes no hand-entered transactions, and synced ones
+	// are never changed.
+	synced := syncedAccount(t, e, jordan, "Everyday", "checking", 1000)
+	stx := syncedTx(t, e, synced, "2026-11-10", -500, "Coffee")
+	if p := wantProblem(t, e.As(jordan).Do("POST", at("/accounts/%d/entries", synced), map[string]any{"postedOn": "2026-11-03",
+		"amountCents": -1, "description": "X"}), 400); p.Field != "accountId" {
+		t.Fatalf("entry on synced: %+v", p)
+	}
+	wantProblem(t, e.As(jordan).Do("PATCH", at("/entries/%d", stx), map[string]any{"postedOn": "2026-11-10", "amountCents": -1, "description": "X"}), 400)
+	wantProblem(t, e.As(jordan).Do("DELETE", at("/entries/%d", stx), nil), 400)
+
+	// A viewer reads but does not write.
+	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/shares/%d", a.ID, casey), map[string]any{"rights": "view"}), 204)
+	wantProblem(t, e.As(casey).Do("POST", base, map[string]any{"postedOn": "2026-11-03", "amountCents": -1, "description": "X"}), 403)
+	wantProblem(t, e.As(casey).Do("DELETE", at("/entries/%d", tx.ID), nil), 403)
+
+	wantStatus(t, e.As(jordan).Do("DELETE", at("/entries/%d", exp.ID), nil), 204)
+	wantStatus(t, e.As(jordan).Do("DELETE", at("/entries/%d", tx.ID), nil), 204)
+	wantProblem(t, e.As(jordan).Do("DELETE", at("/entries/%d", tx.ID), nil), 404)
+
+	// 102 transactions make two pages: 100, then 2.
+	for i := range 102 {
+		syncedTx(t, e, synced, time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, i).Format(time.DateOnly), int64(-100-i), "Row")
+	}
+	var page txPageBody
+	wantStatus(t, e.As(jordan).Do("GET", at("/accounts/%d/transactions", synced), nil), 200)
+	e.As(jordan).Do("GET", at("/accounts/%d/transactions", synced), nil).Decode(&page)
+	if len(page.Transactions) != 100 || page.NextCursor == nil || page.Transactions[0].PostedOn != "2026-11-10" {
+		t.Fatalf("first page: %d rows, cursor %v", len(page.Transactions), page.NextCursor)
+	}
+	seen := map[int64]bool{}
+	for _, x := range page.Transactions {
+		seen[x.ID] = true
+	}
+	var second txPageBody
+	e.As(jordan).Do("GET", at("/accounts/%d/transactions?cursor=%s", synced, *page.NextCursor), nil).Decode(&second)
+	if len(second.Transactions) != 3 || second.NextCursor != nil {
+		t.Fatalf("second page: %d rows, cursor %v", len(second.Transactions), second.NextCursor)
+	}
+	for _, x := range second.Transactions {
+		if seen[x.ID] {
+			t.Fatalf("row %d on both pages", x.ID)
+		}
+	}
+	var since txPageBody
+	e.As(jordan).Do("GET", at("/accounts/%d/transactions?since=2026-11-10", synced), nil).Decode(&since)
+	if len(since.Transactions) != 2 || since.NextCursor != nil {
+		t.Fatalf("since: %+v", since)
+	}
+	for _, bad := range []string{"nope", "MjAyNi0xMS0wMQ", "x!y"} {
+		if p := wantProblem(t, e.As(jordan).Do("GET", at("/accounts/%d/transactions?cursor=%s", synced, bad), nil), 400); p.Field != "cursor" {
+			t.Fatalf("cursor %q: %+v", bad, p)
+		}
+	}
+	wantProblem(t, e.As(jordan).Do("GET", at("/accounts/%d/transactions?since=2026-13-01", synced), nil), 400)
+}
+
+func TestDetailsDueAndPlannedPayments(t *testing.T) {
+	e := apitest.New(t)
+	jordan, casey := e.Person("Jordan"), e.Person("Casey")
+	card := syncedAccount(t, e, jordan, "Visa", "card", -50000)
+	scalar(t, e, `insert into account_balances (account_id, day, balance_cents) values ($1, '2026-11-01', -40000) returning 0`, card)
+	scalar(t, e, `insert into account_balances (account_id, day, balance_cents) values ($1, '2026-10-05', -30000) returning 0`, card)
+
+	var view struct {
+		Details *map[string]any `json:"details"`
+	}
+	e.As(jordan).Do("GET", at("/accounts/%d/details", card), nil).Decode(&view)
+	if view.Details != nil {
+		t.Fatalf("details before set: %+v", view)
+	}
+	if p := wantProblem(t, e.As(jordan).Do("PUT", at("/accounts/%d/details", card), map[string]any{"dueDay": 10, "rateBp": 2499,
+		"minPaymentCents": 3500, "paymentCents": 100}), 400); p.Field != "paymentCents" {
+		t.Fatalf("loan field on a card: %+v", p)
+	}
+	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/details", card), map[string]any{"dueDay": 10, "rateBp": 2499, "minPaymentCents": 3500}), 204)
+	e.As(jordan).Do("GET", at("/accounts/%d/details", card), nil).Decode(&view)
+	if view.Details == nil || (*view.Details)["dueDay"] != float64(10) || (*view.Details)["minPaymentCents"] != float64(3500) ||
+		(*view.Details)["paymentCents"] != nil {
+		t.Fatalf("details = %+v", view.Details)
+	}
+
+	var due []dueBody
+	e.As(jordan).Do("GET", at("/accounts/%d/due", card), nil).Decode(&due)
+	find := func(on string) dueBody {
+		t.Helper()
+		for _, d := range due {
+			if d.DueOn == on {
+				return d
+			}
+		}
+		t.Fatalf("no item on %s in %+v", on, due)
+		return dueBody{}
+	}
+	if d := find("2026-12-10"); d.Amount != 40000 || d.Predicted == nil || *d.Predicted || d.FinanceDay != "" || d.Covered {
+		t.Fatalf("Dec 10 item = %+v", d)
+	}
+
+	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/planned-payments/2026-12-10", card), map[string]any{"amountCents": 30000}), 204)
+	e.As(jordan).Do("GET", at("/accounts/%d/due", card), nil).Decode(&due)
+	if d := find("2026-12-10"); d.Amount != 30000 || *d.Predicted {
+		t.Fatalf("planned item = %+v", d)
+	}
+	if p := wantProblem(t, e.As(jordan).Do("PUT", at("/accounts/%d/planned-payments/2026-12-11", card), map[string]any{"amountCents": 1}), 400); p.Field != "dueOn" {
+		t.Fatalf("not a due date: %+v", p)
+	}
+	wantStatus(t, e.As(jordan).Do("DELETE", at("/accounts/%d/planned-payments/2026-12-10", card), nil), 204)
+	e.As(jordan).Do("GET", at("/accounts/%d/due", card), nil).Decode(&due)
+	if d := find("2026-12-10"); d.Amount != 40000 {
+		t.Fatalf("after removing the plan = %+v", d)
+	}
+
+	if d := find("2026-11-10"); !d.Overdue {
+		t.Fatalf("Nov 10 item = %+v, want overdue", d)
+	}
+	wantStatus(t, e.As(jordan).Do("POST", at("/accounts/%d/handled/2026-11-10", card), nil), 204)
+	e.As(jordan).Do("GET", at("/accounts/%d/due", card), nil).Decode(&due)
+	if d := find("2026-11-10"); !d.Handled || d.Overdue {
+		t.Fatalf("handled item = %+v", d)
+	}
+	wantProblem(t, e.As(jordan).Do("POST", at("/accounts/%d/handled/2026-12-10", card), nil), 400)
+
+	checking := createManual(t, e, jordan, "Cash", "checking", 1, "2026-11-01")
+	wantProblem(t, e.As(jordan).Do("PUT", at("/accounts/%d/planned-payments/2026-12-10", checking.ID), map[string]any{"amountCents": 1}), 409)
+
+	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/shares/%d", card, casey), map[string]any{"rights": "view"}), 204)
+	wantProblem(t, e.As(casey).Do("PUT", at("/accounts/%d/details", card), map[string]any{"dueDay": 11, "rateBp": 0, "minPaymentCents": 1}), 403)
+	wantStatus(t, e.As(casey).Do("GET", at("/accounts/%d/due", card), nil), 200)
+}
+
+func TestPromotionsPredictionsAndConfirm(t *testing.T) {
+	e := apitest.New(t)
+	jordan := e.Person("Jordan")
+	card := createManual(t, e, jordan, "Store card", "card", -100000, "2026-11-01")
+	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/details", card.ID), map[string]any{"dueDay": 10, "rateBp": 0, "minPaymentCents": 100}), 204)
+	var promo struct {
+		ID      int64  `json:"id"`
+		Balance int64  `json:"balanceCents"`
+		On      string `json:"balanceOn"`
+		Payment int64  `json:"paymentCents"`
+	}
+	res := e.As(jordan).Do("POST", at("/accounts/%d/promotions", card.ID), map[string]any{"name": "Sofa", "purchaseOn": "2026-10-01",
+		"endOn": "2027-10-01", "paymentCents": 5000, "postPromoRateBp": 2999, "balanceCents": 60000})
+	res.Decode(&promo)
+	if res.Status != 201 || promo.Balance != -60000 || promo.On != "2026-11-15" || promo.Payment != 5000 {
+		t.Fatalf("promotion: %d %s", res.Status, res.Body)
+	}
+	var promos []map[string]any
+	e.As(jordan).Do("GET", at("/accounts/%d/promotions", card.ID), nil).Decode(&promos)
+	if len(promos) != 1 {
+		t.Fatalf("promotions = %+v", promos)
+	}
+	checking := createManual(t, e, jordan, "Cash", "checking", 1, "2026-11-01")
+	wantProblem(t, e.As(jordan).Do("POST", at("/accounts/%d/promotions", checking.ID), map[string]any{"name": "Sofa", "purchaseOn": "2026-10-01",
+		"endOn": "2027-10-01", "paymentCents": 5000, "postPromoRateBp": 2999, "balanceCents": 60000}), 409)
+
+	loan := createManual(t, e, jordan, "Car loan", "loan", -841200, "2026-11-01")
+	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/details", loan.ID), map[string]any{"dueDay": 10, "rateBp": 600,
+		"paymentCents": 33430, "termMonths": 60}), 204)
+	var preds []struct {
+		AccountID     int64  `json:"accountId"`
+		PromotionID   *int64 `json:"promotionId"`
+		OnDay         string `json:"onDay"`
+		Balance       int64  `json:"balanceCents"`
+		Predicted     *bool  `json:"predicted"`
+		LastConfirmed int64  `json:"lastConfirmedCents"`
+		LastOn        string `json:"lastConfirmedOn"`
+	}
+	e.As(jordan).Do("GET", at("/accounts/%d/predictions", loan.ID), nil).Decode(&preds)
+	if len(preds) != 1 || preds[0].OnDay != "2026-11-10" || preds[0].Predicted == nil || !*preds[0].Predicted ||
+		preds[0].LastConfirmed != -841200 || preds[0].LastOn != "2026-11-01" || preds[0].PromotionID != nil || preds[0].Balance >= 0 {
+		t.Fatalf("predictions = %+v", preds)
+	}
+	var acct accountBody
+	e.As(jordan).Do("GET", at("/accounts/%d", loan.ID), nil).Decode(&acct)
+	if acct.Predicted == nil || !*acct.Predicted || acct.Balance != preds[0].Balance {
+		t.Fatalf("loan account = %+v, want the predicted balance %d", acct, preds[0].Balance)
+	}
+	wantStatus(t, e.As(jordan).Do("POST", at("/accounts/%d/confirmations", loan.ID), map[string]any{"onDay": "2026-11-10",
+		"balanceCents": preds[0].Balance}), 204)
+	e.As(jordan).Do("GET", at("/accounts/%d/predictions", loan.ID), nil).Decode(&preds)
+	if len(preds) != 0 {
+		t.Fatalf("predictions after confirm = %+v", preds)
+	}
+	e.As(jordan).Do("GET", at("/accounts/%d", loan.ID), nil).Decode(&acct)
+	if *acct.Predicted {
+		t.Fatalf("confirmed loan = %+v", acct)
+	}
+	if p := wantProblem(t, e.As(jordan).Do("POST", at("/accounts/%d/confirmations", loan.ID), map[string]any{"onDay": "2026-12-01",
+		"balanceCents": -1}), 400); p.Field != "onDay" {
+		t.Fatalf("future day: %+v", p)
+	}
+	synced := syncedAccount(t, e, jordan, "Everyday", "checking", 1000)
+	wantProblem(t, e.As(jordan).Do("POST", at("/accounts/%d/confirmations", synced), map[string]any{"onDay": "2026-11-10", "balanceCents": 1}), 400)
+	wantStatus(t, e.As(jordan).Do("POST", at("/accounts/%d/confirmations", card.ID), map[string]any{"promotionId": promo.ID,
+		"onDay": "2026-11-15", "balanceCents": -55000}), 204)
+}
+
+// linkSetup is Jordan and Casey in House with an Electric bill, Jordan's
+// synced Everyday checking with a transaction, and Jordan's synced Visa.
+type linkSetup struct {
+	e                    *apitest.Env
+	jordan, casey, riley money.PersonID
+	group, billType      int64
+	bill                 billBody
+	everyday, visa       int64
+	tx                   int64
+}
+
+func newLinkSetup(t *testing.T) linkSetup {
+	t.Helper()
+	e := apitest.New(t)
+	s := linkSetup{e: e, jordan: e.Person("Jordan"), casey: e.Person("Casey"), riley: e.Person("Riley")}
+	g := createHouse(t, e, s.jordan, s.casey)
+	s.group = g.ID
+	var bt billTypeBody
+	e.As(s.jordan).Do("POST", at("/groups/%d/bill-types", g.ID), halfBody("Electric", int64(s.jordan), int64(s.casey))).Decode(&bt)
+	s.billType = bt.ID
+	res := e.As(s.jordan).Do("POST", at("/groups/%d/bills", g.ID), map[string]any{"billTypeId": bt.ID, "payee": "Utility Co",
+		"payerId": int64(s.casey), "date": "2026-11-10", "actualCents": 10000})
+	wantStatus(t, res, 201)
+	res.Decode(&s.bill)
+	s.everyday = syncedAccount(t, e, s.jordan, "Everyday", "checking", 100000)
+	s.visa = syncedAccount(t, e, s.jordan, "Visa", "card", -50000)
+	s.tx = syncedTx(t, e, s.everyday, "2026-11-10", -12000, "UTILITY CO")
+	return s
+}
+
+type billWithLinks struct {
+	billBody
+	Links []struct {
+		PostedOn      string `json:"postedOn"`
+		Amount        int64  `json:"amountCents"`
+		Description   string `json:"description"`
+		AccountName   string `json:"accountName"`
+		Automatic     bool   `json:"automatic"`
+		TransactionID *int64 `json:"transactionId"`
+	} `json:"links"`
+}
+
+func TestLinkToBillAndBillLinks(t *testing.T) {
+	s := newLinkSetup(t)
+	e := s.e
+	links := at("/transactions/%d/links", s.tx)
+	billPath := at("/groups/%d/bills/%d", s.group, s.bill.ID)
+
+	var b billWithLinks
+	res := e.As(s.casey).Do("GET", billPath, nil)
+	res.Decode(&b)
+	if res.Status != 200 || b.ID != s.bill.ID || b.Links == nil || len(b.Links) != 0 {
+		t.Fatalf("bill before: %d %s", res.Status, res.Body)
+	}
+	if p := wantProblem(t, e.As(s.jordan).Do("POST", links, map[string]any{"kind": "bill", "groupId": s.group}), 400); p.Field != "billId" {
+		t.Fatalf("no bill: %+v", p)
+	}
+	if p := wantProblem(t, e.As(s.jordan).Do("POST", links, map[string]any{"kind": "loan"}), 400); p.Field != "kind" {
+		t.Fatalf("bad kind: %+v", p)
+	}
+	// Casey is in the group but cannot edit Jordan's account.
+	wantProblem(t, e.As(s.casey).Do("POST", links, map[string]any{"kind": "bill", "groupId": s.group, "billId": s.bill.ID}), 404)
+	wantStatus(t, e.As(s.jordan).Do("POST", links, map[string]any{"kind": "bill", "groupId": s.group, "billId": s.bill.ID}), 204)
+	wantProblem(t, e.As(s.jordan).Do("POST", links, map[string]any{"kind": "bill", "groupId": s.group, "billId": s.bill.ID}), 409)
+
+	e.As(s.casey).Do("GET", billPath, nil).Decode(&b)
+	if b.ActualCents() != 12000 || b.PayerID != int64(s.jordan) || len(b.Links) != 1 || b.Links[0].Amount != 12000 ||
+		b.Links[0].AccountName != "Everyday" || b.Links[0].Description != "UTILITY CO" || b.Links[0].PostedOn != "2026-11-10" ||
+		b.Links[0].TransactionID != nil {
+		t.Fatalf("bill seen by Casey = %+v", b)
+	}
+	e.As(s.jordan).Do("GET", billPath, nil).Decode(&b)
+	if len(b.Links) != 1 || b.Links[0].TransactionID == nil || *b.Links[0].TransactionID != s.tx {
+		t.Fatalf("bill seen by Jordan = %+v", b)
+	}
+	wantProblem(t, e.As(s.riley).Do("GET", billPath, nil), 404)
+	wantStatus(t, e.AsToken(s.casey, "read:splits").Do("GET", billPath, nil), 200)
+
+	var page txPageBody
+	e.As(s.jordan).Do("GET", at("/accounts/%d/transactions", s.everyday), nil).Decode(&page)
+	if len(page.Transactions) != 1 || len(page.Transactions[0].Links) != 1 || page.Transactions[0].Links[0].Kind != "bill" ||
+		page.Transactions[0].Links[0].TargetName != "Utility Co" || page.Transactions[0].Links[0].BillID == nil {
+		t.Fatalf("transactions = %+v", page)
+	}
+	// Riley sees the account but is not in the group: no bill name or IDs.
+	wantStatus(t, e.As(s.jordan).Do("PUT", at("/accounts/%d/shares/%d", s.everyday, s.riley), map[string]any{"rights": "view"}), 204)
+	page = txPageBody{}
+	e.As(s.riley).Do("GET", at("/accounts/%d/transactions", s.everyday), nil).Decode(&page)
+	if l := page.Transactions[0].Links[0]; l.Kind != "bill" || l.TargetName != "" || l.GroupID != nil || l.BillID != nil {
+		t.Fatalf("Riley's link summary = %+v", l)
+	}
+	if strings.Contains(string(e.As(s.riley).Do("GET", at("/accounts/%d/history", s.everyday), nil).Body), "groupId") {
+		t.Fatal("history shows the group to a non-member")
+	}
+
+	wantStatus(t, e.As(s.jordan).Do("DELETE", links, nil), 204)
+	wantProblem(t, e.As(s.jordan).Do("DELETE", links, nil), 409)
+	e.As(s.casey).Do("GET", billPath, nil).Decode(&b)
+	if len(b.Links) != 0 {
+		t.Fatalf("links after unlink = %+v", b.Links)
+	}
+}
+
+func (b billWithLinks) ActualCents() int64 {
+	if b.Actual == nil {
+		return -1
+	}
+	return *b.Actual
+}
+
+func TestPaymentTransferAndBillFromTransaction(t *testing.T) {
+	s := newLinkSetup(t)
+	e := s.e
+	pay := syncedTx(t, e, s.everyday, "2026-11-11", -5000, "VISA PAYMENT")
+	in := syncedTx(t, e, s.visa, "2026-11-12", 5000, "THANK YOU")
+	wantStatus(t, e.As(s.jordan).Do("POST", at("/transactions/%d/links", pay), map[string]any{"kind": "payment", "targetAccountId": s.visa}), 204)
+
+	var payments []struct {
+		Amount        int64  `json:"amountCents"`
+		AccountName   string `json:"accountName"`
+		TransactionID *int64 `json:"transactionId"`
+	}
+	e.As(s.jordan).Do("GET", at("/accounts/%d/payments", s.visa), nil).Decode(&payments)
+	if len(payments) != 1 || payments[0].Amount != 5000 || payments[0].AccountName != "Everyday" || payments[0].TransactionID == nil {
+		t.Fatalf("payments = %+v", payments)
+	}
+	wantStatus(t, e.As(s.jordan).Do("PUT", at("/accounts/%d/shares/%d", s.visa, s.casey), map[string]any{"rights": "view"}), 204)
+	payments = nil
+	e.As(s.casey).Do("GET", at("/accounts/%d/payments", s.visa), nil).Decode(&payments)
+	if len(payments) != 1 || payments[0].TransactionID != nil {
+		t.Fatalf("payments seen by Casey = %+v", payments)
+	}
+	var page txPageBody
+	e.As(s.jordan).Do("GET", at("/accounts/%d/transactions", s.visa), nil).Decode(&page)
+	if len(page.Transactions) != 1 || page.Transactions[0].ID != in || len(page.Transactions[0].Links) != 1 ||
+		page.Transactions[0].Links[0].Kind != "transfer" || page.Transactions[0].Links[0].TargetName != "Everyday" {
+		t.Fatalf("Visa transactions = %+v", page)
+	}
+	wantStatus(t, e.As(s.jordan).Do("DELETE", at("/transactions/%d/links", pay), nil), 204)
+	wantStatus(t, e.As(s.jordan).Do("POST", at("/transactions/%d/links", pay), map[string]any{"kind": "transfer", "inTransactionId": in}), 204)
+	if p := wantProblem(t, e.As(s.jordan).Do("POST", at("/transactions/%d/links", s.tx), map[string]any{"kind": "transfer"}), 400); p.Field != "inTransactionId" {
+		t.Fatalf("transfer without the money in: %+v", p)
+	}
+
+	var b billBody
+	res := e.As(s.jordan).Do("POST", at("/transactions/%d/bills", s.tx), map[string]any{"groupId": s.group, "billTypeId": s.billType,
+		"payee": "Power Co"})
+	res.Decode(&b)
+	if res.Status != 201 || b.Actual == nil || *b.Actual != 12000 || b.PayerID != int64(s.jordan) || b.Date != "2026-11-10" || b.Payee != "Power Co" {
+		t.Fatalf("bill from transaction: %d %s", res.Status, res.Body)
+	}
+	if p := wantProblem(t, e.As(s.jordan).Do("POST", at("/transactions/%d/bills", syncedTx(t, e, s.everyday, "2026-11-13", -800, "LUNCH")), map[string]any{"groupId": s.group,
+		"billTypeId": s.billType, "payee": ""}), 400); p.Field != "payee" {
+		t.Fatalf("empty payee: %+v", p)
+	}
+	wantProblem(t, e.As(s.riley).Do("POST", at("/transactions/%d/bills", s.tx), map[string]any{"groupId": s.group,
+		"billTypeId": s.billType, "payee": "X"}), 404)
+}
+
+func TestComments(t *testing.T) {
+	s := newLinkSetup(t)
+	e := s.e
+	wantStatus(t, e.As(s.jordan).Do("PUT", at("/accounts/%d/shares/%d", s.everyday, s.casey), map[string]any{"rights": "view"}), 204)
+	path := at("/transactions/%d/comments", s.tx)
+	var c struct {
+		ID     int64      `json:"id"`
+		TxID   int64      `json:"transactionId"`
+		Person personBody `json:"person"`
+		Body   string     `json:"body"`
+		At     string     `json:"at"`
+	}
+	res := e.As(s.casey).Do("POST", path, map[string]any{"body": " Cold month "})
+	res.Decode(&c)
+	if res.Status != 201 || c.Body != "Cold month" || c.Person.ID != int64(s.casey) || c.Person.Name != "Casey" || c.TxID != s.tx || c.At == "" {
+		t.Fatalf("comment: %d %s", res.Status, res.Body)
+	}
+	if p := wantProblem(t, e.As(s.casey).Do("POST", path, map[string]any{"body": " "}), 400); p.Field != "body" {
+		t.Fatalf("empty comment: %+v", p)
+	}
+	var list []map[string]any
+	e.As(s.jordan).Do("GET", path, nil).Decode(&list)
+	if len(list) != 1 {
+		t.Fatalf("comments = %+v", list)
+	}
+	wantProblem(t, e.AsToken(s.casey, "read:accounts").Do("POST", path, map[string]any{"body": "x"}), 403)
+	wantStatus(t, e.AsToken(s.casey, "write:accounts").Do("POST", path, map[string]any{"body": "x"}), 201)
+}
+
+func TestSuggestionsAndAutoConfirm(t *testing.T) {
+	e := apitest.New(t)
+	jordan := e.Person("Jordan")
+	checking := createManual(t, e, jordan, "Cash box", "checking", 100000, "2026-11-01")
+	loan := func(name string) int64 {
+		t.Helper()
+		a := createManual(t, e, jordan, name, "loan", -50000, "2026-11-01")
+		wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/details", a.ID), map[string]any{"dueDay": 20, "rateBp": 0,
+			"paymentCents": 5000, "termMonths": 10}), 204)
+		return a.ID
+	}
+	visa, amex := loan("Visa"), loan("Amex")
+
+	type suggestion struct {
+		ID         int64  `json:"id"`
+		TxID       int64  `json:"transactionId"`
+		Amount     int64  `json:"amountCents"`
+		TargetKind string `json:"targetKind"`
+		TargetID   int64  `json:"targetId"`
+		TargetName string `json:"targetName"`
+		Score      int    `json:"score"`
+	}
+	enter := func(desc string) int64 {
+		t.Helper()
+		var tx txBody
+		res := e.As(jordan).Do("POST", at("/accounts/%d/entries", checking.ID), map[string]any{"postedOn": "2026-11-14",
+			"amountCents": -5000, "description": desc})
+		wantStatus(t, res, 201)
+		res.Decode(&tx)
+		return tx.ID
+	}
+	find := func(txID, target int64) suggestion {
+		t.Helper()
+		var list []suggestion
+		e.As(jordan).Do("GET", at("/suggestions"), nil).Decode(&list)
+		for _, g := range list {
+			if g.TxID == txID && g.TargetKind == "payment" && g.TargetID == target {
+				return g
+			}
+		}
+		t.Fatalf("no payment suggestion for %d to %d in %+v", txID, target, list)
+		return suggestion{}
+	}
+	first := find(enter("VISA PAYMENT"), visa)
+	if first.TargetName != "Visa" || first.Amount != -5000 || first.Score < 60 {
+		t.Fatalf("suggestion = %+v", first)
+	}
+	wantProblem(t, e.AsToken(jordan, "read:accounts").Do("POST", at("/suggestions/%d/accept", first.ID), nil), 403)
+	wantStatus(t, e.As(jordan).Do("POST", at("/suggestions/%d/accept", first.ID), nil), 204)
+	wantProblem(t, e.As(jordan).Do("POST", at("/suggestions/%d/accept", first.ID), nil), 404)
+	second := find(enter("AMEX PAYMENT"), amex)
+	wantStatus(t, e.As(jordan).Do("POST", at("/suggestions/%d/reject", second.ID), nil), 204)
+	wantProblem(t, e.As(jordan).Do("POST", at("/suggestions/%d/reject", second.ID), nil), 404)
+
+	var ac struct {
+		On      bool `json:"on"`
+		Streak  int  `json:"streak"`
+		Offered bool `json:"offered"`
+	}
+	res := e.As(jordan).Do("GET", at("/auto-confirm/account/%d", visa), nil)
+	res.Decode(&ac)
+	if res.Status != 200 || ac.On || ac.Streak != 1 || ac.Offered {
+		t.Fatalf("auto-confirm: %d %s", res.Status, res.Body)
+	}
+	wantProblem(t, e.As(jordan).Do("PUT", at("/auto-confirm/account/%d", visa), map[string]any{"on": true}), 409)
+	res = e.As(jordan).Do("PUT", at("/auto-confirm/account/%d", visa), map[string]any{"on": false})
+	res.Decode(&ac)
+	if res.Status != 200 || ac.On || ac.Streak != 1 {
+		t.Fatalf("turn off: %d %s", res.Status, res.Body)
+	}
+	if p := wantProblem(t, e.As(jordan).Do("GET", at("/auto-confirm/account/%d", checking.ID), nil), 400); p.Field != "targetId" {
+		t.Fatalf("checking: %+v", p)
+	}
+	if p := wantProblem(t, e.As(jordan).Do("GET", at("/auto-confirm/budget/%d", visa), nil), 400); p.Field != "targetKind" {
+		t.Fatalf("unknown kind: %+v", p)
+	}
+}
+
+func TestFinanceDays(t *testing.T) {
+	e := apitest.New(t)
+	jordan := e.Person("Jordan")
+	var fd struct {
+		Days []int `json:"days"`
+	}
+	res := e.As(jordan).Do("GET", at("/me/finance-days"), nil)
+	res.Decode(&fd)
+	if res.Status != 200 || fd.Days == nil || len(fd.Days) != 0 {
+		t.Fatalf("before: %d %s", res.Status, res.Body)
+	}
+	res = e.As(jordan).Do("PUT", at("/me/finance-days"), map[string]any{"days": []int{15, 1}})
+	res.Decode(&fd)
+	if res.Status != 200 || len(fd.Days) != 2 || fd.Days[0] != 1 || fd.Days[1] != 15 {
+		t.Fatalf("set: %d %s", res.Status, res.Body)
+	}
+	if p := wantProblem(t, e.As(jordan).Do("PUT", at("/me/finance-days"), map[string]any{"days": []int{32}}), 400); p.Field != "days" {
+		t.Fatalf("day 32: %+v", p)
+	}
+	wantProblem(t, e.AsAdmin().Do("GET", at("/me/finance-days"), nil), 403)
+}
+
+func TestOverview(t *testing.T) {
+	e := apitest.New(t)
+	jordan, casey := e.Person("Jordan"), e.Person("Casey")
+	createManual(t, e, jordan, "Cash box", "checking", 100000, "2026-11-01")
+	shared := syncedAccount(t, e, casey, "Joint", "savings", 50000)
+	wantStatus(t, e.As(casey).Do("PUT", at("/accounts/%d/shares/%d", shared, jordan), map[string]any{"rights": "view"}), 204)
+	loan := createManual(t, e, jordan, "Small loan", "loan", -40000, "2026-11-01")
+	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/details", loan.ID), map[string]any{"dueDay": 20, "rateBp": 600,
+		"paymentCents": 10000, "termMonths": 60}), 204)
+
+	var o struct {
+		Cash               int64         `json:"cashCents"`
+		Due                []dueBody     `json:"due"`
+		LeftAfter          int64         `json:"leftAfterCents"`
+		LeftAfterPredicted *bool         `json:"leftAfterPredicted"`
+		Accounts           []accountBody `json:"accounts"`
+		Attention          []any         `json:"attention"`
+		FinanceDaysSet     *bool         `json:"financeDaysSet"`
+	}
+	res := e.As(jordan).Do("GET", at("/overview"), nil)
+	res.Decode(&o)
+	if res.Status != 200 || o.Cash != 150000 || len(o.Accounts) != 3 || o.FinanceDaysSet == nil || *o.FinanceDaysSet ||
+		o.Attention == nil || o.LeftAfterPredicted == nil || len(o.Due) != 1 || o.Due[0].Amount != 10000 || o.LeftAfter != 140000 {
+		t.Fatalf("ours: %d %s", res.Status, res.Body)
+	}
+	e.As(jordan).Do("GET", at("/overview?view=mine"), nil).Decode(&o)
+	if o.Cash != 100000 || len(o.Accounts) != 2 {
+		t.Fatalf("mine = %+v", o)
+	}
+	wantProblem(t, e.As(jordan).Do("GET", at("/overview?view=all"), nil), 400)
+	wantStatus(t, e.AsToken(jordan, "read:accounts").Do("GET", at("/overview"), nil), 200)
+	wantProblem(t, e.AsToken(jordan, "read:splits").Do("GET", at("/overview"), nil), 403)
+}
+
+type connectionBody struct {
+	ID              int64   `json:"id"`
+	Status          string  `json:"status"`
+	LastSyncedAt    *string `json:"lastSyncedAt"`
+	NextSyncNowAt   *string `json:"nextSyncNowAt"`
+	HistoryComplete bool    `json:"historyComplete"`
+	CreatedAt       string  `json:"createdAt"`
+}
+
+// connectAndSync connects who to the fake Bridge with one checking account
+// and one transaction, then runs Sync now once.
+func connectAndSync(t *testing.T, e *apitest.Env, who money.PersonID) (connectionBody, string) {
+	t.Helper()
+	e.Bank.AddConnection(simplefin.Connection{ID: "c1", Name: "Test Bank", OrgID: "org1"})
+	e.Bank.AddAccount(simplefin.Account{ID: "a1", ConnID: "c1", Name: "Everyday Checking", Currency: "USD", Balance: 523400,
+		BalanceDate: time.Date(2026, 11, 15, 11, 0, 0, 0, time.UTC)})
+	e.Bank.AddTransaction("a1", simplefin.Transaction{ID: "t1", Posted: time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC),
+		Amount: -1250, Description: "Coffee"})
+	token := e.Bank.SetupToken()
+	var c connectionBody
+	res := e.As(who).Do("POST", at("/connections"), map[string]any{"setupToken": token})
+	res.Decode(&c)
+	if res.Status != 201 || c.Status != "connected" || c.NextSyncNowAt == nil || c.LastSyncedAt != nil {
+		t.Fatalf("connect: %d %s", res.Status, res.Body)
+	}
+	var r struct {
+		NextAllowed string `json:"nextAllowed"`
+		Added       int    `json:"added"`
+		Updated     int    `json:"updated"`
+	}
+	res = e.As(who).Do("POST", at("/connections/%d/sync", c.ID), nil)
+	res.Decode(&r)
+	if res.Status != 200 || r.Added != 1 || r.NextAllowed != "2026-11-15T12:15:00Z" {
+		t.Fatalf("sync: %d %s", res.Status, res.Body)
+	}
+	return c, token
+}
+
+func TestConnectionsSyncAndAttention(t *testing.T) {
+	e := apitest.New(t)
+	jordan, casey := e.Person("Jordan"), e.Person("Casey")
+	if p := wantProblem(t, e.As(jordan).Do("POST", at("/connections"), map[string]any{"setupToken": "not a token"}), 400); p.Field != "setupToken" {
+		t.Fatalf("bad token: %+v", p)
+	}
+	c, _ := connectAndSync(t, e, jordan)
+
+	var conns []connectionBody
+	e.As(jordan).Do("GET", at("/connections"), nil).Decode(&conns)
+	if len(conns) != 1 || conns[0].ID != c.ID || conns[0].LastSyncedAt == nil || conns[0].NextSyncNowAt == nil ||
+		*conns[0].NextSyncNowAt != "2026-11-15T12:15:00Z" {
+		t.Fatalf("connections = %+v", conns)
+	}
+	e.As(casey).Do("GET", at("/connections"), nil).Decode(&conns)
+	if len(conns) != 0 {
+		t.Fatalf("Casey sees %+v", conns)
+	}
+	wantProblem(t, e.As(casey).Do("POST", at("/connections/%d/sync", c.ID), nil), 404)
+	wantProblem(t, e.As(casey).Do("DELETE", at("/connections/%d", c.ID), nil), 404)
+
+	var list []accountBody
+	e.As(jordan).Do("GET", at("/accounts"), nil).Decode(&list)
+	if len(list) != 1 || list[0].Manual || list[0].KindConfirmed || list[0].Balance != 523400 || list[0].LastSyncedAt == nil {
+		t.Fatalf("synced accounts = %+v", list)
+	}
+	type attention struct {
+		Kind      string `json:"kind"`
+		AccountID *int64 `json:"accountId"`
+		Message   string `json:"message"`
+	}
+	var att []attention
+	e.As(jordan).Do("GET", at("/attention"), nil).Decode(&att)
+	if len(att) != 1 || att[0].Kind != "kind" || att[0].AccountID == nil || *att[0].AccountID != list[0].ID || att[0].Message == "" {
+		t.Fatalf("attention = %+v", att)
+	}
+	var tx txPageBody
+	e.As(jordan).Do("GET", at("/accounts/%d/transactions", list[0].ID), nil).Decode(&tx)
+	if len(tx.Transactions) != 1 || tx.Transactions[0].Source != "synced" || tx.Transactions[0].Amount != -1250 {
+		t.Fatalf("synced transactions = %+v", tx)
+	}
+
+	wantStatus(t, e.As(jordan).Do("DELETE", at("/connections/%d", c.ID), nil), 204)
+	wantProblem(t, e.As(jordan).Do("DELETE", at("/connections/%d", c.ID), nil), 404)
+	e.As(jordan).Do("GET", at("/connections"), nil).Decode(&conns)
+	if len(conns) != 1 || conns[0].Status != "disconnected" || conns[0].NextSyncNowAt != nil {
+		t.Fatalf("after disconnect = %+v", conns)
+	}
+	e.As(jordan).Do("GET", at("/attention"), nil).Decode(&att)
+	found := false
+	for _, a := range att {
+		found = found || a.Kind == "disconnected"
+	}
+	if !found {
+		t.Fatalf("attention after disconnect = %+v", att)
+	}
+	wantProblem(t, e.As(jordan).Do("POST", at("/connections/%d/sync", c.ID), nil), 409)
+}
+
+// TestSyncNowConflictHasNextAllowed: Sync now sooner than allowed answers
+// 409 with when it can next run.
+func TestSyncNowConflictHasNextAllowed(t *testing.T) {
+	e := apitest.New(t)
+	jordan := e.Person("Jordan")
+	c, _ := connectAndSync(t, e, jordan)
+	res := e.As(jordan).Do("POST", at("/connections/%d/sync", c.ID), nil)
+	var p struct {
+		Status      int    `json:"status"`
+		Detail      string `json:"detail"`
+		NextAllowed string `json:"nextAllowed"`
+	}
+	res.Decode(&p)
+	if res.Status != 409 || res.ContentType != "application/problem+json" || p.NextAllowed != "2026-11-15T12:15:00Z" || p.Detail == "" {
+		t.Fatalf("second sync: %d %s", res.Status, res.Body)
+	}
+}
+
+func TestConnectWithoutKeyIs409(t *testing.T) {
+	e := apitest.New(t)
+	jordan := e.Person("Jordan")
+	e.Server.Accounts = accounts.NewService(e.DB, nil, &simplefin.Client{}, time.UTC, time.Now)
+	p := wantProblem(t, e.As(jordan).Do("POST", at("/connections"), map[string]any{"setupToken": e.Bank.SetupToken()}), 409)
+	if p.Detail != "Bank sync is not set up on this server." {
+		t.Fatalf("problem = %+v", p)
+	}
+}
+
+// TestNoSecretInAnyResponseBody: after a connect and a sync, no answer and no
+// log line holds the setup token, the access URL, or its credentials.
+func TestNoSecretInAnyResponseBody(t *testing.T) {
+	e := apitest.New(t)
+	jordan := e.Person("Jordan")
+	c, token := connectAndSync(t, e, jordan)
+	var list []accountBody
+	e.As(jordan).Do("GET", at("/accounts"), nil).Decode(&list)
+	acct := list[0].ID
+	secrets := []string{token, e.Bank.AccessURL(), "bridge-pass", "bridge-user"}
+	var bodies []string
+	for _, p := range []string{"/overview", "/accounts", "/accounts/%d", "/accounts/%d/transactions", "/accounts/%d/history",
+		"/accounts/%d/details", "/accounts/%d/due", "/accounts/%d/payments", "/accounts/%d/predictions", "/connections",
+		"/attention", "/suggestions", "/me/finance-days"} {
+		path := p
+		if strings.Contains(p, "%d") {
+			path = fmt.Sprintf(p, acct)
+		}
+		res := e.As(jordan).Do("GET", at(path), nil)
+		wantStatus(t, res, 200)
+		bodies = append(bodies, string(res.Body))
+	}
+	res := e.As(jordan).Do("POST", at("/connections"), map[string]any{"setupToken": e.Bank.SetupToken()})
+	bodies = append(bodies, string(res.Body))
+	res = e.As(jordan).Do("POST", at("/connections/%d/sync", c.ID), nil)
+	bodies = append(bodies, string(res.Body), e.Log.String())
+	for _, b := range bodies {
+		for _, s := range secrets {
+			if s != "" && strings.Contains(b, s) {
+				t.Fatalf("secret %q in %s", s, b)
+			}
+		}
+	}
+}
