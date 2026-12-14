@@ -46,7 +46,8 @@ import (
 // loan or promotion, offered after three accepted suggestions in a row for
 // it. With it on, a new transaction whose only candidate is that target,
 // with the amount in range, links at once, marked automatic, as that person
-// and with that person's rights. Two or more candidates never link by
+// and with that person's rights. A payment links at once only with the exact
+// amount due or a description linked to it before (ruling R51). Two or more candidates never link by
 // themselves. Undoing an automatic link returns the transaction to the
 // suggestions, and it never links automatically again.
 
@@ -142,6 +143,24 @@ type suggestCache struct {
 	past     map[autoKey][]string
 }
 
+func newSuggestCache() *suggestCache {
+	return &suggestCache{payments: map[money.PersonID][]payTarget{}, past: map[autoKey][]string{}}
+}
+
+// autoLinkable reports whether a lone candidate may link by itself: it has an
+// auto-confirm switch and t's amount is in its range. A payment also needs
+// the exact amount due or a description linked to it before; a word shared
+// with the account's name only suggests it (ruling R51).
+func autoLinkable(t match.Txn, c candidate) bool {
+	if c.key == nil || !match.InRange(t, c.Candidate) {
+		return false
+	}
+	if c.Kind == TargetPayment {
+		return t.Amount == c.Expected || match.PastDescriptionMatches(t, c.Candidate)
+	}
+	return true
+}
+
 // payTarget is a card, loan or promotion a person can edit, with its open
 // amounts due.
 type payTarget struct {
@@ -194,7 +213,7 @@ func (s *Service) suggestQuietly(ctx context.Context, txID int64) {
 // suggestFor suggests links for each transaction. A failure for one does not
 // stop the others.
 func (s *Service) suggestFor(ctx context.Context, ids []int64) error {
-	cache := &suggestCache{payments: map[money.PersonID][]payTarget{}, past: map[autoKey][]string{}}
+	cache := newSuggestCache()
 	var errs []error
 	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
@@ -270,15 +289,16 @@ func (s *Service) suggestOne(ctx context.Context, txID int64, cache *suggestCach
 	}
 	txn := txnOf(t)
 	for _, p := range plans {
-		if !undone && !p.prior && len(p.cands) == 1 && p.cands[0].key != nil && match.InRange(txn, p.cands[0].Candidate) {
+		if !undone && !p.prior && len(p.cands) == 1 && autoLinkable(txn, p.cands[0]) {
 			linked, err := s.autoLink(ctx, p.person, t, p.cands[0])
 			if err != nil {
 				return err
 			}
 			if linked {
-				// The link removed every suggestion for the transaction, and
-				// the amounts due it covers have changed.
-				delete(cache.payments, p.person)
+				// The link removed every suggestion for the transaction. The
+				// amounts due it covers and the past descriptions have
+				// changed for everyone who sees the target.
+				*cache = *newSuggestCache()
 				return nil
 			}
 		}

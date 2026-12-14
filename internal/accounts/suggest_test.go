@@ -665,3 +665,51 @@ func TestExpectedNeedsNearDate(t *testing.T) {
 		t.Fatalf("%d suggestions for an expected row 30 days away", n)
 	}
 }
+
+// TestAutoPaymentNeedsAmountOrPastDescription: auto-confirm links a payment
+// only on the exact amount due or a description linked to it before. A word
+// shared with the account's name suggests it at most (ruling R51).
+func TestAutoPaymentNeedsAmountOrPastDescription(t *testing.T) {
+	f := newLinkFixture(t)
+	card := f.card(f.jordan, "Platinum Card", 20)
+	f.exec(`update accounts set created_at = '2026-10-01T00:00:00Z' where id = $1`, card)
+	f.balance(card, "2026-10-15", -50000)
+	first := f.tx(f.everyday, "2026-11-01", -1000, "PLATINUM AUTOPAY")
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, first, card))
+	f.trust(f.jordan, accounts.AutoAccount, card)
+
+	grocer := f.tx(f.everyday, "2026-11-13", -4500, "DEBIT CARD PURCHASE GROCER")
+	autopay := f.tx(f.everyday, "2026-11-14", -4500, "PLATINUM AUTOPAY")
+	f.suggestRun(f.jordan)
+	if n := f.count(`payment_links where transaction_id = $1`, grocer); n != 0 {
+		t.Fatal("a name word alone linked a payment automatically")
+	}
+	if s := f.only(f.jordan, grocer); s.TargetKind != accounts.TargetPayment || s.TargetID != card {
+		t.Fatalf("suggestion for the name word = %+v", s)
+	}
+	if n := f.count(`payment_links where transaction_id = $1 and target_account_id = $2 and automatic`, autopay, card); n != 1 {
+		t.Fatal("a past description did not link automatically")
+	}
+}
+
+// TestAutoLinkRefreshesEveryonesAmountsDue: after an automatic link, a later
+// transaction in the same run sees the amounts due it covered, for everyone
+// (ruling R53).
+func TestAutoLinkRefreshesEveryonesAmountsDue(t *testing.T) {
+	f := newLinkFixture(t)
+	card := f.visa()
+	f.balance(card, "2026-10-15", -50000)
+	f.share(card, f.casey, accounts.RightsEdit)
+	f.share(f.everyday, f.casey, accounts.RightsEdit)
+	f.trust(f.jordan, accounts.AutoAccount, card)
+
+	pay := f.tx(f.everyday, "2026-11-14", -50000, "ONLINE PAYMENT")
+	again := f.tx(f.everyday, "2026-11-15", -50000, "ONLINE PAYMENT")
+	f.suggestRun(f.jordan)
+	if n := f.count(`payment_links where transaction_id = $1 and automatic`, pay); n != 1 {
+		t.Fatal("the exact amount due was not linked automatically")
+	}
+	if n := f.count(`suggestions where transaction_id = $1 and target_kind = 'payment'`, again); n != 0 {
+		t.Fatalf("%d payment suggestions for an amount due already covered", n)
+	}
+}

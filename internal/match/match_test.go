@@ -124,3 +124,21 @@ func TestDescriptionMatches(t *testing.T) {
 		}
 	}
 }
+
+func TestPastDescriptionMatches(t *testing.T) {
+	c := mortgage()
+	tests := []struct {
+		desc string
+		want bool
+	}{
+		{"home loan servicer pmt", true},
+		{"  HOME LOAN SERVICER PMT ", true},
+		{"MORTGAGE PMT", false}, // a name word only
+		{"HOME LOAN", false},
+	}
+	for _, tt := range tests {
+		if got := match.PastDescriptionMatches(match.Txn{Description: tt.desc}, c); got != tt.want {
+			t.Fatalf("PastDescriptionMatches(%q) = %v, want %v", tt.desc, got, tt.want)
+		}
+	}
+}

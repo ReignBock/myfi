@@ -107,6 +107,13 @@ func DescriptionMatches(t Txn, c Candidate) bool {
 	return pastMatch(t.Description, c.PastDescriptions) || shareWord(t.Description, c.Name)
 }
 
+// PastDescriptionMatches reports whether t's description is the same as one
+// linked to c before, ignoring case and outer spaces. A word shared with c's
+// name does not count.
+func PastDescriptionMatches(t Txn, c Candidate) bool {
+	return pastMatch(t.Description, c.PastDescriptions)
+}
+
 // Around returns the range of bp basis points either side of expected,
 // rounded outward to whole cents: the low end down, the high end up.
 func Around(expected money.Cents, bp money.BasisPoints) (low, high money.Cents) {
