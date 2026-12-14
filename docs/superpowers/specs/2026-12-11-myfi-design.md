@@ -193,10 +193,11 @@ The owner confirmed this order on 2026-12-12. The phase 2 design, `2026-12-12-my
 3. **Budgeting:** recurring income and expenses detected from history and confirmed by the person. A day-by-day balance forecast for a few months ahead per account, with the lowest point marked. Money set aside for expected expenses: it stays in its account but shows as spoken for. Categories for reports, with no strict per-category limits. It uses the finance days each person set in phase 2.
 4. **Finance day review:** one screen per finance day. New transactions since the last finance day to check and categorize. Bills due before the next finance day. Planned expenses and whether enough is set aside. Expected-versus-actual differences without a comment.
 5. **Expected versus actual for personal spending:** a synced charge is matched to its expected expense. Matches are suggested by payee, an amount range, and a date window, and the person confirms them. The person can turn on auto-confirm per bill or account, as in phase 2; every automatic link stays visible and can be undone. The rest works as in section 5.
-6. **Loans:** details, amounts due and balance predictions are in phase 2. Phase 6 adds:
-   - Fixed-rate loans: interest paid so far, interest still to come.
-   - 0% deferred-interest loans: days left, and the back-interest that would be charged if a balance remained at the cutoff. Back-interest accrues from the purchase date at the post-promo rate. Lenders calculate it differently, so the app shows it as an estimate, and the person can enter the lender's own figure.
+6. **Loans:** the details below (term, rate, balance, payments, promo end date, post-promo rate), amounts due, and balance predictions with confirmation are built in phase 2. Phase 6 keeps the back-interest estimate, the warnings before each 0% cutoff, and interest paid so far and still to come.
+   - Fixed-rate loans: full term, rate, balance, payments, interest paid so far, interest still to come.
+   - 0% deferred-interest loans: promo end date, days left, post-promo rate, balance, and the back-interest that would be charged if a balance remained at the cutoff. Back-interest accrues from the purchase date at the post-promo rate. Lenders calculate it differently, so the app shows it as an estimate, and the person can enter the lender's own figure.
    - A warning before each 0% cutoff, shown inside the app.
+   - Private unless shared, like accounts.
 7. **Savings:** high-yield savings balance, the rate with its history (entered by the person when it changes), interest earned each month, and whether savings cover the total remaining 0% loan balances.
 8. **MCP server:** section 6.
 9. **Notifications:** added after the family is using the app. Until then, everything is shown inside the app.

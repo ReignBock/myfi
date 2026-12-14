@@ -16,11 +16,12 @@
 		<li>Under Bank connection, paste the token into Setup token.</li>
 		<li>Tap Connect.</li>
 	</ol>
-	<p>Bank connection shows Connected. myFi uses the token once and does not keep it.</p>
+	<p>Bank connection shows Connected.</p>
 
 	<h2>The first sync</h2>
+	<p>myFi syncs right after you tap Connect. Bank connection shows what the sync read.</p>
 	<ol>
-		<li>Tap Sync now under Bank connection.</li>
+		<li>Wait until Bank connection shows Synced.</li>
 		<li>Open Overview. Your accounts are in the Accounts list.</li>
 	</ol>
 	<p>
@@ -57,8 +58,4 @@
 	</ol>
 	<p>Your synced accounts and their history stay. They stop syncing.</p>
 	<p>To connect again, paste a new setup token and tap Connect.</p>
-
-	<h2>Synced data stays as the bank sent it</h2>
-	<p>No one can change a synced balance, or a synced transaction's date, amount, or description.</p>
-	<p>You can add comments and links to a synced transaction.</p>
 </HelpTopic>

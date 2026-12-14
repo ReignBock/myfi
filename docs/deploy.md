@@ -100,7 +100,15 @@ Back up:
 docker compose exec -T db pg_dump -U myfi -Fc myfi > myfi-$(date +%F).dump
 ```
 
+Copy the encryption key to where the backups are kept:
+
+```sh
+sudo cp secrets/encryption_key myfi-encryption-key
+```
+
 Restore:
+
+Put the same encryption key in `secrets/encryption_key` first.
 
 ```sh
 docker compose stop myfi
