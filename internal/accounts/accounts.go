@@ -33,9 +33,12 @@ const maxName = 60
 
 // Account is an account as one actor sees it. Rights is the actor's rights.
 // Balance keeps the bank's sign: negative when owed on a card or loan.
-// Balance is the latest synced balance, or for a manual account the latest
-// confirmed balance outside any promotion. It is 0 with a zero BalanceOn when
-// there is none. Predicted is false until predictions exist.
+// Balance is the latest synced balance. For a manual account it is the latest
+// confirmed balance outside any promotion, or the latest prediction after it,
+// plus the hand-entered transactions and linked payments since, up to today;
+// BalanceOn is then the day of that confirmed balance or prediction, and
+// Predicted is true when a prediction is part of it. Expected transactions
+// never count. Balance is 0 with a zero BalanceOn when there is none.
 type Account struct {
 	ID            int64
 	OwnerID       money.PersonID
@@ -130,14 +133,17 @@ func scanAccount(row pgx.Row) (Account, error) {
 	return a, nil
 }
 
-// getAccount reads one account the actor can see.
-func getAccount(ctx context.Context, q querier, actor money.PersonID, id int64) (Account, error) {
+// getAccount reads one account the actor can see, with balances as of today.
+func getAccount(ctx context.Context, q querier, actor money.PersonID, id int64, today time.Time) (Account, error) {
 	if _, err := rightsOn(ctx, q, actor, id); err != nil {
 		return Account{}, err
 	}
 	a, err := scanAccount(q.QueryRow(ctx, `select `+accountColumns+` `+accountFrom+` where a.id = $2`, int64(actor), id))
 	if err != nil {
 		return Account{}, fmt.Errorf("read account %d: %w", id, err)
+	}
+	if err := fillManual(ctx, q, &a, today); err != nil {
+		return Account{}, err
 	}
 	return a, nil
 }
@@ -154,7 +160,7 @@ func (s *Service) ListAccounts(ctx context.Context, actor money.PersonID, v View
 	}
 	var out []Account
 	err := s.snapshot(ctx, func(tx pgx.Tx) (err error) {
-		out, err = listAccounts(ctx, tx, actor, v, true)
+		out, err = listAccounts(ctx, tx, actor, v, true, s.today())
 		return err
 	})
 	if err != nil {
@@ -165,7 +171,8 @@ func (s *Service) ListAccounts(ctx context.Context, actor money.PersonID, v View
 
 // listAccounts lists the accounts the actor can see in a view. withHidden
 // adds the actor's own hidden accounts; others' hidden accounts never show.
-func listAccounts(ctx context.Context, q querier, actor money.PersonID, v View, withHidden bool) ([]Account, error) {
+// Balances are as of today.
+func listAccounts(ctx context.Context, q querier, actor money.PersonID, v View, withHidden bool, today time.Time) ([]Account, error) {
 	out := []Account{}
 	err := func() error {
 		rows, err := q.Query(ctx, `select `+accountColumns+` `+accountFrom+`
@@ -191,6 +198,11 @@ func listAccounts(ctx context.Context, q querier, actor money.PersonID, v View, 
 	if err != nil {
 		return nil, err
 	}
+	for i := range out {
+		if err := fillManual(ctx, q, &out[i], today); err != nil {
+			return nil, err
+		}
+	}
 	return out, nil
 }
 
@@ -199,7 +211,7 @@ func listAccounts(ctx context.Context, q querier, actor money.PersonID, v View, 
 func (s *Service) GetAccount(ctx context.Context, actor money.PersonID, id int64) (Account, error) {
 	var a Account
 	err := s.readAccount(ctx, actor, id, RightsView, func(tx pgx.Tx, _ Rights) (err error) {
-		a, err = getAccount(ctx, tx, actor, id)
+		a, err = getAccount(ctx, tx, actor, id, s.today())
 		return err
 	})
 	return a, err
@@ -237,7 +249,7 @@ func (s *Service) CreateManual(ctx context.Context, actor money.PersonID, in Man
 			return err
 		}
 		var err error
-		out, err = getAccount(ctx, tx, actor, id)
+		out, err = getAccount(ctx, tx, actor, id, s.today())
 		return err
 	})
 	if err != nil {
@@ -318,7 +330,7 @@ func (s *Service) UpdateAccount(ctx context.Context, actor money.PersonID, id in
 			}
 		}
 		var err error
-		out, err = getAccount(ctx, tx, actor, id)
+		out, err = getAccount(ctx, tx, actor, id, s.today())
 		return err
 	})
 	if err != nil {

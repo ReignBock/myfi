@@ -27,7 +27,8 @@ import (
 // first, each cent once; a handled item takes none. Covered means Paid is
 // at least Amount. Handled means someone marked a past due date handled.
 // Overdue means the due date has passed, not covered and not handled.
-// Predicted is false until predictions exist.
+// Predicted is true when the amount used a predicted balance: a manual
+// account's, or a promotion's inside a card. A planned payment never is.
 type Due struct {
 	AccountID     int64
 	AccountName   string
@@ -103,35 +104,30 @@ type promotionBalance struct {
 	balance money.Cents
 }
 
-type promotionDue struct {
-	purchase, end time.Time
-	payment       money.Cents
-	balances      []promotionBalance // oldest first
-}
-
 // owedOf returns what is owed from a balance with the bank's sign.
 func owedOf(balance money.Cents) money.Cents { return max(0, -balance) }
 
-// owedOn returns what is owed on the account on day, from the latest stored
-// balance on or before day. known is false when there is no such balance;
-// owed is then 0.
-func owedOn(ctx context.Context, q querier, a dueAccount, day time.Time) (owed money.Cents, known bool, err error) {
+// owedOn returns what is owed on the account on day. A synced account reads
+// its latest synced balance on or before day. A manual account reads its
+// balance on day as manualBalanceOn gives it; predicted is true when that
+// uses a prediction. known is false when there is no such balance; owed is
+// then 0.
+func owedOn(ctx context.Context, q querier, a dueAccount, det *Details, promos []promoInfo, day, today time.Time) (owed money.Cents, known, predicted bool, err error) {
+	if a.manual {
+		mb, err := manualBalanceOn(ctx, q, a.id, a.kind, det, promos, day, today)
+		return owedOf(mb.balance), mb.known, mb.predicted, err
+	}
 	sql := `select balance_cents from account_balances where account_id = $1 and day <= $2
 		order by day desc limit 1`
-	if a.manual {
-		sql = `select balance_cents from confirmed_balances
-			where account_id = $1 and promotion_id is null and on_day <= $2
-			order by on_day desc, id desc limit 1`
-	}
 	var b int64
 	err = q.QueryRow(ctx, sql, a.id, day).Scan(&b)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, false, nil
+		return 0, false, false, nil
 	}
 	if err != nil {
-		return 0, false, fmt.Errorf("read balance of account %d: %w", a.id, err)
+		return 0, false, false, fmt.Errorf("read balance of account %d: %w", a.id, err)
 	}
-	return owedOf(money.Cents(b)), true, nil
+	return owedOf(money.Cents(b)), true, false, nil
 }
 
 // dueItems returns the account's amounts due for a viewer with finance days
@@ -150,7 +146,6 @@ func dueItems(ctx context.Context, q querier, a dueAccount, days financeday.Days
 	planned := map[time.Time]money.Cents{}
 	handled := map[time.Time]bool{}
 	var links []paymentLink
-	var promos []promotionDue
 	if err := collect(ctx, q, `select due_on, amount_cents from planned_payments where account_id = $1`, a.id, func(r pgx.Rows) error {
 		var on time.Time
 		var amount int64
@@ -169,7 +164,11 @@ func dueItems(ctx context.Context, q querier, a dueAccount, days financeday.Days
 		return nil, fmt.Errorf("read handled dues: %w", err)
 	}
 	// Each link counts once, by its size: the snapshot keeps the source's sign.
-	if err := collect(ctx, q, `select snap_posted_on, abs(snap_amount_cents) from payment_links where target_account_id = $1 order by snap_posted_on, id`, a.id, func(r pgx.Rows) error {
+	// A link from an expected transaction counts for nothing.
+	if err := collect(ctx, q, `select l.snap_posted_on, abs(l.snap_amount_cents) from payment_links l
+		left join transactions t on t.id = l.transaction_id
+		where l.target_account_id = $1 and (t.id is null or t.source <> 'expected')
+		order by l.snap_posted_on, l.id`, a.id, func(r pgx.Rows) error {
 		var l paymentLink
 		var amount int64
 		err := r.Scan(&l.on, &amount)
@@ -179,30 +178,10 @@ func dueItems(ctx context.Context, q querier, a dueAccount, days financeday.Days
 	}); err != nil {
 		return nil, fmt.Errorf("read payment links: %w", err)
 	}
+	var promos []promoInfo
 	if a.kind == KindCard {
-		byID := map[int64]int{}
-		if err := collect(ctx, q, `select p.id, p.purchase_on, p.end_on, p.payment_cents, b.on_day, b.balance_cents
-			from promotions p left join confirmed_balances b on b.promotion_id = p.id
-			where p.account_id = $1 order by p.id, b.on_day, b.id`, a.id, func(r pgx.Rows) error {
-			var id, payment int64
-			var purchase, end time.Time
-			var on *time.Time
-			var balance *int64
-			if err := r.Scan(&id, &purchase, &end, &payment, &on, &balance); err != nil {
-				return err
-			}
-			i, ok := byID[id]
-			if !ok {
-				i = len(promos)
-				byID[id] = i
-				promos = append(promos, promotionDue{purchase: purchase, end: end, payment: money.Cents(payment)})
-			}
-			if on != nil {
-				promos[i].balances = append(promos[i].balances, promotionBalance{*on, money.Cents(*balance)})
-			}
-			return nil
-		}); err != nil {
-			return nil, fmt.Errorf("read promotions: %w", err)
+		if promos, err = readPromoInfos(ctx, q, a.id); err != nil {
+			return nil, err
 		}
 	}
 
@@ -221,15 +200,18 @@ func dueItems(ctx context.Context, q querier, a dueAccount, days financeday.Days
 		if a.kind == KindCard && planned[due] > 0 {
 			d.Amount = planned[due]
 		} else {
-			owed, known, err := owedOn(ctx, q, a, start)
+			owed, known, predicted, err := owedOn(ctx, q, a, det, promos, start, today)
 			if err != nil {
 				return nil, err
 			}
 			switch {
 			case a.kind == KindCard && known:
-				d.Amount = cardAmount(owed, promos, start, due)
+				var inPromos bool
+				d.Amount, inPromos = cardAmount(owed, promos, det.DueDay, start, due, today)
+				d.Predicted = predicted || inPromos
 			case det.PaymentCents != nil && known:
 				d.Amount = min(*det.PaymentCents, owed)
+				d.Predicted = predicted
 			case det.PaymentCents != nil:
 				d.Amount = *det.PaymentCents
 			}
@@ -262,26 +244,24 @@ func dueItems(ctx context.Context, q querier, a dueAccount, days financeday.Days
 // owed outside the promotions, plus each promotion's payment. A promotion
 // counts when it was bought on or before the balance day (the item's finance
 // day, or its previous due date without finance days) and ends on or after
-// the due date. Its remaining balance is its latest confirmed one on or before
-// the balance day, or its first one when it was added later. Its payment is
+// the due date. Its remaining balance on the balance day is as remainingOn
+// gives it, so it may be predicted; predicted is then true. Its payment is
 // never more than its remaining balance.
-func cardAmount(owed money.Cents, promos []promotionDue, balanceDay, due time.Time) money.Cents {
+func cardAmount(owed money.Cents, promos []promoInfo, dueDay int, balanceDay, due, today time.Time) (amount money.Cents, predicted bool) {
 	outside, payments := owed, money.Cents(0)
 	for _, p := range promos {
-		if p.purchase.After(balanceDay) || p.end.Before(due) || len(p.balances) == 0 {
+		if p.purchase.After(balanceDay) || p.end.Before(due) {
 			continue
 		}
-		b := p.balances[0]
-		for _, c := range p.balances {
-			if !c.on.After(balanceDay) {
-				b = c
-			}
+		left, guess, ok := p.remainingOn(dueDay, balanceDay, today)
+		if !ok {
+			continue
 		}
-		left := owedOf(b.balance)
+		predicted = predicted || guess
 		outside -= left
 		payments += min(p.payment, left)
 	}
-	return max(0, outside) + payments
+	return max(0, outside) + payments, predicted
 }
 
 // collect runs a one-argument query and calls fn for each row.

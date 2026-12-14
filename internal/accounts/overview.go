@@ -45,7 +45,7 @@ func (s *Service) Overview(ctx context.Context, actor money.PersonID, v View) (O
 	o := Overview{Due: []Due{}}
 	today := s.today()
 	err := s.snapshot(ctx, func(tx pgx.Tx) error {
-		accts, err := listAccounts(ctx, tx, actor, v, false)
+		accts, err := listAccounts(ctx, tx, actor, v, false, today)
 		if err != nil {
 			return err
 		}
