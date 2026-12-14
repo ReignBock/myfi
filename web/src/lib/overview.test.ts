@@ -1,0 +1,177 @@
+import { describe, expect, it } from 'vitest';
+import {
+	accountNote,
+	balanceText,
+	cashAccounts,
+	dueGroups,
+	dueStatus,
+	formatMoney,
+	kindLabel,
+	landingPath,
+	parseView
+} from './overview';
+
+type Kind = 'checking' | 'savings' | 'card' | 'loan' | 'promotion';
+
+function due(
+	over: Partial<Parameters<typeof dueStatus>[0]> & { dueOn: string; financeDay?: string }
+) {
+	return {
+		accountId: 1,
+		accountName: 'Rewards Card',
+		kind: 'card' as Kind,
+		amountCents: 128410,
+		paidCents: 0,
+		covered: false,
+		overdue: false,
+		handled: false,
+		predicted: false,
+		...over
+	};
+}
+
+describe('formatMoney', () => {
+	it('shows US dollars as formatCents does', () => {
+		expect(formatMoney(642018, 'USD')).toBe('$6,420.18');
+		expect(formatMoney(-128410, 'USD')).toBe('-$1,284.10');
+	});
+	it('shows another currency by its code, never with a dollar sign', () => {
+		expect(formatMoney(123456, 'EUR')).toBe('1,234.56 EUR');
+		expect(formatMoney(-50, 'CAD')).toBe('-0.50 CAD');
+		expect(formatMoney(100000, 'GBP')).toBe('1,000 GBP');
+	});
+});
+
+describe('balanceText', () => {
+	it('shows checking and savings as the balance', () => {
+		expect(balanceText({ kind: 'checking', balanceCents: 410255, currency: 'USD' })).toBe(
+			'$4,102.55'
+		);
+		expect(balanceText({ kind: 'savings', balanceCents: -1200, currency: 'USD' })).toBe('-$12');
+	});
+	it('shows a card, loan or promotion as an amount owed', () => {
+		expect(balanceText({ kind: 'card', balanceCents: -128410, currency: 'USD' })).toBe(
+			'Owes $1,284.10'
+		);
+		expect(balanceText({ kind: 'loan', balanceCents: -500000, currency: 'USD' })).toBe(
+			'Owes $5,000'
+		);
+		expect(balanceText({ kind: 'promotion', balanceCents: 0, currency: 'USD' })).toBe('Owes $0');
+	});
+	it('shows money the bank owes on a card as a credit', () => {
+		expect(balanceText({ kind: 'card', balanceCents: 2550, currency: 'USD' })).toBe(
+			'Credit $25.50'
+		);
+	});
+	it('keeps the currency of an account in another currency', () => {
+		expect(balanceText({ kind: 'card', balanceCents: -9900, currency: 'EUR' })).toBe('Owes 99 EUR');
+	});
+});
+
+describe('kindLabel', () => {
+	it('names every kind', () => {
+		expect(kindLabel('checking')).toBe('Checking');
+		expect(kindLabel('savings')).toBe('Savings');
+		expect(kindLabel('card')).toBe('Credit card');
+		expect(kindLabel('loan')).toBe('Loan');
+		expect(kindLabel('promotion')).toBe('0% promotion');
+	});
+});
+
+describe('cashAccounts', () => {
+	it('keeps US dollar checking and savings accounts in order', () => {
+		const list = [
+			{ id: 1, kind: 'checking' as Kind, currency: 'USD' },
+			{ id: 2, kind: 'card' as Kind, currency: 'USD' },
+			{ id: 3, kind: 'savings' as Kind, currency: 'USD' },
+			{ id: 4, kind: 'savings' as Kind, currency: 'EUR' },
+			{ id: 5, kind: 'loan' as Kind, currency: 'USD' }
+		];
+		expect(cashAccounts(list).map((a) => a.id)).toEqual([1, 3]);
+	});
+});
+
+describe('dueStatus', () => {
+	it('says covered, overdue, or how much is paid', () => {
+		expect(dueStatus(due({ dueOn: '2026-12-18', covered: true, paidCents: 128410 }))).toBe(
+			'Covered'
+		);
+		expect(dueStatus(due({ dueOn: '2026-11-18', overdue: true }))).toBe('Overdue');
+		expect(dueStatus(due({ dueOn: '2026-11-18', overdue: true, paidCents: 10000 }))).toBe(
+			'Overdue, $100 paid'
+		);
+		expect(dueStatus(due({ dueOn: '2026-12-18', paidCents: 50000 }))).toBe('$500 paid');
+		expect(dueStatus(due({ dueOn: '2026-12-18' }))).toBe('Not paid yet');
+	});
+});
+
+describe('dueGroups', () => {
+	it('lists overdue items first, then each finance day in order', () => {
+		const items = [
+			due({ accountId: 1, dueOn: '2026-11-10', financeDay: '2026-11-01', overdue: true }),
+			due({ accountId: 2, dueOn: '2026-12-18', financeDay: '2026-12-14' }),
+			due({ accountId: 3, dueOn: '2026-12-20', financeDay: '2026-12-14' })
+		];
+		const groups = dueGroups(items, true);
+		expect(groups.map((g) => g.title)).toEqual(['Overdue', 'Finance day Dec 14']);
+		expect(groups[0]!.items.map((d) => d.accountId)).toEqual([1]);
+		expect(groups[1]!.items.map((d) => d.accountId)).toEqual([2, 3]);
+	});
+	it('keeps covered items in their group', () => {
+		const items = [
+			due({ accountId: 2, dueOn: '2026-12-18', financeDay: '2026-12-14', covered: true })
+		];
+		expect(dueGroups(items, true)).toEqual([{ title: 'Finance day Dec 14', items }]);
+	});
+	it('lists by due date without finance days', () => {
+		const items = [
+			due({ accountId: 1, dueOn: '2026-11-10', overdue: true }),
+			due({ accountId: 2, dueOn: '2026-12-18' })
+		];
+		const groups = dueGroups(items, false);
+		expect(groups.map((g) => g.title)).toEqual(['Overdue', 'By due date']);
+	});
+	it('has no groups when nothing is due', () => {
+		expect(dueGroups([], true)).toEqual([]);
+	});
+});
+
+describe('parseView', () => {
+	it('reads mine and treats anything else as ours', () => {
+		expect(parseView('mine')).toBe('mine');
+		expect(parseView('ours')).toBe('ours');
+		expect(parseView(null)).toBe('ours');
+		expect(parseView('everyone')).toBe('ours');
+	});
+});
+
+describe('landingPath', () => {
+	it('opens Overview for a person who can see an account', () => {
+		expect(landingPath('person', 1)).toBe('/overview');
+	});
+	it('keeps Splits for a person with no account', () => {
+		expect(landingPath('person', 0)).toBe('/splits');
+	});
+	it('opens the admin pages for an administrator', () => {
+		expect(landingPath('admin', 0)).toBe('/admin');
+		expect(landingPath('admin', 3)).toBe('/admin');
+	});
+});
+
+describe('accountNote', () => {
+	it('names the kind of an own account', () => {
+		expect(
+			accountNote({ kind: 'checking', rights: 'owner', ownerName: 'Jordan', currency: 'USD' })
+		).toBe('Checking');
+	});
+	it('names who shared an account', () => {
+		expect(accountNote({ kind: 'loan', rights: 'view', ownerName: 'Casey', currency: 'USD' })).toBe(
+			'Loan, shared by Casey'
+		);
+	});
+	it('says an account in another currency is left out of totals', () => {
+		expect(
+			accountNote({ kind: 'savings', rights: 'edit', ownerName: 'Riley', currency: 'EUR' })
+		).toBe('Savings, shared by Riley. In EUR, not counted in totals.');
+	});
+});

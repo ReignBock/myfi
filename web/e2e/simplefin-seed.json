@@ -1,13 +1,16 @@
 {
-	"connections": [{ "id": "c1", "name": "Example Bank", "org_id": "o1" }],
+	"connections": [
+		{ "id": "c1", "name": "Example Bank", "org_id": "o1" },
+		{ "id": "c2", "name": "Example Credit Union", "org_id": "o2" }
+	],
 	"accounts": [
 		{
 			"id": "a1",
 			"conn_id": "c1",
 			"name": "Everyday Checking",
 			"currency": "USD",
-			"balance": "2450.75",
-			"available": "2400.75",
+			"balance": "4102.55",
+			"available": "4050.55",
 			"balance_date": 1796904000,
 			"transactions": [
 				{ "id": "t1", "posted": 1796126400, "amount": "1800.00", "description": "Payroll" },
@@ -22,6 +25,24 @@
 			]
 		},
 		{
+			"id": "a3",
+			"conn_id": "c1",
+			"name": "Bills Checking",
+			"currency": "USD",
+			"balance": "1317.63",
+			"balance_date": 1796904000,
+			"transactions": []
+		},
+		{
+			"id": "a4",
+			"conn_id": "c1",
+			"name": "Rainy Day Savings",
+			"currency": "USD",
+			"balance": "1000.00",
+			"balance_date": 1796904000,
+			"transactions": []
+		},
+		{
 			"id": "a2",
 			"conn_id": "c1",
 			"name": "Rewards Card",
@@ -32,5 +53,8 @@
 				{ "id": "t4", "posted": 1795176000, "amount": "-89.99", "description": "Hardware Store" }
 			]
 		}
+	],
+	"errors": [
+		{ "code": "con.auth", "message": "Sign in again at Example Credit Union.", "conn_id": "c2" }
 	]
 }

@@ -34,3 +34,19 @@ export async function signInNew(page: Page, info: TestInfo, name: string): Promi
 	await page.waitForURL((url) => url.origin !== providerURL && url.pathname === '/profile');
 	return full;
 }
+
+/**
+ * Opens path once the service worker controls the page, so its API answers
+ * pass through the worker and are saved on the device.
+ */
+export async function openControlled(page: Page, path: string): Promise<void> {
+	await page.goto(path);
+	await page.evaluate(async () => {
+		await navigator.serviceWorker.ready;
+	});
+	// A page loaded after the worker is active is always under its control.
+	await page.goto(path);
+	if (!(await page.evaluate(() => navigator.serviceWorker.controller !== null))) {
+		throw new Error('The service worker does not control the page');
+	}
+}
