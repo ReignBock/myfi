@@ -11,8 +11,8 @@
 		<li>Enter a Name and choose the Kind.</li>
 		<li>Enter the Starting balance.</li>
 		<li>
-			In Balance is, choose Owed or A credit for a card, loan, or 0% promotion. Choose In the account
-			or Overdrawn for checking or savings.
+			In Balance is, choose Owed or A credit for a card, loan, or 0% promotion. Choose In the
+			account or Overdrawn for checking or savings.
 		</li>
 		<li>In Balance at the end of, enter the day the balance is from. It starts as yesterday.</li>
 		<li>Tap Add account.</li>

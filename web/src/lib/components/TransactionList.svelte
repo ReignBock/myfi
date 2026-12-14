@@ -243,7 +243,7 @@
 									onclick={() => unlink(t, l.automatic)}
 								>
 									{#if undoing === t.id}
-
+										{l.automatic ? 'Undoing' : 'Unlinking'}
 									{:else}
 										{@render named(l.automatic ? 'Undo' : 'Unlink', t.description)}
 									{/if}

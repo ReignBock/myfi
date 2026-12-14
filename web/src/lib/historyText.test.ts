@@ -4,6 +4,7 @@ import {
 	billLink,
 	formatDay,
 	formatDayTime,
+	historyNames,
 	historyText,
 	latestBillMonths,
 	type AccountHistoryEntry,
@@ -518,5 +519,18 @@ describe('accountHistoryText', () => {
 			title: 'Jordan made a change',
 			changes: []
 		});
+	});
+});
+
+describe('historyNames', () => {
+	it('takes people first, then actors the people lack', () => {
+		const m = historyNames(
+			[{ id: 1, name: 'Jordan' }],
+			[{ actor: { id: 1, name: 'Old name' } }, { actor: { id: 2, name: 'Casey' } }, {}]
+		);
+		expect([...m]).toEqual([
+			[1, 'Jordan'],
+			[2, 'Casey']
+		]);
 	});
 });

@@ -22,7 +22,7 @@ function isInt(v: unknown): v is number {
 	return Number.isSafeInteger(v);
 }
 
-function nameOf(names: Map<number, string>, id: unknown): string {
+function nameOf(names: ReadonlyMap<number, string>, id: unknown): string {
 	return (isInt(id) && names.get(id)) || 'Someone';
 }
 
@@ -345,7 +345,7 @@ const linkTitles: Record<string, [string, string]> = {
  */
 export function accountHistoryText(
 	e: AccountHistoryEntry,
-	names: Map<number, string>,
+	names: ReadonlyMap<number, string>,
 	kind: Kind,
 	currency = 'USD'
 ): { title: string; changes: string[] } {
@@ -502,4 +502,17 @@ export function accountHistoryText(
 		default:
 			return generic;
 	}
+}
+
+/**
+ * Names for an account's history: each person by ID, and each actor the
+ * entries name that the list of people lacks.
+ */
+export function historyNames(
+	people: { id: number; name: string }[],
+	entries: { actor?: { id: number; name: string } }[]
+): ReadonlyMap<number, string> {
+	const out = new Map(people.map((p) => [p.id, p.name]));
+	for (const e of entries) if (e.actor && !out.has(e.actor.id)) out.set(e.actor.id, e.actor.name);
+	return out;
 }

@@ -106,6 +106,6 @@ export function autoConfirmKey(
  * it is on, so it can be turned off, or when it is offered, also after Not
  * now.
  */
-export function autoConfirmShown(sw: { on: boolean; offered: boolean }): boolean {
+export function autoConfirmShown(sw: { on: boolean; offered: boolean; streak?: number }): boolean {
 	return sw.on || sw.offered;
 }

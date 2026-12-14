@@ -2,8 +2,7 @@
 	import { untrack } from 'svelte';
 	import { api, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { accountHistoryText, formatDayTime } from '#lib/historyText.ts';
-	import Card from './Card.svelte';
+	import { accountHistoryText, formatDayTime, historyNames } from '#lib/historyText.ts';
 	import LoadFailed from './LoadFailed.svelte';
 	import Skeleton from './Skeleton.svelte';
 
@@ -31,7 +30,7 @@
 
 	let entries = $state<Entry[] | null>(null);
 	let failure = $state<unknown>(null);
-	let names = $state(new Map<number, string>());
+	let names = $state<ReadonlyMap<number, string>>(historyNames([], []));
 	let seq = 0;
 
 	$effect(() => {
@@ -49,9 +48,7 @@
 				call(api.GET('/people')).catch(() => [])
 			]);
 			if (s !== seq) return;
-			const m = new Map<number, string>(people.map((p) => [p.id, p.name]));
-			for (const e of list) if (e.actor && !m.has(e.actor.id)) m.set(e.actor.id, e.actor.name);
-			names = m;
+			names = historyNames(people, list);
 			entries = [...list].reverse();
 		} catch (e) {
 			if (s === seq) failure = e ?? new Error('The history could not be loaded');
