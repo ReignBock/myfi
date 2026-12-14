@@ -702,3 +702,43 @@ func TestLinkedActualLocked(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestLastUnlinkRecorded: losing its last link changes a bill, even when its
+// amount and payer stay, so the group's history records it (ruling R53).
+func TestLastUnlinkRecorded(t *testing.T) {
+	b := newBillGroup(t)
+	f := b.f
+	b.everyday()
+	bill := b.create(t, b.input(t, "2026-11-03"))
+	b.linkSQL(t, bill.ID, "2026-11-02", -12000, "A")
+	setLinked := func() {
+		t.Helper()
+		tx, err := f.db.Begin(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(f.ctx) }()
+		if _, err := f.svc.LockBillForLink(f.ctx, tx, b.jordan, b.group.ID, bill.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.svc.SetLinkedActual(f.ctx, tx, b.jordan, b.group.ID, bill.ID, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	updates := func() int64 {
+		return f.scalar(`select count(*) from history where bill_id = $1 and kind = 'bill.updated'`, bill.ID)
+	}
+	// The first link gives the amount the bill already had: nothing changed.
+	setLinked()
+	if n := updates(); n != 0 {
+		t.Fatalf("%d bill.updated rows after a link that changed nothing", n)
+	}
+	f.exec(`delete from bill_links where bill_id = $1`, bill.ID)
+	setLinked()
+	if n := updates(); n != 1 {
+		t.Fatalf("%d bill.updated rows after the last unlink, want 1", n)
+	}
+}

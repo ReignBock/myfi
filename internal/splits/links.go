@@ -117,7 +117,8 @@ func (s *Service) CreateBillForLink(ctx context.Context, tx pgx.Tx, actor money.
 // none, the actual amount stays as it was and can be typed again. payer,
 // when set, becomes the bill's payer and must be a member of the group:
 // otherwise a ConflictError. The revision goes up, because the bill's links
-// changed, and a changed bill is recorded in the history.
+// changed. A changed bill is recorded in the history, and so is a bill that
+// lost its last link.
 func (s *Service) SetLinkedActual(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID, billID int64, payer *money.PersonID) (Bill, error) {
 	cur, err := s.loadBillIn(ctx, tx, groupID, billID)
 	if err != nil {
@@ -160,8 +161,13 @@ func (s *Service) SetLinkedActual(ctx context.Context, tx pgx.Tx, actor money.Pe
 	}
 	before, after := recordOf(cur), recordOf(b)
 	same, err := sameJSON(before, after)
-	if err != nil || same {
+	if err != nil {
 		return b, err
+	}
+	// Losing its last link changes the bill even when its amount and payer
+	// stay: the amount can be typed again (ruling R53).
+	if same && n > 0 {
+		return b, nil
 	}
 	return b, s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: KindBillUpdated,
 		BillID: &billID, Month: &b.Month, Before: before, After: after})

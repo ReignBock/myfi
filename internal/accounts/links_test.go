@@ -667,3 +667,57 @@ func TestPaymentToManualCardCountsOnce(t *testing.T) {
 		t.Fatalf("balance after unlink = %d, want -50000", a.Balance)
 	}
 }
+
+// TestTransferNeedsEditOnBoth: a transfer needs edit rights on both accounts.
+func TestTransferNeedsEditOnBoth(t *testing.T) {
+	f := newLinkFixture(t)
+	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
+	out := f.tx(f.everyday, "2026-11-10", -20000, "TO SAVINGS")
+	in := f.tx(savings, "2026-11-11", 20000, "FROM CHECKING")
+	f.share(f.everyday, f.casey, accounts.RightsEdit)
+	if err := f.svc.LinkTransfer(f.ctx, f.casey, out, in); !isNotFound(err) {
+		t.Fatalf("no rights on the money in: %v", err)
+	}
+	f.share(savings, f.casey, accounts.RightsView)
+	if err := f.svc.LinkTransfer(f.ctx, f.casey, out, in); !errors.Is(err, accounts.ErrForbidden) {
+		t.Fatalf("view rights on the money in: %v", err)
+	}
+	f.share(f.everyday, f.casey, accounts.RightsView)
+	f.share(savings, f.casey, accounts.RightsEdit)
+	if err := f.svc.LinkTransfer(f.ctx, f.casey, out, in); !errors.Is(err, accounts.ErrForbidden) {
+		t.Fatalf("view rights on the money out: %v", err)
+	}
+	if n := f.count(`transfer_pairs`); n != 0 {
+		t.Fatalf("%d pairs after refusals", n)
+	}
+	f.share(f.everyday, f.casey, accounts.RightsEdit)
+	f.check(f.svc.LinkTransfer(f.ctx, f.casey, out, in))
+}
+
+// TestExpectedNeverLinks: an expected transaction is no half of a transfer
+// and makes no bill.
+func TestExpectedNeverLinks(t *testing.T) {
+	f := newLinkFixture(t)
+	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
+	expOut, err := f.svc.AddExpected(f.ctx, f.jordan, f.everyday, accounts.EntryInput{PostedOn: day("2026-11-20"), Amount: -20000, Description: "To savings"})
+	f.check(err)
+	expIn, err := f.svc.AddExpected(f.ctx, f.jordan, savings, accounts.EntryInput{PostedOn: day("2026-11-20"), Amount: 20000, Description: "From checking"})
+	f.check(err)
+	out := f.tx(f.everyday, "2026-11-20", -20000, "TO SAVINGS")
+	in := f.tx(savings, "2026-11-20", 20000, "FROM CHECKING")
+	if err := f.svc.LinkTransfer(f.ctx, f.jordan, expOut.ID, in); !isValidation(err) {
+		t.Fatalf("expected money out: %v", err)
+	}
+	if err := f.svc.LinkTransfer(f.ctx, f.jordan, out, expIn.ID); !isValidation(err) {
+		t.Fatalf("expected money in: %v", err)
+	}
+	if n := f.count(`transfer_pairs`); n != 0 {
+		t.Fatalf("%d pairs with an expected half", n)
+	}
+	if _, err := f.svc.CreateBillFrom(f.ctx, f.jordan, expOut.ID, f.group, splits.BillInput{BillTypeID: f.electric, Payee: "Savings"}); !isValidation(err) {
+		t.Fatalf("bill from an expected transaction: %v", err)
+	}
+	if n := f.count(`bills where payee = 'Savings'`); n != 0 {
+		t.Fatalf("%d bills from an expected transaction", n)
+	}
+}
