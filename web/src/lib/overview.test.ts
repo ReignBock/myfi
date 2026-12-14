@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
 	accountNote,
+	attentionHref,
 	attentionKey,
 	balanceText,
 	cashAccounts,
 	dueGroups,
 	dueStatus,
 	formatMoney,
+	hiddenAccounts,
 	kindLabel,
 	landingPath,
-	parseView
+	parseView,
+	shownCount
 } from './overview';
 
 type Kind = 'checking' | 'savings' | 'card' | 'loan' | 'promotion';
@@ -190,5 +193,35 @@ describe('attentionKey', () => {
 			attentionKey({ kind: 'error', connectionId: 7, code: 'con.auth', at: '2026-12-15T09:00:00Z' })
 		];
 		expect(new Set(keys).size).toBe(keys.length);
+	});
+});
+
+describe('shownCount', () => {
+	it('counts only accounts that are not hidden, for the landing page', () => {
+		expect(shownCount([{ hidden: true }, { hidden: false }, { hidden: false }])).toBe(2);
+		expect(shownCount([{ hidden: true }])).toBe(0);
+		expect(landingPath('person', shownCount([{ hidden: true }]))).toBe('/splits');
+	});
+});
+
+describe('hiddenAccounts', () => {
+	it('keeps the hidden accounts the viewer owns, in order', () => {
+		const list = [
+			{ id: 1, hidden: false, rights: 'owner' },
+			{ id: 2, hidden: true, rights: 'owner' },
+			{ id: 3, hidden: true, rights: 'edit' },
+			{ id: 4, hidden: true, rights: 'owner' }
+		];
+		expect(hiddenAccounts(list).map((a) => a.id)).toEqual([2, 4]);
+	});
+});
+
+describe('attentionHref', () => {
+	it('opens the account for an item about one account', () => {
+		expect(attentionHref({ accountId: 4, connectionId: 2 })).toEqual({ to: 'account', id: 4 });
+	});
+	it('opens Profile for an item about a connection', () => {
+		expect(attentionHref({ connectionId: 2 })).toEqual({ to: 'profile' });
+		expect(attentionHref({})).toEqual({ to: 'profile' });
 	});
 });

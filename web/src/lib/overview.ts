@@ -137,3 +137,30 @@ export function attentionKey(a: {
 	const about = a.accountId != null ? `a${a.accountId}` : `c${a.connectionId ?? ''}`;
 	return `${a.kind} ${about} ${a.code} ${a.at}`;
 }
+
+/**
+ * How many accounts count for the landing page: those that are not hidden.
+ * A person whose only accounts are hidden keeps Splits.
+ */
+export function shownCount(list: { hidden: boolean }[]): number {
+	return list.filter((a) => !a.hidden).length;
+}
+
+/**
+ * The viewer's own hidden accounts, in the server's order. The overview
+ * leaves them out of every total and lists them apart, so their owner can
+ * open them and show them again.
+ */
+export function hiddenAccounts<T extends { hidden: boolean; rights: string }>(list: T[]): T[] {
+	return list.filter((a) => a.hidden && a.rights === 'owner');
+}
+
+export type AttentionTarget = { to: 'account'; id: number } | { to: 'profile' };
+
+/**
+ * Where a Needs attention item leads: its account when it is about one,
+ * else Profile, where the connection is.
+ */
+export function attentionHref(a: { accountId?: number; connectionId?: number }): AttentionTarget {
+	return a.accountId != null ? { to: 'account', id: a.accountId } : { to: 'profile' };
+}

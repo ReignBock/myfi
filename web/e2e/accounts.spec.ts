@@ -158,6 +158,62 @@ test('overview totals', async ({ page, browser }, info) => {
 	await expect(loanRow).toBeVisible();
 });
 
+test('hidden accounts and needs attention links', async ({ page }, info) => {
+	await signInNew(page, info, 'Hidden');
+	const conn = await connect(page, true);
+	await ok(await page.request.post(`/api/v1/connections/${conn}/sync`, { headers: origin }));
+	const mine = await ok<Account[]>(await page.request.get('/api/v1/accounts?view=mine'));
+	for (const a of mine) {
+		await ok(
+			await page.request.patch(`/api/v1/accounts/${a.id}`, {
+				headers: origin,
+				data: { hidden: true }
+			})
+		);
+	}
+	const card = mine.find((a) => a.name === 'Rewards Card')!;
+
+	// With only hidden accounts, the landing page keeps Splits.
+	await page.goto('/');
+	await page.waitForURL((u) => u.pathname === '/splits');
+
+	// The empty overview still lists the hidden accounts and what needs
+	// attention.
+	await page.goto('/overview');
+	await expect(page.getByText('Every account you can see is hidden.')).toBeVisible();
+	const hidden = page.getByRole('list', { name: 'Hidden' });
+	await expect(hidden.getByRole('listitem')).toHaveCount(mine.length);
+	const cardRow = hidden.getByRole('listitem').filter({ hasText: 'Rewards Card' });
+	await expect(cardRow.getByText('Hidden', { exact: true })).toBeVisible();
+	await expect(cardRow.getByText('Owes $1,284.10', { exact: true })).toBeVisible();
+
+	// A connection item opens Profile.
+	const attention = page.getByRole('region', { name: 'Needs attention' });
+	await attention.getByRole('link', { name: 'Sign in again at Example Credit Union.' }).click();
+	await page.waitForURL((u) => u.pathname === '/profile');
+
+	// An account item opens the account.
+	await page.goto('/overview');
+	await attention
+		.getByRole('link', { name: /Rewards Card/ })
+		.filter({ hasText: "Check this account's kind." })
+		.click();
+	await page.waitForURL((u) => u.pathname === `/accounts/${card.id}`);
+
+	// The owner shows the account again; the overview counts it.
+	await page.getByRole('button', { name: 'Show account' }).click();
+	await expect(page.getByRole('button', { name: 'Hide account' })).toBeVisible();
+	await page.goto('/overview');
+	const accounts = page.getByRole('region', { name: 'Accounts' });
+	await expect(
+		accounts.getByRole('listitem').filter({ hasText: 'Rewards Card' }).first()
+	).toBeVisible();
+	await expect(hidden.getByRole('listitem')).toHaveCount(mine.length - 1);
+	await expect(hidden.getByText('Rewards Card')).toHaveCount(0);
+	await page.goto('/');
+	await page.waitForURL((u) => u.pathname === '/overview');
+});
+
 test('overview offline', async ({ page, context }, info) => {
 	await signInNew(page, info, 'Overview offline');
 	await connect(page);

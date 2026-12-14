@@ -13,11 +13,13 @@
 	import { shortDate } from '#lib/months.ts';
 	import {
 		accountNote,
+		attentionHref,
 		attentionKey,
 		balanceText,
 		cashAccounts,
 		dueGroups,
 		dueStatus,
+		hiddenAccounts,
 		type View
 	} from '#lib/overview.ts';
 	import { loadMe } from '#lib/session.ts';
@@ -25,6 +27,7 @@
 
 	type Overview = components['schemas']['Overview'];
 	type Connection = components['schemas']['Connection'];
+	type Account = components['schemas']['Account'];
 
 	// Cash right now, what is due by finance day, what is left after it, the
 	// accounts, and what needs attention, for one view: ours or mine. Every
@@ -43,6 +46,10 @@
 
 	const groups = $derived(overview ? dueGroups(overview.due, overview.financeDaysSet) : []);
 	const cash = $derived(overview ? cashAccounts(overview.accounts) : []);
+
+	// The viewer's own hidden accounts. They count in no total and show only
+	// in their own list, so the owner can open one and show it again.
+	let hidden = $state<Account[]>([]);
 
 	// Each load takes a number; an answer for an older load is dropped.
 	let seq = 0;
@@ -74,8 +81,16 @@
 			failure = null;
 		}
 		try {
-			const o = await call(api.GET('/overview', { params: { query: { view: v } } }));
-			if (s === seq) overview = o;
+			// The overview leaves hidden accounts out; the account list keeps the
+			// viewer's own. When the list fails, the hidden ones just do not show.
+			const [o, all] = await Promise.all([
+				call(api.GET('/overview', { params: { query: { view: v } } })),
+				call(api.GET('/accounts', { params: { query: { view: v } } })).catch(() => [])
+			]);
+			if (s === seq) {
+				overview = o;
+				hidden = hiddenAccounts(all);
+			}
 		} catch (err) {
 			if (s === seq && !quiet) failure = err ?? new Error('The overview could not be loaded');
 		}
@@ -160,21 +175,36 @@
 		{/each}
 	</div>
 {:else if overview.accounts.length === 0}
-	<Card>
-		<div class="stack">
-			<p>
-				{data.view === 'mine'
-					? 'You have no accounts of your own yet.'
-					: 'You have no accounts yet, and none are shared with you.'}
-			</p>
-			<p>
-				<a href={resolve('/(app)/profile')}>Connect your bank in Profile.</a>
-			</p>
-			<p>
-				<a href={resolve('/(app)/accounts/new')}>Add a manual account</a>
-			</p>
-		</div>
-	</Card>
+	<div class="grid">
+		<Card>
+			<div class="stack">
+				<p>
+					{#if hidden.length > 0}
+						Every account you can see is hidden.
+					{:else}
+						{data.view === 'mine'
+							? 'You have no accounts of your own yet.'
+							: 'You have no accounts yet, and none are shared with you.'}
+					{/if}
+				</p>
+				<p>
+					<a href={resolve('/(app)/profile')}>Connect your bank in Profile.</a>
+				</p>
+				<p>
+					<a href={resolve('/(app)/accounts/new')}>Add a manual account</a>
+				</p>
+			</div>
+		</Card>
+		{#if hidden.length > 0}
+			<section aria-labelledby="accounts-title">
+				<Card>
+					<h2 id="accounts-title">Accounts</h2>
+					{@render hiddenList()}
+				</Card>
+			</section>
+		{/if}
+		{@render attention(overview.attention)}
+	</div>
 {:else}
 	<div class="grid">
 		<section aria-labelledby="cash-title">
@@ -270,30 +300,63 @@
 						</li>
 					{/each}
 				</ul>
+				{#if hidden.length > 0}{@render hiddenList()}{/if}
 				<p class="add"><a href={resolve('/(app)/accounts/new')}>Add a manual account</a></p>
 			</Card>
 		</section>
 
-		{#if overview.attention.length > 0}
-			<section aria-labelledby="attention-title">
-				<Card>
-					<h2 id="attention-title">Needs attention</h2>
-					<ul>
-						{#each overview.attention as item (attentionKey(item))}
-							<li>
-								<span class="name">
-									{#if item.accountName}<strong>{item.accountName}</strong>{/if}
-									{item.message}
-									<span class="meta">{formatDayTime(item.at, timeZone)}</span>
-								</span>
-							</li>
-						{/each}
-					</ul>
-				</Card>
-			</section>
-		{/if}
+		{@render attention(overview.attention)}
 	</div>
 {/if}
+
+<!-- The viewer's own hidden accounts, each opening the account, where
+     "Show account" is. -->
+{#snippet hiddenList()}
+	<h3 id="hidden-title">Hidden</h3>
+	<ul aria-labelledby="hidden-title">
+		{#each hidden as a (a.id)}
+			<li>
+				<span class="name">
+					<a href={resolve('/(app)/accounts/[id]', { id: String(a.id) })}>{a.shownName}</a>
+					<span class="meta">{accountNote(a)}</span>
+				</span>
+				<span class="amount">
+					<span>{balanceText(a)}</span>
+					<span class="tag quiet">Hidden</span>
+				</span>
+			</li>
+		{/each}
+	</ul>
+{/snippet}
+
+<!-- Each item opens its account, or Profile for a connection. -->
+{#snippet attention(items: Overview['attention'])}
+	{#if items.length > 0}
+		<section aria-labelledby="attention-title">
+			<Card>
+				<h2 id="attention-title">Needs attention</h2>
+				<ul>
+					{#each items as item (attentionKey(item))}
+						{@const target = attentionHref(item)}
+						<li>
+							<span class="name">
+								<a
+									href={target.to === 'account'
+										? resolve('/(app)/accounts/[id]', { id: String(target.id) })
+										: resolve('/(app)/profile')}
+								>
+									{#if item.accountName}<strong>{item.accountName}</strong>{/if}
+									{item.message}
+								</a>
+								<span class="meta">{formatDayTime(item.at, timeZone)}</span>
+							</span>
+						</li>
+					{/each}
+				</ul>
+			</Card>
+		</section>
+	{/if}
+{/snippet}
 
 <style>
 	p {
@@ -406,6 +469,10 @@
 		color: var(--attention);
 		font-size: var(--text-xs);
 		font-weight: 600;
+	}
+	.tag.quiet {
+		border-color: var(--border);
+		color: var(--muted);
 	}
 	.add {
 		margin-top: var(--space-2);

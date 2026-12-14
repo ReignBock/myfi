@@ -2,7 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { api } from '#lib/api/client.ts';
-	import { landingPath } from '#lib/overview.ts';
+	import { landingPath, shownCount } from '#lib/overview.ts';
 	import Button from '#lib/components/Button.svelte';
 	import ButtonLink from '#lib/components/ButtonLink.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
@@ -27,7 +27,7 @@
 				if (data.kind !== 'admin') {
 					const accounts = await api.GET('/accounts').catch(() => null);
 					if (!live) return;
-					count = accounts?.data?.length ?? 0;
+					count = shownCount(accounts?.data ?? []);
 				}
 				const to = landingPath(data.kind, count);
 				const href = {
