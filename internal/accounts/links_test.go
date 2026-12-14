@@ -721,3 +721,39 @@ func TestExpectedNeverLinks(t *testing.T) {
 		t.Fatalf("%d bills from an expected transaction", n)
 	}
 }
+
+// TestPairedPaymentCountsOnceAroundConfirmedDay: when a payment to a manual
+// card is paired with a hand-entered payment, the balance counts the entry
+// by its own date and skips the link, so a confirmed balance between the two
+// dates neither drops nor doubles it (ruling R56).
+func TestPairedPaymentCountsOnceAroundConfirmedDay(t *testing.T) {
+	for name, c := range map[string]struct {
+		entryOn, confirmOn, linkOn string
+		confirmed                  money.Cents
+	}{
+		// The confirmed balance is before the entry: the entry counts.
+		"link on the confirmed day, entry after": {"2026-11-05", "2026-11-04", "2026-11-04", -100000},
+		// The confirmed balance already holds the entry: nothing more counts.
+		"entry before the confirmed day, link after": {"2026-11-03", "2026-11-04", "2026-11-05", -70000},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newLinkFixture(t)
+			card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
+			f.check(f.svc.SetDetails(f.ctx, f.jordan, card, accounts.Details{DueDay: 10, MinPaymentCents: ptr[money.Cents](2500)}))
+			entry, err := f.svc.AddEntry(f.ctx, f.jordan, card, accounts.EntryInput{PostedOn: day(c.entryOn), Amount: 30000, Description: "Payment"})
+			f.check(err)
+			f.check(f.svc.Confirm(f.ctx, f.jordan, card, nil, day(c.confirmOn), c.confirmed))
+			pay := f.tx(f.everyday, c.linkOn, -30000, "STORE CARD PAYMENT")
+			f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
+			if n := f.count(`transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, pay, entry.ID); n != 1 {
+				t.Fatal("the hand-entered payment was not paired")
+			}
+			if p := f.predictions(f.jordan, card); len(p) != 1 || p[0].Balance != -70000 {
+				t.Fatalf("predictions = %+v, want one of -70000", p)
+			}
+			if a := f.account(f.jordan, card); a.Balance != -70000 {
+				t.Fatalf("balance = %d, want -70000", a.Balance)
+			}
+		})
+	}
+}

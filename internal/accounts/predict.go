@@ -75,20 +75,20 @@ type move struct {
 // readMoves returns a manual account's hand-entered transactions and the
 // payments linked to it, dated after the day after up to and including
 // through, oldest first. Expected transactions never count, and neither does
-// a payment linked from one. A hand-entered transaction paired as a transfer
-// with the source of a payment linked to this account is that payment, so
-// only the link counts (ruling R52).
+// a payment linked from one. A payment whose source is paired as a transfer
+// with a hand-entered transaction on this account is that transaction, so
+// only the hand-entered one counts, by its own date (ruling R56). Coverage
+// of amounts due still uses the link.
 func readMoves(ctx context.Context, q querier, accountID int64, after, through time.Time) ([]move, error) {
-	rows, err := q.Query(ctx, `select t.posted_on, t.amount_cents from transactions t
-			where t.account_id = $1 and t.source = 'manual' and t.posted_on > $2 and t.posted_on <= $3
-			  and not exists (select 1 from transfer_pairs p
-				join payment_links pl on pl.transaction_id = p.out_transaction_id
-				where p.in_transaction_id = t.id and pl.target_account_id = $1)
+	rows, err := q.Query(ctx, `select posted_on, amount_cents from transactions
+			where account_id = $1 and source = 'manual' and posted_on > $2 and posted_on <= $3
 		union all
 		select l.snap_posted_on, abs(l.snap_amount_cents) from payment_links l
 			left join transactions t on t.id = l.transaction_id
 			where l.target_account_id = $1 and (t.id is null or t.source <> 'expected')
 			  and l.snap_posted_on > $2 and l.snap_posted_on <= $3
+			  and not exists (select 1 from transfer_pairs p join transactions e on e.id = p.in_transaction_id
+				where p.out_transaction_id = l.transaction_id and e.account_id = $1 and e.source = 'manual')
 		order by 1`, accountID, after, through)
 	if err != nil {
 		return nil, fmt.Errorf("read changes of account %d: %w", accountID, err)
