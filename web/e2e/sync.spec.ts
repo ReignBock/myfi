@@ -23,7 +23,6 @@ test('connect a bank and sync now', async ({ page, request }, info) => {
 	await field.fill(token);
 	await bank.getByRole('button', { name: 'Connect' }).click();
 	await expect(bank.getByText('Connected', { exact: true })).toBeVisible();
-	await expect(bank.getByText('Not synced yet.')).toBeVisible();
 
 	// The token is gone from the page and from the device.
 	await expect(page.getByLabel('Setup token')).toHaveCount(0);
@@ -33,9 +32,8 @@ test('connect a bank and sync now', async ({ page, request }, info) => {
 	);
 	expect(stored).not.toContain(token);
 
+	// Connect runs the first sync itself, so Sync now is already used.
 	const syncNow = bank.getByRole('button', { name: 'Sync now' });
-	await expect(syncNow).toBeEnabled();
-	await syncNow.click();
 	await expect(bank.getByText(/^Synced\. \d+ new transactions?, \d+ updated\.$/)).toBeVisible();
 	await expect(
 		bank.getByText(/^You can use Sync now again from .+, \d{1,2}:\d{2}\s[AP]M\.$/)

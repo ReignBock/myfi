@@ -52,7 +52,8 @@
 		return () => clearTimeout(timer);
 	});
 
-	async function sync() {
+	// The page can start a sync itself too: Connect runs one right away.
+	export async function sync() {
 		const id = conn.id;
 		syncing = true;
 		message = '';

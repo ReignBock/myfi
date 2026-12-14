@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { formatDayTime } from '#lib/historyText.ts';
@@ -27,6 +28,7 @@
 	let connectError = $state('');
 	let syncing = $state(false);
 	let disconnectDialog = $state<ConfirmDialog>();
+	let syncControl = $state<SyncNowControl>();
 
 	// A person has one connection: the open one, else the latest.
 	const conn = $derived(conns?.find((c) => c.status === 'connected') ?? conns?.at(-1));
@@ -59,6 +61,11 @@
 		try {
 			await call(api.POST('/connections', { body: { setupToken } }));
 			await load();
+			connecting = false;
+			// The first sync runs right away. Its result and the time Sync now can
+			// run again show as after a press of Sync now.
+			await tick();
+			await syncControl?.sync();
 		} catch (err) {
 			connectError = problemText(err, 'Could not connect. Try again.');
 		} finally {
@@ -105,7 +112,13 @@
 			{#if conn.lastSyncedAt && !conn.historyComplete}
 				<p class="muted">Older history is still being read. This can take a few days.</p>
 			{/if}
-			<SyncNowControl {conn} {timeZone} onsynced={() => load(true)} bind:syncing>
+			<SyncNowControl
+				bind:this={syncControl}
+				{conn}
+				{timeZone}
+				onsynced={() => load(true)}
+				bind:syncing
+			>
 				{#snippet actions()}
 					<Button
 						variant="secondary"
