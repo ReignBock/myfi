@@ -107,6 +107,13 @@ func (s *Server) AddAccount(a simplefin.Account) {
 	s.accounts = append(s.accounts, a)
 }
 
+// SetAccounts replaces every account, with its transactions, in one step.
+func (s *Server) SetAccounts(as []simplefin.Account) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.accounts = as
+}
+
 // AddTransaction appends a transaction to the account with the given ID.
 func (s *Server) AddTransaction(accountID string, t simplefin.Transaction) {
 	s.mu.Lock()

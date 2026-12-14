@@ -7,19 +7,25 @@
 // makes also gets the seed's "scoped_errors", so one test can see an error
 // while every other connection syncs clean. "errors" go to every connection.
 //
-// The -seed file is JSON. Amounts are decimal strings and times are Unix
-// seconds, as on the real Bridge. Every field is optional. A transaction with
-// posted 0, or "pending": true, is pending. The file matches the Add methods
-// of internal/simplefintest.
+// The -seed file is JSON. Amounts are decimal strings, as on the real Bridge.
+// Every field is optional. The file matches the Add methods of
+// internal/simplefintest.
+//
+// Times are relative, so the seed never ages out of the sync window:
+// "balance_days_ago" and "posted_days_ago" count whole days back from the
+// day the fake serves the data, and resolve to noon UTC on that day. 0 is
+// today. "balance_date" and "posted" take fixed Unix seconds instead, as on
+// the real Bridge. A transaction with neither posted time, or with
+// "pending": true, is pending.
 //
 //	{
 //	  "connections": [{"id": "c1", "name": "Example Bank", "org_id": "o1"}],
 //	  "accounts": [{
 //	    "id": "a1", "conn_id": "c1", "name": "Checking", "currency": "USD",
-//	    "balance": "1234.56", "available": "1200.00", "balance_date": 1700000000,
+//	    "balance": "1234.56", "available": "1200.00", "balance_days_ago": 1,
 //	    "transactions": [
-//	      {"id": "t1", "posted": 1699000000, "amount": "-4.50", "description": "Coffee"},
-//	      {"id": "t2", "posted": 0, "amount": "-20.00", "description": "Pending", "pending": true}
+//	      {"id": "t1", "posted_days_ago": 3, "amount": "-4.50", "description": "Coffee"},
+//	      {"id": "t2", "amount": "-20.00", "description": "Pending", "pending": true}
 //	    ]
 //	  }],
 //	  "errors": [{"code": "con.auth", "message": "Sign in again", "conn_id": "c1"}],
@@ -36,11 +42,19 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/ReignBock/myfi/internal/simplefin"
 	"github.com/ReignBock/myfi/internal/simplefintest"
 )
+
+type seedError struct {
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	ConnID    string `json:"conn_id"`
+	AccountID string `json:"account_id"`
+}
 
 type seedFile struct {
 	Connections []struct {
@@ -49,68 +63,89 @@ type seedFile struct {
 		OrgID string `json:"org_id"`
 	} `json:"connections"`
 	Accounts []struct {
-		ID           string  `json:"id"`
-		ConnID       string  `json:"conn_id"`
-		Name         string  `json:"name"`
-		Currency     string  `json:"currency"`
-		Balance      string  `json:"balance"`
-		Available    *string `json:"available"`
-		BalanceDate  int64   `json:"balance_date"`
-		Transactions []struct {
-			ID          string `json:"id"`
-			Posted      int64  `json:"posted"`
-			Amount      string `json:"amount"`
-			Description string `json:"description"`
-			Pending     bool   `json:"pending"`
+		ID             string  `json:"id"`
+		ConnID         string  `json:"conn_id"`
+		Name           string  `json:"name"`
+		Currency       string  `json:"currency"`
+		Balance        string  `json:"balance"`
+		Available      *string `json:"available"`
+		BalanceDate    int64   `json:"balance_date"`
+		BalanceDaysAgo *int    `json:"balance_days_ago"`
+		Transactions   []struct {
+			ID            string `json:"id"`
+			Posted        int64  `json:"posted"`
+			PostedDaysAgo *int   `json:"posted_days_ago"`
+			Amount        string `json:"amount"`
+			Description   string `json:"description"`
+			Pending       bool   `json:"pending"`
 		} `json:"transactions"`
 	} `json:"accounts"`
-	Errors []struct {
-		Code      string `json:"code"`
-		Message   string `json:"message"`
-		ConnID    string `json:"conn_id"`
-		AccountID string `json:"account_id"`
-	} `json:"errors"`
-	ScopedErrors []struct {
-		Code      string `json:"code"`
-		Message   string `json:"message"`
-		ConnID    string `json:"conn_id"`
-		AccountID string `json:"account_id"`
-	} `json:"scoped_errors"`
+	Errors       []seedError `json:"errors"`
+	ScopedErrors []seedError `json:"scoped_errors"`
 }
 
-func load(srv *simplefintest.Server, path string) error {
+// readSeed reads and checks a seed file.
+func readSeed(path string) (*seedFile, error) {
 	data, err := os.ReadFile(path) //nolint:gosec // a path the developer passes on the command line
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var f seedFile
 	if err := json.Unmarshal(data, &f); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	for _, c := range f.Connections {
-		srv.AddConnection(simplefin.Connection{ID: c.ID, Name: c.Name, OrgID: c.OrgID})
+	if _, err := f.accountsAt(time.Now()); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	return &f, nil
+}
+
+// at is a seed time: days back from now's UTC day at noon, else fixed Unix
+// seconds.
+func at(now time.Time, daysAgo *int, unix int64) time.Time {
+	if daysAgo == nil {
+		return time.Unix(unix, 0)
+	}
+	y, m, d := now.UTC().Date()
+	return time.Date(y, m, d-*daysAgo, 12, 0, 0, 0, time.UTC)
+}
+
+// accountsAt is the seed's accounts with every relative time resolved
+// against now.
+func (f *seedFile) accountsAt(now time.Time) ([]simplefin.Account, error) {
+	out := make([]simplefin.Account, 0, len(f.Accounts))
 	for _, a := range f.Accounts {
 		bal, err := simplefin.ParseCents(a.Balance)
 		if err != nil {
-			return fmt.Errorf("account %s balance: %w", a.ID, err)
+			return nil, fmt.Errorf("account %s balance: %w", a.ID, err)
 		}
-		acct := simplefin.Account{ID: a.ID, ConnID: a.ConnID, Name: a.Name, Currency: a.Currency, Balance: bal, BalanceDate: time.Unix(a.BalanceDate, 0)}
+		acct := simplefin.Account{ID: a.ID, ConnID: a.ConnID, Name: a.Name, Currency: a.Currency, Balance: bal,
+			BalanceDate: at(now, a.BalanceDaysAgo, a.BalanceDate)}
 		if a.Available != nil {
 			av, err := simplefin.ParseCents(*a.Available)
 			if err != nil {
-				return fmt.Errorf("account %s available: %w", a.ID, err)
+				return nil, fmt.Errorf("account %s available: %w", a.ID, err)
 			}
 			acct.Available = &av
 		}
-		srv.AddAccount(acct)
 		for _, t := range a.Transactions {
 			amt, err := simplefin.ParseCents(t.Amount)
 			if err != nil {
-				return fmt.Errorf("transaction %s: %w", t.ID, err)
+				return nil, fmt.Errorf("transaction %s: %w", t.ID, err)
 			}
-			srv.AddTransaction(a.ID, simplefin.Transaction{ID: t.ID, Posted: time.Unix(t.Posted, 0), Pending: t.Pending, Amount: amt, Description: t.Description})
+			acct.Transactions = append(acct.Transactions, simplefin.Transaction{ID: t.ID,
+				Posted: at(now, t.PostedDaysAgo, t.Posted), Pending: t.Pending, Amount: amt, Description: t.Description})
 		}
+		out = append(out, acct)
+	}
+	return out, nil
+}
+
+// load adds the seed's connections and errors to srv. The accounts follow on
+// every accounts request, so their relative times are always current.
+func (f *seedFile) load(srv *simplefintest.Server) {
+	for _, c := range f.Connections {
+		srv.AddConnection(simplefin.Connection{ID: c.ID, Name: c.Name, OrgID: c.OrgID})
 	}
 	for _, e := range f.Errors {
 		srv.AddError(simplefin.Error{Code: e.Code, Message: e.Message, ConnID: e.ConnID, AccountID: e.AccountID})
@@ -118,7 +153,22 @@ func load(srv *simplefintest.Server, path string) error {
 	for _, e := range f.ScopedErrors {
 		srv.AddScopedError(simplefin.Error{Code: e.Code, Message: e.Message, ConnID: e.ConnID, AccountID: e.AccountID})
 	}
-	return nil
+}
+
+// fresh sets the seed's accounts, resolved against the current time, before
+// each accounts request.
+func fresh(srv *simplefintest.Server, f *seedFile, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if f != nil && strings.HasSuffix(r.URL.Path, "/accounts") {
+			as, err := f.accountsAt(time.Now())
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			srv.SetAccounts(as)
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func main() {
@@ -127,13 +177,16 @@ func main() {
 	flag.Parse()
 
 	srv := simplefintest.New()
+	var f *seedFile
 	if *seed != "" {
-		if err := load(srv, *seed); err != nil {
+		var err error
+		if f, err = readSeed(*seed); err != nil {
 			log.Fatal(err)
 		}
+		f.load(srv)
 	}
 	mux := http.NewServeMux()
-	mux.Handle("/", srv.Handler())
+	mux.Handle("/", fresh(srv, f, srv.Handler()))
 	mux.HandleFunc("GET /setup-token", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
 		token := srv.TokenFor
