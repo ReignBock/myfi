@@ -350,6 +350,7 @@ func (s *Service) UpdateAccount(ctx context.Context, actor money.PersonID, id in
 type nameRecord struct {
 	DisplayName *string `json:"displayName"`
 }
+
 // kindRecord is a kind change as history stores it. In Before, Details,
 // Promotions and PlannedPayments are what the change removed.
 type kindRecord struct {
@@ -413,6 +414,7 @@ func dropForKind(ctx context.Context, tx pgx.Tx, id int64, from, to string, rec 
 	}
 	return nil
 }
+
 type hiddenRecord struct {
 	Hidden bool `json:"hidden"`
 }
