@@ -757,3 +757,38 @@ func TestPairedPaymentCountsOnceAroundConfirmedDay(t *testing.T) {
 		})
 	}
 }
+
+// TestEntryAfterPaymentLinkPairs: a hand-entered payment on a manual card,
+// entered after the payment link, pairs with the linked payment, so the
+// card counts the money once whichever is entered first.
+func TestEntryAfterPaymentLinkPairs(t *testing.T) {
+	f := newLinkFixture(t)
+	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, card, accounts.Details{DueDay: 10, MinPaymentCents: ptr[money.Cents](2500)}))
+	pay := f.tx(f.everyday, "2026-11-04", -30000, "STORE CARD PAYMENT")
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
+	// Wrong amount and too far apart: neither pairs.
+	other, err := f.svc.AddEntry(f.ctx, f.jordan, card, accounts.EntryInput{PostedOn: day("2026-11-05"), Amount: 29999, Description: "Other"})
+	f.check(err)
+	late, err := f.svc.AddEntry(f.ctx, f.jordan, card, accounts.EntryInput{PostedOn: day("2026-11-08"), Amount: 30000, Description: "Late"})
+	f.check(err)
+	if n := f.count(`transfer_pairs where in_transaction_id = any($1)`, []int64{other.ID, late.ID}); n != 0 {
+		t.Fatal("an entry that does not match was paired")
+	}
+	f.check(f.svc.DeleteEntry(f.ctx, f.jordan, other.ID))
+	f.check(f.svc.DeleteEntry(f.ctx, f.jordan, late.ID))
+	entry, err := f.svc.AddEntry(f.ctx, f.jordan, card, accounts.EntryInput{PostedOn: day("2026-11-06"), Amount: 30000, Description: "Payment"})
+	f.check(err)
+	if n := f.count(`transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, pay, entry.ID); n != 1 {
+		t.Fatal("the hand-entered payment was not paired")
+	}
+	if a := f.account(f.jordan, card); a.Balance != -70000 {
+		t.Fatalf("balance = %d, want -70000", a.Balance)
+	}
+	// The payment is paired now: a second matching entry stays unpaired.
+	again, err := f.svc.AddEntry(f.ctx, f.jordan, card, accounts.EntryInput{PostedOn: day("2026-11-06"), Amount: 30000, Description: "Again"})
+	f.check(err)
+	if n := f.count(`transfer_pairs where in_transaction_id = $1`, again.ID); n != 0 {
+		t.Fatal("a payment was paired twice")
+	}
+}
