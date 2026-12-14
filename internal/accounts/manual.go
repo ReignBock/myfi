@@ -81,8 +81,15 @@ func (t Transaction) record() entryRecord {
 
 // AddEntry adds a hand-entered transaction to a manual account. It needs edit
 // rights. A synced account takes none: its transactions come from the bank.
+// Link suggestions for it follow, as after a sync; their failure is logged,
+// never returned.
 func (s *Service) AddEntry(ctx context.Context, actor money.PersonID, accountID int64, in EntryInput) (Transaction, error) {
-	return s.addEntry(ctx, actor, accountID, in, SourceManual)
+	t, err := s.addEntry(ctx, actor, accountID, in, SourceManual)
+	if err != nil {
+		return Transaction{}, err
+	}
+	s.suggestQuietly(ctx, t.ID, 0)
+	return t, nil
 }
 
 func (s *Service) addEntry(ctx context.Context, actor money.PersonID, accountID int64, in EntryInput, source string) (Transaction, error) {

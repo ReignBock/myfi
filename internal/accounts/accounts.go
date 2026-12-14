@@ -370,6 +370,8 @@ func (s *Service) RemoveAccount(ctx context.Context, actor money.PersonID, id in
 			{"refresh payment link names", `update payment_links set snap_account_name = (select coalesce(display_name, name) from accounts where id = $1)
 				where transaction_id in (select id from transactions where account_id = $1)`},
 			{"delete payment links to the account", `delete from payment_links where target_account_id = $1`},
+			{"delete suggestions to the account", `delete from suggestions where (target_kind = 'payment' and target_id = $1)
+				or (target_kind in ('transfer', 'expected') and target_id in (select id from transactions where account_id = $1))`},
 			{"delete transactions", `delete from transactions where account_id = $1`},
 			{"delete balances", `delete from account_balances where account_id = $1`},
 			{"delete shares", `delete from account_shares where account_id = $1`},

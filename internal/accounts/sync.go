@@ -210,49 +210,61 @@ func (s *Service) syncOnce(ctx context.Context, connID int64, kind string) error
 	return err
 }
 
+// runSync runs one sync under the connection's lock. After a response was
+// stored, and once the lock and its pool connection are released, it makes
+// link suggestions. Those never fail the sync.
 func (s *Service) runSync(ctx context.Context, connID int64, kind string) (SyncResult, error) {
+	res, applied, err := s.runSyncLocked(ctx, connID, kind)
+	if err == nil && applied {
+		s.suggestAfterSyncQuietly(ctx, connID)
+	}
+	return res, err
+}
+
+// runSyncLocked is runSync's sync. applied reports whether a response was
+// stored.
+func (s *Service) runSyncLocked(ctx context.Context, connID int64, kind string) (res SyncResult, applied bool, err error) {
 	db, unlock, err := s.lockConnection(ctx, connID)
 	if err != nil {
-		return SyncResult{}, err
+		return SyncResult{}, false, err
 	}
 	defer unlock()
 	c, err := loadConn(ctx, db, connID)
 	if err != nil {
-		return SyncResult{}, err
+		return SyncResult{}, false, err
 	}
 	if c.disconnected || c.accessRemoved {
-		return SyncResult{}, errStopped
+		return SyncResult{}, false, errStopped
 	}
 	now := s.now()
-	var res SyncResult
 	switch kind {
 	case syncDaily:
 		due, err := s.dailyDue(ctx, db, c, now)
 		if err != nil || !due {
-			return SyncResult{}, err
+			return SyncResult{}, false, err
 		}
-		res, err = s.syncRecent(ctx, db, c, kind, now)
+		res, applied, err = s.syncRecent(ctx, db, c, kind, now)
 		if err != nil {
-			return SyncResult{}, err
+			return SyncResult{}, false, err
 		}
 	case syncManual:
-		res, err = s.syncRecent(ctx, db, c, kind, now)
+		res, applied, err = s.syncRecent(ctx, db, c, kind, now)
 		if err != nil {
-			return SyncResult{}, err
+			return SyncResult{}, false, err
 		}
 		reqs, err := s.recentRequests(ctx, db, connID, s.now())
 		if err != nil {
-			return SyncResult{}, err
+			return SyncResult{}, false, err
 		}
 		res.NextAllowed = nextAllowed(reqs, syncManual, s.now())
 	case syncBackfill:
-		if err := s.syncBackfill(ctx, db, c, now); err != nil {
-			return SyncResult{}, err
+		if applied, err = s.syncBackfill(ctx, db, c, now); err != nil {
+			return SyncResult{}, false, err
 		}
 	default:
-		return SyncResult{}, fmt.Errorf("unknown sync kind %q", kind)
+		return SyncResult{}, false, fmt.Errorf("unknown sync kind %q", kind)
 	}
-	return res, nil
+	return res, applied, nil
 }
 
 // lockConnection takes the connection's advisory lock on a pool connection
@@ -424,12 +436,13 @@ type outcome struct {
 	blocking       bool // errors that may hide transactions in the window
 	allNoMoreData  bool // every account reports no more history
 	codes          []string
+	applied        bool // the response was stored
 }
 
 // syncRecent runs a daily or manual sync: from 5 days before the last clean
 // window's end (or 90 days back for the first) to now. A longer window asks
 // for its newest 90 days and leaves the rest as a gap for backfill.
-func (s *Service) syncRecent(ctx context.Context, db *pgxpool.Conn, c connState, kind string, now time.Time) (SyncResult, error) {
+func (s *Service) syncRecent(ctx context.Context, db *pgxpool.Conn, c connState, kind string, now time.Time) (SyncResult, bool, error) {
 	from := now.Add(-maxWindow)
 	if c.syncedUntil != nil {
 		from = c.syncedUntil.Add(-overlap)
@@ -456,26 +469,26 @@ func (s *Service) syncRecent(ctx context.Context, db *pgxpool.Conn, c connState,
 		return err
 	})
 	if err != nil {
-		return SyncResult{}, err
+		return SyncResult{}, false, err
 	}
-	return SyncResult{Added: o.added, Updated: o.updated}, nil
+	return SyncResult{Added: o.added, Updated: o.updated}, o.applied, nil
 }
 
 // syncBackfill makes at most one request back through history: the next
 // gap window when there is a gap, else the next 90 days before
 // backfilled_until. It waits while the connection has open errors that may
 // hide transactions, and until the first clean sync.
-func (s *Service) syncBackfill(ctx context.Context, db *pgxpool.Conn, c connState, now time.Time) error {
+func (s *Service) syncBackfill(ctx context.Context, db *pgxpool.Conn, c connState, now time.Time) (bool, error) {
 	if c.syncedUntil == nil {
-		return nil
+		return false, nil
 	}
 	var blocked bool
 	if err := db.QueryRow(ctx, `select exists (select 1 from connection_errors
 		where connection_id = $1 and cleared_at is null)`, c.id).Scan(&blocked); err != nil {
-		return fmt.Errorf("check open errors: %w", err)
+		return false, fmt.Errorf("check open errors: %w", err)
 	}
 	if blocked {
-		return nil
+		return false, nil
 	}
 	switch {
 	case c.gapUntil != nil:
@@ -486,7 +499,7 @@ func (s *Service) syncBackfill(ctx context.Context, db *pgxpool.Conn, c connStat
 			w.start = *c.gapFrom
 		}
 		closed := !w.start.After(*c.gapFrom)
-		_, err := s.request(ctx, db, c, syncBackfill, w, now, func(tx pgx.Tx, o outcome) error {
+		o, err := s.request(ctx, db, c, syncBackfill, w, now, func(tx pgx.Tx, o outcome) error {
 			if o.blocking {
 				return nil
 			}
@@ -498,7 +511,7 @@ func (s *Service) syncBackfill(ctx context.Context, db *pgxpool.Conn, c connStat
 			}
 			return err
 		})
-		return err
+		return o.applied, err
 	case !c.backfillDone && c.backfilledTo != nil:
 		// backfilled_until is the first day fully covered. The window ends
 		// at the end of that day, so it overlaps the newer window by at least
@@ -506,7 +519,7 @@ func (s *Service) syncBackfill(ctx context.Context, db *pgxpool.Conn, c connStat
 		b := *c.backfilledTo
 		end := time.Date(b.Year(), b.Month(), b.Day()+1, 0, 0, 0, 0, s.loc)
 		w := window{start: end.Add(-maxWindow), end: end}
-		_, err := s.request(ctx, db, c, syncBackfill, w, now, func(tx pgx.Tx, o outcome) error {
+		o, err := s.request(ctx, db, c, syncBackfill, w, now, func(tx pgx.Tx, o outcome) error {
 			if o.blocking {
 				return nil
 			}
@@ -523,9 +536,9 @@ func (s *Service) syncBackfill(ctx context.Context, db *pgxpool.Conn, c connStat
 				c.id, s.firstFullDay(w.start), empty, done)
 			return err
 		})
-		return err
+		return o.applied, err
 	}
-	return nil
+	return false, nil
 }
 
 // request makes one accounts request when the ledger allows it, and applies
@@ -835,6 +848,7 @@ func (s *Service) apply(ctx context.Context, db *pgxpool.Conn, c connState, w wi
 		}
 		return nil
 	})
+	o.applied = err == nil
 	return o, err
 }
 

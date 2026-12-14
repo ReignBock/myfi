@@ -7,3 +7,8 @@ func (s *Service) Tick(ctx context.Context) { s.tick(ctx) }
 
 // SyncLockNamespace is the first key of a connection's sync advisory lock.
 const SyncLockNamespace = syncLockNamespace
+
+// SuggestAfterSync runs the suggestions that follow a sync of a connection.
+func (s *Service) SuggestAfterSync(ctx context.Context, connID int64) error {
+	return s.suggestAfterSync(ctx, connID)
+}
