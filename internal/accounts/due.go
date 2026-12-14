@@ -20,13 +20,14 @@ import (
 // viewer has set no finance days. Amount and Paid are positive cents.
 //
 // Amount: a card's planned payment, else its owed balance on the finance day
-// (without finance days, on the previous due date). A loan or promotion
+// (without finance days, on the previous due date); a card with no balance
+// on that day has no amount due, promotions or not. A loan or promotion
 // account's payment, never more than its owed balance on that day when one is
 // known. Paid: linked payments on or after that day, given to the oldest item
-// first, each cent once. Covered means Paid is at least Amount. Handled means
-// someone marked a past due date handled. Overdue means the due date has
-// passed, not covered and not handled. Predicted is false until predictions
-// exist.
+// first, each cent once; a handled item takes none. Covered means Paid is
+// at least Amount. Handled means someone marked a past due date handled.
+// Overdue means the due date has passed, not covered and not handled.
+// Predicted is false until predictions exist.
 type Due struct {
 	AccountID     int64
 	AccountName   string
@@ -225,7 +226,7 @@ func dueItems(ctx context.Context, q querier, a dueAccount, days financeday.Days
 				return nil, err
 			}
 			switch {
-			case a.kind == KindCard:
+			case a.kind == KindCard && known:
 				d.Amount = cardAmount(owed, promos, start, due)
 			case det.PaymentCents != nil && known:
 				d.Amount = min(*det.PaymentCents, owed)
@@ -237,9 +238,11 @@ func dueItems(ctx context.Context, q querier, a dueAccount, days financeday.Days
 			continue
 		}
 
-		// Payments go to the oldest item they fit, each cent once.
+		d.Handled = handled[due]
+		// Payments go to the oldest item they fit, each cent once. A handled
+		// item takes none.
 		for i := range links {
-			if d.Paid == d.Amount {
+			if d.Handled || d.Paid == d.Amount {
 				break
 			}
 			if links[i].amount > 0 && !links[i].on.Before(start) {
@@ -249,7 +252,6 @@ func dueItems(ctx context.Context, q querier, a dueAccount, days financeday.Days
 			}
 		}
 		d.Covered = d.Paid >= d.Amount
-		d.Handled = handled[due]
 		d.Overdue = due.Before(today) && !d.Covered && !d.Handled
 		out = append(out, d)
 	}
@@ -311,8 +313,8 @@ func (s *Service) readDueAccount(ctx context.Context, q querier, id int64) (dueA
 // DueFor lists an account's amounts due as the actor sees them, oldest
 // first: each due date from the day the account was created, at most 12
 // months back, through the next one on or after today and any later one that
-// belongs to the current finance day. A handled item stays in this list. The actor's own finance days
-// apply, even on someone else's account.
+// belongs to the current finance day. A handled item stays in this list.
+// The actor's own finance days apply, even on someone else's account.
 func (s *Service) DueFor(ctx context.Context, actor money.PersonID, accountID int64) ([]Due, error) {
 	var out []Due
 	err := s.readAccount(ctx, actor, accountID, RightsView, func(tx pgx.Tx, _ Rights) error {

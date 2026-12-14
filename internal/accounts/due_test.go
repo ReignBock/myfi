@@ -507,3 +507,36 @@ func dueDates(items []accounts.Due) []string {
 	}
 	return out
 }
+
+func TestHandledItemTakesNoPayments(t *testing.T) {
+	f := newDueFixture(t, "2026-12-12")
+	jordan := f.person("Jordan")
+	f.days(jordan, 1)
+	loan := f.loan(jordan, "Loan", 5, 20000)
+	f.exec(`update accounts set created_at = '2026-11-01T00:00:00Z' where id = $1`, loan)
+	f.check(f.svc.MarkHandled(f.ctx, jordan, loan, day("2026-11-05")))
+	f.payment(loan, jordan, "2026-12-03", -20000)
+	items := f.dueFor(jordan, loan)
+	if nov := f.dueOn(items, "2026-11-05"); nov.Paid != 0 || !nov.Handled {
+		t.Fatalf("november: %+v", nov)
+	}
+	if dec := f.dueOn(items, "2026-12-05"); dec.Paid != 20000 || !dec.Covered {
+		t.Fatalf("december: %+v", dec)
+	}
+}
+
+func TestCardWithoutBalanceNotListed(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan := f.person("Jordan")
+	f.days(jordan, 1)
+	card := f.card(jordan, "Card", 10)
+	f.balance(card, "2026-12-05", -150000) // after the finance day
+	f.must(f.svc.AddPromotion(f.ctx, jordan, card, accounts.PromotionInput{
+		Name: "Sofa", PurchaseOn: day("2026-06-15"), EndOn: day("2027-06-15"),
+		PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 100000}))
+	// R39: no balance on December 1, so the promotion's payment alone does
+	// not list it.
+	if items := f.dueFor(jordan, card); len(items) != 0 {
+		t.Fatalf("items = %+v", items)
+	}
+}

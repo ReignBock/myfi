@@ -21,9 +21,9 @@ const usd = "USD"
 // to the current finance day plus everything overdue; without finance days
 // it lists each account's next amount due plus everything overdue. LeftAfter
 // is Cash minus what is still unpaid on items in Due that are not covered.
-// Handled items are not listed. Accounts lists every account in the view with its own
-// currency. Totals and Due count only US dollar accounts. Hidden accounts are
-// left out of all of it, for everyone, their owner too.
+// Handled items are not listed. Accounts lists every account in the view,
+// each with its own currency. Totals and Due count only US dollar accounts.
+// Hidden accounts are left out of all of it, for everyone, their owner too.
 type Overview struct {
 	Cash           money.Cents
 	Due            []Due
