@@ -5,6 +5,7 @@
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { canEdit, dueNote, owedKinds, sinceQuery } from '#lib/account.ts';
+	import AccountHistory from '#lib/components/AccountHistory.svelte';
 	import Button from '#lib/components/Button.svelte';
 	import Card from '#lib/components/Card.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
@@ -57,6 +58,8 @@
 	let timeZone = $state('UTC');
 	let selfId = $state<number | undefined>(undefined);
 	let list = $state<TransactionList>();
+	// Each load of the page loads the history again.
+	let historyVersion = $state(0);
 
 	let seq = 0;
 
@@ -111,6 +114,7 @@
 			]);
 			if (s !== seq) return;
 			loaded = { account, details, promotions, due, payments, predictions };
+			historyVersion++;
 			if (canEdit(account.rights)) void loadSuggestions(id, s);
 			else suggestions = 0;
 			status = 'ready';
@@ -654,6 +658,18 @@
 				</Card>
 			</section>
 		{/if}
+
+		<section aria-labelledby="history-title" class="wide">
+			<Card>
+				<AccountHistory
+					accountId={account.id}
+					kind={account.kind}
+					currency={account.currency}
+					{timeZone}
+					version={historyVersion}
+				/>
+			</Card>
+		</section>
 	</div>
 
 	<ConfirmDialog
