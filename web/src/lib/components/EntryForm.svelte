@@ -1,0 +1,137 @@
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import type { components } from '#lib/api/schema.d.ts';
+	import { entryInput, type EntryForm } from '#lib/account.ts';
+	import Button from './Button.svelte';
+	import Field from './Field.svelte';
+
+	type EntryInput = components['schemas']['EntryInput'];
+
+	// A transaction typed by hand: what it was, how much, in or out, and when.
+	// onsubmit sends it and returns nothing when it saved, or the message to
+	// show. A saved new entry clears the form; oncancel, when given, adds a
+	// Cancel button.
+	let {
+		initial,
+		submitLabel,
+		busyLabel,
+		clearOnSave = false,
+		onsubmit,
+		oncancel
+	}: {
+		initial: EntryForm;
+		submitLabel: string;
+		busyLabel: string;
+		clearOnSave?: boolean;
+		onsubmit: (input: EntryInput) => Promise<string | void>;
+		oncancel?: () => void;
+	} = $props();
+
+	// The form starts from initial and is the person's from then on.
+	let form = $state<EntryForm>(untrack(() => ({ ...initial })));
+	let errors = $state<Record<string, string>>({});
+	let message = $state('');
+	let busy = $state(false);
+
+	async function submit(e: SubmitEvent) {
+		e.preventDefault();
+		if (busy) return;
+		message = '';
+		const r = entryInput(form);
+		if ('errors' in r) {
+			errors = r.errors;
+			return;
+		}
+		errors = {};
+		busy = true;
+		try {
+			const failed = await onsubmit(r.input);
+			if (failed) message = failed;
+			else if (clearOnSave) form = { ...initial, date: form.date };
+		} finally {
+			busy = false;
+		}
+	}
+</script>
+
+<form class="entry" onsubmit={submit} novalidate>
+	<Field label="Description" error={errors.description}>
+		{#snippet input({ id, describedby, invalid })}
+			<input
+				{id}
+				type="text"
+				maxlength="200"
+				bind:value={form.description}
+				aria-describedby={describedby}
+				aria-invalid={invalid}
+			/>
+		{/snippet}
+	</Field>
+	<div class="row">
+		<Field label="Amount" error={errors.amount}>
+			{#snippet input({ id, describedby, invalid })}
+				<input
+					{id}
+					type="text"
+					inputmode="decimal"
+					bind:value={form.amount}
+					aria-describedby={describedby}
+					aria-invalid={invalid}
+				/>
+			{/snippet}
+		</Field>
+		<Field label="Direction">
+			{#snippet input({ id })}
+				<select {id} bind:value={form.direction}>
+					<option value="out">Money out</option>
+					<option value="in">Money in</option>
+				</select>
+			{/snippet}
+		</Field>
+		<Field label="Date" error={errors.date}>
+			{#snippet input({ id, describedby, invalid })}
+				<input
+					{id}
+					type="date"
+					bind:value={form.date}
+					aria-describedby={describedby}
+					aria-invalid={invalid}
+				/>
+			{/snippet}
+		</Field>
+	</div>
+	{#if message}<p class="error" role="alert">{message}</p>{/if}
+	<div class="buttons">
+		{#if oncancel}
+			<Button variant="secondary" disabled={busy} onclick={oncancel}>Cancel</Button>
+		{/if}
+		<Button type="submit" needsConnection disabled={busy}>{busy ? busyLabel : submitLabel}</Button>
+	</div>
+</form>
+
+<style>
+	.entry {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
+	}
+	.row {
+		display: grid;
+		gap: var(--space-2);
+	}
+	.buttons {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+	}
+	.error {
+		margin: 0;
+		color: var(--attention);
+		font-size: var(--text-sm);
+	}
+	@media (min-width: 768px) {
+		.row {
+			grid-template-columns: 1fr 1fr 1fr;
+		}
+	}
+</style>

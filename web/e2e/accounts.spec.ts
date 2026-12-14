@@ -188,3 +188,315 @@ test('overview offline', async ({ page, context }, info) => {
 	await context.setOffline(false);
 	await expect(syncNow).toBeEnabled();
 });
+
+/** The day n days after the ISO day d (n may be negative). */
+function addDays(d: string, n: number): string {
+	const [y, m, day] = d.split('-').map(Number) as [number, number, number];
+	return new Date(Date.UTC(y, m - 1, day + n)).toISOString().slice(0, 10);
+}
+
+/** "2026-12-04" as the page shows it: "Dec 4". */
+function shortDay(d: string): string {
+	const [, m, day] = d.split('-').map(Number) as [number, number, number];
+	return short(m, day);
+}
+
+/** Adds a manual account through the API. */
+async function manualAccount(
+	request: APIRequestContext,
+	name: string,
+	kind: string,
+	startingBalanceCents: number,
+	startingOn: string
+): Promise<Account> {
+	return ok(
+		await request.post('/api/v1/accounts', {
+			headers: origin,
+			data: { name, kind, startingBalanceCents, startingOn }
+		})
+	);
+}
+
+/** Enters a transaction by hand through the API. */
+async function entry(
+	request: APIRequestContext,
+	accountId: number,
+	postedOn: string,
+	amountCents: number,
+	description: string
+): Promise<{ id: number }> {
+	return ok(
+		await request.post(`/api/v1/accounts/${accountId}/entries`, {
+			headers: origin,
+			data: { postedOn, amountCents, description }
+		})
+	);
+}
+
+type Prediction = {
+	onDay: string;
+	balanceCents: number;
+	lastConfirmedCents: number;
+	lastConfirmedOn: string;
+};
+
+test('card due opens to its transactions', async ({ page }, info) => {
+	await signInNew(page, info, 'Card due');
+	const { today } = await me(page.request);
+	const start = addDays(today, -40);
+	const checking = await manualAccount(
+		page.request,
+		'Card due checking',
+		'checking',
+		100000,
+		start
+	);
+	const card = await manualAccount(page.request, 'Due card', 'card', -50000, start);
+	const details = await page.request.put(`/api/v1/accounts/${card.id}/details`, {
+		headers: origin,
+		data: { dueDay: 15, rateBp: 0, minPaymentCents: 3500 }
+	});
+	expect(details.ok(), await details.text()).toBe(true);
+
+	// A charge before the payment, the payment from checking, and a charge after it.
+	await entry(page.request, card.id, addDays(today, -20), -3000, 'Old charge');
+	const paid = addDays(today, -10);
+	const payment = await entry(page.request, checking.id, paid, -20000, 'Card payment');
+	const link = await page.request.post(`/api/v1/transactions/${payment.id}/links`, {
+		headers: origin,
+		data: { kind: 'payment', targetAccountId: card.id }
+	});
+	expect(link.ok(), await link.text()).toBe(true);
+	await entry(page.request, card.id, addDays(today, -5), -4000, 'New charge');
+
+	// The amount due on the overview opens the card at the last payment.
+	await page.goto('/overview');
+	await page
+		.getByRole('region', { name: 'Due by date' })
+		.getByRole('link', { name: /Due card/ })
+		.click();
+	await page.waitForURL((u) => u.pathname === `/accounts/${card.id}`);
+	expect(new URL(page.url()).searchParams.get('since')).toBe(paid);
+	await expect(page.getByRole('heading', { name: 'Due card', level: 1 })).toBeVisible();
+
+	const list = page.getByRole('region', { name: 'Transactions' });
+	await expect(list.getByText(`Since ${shortDay(paid)}.`)).toBeVisible();
+	await expect(list.getByText('New charge')).toBeVisible();
+	await expect(list.getByText('Old charge')).toHaveCount(0);
+
+	// The payment shows under payments, from checking.
+	const payments = page.getByRole('region', { name: 'Payments' });
+	await expect(payments.getByText('Card due checking')).toBeVisible();
+	await expect(payments.getByText('$200', { exact: true })).toBeVisible();
+
+	// Show all lists the older charge too.
+	await list.getByRole('link', { name: 'Show all' }).click();
+	await expect(list.getByText('Old charge')).toBeVisible();
+	await expect(list.getByText('New charge')).toBeVisible();
+});
+
+test('confirm and adjust a prediction', async ({ page }, info) => {
+	await signInNew(page, info, 'Prediction');
+	const { today } = await me(page.request);
+	const loan = await manualAccount(
+		page.request,
+		'Prediction loan',
+		'loan',
+		-500000,
+		addDays(today, -70)
+	);
+	const details = await page.request.put(`/api/v1/accounts/${loan.id}/details`, {
+		headers: origin,
+		data: { dueDay: 1, rateBp: 600, paymentCents: 20000, termMonths: 36 }
+	});
+	expect(details.ok(), await details.text()).toBe(true);
+	const predictions = async () =>
+		ok<Prediction[]>(await page.request.get(`/api/v1/accounts/${loan.id}/predictions`));
+	const before = await predictions();
+	expect(before.length).toBeGreaterThanOrEqual(2);
+
+	await page.goto(`/accounts/${loan.id}`);
+	const region = page.getByRole('region', { name: 'Predictions' });
+	const rows = region.getByRole('listitem');
+	await expect(rows).toHaveCount(before.length);
+	await expect(rows.first().getByText('Predicted', { exact: true })).toBeVisible();
+	await expect(page.getByRole('region', { name: 'Balance' }).getByText('Predicted')).toBeVisible();
+
+	// Confirm stores the predicted value as it is.
+	await rows.first().getByRole('button', { name: 'Confirm' }).click();
+	await expect(rows).toHaveCount(before.length - 1);
+	const after = await predictions();
+	expect(after[0]!.lastConfirmedOn).toBe(before[0]!.onDay);
+	expect(after[0]!.lastConfirmedCents).toBe(before[0]!.balanceCents);
+
+	// Adjust the latest: the field starts at the prediction, in what is owed.
+	const last = after[after.length - 1]!;
+	const lastRow = rows.last();
+	await lastRow.getByRole('button', { name: 'Adjust' }).click();
+	const field = lastRow.getByLabel('Amount owed');
+	const owed = -last.balanceCents;
+	const asInput = `${Math.floor(owed / 100)}${owed % 100 ? '.' + String(owed % 100).padStart(2, '0') : ''}`;
+	await expect(field).toHaveValue(asInput);
+	await field.fill('4500');
+	await lastRow.getByRole('button', { name: 'Save' }).click();
+
+	// No prediction is left, and the balance is the adjusted one.
+	await expect(region.getByText('No predictions to confirm.')).toBeVisible();
+	const balance = page.getByRole('region', { name: 'Balance' });
+	await expect(balance.getByText('Owes $4,500', { exact: true })).toBeVisible();
+	await expect(balance.getByText('Predicted')).toHaveCount(0);
+});
+
+test('share with view then edit', async ({ page, browser }, info) => {
+	await signInNew(page, info, 'Share owner');
+	const { today } = await me(page.request);
+	const card = await manualAccount(page.request, 'Shared card', 'card', -10000, today);
+	await entry(page.request, card.id, today, -4500, 'Dinner out');
+
+	const otherContext = await browser.newContext();
+	opened.push(otherContext);
+	const other = await otherContext.newPage();
+	const casey = await signInNew(other, info, 'Share Casey');
+
+	// The owner shares with view rights.
+	await page.goto(`/accounts/${card.id}`);
+	const sharing = page.getByRole('region', { name: 'Sharing' });
+	await sharing.getByLabel('Person').selectOption({ label: casey });
+	await sharing.getByLabel('Rights', { exact: true }).selectOption('view');
+	await sharing.getByRole('button', { name: 'Share' }).click();
+	await expect(sharing.getByLabel(`Rights for ${casey}`)).toHaveValue('view');
+
+	// With view, Casey reads and comments but edits nothing.
+	await other.goto(`/accounts/${card.id}`);
+	await expect(other.getByRole('heading', { name: 'Shared card', level: 1 })).toBeVisible();
+	const row = other
+		.getByRole('region', { name: 'Transactions' })
+		.getByRole('listitem')
+		.filter({ hasText: 'Dinner out' });
+	await row.getByRole('button', { name: 'Comments' }).click();
+	await row.getByLabel('Comment').fill('Was this the birthday?');
+	await row.getByRole('button', { name: 'Add comment' }).click();
+	await expect(row.getByText('Was this the birthday?')).toBeVisible();
+	await expect(row.getByRole('button', { name: 'Edit' })).toHaveCount(0);
+	await expect(row.getByRole('button', { name: 'Delete' })).toHaveCount(0);
+	const details = other.getByRole('region', { name: 'Details' });
+	await expect(details).toBeVisible();
+	await expect(details.getByRole('button', { name: 'Edit details' })).toHaveCount(0);
+	await expect(other.getByRole('region', { name: 'Sharing' })).toHaveCount(0);
+	await expect(other.getByRole('button', { name: 'Remove account' })).toHaveCount(0);
+	await expect(other.getByRole('button', { name: 'Add transaction' })).toHaveCount(0);
+
+	// The owner gives edit rights.
+	await sharing.getByLabel(`Rights for ${casey}`).selectOption('edit');
+	await expect(sharing.getByText(`${casey} can now edit.`)).toBeVisible();
+
+	// With edit, Casey sets the details, but still cannot share or remove.
+	await other.reload();
+	await details.getByRole('button', { name: 'Edit details' }).click();
+	await details.getByLabel('Due day').fill('12');
+	await details.getByLabel('Interest rate').fill('19.99');
+	await details.getByLabel('Minimum payment').fill('35');
+	await details.getByRole('button', { name: 'Save details' }).click();
+	await expect(details.getByText('Due on day 12 of each month.')).toBeVisible();
+	await expect(details.getByText('19.99%')).toBeVisible();
+	await expect(other.getByRole('region', { name: 'Sharing' })).toHaveCount(0);
+	await expect(other.getByRole('button', { name: 'Remove account' })).toHaveCount(0);
+});
+
+test('synced transaction has no edit control', async ({ page }, info) => {
+	await signInNew(page, info, 'Synced row');
+	const conn = await connect(page);
+	await ok(await page.request.post(`/api/v1/connections/${conn}/sync`, { headers: origin }));
+	const mine = await ok<Account[]>(await page.request.get('/api/v1/accounts?view=mine'));
+	const checking = mine.find((a) => a.name === 'Everyday Checking')!;
+	const { today } = await me(page.request);
+
+	await page.goto(`/accounts/${checking.id}`);
+	await expect(page.getByRole('heading', { name: 'Everyday Checking', level: 1 })).toBeVisible();
+
+	// The kind is a guess until the owner confirms it.
+	const kind = page.getByRole('region', { name: 'Account kind' });
+	await expect(kind.getByText('myFi guessed this is a checking account.')).toBeVisible();
+	await kind.getByRole('button', { name: 'Confirm kind' }).click();
+	await expect(kind).toHaveCount(0);
+
+	const list = page.getByRole('region', { name: 'Transactions' });
+	const synced = list.getByRole('listitem').filter({ hasText: 'Grocery Store' });
+	await expect(synced.getByText('-$64.20', { exact: true })).toBeVisible();
+	await expect(synced.getByRole('button', { name: 'Comments' })).toBeVisible();
+	await expect(synced.getByRole('button', { name: 'Edit' })).toHaveCount(0);
+	await expect(synced.getByRole('button', { name: 'Delete' })).toHaveCount(0);
+	const pending = list.getByRole('listitem').filter({ hasText: 'Coffee Shop' });
+	await expect(pending.getByText('Pending', { exact: true })).toBeVisible();
+	await expect(pending.getByRole('button', { name: 'Edit' })).toHaveCount(0);
+
+	// A synced account takes expected rows, not hand-entered ones.
+	await expect(page.getByRole('button', { name: 'Add transaction' })).toHaveCount(0);
+	const add = page.getByRole('region', { name: 'Add an expected transaction' });
+	await add.getByLabel('Description').fill('Rent');
+	await add.getByLabel('Amount').fill('1200');
+	await add.getByLabel('Direction').selectOption('out');
+	await add.getByLabel('Date').fill(addDays(today, 3));
+	await add.getByRole('button', { name: 'Add expected transaction' }).click();
+	const expected = list.getByRole('listitem').filter({ hasText: 'Rent' });
+	await expect(expected.getByText('Expected', { exact: true })).toBeVisible();
+	await expect(expected.getByText('-$1,200', { exact: true })).toBeVisible();
+	await expect(expected.getByRole('button', { name: 'Edit' })).toHaveCount(0);
+	await expected.getByRole('button', { name: 'Delete' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+	await expect(list.getByText('Rent')).toHaveCount(0);
+});
+
+test('add a manual account and an entry', async ({ page }, info) => {
+	await signInNew(page, info, 'Manual account');
+	const { today } = await me(page.request);
+
+	await page.goto('/overview');
+	await page.getByRole('link', { name: 'Add a manual account' }).click();
+	await page.waitForURL((u) => u.pathname === '/accounts/new');
+	await page.getByLabel('Name').fill('Cash box');
+	await page.getByLabel('Kind').selectOption('savings');
+	await page.getByLabel('Starting balance').fill('250');
+	// The starting balance closes yesterday, so today's entries count after it.
+	await page.getByLabel('Balance date').fill(addDays(today, -1));
+	await page.getByRole('button', { name: 'Add account' }).click();
+	await page.waitForURL((u) => /^\/accounts\/\d+$/.test(u.pathname));
+	await expect(page.getByRole('heading', { name: 'Cash box', level: 1 })).toBeVisible();
+	const balance = page.getByRole('region', { name: 'Balance' });
+	await expect(balance.getByText('$250', { exact: true })).toBeVisible();
+
+	// Money in raises the balance.
+	const add = page.getByRole('region', { name: 'Add a transaction' });
+	await add.getByLabel('Description').fill('Bake sale');
+	await add.getByLabel('Amount').fill('40');
+	await add.getByLabel('Direction').selectOption('in');
+	await add.getByLabel('Date').fill(today);
+	await add.getByRole('button', { name: 'Add transaction' }).click();
+	const list = page.getByRole('region', { name: 'Transactions' });
+	const row = list.getByRole('listitem').filter({ hasText: 'Bake sale' });
+	await expect(row.getByText('$40', { exact: true })).toBeVisible();
+	await expect(balance.getByText('$290', { exact: true })).toBeVisible();
+
+	// A hand-entered row can be changed and removed.
+	await row.getByRole('button', { name: 'Edit' }).click();
+	const editing = list.getByRole('listitem').filter({ has: page.getByLabel('Description') });
+	await expect(editing.getByLabel('Description')).toHaveValue('Bake sale');
+	await editing.getByLabel('Amount').fill('45');
+	await editing.getByRole('button', { name: 'Save' }).click();
+	await expect(row.getByText('$45', { exact: true })).toBeVisible();
+	await expect(balance.getByText('$295', { exact: true })).toBeVisible();
+	await row.getByRole('button', { name: 'Delete' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+	await expect(list.getByText('Bake sale')).toHaveCount(0);
+	await expect(balance.getByText('$250', { exact: true })).toBeVisible();
+
+	// Removing the account says what happens, then returns to the overview.
+	await page.getByRole('button', { name: 'Remove account' }).click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByText(/linked to shared bills stay on their bills/)).toBeVisible();
+	await dialog.getByRole('button', { name: 'Remove' }).click();
+	await page.waitForURL((u) => u.pathname === '/overview');
+	await expect(
+		page.getByText('You have no accounts yet, and none are shared with you.')
+	).toBeVisible();
+});

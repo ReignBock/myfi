@@ -10,6 +10,7 @@
 		type = 'button',
 		disabled = false,
 		needsConnection = false,
+		expanded,
 		onclick,
 		children
 	}: {
@@ -17,6 +18,8 @@
 		type?: 'button' | 'submit' | 'reset';
 		disabled?: boolean;
 		needsConnection?: boolean;
+		/** For a button that shows and hides a part of the page. */
+		expanded?: boolean;
 		onclick?: (e: MouseEvent) => void;
 		children: Snippet;
 	} = $props();
@@ -33,6 +36,7 @@
 		{type}
 		disabled={disabled || blocked}
 		aria-describedby={blocked ? `${uid}-hint` : undefined}
+		aria-expanded={expanded}
 		{onclick}
 	>
 		{@render children()}

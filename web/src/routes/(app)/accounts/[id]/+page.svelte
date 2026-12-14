@@ -1,0 +1,780 @@
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
+	import type { components } from '#lib/api/schema.d.ts';
+	import { canEdit, dueSince, owedKinds, sinceQuery } from '#lib/account.ts';
+	import Button from '#lib/components/Button.svelte';
+	import Card from '#lib/components/Card.svelte';
+	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+	import DetailsForm from '#lib/components/DetailsForm.svelte';
+	import EntryForm from '#lib/components/EntryForm.svelte';
+	import Field from '#lib/components/Field.svelte';
+	import LoadFailed from '#lib/components/LoadFailed.svelte';
+	import PredictionCard from '#lib/components/PredictionCard.svelte';
+	import ShareForm from '#lib/components/ShareForm.svelte';
+	import Skeleton from '#lib/components/Skeleton.svelte';
+	import TransactionList from '#lib/components/TransactionList.svelte';
+	import { formatDayTime } from '#lib/historyText.ts';
+	import { formatCents, parseDollars } from '#lib/money.ts';
+	import { shortDate } from '#lib/months.ts';
+	import { balanceText, dueStatus, formatMoney, kindLabel } from '#lib/overview.ts';
+	import { loadMe } from '#lib/session.ts';
+
+	type Account = components['schemas']['Account'];
+	type Kind = components['schemas']['AccountKind'];
+	type Details = components['schemas']['AccountDetails'];
+	type Due = components['schemas']['Due'];
+	type EntryInput = components['schemas']['EntryInput'];
+	type PaymentLink = components['schemas']['PaymentLink'];
+	type Prediction = components['schemas']['Prediction'];
+	type Promotion = components['schemas']['Promotion'];
+
+	// One account: its balance, amounts due with their coverage, payments,
+	// predictions with Confirm and Adjust, details, transactions, and for the
+	// owner sharing and removal. Controls show only with the rights to use
+	// them: edit rights change the account, the owner also shares, confirms
+	// the kind, hides and removes it.
+
+	let { data }: { data: { id: number; since: string | null } } = $props();
+
+	type Loaded = {
+		account: Account;
+		details: Details | undefined;
+		promotions: Promotion[];
+		due: Due[];
+		payments: PaymentLink[];
+		predictions: Prediction[];
+	};
+
+	let loaded = $state<Loaded | null>(null);
+	let status = $state<'loading' | 'ready' | 'failed' | 'missing'>('loading');
+	let failure = $state<unknown>(null);
+	let today = $state('');
+	let timeZone = $state('UTC');
+	let selfId = $state<number | undefined>(undefined);
+	let list = $state<TransactionList>();
+
+	let seq = 0;
+
+	$effect(() => {
+		const id = data.id;
+		untrack(() => void load(id));
+	});
+
+	$effect(() => {
+		void loadMe()
+			.then((me) => {
+				today = me.today;
+				timeZone = me.timeZone;
+				selfId = me.person?.id;
+			})
+			.catch(() => {
+				// Dates then default to nothing and times show in UTC.
+			});
+	});
+
+	function gone(e: unknown): boolean {
+		return e instanceof ApiError && (e.status === 403 || e.status === 404);
+	}
+
+	// A quiet load keeps what the page shows while it runs and when it fails.
+	async function load(id: number, quiet = false) {
+		const s = ++seq;
+		if (!quiet) {
+			status = 'loading';
+			loaded = null;
+			failure = null;
+		}
+		if (!Number.isInteger(id) || id < 1) {
+			status = 'missing';
+			return;
+		}
+		try {
+			const path = { params: { path: { accountId: id } } };
+			const account = await call(api.GET('/accounts/{accountId}', path));
+			const owed = owedKinds.has(account.kind);
+			const none = <T,>(): Promise<T[]> => Promise.resolve([]);
+			const [details, promotions, due, payments, predictions] = await Promise.all([
+				owed
+					? call(api.GET('/accounts/{accountId}/details', path)).then((d) => d.details)
+					: Promise.resolve(undefined),
+				account.kind === 'card'
+					? call(api.GET('/accounts/{accountId}/promotions', path))
+					: none<Promotion>(),
+				owed ? call(api.GET('/accounts/{accountId}/due', path)) : none<Due>(),
+				owed ? call(api.GET('/accounts/{accountId}/payments', path)) : none<PaymentLink>(),
+				owed ? call(api.GET('/accounts/{accountId}/predictions', path)) : none<Prediction>()
+			]);
+			if (s !== seq) return;
+			loaded = { account, details, promotions, due, payments, predictions };
+			status = 'ready';
+		} catch (e) {
+			if (s !== seq || quiet) return;
+			failure = e;
+			status = gone(e) ? 'missing' : 'failed';
+		}
+	}
+
+	const reload = () => load(data.id, true);
+
+	const account = $derived(loaded?.account);
+	const editable = $derived(!!account && canEdit(account.rights));
+	const owner = $derived(account?.rights === 'owner');
+	const promotionNames = $derived(
+		new Map((loaded?.promotions ?? []).map((p) => [p.id, p.name] as const))
+	);
+	const showPredictions = $derived(
+		!!loaded &&
+			(loaded.predictions.length > 0 ||
+				(loaded.account.manual && owedKinds.has(loaded.account.kind)))
+	);
+
+	function whoShared(a: Account): string {
+		if (a.rights === 'owner') return '';
+		return `Shared by ${a.ownerName}, ${a.rights === 'edit' ? 'you can edit' : 'view only'}`;
+	}
+
+	// The kind myFi guessed for a synced account, until the owner confirms it.
+	let kindChoice = $derived<Kind>(account?.kind ?? 'checking');
+	let kindBusy = $state(false);
+	let kindError = $state('');
+
+	async function patch(body: components['schemas']['AccountUpdate']): Promise<string | void> {
+		try {
+			const a = await call(
+				api.PATCH('/accounts/{accountId}', { params: { path: { accountId: data.id } }, body })
+			);
+			if (loaded && a.kind === loaded.account.kind) loaded.account = a;
+			else await reload();
+		} catch (e) {
+			return problemText(e, 'The account could not be changed. Try again.');
+		}
+	}
+
+	async function setKind(kind: Kind) {
+		if (kindBusy) return;
+		kindBusy = true;
+		kindError = (await patch({ kind })) ?? '';
+		kindBusy = false;
+	}
+
+	// The name people in myFi give the account.
+	let nameText = $derived(account?.displayName ?? '');
+	let nameBusy = $state(false);
+	let nameMessage = $state('');
+	let nameError = $state('');
+
+	async function rename(e: SubmitEvent) {
+		e.preventDefault();
+		if (nameBusy) return;
+		nameBusy = true;
+		nameMessage = '';
+		nameError = (await patch({ displayName: nameText })) ?? '';
+		if (!nameError) nameMessage = 'Name saved.';
+		nameBusy = false;
+	}
+
+	let hideBusy = $state(false);
+	let hideError = $state('');
+
+	async function toggleHidden() {
+		if (hideBusy || !account) return;
+		hideBusy = true;
+		hideError = (await patch({ hidden: !account.hidden })) ?? '';
+		hideBusy = false;
+	}
+
+	let removeDialog = $state<ConfirmDialog>();
+
+	async function remove(): Promise<string | void> {
+		try {
+			await call(api.DELETE('/accounts/{accountId}', { params: { path: { accountId: data.id } } }));
+		} catch (e) {
+			return problemText(e, 'The account could not be removed. Try again.');
+		}
+		await goto(resolve('/(app)/overview'));
+	}
+
+	// Amounts due: plan a card payment, or mark a past one handled.
+	let planning = $state<string | null>(null);
+	let planAmount = $state('');
+	let planError = $state('');
+	let dueBusy = $state<string | null>(null);
+	let dueError = $state<{ dueOn: string; text: string } | null>(null);
+
+	async function plan(e: SubmitEvent, dueOn: string) {
+		e.preventDefault();
+		if (dueBusy) return;
+		const r = parseDollars(planAmount);
+		if ('error' in r) {
+			planError = r.error;
+			return;
+		}
+		planError = '';
+		await dueAction(dueOn, () =>
+			call(
+				api.PUT('/accounts/{accountId}/planned-payments/{dueOn}', {
+					params: { path: { accountId: data.id, dueOn } },
+					body: { amountCents: r.cents }
+				})
+			)
+		);
+	}
+
+	function clearPlan(dueOn: string) {
+		return dueAction(dueOn, () =>
+			call(
+				api.DELETE('/accounts/{accountId}/planned-payments/{dueOn}', {
+					params: { path: { accountId: data.id, dueOn } }
+				})
+			)
+		);
+	}
+
+	function handled(dueOn: string) {
+		return dueAction(dueOn, () =>
+			call(
+				api.POST('/accounts/{accountId}/handled/{dueOn}', {
+					params: { path: { accountId: data.id, dueOn } }
+				})
+			)
+		);
+	}
+
+	async function dueAction(dueOn: string, fn: () => Promise<unknown>) {
+		dueBusy = dueOn;
+		dueError = null;
+		try {
+			await fn();
+			planning = null;
+			await reload();
+		} catch (e) {
+			dueError = { dueOn, text: problemText(e, 'The amount due could not be changed. Try again.') };
+		} finally {
+			dueBusy = null;
+		}
+	}
+
+	// A new hand-entered or expected transaction.
+	async function addTo(
+		path: '/accounts/{accountId}/entries' | '/accounts/{accountId}/expected',
+		input: EntryInput
+	): Promise<string | void> {
+		try {
+			await call(api.POST(path, { params: { path: { accountId: data.id } }, body: input }));
+		} catch (e) {
+			return problemText(e, 'The transaction could not be added. Try again.');
+		}
+		await Promise.all([list?.reload(), reload()]);
+	}
+</script>
+
+{#if status === 'failed'}
+	<Card>
+		<LoadFailed
+			text="The account could not be loaded."
+			error={failure}
+			onretry={() => load(data.id)}
+		/>
+	</Card>
+{:else if status === 'missing'}
+	<Card>
+		<div class="stack">
+			<p>This account is not here. It may have been removed, or it is not shared with you.</p>
+			<p><a href={resolve('/(app)/overview')}>Back to Overview</a></p>
+		</div>
+	</Card>
+{:else if !loaded || !account}
+	<div class="grid" role="status" aria-label="Loading">
+		{#each [1, 2, 3] as n (n)}
+			<Card>
+				<div class="stack">
+					<Skeleton class="short" />
+					<Skeleton class="big" />
+					<Skeleton class="line" />
+				</div>
+			</Card>
+		{/each}
+	</div>
+{:else}
+	<header class="top">
+		<h1>{account.shownName}</h1>
+		<p class="meta">
+			{kindLabel(account.kind)}, {account.manual
+				? 'kept by hand'
+				: `${account.bankName}, ${account.name}`}
+			{#if whoShared(account)}<br />{whoShared(account)}{/if}
+			{#if account.hidden}<br />Hidden: only you see it, and it counts in no total.{/if}
+		</p>
+	</header>
+
+	<div class="grid">
+		<section aria-labelledby="balance-title">
+			<Card>
+				<h2 id="balance-title">Balance</h2>
+				<p class="big">
+					<span>{balanceText(account)}</span>
+					{#if account.predicted}<span class="tag">Predicted</span>{/if}
+				</p>
+				<p class="muted">
+					{#if account.lastSyncedAt}
+						Synced {formatDayTime(account.lastSyncedAt, timeZone)}.
+					{:else if account.balanceOn}
+						{account.manual ? 'Kept by hand' : 'Not synced yet'}, starting from {shortDate(
+							account.balanceOn
+						)}.
+					{:else}
+						No balance yet.
+					{/if}
+					{#if account.availableCents != null}
+						Available {formatMoney(account.availableCents, account.currency)}.
+					{/if}
+					{#if account.currency !== 'USD'}
+						In {account.currency}, not counted in totals.
+					{/if}
+				</p>
+			</Card>
+		</section>
+
+		{#if owner && !account.kindConfirmed}
+			<section aria-labelledby="kind-title">
+				<Card>
+					<h2 id="kind-title">Account kind</h2>
+					<p>myFi guessed this is a {kindLabel(account.kind).toLowerCase()} account.</p>
+					<div class="buttons">
+						<Button needsConnection disabled={kindBusy} onclick={() => setKind(account.kind)}>
+							Confirm kind
+						</Button>
+					</div>
+					<div class="row">
+						<Field label="Kind">
+							{#snippet input({ id })}
+								<select {id} bind:value={kindChoice}>
+									{#each ['checking', 'savings', 'card', 'loan', 'promotion'] as const as k (k)}
+										<option value={k}>{kindLabel(k)}</option>
+									{/each}
+								</select>
+							{/snippet}
+						</Field>
+						<Button
+							variant="secondary"
+							needsConnection
+							disabled={kindBusy || kindChoice === account.kind}
+							onclick={() => setKind(kindChoice)}
+						>
+							Change kind
+						</Button>
+					</div>
+					{#if kindError}<p class="error" role="alert">{kindError}</p>{/if}
+				</Card>
+			</section>
+		{/if}
+
+		{#if owedKinds.has(account.kind)}
+			<section aria-labelledby="due-title">
+				<Card>
+					<h2 id="due-title">Amounts due</h2>
+					{#if loaded.due.length === 0}
+						<p class="muted">
+							{loaded.details ? 'Nothing is due.' : 'Add the details to see amounts due.'}
+						</p>
+					{:else}
+						<ul>
+							{#each loaded.due as d (d.dueOn)}
+								{@const since = dueSince(loaded.payments, loaded.due, d.dueOn)}
+								<li>
+									<div class="line">
+										<span class="name">
+											<a
+												href="{resolve('/(app)/accounts/[id]', {
+													id: String(account.id)
+												})}{sinceQuery(since)}"
+											>
+												Due {shortDate(d.dueOn)}
+											</a>
+											<span class="meta">
+												{d.financeDay ? `Finance day ${shortDate(d.financeDay)}` : ''}
+												{d.handled ? 'Marked handled' : ''}
+											</span>
+										</span>
+										<span class="amount">
+											<span>{formatCents(d.amountCents)}</span>
+											{#if d.predicted}<span class="tag">Predicted</span>{/if}
+											<span class="meta" class:warn={d.overdue}>{dueStatus(d)}</span>
+										</span>
+									</div>
+									{#if editable}
+										{#if planning === d.dueOn}
+											<form onsubmit={(e) => plan(e, d.dueOn)} novalidate>
+												<Field label="Planned payment" error={planError}>
+													{#snippet input({ id, describedby, invalid })}
+														<input
+															{id}
+															type="text"
+															inputmode="decimal"
+															bind:value={planAmount}
+															aria-describedby={describedby}
+															aria-invalid={invalid}
+														/>
+													{/snippet}
+												</Field>
+												<div class="buttons">
+													<Button variant="secondary" onclick={() => (planning = null)}>
+														Cancel
+													</Button>
+													<Button
+														variant="secondary"
+														needsConnection
+														disabled={dueBusy !== null}
+														onclick={() => clearPlan(d.dueOn)}
+													>
+														Pay the full amount
+													</Button>
+													<Button type="submit" needsConnection disabled={dueBusy !== null}>
+														{dueBusy === d.dueOn ? 'Saving' : 'Save plan'}
+													</Button>
+												</div>
+											</form>
+										{:else}
+											<div class="buttons">
+												{#if account.kind === 'card' && d.dueOn >= today}
+													<Button
+														variant="secondary"
+														onclick={() => {
+															planning = d.dueOn;
+															planAmount = '';
+															planError = '';
+														}}
+													>
+														Plan a payment
+													</Button>
+												{/if}
+												{#if d.overdue}
+													<Button
+														variant="secondary"
+														needsConnection
+														disabled={dueBusy !== null}
+														onclick={() => handled(d.dueOn)}
+													>
+														{dueBusy === d.dueOn ? 'Saving' : 'Mark handled'}
+													</Button>
+												{/if}
+											</div>
+										{/if}
+									{/if}
+									{#if dueError?.dueOn === d.dueOn}
+										<p class="error" role="alert">{dueError.text}</p>
+									{/if}
+								</li>
+							{/each}
+						</ul>
+					{/if}
+				</Card>
+			</section>
+
+			<section aria-labelledby="payments-title">
+				<Card>
+					<h2 id="payments-title">Payments</h2>
+					{#if loaded.payments.length === 0}
+						<p class="muted">No payments linked yet.</p>
+					{:else}
+						<ul>
+							{#each loaded.payments as p, i (`${p.postedOn} ${p.transactionId ?? i}`)}
+								<li>
+									<div class="line">
+										<span class="name">
+											{p.accountName}
+											<span class="meta">{shortDate(p.postedOn)}, {p.description}</span>
+										</span>
+										<span class="amount">
+											<span>{formatCents(p.amountCents)}</span>
+											{#if p.automatic}<span class="tag">Automatic</span>{/if}
+										</span>
+									</div>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+				</Card>
+			</section>
+		{/if}
+
+		{#if showPredictions}
+			<PredictionCard
+				accountId={account.id}
+				predictions={loaded.predictions}
+				{promotionNames}
+				{editable}
+				onchanged={reload}
+			/>
+		{/if}
+
+		{#if owedKinds.has(account.kind)}
+			<DetailsForm
+				accountId={account.id}
+				kind={account.kind}
+				details={loaded.details}
+				promotions={loaded.promotions}
+				{editable}
+				{today}
+				onsaved={reload}
+			/>
+		{/if}
+
+		<section aria-labelledby="transactions-title" class="wide">
+			<Card>
+				<h2 id="transactions-title">Transactions</h2>
+				<TransactionList
+					bind:this={list}
+					accountId={account.id}
+					since={data.since}
+					{editable}
+					{timeZone}
+					onchanged={() => void reload()}
+				/>
+			</Card>
+		</section>
+
+		{#if editable && account.manual && today}
+			<section aria-labelledby="add-entry-title">
+				<Card>
+					<h2 id="add-entry-title">Add a transaction</h2>
+					<EntryForm
+						initial={{ description: '', amount: '', direction: 'out', date: today }}
+						submitLabel="Add transaction"
+						busyLabel="Adding"
+						clearOnSave
+						onsubmit={(input) => addTo('/accounts/{accountId}/entries', input)}
+					/>
+				</Card>
+			</section>
+		{/if}
+
+		{#if editable && today}
+			<section aria-labelledby="add-expected-title">
+				<Card>
+					<h2 id="add-expected-title">Add an expected transaction</h2>
+					<p class="muted">
+						An expected transaction shows in the list. It changes no total or amount due.
+					</p>
+					<EntryForm
+						initial={{ description: '', amount: '', direction: 'out', date: today }}
+						submitLabel="Add expected transaction"
+						busyLabel="Adding"
+						clearOnSave
+						onsubmit={(input) => addTo('/accounts/{accountId}/expected', input)}
+					/>
+				</Card>
+			</section>
+		{/if}
+
+		{#if owner}
+			<ShareForm accountId={account.id} {selfId} />
+		{/if}
+
+		{#if editable}
+			<section aria-labelledby="settings-title">
+				<Card>
+					<h2 id="settings-title">Account settings</h2>
+					<form class="stack" onsubmit={rename} novalidate>
+						<Field label="Name in myFi" error={nameError}>
+							{#snippet input({ id, describedby, invalid })}
+								<input
+									{id}
+									type="text"
+									maxlength="60"
+									placeholder={account.name}
+									bind:value={nameText}
+									aria-describedby={describedby}
+									aria-invalid={invalid}
+								/>
+							{/snippet}
+						</Field>
+						<div class="buttons">
+							<Button type="submit" variant="secondary" needsConnection disabled={nameBusy}>
+								{nameBusy ? 'Saving' : 'Save name'}
+							</Button>
+						</div>
+						{#if nameMessage}<p role="status">{nameMessage}</p>{/if}
+					</form>
+					{#if owner}
+						<div class="owner">
+							<p class="muted">
+								{account.hidden
+									? 'This account is hidden. Show it to count it in totals and to the people it is shared with.'
+									: 'Hiding an account keeps it, but only you see it and it counts in no total.'}
+							</p>
+							<div class="buttons">
+								<Button
+									variant="secondary"
+									needsConnection
+									disabled={hideBusy}
+									onclick={toggleHidden}
+								>
+									{account.hidden ? 'Show account' : 'Hide account'}
+								</Button>
+								<Button
+									variant="secondary"
+									needsConnection
+									onclick={(e) => removeDialog?.show(e.currentTarget as HTMLElement)}
+								>
+									Remove account
+								</Button>
+							</div>
+							{#if hideError}<p class="error" role="alert">{hideError}</p>{/if}
+						</div>
+					{/if}
+				</Card>
+			</section>
+		{/if}
+	</div>
+
+	<ConfirmDialog
+		bind:this={removeDialog}
+		title="Remove {account.shownName}?"
+		confirmLabel="Remove"
+		busyLabel="Removing"
+		onconfirm={remove}
+	>
+		{#snippet body()}
+			<p>
+				This removes the account from myFi with its transactions, balances, details, sharing and
+				history. Bank sync will not add it back.
+			</p>
+			<p>
+				Transactions linked to shared bills stay on their bills, and payments stay on what they
+				paid, each with its date, amount, description and this account's name.
+			</p>
+		{/snippet}
+	</ConfirmDialog>
+{/if}
+
+<style>
+	p {
+		margin: 0;
+	}
+	.top {
+		margin-bottom: var(--space-3);
+	}
+	.top h1 {
+		font-size: var(--text-md);
+	}
+	.muted,
+	.meta {
+		color: var(--muted);
+	}
+	.meta {
+		display: block;
+		font-size: var(--text-xs);
+		font-weight: 400;
+	}
+	.warn {
+		color: var(--attention);
+	}
+	.grid {
+		display: grid;
+		gap: var(--space-3);
+		align-items: start;
+	}
+	.stack {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
+	}
+	.stack :global(.short) {
+		width: 40%;
+	}
+	.stack :global(.big),
+	.stack :global(.line) {
+		height: var(--space-5);
+	}
+	h2 {
+		margin-bottom: var(--space-2);
+		font-size: var(--text-sm);
+	}
+	.big {
+		margin-bottom: var(--space-2);
+		font-size: var(--text-xl);
+		font-weight: 700;
+	}
+	ul {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	li {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
+		padding: var(--space-2) 0;
+	}
+	li + li {
+		border-top: 1px solid var(--border);
+	}
+	.line {
+		display: flex;
+		justify-content: space-between;
+		align-items: baseline;
+		gap: var(--space-3);
+	}
+	.name {
+		font-weight: 600;
+	}
+	.amount {
+		text-align: right;
+		white-space: nowrap;
+	}
+	.tag {
+		margin-left: var(--space-2);
+		padding: 0 var(--space-2);
+		border: 1px solid var(--attention);
+		border-radius: var(--radius);
+		color: var(--attention);
+		font-size: var(--text-xs);
+		font-weight: 600;
+		vertical-align: middle;
+	}
+	.buttons {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+		margin-top: var(--space-2);
+	}
+	.row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-end;
+		gap: var(--space-2);
+		margin-top: var(--space-3);
+	}
+	form {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
+	}
+	.owner {
+		margin-top: var(--space-3);
+		padding-top: var(--space-3);
+		border-top: 1px solid var(--border);
+	}
+	.error {
+		margin-top: var(--space-2);
+		color: var(--attention);
+		font-size: var(--text-sm);
+	}
+	@media (min-width: 768px) {
+		.top h1 {
+			font-size: var(--text-lg);
+		}
+	}
+	@media (min-width: 1024px) {
+		.grid {
+			grid-template-columns: 1fr 1fr;
+		}
+		.wide {
+			grid-column: 1 / -1;
+		}
+	}
+</style>

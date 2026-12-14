@@ -1,0 +1,376 @@
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import { resolve } from '$app/paths';
+	import { api, call, problemText } from '#lib/api/client.ts';
+	import type { components } from '#lib/api/schema.d.ts';
+	import { canUndo, entryFormOf, linkText, rowControls, rowTag } from '#lib/account.ts';
+	import { formatCents } from '#lib/money.ts';
+	import { shortDate } from '#lib/months.ts';
+	import Button from './Button.svelte';
+	import ConfirmDialog from './ConfirmDialog.svelte';
+	import EntryForm from './EntryForm.svelte';
+	import LoadFailed from './LoadFailed.svelte';
+	import Skeleton from './Skeleton.svelte';
+	import TransactionComments from './TransactionComments.svelte';
+
+	type Transaction = components['schemas']['Transaction'];
+	type EntryInput = components['schemas']['EntryInput'];
+
+	// An account's transactions, newest first, 100 at a time: synced,
+	// pending, hand-entered and expected. With since, only those posted on or
+	// after it, and a link to show all. Synced rows have no edit or delete
+	// control; with edit rights, hand-entered rows can be changed and removed,
+	// expected rows removed, and an automatic link undone. Anyone who can see
+	// the account can comment. onchanged runs after each change, so the page
+	// can reload the balance.
+	let {
+		accountId,
+		since,
+		editable,
+		timeZone,
+		onchanged
+	}: {
+		accountId: number;
+		since: string | null;
+		editable: boolean;
+		timeZone: string;
+		onchanged: () => void;
+	} = $props();
+
+	let rows = $state<Transaction[] | null>(null);
+	let next = $state<string | undefined>(undefined);
+	let failure = $state<unknown>(null);
+	let more = $state(false);
+	let moreError = $state('');
+	let editing = $state<number | null>(null);
+	let open = $state<number | null>(null);
+	let rowError = $state<{ id: number; text: string } | null>(null);
+	let undoing = $state<number | null>(null);
+
+	let confirm = $state<ConfirmDialog>();
+	let removing = $state<Transaction | null>(null);
+
+	let seq = 0;
+
+	$effect(() => {
+		const args = [accountId, since] as const;
+		untrack(() => void load(...args));
+	});
+
+	function query(cursor?: string) {
+		return {
+			...(since ? { since } : {}),
+			...(cursor ? { cursor } : {})
+		};
+	}
+
+	/** Loads the first page again, keeping what shows while it runs. */
+	export async function reload() {
+		await load(accountId, since, true);
+	}
+
+	async function load(id: number, _since: string | null, quiet = false) {
+		const s = ++seq;
+		if (!quiet) {
+			rows = null;
+			failure = null;
+		}
+		editing = null;
+		try {
+			const page = await call(
+				api.GET('/accounts/{accountId}/transactions', {
+					params: { path: { accountId: id }, query: query() }
+				})
+			);
+			if (s !== seq) return;
+			rows = page.transactions;
+			next = page.nextCursor;
+		} catch (e) {
+			if (s === seq && !quiet) failure = e;
+		}
+	}
+
+	async function loadMore() {
+		if (more || !next) return;
+		const s = seq;
+		more = true;
+		moreError = '';
+		try {
+			const page = await call(
+				api.GET('/accounts/{accountId}/transactions', {
+					params: { path: { accountId }, query: query(next) }
+				})
+			);
+			if (s !== seq) return;
+			rows = [...(rows ?? []), ...page.transactions];
+			next = page.nextCursor;
+		} catch (e) {
+			moreError = problemText(e, 'More transactions could not be loaded. Try again.');
+		} finally {
+			more = false;
+		}
+	}
+
+	async function save(t: Transaction, input: EntryInput): Promise<string | void> {
+		try {
+			await call(
+				api.PATCH('/entries/{transactionId}', {
+					params: { path: { transactionId: t.id } },
+					body: input
+				})
+			);
+		} catch (e) {
+			return problemText(e, 'The transaction could not be saved. Try again.');
+		}
+		editing = null;
+		await reload();
+		onchanged();
+	}
+
+	function askRemove(t: Transaction, e: MouseEvent) {
+		removing = t;
+		void confirm?.show(e.currentTarget as HTMLElement);
+	}
+
+	async function remove(): Promise<string | void> {
+		const t = removing;
+		if (!t) return;
+		try {
+			await call(
+				api.DELETE('/entries/{transactionId}', { params: { path: { transactionId: t.id } } })
+			);
+		} catch (e) {
+			return problemText(e, 'The transaction could not be removed. Try again.');
+		}
+		await reload();
+		onchanged();
+	}
+
+	async function undo(t: Transaction) {
+		if (undoing !== null) return;
+		undoing = t.id;
+		rowError = null;
+		try {
+			await call(
+				api.DELETE('/transactions/{transactionId}/links', {
+					params: { path: { transactionId: t.id } }
+				})
+			);
+			await reload();
+			onchanged();
+		} catch (e) {
+			rowError = { id: t.id, text: problemText(e, 'The link could not be undone. Try again.') };
+		} finally {
+			undoing = null;
+		}
+	}
+</script>
+
+{#if since}
+	<p class="since">
+		Since {shortDate(since)}.
+		<a href={resolve('/(app)/accounts/[id]', { id: String(accountId) })}>Show all</a>
+	</p>
+{/if}
+
+{#if failure}
+	<LoadFailed
+		text="The transactions could not be loaded."
+		error={failure}
+		onretry={() => load(accountId, since)}
+	/>
+{:else if !rows}
+	<div class="stack" role="status" aria-label="Loading">
+		{#each [1, 2, 3, 4] as n (n)}<Skeleton class="line" />{/each}
+	</div>
+{:else if rows.length === 0}
+	<p class="muted">{since ? 'No transactions since then.' : 'No transactions yet.'}</p>
+{:else}
+	<ul>
+		{#each rows as t (t.id)}
+			{@const controls = rowControls(t, editable)}
+			{@const tag = rowTag(t)}
+			<li>
+				{#if editing === t.id}
+					<EntryForm
+						initial={entryFormOf(t)}
+						submitLabel="Save"
+						busyLabel="Saving"
+						onsubmit={(input) => save(t, input)}
+						oncancel={() => (editing = null)}
+					/>
+				{:else}
+					<div class="line">
+						<span class="name">
+							{t.description}
+							<span class="meta">
+								{t.pending ? 'Not posted yet' : shortDate(t.postedOn)}{t.source === 'manual'
+									? ', entered by hand'
+									: ''}
+							</span>
+						</span>
+						<span class="amount">
+							<span>{formatCents(t.amountCents)}</span>
+							{#if tag}<span class="tag">{tag}</span>{/if}
+						</span>
+					</div>
+					{#each t.links as l, i (i)}
+						<p class="link">
+							{linkText(l)}
+							{#if l.automatic}
+								<span class="tag">Automatic</span>
+								{#if canUndo(l, editable)}
+									<Button
+										variant="secondary"
+										needsConnection
+										disabled={undoing === t.id}
+										onclick={() => undo(t)}
+									>
+										{undoing === t.id ? 'Undoing' : 'Undo'}
+									</Button>
+								{/if}
+							{/if}
+						</p>
+					{/each}
+					{#if rowError?.id === t.id}<p class="error" role="alert">{rowError.text}</p>{/if}
+					<div class="buttons">
+						<Button
+							variant="secondary"
+							onclick={() => (open = open === t.id ? null : t.id)}
+							expanded={open === t.id}
+						>
+							Comments
+						</Button>
+						{#if controls.edit}
+							<Button variant="secondary" onclick={() => (editing = t.id)}>Edit</Button>
+						{/if}
+						{#if controls.remove}
+							<Button variant="secondary" needsConnection onclick={(e) => askRemove(t, e)}>
+								Delete
+							</Button>
+						{/if}
+					</div>
+					{#if open === t.id}
+						<TransactionComments transactionId={t.id} {timeZone} />
+					{/if}
+				{/if}
+			</li>
+		{/each}
+	</ul>
+	{#if next}
+		<div class="more">
+			<Button variant="secondary" disabled={more} onclick={loadMore}>
+				{more ? 'Loading' : 'Show more'}
+			</Button>
+			{#if moreError}<p class="error" role="alert">{moreError}</p>{/if}
+		</div>
+	{/if}
+{/if}
+
+<ConfirmDialog
+	bind:this={confirm}
+	title="Delete this transaction?"
+	confirmLabel="Delete"
+	busyLabel="Deleting"
+	onconfirm={remove}
+	onclose={() => (removing = null)}
+>
+	{#snippet body()}
+		{#if removing}
+			<p>
+				{removing.description}, {formatCents(removing.amountCents)} on {shortDate(
+					removing.postedOn
+				)}, leaves the account and its history keeps a record.
+			</p>
+		{/if}
+	{/snippet}
+</ConfirmDialog>
+
+<style>
+	p {
+		margin: 0;
+	}
+	.since {
+		margin-bottom: var(--space-2);
+		font-size: var(--text-sm);
+	}
+	.muted,
+	.meta {
+		color: var(--muted);
+	}
+	.meta {
+		display: block;
+		font-size: var(--text-xs);
+		font-weight: 400;
+	}
+	.stack {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
+	}
+	.stack :global(.line) {
+		height: var(--space-5);
+	}
+	ul {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	li {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
+		padding: var(--space-2) 0;
+	}
+	li + li {
+		border-top: 1px solid var(--border);
+	}
+	.line {
+		display: flex;
+		justify-content: space-between;
+		align-items: baseline;
+		gap: var(--space-3);
+	}
+	.name {
+		font-weight: 600;
+	}
+	.amount {
+		text-align: right;
+		white-space: nowrap;
+	}
+	.link {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-2);
+		font-size: var(--text-sm);
+	}
+	.tag {
+		margin-left: var(--space-2);
+		padding: 0 var(--space-2);
+		border: 1px solid var(--attention);
+		border-radius: var(--radius);
+		color: var(--attention);
+		font-size: var(--text-xs);
+		font-weight: 600;
+	}
+	.link .tag {
+		margin-left: 0;
+	}
+	.buttons {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+	}
+	.more {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: var(--space-2);
+		margin-top: var(--space-2);
+	}
+	.error {
+		color: var(--attention);
+		font-size: var(--text-sm);
+	}
+</style>

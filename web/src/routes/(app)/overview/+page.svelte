@@ -7,6 +7,7 @@
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import SyncNowControl from '#lib/components/SyncNowControl.svelte';
+	import { dueSince, sinceQuery } from '#lib/account.ts';
 	import { formatDayTime } from '#lib/historyText.ts';
 	import { formatCents } from '#lib/money.ts';
 	import { shortDate } from '#lib/months.ts';
@@ -23,6 +24,7 @@
 
 	type Overview = components['schemas']['Overview'];
 	type Connection = components['schemas']['Connection'];
+	type Due = components['schemas']['Due'];
 
 	// Cash right now, what is due by finance day, what is left after it, the
 	// accounts, and what needs attention, for one view: ours or mine. Every
@@ -38,6 +40,11 @@
 	// The person's open SimpleFIN connection, for Sync now. None when they
 	// have not connected or it failed to load: Profile has the details.
 	let conn = $state<Connection | null>(null);
+
+	// Where each amount due opens its account: since the newest payment, else
+	// the due date before it. The link shows once that is known.
+	let sinces = $state<Record<string, string | null>>({});
+	const dueKey = (d: Due) => `${d.accountId} ${d.dueOn}`;
 
 	const groups = $derived(overview ? dueGroups(overview.due, overview.financeDaysSet) : []);
 	const cash = $derived(overview ? cashAccounts(overview.accounts) : []);
@@ -72,10 +79,32 @@
 		}
 		try {
 			const o = await call(api.GET('/overview', { params: { query: { view: v } } }));
-			if (s === seq) overview = o;
+			if (s === seq) {
+				overview = o;
+				void loadSinces(o.due, s);
+			}
 		} catch (err) {
 			if (s === seq && !quiet) failure = err ?? new Error('The overview could not be loaded');
 		}
+	}
+
+	// One read of payments and amounts due per account in the due list.
+	async function loadSinces(due: Due[], s: number) {
+		const next: Record<string, string | null> = {};
+		const ids = [...new Set(due.map((d) => d.accountId))];
+		await Promise.all(
+			ids.map(async (accountId) => {
+				const path = { params: { path: { accountId } } };
+				const [payments, list] = await Promise.all([
+					call(api.GET('/accounts/{accountId}/payments', path)).catch(() => []),
+					call(api.GET('/accounts/{accountId}/due', path)).catch(() => [])
+				]);
+				for (const d of due) {
+					if (d.accountId === accountId) next[dueKey(d)] = dueSince(payments, list, d.dueOn);
+				}
+			})
+		);
+		if (s === seq) sinces = next;
 	}
 
 	async function loadConnection() {
@@ -151,6 +180,9 @@
 			<p>
 				<a href={resolve('/(app)/profile')}>Connect your bank in Profile.</a>
 			</p>
+			<p>
+				<a href={resolve('/(app)/accounts/new')}>Add a manual account</a>
+			</p>
 		</div>
 	</Card>
 {:else}
@@ -163,7 +195,7 @@
 					{#each cash as a (a.id)}
 						<li>
 							<span class="name">
-								{a.shownName}
+								<a href={resolve('/(app)/accounts/[id]', { id: String(a.id) })}>{a.shownName}</a>
 								<span class="meta">
 									{a.lastSyncedAt ? `Synced ${formatDayTime(a.lastSyncedAt, timeZone)}` : 'Manual'}
 								</span>
@@ -197,7 +229,17 @@
 						{#each g.items as d (`${d.accountId} ${d.dueOn}`)}
 							<li>
 								<span class="name">
-									{d.accountName}
+									{#if dueKey(d) in sinces}
+										<a
+											href="{resolve('/(app)/accounts/[id]', {
+												id: String(d.accountId)
+											})}{sinceQuery(sinces[dueKey(d)] ?? null)}"
+										>
+											{d.accountName}
+										</a>
+									{:else}
+										{d.accountName}
+									{/if}
 									<span class="meta">Due {shortDate(d.dueOn)}</span>
 								</span>
 								<span class="amount">
@@ -230,7 +272,7 @@
 					{#each overview.accounts as a (a.id)}
 						<li>
 							<span class="name">
-								{a.shownName}
+								<a href={resolve('/(app)/accounts/[id]', { id: String(a.id) })}>{a.shownName}</a>
 								<span class="meta">
 									{accountNote(a)}
 								</span>
@@ -242,6 +284,7 @@
 						</li>
 					{/each}
 				</ul>
+				<p class="add"><a href={resolve('/(app)/accounts/new')}>Add a manual account</a></p>
 			</Card>
 		</section>
 
@@ -377,6 +420,10 @@
 		color: var(--attention);
 		font-size: var(--text-xs);
 		font-weight: 600;
+	}
+	.add {
+		margin-top: var(--space-2);
+		font-size: var(--text-sm);
 	}
 	.big .tag {
 		vertical-align: middle;
