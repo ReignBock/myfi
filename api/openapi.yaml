@@ -1610,7 +1610,7 @@ paths:
               $ref: "#/components/schemas/EntryInput"
       responses:
         "201":
-          description: The new transaction.
+          description: The new transaction. It has no links yet.
           content:
             application/json:
               schema:
@@ -1651,7 +1651,7 @@ paths:
               $ref: "#/components/schemas/EntryInput"
       responses:
         "201":
-          description: The new expected transaction.
+          description: The new expected transaction. It has no links yet.
           content:
             application/json:
               schema:
@@ -1692,7 +1692,7 @@ paths:
               $ref: "#/components/schemas/EntryInput"
       responses:
         "200":
-          description: The changed transaction.
+          description: The changed transaction. It has no links, since a linked one cannot be changed.
           content:
             application/json:
               schema:
@@ -1867,7 +1867,9 @@ paths:
         sharing, and names. `actor` is left out for a change no person made,
         such as a sync. `before` and `after` hold the record as it was
         stored, or are left out when the change has none. A link record
-        names its group and bill only to members of that group.
+        names its group and bill only to members of that group, and another
+        account or a transaction on it only to someone who can see that
+        account.
       tags:
         - accounts
       security:
@@ -4286,6 +4288,10 @@ components:
           description: Only a synced transaction can be pending. Pending ones are never linked.
         links:
           type: array
+          description: >-
+            The transaction's links as the caller sees them. A write that
+            answers with one transaction always lists none: a new entry has
+            no links, and a linked one cannot be changed until it is unlinked.
           items:
             $ref: "#/components/schemas/LinkSummary"
     TransactionPage:

@@ -981,3 +981,34 @@ func TestNoSecretInAnyResponseBody(t *testing.T) {
 		}
 	}
 }
+
+// TestLinkedEntryIsNotChanged: no write answers with a linked transaction.
+// A new entry has no links, and a linked one is refused until it is
+// unlinked, so the links of a written row are always empty.
+func TestLinkedEntryIsNotChanged(t *testing.T) {
+	e := apitest.New(t)
+	jordan := e.Person("Jordan")
+	cash := createManual(t, e, jordan, "Cash box", "checking", 10000, "2026-11-01")
+	card := createManual(t, e, jordan, "Visa", "card", -40000, "2026-11-01")
+	var tx txBody
+	res := e.As(jordan).Do("POST", at("/accounts/%d/entries", cash.ID), map[string]any{"postedOn": "2026-11-03",
+		"amountCents": -2500, "description": "Visa payment"})
+	wantStatus(t, res, 201)
+	res.Decode(&tx)
+	wantStatus(t, e.As(jordan).Do("POST", at("/transactions/%d/links", tx.ID), map[string]any{"kind": "payment", "targetAccountId": card.ID}), 204)
+
+	edit := map[string]any{"postedOn": "2026-11-03", "amountCents": -2500, "description": "Card payment"}
+	if p := wantProblem(t, e.As(jordan).Do("PATCH", at("/entries/%d", tx.ID), edit), 409); p.Detail == "" {
+		t.Fatalf("linked change: %+v", p)
+	}
+	wantProblem(t, e.As(jordan).Do("DELETE", at("/entries/%d", tx.ID), nil), 409)
+
+	wantStatus(t, e.As(jordan).Do("DELETE", at("/transactions/%d/links", tx.ID), nil), 204)
+	var changed txBody
+	res = e.As(jordan).Do("PATCH", at("/entries/%d", tx.ID), edit)
+	wantStatus(t, res, 200)
+	res.Decode(&changed)
+	if changed.Description != "Card payment" || changed.Links == nil || len(changed.Links) != 0 {
+		t.Fatalf("after unlink: %s", res.Body)
+	}
+}

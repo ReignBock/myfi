@@ -204,6 +204,52 @@ func TestHistoryHidesGroupFromNonMembers(t *testing.T) {
 	}
 }
 
+// TestHistoryHidesOtherAccounts: a payment or transfer record in history
+// names another account and its transaction only to someone who can see
+// that account.
+func TestHistoryHidesOtherAccounts(t *testing.T) {
+	f := newLinkFixture(t)
+	visa := f.card(f.jordan, "Visa", 10)
+	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
+	payTx := f.tx(f.everyday, "2026-11-11", -5000, "VISA PAYMENT")
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, payTx, visa))
+	outTx := f.tx(f.everyday, "2026-11-12", -2000, "TO SAVINGS")
+	inTx := f.tx(savings, "2026-11-12", 2000, "FROM CHECKING")
+	f.check(f.svc.LinkTransfer(f.ctx, f.jordan, outTx, inTx))
+	f.share(f.everyday, f.casey, accounts.RightsView)
+	f.share(visa, f.riley, accounts.RightsView)
+
+	links := func(who money.PersonID, acct int64) map[string]map[string]any {
+		h, err := f.svc.History(f.ctx, who, acct)
+		f.check(err)
+		out := map[string]map[string]any{}
+		for _, e := range h {
+			if e.Action == accounts.ActionLink {
+				var m map[string]any
+				f.check(json.Unmarshal(e.After, &m))
+				out[m["kind"].(string)] = m
+			}
+		}
+		return out
+	}
+	own := links(f.jordan, f.everyday)
+	if own["payment"]["targetAccountId"] == nil || own["transfer"]["inTransactionId"] == nil ||
+		own["payment"]["transactionId"] == nil || own["transfer"]["transactionId"] == nil {
+		t.Fatalf("owner sees %v", own)
+	}
+	casey := links(f.casey, f.everyday)
+	if p := casey["payment"]; p == nil || p["targetAccountId"] != nil || p["transactionId"] == nil {
+		t.Fatalf("Casey's payment record = %v", p)
+	}
+	if tr := casey["transfer"]; tr == nil || tr["inTransactionId"] != nil || tr["transactionId"] == nil {
+		t.Fatalf("Casey's transfer record = %v", tr)
+	}
+	riley := links(f.riley, visa)
+	if p := riley["payment"]; p == nil || p["transactionId"] != nil || p["targetAccountId"] == nil || p["automatic"] != false {
+		t.Fatalf("Riley's payment record on the card = %v", p)
+	}
+}
+
 // TestConnectionsListsOwnWithNextSyncNow: a person sees only their own
 // connections, with when Sync now may next run.
 func TestConnectionsListsOwnWithNextSyncNow(t *testing.T) {

@@ -905,7 +905,7 @@ export interface paths {
         };
         /**
          * List an account's history
-         * @description Returns the account's recorded changes, oldest first: details, expected and hand-entered transactions, links, predictions confirmed, sharing, and names. `actor` is left out for a change no person made, such as a sync. `before` and `after` hold the record as it was stored, or are left out when the change has none. A link record names its group and bill only to members of that group.
+         * @description Returns the account's recorded changes, oldest first: details, expected and hand-entered transactions, links, predictions confirmed, sharing, and names. `actor` is left out for a change no person made, such as a sync. `before` and `after` hold the record as it was stored, or are left out when the change has none. A link record names its group and bill only to members of that group, and another account or a transaction on it only to someone who can see that account.
          */
         get: operations["listAccountHistory"];
         put?: never;
@@ -2287,6 +2287,7 @@ export interface components {
             source: "synced" | "manual" | "expected";
             /** @description Only a synced transaction can be pending. Pending ones are never linked. */
             pending: boolean;
+            /** @description The transaction's links as the caller sees them. A write that answers with one transaction always lists none: a new entry has no links, and a linked one cannot be changed until it is unlinked. */
             links: components["schemas"]["LinkSummary"][];
         };
         TransactionPage: {
@@ -3953,7 +3954,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The new transaction. */
+            /** @description The new transaction. It has no links yet. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -3986,7 +3987,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The new expected transaction. */
+            /** @description The new expected transaction. It has no links yet. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -4047,7 +4048,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The changed transaction. */
+            /** @description The changed transaction. It has no links, since a linked one cannot be changed. */
             200: {
                 headers: {
                     [name: string]: unknown;

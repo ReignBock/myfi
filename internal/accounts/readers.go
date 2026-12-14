@@ -287,39 +287,95 @@ func (s *Service) BillLinks(ctx context.Context, actor money.PersonID, groupID, 
 	return links, nil
 }
 
-// hideGroups removes groupId and billId from link records in history for an
-// actor who is not a member of that group (ruling R54).
-func hideGroups(ctx context.Context, q querier, actor money.PersonID, entries []HistoryEntry) error {
+// hideLinkDetails removes from link and unlink records in history what the
+// actor may not see. groupId and billId go for someone outside that group
+// (ruling R54). targetAccountId goes for someone who cannot see that
+// account, and transactionId and inTransactionId for someone who cannot see
+// that transaction's account (ruling R61).
+func hideLinkDetails(ctx context.Context, q querier, actor money.PersonID, entries []HistoryEntry) error {
 	member := map[int64]bool{}
+	sees := map[int64]bool{}
+	canSee := func(acct int64) (bool, error) {
+		if v, ok := sees[acct]; ok {
+			return v, nil
+		}
+		_, err := rightsOn(ctx, q, actor, acct)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return false, err
+		}
+		sees[acct] = err == nil
+		return err == nil, nil
+	}
+	canSeeTx := func(txID int64) (bool, error) {
+		acct, err := accountOfTransaction(ctx, q, txID)
+		if errors.Is(err, ErrNotFound) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		return canSee(acct)
+	}
+	inGroup := func(group int64) (bool, error) {
+		if v, ok := member[group]; ok {
+			return v, nil
+		}
+		var in bool
+		if err := q.QueryRow(ctx, `select exists (select 1 from group_members where group_id = $1 and person_id = $2)`,
+			group, int64(actor)).Scan(&in); err != nil {
+			return false, fmt.Errorf("check group member: %w", err)
+		}
+		member[group] = in
+		return in, nil
+	}
+	// drop removes the keys when keep says the ID in m[key] is not visible.
+	drop := func(m map[string]json.RawMessage, key string, keep func(int64) (bool, error), also ...string) (bool, error) {
+		raw, ok := m[key]
+		if !ok || string(raw) == "null" {
+			return false, nil
+		}
+		var id int64
+		if err := json.Unmarshal(raw, &id); err != nil {
+			return false, fmt.Errorf("read history %s: %w", key, err)
+		}
+		visible, err := keep(id)
+		if err != nil || visible {
+			return false, err
+		}
+		delete(m, key)
+		for _, k := range also {
+			delete(m, k)
+		}
+		return true, nil
+	}
 	hide := func(raw json.RawMessage) (json.RawMessage, error) {
-		if len(raw) == 0 {
+		if len(raw) == 0 || string(raw) == "null" {
 			return raw, nil
 		}
 		var m map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &m); err != nil {
 			return nil, fmt.Errorf("read history value: %w", err)
 		}
-		g, ok := m["groupId"]
-		if !ok {
-			return raw, nil
-		}
-		var group int64
-		if err := json.Unmarshal(g, &group); err != nil {
-			return nil, fmt.Errorf("read history group: %w", err)
-		}
-		in, ok := member[group]
-		if !ok {
-			if err := q.QueryRow(ctx, `select exists (select 1 from group_members where group_id = $1 and person_id = $2)`,
-				group, int64(actor)).Scan(&in); err != nil {
-				return nil, fmt.Errorf("check group member: %w", err)
+		changed := false
+		for _, d := range []struct {
+			key  string
+			keep func(int64) (bool, error)
+			also []string
+		}{
+			{"groupId", inGroup, []string{"billId"}},
+			{"targetAccountId", canSee, nil},
+			{"transactionId", canSeeTx, nil},
+			{"inTransactionId", canSeeTx, nil},
+		} {
+			c, err := drop(m, d.key, d.keep, d.also...)
+			if err != nil {
+				return nil, err
 			}
-			member[group] = in
+			changed = changed || c
 		}
-		if in {
+		if !changed {
 			return raw, nil
 		}
-		delete(m, "groupId")
-		delete(m, "billId")
 		b, err := json.Marshal(m)
 		if err != nil {
 			return nil, fmt.Errorf("write history value: %w", err)
