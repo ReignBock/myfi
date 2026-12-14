@@ -166,11 +166,25 @@ export function predictionLabel(p: { balanceCents: number }): string {
 
 /**
  * A new account's starting balance with the bank's sign: what a card, loan
- * or promotion owes is negative, a cash balance positive.
+ * or promotion owes is negative, a cash balance positive. flipped is the
+ * other way round: a card, loan or promotion in credit, or an overdrawn
+ * checking or savings account.
  */
-export function startingBalance(kind: Kind, s: string): { cents: number } | { error: string } {
-	if (owedKinds.has(kind)) return parseOwed(s);
-	return parseAmountOrZero(s);
+export function startingBalance(
+	kind: Kind,
+	s: string,
+	flipped = false
+): { cents: number } | { error: string } {
+	if (owedKinds.has(kind)) return parseOwed(s, flipped);
+	const r = parseAmountOrZero(s);
+	if ('error' in r || !flipped || r.cents === 0) return r;
+	return { cents: -r.cents };
+}
+
+/** The day before an ISO day: "2026-03-01" gives "2026-02-28". */
+export function dayBefore(d: string): string {
+	const [y, m, day] = d.split('-').map(Number) as [number, number, number];
+	return new Date(Date.UTC(y, m - 1, day - 1)).toISOString().slice(0, 10);
 }
 
 export type DetailsForm = {

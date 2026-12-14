@@ -3,7 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { owedKinds, startingBalance } from '#lib/account.ts';
+	import { dayBefore, owedKinds, startingBalance } from '#lib/account.ts';
 	import Button from '#lib/components/Button.svelte';
 	import Card from '#lib/components/Card.svelte';
 	import Field from '#lib/components/Field.svelte';
@@ -13,14 +13,19 @@
 	type Kind = components['schemas']['AccountKind'];
 
 	// A US dollar account kept by hand: its name, kind, and a starting
-	// balance on a day. A card, loan or promotion starts from what it owes.
-	// Saving opens the new account.
+	// balance at the end of a day. A card, loan or promotion starts from what
+	// it owes, or its credit; checking or savings from its balance, or what it
+	// is overdrawn. The day defaults to yesterday, so entries dated today, as
+	// they default to, change the balance. Saving opens the new account.
 
 	const kinds: Kind[] = ['checking', 'savings', 'card', 'loan', 'promotion'];
 
 	let name = $state('');
 	let kind = $state<Kind>('checking');
 	let amount = $state('');
+	// A card, loan or promotion in credit, or an overdrawn checking or savings
+	// account. Choosing another kind starts it over.
+	let flipped = $state(false);
 	let date = $state('');
 	let errors = $state<Record<string, string>>({});
 	let busy = $state(false);
@@ -28,7 +33,7 @@
 	$effect(() => {
 		void loadMe()
 			.then((me) => {
-				if (!date) date = me.today;
+				if (!date) date = dayBefore(me.today);
 			})
 			.catch(() => {
 				// The person picks the date.
@@ -51,7 +56,7 @@
 		const errs: Record<string, string> = {};
 		const trimmed = name.trim();
 		if (!trimmed) errs.name = 'Enter a name.';
-		const balance = startingBalance(kind, amount);
+		const balance = startingBalance(kind, amount, flipped);
 		if ('error' in balance) errs.amount = balance.error;
 		if (!date) errs.date = 'Enter a date.';
 		errors = errs;
@@ -96,14 +101,14 @@
 		</Field>
 		<Field label="Kind" error={errors.kind}>
 			{#snippet input({ id })}
-				<select {id} bind:value={kind}>
+				<select {id} bind:value={kind} onchange={() => (flipped = false)}>
 					{#each kinds as k (k)}
 						<option value={k}>{kindLabel(k)}</option>
 					{/each}
 				</select>
 			{/snippet}
 		</Field>
-		<Field label={owed ? 'Starting amount owed' : 'Starting balance'} error={errors.amount}>
+		<Field label="Starting balance" error={errors.amount}>
 			{#snippet input({ id, describedby, invalid })}
 				<input
 					{id}
@@ -115,7 +120,19 @@
 				/>
 			{/snippet}
 		</Field>
-		<Field label="Balance date" error={errors.date}>
+		<Field label="Balance is">
+			{#snippet input({ id })}
+				<select
+					{id}
+					value={flipped ? 'flipped' : 'usual'}
+					onchange={(e) => (flipped = e.currentTarget.value === 'flipped')}
+				>
+					<option value="usual">{owed ? 'Owed' : 'In the account'}</option>
+					<option value="flipped">{owed ? 'A credit' : 'Overdrawn'}</option>
+				</select>
+			{/snippet}
+		</Field>
+		<Field label="Balance at the end of" error={errors.date}>
 			{#snippet input({ id, describedby, invalid })}
 				<input
 					{id}

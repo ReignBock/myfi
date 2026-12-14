@@ -15,6 +15,7 @@ import {
 	rowControls,
 	rowTag,
 	sinceQuery,
+	dayBefore,
 	startingBalance
 } from './account.ts';
 
@@ -181,6 +182,17 @@ describe('startingBalance', () => {
 		expect(startingBalance('checking', '0')).toEqual({ cents: 0 });
 		expect(startingBalance('checking', 'x')).toEqual({ error: 'Enter an amount like 12.50.' });
 	});
+
+	it('stores a card in credit as positive', () => {
+		expect(startingBalance('card', '12', true)).toEqual({ cents: 1200 });
+		expect(startingBalance('promotion', '0', true)).toEqual({ cents: 0 });
+	});
+
+	it('stores an overdrawn checking or savings account as negative', () => {
+		expect(startingBalance('checking', '40.25', true)).toEqual({ cents: -4025 });
+		expect(startingBalance('savings', '0', true)).toEqual({ cents: 0 });
+		expect(startingBalance('savings', 'x', true)).toEqual({ error: 'Enter an amount like 12.50.' });
+	});
 });
 
 describe('details', () => {
@@ -330,5 +342,14 @@ describe('canUnlink', () => {
 		const outside = { kind: 'bill' as const, automatic: false };
 		expect(canUnlink(outside, [outside], true)).toBe(false);
 		expect(canUnlink(pay, [bill, pay], true)).toBe(false);
+	});
+});
+
+describe('dayBefore', () => {
+	it('gives the day before, across months and years', () => {
+		expect(dayBefore('2026-12-14')).toBe('2026-12-13');
+		expect(dayBefore('2026-03-01')).toBe('2026-02-28');
+		expect(dayBefore('2028-03-01')).toBe('2028-02-29');
+		expect(dayBefore('2027-01-01')).toBe('2026-12-31');
 	});
 });

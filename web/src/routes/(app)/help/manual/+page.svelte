@@ -9,14 +9,16 @@
 	<ol>
 		<li>Open Overview and tap Add a manual account.</li>
 		<li>Enter a Name and choose the Kind.</li>
+		<li>Enter the Starting balance.</li>
 		<li>
-			Enter the Starting balance. For a card, loan, or 0% promotion, enter the Starting amount owed.
+			In Balance is, choose Owed or A credit for a card, loan, or 0% promotion. Choose In the account
+			or Overdrawn for checking or savings.
 		</li>
-		<li>Enter the Balance date: the day that balance is from.</li>
+		<li>In Balance at the end of, enter the day the balance is from. It starts as yesterday.</li>
 		<li>Tap Add account.</li>
 	</ol>
 	<p>
-		A starting balance includes its own day. An entry dated that day does not change it. Date
+		The starting balance includes its own day. An entry dated that day does not change it. Date
 		entries from the next day on.
 	</p>
 
@@ -86,4 +88,7 @@
 		<li>Tap Add expected transaction.</li>
 	</ol>
 	<p>It shows in Transactions, marked Expected. It changes no total or amount due.</p>
+
+	<h2>History</h2>
+	<p>Open the account and find History. It lists each change to the account, newest first.</p>
 </HelpTopic>

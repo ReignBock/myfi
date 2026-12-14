@@ -540,7 +540,7 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 });
 
 test('add a manual account and an entry', async ({ page }, info) => {
-	await signInNew(page, info, 'Manual account');
+	const who = await signInNew(page, info, 'Manual account');
 	const { today } = await me(page.request);
 
 	await page.goto('/overview');
@@ -550,7 +550,7 @@ test('add a manual account and an entry', async ({ page }, info) => {
 	await page.getByLabel('Kind').selectOption('savings');
 	await page.getByLabel('Starting balance').fill('250');
 	// The starting balance closes yesterday, so today's entries count after it.
-	await page.getByLabel('Balance date').fill(addDays(today, -1));
+	await expect(page.getByLabel('Balance at the end of')).toHaveValue(addDays(today, -1));
 	await page.getByRole('button', { name: 'Add account' }).click();
 	await page.waitForURL((u) => /^\/accounts\/\d+$/.test(u.pathname));
 	await expect(page.getByRole('heading', { name: 'Cash box', level: 1 })).toBeVisible();
@@ -582,6 +582,16 @@ test('add a manual account and an entry', async ({ page }, info) => {
 	await expect(list.getByText('Bake sale')).toHaveCount(0);
 	await expect(balance.getByText('$250', { exact: true })).toBeVisible();
 
+	// History lists each change, newest first.
+	const history = page.getByRole('region', { name: 'History' });
+	await expect(history.getByRole('heading', { level: 3 })).toHaveText([
+		`${who} removed "Bake sale"`,
+		`${who} changed "Bake sale"`,
+		`${who} added "Bake sale"`,
+		`${who} added Cash box`
+	]);
+	await expect(history.getByText('Amount $40 to $45', { exact: true })).toBeVisible();
+
 	// Removing the account says what happens, then returns to the overview.
 	await page.getByRole('button', { name: 'Remove account' }).click();
 	const dialog = page.getByRole('dialog');
@@ -590,5 +600,39 @@ test('add a manual account and an entry', async ({ page }, info) => {
 	await page.waitForURL((u) => u.pathname === '/overview');
 	await expect(
 		page.getByText('You have no accounts yet, and none are shared with you.')
+	).toBeVisible();
+});
+
+test('start an overdrawn account and a card in credit', async ({ page }, info) => {
+	await signInNew(page, info, 'Flipped start');
+	const { today } = await me(page.request);
+
+	await page.goto('/accounts/new');
+	await page.getByLabel('Name').fill('Overdrawn checking');
+	await page.getByLabel('Starting balance').fill('40.25');
+	await page.getByLabel('Balance is').selectOption({ label: 'Overdrawn' });
+	await page.getByRole('button', { name: 'Add account' }).click();
+	await page.waitForURL((u) => /^\/accounts\/\d+$/.test(u.pathname));
+	const balance = page.getByRole('region', { name: 'Balance' });
+	await expect(balance.getByText('-$40.25', { exact: true })).toBeVisible();
+
+	// An entry on today's default date moves the balance at once.
+	const add = page.getByRole('region', { name: 'Add a transaction' });
+	await expect(add.getByLabel('Date')).toHaveValue(today);
+	await add.getByLabel('Description').fill('Deposit');
+	await add.getByLabel('Amount').fill('100');
+	await add.getByLabel('Direction').selectOption('in');
+	await add.getByRole('button', { name: 'Add transaction' }).click();
+	await expect(balance.getByText('$59.75', { exact: true })).toBeVisible();
+
+	await page.goto('/accounts/new');
+	await page.getByLabel('Name').fill('Card in credit');
+	await page.getByLabel('Kind').selectOption('card');
+	await page.getByLabel('Starting balance').fill('12');
+	await page.getByLabel('Balance is').selectOption({ label: 'A credit' });
+	await page.getByRole('button', { name: 'Add account' }).click();
+	await page.waitForURL((u) => /^\/accounts\/\d+$/.test(u.pathname));
+	await expect(
+		page.getByRole('region', { name: 'Balance' }).getByText('Credit $12', { exact: true })
 	).toBeVisible();
 });
