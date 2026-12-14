@@ -2,6 +2,7 @@ package accounts_test
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -28,7 +29,7 @@ func TestManualEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := accounts.Transaction{ID: e.ID, AccountID: checking, PostedOn: day("2026-11-03"), Amount: -2500, Description: "Groceries", Source: "manual"}
-	if e != want {
+	if !reflect.DeepEqual(e, want) {
 		t.Fatalf("entry = %+v, want %+v", e, want)
 	}
 	if a := f.account(jordan, checking); a.Balance != 7500 {

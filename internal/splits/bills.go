@@ -225,6 +225,17 @@ func (s *Service) DeleteBill(ctx context.Context, actor money.PersonID, groupID,
 	})
 }
 
+// GetBill returns a bill of the group for any member. A missing or deleted
+// bill, a bill of another group, or a non-member is ErrNotFound.
+func (s *Service) GetBill(ctx context.Context, actor money.PersonID, groupID, billID int64) (Bill, error) {
+	var b Bill
+	err := s.read(ctx, actor, groupID, func(tx pgx.Tx) (err error) {
+		b, err = s.loadBillIn(ctx, tx, groupID, billID)
+		return err
+	})
+	return b, err
+}
+
 // editableBill loads a bill of the group and the group's settled months. A
 // bill in a settled month is a ConflictError.
 func (s *Service) editableBill(ctx context.Context, tx pgx.Tx, groupID, billID int64) (Bill, map[months.Month]bool, error) {
