@@ -5,6 +5,8 @@
 	import Button from '#lib/components/Button.svelte';
 	import ButtonLink from '#lib/components/ButtonLink.svelte';
 	import Card from '#lib/components/Card.svelte';
+	import ConnectBank from '#lib/components/ConnectBank.svelte';
+	import FinanceDays from '#lib/components/FinanceDays.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { loadMe, signOut, type Me } from '#lib/session.ts';
@@ -89,6 +91,14 @@
 				{/if}
 				<a class="new" href={resolve('/(app)/groups/new')}>New group</a>
 			{/if}
+		</Card>
+
+		<Card>
+			<FinanceDays />
+		</Card>
+
+		<Card>
+			<ConnectBank timeZone={me.timeZone} />
 		</Card>
 
 		<Card>

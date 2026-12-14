@@ -37,6 +37,7 @@ Harness rules:
 - Never depend on data from another test. Assert only on what your own group holds.
 - Add `test.afterEach(closeSeeds)` in a spec that uses `seedGroup` or `signInOther`.
 - Sign in with `signIn(page, user)` from `./helpers`. Test users: `Jordan`, `Casey`, `Riley`, `Sam`, `Admin Avery`, `Outsider`.
+- A test that changes one person's own data (a bank connection, finance days) signs in with `signInNew(page, info, '<test name>')`: a new family member named for the test, the project, and the retry. The fake Bridge on `simplefinURL` (`./constants`) hands out setup tokens at `GET /setup-token`, served from `web/e2e/simplefin-seed.json`.
 - Seed through the API with `addBill`, `addRecurring`, and `ok(...)` from `./seed`. Send `headers: origin` on unsafe requests.
 - Skip a test on a project only when the behavior differs by layout: `test.skip(!info.project.name.startsWith('phone'), '<why>')`.
 - `@playwright/test` must equal the flake's Playwright version. `just e2e` checks this with `scripts/check-playwright.sh`.

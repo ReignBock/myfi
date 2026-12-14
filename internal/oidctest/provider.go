@@ -253,7 +253,11 @@ func (h *handler) validateAuthorize(q url.Values) string {
 	return ""
 }
 
-// authorize checks the request and renders one link per user.
+// authorizeParams are the authorize request parameters pick needs again.
+var authorizeParams = []string{"response_type", "client_id", "redirect_uri", "state", "nonce", "code_challenge", "code_challenge_method"}
+
+// authorize checks the request and renders one link per user, then a form
+// for someone new.
 func (h *handler) authorize(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if msg := h.validateAuthorize(q); msg != "" {
@@ -272,14 +276,22 @@ func (h *handler) authorize(w http.ResponseWriter, r *http.Request) {
 	h.mu.Unlock()
 	for _, u := range users {
 		v := url.Values{}
-		for _, k := range []string{"response_type", "client_id", "redirect_uri", "state", "nonce", "code_challenge", "code_challenge_method"} {
+		for _, k := range authorizeParams {
 			v.Set(k, q.Get(k))
 		}
 		v.Set("sub", u.Sub)
 		b.WriteString("<li><a href=\"/authorize/pick?" + html.EscapeString(v.Encode()) + "\">" +
 			html.EscapeString(u.Name) + "</a></li>")
 	}
-	b.WriteString("</ul></body></html>")
+	b.WriteString("</ul>")
+	// Someone new: any name signs in as a family member whose sub is "new:"
+	// and the name. An end-to-end test that needs a person of its own uses it.
+	b.WriteString(`<form method="get" action="/authorize/pick">`)
+	for _, k := range authorizeParams {
+		b.WriteString(`<input type="hidden" name="` + k + `" value="` + html.EscapeString(q.Get(k)) + `">`)
+	}
+	b.WriteString(`<label>Name <input name="name" maxlength="60" required></label> ` +
+		`<button type="submit">Sign in as someone new</button></form></body></html>`)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write([]byte(b.String()))
@@ -304,10 +316,14 @@ func (h *handler) user(sub string) (User, bool) {
 	return User{}, false
 }
 
-// pick issues a code for the chosen user and redirects back.
+// pick issues a code for the chosen user, or for someone new named by the
+// name parameter, and redirects back.
 func (h *handler) pick(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	u, ok := h.user(q.Get("sub"))
+	if name := strings.TrimSpace(q.Get("name")); q.Get("sub") == "" && name != "" && len([]rune(name)) <= 60 {
+		u, ok = User{Sub: "new:" + name, Name: name, Groups: []string{"family"}}, true
+	}
 	redirect, err := url.Parse(q.Get("redirect_uri"))
 	if msg := h.validateAuthorize(q); msg != "" {
 		http.Error(w, msg, http.StatusBadRequest)
