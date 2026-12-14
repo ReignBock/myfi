@@ -609,3 +609,59 @@ func TestSyncMakesSuggestions(t *testing.T) {
 		t.Fatalf("suggestions after sync = %+v", got)
 	}
 }
+
+func TestLowPaymentKeepsTransfer(t *testing.T) {
+	f := newLinkFixture(t)
+	loan := f.mortgageLoan()
+	// The exact amount due, but 10 days before the due date and a generic
+	// description: the payment scores 50, below the threshold.
+	out := f.tx(f.everyday, "2026-11-21", -180000, "ACH DEBIT")
+	in := f.tx(loan, "2026-11-22", 180000, "PAYMENT RECEIVED")
+	f.suggestRun(f.jordan)
+	s := f.only(f.jordan, out)
+	if s.TargetKind != accounts.TargetTransfer || s.TargetID != in {
+		t.Fatalf("suggestion = %+v, want the transfer", s)
+	}
+}
+
+func TestStaleSuggestionsGo(t *testing.T) {
+	f := newLinkFixture(t)
+	exp, err := f.svc.AddExpected(f.ctx, f.jordan, f.everyday, accounts.EntryInput{PostedOn: day("2026-11-03"), Amount: -5000, Description: "Gym membership"})
+	f.check(err)
+	tx := f.tx(f.everyday, "2026-11-05", -5200, "GYM CLUB")
+	// Three stale rows that score higher than any real candidate.
+	for i := range 3 {
+		f.exec(`insert into suggestions (transaction_id, person_id, target_kind, target_id, score) values ($1, $2, 'payment', $3, 99)`,
+			tx, int64(f.jordan), 900000+i)
+	}
+	// A rejected row stays rejected.
+	f.exec(`insert into suggestions (transaction_id, person_id, target_kind, target_id, score, state) values ($1, $2, 'payment', 999999, 99, 'rejected')`,
+		tx, int64(f.jordan))
+	f.suggestRun(f.jordan)
+	if n := f.count(`suggestions where transaction_id = $1 and state = 'open' and target_kind = 'payment'`, tx); n != 0 {
+		t.Fatalf("%d stale open suggestions left", n)
+	}
+	if n := f.count(`suggestions where state = 'rejected'`); n != 1 {
+		t.Fatal("the rejected row went")
+	}
+	if s := f.only(f.jordan, tx); s.TargetKind != accounts.TargetExpected || s.TargetID != exp.ID {
+		t.Fatalf("suggestion = %+v", s)
+	}
+	// The expected row goes: its suggestion goes at the next run.
+	f.check(f.svc.DeleteEntry(f.ctx, f.jordan, exp.ID))
+	f.suggestRun(f.jordan)
+	if n := f.count(`suggestions where transaction_id = $1 and state = 'open'`, tx); n != 0 {
+		t.Fatalf("%d open suggestions for a gone target", n)
+	}
+}
+
+func TestExpectedNeedsNearDate(t *testing.T) {
+	f := newLinkFixture(t)
+	_, err := f.svc.AddExpected(f.ctx, f.jordan, f.everyday, accounts.EntryInput{PostedOn: day("2026-10-06"), Amount: -5000, Description: "Gym membership"})
+	f.check(err)
+	f.tx(f.everyday, "2026-11-05", -5000, "GYM CLUB")
+	f.suggestRun(f.jordan)
+	if n := f.count(`suggestions`); n != 0 {
+		t.Fatalf("%d suggestions for an expected row 30 days away", n)
+	}
+}

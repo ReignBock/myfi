@@ -560,7 +560,7 @@ func (s *Service) Unlink(ctx context.Context, actor money.PersonID, txID int64) 
 		// Undoing an automatic link returns the transaction to the
 		// suggestions. The unlink history row keeps it from being linked
 		// automatically again.
-		s.suggestQuietly(ctx, txID, billID)
+		s.suggestQuietly(ctx, txID)
 	}
 	return nil
 }

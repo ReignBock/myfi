@@ -88,7 +88,7 @@ func (s *Service) AddEntry(ctx context.Context, actor money.PersonID, accountID 
 	if err != nil {
 		return Transaction{}, err
 	}
-	s.suggestQuietly(ctx, t.ID, 0)
+	s.suggestQuietly(ctx, t.ID)
 	return t, nil
 }
 

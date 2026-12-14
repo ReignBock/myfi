@@ -33,10 +33,11 @@ import (
 //     exact amount due or a description signal (ruling R47).
 //   - transfer: money in on another account the person can edit, the same
 //     amount, at most 3 days apart, in no transfer pair or bill link. Money
-//     out only. An account that is already a payment candidate gives no
-//     transfer candidate: accepting the payment pairs the transfer too.
+//     out only. An account with a payment candidate at or above the
+//     threshold gives no transfer candidate: accepting the payment pairs
+//     the transfer too.
 //   - expected: an expected transaction of the same account, the same sign,
-//     the amount within 20% of it.
+//     at most 7 days away, the amount within 20% of it.
 //
 // A candidate is stored when it scores match.Threshold or more, the best 3
 // per transaction and person. A rejected one is never stored again.
@@ -80,6 +81,9 @@ const (
 	// pastDescriptions is how many earlier links a candidate's descriptions
 	// come from.
 	pastDescriptions = 20
+	// expectedDays is the most days an expected transaction may be from the
+	// real one that matches it (ruling R49).
+	expectedDays = 7
 	// rangeBP is the range around an expected bill or transaction: 20%.
 	rangeBP money.BasisPoints = 2000
 )
@@ -167,7 +171,7 @@ func (s *Service) suggestAfterSync(ctx context.Context, connID int64) error {
 	if err != nil {
 		return fmt.Errorf("list transactions to suggest for: %w", err)
 	}
-	return s.suggestFor(ctx, ids, 0)
+	return s.suggestFor(ctx, ids)
 }
 
 // suggestAfterSyncQuietly runs suggestAfterSync and logs a failure: a sync
@@ -180,10 +184,8 @@ func (s *Service) suggestAfterSyncQuietly(ctx context.Context, connID int64) {
 }
 
 // suggestQuietly suggests links for one transaction and logs a failure.
-// undoneBill, when not 0, is a bill whose automatic link was just undone: it
-// is a candidate even though it keeps the actual amount its link gave it.
-func (s *Service) suggestQuietly(ctx context.Context, txID, undoneBill int64) {
-	if err := s.suggestFor(ctx, []int64{txID}, undoneBill); err != nil && ctx.Err() == nil {
+func (s *Service) suggestQuietly(ctx context.Context, txID int64) {
+	if err := s.suggestFor(ctx, []int64{txID}); err != nil && ctx.Err() == nil {
 		s.log.LogAttrs(ctx, slog.LevelError, "link suggestions failed",
 			slog.Int64("transaction_id", txID), slog.Any("error", err))
 	}
@@ -191,14 +193,14 @@ func (s *Service) suggestQuietly(ctx context.Context, txID, undoneBill int64) {
 
 // suggestFor suggests links for each transaction. A failure for one does not
 // stop the others.
-func (s *Service) suggestFor(ctx context.Context, ids []int64, undoneBill int64) error {
+func (s *Service) suggestFor(ctx context.Context, ids []int64) error {
 	cache := &suggestCache{payments: map[money.PersonID][]payTarget{}, past: map[autoKey][]string{}}
 	var errs []error
 	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := s.suggestOne(ctx, id, undoneBill, cache); err != nil {
+		if err := s.suggestOne(ctx, id, cache); err != nil {
 			errs = append(errs, fmt.Errorf("transaction %d: %w", id, err))
 		}
 	}
@@ -216,7 +218,7 @@ type plan struct {
 // candidates, then for each editor in ID order either links automatically or
 // stores suggestions. Reads and writes never nest, so it needs one pool
 // connection at a time.
-func (s *Service) suggestOne(ctx context.Context, txID, undoneBill int64, cache *suggestCache) error {
+func (s *Service) suggestOne(ctx context.Context, txID int64, cache *suggestCache) error {
 	var t Transaction
 	var plans []plan
 	var undone bool
@@ -241,18 +243,16 @@ func (s *Service) suggestOne(ctx context.Context, txID, undoneBill int64, cache 
 		if err := tx.QueryRow(ctx, `select owner_id from accounts where id = $1`, t.AccountID).Scan(&owner); err != nil {
 			return fmt.Errorf("read account: %w", err)
 		}
-		if err := tx.QueryRow(ctx, `select exists (select 1 from account_history
-				where account_id = $1 and action = $2 and before->>'transactionId' = $3
-				  and before->>'automatic' = 'true')`,
-			t.AccountID, ActionUnlink, strconv.FormatInt(txID, 10)).Scan(&undone); err != nil {
-			return fmt.Errorf("read undone links: %w", err)
+		undoneBills, err := readUndone(ctx, tx, t.AccountID, txID, &undone)
+		if err != nil {
+			return err
 		}
 		editors, err := editorsOf(ctx, tx, t.AccountID)
 		if err != nil {
 			return err
 		}
 		for _, p := range editors {
-			cands, err := s.candidates(ctx, tx, p, money.PersonID(owner), t, undoneBill, cache)
+			cands, err := s.candidates(ctx, tx, p, money.PersonID(owner), t, undoneBills, cache)
 			if err != nil {
 				return err
 			}
@@ -287,6 +287,39 @@ func (s *Service) suggestOne(ctx context.Context, txID, undoneBill int64, cache 
 		}
 	}
 	return nil
+}
+
+// readUndone reads the transaction's undone automatic links. Any one sets
+// *undone: the transaction never links automatically again. It returns the
+// bills among them, which stay candidates though they keep the actual amount
+// their link gave them.
+func readUndone(ctx context.Context, q querier, acct, txID int64, undone *bool) ([]int64, error) {
+	rows, err := q.Query(ctx, `select before->>'kind', before->>'billId' from account_history
+		where account_id = $1 and action = $2 and before->>'transactionId' = $3 and before->>'automatic' = 'true'`,
+		acct, ActionUnlink, strconv.FormatInt(txID, 10))
+	if err != nil {
+		return nil, fmt.Errorf("read undone links: %w", err)
+	}
+	type undoneRow struct{ kind, bill *string }
+	got, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (undoneRow, error) {
+		var u undoneRow
+		err := r.Scan(&u.kind, &u.bill)
+		return u, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read undone links: %w", err)
+	}
+	*undone = len(got) > 0
+	var bills []int64
+	for _, u := range got {
+		if u.kind == nil || *u.kind != linkBill || u.bill == nil {
+			continue
+		}
+		if id, err := strconv.ParseInt(*u.bill, 10, 64); err == nil {
+			bills = append(bills, id)
+		}
+	}
+	return bills, nil
 }
 
 func txnOf(t Transaction) match.Txn {
@@ -345,17 +378,32 @@ func canEdit(ctx context.Context, q querier, actor money.PersonID, acct int64) (
 
 // candidates returns the person's candidates for t at or above the
 // threshold, best first. owner is the owner of t's account.
-func (s *Service) candidates(ctx context.Context, q querier, p, owner money.PersonID, t Transaction, undoneBill int64, cache *suggestCache) ([]candidate, error) {
-	var all []candidate
+func (s *Service) candidates(ctx context.Context, q querier, p, owner money.PersonID, t Transaction, undoneBills []int64, cache *suggestCache) ([]candidate, error) {
+	txn := txnOf(t)
+	// kept scores candidates and keeps those at or above the threshold.
+	kept := func(cs []candidate) []candidate {
+		var out []candidate
+		for _, c := range cs {
+			c.score = match.Score(txn, c.Candidate)
+			if c.score >= match.Threshold {
+				out = append(out, c)
+			}
+		}
+		return out
+	}
+	var out []candidate
 	if t.Amount < 0 {
-		bills, err := billCandidates(ctx, q, p, owner, undoneBill, cache)
+		bills, err := billCandidates(ctx, q, p, owner, undoneBills, cache)
 		if err != nil {
 			return nil, err
 		}
-		pays, err := s.paymentCandidates(ctx, q, p, t, cache)
+		all, err := s.paymentCandidates(ctx, q, p, t, cache)
 		if err != nil {
 			return nil, err
 		}
+		// Only a payment worth suggesting stands in for the transfer on its
+		// account; a weaker one leaves the transfer to be suggested.
+		pays := kept(all)
 		paid := map[int64]bool{}
 		for _, c := range pays {
 			paid[c.ID] = true
@@ -364,22 +412,13 @@ func (s *Service) candidates(ctx context.Context, q querier, p, owner money.Pers
 		if err != nil {
 			return nil, err
 		}
-		all = slices.Concat(bills, pays, transfers)
+		out = slices.Concat(kept(bills), pays, kept(transfers))
 	}
 	exp, err := expectedCandidates(ctx, q, t)
 	if err != nil {
 		return nil, err
 	}
-	all = append(all, exp...)
-
-	txn := txnOf(t)
-	var out []candidate
-	for _, c := range all {
-		c.score = match.Score(txn, c.Candidate)
-		if c.score >= match.Threshold {
-			out = append(out, c)
-		}
-	}
+	out = append(out, kept(exp)...)
 	order := map[string]int{TargetBill: 0, TargetPayment: 1, TargetTransfer: 2, TargetExpected: 3}
 	slices.SortStableFunc(out, func(a, b candidate) int {
 		if a.score != b.score {
@@ -395,17 +434,18 @@ func (s *Service) candidates(ctx context.Context, q querier, p, owner money.Pers
 
 // billCandidates returns the expected bills of recurring bills that p and
 // owner share a group for, in unsettled months, with no actual amount and no
-// link. undoneBill, when not 0, may have an actual amount.
-func billCandidates(ctx context.Context, q querier, p, owner money.PersonID, undoneBill int64, cache *suggestCache) ([]candidate, error) {
+// link. A bill in undoneBills, whose automatic link to the transaction was
+// undone, may keep the actual amount that link gave it.
+func billCandidates(ctx context.Context, q querier, p, owner money.PersonID, undoneBills []int64, cache *suggestCache) ([]candidate, error) {
 	rows, err := q.Query(ctx, `select b.id, b.group_id, b.payee, b.bill_date, b.expected_cents, b.recurring_bill_id
 		from bills b
 		where b.deleted_at is null and b.recurring_bill_id is not null and b.expected_cents is not null
-		  and (b.actual_cents is null or b.id = $3)
+		  and (b.actual_cents is null or b.id = any($3))
 		  and exists (select 1 from group_members m where m.group_id = b.group_id and m.person_id = $1)
 		  and exists (select 1 from group_members m where m.group_id = b.group_id and m.person_id = $2)
 		  and not exists (select 1 from bill_links l where l.bill_id = b.id)
 		  and not exists (select 1 from settled_months s where s.group_id = b.group_id and s.month = b.month)
-		order by b.id`, int64(p), int64(owner), undoneBill)
+		order by b.id`, int64(p), int64(owner), undoneBills)
 	if err != nil {
 		return nil, fmt.Errorf("list bill candidates: %w", err)
 	}
@@ -602,7 +642,7 @@ func expectedCandidates(ctx context.Context, q querier, t Transaction) ([]candid
 		exp := abs(e.Amount)
 		low, high := match.Around(exp, rangeBP)
 		c := match.Candidate{Kind: TargetExpected, ID: e.ID, Name: e.Description, Expected: exp, Low: low, High: high, On: e.PostedOn}
-		if match.InRange(txn, c) {
+		if match.InRange(txn, c) && daysBetween(t.PostedOn, e.PostedOn) <= expectedDays {
 			out = append(out, candidate{Candidate: c})
 		}
 	}
@@ -671,24 +711,30 @@ func refused(err error) bool {
 
 // storeSuggestions stores a person's suggestions for a transaction: each
 // candidate is added, or its open row scored again; a rejected row stays
-// rejected. Only the best maxSuggestions open rows stay.
+// rejected. Open rows for targets outside the best maxSuggestions go, even
+// with no candidates left.
 func (s *Service) storeSuggestions(ctx context.Context, p money.PersonID, txID int64, cands []candidate) error {
-	if len(cands) == 0 {
-		return nil
+	top := cands[:min(len(cands), maxSuggestions)]
+	kinds := make([]string, len(top))
+	ids := make([]int64, len(top))
+	for i, c := range top {
+		kinds[i], ids[i] = c.Kind, c.ID
 	}
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		for _, c := range cands[:min(len(cands), maxSuggestions)] {
+		// Ruling R49: open rows whose target is no longer among the best
+		// candidates go first, so they never crowd out the current ones.
+		if _, err := tx.Exec(ctx, `delete from suggestions s where s.transaction_id = $1 and s.person_id = $2 and s.state = 'open'
+			and not exists (select 1 from unnest($3::text[], $4::bigint[]) k(kind, id) where k.kind = s.target_kind and k.id = s.target_id)`,
+			txID, int64(p), kinds, ids); err != nil {
+			return fmt.Errorf("remove stale suggestions: %w", err)
+		}
+		for _, c := range top {
 			if _, err := tx.Exec(ctx, `insert into suggestions (transaction_id, person_id, target_kind, target_id, score)
 				values ($1, $2, $3, $4, $5)
 				on conflict (transaction_id, person_id, target_kind, target_id) do update set score = excluded.score
 					where suggestions.state = 'open'`, txID, int64(p), c.Kind, c.ID, c.score); err != nil {
 				return fmt.Errorf("store suggestion: %w", err)
 			}
-		}
-		if _, err := tx.Exec(ctx, `delete from suggestions where id in (
-				select id from suggestions where transaction_id = $1 and person_id = $2 and state = 'open'
-				order by score desc, id offset $3)`, txID, int64(p), maxSuggestions); err != nil {
-			return fmt.Errorf("trim suggestions: %w", err)
 		}
 		return nil
 	})
