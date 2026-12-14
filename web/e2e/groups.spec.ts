@@ -127,10 +127,10 @@ test('remove blocked member shows reason', async ({ page, browser }, info) => {
 });
 
 test('a person in a group creates another from Profile', async ({ page, browser }, info) => {
-	await seedGroup(page, browser, info, 'First');
+	const s = await seedGroup(page, browser, info, 'First');
 	await page.goto('/profile');
 	const main = page.getByRole('main');
-	await expect(main.getByRole('link', { name: `First ${info.project.name}` })).toBeVisible();
+	await expect(main.getByRole('link', { name: s.name })).toBeVisible();
 	await main.getByRole('link', { name: 'New group' }).click();
 	await expect(page).toHaveURL(/\/groups\/new$/);
 

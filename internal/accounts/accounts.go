@@ -1,0 +1,367 @@
+package accounts
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/ReignBock/myfi/internal/money"
+)
+
+// The account kinds.
+const (
+	KindChecking  = "checking"
+	KindSavings   = "savings"
+	KindCard      = "card"
+	KindLoan      = "loan"
+	KindPromotion = "promotion"
+)
+
+func validKind(k string) bool {
+	switch k {
+	case KindChecking, KindSavings, KindCard, KindLoan, KindPromotion:
+		return true
+	}
+	return false
+}
+
+const maxName = 60
+
+// Account is an account as one actor sees it. Rights is the actor's rights.
+// Balance keeps the bank's sign: negative when owed on a card or loan.
+// Balance is the latest synced balance, or for a manual account the latest
+// confirmed balance outside any promotion. It is 0 with a zero BalanceOn when
+// there is none. Predicted is false until predictions exist.
+type Account struct {
+	ID            int64
+	OwnerID       money.PersonID
+	OwnerName     string
+	ConnectionID  *int64
+	BankName      string
+	Name          string
+	DisplayName   *string
+	Kind          string
+	KindConfirmed bool
+	Currency      string
+	Manual        bool
+	Hidden        bool
+	Balance       money.Cents
+	Available     *money.Cents
+	BalanceOn     time.Time
+	LastSyncedAt  *time.Time
+	Rights        Rights
+	Predicted     bool
+}
+
+// ShownName is the name people see: the display name when set, else the
+// bank's name for the account.
+func (a Account) ShownName() string {
+	if a.DisplayName != nil {
+		return *a.DisplayName
+	}
+	return a.Name
+}
+
+// ManualInput creates a manual account. StartingBalance keeps the bank's
+// sign: negative when owed on a card or loan.
+type ManualInput struct {
+	Name            string
+	Kind            string
+	StartingBalance money.Cents
+	StartingOn      time.Time
+}
+
+// AccountUpdate changes an account. Nil fields stay as they are. It has no
+// field for a synced amount, date, description or balance: none is writable.
+// DisplayName needs edit rights and "" clears it. Kind and Hidden need the
+// owner. Setting Kind, even to its current value, confirms it.
+type AccountUpdate struct {
+	DisplayName *string
+	Kind        *string
+	Hidden      *bool
+}
+
+const accountColumns = `a.id, a.owner_id, o.display_name, a.connection_id, a.bank_name, a.name, a.display_name,
+	a.kind, a.kind_confirmed, a.currency, a.manual, a.hidden,
+	coalesce(b.bal, 0), b.avail, b.day, a.last_synced_at,
+	case when a.owner_id = $1 then 'owner' else s.rights end`
+
+const accountFrom = `from accounts a
+	join people o on o.id = a.owner_id
+	left join account_shares s on s.account_id = a.id and s.person_id = $1
+	left join lateral (
+		select bal, avail, day from (
+			select balance_cents bal, available_cents avail, day, 0 tie from account_balances
+				where account_id = a.id and not a.manual
+			union all
+			select balance_cents, null, on_day, id from confirmed_balances
+				where account_id = a.id and a.manual and promotion_id is null
+		) x order by day desc, tie desc limit 1
+	) b on true`
+
+func scanAccount(row pgx.Row) (Account, error) {
+	var a Account
+	var owner int64
+	var avail *int64
+	var day *time.Time
+	var balance int64
+	var rights string
+	err := row.Scan(&a.ID, &owner, &a.OwnerName, &a.ConnectionID, &a.BankName, &a.Name, &a.DisplayName,
+		&a.Kind, &a.KindConfirmed, &a.Currency, &a.Manual, &a.Hidden,
+		&balance, &avail, &day, &a.LastSyncedAt, &rights)
+	if err != nil {
+		return Account{}, err
+	}
+	a.OwnerID = money.PersonID(owner)
+	a.Balance = money.Cents(balance)
+	if avail != nil {
+		v := money.Cents(*avail)
+		a.Available = &v
+	}
+	if day != nil {
+		a.BalanceOn = *day
+	}
+	a.Rights = Rights(rights)
+	return a, nil
+}
+
+// getAccount reads one account the actor can see.
+func getAccount(ctx context.Context, q querier, actor money.PersonID, id int64) (Account, error) {
+	if _, err := rightsOn(ctx, q, actor, id); err != nil {
+		return Account{}, err
+	}
+	a, err := scanAccount(q.QueryRow(ctx, `select `+accountColumns+` `+accountFrom+` where a.id = $2`, int64(actor), id))
+	if err != nil {
+		return Account{}, fmt.Errorf("read account %d: %w", id, err)
+	}
+	return a, nil
+}
+
+// ListAccounts lists the accounts the actor can see in a view. Hidden accounts
+// show only to their owner. Removed accounts never show. The actor's own come
+// first, then by kind, then by name.
+func (s *Service) ListAccounts(ctx context.Context, actor money.PersonID, v View) ([]Account, error) {
+	if v != ViewOurs && v != ViewMine {
+		return nil, &ValidationError{Field: "view", Message: "Choose ours or mine."}
+	}
+	if err := requirePerson(ctx, s.db, actor); err != nil {
+		return nil, err
+	}
+	out := []Account{}
+	err := s.snapshot(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `select `+accountColumns+` `+accountFrom+`
+			where a.removed_at is null
+			  and (a.owner_id = $1 or ($2 = 'ours' and not a.hidden and s.person_id is not null))
+			order by (a.owner_id <> $1),
+			  case a.kind when 'checking' then 1 when 'savings' then 2 when 'card' then 3 when 'loan' then 4 else 5 end,
+			  lower(coalesce(a.display_name, a.name)), a.id`, int64(actor), string(v))
+		if err != nil {
+			return fmt.Errorf("list accounts: %w", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			a, err := scanAccount(rows)
+			if err != nil {
+				return fmt.Errorf("scan account: %w", err)
+			}
+			out = append(out, a)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// GetAccount returns one account. Without rights on it, the answer is
+// ErrNotFound.
+func (s *Service) GetAccount(ctx context.Context, actor money.PersonID, id int64) (Account, error) {
+	var a Account
+	err := s.readAccount(ctx, actor, id, RightsView, func(tx pgx.Tx, _ Rights) (err error) {
+		a, err = getAccount(ctx, tx, actor, id)
+		return err
+	})
+	return a, err
+}
+
+// CreateManual creates a manual US dollar account owned by the actor, with a
+// confirmed starting balance.
+func (s *Service) CreateManual(ctx context.Context, actor money.PersonID, in ManualInput) (Account, error) {
+	if err := requirePerson(ctx, s.db, actor); err != nil {
+		return Account{}, err
+	}
+	name := strings.TrimSpace(in.Name)
+	if n := utf8.RuneCountInString(name); n < 1 || n > maxName {
+		return Account{}, &ValidationError{Field: "name", Message: "A name is 1 to 60 characters."}
+	}
+	if !validKind(in.Kind) {
+		return Account{}, &ValidationError{Field: "kind", Message: "Choose checking, savings, card, loan, or promotion."}
+	}
+	if in.StartingOn.IsZero() {
+		return Account{}, &ValidationError{Field: "startingOn", Message: "Enter the date of the starting balance."}
+	}
+	var out Account
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		var id int64
+		if err := tx.QueryRow(ctx, `insert into accounts (owner_id, bank_name, name, kind, kind_confirmed, manual)
+			values ($1, 'Manual', $2, $3, true, true) returning id`, int64(actor), name, in.Kind).Scan(&id); err != nil {
+			return fmt.Errorf("create account: %w", err)
+		}
+		on := time.Date(in.StartingOn.Year(), in.StartingOn.Month(), in.StartingOn.Day(), 0, 0, 0, 0, time.UTC)
+		if _, err := tx.Exec(ctx, `insert into confirmed_balances (account_id, on_day, balance_cents, confirmed_by)
+			values ($1, $2, $3, $4)`, id, on, int64(in.StartingBalance), int64(actor)); err != nil {
+			return fmt.Errorf("store starting balance: %w", err)
+		}
+		if err := record(ctx, tx, id, &actor, ActionCreated, nil, createdRecord{name, in.Kind, in.StartingBalance, on.Format("2006-01-02")}); err != nil {
+			return err
+		}
+		var err error
+		out, err = getAccount(ctx, tx, actor, id)
+		return err
+	})
+	if err != nil {
+		return Account{}, err
+	}
+	return out, nil
+}
+
+type createdRecord struct {
+	Name            string      `json:"name"`
+	Kind            string      `json:"kind"`
+	StartingBalance money.Cents `json:"startingBalanceCents"`
+	StartingOn      string      `json:"startingOn"`
+}
+
+// UpdateAccount changes an account's display name (edit rights), kind or
+// hidden flag (owner). Each change writes a history row. A value that does not
+// change writes nothing.
+func (s *Service) UpdateAccount(ctx context.Context, actor money.PersonID, id int64, in AccountUpdate) (Account, error) {
+	var out Account
+	err := s.writeAccount(ctx, actor, id, RightsView, func(tx pgx.Tx, have Rights) error {
+		if in.DisplayName != nil {
+			if !have.atLeast(RightsEdit) {
+				return ErrForbidden
+			}
+		}
+		if (in.Kind != nil || in.Hidden != nil) && have != RightsOwner {
+			return ErrForbidden
+		}
+		var name *string
+		if in.DisplayName != nil {
+			n := strings.TrimSpace(*in.DisplayName)
+			if n == "" && *in.DisplayName != "" {
+				return &ValidationError{Field: "displayName", Message: "A name is 1 to 60 characters."}
+			}
+			if n != "" {
+				if c := utf8.RuneCountInString(n); c > maxName {
+					return &ValidationError{Field: "displayName", Message: "A name is 1 to 60 characters."}
+				}
+				name = &n
+			}
+		}
+		if in.Kind != nil && !validKind(*in.Kind) {
+			return &ValidationError{Field: "kind", Message: "Choose checking, savings, card, loan, or promotion."}
+		}
+		var cur struct {
+			display   *string
+			kind      string
+			confirmed bool
+			hidden    bool
+		}
+		if err := tx.QueryRow(ctx, `select display_name, kind, kind_confirmed, hidden from accounts where id = $1`, id).
+			Scan(&cur.display, &cur.kind, &cur.confirmed, &cur.hidden); err != nil {
+			return fmt.Errorf("read account %d: %w", id, err)
+		}
+		if in.DisplayName != nil && !equalPtr(cur.display, name) {
+			if _, err := tx.Exec(ctx, `update accounts set display_name = $2 where id = $1`, id, name); err != nil {
+				return fmt.Errorf("rename account: %w", err)
+			}
+			if err := record(ctx, tx, id, &actor, ActionRenamed, nameRecord{cur.display}, nameRecord{name}); err != nil {
+				return err
+			}
+		}
+		if in.Kind != nil && (*in.Kind != cur.kind || !cur.confirmed) {
+			if _, err := tx.Exec(ctx, `update accounts set kind = $2, kind_confirmed = true where id = $1`, id, *in.Kind); err != nil {
+				return fmt.Errorf("set kind: %w", err)
+			}
+			if err := record(ctx, tx, id, &actor, ActionKind, kindRecord{cur.kind, cur.confirmed}, kindRecord{*in.Kind, true}); err != nil {
+				return err
+			}
+		}
+		if in.Hidden != nil && *in.Hidden != cur.hidden {
+			if _, err := tx.Exec(ctx, `update accounts set hidden = $2 where id = $1`, id, *in.Hidden); err != nil {
+				return fmt.Errorf("set hidden: %w", err)
+			}
+			if err := record(ctx, tx, id, &actor, ActionHidden, hiddenRecord{cur.hidden}, hiddenRecord{*in.Hidden}); err != nil {
+				return err
+			}
+		}
+		var err error
+		out, err = getAccount(ctx, tx, actor, id)
+		return err
+	})
+	if err != nil {
+		return Account{}, err
+	}
+	return out, nil
+}
+
+type nameRecord struct {
+	DisplayName *string `json:"displayName"`
+}
+type kindRecord struct {
+	Kind      string `json:"kind"`
+	Confirmed bool   `json:"confirmed"`
+}
+type hiddenRecord struct {
+	Hidden bool `json:"hidden"`
+}
+
+func equalPtr(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+// RemoveAccount removes an account from myFi. Only the owner can. The account
+// row stays as a tombstone, so a later sync does not make it again. Its
+// transactions, balances, shares, details, and the rest of its data go. A bill
+// or payment link keeps the record of its transaction: date, amount,
+// description, and the account's shown name at this moment.
+func (s *Service) RemoveAccount(ctx context.Context, actor money.PersonID, id int64) error {
+	return s.writeAccount(ctx, actor, id, RightsOwner, func(tx pgx.Tx, _ Rights) error {
+		steps := []struct{ what, sql string }{
+			{"refresh bill link names", `update bill_links set snap_account_name = (select coalesce(display_name, name) from accounts where id = $1)
+				where transaction_id in (select id from transactions where account_id = $1)`},
+			{"refresh payment link names", `update payment_links set snap_account_name = (select coalesce(display_name, name) from accounts where id = $1)
+				where transaction_id in (select id from transactions where account_id = $1)`},
+			{"delete payment links to the account", `delete from payment_links where target_account_id = $1`},
+			{"delete transactions", `delete from transactions where account_id = $1`},
+			{"delete balances", `delete from account_balances where account_id = $1`},
+			{"delete shares", `delete from account_shares where account_id = $1`},
+			{"delete details", `delete from account_details where account_id = $1`},
+			{"delete confirmed balances", `delete from confirmed_balances where account_id = $1`},
+			{"delete promotions", `delete from promotions where account_id = $1`},
+			{"delete planned payments", `delete from planned_payments where account_id = $1`},
+			{"delete handled dues", `delete from due_handled where account_id = $1`},
+			{"delete connection errors", `delete from connection_errors where account_id = $1`},
+			{"delete auto confirm", `delete from auto_confirm where target_kind = 'account' and target_id = $1`},
+			{"delete history", `delete from account_history where account_id = $1`},
+		}
+		for _, st := range steps {
+			if _, err := tx.Exec(ctx, st.sql, id); err != nil {
+				return fmt.Errorf("remove account %d: %s: %w", id, st.what, err)
+			}
+		}
+		if _, err := tx.Exec(ctx, `update accounts set removed_at = $2 where id = $1 and removed_at is null`, id, s.now()); err != nil {
+			return fmt.Errorf("remove account %d: mark removed: %w", id, err)
+		}
+		return nil
+	})
+}

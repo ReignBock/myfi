@@ -14,6 +14,9 @@ export type Seed = {
 	billTypeId: number;
 	today: string;
 	casey: APIRequestContext;
+	// name is the group's full name. A retry gets its own, so it never meets the
+	// group an earlier attempt left behind.
+	name: string;
 };
 
 // The second browser contexts seedGroup opened. closeSeeds closes them after
@@ -52,6 +55,7 @@ export async function seedGroup(
 	info: TestInfo,
 	name: string
 ): Promise<Seed> {
+	const full = `${name} ${info.project.name}${info.retry ? ` retry ${info.retry}` : ''}`;
 	const caseyContext = await browser.newContext();
 	opened.push(caseyContext);
 	const caseyPage = await caseyContext.newPage();
@@ -66,7 +70,7 @@ export async function seedGroup(
 	const group = await ok<{ id: number }>(
 		await jordan.post('/api/v1/groups', {
 			headers: origin,
-			data: { name: `${name} ${info.project.name}` }
+			data: { name: full }
 		})
 	);
 	await ok(
@@ -93,7 +97,8 @@ export async function seedGroup(
 		caseyId: caseyMe.person.id,
 		billTypeId: billType.id,
 		today: me.today,
-		casey
+		casey,
+		name: full
 	};
 }
 

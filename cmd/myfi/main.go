@@ -16,12 +16,15 @@ import (
 	"time"
 	_ "time/tzdata"
 
+	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/admin"
 	"github.com/ReignBock/myfi/internal/api"
 	"github.com/ReignBock/myfi/internal/auth"
 	"github.com/ReignBock/myfi/internal/config"
 	"github.com/ReignBock/myfi/internal/db"
 	"github.com/ReignBock/myfi/internal/httpserver"
+	"github.com/ReignBock/myfi/internal/secret"
+	"github.com/ReignBock/myfi/internal/simplefin"
 	"github.com/ReignBock/myfi/internal/splits"
 	"github.com/ReignBock/myfi/internal/version"
 	"github.com/ReignBock/myfi/web"
@@ -106,6 +109,20 @@ func serve(ctx, force context.Context, getenv func(string) string, stdout io.Wri
 	// Expected bills are made now, every hour, and after any recurring bill
 	// change (decision D5). The job stops with the server context.
 	go svc.RunGenerator(ctx, time.Hour)
+
+	// Without an encryption key, bank sync is off and manual accounts still work.
+	var box *secret.Box
+	if cfg.EncryptionKey != nil {
+		if box, err = secret.New(cfg.EncryptionKey); err != nil {
+			logger.Error("load encryption key", "error", err)
+			return 1
+		}
+	}
+	accts := accounts.NewService(pool, box, &simplefin.Client{}, cfg.TimeZone, time.Now).WithLogger(logger)
+	// Bank sync: each connection's daily sync, and history backfill. The job
+	// stops with the server context.
+	go accts.RunScheduler(ctx, time.Minute)
+
 	pages, err := fs.Sub(web.Build, "build")
 	if err != nil {
 		logger.Error("open embedded pages", "error", err)

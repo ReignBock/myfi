@@ -1,0 +1,107 @@
+package accounts
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/ReignBock/myfi/internal/money"
+)
+
+// History actions.
+const (
+	ActionCreated      = "account.created"
+	ActionRenamed      = "account.renamed"
+	ActionKind         = "account.kind"
+	ActionHidden       = "account.hidden"
+	ActionShareSet     = "share.set"
+	ActionShareRemoved = "share.removed"
+)
+
+// HistoryEntry is one recorded change. ActorID is nil for a change no person
+// made, such as a sync. Before and After are stored JSON, nil when absent.
+type HistoryEntry struct {
+	ID            int64
+	At            time.Time
+	ActorID       *money.PersonID
+	ActorName     string
+	Action        string
+	Before, After json.RawMessage
+}
+
+// record writes a history row in tx, so the change and its record commit
+// together. before and after are stored as JSON; nil stores null.
+func record(ctx context.Context, tx pgx.Tx, accountID int64, actor *money.PersonID, action string, before, after any) error {
+	var actorID *int64
+	if actor != nil {
+		a := int64(*actor)
+		actorID = &a
+	}
+	b, err := jsonOrNull(before)
+	if err != nil {
+		return err
+	}
+	a, err := jsonOrNull(after)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `insert into account_history (account_id, actor_id, action, before, after)
+		values ($1, $2, $3, $4::jsonb, $5::jsonb)`, accountID, actorID, action, b, a); err != nil {
+		return fmt.Errorf("record %s: %w", action, err)
+	}
+	return nil
+}
+
+func jsonOrNull(v any) (*string, error) {
+	if v == nil {
+		return nil, nil
+	}
+	switch r := reflect.ValueOf(v); r.Kind() {
+	case reflect.Pointer, reflect.Slice, reflect.Map:
+		if r.IsNil() {
+			return nil, nil
+		}
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, fmt.Errorf("history value: %w", err)
+	}
+	s := string(b)
+	return &s, nil
+}
+
+// History returns the account's change history, oldest first. Anyone who can
+// see the account can read it.
+func (s *Service) History(ctx context.Context, actor money.PersonID, accountID int64) ([]HistoryEntry, error) {
+	var out []HistoryEntry
+	err := s.readAccount(ctx, actor, accountID, RightsView, func(tx pgx.Tx, _ Rights) error {
+		rows, err := tx.Query(ctx, `select h.id, h.at, h.actor_id, coalesce(p.display_name, ''), h.action, h.before, h.after
+			from account_history h left join people p on p.id = h.actor_id
+			where h.account_id = $1 order by h.id`, accountID)
+		if err != nil {
+			return fmt.Errorf("list history: %w", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var e HistoryEntry
+			var actorID *int64
+			if err := rows.Scan(&e.ID, &e.At, &actorID, &e.ActorName, &e.Action, &e.Before, &e.After); err != nil {
+				return fmt.Errorf("scan history: %w", err)
+			}
+			if actorID != nil {
+				id := money.PersonID(*actorID)
+				e.ActorID = &id
+			}
+			out = append(out, e)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}

@@ -15,8 +15,8 @@ test('Back after sign-out shows nothing of the person who left', async ({
 	browser
 }, info) => {
 	const s = await seedGroup(page, browser, info, 'Back cache');
+	const name = s.name;
 	await addBill(page.request, s, 'Back cache bill', s.jordanId, 432_187, s.today);
-	const name = `Back cache ${info.project.name}`;
 	const amount = '$4,321.87';
 
 	await page.goto(`/splits?group=${s.groupId}&month=${s.today.slice(0, 7)}`);

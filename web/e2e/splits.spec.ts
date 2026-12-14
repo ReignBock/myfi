@@ -78,9 +78,7 @@ test('shows the spec example settlement', async ({ page, browser }, info) => {
 
 	if (!info.project.name.startsWith('phone')) {
 		await expect(
-			page
-				.getByRole('navigation', { name: 'Main' })
-				.getByRole('link', { name: `Example ${info.project.name}` })
+			page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: s.name })
 		).toHaveAttribute('aria-current', 'true');
 	}
 });
