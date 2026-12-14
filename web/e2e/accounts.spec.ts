@@ -337,7 +337,7 @@ test('card due opens to its transactions', async ({ page }, info) => {
 
 	const list = page.getByRole('region', { name: 'Transactions' });
 	await expect(list.getByText(`Since ${shortDay(paid)}.`)).toBeVisible();
-	await expect(list.getByText('New charge')).toBeVisible();
+	await expect(list.getByRole('listitem').filter({ hasText: 'New charge' })).toBeVisible();
 	await expect(list.getByText('Old charge')).toHaveCount(0);
 
 	// The payment shows under payments, from checking.
@@ -347,8 +347,8 @@ test('card due opens to its transactions', async ({ page }, info) => {
 
 	// Show all lists the older charge too.
 	await list.getByRole('link', { name: 'Show all' }).click();
-	await expect(list.getByText('Old charge')).toBeVisible();
-	await expect(list.getByText('New charge')).toBeVisible();
+	await expect(list.getByRole('listitem').filter({ hasText: 'Old charge' })).toBeVisible();
+	await expect(list.getByRole('listitem').filter({ hasText: 'New charge' })).toBeVisible();
 
 	// The account screen's own amount due opens at the same day.
 	const due = page.getByRole('region', { name: 'Amounts due' });
@@ -450,7 +450,7 @@ test('share with view then edit', async ({ page, browser }, info) => {
 		.getByRole('region', { name: 'Transactions' })
 		.getByRole('listitem')
 		.filter({ hasText: 'Dinner out' });
-	await row.getByRole('button', { name: 'Comments' }).click();
+	await row.getByRole('button', { name: 'Comments Dinner out', exact: true }).click();
 	await row.getByLabel('Comment').fill('Was this the birthday?');
 	await row.getByRole('button', { name: 'Add comment' }).click();
 	await expect(row.getByText('Was this the birthday?')).toBeVisible();
@@ -493,6 +493,10 @@ test('share with view then edit', async ({ page, browser }, info) => {
 	await expect(details.getByText('19.99%')).toBeVisible();
 	await expect(other.getByRole('region', { name: 'Sharing' })).toHaveCount(0);
 	await expect(other.getByRole('button', { name: 'Remove account' })).toHaveCount(0);
+
+	// The owner stops sharing; the button names the person.
+	await sharing.getByRole('button', { name: `Stop sharing with ${casey}`, exact: true }).click();
+	await expect(sharing.getByText('Only you can see this account.')).toBeVisible();
 });
 
 test('synced transaction has no edit control', async ({ page }, info) => {
@@ -570,14 +574,14 @@ test('add a manual account and an entry', async ({ page }, info) => {
 	await expect(balance.getByText('$290', { exact: true })).toBeVisible();
 
 	// A hand-entered row can be changed and removed.
-	await row.getByRole('button', { name: 'Edit' }).click();
+	await row.getByRole('button', { name: 'Edit Bake sale', exact: true }).click();
 	const editing = list.getByRole('listitem').filter({ has: page.getByLabel('Description') });
 	await expect(editing.getByLabel('Description')).toHaveValue('Bake sale');
 	await editing.getByLabel('Amount').fill('45');
 	await editing.getByRole('button', { name: 'Save' }).click();
 	await expect(row.getByText('$45', { exact: true })).toBeVisible();
 	await expect(balance.getByText('$295', { exact: true })).toBeVisible();
-	await row.getByRole('button', { name: 'Delete' }).click();
+	await row.getByRole('button', { name: 'Delete Bake sale', exact: true }).click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
 	await expect(list.getByText('Bake sale')).toHaveCount(0);
 	await expect(balance.getByText('$250', { exact: true })).toBeVisible();

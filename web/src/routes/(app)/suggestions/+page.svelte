@@ -302,10 +302,16 @@
 												disabled={busy !== null}
 												onclick={() => reject(s)}
 											>
-												{busy === s.id && rejecting ? 'Rejecting' : 'Reject'}
+												{#if busy === s.id && rejecting}Rejecting{:else}{@render named(
+														'Reject',
+														targetText(s)
+													)}{/if}
 											</Button>
 											<Button needsConnection disabled={busy !== null} onclick={() => accept(s)}>
-												{busy === s.id && !rejecting ? 'Accepting' : 'Accept'}
+												{#if busy === s.id && !rejecting}Accepting{:else}{@render named(
+														'Accept',
+														targetText(s)
+													)}{/if}
 											</Button>
 										</span>
 									</li>
@@ -321,6 +327,12 @@
 		{/each}
 	</ul>
 {/if}
+
+<!-- A row button's label, named for its suggestion for screen readers. -->
+{#snippet named(text: string, row: string)}
+	<span aria-hidden="true">{text}</span>
+	<span class="visually-hidden">{text} {row}</span>
+{/snippet}
 
 <style>
 	h1 {

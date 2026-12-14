@@ -242,10 +242,10 @@
 									disabled={undoing === t.id}
 									onclick={() => unlink(t, l.automatic)}
 								>
-									{#if l.automatic}
-										{undoing === t.id ? 'Undoing' : 'Undo'}
+									{#if undoing === t.id}
+
 									{:else}
-										{undoing === t.id ? 'Unlinking' : 'Unlink'}
+										{@render named(l.automatic ? 'Undo' : 'Unlink', t.description)}
 									{/if}
 								</Button>
 							{/if}
@@ -266,19 +266,21 @@
 								onclick={() => (open = open === t.id ? null : t.id)}
 								expanded={open === t.id}
 							>
-								Comments
+								{@render named('Comments', t.description)}
 							</Button>
 							{#if canLink(t, editable)}
 								<Button variant="secondary" needsConnection onclick={() => (linking = t.id)}>
-									Link
+									{@render named('Link', t.description)}
 								</Button>
 							{/if}
 							{#if controls.edit}
-								<Button variant="secondary" onclick={() => (editing = t.id)}>Edit</Button>
+								<Button variant="secondary" onclick={() => (editing = t.id)}>
+									{@render named('Edit', t.description)}
+								</Button>
 							{/if}
 							{#if controls.remove}
 								<Button variant="secondary" needsConnection onclick={(e) => askRemove(t, e)}>
-									Delete
+									{@render named('Delete', t.description)}
 								</Button>
 							{/if}
 						</div>
@@ -299,6 +301,12 @@
 		</div>
 	{/if}
 {/if}
+
+<!-- A row button's label, named for its row for screen readers. -->
+{#snippet named(text: string, row: string)}
+	<span aria-hidden="true">{text}</span>
+	<span class="visually-hidden">{text} {row}</span>
+{/snippet}
 
 <ConfirmDialog
 	bind:this={confirm}

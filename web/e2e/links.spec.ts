@@ -163,7 +163,7 @@ test('accept a bill suggestion', async ({ page, browser }, info) => {
 	await expect(item.getByText('Links checking')).toBeVisible();
 	await expect(item.getByText('-$120', { exact: true })).toBeVisible();
 	const target = item.getByRole('listitem').filter({ hasText: 'Bill: City Electric' });
-	await target.getByRole('button', { name: 'Accept' }).click();
+	await target.getByRole('button', { name: 'Accept Bill: City Electric', exact: true }).click();
 	await expect(item).toHaveCount(0);
 	await expect(page.getByText('No suggestions waiting.')).toBeVisible();
 	// One accepted suggestion is not yet a streak worth offering auto-confirm.
@@ -233,7 +233,9 @@ test('auto-confirm offered after three', async ({ page }, info) => {
 	for (let i = 0; i < 3; i++) {
 		const item = page.getByRole('article', { name: names[i] });
 		const target = item.getByRole('listitem').filter({ hasText: 'Payment to Rewards Card' });
-		await target.getByRole('button', { name: 'Accept' }).click();
+		await target
+			.getByRole('button', { name: 'Accept Payment to Rewards Card', exact: true })
+			.click();
 		if (i < 2) {
 			await expect(item).toHaveCount(0);
 			await expect(page.getByRole('button', { name: 'Turn on' })).toHaveCount(0);
@@ -311,7 +313,7 @@ test('undo an automatic link', async ({ page }, info) => {
 		.filter({ hasText: '-$12.34' });
 	await expect(row.getByText('Payment to Rewards Card')).toBeVisible();
 	await expect(row.getByText('Automatic')).toBeVisible();
-	await row.getByRole('button', { name: 'Undo' }).click();
+	await row.getByRole('button', { name: 'Undo REWARDS CARD PAYMENT', exact: true }).click();
 	await expect(row.getByText('Automatic')).toHaveCount(0);
 	await expect(row.getByText('Payment to Rewards Card')).toHaveCount(0);
 	await expect(row.getByRole('button', { name: 'Link' })).toBeVisible();
@@ -319,7 +321,7 @@ test('undo an automatic link', async ({ page }, info) => {
 	// Undoing returns it to the suggestions.
 	await page.goto('/suggestions');
 	const back = page.getByRole('article').filter({ hasText: '-$12.34' });
-	await expect(back.getByText('Payment to Rewards Card')).toBeVisible();
+	await expect(back.getByText('Payment to Rewards Card', { exact: true })).toBeVisible();
 	const list = await ok<{ transactionId: number }[]>(await page.request.get('/api/v1/suggestions'));
 	expect(list.some((x) => x.transactionId === auto.id)).toBe(true);
 });
@@ -353,7 +355,7 @@ test('link a card payment', async ({ page }, info) => {
 		.getByRole('region', { name: 'Transactions' })
 		.getByRole('listitem')
 		.filter({ hasText: 'ONLINE TRANSFER OUT' });
-	await row.getByRole('button', { name: 'Link' }).click();
+	await row.getByRole('button', { name: 'Link ONLINE TRANSFER OUT', exact: true }).click();
 	await row.getByLabel('A payment to a card, loan or promotion').check();
 	await row.getByLabel('Account').selectOption({ label: 'Paid card' });
 	await row.getByRole('button', { name: 'Link', exact: true }).click();
@@ -384,7 +386,7 @@ test('create a bill from a transaction', async ({ page, browser }, info) => {
 		.getByRole('region', { name: 'Transactions' })
 		.getByRole('listitem')
 		.filter({ hasText: 'HARDWARE STORE' });
-	await row.getByRole('button', { name: 'Link' }).click();
+	await row.getByRole('button', { name: 'Link HARDWARE STORE', exact: true }).click();
 	await row.getByLabel('A new shared bill').check();
 	await row.getByLabel('Group').selectOption({ label: f.groupName });
 	await expect(row.getByLabel('Amount')).toHaveValue('45.67');

@@ -136,7 +136,8 @@
 								{/snippet}
 							</Field>
 							<Button variant="secondary" needsConnection disabled={busy} onclick={() => stop(s)}>
-								Stop sharing
+								<span aria-hidden="true">Stop sharing</span>
+								<span class="visually-hidden">Stop sharing with {s.personName}</span>
 							</Button>
 						</li>
 					{/each}
