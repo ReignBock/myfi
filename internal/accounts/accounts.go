@@ -53,6 +53,7 @@ type Account struct {
 	Available     *money.Cents
 	BalanceOn     time.Time
 	LastSyncedAt  *time.Time
+	CreatedAt     time.Time
 	Rights        Rights
 	Predicted     bool
 }
@@ -87,7 +88,7 @@ type AccountUpdate struct {
 
 const accountColumns = `a.id, a.owner_id, o.display_name, a.connection_id, a.bank_name, a.name, a.display_name,
 	a.kind, a.kind_confirmed, a.currency, a.manual, a.hidden,
-	coalesce(b.bal, 0), b.avail, b.day, a.last_synced_at,
+	coalesce(b.bal, 0), b.avail, b.day, a.last_synced_at, a.created_at,
 	case when a.owner_id = $1 then 'owner' else s.rights end`
 
 const accountFrom = `from accounts a
@@ -112,7 +113,7 @@ func scanAccount(row pgx.Row) (Account, error) {
 	var rights string
 	err := row.Scan(&a.ID, &owner, &a.OwnerName, &a.ConnectionID, &a.BankName, &a.Name, &a.DisplayName,
 		&a.Kind, &a.KindConfirmed, &a.Currency, &a.Manual, &a.Hidden,
-		&balance, &avail, &day, &a.LastSyncedAt, &rights)
+		&balance, &avail, &day, &a.LastSyncedAt, &a.CreatedAt, &rights)
 	if err != nil {
 		return Account{}, err
 	}

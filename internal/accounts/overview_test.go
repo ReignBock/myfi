@@ -1,6 +1,7 @@
 package accounts_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/ReignBock/myfi/internal/accounts"
@@ -108,9 +109,13 @@ func TestHandledNotInLeftAfter(t *testing.T) {
 		t.Fatalf("before handled: %d", o.LeftAfter)
 	}
 	f.check(f.svc.MarkHandled(f.ctx, jordan, loan, day("2026-12-05")))
+	// R33: a handled item leaves the overview; the account screen keeps it.
 	o := f.overview(jordan, accounts.ViewMine)
-	if len(o.Due) != 1 || !o.Due[0].Handled || o.Due[0].Overdue || o.LeftAfter != 100000 {
+	if len(o.Due) != 0 || o.LeftAfter != 100000 {
 		t.Fatalf("after handled: %+v, left after %d", o.Due, o.LeftAfter)
+	}
+	if d := f.dueOn(f.dueFor(jordan, loan), "2026-12-05"); !d.Handled || d.Overdue {
+		t.Fatalf("account screen: %+v", d)
 	}
 }
 
@@ -144,17 +149,19 @@ func TestNoFinanceDaysListsByDueDate(t *testing.T) {
 	f := newDueFixture(t, "2026-12-12")
 	jordan := f.person("Jordan")
 	card := f.card(jordan, "Card", 20)
-	f.balance(card, "2026-12-01", -10000)
-	f.balance(card, "2026-12-11", -30000)
+	f.balance(card, "2026-11-18", -30000)
+	f.balance(card, "2026-12-11", -45000) // after the previous due date: not used
 	f.loan(jordan, "Loan", 14, 20000)
 	old := f.loan(jordan, "Old loan", 5, 7000)
 	f.exec(`update accounts set created_at = '2026-11-01T00:00:00Z' where id = $1`, old)
+	noBalance := f.card(jordan, "New card", 25)
+	f.balance(noBalance, "2026-12-11", -5000) // nothing on November 25: not listed
 
 	o := f.overview(jordan, accounts.ViewOurs)
 	if o.FinanceDaysSet {
 		t.Fatal("FinanceDaysSet = true")
 	}
-	if got := dueDates(o.Due); !equalStrings(got, []string{"2026-11-05", "2026-12-05", "2026-12-14", "2026-12-20", "2027-01-05"}) {
+	if got := dueDates(o.Due); !slices.Equal(got, []string{"2026-11-05", "2026-12-05", "2026-12-14", "2026-12-20", "2027-01-05"}) {
 		t.Fatalf("due = %v", got)
 	}
 	for _, d := range o.Due {
@@ -162,8 +169,9 @@ func TestNoFinanceDaysListsByDueDate(t *testing.T) {
 			t.Fatalf("finance day without finance days: %+v", d)
 		}
 	}
+	// R35: the card's owed balance on its previous due date, November 20.
 	if o.Due[3].AccountID != card || o.Due[3].Amount != 30000 {
-		t.Fatalf("card is its current balance: %+v", o.Due[3])
+		t.Fatalf("card: %+v", o.Due[3])
 	}
 	if !o.Due[0].Overdue || !o.Due[1].Overdue || o.Due[2].Overdue {
 		t.Fatalf("overdue flags: %+v", o.Due)
@@ -173,9 +181,20 @@ func TestNoFinanceDaysListsByDueDate(t *testing.T) {
 func TestNoFinanceDaysPaidSincePreviousDueDate(t *testing.T) {
 	f := newDueFixture(t, "2026-12-12")
 	jordan := f.person("Jordan")
+	card := f.card(jordan, "Card", 20)
+	f.balance(card, "2026-11-20", -30000)
+	f.payment(card, jordan, "2026-11-19", -30000) // before the previous due date: not counted
+	if d := f.dueOn(f.dueFor(jordan, card), "2026-12-20"); d.Paid != 0 {
+		t.Fatalf("before the window: %+v", d)
+	}
+	f.payment(card, jordan, "2026-11-20", -30000) // on the previous due date: counted
+	if d := f.dueOn(f.dueFor(jordan, card), "2026-12-20"); d.Paid != 30000 || !d.Covered {
+		t.Fatalf("on the previous due date: %+v", d)
+	}
+
 	loan := f.loan(jordan, "Loan", 5, 7000)
 	f.exec(`update accounts set created_at = '2026-11-01T00:00:00Z' where id = $1`, loan)
-	f.payment(loan, jordan, "2026-11-05", -7000) // on the November due date: counts for November only
+	f.payment(loan, jordan, "2026-11-05", -7000) // fits November and December: November takes it
 	items := f.dueFor(jordan, loan)
 	if d := f.dueOn(items, "2026-11-05"); d.Paid != 7000 || !d.Covered {
 		t.Fatalf("november: %+v", d)
@@ -183,7 +202,7 @@ func TestNoFinanceDaysPaidSincePreviousDueDate(t *testing.T) {
 	if d := f.dueOn(items, "2026-12-05"); d.Paid != 0 || !d.Overdue {
 		t.Fatalf("december before: %+v", d)
 	}
-	f.payment(loan, jordan, "2026-11-06", -7000) // the day after: counts for December
+	f.payment(loan, jordan, "2026-11-05", -7000)
 	items = f.dueFor(jordan, loan)
 	if d := f.dueOn(items, "2026-12-05"); d.Paid != 7000 || !d.Covered {
 		t.Fatalf("december: %+v", d)

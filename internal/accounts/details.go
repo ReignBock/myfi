@@ -32,8 +32,8 @@ const maxTermMonths = 1200
 //   - Card: DueDay, RateBP, and either MinPaymentCents or MinPaymentBP. A
 //     percentage minimum may have MinPaymentFloorCents.
 //   - Loan: DueDay, RateBP, PaymentCents, and either TermMonths or PayoffOn.
-//   - Promotion account: DueDay, PaymentCents, PromoEndOn, PostPromoRateBP.
-//     RateBP is 0: the promotion charges no interest.
+//   - Promotion account: DueDay, RateBP, PaymentCents, PromoEndOn,
+//     PostPromoRateBP.
 //
 // Amounts are positive cents. Rates are basis points.
 type Details struct {
@@ -177,9 +177,6 @@ func (d Details) validate(kind string) (Details, error) {
 	case KindPromotion:
 		if f := notFor(only("paymentCents", "promoEndOn", "postPromoRateBp")); f != "" {
 			return bad(f, "A promotion does not take this field.")
-		}
-		if d.RateBP != 0 {
-			return bad("rateBp", "A promotion charges no interest. Enter the rate after it ends instead.")
 		}
 		if d.PaymentCents == nil {
 			return bad("paymentCents", "Enter the payment amount.")

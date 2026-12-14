@@ -28,6 +28,7 @@ func TestSetDetailsByKind(t *testing.T) {
 	}{
 		"card fixed": {card, goodCardFixed}, "card percent": {card, goodCardPercent},
 		"loan term": {loan, goodLoanTerm}, "loan payoff": {loan, goodLoanPayoff}, "promotion": {promo, goodPromo},
+		"promotion with a rate": {promo, with(goodPromo, func(d *accounts.Details) { d.RateBP = 100 })},
 	} {
 		if err := f.svc.SetDetails(f.ctx, jordan, c.acct, c.in); err != nil {
 			t.Errorf("%s: %v", name, err)
@@ -62,7 +63,6 @@ func TestSetDetailsByKind(t *testing.T) {
 		"loan minimum":        {loan, with(goodLoanTerm, func(d *accounts.Details) { d.MinPaymentCents = ptr[money.Cents](100) })},
 		"promotion no end":    {promo, with(goodPromo, func(d *accounts.Details) { d.PromoEndOn = nil })},
 		"promotion no rate":   {promo, with(goodPromo, func(d *accounts.Details) { d.PostPromoRateBP = nil })},
-		"promotion rate":      {promo, with(goodPromo, func(d *accounts.Details) { d.RateBP = 100 })},
 		"promotion term":      {promo, with(goodPromo, func(d *accounts.Details) { d.TermMonths = ptr(12) })},
 		"payment too big":     {loan, with(goodLoanTerm, func(d *accounts.Details) { d.PaymentCents = ptr(money.MaxBillCents + 1) })},
 		"zero payoff date":    {loan, with(goodLoanPayoff, func(d *accounts.Details) { d.PayoffOn = ptr(time.Time{}) })},

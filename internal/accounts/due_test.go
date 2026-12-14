@@ -290,12 +290,88 @@ func TestLoanDueIsPaymentAmount(t *testing.T) {
 	if d.Amount != 33430 || !d.FinanceDay.Equal(day("2026-12-01")) {
 		t.Fatalf("loan: %+v", d)
 	}
+	noBalance := f.loan(jordan, "No balance yet", 10, 33430)
+	if d := f.dueOn(f.dueFor(jordan, noBalance), "2026-12-10"); d.Amount != 33430 {
+		t.Fatalf("no known balance: %+v", d)
+	}
+	// R36: the payment is never more than what is owed on the finance day.
+	nearlyPaid := f.loan(jordan, "Nearly paid", 10, 33430)
+	f.balance(nearlyPaid, "2026-12-01", -10000)
+	f.balance(nearlyPaid, "2026-12-05", -99999) // after the finance day: not used
+	if d := f.dueOn(f.dueFor(jordan, nearlyPaid), "2026-12-10"); d.Amount != 10000 {
+		t.Fatalf("nearly paid: %+v", d)
+	}
+	paidOff := f.loan(jordan, "Paid off", 10, 33430)
+	f.balance(paidOff, "2026-12-01", 0)
+	if items := f.dueFor(jordan, paidOff); len(items) != 0 {
+		t.Fatalf("paid off loan lists %+v", items)
+	}
 	promo := f.syncedAccount(jordan, accounts.KindPromotion, "Store card")
 	f.check(f.svc.SetDetails(f.ctx, jordan, promo, accounts.Details{DueDay: 20, PaymentCents: ptr[money.Cents](12500),
 		PromoEndOn: ptr(day("2027-03-01")), PostPromoRateBP: ptr[money.RateBP](2999)}))
+	f.balance(promo, "2026-12-15", -5000)
 	d = f.dueOn(f.dueFor(jordan, promo), "2026-12-20")
-	if d.Amount != 12500 || !d.FinanceDay.Equal(day("2026-12-15")) {
+	if d.Amount != 5000 || !d.FinanceDay.Equal(day("2026-12-15")) {
 		t.Fatalf("promotion account: %+v", d)
+	}
+}
+
+func TestPaymentsCoverOldestFirst(t *testing.T) {
+	f := newDueFixture(t, "2026-12-12")
+	jordan := f.person("Jordan")
+	f.days(jordan, 1)
+	loan := f.loan(jordan, "Loan", 5, 20000)
+	f.exec(`update accounts set created_at = '2026-11-01T00:00:00Z' where id = $1`, loan)
+	f.payment(loan, jordan, "2026-12-03", -20000) // fits November's and December's windows
+	items := f.dueFor(jordan, loan)
+	nov, dec := f.dueOn(items, "2026-11-05"), f.dueOn(items, "2026-12-05")
+	if nov.Paid != 20000 || !nov.Covered || nov.Overdue {
+		t.Fatalf("november: %+v", nov)
+	}
+	if dec.Paid != 0 || dec.Covered || !dec.Overdue {
+		t.Fatalf("december: %+v", dec)
+	}
+	// A larger payment spills its rest to the next item, each cent once.
+	f.payment(loan, jordan, "2026-12-04", -25000)
+	items = f.dueFor(jordan, loan)
+	dec, jan := f.dueOn(items, "2026-12-05"), f.dueOn(items, "2027-01-05")
+	if dec.Paid != 20000 || !dec.Covered || jan.Paid != 0 {
+		t.Fatalf("december %+v, january %+v", dec, jan)
+	}
+}
+
+func TestDueDatesBeforeCreationNeverListed(t *testing.T) {
+	f := newDueFixture(t, "2026-12-12")
+	jordan := f.person("Jordan")
+	f.days(jordan, 1)
+	loan := f.loan(jordan, "Loan", 5, 20000)
+	f.exec(`update accounts set created_at = '2026-11-06T00:00:00Z' where id = $1`, loan)
+	if got := dueDates(f.dueFor(jordan, loan)); !slices.Equal(got, []string{"2026-12-05", "2027-01-05"}) {
+		t.Fatalf("due dates = %v", got)
+	}
+}
+
+func TestCurrentFinanceDayOnADueDay(t *testing.T) {
+	f := newDueFixture(t, "2026-12-10")
+	jordan := f.person("Jordan")
+	f.days(jordan, 10)
+	f.loan(jordan, "Loan", 10, 20000)
+	// Today is the finance day and the due day: January 10 belongs to today.
+	if got := dueDates(f.overview(jordan, accounts.ViewOurs).Due); !slices.Equal(got, []string{"2027-01-10"}) {
+		t.Fatalf("due = %v", got)
+	}
+}
+
+func TestCurrentFinanceDayClampedOntoADueDate(t *testing.T) {
+	f := newDueFixture(t, "2027-02-28")
+	jordan := f.person("Jordan")
+	f.days(jordan, 30) // February 28 in 2027
+	loan := f.loan(jordan, "Loan", 29, 20000)
+	f.exec(`update accounts set created_at = '2027-02-01T00:00:00Z' where id = $1`, loan)
+	// February 28 is both the finance day and the clamped due date; March 29
+	// belongs to it.
+	if got := dueDates(f.overview(jordan, accounts.ViewOurs).Due); !slices.Equal(got, []string{"2027-03-29"}) {
+		t.Fatalf("due = %v", got)
 	}
 }
 
@@ -319,7 +395,7 @@ func TestOverdueCarriesForward(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := dueDates(o.Due); !equalStrings(got, []string{"2026-11-05", "2026-12-05"}) {
+	if got := dueDates(o.Due); !slices.Equal(got, []string{"2026-11-05", "2026-12-05"}) {
 		t.Fatalf("overview due on the 15th's finance day = %v", got)
 	}
 
@@ -380,7 +456,7 @@ func TestMarkHandledClearsOverdue(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := dueDates(o.Due); !equalStrings(got, []string{"2026-12-05"}) {
+		if got := dueDates(o.Due); !slices.Equal(got, []string{"2026-12-05"}) {
 			t.Fatalf("overview for %d = %v", who, got)
 		}
 	}
@@ -431,5 +507,3 @@ func dueDates(items []accounts.Due) []string {
 	}
 	return out
 }
-
-func equalStrings(a, b []string) bool { return slices.Equal(a, b) }

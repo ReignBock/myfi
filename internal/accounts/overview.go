@@ -20,8 +20,8 @@ const usd = "USD"
 // Cash is the total of checking and savings balances. Due lists what belongs
 // to the current finance day plus everything overdue; without finance days
 // it lists each account's next amount due plus everything overdue. LeftAfter
-// is Cash minus what is still unpaid on items in Due that are neither covered
-// nor handled. Accounts lists every account in the view with its own
+// is Cash minus what is still unpaid on items in Due that are not covered.
+// Handled items are not listed. Accounts lists every account in the view with its own
 // currency. Totals and Due count only US dollar accounts. Hidden accounts are
 // left out of all of it, for everyone, their owner too.
 type Overview struct {
@@ -64,15 +64,14 @@ func (s *Service) Overview(ctx context.Context, actor money.PersonID, v View) (O
 				o.Cash += a.Balance
 				continue
 			}
-			da, err := s.readDueAccount(ctx, tx, a.ID)
-			if err != nil {
-				return err
-			}
-			items, err := dueItems(ctx, tx, da, days, today)
+			items, err := dueItems(ctx, tx, dueAccountOf(a, s.loc), days, today)
 			if err != nil {
 				return err
 			}
 			for _, d := range items {
+				if d.Handled {
+					continue
+				}
 				listed := d.Overdue
 				if o.FinanceDaysSet {
 					listed = listed || d.FinanceDay.Equal(current)
@@ -107,7 +106,7 @@ func (s *Service) Overview(ctx context.Context, actor money.PersonID, v View) (O
 	})
 	o.LeftAfter = o.Cash
 	for _, d := range o.Due {
-		if !d.Covered && !d.Handled {
+		if !d.Covered {
 			o.LeftAfter -= d.Amount - d.Paid
 		}
 	}
