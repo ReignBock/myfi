@@ -141,11 +141,11 @@ func TestManualAccountFlow(t *testing.T) {
 	if len(list) != 1 || list[0].ID != a.ID {
 		t.Fatalf("mine = %+v", list)
 	}
-	if p := wantProblem(t, e.As(jordan).Do("GET", at("/accounts?view=theirs"), nil), 400); p.Field != "view" {
+	if p := wantProblem(t, e.As(jordan).Do("GET", at("/accounts?view=theirs"), nil), 422); p.Field != "view" {
 		t.Fatalf("bad view: %+v", p)
 	}
 	if p := wantProblem(t, e.As(jordan).Do("POST", at("/accounts"), map[string]any{"name": "", "kind": "checking",
-		"startingBalanceCents": 1, "startingOn": "2026-11-01"}), 400); p.Field != "name" || p.Detail == "" {
+		"startingBalanceCents": 1, "startingOn": "2026-11-01"}), 422); p.Field != "name" || p.Detail == "" {
 		t.Fatalf("empty name: %+v", p)
 	}
 	wantProblem(t, e.As(jordan).Do("POST", at("/accounts"), json.RawMessage(`{"name": "X", "kind": "checking",
@@ -187,7 +187,7 @@ func TestManualAccountFlow(t *testing.T) {
 	if len(shares) != 1 || shares[0].PersonID != int64(casey) || shares[0].PersonName != "Casey" || shares[0].Rights != "view" {
 		t.Fatalf("shares = %+v", shares)
 	}
-	if p := wantProblem(t, e.As(jordan).Do("PUT", at("/accounts/%d/shares/%d", a.ID, casey), map[string]any{"rights": "all"}), 400); p.Field != "rights" {
+	if p := wantProblem(t, e.As(jordan).Do("PUT", at("/accounts/%d/shares/%d", a.ID, casey), map[string]any{"rights": "all"}), 422); p.Field != "rights" {
 		t.Fatalf("bad rights: %+v", p)
 	}
 	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/shares/%d", a.ID, casey), map[string]any{"rights": "none"}), 204)
@@ -282,7 +282,7 @@ func TestEntriesAndTransactionPages(t *testing.T) {
 		tx.PostedOn != "2026-11-03" || tx.AccountID != a.ID || tx.Links == nil || len(tx.Links) != 0 {
 		t.Fatalf("add: %d %s", res.Status, res.Body)
 	}
-	if p := wantProblem(t, e.As(jordan).Do("POST", base, map[string]any{"postedOn": "2026-11-03", "amountCents": 0, "description": "X"}), 400); p.Field != "amountCents" {
+	if p := wantProblem(t, e.As(jordan).Do("POST", base, map[string]any{"postedOn": "2026-11-03", "amountCents": 0, "description": "X"}), 422); p.Field != "amountCents" {
 		t.Fatalf("zero amount: %+v", p)
 	}
 	res = e.As(jordan).Do("PATCH", at("/entries/%d", tx.ID), map[string]any{"postedOn": "2026-11-04", "amountCents": -3000, "description": "Market"})
@@ -307,11 +307,11 @@ func TestEntriesAndTransactionPages(t *testing.T) {
 	synced := syncedAccount(t, e, jordan, "Everyday", "checking", 1000)
 	stx := syncedTx(t, e, synced, "2026-11-10", -500, "Coffee")
 	if p := wantProblem(t, e.As(jordan).Do("POST", at("/accounts/%d/entries", synced), map[string]any{"postedOn": "2026-11-03",
-		"amountCents": -1, "description": "X"}), 400); p.Field != "accountId" {
+		"amountCents": -1, "description": "X"}), 422); p.Field != "accountId" {
 		t.Fatalf("entry on synced: %+v", p)
 	}
-	wantProblem(t, e.As(jordan).Do("PATCH", at("/entries/%d", stx), map[string]any{"postedOn": "2026-11-10", "amountCents": -1, "description": "X"}), 400)
-	wantProblem(t, e.As(jordan).Do("DELETE", at("/entries/%d", stx), nil), 400)
+	wantProblem(t, e.As(jordan).Do("PATCH", at("/entries/%d", stx), map[string]any{"postedOn": "2026-11-10", "amountCents": -1, "description": "X"}), 422)
+	wantProblem(t, e.As(jordan).Do("DELETE", at("/entries/%d", stx), nil), 422)
 
 	// A viewer reads but does not write.
 	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/shares/%d", a.ID, casey), map[string]any{"rights": "view"}), 204)
@@ -352,7 +352,7 @@ func TestEntriesAndTransactionPages(t *testing.T) {
 		t.Fatalf("since: %+v", since)
 	}
 	for _, bad := range []string{"nope", "MjAyNi0xMS0wMQ", "x!y"} {
-		if p := wantProblem(t, e.As(jordan).Do("GET", at("/accounts/%d/transactions?cursor=%s", synced, bad), nil), 400); p.Field != "cursor" {
+		if p := wantProblem(t, e.As(jordan).Do("GET", at("/accounts/%d/transactions?cursor=%s", synced, bad), nil), 422); p.Field != "cursor" {
 			t.Fatalf("cursor %q: %+v", bad, p)
 		}
 	}
@@ -374,7 +374,7 @@ func TestDetailsDueAndPlannedPayments(t *testing.T) {
 		t.Fatalf("details before set: %+v", view)
 	}
 	if p := wantProblem(t, e.As(jordan).Do("PUT", at("/accounts/%d/details", card), map[string]any{"dueDay": 10, "rateBp": 2499,
-		"minPaymentCents": 3500, "paymentCents": 100}), 400); p.Field != "paymentCents" {
+		"minPaymentCents": 3500, "paymentCents": 100}), 422); p.Field != "paymentCents" {
 		t.Fatalf("loan field on a card: %+v", p)
 	}
 	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/details", card), map[string]any{"dueDay": 10, "rateBp": 2499, "minPaymentCents": 3500}), 204)
@@ -405,7 +405,7 @@ func TestDetailsDueAndPlannedPayments(t *testing.T) {
 	if d := find("2026-12-10"); d.Amount != 30000 || *d.Predicted {
 		t.Fatalf("planned item = %+v", d)
 	}
-	if p := wantProblem(t, e.As(jordan).Do("PUT", at("/accounts/%d/planned-payments/2026-12-11", card), map[string]any{"amountCents": 1}), 400); p.Field != "dueOn" {
+	if p := wantProblem(t, e.As(jordan).Do("PUT", at("/accounts/%d/planned-payments/2026-12-11", card), map[string]any{"amountCents": 1}), 422); p.Field != "dueOn" {
 		t.Fatalf("not a due date: %+v", p)
 	}
 	wantStatus(t, e.As(jordan).Do("DELETE", at("/accounts/%d/planned-payments/2026-12-10", card), nil), 204)
@@ -422,7 +422,7 @@ func TestDetailsDueAndPlannedPayments(t *testing.T) {
 	if d := find("2026-11-10"); !d.Handled || d.Overdue {
 		t.Fatalf("handled item = %+v", d)
 	}
-	wantProblem(t, e.As(jordan).Do("POST", at("/accounts/%d/handled/2026-12-10", card), nil), 400)
+	wantProblem(t, e.As(jordan).Do("POST", at("/accounts/%d/handled/2026-12-10", card), nil), 422)
 
 	checking := createManual(t, e, jordan, "Cash", "checking", 1, "2026-11-01")
 	wantProblem(t, e.As(jordan).Do("PUT", at("/accounts/%d/planned-payments/2026-12-10", checking.ID), map[string]any{"amountCents": 1}), 409)
@@ -491,11 +491,11 @@ func TestPromotionsPredictionsAndConfirm(t *testing.T) {
 		t.Fatalf("confirmed loan = %+v", acct)
 	}
 	if p := wantProblem(t, e.As(jordan).Do("POST", at("/accounts/%d/confirmations", loan.ID), map[string]any{"onDay": "2026-12-01",
-		"balanceCents": -1}), 400); p.Field != "onDay" {
+		"balanceCents": -1}), 422); p.Field != "onDay" {
 		t.Fatalf("future day: %+v", p)
 	}
 	synced := syncedAccount(t, e, jordan, "Everyday", "checking", 1000)
-	wantProblem(t, e.As(jordan).Do("POST", at("/accounts/%d/confirmations", synced), map[string]any{"onDay": "2026-11-10", "balanceCents": 1}), 400)
+	wantProblem(t, e.As(jordan).Do("POST", at("/accounts/%d/confirmations", synced), map[string]any{"onDay": "2026-11-10", "balanceCents": 1}), 422)
 	wantStatus(t, e.As(jordan).Do("POST", at("/accounts/%d/confirmations", card.ID), map[string]any{"promotionId": promo.ID,
 		"onDay": "2026-11-15", "balanceCents": -55000}), 204)
 }
@@ -554,10 +554,10 @@ func TestLinkToBillAndBillLinks(t *testing.T) {
 	if res.Status != 200 || b.ID != s.bill.ID || b.Links == nil || len(b.Links) != 0 {
 		t.Fatalf("bill before: %d %s", res.Status, res.Body)
 	}
-	if p := wantProblem(t, e.As(s.jordan).Do("POST", links, map[string]any{"kind": "bill", "groupId": s.group}), 400); p.Field != "billId" {
+	if p := wantProblem(t, e.As(s.jordan).Do("POST", links, map[string]any{"kind": "bill", "groupId": s.group}), 422); p.Field != "billId" {
 		t.Fatalf("no bill: %+v", p)
 	}
-	if p := wantProblem(t, e.As(s.jordan).Do("POST", links, map[string]any{"kind": "loan"}), 400); p.Field != "kind" {
+	if p := wantProblem(t, e.As(s.jordan).Do("POST", links, map[string]any{"kind": "loan"}), 422); p.Field != "kind" {
 		t.Fatalf("bad kind: %+v", p)
 	}
 	// Casey is in the group but cannot edit Jordan's account.
@@ -640,7 +640,7 @@ func TestPaymentTransferAndBillFromTransaction(t *testing.T) {
 	}
 	wantStatus(t, e.As(s.jordan).Do("DELETE", at("/transactions/%d/links", pay), nil), 204)
 	wantStatus(t, e.As(s.jordan).Do("POST", at("/transactions/%d/links", pay), map[string]any{"kind": "transfer", "inTransactionId": in}), 204)
-	if p := wantProblem(t, e.As(s.jordan).Do("POST", at("/transactions/%d/links", s.tx), map[string]any{"kind": "transfer"}), 400); p.Field != "inTransactionId" {
+	if p := wantProblem(t, e.As(s.jordan).Do("POST", at("/transactions/%d/links", s.tx), map[string]any{"kind": "transfer"}), 422); p.Field != "inTransactionId" {
 		t.Fatalf("transfer without the money in: %+v", p)
 	}
 
@@ -652,7 +652,7 @@ func TestPaymentTransferAndBillFromTransaction(t *testing.T) {
 		t.Fatalf("bill from transaction: %d %s", res.Status, res.Body)
 	}
 	if p := wantProblem(t, e.As(s.jordan).Do("POST", at("/transactions/%d/bills", syncedTx(t, e, s.everyday, "2026-11-13", -800, "LUNCH")), map[string]any{"groupId": s.group,
-		"billTypeId": s.billType, "payee": ""}), 400); p.Field != "payee" {
+		"billTypeId": s.billType, "payee": ""}), 422); p.Field != "payee" {
 		t.Fatalf("empty payee: %+v", p)
 	}
 	wantProblem(t, e.As(s.riley).Do("POST", at("/transactions/%d/bills", s.tx), map[string]any{"groupId": s.group,
@@ -676,7 +676,7 @@ func TestComments(t *testing.T) {
 	if res.Status != 201 || c.Body != "Cold month" || c.Person.ID != int64(s.casey) || c.Person.Name != "Casey" || c.TxID != s.tx || c.At == "" {
 		t.Fatalf("comment: %d %s", res.Status, res.Body)
 	}
-	if p := wantProblem(t, e.As(s.casey).Do("POST", path, map[string]any{"body": " "}), 400); p.Field != "body" {
+	if p := wantProblem(t, e.As(s.casey).Do("POST", path, map[string]any{"body": " "}), 422); p.Field != "body" {
 		t.Fatalf("empty comment: %+v", p)
 	}
 	var list []map[string]any
@@ -758,10 +758,10 @@ func TestSuggestionsAndAutoConfirm(t *testing.T) {
 	if res.Status != 200 || ac.On || ac.Streak != 1 {
 		t.Fatalf("turn off: %d %s", res.Status, res.Body)
 	}
-	if p := wantProblem(t, e.As(jordan).Do("GET", at("/auto-confirm/account/%d", checking.ID), nil), 400); p.Field != "targetId" {
+	if p := wantProblem(t, e.As(jordan).Do("GET", at("/auto-confirm/account/%d", checking.ID), nil), 422); p.Field != "targetId" {
 		t.Fatalf("checking: %+v", p)
 	}
-	if p := wantProblem(t, e.As(jordan).Do("GET", at("/auto-confirm/budget/%d", visa), nil), 400); p.Field != "targetKind" {
+	if p := wantProblem(t, e.As(jordan).Do("GET", at("/auto-confirm/budget/%d", visa), nil), 422); p.Field != "targetKind" {
 		t.Fatalf("unknown kind: %+v", p)
 	}
 }
@@ -782,7 +782,7 @@ func TestFinanceDays(t *testing.T) {
 	if res.Status != 200 || len(fd.Days) != 2 || fd.Days[0] != 1 || fd.Days[1] != 15 {
 		t.Fatalf("set: %d %s", res.Status, res.Body)
 	}
-	if p := wantProblem(t, e.As(jordan).Do("PUT", at("/me/finance-days"), map[string]any{"days": []int{32}}), 400); p.Field != "days" {
+	if p := wantProblem(t, e.As(jordan).Do("PUT", at("/me/finance-days"), map[string]any{"days": []int{32}}), 422); p.Field != "days" {
 		t.Fatalf("day 32: %+v", p)
 	}
 	wantProblem(t, e.AsAdmin().Do("GET", at("/me/finance-days"), nil), 403)
@@ -817,7 +817,7 @@ func TestOverview(t *testing.T) {
 	if o.Cash != 100000 || len(o.Accounts) != 2 {
 		t.Fatalf("mine = %+v", o)
 	}
-	wantProblem(t, e.As(jordan).Do("GET", at("/overview?view=all"), nil), 400)
+	wantProblem(t, e.As(jordan).Do("GET", at("/overview?view=all"), nil), 422)
 	wantStatus(t, e.AsToken(jordan, "read:accounts").Do("GET", at("/overview"), nil), 200)
 	wantProblem(t, e.AsToken(jordan, "read:splits").Do("GET", at("/overview"), nil), 403)
 }
@@ -863,7 +863,7 @@ func connectAndSync(t *testing.T, e *apitest.Env, who money.PersonID) (connectio
 func TestConnectionsSyncAndAttention(t *testing.T) {
 	e := apitest.New(t)
 	jordan, casey := e.Person("Jordan"), e.Person("Casey")
-	if p := wantProblem(t, e.As(jordan).Do("POST", at("/connections"), map[string]any{"setupToken": "not a token"}), 400); p.Field != "setupToken" {
+	if p := wantProblem(t, e.As(jordan).Do("POST", at("/connections"), map[string]any{"setupToken": "not a token"}), 422); p.Field != "setupToken" {
 		t.Fatalf("bad token: %+v", p)
 	}
 	c, _ := connectAndSync(t, e, jordan)

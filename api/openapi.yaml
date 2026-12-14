@@ -30,7 +30,7 @@ tags:
       changes need write:accounts. An account the caller cannot see answers
       404, the same as a missing one. An account they can see but whose
       rights do not allow the change answers 403. A request value that is
-      not valid answers 400 with `field`. No answer ever holds a SimpleFIN
+      not valid answers 422 with `field`. No answer ever holds a SimpleFIN
       setup token or access URL.
   - name: admin
     description: Operations for administrators only. Bearer tokens are refused.
@@ -992,7 +992,7 @@ paths:
         anything overdue. Left after is cash minus what is still unpaid on
         items in due that are not covered. Hidden accounts are left out.
         Accounts in another currency are listed but count in no total. An
-        unknown view answers 400.
+        unknown view answers 422.
       tags:
         - accounts
       security:
@@ -1014,6 +1014,8 @@ paths:
           $ref: "#/components/responses/Problem"
         "403":
           $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
   /accounts:
@@ -1024,7 +1026,7 @@ paths:
         Returns the accounts the caller can see in one view: their own first,
         then by kind and name. The caller's own hidden accounts are listed;
         another person's hidden accounts never are. An unknown view answers
-        400.
+        422.
       tags:
         - accounts
       security:
@@ -1047,6 +1049,8 @@ paths:
         "401":
           $ref: "#/components/responses/Problem"
         "403":
+          $ref: "#/components/responses/Problem"
+        "422":
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
@@ -1081,6 +1085,8 @@ paths:
         "401":
           $ref: "#/components/responses/Problem"
         "403":
+          $ref: "#/components/responses/Problem"
+        "422":
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
@@ -1153,6 +1159,8 @@ paths:
           $ref: "#/components/responses/Problem"
         "404":
           $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
     delete:
@@ -1179,6 +1187,8 @@ paths:
         "403":
           $ref: "#/components/responses/Problem"
         "404":
+          $ref: "#/components/responses/Problem"
+        "422":
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
@@ -1248,6 +1258,8 @@ paths:
           $ref: "#/components/responses/Problem"
         "404":
           $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
   /accounts/{accountId}/details:
@@ -1285,7 +1297,7 @@ paths:
       summary: Set a card, loan or promotion's details
       description: >-
         Replaces the account's details. It needs edit rights. Each kind takes
-        its own fields; a field the kind does not take answers 400. The
+        its own fields; a field the kind does not take answers 422. The
         change is recorded in the account's history.
       tags:
         - accounts
@@ -1309,6 +1321,8 @@ paths:
         "403":
           $ref: "#/components/responses/Problem"
         "404":
+          $ref: "#/components/responses/Problem"
+        "422":
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
@@ -1379,6 +1393,8 @@ paths:
         "404":
           $ref: "#/components/responses/Problem"
         "409":
+          $ref: "#/components/responses/Problem"
+        "422":
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
@@ -1455,6 +1471,8 @@ paths:
           $ref: "#/components/responses/Problem"
         "409":
           $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
     delete:
@@ -1479,6 +1497,8 @@ paths:
         "404":
           $ref: "#/components/responses/Problem"
         "409":
+          $ref: "#/components/responses/Problem"
+        "422":
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
@@ -1510,6 +1530,8 @@ paths:
           $ref: "#/components/responses/Problem"
         "404":
           $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
   /accounts/{accountId}/transactions:
@@ -1523,7 +1545,7 @@ paths:
         pending, hand-entered and expected, at most 100. To read the next
         page, send the page's `nextCursor` as `cursor`. `nextCursor` is left
         out on the last page. `since` keeps only transactions posted on or
-        after that day. A cursor that does not parse answers 400.
+        after that day. A cursor that does not parse answers 422.
       tags:
         - accounts
       security:
@@ -1560,6 +1582,8 @@ paths:
           $ref: "#/components/responses/Problem"
         "404":
           $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
   /accounts/{accountId}/entries:
@@ -1570,7 +1594,7 @@ paths:
       summary: Enter a transaction by hand
       description: >-
         Adds a hand-entered transaction to a manual account. It needs edit
-        rights. A synced account takes none: 400. The change is recorded in
+        rights. A synced account takes none: 422. The change is recorded in
         the account's history.
       tags:
         - accounts
@@ -1598,6 +1622,8 @@ paths:
         "403":
           $ref: "#/components/responses/Problem"
         "404":
+          $ref: "#/components/responses/Problem"
+        "422":
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
@@ -1638,6 +1664,8 @@ paths:
           $ref: "#/components/responses/Problem"
         "404":
           $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
   /entries/{transactionId}:
@@ -1649,7 +1677,7 @@ paths:
       description: >-
         Replaces the date, amount and description of a hand-entered or
         expected transaction. It needs edit rights on its account. A synced
-        transaction answers 400. A linked one answers 409: unlink it first.
+        transaction answers 422. A linked one answers 409: unlink it first.
       tags:
         - accounts
       security:
@@ -1679,6 +1707,8 @@ paths:
           $ref: "#/components/responses/Problem"
         "409":
           $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
     delete:
@@ -1686,7 +1716,7 @@ paths:
       summary: Remove a hand-entered or expected transaction
       description: >-
         Removes a hand-entered or expected transaction. It needs edit rights
-        on its account. A synced transaction answers 400. A linked one
+        on its account. A synced transaction answers 422. A linked one
         answers 409: unlink it first.
       tags:
         - accounts
@@ -1706,6 +1736,8 @@ paths:
         "404":
           $ref: "#/components/responses/Problem"
         "409":
+          $ref: "#/components/responses/Problem"
+        "422":
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
@@ -1782,6 +1814,8 @@ paths:
         "403":
           $ref: "#/components/responses/Problem"
         "404":
+          $ref: "#/components/responses/Problem"
+        "422":
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
@@ -1922,6 +1956,8 @@ paths:
           $ref: "#/components/responses/Problem"
         "404":
           $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
   /transactions/{transactionId}/links:
@@ -1963,6 +1999,8 @@ paths:
           $ref: "#/components/responses/Problem"
         "409":
           $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
     delete:
@@ -1992,6 +2030,8 @@ paths:
         "404":
           $ref: "#/components/responses/Problem"
         "409":
+          $ref: "#/components/responses/Problem"
+        "422":
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
@@ -2035,6 +2075,8 @@ paths:
         "404":
           $ref: "#/components/responses/Problem"
         "409":
+          $ref: "#/components/responses/Problem"
+        "422":
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
@@ -2098,6 +2140,8 @@ paths:
           $ref: "#/components/responses/Problem"
         "409":
           $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
   /suggestions/{suggestionId}/reject:
@@ -2123,6 +2167,8 @@ paths:
         "403":
           $ref: "#/components/responses/Problem"
         "404":
+          $ref: "#/components/responses/Problem"
+        "422":
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
@@ -2172,6 +2218,8 @@ paths:
           $ref: "#/components/responses/Problem"
         "404":
           $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
     put:
@@ -2210,6 +2258,8 @@ paths:
         "404":
           $ref: "#/components/responses/Problem"
         "409":
+          $ref: "#/components/responses/Problem"
+        "422":
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
@@ -2270,6 +2320,8 @@ paths:
           $ref: "#/components/responses/Problem"
         "403":
           $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
   /connections:
@@ -2310,7 +2362,7 @@ paths:
         encrypted. A person has one connection: connecting again replaces its
         access URL and keeps its accounts. It does not sync; call
         `POST /connections/{connectionId}/sync` next. A token that is not
-        valid or was used answers 400. A server without an encryption key
+        valid or was used answers 422. A server without an encryption key
         answers 409.
       tags:
         - accounts
@@ -2338,6 +2390,8 @@ paths:
         "403":
           $ref: "#/components/responses/Problem"
         "409":
+          $ref: "#/components/responses/Problem"
+        "422":
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
@@ -2367,6 +2421,8 @@ paths:
         "403":
           $ref: "#/components/responses/Problem"
         "404":
+          $ref: "#/components/responses/Problem"
+        "422":
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
@@ -2405,6 +2461,8 @@ paths:
         "404":
           $ref: "#/components/responses/Problem"
         "409":
+          $ref: "#/components/responses/Problem"
+        "422":
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
@@ -2911,8 +2969,7 @@ components:
         field:
           type: string
           description: >-
-            For a 422, or a 400 from an accounts operation, the request field
-            that is not valid.
+            For a 422, the request field that is not valid.
           example: name
         nextAllowed:
           type: string

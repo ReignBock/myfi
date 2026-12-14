@@ -483,7 +483,7 @@ export interface paths {
         };
         /**
          * Show the overview
-         * @description Returns the caller's overview in one view. `ours` holds the caller's accounts and every account shared with them; `mine` only their own. Cash is the total of US dollar checking and savings balances. Due lists what belongs to the caller's current finance day plus anything overdue; without finance days, each account's next amount due plus anything overdue. Left after is cash minus what is still unpaid on items in due that are not covered. Hidden accounts are left out. Accounts in another currency are listed but count in no total. An unknown view answers 400.
+         * @description Returns the caller's overview in one view. `ours` holds the caller's accounts and every account shared with them; `mine` only their own. Cash is the total of US dollar checking and savings balances. Due lists what belongs to the caller's current finance day plus anything overdue; without finance days, each account's next amount due plus anything overdue. Left after is cash minus what is still unpaid on items in due that are not covered. Hidden accounts are left out. Accounts in another currency are listed but count in no total. An unknown view answers 422.
          */
         get: operations["getOverview"];
         put?: never;
@@ -503,7 +503,7 @@ export interface paths {
         };
         /**
          * List accounts
-         * @description Returns the accounts the caller can see in one view: their own first, then by kind and name. The caller's own hidden accounts are listed; another person's hidden accounts never are. An unknown view answers 400.
+         * @description Returns the accounts the caller can see in one view: their own first, then by kind and name. The caller's own hidden accounts are listed; another person's hidden accounts never are. An unknown view answers 422.
          */
         get: operations["listAccounts"];
         put?: never;
@@ -614,7 +614,7 @@ export interface paths {
         get: operations["getAccountDetails"];
         /**
          * Set a card, loan or promotion's details
-         * @description Replaces the account's details. It needs edit rights. Each kind takes its own fields; a field the kind does not take answers 400. The change is recorded in the account's history.
+         * @description Replaces the account's details. It needs edit rights. Each kind takes its own fields; a field the kind does not take answers 422. The change is recorded in the account's history.
          */
         put: operations["setAccountDetails"];
         post?: never;
@@ -740,7 +740,7 @@ export interface paths {
         };
         /**
          * List an account's transactions
-         * @description Returns a page of the account's transactions, newest first: synced, pending, hand-entered and expected, at most 100. To read the next page, send the page's `nextCursor` as `cursor`. `nextCursor` is left out on the last page. `since` keeps only transactions posted on or after that day. A cursor that does not parse answers 400.
+         * @description Returns a page of the account's transactions, newest first: synced, pending, hand-entered and expected, at most 100. To read the next page, send the page's `nextCursor` as `cursor`. `nextCursor` is left out on the last page. `since` keeps only transactions posted on or after that day. A cursor that does not parse answers 422.
          */
         get: operations["listTransactions"];
         put?: never;
@@ -765,7 +765,7 @@ export interface paths {
         put?: never;
         /**
          * Enter a transaction by hand
-         * @description Adds a hand-entered transaction to a manual account. It needs edit rights. A synced account takes none: 400. The change is recorded in the account's history.
+         * @description Adds a hand-entered transaction to a manual account. It needs edit rights. A synced account takes none: 422. The change is recorded in the account's history.
          */
         post: operations["addEntry"];
         delete?: never;
@@ -812,14 +812,14 @@ export interface paths {
         post?: never;
         /**
          * Remove a hand-entered or expected transaction
-         * @description Removes a hand-entered or expected transaction. It needs edit rights on its account. A synced transaction answers 400. A linked one answers 409: unlink it first.
+         * @description Removes a hand-entered or expected transaction. It needs edit rights on its account. A synced transaction answers 422. A linked one answers 409: unlink it first.
          */
         delete: operations["deleteEntry"];
         options?: never;
         head?: never;
         /**
          * Change a hand-entered or expected transaction
-         * @description Replaces the date, amount and description of a hand-entered or expected transaction. It needs edit rights on its account. A synced transaction answers 400. A linked one answers 409: unlink it first.
+         * @description Replaces the date, amount and description of a hand-entered or expected transaction. It needs edit rights on its account. A synced transaction answers 422. A linked one answers 409: unlink it first.
          */
         patch: operations["updateEntry"];
         trace?: never;
@@ -1127,7 +1127,7 @@ export interface paths {
         put?: never;
         /**
          * Connect SimpleFIN Bridge
-         * @description Claims a SimpleFIN setup token and stores the access URL it gives, encrypted. A person has one connection: connecting again replaces its access URL and keeps its accounts. It does not sync; call `POST /connections/{connectionId}/sync` next. A token that is not valid or was used answers 400. A server without an encryption key answers 409.
+         * @description Claims a SimpleFIN setup token and stores the access URL it gives, encrypted. A person has one connection: connecting again replaces its access URL and keeps its accounts. It does not sync; call `POST /connections/{connectionId}/sync` next. A token that is not valid or was used answers 422. A server without an encryption key answers 409.
          */
         post: operations["connectSimplefin"];
         delete?: never;
@@ -1409,7 +1409,7 @@ export interface components {
             /** @description What went wrong, in a sentence. */
             detail?: string;
             /**
-             * @description For a 422, or a 400 from an accounts operation, the request field that is not valid.
+             * @description For a 422, the request field that is not valid.
              * @example name
              */
             field?: string;
@@ -3451,6 +3451,7 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -3478,6 +3479,7 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -3506,6 +3508,7 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -3560,6 +3563,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -3592,6 +3596,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -3652,6 +3657,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -3710,6 +3716,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -3771,6 +3778,7 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -3832,6 +3840,7 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -3861,6 +3870,7 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -3889,6 +3899,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -3922,6 +3933,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -3954,6 +3966,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -3986,6 +3999,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -4013,6 +4027,7 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -4046,6 +4061,7 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -4104,6 +4120,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -4220,6 +4237,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -4251,6 +4269,7 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -4278,6 +4297,7 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -4311,6 +4331,7 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -4362,6 +4383,7 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -4388,6 +4410,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -4418,6 +4441,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -4453,6 +4477,7 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -4505,6 +4530,7 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -4558,6 +4584,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -4584,6 +4611,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -4613,6 +4641,7 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

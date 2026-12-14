@@ -41,11 +41,11 @@ func fieldProblem(w http.ResponseWriter, status int, field, message string) {
 	}, message)
 }
 
-// serviceError answers an error an operation returned. The splits and admin
-// services' errors become 404, 422 (with the field), and 409 (with the
-// reason). The accounts service's become 404, 403 (rights too low), 400
-// (with the field), and 409 (with the reason, and for Sync now when it can
-// next run). Any other error is logged and answers 500 with no detail.
+// serviceError answers an error an operation returned. Each service's
+// errors become 404, 422 (with the field), and 409 (with the reason). The
+// accounts service adds 403 (an account the caller can see, with rights too
+// low) and, for Sync now, 409 with when it can next run. Any other error is
+// logged and answers 500 with no detail.
 func serviceError(log *slog.Logger) func(http.ResponseWriter, *http.Request, error) {
 	return func(w http.ResponseWriter, r *http.Request, err error) {
 		var (
@@ -69,7 +69,7 @@ func serviceError(log *slog.Logger) func(http.ResponseWriter, *http.Request, err
 		case errors.As(err, &ave):
 			fieldProblem(w, http.StatusUnprocessableEntity, ave.Field, ave.Message)
 		case errors.As(err, &cve):
-			fieldProblem(w, http.StatusBadRequest, cve.Field, cve.Message)
+			fieldProblem(w, http.StatusUnprocessableEntity, cve.Field, cve.Message)
 		case errors.As(err, &ce):
 			problemStatus(w, http.StatusConflict, ce.Reason)
 		case errors.As(err, &ace):
