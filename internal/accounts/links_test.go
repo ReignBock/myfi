@@ -636,3 +636,34 @@ func (f *linkFixture) visa() int64 {
 	f.exec(`update accounts set created_at = '2026-10-01T00:00:00Z' where id = $1`, card)
 	return card
 }
+
+// TestPaymentToManualCardCountsOnce: a payment linked to a manual card pairs
+// the matching hand-entered payment on the card as a transfer, and the
+// card's balance counts the money once (ruling R52).
+func TestPaymentToManualCardCountsOnce(t *testing.T) {
+	f := newLinkFixture(t)
+	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, card, accounts.Details{DueDay: 10, MinPaymentCents: ptr[money.Cents](2500)}))
+	f.must(f.svc.AddEntry(f.ctx, f.jordan, card, accounts.EntryInput{PostedOn: day("2026-10-30"), Amount: 20000, Description: "Too early"}))
+	entry, err := f.svc.AddEntry(f.ctx, f.jordan, card, accounts.EntryInput{PostedOn: day("2026-11-05"), Amount: 30000, Description: "Payment"})
+	f.check(err)
+	// The early entry is outside the window, so it is not a second match,
+	// but it does count: the card owes 100000 - 20000 before the payment.
+	pay := f.tx(f.everyday, "2026-11-04", -30000, "STORE CARD PAYMENT")
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
+	if n := f.count(`transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, pay, entry.ID); n != 1 {
+		t.Fatal("the hand-entered payment was not paired")
+	}
+	// Owed 100000, less 20000 early, less the one 30000 payment: 50000 on Nov 10.
+	if p := f.predictions(f.jordan, card); len(p) != 1 || p[0].Balance != -50000 {
+		t.Fatalf("predictions = %+v, want one of -50000", p)
+	}
+	if a := f.account(f.jordan, card); a.Balance != -50000 {
+		t.Fatalf("balance = %d, want -50000", a.Balance)
+	}
+	// Unlinking removes the pair; the hand-entered payment still counts once.
+	f.check(f.svc.Unlink(f.ctx, f.jordan, pay))
+	if a := f.account(f.jordan, card); a.Balance != -50000 {
+		t.Fatalf("balance after unlink = %d, want -50000", a.Balance)
+	}
+}

@@ -331,11 +331,12 @@ func (s *Service) CreateBillFrom(ctx context.Context, actor money.PersonID, txID
 
 // LinkPayment records a transaction as a payment to a card, loan or
 // promotion account. It needs edit rights on both accounts. The transaction
-// must be money out, and in no bill link or other payment link. When the
-// target is synced and exactly one transaction of it is the matching money
-// in (the opposite amount, posted at most 3 days apart, in no transfer pair
-// or bill link), the two are also paired as a transfer, unless the payment
-// already is in one.
+// must be money out, and in no bill link or other payment link. When exactly
+// one transaction of the target is the matching money in (the opposite
+// amount, posted at most 3 days apart, in no link; synced on a synced target,
+// hand-entered on a manual one), the two are also paired as a transfer,
+// unless the payment already is in one. A manual target's balance then
+// counts the payment once.
 func (s *Service) LinkPayment(ctx context.Context, actor money.PersonID, txID, targetAccountID int64) error {
 	acct, err := accountOfTransaction(ctx, s.db, txID)
 	if err != nil {
@@ -394,15 +395,22 @@ func linkPaymentTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, a
 			return err
 		}
 	}
-	if target.manual || l.transfer {
+	if l.transfer {
 		return nil
 	}
+	// The money in is synced on a synced target and hand-entered on a manual
+	// one (ruling R52).
+	source := SourceSynced
+	if target.manual {
+		source = SourceManual
+	}
 	rows, err := tx.Query(ctx, `select t.id from transactions t
-		where t.account_id = $1 and t.amount_cents = $2 and t.source = 'synced' and not t.pending
+		where t.account_id = $1 and t.amount_cents = $2 and t.source = $5 and not t.pending
 		  and abs(t.posted_on - $3::date) <= $4
 		  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
 		  and not exists (select 1 from bill_links b where b.transaction_id = t.id)
-		order by t.id limit 2`, targetAccountID, -int64(t.Amount), t.PostedOn, transferDays)
+		  and not exists (select 1 from payment_links pl where pl.transaction_id = t.id)
+		order by t.id limit 2`, targetAccountID, -int64(t.Amount), t.PostedOn, transferDays, source)
 	if err != nil {
 		return fmt.Errorf("find the incoming payment: %w", err)
 	}
