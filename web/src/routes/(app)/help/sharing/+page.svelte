@@ -1,0 +1,74 @@
+<script lang="ts">
+	import HelpTopic from '#lib/components/HelpTopic.svelte';
+</script>
+
+<HelpTopic title="Share an account">
+	<p>Every account is private to you until you share it.</p>
+
+	<h2>Share an account</h2>
+	<ol>
+		<li>Open the account and find Sharing.</li>
+		<li>Choose the Person.</li>
+		<li>Choose View or Edit in Rights.</li>
+		<li>Tap Share.</li>
+	</ol>
+	<p>Only the account's owner sees Sharing.</p>
+
+	<h2>What each right allows</h2>
+	<p>View lets a person see the account, its transactions and details, and add comments.</p>
+	<p>Edit also lets them:</p>
+	<ul>
+		<li>Rename the account.</li>
+		<li>Edit card, loan, and promotion details, and plan payments.</li>
+		<li>Add, change, and remove expected transactions.</li>
+		<li>Link transactions and accept suggestions.</li>
+		<li>On a manual account, add transactions and confirm or adjust predictions.</li>
+	</ul>
+	<p>
+		Only the owner can share, hide, or remove the account. The bank connection belongs to one
+		person.
+	</p>
+
+	<h2>Change or stop sharing</h2>
+	<ul>
+		<li>To change rights, choose View or Edit next to the person.</li>
+		<li>To stop, tap Stop sharing next to the person.</li>
+	</ul>
+
+	<h2>Joint bank accounts</h2>
+	<p>One person connects the joint account and shares it with the others.</p>
+
+	<h2>Ours and Mine</h2>
+	<p>Overview has two views.</p>
+	<ul>
+		<li>Ours: your accounts and every account shared with you.</li>
+		<li>Mine: only your own accounts.</li>
+	</ul>
+
+	<h2>Comments</h2>
+	<ol>
+		<li>On a transaction, tap Comments.</li>
+		<li>Type in Comment and tap Add comment.</li>
+	</ol>
+	<p>Everyone who can see the account reads the comments.</p>
+
+	<h2>Bills share one transaction only</h2>
+	<p>
+		A transaction linked to a shared bill is visible to everyone in that bill's group, even from a
+		private account. They see its date, amount, description, and account name. Nothing else from the
+		account is shared.
+	</p>
+
+	<h2>Hide or remove an account</h2>
+	<p>Open the account and find Account settings.</p>
+	<ul>
+		<li>
+			Hide account keeps it, but only you see it and it counts in no total. Tap Show account to undo
+			it.
+		</li>
+		<li>
+			Remove account deletes it and its transactions. Transactions linked to shared bills stay on
+			their bills.
+		</li>
+	</ul>
+</HelpTopic>

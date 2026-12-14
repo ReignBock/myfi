@@ -16,5 +16,6 @@
 		That includes adding, editing, and deleting bills. It also includes marking a month settled and
 		reopening a month.
 	</p>
+	<p>It also includes Sync now and every change to an account.</p>
 	<p>Wait until you have a connection, then make the change.</p>
 </HelpTopic>

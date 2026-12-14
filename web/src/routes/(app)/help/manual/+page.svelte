@@ -1,0 +1,89 @@
+<script lang="ts">
+	import HelpTopic from '#lib/components/HelpTopic.svelte';
+</script>
+
+<HelpTopic title="Manual accounts and predictions">
+	<p>Add an account by hand when SimpleFIN Bridge cannot reach it.</p>
+
+	<h2>Add a manual account</h2>
+	<ol>
+		<li>Open Overview and tap Add a manual account.</li>
+		<li>Enter a Name and choose the Kind.</li>
+		<li>
+			Enter the Starting balance. For a card, loan, or 0% promotion, enter the Starting amount owed.
+		</li>
+		<li>Enter the Balance date: the day that balance is from.</li>
+		<li>Tap Add account.</li>
+	</ol>
+	<p>
+		A starting balance includes its own day. An entry dated that day does not change it. Date
+		entries from the next day on.
+	</p>
+
+	<h2>Add details to a card, loan, or 0% promotion</h2>
+	<ol>
+		<li>Open the account and find Details.</li>
+		<li>Tap Edit details.</li>
+		<li>Enter the Due day and the other fields for its kind.</li>
+		<li>Tap Save details.</li>
+	</ol>
+	<p>Amounts due and predictions need these details. Synced cards and loans need them too.</p>
+
+	<h2>Promotions inside a card</h2>
+	<p>A card can carry 0% promotional balances inside it.</p>
+	<ol>
+		<li>Open the card and find Promotions inside this card.</li>
+		<li>Tap Add a promotion.</li>
+		<li>
+			Enter the Promotion name, Purchase date, End date, Payment each due date, Rate after it ends,
+			and Still owed today.
+		</li>
+		<li>Tap Add promotion.</li>
+	</ol>
+	<p>myFi predicts each promotion's remaining balance after each due date.</p>
+
+	<h2>Add a transaction</h2>
+	<ol>
+		<li>Open the account and find Add a transaction.</li>
+		<li>Enter the Description and the Amount.</li>
+		<li>Choose Money out or Money in, and the Date.</li>
+		<li>Tap Add transaction.</li>
+	</ol>
+	<p>The transaction shows in Transactions, marked entered by hand.</p>
+	<p>To change it, tap Edit. To remove it, tap Delete and confirm.</p>
+
+	<h2>Predictions</h2>
+	<p>A manual card, loan, or 0% promotion gets a predicted balance after each due date.</p>
+	<p>
+		myFi starts from the last confirmed balance. It adds charges, takes away payments, and adds
+		estimated interest.
+	</p>
+	<p>
+		The interest estimate is one month of the yearly rate on the amount still owed after the
+		payment, rounded to the nearest cent. It is an estimate.
+	</p>
+	<p>A 0% promotion has no interest before its end date.</p>
+	<p>Every predicted value shows Predicted until you confirm it.</p>
+	<p>
+		Manual checking and savings accounts have no predictions. Their transactions set the balance.
+	</p>
+
+	<h2>Confirm or adjust a prediction</h2>
+	<p>Open the account and find Predictions.</p>
+	<ul>
+		<li>If the lender shows the same balance, tap Confirm.</li>
+		<li>If it differs, tap Adjust. Enter the Amount, choose Owed or A credit, and tap Save.</li>
+	</ul>
+	<p>The value becomes the confirmed balance. The next prediction starts from it.</p>
+	<p>A confirmed balance includes its own day. An entry dated that day does not change it.</p>
+
+	<h2>Expected transactions</h2>
+	<p>Add a transaction you expect in the future, on any account you can edit.</p>
+	<ol>
+		<li>Open the account and find Add an expected transaction.</li>
+		<li>Enter the Description and the Amount.</li>
+		<li>Choose Money out or Money in, and the Date.</li>
+		<li>Tap Add expected transaction.</li>
+	</ol>
+	<p>It shows in Transactions, marked Expected. It changes no total or amount due.</p>
+</HelpTopic>

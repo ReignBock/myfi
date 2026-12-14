@@ -29,6 +29,26 @@
 			<span>Who pays whom, marking a month settled, and reopening it.</span>
 		</li>
 		<li>
+			<a href={resolve('/(app)/help/bank')}>Connect your bank</a>
+			<span>SimpleFIN Bridge, Sync now, and Needs attention.</span>
+		</li>
+		<li>
+			<a href={resolve('/(app)/help/manual')}>Manual accounts and predictions</a>
+			<span>Accounts you keep by hand, and confirming or adjusting predictions.</span>
+		</li>
+		<li>
+			<a href={resolve('/(app)/help/finance-days')}>Finance days</a>
+			<span>When payments are due, and when they are covered.</span>
+		</li>
+		<li>
+			<a href={resolve('/(app)/help/linking')}>Link transactions and auto-confirm</a>
+			<span>Links to bills and payments, suggestions, and auto-confirm.</span>
+		</li>
+		<li>
+			<a href={resolve('/(app)/help/sharing')}>Share an account</a>
+			<span>View and edit rights, and what a shared bill shows.</span>
+		</li>
+		<li>
 			<a href={resolve('/(app)/help/offline')}>Using myFi without a connection</a>
 			<span>What works offline and what needs a connection.</span>
 		</li>

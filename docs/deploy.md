@@ -117,14 +117,15 @@ docker compose start myfi
    tr -dc 'a-z0-9' < /dev/urandom | head -c 32 > secrets/db_password
    printf 'postgres://myfi:%s@db:5432/myfi\n' "$(cat secrets/db_password)" > secrets/database_url
    printf '%s\n' '<client secret>' > secrets/oidc_client_secret
+   head -c 32 /dev/urandom | base64 > secrets/encryption_key
    chmod 600 secrets/*
-   sudo chown 65532 secrets/database_url secrets/oidc_client_secret
+   sudo chown 65532 secrets/database_url secrets/oidc_client_secret secrets/encryption_key
    ```
 
-   With rootless Docker, give the two files to the container's mapped uid instead:
+   With rootless Docker, give the three files to the container's mapped uid instead:
 
    ```sh
-   sudo chown $(( $(grep "^$USER:" /etc/subuid | cut -d: -f2) + 65531 )) secrets/database_url secrets/oidc_client_secret
+   sudo chown $(( $(grep "^$USER:" /etc/subuid | cut -d: -f2) + 65531 )) secrets/database_url secrets/oidc_client_secret secrets/encryption_key
    ```
 
 2. Save the Caddy example above as `Caddyfile`.
@@ -165,7 +166,8 @@ docker compose start myfi
          MYFI_OIDC_ADMIN_GROUPS: myfi-admins
          MYFI_TIMEZONE: Europe/Berlin
          MYFI_TRUSTED_PROXIES: 172.30.0.0/24
-       secrets: [database_url, oidc_client_secret]
+         MYFI_ENCRYPTION_KEY_FILE: /run/secrets/encryption_key
+       secrets: [database_url, oidc_client_secret, encryption_key]
        networks: [myfi]
        restart: unless-stopped
 
@@ -191,6 +193,8 @@ docker compose start myfi
        file: ./secrets/database_url
      oidc_client_secret:
        file: ./secrets/oidc_client_secret
+     encryption_key:
+       file: ./secrets/encryption_key
 
    volumes:
      db:

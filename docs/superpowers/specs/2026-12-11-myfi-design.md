@@ -23,7 +23,7 @@ The app is a complete, standalone product. No other finance app is in use, and n
 **Goals (whole product, delivered in phases, section 8)**
 
 - Bill splitting between 2 to 4 people with per-bill-type percentages, settled monthly with the fewest transfers.
-- Budgeting by tracking and forecasting: bank sync, recurring income and expenses, money set aside for expected expenses, a review every payday.
+- Budgeting by tracking and forecasting: bank sync, recurring income and expenses, money set aside for expected expenses, a review on each finance day.
 - Expected versus actual tracking with a comment explaining each difference.
 - Loan tracking, including 0% deferred-interest promotions.
 - High-yield savings tracking: balance, rate history, interest earned.
@@ -186,18 +186,17 @@ The app uses the standards Pocket ID implements. A future provider must support 
 
 ## 8. Phases
 
-Order after the first version is the builder's proposal for the owner to confirm, except where stated.
+The owner confirmed this order on 2026-12-12. The phase 2 design, `2026-12-12-myfi-bank-sync-design.md`, details phase 2. Its section 12 lists what it changed in this section and in section 3.
 
 1. **Bill splitting** (first, user decision): section 5, plus sign-in, admin basics, API, help, and the full engineering setup (section 10).
-2. **Bank sync and accounts:** SimpleFIN Bridge. Each person connects their own accounts; the SimpleFIN access URL is stored encrypted (builder's call on method). Accounts and transactions are private by default. A person can share an account with chosen people, with view or edit rights per person. Marking a synced transaction as a shared bill shares only that transaction with that split's members, and replaces typing it in.
-3. **Budgeting:** recurring income and expenses detected from history and confirmed by the person. A day-by-day balance forecast for a few months ahead per account, with the lowest point marked. Money set aside for expected expenses: it stays in its account but shows as spoken for. Categories for reports, with no strict per-category limits. Each person sets their own pay schedule.
-4. **Payday review:** one screen per payday. New transactions since the last payday to check and categorize. Bills due before the next payday. Planned expenses and whether enough is set aside. Expected-versus-actual differences without a comment.
-5. **Expected versus actual for personal spending:** a synced charge is matched to its expected expense. Matches are suggested by payee, an amount range, and a date window, and the person always confirms them; nothing matches silently. The rest works as in section 5.
-6. **Loans:**
-   - Fixed-rate loans: full term, rate, balance, payments, interest paid so far, interest still to come.
-   - 0% deferred-interest loans: promo end date, days left, post-promo rate, balance, and the back-interest that would be charged if a balance remained at the cutoff. Back-interest accrues from the purchase date at the post-promo rate. Lenders calculate it differently, so the app shows it as an estimate, and the person can enter the lender's own figure.
+2. **Bank sync and accounts:** SimpleFIN Bridge. Each person connects their own accounts; the SimpleFIN access URL is stored encrypted (builder's call on method). Accounts and transactions are private by default. A person can share an account with chosen people, with view or edit rights per person. Marking a synced transaction as a shared bill shares only that transaction with that split's members, and replaces typing it in. Each person sets their finance days. Card, loan and 0% promotion details, amounts due by finance day, and balance predictions with confirmation move here from phase 6. Transactions link to bills and payments by suggestion, or by auto-confirm once the person turns it on.
+3. **Budgeting:** recurring income and expenses detected from history and confirmed by the person. A day-by-day balance forecast for a few months ahead per account, with the lowest point marked. Money set aside for expected expenses: it stays in its account but shows as spoken for. Categories for reports, with no strict per-category limits. It uses the finance days each person set in phase 2.
+4. **Finance day review:** one screen per finance day. New transactions since the last finance day to check and categorize. Bills due before the next finance day. Planned expenses and whether enough is set aside. Expected-versus-actual differences without a comment.
+5. **Expected versus actual for personal spending:** a synced charge is matched to its expected expense. Matches are suggested by payee, an amount range, and a date window, and the person confirms them. The person can turn on auto-confirm per bill or account, as in phase 2; every automatic link stays visible and can be undone. The rest works as in section 5.
+6. **Loans:** details, amounts due and balance predictions are in phase 2. Phase 6 adds:
+   - Fixed-rate loans: interest paid so far, interest still to come.
+   - 0% deferred-interest loans: days left, and the back-interest that would be charged if a balance remained at the cutoff. Back-interest accrues from the purchase date at the post-promo rate. Lenders calculate it differently, so the app shows it as an estimate, and the person can enter the lender's own figure.
    - A warning before each 0% cutoff, shown inside the app.
-   - Private unless shared, like accounts.
 7. **Savings:** high-yield savings balance, the rate with its history (entered by the person when it changes), interest earned each month, and whether savings cover the total remaining 0% loan balances.
 8. **MCP server:** section 6.
 9. **Notifications:** added after the family is using the app. Until then, everything is shown inside the app.

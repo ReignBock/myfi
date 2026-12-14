@@ -1,12 +1,17 @@
 # myFi
 
-myFi is a self-hosted finance app for one family. This version splits shared bills between 2 to 4 people and settles them each month.
+myFi is a self-hosted finance app for one family. It splits shared bills between 2 to 4 people and settles them each month. It shows how much money you have and what is due on cards and loans.
 
 - Put people in split groups, for example "House".
 - Give each bill type a percentage per person, for example 50/50 for the mortgage.
 - Enter bills from a phone. A recurring bill shows its expected amount until someone records the actual amount.
 - At month end, myFi shows the fewest transfers that settle the month. Mark the month settled once the money has moved.
 - Every change to a bill is in the group's history.
+- Connect your banks through SimpleFIN Bridge. myFi syncs balances and transactions once a day, and when you tap Sync now.
+- Add accounts by hand that SimpleFIN Bridge cannot reach. myFi predicts their balances, and you confirm or adjust each prediction.
+- Set your finance days. Overview shows what is due on each one and whether it is covered.
+- Link bank transactions to shared bills and to card and loan payments.
+- Every account is private until you share it, with view or edit rights per person.
 
 All amounts are US dollars. myFi tracks numbers. It does not give financial advice.
 
@@ -20,8 +25,9 @@ myFi is one container image: `ghcr.io/reignbock/myfi`. It needs:
 
 1. Set up the OIDC client and groups as [docs/deploy.md](docs/deploy.md#oidc-client-setup) describes.
 2. Set the `MYFI_*` environment variables from the settings table in [docs/deploy.md](docs/deploy.md).
-3. Start the image with the [compose example](docs/deploy.md#compose-example), or with your own orchestrator.
-4. Open the public URL and sign in.
+3. For bank sync, set the encryption key `MYFI_ENCRYPTION_KEY` as [Bank sync](docs/deploy.md#bank-sync) describes.
+4. Start the image with the [compose example](docs/deploy.md#compose-example), or with your own orchestrator.
+5. Open the public URL and sign in.
 
 myFi creates its database tables when it starts.
 
