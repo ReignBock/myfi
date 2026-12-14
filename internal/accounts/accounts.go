@@ -151,14 +151,29 @@ func (s *Service) ListAccounts(ctx context.Context, actor money.PersonID, v View
 	if err := requirePerson(ctx, s.db, actor); err != nil {
 		return nil, err
 	}
+	var out []Account
+	err := s.snapshot(ctx, func(tx pgx.Tx) (err error) {
+		out, err = listAccounts(ctx, tx, actor, v, true)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// listAccounts lists the accounts the actor can see in a view. withHidden
+// adds the actor's own hidden accounts; others' hidden accounts never show.
+func listAccounts(ctx context.Context, q querier, actor money.PersonID, v View, withHidden bool) ([]Account, error) {
 	out := []Account{}
-	err := s.snapshot(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `select `+accountColumns+` `+accountFrom+`
+	err := func() error {
+		rows, err := q.Query(ctx, `select `+accountColumns+` `+accountFrom+`
 			where a.removed_at is null
 			  and (a.owner_id = $1 or ($2 = 'ours' and not a.hidden and s.person_id is not null))
+			  and ($3 or not a.hidden)
 			order by (a.owner_id <> $1),
 			  case a.kind when 'checking' then 1 when 'savings' then 2 when 'card' then 3 when 'loan' then 4 else 5 end,
-			  lower(coalesce(a.display_name, a.name)), a.id`, int64(actor), string(v))
+			  lower(coalesce(a.display_name, a.name)), a.id`, int64(actor), string(v), withHidden)
 		if err != nil {
 			return fmt.Errorf("list accounts: %w", err)
 		}
@@ -171,7 +186,7 @@ func (s *Service) ListAccounts(ctx context.Context, actor money.PersonID, v View
 			out = append(out, a)
 		}
 		return rows.Err()
-	})
+	}()
 	if err != nil {
 		return nil, err
 	}

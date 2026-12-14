@@ -1,0 +1,435 @@
+package accounts_test
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ReignBock/myfi/internal/accounts"
+	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/simplefin"
+)
+
+// dueFixture is a fixture whose service clock can move. Accounts it makes
+// were created on 2026-12-01 unless a test says otherwise.
+type dueFixture struct {
+	*fixture
+	clk   *clock
+	conns map[money.PersonID]int64
+}
+
+// newDueFixture starts the clock at noon UTC on today, in the UTC zone.
+func newDueFixture(t *testing.T, today string) *dueFixture {
+	t.Helper()
+	f := &dueFixture{fixture: newFixture(t), clk: &clock{t: day(today).Add(12 * time.Hour)}, conns: map[money.PersonID]int64{}}
+	f.svc = accounts.NewService(f.db, f.box, &simplefin.Client{}, time.UTC, f.clk.now)
+	return f
+}
+
+// day parses a date such as "2026-12-01" as 00:00 UTC.
+func day(s string) time.Time {
+	d, err := time.Parse("2006-01-02", s)
+	if err != nil {
+		panic(err)
+	}
+	return d
+}
+
+// syncedAccount makes a synced US dollar account of kind for who.
+func (f *dueFixture) syncedAccount(who money.PersonID, kind, name string) int64 {
+	f.t.Helper()
+	conn, ok := f.conns[who]
+	if !ok {
+		conn = f.scalar(`insert into simplefin_connections (person_id, access_url_enc, sync_minute) values ($1, '\x00', 5) returning id`, int64(who))
+		f.conns[who] = conn
+	}
+	return f.scalar(`insert into accounts (owner_id, connection_id, simplefin_id, bank_name, name, kind, kind_confirmed, created_at)
+		values ($1, $2, $3, 'Test Bank', $3, $4, true, '2026-12-01T00:00:00Z') returning id`, int64(who), conn, name, kind)
+}
+
+// balance stores a synced balance, negative when owed.
+func (f *dueFixture) balance(acct int64, on string, cents money.Cents) {
+	f.t.Helper()
+	f.exec(`insert into account_balances (account_id, day, balance_cents) values ($1, $2, $3)`, acct, day(on), int64(cents))
+}
+
+// payment stores a payment link to target, as Task 10 will. amount keeps the
+// source sign: a payment out of checking is negative.
+func (f *dueFixture) payment(target int64, by money.PersonID, on string, amount money.Cents) {
+	f.t.Helper()
+	f.exec(`insert into payment_links (target_account_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
+		values ($1, $2, $3, $4, 'Payment', 'Checking')`, target, int64(by), day(on), int64(amount))
+}
+
+func (f *dueFixture) days(who money.PersonID, d ...int) {
+	f.t.Helper()
+	f.check(f.svc.SetFinanceDays(f.ctx, who, d))
+}
+
+// card makes a synced card due on dueDay with a fixed minimum payment.
+func (f *dueFixture) card(who money.PersonID, name string, dueDay int) int64 {
+	f.t.Helper()
+	acct := f.syncedAccount(who, accounts.KindCard, name)
+	f.check(f.svc.SetDetails(f.ctx, who, acct, accounts.Details{DueDay: dueDay, RateBP: 2499, MinPaymentCents: ptr[money.Cents](3500)}))
+	return acct
+}
+
+// loan makes a synced loan due on dueDay with a fixed payment.
+func (f *dueFixture) loan(who money.PersonID, name string, dueDay int, payment money.Cents) int64 {
+	f.t.Helper()
+	acct := f.syncedAccount(who, accounts.KindLoan, name)
+	f.check(f.svc.SetDetails(f.ctx, who, acct, accounts.Details{DueDay: dueDay, RateBP: 600, PaymentCents: &payment, TermMonths: ptr(360)}))
+	return acct
+}
+
+func (f *dueFixture) dueFor(who money.PersonID, acct int64) []accounts.Due {
+	f.t.Helper()
+	d, err := f.svc.DueFor(f.ctx, who, acct)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return d
+}
+
+// dueOn returns the item due on a date, failing when there is none.
+func (f *dueFixture) dueOn(items []accounts.Due, on string) accounts.Due {
+	f.t.Helper()
+	for _, d := range items {
+		if d.DueOn.Equal(day(on)) {
+			return d
+		}
+	}
+	f.t.Fatalf("no item due %s in %+v", on, items)
+	return accounts.Due{}
+}
+
+func TestCardDueIsBalanceOnFinanceDay(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan := f.person("Jordan")
+	f.days(jordan, 1, 15)
+	card := f.card(jordan, "Card", 10)
+	f.balance(card, "2026-12-01", -50000)
+	f.balance(card, "2026-12-06", -60000) // a $100 charge after the finance day
+	items := f.dueFor(jordan, card)
+	if len(items) != 1 {
+		t.Fatalf("items = %+v, want only Dec 10", items)
+	}
+	d := items[0]
+	if !d.DueOn.Equal(day("2026-12-10")) || !d.FinanceDay.Equal(day("2026-12-01")) || !d.HasFinanceDay {
+		t.Fatalf("dates = %+v", d)
+	}
+	if d.Amount != 50000 || d.Paid != 0 || d.Covered || d.Overdue || d.Predicted {
+		t.Fatalf("item = %+v, want 50000 owed, not covered", d)
+	}
+	if d.AccountID != card || d.AccountName != "Card" || d.Kind != accounts.KindCard {
+		t.Fatalf("account fields = %+v", d)
+	}
+}
+
+func TestCoveredBySumOfPayments(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan := f.person("Jordan")
+	f.days(jordan, 1, 15)
+	card := f.card(jordan, "Card", 10)
+	f.balance(card, "2026-12-01", -50000)
+	f.payment(card, jordan, "2026-11-30", -50000) // before the finance day: not counted
+	f.payment(card, jordan, "2026-12-01", -30000)
+	f.payment(card, jordan, "2026-12-05", -19999)
+	d := f.dueOn(f.dueFor(jordan, card), "2026-12-10")
+	if d.Paid != 49999 || d.Covered {
+		t.Fatalf("after 49999: %+v", d)
+	}
+	f.payment(card, jordan, "2026-12-06", -1)
+	d = f.dueOn(f.dueFor(jordan, card), "2026-12-10")
+	if d.Paid != 50000 || !d.Covered || d.Amount != 50000 {
+		t.Fatalf("after 50000: %+v", d)
+	}
+}
+
+func TestPlannedPaymentReplacesBalance(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan, casey := f.person("Jordan"), f.person("Casey")
+	f.days(jordan, 1, 15)
+	card := f.card(jordan, "Card", 10)
+	f.balance(card, "2026-12-01", -50000)
+	f.check(f.svc.SetPlannedPayment(f.ctx, jordan, card, day("2026-12-10"), ptr[money.Cents](20000)))
+	if d := f.dueOn(f.dueFor(jordan, card), "2026-12-10"); d.Amount != 20000 {
+		t.Fatalf("planned: %+v", d)
+	}
+	f.check(f.svc.SetPlannedPayment(f.ctx, jordan, card, day("2026-12-10"), nil))
+	if d := f.dueOn(f.dueFor(jordan, card), "2026-12-10"); d.Amount != 50000 {
+		t.Fatalf("removed: %+v", d)
+	}
+	if n := f.scalar(`select count(*) from account_history where account_id = $1 and action in ('planned.set', 'planned.removed')`, card); n != 2 {
+		t.Fatalf("history rows = %d, want 2", n)
+	}
+
+	var v *accounts.ValidationError
+	if err := f.svc.SetPlannedPayment(f.ctx, jordan, card, day("2026-12-11"), ptr[money.Cents](100)); !errors.As(err, &v) {
+		t.Fatalf("not a due date: %v", err)
+	}
+	if err := f.svc.SetPlannedPayment(f.ctx, jordan, card, day("2026-12-10"), ptr[money.Cents](0)); !errors.As(err, &v) {
+		t.Fatalf("zero amount: %v", err)
+	}
+	loan := f.loan(jordan, "Loan", 10, 1000)
+	if err := f.svc.SetPlannedPayment(f.ctx, jordan, loan, day("2026-12-10"), ptr[money.Cents](100)); conflictReason(err) == "" {
+		t.Fatalf("loan: %v", err)
+	}
+	f.check(f.svc.Share(f.ctx, jordan, card, casey, accounts.RightsView))
+	if err := f.svc.SetPlannedPayment(f.ctx, casey, card, day("2026-12-10"), ptr[money.Cents](100)); !errors.Is(err, accounts.ErrForbidden) {
+		t.Fatalf("view rights: %v", err)
+	}
+}
+
+func TestCardWithPromotion(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan := f.person("Jordan")
+	f.days(jordan, 1, 15)
+	card := f.card(jordan, "Card", 10)
+	f.balance(card, "2026-12-01", -150000)
+	p, err := f.svc.AddPromotion(f.ctx, jordan, card, accounts.PromotionInput{
+		Name: "Sofa", PurchaseOn: day("2026-06-15"), EndOn: day("2027-06-15"),
+		PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 100000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.ID == 0 || p.Name != "Sofa" || p.Balance != -100000 || !p.BalanceOn.Equal(day("2026-12-08")) {
+		t.Fatalf("promotion = %+v", p)
+	}
+	if n := f.scalar(`select balance_cents from confirmed_balances where promotion_id = $1`, p.ID); n != -100000 {
+		t.Fatalf("stored promotion balance = %d, want -100000", n)
+	}
+	// 50000 outside the promotion plus its payment of 10000.
+	if d := f.dueOn(f.dueFor(jordan, card), "2026-12-10"); d.Amount != 60000 {
+		t.Fatalf("one promotion: %+v", d)
+	}
+	f.must(f.svc.AddPromotion(f.ctx, jordan, card, accounts.PromotionInput{
+		Name: "Laptop", PurchaseOn: day("2026-09-01"), EndOn: day("2027-09-01"),
+		PaymentCents: 5000, PostPromoRateBP: 2699, Balance: 30000}))
+	// 20000 outside plus 10000 plus 5000.
+	if d := f.dueOn(f.dueFor(jordan, card), "2026-12-10"); d.Amount != 35000 {
+		t.Fatalf("two promotions: %+v", d)
+	}
+	f.check(f.svc.SetPlannedPayment(f.ctx, jordan, card, day("2026-12-10"), ptr[money.Cents](25000)))
+	if d := f.dueOn(f.dueFor(jordan, card), "2026-12-10"); d.Amount != 25000 {
+		t.Fatalf("planned wins: %+v", d)
+	}
+	if n := f.scalar(`select count(*) from account_history where account_id = $1 and action = 'promotion.added'`, card); n != 2 {
+		t.Fatalf("history rows = %d, want 2", n)
+	}
+}
+
+func TestPromotionPaymentCappedAtRemaining(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan := f.person("Jordan")
+	f.days(jordan, 1)
+	card := f.card(jordan, "Card", 10)
+	f.balance(card, "2026-12-01", -10000)
+	f.must(f.svc.AddPromotion(f.ctx, jordan, card, accounts.PromotionInput{
+		Name: "Desk", PurchaseOn: day("2026-06-15"), EndOn: day("2027-06-15"),
+		PaymentCents: 5000, PostPromoRateBP: 2699, Balance: 3000}))
+	// 7000 outside plus the 3000 left on the promotion.
+	if d := f.dueOn(f.dueFor(jordan, card), "2026-12-10"); d.Amount != 10000 {
+		t.Fatalf("item = %+v", d)
+	}
+}
+
+func TestAddPromotionRules(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan, casey := f.person("Jordan"), f.person("Casey")
+	card := f.card(jordan, "Card", 10)
+	good := accounts.PromotionInput{Name: "Sofa", PurchaseOn: day("2026-06-15"), EndOn: day("2027-06-15"),
+		PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 100000}
+	cases := map[string]func(*accounts.PromotionInput){
+		"empty name":      func(p *accounts.PromotionInput) { p.Name = "  " },
+		"long name":       func(p *accounts.PromotionInput) { p.Name = strings.Repeat("a", 61) },
+		"end before":      func(p *accounts.PromotionInput) { p.EndOn = p.PurchaseOn },
+		"no purchase":     func(p *accounts.PromotionInput) { p.PurchaseOn = time.Time{} },
+		"zero payment":    func(p *accounts.PromotionInput) { p.PaymentCents = 0 },
+		"rate too high":   func(p *accounts.PromotionInput) { p.PostPromoRateBP = 10001 },
+		"negative rate":   func(p *accounts.PromotionInput) { p.PostPromoRateBP = -1 },
+		"zero balance":    func(p *accounts.PromotionInput) { p.Balance = 0 },
+		"balance too big": func(p *accounts.PromotionInput) { p.Balance = money.MaxBillCents + 1 },
+	}
+	for name, change := range cases {
+		in := good
+		change(&in)
+		var v *accounts.ValidationError
+		if _, err := f.svc.AddPromotion(f.ctx, jordan, card, in); !errors.As(err, &v) {
+			t.Errorf("%s: err = %v, want ValidationError", name, err)
+		}
+	}
+	loan := f.loan(jordan, "Loan", 10, 1000)
+	if _, err := f.svc.AddPromotion(f.ctx, jordan, loan, good); conflictReason(err) == "" {
+		t.Fatalf("loan: %v", err)
+	}
+	if _, err := f.svc.AddPromotion(f.ctx, casey, card, good); !isNotFound(err) {
+		t.Fatalf("not shared: %v", err)
+	}
+	f.check(f.svc.Share(f.ctx, jordan, card, casey, accounts.RightsView))
+	if _, err := f.svc.AddPromotion(f.ctx, casey, card, good); !errors.Is(err, accounts.ErrForbidden) {
+		t.Fatalf("view rights: %v", err)
+	}
+	f.check(f.svc.Share(f.ctx, jordan, card, casey, accounts.RightsEdit))
+	f.must(f.svc.AddPromotion(f.ctx, casey, card, good))
+	ps, err := f.svc.Promotions(f.ctx, jordan, card)
+	if err != nil || len(ps) != 1 || ps[0].Balance != -100000 || ps[0].PaymentCents != 10000 {
+		t.Fatalf("promotions = %+v, %v", ps, err)
+	}
+}
+
+func TestLoanDueIsPaymentAmount(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan := f.person("Jordan")
+	f.days(jordan, 1, 15)
+	loan := f.loan(jordan, "Mortgage", 10, 33430)
+	f.balance(loan, "2026-12-01", -841200)
+	d := f.dueOn(f.dueFor(jordan, loan), "2026-12-10")
+	if d.Amount != 33430 || !d.FinanceDay.Equal(day("2026-12-01")) {
+		t.Fatalf("loan: %+v", d)
+	}
+	promo := f.syncedAccount(jordan, accounts.KindPromotion, "Store card")
+	f.check(f.svc.SetDetails(f.ctx, jordan, promo, accounts.Details{DueDay: 20, PaymentCents: ptr[money.Cents](12500),
+		PromoEndOn: ptr(day("2027-03-01")), PostPromoRateBP: ptr[money.RateBP](2999)}))
+	d = f.dueOn(f.dueFor(jordan, promo), "2026-12-20")
+	if d.Amount != 12500 || !d.FinanceDay.Equal(day("2026-12-15")) {
+		t.Fatalf("promotion account: %+v", d)
+	}
+}
+
+func TestOverdueCarriesForward(t *testing.T) {
+	f := newDueFixture(t, "2026-12-12")
+	jordan := f.person("Jordan")
+	f.days(jordan, 1, 15)
+	loan := f.loan(jordan, "Loan", 5, 20000)
+	f.exec(`update accounts set created_at = '2026-11-01T00:00:00Z' where id = $1`, loan)
+	items := f.dueFor(jordan, loan)
+	if len(items) != 3 {
+		t.Fatalf("items = %+v, want Nov 5, Dec 5, Jan 5", items)
+	}
+	nov, dec, jan := f.dueOn(items, "2026-11-05"), f.dueOn(items, "2026-12-05"), f.dueOn(items, "2027-01-05")
+	if !nov.Overdue || !dec.Overdue || jan.Overdue {
+		t.Fatalf("overdue flags: nov %v dec %v jan %v", nov.Overdue, dec.Overdue, jan.Overdue)
+	}
+
+	f.clk.set(day("2026-12-20"))
+	o, err := f.svc.Overview(f.ctx, jordan, accounts.ViewOurs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := dueDates(o.Due); !equalStrings(got, []string{"2026-11-05", "2026-12-05"}) {
+		t.Fatalf("overview due on the 15th's finance day = %v", got)
+	}
+
+	// Covering November leaves it out of later finance days.
+	f.payment(loan, jordan, "2026-11-04", -20000)
+	f.clk.set(day("2026-12-12"))
+	if d := f.dueOn(f.dueFor(jordan, loan), "2026-11-05"); !d.Covered || d.Overdue {
+		t.Fatalf("covered November: %+v", d)
+	}
+}
+
+func TestOverdueGoesBackTwelveMonths(t *testing.T) {
+	f := newDueFixture(t, "2026-12-12")
+	jordan := f.person("Jordan")
+	f.days(jordan, 1)
+	loan := f.loan(jordan, "Loan", 5, 20000)
+	f.exec(`update accounts set created_at = '2025-01-01T00:00:00Z' where id = $1`, loan)
+	var overdue []accounts.Due
+	for _, d := range f.dueFor(jordan, loan) {
+		if d.Overdue {
+			overdue = append(overdue, d)
+		}
+	}
+	if len(overdue) != 12 || !overdue[0].DueOn.Equal(day("2026-01-05")) || !overdue[11].DueOn.Equal(day("2026-12-05")) {
+		t.Fatalf("overdue = %v", dueDates(overdue))
+	}
+}
+
+func TestMarkHandledClearsOverdue(t *testing.T) {
+	f := newDueFixture(t, "2026-12-12")
+	jordan, casey := f.person("Jordan"), f.person("Casey")
+	f.days(jordan, 1, 15)
+	f.days(casey, 1, 15)
+	loan := f.loan(jordan, "Loan", 5, 20000)
+	f.exec(`update accounts set created_at = '2026-11-01T00:00:00Z' where id = $1`, loan)
+	f.check(f.svc.Share(f.ctx, jordan, loan, casey, accounts.RightsView))
+	if err := f.svc.MarkHandled(f.ctx, casey, loan, day("2026-11-05")); !errors.Is(err, accounts.ErrForbidden) {
+		t.Fatalf("view rights: %v", err)
+	}
+	var v *accounts.ValidationError
+	for _, bad := range []string{"2026-11-06", "2027-01-05"} {
+		if err := f.svc.MarkHandled(f.ctx, jordan, loan, day(bad)); !errors.As(err, &v) {
+			t.Fatalf("%s: %v", bad, err)
+		}
+	}
+	f.check(f.svc.MarkHandled(f.ctx, jordan, loan, day("2026-11-05")))
+	f.check(f.svc.MarkHandled(f.ctx, jordan, loan, day("2026-11-05"))) // twice is fine
+	if n := f.scalar(`select count(*) from account_history where account_id = $1 and action = 'due.handled'`, loan); n != 1 {
+		t.Fatalf("history rows = %d, want 1", n)
+	}
+	// Handled applies to everyone who sees the account.
+	for _, who := range []money.PersonID{jordan, casey} {
+		d := f.dueOn(f.dueFor(who, loan), "2026-11-05")
+		if d.Overdue || !d.Handled {
+			t.Fatalf("handled for %d: %+v", who, d)
+		}
+		o, err := f.svc.Overview(f.ctx, who, accounts.ViewOurs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := dueDates(o.Due); !equalStrings(got, []string{"2026-12-05"}) {
+			t.Fatalf("overview for %d = %v", who, got)
+		}
+	}
+}
+
+func TestDueOnFinanceDayBelongsToPrevious(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan := f.person("Jordan")
+	f.days(jordan, 1, 15)
+	on15 := f.card(jordan, "Due 15", 15)
+	f.balance(on15, "2026-12-01", -10000)
+	f.balance(on15, "2026-12-15", -99900)
+	d := f.dueOn(f.dueFor(jordan, on15), "2026-12-15")
+	if !d.FinanceDay.Equal(day("2026-12-01")) || d.Amount != 10000 {
+		t.Fatalf("due on a finance day: %+v", d)
+	}
+	on16 := f.loan(jordan, "Due 16", 16, 500)
+	if d := f.dueOn(f.dueFor(jordan, on16), "2026-12-16"); !d.FinanceDay.Equal(day("2026-12-15")) {
+		t.Fatalf("due the day after: %+v", d)
+	}
+}
+
+func TestDueForPrivacy(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan, riley := f.person("Jordan"), f.person("Riley")
+	card := f.card(jordan, "Card", 10)
+	if _, err := f.svc.DueFor(f.ctx, riley, card); !isNotFound(err) {
+		t.Fatalf("not shared: %v", err)
+	}
+	if _, err := f.svc.DueFor(f.ctx, 0, card); !isNotFound(err) {
+		t.Fatalf("administrator: %v", err)
+	}
+	checking := f.syncedAccount(jordan, accounts.KindChecking, "Checking")
+	if items := f.dueFor(jordan, checking); len(items) != 0 {
+		t.Fatalf("checking has no amounts due: %+v", items)
+	}
+	noDetails := f.syncedAccount(jordan, accounts.KindCard, "No details")
+	f.balance(noDetails, "2026-12-01", -5000)
+	if items := f.dueFor(jordan, noDetails); len(items) != 0 {
+		t.Fatalf("card without details: %+v", items)
+	}
+}
+
+func dueDates(items []accounts.Due) []string {
+	out := []string{}
+	for _, d := range items {
+		out = append(out, d.DueOn.Format("2006-01-02"))
+	}
+	return out
+}
+
+func equalStrings(a, b []string) bool { return slices.Equal(a, b) }
