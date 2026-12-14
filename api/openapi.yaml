@@ -4151,6 +4151,7 @@ components:
         - overdue
         - handled
         - predicted
+        - sinceOn
       properties:
         accountId:
           type: integer
@@ -4194,6 +4195,18 @@ components:
         predicted:
           type: boolean
           description: True when a predicted balance set `amountCents`.
+        sinceOn:
+          type: string
+          format: date
+          description: >-
+            Where this item's transactions start: the newest linked payment
+            dated on or before `dueOn`, else the due date before it.
+          example: "2026-11-10"
+        plannedCents:
+          type: integer
+          format: int64
+          description: A card's planned payment for `dueOn`, positive cents. Left out when none is set.
+          example: 30000
     PlannedPaymentInput:
       type: object
       required:
