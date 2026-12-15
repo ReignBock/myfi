@@ -18,11 +18,13 @@ import (
 // person's connections, and an account's shares.
 
 // LinkSummary is one link of a transaction as one person sees it. Kind is
-// bill, payment or transfer. For a bill, TargetName is the payee and GroupID
-// and BillID name it, all only for members of the bill's group. For a
-// payment, the target is the card, loan or promotion; for a transfer, the
-// account of the other half. TargetName is that account's shown name and
+// bill, payment, transfer or expected. For a bill, TargetName is the payee
+// and GroupID and BillID name it, all only for members of the bill's group.
+// For a payment, the target is the card, loan or promotion; for a transfer,
+// the account of the other half. TargetName is that account's shown name and
 // TargetAccountID its ID, both only for people who can see that account.
+// For a match to an expected transaction, TargetName is the expected
+// transaction's description, which everyone who sees the account sees.
 // Otherwise TargetName is empty and the IDs are nil. Automatic is true for a
 // link myFi made by itself.
 type LinkSummary struct {
@@ -76,6 +78,9 @@ func fillLinks(ctx context.Context, q querier, actor money.PersonID, ts []Transa
 			select p.in_transaction_id, 'transfer', p.automatic, null, null, '', false, a.id, coalesce(a.display_name, a.name), 3
 			from transfer_pairs p join transactions t on t.id = p.out_transaction_id join accounts a on a.id = t.account_id
 			where p.in_transaction_id = any($1)
+			union all
+			select m.transaction_id, 'expected', m.automatic, null, null, m.description, false, null, '', 4
+			from expected_matches m where m.transaction_id = any($1)
 		) x order by transaction_id, ord`, ids, int64(actor))
 	if err != nil {
 		return fmt.Errorf("list links: %w", err)
@@ -105,6 +110,8 @@ func fillLinks(ctx context.Context, q querier, actor money.PersonID, ts []Transa
 		switch {
 		case l.kind == linkBill && l.member:
 			s.TargetName, s.GroupID, s.BillID = l.payee, l.groupID, l.billID
+		case l.kind == linkExpected:
+			s.TargetName = l.payee
 		case l.accountID != nil:
 			ok, err := sees(*l.accountID)
 			if err != nil {

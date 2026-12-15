@@ -53,6 +53,7 @@ type txBody struct {
 	Source      string            `json:"source"`
 	Pending     bool              `json:"pending"`
 	Links       []linkSummaryBody `json:"links"`
+	Match       *matchBody        `json:"match"`
 }
 
 type txPageBody struct {

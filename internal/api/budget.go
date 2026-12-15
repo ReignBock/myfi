@@ -76,7 +76,8 @@ func toBudgetBill(b splits.Bill) gen.BudgetBill {
 func toPayItem(it accounts.PayItem) gen.PayItem {
 	out := gen.PayItem{Kind: gen.PayItemKind(it.Kind), On: date(it.On), Name: it.Name, AmountCents: int64(it.Amount),
 		Covered: it.Covered, Overdue: it.Overdue, Predicted: it.Predicted, Expected: it.Expected,
-		RefKind: gen.LookAheadItemKind(it.RefKind), RefId: idOrNil(it.RefID), RecurringBillId: idOrNil(it.RecurringBillID)}
+		RefKind: refKindOrNil(it.RefKind), RefId: idOrNil(it.RefID), RecurringBillId: idOrNil(it.RecurringBillID),
+		Match: toExpectedMatch(it.Match)}
 	if it.Due != nil {
 		d := toDue(*it.Due)
 		out.Due = &d
@@ -193,11 +194,6 @@ func toBudgetPanel(me money.PersonID, p accounts.PanelDay, lookAhead bool) gen.B
 			gen.PossibleBillPayment{Transaction: toTransaction(c.Transaction), Bill: toBudgetBill(c.Bill)})
 	}
 	for _, it := range p.ToPay {
-		// PayItem.kind does not list "matched" yet; milestone 2 of phase 5
-		// adds it and removes this filter.
-		if it.Kind == accounts.PayMatched {
-			continue
-		}
 		out.ToPay = append(out.ToPay, toPayItem(it))
 	}
 	if lookAhead {
@@ -370,4 +366,13 @@ func (s *Server) SetRecurringPaidFrom(ctx context.Context, req gen.SetRecurringP
 		return nil, err
 	}
 	return gen.SetRecurringPaidFrom204Response{}, nil
+}
+
+// refKindOrNil is the look-ahead kind, nil for none, as with a matched item.
+func refKindOrNil(k string) *gen.LookAheadItemKind {
+	if k == "" {
+		return nil
+	}
+	v := gen.LookAheadItemKind(k)
+	return &v
 }

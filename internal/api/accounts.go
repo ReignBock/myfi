@@ -129,7 +129,8 @@ func toTransaction(t accounts.Transaction) gen.Transaction {
 		repeat = gen.RepeatNone
 	}
 	return gen.Transaction{Id: t.ID, AccountId: t.AccountID, PostedOn: date(t.PostedOn), AmountCents: int64(t.Amount),
-		Description: t.Description, Source: gen.TransactionSource(t.Source), Pending: t.Pending, Repeat: repeat, Links: links}
+		Description: t.Description, Source: gen.TransactionSource(t.Source), Pending: t.Pending, Repeat: repeat, Links: links,
+		Match: toExpectedMatch(t.Match)}
 }
 
 // fromEntry reads an entry. A repeat left out is empty: none when adding,

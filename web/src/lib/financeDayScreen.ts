@@ -94,7 +94,7 @@ export function spendingInput(s: string): { cents: number } | { error: string } 
  * bill named) shows only its name, date and amount.
  */
 export function payStatus(item: {
-	kind: 'due' | 'bill' | 'expected';
+	kind: 'due' | 'bill' | 'expected' | 'matched';
 	covered: boolean;
 	overdue: boolean;
 	bill?: unknown;

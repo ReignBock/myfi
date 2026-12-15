@@ -116,6 +116,9 @@ describe('linkText', () => {
 			'Transfer with Savings'
 		);
 		expect(linkText({ kind: 'transfer', automatic: false })).toBe('Transfer');
+		expect(linkText({ kind: 'expected', targetName: 'Water', automatic: true })).toBe(
+			'Expected transaction: Water'
+		);
 	});
 });
 

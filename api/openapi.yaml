@@ -2027,11 +2027,14 @@ paths:
       operationId: unlinkTransaction
       summary: Unlink a transaction
       description: >-
-        Removes the transaction's bill link, or else its payment link and
-        transfer pair. It needs edit rights on its account, and for a bill
-        link membership of the bill's group. A bill in a settled month keeps
-        its links: 409. A transaction with no link answers 409. Undoing an
-        automatic link returns the transaction to the suggestions.
+        Removes the transaction's bill link, its match to an expected
+        transaction, or else its payment link and transfer pair. It needs
+        edit rights on its account, and for a bill link membership of the
+        bill's group. A bill in a settled month keeps its links: 409. A
+        transaction with no link answers 409. Undoing an automatic link
+        returns the transaction to the suggestions. Undoing a match brings
+        the expected transaction back as it was; only the newest match of a
+        repeating expected transaction can be undone, else 409.
       tags:
         - accounts
       security:
@@ -2633,6 +2636,54 @@ paths:
         "403":
           $ref: "#/components/responses/Problem"
         "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /transactions/{transactionId}/match:
+    parameters:
+      - $ref: "#/components/parameters/TransactionId"
+    patch:
+      operationId: updateMatch
+      summary: Answer a match to an expected transaction
+      description: >-
+        Records answers to the transaction's match, in this order: Got it,
+        the amount answer, the note. An answer counts for everyone who sees
+        the account. It needs edit rights on the account. Got it on a match
+        paid as expected answers 422; on one already acknowledged it does
+        nothing. The amount answer needs the match acknowledged, here or
+        earlier, and the newest match of a repeating expected transaction
+        that still exists, with no earlier answer: otherwise 409. change
+        sets that expected transaction's amount to this transaction's
+        amount; keep leaves it. A money-in match takes only a note: Got it
+        or an amount answer on one answers 409, as does a transaction with
+        no match. Undo a match with `unlinkTransaction`. Each answer is
+        recorded in the account's history.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MatchUpdateInput"
+      responses:
+        "204":
+          description: The answers are recorded.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
           $ref: "#/components/responses/Problem"
         "422":
           $ref: "#/components/responses/Problem"
@@ -4782,16 +4833,23 @@ components:
             - bill
             - payment
             - transfer
+            - expected
           description: >-
             bill: a shared bill. payment: a payment to a card, loan or
-            promotion. transfer: the other half of a transfer between accounts.
+            promotion. transfer: the other half of a transfer between
+            accounts. expected: a match to an expected transaction, in the
+            transaction's `match`.
         targetName:
           type: string
-          description: The bill's payee, or the other account's shown name.
+          description: >-
+            The bill's payee, the other account's shown name, or the expected
+            transaction's description.
           example: Utility Co
         automatic:
           type: boolean
-          description: True when myFi made the link by itself (auto-confirm).
+          description: >-
+            True when myFi made the link by itself (auto-confirm, or a match
+            it made on its own).
         groupId:
           type: integer
           format: int64
@@ -4860,6 +4918,90 @@ components:
             The finance day lists none.
           items:
             $ref: "#/components/schemas/LinkSummary"
+        match:
+          $ref: "#/components/schemas/ExpectedMatch"
+    ExpectedMatch:
+      type: object
+      description: >-
+        A transaction's match to an expected transaction. The transaction's
+        `amountCents` is the actual amount. `description`, `expectedOn`,
+        `expectedCents` and `repeat` are what the expected transaction was
+        when it matched.
+      required:
+        - description
+        - expectedOn
+        - expectedCents
+        - differenceCents
+        - repeat
+        - automatic
+        - state
+      properties:
+        description:
+          type: string
+          example: Water
+        expectedOn:
+          type: string
+          format: date
+          example: "2026-11-16"
+        expectedCents:
+          type: integer
+          format: int64
+          description: The expected amount in cents with the bank's sign.
+          example: -4500
+        differenceCents:
+          type: integer
+          format: int64
+          description: >-
+            The actual amount minus the expected amount, in cents with the
+            bank's sign: on money out, negative means it cost more.
+          example: -840
+        repeat:
+          $ref: "#/components/schemas/Repeat"
+        automatic:
+          type: boolean
+          description: True when myFi made the match by itself.
+        state:
+          type: string
+          enum:
+            - paid
+            - different
+            - offer
+            - done
+          description: >-
+            paid: within 1% of the expected amount. different: more than 1%
+            off and not acknowledged. offer: acknowledged, and the newest
+            match of a repeating expected transaction that waits for change
+            or keep. done: nothing left to answer, and every money-in match.
+        note:
+          type: string
+          description: The note on the match, 1 to 500 characters. Left out for none.
+          example: The rate went up in November.
+    MatchUpdateInput:
+      type: object
+      properties:
+        acknowledge:
+          type: boolean
+          description: True records Got it. False or left out changes nothing.
+        amount:
+          type: string
+          enum:
+            - change
+            - keep
+          description: >-
+            The answer for a repeating expected transaction: change sets its
+            amount to this transaction's amount, keep leaves it. Left out
+            changes nothing.
+        note:
+          type: string
+          nullable: true
+          x-go-type: present.String
+          x-go-type-skip-optional-pointer: true
+          x-go-type-import:
+            path: github.com/ReignBock/myfi/internal/api/present
+          description: >-
+            The note, 1 to 500 characters once spaces around it are dropped.
+            Null removes it. Left out keeps it.
+          example: The rate went up in November.
     TransactionPage:
       type: object
       required:
@@ -5847,8 +5989,12 @@ components:
         caller's share. A bill of a group the caller is not in, paid from an
         account they see, has the name Split bill and no `bill` or
         `shareCents`. expected: an expected transaction, in `transaction`.
+        matched: a real transaction matched to an expected transaction, in
+        `transaction` and `match`; `on` is the expected date and
+        `amountCents` the actual amount. A matched item still different or
+        waiting on its offer stays listed on later finance days.
         `refKind`, `refId` and `recurringBillId` match the look-ahead item
-        for the same thing.
+        for the same thing; a matched item has none.
       required:
         - kind
         - "on"
@@ -5858,7 +6004,6 @@ components:
         - overdue
         - predicted
         - expected
-        - refKind
       properties:
         kind:
           type: string
@@ -5866,6 +6011,7 @@ components:
             - due
             - bill
             - expected
+            - matched
         "on":
           type: string
           format: date
@@ -5888,9 +6034,11 @@ components:
           $ref: "#/components/schemas/BudgetBill"
         transaction:
           $ref: "#/components/schemas/Transaction"
+        match:
+          $ref: "#/components/schemas/ExpectedMatch"
         covered:
           type: boolean
-          description: Paid in full, or a transaction is linked to the bill.
+          description: Paid in full, a transaction is linked to the bill, or matched.
         overdue:
           type: boolean
           description: The date passed and it is neither covered nor handled.

@@ -74,6 +74,8 @@ export function linkText(l: LinkSummary): string {
 			return l.targetName ? `Payment to ${l.targetName}` : 'Payment';
 		case 'transfer':
 			return l.targetName ? `Transfer with ${l.targetName}` : 'Transfer';
+		case 'expected':
+			return l.targetName ? `Expected transaction: ${l.targetName}` : 'Expected transaction';
 	}
 }
 
