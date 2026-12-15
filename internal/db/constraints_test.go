@@ -3,6 +3,7 @@ package db_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/ReignBock/myfi/internal/testdb"
@@ -274,5 +275,132 @@ func TestPaymentLinkKeepsSnapshotWhenTransactionIsRemoved(t *testing.T) {
 	}
 	if name != "Hand" || txID != nil {
 		t.Errorf("link = (%q, %v), want snapshot kept and transaction_id null", name, txID)
+	}
+}
+
+func TestRepeatOnlyOnExpected(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.New(t)
+	setup := []string{
+		`insert into people (id, sub, display_name) values (1, 's1', 'Jordan')`,
+		`insert into accounts (id, owner_id, bank_name, name, kind, manual) values (1, 1, 'Bank', 'Checking', 'checking', true)`,
+	}
+	for _, q := range setup {
+		if _, err := pool.Exec(ctx, q); err != nil {
+			t.Fatalf("setup %q: %v", q, err)
+		}
+	}
+	bad := []string{
+		`insert into transactions (account_id, simplefin_id, posted_on, amount_cents, description, source, repeat)
+		 values (1, 'x1', '2026-01-01', -100, 'x', 'synced', 'yearly')`,
+		`insert into transactions (account_id, posted_on, amount_cents, description, source, repeat)
+		 values (1, '2026-01-01', -100, 'x', 'manual', 'monthly')`,
+		`insert into transactions (account_id, posted_on, amount_cents, description, source, repeat)
+		 values (1, '2026-01-01', -100, 'x', 'expected', 'weekly')`,
+		`insert into transactions (account_id, posted_on, amount_cents, description, source, repeat)
+		 values (1, '2026-01-01', -100, 'x', 'expected', 'yearly')`,
+		`insert into transactions (account_id, posted_on, amount_cents, description, source, repeat_anchor)
+		 values (1, '2026-01-01', -100, 'x', 'expected', '2026-01-01')`,
+		`insert into transactions (account_id, posted_on, amount_cents, description, source, budget_bill)
+		 values (1, '2026-01-01', -100, 'x', 'expected', true)`,
+	}
+	for _, q := range bad {
+		_, err := pool.Exec(ctx, q)
+		wantCode(t, q, err, "23514")
+	}
+	good := []string{
+		`insert into transactions (account_id, posted_on, amount_cents, description, source, repeat, repeat_anchor)
+		 values (1, '2026-01-01', -100, 'x', 'expected', 'yearly', '2026-01-01')`,
+		`insert into transactions (account_id, posted_on, amount_cents, description, source)
+		 values (1, '2026-01-01', -100, 'x', 'manual')`,
+	}
+	for _, q := range good {
+		if _, err := pool.Exec(ctx, q); err != nil {
+			t.Errorf("valid insert rejected: %v", err)
+		}
+	}
+	var repeat string
+	if err := pool.QueryRow(ctx, `select repeat from transactions where source = 'manual'`).Scan(&repeat); err != nil || repeat != "none" {
+		t.Errorf("default repeat = %q, %v; want none", repeat, err)
+	}
+}
+
+func TestPaySourceDayChecks(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.New(t)
+	setup := []string{
+		`insert into people (id, sub, display_name) values (1, 's1', 'Jordan')`,
+		`insert into accounts (id, owner_id, bank_name, name, kind, manual) values (1, 1, 'Bank', 'Checking', 'checking', true)`,
+	}
+	for _, q := range setup {
+		if _, err := pool.Exec(ctx, q); err != nil {
+			t.Fatalf("setup %q: %v", q, err)
+		}
+	}
+	ins := func(amount int, schedule, day1, day2 string) string {
+		return `insert into pay_sources (account_id, name, amount_cents, schedule, day1, day2, start_on)
+			values (1, 'Pay', ` + fmt.Sprint(amount) + `, '` + schedule + `', ` + day1 + `, ` + day2 + `, '2026-01-02')`
+	}
+	bad := map[string]string{
+		"monthly day1 0":             ins(100, "monthly", "0", "null"),
+		"monthly day1 32":            ins(100, "monthly", "32", "null"),
+		"monthly without day1":       ins(100, "monthly", "null", "null"),
+		"monthly with day2":          ins(100, "monthly", "1", "15"),
+		"semimonthly without day2":   ins(100, "semimonthly", "1", "null"),
+		"semimonthly day2 not after": ins(100, "semimonthly", "15", "15"),
+		"semimonthly day2 32":        ins(100, "semimonthly", "1", "32"),
+		"weekly with a day":          ins(100, "weekly", "1", "null"),
+		"biweekly with a day":        ins(100, "biweekly", "null", "5"),
+		"unknown schedule":           ins(100, "daily", "null", "null"),
+		"zero amount":                ins(0, "weekly", "null", "null"),
+	}
+	for name, q := range bad {
+		_, err := pool.Exec(ctx, q)
+		wantCode(t, name, err, "23514")
+	}
+	good := []string{
+		ins(100, "weekly", "null", "null"),
+		ins(100, "biweekly", "null", "null"),
+		ins(100, "semimonthly", "1", "15"),
+		ins(100, "monthly", "31", "null"),
+	}
+	for _, q := range good {
+		if _, err := pool.Exec(ctx, q); err != nil {
+			t.Errorf("valid pay source rejected: %v", err)
+		}
+	}
+}
+
+func TestBudgetChecks(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.New(t)
+	bad := map[string]string{
+		"empty members":     `insert into budgets (members) values ('{}')`,
+		"unsorted members":  `insert into budgets (members) values ('{2,1}')`,
+		"repeated members":  `insert into budgets (members) values ('{1,1}')`,
+		"null member":       `insert into budgets (members) values ('{1,null}')`,
+		"negative spending": `insert into budget_amounts (budget_id, from_on, amount_cents) values (1, '2026-01-01', -1)`,
+	}
+	if _, err := pool.Exec(ctx, `insert into budgets (id, members) values (1, '{1,2}')`); err != nil {
+		t.Fatalf("valid budget rejected: %v", err)
+	}
+	for name, q := range bad {
+		_, err := pool.Exec(ctx, q)
+		wantCode(t, name, err, "23514")
+	}
+	_, err := pool.Exec(ctx, `insert into budgets (members) values ('{1,2}')`)
+	wantCode(t, "duplicate member set", err, "23505")
+	if _, err := pool.Exec(ctx, `insert into budget_amounts (budget_id, from_on, amount_cents) values (1, '2026-01-01', 0)`); err != nil {
+		t.Errorf("zero spending amount rejected: %v", err)
+	}
+}
+
+// wantCode fails the test unless err is a PostgreSQL error with the given
+// SQLSTATE code.
+func wantCode(t *testing.T, name string, err error, code string) {
+	t.Helper()
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != code {
+		t.Errorf("%s: err = %v, want PostgreSQL code %s", name, err, code)
 	}
 }

@@ -311,38 +311,44 @@ func (p promoInfo) predictions(dueDay int, today time.Time) []Prediction {
 // today. Each promotion inside a card with details, synced or manual, has
 // its own. Anyone who can see the account can read them.
 func (s *Service) Predictions(ctx context.Context, actor money.PersonID, accountID int64) ([]Prediction, error) {
-	out := []Prediction{}
-	err := s.readAccount(ctx, actor, accountID, RightsView, func(tx pgx.Tx, _ Rights) error {
-		var kind string
-		var manual bool
-		if err := tx.QueryRow(ctx, `select kind, manual from accounts where id = $1`, accountID).Scan(&kind, &manual); err != nil {
-			return fmt.Errorf("read account %d: %w", accountID, err)
-		}
-		det, err := readDetails(ctx, tx, accountID)
-		if err != nil || det == nil {
-			return err
-		}
-		var promos []promoInfo
-		if kind == KindCard {
-			if promos, err = readPromoInfos(ctx, tx, accountID); err != nil {
-				return err
-			}
-		}
-		today := s.today()
-		if predicts(manual, kind, det) {
-			mb, err := manualBalanceOn(ctx, tx, accountID, kind, det, promos, today, today)
-			if err != nil {
-				return err
-			}
-			out = append(out, mb.steps...)
-		}
-		for _, p := range promos {
-			out = append(out, p.predictions(det.DueDay, today)...)
-		}
-		return nil
+	var out []Prediction
+	err := s.readAccount(ctx, actor, accountID, RightsView, func(tx pgx.Tx, _ Rights) (err error) {
+		out, err = predictionsOf(ctx, tx, accountID, s.today())
+		return err
 	})
 	if err != nil {
 		return nil, err
+	}
+	return out, nil
+}
+
+// predictionsOf lists an account's predictions as Predictions does.
+func predictionsOf(ctx context.Context, q querier, accountID int64, today time.Time) ([]Prediction, error) {
+	out := []Prediction{}
+	var kind string
+	var manual bool
+	if err := q.QueryRow(ctx, `select kind, manual from accounts where id = $1`, accountID).Scan(&kind, &manual); err != nil {
+		return nil, fmt.Errorf("read account %d: %w", accountID, err)
+	}
+	det, err := readDetails(ctx, q, accountID)
+	if err != nil || det == nil {
+		return out, err
+	}
+	var promos []promoInfo
+	if kind == KindCard {
+		if promos, err = readPromoInfos(ctx, q, accountID); err != nil {
+			return nil, err
+		}
+	}
+	if predicts(manual, kind, det) {
+		mb, err := manualBalanceOn(ctx, q, accountID, kind, det, promos, today, today)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, mb.steps...)
+	}
+	for _, p := range promos {
+		out = append(out, p.predictions(det.DueDay, today)...)
 	}
 	slices.SortStableFunc(out, func(a, b Prediction) int {
 		if c := a.OnDay.Compare(b.OnDay); c != 0 {

@@ -973,7 +973,8 @@ func (s *Service) Accept(ctx context.Context, actor money.PersonID, suggestionID
 
 // matchedRecord is what an expected transaction's match records.
 type matchedRecord struct {
-	TransactionID int64 `json:"transactionId"`
+	TransactionID int64   `json:"transactionId"`
+	NextOn        *string `json:"nextOn,omitempty"`
 }
 
 // commentedRecord is what a comment or a rejected suggestion records: the
@@ -992,8 +993,11 @@ type autoConfirmRecord struct {
 	Payee           string `json:"payee,omitempty"`
 }
 
-// matchExpected removes an expected transaction of acct that txID, a real
-// transaction of the same account, turned out to be. It records the match.
+// matchExpected closes an expected transaction of acct that txID, a real
+// transaction of the same account, turned out to be: a one-off one goes, a
+// repeating one moves to its next date (plan decision B5). The real
+// transaction becomes a budget bill, so budgeting counts it as a bill, not as
+// spending (B6). It records the match.
 func matchExpected(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct, expID int64) error {
 	if err := lockForEdit(ctx, tx, actor, acct); err != nil {
 		return err
@@ -1013,10 +1017,14 @@ func matchExpected(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, a
 	if (e.Amount < 0) != (t.Amount < 0) {
 		return &ValidationError{Field: "targetId", Message: "Money in matches money in, and money out matches money out."}
 	}
-	if _, err := tx.Exec(ctx, `delete from transactions where id = $1`, expID); err != nil {
-		return fmt.Errorf("remove expected transaction: %w", err)
+	next, err := closeExpected(ctx, tx, e)
+	if err != nil {
+		return err
 	}
-	return record(ctx, tx, acct, &actor, ActionExpectedMatched, e.record(), matchedRecord{TransactionID: txID})
+	if _, err := tx.Exec(ctx, `update transactions set budget_bill = true where id = $1`, txID); err != nil {
+		return fmt.Errorf("mark the budget bill: %w", err)
+	}
+	return record(ctx, tx, acct, &actor, ActionExpectedMatched, e.record(), matchedRecord{TransactionID: txID, NextOn: dateString(next)})
 }
 
 // Reject turns a suggestion down. It never comes back, and the person's

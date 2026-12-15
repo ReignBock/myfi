@@ -1,0 +1,515 @@
+package accounts
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/ReignBock/myfi/internal/budget"
+	"github.com/ReignBock/myfi/internal/financeday"
+	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/splits"
+)
+
+// The kinds of PayItem.
+const (
+	PayDue      = "due"
+	PayBill     = "bill"
+	PayExpected = "expected"
+)
+
+// LabelSpending is the look-ahead label of the spending amount.
+const LabelSpending = "Spending amount"
+
+// LabelSplitBill names a split bill the viewer is not in, paid from an
+// account they see (ruling R12). Such a bill shows no payee, group or
+// shares.
+const LabelSplitBill = "Split bill"
+
+// lookAheadDays is how far the look-ahead runs (design section 5, ruling
+// R10): from today to lookAheadDays days after today, both included.
+const lookAheadDays = 365
+
+// billPaymentDays is how far apart a possible bill payment and its bill may
+// be dated (plan decision B8).
+const billPaymentDays = 7
+
+// FinanceDay is the finance-day screen of one person (design section 6).
+//
+// On is the finance day. Period is the finance-day period that ended the day
+// before On: step 2 reviews it. Next is the finance day after On: step 3
+// lists what falls from On to the day before Next. Without finance days,
+// FinanceDaysSet is false and nothing else is set. Panels are the person's
+// budget panels in the order Panels gives them.
+//
+// LookAheadShown is true on the current finance day only. A past finance
+// day shows steps 1 to 3 and no look-ahead (ruling R10): its panels'
+// LookAhead and LookAheadItems are empty.
+type FinanceDay struct {
+	On             time.Time
+	Period         budget.Period
+	Next           time.Time
+	FinanceDaysSet bool
+	LookAheadShown bool
+	Panels         []PanelDay
+}
+
+// PanelDay is one budget panel worked through on a finance day.
+//
+// Confirm (step 1) lists the predictions waiting on the panel's accounts.
+// Summary (step 2) counts the panel's posted transactions in the period by
+// plan decision B8. SpendingAmount is the amount in effect for that period;
+// Panel.SpendingAmount is today's. PossibleTransfers and
+// PossibleBillPayments are what step 2 lists for the person to link; they
+// still count in Summary until linked. ToPay (step 3) lists what falls due
+// from On to the day before Next, overdue items first. LookAhead (step 4)
+// starts today with today's cash and runs to 365 days after today (ruling
+// R10). It has a point today and at each of the viewer's finance days after
+// today; Lowest and LowestByAccount are the lowest points of every day.
+//
+// Every number opens to what is behind it (design section 5, ruling R7):
+// SummaryItems holds what each Summary total counts, and LookAheadItems[k]
+// the items that move the balance from point k-1 to point k of
+// LookAhead.Points, with LookAheadItems[0] those applied today, overdue
+// ones included. An item's Kind and RefID name what it stands for, as a
+// step 3 item's RefKind and RefID do.
+//
+// An item's AccountID names its line in LookAhead.ByAccount. An item with no
+// cash account of its own goes on the panel's first checking or savings
+// account; in a panel with none, such as an empty Mine panel or one of cards
+// only, its AccountID is 0, and ByAccount[0] and LowestByAccount[0] are the
+// line of those items, not an account.
+type PanelDay struct {
+	Panel
+	Confirm              []Prediction
+	Summary              budget.Summary
+	SummaryItems         SummaryItems
+	SpendingAmount       *money.Cents
+	PossibleTransfers    []TxPair
+	PossibleBillPayments []BillCandidate
+	ToPay                []PayItem
+	LookAhead            budget.Result
+	LookAheadItems       [][]budget.Item
+}
+
+// SummaryItems are the transactions and bills behind each Summary total.
+// In, Out and Spending are the transactions counted in those totals. Bills
+// are the split bills whose shares count in Summary.Bills, with the share
+// counted, and BillTransactions the money out matched to expected
+// transactions that counts there too.
+type SummaryItems struct {
+	In, Out, Spending []Transaction
+	Bills             []BillShare
+	BillTransactions  []Transaction
+}
+
+// BillShare is a split bill and the panel members' share of it.
+type BillShare struct {
+	Bill  splits.Bill
+	Share money.Cents
+}
+
+// TxPair is a possible transfer: money out of one account and the same
+// amount into another, neither linked yet.
+type TxPair struct {
+	Out, In Transaction
+}
+
+// BillCandidate is a possible bill payment: an unlinked transaction whose
+// amount matches an unlinked split bill the viewer is in.
+type BillCandidate struct {
+	Transaction Transaction
+	Bill        splits.Bill
+}
+
+// PayItem is one thing to pay before the next finance day. Kind says which
+// of Due, Bill or Transaction is set.
+//
+//   - PayDue: a card, loan or promotion amount due. Amount is Due.Amount;
+//     Covered, Overdue and Predicted are the Due's.
+//   - PayBill: a split bill. Amount is what this panel pays: the whole bill
+//     when its paying account is in the panel, else the viewer's share.
+//     Share is the panel members' share. Covered means a transaction is
+//     linked to the bill. Expected means it has no actual amount yet, and
+//     Overdue that its date has passed without one. A bill of a group the
+//     viewer is not in (ruling R12) has no Bill and no Share, and its Name
+//     is LabelSplitBill.
+//   - PayExpected: an expected transaction. Amount is its size. Overdue
+//     means its date has passed and it is neither matched nor handled.
+//     Expected is always true.
+//
+// Amounts are positive. Name is the account name, the payee or the
+// description. RefKind and RefID are the Kind and RefID of the look-ahead
+// item for the same thing (budget.Item), so the two can be linked.
+type PayItem struct {
+	Kind        string
+	On          time.Time
+	Name        string
+	Amount      money.Cents
+	Share       money.Cents
+	Due         *Due
+	Bill        *splits.Bill
+	Transaction *Transaction
+	Covered     bool
+	Overdue     bool
+	Predicted   bool
+	Expected    bool
+	RefKind     string
+	RefID       int64
+}
+
+// FinanceDay builds the actor's finance day on the finance day on, or on
+// the latest finance day before it; nil means the current finance day. A
+// finance day after the current one is a ValidationError on "on" (ruling
+// R8). The actor's own finance days decide, on shared panels too. Past
+// finance days are worked out from today's data with the spending amounts in
+// effect then, and have no look-ahead (ruling R10).
+func (s *Service) FinanceDay(ctx context.Context, actor money.PersonID, on *time.Time) (FinanceDay, error) {
+	if err := requirePerson(ctx, s.db, actor); err != nil {
+		return FinanceDay{}, err
+	}
+	if s.splits == nil {
+		return FinanceDay{}, errNoSplits
+	}
+	days, err := financeDaysOf(ctx, s.db, actor)
+	if err != nil {
+		return FinanceDay{}, err
+	}
+	if len(days) == 0 {
+		return FinanceDay{}, nil
+	}
+	today := s.today()
+	at := today
+	if on != nil {
+		at = dateOf(*on)
+	}
+	start, _ := financeday.Current(at, days)
+	current, _ := financeday.Current(today, days)
+	if start.After(current) {
+		return FinanceDay{}, &ValidationError{Field: "on", Message: "Choose a finance day on or before today."}
+	}
+	fd := FinanceDay{On: start, Next: financeday.Next(start, days), FinanceDaysSet: true, LookAheadShown: start.Equal(current)}
+	fd.Period, _ = budget.PeriodOf(start.AddDate(0, 0, -1), days)
+
+	b := &dayBuilder{actor: actor, fd: fd, days: days, today: today, end: today.AddDate(0, 0, lookAheadDays), loc: s.loc}
+	// The bills are read in the splits service's own snapshots, before the
+	// accounts snapshot below. A bill changed between the two reads can show
+	// its old links or picks until the next read; at family scale that is
+	// rare, and the next read is right.
+	from := fd.Period.Start.AddDate(0, 0, -billPaymentDays)
+	bills, err := s.splits.BillsFor(ctx, actor, from, b.end)
+	if err != nil {
+		return FinanceDay{}, err
+	}
+	picked, err := pickedRecurring(ctx, s.db, actor)
+	if err != nil {
+		return FinanceDay{}, err
+	}
+	others, err := s.splits.BillsOfRecurring(ctx, picked, from, b.end)
+	if err != nil {
+		return FinanceDay{}, err
+	}
+	err = s.snapshot(ctx, func(tx pgx.Tx) error {
+		if err := b.load(ctx, tx, bills, others); err != nil {
+			return err
+		}
+		fd.Panels = make([]PanelDay, 0, len(b.panels))
+		for i := range b.panels {
+			pd, err := b.panelDay(ctx, tx, i)
+			if err != nil {
+				return err
+			}
+			fd.Panels = append(fd.Panels, pd)
+		}
+		return nil
+	})
+	if err != nil {
+		return FinanceDay{}, err
+	}
+	return fd, nil
+}
+
+// dayBuilder holds what one finance day reads once for all its panels.
+type dayBuilder struct {
+	actor     money.PersonID
+	fd        FinanceDay
+	days      financeday.Days
+	today     time.Time
+	end       time.Time // the last day of the look-ahead
+	loc       *time.Location
+	panels    []Panel
+	panelOf   map[int64]int // account ID to panel index
+	mine      int           // the index of the actor's Mine panel, or -1
+	txs       []dayTx
+	expected  []Transaction
+	bills     []placedBill
+	details   map[int64]*Details
+	editable  map[int64]bool
+	dueByAcct map[int64][]Due
+}
+
+// dayTx is a posted transaction of a panel account with its links.
+type dayTx struct {
+	Transaction
+	payment, billLinked, budgetBill, transferOut bool
+	// pairAccount is the account of the transfer pair's other side, 0 when
+	// there is none.
+	pairAccount int64
+}
+
+func (t dayTx) unlinked() bool {
+	return !t.payment && !t.billLinked && !t.budgetBill && t.pairAccount == 0 && !t.transferOut
+}
+
+func (b *dayBuilder) inPeriod(d time.Time) bool {
+	return !d.Before(b.fd.Period.Start) && !d.After(b.fd.Period.End)
+}
+
+func (b *dayBuilder) inComing(d time.Time) bool {
+	return !d.Before(b.fd.On) && d.Before(b.fd.Next)
+}
+
+// load reads the panels, their transactions, expected transactions, details
+// and amounts due, and places the bills.
+func (b *dayBuilder) load(ctx context.Context, q querier, bills, others []splits.PersonBill) error {
+	var err error
+	if b.panels, err = panelsOf(ctx, q, b.actor, b.today); err != nil {
+		return err
+	}
+	b.panelOf, b.mine = map[int64]int{}, -1
+	b.details, b.editable, b.dueByAcct = map[int64]*Details{}, map[int64]bool{}, map[int64][]Due{}
+	var ids []int64
+	for i, p := range b.panels {
+		if len(p.Members) == 1 && p.Members[0] == b.actor {
+			b.mine = i
+		}
+		for _, a := range p.Accounts {
+			b.panelOf[a.ID] = i
+			b.editable[a.ID] = a.Rights.atLeast(RightsEdit)
+			ids = append(ids, a.ID)
+			if !paymentKind(a.Kind) {
+				continue
+			}
+			if b.details[a.ID], err = readDetails(ctx, q, a.ID); err != nil {
+				return err
+			}
+			if b.dueByAcct[a.ID], err = dueItems(ctx, q, dueAccountOf(a, b.loc), b.days, b.today); err != nil {
+				return err
+			}
+		}
+	}
+	if err := b.loadTransactions(ctx, q, ids); err != nil {
+		return err
+	}
+	return b.placeBills(ctx, q, bills, others)
+}
+
+// loadTransactions reads the posted transactions of the accounts from three
+// days before the period to three days after it, enough to pair transfers,
+// and all their expected transactions.
+func (b *dayBuilder) loadTransactions(ctx context.Context, q querier, ids []int64) error {
+	rows, err := q.Query(ctx, `select t.id, t.account_id, t.posted_on, t.amount_cents, t.description, t.source, t.pending,
+			t.repeat, t.repeat_anchor, t.budget_bill,
+			exists (select 1 from payment_links l where l.transaction_id = t.id),
+			exists (select 1 from bill_links l where l.transaction_id = t.id),
+			exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id),
+			coalesce((select o.account_id from transfer_pairs p join transactions o
+				on o.id = case when p.out_transaction_id = t.id then p.in_transaction_id else p.out_transaction_id end
+				where p.out_transaction_id = t.id or p.in_transaction_id = t.id limit 1), 0)
+		from transactions t
+		where t.account_id = any($1) and t.source <> 'expected' and not t.pending and t.posted_on between $2 and $3
+		order by t.posted_on, t.id`, ids, b.fd.Period.Start.AddDate(0, 0, -transferDays), b.fd.Period.End.AddDate(0, 0, transferDays))
+	if err != nil {
+		return fmt.Errorf("list transactions: %w", err)
+	}
+	b.txs, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (dayTx, error) {
+		var t dayTx
+		var amount int64
+		err := r.Scan(&t.ID, &t.AccountID, &t.PostedOn, &amount, &t.Description, &t.Source, &t.Pending,
+			&t.Repeat, &t.RepeatAnchor, &t.budgetBill, &t.payment, &t.billLinked, &t.transferOut, &t.pairAccount)
+		t.Amount = money.Cents(amount)
+		return t, err
+	})
+	if err != nil {
+		return fmt.Errorf("list transactions: %w", err)
+	}
+	rows, err = q.Query(ctx, `select `+transactionColumns+` from transactions
+		where account_id = any($1) and source = 'expected' order by posted_on, id`, ids)
+	if err != nil {
+		return fmt.Errorf("list expected transactions: %w", err)
+	}
+	if b.expected, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Transaction, error) { return scanTransaction(r) }); err != nil {
+		return fmt.Errorf("list expected transactions: %w", err)
+	}
+	return nil
+}
+
+// panelDay works through panel i.
+func (b *dayBuilder) panelDay(ctx context.Context, q querier, i int) (PanelDay, error) {
+	p := b.panels[i]
+	pd := PanelDay{Panel: p, Confirm: []Prediction{}, PossibleTransfers: []TxPair{}, PossibleBillPayments: []BillCandidate{}, ToPay: []PayItem{}}
+	in := func(acct int64) bool { j, ok := b.panelOf[acct]; return ok && j == i }
+
+	for _, a := range p.Accounts {
+		got, err := predictionsOf(ctx, q, a.ID, b.today)
+		if err != nil {
+			return PanelDay{}, err
+		}
+		pd.Confirm = append(pd.Confirm, got...)
+	}
+
+	amounts, err := spendingAmounts(ctx, q, p.Members)
+	if err != nil {
+		return PanelDay{}, err
+	}
+	pd.SpendingAmount = amountAt(amounts, b.fd.Period.Start)
+
+	si := SummaryItems{In: []Transaction{}, Out: []Transaction{}, Spending: []Transaction{}, Bills: []BillShare{}, BillTransactions: []Transaction{}}
+	var period []budget.Tx
+	for _, t := range b.txs {
+		if !in(t.AccountID) || !b.inPeriod(t.PostedOn) {
+			continue
+		}
+		bt := budget.Tx{ID: t.ID, AccountID: t.AccountID, On: t.PostedOn, Amount: t.Amount,
+			Payment: t.payment, BillLinked: t.billLinked, BudgetBill: t.budgetBill,
+			TransferInPanel: t.pairAccount != 0 && in(t.pairAccount), TransferOut: t.transferOut}
+		period = append(period, bt)
+		c := budget.Classify(bt)
+		for _, put := range []struct {
+			on   bool
+			list *[]Transaction
+		}{{c.In, &si.In}, {c.Out, &si.Out}, {c.Spending, &si.Spending}, {c.Bill, &si.BillTransactions}} {
+			if put.on {
+				*put.list = append(*put.list, t.Transaction)
+			}
+		}
+	}
+	var shares money.Cents
+	for _, pl := range b.bills {
+		if pl.panel == i && b.inPeriod(pl.Date) && pl.share > 0 {
+			shares += pl.share
+			si.Bills = append(si.Bills, BillShare{Bill: pl.Bill, Share: pl.share})
+		}
+	}
+	pd.Summary = budget.Summarize(period, shares)
+	pd.SummaryItems = si
+	pd.PossibleTransfers = b.possibleTransfers(in)
+	pd.PossibleBillPayments = b.possibleBillPayments(in)
+	pd.ToPay = b.toPay(p, i)
+	if b.fd.LookAheadShown {
+		pd.LookAhead, pd.LookAheadItems = b.lookAhead(p, i, amounts)
+	} else {
+		pd.LookAhead = budget.Result{Points: []budget.Point{}, ByAccount: map[int64][]budget.Point{}, LowestByAccount: map[int64]budget.Point{}}
+		pd.LookAheadItems = [][]budget.Item{}
+	}
+	return pd, nil
+}
+
+// possibleTransfers pairs an unlinked money out with the same amount into
+// another account at most transferDays apart, both on accounts the viewer
+// can edit, when either side is in the panel and in the period.
+func (b *dayBuilder) possibleTransfers(in func(int64) bool) []TxPair {
+	out := []TxPair{}
+	for _, o := range b.txs {
+		if o.Amount >= 0 || !o.unlinked() || !b.editable[o.AccountID] {
+			continue
+		}
+		for _, n := range b.txs {
+			if n.Amount != -o.Amount || n.AccountID == o.AccountID || !n.unlinked() || !b.editable[n.AccountID] ||
+				daysBetween(o.PostedOn, n.PostedOn) > transferDays {
+				continue
+			}
+			if (in(o.AccountID) && b.inPeriod(o.PostedOn)) || (in(n.AccountID) && b.inPeriod(n.PostedOn)) {
+				out = append(out, TxPair{Out: o.Transaction, In: n.Transaction})
+			}
+		}
+	}
+	return out
+}
+
+// possibleBillPayments matches each unlinked money out of the panel in the
+// period with the unlinked bills whose expected or actual amount is its
+// size, dated at most billPaymentDays apart. Bills of groups the viewer is
+// not in are never offered.
+func (b *dayBuilder) possibleBillPayments(in func(int64) bool) []BillCandidate {
+	out := []BillCandidate{}
+	for _, t := range b.txs {
+		if t.Amount >= 0 || !t.unlinked() || !in(t.AccountID) || !b.inPeriod(t.PostedOn) {
+			continue
+		}
+		for _, pl := range b.bills {
+			if pl.ID == 0 || pl.anon || pl.linked || daysBetween(t.PostedOn, pl.Date) > billPaymentDays {
+				continue
+			}
+			if (pl.Actual != nil && *pl.Actual == -t.Amount) || (pl.Expected != nil && *pl.Expected == -t.Amount) {
+				out = append(out, BillCandidate{Transaction: t.Transaction, Bill: pl.Bill})
+			}
+		}
+	}
+	return out
+}
+
+// toPay lists panel i's step 3: amounts due that belong to the finance day
+// and older ones still overdue; the bills that land in the panel from On to
+// the day before Next, and older ones still owing (placedBill.owing); and
+// money-out expected transactions in that time plus those overdue. Handled
+// amounts due are left out. Everything listed and not covered is also in
+// the look-ahead (rulings R9 and R11).
+func (b *dayBuilder) toPay(p Panel, i int) []PayItem {
+	out := []PayItem{}
+	for _, a := range p.Accounts {
+		for _, d := range b.dueByAcct[a.ID] {
+			listed := d.FinanceDay.Equal(b.fd.On) || (d.Overdue && d.FinanceDay.Before(b.fd.On))
+			if d.Handled || !listed {
+				continue
+			}
+			out = append(out, PayItem{Kind: PayDue, On: d.DueOn, Name: d.AccountName, Amount: d.Amount, Due: &d,
+				Covered: d.Covered, Overdue: d.Overdue, Predicted: d.Predicted, RefKind: budget.ItemDue, RefID: d.AccountID})
+		}
+	}
+	for _, pl := range b.bills {
+		if pl.panel != i || pl.pays <= 0 {
+			continue
+		}
+		owing := b.owing(pl) && pl.Date.Before(b.fd.Next)
+		if !owing && (pl.anon || !pl.linked || !b.inComing(pl.Date)) {
+			continue
+		}
+		item := PayItem{Kind: PayBill, On: pl.Date, Name: LabelSplitBill, Amount: pl.pays, Covered: pl.linked,
+			Overdue: pl.Actual == nil && pl.Date.Before(b.today), Expected: pl.Actual == nil, RefKind: pl.kind, RefID: pl.ref()}
+		if !pl.anon {
+			bill := pl.Bill
+			item.Name, item.Share, item.Bill = pl.Payee, pl.share, &bill
+		}
+		out = append(out, item)
+	}
+	for _, e := range b.expected {
+		if e.Amount >= 0 || b.panelOf[e.AccountID] != i {
+			continue
+		}
+		for _, d := range expectedDates(e, b.today, b.fd.Next.AddDate(0, 0, -1)) {
+			overdue := d.Equal(e.PostedOn) && d.Before(b.today)
+			if overdue || b.inComing(d) {
+				out = append(out, PayItem{Kind: PayExpected, On: d, Name: e.Description, Amount: -e.Amount,
+					Transaction: &e, Overdue: overdue, Expected: true, RefKind: budget.ItemExpected, RefID: e.ID})
+			}
+		}
+	}
+	slices.SortStableFunc(out, func(a, b PayItem) int {
+		if a.Overdue != b.Overdue {
+			if a.Overdue {
+				return -1
+			}
+			return 1
+		}
+		if c := a.On.Compare(b.On); c != 0 {
+			return c
+		}
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+	return out
+}

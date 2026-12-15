@@ -47,6 +47,14 @@ type Details struct {
 	PayoffOn             *time.Time
 	PromoEndOn           *time.Time
 	PostPromoRateBP      *money.RateBP
+	// PaidFromAccountID is the checking or savings account the payments come
+	// from (plan decision B7), nil when not chosen. Any kind of details takes
+	// it. The person who sets it must be able to edit that account.
+	PaidFromAccountID *int64
+	// PaidFromClear, with PaidFromAccountID nil, clears a paying account the
+	// actor cannot see. Only the account's owner can (ruling R13); for anyone
+	// else such an account stays. It is input only: it is never stored.
+	PaidFromClear bool
 }
 
 // detailsRecord is Details as account history stores it.
@@ -61,11 +69,12 @@ type detailsRecord struct {
 	PayoffOn             *string            `json:"payoffOn,omitempty"`
 	PromoEndOn           *string            `json:"promoEndOn,omitempty"`
 	PostPromoRateBP      *money.RateBP      `json:"postPromoRateBp,omitempty"`
+	PaidFromAccountID    *int64             `json:"paidFromAccountId,omitempty"`
 }
 
 func (d Details) record() detailsRecord {
 	return detailsRecord{d.DueDay, d.RateBP, d.MinPaymentCents, d.MinPaymentBP, d.MinPaymentFloorCents,
-		d.PaymentCents, d.TermMonths, dateString(d.PayoffOn), dateString(d.PromoEndOn), d.PostPromoRateBP}
+		d.PaymentCents, d.TermMonths, dateString(d.PayoffOn), dateString(d.PromoEndOn), d.PostPromoRateBP, d.PaidFromAccountID}
 }
 
 func dateString(t *time.Time) *string {
@@ -200,9 +209,9 @@ func readDetails(ctx context.Context, q querier, accountID int64) (*Details, err
 	var minCents, floor, payment *int64
 	var minBP, postRate *int32
 	err := q.QueryRow(ctx, `select due_day, rate_bp, min_payment_cents, min_payment_bp, min_payment_floor_cents,
-			payment_cents, term_months, payoff_on, promo_end_on, post_promo_rate_bp
+			payment_cents, term_months, payoff_on, promo_end_on, post_promo_rate_bp, paid_from_account_id
 		from account_details where account_id = $1`, accountID).
-		Scan(&d.DueDay, &rate, &minCents, &minBP, &floor, &payment, &d.TermMonths, &d.PayoffOn, &d.PromoEndOn, &postRate)
+		Scan(&d.DueDay, &rate, &minCents, &minBP, &floor, &payment, &d.TermMonths, &d.PayoffOn, &d.PromoEndOn, &postRate, &d.PaidFromAccountID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -251,9 +260,30 @@ func setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountI
 	if err != nil {
 		return err
 	}
+	if d.PaidFromAccountID != nil {
+		if err := checkPaidFrom(ctx, tx, actor, *d.PaidFromAccountID, "paidFromAccountId"); err != nil {
+			return err
+		}
+	}
 	cur, err := readDetails(ctx, tx, accountID)
 	if err != nil {
 		return err
+	}
+	// A paying account the actor cannot see stays: they cannot have meant to
+	// clear what they were never shown. The owner's explicit clear removes it
+	// (ruling R13).
+	if d.PaidFromAccountID == nil && cur != nil && cur.PaidFromAccountID != nil {
+		owner := false
+		if in.PaidFromClear {
+			if err := tx.QueryRow(ctx, `select owner_id = $2 from accounts where id = $1`, accountID, int64(actor)).Scan(&owner); err != nil {
+				return fmt.Errorf("read account %d: %w", accountID, err)
+			}
+		}
+		if _, err := rightsOn(ctx, tx, actor, *cur.PaidFromAccountID); errors.Is(err, ErrNotFound) && !owner {
+			d.PaidFromAccountID = cur.PaidFromAccountID
+		} else if err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
 	}
 	var before *detailsRecord
 	if cur != nil {
@@ -265,27 +295,38 @@ func setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountI
 		return nil
 	}
 	if _, err := tx.Exec(ctx, `insert into account_details (account_id, due_day, rate_bp, min_payment_cents, min_payment_bp,
-				min_payment_floor_cents, payment_cents, term_months, payoff_on, promo_end_on, post_promo_rate_bp)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+				min_payment_floor_cents, payment_cents, term_months, payoff_on, promo_end_on, post_promo_rate_bp,
+				paid_from_account_id)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 			on conflict (account_id) do update set due_day = excluded.due_day, rate_bp = excluded.rate_bp,
 				min_payment_cents = excluded.min_payment_cents, min_payment_bp = excluded.min_payment_bp,
 				min_payment_floor_cents = excluded.min_payment_floor_cents, payment_cents = excluded.payment_cents,
 				term_months = excluded.term_months, payoff_on = excluded.payoff_on,
-				promo_end_on = excluded.promo_end_on, post_promo_rate_bp = excluded.post_promo_rate_bp`,
+				promo_end_on = excluded.promo_end_on, post_promo_rate_bp = excluded.post_promo_rate_bp,
+				paid_from_account_id = excluded.paid_from_account_id`,
 		accountID, d.DueDay, int32(d.RateBP), d.MinPaymentCents, d.MinPaymentBP, d.MinPaymentFloorCents,
-		d.PaymentCents, d.TermMonths, d.PayoffOn, d.PromoEndOn, d.PostPromoRateBP); err != nil {
+		d.PaymentCents, d.TermMonths, d.PayoffOn, d.PromoEndOn, d.PostPromoRateBP, d.PaidFromAccountID); err != nil {
 		return fmt.Errorf("store details: %w", err)
 	}
 	return record(ctx, tx, accountID, &actor, ActionDetails, before, after)
 }
 
 // Details returns an account's details, or nil when none are set. Anyone who
-// can see the account can read them.
+// can see the account can read them. PaidFromAccountID is nil for someone
+// who cannot see that account.
 func (s *Service) Details(ctx context.Context, actor money.PersonID, accountID int64) (*Details, error) {
 	var out *Details
 	err := s.readAccount(ctx, actor, accountID, RightsView, func(tx pgx.Tx, _ Rights) (err error) {
 		out, err = readDetails(ctx, tx, accountID)
-		return err
+		if err != nil || out == nil || out.PaidFromAccountID == nil {
+			return err
+		}
+		if _, err := rightsOn(ctx, tx, actor, *out.PaidFromAccountID); errors.Is(err, ErrNotFound) {
+			out.PaidFromAccountID = nil
+		} else if err != nil {
+			return err
+		}
+		return nil
 	})
 	return out, err
 }

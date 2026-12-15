@@ -28,7 +28,7 @@ func TestManualEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := accounts.Transaction{ID: e.ID, AccountID: checking, PostedOn: day("2026-11-03"), Amount: -2500, Description: "Groceries", Source: "manual"}
+	want := accounts.Transaction{ID: e.ID, AccountID: checking, PostedOn: day("2026-11-03"), Amount: -2500, Description: "Groceries", Source: "manual", Repeat: accounts.RepeatNone}
 	if !reflect.DeepEqual(e, want) {
 		t.Fatalf("entry = %+v, want %+v", e, want)
 	}

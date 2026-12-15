@@ -157,7 +157,9 @@ const hasDataSQL = `
 	    or exists (select 1 from suggestions where person_id = $1)
 	    or exists (select 1 from auto_confirm where person_id = $1)
 	    or exists (select 1 from account_history where actor_id = $1)
-	    or exists (select 1 from person_history where person_id = $1 or actor_id = $1)`
+	    or exists (select 1 from person_history where person_id = $1 or actor_id = $1)
+	    or exists (select 1 from recurring_paid_from where person_id = $1)
+	    or exists (select 1 from budget_history where actor_id = $1)`
 
 // Relink gives the person a new sign-in ID, for a provider switch. The
 // person keeps their data. Another person who already has newSub is deleted

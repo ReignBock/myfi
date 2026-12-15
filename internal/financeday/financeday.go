@@ -57,6 +57,32 @@ func Current(today time.Time, d Days) (time.Time, bool) {
 	return latestBefore(today, d, true)
 }
 
+// Next returns the first finance day strictly after the given day. It returns
+// the zero time when d is empty.
+func Next(after time.Time, d Days) time.Time {
+	if len(d) == 0 {
+		return time.Time{}
+	}
+	year, month, dd := after.Date()
+	after = time.Date(year, month, dd, 0, 0, 0, 0, time.UTC)
+	// The month of after or the month after always holds one: every day of
+	// the next month is later than after.
+	for {
+		var best time.Time
+		found := false
+		for _, n := range d {
+			c := OnDate(n, year, month)
+			if c.After(after) && (!found || c.Before(best)) {
+				best, found = c, true
+			}
+		}
+		if found {
+			return best
+		}
+		year, month, _ = time.Date(year, month+1, 1, 0, 0, 0, 0, time.UTC).Date()
+	}
+}
+
 // latestBefore finds the latest finance day before day, or on it when
 // inclusive. The month of day or the month before always holds one: every
 // day of the previous month is earlier than day.

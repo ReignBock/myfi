@@ -44,7 +44,10 @@ func (s *Service) Share(ctx context.Context, actor money.PersonID, id int64, per
 			if _, err := tx.Exec(ctx, `delete from account_shares where account_id = $1 and person_id = $2`, id, int64(person)); err != nil {
 				return fmt.Errorf("remove share: %w", err)
 			}
-			return record(ctx, tx, id, &actor, ActionShareRemoved, before, nil)
+			if err := record(ctx, tx, id, &actor, ActionShareRemoved, before, nil); err != nil {
+				return err
+			}
+			return clearMovedDefaults(ctx, tx, actor, id)
 		}
 		if person == actor {
 			return &ValidationError{Field: "person", Message: "You own this account already."}
@@ -64,7 +67,10 @@ func (s *Service) Share(ctx context.Context, actor money.PersonID, id int64, per
 			on conflict (account_id, person_id) do update set rights = excluded.rights`, id, int64(person), string(r)); err != nil {
 			return fmt.Errorf("set share: %w", err)
 		}
-		return record(ctx, tx, id, &actor, ActionShareSet, before, shareRecord{person, r})
+		if err := record(ctx, tx, id, &actor, ActionShareSet, before, shareRecord{person, r}); err != nil {
+			return err
+		}
+		return clearMovedDefaults(ctx, tx, actor, id)
 	})
 }
 
@@ -166,4 +172,47 @@ func (s *Service) Comments(ctx context.Context, actor money.PersonID, txID int64
 		return nil, err
 	}
 	return out, nil
+}
+
+// clearMovedDefaults clears the account as the default paying account of
+// every panel it is no longer in, after a sharing change moved it to the
+// panel of its new members, and records budget.default there. The owner, the
+// actor, was a member of each such panel. A default left behind would come
+// back unseen if the sharing changed back.
+func clearMovedDefaults(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID int64) error {
+	set, err := membersOfAccount(ctx, tx, accountID)
+	if err != nil {
+		return err
+	}
+	return clearDefaults(ctx, tx, actor, accountID, memberIDs(set))
+}
+
+// clearDefaults clears the account as the default paying account of every
+// panel but the one of keep (nil keeps none) and records budget.default in
+// each. Hiding an account clears it everywhere, so unhiding does not bring
+// a default back unseen.
+func clearDefaults(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID int64, keep []int64) error {
+	var left [][]int64
+	err := func() error {
+		rows, err := tx.Query(ctx, `update budgets set default_account_id = null
+			where default_account_id = $1 and ($2::bigint[] is null or members <> $2) returning members`, accountID, keep)
+		if err != nil {
+			return err
+		}
+		left, err = pgx.CollectRows(rows, pgx.RowTo[[]int64])
+		return err
+	}()
+	if err != nil {
+		return fmt.Errorf("clear default paying accounts: %w", err)
+	}
+	for _, m := range left {
+		members := make([]money.PersonID, len(m))
+		for i, p := range m {
+			members[i] = money.PersonID(p)
+		}
+		if err := recordBudget(ctx, tx, members, actor, ActionBudgetDefault, defaultRecord{&accountID}, defaultRecord{nil}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

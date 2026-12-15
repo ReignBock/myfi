@@ -281,41 +281,15 @@ func (s *Service) generateRecurring(ctx context.Context, tx pgx.Tx, r RecurringB
 	// "on conflict do nothing" below it guarantees a deleted expected bill is
 	// never made again. This lookup only avoids wasted inserts, each of which
 	// would use up a bill ID.
-	rows, err := tx.Query(ctx, `select period from bills where recurring_bill_id = $1`, r.ID)
-	if err != nil {
-		return 0, fmt.Errorf("load periods: %w", err)
+	missing, err := unmadeMonths(ctx, tx, r, current)
+	if err != nil || len(missing) == 0 {
+		return 0, err
 	}
-	periods, err := pgx.CollectRows(rows, pgx.RowTo[time.Time])
-	if err != nil {
-		return 0, fmt.Errorf("load periods: %w", err)
-	}
-	have := make(map[months.Month]bool, len(periods))
-	for _, p := range periods {
-		have[months.Of(p)] = true
-	}
-	var missing []months.Month
-	for m := r.StartMonth; !current.Before(m); m = m.Next() {
-		if !have[m] {
-			missing = append(missing, m)
-		}
-	}
-	if len(missing) == 0 {
-		return 0, nil
-	}
-
-	bt, err := loadBillTypeIn(ctx, tx, r.GroupID, r.BillTypeID)
+	_, portions, ok, err := recurringPortions(ctx, tx, r)
 	if err != nil {
 		return 0, err
 	}
-	portions, err := memberPortions(ctx, tx, r.GroupID, bt.Portions)
-	if err != nil {
-		return 0, err
-	}
-	if err := checkPortions(ctx, tx, r.GroupID, portions); err != nil {
-		var ve *ValidationError
-		if !errors.As(err, &ve) {
-			return 0, err
-		}
+	if !ok {
 		for _, m := range missing {
 			s.log.LogAttrs(ctx, slog.LevelWarn, "expected bill skipped: the bill type's percentages do not fit the members",
 				slog.Int64("recurring_bill_id", r.ID), slog.String("period", m.String()))
@@ -325,8 +299,7 @@ func (s *Service) generateRecurring(ctx context.Context, tx pgx.Tx, r RecurringB
 
 	created := 0
 	for _, m := range missing {
-		due := months.DueDate(m, r.DayOfMonth)
-		month := months.Assign(months.Of(due), settled)
+		due, month := recurringDates(r, m, settled)
 		var id int64
 		err := tx.QueryRow(ctx, `
 			insert into bills (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, comment,
@@ -441,4 +414,57 @@ func loadRecurringIn(ctx context.Context, q querier, groupID, id int64) (Recurri
 func addMonths(m months.Month, n int) months.Month {
 	i := m.Year*12 + int(m.Month) - 1 + n
 	return months.Month{Year: i / 12, Month: time.Month(i%12 + 1)}
+}
+
+// unmadeMonths returns the months from the recurring bill's start month
+// through through that never had a bill of it, even one deleted since.
+func unmadeMonths(ctx context.Context, q querier, r RecurringBill, through months.Month) ([]months.Month, error) {
+	rows, err := q.Query(ctx, `select period from bills where recurring_bill_id = $1`, r.ID)
+	if err != nil {
+		return nil, fmt.Errorf("load periods: %w", err)
+	}
+	periods, err := pgx.CollectRows(rows, pgx.RowTo[time.Time])
+	if err != nil {
+		return nil, fmt.Errorf("load periods: %w", err)
+	}
+	have := make(map[months.Month]bool, len(periods))
+	for _, p := range periods {
+		have[months.Of(p)] = true
+	}
+	var missing []months.Month
+	for m := r.StartMonth; !through.Before(m); m = m.Next() {
+		if !have[m] {
+			missing = append(missing, m)
+		}
+	}
+	return missing, nil
+}
+
+// recurringPortions returns the bill type of a recurring bill and the
+// percentages its bills get: the type's, over the current members. ok is
+// false when they do not fit the members; no bill is made then.
+func recurringPortions(ctx context.Context, tx pgx.Tx, r RecurringBill) (BillType, []money.Portion, bool, error) {
+	bt, err := loadBillTypeIn(ctx, tx, r.GroupID, r.BillTypeID)
+	if err != nil {
+		return BillType{}, nil, false, err
+	}
+	portions, err := memberPortions(ctx, tx, r.GroupID, bt.Portions)
+	if err != nil {
+		return BillType{}, nil, false, err
+	}
+	if err := checkPortions(ctx, tx, r.GroupID, portions); err != nil {
+		var ve *ValidationError
+		if errors.As(err, &ve) {
+			return bt, nil, false, nil
+		}
+		return BillType{}, nil, false, err
+	}
+	return bt, portions, true, nil
+}
+
+// recurringDates returns the due date of a recurring bill's bill for period
+// m, and the month it counts in.
+func recurringDates(r RecurringBill, m months.Month, settled map[months.Month]bool) (time.Time, months.Month) {
+	due := months.DueDate(m, r.DayOfMonth)
+	return due, months.Assign(months.Of(due), settled)
 }
