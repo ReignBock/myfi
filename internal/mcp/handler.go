@@ -42,16 +42,22 @@ type handler struct {
 	d         Deps
 	log       *slog.Logger
 	challenge string
+	tools     []Tool
 	sdk       http.Handler
 }
 
 // New returns the handler for /mcp and the two protected resource metadata
 // paths. Mount it at those three exact paths.
 func New(d Deps) http.Handler {
+	return newHandler(d, registry)
+}
+
+// newHandler is New with the tools given. Tests add tools of their own.
+func newHandler(d Deps, tools []Tool) http.Handler {
 	if d.Log == nil {
 		d.Log = slog.Default()
 	}
-	h := &handler{d: d, log: d.Log, challenge: challenge(d)}
+	h := &handler{d: d, log: d.Log, challenge: challenge(d), tools: tools}
 	// One server is built per request, with that person's tools, so the
 	// schemas are cached across requests.
 	cache := sdk.NewSchemaCache()

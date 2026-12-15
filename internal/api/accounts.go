@@ -133,9 +133,11 @@ func fromEntry(in *gen.EntryInput) accounts.EntryInput {
 }
 
 // A transaction page cursor is the last row's posted day and ID, as
-// base64url("2006-01-02.<id>"). Clients treat it as opaque.
+// base64url("2006-01-02.<id>"). Clients treat it as opaque. The MCP tools
+// use the same cursors.
 
-func encodeCursor(c *accounts.TxCursor) *string {
+// EncodeCursor writes a transaction page cursor. Nil gives nil.
+func EncodeCursor(c *accounts.TxCursor) *string {
 	if c == nil {
 		return nil
 	}
@@ -145,7 +147,9 @@ func encodeCursor(c *accounts.TxCursor) *string {
 
 var errBadCursor = &accounts.ValidationError{Field: "cursor", Message: "This cursor is not valid. Start again from the first page."}
 
-func decodeCursor(s *string) (*accounts.TxCursor, error) {
+// DecodeCursor reads a transaction page cursor. Nil gives nil; one that is
+// not valid is a validation error on "cursor".
+func DecodeCursor(s *string) (*accounts.TxCursor, error) {
 	if s == nil {
 		return nil, nil
 	}
@@ -438,7 +442,7 @@ func (s *Server) ListTransactions(ctx context.Context, req gen.ListTransactionsR
 	if err != nil {
 		return nil, err
 	}
-	after, err := decodeCursor(req.Params.Cursor)
+	after, err := DecodeCursor(req.Params.Cursor)
 	if err != nil {
 		return nil, err
 	}
@@ -446,7 +450,7 @@ func (s *Server) ListTransactions(ctx context.Context, req gen.ListTransactionsR
 	if err != nil {
 		return nil, err
 	}
-	out := gen.TransactionPage{Transactions: make([]gen.Transaction, 0, len(page)), NextCursor: encodeCursor(next)}
+	out := gen.TransactionPage{Transactions: make([]gen.Transaction, 0, len(page)), NextCursor: EncodeCursor(next)}
 	for _, t := range page {
 		out.Transactions = append(out.Transactions, toTransaction(t))
 	}

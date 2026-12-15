@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -67,7 +68,8 @@ type harness struct {
 	Logs     *lockedBuffer
 }
 
-func newHarness(t *testing.T) *harness {
+// Tools in extra are served after the registry's.
+func newHarness(t *testing.T, extra ...Tool) *harness {
 	t.Helper()
 	p := oidctest.Start(t)
 	pool := testdb.New(t)
@@ -108,8 +110,8 @@ func newHarness(t *testing.T) *harness {
 		Logger: log,
 		API:    a.Middleware(api.NewHandler(&api.Server{Splits: sp, Accounts: acc}, log)),
 		Auth:   a.Routes(),
-		MCP: New(Deps{Auth: a, Splits: sp, Accounts: acc, PublicURL: pub, Issuer: p.URL,
-			Log: log}),
+		MCP: newHandler(Deps{Auth: a, Splits: sp, Accounts: acc, PublicURL: pub, Issuer: p.URL,
+			Log: log}, append(slices.Clone(registry), extra...)),
 	})
 	return &harness{t: t, P: p, DB: pool, TS: ts, Public: pub, Splits: sp, Accounts: acc, Logs: logs}
 }

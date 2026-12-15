@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -21,17 +22,24 @@ import (
 // Tool is one MCP tool. Ops are the API operations it covers, by their
 // operationId in api/openapi.yaml (M15). The tool needs every bearer scope of
 // every one of them (M7). A Write tool also needs Allow changes. Register
-// adds the tool to a server built for one request.
+// adds the tool to a server built for one request, through readTool or
+// writeTool, which pass it the Tool itself.
 type Tool struct {
 	Name     string
 	Ops      []string
 	Write    bool
-	Register func(*sdk.Server, env)
+	Register func(*sdk.Server, env, Tool)
 }
 
-// registry lists every tool, in the order clients see them.
+// registry lists every tool.
 var registry = []Tool{
 	overviewTool,
+	getGroupTool,
+	getMonthTool,
+	getAccountTool,
+	listTransactionsTool,
+	listSuggestionsTool,
+	getHistoryTool,
 }
 
 // env is what a tool sees of one request: the services, the person it acts
@@ -96,23 +104,11 @@ func toolScopes(t Tool) ([]string, bool) {
 	return out, len(t.Ops) > 0
 }
 
-// lists reports whether the request may see and call t: the token holds
-// every scope t needs (M7), and a Write tool also needs Allow changes.
-func (e env) lists(t Tool) bool {
-	scopes, ok := toolScopes(t)
-	if !ok {
-		return false
-	}
-	for _, s := range scopes {
-		if !slices.Contains(e.p.Scopes, s) {
-			return false
-		}
-	}
-	return !t.Write || e.access.Changes
-}
-
-// server builds the MCP server for one request, with the tools this person
-// may use now (M1). ServeHTTP put the request's env in its context.
+// server builds the MCP server for one request (M1). ServeHTTP put the
+// request's env in its context. Every tool is registered, so a call to one
+// the person may not use now gets the M6 refusal from the guard rather than
+// an unknown-tool error. tools/list shows only the tools the person may use
+// now (M7).
 func (h *handler) server(r *http.Request, cache *sdk.SchemaCache) *sdk.Server {
 	e, ok := r.Context().Value(envKey{}).(env)
 	if !ok {
@@ -123,11 +119,12 @@ func (h *handler) server(r *http.Request, cache *sdk.SchemaCache) *sdk.Server {
 			SchemaCache:  cache,
 			Capabilities: &sdk.ServerCapabilities{Tools: &sdk.ToolCapabilities{}},
 		})
-	for _, t := range registry {
-		if e.lists(t) {
-			t.Register(s, e)
-		}
+	usable := map[string]bool{}
+	for _, t := range h.tools {
+		t.Register(s, e, t)
+		usable[t.Name] = e.refusal(t) == nil
 	}
+	s.AddReceivingMiddleware(listOnly(usable))
 	return s
 }
 
@@ -160,9 +157,14 @@ func addTool[In, Out any](s *sdk.Server, e env, t *sdk.Tool, run func(context.Co
 }
 
 // toolError turns a service error into the text the API gives for it (M9).
+// A toolMessage, such as a guard refusal, is sent as is.
 // A validation error names its field first. Any other error is logged and
 // says only somethingWrong.
 func (e env) toolError(ctx context.Context, tool string, err error) error {
+	var m toolMessage
+	if errors.As(err, &m) {
+		return m
+	}
 	status, field, message := api.Describe(err)
 	switch {
 	case status == http.StatusInternalServerError || message == "":
