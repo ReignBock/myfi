@@ -10,8 +10,8 @@ test('the shell shows a tab bar on phones and a sidebar on desktop', async ({ pa
 	await expect(nav).toBeVisible();
 
 	const labels = phone
-		? ['Overview', 'Splits', 'Add', 'History', 'Profile']
-		: ['Overview', 'Splits', 'History', 'Profile'];
+		? ['Overview', 'Finance day', 'Splits', 'Add', 'History', 'Profile']
+		: ['Overview', 'Finance day', 'Splits', 'History', 'Profile'];
 	// The sidebar also lists the person's groups and New group; only the fixed
 	// links are checked here.
 	await expect(nav.locator('a:not([href*="/splits?group="]):not([href="/groups/new"])')).toHaveText(

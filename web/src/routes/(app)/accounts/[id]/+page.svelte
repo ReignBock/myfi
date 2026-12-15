@@ -531,7 +531,6 @@
 
 		{#if showPredictions}
 			<PredictionCard
-				accountId={account.id}
 				predictions={loaded.predictions}
 				{promotionNames}
 				{editable}
