@@ -109,9 +109,10 @@
 		next date.
 	</p>
 	<p>
-		A charge that also fits a split bill, a payment, or another expected transaction stays a
-		suggestion. So does a money-in expected transaction, and a transaction you typed into a manual
-		account. Accept the suggestion to link it.
+		These stay suggestions: a charge that also fits a split bill, a payment, or another expected
+		transaction; a charge when another unlinked transaction in the account fits the same expected
+		transaction; a money-in expected transaction; and a transaction you typed into a manual account.
+		Accept the suggestion to link it.
 	</p>
 	<p>
 		The charge shows what you paid, then the expected amount and the difference. An Automatic mark
@@ -122,10 +123,11 @@
 		lists it with the difference.
 	</p>
 	<ol>
-		<li>Tap Got it.</li>
+		<li>When a charge is more than 1% off, tap Got it.</li>
 		<li>
-			For a repeating expected transaction, myFi asks if you want to change its expected amount. Tap
-			Change to use the amount you paid. Tap Keep to leave it.
+			For a repeating expected transaction, myFi then asks if you want to change its expected
+			amount. Tap Change to, such as Change to $1,284.00, to use the amount you paid. Tap Keep, such
+			as Keep $1,200.00, to leave it. You can add a Note (optional) first.
 		</li>
 	</ol>
 	<p>

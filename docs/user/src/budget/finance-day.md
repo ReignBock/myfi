@@ -73,14 +73,14 @@ An expected transaction is a bill you know is coming, such as car insurance ever
 
 After each sync, a synced charge that fits an expected transaction links to it on its own. It fits when it is on the same account, is money out, is within 7 days of the date, and is within 20% of the amount. A one-off expected transaction leaves the list. A repeating one moves to its next date.
 
-A charge that also fits a split bill, a payment, or another expected transaction stays a suggestion. So does a money-in expected transaction, and a transaction you typed into a manual account. Accept the suggestion to link it.
+These stay suggestions: a charge that also fits a split bill, a payment, or another expected transaction; a charge when another unlinked transaction in the account fits the same expected transaction; a money-in expected transaction; and a transaction you typed into a manual account. Accept the suggestion to link it.
 
 The charge shows what you paid, then the expected amount and the difference. An Automatic mark shows when myFi made the link.
 
 A charge within 1% of the expected amount counts as paid. If it is more than 1% off, step 3 lists it with the difference.
 
-1. Tap Got it.
-2. For a repeating expected transaction, myFi asks if you want to change its expected amount. Tap Change to use the amount you paid. Tap Keep to leave it.
+1. When a charge is more than 1% off, tap Got it.
+2. For a repeating expected transaction, myFi then asks if you want to change its expected amount. Tap Change to, such as Change to $1,284.00, to use the amount you paid. Tap Keep, such as Keep $1,200.00, to leave it. You can add a Note (optional) first.
 
 Got it, Change, and Keep need edit rights on the account. They apply to everyone who sees the account.
 
