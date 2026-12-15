@@ -50,6 +50,8 @@ The owner saves for yearly bills by marking the money as going out on its date a
 
 ## 4. The budget
 
+> Note (2026-12-15): The phase 5 design, `2026-12-15-myfi-expected-vs-actual-design.md` (section 9), changes expected expenses here: a matching synced charge no longer only suggests a link, and step 3 of the finance day lists matches.
+
 ### Budget panels (owner decision)
 
 A budget belongs to a group of accounts, grouped by who can see them:
