@@ -47,7 +47,7 @@ func TestHistoryPagingAndBounds(t *testing.T) {
 	var all historyBody
 	res := e.As(casey).Do("GET", base, nil)
 	res.Decode(&all)
-	if res.Status != 200 || len(all.Entries) != 3 || all.NextBefore != nil || len(all.People) != 2 {
+	if res.Status != 200 || len(all.Entries) != 6 || all.NextBefore != nil || len(all.People) != 2 {
 		t.Fatalf("all: %d %s", res.Status, res.Body)
 	}
 	first := all.Entries[0]
@@ -62,16 +62,17 @@ func TestHistoryPagingAndBounds(t *testing.T) {
 		t.Fatalf("page 1: %+v", p1)
 	}
 	e.As(jordan).Do("GET", fmt.Sprintf("%s?limit=2&before=%d", base, *p1.NextBefore), nil).Decode(&p2)
-	if len(p2.Entries) != 1 || p2.NextBefore != nil || p2.Entries[0].ID != all.Entries[2].ID {
+	if len(p2.Entries) != 2 || p2.NextBefore == nil || p2.Entries[0].ID != all.Entries[2].ID {
 		t.Fatalf("page 2: %+v", p2)
 	}
+	// The three setup records (group, member, bill type) follow the bills.
 	// A full last page still gives a cursor; the page after it is empty.
-	e.As(jordan).Do("GET", fmt.Sprintf("%s?limit=1&before=%d", base, all.Entries[1].ID), nil).Decode(&p3)
+	e.As(jordan).Do("GET", fmt.Sprintf("%s?limit=1&before=%d", base, all.Entries[4].ID), nil).Decode(&p3)
 	if len(p3.Entries) != 1 || p3.NextBefore == nil {
 		t.Fatalf("page 3: %+v", p3)
 	}
 	var empty historyBody
-	e.As(jordan).Do("GET", fmt.Sprintf("%s?before=%d", base, all.Entries[2].ID), nil).Decode(&empty)
+	e.As(jordan).Do("GET", fmt.Sprintf("%s?before=%d", base, all.Entries[5].ID), nil).Decode(&empty)
 	if len(empty.Entries) != 0 || empty.NextBefore != nil {
 		t.Fatalf("empty: %+v", empty)
 	}
@@ -120,7 +121,7 @@ func TestHistoryKeepsLargestAmountExact(t *testing.T) {
 		} `json:"entries"`
 	}
 	res.Decode(&page)
-	if len(page.Entries) != 1 || page.Entries[0].After.ActualCents.String() != "99999999999" {
+	if len(page.Entries) != 4 || page.Entries[0].After.ActualCents.String() != "99999999999" {
 		t.Fatalf("history: %s", res.Body)
 	}
 }

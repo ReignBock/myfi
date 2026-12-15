@@ -190,7 +190,7 @@ func TestEditInSettledMonthIs409(t *testing.T) {
 	if n := f.scalar(`select revision from bills where id = $1 and deleted_at is null`, bill.ID); n != 0 {
 		t.Fatalf("revision %d after refused writes", n)
 	}
-	if n := f.scalar(`select count(*) from history where kind <> 'bill.created'`); n != 0 {
+	if n := f.scalar(`select count(*) from history where kind in ('bill.updated', 'bill.deleted', 'month.settled', 'month.reopened')`); n != 0 {
 		t.Fatalf("%d history rows after refused writes", n)
 	}
 }
@@ -270,7 +270,7 @@ func TestEveryChangeRecorded(t *testing.T) {
 		month              time.Time
 		before, after      []byte
 	}
-	rows, err := f.db.Query(f.ctx, `select group_id, actor_id, bill_id, kind, month, before, after from history order by id`)
+	rows, err := f.db.Query(f.ctx, `select group_id, actor_id, bill_id, kind, month, before, after from history where bill_id is not null order by id`)
 	if err != nil {
 		t.Fatal(err)
 	}

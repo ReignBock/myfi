@@ -3,6 +3,7 @@ package splits_test
 import (
 	"errors"
 	"maps"
+	"strings"
 	"testing"
 
 	"github.com/ReignBock/myfi/internal/money"
@@ -23,14 +24,26 @@ func (b billGroup) historyPage(t *testing.T, before int64, limit int) splits.His
 	return got
 }
 
+// billEntries keeps the bill and month entries, dropping the group, member, and bill type
+// records that setting up a group writes.
+func billEntries(all []splits.HistoryEntry) []splits.HistoryEntry {
+	var out []splits.HistoryEntry
+	for _, e := range all {
+		if strings.HasPrefix(e.Kind, "bill.") || strings.HasPrefix(e.Kind, "month.") {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
 func TestHistoryNewestFirstAndPaged(t *testing.T) {
 	b := newBillGroup(t)
 	for _, d := range []string{"2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05"} {
 		b.create(t, b.input(t, d))
 	}
 	all := b.listHistory(t, 0, 50)
-	if len(all) != 5 {
-		t.Fatalf("got %d entries, want 5", len(all))
+	if got := billEntries(all); len(got) != 5 || len(all) <= 5 {
+		t.Fatalf("got %d bill entries of %d, want 5 of more", len(got), len(all))
 	}
 	for i := 1; i < len(all); i++ {
 		if all[i-1].ID <= all[i].ID {
@@ -42,13 +55,21 @@ func TestHistoryNewestFirstAndPaged(t *testing.T) {
 		first.BillID == nil || first.Month == nil || first.Month.String() != "2026-11" || first.Before != nil || first.After == nil || first.At.IsZero() {
 		t.Fatalf("first entry = %+v", first)
 	}
-	page1 := b.listHistory(t, 0, 2)
-	page2 := b.listHistory(t, page1[1].ID, 2)
-	page3 := b.listHistory(t, page2[1].ID, 2)
-	if len(page1) != 2 || len(page2) != 2 || len(page3) != 1 {
-		t.Fatalf("page sizes %d, %d, %d", len(page1), len(page2), len(page3))
+	var got []splits.HistoryEntry
+	for before := int64(0); ; {
+		page := b.listHistory(t, before, 2)
+		if len(page) == 0 {
+			break
+		}
+		if len(page) > 2 {
+			t.Fatalf("page of %d entries, limit 2", len(page))
+		}
+		got = append(got, page...)
+		before = page[len(page)-1].ID
 	}
-	got := append(append(page1, page2...), page3...)
+	if len(got) != len(all) {
+		t.Fatalf("paged %d entries, want %d", len(got), len(all))
+	}
 	for i := range all {
 		if got[i].ID != all[i].ID {
 			t.Fatalf("paged entry %d = %d, want %d", i, got[i].ID, all[i].ID)
@@ -65,7 +86,7 @@ func TestHistoryHidesOtherGroups(t *testing.T) {
 		t.Fatalf("non-member: err = %v, want ErrNotFound", err)
 	}
 	got, err := b.f.svc.ListHistory(b.f.ctx, riley, other.ID, 0, 50)
-	if err != nil || len(got.Entries) != 0 || len(got.People) != 0 {
+	if err != nil || len(got.Entries) != 1 || got.Entries[0].Kind != splits.KindGroupCreated {
 		t.Fatalf("other group: %v, %v", got, err)
 	}
 	// A non-member gets 404 even with an invalid limit.
@@ -80,7 +101,7 @@ func TestSystemEntriesHaveNoActor(t *testing.T) {
 	if n := r.generate(t); n == 0 {
 		t.Fatal("no bills generated")
 	}
-	got := r.listHistory(t, 0, 50)
+	got := billEntries(r.listHistory(t, 0, 50))
 	if len(got) != 1 || got[0].Kind != splits.KindBillCreated || got[0].Actor != nil || got[0].BillID == nil {
 		t.Fatalf("entries = %+v", got)
 	}
@@ -114,7 +135,7 @@ func TestHistoryKeepsActorWhoLeft(t *testing.T) {
 	if _, err := b.f.svc.RemoveMember(b.f.ctx, b.jordan, b.group.ID, riley); err != nil {
 		t.Fatal(err)
 	}
-	got := b.listHistory(t, 0, 50)
+	got := billEntries(b.listHistory(t, 0, 50))
 	if len(got) != 1 || got[0].Actor == nil || got[0].Actor.ID != riley || got[0].Actor.Name != "Riley" {
 		t.Fatalf("entries = %+v", got)
 	}
@@ -127,7 +148,7 @@ func TestHistoryShowsSettleAndReopen(t *testing.T) {
 	if _, err := b.f.svc.ReopenMonth(b.f.ctx, b.casey, b.group.ID, nov); err != nil {
 		t.Fatal(err)
 	}
-	got := b.listHistory(t, 0, 50)
+	got := billEntries(b.listHistory(t, 0, 50))
 	if len(got) != 3 {
 		t.Fatalf("got %d entries, want 3", len(got))
 	}
@@ -154,11 +175,14 @@ func TestHistoryNamesPeopleInRecords(t *testing.T) {
 	}
 	// The oldest entry is the bill Jordan entered. Riley is named only
 	// inside its record, as the payer and in the portions.
-	created := all.Entries[len(all.Entries)-1]
+	var created splits.HistoryEntry
+	for _, e := range billEntries(all.Entries) {
+		created = e
+	}
 	if created.Kind != splits.KindBillCreated || created.BillID == nil || *created.BillID != bill.ID {
 		t.Fatalf("oldest entry = %+v", created)
 	}
-	one := b.historyPage(t, all.Entries[len(all.Entries)-2].ID, 1)
+	one := b.historyPage(t, created.ID+1, 1)
 	if len(one.Entries) != 1 || one.Entries[0].ID != created.ID || one.Entries[0].Actor.ID != b.jordan {
 		t.Fatalf("page = %+v", one)
 	}
@@ -166,7 +190,13 @@ func TestHistoryNamesPeopleInRecords(t *testing.T) {
 		t.Fatalf("bill page people = %+v, want %v", one.People, want)
 	}
 	// The settlement names Riley as its settler and in its transfers.
-	settled := b.historyPage(t, 0, 1)
+	var settledID int64
+	for _, e := range all.Entries {
+		if e.Kind == splits.KindMonthSettled {
+			settledID = e.ID
+		}
+	}
+	settled := b.historyPage(t, settledID+1, 1)
 	if len(settled.Entries) != 1 || settled.Entries[0].Kind != splits.KindMonthSettled {
 		t.Fatalf("newest = %+v", settled.Entries)
 	}

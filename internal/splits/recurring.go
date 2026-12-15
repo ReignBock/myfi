@@ -77,7 +77,10 @@ func (s *Service) CreateRecurring(ctx context.Context, actor money.PersonID, gro
 			return fmt.Errorf("insert recurring bill: %w", err)
 		}
 		rb, err = loadRecurringIn(ctx, tx, groupID, id)
-		return err
+		if err != nil {
+			return err
+		}
+		return s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: KindRecurringCreated, After: recurringRecordOf(rb)})
 	})
 	if err != nil {
 		return RecurringBill{}, err
@@ -120,7 +123,13 @@ func (s *Service) UpdateRecurring(ctx context.Context, actor money.PersonID, gro
 			return fmt.Errorf("update recurring bill: %w", err)
 		}
 		rb, err = loadRecurringIn(ctx, tx, groupID, id)
-		return err
+		if err != nil {
+			return err
+		}
+		if before, after := recurringRecordOf(cur), recurringRecordOf(rb); before != after {
+			return s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: KindRecurringUpdated, Before: before, After: after})
+		}
+		return nil
 	})
 	if err != nil {
 		return RecurringBill{}, err
@@ -134,13 +143,20 @@ func (s *Service) UpdateRecurring(ctx context.Context, actor money.PersonID, gro
 // another group is ErrNotFound.
 func (s *Service) StopRecurring(ctx context.Context, actor money.PersonID, groupID, id int64) error {
 	return s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
-		if _, err := loadRecurringIn(ctx, tx, groupID, id); err != nil {
+		cur, err := loadRecurringIn(ctx, tx, groupID, id)
+		if err != nil {
 			return err
+		}
+		if cur.Stopped {
+			return nil
 		}
 		if _, err := tx.Exec(ctx, `update recurring_bills set stopped_at = now() where id = $1 and stopped_at is null`, id); err != nil {
 			return fmt.Errorf("stop recurring bill: %w", err)
 		}
-		return nil
+		after := recurringRecordOf(cur)
+		after.Stopped = true
+		return s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: KindRecurringStopped,
+			Before: recurringRecordOf(cur), After: after})
 	})
 }
 
