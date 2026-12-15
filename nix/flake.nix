@@ -26,8 +26,9 @@
           actionlint
           shellcheck
           resvg
-          # API docs for GitHub Pages (`redocly build-docs` in the release workflow).
+          # The GitHub Pages site (`just site`): the user guide and the API docs.
           redocly
+          mdbook
         ];
 
         shellHook = ''

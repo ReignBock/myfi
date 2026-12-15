@@ -27,7 +27,7 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 - Database tests read `MYFI_TEST_DATABASE_URL`, which the dev shell sets.
 - Outside direnv, run every command as `nix develop path:./nix --command <cmd>`.
 - `just icons` regenerates the app icons in `web/static` from `web/icons`. Commit the results.
-- `redocly build-docs api/openapi.yaml` builds the API docs page that the release workflow publishes.
+- `just site` builds the GitHub Pages site in `_site`: the user guide from `docs/user` (mdBook) and the API docs at `api/`. The release workflow publishes it. `docs/user` repeats the in-app help pages; change both together. Its deploy page includes `docs/deploy.md`.
 
 ## Package map
 

@@ -26,7 +26,7 @@ gen-check: gen
     git diff --exit-code -- internal/api/gen web/src/lib/api/schema.d.ts
     test -z "$(git ls-files --others --exclude-standard -- internal/api/gen web/src/lib/api/schema.d.ts)"
 
-# golangci-lint (includes the gofmt formatter), actionlint for the workflows, Redocly lint, and the pages' Prettier, ESLint, and svelte-check.
+# golangci-lint (includes the gofmt formatter), actionlint for the workflows, Redocly lint, the pages' Prettier, ESLint, and svelte-check, and the user guide build.
 lint: web-deps
     golangci-lint run ./...
     golangci-lint fmt --diff ./...
@@ -38,6 +38,8 @@ lint: web-deps
     cd web && npm exec --no -- svelte-check --tsconfig ./tsconfig.json --fail-on-warnings
     # The service worker has its own tsconfig (worker types, not DOM), so svelte-check skips it.
     cd web && npm exec --no -- tsc -p src/service-worker
+    # The user guide builds: a missing page or include fails it.
+    mdbook build docs/user --dest-dir "$(mktemp -d)"
 
 # Go tests against the local PostgreSQL (run `just db` first), then the pages' unit tests.
 test: test-web
@@ -75,6 +77,12 @@ audit-image image="myfi:ci":
 
 # Drift check, lint, and tests (the CI check job).
 check: gen-check lint test
+
+# The GitHub Pages site in _site: the user guide from docs/user, and the API docs at api/.
+site:
+    rm -rf _site
+    mdbook build docs/user
+    redocly build-docs api/openapi.yaml --output _site/api/index.html
 
 # Local development on one origin, http://localhost:5173. Runs PostgreSQL, the
 # fake sign-in provider on :9998, the fake SimpleFIN Bridge on :9997 (seeded

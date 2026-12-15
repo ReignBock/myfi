@@ -43,7 +43,7 @@ Members of the user groups use myFi. Members of the admin groups manage it and s
 
 ## API
 
-Every screen uses the same HTTP API. The API docs are at <https://reignbock.github.io/myfi/>.
+The user guide is at <https://reignbock.github.io/myfi/>. Every screen uses the same HTTP API; the API docs are at <https://reignbock.github.io/myfi/api/>.
 
 ## License
 

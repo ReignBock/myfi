@@ -1,0 +1,13 @@
+[book]
+title = "myFi user guide"
+authors = ["myFi contributors"]
+language = "en"
+src = "src"
+
+[build]
+build-dir = "../../_site"
+create-missing = false
+
+[output.html]
+git-repository-url = "https://github.com/ReignBock/myfi"
+no-section-label = true

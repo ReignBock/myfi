@@ -4,7 +4,7 @@ name: Release
 # Commits since the last tag (conventionalcommits preset). A feat, fix, or
 # perf commit, or a breaking change (`!` after the type or a
 # `BREAKING CHANGE:` footer), makes a release. A release also pushes the
-# image and the API docs.
+# image and the GitHub Pages site (the user guide and the API docs).
 on:
   workflow_run:
     workflows: [CI]
@@ -94,7 +94,7 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
 
-  api-docs:
+  site:
     needs: release
     if: needs.release.outputs.version != ''
     runs-on: ubuntu-latest
@@ -114,7 +114,7 @@ jobs:
         with:
           primary-key: nix-${{ runner.os }}-${{ hashFiles('nix/flake.nix', 'nix/flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-
-      - run: nix develop path:./nix --command redocly build-docs api/openapi.yaml --output _site/index.html
+      - run: nix develop path:./nix --command just site
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
