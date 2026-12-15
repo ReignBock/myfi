@@ -28,6 +28,17 @@ const (
 	ActionAIAccessSet        = "aiaccess.set"
 )
 
+// Budget history actions (plan decision B13). They go to a panel's history,
+// budget_history, not to an account's history.
+const (
+	ActionBudgetAmount      = "budget.amount"
+	ActionBudgetDefault     = "budget.default"
+	ActionPayAdded          = "pay.added"
+	ActionPayUpdated        = "pay.updated"
+	ActionPayRemoved        = "pay.removed"
+	ActionRecurringPaidFrom = "recurring.paidfrom"
+)
+
 // HistoryEntry is one recorded change. ActorID is nil for a change no person
 // made, such as a sync. Before and After are stored JSON, nil when absent.
 type HistoryEntry struct {
@@ -117,6 +128,29 @@ func (s *Service) History(ctx context.Context, actor money.PersonID, accountID i
 		return nil, err
 	}
 	return out, nil
+}
+
+// recordBudget writes a record into the history of the panel whose members
+// are members, in tx, creating the panel's budgets row when it has none. The
+// AI mark comes from the context, as in record.
+func recordBudget(ctx context.Context, tx pgx.Tx, members []money.PersonID, actor money.PersonID, action string, before, after any) error {
+	id, err := ensureBudget(ctx, tx, members)
+	if err != nil {
+		return err
+	}
+	b, err := jsonOrNull(before)
+	if err != nil {
+		return err
+	}
+	a, err := jsonOrNull(after)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `insert into budget_history (budget_id, actor_id, action, before, after, via_ai)
+		values ($1, $2, $3, $4::jsonb, $5::jsonb, $6)`, id, int64(actor), action, b, a, origin.IsAI(ctx)); err != nil {
+		return fmt.Errorf("record %s: %w", action, err)
+	}
+	return nil
 }
 
 // recordGroup writes a change record into a split group's history in tx. The

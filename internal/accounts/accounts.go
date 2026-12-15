@@ -480,6 +480,10 @@ func (s *Service) RemoveAccount(ctx context.Context, actor money.PersonID, id in
 			{"delete handled dues", `delete from due_handled where account_id = $1`},
 			{"delete connection errors", `delete from connection_errors where account_id = $1`},
 			{"delete auto confirm", `delete from auto_confirm where target_kind = 'account' and target_id = $1`},
+			{"delete pay sources", `delete from pay_sources where account_id = $1`},
+			{"delete recurring paying accounts", `delete from recurring_paid_from where account_id = $1`},
+			{"clear default paying accounts", `update budgets set default_account_id = null where default_account_id = $1`},
+			{"clear paid-from accounts", `update account_details set paid_from_account_id = null where paid_from_account_id = $1`},
 			{"delete history", `delete from account_history where account_id = $1`},
 		}
 		for _, st := range steps {

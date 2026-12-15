@@ -43,7 +43,10 @@ type Transaction struct {
 	Description string
 	Source      string
 	Pending     bool
-	Links       []LinkSummary
+	// Repeat is how an expected transaction repeats: RepeatNone, RepeatMonthly
+	// or RepeatYearly. Every other transaction has RepeatNone.
+	Repeat string
+	Links  []LinkSummary
 }
 
 // EntryInput is a hand-entered or expected transaction. Amount keeps the
@@ -52,6 +55,10 @@ type EntryInput struct {
 	PostedOn    time.Time
 	Amount      money.Cents
 	Description string
+	// Repeat is RepeatNone, RepeatMonthly or RepeatYearly, and only an
+	// expected transaction repeats. Empty means RepeatNone when adding and
+	// no change when updating.
+	Repeat string
 }
 
 func (in EntryInput) validate() (EntryInput, error) {
@@ -69,16 +76,38 @@ func (in EntryInput) validate() (EntryInput, error) {
 	return in, nil
 }
 
+// repeatFor checks a repeat for a transaction of source. An empty repeat
+// becomes current.
+func repeatFor(repeat, current, source string) (string, error) {
+	if repeat == "" {
+		return current, nil
+	}
+	switch repeat {
+	case RepeatNone, RepeatMonthly, RepeatYearly:
+	default:
+		return "", &ValidationError{Field: "repeat", Message: "Choose none, monthly, or yearly."}
+	}
+	if repeat != RepeatNone && source != SourceExpected {
+		return "", &ValidationError{Field: "repeat", Message: "Only expected transactions repeat."}
+	}
+	return repeat, nil
+}
+
 type entryRecord struct {
 	ID          int64       `json:"id"`
 	Source      string      `json:"source"`
 	PostedOn    string      `json:"postedOn"`
 	Amount      money.Cents `json:"amountCents"`
 	Description string      `json:"description"`
+	Repeat      string      `json:"repeat,omitempty"`
 }
 
 func (t Transaction) record() entryRecord {
-	return entryRecord{t.ID, t.Source, t.PostedOn.Format("2006-01-02"), t.Amount, t.Description}
+	r := entryRecord{t.ID, t.Source, t.PostedOn.Format("2006-01-02"), t.Amount, t.Description, ""}
+	if t.Repeat != RepeatNone {
+		r.Repeat = t.Repeat
+	}
+	return r
 }
 
 // AddEntry adds a hand-entered transaction to a manual account. It needs edit
@@ -109,9 +138,13 @@ func (s *Service) addEntry(ctx context.Context, actor money.PersonID, accountID 
 		if err != nil {
 			return err
 		}
-		out = Transaction{AccountID: accountID, PostedOn: v.PostedOn, Amount: v.Amount, Description: v.Description, Source: source}
-		if err := tx.QueryRow(ctx, `insert into transactions (account_id, posted_on, amount_cents, description, source, created_by)
-			values ($1, $2, $3, $4, $5, $6) returning id`, accountID, v.PostedOn, int64(v.Amount), v.Description, source, int64(actor)).
+		repeat, err := repeatFor(v.Repeat, RepeatNone, source)
+		if err != nil {
+			return err
+		}
+		out = Transaction{AccountID: accountID, PostedOn: v.PostedOn, Amount: v.Amount, Description: v.Description, Source: source, Repeat: repeat}
+		if err := tx.QueryRow(ctx, `insert into transactions (account_id, posted_on, amount_cents, description, source, created_by, repeat)
+			values ($1, $2, $3, $4, $5, $6, $7) returning id`, accountID, v.PostedOn, int64(v.Amount), v.Description, source, int64(actor), repeat).
 			Scan(&out.ID); err != nil {
 			return fmt.Errorf("add transaction: %w", err)
 		}
@@ -183,13 +216,17 @@ func (s *Service) UpdateEntry(ctx context.Context, actor money.PersonID, txID in
 		if err != nil {
 			return err
 		}
+		repeat, err := repeatFor(v.Repeat, cur.Repeat, cur.Source)
+		if err != nil {
+			return err
+		}
 		out = cur
-		out.PostedOn, out.Amount, out.Description = v.PostedOn, v.Amount, v.Description
+		out.PostedOn, out.Amount, out.Description, out.Repeat = v.PostedOn, v.Amount, v.Description, repeat
 		if out.record() == cur.record() {
 			return nil
 		}
-		if _, err := tx.Exec(ctx, `update transactions set posted_on = $2, amount_cents = $3, description = $4 where id = $1`,
-			txID, v.PostedOn, int64(v.Amount), v.Description); err != nil {
+		if _, err := tx.Exec(ctx, `update transactions set posted_on = $2, amount_cents = $3, description = $4, repeat = $5 where id = $1`,
+			txID, v.PostedOn, int64(v.Amount), v.Description, repeat); err != nil {
 			return fmt.Errorf("change transaction: %w", err)
 		}
 		return record(ctx, tx, cur.AccountID, &actor, ActionEntryChanged, cur.record(), out.record())
@@ -248,12 +285,12 @@ func (s *Service) writeEntry(ctx context.Context, actor money.PersonID, txID int
 	})
 }
 
-const transactionColumns = `id, account_id, posted_on, amount_cents, description, source, pending`
+const transactionColumns = `id, account_id, posted_on, amount_cents, description, source, pending, repeat`
 
 func scanTransaction(row pgx.Row) (Transaction, error) {
 	var t Transaction
 	var amount int64
-	err := row.Scan(&t.ID, &t.AccountID, &t.PostedOn, &amount, &t.Description, &t.Source, &t.Pending)
+	err := row.Scan(&t.ID, &t.AccountID, &t.PostedOn, &amount, &t.Description, &t.Source, &t.Pending, &t.Repeat)
 	t.Amount = money.Cents(amount)
 	return t, err
 }

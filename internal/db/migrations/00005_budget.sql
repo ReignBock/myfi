@@ -72,8 +72,10 @@ create table recurring_paid_from (
 create index recurring_paid_from_person_id_idx on recurring_paid_from (person_id);
 create index recurring_paid_from_account_id_idx on recurring_paid_from (account_id);
 
+-- IDs come from person_history's sequence: Profile Changes lists a person's
+-- Mine panel records with their own records, paged by one ID.
 create table budget_history (
-    id        bigserial primary key,
+    id        bigint primary key default nextval('person_history_id_seq'),
     budget_id bigint not null references budgets (id) on delete restrict,
     actor_id  bigint references people (id) on delete restrict,
     via_ai    boolean not null default false,
@@ -89,3 +91,4 @@ comment on column budget_amounts.amount_cents is 'Positive or zero: what the pan
 comment on column pay_sources.amount_cents is 'Positive.';
 comment on column pay_sources.day1 is 'Day of month for monthly and semimonthly; 29 to 31 clamp to the month end.';
 comment on column transactions.budget_bill is 'A real transaction matched to an expected one: a bill, not spending.';
+comment on column pay_sources.stopped_on is 'The first day without pay: pay dates on or after it are left out.';
