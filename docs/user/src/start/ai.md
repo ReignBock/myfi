@@ -14,10 +14,11 @@ With Allow changes off, the AI app can only read. A switch takes effect on the n
 
 ## Connect the app
 
-1. On your computer, run this command. Replace the address with your myFi address: `claude mcp add --transport http myfi https://myfi.example.com/mcp`
-2. On first use, the app opens your browser.
-3. Sign in with your family's sign-in service.
-4. Approve the access.
+1. Ask whoever runs myFi for the client ID.
+2. On your computer, run this command. Replace the client ID and the address with yours: `claude mcp add --transport http --client-id <client ID> --callback-port 8765 myfi https://myfi.example.com/mcp`
+3. In Claude Code, run `/mcp`, choose myfi, and choose Authenticate.
+4. The app opens your browser. Sign in with your family's sign-in service.
+5. Approve the access.
 
 To connect again, or to approve a different set of rights, run the same steps.
 

@@ -22,12 +22,16 @@
 
 	<h2>Connect the app</h2>
 	<ol>
+		<li>Ask whoever runs myFi for the client ID.</li>
 		<li>
-			On your computer, run this command. Replace the address with your myFi address:
-			<code>claude mcp add --transport http myfi https://myfi.example.com/mcp</code>
+			On your computer, run this command. Replace the client ID and the address with yours:
+			<code>
+				claude mcp add --transport http --client-id &lt;client ID&gt; --callback-port 8765 myfi
+				https://myfi.example.com/mcp
+			</code>
 		</li>
-		<li>On first use, the app opens your browser.</li>
-		<li>Sign in with your family's sign-in service.</li>
+		<li>In Claude Code, run <code>/mcp</code>, choose myfi, and choose Authenticate.</li>
+		<li>The app opens your browser. Sign in with your family's sign-in service.</li>
 		<li>Approve the access.</li>
 	</ol>
 	<p>To connect again, or to approve a different set of rights, run the same steps.</p>

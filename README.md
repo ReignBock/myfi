@@ -39,7 +39,7 @@ myFi has no passwords of its own. People sign in through your OIDC provider. The
 - Support the authorization code flow with a confidential client.
 - Send each user's groups in a claim.
 - Issue access tokens for the API as signed JWTs, if you use the API.
-- Support Client ID Metadata Documents and issue access tokens for the MCP resource, if you use AI apps. [docs/deploy.md](docs/deploy.md#ai-apps-mcp) has the steps.
+- Let you register a public client with a fixed callback URL, and issue access tokens for the MCP resource, if you use AI apps. [docs/deploy.md](docs/deploy.md#ai-apps-mcp) has the steps.
 
 Members of the user groups use myFi. Members of the admin groups manage it and see no financial data.
 

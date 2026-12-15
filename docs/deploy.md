@@ -53,13 +53,15 @@ Without the key, manual accounts work and connecting SimpleFIN answers 409. Losi
 
 myFi serves MCP at `<public URL>/mcp`.
 
-1. In the OIDC provider, turn on Client ID Metadata Documents.
-2. Add the AI app's client URL to the provider's allowlist of metadata clients. For Claude Code, use the client URL its documentation gives.
-3. Create a second API resource whose audience is `<public URL>/mcp`, for example `https://myfi.example.com/mcp`.
-4. Add the same four permissions to it: `read:splits`, `write:splits`, `read:accounts`, and `write:accounts`.
-5. Configure the provider to issue access tokens for this resource as signed JWTs, with the granted permissions in the `scope` claim.
-6. Give the user group access to the resource.
-7. Tell each person to turn on Allow AI access in Profile, then follow Connect an AI app under Help.
+1. In the OIDC provider, create a public client for AI apps. It has no secret and requires PKCE.
+2. Set the client's callback URL to `http://localhost:8765/callback`.
+3. Give the user group access to the client.
+4. Create a second API resource whose audience is `<public URL>/mcp`, for example `https://myfi.example.com/mcp`.
+5. Add the same four permissions to it: `read:splits`, `write:splits`, `read:accounts`, and `write:accounts`.
+6. Configure the provider to issue access tokens for this resource as signed JWTs, with the granted permissions in the `scope` claim.
+7. Give the client user-delegated access to the resource, and give the user group access to the resource.
+8. Give each person the client ID. They run `claude mcp add --transport http --client-id <client ID> --callback-port 8765 myfi <public URL>/mcp`.
+9. Tell each person to turn on Allow AI access in Profile, then follow Connect an AI app under Help.
 
 ## Reverse proxy
 
