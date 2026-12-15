@@ -124,12 +124,22 @@ func toTransaction(t accounts.Transaction) gen.Transaction {
 		}
 		links = append(links, s)
 	}
+	repeat := gen.Repeat(t.Repeat)
+	if repeat == "" {
+		repeat = gen.RepeatNone
+	}
 	return gen.Transaction{Id: t.ID, AccountId: t.AccountID, PostedOn: date(t.PostedOn), AmountCents: int64(t.Amount),
-		Description: t.Description, Source: gen.TransactionSource(t.Source), Pending: t.Pending, Links: links}
+		Description: t.Description, Source: gen.TransactionSource(t.Source), Pending: t.Pending, Repeat: repeat, Links: links}
 }
 
+// fromEntry reads an entry. A repeat left out is empty: none when adding,
+// no change when changing.
 func fromEntry(in *gen.EntryInput) accounts.EntryInput {
-	return accounts.EntryInput{PostedOn: in.PostedOn.Time, Amount: money.Cents(in.AmountCents), Description: in.Description}
+	out := accounts.EntryInput{PostedOn: in.PostedOn.Time, Amount: money.Cents(in.AmountCents), Description: in.Description}
+	if in.Repeat != nil {
+		out.Repeat = string(*in.Repeat)
+	}
+	return out
 }
 
 // A transaction page cursor is the last row's posted day and ID, as
@@ -284,7 +294,8 @@ func (s *Server) SetAccountShare(ctx context.Context, req gen.SetAccountShareReq
 func toDetails(d accounts.Details) gen.AccountDetails {
 	out := gen.AccountDetails{DueDay: d.DueDay, RateBp: int(d.RateBP), MinPaymentCents: centsPtr(d.MinPaymentCents),
 		MinPaymentFloorCents: centsPtr(d.MinPaymentFloorCents), PaymentCents: centsPtr(d.PaymentCents),
-		TermMonths: d.TermMonths, PayoffOn: datePtr(d.PayoffOn), PromoEndOn: datePtr(d.PromoEndOn)}
+		TermMonths: d.TermMonths, PayoffOn: datePtr(d.PayoffOn), PromoEndOn: datePtr(d.PromoEndOn),
+		PaidFromAccountId: d.PaidFromAccountID}
 	if d.MinPaymentBP != nil {
 		v := int(*d.MinPaymentBP)
 		out.MinPaymentBp = &v
@@ -299,7 +310,8 @@ func toDetails(d accounts.Details) gen.AccountDetails {
 func fromDetails(in *gen.AccountDetails) accounts.Details {
 	out := accounts.Details{DueDay: in.DueDay, RateBP: rateOf(in.RateBp), MinPaymentCents: toCentsPtr(in.MinPaymentCents),
 		MinPaymentFloorCents: toCentsPtr(in.MinPaymentFloorCents), PaymentCents: toCentsPtr(in.PaymentCents),
-		TermMonths: in.TermMonths, PayoffOn: timePtr(in.PayoffOn), PromoEndOn: timePtr(in.PromoEndOn)}
+		TermMonths: in.TermMonths, PayoffOn: timePtr(in.PayoffOn), PromoEndOn: timePtr(in.PromoEndOn),
+		PaidFromAccountID: in.PaidFromAccountId, PaidFromClear: in.PaidFromClear != nil && *in.PaidFromClear}
 	if in.MinPaymentBp != nil {
 		// Outside 0 to 100% becomes 0, which the service refuses.
 		v := money.BasisPoints(0)
@@ -508,6 +520,19 @@ func (s *Server) DeleteEntry(ctx context.Context, req gen.DeleteEntryRequestObje
 	return gen.DeleteEntry204Response{}, nil
 }
 
+// MarkExpectedHandled closes an expected transaction that will not be
+// matched.
+func (s *Server) MarkExpectedHandled(ctx context.Context, req gen.MarkExpectedHandledRequestObject) (gen.MarkExpectedHandledResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Accounts.MarkExpectedHandled(ctx, me, req.TransactionId); err != nil {
+		return nil, err
+	}
+	return gen.MarkExpectedHandled204Response{}, nil
+}
+
 // ListPredictions lists an account's predicted balances. Each is marked
 // predicted.
 func (s *Server) ListPredictions(ctx context.Context, req gen.ListPredictionsRequestObject) (gen.ListPredictionsResponseObject, error) {
@@ -521,9 +546,7 @@ func (s *Server) ListPredictions(ctx context.Context, req gen.ListPredictionsReq
 	}
 	out := make(gen.ListPredictions200JSONResponse, 0, len(ps))
 	for _, p := range ps {
-		out = append(out, gen.Prediction{AccountId: p.AccountID, PromotionId: p.PromotionID, OnDay: date(p.OnDay),
-			BalanceCents: int64(p.Balance), Predicted: true, LastConfirmedCents: int64(p.LastConfirmed),
-			LastConfirmedOn: date(p.LastConfirmedOn)})
+		out = append(out, toPrediction(p))
 	}
 	return out, nil
 }

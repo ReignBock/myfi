@@ -143,23 +143,26 @@ type BillCandidate struct {
 //     Expected is always true.
 //
 // Amounts are positive. Name is the account name, the payee or the
-// description. RefKind and RefID are the Kind and RefID of the look-ahead
-// item for the same thing (budget.Item), so the two can be linked.
+// description. RefKind, RefID and RecurringBillID are the Kind, RefID and
+// RecurringBillID of the look-ahead item for the same thing (budget.Item),
+// so the two can be linked. A bill not made yet has RefID 0 and names its
+// recurring bill; an anonymous bill has neither.
 type PayItem struct {
-	Kind        string
-	On          time.Time
-	Name        string
-	Amount      money.Cents
-	Share       money.Cents
-	Due         *Due
-	Bill        *splits.Bill
-	Transaction *Transaction
-	Covered     bool
-	Overdue     bool
-	Predicted   bool
-	Expected    bool
-	RefKind     string
-	RefID       int64
+	Kind            string
+	On              time.Time
+	Name            string
+	Amount          money.Cents
+	Share           money.Cents
+	Due             *Due
+	Bill            *splits.Bill
+	Transaction     *Transaction
+	Covered         bool
+	Overdue         bool
+	Predicted       bool
+	Expected        bool
+	RefKind         string
+	RefID           int64
+	RecurringBillID int64
 }
 
 // FinanceDay builds the actor's finance day on the finance day on, or on
@@ -480,7 +483,8 @@ func (b *dayBuilder) toPay(p Panel, i int) []PayItem {
 			continue
 		}
 		item := PayItem{Kind: PayBill, On: pl.Date, Name: LabelSplitBill, Amount: pl.pays, Covered: pl.linked,
-			Overdue: pl.Actual == nil && pl.Date.Before(b.today), Expected: pl.Actual == nil, RefKind: pl.kind, RefID: pl.ref()}
+			Overdue: pl.Actual == nil && pl.Date.Before(b.today), Expected: pl.Actual == nil, RefKind: pl.kind, RefID: pl.ref(),
+			RecurringBillID: pl.recurring()}
 		if !pl.anon {
 			bill := pl.Bill
 			item.Name, item.Share, item.Bill = pl.Payee, pl.share, &bill

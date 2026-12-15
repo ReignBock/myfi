@@ -788,7 +788,7 @@ export interface paths {
         put?: never;
         /**
          * Add an expected transaction
-         * @description Adds an expected future transaction to any account. It needs edit rights. It changes no total, amount due, coverage or prediction. The change is recorded in the account's history.
+         * @description Adds an expected future transaction to any account, once or repeating monthly or yearly. It needs edit rights. It changes no total, amount due, coverage or prediction. The change is recorded in the account's history.
          */
         post: operations["addExpected"];
         delete?: never;
@@ -819,7 +819,7 @@ export interface paths {
         head?: never;
         /**
          * Change a hand-entered or expected transaction
-         * @description Replaces the date, amount and description of a hand-entered or expected transaction. It needs edit rights on its account. A synced transaction answers 422. A linked one answers 409: unlink it first.
+         * @description Replaces the date, amount and description of a hand-entered or expected transaction, and the repeat of an expected one. It needs edit rights on its account. A synced transaction answers 422, and so does a repeat on a hand-entered one. A linked one answers 409: unlink it first.
          */
         patch: operations["updateEntry"];
         trace?: never;
@@ -1112,6 +1112,162 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/finance-day": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a finance day
+         * @description Returns the caller's finance day: every budget panel they can see, Mine first, worked through steps 1 to 4. `on` picks a past finance day: the latest finance day on or before it. Without `on` it is the current finance day. A day after the current finance day answers 422 with the field `on`. A past finance day is worked out from today's data with the spending amounts in effect then, and has no look-ahead. Until the caller sets finance days, `financeDaysSet` is false and nothing else is filled in. Amounts are cents. Every predicted value carries `predicted: true` and every value that has not happened yet `expected: true`.
+         */
+        get: operations["getFinanceDay"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/budgets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set a panel's spending amount and default paying account
+         * @description Replaces a budget panel's spending amount and default paying account. The panel is named by its members. A panel the caller does not see answers 404. Changing it needs edit rights on every account in it, else 403. A new spending amount applies from the start of the caller's current finance-day period. The default paying account is a checking or savings account in the panel, or null for none. Each change is recorded in the panel's history; the same values record nothing.
+         */
+        put: operations["setBudget"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/budgets/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a panel's history
+         * @description Returns a budget panel's recorded changes, newest first: spending amount, default paying account, pay sources, and recurring bills' paying accounts. The panel is named by its members. The caller reads their own Mine panel and any panel they see now; any other answers 404. Paging works as in `GET /profile/history`.
+         */
+        get: operations["listBudgetHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{accountId}/pay-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a pay source
+         * @description Adds pay that arrives in a checking or savings account on a schedule. The account must be in US dollars and not hidden. It needs edit rights. Pay counts only in the look-ahead. The change is recorded in the history of the account's panel.
+         */
+        post: operations["addPaySource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pay-sources/{paySourceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The pay source. */
+                paySourceId: components["parameters"]["PaySourceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change a pay source
+         * @description Replaces a pay source's name, amount and schedule. It stays in its account. It needs edit rights on the account. An account that no longer takes pay, hidden or not in US dollars, answers 422: remove the pay source instead. The change is recorded in the history of the account's panel.
+         */
+        put: operations["updatePaySource"];
+        post?: never;
+        /**
+         * Remove a pay source
+         * @description Removes a pay source. It needs edit rights on the account. The change is recorded in the history of the account's panel.
+         */
+        delete: operations["removePaySource"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transactions/{transactionId}/handled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction. */
+                transactionId: components["parameters"]["TransactionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark an expected transaction handled
+         * @description Closes an expected transaction that will not be matched to a real one. A one-off one is removed; a repeating one moves to its next date. It needs edit rights on the account. Any other transaction answers 422. The change is recorded in the account's history.
+         */
+        post: operations["markExpectedHandled"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/recurring-bills/{recurringBillId}/paid-from": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The recurring bill. */
+                recurringBillId: components["parameters"]["RecurringBillId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Pick the account a recurring bill is paid from
+         * @description Sets the checking or savings account the caller pays a recurring bill from, or clears it with null. The bill's share then lands in that account's budget panel. Only the bill's payer can: another member of its group gets 403, anyone else 404. The account must be one the caller can edit, else 422. The change is recorded in the history of each panel involved.
+         */
+        put: operations["setRecurringPaidFrom"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/profile/history": {
         parameters: {
             query?: never;
@@ -1121,7 +1277,7 @@ export interface paths {
         };
         /**
          * List my profile history
-         * @description Returns the caller's own recorded changes, newest first: finance days and AI access switches. It never holds another person's changes. A page holds at most `limit` entries. To read the next page, send the `nextBefore` of the last page as `before`. `nextBefore` is null when the page holds fewer than `limit` entries. A `limit` outside 1 to 100 (default 50), or a negative `before`, answers 422 with the field `limit` or `before`. A bearer token never sees `aiaccess.set` records: only a signed-in session reads the AI access switch history.
+         * @description Returns the caller's own recorded changes, newest first: finance days, AI access switches, and changes to their Mine budget panel. It never holds another person's changes. A page holds at most `limit` entries. To read the next page, send the `nextBefore` of the last page as `before`. `nextBefore` is null when the page holds fewer than `limit` entries. A `limit` outside 1 to 100 (default 50), or a negative `before`, answers 422 with the field `limit` or `before`. A bearer token never sees `aiaccess.set` records: only a signed-in session reads the AI access switch history.
          */
         get: operations["listProfileHistory"];
         put?: never;
@@ -2176,6 +2332,13 @@ export interface components {
             promoEndOn?: string;
             /** @example 2999 */
             postPromoRateBp?: number;
+            /**
+             * Format: int64
+             * @description The checking or savings account a card, loan or promotion is paid from, so the look-ahead takes its payments off that account. The caller must be able to edit it. Left out when none is chosen, or for someone who cannot see that account. Leaving it out keeps an account the caller cannot see.
+             */
+            paidFromAccountId?: number;
+            /** @description With `paidFromAccountId` left out, the account owner clears a paying account they cannot see. Only sent, never returned. */
+            paidFromClear?: boolean;
         };
         DetailsView: {
             details?: components["schemas"]["AccountDetails"];
@@ -2348,7 +2511,8 @@ export interface components {
             source: "synced" | "manual" | "expected";
             /** @description Only a synced transaction can be pending. Pending ones are never linked. */
             pending: boolean;
-            /** @description The transaction's links as the caller sees them. A write that answers with one transaction always lists none: a new entry has no links, and a linked one cannot be changed until it is unlinked. */
+            repeat: components["schemas"]["Repeat"];
+            /** @description The transaction's links as the caller sees them. A write that answers with one transaction always lists none: a new entry has no links, and a linked one cannot be changed until it is unlinked. The finance day lists none. */
             links: components["schemas"]["LinkSummary"][];
         };
         TransactionPage: {
@@ -2373,6 +2537,7 @@ export interface components {
              * @example Groceries
              */
             description: string;
+            repeat?: components["schemas"]["Repeat"];
         };
         /** @description A predicted balance on one due date, of the account or of a promotion inside it. It is computed when read and never stored. */
         Prediction: {
@@ -2457,7 +2622,7 @@ export interface components {
             viaAi: boolean;
             actor?: components["schemas"]["Person"];
             /**
-             * @description What changed, for example account.renamed, details.set, transaction.added, link, unlink, balance.confirmed, share.set, autoconfirm.set, comment.added, suggestion.rejected, financedays.set or aiaccess.set. A comment record has `transactionId` and `description`, never the comment text. An `autoconfirm.set` record has `on`. A `financedays.set` record has `days`. An `aiaccess.set` record has `access` and `changes`.
+             * @description What changed, for example account.renamed, details.set, transaction.added, link, unlink, balance.confirmed, share.set, autoconfirm.set, comment.added, suggestion.rejected, financedays.set or aiaccess.set; for a budget panel budget.amount, budget.default, pay.added, pay.updated, pay.removed or recurring.paidfrom; and expected.handled. A comment record has `transactionId` and `description`, never the comment text. An `autoconfirm.set` record has `on`. A `financedays.set` record has `days`. An `aiaccess.set` record has `access` and `changes`.
              * @example details.set
              */
             action: string;
@@ -2695,6 +2860,386 @@ export interface components {
             /** @description False until the caller sets finance days. Then `due` lists by due date. */
             financeDaysSet: boolean;
         };
+        /** @description Pay that arrives in a checking or savings account on a schedule. It counts only in the look-ahead, as expected pay. */
+        PaySource: {
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description The checking or savings account the pay arrives in.
+             */
+            accountId: number;
+            /** @example Salary */
+            name: string;
+            /**
+             * Format: int64
+             * @description Each payment, positive cents.
+             * @example 250000
+             */
+            amountCents: number;
+            schedule: components["schemas"]["PaySchedule"];
+            /**
+             * @description The day of the month of monthly pay, or the first day of semimonthly pay. Left out for weekly and biweekly pay.
+             * @example 1
+             */
+            day1?: number;
+            /**
+             * @description The second day of semimonthly pay, after `day1`. Left out otherwise.
+             * @example 15
+             */
+            day2?: number;
+            /**
+             * Format: date
+             * @description The first pay date. Weekly and biweekly pay counts from it.
+             * @example 2026-11-06
+             */
+            startOn: string;
+            /**
+             * Format: date
+             * @description The first day without pay. Left out while it goes on.
+             */
+            stoppedOn?: string;
+        };
+        /**
+         * @description weekly and biweekly count from the start date. semimonthly pays on two days of the month and monthly on one. A day past the end of a month falls on its last day.
+         * @enum {string}
+         */
+        PaySchedule: "weekly" | "biweekly" | "semimonthly" | "monthly";
+        /** @description A pay source. Weekly and biweekly pay take no days. Monthly pay takes `day1`. Semimonthly pay takes two different days in either order. */
+        PaySourceInput: {
+            /**
+             * @description 1 to 60 characters. Spaces around it are dropped.
+             * @example Salary
+             */
+            name: string;
+            /**
+             * Format: int64
+             * @description Each payment, 1 to 99999999999 cents.
+             * @example 250000
+             */
+            amountCents: number;
+            schedule: components["schemas"]["PaySchedule"];
+            /** @example 1 */
+            day1?: number;
+            /** @example 15 */
+            day2?: number;
+            /**
+             * Format: date
+             * @description The first pay date, in 2000 or later.
+             * @example 2026-11-06
+             */
+            startOn: string;
+            /**
+             * Format: date
+             * @description The first day without pay, after `startOn`. Leave it out while it goes on.
+             */
+            stoppedOn?: string;
+        };
+        /** @description A budget panel's settings, all replaced at once. `members` names the panel: the person IDs of everyone who can see its accounts. */
+        BudgetInput: {
+            /**
+             * @example [
+             *       1,
+             *       2
+             *     ]
+             */
+            members: number[];
+            /**
+             * Format: int64
+             * @description The spending amount for each finance-day period, 0 to 99999999999 cents.
+             * @example 120000
+             */
+            spendingAmountCents: number;
+            /**
+             * Format: int64
+             * @description The checking or savings account in the panel that pays what has no account of its own, such as a share of a split bill. Null for none.
+             */
+            defaultAccountId: number | null;
+        };
+        RecurringPaidFromInput: {
+            /**
+             * Format: int64
+             * @description A checking or savings account the caller can edit, or null to clear the pick.
+             */
+            accountId: number | null;
+        };
+        BudgetHistoryPage: {
+            entries: components["schemas"]["AccountHistoryEntry"][];
+            /**
+             * Format: int64
+             * @description The `before` value for the next page, or null.
+             */
+            nextBefore: number | null;
+        };
+        /** @description One finance day of the caller. Step 2 reviews the period from `periodStartOn` to `periodEndOn`, the one that ended the day before `on`. Step 3 lists what falls from `on` to the day before `nextOn`. Each viewer sees a shared panel cut into their own finance days. */
+        FinanceDay: {
+            /** @description False until the caller sets finance days. Then nothing else is filled in. */
+            financeDaysSet: boolean;
+            /**
+             * Format: date
+             * @description The finance day.
+             * @example 2026-12-15
+             */
+            on?: string;
+            /**
+             * Format: date
+             * @example 2026-12-01
+             */
+            periodStartOn?: string;
+            /**
+             * Format: date
+             * @example 2026-12-14
+             */
+            periodEndOn?: string;
+            /**
+             * Format: date
+             * @description The finance day after `on`.
+             * @example 2027-01-01
+             */
+            nextOn?: string;
+            /** @description True on the current finance day only. A past finance day has no look-ahead: its panels leave out `lookAhead`. */
+            lookAheadShown: boolean;
+            /** @description Mine first, then shared panels by member count, then by member names. */
+            panels: components["schemas"]["BudgetPanel"][];
+        };
+        /** @description The accounts that exactly the same people can see, worked through one finance day. Mine is the panel whose only member is the caller. Accounts are US dollar and not hidden, as in the overview. */
+        BudgetPanel: {
+            /** @description Everyone who can see the panel's accounts, by person ID. */
+            members: components["schemas"]["Person"][];
+            /** @description True for the caller's Mine panel. */
+            mine: boolean;
+            /** @description True when the caller owns or can edit every account in the panel. */
+            canEdit: boolean;
+            accounts: components["schemas"]["Account"][];
+            /**
+             * Format: int64
+             * @description The spending amount in effect today. Left out when none was ever set.
+             * @example 120000
+             */
+            spendingAmountCents?: number;
+            /**
+             * Format: int64
+             * @description The spending amount in effect for the period step 2 reviews. Left out when none was.
+             * @example 120000
+             */
+            periodSpendingAmountCents?: number;
+            /**
+             * Format: int64
+             * @description The default paying account. Left out when none is set.
+             */
+            defaultAccountId?: number;
+            paySources: components["schemas"]["PaySource"][];
+            /** @description Step 1, the predicted balances waiting on the panel's accounts. */
+            confirm: components["schemas"]["Prediction"][];
+            summary: components["schemas"]["BudgetSummary"];
+            /** @description Money out of one account and the same amount into another, at most 3 days apart, neither linked. They count in `summary` until linked as a transfer. */
+            possibleTransfers: components["schemas"]["PossibleTransfer"][];
+            /** @description Money out of the panel whose amount matches a split bill the caller is in, at most 7 days apart, neither linked. It counts as spending until linked to the bill. */
+            possibleBillPayments: components["schemas"]["PossibleBillPayment"][];
+            /** @description Step 3, overdue items first, then by date. */
+            toPay: components["schemas"]["PayItem"][];
+            lookAhead?: components["schemas"]["LookAhead"];
+        };
+        /** @description Step 2: the panel's posted transactions in the period. A transfer between two of the panel's accounts counts nowhere. Spending leaves out payments, bill payments, money matched to expected transactions, and the out side of transfers. Each total lists what it counts. */
+        BudgetSummary: {
+            /**
+             * Format: int64
+             * @description Money in, positive cents.
+             */
+            inCents: number;
+            /**
+             * Format: int64
+             * @description Money out, positive cents.
+             */
+            outCents: number;
+            /**
+             * Format: int64
+             * @description Spending, positive cents.
+             */
+            spendingCents: number;
+            /**
+             * Format: int64
+             * @description The panel members' shares of split bills dated in the period and paid from the panel, plus money out matched to expected transactions, positive cents.
+             */
+            billsCents: number;
+            in: components["schemas"]["Transaction"][];
+            out: components["schemas"]["Transaction"][];
+            spending: components["schemas"]["Transaction"][];
+            bills: components["schemas"]["BillShare"][];
+            /** @description Money out matched to expected transactions. */
+            billTransactions: components["schemas"]["Transaction"][];
+        };
+        /** @description A split bill as the budget shows it. A bill a recurring bill has not made yet has no `id` and names its `recurringBillId`. */
+        BudgetBill: {
+            /**
+             * Format: int64
+             * @description The bill. Left out for a bill not made yet.
+             */
+            id?: number;
+            /** Format: int64 */
+            groupId: number;
+            /** @example Electric */
+            billTypeName: string;
+            /** @example Utility Co */
+            payee: string;
+            /** Format: int64 */
+            payerId: number;
+            /**
+             * Format: date
+             * @example 2026-12-20
+             */
+            date: string;
+            /**
+             * Format: int64
+             * @description The expected amount, for a bill from a recurring bill.
+             * @example 12000
+             */
+            expectedCents?: number;
+            /**
+             * Format: int64
+             * @description The amount. Left out until it is entered.
+             * @example 12450
+             */
+            actualCents?: number;
+            /** Format: int64 */
+            recurringBillId?: number;
+            /** @description True while the bill has no actual amount. */
+            expected: boolean;
+        };
+        BillShare: {
+            bill: components["schemas"]["BudgetBill"];
+            /**
+             * Format: int64
+             * @description The panel members' share of the bill, positive cents.
+             */
+            shareCents: number;
+        };
+        PossibleTransfer: {
+            out: components["schemas"]["Transaction"];
+            in: components["schemas"]["Transaction"];
+        };
+        PossibleBillPayment: {
+            transaction: components["schemas"]["Transaction"];
+            bill: components["schemas"]["BudgetBill"];
+        };
+        /** @description One thing to pay before the next finance day. due: a card, loan or promotion amount due, in `due`. bill: a split bill, in `bill`; `amountCents` is the whole bill when the panel pays it, else the caller's share. A bill of a group the caller is not in, paid from an account they see, has the name Split bill and no `bill` or `shareCents`. expected: an expected transaction, in `transaction`. `refKind`, `refId` and `recurringBillId` match the look-ahead item for the same thing. */
+        PayItem: {
+            /** @enum {string} */
+            kind: "due" | "bill" | "expected";
+            /** Format: date */
+            on: string;
+            /**
+             * @description The account name, the payee, or the description.
+             * @example Visa
+             */
+            name: string;
+            /**
+             * Format: int64
+             * @description Positive cents.
+             * @example 50000
+             */
+            amountCents: number;
+            /**
+             * Format: int64
+             * @description The panel members' share of a bill, positive cents. Only for a bill with `bill`.
+             */
+            shareCents?: number;
+            due?: components["schemas"]["Due"];
+            bill?: components["schemas"]["BudgetBill"];
+            transaction?: components["schemas"]["Transaction"];
+            /** @description Paid in full, or a transaction is linked to the bill. */
+            covered: boolean;
+            /** @description The date passed and it is neither covered nor handled. */
+            overdue: boolean;
+            /** @description True when a predicted balance set the amount. */
+            predicted: boolean;
+            /** @description True when the amount has not happened yet, as with a bill without an actual amount. */
+            expected: boolean;
+            refKind: components["schemas"]["LookAheadItemKind"];
+            /**
+             * Format: int64
+             * @description The account of an amount due, the bill, or the expected transaction. Left out for a bill not made yet and for a Split bill.
+             */
+            refId?: number;
+            /**
+             * Format: int64
+             * @description The recurring bill a bill comes from. Left out for none and for a Split bill.
+             */
+            recurringBillId?: number;
+        };
+        /**
+         * @description due: an amount due or loan payment. bill: a whole split bill the panel pays. share: the caller's share of a bill paid elsewhere. expected: an expected transaction. pay: pay. spending: the spending amount.
+         * @enum {string}
+         */
+        LookAheadItemKind: "due" | "bill" | "share" | "expected" | "pay" | "spending";
+        /** @description Step 4: the panel's cash from today for a year. The balance starts at today's checking and savings balances, adds pay, and takes off what is due, split bills, expected transactions, and the spending amount on each finance day. `points` holds today and each of the caller's later finance days. `accounts` holds the same for each account. */
+        LookAhead: {
+            points: components["schemas"]["LookAheadPoint"][];
+            lowest: components["schemas"]["LookAheadPoint"];
+            /** @description One line per account, in the panel's order. A line with `accountId` 0 holds the items of a panel with no checking or savings account. */
+            accounts: components["schemas"]["AccountLookAhead"][];
+        };
+        AccountLookAhead: {
+            /** Format: int64 */
+            accountId: number;
+            points: components["schemas"]["LookAheadPoint"][];
+            lowest: components["schemas"]["LookAheadPoint"];
+        };
+        /** @description The balance at the end of a day. `expected` and `predicted` mark a balance that includes an expected or predicted item. */
+        LookAheadPoint: {
+            /** Format: date */
+            on: string;
+            /**
+             * Format: int64
+             * @description The balance with the bank's sign.
+             * @example 31800
+             */
+            balanceCents: number;
+            /**
+             * @description The label of the largest item taken off that day. Left out when none was.
+             * @example Car insurance
+             */
+            cause?: string;
+            expected: boolean;
+            predicted: boolean;
+            /** @description On the combined line only: the items that move the balance from the point before to this one. The first point's items are those taken off today, overdue ones included. */
+            items?: components["schemas"]["LookAheadItem"][];
+        };
+        LookAheadItem: {
+            /** Format: date */
+            on: string;
+            /**
+             * Format: int64
+             * @description The account line it goes on, 0 in a panel with no checking or savings account.
+             */
+            accountId: number;
+            /**
+             * Format: int64
+             * @description Signed cents. Positive adds to the balance.
+             * @example -120000
+             */
+            amountCents: number;
+            /** @example Car insurance */
+            label: string;
+            kind: components["schemas"]["LookAheadItemKind"];
+            /**
+             * Format: int64
+             * @description The account of an amount due, the bill, the expected transaction, or the pay source. Left out for the spending amount, a bill not made yet, and a Split bill.
+             */
+            refId?: number;
+            /**
+             * Format: int64
+             * @description The recurring bill a bill comes from. Left out for none and for a Split bill.
+             */
+            recurringBillId?: number;
+            expected: boolean;
+            predicted: boolean;
+        };
+        /**
+         * @description How an expected transaction repeats. none for every other transaction. A monthly one on the 29th to 31st falls on the last day of a shorter month, and a yearly one on February 29 on February 28, then returns to its own day. When added, it defaults to none; when changed, leaving it out keeps it.
+         * @enum {string}
+         */
+        Repeat: "none" | "monthly" | "yearly";
     };
     responses: {
         /** @description The request failed. */
@@ -2724,6 +3269,8 @@ export interface components {
         SharePersonId: number;
         /** @description The account. */
         AccountId: number;
+        /** @description The pay source. */
+        PaySourceId: number;
         /** @description The transaction. */
         TransactionId: number;
         /** @description The suggestion. */
@@ -4609,6 +5156,245 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    getFinanceDay: {
+        parameters: {
+            query?: {
+                /** @description A day on or after the finance day to show. Leave it out for the current one. */
+                on?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The finance day. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinanceDay"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    setBudget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BudgetInput"];
+            };
+        };
+        responses: {
+            /** @description The panel is set. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listBudgetHistory: {
+        parameters: {
+            query: {
+                /** @description The panel's people, by person ID. */
+                members: number[];
+                /** @description The `id` of the last entry already read. Only older entries are returned. 0 or no value starts at the newest. */
+                before?: number;
+                /** @description Most entries to return, from 1 to 100. The default is 50. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the panel's history. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetHistoryPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    addPaySource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaySourceInput"];
+            };
+        };
+        responses: {
+            /** @description The new pay source. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaySource"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    updatePaySource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The pay source. */
+                paySourceId: components["parameters"]["PaySourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaySourceInput"];
+            };
+        };
+        responses: {
+            /** @description The changed pay source. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaySource"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    removePaySource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The pay source. */
+                paySourceId: components["parameters"]["PaySourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pay source is removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    markExpectedHandled: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction. */
+                transactionId: components["parameters"]["TransactionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The expected transaction is handled. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    setRecurringPaidFrom: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The recurring bill. */
+                recurringBillId: components["parameters"]["RecurringBillId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecurringPaidFromInput"];
+            };
+        };
+        responses: {
+            /** @description The paying account is set. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };

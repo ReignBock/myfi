@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -355,7 +356,7 @@ func TestPaySourceRightsAndHistory(t *testing.T) {
 		t.Fatalf("same values = %+v, want %+v", same, up)
 	}
 	// Once its account is hidden or not in US dollars, a pay source cannot
-	// be changed.
+	// be changed, and the refusal says to remove it.
 	side, err := f.svc.AddPaySource(f.ctx, f.jordan, f.everyday, pay("Side job"))
 	f.check(err)
 	for _, c := range []struct{ set, undo string }{
@@ -363,7 +364,9 @@ func TestPaySourceRightsAndHistory(t *testing.T) {
 		{`update accounts set currency = 'EUR' where id = $1`, `update accounts set currency = 'USD' where id = $1`},
 	} {
 		f.exec(c.set, f.everyday)
-		if _, err := f.svc.UpdatePaySource(f.ctx, f.jordan, side.ID, pay("Night job")); validationField(err) != "accountId" {
+		_, err := f.svc.UpdatePaySource(f.ctx, f.jordan, side.ID, pay("Night job"))
+		var v *accounts.ValidationError
+		if !errors.As(err, &v) || v.Field != "accountId" || !strings.Contains(v.Message, "Remove the pay source") {
 			t.Fatalf("update after %q = %v", c.set, err)
 		}
 		f.exec(c.undo, f.everyday)

@@ -16,14 +16,18 @@ type Item struct {
 	Amount    money.Cents
 	Label     string
 	// Expected marks a value that has not happened, and Predicted one worked
-	// out from a predicted balance, for the caller to label. LookAhead reads
-	// neither.
+	// out from a predicted balance, for the caller to label. LookAhead only
+	// passes them on to the points that include the item.
 	Expected, Predicted bool
 	// Kind and RefID name what the item stands for, so the caller can link
 	// it: one of the Item kinds below and that thing's ID, 0 when it has
 	// none. LookAhead reads neither.
 	Kind  string
 	RefID int64
+	// RecurringBillID is the recurring bill a split bill comes from, 0 for
+	// none. A bill not made yet has RefID 0 and names its recurring bill
+	// here. LookAhead does not read it.
+	RecurringBillID int64
 }
 
 // The kinds of Item.
@@ -37,11 +41,14 @@ const (
 )
 
 // Point is a balance at the end of a day. Cause is the Label of the largest
-// subtraction that day, or empty when nothing was subtracted.
+// subtraction that day, or empty when nothing was subtracted. Expected and
+// Predicted mark a balance that includes an expected or a predicted item
+// applied on that day or before it, so the caller can label it.
 type Point struct {
-	On      time.Time
-	Balance money.Cents
-	Cause   string
+	On                  time.Time
+	Balance             money.Cents
+	Cause               string
+	Expected, Predicted bool
 }
 
 // Result is a look-ahead. Points has one combined point per day, in order.
@@ -96,6 +103,10 @@ func LookAhead(start map[int64]money.Cents, items []Item, from time.Time, days i
 	for _, c := range balance {
 		total += c
 	}
+	// The labels a balance carries from the items applied so far.
+	type labels struct{ expected, predicted bool }
+	var all labels
+	acc := map[int64]labels{}
 	for n := range days {
 		on := from.AddDate(0, 0, n)
 		cause, worst := "", money.Cents(0)
@@ -110,10 +121,15 @@ func LookAhead(start map[int64]money.Cents, items []Item, from time.Time, days i
 			if it.Amount < accWorst[it.AccountID] {
 				accCause[it.AccountID], accWorst[it.AccountID] = it.Label, it.Amount
 			}
+			l := acc[it.AccountID]
+			l.expected, l.predicted = l.expected || it.Expected, l.predicted || it.Predicted
+			acc[it.AccountID] = l
+			all.expected, all.predicted = all.expected || it.Expected, all.predicted || it.Predicted
 		}
-		res.Points[n] = Point{On: on, Balance: total, Cause: cause}
+		res.Points[n] = Point{On: on, Balance: total, Cause: cause, Expected: all.expected, Predicted: all.predicted}
 		for id, c := range balance {
-			res.ByAccount[id][n] = Point{On: on, Balance: c, Cause: accCause[id]}
+			l := acc[id]
+			res.ByAccount[id][n] = Point{On: on, Balance: c, Cause: accCause[id], Expected: l.expected, Predicted: l.predicted}
 		}
 	}
 

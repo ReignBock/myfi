@@ -189,7 +189,8 @@ func checkPayAccount(ctx context.Context, q querier, accountID int64) error {
 }
 
 // UpdatePaySource changes a pay source. It stays in its account, which must
-// still take pay (checkPayAccount). It needs edit rights on the account. A
+// still take pay (checkPayAccount); when it no longer does, the refusal says
+// to remove the pay source. It needs edit rights on the account. A
 // change records pay.updated; the same values record nothing.
 func (s *Service) UpdatePaySource(ctx context.Context, actor money.PersonID, id int64, in PaySourceInput) (PaySource, error) {
 	var out PaySource
@@ -199,6 +200,11 @@ func (s *Service) UpdatePaySource(ctx context.Context, actor money.PersonID, id 
 			return err
 		}
 		if err := checkPayAccount(ctx, tx, cur.AccountID); err != nil {
+			// The pay counts in no panel now, so a change cannot help.
+			if ve := (*ValidationError)(nil); errors.As(err, &ve) {
+				return &ValidationError{Field: ve.Field, Message: "This account no longer takes pay: it is hidden, " +
+					"not in US dollars, or not checking or savings. Remove the pay source."}
+			}
 			return err
 		}
 		out = PaySource{ID: cur.ID, AccountID: cur.AccountID, Name: v.Name, Amount: v.Amount, Schedule: v.Schedule,
