@@ -536,3 +536,215 @@ describe('historyNames', () => {
 		]);
 	});
 });
+
+describe('historyText for group records', () => {
+	const run = (over: Partial<HistoryEntry>) =>
+		historyText(entry({ billId: null, month: null, ...over }), names, types);
+	const split = [
+		{ personId: 1, bp: 6000 },
+		{ personId: 2, bp: 4000 }
+	];
+	const recurring = {
+		id: 4,
+		billTypeId: 10,
+		payee: 'Mortgage',
+		payerId: 1,
+		expectedCents: 150000,
+		dayOfMonth: 1,
+		startMonth: '2026-12',
+		stopped: false
+	};
+
+	it('marks an AI change with (AI) after the name', () => {
+		const t = run({
+			actor: jordan,
+			viaAi: true,
+			kind: 'group.renamed',
+			before: { name: 'House' },
+			after: { name: 'Home' }
+		});
+		expect(t.title).toBe('Jordan (AI) renamed the group from House to Home');
+	});
+
+	it('leaves a person change unmarked', () => {
+		const t = run({
+			actor: jordan,
+			kind: 'group.renamed',
+			before: { name: 'House' },
+			after: { name: 'Home' }
+		});
+		expect(t.title).toBe('Jordan renamed the group from House to Home');
+	});
+
+	it('describes a created group', () => {
+		expect(run({ actor: jordan, kind: 'group.created', after: { name: 'Home' } }).title).toBe(
+			'Jordan created the group Home'
+		);
+	});
+
+	it('describes members added and removed', () => {
+		const m = { personId: 3, name: 'Riley' };
+		expect(run({ kind: 'member.added', after: m }).title).toBe('Casey added Riley to the group');
+		expect(run({ kind: 'member.removed', before: m }).title).toBe(
+			'Casey removed Riley from the group'
+		);
+	});
+
+	it('describes a created bill type with its split', () => {
+		const t = run({
+			kind: 'billtype.created',
+			after: { id: 12, name: 'Pets', portions: split, archived: false }
+		});
+		expect(t.title).toBe('Casey added the bill type Pets');
+		expect(t.changes).toEqual(['Default split set to Jordan 60%, Casey 40%']);
+	});
+
+	it('describes a changed bill type by what changed', () => {
+		const before = { id: 12, name: 'Pets', portions: split, archived: false };
+		const t = run({
+			kind: 'billtype.updated',
+			before,
+			after: {
+				...before,
+				name: 'Animals',
+				portions: [
+					{ personId: 1, bp: 5000 },
+					{ personId: 2, bp: 5000 }
+				]
+			}
+		});
+		expect(t.title).toBe('Casey changed the bill type Animals');
+		expect(t.changes).toEqual([
+			'Name "Pets" to "Animals"',
+			'Default split Jordan 60%, Casey 40% to Jordan 50%, Casey 50%'
+		]);
+	});
+
+	it('describes an archived bill type', () => {
+		const before = { id: 12, name: 'Pets', portions: split, archived: false };
+		const t = run({ kind: 'billtype.archived', before, after: { ...before, archived: true } });
+		expect(t.title).toBe('Casey archived the bill type Pets');
+	});
+
+	it('describes a created recurring bill with its money formatted', () => {
+		const t = run({ kind: 'recurring.created', after: recurring });
+		expect(t.title).toBe('Casey added the recurring bill Mortgage');
+		expect(t.changes).toEqual([
+			'Expected amount set to $1,500',
+			'Paid by set to Jordan',
+			'Day of the month set to 1',
+			'Starts set to December 2026'
+		]);
+	});
+
+	it('describes a changed recurring bill', () => {
+		const t = run({
+			kind: 'recurring.updated',
+			before: recurring,
+			after: { ...recurring, expectedCents: 152550, payerId: 2 }
+		});
+		expect(t.title).toBe('Casey changed the recurring bill Mortgage');
+		expect(t.changes).toEqual(['Expected amount $1,500 to $1,525.50', 'Paid by Jordan to Casey']);
+	});
+
+	it('describes a stopped recurring bill', () => {
+		const t = run({
+			kind: 'recurring.stopped',
+			before: recurring,
+			after: { ...recurring, stopped: true }
+		});
+		expect(t.title).toBe('Casey stopped the recurring bill Mortgage');
+	});
+
+	it('describes auto-confirm for a recurring bill', () => {
+		const on = { on: true, recurringBillId: 4, payee: 'Mortgage' };
+		expect(run({ kind: 'autoconfirm.set', before: { ...on, on: false }, after: on }).title).toBe(
+			'Casey turned auto-confirm on for Mortgage'
+		);
+		expect(run({ kind: 'autoconfirm.set', before: on, after: { ...on, on: false } }).title).toBe(
+			'Casey turned auto-confirm off for Mortgage'
+		);
+	});
+
+	it('reads a record it cannot use as a generic change', () => {
+		expect(run({ kind: 'group.renamed', before: null, after: null }).title).toBe(
+			'Casey made a change'
+		);
+		expect(run({ kind: 'recurring.created', after: { payee: 7 } }).title).toBe(
+			'Casey made a change'
+		);
+	});
+});
+
+describe('accountHistoryText for the newer records', () => {
+	const entry = (over: Partial<AccountHistoryEntry>): AccountHistoryEntry => ({
+		id: 1,
+		at: '2026-12-01T10:00:00Z',
+		viaAi: false,
+		action: 'autoconfirm.set',
+		actor: jordan,
+		...over
+	});
+	const text = (over: Partial<AccountHistoryEntry>) =>
+		accountHistoryText(entry(over), names, 'checking');
+
+	it('marks an AI change with (AI) after the name', () => {
+		const t = text({ viaAi: true, after: { on: true } });
+		expect(t.title).toBe('Jordan (AI) turned auto-confirm on');
+	});
+
+	it('does not mark a bank sync change', () => {
+		const t = text({ actor: undefined, viaAi: false, action: 'nothing.known' });
+		expect(t.title).toBe('Bank sync made a change');
+	});
+
+	it('describes auto-confirm on and off', () => {
+		expect(text({ after: { on: true } }).title).toBe('Jordan turned auto-confirm on');
+		expect(text({ after: { on: false } }).title).toBe('Jordan turned auto-confirm off');
+	});
+
+	it('names the transaction of a comment and a rejected suggestion, never a comment text', () => {
+		const rec = { transactionId: 5, description: 'Electric' };
+		expect(text({ action: 'comment.added', after: rec }).title).toBe(
+			'Jordan commented on "Electric"'
+		);
+		expect(text({ action: 'suggestion.rejected', after: rec }).title).toBe(
+			'Jordan rejected the suggested link for "Electric"'
+		);
+	});
+
+	it('describes finance days set and cleared', () => {
+		const set = (days: number[]) =>
+			text({ action: 'financedays.set', before: { days: [] }, after: { days } }).title;
+		expect(set([1])).toBe('Jordan set the finance days to 1');
+		expect(set([1, 15])).toBe('Jordan set the finance days to 1 and 15');
+		expect(set([1, 10, 20])).toBe('Jordan set the finance days to 1, 10 and 20');
+		expect(set([])).toBe('Jordan cleared the finance days');
+	});
+
+	it('describes AI access switches', () => {
+		const set = (before: Record<string, unknown>, after: Record<string, unknown>) =>
+			text({ action: 'aiaccess.set', before, after });
+		expect(set({ access: false, changes: false }, { access: true, changes: false })).toEqual({
+			title: 'Jordan turned AI access on',
+			changes: []
+		});
+		expect(set({ access: true, changes: false }, { access: true, changes: true }).title).toBe(
+			'Jordan allowed changes by the AI'
+		);
+		expect(set({ access: false, changes: false }, { access: true, changes: true })).toEqual({
+			title: 'Jordan turned AI access on',
+			changes: ['Allowed changes by the AI']
+		});
+		expect(set({ access: true, changes: true }, { access: false, changes: true }).title).toBe(
+			'Jordan turned AI access off'
+		);
+	});
+
+	it('reads a malformed record as a generic change', () => {
+		expect(text({ action: 'financedays.set', after: { days: 'x' } }).title).toBe(
+			'Jordan made a change'
+		);
+		expect(text({ action: 'aiaccess.set', after: {} }).title).toBe('Jordan made a change');
+	});
+});

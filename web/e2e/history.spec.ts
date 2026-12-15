@@ -106,3 +106,26 @@ test('older months have no reopen button', async ({ page, browser }, info) => {
 	});
 	expect(res.status()).toBe(409);
 });
+
+test('renaming a group shows in Changes', async ({ page, browser }, info) => {
+	const s = await seedGroup(page, browser, info, 'Rename');
+	const before = `Rename ${info.project.name}${info.retry ? ` retry ${info.retry}` : ''}`;
+	const after = `${before} Home`;
+	await ok(
+		await page.request.patch(`/api/v1/groups/${s.groupId}`, {
+			headers: origin,
+			data: { name: after }
+		})
+	);
+
+	await page.goto(`/history?group=${s.groupId}`);
+	const changes = page.getByRole('region', { name: 'Changes' });
+	await expect(
+		changes.getByText(`Jordan renamed the group from ${before} to ${after}`)
+	).toBeVisible();
+	await expect(changes.getByText(`Jordan created the group ${before}`)).toBeVisible();
+	await expect(
+		changes.getByText(/Casey added Casey to the group|Jordan added Casey to the group/)
+	).toBeVisible();
+	await expect(changes.getByText('(AI)')).toHaveCount(0);
+});

@@ -7,6 +7,7 @@
 	import Card from '#lib/components/Card.svelte';
 	import ConnectBank from '#lib/components/ConnectBank.svelte';
 	import FinanceDays from '#lib/components/FinanceDays.svelte';
+	import ProfileHistory from '#lib/components/ProfileHistory.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { loadMe, signOut, type Me } from '#lib/session.ts';
@@ -19,6 +20,8 @@
 	let failed = $state(false);
 	let signingOut = $state(false);
 	let signOutFailed = $state(false);
+	// A change made on this page loads the Changes list again.
+	let historyVersion = $state(0);
 	let choice = $state<ThemeChoice>(loadThemeChoice());
 
 	$effect(() => {
@@ -94,7 +97,7 @@
 		</Card>
 
 		<Card>
-			<FinanceDays />
+			<FinanceDays onsaved={() => historyVersion++} />
 		</Card>
 
 		<Card>
@@ -117,6 +120,10 @@
 					</label>
 				{/each}
 			</fieldset>
+		</Card>
+
+		<Card>
+			<ProfileHistory timeZone={me.timeZone} version={historyVersion} />
 		</Card>
 
 		<p><a href={resolve('/(app)/help')}>Help</a></p>
