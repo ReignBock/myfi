@@ -41,49 +41,67 @@ func fieldProblem(w http.ResponseWriter, status int, field, message string) {
 	}, message)
 }
 
-// serviceError answers an error an operation returned. Each service's
-// errors become 404, 422 (with the field), and 409 (with the reason). The
-// accounts service adds 403 (an account the caller can see, with rights too
-// low) and, for Sync now, 409 with when it can next run. Any other error is
-// logged and answers 500 with no detail.
+// Describe maps an error a service returned to the HTTP status, the field,
+// and the message that serviceError writes. field is empty unless the error
+// names one. An error it does not know is 500 with an empty message. A
+// *accounts.SyncLimitError is 409 with its text; serviceError also writes
+// when the sync can next run.
+func Describe(err error) (status int, field, message string) {
+	var (
+		ve  *splits.ValidationError
+		ce  *splits.ConflictError
+		ave *admin.ValidationError
+		ace *admin.ConflictError
+		cve *accounts.ValidationError
+		cce *accounts.ConflictError
+		sle *accounts.SyncLimitError
+	)
+	switch {
+	case errors.Is(err, splits.ErrNotFound), errors.Is(err, accounts.ErrNotFound):
+		return http.StatusNotFound, "", "Not found, or not shared with you."
+	case errors.Is(err, admin.ErrNotFound):
+		return http.StatusNotFound, "", "No person has that ID."
+	case errors.Is(err, accounts.ErrForbidden):
+		return http.StatusForbidden, "", "Your rights on this account do not allow this."
+	case errors.As(err, &ve):
+		return http.StatusUnprocessableEntity, ve.Field, ve.Message
+	case errors.As(err, &ave):
+		return http.StatusUnprocessableEntity, ave.Field, ave.Message
+	case errors.As(err, &cve):
+		return http.StatusUnprocessableEntity, cve.Field, cve.Message
+	case errors.As(err, &ce):
+		return http.StatusConflict, "", ce.Reason
+	case errors.As(err, &ace):
+		return http.StatusConflict, "", ace.Reason
+	case errors.As(err, &cce):
+		return http.StatusConflict, "", cce.Reason
+	case errors.As(err, &sle):
+		return http.StatusConflict, "", sle.Error()
+	}
+	return http.StatusInternalServerError, "", ""
+}
+
+// serviceError answers an error an operation returned, as Describe says:
+// 404, 422 (with the field), 409 (with the reason), and 403. Sync now's
+// limit also carries when it can next run. Any other error is logged and
+// answers 500 with no detail.
 func serviceError(log *slog.Logger) func(http.ResponseWriter, *http.Request, error) {
 	return func(w http.ResponseWriter, r *http.Request, err error) {
-		var (
-			ve  *splits.ValidationError
-			ce  *splits.ConflictError
-			ave *admin.ValidationError
-			ace *admin.ConflictError
-			cve *accounts.ValidationError
-			cce *accounts.ConflictError
-			sle *accounts.SyncLimitError
-		)
+		status, field, message := Describe(err)
+		var sle *accounts.SyncLimitError
 		switch {
-		case errors.Is(err, splits.ErrNotFound), errors.Is(err, accounts.ErrNotFound):
-			problemStatus(w, http.StatusNotFound, "Not found, or not shared with you.")
-		case errors.Is(err, admin.ErrNotFound):
-			problemStatus(w, http.StatusNotFound, "No person has that ID.")
-		case errors.Is(err, accounts.ErrForbidden):
-			problemStatus(w, http.StatusForbidden, "Your rights on this account do not allow this.")
-		case errors.As(err, &ve):
-			fieldProblem(w, http.StatusUnprocessableEntity, ve.Field, ve.Message)
-		case errors.As(err, &ave):
-			fieldProblem(w, http.StatusUnprocessableEntity, ave.Field, ave.Message)
-		case errors.As(err, &cve):
-			fieldProblem(w, http.StatusUnprocessableEntity, cve.Field, cve.Message)
-		case errors.As(err, &ce):
-			problemStatus(w, http.StatusConflict, ce.Reason)
-		case errors.As(err, &ace):
-			problemStatus(w, http.StatusConflict, ace.Reason)
-		case errors.As(err, &cce):
-			problemStatus(w, http.StatusConflict, cce.Reason)
 		case errors.As(err, &sle):
 			next := sle.NextAllowed.UTC()
-			writeProblem(w, gen.Problem{Type: "about:blank", Title: http.StatusText(http.StatusConflict),
-				Status: http.StatusConflict, NextAllowed: &next}, sle.Error())
-		default:
+			writeProblem(w, gen.Problem{Type: "about:blank", Title: http.StatusText(status),
+				Status: status, NextAllowed: &next}, message)
+		case status == http.StatusInternalServerError:
 			log.LogAttrs(r.Context(), slog.LevelError, "api error",
 				slog.String("path", r.URL.Path), slog.Any("error", err))
-			problemStatus(w, http.StatusInternalServerError, "")
+			problemStatus(w, status, "")
+		case status == http.StatusUnprocessableEntity:
+			fieldProblem(w, status, field, message)
+		default:
+			problemStatus(w, status, message)
 		}
 	}
 }

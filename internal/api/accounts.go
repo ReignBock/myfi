@@ -187,8 +187,18 @@ func (s *Server) CreateManualAccount(ctx context.Context, req gen.CreateManualAc
 	if err != nil {
 		return nil, err
 	}
-	a, err := s.Accounts.CreateManual(ctx, me, accounts.ManualInput{Name: req.Body.Name, Kind: string(req.Body.Kind),
-		StartingBalance: money.Cents(req.Body.StartingBalanceCents), StartingOn: req.Body.StartingOn.Time})
+	in := accounts.ManualInput{Name: req.Body.Name, Kind: string(req.Body.Kind),
+		StartingBalance: money.Cents(req.Body.StartingBalanceCents), StartingOn: req.Body.StartingOn.Time}
+	if req.Body.Details != nil {
+		d := fromDetails(req.Body.Details)
+		in.Details = &d
+	}
+	if req.Body.Promotions != nil {
+		for _, p := range *req.Body.Promotions {
+			in.Promotions = append(in.Promotions, fromPromotionInput(p))
+		}
+	}
+	a, err := s.Accounts.CreateManual(ctx, me, in)
 	if err != nil {
 		return nil, err
 	}
@@ -354,16 +364,18 @@ func (s *Server) ListPromotions(ctx context.Context, req gen.ListPromotionsReque
 	return out, nil
 }
 
+func fromPromotionInput(b gen.PromotionInput) accounts.PromotionInput {
+	return accounts.PromotionInput{Name: b.Name, PurchaseOn: b.PurchaseOn.Time, EndOn: b.EndOn.Time,
+		PaymentCents: money.Cents(b.PaymentCents), PostPromoRateBP: rateOf(b.PostPromoRateBp), Balance: money.Cents(b.BalanceCents)}
+}
+
 // AddPromotion adds a promotion inside a card.
 func (s *Server) AddPromotion(ctx context.Context, req gen.AddPromotionRequestObject) (gen.AddPromotionResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {
 		return nil, err
 	}
-	b := req.Body
-	p, err := s.Accounts.AddPromotion(ctx, me, req.AccountId, accounts.PromotionInput{Name: b.Name, PurchaseOn: b.PurchaseOn.Time,
-		EndOn: b.EndOn.Time, PaymentCents: money.Cents(b.PaymentCents), PostPromoRateBP: rateOf(b.PostPromoRateBp),
-		Balance: money.Cents(b.BalanceCents)})
+	p, err := s.Accounts.AddPromotion(ctx, me, req.AccountId, fromPromotionInput(*req.Body))
 	if err != nil {
 		return nil, err
 	}
@@ -567,17 +579,26 @@ func (s *Server) ListAccountHistory(ctx context.Context, req gen.ListAccountHist
 	}
 	out := make(gen.ListAccountHistory200JSONResponse, 0, len(hs))
 	for _, h := range hs {
-		e := gen.AccountHistoryEntry{Id: h.ID, At: h.At, Action: h.Action}
-		if h.ActorID != nil {
-			e.Actor = &gen.Person{Id: int64(*h.ActorID), Name: h.ActorName}
-		}
-		if e.Before, err = historyRecord(h.Before); err != nil {
-			return nil, err
-		}
-		if e.After, err = historyRecord(h.After); err != nil {
+		e, err := toAccountHistoryEntry(h)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, e)
 	}
 	return out, nil
+}
+
+func toAccountHistoryEntry(h accounts.HistoryEntry) (gen.AccountHistoryEntry, error) {
+	e := gen.AccountHistoryEntry{Id: h.ID, At: h.At, Action: h.Action, ViaAi: h.ViaAI}
+	if h.ActorID != nil {
+		e.Actor = &gen.Person{Id: int64(*h.ActorID), Name: h.ActorName}
+	}
+	var err error
+	if e.Before, err = historyRecord(h.Before); err != nil {
+		return gen.AccountHistoryEntry{}, err
+	}
+	if e.After, err = historyRecord(h.After); err != nil {
+		return gen.AccountHistoryEntry{}, err
+	}
+	return e, nil
 }

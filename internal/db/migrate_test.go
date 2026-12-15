@@ -16,18 +16,18 @@ func TestMigrateFromEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Migrate: %v", err)
 	}
-	if v != 3 {
-		t.Fatalf("first Migrate version = %d, want 3", v)
+	if v != 4 {
+		t.Fatalf("first Migrate version = %d, want 4", v)
 	}
 	v, err = db.Migrate(ctx, pool)
 	if err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	if v != 3 {
-		t.Fatalf("second Migrate version = %d, want 3", v)
+	if v != 4 {
+		t.Fatalf("second Migrate version = %d, want 4", v)
 	}
 
-	for _, version := range []int{1, 2, 3} {
+	for _, version := range []int{1, 2, 3, 4} {
 		var applied int
 		if err := pool.QueryRow(ctx, `select count(*) from goose_db_version where version_id = $1`, version).Scan(&applied); err != nil {
 			t.Fatal(err)

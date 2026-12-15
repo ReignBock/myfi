@@ -121,7 +121,12 @@ func (s *Service) Comment(ctx context.Context, actor money.PersonID, txID int64,
 			values ($1, $2, $3, $4) returning id, at`, txID, int64(actor), body, s.now()).Scan(&c.ID, &c.At); err != nil {
 			return fmt.Errorf("add comment: %w", err)
 		}
-		return nil
+		// The record names the transaction, not the comment text.
+		var desc string
+		if err := tx.QueryRow(ctx, `select description from transactions where id = $1`, txID).Scan(&desc); err != nil {
+			return fmt.Errorf("read transaction: %w", err)
+		}
+		return record(ctx, tx, acct, &actor, ActionCommentAdded, nil, commentedRecord{TransactionID: txID, Description: desc})
 	})
 	if err != nil {
 		return Comment{}, err

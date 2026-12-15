@@ -95,7 +95,10 @@ func (s *Service) CreateGroup(ctx context.Context, actor money.PersonID, name st
 			return fmt.Errorf("insert creator: %w", err)
 		}
 		g, err = s.loadGroup(ctx, tx, id)
-		return err
+		if err != nil {
+			return err
+		}
+		return s.record(ctx, tx, Event{GroupID: id, Actor: &actor, Kind: KindGroupCreated, After: groupRecord{Name: name}})
 	})
 	return g, err
 }
@@ -147,11 +150,19 @@ func (s *Service) RenameGroup(ctx context.Context, actor money.PersonID, groupID
 		if err != nil {
 			return err
 		}
+		var old string
+		if err := tx.QueryRow(ctx, `select name from split_groups where id = $1`, groupID).Scan(&old); err != nil {
+			return fmt.Errorf("read group name: %w", err)
+		}
 		if _, err := tx.Exec(ctx, `update split_groups set name = $2 where id = $1`, groupID, name); err != nil {
 			return fmt.Errorf("rename group: %w", err)
 		}
 		g, err = s.loadGroup(ctx, tx, groupID)
-		return err
+		if err != nil || old == name {
+			return err
+		}
+		return s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: KindGroupRenamed,
+			Before: groupRecord{Name: old}, After: groupRecord{Name: name}})
 	})
 	return g, err
 }
@@ -169,6 +180,13 @@ func (s *Service) AddMember(ctx context.Context, actor money.PersonID, groupID i
 		}
 		if !already {
 			if err := s.addMember(ctx, tx, groupID, p); err != nil {
+				return err
+			}
+			m, err := memberRecordOf(ctx, tx, p)
+			if err != nil {
+				return err
+			}
+			if err := s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: KindMemberAdded, After: m}); err != nil {
 				return err
 			}
 		}
@@ -227,6 +245,10 @@ func (s *Service) RemoveMember(ctx context.Context, actor money.PersonID, groupI
 		if err := removable(ctx, tx, groupID, p); err != nil {
 			return err
 		}
+		gone, err := memberRecordOf(ctx, tx, p)
+		if err != nil {
+			return err
+		}
 		// Zero portions go with the member. Non-zero ones can remain only in
 		// archived types, which keep them as history.
 		if _, err := tx.Exec(ctx, `
@@ -237,6 +259,9 @@ func (s *Service) RemoveMember(ctx context.Context, actor money.PersonID, groupI
 		}
 		if _, err := tx.Exec(ctx, `delete from group_members where group_id = $1 and person_id = $2`, groupID, int64(p)); err != nil {
 			return fmt.Errorf("delete member: %w", err)
+		}
+		if err := s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: KindMemberRemoved, Before: gone}); err != nil {
+			return err
 		}
 		g, err = s.loadGroup(ctx, tx, groupID)
 		return err

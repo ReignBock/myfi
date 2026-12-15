@@ -10,16 +10,22 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/origin"
 )
 
 // History actions.
 const (
-	ActionCreated      = "account.created"
-	ActionRenamed      = "account.renamed"
-	ActionKind         = "account.kind"
-	ActionHidden       = "account.hidden"
-	ActionShareSet     = "share.set"
-	ActionShareRemoved = "share.removed"
+	ActionCreated            = "account.created"
+	ActionRenamed            = "account.renamed"
+	ActionKind               = "account.kind"
+	ActionHidden             = "account.hidden"
+	ActionShareSet           = "share.set"
+	ActionShareRemoved       = "share.removed"
+	ActionAutoConfirmSet     = "autoconfirm.set"
+	ActionCommentAdded       = "comment.added"
+	ActionSuggestionRejected = "suggestion.rejected"
+	ActionFinanceDaysSet     = "financedays.set"
+	ActionAIAccessSet        = "aiaccess.set"
 )
 
 // HistoryEntry is one recorded change. ActorID is nil for a change no person
@@ -30,6 +36,7 @@ type HistoryEntry struct {
 	ActorID       *money.PersonID
 	ActorName     string
 	Action        string
+	ViaAI         bool
 	Before, After json.RawMessage
 }
 
@@ -49,8 +56,8 @@ func record(ctx context.Context, tx pgx.Tx, accountID int64, actor *money.Person
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `insert into account_history (account_id, actor_id, action, before, after)
-		values ($1, $2, $3, $4::jsonb, $5::jsonb)`, accountID, actorID, action, b, a); err != nil {
+	if _, err := tx.Exec(ctx, `insert into account_history (account_id, actor_id, action, before, after, via_ai)
+		values ($1, $2, $3, $4::jsonb, $5::jsonb, $6)`, accountID, actorID, action, b, a, origin.IsAI(ctx)); err != nil {
 		return fmt.Errorf("record %s: %w", action, err)
 	}
 	return nil
@@ -81,7 +88,7 @@ func jsonOrNull(v any) (*string, error) {
 func (s *Service) History(ctx context.Context, actor money.PersonID, accountID int64) ([]HistoryEntry, error) {
 	var out []HistoryEntry
 	err := s.readAccount(ctx, actor, accountID, RightsView, func(tx pgx.Tx, _ Rights) error {
-		rows, err := tx.Query(ctx, `select h.id, h.at, h.actor_id, coalesce(p.display_name, ''), h.action, h.before, h.after
+		rows, err := tx.Query(ctx, `select h.id, h.at, h.actor_id, coalesce(p.display_name, ''), h.action, h.via_ai, h.before, h.after
 			from account_history h left join people p on p.id = h.actor_id
 			where h.account_id = $1 order by h.id`, accountID)
 		if err != nil {
@@ -91,7 +98,7 @@ func (s *Service) History(ctx context.Context, actor money.PersonID, accountID i
 		for rows.Next() {
 			var e HistoryEntry
 			var actorID *int64
-			if err := rows.Scan(&e.ID, &e.At, &actorID, &e.ActorName, &e.Action, &e.Before, &e.After); err != nil {
+			if err := rows.Scan(&e.ID, &e.At, &actorID, &e.ActorName, &e.Action, &e.ViaAI, &e.Before, &e.After); err != nil {
 				return fmt.Errorf("scan history: %w", err)
 			}
 			if actorID != nil {
@@ -110,4 +117,23 @@ func (s *Service) History(ctx context.Context, actor money.PersonID, accountID i
 		return nil, err
 	}
 	return out, nil
+}
+
+// recordGroup writes a change record into a split group's history in tx. The
+// accounts service uses it for the one group change it makes: a recurring
+// bill's auto-confirm switch. The mark comes from the context, as in record.
+func recordGroup(ctx context.Context, tx pgx.Tx, groupID int64, actor money.PersonID, kind string, before, after any) error {
+	b, err := jsonOrNull(before)
+	if err != nil {
+		return err
+	}
+	a, err := jsonOrNull(after)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `insert into history (group_id, actor_id, kind, before, after, via_ai)
+		values ($1, $2, $3, $4::jsonb, $5::jsonb, $6)`, groupID, int64(actor), kind, b, a, origin.IsAI(ctx)); err != nil {
+		return fmt.Errorf("record %s: %w", kind, err)
+	}
+	return nil
 }

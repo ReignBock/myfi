@@ -236,28 +236,35 @@ func toCents(v *int64) *money.Cents {
 // edit rights. A change writes a history row; the same values write nothing.
 func (s *Service) SetDetails(ctx context.Context, actor money.PersonID, accountID int64, in Details) error {
 	return s.writeAccount(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
-		var kind string
-		if err := tx.QueryRow(ctx, `select kind from accounts where id = $1`, accountID).Scan(&kind); err != nil {
-			return fmt.Errorf("read account %d: %w", accountID, err)
-		}
-		d, err := in.validate(kind)
-		if err != nil {
-			return err
-		}
-		cur, err := readDetails(ctx, tx, accountID)
-		if err != nil {
-			return err
-		}
-		var before *detailsRecord
-		if cur != nil {
-			r := cur.record()
-			before = &r
-		}
-		after := d.record()
-		if before != nil && reflect.DeepEqual(*before, after) {
-			return nil
-		}
-		if _, err := tx.Exec(ctx, `insert into account_details (account_id, due_day, rate_bp, min_payment_cents, min_payment_bp,
+		return setDetailsTx(ctx, tx, actor, accountID, in)
+	})
+}
+
+// setDetailsTx is SetDetails inside the caller's transaction, after the
+// caller has checked the actor's rights.
+func setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID int64, in Details) error {
+	var kind string
+	if err := tx.QueryRow(ctx, `select kind from accounts where id = $1`, accountID).Scan(&kind); err != nil {
+		return fmt.Errorf("read account %d: %w", accountID, err)
+	}
+	d, err := in.validate(kind)
+	if err != nil {
+		return err
+	}
+	cur, err := readDetails(ctx, tx, accountID)
+	if err != nil {
+		return err
+	}
+	var before *detailsRecord
+	if cur != nil {
+		r := cur.record()
+		before = &r
+	}
+	after := d.record()
+	if before != nil && reflect.DeepEqual(*before, after) {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `insert into account_details (account_id, due_day, rate_bp, min_payment_cents, min_payment_bp,
 				min_payment_floor_cents, payment_cents, term_months, payoff_on, promo_end_on, post_promo_rate_bp)
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 			on conflict (account_id) do update set due_day = excluded.due_day, rate_bp = excluded.rate_bp,
@@ -265,12 +272,11 @@ func (s *Service) SetDetails(ctx context.Context, actor money.PersonID, accountI
 				min_payment_floor_cents = excluded.min_payment_floor_cents, payment_cents = excluded.payment_cents,
 				term_months = excluded.term_months, payoff_on = excluded.payoff_on,
 				promo_end_on = excluded.promo_end_on, post_promo_rate_bp = excluded.post_promo_rate_bp`,
-			accountID, d.DueDay, int32(d.RateBP), d.MinPaymentCents, d.MinPaymentBP, d.MinPaymentFloorCents,
-			d.PaymentCents, d.TermMonths, d.PayoffOn, d.PromoEndOn, d.PostPromoRateBP); err != nil {
-			return fmt.Errorf("store details: %w", err)
-		}
-		return record(ctx, tx, accountID, &actor, ActionDetails, before, after)
-	})
+		accountID, d.DueDay, int32(d.RateBP), d.MinPaymentCents, d.MinPaymentBP, d.MinPaymentFloorCents,
+		d.PaymentCents, d.TermMonths, d.PayoffOn, d.PromoEndOn, d.PostPromoRateBP); err != nil {
+		return fmt.Errorf("store details: %w", err)
+	}
+	return record(ctx, tx, accountID, &actor, ActionDetails, before, after)
 }
 
 // Details returns an account's details, or nil when none are set. Anyone who
@@ -324,53 +330,63 @@ type promotionRecord struct {
 // promotion's balance is stored as a confirmed balance dated today.
 func (s *Service) AddPromotion(ctx context.Context, actor money.PersonID, accountID int64, in PromotionInput) (Promotion, error) {
 	var out Promotion
-	err := s.writeAccount(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
-		var kind string
-		if err := tx.QueryRow(ctx, `select kind from accounts where id = $1`, accountID).Scan(&kind); err != nil {
-			return fmt.Errorf("read account %d: %w", accountID, err)
-		}
-		if kind != KindCard {
-			return &ConflictError{Reason: "Only a card holds promotions."}
-		}
-		name := strings.TrimSpace(in.Name)
-		if n := utf8.RuneCountInString(name); n < 1 || n > maxName {
-			return &ValidationError{Field: "name", Message: "A name is 1 to 60 characters."}
-		}
-		if in.PurchaseOn.IsZero() {
-			return &ValidationError{Field: "purchaseOn", Message: "Enter the purchase date."}
-		}
-		purchase, end := dateOf(in.PurchaseOn), dateOf(in.EndOn)
-		if !end.After(purchase) {
-			return &ValidationError{Field: "endOn", Message: "The end date comes after the purchase date."}
-		}
-		if in.PaymentCents < 1 || in.PaymentCents > money.MaxBillCents {
-			return &ValidationError{Field: "paymentCents", Message: "Enter an amount from $0.01 to $999,999,999.99."}
-		}
-		if in.PostPromoRateBP < 0 || in.PostPromoRateBP > money.MaxRateBP {
-			return &ValidationError{Field: "postPromoRateBp", Message: "Enter a rate from 0% to 100%."}
-		}
-		if in.Balance < 1 || in.Balance > money.MaxBillCents {
-			return &ValidationError{Field: "balanceCents", Message: "Enter an amount from $0.01 to $999,999,999.99."}
-		}
-		today := s.today()
-		var id int64
-		if err := tx.QueryRow(ctx, `insert into promotions (account_id, name, purchase_on, end_on, payment_cents, post_promo_rate_bp)
-			values ($1, $2, $3, $4, $5, $6) returning id`, accountID, name, purchase, end, int64(in.PaymentCents), int32(in.PostPromoRateBP)).Scan(&id); err != nil {
-			return fmt.Errorf("add promotion: %w", err)
-		}
-		if _, err := tx.Exec(ctx, `insert into confirmed_balances (account_id, promotion_id, on_day, balance_cents, confirmed_by)
-			values ($1, $2, $3, $4, $5)`, accountID, id, today, -int64(in.Balance), int64(actor)); err != nil {
-			return fmt.Errorf("store promotion balance: %w", err)
-		}
-		out = Promotion{ID: id, AccountID: accountID, Name: name, PurchaseOn: purchase, EndOn: end,
-			PaymentCents: in.PaymentCents, PostPromoRateBP: in.PostPromoRateBP, Balance: -in.Balance, BalanceOn: today}
-		return record(ctx, tx, accountID, &actor, ActionPromotionAdded, nil, promotionRecord{id, name,
-			purchase.Format("2006-01-02"), end.Format("2006-01-02"), in.PaymentCents, in.PostPromoRateBP, -in.Balance})
+	err := s.writeAccount(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) (err error) {
+		out, err = s.addPromotionTx(ctx, tx, actor, accountID, in)
+		return err
 	})
 	if err != nil {
 		return Promotion{}, err
 	}
 	return out, nil
+}
+
+// addPromotionTx is AddPromotion inside the caller's transaction, after the
+// caller has checked the actor's rights.
+func (s *Service) addPromotionTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID int64, in PromotionInput) (Promotion, error) {
+	var kind string
+	if err := tx.QueryRow(ctx, `select kind from accounts where id = $1`, accountID).Scan(&kind); err != nil {
+		return Promotion{}, fmt.Errorf("read account %d: %w", accountID, err)
+	}
+	// The fields are checked before the kind, so a request with a bad field
+	// answers 422 whatever the kind.
+	name := strings.TrimSpace(in.Name)
+	if n := utf8.RuneCountInString(name); n < 1 || n > maxName {
+		return Promotion{}, &ValidationError{Field: "name", Message: "A name is 1 to 60 characters."}
+	}
+	if in.PurchaseOn.IsZero() {
+		return Promotion{}, &ValidationError{Field: "purchaseOn", Message: "Enter the purchase date."}
+	}
+	purchase, end := dateOf(in.PurchaseOn), dateOf(in.EndOn)
+	if !end.After(purchase) {
+		return Promotion{}, &ValidationError{Field: "endOn", Message: "The end date comes after the purchase date."}
+	}
+	if in.PaymentCents < 1 || in.PaymentCents > money.MaxBillCents {
+		return Promotion{}, &ValidationError{Field: "paymentCents", Message: "Enter an amount from $0.01 to $999,999,999.99."}
+	}
+	if in.PostPromoRateBP < 0 || in.PostPromoRateBP > money.MaxRateBP {
+		return Promotion{}, &ValidationError{Field: "postPromoRateBp", Message: "Enter a rate from 0% to 100%."}
+	}
+	if in.Balance < 1 || in.Balance > money.MaxBillCents {
+		return Promotion{}, &ValidationError{Field: "balanceCents", Message: "Enter an amount from $0.01 to $999,999,999.99."}
+	}
+	if kind != KindCard {
+		return Promotion{}, &ConflictError{Reason: "Only a card holds promotions."}
+	}
+	today := s.today()
+	var id int64
+	if err := tx.QueryRow(ctx, `insert into promotions (account_id, name, purchase_on, end_on, payment_cents, post_promo_rate_bp)
+		values ($1, $2, $3, $4, $5, $6) returning id`, accountID, name, purchase, end, int64(in.PaymentCents), int32(in.PostPromoRateBP)).Scan(&id); err != nil {
+		return Promotion{}, fmt.Errorf("add promotion: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `insert into confirmed_balances (account_id, promotion_id, on_day, balance_cents, confirmed_by)
+		values ($1, $2, $3, $4, $5)`, accountID, id, today, -int64(in.Balance), int64(actor)); err != nil {
+		return Promotion{}, fmt.Errorf("store promotion balance: %w", err)
+	}
+	out := Promotion{ID: id, AccountID: accountID, Name: name, PurchaseOn: purchase, EndOn: end,
+		PaymentCents: in.PaymentCents, PostPromoRateBP: in.PostPromoRateBP, Balance: -in.Balance, BalanceOn: today}
+	err := record(ctx, tx, accountID, &actor, ActionPromotionAdded, nil, promotionRecord{id, name,
+		purchase.Format("2006-01-02"), end.Format("2006-01-02"), in.PaymentCents, in.PostPromoRateBP, -in.Balance})
+	return out, err
 }
 
 // Promotions lists the promotions inside a card, by purchase date. Anyone who

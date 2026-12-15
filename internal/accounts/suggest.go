@@ -13,6 +13,7 @@ import (
 
 	"github.com/ReignBock/myfi/internal/match"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/splits"
 )
 
 // Link suggestions and auto-confirm (design 7, "Suggestions and
@@ -975,6 +976,22 @@ type matchedRecord struct {
 	TransactionID int64 `json:"transactionId"`
 }
 
+// commentedRecord is what a comment or a rejected suggestion records: the
+// transaction, never the comment text.
+type commentedRecord struct {
+	TransactionID int64  `json:"transactionId"`
+	Description   string `json:"description"`
+}
+
+// autoConfirmRecord is what an auto-confirm change records. The recurring
+// bill's payee shows in the group's history; an account's own history leaves
+// the field out.
+type autoConfirmRecord struct {
+	On              bool   `json:"on"`
+	RecurringBillID int64  `json:"recurringBillId,omitempty"`
+	Payee           string `json:"payee,omitempty"`
+}
+
 // matchExpected removes an expected transaction of acct that txID, a real
 // transaction of the same account, turned out to be. It records the match.
 func matchExpected(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct, expID int64) error {
@@ -1034,6 +1051,13 @@ func (s *Service) Reject(ctx context.Context, actor money.PersonID, suggestionID
 		if _, err := tx.Exec(ctx, `update suggestions set state = 'rejected' where id = $1`, suggestionID); err != nil {
 			return fmt.Errorf("reject suggestion: %w", err)
 		}
+		var desc string
+		if err := tx.QueryRow(ctx, `select description from transactions where id = $1`, txID).Scan(&desc); err != nil {
+			return fmt.Errorf("read transaction: %w", err)
+		}
+		if err := record(ctx, tx, acct, &actor, ActionSuggestionRejected, nil, commentedRecord{TransactionID: txID, Description: desc}); err != nil {
+			return err
+		}
 		var key *autoKey
 		switch kind {
 		case TargetBill:
@@ -1070,8 +1094,9 @@ func (s *Service) SetAutoConfirm(ctx context.Context, actor money.PersonID, targ
 	}
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var streak int
-		err := tx.QueryRow(ctx, `select streak from auto_confirm where person_id = $1 and target_kind = $2 and target_id = $3 for update`,
-			int64(actor), targetKind, targetID).Scan(&streak)
+		var was bool
+		err := tx.QueryRow(ctx, `select streak, "on" from auto_confirm where person_id = $1 and target_kind = $2 and target_id = $3 for update`,
+			int64(actor), targetKind, targetID).Scan(&streak, &was)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("read auto-confirm: %w", err)
 		}
@@ -1083,7 +1108,21 @@ func (s *Service) SetAutoConfirm(ctx context.Context, actor money.PersonID, targ
 			int64(actor), targetKind, targetID, on); err != nil {
 			return fmt.Errorf("set auto-confirm: %w", err)
 		}
-		return nil
+		if was == on {
+			return nil
+		}
+		before, after := autoConfirmRecord{On: was}, autoConfirmRecord{On: on}
+		if targetKind == AutoAccount {
+			return record(ctx, tx, targetID, &actor, ActionAutoConfirmSet, before, after)
+		}
+		var group int64
+		var payee string
+		if err := tx.QueryRow(ctx, `select group_id, payee from recurring_bills where id = $1`, targetID).Scan(&group, &payee); err != nil {
+			return fmt.Errorf("read recurring bill: %w", err)
+		}
+		before.RecurringBillID, before.Payee = targetID, payee
+		after.RecurringBillID, after.Payee = targetID, payee
+		return recordGroup(ctx, tx, group, actor, splits.KindAutoConfirmSet, before, after)
 	})
 }
 

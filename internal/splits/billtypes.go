@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -66,7 +67,10 @@ func (s *Service) CreateBillType(ctx context.Context, actor money.PersonID, grou
 			return err
 		}
 		bt, err = loadBillType(ctx, tx, id)
-		return err
+		if err != nil {
+			return err
+		}
+		return s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: KindBillTypeCreated, After: billTypeRecordOf(bt)})
 	})
 	return bt, err
 }
@@ -106,7 +110,13 @@ func (s *Service) UpdateBillType(ctx context.Context, actor money.PersonID, grou
 			return err
 		}
 		bt, err = loadBillType(ctx, tx, id)
-		return err
+		if err != nil {
+			return err
+		}
+		if before, after := billTypeRecordOf(cur), billTypeRecordOf(bt); !reflect.DeepEqual(before, after) {
+			return s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: KindBillTypeUpdated, Before: before, After: after})
+		}
+		return nil
 	})
 	return bt, err
 }
@@ -136,7 +146,10 @@ func (s *Service) ArchiveBillType(ctx context.Context, actor money.PersonID, gro
 		if _, err := tx.Exec(ctx, `update bill_types set archived_at = now() where id = $1 and archived_at is null`, id); err != nil {
 			return fmt.Errorf("archive bill type: %w", err)
 		}
-		return nil
+		after := billTypeRecordOf(bt)
+		after.Archived = true
+		return s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: KindBillTypeArchived,
+			Before: billTypeRecordOf(bt), After: after})
 	})
 }
 

@@ -10,6 +10,8 @@
 	// finances. Each card or loan payment belongs to the last one before its
 	// due date.
 
+	let { onsaved }: { onsaved?: () => void } = $props();
+
 	const uid = $props.id();
 	const allDays = Array.from({ length: 31 }, (_, i) => i + 1);
 
@@ -65,6 +67,7 @@
 			const body = { days: [...days].sort((a, b) => a - b) };
 			days = (await call(api.PUT('/me/finance-days', { body }))).days;
 			saved = true;
+			onsaved?.();
 		} catch (err) {
 			error =
 				err instanceof ApiError && err.problem.detail

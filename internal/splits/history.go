@@ -11,6 +11,7 @@ import (
 
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/months"
+	"github.com/ReignBock/myfi/internal/origin"
 )
 
 // History kinds.
@@ -20,6 +21,20 @@ const (
 	KindBillDeleted   = "bill.deleted"
 	KindMonthSettled  = "month.settled"
 	KindMonthReopened = "month.reopened"
+
+	KindGroupCreated     = "group.created"
+	KindGroupRenamed     = "group.renamed"
+	KindMemberAdded      = "member.added"
+	KindMemberRemoved    = "member.removed"
+	KindBillTypeCreated  = "billtype.created"
+	KindBillTypeUpdated  = "billtype.updated"
+	KindBillTypeArchived = "billtype.archived"
+	KindRecurringCreated = "recurring.created"
+	KindRecurringUpdated = "recurring.updated"
+	KindRecurringStopped = "recurring.stopped"
+	// KindAutoConfirmSet is written by the accounts service, in the group of
+	// the recurring bill whose switch changed.
+	KindAutoConfirmSet = "autoconfirm.set"
 )
 
 // Event is one change record. Actor is nil for a change no person made, such
@@ -54,9 +69,9 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, e Event) error {
 	if e.Month != nil {
 		month = e.Month.FirstDay()
 	}
-	if _, err := tx.Exec(ctx, `insert into history (group_id, actor_id, kind, bill_id, month, before, after)
-		values ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)`,
-		e.GroupID, actor, e.Kind, e.BillID, month, before, after); err != nil {
+	if _, err := tx.Exec(ctx, `insert into history (group_id, actor_id, kind, bill_id, month, before, after, via_ai)
+		values ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8)`,
+		e.GroupID, actor, e.Kind, e.BillID, month, before, after, origin.IsAI(ctx)); err != nil {
 		return fmt.Errorf("record %s: %w", e.Kind, err)
 	}
 	return nil
@@ -88,7 +103,8 @@ const MaxHistoryLimit = 100
 // HistoryEntry is one recorded change as ListHistory returns it. Actor is nil
 // for a change no person made, such as a bill the recurring schedule created.
 // Actor is set even when that person later left the group. BillID and Month
-// are nil when the change has none. Before and After are the stored JSON, nil
+// are nil when the change has none. ViaAI is true when the change came
+// through the AI endpoint. Before and After are the stored JSON, nil
 // when the record has none: a bill as billRecord shows it, or a settlement as
 // settlementRecord shows it.
 type HistoryEntry struct {
@@ -98,6 +114,7 @@ type HistoryEntry struct {
 	Kind          string
 	BillID        *int64
 	Month         *months.Month
+	ViaAI         bool
 	Before, After json.RawMessage
 }
 
@@ -197,7 +214,7 @@ func listHistory(ctx context.Context, tx pgx.Tx, groupID, before int64, limit in
 		return nil, &ValidationError{Field: "limit", Message: "The limit must be from 1 to 100."}
 	}
 	rows, err := tx.Query(ctx, `
-		select h.id, h.at, h.kind, h.bill_id, h.month, h.before, h.after,
+		select h.id, h.at, h.kind, h.bill_id, h.month, h.via_ai, h.before, h.after,
 			p.id, p.display_name, coalesce(p.picture_url, '')
 		from history h left join people p on p.id = h.actor_id
 		where h.group_id = $1 and ($2 = 0 or h.id < $2)
@@ -214,7 +231,7 @@ func listHistory(ctx context.Context, tx pgx.Tx, groupID, before int64, limit in
 			pid       *int64
 			name, pic *string
 		)
-		if err := rows.Scan(&e.ID, &e.At, &e.Kind, &e.BillID, &month, &e.Before, &e.After, &pid, &name, &pic); err != nil {
+		if err := rows.Scan(&e.ID, &e.At, &e.Kind, &e.BillID, &month, &e.ViaAI, &e.Before, &e.After, &pid, &name, &pic); err != nil {
 			return nil, fmt.Errorf("list history: %w", err)
 		}
 		if month != nil {
@@ -230,4 +247,57 @@ func listHistory(ctx context.Context, tx pgx.Tx, groupID, before int64, limit in
 		return nil, fmt.Errorf("list history: %w", err)
 	}
 	return out, nil
+}
+
+// groupRecord is what a group record shows.
+type groupRecord struct {
+	Name string `json:"name"`
+}
+
+// memberRecord is what a member record shows.
+type memberRecord struct {
+	PersonID int64  `json:"personId"`
+	Name     string `json:"name"`
+}
+
+// billTypeRecord is what a bill type record shows.
+type billTypeRecord struct {
+	ID       int64          `json:"id"`
+	Name     string         `json:"name"`
+	Portions []portionEntry `json:"portions"`
+	Archived bool           `json:"archived"`
+}
+
+func billTypeRecordOf(bt BillType) billTypeRecord {
+	r := billTypeRecord{ID: bt.ID, Name: bt.Name, Archived: bt.Archived, Portions: make([]portionEntry, 0, len(bt.Portions))}
+	for _, p := range bt.Portions {
+		r.Portions = append(r.Portions, portionEntry{PersonID: int64(p.Person), BP: int(p.BP)})
+	}
+	return r
+}
+
+// recurringRecord is what a recurring bill record shows.
+type recurringRecord struct {
+	ID            int64  `json:"id"`
+	BillTypeID    int64  `json:"billTypeId"`
+	Payee         string `json:"payee"`
+	PayerID       int64  `json:"payerId"`
+	ExpectedCents int64  `json:"expectedCents"`
+	DayOfMonth    int    `json:"dayOfMonth"`
+	StartMonth    string `json:"startMonth"`
+	Stopped       bool   `json:"stopped"`
+}
+
+func recurringRecordOf(r RecurringBill) recurringRecord {
+	return recurringRecord{ID: r.ID, BillTypeID: r.BillTypeID, Payee: r.Payee, PayerID: int64(r.Payer),
+		ExpectedCents: int64(r.Expected), DayOfMonth: r.DayOfMonth, StartMonth: r.StartMonth.String(), Stopped: r.Stopped}
+}
+
+// memberRecordOf reads a person's name for a member record.
+func memberRecordOf(ctx context.Context, q querier, p money.PersonID) (memberRecord, error) {
+	r := memberRecord{PersonID: int64(p)}
+	if err := q.QueryRow(ctx, `select display_name from people where id = $1`, int64(p)).Scan(&r.Name); err != nil {
+		return memberRecord{}, fmt.Errorf("read person %d: %w", p, err)
+	}
+	return r, nil
 }

@@ -463,7 +463,7 @@ export interface paths {
         };
         /**
          * List history
-         * @description Returns the recorded changes of the group, newest first: bills created, changed, or deleted, and months settled or reopened. A page holds at most `limit` entries. To read the next page, send the `nextBefore` of the last page as `before`. `nextBefore` is null when the page holds fewer than `limit` entries. After a full last page the next page can be empty. A `limit` outside 1 to 100 (default 50), or a negative `before`, answers 422 with the field `limit` or `before`. `actor` is null for a change no person made, such as a bill the recurring schedule created. `before` and `after` hold the record as it was stored, or null when the change has none. A bill record has the fields `id`, `billTypeId`, `payee`, `payerId`, `date`, `month`, `expectedCents`, `actualCents`, `comment`, `recurringBillId`, and `portions` (a list of `personId` and `bp`). A settlement record has the fields `settledAt`, `settledBy` (a person ID), and `transfers` (a list of `fromPersonId`, `toPersonId`, and `cents`).
+         * @description Returns the recorded changes of the group, newest first: bills created, changed, or deleted, months settled or reopened, and changes to the group, its members, bill types, and recurring bills. A page holds at most `limit` entries. To read the next page, send the `nextBefore` of the last page as `before`. `nextBefore` is null when the page holds fewer than `limit` entries. After a full last page the next page can be empty. A `limit` outside 1 to 100 (default 50), or a negative `before`, answers 422 with the field `limit` or `before`. `actor` is null for a change no person made, such as a bill the recurring schedule created. `before` and `after` hold the record as it was stored, or null when the change has none. A bill record has the fields `id`, `billTypeId`, `payee`, `payerId`, `date`, `month`, `expectedCents`, `actualCents`, `comment`, `recurringBillId`, and `portions` (a list of `personId` and `bp`). A settlement record has the fields `settledAt`, `settledBy` (a person ID), and `transfers` (a list of `fromPersonId`, `toPersonId`, and `cents`). A member record has `personId` and `name`. A bill type record has `id`, `name`, `portions` (a list of `personId` and `bp`), and `archived`. A recurring bill record has `id`, `billTypeId`, `payee`, `payerId`, `expectedCents`, `dayOfMonth`, `startMonth`, and `stopped`. An `autoconfirm.set` record has `on`, `recurringBillId`, and `payee`. A group record has `name`. `viaAi` is true when an AI client made the change.
          */
         get: operations["listHistory"];
         put?: never;
@@ -509,7 +509,7 @@ export interface paths {
         put?: never;
         /**
          * Add a manual account
-         * @description Adds a US dollar account the caller keeps by hand, with a confirmed starting balance on a date. The change is recorded in the account's history.
+         * @description Adds a US dollar account the caller keeps by hand, with a confirmed starting balance on a date. `details` and `promotions` are optional and follow the rules of the details and promotions operations. The account and all its parts are created together or not at all. A part that fails answers 422 with a field prefixed by its part, such as `details.dueDay` or `promotions[1].endOn`. Promotions on an account that is not a card answer 409. Each part is recorded in the account's history.
          */
         post: operations["createManualAccount"];
         delete?: never;
@@ -1105,6 +1105,50 @@ export interface paths {
          * @description Replaces the caller's finance days. A finance day on the 29th to 31st falls on the last day of a shorter month. An empty list clears them.
          */
         put: operations["setFinanceDays"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/profile/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List my profile history
+         * @description Returns the caller's own recorded changes, newest first: finance days and AI access switches. It never holds another person's changes. A page holds at most `limit` entries. To read the next page, send the `nextBefore` of the last page as `before`. `nextBefore` is null when the page holds fewer than `limit` entries. A `limit` outside 1 to 100 (default 50), or a negative `before`, answers 422 with the field `limit` or `before`. A bearer token never sees `aiaccess.set` records: only a signed-in session reads the AI access switch history.
+         */
+        get: operations["listProfileHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/profile/ai-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show my AI access switches
+         * @description Returns the caller's two AI switches. Both are off until the caller turns them on. Only a signed-in session can use this operation. A bearer token answers 403.
+         */
+        get: operations["getAiAccess"];
+        /**
+         * Set my AI access switches
+         * @description Sets the caller's two AI switches. A change is recorded in the caller's profile history. The operation replaces both switches. Send the current `changes` value when turning `access` off, so turning `access` on again restores it. Only a signed-in session can use this operation. A bearer token answers 403.
+         */
+        put: operations["setAiAccess"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1740,10 +1784,12 @@ export interface components {
             id: number;
             /** Format: date-time */
             at: string;
+            /** @description True when an AI client made the change. */
+            viaAi: boolean;
             /** @description Who made the change. Null when no person did. */
             actor: components["schemas"]["Person"] | null;
             /** @enum {string} */
-            kind: "bill.created" | "bill.updated" | "bill.deleted" | "month.settled" | "month.reopened";
+            kind: "bill.created" | "bill.updated" | "bill.deleted" | "month.settled" | "month.reopened" | "group.created" | "group.renamed" | "member.added" | "member.removed" | "billtype.created" | "billtype.updated" | "billtype.archived" | "recurring.created" | "recurring.updated" | "recurring.stopped" | "autoconfirm.set";
             /**
              * Format: int64
              * @description The bill changed. Null for a month change.
@@ -2063,6 +2109,9 @@ export interface components {
              * @example 2026-11-01
              */
             startingOn: string;
+            details?: components["schemas"]["AccountDetails"];
+            /** @description 0% promotions inside a card. Only a card takes them. */
+            promotions?: components["schemas"]["PromotionInput"][];
         };
         /** @description Fields left out stay as they are. */
         AccountUpdate: {
@@ -2404,9 +2453,11 @@ export interface components {
             id: number;
             /** Format: date-time */
             at: string;
+            /** @description True when an AI client made the change. */
+            viaAi: boolean;
             actor?: components["schemas"]["Person"];
             /**
-             * @description What changed, for example account.renamed, details.set, transaction.added, link, unlink, balance.confirmed or share.set.
+             * @description What changed, for example account.renamed, details.set, transaction.added, link, unlink, balance.confirmed, share.set, autoconfirm.set, comment.added, suggestion.rejected, financedays.set or aiaccess.set. A comment record has `transactionId` and `description`, never the comment text. An `autoconfirm.set` record has `on`. A `financedays.set` record has `days`. An `aiaccess.set` record has `access` and `changes`.
              * @example details.set
              */
             action: string;
@@ -2545,6 +2596,20 @@ export interface components {
              *     ]
              */
             days: number[];
+        };
+        AiAccess: {
+            /** @description An AI client may read the caller's data. */
+            access: boolean;
+            /** @description An AI client may also make changes. It matters only while `access` is on. */
+            changes: boolean;
+        };
+        ProfileHistoryPage: {
+            entries: components["schemas"]["AccountHistoryEntry"][];
+            /**
+             * Format: int64
+             * @description The `before` value for the next page, or null.
+             */
+            nextBefore: number | null;
         };
         /** @description One of the caller's SimpleFIN connections. It never holds credentials. */
         Connection: {
@@ -3521,6 +3586,7 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
@@ -4538,6 +4604,89 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FinanceDays"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listProfileHistory: {
+        parameters: {
+            query?: {
+                /** @description The `id` of the last entry already read. Only older entries are returned. 0 or no value starts at the newest. */
+                before?: number;
+                /** @description Most entries to return, from 1 to 100. The default is 50. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the caller's history. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileHistoryPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    getAiAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The switches. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiAccess"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    setAiAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiAccess"];
+            };
+        };
+        responses: {
+            /** @description The switches. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiAccess"];
                 };
             };
             400: components["responses"]["Problem"];

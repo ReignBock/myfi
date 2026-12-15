@@ -26,9 +26,28 @@ function nameOf(names: ReadonlyMap<number, string>, id: unknown): string {
 	return (isInt(id) && names.get(id)) || 'Someone';
 }
 
+/** A person's name, with "(AI)" after it when an AI client made the change. */
+function marked(name: string, viaAi: boolean): string {
+	return viaAi ? `${name} (AI)` : name;
+}
+
 function actorName(e: HistoryEntry, names: Map<number, string>): string {
 	if (e.actor == null) return 'Recurring bill';
-	return names.get(e.actor.id) || e.actor.name || 'Someone';
+	return marked(names.get(e.actor.id) || e.actor.name || 'Someone', e.viaAi);
+}
+
+/** "1", "1 and 15", "1, 15 and 28". */
+function listText(items: string[]): string {
+	if (items.length <= 1) return items.join('');
+	return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+function nonEmpty(v: unknown): string | null {
+	return typeof v === 'string' && v !== '' ? v : null;
+}
+
+function monthText(v: unknown): string | null {
+	return typeof v === 'string' && isMonth(v) ? monthLabel(v) : null;
 }
 
 const dayPattern = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -165,6 +184,47 @@ function billSummary(r: Rec, names: Map<number, string>): string[] {
 	return out;
 }
 
+/** The lines of a bill type record. A created type shows only its split. */
+function billTypeChanges(before: Rec | null, after: Rec, names: Map<number, string>): string[] {
+	const out: string[] = [];
+	if (before && !same('name', before.name, after.name)) {
+		out.push(line('Name', quoted(before.name), quoted(after.name)));
+	}
+	if (!before || !sameSplit(before.portions, after.portions)) {
+		out.push(
+			line(
+				'Default split',
+				before ? splitText(before.portions, names) : null,
+				splitText(after.portions, names)
+			)
+		);
+	}
+	return out;
+}
+
+const recurringFields: [
+	string,
+	string,
+	(v: unknown, names: Map<number, string>) => string | null
+][] = [
+	['payee', 'Payee', nonEmpty],
+	['expectedCents', 'Expected amount', money],
+	['payerId', 'Paid by', (v, names) => (isInt(v) ? nameOf(names, v) : null)],
+	['dayOfMonth', 'Day of the month', (v) => (isInt(v) ? String(v) : null)],
+	['startMonth', 'Starts', monthText]
+];
+
+/** The lines of a recurring bill record. A created one lists its fields. */
+function recurringChanges(before: Rec | null, after: Rec, names: Map<number, string>): string[] {
+	const out: string[] = [];
+	for (const [key, label, read] of recurringFields) {
+		if (before && same(key, before[key], after[key])) continue;
+		if (!before && key === 'payee') continue;
+		out.push(line(label, before ? read(before[key], names) : null, read(after[key], names)));
+	}
+	return out;
+}
+
 function transfers(r: unknown, names: Map<number, string>): string[] {
 	if (!isRec(r) || !Array.isArray(r.transfers)) return [];
 	const list = r.transfers.filter(
@@ -214,6 +274,77 @@ export function historyText(
 			return { title: `${who} settled ${month}`, changes: transfers(after, names) };
 		case 'month.reopened':
 			return { title: `${who} reopened ${month}`, changes: [] };
+		case 'group.created': {
+			const name = nonEmpty(after?.name);
+			if (!name) return generic;
+			return { title: `${who} created the group ${name}`, changes: [] };
+		}
+		case 'group.renamed': {
+			const from = nonEmpty(before?.name);
+			const to = nonEmpty(after?.name);
+			if (!from || !to) return generic;
+			return { title: `${who} renamed the group from ${from} to ${to}`, changes: [] };
+		}
+		case 'member.added': {
+			const name = nonEmpty(after?.name);
+			if (!name) return generic;
+			return { title: `${who} added ${name} to the group`, changes: [] };
+		}
+		case 'member.removed': {
+			const name = nonEmpty(before?.name);
+			if (!name) return generic;
+			return { title: `${who} removed ${name} from the group`, changes: [] };
+		}
+		case 'billtype.created': {
+			const name = nonEmpty(after?.name);
+			if (!after || !name) return generic;
+			return {
+				title: `${who} added the bill type ${name}`,
+				changes: billTypeChanges(null, after, names)
+			};
+		}
+		case 'billtype.updated': {
+			const name = nonEmpty(after?.name);
+			if (!before || !after || !name) return generic;
+			return {
+				title: `${who} changed the bill type ${name}`,
+				changes: billTypeChanges(before, after, names)
+			};
+		}
+		case 'billtype.archived': {
+			const name = nonEmpty(before?.name) ?? nonEmpty(after?.name);
+			if (!name) return generic;
+			return { title: `${who} archived the bill type ${name}`, changes: [] };
+		}
+		case 'recurring.created': {
+			const p = payee(after);
+			if (!after || !p) return generic;
+			return {
+				title: `${who} added the recurring bill ${p}`,
+				changes: recurringChanges(null, after, names)
+			};
+		}
+		case 'recurring.updated': {
+			const p = payee(after);
+			if (!before || !after || !p) return generic;
+			return {
+				title: `${who} changed the recurring bill ${p}`,
+				changes: recurringChanges(before, after, names)
+			};
+		}
+		case 'recurring.stopped': {
+			const p = payee(before) ?? payee(after);
+			if (!p) return generic;
+			return { title: `${who} stopped the recurring bill ${p}`, changes: [] };
+		}
+		case 'autoconfirm.set': {
+			const p = nonEmpty(after?.payee);
+			if (typeof after?.on !== 'boolean' || !p) return generic;
+			return {
+				title: `${who} turned auto-confirm ${after.on ? 'on' : 'off'} for ${p}`,
+				changes: []
+			};
+		}
 		default:
 			return generic;
 	}
@@ -349,7 +480,10 @@ export function accountHistoryText(
 	kind: Kind,
 	currency = 'USD'
 ): { title: string; changes: string[] } {
-	const who = e.actor == null ? 'Bank sync' : names.get(e.actor.id) || e.actor.name || 'Someone';
+	const who =
+		e.actor == null
+			? 'Bank sync'
+			: marked(names.get(e.actor.id) || e.actor.name || 'Someone', e.viaAi);
 	const generic = { title: `${who} made a change`, changes: [] };
 	const before = isRec(e.before) ? e.before : null;
 	const after = isRec(e.after) ? e.after : null;
@@ -485,6 +619,45 @@ export function accountHistoryText(
 			const d = desc(before);
 			if (!d) return generic;
 			return { title: `${who} matched the expected ${d} to a transaction`, changes: [] };
+		}
+		case 'autoconfirm.set': {
+			if (typeof after?.on !== 'boolean') return generic;
+			return { title: `${who} turned auto-confirm ${after.on ? 'on' : 'off'}`, changes: [] };
+		}
+		case 'comment.added': {
+			const d = desc(after);
+			if (!d) return generic;
+			return { title: `${who} commented on ${d}`, changes: [] };
+		}
+		case 'suggestion.rejected': {
+			const d = desc(after);
+			if (!d) return generic;
+			return { title: `${who} rejected the suggested link for ${d}`, changes: [] };
+		}
+		case 'financedays.set': {
+			const days = Array.isArray(after?.days) && after.days.every(isInt) ? after.days : null;
+			if (!days) return generic;
+			return {
+				title:
+					days.length === 0
+						? `${who} cleared the finance days`
+						: `${who} set the finance days to ${listText(days.map(String))}`,
+				changes: []
+			};
+		}
+		case 'aiaccess.set': {
+			if (typeof after?.access !== 'boolean' || typeof after.changes !== 'boolean') return generic;
+			const was = before ?? {};
+			const out: string[] = [];
+			if (was.access !== after.access) out.push(`turned AI access ${after.access ? 'on' : 'off'}`);
+			if (was.changes !== after.changes) {
+				out.push(after.changes ? 'allowed changes by the AI' : 'stopped changes by the AI');
+			}
+			if (out.length === 0) return generic;
+			return {
+				title: `${who} ${out[0]}`,
+				changes: out.slice(1).map((c) => c.charAt(0).toUpperCase() + c.slice(1))
+			};
 		}
 		case 'link':
 		case 'unlink': {

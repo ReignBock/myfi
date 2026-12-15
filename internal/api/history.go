@@ -42,7 +42,7 @@ func toHistoryEntry(e splits.HistoryEntry) (gen.HistoryEntry, error) {
 	if err != nil {
 		return gen.HistoryEntry{}, err
 	}
-	out := gen.HistoryEntry{Id: e.ID, At: e.At, Kind: gen.HistoryEntryKind(e.Kind), BillId: e.BillID,
+	out := gen.HistoryEntry{Id: e.ID, At: e.At, ViaAi: e.ViaAI, Kind: gen.HistoryEntryKind(e.Kind), BillId: e.BillID,
 		Before: before, After: after}
 	if e.Actor != nil {
 		p := toPerson(*e.Actor)

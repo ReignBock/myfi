@@ -587,13 +587,15 @@ func TestRelinkOntoPersonWithAccountDataIs409(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := map[string]string{
-		"account owner":   `insert into accounts (owner_id, bank_name, name, kind, manual) values ($1, 'Manual', 'Wallet', 'checking', true)`,
-		"finance day":     `insert into finance_days (person_id, day) values ($1, 15)`,
-		"connection":      `insert into simplefin_connections (person_id, access_url_enc, sync_minute) values ($1, '\x00', 0)`,
-		"suggestion":      fmt.Sprintf(`insert into suggestions (transaction_id, person_id, target_kind, target_id, score) values (%d, $1, 'payment', %d, 1)`, txn, acct),
-		"auto confirm":    fmt.Sprintf(`insert into auto_confirm (person_id, target_kind, target_id) values ($1, 'account', %d)`, acct),
-		"account share":   fmt.Sprintf(`insert into account_shares (account_id, person_id, rights) values (%d, $1, 'view')`, acct),
-		"account history": fmt.Sprintf(`insert into account_history (account_id, actor_id, action) values (%d, $1, 'renamed')`, acct),
+		"account owner":        `insert into accounts (owner_id, bank_name, name, kind, manual) values ($1, 'Manual', 'Wallet', 'checking', true)`,
+		"finance day":          `insert into finance_days (person_id, day) values ($1, 15)`,
+		"connection":           `insert into simplefin_connections (person_id, access_url_enc, sync_minute) values ($1, '\x00', 0)`,
+		"suggestion":           fmt.Sprintf(`insert into suggestions (transaction_id, person_id, target_kind, target_id, score) values (%d, $1, 'payment', %d, 1)`, txn, acct),
+		"auto confirm":         fmt.Sprintf(`insert into auto_confirm (person_id, target_kind, target_id) values ($1, 'account', %d)`, acct),
+		"account share":        fmt.Sprintf(`insert into account_shares (account_id, person_id, rights) values (%d, $1, 'view')`, acct),
+		"account history":      fmt.Sprintf(`insert into account_history (account_id, actor_id, action) values (%d, $1, 'renamed')`, acct),
+		"person history":       `insert into person_history (person_id, action) values ($1, 'financedays.set')`,
+		"person history actor": fmt.Sprintf(`insert into person_history (person_id, actor_id, action) values (%d, $1, 'financedays.set')`, int64(jordan)),
 	}
 	svc := admin.New(e.DB, auth.NewSessions(e.DB))
 	i := 0
@@ -612,5 +614,37 @@ func TestRelinkOntoPersonWithAccountDataIs409(t *testing.T) {
 		if !errors.As(err, &ce) {
 			t.Errorf("%s: relink err = %v, want a ConflictError", name, err)
 		}
+	}
+}
+
+// TestHasDataSQLNamesEveryRestrictingTable reads every foreign key on people
+// that restricts a delete and checks the query names the referencing table,
+// so a new table cannot slip past Relink.
+func TestHasDataSQLNamesEveryRestrictingTable(t *testing.T) {
+	e := apitest.New(t)
+	rows, err := e.DB.Query(context.Background(), `
+		select distinct c.conrelid::regclass::text
+		from pg_constraint c
+		where c.contype = 'f' and c.confrelid = 'people'::regclass and c.confdeltype = 'r'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var table string
+		if err := rows.Scan(&table); err != nil {
+			t.Fatal(err)
+		}
+		n++
+		if !slices.Contains(strings.Fields(admin.HasDataSQL), table) {
+			t.Errorf("hasDataSQL does not name %s", table)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if n == 0 {
+		t.Fatal("found no restricting foreign keys on people")
 	}
 }

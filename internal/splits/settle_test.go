@@ -137,7 +137,7 @@ func TestSettleRejectsStaleVersion(t *testing.T) {
 	if n := f.scalar(`select count(*) from settled_months`); n != 0 {
 		t.Fatalf("%d settled months", n)
 	}
-	if n := f.scalar(`select count(*) from history where kind not in ('bill.created')`); n != 0 {
+	if n := f.scalar(`select count(*) from history where kind in ('bill.updated', 'bill.deleted', 'month.settled', 'month.reopened')`); n != 0 {
 		t.Fatalf("%d history rows", n)
 	}
 	// The screen reloads the new figures and settles with them.

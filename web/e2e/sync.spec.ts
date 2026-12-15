@@ -75,3 +75,22 @@ test('finance days save', async ({ page }, info) => {
 	await expect(reloaded.getByLabel('Finance day 2')).toHaveValue('15');
 	await expect(reloaded.getByLabel('Finance day 3')).toHaveCount(0);
 });
+
+test('saving finance days shows in Profile changes', async ({ page }, info) => {
+	await signInNew(page, info, 'Finance changes');
+	const changes = page.getByRole('region', { name: 'Changes' });
+	await expect(changes.getByText('No changes yet.')).toBeVisible();
+
+	const days = page.getByRole('region', { name: 'Finance days' });
+	await days.getByRole('button', { name: 'Add a finance day' }).click();
+	await days.getByRole('button', { name: 'Add a finance day' }).click();
+	await days.getByLabel('Finance day 2').selectOption('15');
+	await days.getByRole('button', { name: 'Save finance days' }).click();
+	await expect(days.getByText('Finance days saved.')).toBeVisible();
+
+	// The list loads again after the save, and again after a reload.
+	await expect(changes.getByText(/ set the finance days to 1 and 15$/)).toBeVisible();
+	await page.reload();
+	await expect(changes.getByText(/ set the finance days to 1 and 15$/)).toBeVisible();
+	await expect(changes.getByText('(AI)')).toHaveCount(0);
+});

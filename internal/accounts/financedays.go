@@ -3,6 +3,7 @@ package accounts
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 
@@ -25,13 +26,20 @@ func (s *Service) SetFinanceDays(ctx context.Context, actor money.PersonID, days
 		if _, err := tx.Exec(ctx, `select 1 from people where id = $1 for update`, int64(actor)); err != nil {
 			return fmt.Errorf("lock person: %w", err)
 		}
+		old, err := financeDaysOf(ctx, tx, actor)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `delete from finance_days where person_id = $1`, int64(actor)); err != nil {
 			return fmt.Errorf("clear finance days: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `insert into finance_days (person_id, day) select $1, unnest($2::int[])`, int64(actor), []int(d)); err != nil {
 			return fmt.Errorf("store finance days: %w", err)
 		}
-		return nil
+		if slices.Equal(old, d) {
+			return nil
+		}
+		return recordPerson(ctx, tx, actor, ActionFinanceDaysSet, financeDaysRecord{Days: old}, financeDaysRecord{Days: d})
 	})
 }
 
