@@ -20,6 +20,7 @@
 	import Card from './Card.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import LookAhead from './LookAhead.svelte';
+	import MatchRow from './MatchRow.svelte';
 	import PagedHistory from './PagedHistory.svelte';
 	import PaySourceForm from './PaySourceForm.svelte';
 	import PredictionList from './PredictionList.svelte';
@@ -35,7 +36,8 @@
 	// rights: the settings on the whole panel (canEdit), a confirmation or a
 	// link on the account it touches. onchanged reloads the finance day.
 	// accountNames names the caller's accounts outside the panel, such as the
-	// other half of a possible transfer. History loads when it is opened.
+	// other half of a possible transfer. Step 3 shows a match in MatchRow.
+	// History loads when it is opened.
 	let {
 		panel,
 		period,
@@ -370,43 +372,67 @@
 	{:else}
 		<ul class="items">
 			{#each panel.toPay as item, i (i)}
-				{@const status = payStatus(item)}
-				<li>
-					<span>
-						{#if item.kind === 'due'}
-							<a
-								href="{resolve('/(app)/accounts/[id]', {
-									id: String(item.due?.accountId ?? item.refId)
-								})}{sinceQuery(item.due?.sinceOn ?? null)}"
-							>
+				{#if item.kind === 'matched' && item.match && item.transaction}
+					{@const t = item.transaction}
+					<li class="action">
+						<span>
+							<a href={resolve('/(app)/accounts/[id]', { id: String(t.accountId) })}>
 								{item.name}
 							</a>
-						{:else if item.kind === 'expected' && item.transaction}
-							<a
-								href={resolve('/(app)/accounts/[id]', {
-									id: String(item.transaction.accountId)
-								})}
-							>
-								{item.name}
-							</a>
-						{:else}
-							{item.name}
-						{/if}
-						<span class="meta">
-							{item.overdue ? 'Was due' : 'Due'}
-							{shortDate(
-								item.on
-							)}{#if item.shareCents != null && item.shareCents !== item.amountCents}, share {formatCents(
-									item.shareCents
-								)}{/if}
+							<span class="meta">Expected {shortDate(item.on)}, {accountName(t.accountId)}</span>
 						</span>
-					</span>
-					<span class="amount">
-						{formatCents(item.amountCents)}
-						{#each flags(item) as f (f)}<span class="tag">{f}</span>{/each}
-						{#if status}<span class="meta" class:warn={item.overdue}>{status}</span>{/if}
-					</span>
-				</li>
+						<!-- The list is keyed by position: a new transaction here gets a new
+							MatchRow, with none of another one's state. -->
+						{#key t.id}
+							<MatchRow
+								transactionId={t.id}
+								name={item.name}
+								match={item.match}
+								place="step"
+								editable={canChange(t.accountId)}
+								{onchanged}
+							/>
+						{/key}
+					</li>
+				{:else}
+					{@const status = payStatus(item)}
+					<li>
+						<span>
+							{#if item.kind === 'due'}
+								<a
+									href="{resolve('/(app)/accounts/[id]', {
+										id: String(item.due?.accountId ?? item.refId)
+									})}{sinceQuery(item.due?.sinceOn ?? null)}"
+								>
+									{item.name}
+								</a>
+							{:else if item.kind === 'expected' && item.transaction}
+								<a
+									href={resolve('/(app)/accounts/[id]', {
+										id: String(item.transaction.accountId)
+									})}
+								>
+									{item.name}
+								</a>
+							{:else}
+								{item.name}
+							{/if}
+							<span class="meta">
+								{item.overdue ? 'Was due' : 'Due'}
+								{shortDate(
+									item.on
+								)}{#if item.shareCents != null && item.shareCents !== item.amountCents}, share {formatCents(
+										item.shareCents
+									)}{/if}
+							</span>
+						</span>
+						<span class="amount">
+							{formatCents(item.amountCents)}
+							{#each flags(item) as f (f)}<span class="tag">{f}</span>{/each}
+							{#if status}<span class="meta" class:warn={item.overdue}>{status}</span>{/if}
+						</span>
+					</li>
+				{/if}
 			{/each}
 		</ul>
 	{/if}

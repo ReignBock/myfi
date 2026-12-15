@@ -20,6 +20,7 @@
 	import EntryForm from './EntryForm.svelte';
 	import LinkPicker from './LinkPicker.svelte';
 	import LoadFailed from './LoadFailed.svelte';
+	import MatchRow from './MatchRow.svelte';
 	import Skeleton from './Skeleton.svelte';
 	import TransactionComments from './TransactionComments.svelte';
 
@@ -32,7 +33,8 @@
 	// control; with edit rights, hand-entered and expected rows can be changed
 	// and removed, an expected row marked handled, a posted row with no link
 	// linked, an automatic link undone and another unlinked. Anyone who can see
-	// the account can comment. onchanged runs after each change, so the page
+	// the account can comment. A match to an expected transaction shows in
+	// MatchRow. onchanged runs after each change, so the page
 	// can reload the balance.
 	let {
 		accountId,
@@ -207,6 +209,12 @@
 		}
 	}
 
+	// A match changed or was undone: its row and the balance load again.
+	async function matchChanged() {
+		await reload();
+		onchanged();
+	}
+
 	async function linked() {
 		linking = null;
 		await reload();
@@ -260,7 +268,17 @@
 							{#if tag}<span class="tag">{tag}</span>{/if}
 						</span>
 					</div>
-					{#each t.links as l, i (i)}
+					{#if t.match}
+						<MatchRow
+							transactionId={t.id}
+							name={t.description}
+							match={t.match}
+							place="account"
+							{editable}
+							onchanged={matchChanged}
+						/>
+					{/if}
+					{#each t.match ? t.links.filter((l) => l.kind !== 'expected') : t.links as l, i (i)}
 						<p class="link">
 							{linkText(l)}
 							{#if l.automatic}<span class="tag">Automatic</span>{/if}
