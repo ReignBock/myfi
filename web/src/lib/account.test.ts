@@ -16,6 +16,9 @@ import {
 	rowTag,
 	sinceQuery,
 	dayBefore,
+	entryFormOf,
+	paidFromChoices,
+	rowWhen,
 	startingBalance
 } from './account.ts';
 
@@ -71,9 +74,9 @@ describe('rowControls', () => {
 		});
 	});
 
-	it('lets an editor remove an expected row', () => {
+	it('lets an editor change and remove an expected row', () => {
 		expect(rowControls({ source: 'expected', pending: false }, true)).toEqual({
-			edit: false,
+			edit: true,
 			remove: true
 		});
 	});
@@ -351,5 +354,87 @@ describe('dayBefore', () => {
 		expect(dayBefore('2026-03-01')).toBe('2026-02-28');
 		expect(dayBefore('2028-03-01')).toBe('2028-02-29');
 		expect(dayBefore('2027-01-01')).toBe('2026-12-31');
+	});
+});
+
+describe('expected repeats', () => {
+	it('sends a repeat only when the form has one', () => {
+		const base = { description: 'Car insurance', amount: '1200', direction: 'out' as const };
+		expect(entryInput({ ...base, date: '2026-08-02', repeat: 'yearly' })).toEqual({
+			input: {
+				description: 'Car insurance',
+				amountCents: -120000,
+				postedOn: '2026-08-02',
+				repeat: 'yearly'
+			}
+		});
+		expect(entryInput({ ...base, date: '2026-08-02' })).toEqual({
+			input: { description: 'Car insurance', amountCents: -120000, postedOn: '2026-08-02' }
+		});
+	});
+
+	it('fills the repeat of an expected row only', () => {
+		const t = { description: 'Rent', amountCents: -90000, postedOn: '2026-12-01' };
+		expect(entryFormOf({ ...t, source: 'expected', repeat: 'monthly' }).repeat).toBe('monthly');
+		expect(entryFormOf({ ...t, source: 'manual', repeat: 'none' }).repeat).toBeUndefined();
+	});
+
+	it('dates a row, with the year and the repeat for an expected one', () => {
+		const t = { pending: false, postedOn: '2027-08-02' };
+		expect(rowWhen({ ...t, source: 'synced', repeat: 'none' })).toBe('Aug 2');
+		expect(rowWhen({ ...t, source: 'manual', repeat: 'none' })).toBe('Aug 2, entered by hand');
+		expect(rowWhen({ ...t, source: 'synced', pending: true, repeat: 'none' })).toBe(
+			'Not posted yet'
+		);
+		expect(rowWhen({ ...t, source: 'expected', repeat: 'none' })).toBe('Aug 2, 2027');
+		expect(rowWhen({ ...t, source: 'expected', repeat: 'monthly' })).toBe(
+			'Aug 2, 2027, every month'
+		);
+		expect(rowWhen({ ...t, source: 'expected', repeat: 'yearly' })).toBe('Aug 2, 2027, every year');
+	});
+});
+
+describe('paid from', () => {
+	const account = (
+		id: number,
+		kind: 'checking' | 'savings' | 'card',
+		rights: 'owner' | 'edit' | 'view',
+		more: { hidden?: boolean; currency?: string } = {}
+	) => ({
+		id,
+		kind,
+		rights,
+		shownName: `Account ${id}`,
+		hidden: more.hidden ?? false,
+		currency: more.currency ?? 'USD'
+	});
+
+	it('offers US dollar checking and savings accounts the person can edit and sees', () => {
+		const list = [
+			account(1, 'checking', 'owner'),
+			account(2, 'savings', 'edit'),
+			account(3, 'checking', 'view'),
+			account(4, 'card', 'owner'),
+			account(5, 'checking', 'owner', { hidden: true }),
+			account(6, 'savings', 'owner', { currency: 'CAD' })
+		];
+		expect(paidFromChoices(list).map((a) => a.id)).toEqual([1, 2]);
+	});
+
+	it('round-trips the paying account through the details form', () => {
+		const d = { dueDay: 12, rateBp: 1999, minPaymentCents: 3500, paidFromAccountId: 7 };
+		const f = detailsFormOf('card', d);
+		expect(f.paidFrom).toBe('7');
+		expect(detailsToInput('card', f)).toEqual({ details: d });
+		expect(detailsToInput('card', { ...f, paidFrom: '' })).toEqual({
+			details: { dueDay: 12, rateBp: 1999, minPaymentCents: 3500 }
+		});
+	});
+
+	it('names the paying account in the details lines', () => {
+		const d = { dueDay: 12, rateBp: 0, paymentCents: 5000, paidFromAccountId: 7 };
+		const names = (id: number) => (id === 7 ? 'Bills checking' : undefined);
+		expect(detailsLines('loan', d, names).at(-1)).toBe('Paid from Bills checking.');
+		expect(detailsLines('loan', d)).not.toContain('Paid from Bills checking.');
 	});
 });

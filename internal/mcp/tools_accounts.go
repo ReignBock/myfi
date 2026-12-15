@@ -26,11 +26,14 @@ type detailsIn struct {
 	PayoffOn          string `json:"payoff_on,omitempty" jsonschema:"loan: the payoff date, YYYY-MM-DD; or give term_months"`
 	PromoEndOn        string `json:"promo_end_on,omitempty" jsonschema:"promotion: the date the promotional rate ends, YYYY-MM-DD"`
 	PostPromoRate     string `json:"post_promo_rate,omitempty" jsonschema:"promotion: the yearly rate in percent after the promotion ends, such as 26.99"`
+	PaidFromAccountID *int64 `json:"paid_from_account_id,omitempty" jsonschema:"the checking or savings account the payments come from, one you can edit; leaving it out clears it, except one you cannot see"`
+	PaidFromClear     bool   `json:"paid_from_clear,omitempty" jsonschema:"the account's owner, with paid_from_account_id left out: true also clears a paying account you cannot see"`
 }
 
 // details reads d. A refused value names its argument under prefix.
 func (d detailsIn) details(prefix string) (accounts.Details, error) {
-	out := accounts.Details{DueDay: d.DueDay, TermMonths: d.TermMonths}
+	out := accounts.Details{DueDay: d.DueDay, TermMonths: d.TermMonths, PaidFromAccountID: d.PaidFromAccountID,
+		PaidFromClear: d.PaidFromClear}
 	var err error
 	if out.RateBP, err = percentArg(prefix+"rate", d.Rate); err != nil {
 		return accounts.Details{}, err
@@ -189,7 +192,8 @@ func registerUpdateAccount(s *sdk.Server, e env, t Tool) {
 		InputSchema: updateAccountSchema,
 		Description: "Changes an account (account_id from overview). action update sets any of display_name, kind " +
 			"and hidden. action set_details replaces a card, loan or promotion's terms with details, as in " +
-			"create_account. action add_promotion adds a 0% promotion to a card, as in create_account; its balance " +
+			"create_account; details.paid_from_account_id names the checking or savings account its payments come " +
+			"from. action add_promotion adds a 0% promotion to a card, as in create_account; its balance " +
 			"is the positive amount still owed. action remove removes the account and all its data from myFi. " +
 			"Amounts are dollar strings such as \"334.30\"; rates are percent strings such as \"6.49\".",
 	}, func(ctx context.Context, in updateAccountIn) (updateAccountOut, error) {
@@ -339,22 +343,28 @@ func registerPlanPayment(s *sdk.Server, e env, t Tool) {
 }
 
 type saveEntryIn struct {
-	Action        string `json:"action" jsonschema:"add, add_expected, update, or delete"`
+	Action        string `json:"action" jsonschema:"add, add_expected, update, delete, or handled"`
 	AccountID     int64  `json:"account_id,omitempty" jsonschema:"add and add_expected: the account"`
-	TransactionID int64  `json:"transaction_id,omitempty" jsonschema:"update and delete: the transaction"`
+	TransactionID int64  `json:"transaction_id,omitempty" jsonschema:"update, delete and handled: the transaction"`
 	PostedOn      string `json:"posted_on,omitempty" jsonschema:"add, add_expected and update: the date, YYYY-MM-DD"`
 	Amount        string `json:"amount,omitempty" jsonschema:"add, add_expected and update: dollars with the bank's sign: negative is money out, such as -45.99"`
 	Description   string `json:"description,omitempty" jsonschema:"add, add_expected and update: what it was, such as Grocer"`
+	Repeat        string `json:"repeat,omitempty" jsonschema:"add_expected and update of an expected transaction: none, monthly, or yearly; leave out for none when adding and to keep it when changing"`
 }
 
 type saveEntryOut struct {
 	Transaction *transactionOut `json:"transaction,omitempty"`
 	Deleted     bool            `json:"deleted,omitempty"`
+	Handled     bool            `json:"handled,omitempty" jsonschema:"true after handled"`
 }
 
-var saveEntrySchema = enumSchema[saveEntryIn](map[string][]string{"action": {"add", "add_expected", "update", "delete"}})
+var saveEntrySchema = enumSchema[saveEntryIn](map[string][]string{
+	"action": {"add", "add_expected", "update", "delete", "handled"},
+	"repeat": {accounts.RepeatNone, accounts.RepeatMonthly, accounts.RepeatYearly},
+})
 
-var saveEntryTool = Tool{Name: "save_entry", Ops: []string{"addEntry", "addExpected", "updateEntry", "deleteEntry"},
+var saveEntryTool = Tool{Name: "save_entry",
+	Ops:   []string{"addEntry", "addExpected", "updateEntry", "deleteEntry", "markExpectedHandled"},
 	Write: true, Register: registerSaveEntry}
 
 func registerSaveEntry(s *sdk.Server, e env, t Tool) {
@@ -363,22 +373,30 @@ func registerSaveEntry(s *sdk.Server, e env, t Tool) {
 		InputSchema: saveEntrySchema,
 		Description: "action add enters a transaction in a manual account. action add_expected enters a transaction " +
 			"you expect, in any account; it changes no total. Both need account_id, posted_on, amount and " +
-			"description. action update changes a hand-entered or expected transaction: transaction_id and all of " +
-			"posted_on, amount and description. action delete removes one: transaction_id. amount is a dollar " +
-			"string with the bank's sign: negative is money out (\"-45.99\"), positive is money in (\"2000.00\"). " +
-			"Transactions synced from a bank cannot be changed.",
+			"description. An expected transaction can repeat: repeat monthly or yearly. action update changes a " +
+			"hand-entered or expected transaction: transaction_id and all of posted_on, amount and description; " +
+			"repeat left out keeps it. action delete removes one: transaction_id. action handled closes an " +
+			"expected transaction that no real one will match: transaction_id; a one-off one is removed and a " +
+			"repeating one moves to its next date. amount is a dollar string with the bank's sign: negative is " +
+			"money out (\"-45.99\"), positive is money in (\"2000.00\"). Transactions synced from a bank cannot be changed.",
 	}, func(ctx context.Context, in saveEntryIn) (saveEntryOut, error) {
 		me := e.p.PersonID
-		if in.Action == "delete" {
+		switch in.Action {
+		case "delete":
 			if err := e.d.Accounts.DeleteEntry(ctx, me, in.TransactionID); err != nil {
 				return saveEntryOut{}, err
 			}
 			return saveEntryOut{Deleted: true}, nil
+		case "handled":
+			if err := e.d.Accounts.MarkExpectedHandled(ctx, me, in.TransactionID); err != nil {
+				return saveEntryOut{}, err
+			}
+			return saveEntryOut{Handled: true}, nil
+		case "add", "add_expected", "update":
+		default:
+			return saveEntryOut{}, badAction("add, add_expected, update, delete, or handled")
 		}
-		if in.Action != "add" && in.Action != "add_expected" && in.Action != "update" {
-			return saveEntryOut{}, badAction("add, add_expected, update, or delete")
-		}
-		ei := accounts.EntryInput{Description: in.Description}
+		ei := accounts.EntryInput{Description: in.Description, Repeat: in.Repeat}
 		var err error
 		if ei.PostedOn, err = dateArg("posted_on", in.PostedOn); err != nil {
 			return saveEntryOut{}, err

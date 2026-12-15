@@ -25,6 +25,10 @@
 - [Link transactions and auto-confirm](accounts/linking.md)
 - [Share an account](accounts/sharing.md)
 
+# Budget
+
+- [The finance day](budget/finance-day.md)
+
 # More
 
 - [Use myFi without a connection](offline.md)

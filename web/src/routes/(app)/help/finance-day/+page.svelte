@@ -1,0 +1,159 @@
+<script lang="ts">
+	import HelpTopic from '#lib/components/HelpTopic.svelte';
+</script>
+
+<HelpTopic title="The finance day">
+	<p>
+		The finance day screen is a checklist for each of your finance days. It reviews the period that
+		just ended and looks ahead from today.
+	</p>
+
+	<h2>Open the finance day</h2>
+	<p>
+		Tap Finance day in the menu. Overview's Due by finance day heading and Profile also open it.
+	</p>
+	<p>Until you set finance days in Profile, the screen asks you to set them.</p>
+	<p>
+		The screen opens on your current finance day. Tap Earlier to see the one before, and Later to
+		see the one after. A past finance day is worked out from today's data. It is read-only and has
+		no look-ahead. Tap Current to come back.
+	</p>
+
+	<h2>Budget panels</h2>
+	<p>The screen has one panel for each group of accounts you can see:</p>
+	<ul>
+		<li>Mine: your accounts that are not shared with anyone.</li>
+		<li>Shared with: the accounts shared with exactly the people it names.</li>
+	</ul>
+	<p>
+		Everyone who can see a panel's accounts sees the same panel, with their own finance days. Hidden
+		accounts are left out.
+	</p>
+	<p>
+		You can change a panel when you own or can edit every account in it. Otherwise you can only view
+		it.
+	</p>
+
+	<h2>Set up a panel</h2>
+	<p>Find Panel settings at the bottom of the panel.</p>
+	<ol>
+		<li>Tap Edit.</li>
+		<li>Enter the Spending amount per period. Enter 0 for none.</li>
+		<li>Choose the Default paying account.</li>
+		<li>Tap Save.</li>
+	</ol>
+	<p>
+		A new spending amount counts from the current period on. Step 2 compares against it from your
+		next finance day.
+	</p>
+	<p>To add pay:</p>
+	<ol>
+		<li>Tap Add pay.</li>
+		<li>Choose the account it Arrives in, and enter a Name and Each payment.</li>
+		<li>Choose the Schedule: Every week, Every two weeks, Twice a month, or Once a month.</li>
+		<li>
+			Enter the days it needs and the First pay date. Enter the First day without pay when it stops.
+		</li>
+		<li>Tap Add pay.</li>
+	</ol>
+	<p>
+		Pay shows Expected. myFi never marks it received. To change pay, tap Edit next to it. To stop
+		counting it, tap Remove.
+	</p>
+	<p>
+		Tap History at the bottom of a panel to see each change to its settings and pay, who made it,
+		and when. Changes to your Mine panel's settings also show in Profile under Changes.
+	</p>
+
+	<h2>Work through the steps</h2>
+	<p>Each panel has four steps.</p>
+	<ol>
+		<li>Confirm balances: each manual account with a prediction waiting. Tap Confirm or Adjust.</li>
+		<li>
+			Since the last finance day: In, Out, Spending against the spending amount, and Bills, for the
+			period that just ended. Tap each to see what is behind it.
+		</li>
+		<li>
+			Pay before the next finance day: amounts due, your shares of split bills, and expected
+			transactions. Each shows Covered, Not covered, or Overdue.
+		</li>
+		<li>Look-ahead: below.</li>
+	</ol>
+	<p>
+		Spending is money out of the panel's accounts and charges on its cards, on the day of the
+		purchase. These are not spending:
+	</p>
+	<ul>
+		<li>A transfer between two accounts in the panel.</li>
+		<li>A card, loan, or 0% promotion payment.</li>
+		<li>A transaction linked to a split bill. Your share counts under Bills instead.</li>
+		<li>A payment matched to an expected transaction.</li>
+	</ul>
+	<p>
+		Step 2 also lists possible transfers and possible bill payments. They count as spending until
+		you link them. Tap Link as a transfer or Link to the bill.
+	</p>
+
+	<h2>Expected transactions</h2>
+	<p>An expected transaction is a bill you know is coming, such as car insurance every August 2.</p>
+	<ol>
+		<li>Open the account it comes out of and find Add an expected transaction.</li>
+		<li>Enter the Description, the Amount, and the Date.</li>
+		<li>In Repeat, choose Once, Every month, or Every year.</li>
+		<li>Tap Add expected transaction.</li>
+	</ol>
+	<p>
+		When the real payment arrives, myFi suggests linking it. Accept the suggestion to close the
+		expected transaction.
+	</p>
+	<p>
+		If you paid it another way, tap Mark handled on it. A one-off one leaves the list. A repeating
+		one moves to its next date.
+	</p>
+	<p>
+		An expected transaction whose date passes shows Overdue in step 3 until it is matched or marked
+		handled. The look-ahead keeps counting it.
+	</p>
+
+	<h2>Paid from</h2>
+	<p>Every payment in the look-ahead comes out of one account. Choose which:</p>
+	<ul>
+		<li>
+			A card, loan, or 0% promotion: open it, tap Edit details, choose Paid from, and tap Save
+			details.
+		</li>
+		<li>
+			A recurring bill you pay: open the group's settings, find Recurring bills, choose Paid from
+			under the bill, and tap Save.
+		</li>
+		<li>
+			Everything else, such as your share of a split bill: the panel's Default paying account.
+		</li>
+	</ul>
+	<p>Paid from lists the checking and savings accounts you can edit.</p>
+	<p>
+		When someone you share a card with picks an account you cannot see, it stays. As the card's
+		owner, choose None in Paid from, tick Also clear a paying account that only someone you share
+		with can see, and tap Save details.
+	</p>
+
+	<h2>The look-ahead</h2>
+	<p>
+		The look-ahead shows where the panel's cash goes over the next 12 months. It starts from today's
+		checking and savings balances. Then, on each date, it:
+	</p>
+	<ul>
+		<li>Adds pay.</li>
+		<li>Takes away amounts due, split bills, and expected transactions.</li>
+		<li>Takes away the spending amount on the first day of each period.</li>
+	</ul>
+	<p>Lowest point at the top shows the lowest balance, its date, and the largest item that day.</p>
+	<p>
+		In Line, choose All accounts or one account. Tap Balance at each finance day to see the balance
+		at each of your finance days. Tap a finance day to see the items behind it.
+	</p>
+	<p>
+		Values that come from pay or expected transactions show Expected. Values from predictions show
+		Predicted.
+	</p>
+</HelpTopic>

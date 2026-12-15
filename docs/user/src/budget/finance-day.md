@@ -1,0 +1,104 @@
+# The finance day
+
+The finance day screen is a checklist for each of your finance days. It reviews the period that just ended and looks ahead from today.
+
+## Open the finance day
+
+Tap Finance day in the menu. Overview's Due by finance day heading and Profile also open it.
+
+Until you set finance days in Profile, the screen asks you to set them.
+
+The screen opens on your current finance day. Tap Earlier to see the one before, and Later to see the one after. A past finance day is worked out from today's data. It is read-only and has no look-ahead. Tap Current to come back.
+
+## Budget panels
+
+The screen has one panel for each group of accounts you can see:
+
+- Mine: your accounts that are not shared with anyone.
+- Shared with: the accounts shared with exactly the people it names.
+
+Everyone who can see a panel's accounts sees the same panel, with their own finance days. Hidden accounts are left out.
+
+You can change a panel when you own or can edit every account in it. Otherwise you can only view it.
+
+## Set up a panel
+
+Find Panel settings at the bottom of the panel.
+
+1. Tap Edit.
+2. Enter the Spending amount per period. Enter 0 for none.
+3. Choose the Default paying account.
+4. Tap Save.
+
+A new spending amount counts from the current period on. Step 2 compares against it from your next finance day.
+
+To add pay:
+
+1. Tap Add pay.
+2. Choose the account it Arrives in, and enter a Name and Each payment.
+3. Choose the Schedule: Every week, Every two weeks, Twice a month, or Once a month.
+4. Enter the days it needs and the First pay date. Enter the First day without pay when it stops.
+5. Tap Add pay.
+
+Pay shows Expected. myFi never marks it received. To change pay, tap Edit next to it. To stop counting it, tap Remove.
+
+Tap History at the bottom of a panel to see each change to its settings and pay, who made it, and when. Changes to your Mine panel's settings also show in Profile under Changes.
+
+## Work through the steps
+
+Each panel has four steps.
+
+1. Confirm balances: each manual account with a prediction waiting. Tap Confirm or Adjust.
+2. Since the last finance day: In, Out, Spending against the spending amount, and Bills, for the period that just ended. Tap each to see what is behind it.
+3. Pay before the next finance day: amounts due, your shares of split bills, and expected transactions. Each shows Covered, Not covered, or Overdue.
+4. Look-ahead: below.
+
+Spending is money out of the panel's accounts and charges on its cards, on the day of the purchase. These are not spending:
+
+- A transfer between two accounts in the panel.
+- A card, loan, or 0% promotion payment.
+- A transaction linked to a split bill. Your share counts under Bills instead.
+- A payment matched to an expected transaction.
+
+Step 2 also lists possible transfers and possible bill payments. They count as spending until you link them. Tap Link as a transfer or Link to the bill.
+
+## Expected transactions
+
+An expected transaction is a bill you know is coming, such as car insurance every August 2.
+
+1. Open the account it comes out of and find Add an expected transaction.
+2. Enter the Description, the Amount, and the Date.
+3. In Repeat, choose Once, Every month, or Every year.
+4. Tap Add expected transaction.
+
+When the real payment arrives, myFi suggests linking it. Accept the suggestion to close the expected transaction.
+
+If you paid it another way, tap Mark handled on it. A one-off one leaves the list. A repeating one moves to its next date.
+
+An expected transaction whose date passes shows Overdue in step 3 until it is matched or marked handled. The look-ahead keeps counting it.
+
+## Paid from
+
+Every payment in the look-ahead comes out of one account. Choose which:
+
+- A card, loan, or 0% promotion: open it, tap Edit details, choose Paid from, and tap Save details.
+- A recurring bill you pay: open the group's settings, find Recurring bills, choose Paid from under the bill, and tap Save.
+- Everything else, such as your share of a split bill: the panel's Default paying account.
+
+Paid from lists the checking and savings accounts you can edit.
+
+When someone you share a card with picks an account you cannot see, it stays. As the card's owner, choose None in Paid from, tick Also clear a paying account that only someone you share with can see, and tap Save details.
+
+## The look-ahead
+
+The look-ahead shows where the panel's cash goes over the next 12 months. It starts from today's checking and savings balances. Then, on each date, it:
+
+- Adds pay.
+- Takes away amounts due, split bills, and expected transactions.
+- Takes away the spending amount on the first day of each period.
+
+Lowest point at the top shows the lowest balance, its date, and the largest item that day.
+
+In Line, choose All accounts or one account. Tap Balance at each finance day to see the balance at each of your finance days. Tap a finance day to see the items behind it.
+
+Values that come from pay or expected transactions show Expected. Values from predictions show Predicted.

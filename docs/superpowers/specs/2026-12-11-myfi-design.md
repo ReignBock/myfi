@@ -187,12 +187,12 @@ The app uses the standards Pocket ID implements. A future provider must support 
 
 ## 8. Phases
 
-The owner confirmed this order on 2026-12-12. The phase 2 design, `2026-12-12-myfi-bank-sync-design.md`, details phase 2. Its section 12 lists what it changed in this section and in section 3.
+The owner confirmed this order on 2026-12-12. The phase 2 design, `2026-12-12-myfi-bank-sync-design.md`, details phase 2. Its section 12 lists what it changed in this section and in section 3. The MCP design, `2026-12-14-myfi-mcp-design.md` (section 10), moved the MCP server to phase 3. The phase 4 design, `2026-12-15-myfi-budgeting-design.md` (section 11), merged budgeting and the finance day review into phase 4 (owner decision, 2026-12-15). The list below is in the current order and numbering.
 
 1. **Bill splitting** (first, user decision): section 5, plus sign-in, admin basics, API, help, and the full engineering setup (section 10).
 2. **Bank sync and accounts:** SimpleFIN Bridge. Each person connects their own accounts; the SimpleFIN access URL is stored encrypted (builder's call on method). Accounts and transactions are private by default. A person can share an account with chosen people, with view or edit rights per person. Marking a synced transaction as a shared bill shares only that transaction with that split's members, and replaces typing it in. Each person sets their finance days. Card, loan and 0% promotion details, amounts due by finance day, and balance predictions with confirmation move here from phase 6. Transactions link to bills and payments by suggestion, or by auto-confirm once the person turns it on.
-3. **Budgeting:** recurring income and expenses detected from history and confirmed by the person. A day-by-day balance forecast for a few months ahead per account, with the lowest point marked. Money set aside for expected expenses: it stays in its account but shows as spoken for. Categories for reports, with no strict per-category limits. It uses the finance days each person set in phase 2.
-4. **Finance day review:** one screen per finance day. New transactions since the last finance day to check and categorize. Bills due before the next finance day. Planned expenses and whether enough is set aside. Expected-versus-actual differences without a comment.
+3. **MCP server:** section 6. Built as phase 3 (design `2026-12-14-myfi-mcp-design.md`).
+4. **Budgeting and the finance day review:** one finance-day screen per finance day, with a budget panel for each group of accounts a person can see: a spending amount per period, pay entered as a pay schedule (not detected), and expected expenses with a repeat. Bills due before the next finance day, and a look-ahead of each panel's balances for 12 months with the lowest point marked. Categories are dropped, and so is categorizing new transactions. Money set aside becomes expected expenses in the look-ahead. Details: design `2026-12-15-myfi-budgeting-design.md`.
 5. **Expected versus actual for personal spending:** a synced charge is matched to its expected expense. Matches are suggested by payee, an amount range, and a date window, and the person confirms them. The person can turn on auto-confirm per bill or account, as in phase 2; every automatic link stays visible and can be undone. The rest works as in section 5.
 6. **Loans:** the details below (term, rate, balance, payments, promo end date, post-promo rate), amounts due, and balance predictions with confirmation are built in phase 2. Phase 6 keeps the back-interest estimate, the warnings before each 0% cutoff, and interest paid so far and still to come.
    - Fixed-rate loans: full term, rate, balance, payments, interest paid so far, interest still to come.
@@ -200,8 +200,7 @@ The owner confirmed this order on 2026-12-12. The phase 2 design, `2026-12-12-my
    - A warning before each 0% cutoff, shown inside the app.
    - Private unless shared, like accounts.
 7. **Savings:** high-yield savings balance, the rate with its history (entered by the person when it changes), interest earned each month, and whether savings cover the total remaining 0% loan balances.
-8. **MCP server:** section 6. Built as phase 3 (design `2026-12-14-myfi-mcp-design.md`, section 10): budgeting, finance day review, expected versus actual, loans, and savings become phases 4 to 8, and notifications stay last.
-9. **Notifications:** added after the family is using the app. Until then, everything is shown inside the app.
+8. **Notifications:** added after the family is using the app. Until then, everything is shown inside the app.
 
 ## 9. Deployment contract
 

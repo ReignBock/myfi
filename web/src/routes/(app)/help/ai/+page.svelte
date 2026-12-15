@@ -38,10 +38,13 @@
 
 	<h2>What the AI app can do</h2>
 	<ul>
-		<li>Read bills, groups, accounts, transactions, and amounts due.</li>
 		<li>
-			With Allow changes on, add and change bills and accounts, link transactions, and settle
-			months.
+			Read bills, groups, accounts, transactions, amounts due, and the finance day with its
+			look-ahead.
+		</li>
+		<li>
+			With Allow changes on, add and change bills and accounts, link transactions, settle months,
+			and set spending amounts, pay, and expected transactions.
 		</li>
 		<li>Add a loan or card in one step from a document you give it.</li>
 	</ul>
@@ -52,8 +55,8 @@
 
 	<h2>See what the AI app changed</h2>
 	<p>
-		Profile lists your own changes under Changes. These are your finance days and your AI access
-		switches.
+		Profile lists your own changes under Changes. These are your finance days, your AI access
+		switches, and changes to your Mine budget panel.
 	</p>
 	<p>
 		Group History and an account's History list the rest: groups, members, bill types, bills,

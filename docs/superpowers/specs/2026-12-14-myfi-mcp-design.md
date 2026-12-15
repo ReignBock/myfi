@@ -65,6 +65,9 @@ This follows the current MCP specification, revision 2026-07-28, and the first d
 - myFi serves MCP over Streamable HTTP at `/mcp`, on the same port and address as the app.
 - myFi publishes OAuth 2.0 Protected Resource Metadata (RFC 9728) for `/mcp`. It names the OIDC provider as the authorization server and lists the scopes the tools need. An unauthenticated request gets `401` with a `WWW-Authenticate` header that points at the metadata.
 - Clients register through Client ID Metadata Documents. Claude Code uses its own metadata document and a loopback redirect. The owner turns on CIMD in Pocket ID and adds Claude Code's client URL to the allowlist (first design section 6). myFi does not offer Dynamic Client Registration.
+
+  **Note (2026-12-15):** the build uses the fallback below, one pre-registered public client, not CIMD (budgeting design section 11). `docs/deploy.md` already gives those steps.
+
 - **Gate before the MCP work.** The first plan task confirms with the owner's Pocket ID that a CIMD client gets a JWT whose `aud` is the MCP resource and whose `scope` holds the permission keys. If Pocket ID grants API permissions only to clients registered ahead of time, the fallback is one pre-registered public client for MCP, which Claude Code names with `claude mcp add --client-id` (Claude's call). Only the sign-in step, the `claude mcp add` command, and the deploy steps change. Everything else in this design stays.
 - The token is a JWT access token. myFi checks it the same way as API tokens: signature against the provider's keys, `iss`, `aud`, `exp`, and the permission keys. Its audience is the MCP resource. That is the canonical `/mcp` URL that MCP clients send as `resource` (builder's call: a new setting, or one derived from `MYFI_PUBLIC_URL`).
 - The token always acts as one person and sees exactly what they see. Groups are checked as for any sign-in, so a person removed from the user groups or by an administrator loses MCP access too.
@@ -116,6 +119,8 @@ The tool list is designed for a local model: few tools, plain names, and descrip
 - History (first design section 5, phase 2 design section 6): it gains the records listed in section 7 for groups, members, bill types, recurring bills, auto-confirm, comments, finance days, and rejected suggestions.
 - First design section 10 (checks): CI gains the MCP coverage check from section 8.
 - Deployment contract (first design section 9): no new required settings beyond the MCP audience, if the builder chooses a setting. `docs/deploy.md` gains the provider steps: turn on CIMD, allowlist Claude Code, and register the MCP resource with its permission keys.
+
+  **Note (2026-12-15):** the build uses one pre-registered public client, not CIMD (budgeting design section 11). `docs/deploy.md` already gives those steps.
 
 ## 11. Left to the builder
 

@@ -2,6 +2,7 @@
 	import { tick, untrack } from 'svelte';
 	import { api, ApiError, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
+	import { paidFromChoices } from '#lib/account.ts';
 	import {
 		dayLabel,
 		fieldErrors,
@@ -17,15 +18,18 @@
 	import Button from './Button.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import Field from './Field.svelte';
+	import RecurringPaidFrom from './RecurringPaidFrom.svelte';
 	import Skeleton from './Skeleton.svelte';
 
 	type BillType = components['schemas']['BillType'];
 	type Person = components['schemas']['Person'];
 	type RecurringBill = components['schemas']['RecurringBill'];
+	type Account = components['schemas']['Account'];
 
 	// The group's recurring bills. Add and edit in one form below the list;
 	// stop after a confirm. Stopped ones are read-only and listed in a closed
-	// disclosure. types is the page's bill type list, null while it loads.
+	// disclosure. The payer of a running one picks the account they pay it
+	// from. types is the page's bill type list, null while it loads.
 	let {
 		groupId,
 		members,
@@ -73,6 +77,27 @@
 			if (s === seq) failed = true;
 		}
 	}
+
+	// The accounts a payer can pick, loaded once the person pays a running
+	// bill. Without them the pick shows only the default.
+	let accounts = $state<Account[] | null>(null);
+	let accountsAsked = false;
+
+	$effect(() => {
+		if (accountsAsked || !running.some((r) => r.payerId === meId)) return;
+		accountsAsked = true;
+		untrack(() => void loadAccounts());
+	});
+
+	async function loadAccounts() {
+		try {
+			accounts = await call(api.GET('/accounts'));
+		} catch {
+			accounts = [];
+		}
+	}
+
+	const payFrom = $derived(paidFromChoices(accounts ?? []));
 
 	const running = $derived((list ?? []).filter((r) => !r.stopped));
 	const stopped = $derived((list ?? []).filter((r) => r.stopped));
@@ -225,6 +250,9 @@
 				{#each running as r (r.id)}
 					<li>
 						{@render details(r)}
+						{#if r.payerId === meId && accounts}
+							<RecurringPaidFrom recurringBillId={r.id} payee={r.payee} choices={payFrom} />
+						{/if}
 						<div class="row-actions">
 							<Button
 								variant="secondary"

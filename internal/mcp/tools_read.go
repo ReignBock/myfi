@@ -568,12 +568,13 @@ type detailsOut struct {
 	PayoffOn          string `json:"payoff_on,omitempty" jsonschema:"YYYY-MM-DD"`
 	PromoEndOn        string `json:"promo_end_on,omitempty" jsonschema:"YYYY-MM-DD"`
 	PostPromoRate     string `json:"post_promo_rate,omitempty" jsonschema:"percent rate after the promotion ends"`
+	PaidFromAccountID *int64 `json:"paid_from_account_id,omitempty" jsonschema:"the checking or savings account the payments come from; missing when none is chosen or you cannot see it"`
 }
 
 func toDetailsOut(d accounts.Details) *detailsOut {
 	out := &detailsOut{DueDay: d.DueDay, Rate: money.FormatPercent(d.RateBP), MinPayment: dollarsOf(d.MinPaymentCents),
 		MinPaymentFloor: dollarsOf(d.MinPaymentFloorCents), Payment: dollarsOf(d.PaymentCents), TermMonths: d.TermMonths,
-		PayoffOn: dateOf(d.PayoffOn), PromoEndOn: dateOf(d.PromoEndOn)}
+		PayoffOn: dateOf(d.PayoffOn), PromoEndOn: dateOf(d.PromoEndOn), PaidFromAccountID: d.PaidFromAccountID}
 	if d.MinPaymentBP != nil {
 		out.MinPaymentPercent = money.FormatPercent(money.RateBP(*d.MinPaymentBP))
 	}
@@ -795,6 +796,7 @@ type transactionOut struct {
 	Description string       `json:"description"`
 	Source      string       `json:"source" jsonschema:"synced (from the bank), manual (entered by hand), or expected"`
 	Pending     bool         `json:"pending"`
+	Repeat      string       `json:"repeat,omitempty" jsonschema:"an expected transaction that repeats: monthly or yearly"`
 	Links       []linkOut    `json:"links"`
 	Comments    []commentOut `json:"comments,omitzero" jsonschema:"present when include_comments is true"`
 }
@@ -877,6 +879,9 @@ func toTransactionOut(t accounts.Transaction) transactionOut {
 	x := transactionOut{ID: t.ID, AccountID: t.AccountID, PostedOn: t.PostedOn.Format(dateOnly),
 		Amount: money.FormatDollars(t.Amount), Description: t.Description, Source: t.Source, Pending: t.Pending,
 		Links: make([]linkOut, 0, len(t.Links))}
+	if t.Repeat != accounts.RepeatNone {
+		x.Repeat = t.Repeat
+	}
 	for _, l := range t.Links {
 		x.Links = append(x.Links, linkOut{Kind: l.Kind, TargetName: l.TargetName, Automatic: l.Automatic,
 			GroupID: l.GroupID, BillID: l.BillID, TargetAccountID: l.TargetAccountID})

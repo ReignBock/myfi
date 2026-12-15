@@ -130,3 +130,36 @@ func TestLookAheadAccountWithoutStart(t *testing.T) {
 	checkPoint(t, "checking lowest", got.LowestByAccount[checking], from, 10000, "")
 	checkPoint(t, "Lowest", got.Lowest, from, 9000, "fee")
 }
+
+// A balance that includes an expected or predicted item carries the same
+// label from that day on, on the combined line and on the item's account
+// line only (Global Constraint: every expected or predicted value is
+// labeled). The lowest point keeps the labels of its day.
+func TestLookAheadLabelsExpectedAndPredicted(t *testing.T) {
+	from := date(2027, time.March, 1)
+	start := map[int64]money.Cents{checking: 50000, savings: 20000}
+	items := []Item{
+		{AccountID: checking, On: date(2027, time.March, 2), Amount: 10000, Label: "pay", Expected: true},
+		{AccountID: savings, On: date(2027, time.March, 3), Amount: -30000, Label: "card", Predicted: true},
+	}
+	got := LookAhead(start, items, from, 4)
+
+	type flags struct{ expected, predicted bool }
+	of := func(p Point) flags { return flags{p.Expected, p.Predicted} }
+	want := []flags{{}, {true, false}, {true, true}, {true, true}}
+	for i, p := range got.Points {
+		if of(p) != want[i] {
+			t.Fatalf("combined point %d = %+v, want %+v", i, p, want[i])
+		}
+	}
+	wantChecking := []flags{{}, {true, false}, {true, false}, {true, false}}
+	wantSavings := []flags{{}, {}, {false, true}, {false, true}}
+	for i := range 4 {
+		if of(got.ByAccount[checking][i]) != wantChecking[i] || of(got.ByAccount[savings][i]) != wantSavings[i] {
+			t.Fatalf("day %d: checking %+v, savings %+v", i, got.ByAccount[checking][i], got.ByAccount[savings][i])
+		}
+	}
+	if of(got.Lowest) != (flags{true, true}) || of(got.LowestByAccount[savings]) != (flags{false, true}) {
+		t.Fatalf("lowest = %+v, savings lowest = %+v", got.Lowest, got.LowestByAccount[savings])
+	}
+}

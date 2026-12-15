@@ -42,6 +42,15 @@ func (pl placedBill) ref() int64 {
 	return pl.ID
 }
 
+// recurring is the recurring bill the bill comes from as items name it: 0
+// for none or for a bill shown without names.
+func (pl placedBill) recurring() int64 {
+	if pl.anon || pl.RecurringBillID == nil {
+		return 0
+	}
+	return *pl.RecurringBillID
+}
+
 // owing reports whether the panel still owes the bill (ruling R11): nothing
 // is linked to it, and it is dated on or after the finance day, or it has no
 // actual amount yet. A bill with an actual amount dated before the finance

@@ -1,6 +1,6 @@
 # myFi
 
-myFi is a self-hosted finance app for one family. It splits shared bills between 2 to 4 people and settles them each month. It shows how much money you have and what is due on cards and loans.
+myFi is a self-hosted finance app for one family. It splits shared bills between 2 to 4 people and settles them each month. It shows how much money you have, what is due on cards and loans, and where your balances go if you keep to your spending amount.
 
 - Put people in split groups, for example "House".
 - Give each bill type a percentage per person, for example 50/50 for the mortgage.
@@ -10,6 +10,8 @@ myFi is a self-hosted finance app for one family. It splits shared bills between
 - Connect your banks through SimpleFIN Bridge. myFi syncs balances and transactions once a day, and when you tap Sync now.
 - Add accounts by hand that SimpleFIN Bridge cannot reach. myFi predicts their balances, and you confirm or adjust each prediction.
 - Set your finance days. Overview shows what is due on each one and whether it is covered.
+- On each finance day, work through one checklist per group of accounts: confirm balances, compare spending with the amount you set, see what to pay before the next finance day, and look 12 months ahead to the lowest balance.
+- Enter pay as a schedule and yearly bills as expected transactions that repeat. The look-ahead counts both on their dates.
 - Link bank transactions to shared bills and to card and loan payments.
 - Every account is private until you share it, with view or edit rights per person.
 - Connect an AI app, such as Claude Code, to read your data, and to make changes if you allow it. Each person has two switches in Profile, both off until turned on. Changes made through an AI app show in history with (AI) after the name.

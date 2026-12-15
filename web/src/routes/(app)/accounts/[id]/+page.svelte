@@ -531,7 +531,6 @@
 
 		{#if showPredictions}
 			<PredictionCard
-				accountId={account.id}
 				predictions={loaded.predictions}
 				{promotionNames}
 				{editable}
@@ -546,6 +545,7 @@
 				details={loaded.details}
 				promotions={loaded.promotions}
 				{editable}
+				{owner}
 				{today}
 				onsaved={reload}
 			/>
@@ -591,10 +591,11 @@
 				<Card>
 					<h2 id="add-expected-title">Add an expected transaction</h2>
 					<p class="muted">
-						An expected transaction shows in the list. It changes no total or amount due.
+						An expected transaction shows in the list and in the finance day look-ahead. It changes
+						no total or amount due.
 					</p>
 					<EntryForm
-						initial={{ description: '', amount: '', direction: 'out', date: today }}
+						initial={{ description: '', amount: '', direction: 'out', date: today, repeat: 'none' }}
 						submitLabel="Add expected transaction"
 						busyLabel="Adding"
 						clearOnSave

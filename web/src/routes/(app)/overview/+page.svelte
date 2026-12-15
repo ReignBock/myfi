@@ -233,7 +233,11 @@
 		<section aria-labelledby="due-title">
 			<Card>
 				<h2 id="due-title">
-					{overview.financeDaysSet ? 'Due by finance day' : 'Due by date'}
+					{#if overview.financeDaysSet}
+						<a href={resolve('/(app)/finance-day')}>Due by finance day</a>
+					{:else}
+						Due by date
+					{/if}
 				</h2>
 				{#if !overview.financeDaysSet}
 					<p class="muted">

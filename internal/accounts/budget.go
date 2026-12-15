@@ -323,7 +323,8 @@ func membersOfAccount(ctx context.Context, q querier, accountID int64) ([]money.
 // amount is positive or 0; nil leaves the spending amount as it is. A new
 // amount applies from the start of the actor's current finance-day period, or
 // from today without finance days (B3). It replaces any amount from that day
-// on, so the latest change is the one in effect.
+// on, so the latest change is the one in effect. The amount in effect today
+// changes nothing.
 //
 // defaultAccount is a checking or savings account in the panel; nil means
 // none. Each change records its B13 action in the panel's history.
@@ -397,6 +398,16 @@ func (s *Service) SetBudget(ctx context.Context, actor money.PersonID, members [
 // setAmount stores a panel's new spending amount from the start of the
 // actor's current period, as SetBudget describes, and records it.
 func setAmount(ctx context.Context, tx pgx.Tx, actor money.PersonID, set []money.PersonID, id int64, amount money.Cents, today time.Time) error {
+	// The amount in effect today, resent with a default-only change (ruling
+	// R25), changes nothing. Rewriting it from this actor's period start
+	// would replace an amount another member set from a later one.
+	shown, err := amountOn(ctx, tx, id, today)
+	if err != nil {
+		return err
+	}
+	if shown != nil && *shown == amount {
+		return nil
+	}
 	days, err := financeDaysOf(ctx, tx, actor)
 	if err != nil {
 		return err
@@ -415,10 +426,6 @@ func setAmount(ctx context.Context, tx pgx.Tx, actor money.PersonID, set []money
 	}
 	if at != nil && *at == amount && !later {
 		return nil
-	}
-	shown, err := amountOn(ctx, tx, id, today)
-	if err != nil {
-		return err
 	}
 	if _, err := tx.Exec(ctx, `delete from budget_amounts where budget_id = $1 and from_on > $2`, id, from); err != nil {
 		return fmt.Errorf("replace later spending amounts: %w", err)

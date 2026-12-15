@@ -6,10 +6,12 @@ import type { components } from './api/schema';
 import { formatBp, formatCents } from './money.ts';
 import { isMonth, monthLabel } from './months.ts';
 import { balanceText, kindLabel } from './overview.ts';
+import { scheduleText } from './financeDayScreen.ts';
 
 export type HistoryEntry = components['schemas']['HistoryEntry'];
 export type AccountHistoryEntry = components['schemas']['AccountHistoryEntry'];
 type Kind = components['schemas']['AccountKind'];
+type PaySchedule = components['schemas']['PaySchedule'];
 
 type Rec = Record<string, unknown>;
 type Portion = { personId: number; bp: number };
@@ -449,8 +451,18 @@ const detailFields: [string, string, (v: unknown) => string | null][] = [
 	['termMonths', 'Term in months', plain],
 	['payoffOn', 'Paid off by', longDate],
 	['promoEndOn', 'Promotion ends', longDate],
-	['postPromoRateBp', 'Rate after the promotion', rate]
+	['postPromoRateBp', 'Rate after the promotion', rate],
+	// The record holds an account ID, which may name an account the reader
+	// cannot see, so the line never names it.
+	['paidFromAccountId', 'Paying account', () => null]
 ];
+
+/** How an expected transaction repeats, or null for none. */
+function repeatText(v: unknown): string | null {
+	if (v === 'monthly') return 'every month';
+	if (v === 'yearly') return 'every year';
+	return null;
+}
 
 function detailChanges(before: Rec, after: Rec): string[] {
 	const out: string[] = [];
@@ -459,6 +471,126 @@ function detailChanges(before: Rec, after: Rec): string[] {
 			out.push(line(label, read(before[key]), read(after[key])));
 	}
 	return out;
+}
+
+const schedules = new Set(['weekly', 'biweekly', 'semimonthly', 'monthly']);
+
+/** A pay record as the server stores it, or null when it is not one. */
+function payOf(r: Rec | null): {
+	name: string;
+	amountCents: number;
+	accountId: number;
+	schedule: PaySchedule;
+	day1?: number;
+	day2?: number;
+	startOn: string;
+	stoppedOn?: string;
+} | null {
+	if (
+		!r ||
+		typeof r.name !== 'string' ||
+		!isInt(r.amountCents) ||
+		!isInt(r.accountId) ||
+		typeof r.schedule !== 'string' ||
+		!schedules.has(r.schedule) ||
+		longDate(r.startOn) === null
+	) {
+		return null;
+	}
+	return {
+		name: r.name,
+		amountCents: r.amountCents,
+		accountId: r.accountId,
+		schedule: r.schedule as PaySchedule,
+		day1: isInt(r.day1) ? r.day1 : undefined,
+		day2: isInt(r.day2) ? r.day2 : undefined,
+		startOn: r.startOn as string,
+		stoppedOn: longDate(r.stoppedOn) !== null ? (r.stoppedOn as string) : undefined
+	};
+}
+
+/**
+ * The lines of a budget panel record: budget.amount, budget.default,
+ * pay.added, pay.updated, pay.removed and recurring.paidfrom. accounts maps
+ * the account IDs the reader can see to names; any other account reads
+ * "another account". null means a malformed record.
+ */
+function budgetText(
+	action: string,
+	who: string,
+	before: Rec | null,
+	after: Rec | null,
+	accounts: ReadonlyMap<number, string>
+): { title: string; changes: string[] } | null {
+	const account = (v: unknown) => (isInt(v) ? (accounts.get(v) ?? 'another account') : null);
+	switch (action) {
+		case 'budget.amount': {
+			const to = money(after?.amountCents);
+			if (!to) return null;
+			const changes = [line('Spending amount', money(before?.amountCents), to)];
+			const from = longDate(after?.fromOn);
+			if (from) changes.push(`From ${from}`);
+			return { title: `${who} changed the spending amount`, changes };
+		}
+		case 'budget.default': {
+			if (!after || !('defaultAccountId' in after)) return null;
+			return {
+				title: `${who} changed the default paying account`,
+				changes: [
+					line(
+						'Default paying account',
+						account(before?.defaultAccountId),
+						account(after.defaultAccountId)
+					)
+				]
+			};
+		}
+		case 'pay.added': {
+			const p = payOf(after);
+			if (!p) return null;
+			return {
+				title: `${who} added pay "${p.name}"`,
+				changes: [
+					`Each payment ${formatCents(p.amountCents)}`,
+					scheduleText(p),
+					`Arrives in ${account(p.accountId)}`
+				]
+			};
+		}
+		case 'pay.updated': {
+			const b = payOf(before);
+			const a = payOf(after);
+			if (!b || !a) return null;
+			const changes: string[] = [];
+			if (b.name !== a.name) changes.push(line('Name', quoted(b.name), quoted(a.name)));
+			if (b.amountCents !== a.amountCents) {
+				changes.push(line('Each payment', money(b.amountCents), money(a.amountCents)));
+			}
+			if (scheduleText(b) !== scheduleText(a)) {
+				changes.push(line('Schedule', scheduleText(b), scheduleText(a)));
+			}
+			if (b.accountId !== a.accountId) {
+				changes.push(line('Arrives in', account(b.accountId), account(a.accountId)));
+			}
+			return { title: `${who} changed pay "${a.name}"`, changes };
+		}
+		case 'pay.removed': {
+			const p = payOf(before);
+			if (!p) return null;
+			return { title: `${who} removed pay "${p.name}"`, changes: [] };
+		}
+		case 'recurring.paidfrom': {
+			const from = account(before?.accountId);
+			const to = account(after?.accountId);
+			if (!from && !to) return null;
+			return {
+				title: `${who} chose the account a recurring bill is paid from`,
+				changes: [line('Paid from', from, to)]
+			};
+		}
+		default:
+			return null;
+	}
 }
 
 const linkTitles: Record<string, [string, string]> = {
@@ -472,13 +604,16 @@ const linkTitles: Record<string, [string, string]> = {
  * "Jordan changed the details" with "Due day 10 to 12". names maps person
  * IDs to names; a missing name reads "Someone". kind is the account's kind:
  * a card, loan or promotion balance reads as owed. A change no person made
- * came from the bank sync. Anything unexpected reads as a generic change.
+ * came from the bank sync. accounts maps the account IDs the reader can see
+ * to names, for a budget panel's records; any other account reads "another
+ * account". Anything unexpected reads as a generic change.
  */
 export function accountHistoryText(
 	e: AccountHistoryEntry,
 	names: ReadonlyMap<number, string>,
 	kind: Kind,
-	currency = 'USD'
+	currency = 'USD',
+	accounts: ReadonlyMap<number, string> = new Map()
 ): { title: string; changes: string[] } {
 	const who =
 		e.actor == null
@@ -593,6 +728,8 @@ export function accountHistoryText(
 			if (amount) changes.push(`Amount ${amount}`);
 			const on = longDate(after.postedOn);
 			if (on) changes.push(`Date ${on}`);
+			const every = repeatText(after.repeat);
+			if (every) changes.push(`Repeats ${every}`);
 			return { title: `${who} added ${expected}${d}`, changes };
 		}
 		case 'transaction.changed': {
@@ -608,6 +745,9 @@ export function accountHistoryText(
 			if (!same('description', before.description, after.description)) {
 				changes.push(line('Description', desc(before), d));
 			}
+			if (!same('repeat', before.repeat, after.repeat)) {
+				changes.push(line('Repeat', repeatText(before.repeat), repeatText(after.repeat)));
+			}
 			return { title: `${who} changed ${d}`, changes };
 		}
 		case 'transaction.removed': {
@@ -619,6 +759,15 @@ export function accountHistoryText(
 			const d = desc(before);
 			if (!d) return generic;
 			return { title: `${who} matched the expected ${d} to a transaction`, changes: [] };
+		}
+		case 'expected.handled': {
+			const d = desc(before);
+			if (!d) return generic;
+			const next = longDate(after?.nextOn);
+			return {
+				title: `${who} marked the expected ${d} handled`,
+				changes: next ? [`Next date ${next}`] : []
+			};
 		}
 		case 'autoconfirm.set': {
 			if (typeof after?.on !== 'boolean') return generic;
@@ -673,7 +822,7 @@ export function accountHistoryText(
 			};
 		}
 		default:
-			return generic;
+			return budgetText(e.action, who, before, after, accounts) ?? generic;
 	}
 }
 

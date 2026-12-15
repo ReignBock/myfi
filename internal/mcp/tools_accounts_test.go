@@ -628,7 +628,10 @@ func TestWriteToolHints(t *testing.T) {
 	writes := []string{"create_group", "update_group", "save_bill_type", "save_recurring_bill", "save_bill",
 		"set_month_settled", "create_account", "update_account", "share_account", "plan_payment", "save_entry",
 		"confirm_balance", "add_comment", "link_transaction", "answer_suggestion", "set_auto_confirm",
-		"set_finance_days", "sync_now"}
+		"set_finance_days", "sync_now", "save_budget"}
+	if len(registry) != 27 {
+		t.Errorf("%d tools in the registry, want 27", len(registry))
+	}
 	if len(res.Tools) != len(readTools)+len(writes) {
 		t.Errorf("%d tools listed, want %d", len(res.Tools), len(readTools)+len(writes))
 	}
@@ -661,9 +664,12 @@ func TestWriteToolHints(t *testing.T) {
 		"create_account":      {"kind": {"checking", "savings", "card", "loan", "promotion"}},
 		"update_account": {"action": {"update", "set_details", "add_promotion", "remove"},
 			"kind": {"checking", "savings", "card", "loan", "promotion", nil}},
-		"share_account":     {"rights": {"view", "edit", "none"}},
-		"plan_payment":      {"action": {"plan", "remove_plan", "mark_handled"}},
-		"save_entry":        {"action": {"add", "add_expected", "update", "delete"}},
+		"share_account": {"rights": {"view", "edit", "none"}},
+		"plan_payment":  {"action": {"plan", "remove_plan", "mark_handled"}},
+		"save_entry": {"action": {"add", "add_expected", "update", "delete", "handled"},
+			"repeat": {"none", "monthly", "yearly"}},
+		"save_budget": {"action": {"set", "add_pay", "update_pay", "remove_pay", "recurring_paid_from"},
+			"schedule": {"weekly", "biweekly", "semimonthly", "monthly"}},
 		"link_transaction":  {"action": {"bill", "payment", "transfer", "unlink", "create_bill"}},
 		"answer_suggestion": {"action": {"accept", "reject"}},
 	}
