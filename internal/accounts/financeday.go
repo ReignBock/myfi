@@ -436,12 +436,13 @@ func (b *dayBuilder) possibleTransfers(in func(int64) bool) []TxPair {
 
 // possibleBillPayments matches each unlinked money out of the panel in the
 // period with the unlinked bills whose expected or actual amount is its
-// size, dated at most billPaymentDays apart. Bills of groups the viewer is
+// size, dated at most billPaymentDays apart, on accounts the viewer can
+// edit (ruling R20: only they can link it). Bills of groups the viewer is
 // not in are never offered.
 func (b *dayBuilder) possibleBillPayments(in func(int64) bool) []BillCandidate {
 	out := []BillCandidate{}
 	for _, t := range b.txs {
-		if t.Amount >= 0 || !t.unlinked() || !in(t.AccountID) || !b.inPeriod(t.PostedOn) {
+		if t.Amount >= 0 || !t.unlinked() || !in(t.AccountID) || !b.editable[t.AccountID] || !b.inPeriod(t.PostedOn) {
 			continue
 		}
 		for _, pl := range b.bills {

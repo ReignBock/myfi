@@ -78,6 +78,16 @@ test('finance day shows the four steps', async ({ page }, info) => {
 	await expect(page.getByRole('region', { name: 'Mine' })).toHaveCount(0);
 
 	await setFinanceDays(page.request, [dayOf(today)]);
+
+	// With finance days but no accounts, the page says so and links to adding one.
+	await page.reload();
+	await expect(page.getByText('No accounts yet.')).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Add a manual account' })).toBeVisible();
+
+	// A day after the current finance day has no screen yet.
+	await page.goto(`/finance-day?on=${addDays(today, 40)}`);
+	await expect(page.getByText('That day comes after your current finance day.')).toBeVisible();
+
 	await manualAccount(page.request, 'Steps checking', 'checking', 100000, addDays(today, -40));
 
 	// The overview's heading opens the current finance day.
@@ -155,6 +165,8 @@ test('confirming a balance on the finance day updates it', async ({ page }, info
 
 	await rows.first().getByRole('button', { name: 'Confirm' }).click();
 	await expect(rows).toHaveCount(before.length - 1);
+	// Focus stays in step 1 when the row goes.
+	await expect(step.getByRole('heading', { name: '1. Confirm balances' })).toBeFocused();
 	const after = await predictions();
 	expect(after[0]!.lastConfirmedOn).toBe(before[0]!.onDay);
 	expect(after[0]!.lastConfirmedCents).toBe(before[0]!.balanceCents);
@@ -224,12 +236,72 @@ test('a view-only person cannot edit a shared panel', async ({ page, browser }, 
 		})
 	);
 
-	// The owner can change the shared panel.
+	// Yesterday the joint account paid $90 that matches a split bill of the
+	// two, and moved $500 to the owner's savings. Neither is linked.
+	const yesterday = addDays(today, -1);
+	const group = await ok<{ id: number }>(
+		await page.request.post('/api/v1/groups', {
+			headers: origin,
+			data: { name: `Panel group ${info.project.name}${info.retry ? ` retry ${info.retry}` : ''}` }
+		})
+	);
+	await ok(
+		await page.request.post(`/api/v1/groups/${group.id}/members`, {
+			headers: origin,
+			data: { personId: viewerMe.person.id }
+		})
+	);
+	const { person: ownerPerson } = await me(page.request);
+	const billType = await ok<{ id: number }>(
+		await page.request.post(`/api/v1/groups/${group.id}/bill-types`, {
+			headers: origin,
+			data: {
+				name: 'Internet',
+				portions: [
+					{ personId: ownerPerson.id, bp: 5000 },
+					{ personId: viewerMe.person.id, bp: 5000 }
+				]
+			}
+		})
+	);
+	await ok(
+		await page.request.post(`/api/v1/groups/${group.id}/bills`, {
+			headers: origin,
+			data: {
+				billTypeId: billType.id,
+				payee: 'Internet Co',
+				payerId: ownerPerson.id,
+				date: yesterday,
+				actualCents: 9000
+			}
+		})
+	);
+	const savings = await manualAccount(
+		page.request,
+		'Owner savings',
+		'savings',
+		10000,
+		addDays(today, -10)
+	);
+	const entry = async (accountId: number, amountCents: number, description: string) =>
+		ok(
+			await page.request.post(`/api/v1/accounts/${accountId}/entries`, {
+				headers: origin,
+				data: { postedOn: yesterday, amountCents, description }
+			})
+		);
+	await entry(joint.id, -9000, 'INTERNET CO');
+	await entry(joint.id, -50000, 'To savings');
+	await entry(savings.id, 50000, 'From joint');
+
+	// The owner can change the shared panel and link both.
 	await page.goto('/finance-day');
 	const ownersPanel = page.getByRole('region', { name: `Shared with ${viewer.name}`, exact: true });
 	await expect(ownersPanel.getByText('Joint checking').first()).toBeVisible();
 	await expect(ownersPanel.getByRole('button', { name: 'Edit' })).toBeVisible();
 	await expect(ownersPanel.getByRole('button', { name: 'Add pay' })).toBeVisible();
+	await expect(ownersPanel.getByRole('button', { name: 'Link to the bill' })).toBeVisible();
+	await expect(ownersPanel.getByRole('button', { name: 'Link as a transfer' })).toBeVisible();
 
 	// The viewer sees it, with no way to change it.
 	await viewer.page.goto('/finance-day');
@@ -242,6 +314,8 @@ test('a view-only person cannot edit a shared panel', async ({ page, browser }, 
 	await expect(viewersPanel.getByLabel('Line')).toBeVisible();
 	await expect(viewersPanel.getByRole('button', { name: 'Edit' })).toHaveCount(0);
 	await expect(viewersPanel.getByRole('button', { name: 'Add pay' })).toHaveCount(0);
+	await expect(viewersPanel.getByRole('button', { name: 'Link to the bill' })).toHaveCount(0);
+	await expect(viewersPanel.getByRole('button', { name: 'Link as a transfer' })).toHaveCount(0);
 });
 
 test('adding a yearly expected bill moves the lowest point', async ({ page }, info) => {

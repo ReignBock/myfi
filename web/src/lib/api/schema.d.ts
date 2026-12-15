@@ -3032,9 +3032,9 @@ export interface components {
             /** @description Step 1, the predicted balances waiting on the panel's accounts. */
             confirm: components["schemas"]["Prediction"][];
             summary: components["schemas"]["BudgetSummary"];
-            /** @description Money out of one account and the same amount into another, at most 3 days apart, neither linked. They count in `summary` until linked as a transfer. */
+            /** @description Money out of one account and the same amount into another, at most 3 days apart, neither linked, both on accounts the caller can edit. They count in `summary` until linked as a transfer. */
             possibleTransfers: components["schemas"]["PossibleTransfer"][];
-            /** @description Money out of the panel whose amount matches a split bill the caller is in, at most 7 days apart, neither linked. It counts as spending until linked to the bill. */
+            /** @description Money out of the panel whose amount matches a split bill the caller is in, at most 7 days apart, neither linked, on an account the caller can edit. It counts as spending until linked to the bill. */
             possibleBillPayments: components["schemas"]["PossibleBillPayment"][];
             /** @description Step 3, overdue items first, then by date. */
             toPay: components["schemas"]["PayItem"][];

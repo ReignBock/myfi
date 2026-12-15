@@ -5620,16 +5620,17 @@ components:
           type: array
           description: >-
             Money out of one account and the same amount into another, at
-            most 3 days apart, neither linked. They count in `summary` until
-            linked as a transfer.
+            most 3 days apart, neither linked, both on accounts the caller
+            can edit. They count in `summary` until linked as a transfer.
           items:
             $ref: "#/components/schemas/PossibleTransfer"
         possibleBillPayments:
           type: array
           description: >-
             Money out of the panel whose amount matches a split bill the
-            caller is in, at most 7 days apart, neither linked. It counts as
-            spending until linked to the bill.
+            caller is in, at most 7 days apart, neither linked, on an account
+            the caller can edit. It counts as spending until linked to the
+            bill.
           items:
             $ref: "#/components/schemas/PossibleBillPayment"
         toPay:

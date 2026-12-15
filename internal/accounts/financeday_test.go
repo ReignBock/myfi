@@ -321,6 +321,31 @@ func TestPanelsArePrivate(t *testing.T) {
 	}
 }
 
+// A view-only member cannot link a transaction, so a possible bill payment
+// on an account they only view is not listed for them (ruling R20). The
+// owner, who can edit it, still gets it.
+func TestPossibleBillPaymentOnlyOnEditableAccounts(t *testing.T) {
+	f := newLinkFixture(t)
+	f.today("2026-12-16")
+	f.days(f.jordan, 1, 15)
+	f.days(f.casey, 1, 15)
+	joint := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint")
+	f.share(joint, f.casey, accounts.RightsView)
+	internet := f.billType("Internet", money.Portion{Person: f.jordan, BP: 5000}, money.Portion{Person: f.casey, BP: 5000})
+	bill, err := f.sp.CreateBill(f.ctx, f.jordan, f.group, splits.BillInput{BillTypeID: internet, Payee: "Internet Co",
+		Payer: f.casey, Date: day("2026-12-06"), Actual: ptr[money.Cents](9000)})
+	f.check(err)
+	jointTx := f.tx(joint, "2026-12-08", -9000, "INTERNET CO")
+
+	jp := f.panelDay(f.financeDay(f.jordan, ""), f.jordan, f.casey)
+	if len(jp.PossibleBillPayments) != 1 || jp.PossibleBillPayments[0].Transaction.ID != jointTx || jp.PossibleBillPayments[0].Bill.ID != bill.ID {
+		t.Fatalf("Jordan's bill payments = %+v, want %d", jp.PossibleBillPayments, jointTx)
+	}
+	if cp := f.panelDay(f.financeDay(f.casey, ""), f.jordan, f.casey); len(cp.PossibleBillPayments) != 0 {
+		t.Fatalf("Casey's bill payments on a view-only account = %+v, want none", cp.PossibleBillPayments)
+	}
+}
+
 func TestPossibleTransferListedAndStillCounted(t *testing.T) {
 	f := newLinkFixture(t)
 	f.today("2026-12-16")

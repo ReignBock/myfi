@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { api, ApiError, call } from '#lib/api/client.ts';
+	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import Card from '#lib/components/Card.svelte';
 	import FinanceDayPanel from '#lib/components/FinanceDayPanel.svelte';
@@ -20,7 +20,7 @@
 	let { data }: { data: { on: string | null } } = $props();
 
 	let fd = $state.raw<FinanceDay | null>(null);
-	let status = $state<'loading' | 'ready' | 'failed' | 'later'>('loading');
+	let status = $state<'loading' | 'ready' | 'failed' | 'later' | 'refused'>('loading');
 	let failure = $state<unknown>(null);
 	let selfId = $state<number | undefined>(undefined);
 	let today = $state('');
@@ -32,18 +32,9 @@
 		untrack(() => void load(on));
 	});
 
-	$effect(() => {
-		void loadMe()
-			.then((me) => {
-				selfId = me.person?.id;
-				today = me.today;
-			})
-			.catch(() => {
-				// Panels are then named without leaving the person out.
-			});
-	});
-
 	// A quiet load keeps what the page shows while it runs and when it fails.
+	// The panels show once the person is known too: their names are left out
+	// of panel titles, and today starts the pay form.
 	async function load(on: string | null, quiet = false) {
 		const s = ++seq;
 		if (!quiet) {
@@ -51,14 +42,23 @@
 			failure = null;
 		}
 		try {
-			const got = await call(api.GET('/finance-day', { params: { query: on ? { on } : {} } }));
+			const [got, me] = await Promise.all([
+				call(api.GET('/finance-day', { params: { query: on ? { on } : {} } })),
+				loadMe()
+			]);
 			if (s !== seq) return;
 			fd = got;
+			selfId = me.person?.id;
+			today = me.today;
 			status = 'ready';
 		} catch (e) {
 			if (s !== seq || quiet) return;
 			failure = e;
-			status = e instanceof ApiError && e.status === 422 ? 'later' : 'failed';
+			if (e instanceof ApiError && e.status === 422) {
+				status = e.problem.field === 'on' ? 'later' : 'refused';
+			} else {
+				status = 'failed';
+			}
 		}
 	}
 
@@ -97,15 +97,22 @@
 			<p><a href={resolve('/(app)/finance-day')}>Open the current finance day</a></p>
 		</div>
 	</Card>
+{:else if status === 'refused'}
+	<Card>
+		<div class="stack">
+			<p>{problemText(failure, 'The finance day could not be shown.')}</p>
+			<p><a href={resolve('/(app)/finance-day')}>Open the current finance day</a></p>
+		</div>
+	</Card>
 {:else if status === 'loading' || !fd}
 	<div class="stack" role="status" aria-label="Loading">
 		{#each [1, 2] as n (n)}
 			<Card>
 				<div class="stack">
-					<Skeleton class="short" />
-					<Skeleton class="line" />
-					<Skeleton class="line" />
-					<Skeleton class="line" />
+					<Skeleton class="fd-skeleton-short" />
+					<Skeleton class="fd-skeleton-line" />
+					<Skeleton class="fd-skeleton-line" />
+					<Skeleton class="fd-skeleton-line" />
 				</div>
 			</Card>
 		{/each}
@@ -115,6 +122,14 @@
 		<div class="stack">
 			<p>Set your finance days first. Each finance day reviews what you spent and looks ahead.</p>
 			<p><a href={resolve('/(app)/profile')}>Set your finance days in Profile</a></p>
+		</div>
+	</Card>
+{:else if fd.panels.length === 0}
+	<Card>
+		<div class="stack">
+			<p>No accounts yet.</p>
+			<p><a href={resolve('/(app)/accounts/new')}>Add a manual account</a></p>
+			<p><a href={resolve('/(app)/profile')}>Connect your bank in Profile</a></p>
 		</div>
 	</Card>
 {:else}
@@ -165,10 +180,10 @@
 		flex-direction: column;
 		gap: var(--space-3);
 	}
-	.stack :global(.short) {
+	.stack :global(.fd-skeleton-short) {
 		width: 40%;
 	}
-	.stack :global(.line) {
+	.stack :global(.fd-skeleton-line) {
 		height: var(--space-5);
 	}
 	@media (min-width: 768px) {

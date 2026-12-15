@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
@@ -62,6 +63,27 @@
 	function canChange(accountId: number): boolean {
 		const a = panel.accounts.find((x) => x.id === accountId);
 		return current && !!a && canEdit(a.rights);
+	}
+
+	// A possible transfer may have its other half outside the panel. The
+	// server lists only pairs on accounts the viewer can edit, so an account
+	// the panel does not hold counts as editable; one it holds must be.
+	function canLinkTransfer(outId: number, inId: number): boolean {
+		const ok = (id: number) => !names.has(id) || canChange(id);
+		return current && ok(outId) && ok(inId);
+	}
+
+	// A bill not made yet cannot be linked; the server does not offer one,
+	// and the page leaves out any that comes.
+	const billPayments = $derived(panel.possibleBillPayments.filter((pb) => pb.bill.id != null));
+
+	// After Confirm removes a row, focus stays in step 1.
+	let confirmHeading = $state<HTMLElement>();
+
+	async function confirmed() {
+		await onchanged();
+		await tick();
+		confirmHeading?.focus();
 	}
 
 	// Step 1 names each balance by its account.
@@ -132,7 +154,11 @@
 
 		{#each stepList as step (step.n)}
 			<section class="step" aria-labelledby="{uid}-step-{step.n}">
-				<h3 id="{uid}-step-{step.n}">{step.n}. {step.title}</h3>
+				{#if step.n === 1}
+					<h3 id="{uid}-step-1" tabindex="-1" bind:this={confirmHeading}>1. {step.title}</h3>
+				{:else}
+					<h3 id="{uid}-step-{step.n}">{step.n}. {step.title}</h3>
+				{/if}
 				{#if step.note}<p class="meta">{step.note}</p>{/if}
 				{#if step.n === 1}
 					{@render confirm()}
@@ -160,7 +186,7 @@
 			predictions={panel.confirm}
 			name={predictionName}
 			editable={(p) => canChange(p.accountId)}
-			{onchanged}
+			onchanged={confirmed}
 		/>
 	{/if}
 {/snippet}
@@ -251,7 +277,7 @@
 							</span>
 						</span>
 					</div>
-					{#if current}
+					{#if canLinkTransfer(pt.out.accountId, pt.in.accountId)}
 						<div class="buttons">
 							<Button
 								variant="secondary"
@@ -270,11 +296,11 @@
 		</ul>
 	{/if}
 
-	{#if panel.possibleBillPayments.length > 0}
+	{#if billPayments.length > 0}
 		<h4>Possible bill payments</h4>
 		<p class="meta">They count as spending until they are linked to the bill.</p>
 		<ul class="items">
-			{#each panel.possibleBillPayments as pb (`${pb.transaction.id} ${pb.bill.id ?? pb.bill.recurringBillId}`)}
+			{#each billPayments as pb (`${pb.transaction.id} ${pb.bill.id}`)}
 				{@const key = `b ${pb.transaction.id} ${pb.bill.id}`}
 				{@const billId = pb.bill.id}
 				<li class="action">
@@ -288,7 +314,7 @@
 						</span>
 						<span class="amount">{formatCents(pb.transaction.amountCents)}</span>
 					</div>
-					{#if current && billId != null}
+					{#if canChange(pb.transaction.accountId) && billId != null}
 						<div class="buttons">
 							<Button
 								variant="secondary"
