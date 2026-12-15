@@ -3,6 +3,7 @@ package accounts_test
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -375,5 +376,215 @@ func TestSyncMatchesOnItsOwn(t *testing.T) {
 	}
 	if got, err := f.svc.Suggestions(f.ctx, jordan); err != nil || len(got) != 0 {
 		t.Fatalf("suggestions after sync = %+v, %v", got, err)
+	}
+}
+
+func (f *linkFixture) updateMatch(who money.PersonID, txID int64, in accounts.MatchUpdate) error {
+	f.t.Helper()
+	return f.svc.UpdateMatch(f.ctx, who, txID, in)
+}
+
+// Review Focus 4: $121.20 against $120.00 is paid, $121.21 is different,
+// and the same below ($118.80 paid, $118.79 different).
+func TestMatchStates(t *testing.T) {
+	f := newLinkFixture(t)
+	f.today("2026-11-15")
+	phone := f.expected(f.everyday, "2026-11-10", -12000, "Phone", accounts.RepeatMonthly)
+	charges := []struct {
+		on     string
+		amount money.Cents
+		state  string
+	}{
+		{"2026-11-10", -12120, accounts.MatchPaid},
+		{"2026-12-10", -12121, accounts.MatchDifferent},
+		{"2027-01-10", -11880, accounts.MatchPaid},
+		{"2027-02-10", -11879, accounts.MatchDifferent},
+	}
+	ids := make([]int64, len(charges))
+	for i, c := range charges {
+		f.today(c.on)
+		ids[i] = f.tx(f.everyday, c.on, c.amount, "PHONE CO")
+		f.suggestRun(f.jordan)
+		m := f.matchOf(f.jordan, f.everyday, ids[i])
+		if m == nil || m.State != c.state || m.ExpectedID == nil || *m.ExpectedID != phone.ID {
+			t.Fatalf("match of %s = %+v, want %s", c.on, m, c.state)
+		}
+	}
+
+	if got := validationField(f.updateMatch(f.jordan, ids[0], accounts.MatchUpdate{Acknowledge: true})); got != "acknowledge" {
+		t.Fatalf("acknowledging a paid match: field %q, want acknowledge", got)
+	}
+	f.check(f.updateMatch(f.jordan, ids[1], accounts.MatchUpdate{Acknowledge: true}))
+	if m := f.matchOf(f.jordan, f.everyday, ids[1]); m.State != accounts.MatchOffer {
+		t.Fatalf("after Got it the state is %s, want offer", m.State)
+	}
+	// A second Got it does nothing.
+	before := len(f.history(f.everyday))
+	f.check(f.updateMatch(f.jordan, ids[1], accounts.MatchUpdate{Acknowledge: true}))
+	if n := len(f.history(f.everyday)); n != before {
+		t.Fatalf("a second Got it recorded %d entries", n-before)
+	}
+	f.check(f.updateMatch(f.jordan, ids[1], accounts.MatchUpdate{Amount: ptr("keep")}))
+	if m := f.matchOf(f.jordan, f.everyday, ids[1]); m.State != accounts.MatchDone {
+		t.Fatalf("after Keep the state is %s, want done", m.State)
+	}
+	if n := f.count(`transactions where id = $1 and amount_cents = -12000`, phone.ID); n != 1 {
+		t.Fatal("Keep changed the expected amount")
+	}
+	h := f.history(f.everyday)
+	if got := []string{h[len(h)-2].Action, h[len(h)-1].Action}; got[0] != accounts.ActionMatchAcknowledged || got[1] != accounts.ActionMatchAmount {
+		t.Fatalf("history = %v", got)
+	}
+	if got := validationField(f.updateMatch(f.jordan, ids[3], accounts.MatchUpdate{Amount: ptr("later")})); got != "amount" {
+		t.Fatalf("an unknown answer: field %q, want amount", got)
+	}
+	// A paid match has nothing to answer.
+	if _, ok := isConflict(f.updateMatch(f.jordan, ids[2], accounts.MatchUpdate{Amount: ptr("keep")})); !ok {
+		t.Fatal("answering a paid match is not a conflict")
+	}
+	// Neither is a transaction with no match.
+	other := f.tx(f.everyday, "2027-02-11", -700, "COFFEE")
+	if _, ok := isConflict(f.updateMatch(f.jordan, other, accounts.MatchUpdate{Acknowledge: true})); !ok {
+		t.Fatal("Got it on a transaction with no match is not a conflict")
+	}
+}
+
+func TestChangeSetsTheRepeatingAmount(t *testing.T) {
+	f := newLinkFixture(t)
+	exp, tx := f.carInsurance()
+	// Change needs Got it first, or in the same answer.
+	if _, ok := isConflict(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{Amount: ptr("change")})); !ok {
+		t.Fatal("Change before Got it is not a conflict")
+	}
+	f.check(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{Acknowledge: true, Amount: ptr("change")}))
+	if n := f.count(`transactions where id = $1 and posted_on = '2028-08-02' and amount_cents = -128400 and repeat = 'yearly'`, exp.ID); n != 1 {
+		t.Fatal("the 2028 expected transaction is not -$1,284.00")
+	}
+	m := f.matchOf(f.jordan, f.everyday, tx)
+	if m.State != accounts.MatchDone || m.Expected != -120000 {
+		t.Fatalf("match after Change = %+v", m)
+	}
+	h := f.history(f.everyday)
+	last := h[len(h)-1]
+	var before, after struct {
+		TransactionID int64        `json:"transactionId"`
+		ExpectedID    int64        `json:"expectedId"`
+		Answer        string       `json:"answer"`
+		Amount        *money.Cents `json:"amountCents"`
+	}
+	f.check(json.Unmarshal(last.Before, &before))
+	f.check(json.Unmarshal(last.After, &after))
+	if last.Action != accounts.ActionMatchAmount || last.ActorID == nil || *last.ActorID != f.jordan ||
+		before.TransactionID != tx || before.ExpectedID != exp.ID || before.Amount == nil || *before.Amount != -120000 ||
+		after.Answer != "changed" || after.Amount == nil || *after.Amount != -128400 {
+		t.Fatalf("history = %+v (%s, %s)", last, last.Before, last.After)
+	}
+	if h[len(h)-2].Action != accounts.ActionMatchAcknowledged {
+		t.Fatalf("history before = %s", h[len(h)-2].Action)
+	}
+	if reason, ok := isConflict(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{Amount: ptr("keep")})); !ok || reason == "" {
+		t.Fatal("a second answer is not a conflict")
+	}
+
+	// A one-off expected transaction gets no offer.
+	f.expected(f.everyday, "2027-08-04", -5000, "Gym membership", accounts.RepeatNone)
+	gym := f.tx(f.everyday, "2027-08-04", -5200, "GYM CLUB")
+	f.suggestRun(f.jordan)
+	f.check(f.updateMatch(f.jordan, gym, accounts.MatchUpdate{Acknowledge: true}))
+	if m := f.matchOf(f.jordan, f.everyday, gym); m == nil || m.State != accounts.MatchDone {
+		t.Fatalf("one-off match after Got it = %+v", m)
+	}
+	if _, ok := isConflict(f.updateMatch(f.jordan, gym, accounts.MatchUpdate{Amount: ptr("change")})); !ok {
+		t.Fatal("Change on a one-off match is not a conflict")
+	}
+}
+
+// Review Focus 5: Casey edits, Riley views. Both see the match in step 3;
+// Riley's Got it is refused; Casey's clears it for Riley too.
+func TestGotItIsSharedAndNeedsEditRights(t *testing.T) {
+	f := newLinkFixture(t)
+	_, tx := f.carInsurance()
+	if err := f.updateMatch(f.riley, tx, accounts.MatchUpdate{Acknowledge: true}); !isNotFound(err) {
+		t.Fatalf("Got it with no rights: %v", err)
+	}
+	f.share(f.everyday, f.casey, accounts.RightsEdit)
+	f.share(f.everyday, f.riley, accounts.RightsView)
+	f.days(f.casey, 1, 15)
+	f.days(f.riley, 1, 15)
+	members := []money.PersonID{f.jordan, f.casey, f.riley}
+	stateFor := func(who money.PersonID) string {
+		t.Helper()
+		for _, it := range f.panelDay(f.financeDay(who, ""), members...).ToPay {
+			if it.Kind == accounts.PayMatched && it.Transaction != nil && it.Transaction.ID == tx {
+				return it.Match.State
+			}
+		}
+		return ""
+	}
+	for _, who := range []money.PersonID{f.casey, f.riley} {
+		if got := stateFor(who); got != accounts.MatchDifferent {
+			t.Fatalf("person %d sees the match as %q, want different", who, got)
+		}
+	}
+	if err := f.updateMatch(f.riley, tx, accounts.MatchUpdate{Acknowledge: true}); !errors.Is(err, accounts.ErrForbidden) {
+		t.Fatalf("Got it with view rights: %v", err)
+	}
+	for _, in := range []accounts.MatchUpdate{{Amount: ptr("keep")}, {Note: ptr("Riley's note")}} {
+		if err := f.updateMatch(f.riley, tx, in); !errors.Is(err, accounts.ErrForbidden) {
+			t.Fatalf("%+v with view rights: %v", in, err)
+		}
+	}
+	f.check(f.updateMatch(f.casey, tx, accounts.MatchUpdate{Acknowledge: true}))
+	if got := stateFor(f.riley); got != accounts.MatchOffer {
+		t.Fatalf("after Casey's Got it Riley sees %q, want offer", got)
+	}
+	f.check(f.updateMatch(f.casey, tx, accounts.MatchUpdate{Amount: ptr("keep")}))
+	if m := f.matchOf(f.riley, f.everyday, tx); m == nil || m.State != accounts.MatchDone {
+		t.Fatalf("Riley's match after Casey's Keep = %+v", m)
+	}
+	h := f.history(f.everyday)
+	if last := h[len(h)-2]; last.Action != accounts.ActionMatchAcknowledged || last.ActorID == nil || *last.ActorID != f.casey {
+		t.Fatalf("history = %+v", last)
+	}
+}
+
+func TestMatchNote(t *testing.T) {
+	f := newLinkFixture(t)
+	_, tx := f.carInsurance()
+	noteOf := func() *string {
+		t.Helper()
+		return f.matchOf(f.jordan, f.everyday, tx).Note
+	}
+	f.check(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{Note: ptr("  The rate went up at renewal.  ")}))
+	if n := noteOf(); n == nil || *n != "The rate went up at renewal." {
+		t.Fatalf("note = %v", n)
+	}
+	f.check(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{Note: ptr("A new driver on the policy.")}))
+	if n := noteOf(); n == nil || *n != "A new driver on the policy." {
+		t.Fatalf("changed note = %v", n)
+	}
+	// A note changes nothing else.
+	if m := f.matchOf(f.jordan, f.everyday, tx); m.State != accounts.MatchDifferent {
+		t.Fatalf("state after a note = %s", m.State)
+	}
+	for _, bad := range []string{"   ", strings.Repeat("x", 501)} {
+		if got := validationField(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{Note: ptr(bad)})); got != "note" {
+			t.Fatalf("note of %d characters: field %q, want note", len(bad), got)
+		}
+	}
+	f.check(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{Note: ptr(strings.Repeat("x", 500))}))
+	f.check(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{ClearNote: true}))
+	if n := noteOf(); n != nil {
+		t.Fatalf("note after clearing = %q", *n)
+	}
+	var notes []accounts.HistoryEntry
+	for _, h := range f.history(f.everyday) {
+		if h.Action == accounts.ActionMatchNote {
+			notes = append(notes, h)
+		}
+	}
+	if len(notes) != 4 || string(notes[0].Before) != `{"transactionId": `+itoa(tx)+`}` ||
+		string(notes[3].After) != `{"transactionId": `+itoa(tx)+`}` {
+		t.Fatalf("note history = %d entries, first before %s, last after %s", len(notes), notes[0].Before, notes[len(notes)-1].After)
 	}
 }

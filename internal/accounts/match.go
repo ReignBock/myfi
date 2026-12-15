@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -342,4 +344,168 @@ func undoMatch(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct 
 		return false, fmt.Errorf("clear the budget bill: %w", err)
 	}
 	return true, record(ctx, tx, acct, &actor, ActionUnlink, linkRecord{Kind: linkExpected, TransactionID: txID, Automatic: automatic}, nil)
+}
+
+// The answers to the amount offer (E8).
+const (
+	AmountChange = "change"
+	AmountKeep   = "keep"
+)
+
+// maxMatchNote is the longest note on a match, in characters.
+const maxMatchNote = 500
+
+// MatchUpdate is one person's answer to a match (E8). Acknowledge is Got it.
+// Amount answers the offer for a repeating expected transaction:
+// AmountChange or AmountKeep. Note sets the note, trimmed; ClearNote
+// removes it, and wins over Note.
+type MatchUpdate struct {
+	Acknowledge bool
+	Amount      *string
+	Note        *string
+	ClearNote   bool
+}
+
+// matchRecord is what the match.* history actions record. TransactionID is
+// the matched transaction; ExpectedID the repeating expected transaction an
+// amount answer is about. Answer is "changed" or "kept", Amount the
+// expected amount, Note the note.
+type matchRecord struct {
+	TransactionID int64        `json:"transactionId"`
+	ExpectedID    *int64       `json:"expectedId,omitempty"`
+	Answer        string       `json:"answer,omitempty"`
+	Amount        *money.Cents `json:"amountCents,omitempty"`
+	Note          *string      `json:"note,omitempty"`
+}
+
+// UpdateMatch records a person's answers to the match on txID, in this
+// order: Got it, the amount answer, the note. It needs edit rights on the
+// account: view rights get ErrForbidden, none ErrNotFound. An answer counts
+// for everyone who sees the account (design section 5).
+//
+// Got it on a match paid as expected is a ValidationError on "acknowledge";
+// on an acknowledged match it does nothing. An amount answer needs the
+// match acknowledged, here or earlier, a repeating expected transaction
+// that still exists, and no earlier answer: otherwise a ConflictError.
+// AmountChange sets that expected transaction's amount to the match's
+// actual amount; AmountKeep leaves it. A transaction with no match is a
+// ConflictError.
+func (s *Service) UpdateMatch(ctx context.Context, actor money.PersonID, txID int64, in MatchUpdate) error {
+	acct, err := accountOfTransaction(ctx, s.db, txID)
+	if err != nil {
+		return err
+	}
+	changed := false
+	var expected Transaction
+	err = s.writeAccount(ctx, actor, acct, RightsEdit, func(tx pgx.Tx, _ Rights) error {
+		changed = false
+		note, err := in.validate()
+		if err != nil {
+			return err
+		}
+		var actual, expectedCents int64
+		var expectedID *int64
+		var repeat string
+		var acknowledged bool
+		var answer, oldNote *string
+		err = tx.QueryRow(ctx, `select t.amount_cents, m.expected_cents, m.expected_id, m.repeat,
+				m.acknowledged_at is not null, m.amount_answer, m.note
+			from expected_matches m join transactions t on t.id = m.transaction_id
+			where m.transaction_id = $1 and m.account_id = $2 for update of m`, txID, acct).
+			Scan(&actual, &expectedCents, &expectedID, &repeat, &acknowledged, &answer, &oldNote)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return &ConflictError{Reason: "This transaction is not matched to an expected transaction."}
+		}
+		if err != nil {
+			return fmt.Errorf("read match: %w", err)
+		}
+		if in.Acknowledge && !acknowledged {
+			if money.Within(money.Cents(actual), money.Cents(expectedCents), matchToleranceBP) {
+				return &ValidationError{Field: "acknowledge", Message: "This match is paid as expected."}
+			}
+			if _, err := tx.Exec(ctx, `update expected_matches set acknowledged_by = $2, acknowledged_at = now()
+				where transaction_id = $1`, txID, int64(actor)); err != nil {
+				return fmt.Errorf("acknowledge match: %w", err)
+			}
+			acknowledged = true
+			if err := record(ctx, tx, acct, &actor, ActionMatchAcknowledged, nil, matchRecord{TransactionID: txID}); err != nil {
+				return err
+			}
+		}
+		if in.Amount != nil {
+			if err := answerAmount(ctx, tx, actor, acct, txID, *in.Amount, money.Cents(actual), acknowledged, repeat, expectedID, answer, &expected); err != nil {
+				return err
+			}
+			changed = *in.Amount == AmountChange
+		}
+		if (in.Note != nil || in.ClearNote) && !equalPtr(note, oldNote) {
+			if _, err := tx.Exec(ctx, `update expected_matches set note = $2 where transaction_id = $1`, txID, note); err != nil {
+				return fmt.Errorf("set match note: %w", err)
+			}
+			return record(ctx, tx, acct, &actor, ActionMatchNote,
+				matchRecord{TransactionID: txID, Note: oldNote}, matchRecord{TransactionID: txID, Note: note})
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if changed {
+		// The new amount may fit a charge the old one did not (E5).
+		s.matchAfterExpected(ctx, expected)
+	}
+	return nil
+}
+
+// answerAmount records the amount answer to the match on txID (E8) and
+// sets *out to the expected transaction as it is after the answer.
+func answerAmount(ctx context.Context, tx pgx.Tx, actor money.PersonID, acct, txID int64, choice string, actual money.Cents,
+	acknowledged bool, repeat string, expectedID *int64, answer *string, out *Transaction) error {
+	switch {
+	case !acknowledged:
+		return &ConflictError{Reason: "Choose Got it first."}
+	case answer != nil:
+		return &ConflictError{Reason: "This match is already answered."}
+	case repeat == RepeatNone || expectedID == nil:
+		return &ConflictError{Reason: "This expected transaction does not repeat."}
+	}
+	e, err := scanTransaction(tx.QueryRow(ctx, `select `+transactionColumns+` from transactions
+		where id = $1 and account_id = $2 and source = 'expected' for update`, *expectedID, acct))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return &ConflictError{Reason: "This expected transaction does not repeat."}
+	}
+	if err != nil {
+		return fmt.Errorf("read expected transaction: %w", err)
+	}
+	before, stored := e.Amount, "kept"
+	if choice == AmountChange {
+		stored = "changed"
+		if _, err := tx.Exec(ctx, `update transactions set amount_cents = $2 where id = $1`, e.ID, int64(actual)); err != nil {
+			return fmt.Errorf("change expected amount: %w", err)
+		}
+		e.Amount = actual
+	}
+	if _, err := tx.Exec(ctx, `update expected_matches set amount_answer = $2 where transaction_id = $1`, txID, stored); err != nil {
+		return fmt.Errorf("answer match amount: %w", err)
+	}
+	*out = e
+	return record(ctx, tx, acct, &actor, ActionMatchAmount,
+		matchRecord{TransactionID: txID, ExpectedID: &e.ID, Amount: &before},
+		matchRecord{TransactionID: txID, ExpectedID: &e.ID, Answer: stored, Amount: &e.Amount})
+}
+
+// validate checks the answer's values and returns the note to store, nil
+// for none. ClearNote wins over Note.
+func (in MatchUpdate) validate() (*string, error) {
+	if in.Amount != nil && *in.Amount != AmountChange && *in.Amount != AmountKeep {
+		return nil, &ValidationError{Field: "amount", Message: "Choose change or keep."}
+	}
+	if in.Note == nil || in.ClearNote {
+		return nil, nil
+	}
+	n := strings.TrimSpace(*in.Note)
+	if c := utf8.RuneCountInString(n); c < 1 || c > maxMatchNote {
+		return nil, &ValidationError{Field: "note", Message: "A note is 1 to 500 characters."}
+	}
+	return &n, nil
 }
