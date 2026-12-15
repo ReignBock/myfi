@@ -44,7 +44,14 @@ func toolText(t *testing.T, res *sdk.CallToolResult) string {
 	if !res.IsError {
 		t.Fatalf("want a tool error, got %+v", res.StructuredContent)
 	}
-	return res.Content[0].(*sdk.TextContent).Text
+	if len(res.Content) == 0 {
+		t.Fatal("a tool error with no content")
+	}
+	text, ok := res.Content[0].(*sdk.TextContent)
+	if !ok {
+		t.Fatalf("tool error content is %T, want text", res.Content[0])
+	}
+	return text.Text
 }
 
 func TestReadOnlyTokenHidesWriteTools(t *testing.T) {

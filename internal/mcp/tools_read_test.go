@@ -355,7 +355,8 @@ func TestGetMonthTool(t *testing.T) {
 		Actual       string `json:"actual"`
 		Expected     string `json:"expected"`
 		Portions     []struct {
-			Percent string `json:"percent"`
+			Percent    string `json:"percent"`
+			PersonName string `json:"person_name"`
 		} `json:"portions"`
 		Links []any `json:"links"`
 	}
@@ -419,7 +420,8 @@ func TestGetMonthTool(t *testing.T) {
 		Bill bill `json:"bill"`
 	}
 	decode(t, callTool(t, cs, "get_month", map[string]any{"group_id": f.group, "bill_id": f.bill}), &one)
-	if one.Bill.ID != f.bill || one.Bill.Actual != "123.45" || one.Bill.Links == nil {
+	if one.Bill.ID != f.bill || one.Bill.Actual != "123.45" || one.Bill.Links == nil ||
+		one.Bill.PayerName != "Jordan" || len(one.Bill.Portions) != 2 || one.Bill.Portions[0].PersonName == "" {
 		t.Errorf("bill = %+v", one.Bill)
 	}
 
@@ -465,6 +467,7 @@ func TestGetAccountTool(t *testing.T) {
 			DueOn     string `json:"due_on"`
 			Amount    string `json:"amount"`
 			Paid      string `json:"paid"`
+			SinceOn   string `json:"since_on"`
 			Predicted bool   `json:"predicted"`
 		} `json:"due"`
 		Predictions []struct {
@@ -510,6 +513,9 @@ func TestGetAccountTool(t *testing.T) {
 	for _, d := range out.Due {
 		checkDollars(t, "due amount", d.Amount)
 		checkDollars(t, "due paid", d.Paid)
+		if _, err := time.Parse(time.DateOnly, d.SinceOn); err != nil {
+			t.Errorf("due since_on = %q", d.SinceOn)
+		}
 	}
 	if out.Promotions == nil || out.Payments == nil || out.Shares == nil {
 		t.Errorf("empty lists must be []: %+v", out)
@@ -654,6 +660,9 @@ func TestGetHistoryTool(t *testing.T) {
 	if err := h.Accounts.SetFinanceDays(context.Background(), f.jordan, []int{1, 15}); err != nil {
 		t.Fatal(err)
 	}
+	if err := h.Accounts.SetFinanceDays(context.Background(), f.jordan, []int{5, 20}); err != nil {
+		t.Fatal(err)
+	}
 	// R6: an AI access change is in Jordan's profile history, but only an
 	// app session reads it.
 	h.setAI(f.jordan, true, false)
@@ -661,6 +670,7 @@ func TestGetHistoryTool(t *testing.T) {
 
 	var group historyOut
 	decode(t, callTool(t, cs, "get_history", map[string]any{"group_id": f.group}), &group)
+	newestFirst(t, "group", group)
 	if !slices.Contains(group.actions(), "group.created") {
 		t.Errorf("group actions = %v", group.actions())
 	}
@@ -688,6 +698,7 @@ func TestGetHistoryTool(t *testing.T) {
 
 	var acct historyOut
 	decode(t, callTool(t, cs, "get_history", map[string]any{"account_id": loan}), &acct)
+	newestFirst(t, "account", acct)
 	i := slices.Index(acct.actions(), "details.set")
 	if i < 0 {
 		t.Fatalf("account actions = %v", acct.actions())
@@ -702,6 +713,7 @@ func TestGetHistoryTool(t *testing.T) {
 
 	var profile historyOut
 	decode(t, callTool(t, cs, "get_history", nil), &profile)
+	newestFirst(t, "profile", profile)
 	if !slices.Contains(profile.actions(), "financedays.set") || slices.Contains(profile.actions(), "aiaccess.set") {
 		t.Errorf("profile actions = %v, want financedays.set and no aiaccess.set", profile.actions())
 	}
@@ -734,6 +746,55 @@ func TestPrivateAccountNotFoundThroughMCP(t *testing.T) {
 	for _, a := range o.Accounts {
 		if a.ID == private {
 			t.Errorf("overview lists Casey's private account")
+		}
+	}
+}
+
+// newestFirst checks that a history has at least two entries, newest first.
+func newestFirst(t *testing.T, what string, o historyOut) {
+	t.Helper()
+	if len(o.Entries) < 2 {
+		t.Fatalf("%s history has %d entries, want at least 2", what, len(o.Entries))
+	}
+	for i := 1; i < len(o.Entries); i++ {
+		if o.Entries[i].ID >= o.Entries[i-1].ID {
+			t.Errorf("%s history is not newest first: %v", what, o.actions())
+		}
+	}
+}
+
+// Ruling R10: get_account reads a recurring bill's auto-confirm switch.
+func TestGetAccountRecurringAutoConfirm(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	f := h.splitsFixture()
+	cs := h.connect(h.token(oidctest.Jordan, "read:splits", "read:accounts"))
+
+	var out struct {
+		Account     map[string]any `json:"account"`
+		AutoConfirm *struct {
+			On      bool `json:"on"`
+			Streak  int  `json:"streak"`
+			Offered bool `json:"offered"`
+		} `json:"auto_confirm"`
+	}
+	decode(t, callTool(t, cs, "get_account", map[string]any{"recurring_bill_id": f.recur}), &out)
+	if out.Account != nil || out.AutoConfirm == nil || out.AutoConfirm.On || out.AutoConfirm.Offered {
+		t.Errorf("fresh switch = %+v %+v", out.Account, out.AutoConfirm)
+	}
+	h.exec(`insert into auto_confirm (person_id, target_kind, target_id, "on", streak) values ($1, 'recurring', $2, true, 3)`,
+		int64(f.jordan), f.recur)
+	decode(t, callTool(t, cs, "get_account", map[string]any{"recurring_bill_id": f.recur}), &out)
+	if out.AutoConfirm == nil || !out.AutoConfirm.On || out.AutoConfirm.Streak != 3 || !out.AutoConfirm.Offered {
+		t.Errorf("switch on = %+v", out.AutoConfirm)
+	}
+
+	if text := toolText(t, callTool(t, cs, "get_account", map[string]any{"recurring_bill_id": f.recur + 100})); text != "Not found, or not shared with you." {
+		t.Errorf("missing recurring bill: %q", text)
+	}
+	for _, args := range []map[string]any{nil, {"account_id": 1, "recurring_bill_id": f.recur}} {
+		if text := toolText(t, callTool(t, cs, "get_account", args)); text != "Give account_id or recurring_bill_id, exactly one." {
+			t.Errorf("%v: %q", args, text)
 		}
 	}
 }

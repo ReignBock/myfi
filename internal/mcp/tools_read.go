@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -59,6 +60,7 @@ type dueOut struct {
 	Covered     bool   `json:"covered" jsonschema:"true when the payments made cover the amount"`
 	Overdue     bool   `json:"overdue"`
 	Handled     bool   `json:"handled" jsonschema:"true when someone marked a past due date handled"`
+	SinceOn     string `json:"since_on" jsonschema:"where the item's transactions start: the newest linked payment on or before due_on, else the due date before it, YYYY-MM-DD"`
 	Predicted   bool   `json:"predicted" jsonschema:"true when the amount is a prediction"`
 }
 
@@ -204,7 +206,7 @@ func toAccountOut(a accounts.Account) accountOut {
 func toDueOut(d accounts.Due) dueOut {
 	out := dueOut{AccountID: d.AccountID, AccountName: d.AccountName, Kind: d.Kind, DueOn: d.DueOn.Format(dateOnly),
 		Amount: money.FormatDollars(d.Amount), Paid: money.FormatDollars(d.Paid), Covered: d.Covered,
-		Overdue: d.Overdue, Handled: d.Handled, Predicted: d.Predicted}
+		Overdue: d.Overdue, Handled: d.Handled, Predicted: d.Predicted, SinceOn: d.SinceOn.Format(dateOnly)}
 	if d.HasFinanceDay {
 		out.FinanceDay = d.FinanceDay.Format(dateOnly)
 	}
@@ -493,7 +495,12 @@ func (e env) getMonth(ctx context.Context, in getMonthIn) (getMonthOut, error) {
 		if err != nil {
 			return getMonthOut{}, err
 		}
-		out := toBillOut(b, nil)
+		// The bill carries no names; the group's members give them.
+		g, err := e.d.Splits.GetGroup(ctx, me, in.GroupID)
+		if err != nil {
+			return getMonthOut{}, err
+		}
+		out := toBillOut(b, namesOf(g.Members))
 		out.Links = make([]billLinkOut, 0, len(links))
 		for _, l := range links {
 			out.Links = append(out.Links, billLinkOut{TransactionID: l.TransactionID, PostedOn: l.PostedOn.Format(dateOnly),
@@ -634,18 +641,19 @@ type autoConfirmOut struct {
 }
 
 type getAccountIn struct {
-	AccountID int64 `json:"account_id"`
+	AccountID       *int64 `json:"account_id,omitempty" jsonschema:"the account to show"`
+	RecurringBillID *int64 `json:"recurring_bill_id,omitempty" jsonschema:"instead of account_id: show only your auto-confirm switch for this recurring bill"`
 }
 
 type getAccountOut struct {
-	Account     accountOut      `json:"account"`
+	Account     *accountOut     `json:"account,omitempty"`
 	Details     *detailsOut     `json:"details,omitempty" jsonschema:"a card, loan or promotion's terms; missing when not set"`
-	Promotions  []promotionOut  `json:"promotions" jsonschema:"0% promotions inside a card"`
-	Due         []dueOut        `json:"due" jsonschema:"amounts due, oldest first"`
-	Predictions []predictionOut `json:"predictions"`
-	Payments    []paymentOut    `json:"payments" jsonschema:"payments linked to this account, newest first"`
+	Promotions  []promotionOut  `json:"promotions,omitzero" jsonschema:"0% promotions inside a card"`
+	Due         []dueOut        `json:"due,omitzero" jsonschema:"amounts due, oldest first"`
+	Predictions []predictionOut `json:"predictions,omitzero"`
+	Payments    []paymentOut    `json:"payments,omitzero" jsonschema:"payments linked to this account, newest first"`
 	Shares      []shareOut      `json:"shares,omitzero" jsonschema:"who the account is shared with; only its owner sees this"`
-	AutoConfirm *autoConfirmOut `json:"auto_confirm,omitempty" jsonschema:"your auto-confirm switch for payments to a card, loan or promotion you can edit"`
+	AutoConfirm *autoConfirmOut `json:"auto_confirm,omitempty" jsonschema:"your auto-confirm switch: for payments to a card, loan or promotion you can edit, or for the recurring bill given"`
 }
 
 var getAccountTool = Tool{
@@ -662,12 +670,29 @@ func registerGetAccount(s *sdk.Server, e env, t Tool) {
 			"promotions inside a card, amounts due, predicted balances, linked payments, who it is shared with, " +
 			"and your auto-confirm switch. Amounts are dollar strings such as \"334.30\"; rates are percent " +
 			"strings such as \"6.00\". Balances keep the bank's sign: negative is owed. Due and payment amounts " +
-			"are positive. A value marked predicted is myFi's estimate, not a bank figure.",
+			"are positive. A value marked predicted is myFi's estimate, not a bank figure. " +
+			"Give recurring_bill_id (from get_group) instead of account_id to see only your auto-confirm switch " +
+			"for that recurring bill. Give exactly one of the two.",
 	}, e.getAccount)
 }
 
+func toAutoConfirmOut(a accounts.AutoConfirm) *autoConfirmOut {
+	return &autoConfirmOut{On: a.On, Streak: a.Streak, Offered: a.Offered}
+}
+
 func (e env) getAccount(ctx context.Context, in getAccountIn) (getAccountOut, error) {
-	me, id := e.p.PersonID, in.AccountID
+	me := e.p.PersonID
+	switch {
+	case (in.AccountID == nil) == (in.RecurringBillID == nil):
+		return getAccountOut{}, toolMessage("Give account_id or recurring_bill_id, exactly one.")
+	case in.RecurringBillID != nil:
+		ac, err := e.d.Accounts.AutoConfirmOf(ctx, me, accounts.AutoRecurring, *in.RecurringBillID)
+		if err != nil {
+			return getAccountOut{}, err
+		}
+		return getAccountOut{AutoConfirm: toAutoConfirmOut(ac)}, nil
+	}
+	id := *in.AccountID
 	a, err := e.d.Accounts.GetAccount(ctx, me, id)
 	if err != nil {
 		return getAccountOut{}, err
@@ -692,7 +717,8 @@ func (e env) getAccount(ctx context.Context, in getAccountIn) (getAccountOut, er
 	if err != nil {
 		return getAccountOut{}, err
 	}
-	out := getAccountOut{Account: toAccountOut(a), Promotions: make([]promotionOut, 0, len(promos)),
+	acct := toAccountOut(a)
+	out := getAccountOut{Account: &acct, Promotions: make([]promotionOut, 0, len(promos)),
 		Due: make([]dueOut, 0, len(due)), Predictions: make([]predictionOut, 0, len(preds)),
 		Payments: make([]paymentOut, 0, len(pays))}
 	if det != nil {
@@ -735,7 +761,7 @@ func (e env) getAccount(ctx context.Context, in getAccountIn) (getAccountOut, er
 		if err != nil {
 			return getAccountOut{}, err
 		}
-		out.AutoConfirm = &autoConfirmOut{On: ac.On, Streak: ac.Streak, Offered: ac.Offered}
+		out.AutoConfirm = toAutoConfirmOut(ac)
 	}
 	return out, nil
 }
@@ -989,6 +1015,9 @@ func (e env) getHistory(ctx context.Context, in getHistoryIn) (getHistoryOut, er
 		if err != nil {
 			return getHistoryOut{}, err
 		}
+		// The service gives account history oldest first; every path here is
+		// newest first.
+		slices.Reverse(hs)
 		if out.Entries, err = accountEntries(hs); err != nil {
 			return getHistoryOut{}, err
 		}
