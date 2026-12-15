@@ -265,8 +265,14 @@ func TestUndoAutomaticYearlyMatch(t *testing.T) {
 	}
 	// Accepting the suggestion matches it again, by hand.
 	f.check(f.svc.Accept(f.ctx, f.jordan, f.only(f.jordan, tx).ID))
-	if m := f.matchOf(f.jordan, f.everyday, tx); m == nil || m.Automatic {
+	if m := f.matchOf(f.jordan, f.everyday, tx); m == nil || m.Automatic || m.ExpectedID == nil || *m.ExpectedID != exp.ID {
 		t.Fatalf("match after accepting = %+v", m)
+	}
+	if by := f.scalar(`select matched_by from expected_matches where transaction_id = $1`, tx); by != int64(f.jordan) {
+		t.Fatalf("matched_by after accepting = %d", by)
+	}
+	if on := f.postedOn(exp.ID); on != "2028-08-02" {
+		t.Fatalf("after accepting the expected transaction is on %s, want 2028-08-02", on)
 	}
 }
 
@@ -414,18 +420,19 @@ func TestMatchStates(t *testing.T) {
 	if got := validationField(f.updateMatch(f.jordan, ids[0], accounts.MatchUpdate{Acknowledge: true})); got != "acknowledge" {
 		t.Fatalf("acknowledging a paid match: field %q, want acknowledge", got)
 	}
-	f.check(f.updateMatch(f.jordan, ids[1], accounts.MatchUpdate{Acknowledge: true}))
-	if m := f.matchOf(f.jordan, f.everyday, ids[1]); m.State != accounts.MatchOffer {
+	// Got it on the newest match leaves the amount offer.
+	f.check(f.updateMatch(f.jordan, ids[3], accounts.MatchUpdate{Acknowledge: true}))
+	if m := f.matchOf(f.jordan, f.everyday, ids[3]); m.State != accounts.MatchOffer {
 		t.Fatalf("after Got it the state is %s, want offer", m.State)
 	}
 	// A second Got it does nothing.
 	before := len(f.history(f.everyday))
-	f.check(f.updateMatch(f.jordan, ids[1], accounts.MatchUpdate{Acknowledge: true}))
+	f.check(f.updateMatch(f.jordan, ids[3], accounts.MatchUpdate{Acknowledge: true}))
 	if n := len(f.history(f.everyday)); n != before {
 		t.Fatalf("a second Got it recorded %d entries", n-before)
 	}
-	f.check(f.updateMatch(f.jordan, ids[1], accounts.MatchUpdate{Amount: ptr("keep")}))
-	if m := f.matchOf(f.jordan, f.everyday, ids[1]); m.State != accounts.MatchDone {
+	f.check(f.updateMatch(f.jordan, ids[3], accounts.MatchUpdate{Amount: ptr("keep")}))
+	if m := f.matchOf(f.jordan, f.everyday, ids[3]); m.State != accounts.MatchDone {
 		t.Fatalf("after Keep the state is %s, want done", m.State)
 	}
 	if n := f.count(`transactions where id = $1 and amount_cents = -12000`, phone.ID); n != 1 {
@@ -435,7 +442,7 @@ func TestMatchStates(t *testing.T) {
 	if got := []string{h[len(h)-2].Action, h[len(h)-1].Action}; got[0] != accounts.ActionMatchAcknowledged || got[1] != accounts.ActionMatchAmount {
 		t.Fatalf("history = %v", got)
 	}
-	if got := validationField(f.updateMatch(f.jordan, ids[3], accounts.MatchUpdate{Amount: ptr("later")})); got != "amount" {
+	if got := validationField(f.updateMatch(f.jordan, ids[1], accounts.MatchUpdate{Amount: ptr("later")})); got != "amount" {
 		t.Fatalf("an unknown answer: field %q, want amount", got)
 	}
 	// A paid match has nothing to answer.
@@ -586,5 +593,161 @@ func TestMatchNote(t *testing.T) {
 	if len(notes) != 4 || string(notes[0].Before) != `{"transactionId": `+itoa(tx)+`}` ||
 		string(notes[3].After) != `{"transactionId": `+itoa(tx)+`}` {
 		t.Fatalf("note history = %d entries, first before %s, last after %s", len(notes), notes[0].Before, notes[len(notes)-1].After)
+	}
+}
+
+// gymTwice gives Jordan's Everyday a monthly $50.00 gym membership from
+// October 10 and two $53.00 charges that match it on their own, October's
+// first, today 2026-11-20.
+func (f *linkFixture) gymTwice() (exp accounts.Transaction, october, november int64) {
+	f.t.Helper()
+	f.today("2026-11-20")
+	exp = f.expected(f.everyday, "2026-10-10", -5000, "Gym membership", accounts.RepeatMonthly)
+	october = f.tx(f.everyday, "2026-10-10", -5300, "GYM CLUB")
+	f.suggestRun(f.jordan)
+	november = f.tx(f.everyday, "2026-11-10", -5300, "GYM CLUB")
+	f.suggestRun(f.jordan)
+	if f.count(`expected_matches where expected_id = $1`, exp.ID) != 2 {
+		f.t.Fatal("both charges should match on their own")
+	}
+	return exp, october, november
+}
+
+// The newest match is the one made last, not the one with the latest
+// expected date: moving the expected transaction back to an earlier date
+// and matching it again makes the earlier date the newest match.
+func TestNewestMatchIsByMatchOrder(t *testing.T) {
+	f := newLinkFixture(t)
+	f.today("2026-11-12")
+	exp := f.expected(f.everyday, "2026-11-10", -5000, "Gym membership", accounts.RepeatMonthly)
+	first := f.tx(f.everyday, "2026-11-10", -5000, "GYM CLUB")
+	f.suggestRun(f.jordan)
+	_, err := f.svc.UpdateEntry(f.ctx, f.jordan, exp.ID, accounts.EntryInput{PostedOn: day("2026-11-05"), Amount: -5000,
+		Description: "Gym membership", Repeat: accounts.RepeatMonthly})
+	f.check(err)
+	second := f.tx(f.everyday, "2026-11-06", -5000, "GYM CLUB")
+	f.suggestRun(f.jordan)
+	if m := f.matchOf(f.jordan, f.everyday, second); m == nil || !m.ExpectedOn.Equal(day("2026-11-05")) {
+		t.Fatalf("second match = %+v", m)
+	}
+	if reason, ok := isConflict(f.svc.Unlink(f.ctx, f.jordan, first)); !ok || reason != "Undo the later match first." {
+		t.Fatalf("undo of the first match: %q", reason)
+	}
+	f.check(f.svc.Unlink(f.ctx, f.jordan, second))
+	f.check(f.svc.Unlink(f.ctx, f.jordan, first))
+	if on := f.postedOn(exp.ID); on != "2026-11-10" {
+		t.Fatalf("after both undos the expected transaction is on %s, want 2026-11-10", on)
+	}
+}
+
+// An older acknowledged match has nothing left to answer: only the newest
+// match of a repeating expected transaction offers Change or Keep.
+func TestOnlyTheNewestMatchOffers(t *testing.T) {
+	f := newLinkFixture(t)
+	f.days(f.jordan, 1, 15)
+	_, october, november := f.gymTwice()
+	for _, tx := range []int64{october, november} {
+		if m := f.matchOf(f.jordan, f.everyday, tx); m.State != accounts.MatchDifferent {
+			t.Fatalf("match of %d before Got it = %+v", tx, m)
+		}
+		f.check(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{Acknowledge: true}))
+	}
+	if m := f.matchOf(f.jordan, f.everyday, october); m.State != accounts.MatchDone {
+		t.Fatalf("older match after Got it is %s, want done", m.State)
+	}
+	if m := f.matchOf(f.jordan, f.everyday, november); m.State != accounts.MatchOffer {
+		t.Fatalf("newer match after Got it is %s, want offer", m.State)
+	}
+	// The finance day of Nov 15 lists the newer match only.
+	got := matchedItems(f.panelDay(f.financeDay(f.jordan, ""), f.jordan).ToPay)
+	if len(got) != 1 || got[0].Transaction.ID != november || got[0].Match.State != accounts.MatchOffer {
+		t.Fatalf("matched items on Nov 15 = %+v", got)
+	}
+	// An answer on the older match would set the amount from a stale charge.
+	for _, a := range []string{accounts.AmountChange, accounts.AmountKeep} {
+		if _, ok := isConflict(f.updateMatch(f.jordan, october, accounts.MatchUpdate{Amount: ptr(a)})); !ok {
+			t.Fatalf("%s on the older match is not a conflict", a)
+		}
+	}
+	f.check(f.updateMatch(f.jordan, november, accounts.MatchUpdate{Amount: ptr(accounts.AmountKeep)}))
+}
+
+// A money-in match has nothing to answer (design section 3): it is done,
+// and Got it and Change or Keep are conflicts. A note is still allowed.
+func TestMoneyInMatchIsDone(t *testing.T) {
+	f := newLinkFixture(t)
+	f.today("2026-11-12")
+	for _, c := range []struct {
+		desc             string
+		on               string
+		expected, amount money.Cents
+	}{
+		{"Interest", "2026-11-10", 1000, 1050}, // 5% off
+		{"Rebate", "2026-11-11", 2000, 2010},   // within 1%
+	} {
+		exp := f.expected(f.everyday, c.on, c.expected, c.desc, accounts.RepeatMonthly)
+		tx := f.tx(f.everyday, c.on, c.amount, strings.ToUpper(c.desc))
+		f.suggestRun(f.jordan)
+		f.check(f.svc.Accept(f.ctx, f.jordan, f.only(f.jordan, tx).ID))
+		m := f.matchOf(f.jordan, f.everyday, tx)
+		if m == nil || m.State != accounts.MatchDone || m.ExpectedID == nil || *m.ExpectedID != exp.ID {
+			t.Fatalf("%s match = %+v, want done", c.desc, m)
+		}
+		if _, ok := isConflict(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{Acknowledge: true})); !ok {
+			t.Fatalf("Got it on the %s match is not a conflict", c.desc)
+		}
+		if _, ok := isConflict(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{Amount: ptr(accounts.AmountChange)})); !ok {
+			t.Fatalf("Change on the %s match is not a conflict", c.desc)
+		}
+		f.check(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{Note: ptr("Paid in early.")}))
+		if n := f.count(`expected_matches where transaction_id = $1 and acknowledged_at is null and amount_answer is null
+			and note = 'Paid in early.'`, tx); n != 1 {
+			t.Fatalf("the %s match changed beyond its note", c.desc)
+		}
+		if n := f.count(`transactions where id = $1 and amount_cents = $2`, exp.ID, int64(exp.Amount)); n != 1 {
+			t.Fatalf("the %s expected amount changed", c.desc)
+		}
+	}
+}
+
+// Undoing both matches of a deleted repeating expected transaction brings
+// it back once, at the older match's date.
+func TestUndoTwoMatchesOfDeletedExpectedRestoresOnce(t *testing.T) {
+	f := newLinkFixture(t)
+	exp, october, november := f.gymTwice()
+	f.check(f.svc.DeleteEntry(f.ctx, f.jordan, exp.ID))
+	f.check(f.svc.Unlink(f.ctx, f.jordan, november))
+	f.check(f.svc.Unlink(f.ctx, f.jordan, october))
+	if n := f.count(`transactions where account_id = $1 and source = 'expected'`, f.everyday); n != 1 {
+		t.Fatalf("%d expected transactions after both undos, want 1", n)
+	}
+	if n := f.count(`transactions where account_id = $1 and source = 'expected' and posted_on = '2026-10-10'
+		and amount_cents = -5000 and description = 'Gym membership' and repeat = 'monthly' and repeat_anchor = '2026-10-10'`,
+		f.everyday); n != 1 {
+		t.Fatal("the expected transaction is not back at October 10")
+	}
+}
+
+// A Change answer runs matching again: a charge that fits only the new
+// amount matches on its own.
+func TestChangeMatchesAgain(t *testing.T) {
+	f := newLinkFixture(t)
+	f.today("2026-11-12")
+	exp := f.expected(f.everyday, "2026-10-10", -5000, "Gym membership", accounts.RepeatMonthly)
+	october := f.tx(f.everyday, "2026-10-10", -5900, "GYM CLUB")
+	f.suggestRun(f.jordan)
+	// $70.00 is more than 20% over $50.00, but not over $59.00.
+	november := f.tx(f.everyday, "2026-11-10", -7000, "GYM CLUB")
+	f.suggestRun(f.jordan)
+	if f.matchOf(f.jordan, f.everyday, november) != nil {
+		t.Fatal("November matched before the change")
+	}
+	f.check(f.updateMatch(f.jordan, october, accounts.MatchUpdate{Acknowledge: true, Amount: ptr(accounts.AmountChange)}))
+	m := f.matchOf(f.jordan, f.everyday, november)
+	if m == nil || !m.Automatic || m.Expected != -5900 || m.ExpectedID == nil || *m.ExpectedID != exp.ID {
+		t.Fatalf("November match after the change = %+v", m)
+	}
+	if on := f.postedOn(exp.ID); on != "2026-12-10" {
+		t.Fatalf("the expected transaction is on %s, want 2026-12-10", on)
 	}
 }

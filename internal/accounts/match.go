@@ -36,18 +36,27 @@ import (
 // linkExpected is a match's kind in a linkRecord.
 const linkExpected = "expected"
 
-// The states of a match (E3), derived from what is stored.
+// The states of a match (E3), derived from what is stored. Only a money-out
+// match can be paid, different or offer: the 1% rule, Got it and the amount
+// offer cover money out (design section 3), so a money-in match is done.
 const (
 	// MatchPaid is within 1% of the expected amount: paid as expected.
 	MatchPaid = "paid"
 	// MatchDifferent is more than 1% off and not acknowledged.
 	MatchDifferent = "different"
-	// MatchOffer is acknowledged, and its repeating expected transaction
-	// still exists and waits for Change or Keep.
+	// MatchOffer is acknowledged and the newest match of its repeating
+	// expected transaction, which still exists and waits for Change or Keep.
 	MatchOffer = "offer"
-	// MatchDone is acknowledged with nothing left to answer.
+	// MatchDone is acknowledged with nothing left to answer, or money in.
 	MatchDone = "done"
 )
+
+// laterMatchSQL is true when the repeating expected transaction of the match
+// m has a newer match. The newest match is the one made last: by at, then
+// transaction_id. Undo (E7), the amount answer (E8) and the offer state (E3)
+// all go by it.
+const laterMatchSQL = `exists (select 1 from expected_matches n where n.expected_id = m.expected_id
+	and (n.at, n.transaction_id) > (m.at, m.transaction_id))`
 
 // History actions for the answers to a match.
 const (
@@ -85,23 +94,33 @@ type ExpectedMatch struct {
 	ExpectedID  *int64
 }
 
-// matchState derives a match's state (E3).
-func matchState(actual, expected money.Cents, acknowledged bool, repeat string, expectedID *int64, answer *string) string {
+// matchState derives a match's state (E3). open is whether the match still
+// has the amount offer (offerOpen).
+func matchState(actual, expected money.Cents, acknowledged, open bool) string {
 	switch {
+	case expected > 0:
+		return MatchDone
 	case money.Within(actual, expected, matchToleranceBP):
 		return MatchPaid
 	case !acknowledged:
 		return MatchDifferent
-	case repeat != RepeatNone && expectedID != nil && answer == nil:
+	case open:
 		return MatchOffer
 	}
 	return MatchDone
 }
 
+// offerOpen reports whether a match still has the amount offer: money out,
+// its repeating expected transaction still exists, it is the newest match of
+// it, and it has no answer yet.
+func offerOpen(expected money.Cents, repeat string, expectedID *int64, later bool, answer *string) bool {
+	return expected < 0 && repeat != RepeatNone && expectedID != nil && !later && answer == nil
+}
+
 // readMatches reads the matches of the given transactions, by transaction.
 func readMatches(ctx context.Context, q querier, txIDs []int64) (map[int64]ExpectedMatch, error) {
 	rows, err := q.Query(ctx, `select m.transaction_id, t.amount_cents, m.expected_id, m.description, m.expected_on, m.expected_cents,
-			m.repeat, m.automatic, m.acknowledged_at is not null, m.amount_answer, m.note
+			m.repeat, m.automatic, m.acknowledged_at is not null, m.amount_answer, m.note, `+laterMatchSQL+`
 		from expected_matches m join transactions t on t.id = m.transaction_id
 		where m.transaction_id = any($1)`, txIDs)
 	if err != nil {
@@ -114,16 +133,16 @@ func readMatches(ctx context.Context, q querier, txIDs []int64) (map[int64]Expec
 	got, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (matchRow, error) {
 		var row matchRow
 		var actual, expected int64
-		var acknowledged bool
+		var acknowledged, later bool
 		var answer *string
 		m := &row.m
 		if err := r.Scan(&row.id, &actual, &m.ExpectedID, &m.Description, &m.ExpectedOn, &expected,
-			&m.Repeat, &m.Automatic, &acknowledged, &answer, &m.Note); err != nil {
+			&m.Repeat, &m.Automatic, &acknowledged, &answer, &m.Note, &later); err != nil {
 			return row, err
 		}
 		m.Actual, m.Expected = money.Cents(actual), money.Cents(expected)
 		m.Difference = m.Actual - m.Expected
-		m.State = matchState(m.Actual, m.Expected, acknowledged, m.Repeat, m.ExpectedID, answer)
+		m.State = matchState(m.Actual, m.Expected, acknowledged, offerOpen(m.Expected, m.Repeat, m.ExpectedID, later, answer))
 		return row, nil
 	})
 	if err != nil {
@@ -290,42 +309,53 @@ func (s *Service) matchAfterExpected(ctx context.Context, e Transaction) {
 }
 
 // undoMatch removes txID's match, if it has one, and brings its expected
-// transaction back (E7): a one-off one, or a repeating one deleted since, is
-// added again from the match; a repeating one that still exists moves back
-// to the matched date, keeping its current amount. Only the newest match of
-// a repeating expected transaction can be undone. The caller holds the
-// account's lock and has checked edit rights. It reports whether there was
-// a match.
+// transaction back (E7): a one-off one is added again from the match; a
+// repeating one that still exists moves back to the matched date, keeping
+// its current amount. Only the newest match of a repeating expected
+// transaction can be undone. A repeating one deleted since is added again
+// from the match, unless an earlier undo of another of its matches already
+// did: that copy moves back to the matched date when it is later, so there
+// is only ever one. The caller holds the account's lock and has checked edit
+// rights. It reports whether there was a match.
 func undoMatch(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct int64) (bool, error) {
 	var expectedID *int64
 	var desc, repeat string
 	var on time.Time
 	var anchor *time.Time
 	var cents int64
-	var automatic bool
-	err := tx.QueryRow(ctx, `select expected_id, description, expected_on, expected_cents, repeat, repeat_anchor, automatic
-		from expected_matches where transaction_id = $1 for update`, txID).
-		Scan(&expectedID, &desc, &on, &cents, &repeat, &anchor, &automatic)
+	var automatic, later bool
+	err := tx.QueryRow(ctx, `select m.expected_id, m.description, m.expected_on, m.expected_cents, m.repeat, m.repeat_anchor,
+			m.automatic, `+laterMatchSQL+`
+		from expected_matches m where m.transaction_id = $1 for update`, txID).
+		Scan(&expectedID, &desc, &on, &cents, &repeat, &anchor, &automatic, &later)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, fmt.Errorf("read match: %w", err)
 	}
+	if later {
+		return false, &ConflictError{Reason: reasonLaterMatch}
+	}
+	// moveTo is the date the expected transaction moves back to: the matched
+	// date, or for a copy an earlier undo brought back, the earlier of the
+	// two.
+	moveTo := "$2::date"
+	if expectedID == nil && repeat != RepeatNone {
+		err := tx.QueryRow(ctx, `select id from transactions where account_id = $1 and source = 'expected'
+			and description = $2 and repeat = $3 and repeat_anchor is not distinct from $4
+			order by posted_on, id limit 1 for update`, acct, desc, repeat, anchor).Scan(&expectedID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return false, fmt.Errorf("read expected transaction brought back: %w", err)
+		}
+		moveTo = "least(posted_on, $2::date)"
+	}
 	if expectedID != nil {
-		var later bool
-		if err := tx.QueryRow(ctx, `select exists (select 1 from expected_matches
-			where expected_id = $1 and transaction_id <> $2 and expected_on > $3)`, *expectedID, txID, on).Scan(&later); err != nil {
-			return false, fmt.Errorf("read later matches: %w", err)
-		}
-		if later {
-			return false, &ConflictError{Reason: reasonLaterMatch}
-		}
 		// Suggestions naming it were made for the date it leaves.
 		if _, err := tx.Exec(ctx, `delete from suggestions where target_kind = $1 and target_id = $2`, TargetExpected, *expectedID); err != nil {
 			return false, fmt.Errorf("remove suggestions to the expected transaction: %w", err)
 		}
-		if _, err := tx.Exec(ctx, `update transactions set posted_on = $2 where id = $1`, *expectedID, on); err != nil {
+		if _, err := tx.Exec(ctx, `update transactions set posted_on = `+moveTo+` where id = $1`, *expectedID, on); err != nil {
 			return false, fmt.Errorf("move expected transaction back: %w", err)
 		}
 	} else {
@@ -386,7 +416,9 @@ type matchRecord struct {
 // Got it on a match paid as expected is a ValidationError on "acknowledge";
 // on an acknowledged match it does nothing. An amount answer needs the
 // match acknowledged, here or earlier, a repeating expected transaction
-// that still exists, and no earlier answer: otherwise a ConflictError.
+// that still exists, the newest match of it, and no earlier answer:
+// otherwise a ConflictError. A money-in match has nothing to answer: Got it
+// or an amount answer on one is a ConflictError; a note is allowed.
 // AmountChange sets that expected transaction's amount to the match's
 // actual amount; AmountKeep leaves it. A transaction with no match is a
 // ConflictError.
@@ -406,18 +438,21 @@ func (s *Service) UpdateMatch(ctx context.Context, actor money.PersonID, txID in
 		var actual, expectedCents int64
 		var expectedID *int64
 		var repeat string
-		var acknowledged bool
+		var acknowledged, later bool
 		var answer, oldNote *string
 		err = tx.QueryRow(ctx, `select t.amount_cents, m.expected_cents, m.expected_id, m.repeat,
-				m.acknowledged_at is not null, m.amount_answer, m.note
+				m.acknowledged_at is not null, m.amount_answer, m.note, `+laterMatchSQL+`
 			from expected_matches m join transactions t on t.id = m.transaction_id
 			where m.transaction_id = $1 and m.account_id = $2 for update of m`, txID, acct).
-			Scan(&actual, &expectedCents, &expectedID, &repeat, &acknowledged, &answer, &oldNote)
+			Scan(&actual, &expectedCents, &expectedID, &repeat, &acknowledged, &answer, &oldNote, &later)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return &ConflictError{Reason: "This transaction is not matched to an expected transaction."}
 		}
 		if err != nil {
 			return fmt.Errorf("read match: %w", err)
+		}
+		if expectedCents > 0 && (in.Acknowledge || in.Amount != nil) {
+			return &ConflictError{Reason: "Money in has nothing to answer."}
 		}
 		if in.Acknowledge && !acknowledged {
 			if money.Within(money.Cents(actual), money.Cents(expectedCents), matchToleranceBP) {
@@ -433,7 +468,7 @@ func (s *Service) UpdateMatch(ctx context.Context, actor money.PersonID, txID in
 			}
 		}
 		if in.Amount != nil {
-			if err := answerAmount(ctx, tx, actor, acct, txID, *in.Amount, money.Cents(actual), acknowledged, repeat, expectedID, answer, &expected); err != nil {
+			if err := answerAmount(ctx, tx, actor, acct, txID, *in.Amount, money.Cents(actual), acknowledged, repeat, expectedID, later, answer, &expected); err != nil {
 				return err
 			}
 			changed = *in.Amount == AmountChange
@@ -460,7 +495,7 @@ func (s *Service) UpdateMatch(ctx context.Context, actor money.PersonID, txID in
 // answerAmount records the amount answer to the match on txID (E8) and
 // sets *out to the expected transaction as it is after the answer.
 func answerAmount(ctx context.Context, tx pgx.Tx, actor money.PersonID, acct, txID int64, choice string, actual money.Cents,
-	acknowledged bool, repeat string, expectedID *int64, answer *string, out *Transaction) error {
+	acknowledged bool, repeat string, expectedID *int64, later bool, answer *string, out *Transaction) error {
 	switch {
 	case !acknowledged:
 		return &ConflictError{Reason: "Choose Got it first."}
@@ -468,6 +503,9 @@ func answerAmount(ctx context.Context, tx pgx.Tx, actor money.PersonID, acct, tx
 		return &ConflictError{Reason: "This match is already answered."}
 	case repeat == RepeatNone || expectedID == nil:
 		return &ConflictError{Reason: "This expected transaction does not repeat."}
+	case later:
+		// Its amount would come from a charge older than the latest.
+		return &ConflictError{Reason: "Answer the later match instead."}
 	}
 	e, err := scanTransaction(tx.QueryRow(ctx, `select `+transactionColumns+` from transactions
 		where id = $1 and account_id = $2 and source = 'expected' for update`, *expectedID, acct))

@@ -662,3 +662,25 @@ func TestBudgetHistoryEndpoint(t *testing.T) {
 		t.Fatalf("Riley's history = %+v", h)
 	}
 }
+
+// Until milestone 2 adds "matched" to PayItem.kind, the finance day leaves
+// matched items out of step 3.
+func TestFinanceDayLeavesMatchesOut(t *testing.T) {
+	e := apitest.New(t)
+	jordan := e.Person("Jordan")
+	setDays(t, e, jordan, 1, 15)
+	checking := syncedAccount(t, e, jordan, "Everyday", "checking", 300000)
+	syncedTx(t, e, checking, "2026-11-14", -4500, "CITY WATER")
+	wantStatus(t, e.As(jordan).Do("POST", at("/accounts/%d/expected", checking), map[string]any{"postedOn": "2026-11-16",
+		"amountCents": -4500, "description": "Water", "repeat": "monthly"}), 201)
+	if n := scalar(t, e, `select count(*) from expected_matches`); n != 1 {
+		t.Fatalf("%d matches, want the water charge matched", n)
+	}
+	for _, p := range financeDay(t, e, jordan, "").Panels {
+		for _, it := range p.ToPay {
+			if it.Kind == "matched" {
+				t.Fatalf("step 3 lists a matched item: %+v", it)
+			}
+		}
+	}
+}

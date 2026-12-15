@@ -617,3 +617,37 @@ func TestUpdateAccountPaidFrom(t *testing.T) {
 		t.Errorf("cleared = %v", *id)
 	}
 }
+
+// Until milestone 2 adds "matched" to the API's PayItem kinds, get_finance_day
+// leaves matched items out of step 3, as the API does.
+func TestGetFinanceDayLeavesMatchesOut(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	s := h.budgetSeed()
+	ctx := context.Background()
+	paid := h.entry(s.jordan, s.checking, "2026-11-18", -12000, "Car insurance")
+	got, err := h.Accounts.Suggestions(ctx, s.jordan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted := false
+	for _, sg := range got {
+		if sg.TransactionID == paid && sg.TargetKind == accounts.TargetExpected && sg.TargetID == s.insurance {
+			if err := h.Accounts.Accept(ctx, s.jordan, sg.ID); err != nil {
+				t.Fatal(err)
+			}
+			accepted = true
+		}
+	}
+	if !accepted {
+		t.Fatalf("no suggestion to match the car insurance: %+v", got)
+	}
+	cs := h.connect(h.token(oidctest.Jordan, "read:accounts"))
+	var fd fdResult
+	decode(t, callTool(t, cs, "get_finance_day", nil), &fd)
+	for _, it := range fd.panel(t, s.jordan).ToPay {
+		if it.Kind == "matched" {
+			t.Fatalf("step 3 lists a matched item: %+v", it)
+		}
+	}
+}
