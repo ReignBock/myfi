@@ -11,6 +11,7 @@ import (
 
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/months"
+	"github.com/ReignBock/myfi/internal/origin"
 )
 
 // History kinds.
@@ -54,9 +55,9 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, e Event) error {
 	if e.Month != nil {
 		month = e.Month.FirstDay()
 	}
-	if _, err := tx.Exec(ctx, `insert into history (group_id, actor_id, kind, bill_id, month, before, after)
-		values ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)`,
-		e.GroupID, actor, e.Kind, e.BillID, month, before, after); err != nil {
+	if _, err := tx.Exec(ctx, `insert into history (group_id, actor_id, kind, bill_id, month, before, after, via_ai)
+		values ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8)`,
+		e.GroupID, actor, e.Kind, e.BillID, month, before, after, origin.IsAI(ctx)); err != nil {
 		return fmt.Errorf("record %s: %w", e.Kind, err)
 	}
 	return nil

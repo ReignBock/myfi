@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/origin"
 )
 
 // Bank transactions linked to bills. The accounts service makes and removes
@@ -242,8 +243,8 @@ func dropBillLinks(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID
 		if err != nil {
 			return fmt.Errorf("history value: %w", err)
 		}
-		if _, err := tx.Exec(ctx, `insert into account_history (account_id, actor_id, action, before, after)
-			values ($1, $2, 'unlink', $3::jsonb, null)`, *d.acct, int64(actor), string(before)); err != nil {
+		if _, err := tx.Exec(ctx, `insert into account_history (account_id, actor_id, action, before, after, via_ai)
+			values ($1, $2, 'unlink', $3::jsonb, null, $4)`, *d.acct, int64(actor), string(before), origin.IsAI(ctx)); err != nil {
 			return fmt.Errorf("record unlink: %w", err)
 		}
 	}

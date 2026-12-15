@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/origin"
 )
 
 // History actions.
@@ -49,8 +50,8 @@ func record(ctx context.Context, tx pgx.Tx, accountID int64, actor *money.Person
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `insert into account_history (account_id, actor_id, action, before, after)
-		values ($1, $2, $3, $4::jsonb, $5::jsonb)`, accountID, actorID, action, b, a); err != nil {
+	if _, err := tx.Exec(ctx, `insert into account_history (account_id, actor_id, action, before, after, via_ai)
+		values ($1, $2, $3, $4::jsonb, $5::jsonb, $6)`, accountID, actorID, action, b, a, origin.IsAI(ctx)); err != nil {
 		return fmt.Errorf("record %s: %w", action, err)
 	}
 	return nil
