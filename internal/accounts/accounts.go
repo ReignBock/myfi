@@ -2,6 +2,7 @@ package accounts
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -77,6 +78,11 @@ type ManualInput struct {
 	Kind            string
 	StartingBalance money.Cents
 	StartingOn      time.Time
+	// Details and Promotions are set in the same transaction as the account.
+	// Details follow SetDetails and each promotion follows AddPromotion, so a
+	// kind refuses what it does not take.
+	Details    *Details
+	Promotions []PromotionInput
 }
 
 // AccountUpdate changes an account. Nil fields stay as they are. It has no
@@ -218,7 +224,10 @@ func (s *Service) GetAccount(ctx context.Context, actor money.PersonID, id int64
 }
 
 // CreateManual creates a manual US dollar account owned by the actor, with a
-// confirmed starting balance.
+// confirmed starting balance. Details and promotions, when
+// given, are stored in the same transaction: a part that fails leaves nothing
+// behind, and its validation error names the field with a prefix such as
+// "details.dueDay" or "promotions[1].endOn".
 func (s *Service) CreateManual(ctx context.Context, actor money.PersonID, in ManualInput) (Account, error) {
 	if err := requirePerson(ctx, s.db, actor); err != nil {
 		return Account{}, err
@@ -248,6 +257,16 @@ func (s *Service) CreateManual(ctx context.Context, actor money.PersonID, in Man
 		if err := record(ctx, tx, id, &actor, ActionCreated, nil, createdRecord{name, in.Kind, in.StartingBalance, on.Format("2006-01-02")}); err != nil {
 			return err
 		}
+		if in.Details != nil {
+			if err := setDetailsTx(ctx, tx, actor, id, *in.Details); err != nil {
+				return prefixField(err, "details.")
+			}
+		}
+		for i, p := range in.Promotions {
+			if _, err := s.addPromotionTx(ctx, tx, actor, id, p); err != nil {
+				return prefixField(err, fmt.Sprintf("promotions[%d].", i))
+			}
+		}
 		var err error
 		out, err = getAccount(ctx, tx, actor, id, s.today())
 		return err
@@ -256,6 +275,16 @@ func (s *Service) CreateManual(ctx context.Context, actor money.PersonID, in Man
 		return Account{}, err
 	}
 	return out, nil
+}
+
+// prefixField puts prefix before the field of a ValidationError, so the caller
+// sees which part of a request failed. Other errors pass unchanged.
+func prefixField(err error, prefix string) error {
+	var ve *ValidationError
+	if errors.As(err, &ve) {
+		return &ValidationError{Field: prefix + ve.Field, Message: ve.Message}
+	}
+	return err
 }
 
 type createdRecord struct {

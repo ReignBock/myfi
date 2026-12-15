@@ -44,6 +44,7 @@ function entry(over: Partial<HistoryEntry>): HistoryEntry {
 	return {
 		id: 1,
 		at: '2026-12-12T14:05:00Z',
+		viaAi: false,
 		actor: casey,
 		kind: 'bill.created',
 		billId: 7,
@@ -332,6 +333,7 @@ describe('accountHistoryText', () => {
 	const entry = (over: Partial<AccountHistoryEntry>): AccountHistoryEntry => ({
 		id: 1,
 		at,
+		viaAi: false,
 		action: 'account.created',
 		actor: jordan,
 		...over

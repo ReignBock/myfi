@@ -174,6 +174,10 @@ func TestAnonymousGets401OnEveryOperation(t *testing.T) {
 	}
 }
 
+// sessionOnly are the accounts operations a bearer token never reaches: the
+// switches that decide what an AI client may do.
+var sessionOnly = map[string]bool{"GetAiAccess": true, "SetAiAccess": true}
+
 // accountsOps returns every operation tagged accounts, with its path filled
 // in with 1 for each parameter (a date for dueOn, account for targetKind).
 func accountsOps(t *testing.T) []struct{ method, target, id string } {
@@ -224,6 +228,12 @@ func TestAccountsPolicies(t *testing.T) {
 			want := "write:accounts"
 			if method == http.MethodGet {
 				want = "read:accounts"
+			}
+			if sessionOnly[op.OperationID] {
+				if p := pols[op.OperationID]; p.bearerOK || p.admin || p.common {
+					t.Errorf("%s %s: policy %+v, want session only", method, path, p)
+				}
+				continue
 			}
 			p := pols[op.OperationID]
 			if p.admin || p.common || !p.bearerOK || !slices.Equal(p.bearerScopes, []string{want}) {
