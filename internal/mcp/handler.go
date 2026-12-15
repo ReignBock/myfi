@@ -10,10 +10,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/ReignBock/myfi/internal/accounts"
+	"github.com/ReignBock/myfi/internal/api"
 	"github.com/ReignBock/myfi/internal/auth"
 	"github.com/ReignBock/myfi/internal/origin"
 	"github.com/ReignBock/myfi/internal/splits"
@@ -34,6 +36,10 @@ type Deps struct {
 
 // maxBody bounds a request body (M1).
 const maxBody = 1 << 20
+
+// writeDeadline is how long a signed-in request may take to answer: the
+// longest tool, sync_now, with room to write its result.
+const writeDeadline = api.SyncTimeout + 30*time.Second
 
 // accessOff is the M6 refusal while the person's AI access is off.
 const accessOff = "AI access is off. Turn it on in myFi under Profile, AI access."
@@ -105,6 +111,10 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusForbidden, accessOff)
 		return
 	}
+	// A tool call may take longer than the server's write timeout: sync_now
+	// waits up to api.SyncTimeout. Only a signed-in person with AI access gets
+	// the longer deadline. A writer that cannot set one has none to extend.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(writeDeadline))
 	ctx = origin.WithAI(auth.WithPrincipal(ctx, p))
 	ctx = context.WithValue(ctx, envKey{}, env{d: h.d, log: h.log, p: p, access: access})
 	h.sdk.ServeHTTP(w, r.WithContext(ctx))

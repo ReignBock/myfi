@@ -3,8 +3,10 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -686,6 +688,67 @@ func TestWriteToolHints(t *testing.T) {
 			if got := schema.Properties[prop].Enum; !reflect.DeepEqual(got, want) {
 				t.Errorf("%s %s enum = %v, want %v", name, prop, got, want)
 			}
+		}
+	}
+}
+
+// descriptions gathers every description in a JSON schema, by path.
+func descriptions(path string, schema any, out map[string]string) {
+	switch s := schema.(type) {
+	case map[string]any:
+		if d, ok := s["description"].(string); ok {
+			out[path] = d
+		}
+		for k, v := range s {
+			descriptions(path+"."+k, v, out)
+		}
+	case []any:
+		for i, v := range s {
+			descriptions(fmt.Sprintf("%s[%d]", path, i), v, out)
+		}
+	}
+}
+
+// A finance day is when a person does their finances, not a payday (phase 2
+// design section 4). The tool text says so, in the help page's words, and
+// never ties finance days to being paid.
+func TestFinanceDaysAreNotPaydays(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.person(oidctest.Jordan, true, true)
+	res, err := h.writer(oidctest.Jordan).ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	texts := map[string]string{}
+	for _, tool := range res.Tools {
+		texts[tool.Name] = tool.Description
+		for name, schema := range map[string]any{"input": tool.InputSchema, "output": tool.OutputSchema} {
+			b, err := json.Marshal(schema)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var s any
+			if err := json.Unmarshal(b, &s); err != nil {
+				t.Fatal(err)
+			}
+			descriptions(tool.Name+"."+name, s, texts)
+		}
+	}
+	const meaning = "sit down and do your finances"
+	for _, path := range []string{"set_finance_days", "set_finance_days.input.properties.days"} {
+		if !strings.Contains(texts[path], meaning) {
+			t.Errorf("%s = %q, want it to say %q", path, texts[path], meaning)
+		}
+	}
+	if d := texts["overview.output.properties.finance_days"]; !strings.Contains(d, "sits down and does their finances") {
+		t.Errorf("overview finance_days = %q", d)
+	}
+	for path, d := range texts {
+		lower := strings.ToLower(d)
+		if (strings.Contains(lower, "finance day") || strings.Contains(path, "finance_day")) && (strings.Contains(lower, " paid") || strings.Contains(lower, "payday")) &&
+			!strings.Contains(lower, "not paydays") {
+			t.Errorf("%s ties finance days to being paid: %q", path, d)
 		}
 	}
 }

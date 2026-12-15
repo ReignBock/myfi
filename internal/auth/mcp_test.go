@@ -81,3 +81,47 @@ func TestMCPTokenRefusedByTheAPI(t *testing.T) {
 	resp, body := a.bearerGet("Bearer "+tok, nil)
 	assertUnauthorized(t, resp, body, tok)
 }
+
+// A token's groups claim, when the provider sends one, must still give
+// person access: a person taken out of the user groups in the provider is
+// refused at once, by the API and by /mcp, without signing in to the app.
+func TestTokenGroupsClaimMustGiveAccess(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	a.personWithRow("Jordan")
+	a.P.SetGroupsInAccessTokens(true)
+	ctx := context.Background()
+
+	// Groups that still give access: the token works.
+	tok := a.P.AccessToken(oidctest.Jordan, a.mcpResource(), "read:splits")
+	if _, reason, err := a.Auth.MCPPrincipal(ctx, tok); err != nil || reason != "" {
+		t.Fatalf("family token: reason %q, err %v", reason, err)
+	}
+
+	// Taken out of family: refused on both doors, and the stored groups
+	// and app sessions follow the token, as a sign-in would.
+	moved := oidctest.Jordan
+	moved.Groups = []string{"other"}
+	tok = a.P.AccessToken(moved, a.mcpResource(), "read:splits")
+	if _, reason, err := a.Auth.MCPPrincipal(ctx, tok); err != nil || reason != auth.ReasonAccessRemoved {
+		t.Errorf("MCP, groups [other]: reason %q, err %v", reason, err)
+	}
+	apiTok := a.P.AccessToken(moved, apiAudience, "read:splits")
+	resp, body := a.bearerGet("Bearer "+apiTok, nil)
+	assertUnauthorized(t, resp, body, apiTok)
+	if n := a.count(`select count(*) from people where sub = 'jordan' and groups = '{other}'`); n != 1 {
+		t.Error("stored groups not updated from the token")
+	}
+	if n := a.count(`select count(*) from sessions s join people p on p.id = s.person_id where p.sub = 'jordan'`); n != 0 {
+		t.Errorf("%d app sessions left", n)
+	}
+
+	// An admin group in the token: an administrator.
+	admin := oidctest.Casey
+	admin.Groups = []string{"admins", "family"}
+	a.personWithRow("Casey")
+	tok = a.P.AccessToken(admin, a.mcpResource(), "read:splits")
+	if _, reason, err := a.Auth.MCPPrincipal(ctx, tok); err != nil || reason != auth.ReasonAdmin {
+		t.Errorf("MCP, admin groups: reason %q, err %v", reason, err)
+	}
+}

@@ -98,7 +98,7 @@ type overviewOut struct {
 	LeftAfterDue       string          `json:"left_after_due" jsonschema:"dollars of cash left after paying what is due and not covered"`
 	LeftAfterPredicted bool            `json:"left_after_due_predicted" jsonschema:"true when a predicted amount is part of left_after_due"`
 	Accounts           []accountOut    `json:"accounts"`
-	FinanceDays        []int           `json:"finance_days" jsonschema:"days of the month the person is paid; empty when not set"`
+	FinanceDays        []int           `json:"finance_days" jsonschema:"days of the month the person sits down and does their finances, not paydays; empty when not set"`
 	Connections        []connectionOut `json:"connections" jsonschema:"your own bank connections"`
 	NeedsAttention     []attentionOut  `json:"needs_attention"`
 }

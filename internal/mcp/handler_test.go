@@ -1,11 +1,17 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/ReignBock/myfi/internal/auth"
 	"github.com/ReignBock/myfi/internal/oidctest"
@@ -233,5 +239,82 @@ func TestToolNeedsEveryScopeOfItsOperations(t *testing.T) {
 	}
 	if names := toolNames(t, h.connect(h.token(oidctest.Jordan, "read:splits"))); slices.Contains(names, "overview") {
 		t.Errorf("read:splits only: tools %v", names)
+	}
+}
+
+// The token's groups claim decides access when the provider sends one: a
+// person whose stored groups are {family} but whose token says otherwise is
+// refused on /mcp and on the API, and an admin group gets 403 on /mcp.
+func TestTokenGroupsClaim(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.person(oidctest.Jordan, true, true)
+	h.person(oidctest.Casey, true, true)
+	h.P.SetGroupsInAccessTokens(true)
+	if r := h.post(h.token(oidctest.Jordan, allScopes...), "", toolsList); r.Status != http.StatusOK {
+		t.Fatalf("family token: %d %s", r.Status, r.Body)
+	}
+
+	moved := oidctest.Jordan
+	moved.Groups = []string{"other"}
+	if r := h.post(h.token(moved, allScopes...), "", toolsList); r.Status != http.StatusUnauthorized {
+		t.Errorf("groups [other] on /mcp: %d, want 401: %s", r.Status, r.Body)
+	}
+	apiTok := h.P.AccessToken(moved, apiAudience, "read:splits")
+	if r := h.do(http.MethodGet, "/api/v1/me", "", map[string]string{"Authorization": "Bearer " + apiTok}); r.Status != http.StatusUnauthorized {
+		t.Errorf("groups [other] on the API: %d, want 401: %s", r.Status, r.Body)
+	}
+
+	admin := oidctest.Casey
+	admin.Groups = []string{"admins"}
+	r := h.post(h.token(admin, allScopes...), "", toolsList)
+	if r.Status != http.StatusForbidden {
+		t.Errorf("admin groups on /mcp: %d, want 403: %s", r.Status, r.Body)
+	}
+	if r.Header.Get("WWW-Authenticate") != "" {
+		t.Error("a 403 sends a sign-in challenge")
+	}
+}
+
+// A tool call may outlast the server's write timeout: sync_now waits up to
+// api.SyncTimeout. The handler extends the write deadline for /mcp, so the
+// result still reaches the client.
+func TestSlowToolOutlastsWriteTimeout(t *testing.T) {
+	t.Parallel()
+	slow := Tool{Name: "slow_read", Ops: []string{"getMe"}}
+	slow.Register = func(s *sdk.Server, e env, t Tool) {
+		readTool(s, e, t, &sdk.Tool{Description: "Waits, then answers. Test only."},
+			func(context.Context, struct{}) (struct{}, error) {
+				time.Sleep(600 * time.Millisecond)
+				return struct{}{}, nil
+			})
+	}
+	h := newHarness(t, slow)
+	h.person(oidctest.Jordan, true, false)
+	// The same app behind a server with a short write timeout.
+	short := httptest.NewUnstartedServer(h.TS.Config.Handler)
+	short.Config.WriteTimeout = 200 * time.Millisecond
+	short.Start()
+	t.Cleanup(short.Close)
+
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"slow_read","arguments":{}}}`
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, short.URL+"/mcp", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Authorization", "Bearer "+h.token(oidctest.Jordan, allScopes...))
+	resp, err := short.Client().Do(req)
+	if err != nil {
+		t.Fatalf("slow tool call: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read the result: %v", err)
+	}
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(b), `"result"`) {
+		t.Errorf("status %d: %s", resp.StatusCode, b)
 	}
 }

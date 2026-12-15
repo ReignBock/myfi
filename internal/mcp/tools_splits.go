@@ -48,12 +48,16 @@ const signedRange = "Enter an amount from -999,999,999.99 to 999,999,999.99."
 // its range check.
 var dollarsForm = regexp.MustCompile(`^\$?(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$`)
 
-// signedDollarsArg reads an amount with the bank's sign: a leading "-" makes
-// it negative. A well-written amount past the largest gets the range in its
-// refusal; anything else gets the expected form.
+// signedDollarsArg reads an amount with the bank's sign: a "-" right before
+// the amount makes it negative, as in "-50" or "-$50". A space after the
+// sign, as in "- 50", is refused. A well-written amount past the largest
+// gets the range in its refusal; anything else gets the expected form.
 func signedDollarsArg(name, s string) (money.Cents, error) {
 	t := strings.TrimSpace(s)
-	abs := strings.TrimPrefix(t, "-")
+	abs, negative := strings.CutPrefix(t, "-")
+	if negative && abs != strings.TrimSpace(abs) {
+		return 0, toolMessage(name + ": " + signedDollars)
+	}
 	c, err := money.ParseDollars(abs)
 	if err != nil {
 		if dollarsForm.MatchString(strings.TrimSpace(abs)) {
@@ -61,7 +65,7 @@ func signedDollarsArg(name, s string) (money.Cents, error) {
 		}
 		return 0, toolMessage(name + ": " + signedDollars)
 	}
-	if strings.HasPrefix(t, "-") {
+	if negative {
 		c = -c
 	}
 	return c, nil
@@ -287,7 +291,13 @@ func registerSaveBillType(s *sdk.Server, e env, t Tool) {
 		if err != nil {
 			return saveBillTypeOut{}, err
 		}
-		return saveBillTypeOut{BillType: &billTypeOut{ID: bt.ID, Name: bt.Name, Portions: portionsOut(bt.Portions, nil),
+		// Names let the model read the split back to the person. The bill
+		// type is saved already, so a failed lookup only leaves them out.
+		var n names
+		if g, gerr := e.d.Splits.GetGroup(ctx, me, in.GroupID); gerr == nil {
+			n = namesOf(g.Members)
+		}
+		return saveBillTypeOut{BillType: &billTypeOut{ID: bt.ID, Name: bt.Name, Portions: portionsOut(bt.Portions, n),
 			Archived: bt.Archived, UseCount: bt.UseCount}}, nil
 	})
 }

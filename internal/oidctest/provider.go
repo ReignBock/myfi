@@ -57,14 +57,15 @@ type handler struct {
 	signer       jose.Signer
 	mux          *http.ServeMux
 
-	mu        sync.Mutex
-	groupsID  bool
-	jwtAccess bool
-	idExtra   map[string]any
-	userinfos int
-	codes     map[string]authCode
-	tokens    map[string]User
-	now       func() time.Time
+	mu           sync.Mutex
+	groupsID     bool
+	jwtAccess    bool
+	groupsAccess bool
+	idExtra      map[string]any
+	userinfos    int
+	codes        map[string]authCode
+	tokens       map[string]User
+	now          func() time.Time
 }
 
 // Start runs a provider on a local test server. With no users it knows all
@@ -142,6 +143,15 @@ func (p *Provider) SetJWTAccessTokens(on bool) {
 	p.h.jwtAccess = on
 }
 
+// SetGroupsInAccessTokens puts the user's groups claim in every access
+// token AccessToken signs after the call, as a provider that sends groups in
+// access tokens does. Off by default.
+func (p *Provider) SetGroupsInAccessTokens(on bool) {
+	p.h.mu.Lock()
+	defer p.h.mu.Unlock()
+	p.h.groupsAccess = on
+}
+
 // SetIDTokenClaim puts claim with value in every ID token issued after the
 // call, replacing any claim of that name. Tests use it for malformed claims.
 func (p *Provider) SetIDTokenClaim(claim string, value any) {
@@ -191,14 +201,20 @@ func (h *handler) sign(claims map[string]any) string {
 }
 
 func (h *handler) accessToken(u User, aud string, exp time.Time, scopes []string) string {
-	return h.sign(map[string]any{
+	claims := map[string]any{
 		"iss":   h.issuer,
 		"sub":   u.Sub,
 		"aud":   aud,
 		"iat":   h.now().Unix(),
 		"exp":   exp.Unix(),
 		"scope": strings.Join(scopes, " "),
-	})
+	}
+	h.mu.Lock()
+	if h.groupsAccess {
+		claims["groups"] = nonNil(u.Groups)
+	}
+	h.mu.Unlock()
+	return h.sign(claims)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

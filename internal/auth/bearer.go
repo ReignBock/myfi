@@ -29,7 +29,7 @@ const (
 	// reasonNoPerson: no person row has the token's subject.
 	reasonNoPerson = "no person for the token subject"
 	// reasonAccessRemoved: the person's access was removed, or their last
-	// sign-in put them in no user group.
+	// sign-in or the token's groups claim put them in no user group.
 	reasonAccessRemoved = "person access removed or not in a user group"
 	// ReasonAdmin: the token's subject is an administrator. That is known
 	// from the token's groups claim when the provider sends one, from the
@@ -76,9 +76,10 @@ func (a *Auth) MCPPrincipal(ctx context.Context, token string) (Principal, strin
 
 // tokenPrincipal checks a provider JWT access token and returns the person
 // it acts as. The token is verified offline against the provider's signing
-// keys by v: signature, iss, aud, and exp. The sub must belong to a person
-// who still has person access (see personAccess). A token never acts as an
-// administrator. The reason is fixed text when the token is refused. A
+// keys by v: signature, iss, aud, and exp. When the token carries the groups
+// claim, those groups must give person access too. The sub must belong to a
+// person who still has person access (see personAccess). A token never acts
+// as an administrator. The reason is fixed text when the token is refused. A
 // non-nil error is a server fault.
 func (a *Auth) tokenPrincipal(ctx context.Context, v *oidc.IDTokenVerifier, via Via, token string) (p Principal, reason string, err error) {
 	idt, verr := v.Verify(ctx, token)
@@ -94,8 +95,26 @@ func (a *Auth) tokenPrincipal(ctx context.Context, v *oidc.IDTokenVerifier, via 
 	if json.Unmarshal(claims["scope"], &scope) == nil {
 		scopes = strings.Fields(scope)
 	}
-	if groups, ok := groupsClaim(claims, a.cfg.GroupsClaim); ok && intersects(groups, a.cfg.AdminGroups) {
-		return Principal{}, ReasonAdmin, nil
+	if groups, ok := groupsClaim(claims, a.cfg.GroupsClaim); ok {
+		// The provider's groups now, when the token carries them, decide
+		// as a sign-in does: an admin group makes an administrator, and no
+		// user group ends person access. Either way the groups are stored
+		// and the person's app sessions end, so a person taken out of the
+		// user groups in the provider loses access at once, not at their
+		// next sign-in to the app.
+		why := ""
+		switch {
+		case intersects(groups, a.cfg.AdminGroups):
+			why = ReasonAdmin
+		case !intersects(groups, a.cfg.UserGroups):
+			why = reasonAccessRemoved
+		}
+		if why != "" {
+			if err := a.sessions.endPersonAccess(ctx, idt.Subject, groups); err != nil {
+				return Principal{}, "", fmt.Errorf("end person access for token: %w", err)
+			}
+			return Principal{}, why, nil
+		}
 	}
 
 	var (

@@ -9,6 +9,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/months"
 	"github.com/ReignBock/myfi/internal/oidctest"
 )
@@ -172,8 +173,9 @@ type billTypeResult struct {
 		ID       int64  `json:"id"`
 		Name     string `json:"name"`
 		Portions []struct {
-			PersonID int64  `json:"person_id"`
-			Percent  string `json:"percent"`
+			PersonID   int64  `json:"person_id"`
+			PersonName string `json:"person_name"`
+			Percent    string `json:"percent"`
 		} `json:"portions"`
 	} `json:"bill_type"`
 	Archived bool `json:"archived"`
@@ -197,7 +199,8 @@ func TestSaveBillTypeTool(t *testing.T) {
 	var out billTypeResult
 	decode(t, call(map[string]any{"action": "create", "name": "Internet", "portions": split("60", "40%")}), &out)
 	if out.BillType == nil || out.BillType.Name != "Internet" || len(out.BillType.Portions) != 2 ||
-		out.BillType.Portions[0].Percent != "60.00" || out.BillType.Portions[1].Percent != "40.00" {
+		out.BillType.Portions[0].Percent != "60.00" || out.BillType.Portions[1].Percent != "40.00" ||
+		out.BillType.Portions[0].PersonName != "Jordan" || out.BillType.Portions[1].PersonName != "Casey" {
 		t.Fatalf("created = %+v", out.BillType)
 	}
 	id := out.BillType.ID
@@ -389,5 +392,25 @@ func wantEnum(t *testing.T, res *sdk.CallToolResult, arg, value string) {
 	want := "validating /properties/" + arg + ": enum: " + value + " does not equal any of: ["
 	if got := toolText(t, res); !strings.Contains(got, want) {
 		t.Errorf("error = %q, want it to contain %q", got, want)
+	}
+}
+
+// A signed amount takes its "-" right before the amount, as the refusal
+// text shows: "- 50" is refused, not read as -50.00.
+func TestSignedDollarsArg(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		in   string
+		want money.Cents
+	}{{"-50", -5000}, {"-$50", -5000}, {"50", 5000}, {"$50", 5000}, {" -1,234.5 ", -123450}, {"0", 0}} {
+		if got, err := signedDollarsArg("amount", c.in); err != nil || got != c.want {
+			t.Errorf("%q = %d, %v; want %d", c.in, got, err, c.want)
+		}
+	}
+	for _, in := range []string{"- 50", "-\t50", "- $50", "--50", "-", "-+50", "+50", "$-50"} {
+		_, err := signedDollarsArg("amount", in)
+		if err == nil || err.Error() != "amount: "+signedDollars {
+			t.Errorf("%q: err %v, want the signed form", in, err)
+		}
 	}
 }

@@ -637,7 +637,7 @@ func registerSetAutoConfirm(s *sdk.Server, e env, t Tool) {
 }
 
 type setFinanceDaysIn struct {
-	Days []int `json:"days" jsonschema:"the days of the month you are paid, 1 to 31, each once, such as [1, 15]; empty clears them"`
+	Days []int `json:"days" jsonschema:"the days of the month you sit down and do your finances, 1 to 31, each once, such as [1, 15]; empty clears them"`
 }
 
 type setFinanceDaysOut struct {
@@ -650,8 +650,9 @@ var setFinanceDaysTool = Tool{Name: "set_finance_days", Ops: []string{"setFinanc
 func registerSetFinanceDays(s *sdk.Server, e env, t Tool) {
 	writeTool(s, e, t, &sdk.Tool{
 		Title: "Set your finance days",
-		Description: "Replaces your finance days: the days of the month you are paid. myFi groups what is due by " +
-			"the finance day before it.",
+		Description: "Replaces your finance days: the days of the month you sit down and do your finances. " +
+			"They are not paydays: pay dates play no part. A payment belongs to your last finance day " +
+			"before its due date.",
 	}, func(ctx context.Context, in setFinanceDaysIn) (setFinanceDaysOut, error) {
 		me := e.p.PersonID
 		if err := e.d.Accounts.SetFinanceDays(ctx, me, in.Days); err != nil {
