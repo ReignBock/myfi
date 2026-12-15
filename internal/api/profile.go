@@ -5,6 +5,7 @@ import (
 
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/api/gen"
+	"github.com/ReignBock/myfi/internal/auth"
 )
 
 // ListProfileHistory lists the caller's own recorded changes, newest first.
@@ -21,7 +22,10 @@ func (s *Server) ListProfileHistory(ctx context.Context, req gen.ListProfileHist
 	if req.Params.Limit != nil {
 		limit = *req.Params.Limit
 	}
-	list, err := s.Accounts.ProfileHistory(ctx, me, before, limit)
+	// Only an app session reads the AI switch state; a token never does.
+	p, _ := auth.FromContext(ctx)
+	includeAI := p.Via == auth.ViaSession
+	list, err := s.Accounts.ProfileHistory(ctx, me, before, limit, includeAI)
 	if err != nil {
 		return nil, err
 	}

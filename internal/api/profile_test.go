@@ -148,3 +148,22 @@ func TestHistoryCarriesViaAI(t *testing.T) {
 		t.Errorf("account viaAi: %+v", ah)
 	}
 }
+
+// TestProfileHistoryHidesAIAccessFromTokens: a bearer token never sees the
+// AI switch state; an app session does.
+func TestProfileHistoryHidesAIAccessFromTokens(t *testing.T) {
+	e := apitest.New(t)
+	jordan := e.Person("Jordan")
+	e.As(jordan).Do("PUT", "/api/v1/me/finance-days", map[string]any{"days": []int{1}})
+	e.As(jordan).Do("PUT", "/api/v1/profile/ai-access", map[string]any{"access": true, "changes": true})
+	var tok, ses profileHistoryBody
+	res := e.AsToken(jordan, "read:accounts").Do("GET", "/api/v1/profile/history", nil)
+	res.Decode(&tok)
+	if res.Status != 200 || len(tok.Entries) != 1 || tok.Entries[0].Action != "financedays.set" {
+		t.Fatalf("token: %d %s", res.Status, res.Body)
+	}
+	e.As(jordan).Do("GET", "/api/v1/profile/history", nil).Decode(&ses)
+	if len(ses.Entries) != 2 || ses.Entries[0].Action != "aiaccess.set" {
+		t.Fatalf("session: %+v", ses)
+	}
+}

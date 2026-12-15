@@ -2353,6 +2353,8 @@ paths:
         the page holds fewer than `limit` entries. A `limit` outside 1 to 100
         (default 50), or a negative `before`, answers 422 with the field
         `limit` or `before`.
+        A bearer token never sees `aiaccess.set` records: only a signed-in
+        session reads the AI access switch history.
       tags:
         - accounts
       security:
@@ -2426,8 +2428,9 @@ paths:
       summary: Set my AI access switches
       description: >-
         Sets the caller's two AI switches. A change is recorded in the
-        caller's profile history. Turning `access` off keeps `changes`, so
-        turning `access` on again restores the earlier choice. Only a
+        caller's profile history. The operation replaces both switches. Send the
+        current `changes` value when turning `access` off, so turning `access`
+        on again restores it. Only a
         signed-in session can use this operation. A bearer token answers 403.
       tags:
         - accounts
@@ -2790,6 +2793,8 @@ paths:
         the page holds fewer than `limit` entries. A `limit` outside 1 to 100
         (default 50), or a negative `before`, answers 422 with the field
         `limit` or `before`.
+        A bearer token never sees `aiaccess.set` records: only a signed-in
+        session reads the AI access switch history.
       tags:
         - admin
       security:

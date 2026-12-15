@@ -24,7 +24,7 @@ func rec(t *testing.T, raw json.RawMessage, key string) any {
 
 func (f *fixture) profile(who money.PersonID) []accounts.HistoryEntry {
 	f.t.Helper()
-	h, err := f.svc.ProfileHistory(f.ctx, who, 0, 50)
+	h, err := f.svc.ProfileHistory(f.ctx, who, 0, 50, true)
 	f.check(err)
 	return h
 }
@@ -98,18 +98,18 @@ func TestProfileHistoryPages(t *testing.T) {
 	for _, d := range []int{1, 2, 3} {
 		f.check(f.svc.SetFinanceDays(f.ctx, jordan, []int{d}))
 	}
-	first, err := f.svc.ProfileHistory(f.ctx, jordan, 0, 2)
+	first, err := f.svc.ProfileHistory(f.ctx, jordan, 0, 2, true)
 	f.check(err)
 	if len(first) != 2 || first[0].ID < first[1].ID {
 		t.Fatalf("first page = %+v", first)
 	}
-	next, err := f.svc.ProfileHistory(f.ctx, jordan, first[1].ID, 2)
+	next, err := f.svc.ProfileHistory(f.ctx, jordan, first[1].ID, 2, true)
 	f.check(err)
 	if len(next) != 1 {
 		t.Fatalf("second page = %+v", next)
 	}
 	var ve *accounts.ValidationError
-	if _, err := f.svc.ProfileHistory(f.ctx, jordan, 0, 0); !asValidation(err, &ve) {
+	if _, err := f.svc.ProfileHistory(f.ctx, jordan, 0, 0, true); !asValidation(err, &ve) {
 		t.Fatalf("limit 0: %v", err)
 	}
 }
@@ -220,5 +220,32 @@ func TestAutoConfirmRecordsHistoryForRecurringBills(t *testing.T) {
 	f.check(f.svc.SetAutoConfirm(f.ctx, f.jordan, accounts.AutoRecurring, r.ID, true))
 	if n := f.scalar(`select count(*) from history where group_id = $1 and kind = 'autoconfirm.set'`, f.group); n != 1 {
 		t.Fatalf("rows = %d, want 1", n)
+	}
+}
+
+// TestProfileHistoryLeavesOutAIAccessUnlessAsked: a read that is not an app
+// session leaves out aiaccess.set rows, and paging stays right.
+func TestProfileHistoryLeavesOutAIAccessUnlessAsked(t *testing.T) {
+	f := newFixture(t)
+	jordan := f.person("Jordan")
+	f.check(f.svc.SetFinanceDays(f.ctx, jordan, []int{1}))
+	f.check(f.svc.SetAIAccess(f.ctx, jordan, accounts.AIAccess{Access: true, Changes: true}))
+	f.check(f.svc.SetAIAccess(f.ctx, jordan, accounts.AIAccess{Access: false, Changes: true}))
+	f.check(f.svc.SetFinanceDays(f.ctx, jordan, []int{2}))
+	all, err := f.svc.ProfileHistory(f.ctx, jordan, 0, 50, true)
+	f.check(err)
+	if len(all) != 4 {
+		t.Fatalf("with AI access: %d rows", len(all))
+	}
+	// A page of 2 holds two finance-day rows, not a short page.
+	page, err := f.svc.ProfileHistory(f.ctx, jordan, 0, 2, false)
+	f.check(err)
+	if len(page) != 2 || page[0].Action != "financedays.set" || page[1].Action != "financedays.set" {
+		t.Fatalf("without AI access: %+v", page)
+	}
+	rest, err := f.svc.ProfileHistory(f.ctx, jordan, page[1].ID, 2, false)
+	f.check(err)
+	if len(rest) != 0 {
+		t.Fatalf("rest: %+v", rest)
 	}
 }

@@ -1121,7 +1121,7 @@ export interface paths {
         };
         /**
          * List my profile history
-         * @description Returns the caller's own recorded changes, newest first: finance days and AI access switches. It never holds another person's changes. A page holds at most `limit` entries. To read the next page, send the `nextBefore` of the last page as `before`. `nextBefore` is null when the page holds fewer than `limit` entries. A `limit` outside 1 to 100 (default 50), or a negative `before`, answers 422 with the field `limit` or `before`.
+         * @description Returns the caller's own recorded changes, newest first: finance days and AI access switches. It never holds another person's changes. A page holds at most `limit` entries. To read the next page, send the `nextBefore` of the last page as `before`. `nextBefore` is null when the page holds fewer than `limit` entries. A `limit` outside 1 to 100 (default 50), or a negative `before`, answers 422 with the field `limit` or `before`. A bearer token never sees `aiaccess.set` records: only a signed-in session reads the AI access switch history.
          */
         get: operations["listProfileHistory"];
         put?: never;
@@ -1146,7 +1146,7 @@ export interface paths {
         get: operations["getAiAccess"];
         /**
          * Set my AI access switches
-         * @description Sets the caller's two AI switches. A change is recorded in the caller's profile history. Turning `access` off keeps `changes`, so turning `access` on again restores the earlier choice. Only a signed-in session can use this operation. A bearer token answers 403.
+         * @description Sets the caller's two AI switches. A change is recorded in the caller's profile history. The operation replaces both switches. Send the current `changes` value when turning `access` off, so turning `access` on again restores it. Only a signed-in session can use this operation. A bearer token answers 403.
          */
         put: operations["setAiAccess"];
         post?: never;
@@ -1364,7 +1364,7 @@ export interface paths {
         };
         /**
          * List the admin log
-         * @description Returns the recorded administrator actions, newest first. A page holds at most `limit` entries. To read the next page, send the `nextBefore` of the last page as `before`. `nextBefore` is null when the page holds fewer than `limit` entries. A `limit` outside 1 to 100 (default 50), or a negative `before`, answers 422 with the field `limit` or `before`.
+         * @description Returns the recorded administrator actions, newest first. A page holds at most `limit` entries. To read the next page, send the `nextBefore` of the last page as `before`. `nextBefore` is null when the page holds fewer than `limit` entries. A `limit` outside 1 to 100 (default 50), or a negative `before`, answers 422 with the field `limit` or `before`. A bearer token never sees `aiaccess.set` records: only a signed-in session reads the AI access switch history.
          */
         get: operations["adminListLog"];
         put?: never;

@@ -96,8 +96,10 @@ const MaxProfileHistoryLimit = 100
 // and AI switches. It never returns another person's rows. before is the ID
 // of the last entry already seen: 0 starts at the newest, any other value
 // returns only smaller IDs. limit must be 1 to MaxProfileHistoryLimit, else
-// it is a ValidationError.
-func (s *Service) ProfileHistory(ctx context.Context, actor money.PersonID, before int64, limit int) ([]HistoryEntry, error) {
+// it is a ValidationError. Without includeAIAccess the result leaves out
+// aiaccess.set rows (filtered in SQL, so paging stays right): only an app
+// session may read the AI switch state.
+func (s *Service) ProfileHistory(ctx context.Context, actor money.PersonID, before int64, limit int, includeAIAccess bool) ([]HistoryEntry, error) {
 	if before < 0 {
 		return nil, &ValidationError{Field: "before", Message: "The before value cannot be negative."}
 	}
@@ -109,8 +111,8 @@ func (s *Service) ProfileHistory(ctx context.Context, actor money.PersonID, befo
 	}
 	rows, err := s.db.Query(ctx, `select h.id, h.at, h.actor_id, coalesce(p.display_name, ''), h.action, h.via_ai, h.before, h.after
 		from person_history h left join people p on p.id = h.actor_id
-		where h.person_id = $1 and ($2 = 0 or h.id < $2)
-		order by h.id desc limit $3`, int64(actor), before, limit)
+		where h.person_id = $1 and ($2 = 0 or h.id < $2) and ($4 or h.action <> 'aiaccess.set')
+		order by h.id desc limit $3`, int64(actor), before, limit, includeAIAccess)
 	if err != nil {
 		return nil, fmt.Errorf("list profile history: %w", err)
 	}
