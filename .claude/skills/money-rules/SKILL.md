@@ -1,11 +1,11 @@
 ---
 name: money-rules
-description: Use when writing or changing code that handles amounts, percentages, bill splits, balances, transfers, or which month a bill belongs to, in Go or in the pages. Gives myFi's exact money rules (integer cents, basis points, leftover cents, fewest transfers, month assignment) and where their tests live.
+description: Use when writing or changing code that handles amounts, percentages, bill splits, balances, transfers, which month a bill belongs to, interest, finance days, amounts due, or the sign of a balance or transaction, in Go or in the pages. Gives myFi's exact money rules (integer cents, basis points, leftover cents, fewest transfers, month assignment, signs, the interest estimate, finance days, coverage) and where their tests live.
 ---
 
 # Money rules
 
-The plan's decisions D2 to D4 fix these rules. They are in `docs/superpowers/plans/2026-12-11-myfi-bill-splitting.md`, section "Decisions this plan makes". Do not change a rule without asking the owner.
+The plan decisions D2 to D4 fix the first version's rules. They are in `docs/superpowers/plans/2026-12-11-myfi-bill-splitting.md`, section "Decisions this plan makes". Decisions P1 and P2 of `docs/superpowers/plans/2026-12-13-myfi-bank-sync.md` fix the phase 2 rules, with the finance day rule of the phase 2 design, section 4. Do not change a rule without asking the owner.
 
 ## Units
 
@@ -38,6 +38,43 @@ This gives `n - blocks` transfers, the true minimum. The fixed order keeps the r
 - Editing a bill's date reassigns its month by the same rule.
 - Settling a month moves its overdue expected bills to the first unsettled month after it (`moveUnpaid` in `internal/splits/settle.go`).
 
+## Phase 2: signs (plan P1)
+
+- Balances and transactions keep the bank's sign, as SimpleFIN sends them: positive is money into the account. A card, loan or promotion that is owed has a negative balance.
+- The API and the account screen keep that sign for balances, transactions and predictions.
+- The pages show an owed balance as a positive amount owed, "Owes $1,284.10", and a positive one as "Credit $12". `balanceText` and `predictionLabel` do this.
+- Amounts due, payments, planned payments and details (payment amounts, minimums) are positive everywhere.
+- `PromotionInput.balanceCents` (and `accounts.PromotionInput.Balance`) is what a new promotion still owes, as a positive amount. `AddPromotion` stores it with the bank's sign, so `Promotion.balanceCents` and the `promotion.added` history record are negative when owed.
+- A bill link's amount is positive spending at the API edge and on the bill screen (`GetBill` in `internal/api/links.go`), like the bill's own amounts. `accounts.BillLink.Amount` keeps the bank's sign inside the service.
+- Interest rates are annual basis points: `2499` is 24.99%. Go uses `money.RateBP`, at most `money.MaxRateBP` (10000).
+- Totals count US dollars only. An account in another currency is listed and left out of every total.
+
+## Phase 2: interest estimate (plan P2, `internal/money/interest.go`)
+
+- `money.MonthlyInterest(owed, rate)` is `round_half_up(owed × rateBP / 120000)` cents: the annual rate over 12 months, rounded half up to a cent. Example: 1000 cents at 1000 bp is 8 cents.
+- `money.PredictBalance` works in owed terms (positive is owed). Owed after the period is last confirmed + charges − payments, never below 0. One month of interest on that amount is added when it accrues.
+- Interest applies to the balance owed after the period's payment, once per due date.
+- A 0% promotion accrues nothing before its end date: the caller passes `accrues` false.
+- A manual card with promotions inside it accrues interest only on what it owes outside its promotions.
+- It is an estimate, and the pages show every predicted value as "Predicted" until the person confirms or adjusts it. An unconfirmed prediction is never used as a confirmed value.
+- A confirmed or starting balance includes its own day. Entries dated that day do not change it; entries after it do.
+
+## Phase 2: finance days (`internal/financeday`)
+
+- A finance day is a day of the month, 1 to 31. `financeday.Parse` rejects anything else and repeated days.
+- A finance day on the 29th to 31st falls on the last day of a shorter month (`financeday.OnDate`).
+- A due date belongs to the last finance day strictly before it (`financeday.For`). A payment due on a finance day belongs to the one before. With finance days on the 1st and 15th: due on the 10th belongs to the 1st, due on the 15th to the 1st, due on the 16th to the 15th.
+- The current finance day is the latest finance day on or before today (`financeday.Current`). The overview lists the items that belong to it, plus anything overdue.
+- A viewer's own finance days decide, also on accounts shared with them.
+- Without finance days, amounts due are listed by due date (`internal/accounts/due.go`).
+- `web/src/lib/financeday.ts` repeats `For` for display only. The server decides.
+
+## Phase 2: amounts due and coverage (`internal/accounts/due.go`)
+
+- A card's amount due is its planned payment, else its owed balance on the finance day. A loan or promotion account's amount is its payment, never more than its owed balance when that is known.
+- Paid is the sum of linked payments on or after the item's finance day. A payment counts toward the oldest uncovered item first, each cent once. A handled item takes none.
+- Covered means Paid is at least the amount. Overdue means the due date passed, not covered and not handled.
+
 ## Pages
 
 - Read typed amounts with `parseDollars` and show them with `formatCents` (`web/src/lib/money.ts`).
@@ -54,14 +91,18 @@ Write the money math test before the screen that shows it.
 | D2 | `internal/money/split_test.go` (`TestSplit`, `TestSplitProperties`) |
 | D3 | `internal/money/settle_test.go` (`TestFewestTransfersTable`, `TestFewestTransfersProperties`, `TestSpecExample`) |
 | D4 | `internal/months/months_test.go` (`TestAssign`), `internal/splits/settle_test.go` (`TestSettleMovesOverdueToNextMonth`), `internal/splits/bills_test.go` (`TestCreateBillInSettledMonthGoesToNextUnsettled`) |
+| Signs | `internal/api/accounts_test.go` (`TestLinkToBillAndBillLinks`), `web/src/lib/overview.test.ts` (`balanceText`), `web/src/lib/account.test.ts` (`owed amounts`, `startingBalance`) |
+| Interest | `internal/money/interest_test.go` (`TestMonthlyInterest`, `TestPredictBalance`, `TestPredictBalanceProperties`), `internal/accounts/predict_test.go` |
+| Finance days | `internal/financeday/financeday_test.go` (`TestFor`, `TestCurrent`, `TestOnDate`), `web/src/lib/financeday.test.ts` |
+| Amounts due | `internal/accounts/due_test.go` (`TestDueOnFinanceDayBelongsToPrevious`, `TestCoveredBySumOfPayments`, `TestPaymentsCoverOldestFirst`) |
 | Pages | `web/src/lib/money.test.ts` |
 
 Run them:
 
 ```sh
-go test -race ./internal/money ./internal/months
+go test -race ./internal/money ./internal/months ./internal/financeday
 go test -race ./internal/money -run 'TestSplit/odd_cent'
 cd web && npm exec --no -- vitest run src/lib/money.test.ts
 ```
 
-`internal/splits` tests need the database: run `just db` first.
+`internal/splits` and `internal/accounts` tests need the database: run `just db` first.

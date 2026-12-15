@@ -5,8 +5,11 @@
 import type { components } from './api/schema';
 import { formatBp, formatCents } from './money.ts';
 import { isMonth, monthLabel } from './months.ts';
+import { balanceText, kindLabel } from './overview.ts';
 
 export type HistoryEntry = components['schemas']['HistoryEntry'];
+export type AccountHistoryEntry = components['schemas']['AccountHistoryEntry'];
+type Kind = components['schemas']['AccountKind'];
 
 type Rec = Record<string, unknown>;
 type Portion = { personId: number; bp: number };
@@ -19,7 +22,7 @@ function isInt(v: unknown): v is number {
 	return Number.isSafeInteger(v);
 }
 
-function nameOf(names: Map<number, string>, id: unknown): string {
+function nameOf(names: ReadonlyMap<number, string>, id: unknown): string {
 	return (isInt(id) && names.get(id)) || 'Someone';
 }
 
@@ -281,4 +284,235 @@ export function formatDayTime(iso: string, timeZone: string): string {
 	if (Number.isNaN(t.getTime())) return iso;
 	const time = formatter(timeZone, { hour: 'numeric', minute: '2-digit' }, 'en-US').format(t);
 	return `${formatDay(iso, timeZone)}, ${time}`;
+}
+
+const kinds = new Set<string>(['checking', 'savings', 'card', 'loan', 'promotion']);
+
+function kindText(v: unknown): string | null {
+	return typeof v === 'string' && kinds.has(v) ? kindLabel(v as Kind) : null;
+}
+
+function rate(v: unknown): string | null {
+	return isInt(v) ? formatBp(v) : null;
+}
+
+function plain(v: unknown): string | null {
+	return isInt(v) ? String(v) : typeof v === 'string' && v !== '' ? v : null;
+}
+
+function rightsText(v: unknown): string | null {
+	if (v === 'view') return 'View';
+	if (v === 'edit') return 'Edit';
+	return null;
+}
+
+// The fields of an account's details record, in the order the form asks for
+// them, each with its label and how its value reads.
+const detailFields: [string, string, (v: unknown) => string | null][] = [
+	['dueDay', 'Due day', plain],
+	['rateBp', 'Interest rate', rate],
+	['minPaymentCents', 'Minimum payment', money],
+	['minPaymentBp', 'Minimum payment', rate],
+	['minPaymentFloorCents', 'Minimum payment at least', money],
+	['paymentCents', 'Payment', money],
+	['termMonths', 'Term in months', plain],
+	['payoffOn', 'Paid off by', longDate],
+	['promoEndOn', 'Promotion ends', longDate],
+	['postPromoRateBp', 'Rate after the promotion', rate]
+];
+
+function detailChanges(before: Rec, after: Rec): string[] {
+	const out: string[] = [];
+	for (const [key, label, read] of detailFields) {
+		if (!same(key, before[key], after[key]))
+			out.push(line(label, read(before[key]), read(after[key])));
+	}
+	return out;
+}
+
+const linkTitles: Record<string, [string, string]> = {
+	bill: ['linked a transaction to a bill', 'unlinked a transaction from a bill'],
+	payment: ['linked a payment', 'unlinked a payment'],
+	transfer: ['linked a transfer', 'unlinked a transfer']
+};
+
+/**
+ * The title and changes of one entry of an account's history, such as
+ * "Jordan changed the details" with "Due day 10 to 12". names maps person
+ * IDs to names; a missing name reads "Someone". kind is the account's kind:
+ * a card, loan or promotion balance reads as owed. A change no person made
+ * came from the bank sync. Anything unexpected reads as a generic change.
+ */
+export function accountHistoryText(
+	e: AccountHistoryEntry,
+	names: ReadonlyMap<number, string>,
+	kind: Kind,
+	currency = 'USD'
+): { title: string; changes: string[] } {
+	const who = e.actor == null ? 'Bank sync' : names.get(e.actor.id) || e.actor.name || 'Someone';
+	const generic = { title: `${who} made a change`, changes: [] };
+	const before = isRec(e.before) ? e.before : null;
+	const after = isRec(e.after) ? e.after : null;
+	const balance = (v: unknown) =>
+		isInt(v) ? balanceText({ kind, balanceCents: v, currency }) : null;
+	const desc = (r: Rec | null) => quoted(r?.description);
+
+	switch (e.action) {
+		case 'account.created': {
+			const name = typeof after?.name === 'string' && after.name ? after.name : 'the account';
+			const changes: string[] = [];
+			if (typeof after?.bankName === 'string' && after.bankName)
+				changes.push(`Bank ${after.bankName}`);
+			const k = kindText(after?.kind);
+			if (k) changes.push(`Kind ${k}`);
+			const start = balance(after?.startingBalanceCents);
+			const on = longDate(after?.startingOn);
+			if (start) changes.push(`Starting balance ${start}${on ? ` at the end of ${on}` : ''}`);
+			return { title: `${who} added ${name}`, changes };
+		}
+		case 'account.renamed':
+			return {
+				title: `${who} renamed the account`,
+				changes:
+					before || after
+						? [line('Name', quoted(before?.displayName), quoted(after?.displayName))]
+						: []
+			};
+		case 'account.kind': {
+			const from = kindText(before?.kind);
+			const to = kindText(after?.kind);
+			if (from && to && from === to) return { title: `${who} confirmed the kind`, changes: [] };
+			const changes = [line('Kind', from, to)];
+			if (before?.details || before?.promotions || before?.plannedPayments) {
+				changes.push('Details that no longer apply removed');
+			}
+			return { title: `${who} changed the kind`, changes };
+		}
+		case 'account.hidden':
+			if (typeof after?.hidden !== 'boolean') return generic;
+			return { title: `${who} ${after.hidden ? 'hid' : 'showed'} the account`, changes: [] };
+		case 'share.set': {
+			if (!after) return generic;
+			const from = rightsText(before?.rights);
+			const to = rightsText(after.rights);
+			return {
+				title: `${who} shared the account with ${nameOf(names, after.personId)}`,
+				changes: [from ? line('Rights', from, to) : `Rights ${to ?? 'changed'}`]
+			};
+		}
+		case 'share.removed':
+			if (!before) return generic;
+			return {
+				title: `${who} stopped sharing the account with ${nameOf(names, before.personId)}`,
+				changes: []
+			};
+		case 'details.set':
+			return {
+				title: `${who} changed the details`,
+				changes: detailChanges(before ?? {}, after ?? {})
+			};
+		case 'promotion.added': {
+			if (!after) return generic;
+			const changes: string[] = [];
+			const owed = isInt(after.balanceCents)
+				? balanceText({ kind: 'promotion', balanceCents: after.balanceCents, currency })
+				: null;
+			if (owed) changes.push(owed);
+			const end = longDate(after.endOn);
+			if (end) changes.push(`Ends ${end}`);
+			const pay = money(after.paymentCents);
+			if (pay) changes.push(`Payment ${pay}`);
+			const name = typeof after.name === 'string' && after.name ? ` ${after.name}` : '';
+			return { title: `${who} added the promotion${name}`, changes };
+		}
+		case 'planned.set': {
+			const due = longDate(after?.dueOn);
+			if (!due) return generic;
+			return {
+				title: `${who} planned a payment due ${due}`,
+				changes: [line('Amount', money(before?.amountCents), money(after?.amountCents))]
+			};
+		}
+		case 'planned.removed': {
+			const due = longDate(before?.dueOn);
+			if (!due) return generic;
+			return { title: `${who} removed the planned payment due ${due}`, changes: [] };
+		}
+		case 'due.handled': {
+			const due = longDate(after?.dueOn);
+			if (!due) return generic;
+			return { title: `${who} marked the payment due ${due} as handled`, changes: [] };
+		}
+		case 'balance.confirmed': {
+			const b = balance(after?.balanceCents);
+			const on = longDate(after?.onDay);
+			if (!b || !on) return generic;
+			const promo = after?.promotionId != null ? 'a promotion balance' : 'the balance';
+			return { title: `${who} confirmed ${promo}`, changes: [`${b} on ${on}`] };
+		}
+		case 'transaction.added': {
+			const d = desc(after);
+			if (!after || !d) return generic;
+			const expected = after.source === 'expected' ? 'the expected ' : '';
+			const changes: string[] = [];
+			const amount = money(after.amountCents);
+			if (amount) changes.push(`Amount ${amount}`);
+			const on = longDate(after.postedOn);
+			if (on) changes.push(`Date ${on}`);
+			return { title: `${who} added ${expected}${d}`, changes };
+		}
+		case 'transaction.changed': {
+			const d = desc(after);
+			if (!before || !after || !d) return generic;
+			const changes: string[] = [];
+			if (!same('amountCents', before.amountCents, after.amountCents)) {
+				changes.push(line('Amount', money(before.amountCents), money(after.amountCents)));
+			}
+			if (!same('postedOn', before.postedOn, after.postedOn)) {
+				changes.push(line('Date', longDate(before.postedOn), longDate(after.postedOn)));
+			}
+			if (!same('description', before.description, after.description)) {
+				changes.push(line('Description', desc(before), d));
+			}
+			return { title: `${who} changed ${d}`, changes };
+		}
+		case 'transaction.removed': {
+			const d = desc(before);
+			if (!d) return generic;
+			return { title: `${who} removed ${d}`, changes: [] };
+		}
+		case 'expected.matched': {
+			const d = desc(before);
+			if (!d) return generic;
+			return { title: `${who} matched the expected ${d} to a transaction`, changes: [] };
+		}
+		case 'link':
+		case 'unlink': {
+			const r = e.action === 'link' ? after : before;
+			const titles =
+				typeof r?.kind === 'string' && Object.hasOwn(linkTitles, r.kind)
+					? linkTitles[r.kind]
+					: undefined;
+			if (!r || !titles) return generic;
+			return {
+				title: `${who} ${e.action === 'link' ? titles[0] : titles[1]}`,
+				changes: r.automatic === true ? ['Automatic'] : []
+			};
+		}
+		default:
+			return generic;
+	}
+}
+
+/**
+ * Names for an account's history: each person by ID, and each actor the
+ * entries name that the list of people lacks.
+ */
+export function historyNames(
+	people: { id: number; name: string }[],
+	entries: { actor?: { id: number; name: string } }[]
+): ReadonlyMap<number, string> {
+	const out = new Map(people.map((p) => [p.id, p.name]));
+	for (const e of entries) if (e.actor && !out.has(e.actor.id)) out.set(e.actor.id, e.actor.name);
+	return out;
 }

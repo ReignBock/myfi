@@ -98,7 +98,8 @@ func (s *Service) addEntry(ctx context.Context, actor money.PersonID, accountID 
 	var out Transaction
 	err := s.writeAccount(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
 		var manual bool
-		if err := tx.QueryRow(ctx, `select manual from accounts where id = $1`, accountID).Scan(&manual); err != nil {
+		var kind string
+		if err := tx.QueryRow(ctx, `select manual, kind from accounts where id = $1`, accountID).Scan(&manual, &kind); err != nil {
 			return fmt.Errorf("read account %d: %w", accountID, err)
 		}
 		if source == SourceManual && !manual {
@@ -114,12 +115,61 @@ func (s *Service) addEntry(ctx context.Context, actor money.PersonID, accountID 
 			Scan(&out.ID); err != nil {
 			return fmt.Errorf("add transaction: %w", err)
 		}
-		return record(ctx, tx, accountID, &actor, ActionEntryAdded, nil, out.record())
+		if err := record(ctx, tx, accountID, &actor, ActionEntryAdded, nil, out.record()); err != nil {
+			return err
+		}
+		if source == SourceManual && paymentKind(kind) && out.Amount > 0 {
+			return pairLinkedPayment(ctx, tx, actor, out)
+		}
+		return nil
 	})
 	if err != nil {
 		return Transaction{}, err
 	}
 	return out, nil
+}
+
+// pairLinkedPayment pairs a hand-entered payment into a manual card, loan or
+// promotion with the payment linked to that account, as LinkPayment does the
+// other way round (ruling R52): exactly one linked payment of the opposite
+// amount, posted at most 3 days apart and in no transfer pair. The account
+// then counts the payment once, whichever is entered first. The pair takes
+// the payment link's automatic flag. It needs edit rights on the payment's
+// account; without them the entry stays unpaired.
+func pairLinkedPayment(ctx context.Context, tx pgx.Tx, actor money.PersonID, in Transaction) error {
+	type match struct {
+		id, acct  int64
+		automatic bool
+	}
+	rows, err := tx.Query(ctx, `select t.id, t.account_id, pl.automatic from payment_links pl join transactions t on t.id = pl.transaction_id
+		where pl.target_account_id = $1 and t.amount_cents = $2 and abs(t.posted_on - $3::date) <= $4
+		  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
+		order by t.id limit 2`, in.AccountID, -int64(in.Amount), in.PostedOn, transferDays)
+	if err != nil {
+		return fmt.Errorf("find the linked payment: %w", err)
+	}
+	found, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (match, error) {
+		var m match
+		err := r.Scan(&m.id, &m.acct, &m.automatic)
+		return m, err
+	})
+	if err != nil {
+		return fmt.Errorf("find the linked payment: %w", err)
+	}
+	if len(found) != 1 {
+		return nil
+	}
+	m := found[0]
+	// Pairing writes on the payment's account, so it needs edit rights there
+	// too. Without them the entry stays unpaired.
+	have, err := rightsOn(ctx, tx, actor, m.acct)
+	if errors.Is(err, ErrNotFound) || (err == nil && !have.atLeast(RightsEdit)) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return pairTransfer(ctx, tx, actor, m.id, m.acct, in.ID, in.AccountID, m.automatic)
 }
 
 // UpdateEntry changes a hand-entered or expected transaction. It needs edit

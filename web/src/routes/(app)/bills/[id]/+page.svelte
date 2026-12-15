@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
+	import { get } from 'svelte/store';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -22,9 +23,12 @@
 	import Card from '#lib/components/Card.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
+	import AutoConfirmSwitch from '#lib/components/AutoConfirmSwitch.svelte';
+	import BillTransactions from '#lib/components/BillTransactions.svelte';
 	import { formatBp, formatCents } from '#lib/money.ts';
 	import { isMonth, monthName } from '#lib/months.ts';
 	import { loadMe } from '#lib/session.ts';
+	import { online } from '#lib/offline.ts';
 
 	type Bill = components['schemas']['Bill'];
 	type BillType = components['schemas']['BillType'];
@@ -95,11 +99,21 @@
 				)
 			]);
 			if (s !== seq) return;
-			const bill = view.bills.find((b) => b.id === id);
-			if (!bill) {
+			const listed = view.bills.find((b) => b.id === id);
+			if (!listed) {
 				status = 'missing';
 				return;
 			}
+			// The bill on its own lists its linked transactions. Offline, a bill
+			// never opened before has no saved answer: the month's copy shows,
+			// without its links, and every save is disabled anyway.
+			const bill = await call(
+				api.GET('/groups/{groupId}/bills/{billId}', { params: { path: { ...path, billId: id } } })
+			).catch((e: unknown) => {
+				if (!get(online)) return listed;
+				throw e;
+			});
+			if (s !== seq) return;
 			let recurring: RecurringBill[] | null = null;
 			if (bill.recurringBillId != null && !view.settled) {
 				recurring = await call(
@@ -306,6 +320,12 @@
 		}
 	}
 
+	// While a bill has linked transactions its actual amount is their total.
+	const linkedAmount = "This bill's amount comes from its linked transactions.";
+
+	// After an unlink: the bill and its links again.
+	const reloadBill = () => load(billId, groupId, monthParam);
+
 	function nameOf(id: number): string {
 		return people.get(id)?.name ?? 'Someone';
 	}
@@ -377,6 +397,16 @@
 			Back to {monthName(loaded.view.month)}
 		</a>
 	</Card>
+	{#if b.links?.length}
+		<BillTransactions links={b.links} settled onchanged={reloadBill} />
+	{/if}
+	{#if b.recurringBillId != null}
+		<AutoConfirmSwitch
+			targetKind="recurring"
+			targetId={b.recurringBillId}
+			noun="this recurring bill"
+		/>
+	{/if}
 {:else if offer}
 	<h1>{loaded.bill.payee}</h1>
 	<Card>
@@ -413,6 +443,7 @@
 				{saving}
 				amountLabel={loaded.bill.expectedCents != null ? 'Actual amount' : 'Amount'}
 				expected={loaded.bill.expectedCents}
+				lockedAmount={loaded.bill.links?.length ? linkedAmount : undefined}
 				onsave={save}
 			>
 				{#snippet actions()}
@@ -428,6 +459,16 @@
 			</BillForm>
 		</div>
 	</Card>
+	{#if loaded.bill.links?.length}
+		<BillTransactions links={loaded.bill.links} settled={false} onchanged={reloadBill} />
+	{/if}
+	{#if loaded.bill.recurringBillId != null}
+		<AutoConfirmSwitch
+			targetKind="recurring"
+			targetId={loaded.bill.recurringBillId}
+			noun="this recurring bill"
+		/>
+	{/if}
 
 	<ConfirmDialog
 		bind:this={deleteDialog}

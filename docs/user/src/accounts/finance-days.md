@@ -1,0 +1,67 @@
+# Finance days
+
+A finance day is a day of the month when you sit down and do your finances.
+
+Each card, loan, and 0% promotion payment belongs to one of your finance days.
+
+## Set your finance days
+
+1. Open Profile and find Finance days.
+2. Tap Add a finance day and choose the day.
+3. Add more days the same way. To drop one, tap Remove.
+4. Tap Save finance days.
+
+A finance day on the 29th, 30th, or 31st falls on the last day in shorter months.
+
+Each person sets their own finance days. A shared card or loan uses the finance days of the person looking at it.
+
+## Which finance day a payment belongs to
+
+A payment belongs to your last finance day before its due date. A payment due on a finance day belongs to the finance day before it.
+
+With finance days on the 1st and the 15th:
+
+- Due on the 10th belongs to the 1st.
+- Due on the 15th belongs to the 1st.
+- Due on the 16th belongs to the 15th.
+
+## Due by finance day
+
+Overview lists what belongs to your current finance day, under Due by finance day. The current finance day is your latest one on or before today.
+
+Each item shows its due date, its amount, and where it stands:
+
+- Covered: payments linked since its finance day add up to the amount.
+- An amount such as $50 paid: part of it is paid.
+- Not paid yet.
+- Overdue: its due date passed and it is not covered.
+
+Covered items stay in the list. Overdue items stay at the top until they are covered or marked handled.
+
+Until you set finance days, Overview lists amounts due by due date, under Due by date.
+
+## The amount due
+
+- A card: its balance on the finance day. Charges after that day belong to the next one.
+- A loan or 0% promotion: the payment amount from its details.
+- A card with promotions inside it: its balance outside the promotions, plus each promotion's payment.
+
+Tap an item to see the account's transactions since the last payment.
+
+## Plan a smaller card payment
+
+1. Open the card and find Amounts due.
+2. Tap Plan a payment.
+3. Enter the Planned payment and tap Save plan.
+
+The planned payment becomes the amount due. To go back to the whole balance, tap Pay the full amount.
+
+## Mark an overdue item handled
+
+If you dealt with an overdue amount outside myFi, open the account and tap Mark handled on it. It leaves the list.
+
+## Left after those
+
+Left after those is Cash right now minus what is due and not yet paid.
+
+Cash right now is the total of your checking and savings balances.

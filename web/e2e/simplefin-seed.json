@@ -1,0 +1,59 @@
+{
+	"connections": [
+		{ "id": "c1", "name": "Example Bank", "org_id": "o1" },
+		{ "id": "c2", "name": "Example Credit Union", "org_id": "o2" }
+	],
+	"accounts": [
+		{
+			"id": "a1",
+			"conn_id": "c1",
+			"name": "Everyday Checking",
+			"currency": "USD",
+			"balance": "4102.55",
+			"available": "4050.55",
+			"balance_days_ago": 0,
+			"transactions": [
+				{ "id": "t1", "posted_days_ago": 13, "amount": "1800.00", "description": "Payroll" },
+				{ "id": "t2", "posted_days_ago": 9, "amount": "-64.20", "description": "Grocery Store" },
+				{
+					"id": "t3",
+					"amount": "-12.50",
+					"description": "Coffee Shop",
+					"pending": true
+				}
+			]
+		},
+		{
+			"id": "a3",
+			"conn_id": "c1",
+			"name": "Bills Checking",
+			"currency": "USD",
+			"balance": "1317.63",
+			"balance_days_ago": 0,
+			"transactions": []
+		},
+		{
+			"id": "a4",
+			"conn_id": "c1",
+			"name": "Rainy Day Savings",
+			"currency": "USD",
+			"balance": "1000.00",
+			"balance_days_ago": 0,
+			"transactions": []
+		},
+		{
+			"id": "a2",
+			"conn_id": "c1",
+			"name": "Rewards Card",
+			"currency": "USD",
+			"balance": "-1284.10",
+			"balance_days_ago": 0,
+			"transactions": [
+				{ "id": "t4", "posted_days_ago": 24, "amount": "-89.99", "description": "Hardware Store" }
+			]
+		}
+	],
+	"scoped_errors": [
+		{ "code": "con.auth", "message": "Sign in again at Example Credit Union.", "conn_id": "c2" }
+	]
+}

@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+	accountHistoryText,
 	billLink,
 	formatDay,
 	formatDayTime,
+	historyNames,
 	historyText,
 	latestBillMonths,
+	type AccountHistoryEntry,
 	type HistoryEntry
 } from './historyText';
 
@@ -321,5 +324,213 @@ describe('formatDay and formatDayTime', () => {
 	});
 	it('fall back to UTC for an unknown time zone', () => {
 		expect(formatDay('2026-12-12T03:00:00Z', 'Nowhere/Nothing')).toBe('12 December 2026');
+	});
+});
+
+describe('accountHistoryText', () => {
+	const at = '2026-12-01T10:00:00Z';
+	const entry = (over: Partial<AccountHistoryEntry>): AccountHistoryEntry => ({
+		id: 1,
+		at,
+		action: 'account.created',
+		actor: jordan,
+		...over
+	});
+	const text = (
+		over: Partial<AccountHistoryEntry>,
+		kind: Parameters<typeof accountHistoryText>[2] = 'card'
+	) => accountHistoryText(entry(over), names, kind);
+
+	it('describes a manual account with its starting balance owed', () => {
+		expect(
+			text({
+				after: {
+					name: 'Store card',
+					kind: 'card',
+					startingBalanceCents: -128410,
+					startingOn: '2026-11-30'
+				}
+			})
+		).toEqual({
+			title: 'Jordan added Store card',
+			changes: [
+				'Kind Credit card',
+				'Starting balance Owes $1,284.10 at the end of 30 November 2026'
+			]
+		});
+	});
+	it('describes a synced account added by a sync', () => {
+		expect(
+			text(
+				{
+					actor: undefined,
+					after: { name: 'Everyday', kind: 'checking', bankName: 'Example Bank' }
+				},
+				'checking'
+			)
+		).toEqual({
+			title: 'Bank sync added Everyday',
+			changes: ['Bank Example Bank', 'Kind Checking']
+		});
+	});
+	it('describes names, kinds and hiding', () => {
+		expect(
+			text({
+				action: 'account.renamed',
+				before: { displayName: null },
+				after: { displayName: 'Bills' }
+			})
+		).toEqual({ title: 'Jordan renamed the account', changes: ['Name set to "Bills"'] });
+		expect(
+			text({
+				action: 'account.kind',
+				before: { kind: 'checking', confirmed: false },
+				after: { kind: 'card', confirmed: true }
+			})
+		).toEqual({ title: 'Jordan changed the kind', changes: ['Kind Checking to Credit card'] });
+		expect(
+			text({
+				action: 'account.kind',
+				before: { kind: 'card', confirmed: false },
+				after: { kind: 'card', confirmed: true }
+			}).title
+		).toBe('Jordan confirmed the kind');
+		expect(text({ action: 'account.hidden', after: { hidden: true } }).title).toBe(
+			'Jordan hid the account'
+		);
+		expect(text({ action: 'account.hidden', after: { hidden: false } }).title).toBe(
+			'Jordan showed the account'
+		);
+	});
+	it('names the person a share is for', () => {
+		expect(text({ action: 'share.set', after: { personId: 2, rights: 'view' } })).toEqual({
+			title: 'Jordan shared the account with Casey',
+			changes: ['Rights View']
+		});
+		expect(
+			text({
+				action: 'share.set',
+				before: { personId: 2, rights: 'view' },
+				after: { personId: 2, rights: 'edit' }
+			}).changes
+		).toEqual(['Rights View to Edit']);
+		expect(text({ action: 'share.removed', before: { personId: 9, rights: 'edit' } }).title).toBe(
+			'Jordan stopped sharing the account with Someone'
+		);
+	});
+	it('lists changed details field by field', () => {
+		expect(
+			text({
+				action: 'details.set',
+				before: { dueDay: 10, rateBp: 2499, minPaymentCents: 2500 },
+				after: { dueDay: 12, rateBp: 2499, minPaymentCents: 3500 }
+			})
+		).toEqual({
+			title: 'Jordan changed the details',
+			changes: ['Due day 10 to 12', 'Minimum payment $25 to $35']
+		});
+		expect(text({ action: 'details.set', after: { dueDay: 1, rateBp: 600 } }).changes).toEqual([
+			'Due day set to 1',
+			'Interest rate set to 6%'
+		]);
+	});
+	it('describes entries with their sign', () => {
+		const e = {
+			id: 4,
+			source: 'manual',
+			postedOn: '2026-11-05',
+			amountCents: -1250,
+			description: 'Lunch'
+		};
+		expect(text({ action: 'transaction.added', after: e }, 'checking')).toEqual({
+			title: 'Jordan added "Lunch"',
+			changes: ['Amount -$12.50', 'Date 5 November 2026']
+		});
+		expect(
+			text({ action: 'transaction.added', after: { ...e, source: 'expected' } }, 'checking').title
+		).toBe('Jordan added the expected "Lunch"');
+		expect(
+			text(
+				{ action: 'transaction.changed', before: e, after: { ...e, amountCents: -1500 } },
+				'checking'
+			)
+		).toEqual({ title: 'Jordan changed "Lunch"', changes: ['Amount -$12.50 to -$15'] });
+		expect(text({ action: 'transaction.removed', before: e }, 'checking').title).toBe(
+			'Jordan removed "Lunch"'
+		);
+	});
+	it('describes links by kind', () => {
+		expect(
+			text({ action: 'link', after: { kind: 'bill', transactionId: 4, automatic: false } }).title
+		).toBe('Jordan linked a transaction to a bill');
+		expect(
+			text({ action: 'link', after: { kind: 'payment', transactionId: 4, automatic: true } })
+		).toEqual({ title: 'Jordan linked a payment', changes: ['Automatic'] });
+		expect(text({ action: 'unlink', before: { kind: 'transfer', transactionId: 4 } }).title).toBe(
+			'Jordan unlinked a transfer'
+		);
+	});
+	it('describes confirmed balances, plans and handled payments', () => {
+		expect(
+			text({ action: 'balance.confirmed', after: { onDay: '2026-12-10', balanceCents: -50000 } })
+		).toEqual({
+			title: 'Jordan confirmed the balance',
+			changes: ['Owes $500 on 10 December 2026']
+		});
+		expect(
+			text({ action: 'planned.set', after: { dueOn: '2026-12-10', amountCents: 20000 } })
+		).toEqual({
+			title: 'Jordan planned a payment due 10 December 2026',
+			changes: ['Amount set to $200']
+		});
+		expect(
+			text({ action: 'planned.removed', before: { dueOn: '2026-12-10', amountCents: 20000 } }).title
+		).toBe('Jordan removed the planned payment due 10 December 2026');
+		expect(text({ action: 'due.handled', after: { dueOn: '2026-11-10' } }).title).toBe(
+			'Jordan marked the payment due 10 November 2026 as handled'
+		);
+		expect(
+			text({
+				action: 'promotion.added',
+				after: {
+					id: 3,
+					name: 'Sofa',
+					purchaseOn: '2026-10-01',
+					endOn: '2027-10-01',
+					paymentCents: 5000,
+					postPromoRateBp: 2699,
+					balanceCents: -60000
+				}
+			})
+		).toEqual({
+			title: 'Jordan added the promotion Sofa',
+			changes: ['Owes $600', 'Ends 1 October 2027', 'Payment $50']
+		});
+	});
+	it('reads anything unexpected as a change and never throws', () => {
+		expect(text({ action: 'something.new' })).toEqual({
+			title: 'Jordan made a change',
+			changes: []
+		});
+		expect(text({ action: 'account.renamed', after: 'nonsense' as never }).title).toBe(
+			'Jordan renamed the account'
+		);
+		expect(text({ action: 'link', after: null as never })).toEqual({
+			title: 'Jordan made a change',
+			changes: []
+		});
+	});
+});
+
+describe('historyNames', () => {
+	it('takes people first, then actors the people lack', () => {
+		const m = historyNames(
+			[{ id: 1, name: 'Jordan' }],
+			[{ actor: { id: 1, name: 'Old name' } }, { actor: { id: 2, name: 'Casey' } }, {}]
+		);
+		expect([...m]).toEqual([
+			[1, 'Jordan'],
+			[2, 'Casey']
+		]);
 	});
 });

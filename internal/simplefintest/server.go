@@ -21,6 +21,9 @@ const (
 	accessUser = "bridge-user"
 	accessPass = "bridge-pass"
 	accessPath = "/simplefin"
+	// errorsUser is the access user of a claim from an errors token. Only its
+	// accounts responses carry the scoped errors.
+	errorsUser = "bridge-user-errors"
 )
 
 // Server is a fake Bridge. It is safe for concurrent use.
@@ -33,8 +36,10 @@ type Server struct {
 	mu       sync.Mutex
 	next     int
 	tokens   map[string]bool // claim id to used
+	withErrs map[string]bool // claim ids of errors tokens
 	accounts []simplefin.Account
 	errs     []simplefin.Error
+	scoped   []simplefin.Error // only for connections from errors tokens
 	conns    []simplefin.Connection
 	status   int
 	requests int
@@ -43,7 +48,7 @@ type Server struct {
 }
 
 // New returns a Server with no listener. Serve its Handler.
-func New() *Server { return &Server{tokens: map[string]bool{}} }
+func New() *Server { return &Server{tokens: map[string]bool{}, withErrs: map[string]bool{}} }
 
 // NewServer starts a Server on a loopback port and stops it with the test.
 func NewServer(t testing.TB) *Server {
@@ -57,21 +62,35 @@ func NewServer(t testing.TB) *Server {
 // SetupToken returns a fresh unused setup token for a server from NewServer.
 func (s *Server) SetupToken() string { return s.TokenFor(s.URL) }
 
+// ErrorsSetupToken returns a fresh errors token for a server from NewServer.
+func (s *Server) ErrorsSetupToken() string { return s.ErrorsTokenFor(s.URL) }
+
 // TokenFor returns a fresh unused setup token whose claim URL is under base.
-func (s *Server) TokenFor(base string) string {
+func (s *Server) TokenFor(base string) string { return s.token(base, false) }
+
+// ErrorsTokenFor is TokenFor for an errors token: the connection it makes
+// also gets the scoped errors (AddScopedError). Other connections do not.
+func (s *Server) ErrorsTokenFor(base string) string { return s.token(base, true) }
+
+func (s *Server) token(base string, withErrs bool) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.next++
 	id := "claim" + strconv.Itoa(s.next)
 	s.tokens[id] = false
+	if withErrs {
+		s.withErrs[id] = true
+	}
 	return base64.StdEncoding.EncodeToString([]byte(strings.TrimRight(base, "/") + "/claim/" + id))
 }
 
 // AccessURL is the URL a claim returns, for a server from NewServer.
 func (s *Server) AccessURL() string { return accessURLFor(strings.TrimPrefix(s.URL, "http://")) }
 
-func accessURLFor(host string) string {
-	return "http://" + accessUser + ":" + accessPass + "@" + host + accessPath
+func accessURLFor(host string) string { return accessURLAs(accessUser, host) }
+
+func accessURLAs(user, host string) string {
+	return "http://" + user + ":" + accessPass + "@" + host + accessPath
 }
 
 // AddConnection adds a connection to every accounts response.
@@ -86,6 +105,13 @@ func (s *Server) AddAccount(a simplefin.Account) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.accounts = append(s.accounts, a)
+}
+
+// SetAccounts replaces every account, with its transactions, in one step.
+func (s *Server) SetAccounts(as []simplefin.Account) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.accounts = as
 }
 
 // AddTransaction appends a transaction to the account with the given ID.
@@ -155,11 +181,20 @@ func (s *Server) AddError(e simplefin.Error) {
 	s.errs = append(s.errs, e)
 }
 
-// ClearErrors removes every scripted error.
+// AddScopedError adds an entry to the errlist of accounts responses for
+// connections made with an errors token only.
+func (s *Server) AddScopedError(e simplefin.Error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.scoped = append(s.scoped, e)
+}
+
+// ClearErrors removes every scripted error, scoped ones too.
 func (s *Server) ClearErrors() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.errs = nil
+	s.scoped = nil
 }
 
 // IgnoreDates makes every later accounts response include every posted
@@ -201,13 +236,17 @@ func (s *Server) claim(w http.ResponseWriter, r *http.Request) {
 	if ok && !used {
 		s.tokens[id] = true
 	}
+	user := accessUser
+	if s.withErrs[id] {
+		user = errorsUser
+	}
 	s.mu.Unlock()
 	if !ok || used {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain")
-	_, _ = w.Write([]byte(accessURLFor(r.Host))) //nolint:gosec // plain text, dev fake
+	_, _ = w.Write([]byte(accessURLAs(user, r.Host))) //nolint:gosec // plain text, dev fake
 }
 
 func dec(c int64) string {
@@ -222,7 +261,8 @@ func (s *Server) listAccounts(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.requests++
-	if u, p, ok := r.BasicAuth(); !ok || u != accessUser || p != accessPass {
+	u, p, ok := r.BasicAuth()
+	if !ok || (u != accessUser && u != errorsUser) || p != accessPass {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
@@ -275,7 +315,11 @@ func (s *Server) listAccounts(w http.ResponseWriter, r *http.Request) {
 		Connections []conn     `json:"connections"`
 		Accounts    []acct     `json:"accounts"`
 	}{ErrList: []errEntry{}, Connections: []conn{}, Accounts: []acct{}}
-	for _, e := range s.errs {
+	errs := s.errs
+	if u == errorsUser {
+		errs = append(append([]simplefin.Error{}, s.errs...), s.scoped...)
+	}
+	for _, e := range errs {
 		out.ErrList = append(out.ErrList, errEntry{e.Code, e.Message, e.ConnID, e.AccountID})
 	}
 	for _, c := range s.conns {

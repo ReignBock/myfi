@@ -540,3 +540,39 @@ func TestCardWithoutBalanceNotListed(t *testing.T) {
 		t.Fatalf("items = %+v", items)
 	}
 }
+
+func TestDueSinceIsLastPaymentOnOrBeforeItsDueDate(t *testing.T) {
+	f := newDueFixture(t, "2026-12-12")
+	jordan := f.person("Jordan")
+	loan := f.loan(jordan, "Loan", 5, 20000)
+	f.exec(`update accounts set created_at = '2026-10-01T00:00:00Z' where id = $1`, loan)
+	f.payment(loan, jordan, "2026-10-20", -20000)
+	f.payment(loan, jordan, "2026-11-28", -20000) // after November's due date
+	items := f.dueFor(jordan, loan)
+	// October has no payment on or before it: the due date before it.
+	if oct := f.dueOn(items, "2026-10-05"); !oct.SinceOn.Equal(day("2026-09-05")) {
+		t.Fatalf("october since = %s", oct.SinceOn)
+	}
+	// November ignores the later payment.
+	if nov := f.dueOn(items, "2026-11-05"); !nov.SinceOn.Equal(day("2026-10-20")) {
+		t.Fatalf("november since = %s", nov.SinceOn)
+	}
+	if dec := f.dueOn(items, "2026-12-05"); !dec.SinceOn.Equal(day("2026-11-28")) {
+		t.Fatalf("december since = %s", dec.SinceOn)
+	}
+}
+
+func TestDueCarriesItsPlannedPayment(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan := f.person("Jordan")
+	f.days(jordan, 1, 15)
+	card := f.card(jordan, "Card", 10)
+	f.balance(card, "2026-12-01", -50000)
+	if d := f.dueOn(f.dueFor(jordan, card), "2026-12-10"); d.Planned != nil {
+		t.Fatalf("no plan: %+v", d)
+	}
+	f.check(f.svc.SetPlannedPayment(f.ctx, jordan, card, day("2026-12-10"), ptr[money.Cents](20000)))
+	if d := f.dueOn(f.dueFor(jordan, card), "2026-12-10"); d.Planned == nil || *d.Planned != 20000 {
+		t.Fatalf("planned: %+v", d)
+	}
+}

@@ -35,3 +35,32 @@ export function financeDayFor(due: string, days: number[]): string | null {
 	}
 	return null;
 }
+
+/** The problem with a set of finance days, or null when it can be saved. */
+export function financeDaysError(days: number[]): string | null {
+	if (days.some((d) => !Number.isInteger(d) || d < 1 || d > 31)) return 'Choose days from 1 to 31.';
+	if (new Set(days).size !== days.length) return 'Each finance day can be chosen only once.';
+	return null;
+}
+
+/** The note for days 29 to 31, or null when no chosen day needs it. */
+export function shortMonthNote(days: number[]): string | null {
+	return days.some((d) => d >= 29)
+		? 'A finance day on the 29th, 30th, or 31st falls on the last day in shorter months.'
+		: null;
+}
+
+/** The first day of the month not yet chosen, or null when all 31 are. */
+export function nextFreeDay(days: number[]): number | null {
+	for (let d = 1; d <= 31; d++) {
+		if (!days.includes(d)) return d;
+	}
+	return null;
+}
+
+/** A day of the month as "1st", "2nd", "11th", "22nd". */
+export function ordinal(n: number): string {
+	const teen = n % 100 >= 11 && n % 100 <= 13;
+	const suffix = teen ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10];
+	return `${n}${suffix ?? 'th'}`;
+}

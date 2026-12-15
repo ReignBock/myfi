@@ -70,6 +70,8 @@ type dueBody struct {
 	Overdue    bool   `json:"overdue"`
 	Handled    bool   `json:"handled"`
 	Predicted  *bool  `json:"predicted"`
+	SinceOn    string `json:"sinceOn"`
+	Planned    *int64 `json:"plannedCents"`
 }
 
 func at(path string, args ...any) string { return fmt.Sprintf("/api/v1"+path, args...) }
@@ -396,13 +398,14 @@ func TestDetailsDueAndPlannedPayments(t *testing.T) {
 		t.Fatalf("no item on %s in %+v", on, due)
 		return dueBody{}
 	}
-	if d := find("2026-12-10"); d.Amount != 40000 || d.Predicted == nil || *d.Predicted || d.FinanceDay != "" || d.Covered {
+	if d := find("2026-12-10"); d.Amount != 40000 || d.Predicted == nil || *d.Predicted || d.FinanceDay != "" || d.Covered ||
+		d.SinceOn != "2026-11-10" || d.Planned != nil {
 		t.Fatalf("Dec 10 item = %+v", d)
 	}
 
 	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/planned-payments/2026-12-10", card), map[string]any{"amountCents": 30000}), 204)
 	e.As(jordan).Do("GET", at("/accounts/%d/due", card), nil).Decode(&due)
-	if d := find("2026-12-10"); d.Amount != 30000 || *d.Predicted {
+	if d := find("2026-12-10"); d.Amount != 30000 || *d.Predicted || d.Planned == nil || *d.Planned != 30000 {
 		t.Fatalf("planned item = %+v", d)
 	}
 	if p := wantProblem(t, e.As(jordan).Do("PUT", at("/accounts/%d/planned-payments/2026-12-11", card), map[string]any{"amountCents": 1}), 422); p.Field != "dueOn" {

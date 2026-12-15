@@ -1,0 +1,166 @@
+// The overview: how its amounts and amounts due read, and where a person
+// lands after sign-in. The server does every sum; the page only shows them.
+
+import type { components } from './api/schema';
+import { formatCents } from './money.ts';
+import { shortDate } from './months.ts';
+
+type Kind = components['schemas']['AccountKind'];
+type Due = components['schemas']['Due'];
+
+export type View = 'ours' | 'mine';
+
+/** The view from ?view=: mine, else ours (the API's default). */
+export function parseView(s: string | null): View {
+	return s === 'mine' ? 'mine' : 'ours';
+}
+
+/**
+ * Cents in an account's currency. US dollars read as formatCents does;
+ * another currency reads like "1,234.56 EUR", so it never looks like dollars.
+ */
+export function formatMoney(c: number, currency: string): string {
+	if (currency === 'USD') return formatCents(c);
+	const dollars = formatCents(c).replace('$', '');
+	return `${dollars} ${currency}`;
+}
+
+const owedKinds = new Set<Kind>(['card', 'loan', 'promotion']);
+
+/**
+ * An account's balance as people read it. Checking and savings show the
+ * balance. A card, loan or promotion shows what is owed, from the bank's
+ * negative balance; a positive one is a credit.
+ */
+export function balanceText(a: { kind: Kind; balanceCents: number; currency: string }): string {
+	if (!owedKinds.has(a.kind)) return formatMoney(a.balanceCents, a.currency);
+	if (a.balanceCents > 0) return `Credit ${formatMoney(a.balanceCents, a.currency)}`;
+	return `Owes ${formatMoney(-a.balanceCents, a.currency)}`;
+}
+
+const kindLabels: Record<Kind, string> = {
+	checking: 'Checking',
+	savings: 'Savings',
+	card: 'Credit card',
+	loan: 'Loan',
+	promotion: '0% promotion'
+};
+
+/** The name of an account kind. */
+export function kindLabel(k: Kind): string {
+	return kindLabels[k];
+}
+
+/**
+ * What the overview says under an account: its kind, who shared it when it
+ * is not the viewer's own, and that another currency is left out of totals.
+ */
+export function accountNote(a: {
+	kind: Kind;
+	rights: string;
+	ownerName: string;
+	currency: string;
+}): string {
+	let note = kindLabel(a.kind);
+	if (a.rights !== 'owner') note += `, shared by ${a.ownerName}`;
+	if (a.currency !== 'USD') note += `. In ${a.currency}, not counted in totals.`;
+	return note;
+}
+
+/** The accounts that make up cash right now: US dollar checking and savings. */
+export function cashAccounts<T extends { kind: Kind; currency: string }>(list: T[]): T[] {
+	return list.filter(
+		(a) => (a.kind === 'checking' || a.kind === 'savings') && a.currency === 'USD'
+	);
+}
+
+/** Where an amount due stands: covered, overdue, or how much is paid. */
+export function dueStatus(d: Due): string {
+	if (d.covered) return 'Covered';
+	const paid = d.paidCents > 0 ? `${formatCents(d.paidCents)} paid` : '';
+	if (d.overdue) return paid ? `Overdue, ${paid}` : 'Overdue';
+	return paid || 'Not paid yet';
+}
+
+export type DueGroup = { title: string; items: Due[] };
+
+/**
+ * The due list in groups: overdue items first, then one group per finance
+ * day, oldest first. Without finance days the rest is one group by due date.
+ * Each group keeps the server's order.
+ */
+export function dueGroups(due: Due[], financeDaysSet: boolean): DueGroup[] {
+	const groups: DueGroup[] = [];
+	const overdue = due.filter((d) => d.overdue);
+	if (overdue.length > 0) groups.push({ title: 'Overdue', items: overdue });
+	const rest = due.filter((d) => !d.overdue);
+	if (!financeDaysSet) {
+		if (rest.length > 0) groups.push({ title: 'By due date', items: rest });
+		return groups;
+	}
+	const byDay = new Map<string, Due[]>();
+	for (const d of rest) {
+		const key = d.financeDay ?? '';
+		byDay.set(key, [...(byDay.get(key) ?? []), d]);
+	}
+	for (const key of [...byDay.keys()].sort()) {
+		const title = key ? `Finance day ${shortDate(key)}` : 'By due date';
+		groups.push({ title, items: byDay.get(key)! });
+	}
+	return groups;
+}
+
+/**
+ * Where sign-in lands: the admin pages for an administrator, Overview for a
+ * person who can see an account, else Splits. Overview never sends anyone
+ * on, so the choice cannot loop.
+ */
+export function landingPath(
+	kind: string,
+	accountCount: number
+): '/admin' | '/overview' | '/splits' {
+	if (kind === 'admin') return '/admin';
+	return accountCount > 0 ? '/overview' : '/splits';
+}
+
+/**
+ * A key for a Needs attention item: its kind, its account (or connection),
+ * its code and its time. Two items never share all four.
+ */
+export function attentionKey(a: {
+	kind: string;
+	accountId?: number;
+	connectionId?: number;
+	code: string;
+	at: string;
+}): string {
+	const about = a.accountId != null ? `a${a.accountId}` : `c${a.connectionId ?? ''}`;
+	return `${a.kind} ${about} ${a.code} ${a.at}`;
+}
+
+/**
+ * How many accounts count for the landing page: those that are not hidden.
+ * A person whose only accounts are hidden keeps Splits.
+ */
+export function shownCount(list: { hidden: boolean }[]): number {
+	return list.filter((a) => !a.hidden).length;
+}
+
+/**
+ * The viewer's own hidden accounts, in the server's order. The overview
+ * leaves them out of every total and lists them apart, so their owner can
+ * open them and show them again.
+ */
+export function hiddenAccounts<T extends { hidden: boolean; rights: string }>(list: T[]): T[] {
+	return list.filter((a) => a.hidden && a.rights === 'owner');
+}
+
+export type AttentionTarget = { to: 'account'; id: number } | { to: 'profile' };
+
+/**
+ * Where a Needs attention item leads: its account when it is about one,
+ * else Profile, where the connection is.
+ */
+export function attentionHref(a: { accountId?: number; connectionId?: number }): AttentionTarget {
+	return a.accountId != null ? { to: 'account', id: a.accountId } : { to: 'profile' };
+}

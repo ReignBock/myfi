@@ -9,7 +9,9 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 ## Status
 
 - The design is approved: `docs/superpowers/specs/2026-12-11-myfi-design.md`, with the approved mockup `docs/superpowers/specs/2026-12-11-myfi-visual-direction.html`.
+- The phase 2 design (accounts and bank sync) is approved: `docs/superpowers/specs/2026-12-12-myfi-bank-sync-design.md`. Its section 12 lists what it changes in the first design.
 - The first version (bill splitting) is built: all five milestones of `docs/superpowers/plans/2026-12-11-myfi-bill-splitting.md`. The plan's "Decisions this plan makes" settle the design's builder's calls.
+- Phase 2 (accounts and bank sync) is built: all five milestones of `docs/superpowers/plans/2026-12-13-myfi-bank-sync.md`. Its decisions P1 to P13 settle the phase 2 design's builder's calls.
 - CI runs `just audit-web` (the pages' `npm audit`) and `just audit-image` (govulncheck on the server binary in the built image). The source scan, `just audit`, joins CI when the flake's Go reaches 1.27.5.
 
 ## Commands
@@ -19,21 +21,29 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 - `just gen` regenerates `internal/api/gen` and `web/src/lib/api/schema.d.ts` from `api/openapi.yaml`.
 - `just e2e` runs Playwright, all four projects. `just audit` runs govulncheck and `just audit-web` (`npm audit`). `just audit-image <image>` runs govulncheck on the binary in an image (default `myfi:ci`).
 - `just dev` runs the app at `http://localhost:5173` with the fake OIDC provider.
+- `just dev` also starts `cmd/fake-simplefin` on `localhost:9997` with `web/e2e/simplefin-seed.json`, and sets a development encryption key kept in `.direnv/dev/encryption-key`. `curl http://localhost:9997/setup-token` prints a setup token to paste into Connect on Profile.
 - One Go test: `go test -race ./internal/money -run 'TestSplit/odd_cent'`.
 - One page test: `cd web && npm exec --no -- vitest run src/lib/money.test.ts -t parseDollars`.
 - Database tests read `MYFI_TEST_DATABASE_URL`, which the dev shell sets.
 - Outside direnv, run every command as `nix develop path:./nix --command <cmd>`.
 - `just icons` regenerates the app icons in `web/static` from `web/icons`. Commit the results.
-- `redocly build-docs api/openapi.yaml` builds the API docs page that the release workflow publishes.
+- `just site` builds the GitHub Pages site in `_site`: the user guide from `docs/user` (mdBook) and the API docs at `api/`. The release workflow publishes it. `docs/user` repeats the in-app help pages; change both together. Its deploy page includes `docs/deploy.md`.
 
 ## Package map
 
 - `cmd/myfi`: the server. `cmd/fake-oidc`: a fake OIDC provider for `just dev` and the e2e tests.
+- `cmd/fake-simplefin`: a fake SimpleFIN Bridge for `just dev` (port 9997) and the e2e tests (port 9996), seeded from a JSON file. `GET /setup-token` returns a fresh setup token. Never part of the image.
 - `internal/config`: settings from `MYFI_*` environment variables and `*_FILE` files.
 - `internal/db`: the PostgreSQL pool and the embedded, forward-only migrations.
-- `internal/money`: bill math in integer cents and basis points: splits, balances, fewest transfers.
+- `internal/money`: money math in integer cents and basis points: splits, balances, fewest transfers, and the interest estimate.
 - `internal/months`: the month type and the rules for which month a bill belongs to.
+- `internal/financeday`: finance days, and which finance day a due date belongs to.
 - `internal/splits`: groups, members, bill types, bills, recurring bills, settlement, and change history.
+- `internal/accounts`: SimpleFIN connections, the sync engine and scheduler, synced and manual accounts, sharing, details, amounts due and coverage, predictions, links, suggestions, auto-confirm, the overview, comments, and account history.
+- `internal/match`: scores how well a transaction fits a link target. Pure; `internal/accounts` gathers candidates and acts on the scores.
+- `internal/simplefin`: the only code that talks to SimpleFIN Bridge: claims setup tokens and reads accounts. It never logs or returns the access URL.
+- `internal/simplefintest`: a scripted fake SimpleFIN Bridge for tests, also served by `cmd/fake-simplefin`.
+- `internal/secret`: seals stored bank access URLs with AES-256-GCM.
 - `internal/auth`: OIDC sign-in, sessions, bearer tokens, and the identity a request acts as.
 - `internal/admin`: what administrators do. It never reads financial data.
 - `internal/api`: the HTTP API from `api/openapi.yaml`; `internal/api/gen` is generated.
@@ -41,12 +51,13 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 - `internal/version`: the build version, set by the image build.
 - `internal/oidctest`, `internal/testdb`: test helpers (a fake OIDC provider, one database per test).
 - `web/src/routes`: the pages. `(app)` holds the family screens, `admin` the administrator screens.
+- `web/src/routes/(app)`: `overview` (cash, due by finance day, accounts, Needs attention), `accounts/[id]` (the account screen), `accounts/new` (add a manual account), `suggestions`, and `help`. Profile holds finance days and the bank connection.
 - `web/src/lib`: page logic with Vitest tests next to it; `lib/components` the Svelte components; `lib/api` the generated API types.
 - `web/e2e`: Playwright tests. `web/src/service-worker`: offline reading.
 
 ## Money rules
 
-Read `.claude/skills/money-rules/SKILL.md` before changing anything that handles amounts, percentages, splits, transfers, or months.
+Read `.claude/skills/money-rules/SKILL.md` before changing anything that handles amounts, percentages, splits, transfers, months, interest, finance days, or balance signs.
 
 ## Rules
 
@@ -65,5 +76,6 @@ Read `.claude/skills/money-rules/SKILL.md` before changing anything that handles
 - Sign-in is OIDC only. The app has no passwords or tokens of its own. API tokens are JWTs checked locally against the provider's keys, and always act as one person.
 - Administrators are separate logins with no access to any financial data.
 - PostgreSQL is the only state. Migrations are forward-only and tested.
+- Bank data comes from SimpleFIN Bridge, through the server only. Access URLs are stored sealed with `MYFI_ENCRYPTION_KEY`; without the key, manual accounts work and connecting answers 409. Synced dates, amounts, descriptions and balances are never writable.
 - The image must meet the deployment contract in design section 9: settings from environment variables (secrets also from `*_FILE`), one HTTP port with health and readiness endpoints, structured logs to standard output.
 - Design section 10 lists the checks every pull request must pass.

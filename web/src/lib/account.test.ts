@@ -1,0 +1,355 @@
+import { describe, expect, it } from 'vitest';
+import {
+	canEdit,
+	canUndo,
+	canUnlink,
+	detailsFormOf,
+	detailsLines,
+	detailsToInput,
+	dueNote,
+	entryInput,
+	linkText,
+	owedInput,
+	parseOwed,
+	predictionLabel,
+	rowControls,
+	rowTag,
+	sinceQuery,
+	dayBefore,
+	startingBalance
+} from './account.ts';
+
+describe('sinceQuery', () => {
+	it('adds since when there is one', () => {
+		expect(sinceQuery('2026-12-04')).toBe('?since=2026-12-04');
+		expect(sinceQuery(null)).toBe('');
+	});
+});
+
+describe('dueNote', () => {
+	it('joins its parts with commas', () => {
+		expect(dueNote({ financeDay: '2026-12-10', handled: true })).toBe(
+			'Finance day Dec 10, Marked handled'
+		);
+		expect(dueNote({ financeDay: '2026-12-10', handled: false })).toBe('Finance day Dec 10');
+		expect(dueNote({ handled: true })).toBe('Marked handled');
+		expect(dueNote({ handled: false })).toBe('');
+	});
+
+	it('names a planned payment', () => {
+		expect(dueNote({ handled: false, plannedCents: 30000 })).toBe('Planned payment $300');
+		expect(dueNote({ financeDay: '2026-12-01', handled: false, plannedCents: 30000 })).toBe(
+			'Finance day Dec 1, Planned payment $300'
+		);
+	});
+});
+
+describe('rights', () => {
+	it('lets owners and editors edit', () => {
+		expect(canEdit('owner')).toBe(true);
+		expect(canEdit('edit')).toBe(true);
+		expect(canEdit('view')).toBe(false);
+	});
+});
+
+describe('rowControls', () => {
+	it('gives a synced row no control', () => {
+		expect(rowControls({ source: 'synced', pending: false }, true)).toEqual({
+			edit: false,
+			remove: false
+		});
+		expect(rowControls({ source: 'synced', pending: true }, true)).toEqual({
+			edit: false,
+			remove: false
+		});
+	});
+
+	it('lets an editor change and remove a hand-entered row', () => {
+		expect(rowControls({ source: 'manual', pending: false }, true)).toEqual({
+			edit: true,
+			remove: true
+		});
+	});
+
+	it('lets an editor remove an expected row', () => {
+		expect(rowControls({ source: 'expected', pending: false }, true)).toEqual({
+			edit: false,
+			remove: true
+		});
+	});
+
+	it('gives view rights no control', () => {
+		expect(rowControls({ source: 'manual', pending: false }, false)).toEqual({
+			edit: false,
+			remove: false
+		});
+		expect(rowControls({ source: 'expected', pending: false }, false)).toEqual({
+			edit: false,
+			remove: false
+		});
+	});
+});
+
+describe('rowTag', () => {
+	it('marks pending and expected rows', () => {
+		expect(rowTag({ source: 'synced', pending: true })).toBe('Pending');
+		expect(rowTag({ source: 'expected', pending: false })).toBe('Expected');
+		expect(rowTag({ source: 'synced', pending: false })).toBeNull();
+		expect(rowTag({ source: 'manual', pending: false })).toBeNull();
+	});
+});
+
+describe('linkText', () => {
+	it('names what the row is linked to', () => {
+		expect(linkText({ kind: 'bill', targetName: 'Utility Co', automatic: false })).toBe(
+			'Bill: Utility Co'
+		);
+		expect(linkText({ kind: 'bill', automatic: false })).toBe('Shared bill');
+		expect(linkText({ kind: 'payment', targetName: 'Visa', automatic: false })).toBe(
+			'Payment to Visa'
+		);
+		expect(linkText({ kind: 'payment', automatic: false })).toBe('Payment');
+		expect(linkText({ kind: 'transfer', targetName: 'Savings', automatic: false })).toBe(
+			'Transfer with Savings'
+		);
+		expect(linkText({ kind: 'transfer', automatic: false })).toBe('Transfer');
+	});
+});
+
+describe('entryInput', () => {
+	it('signs money out negative and money in positive', () => {
+		expect(
+			entryInput({ description: ' Rent ', amount: '1,200', direction: 'out', date: '2026-12-01' })
+		).toEqual({ input: { description: 'Rent', amountCents: -120000, postedOn: '2026-12-01' } });
+		expect(
+			entryInput({ description: 'Pay', amount: '40.5', direction: 'in', date: '2026-12-01' })
+		).toEqual({ input: { description: 'Pay', amountCents: 4050, postedOn: '2026-12-01' } });
+	});
+
+	it('names each missing field', () => {
+		expect(entryInput({ description: ' ', amount: 'x', direction: 'in', date: '' })).toEqual({
+			errors: {
+				description: 'Enter a description.',
+				amount: 'Enter an amount like 12.50.',
+				date: 'Enter a date.'
+			}
+		});
+	});
+});
+
+describe('owed amounts', () => {
+	it('reads owed text as a balance with the bank sign', () => {
+		expect(parseOwed('4,500')).toEqual({ cents: -450000 });
+		expect(parseOwed('0')).toEqual({ cents: 0 });
+		expect(parseOwed('$0.00')).toEqual({ cents: 0 });
+		expect(parseOwed('abc')).toEqual({ error: 'Enter an amount like 12.50.' });
+	});
+
+	it('reads a credit as a positive balance', () => {
+		expect(parseOwed('12', true)).toEqual({ cents: 1200 });
+		expect(parseOwed('0', true)).toEqual({ cents: 0 });
+	});
+
+	it('fills the field with what is owed or the credit', () => {
+		expect(owedInput(-811809)).toEqual({ amount: '8118.09', credit: false });
+		expect(owedInput(-450000)).toEqual({ amount: '4500', credit: false });
+		expect(owedInput(0)).toEqual({ amount: '0', credit: false });
+		expect(owedInput(1200)).toEqual({ amount: '12', credit: true });
+	});
+
+	it('stores an unchanged field as the same balance', () => {
+		for (const b of [-811809, -450000, 0, 1200, 1]) {
+			const f = owedInput(b);
+			expect(parseOwed(f.amount, f.credit)).toEqual({ cents: b });
+		}
+	});
+
+	it('labels a prediction as owed or a credit', () => {
+		expect(predictionLabel({ balanceCents: -811809 })).toBe('Owes $8,118.09');
+		expect(predictionLabel({ balanceCents: 0 })).toBe('Owes $0');
+		expect(predictionLabel({ balanceCents: 1200 })).toBe('Credit $12');
+	});
+});
+
+describe('startingBalance', () => {
+	it('stores what is owed with the bank sign', () => {
+		expect(startingBalance('card', '500')).toEqual({ cents: -50000 });
+		expect(startingBalance('loan', '0')).toEqual({ cents: 0 });
+	});
+
+	it('keeps a cash balance positive', () => {
+		expect(startingBalance('savings', '250')).toEqual({ cents: 25000 });
+		expect(startingBalance('checking', '0')).toEqual({ cents: 0 });
+		expect(startingBalance('checking', 'x')).toEqual({ error: 'Enter an amount like 12.50.' });
+	});
+
+	it('stores a card in credit as positive', () => {
+		expect(startingBalance('card', '12', true)).toEqual({ cents: 1200 });
+		expect(startingBalance('promotion', '0', true)).toEqual({ cents: 0 });
+	});
+
+	it('stores an overdrawn checking or savings account as negative', () => {
+		expect(startingBalance('checking', '40.25', true)).toEqual({ cents: -4025 });
+		expect(startingBalance('savings', '0', true)).toEqual({ cents: 0 });
+		expect(startingBalance('savings', 'x', true)).toEqual({ error: 'Enter an amount like 12.50.' });
+	});
+});
+
+describe('details', () => {
+	it('builds a card with a fixed minimum', () => {
+		const f = { ...detailsFormOf('card'), dueDay: '12', rate: '19.99', minAmount: '35' };
+		expect(detailsToInput('card', f)).toEqual({
+			details: { dueDay: 12, rateBp: 1999, minPaymentCents: 3500 }
+		});
+	});
+
+	it('builds a card with a percentage minimum and floor', () => {
+		const f = {
+			...detailsFormOf('card'),
+			dueDay: '1',
+			rate: '20',
+			minForm: 'percent' as const,
+			minPercent: '2',
+			minFloor: '25'
+		};
+		expect(detailsToInput('card', f)).toEqual({
+			details: { dueDay: 1, rateBp: 2000, minPaymentBp: 200, minPaymentFloorCents: 2500 }
+		});
+	});
+
+	it('builds a loan with a term or a payoff date', () => {
+		const f = { ...detailsFormOf('loan'), dueDay: '1', rate: '6', payment: '200', term: '36' };
+		expect(detailsToInput('loan', f)).toEqual({
+			details: { dueDay: 1, rateBp: 600, paymentCents: 20000, termMonths: 36 }
+		});
+		const g = { ...f, endForm: 'payoff' as const, payoffOn: '2029-12-01' };
+		expect(detailsToInput('loan', g)).toEqual({
+			details: { dueDay: 1, rateBp: 600, paymentCents: 20000, payoffOn: '2029-12-01' }
+		});
+	});
+
+	it('builds a promotion account at 0%', () => {
+		const f = {
+			...detailsFormOf('promotion'),
+			dueDay: '5',
+			payment: '50',
+			promoEndOn: '2027-06-01',
+			postRate: '29.99'
+		};
+		expect(detailsToInput('promotion', f)).toEqual({
+			details: {
+				dueDay: 5,
+				rateBp: 0,
+				paymentCents: 5000,
+				promoEndOn: '2027-06-01',
+				postPromoRateBp: 2999
+			}
+		});
+	});
+
+	it('names fields that do not parse', () => {
+		const f = { ...detailsFormOf('loan'), dueDay: '40', rate: 'x', payment: '', term: '0' };
+		expect(detailsToInput('loan', f)).toEqual({
+			errors: {
+				dueDay: 'Choose a due day from 1 to 31.',
+				rate: 'Enter a percentage from 0 to 100, like 33.33.',
+				payment: 'Enter an amount like 12.50.',
+				term: 'Enter a term from 1 to 1200 months.'
+			}
+		});
+	});
+
+	it('round-trips saved details into the form', () => {
+		const d = { dueDay: 12, rateBp: 1999, minPaymentBp: 200, minPaymentFloorCents: 2500 };
+		const f = detailsFormOf('card', d);
+		expect(f.minForm).toBe('percent');
+		expect(detailsToInput('card', f)).toEqual({ details: d });
+	});
+
+	it('reads saved details as lines', () => {
+		expect(detailsLines('card', { dueDay: 12, rateBp: 1999, minPaymentCents: 3500 })).toEqual([
+			'Due on day 12 of each month.',
+			'Interest rate 19.99%.',
+			'Minimum payment $35.'
+		]);
+		expect(
+			detailsLines('loan', { dueDay: 1, rateBp: 600, paymentCents: 20000, termMonths: 36 })
+		).toEqual([
+			'Due on day 1 of each month.',
+			'Interest rate 6%.',
+			'Payment $200.',
+			'Term 36 months.'
+		]);
+		expect(
+			detailsLines('promotion', {
+				dueDay: 5,
+				rateBp: 0,
+				paymentCents: 5000,
+				promoEndOn: '2027-06-01',
+				postPromoRateBp: 2999
+			})
+		).toEqual([
+			'Due on day 5 of each month.',
+			'Payment $50.',
+			'Promotion ends Jun 1, 2027.',
+			'Rate after the promotion 29.99%.'
+		]);
+	});
+});
+
+describe('canUndo', () => {
+	const pay = { kind: 'payment' as const, automatic: true };
+	const bill = { kind: 'bill' as const, automatic: true, groupId: 3 };
+
+	it('offers Undo on an automatic link to people who can unlink it', () => {
+		expect(canUndo(pay, [pay], true)).toBe(true);
+		expect(canUndo(bill, [bill], true)).toBe(true);
+		const transfer = { kind: 'transfer' as const, automatic: true };
+		expect(canUndo(transfer, [pay, transfer], true)).toBe(true);
+	});
+
+	it('never offers it without edit rights, outside the bill group, or on a hand-made link', () => {
+		expect(canUndo(pay, [pay], false)).toBe(false);
+		const outside = { kind: 'bill' as const, automatic: true };
+		expect(canUndo(outside, [outside], true)).toBe(false);
+		const manual = { kind: 'payment' as const, automatic: false };
+		expect(canUndo(manual, [manual], true)).toBe(false);
+	});
+
+	it('offers it only on the link that unlinking removes', () => {
+		// Unlinking removes the bill link first, so a payment beside it gets no Undo.
+		expect(canUndo(pay, [bill, pay], true)).toBe(false);
+		expect(canUndo(bill, [bill, pay], true)).toBe(true);
+	});
+});
+
+describe('canUnlink', () => {
+	const pay = { kind: 'payment' as const, automatic: false };
+	const bill = { kind: 'bill' as const, automatic: false, groupId: 3 };
+
+	it('offers Unlink on a hand-made link to people who can remove it', () => {
+		expect(canUnlink(pay, [pay], true)).toBe(true);
+		expect(canUnlink(bill, [bill], true)).toBe(true);
+	});
+
+	it('never offers it on an automatic link: that one gets Undo', () => {
+		const auto = { kind: 'payment' as const, automatic: true };
+		expect(canUnlink(auto, [auto], true)).toBe(false);
+	});
+
+	it('follows the rights and the link that unlinking removes, as Undo does', () => {
+		expect(canUnlink(pay, [pay], false)).toBe(false);
+		const outside = { kind: 'bill' as const, automatic: false };
+		expect(canUnlink(outside, [outside], true)).toBe(false);
+		expect(canUnlink(pay, [bill, pay], true)).toBe(false);
+	});
+});
+
+describe('dayBefore', () => {
+	it('gives the day before, across months and years', () => {
+		expect(dayBefore('2026-12-14')).toBe('2026-12-13');
+		expect(dayBefore('2026-03-01')).toBe('2026-02-28');
+		expect(dayBefore('2028-03-01')).toBe('2028-02-29');
+		expect(dayBefore('2027-01-01')).toBe('2026-12-31');
+	});
+});

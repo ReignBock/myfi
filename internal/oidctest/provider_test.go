@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -204,4 +205,83 @@ func exchange(t *testing.T, p *oidctest.Provider, code, verifier string) *http.R
 		t.Fatal(err)
 	}
 	return resp
+}
+
+func TestSomeoneNewSignsIn(t *testing.T) {
+	t.Parallel()
+	p := oidctest.Start(t)
+	verifier := "new-person-verifier-new-person-verifier-new-person-1"
+	c := noRedirect()
+
+	resp := get(t, c, authorizeURL(p, verifier, "n1"))
+	page := new(strings.Builder)
+	if _, err := io.Copy(page, resp.Body); err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if !strings.Contains(page.String(), `<form method="get" action="/authorize/pick">`) {
+		t.Fatalf("no form for someone new in %s", page)
+	}
+
+	u, err := url.Parse(authorizeURL(p, verifier, "n1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	q.Set("name", " Bank phone-dark ")
+	resp = get(t, c, p.URL+"/authorize/pick?"+q.Encode())
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusFound {
+		t.Fatalf("pick status %d", resp.StatusCode)
+	}
+	loc, err := url.Parse(resp.Header.Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp = exchange(t, p, loc.Query().Get("code"), verifier)
+	var tok struct {
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&tok); err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, p.URL+"/userinfo", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+tok.AccessToken)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var info struct {
+		Sub    string   `json:"sub"`
+		Name   string   `json:"name"`
+		Groups []string `json:"groups"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&info); err != nil {
+		t.Fatal(err)
+	}
+	if info.Sub != "new:Bank phone-dark" || info.Name != "Bank phone-dark" || !slices.Equal(info.Groups, []string{"family"}) {
+		t.Errorf("userinfo = %+v", info)
+	}
+}
+
+func TestSomeoneNewNeedsAName(t *testing.T) {
+	t.Parallel()
+	p := oidctest.Start(t)
+	u, err := url.Parse(authorizeURL(p, "blank-name-verifier-blank-name-verifier-blank-1", "n1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	q.Set("name", "  ")
+	resp := get(t, noRedirect(), p.URL+"/authorize/pick?"+q.Encode())
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status %d, want 400", resp.StatusCode)
+	}
 }

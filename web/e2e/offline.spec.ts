@@ -1,26 +1,12 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { signIn } from './helpers';
+import { openControlled, signIn } from './helpers';
 import { addBill, closeSeeds, monthName, ok, origin, seedGroup } from './seed';
 
 test.afterEach(closeSeeds);
 
 const banner =
 	/^You're offline\. Showing what was saved at \d{1,2}:\d{2} (AM|PM)\. It may be out of date\.$/;
-
-/**
- * Opens path once the service worker controls the page, so its API answers
- * pass through the worker and are saved on the device.
- */
-async function openControlled(page: Page, path: string): Promise<void> {
-	await page.goto(path);
-	await page.evaluate(async () => {
-		await navigator.serviceWorker.ready;
-	});
-	// A page loaded after the worker is active is always under its control.
-	await page.goto(path);
-	expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
-}
 
 /** The text of every answer saved in the myfi-api cache, keyed by URL. */
 async function savedAnswers(page: Page): Promise<Record<string, string>> {

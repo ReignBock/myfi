@@ -2,6 +2,7 @@ package accounts_test
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -755,5 +756,131 @@ func TestPairedPaymentCountsOnceAroundConfirmedDay(t *testing.T) {
 				t.Fatalf("balance = %d, want -70000", a.Balance)
 			}
 		})
+	}
+}
+
+// TestEntryAfterPaymentLinkPairs: a hand-entered payment on a manual card,
+// entered after the payment link, pairs with the linked payment, so the
+// card counts the money once whichever is entered first.
+func TestEntryAfterPaymentLinkPairs(t *testing.T) {
+	f := newLinkFixture(t)
+	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, card, accounts.Details{DueDay: 10, MinPaymentCents: ptr[money.Cents](2500)}))
+	pay := f.tx(f.everyday, "2026-11-04", -30000, "STORE CARD PAYMENT")
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
+	// Wrong amount and too far apart: neither pairs.
+	other, err := f.svc.AddEntry(f.ctx, f.jordan, card, accounts.EntryInput{PostedOn: day("2026-11-05"), Amount: 29999, Description: "Other"})
+	f.check(err)
+	late, err := f.svc.AddEntry(f.ctx, f.jordan, card, accounts.EntryInput{PostedOn: day("2026-11-08"), Amount: 30000, Description: "Late"})
+	f.check(err)
+	if n := f.count(`transfer_pairs where in_transaction_id = any($1)`, []int64{other.ID, late.ID}); n != 0 {
+		t.Fatal("an entry that does not match was paired")
+	}
+	f.check(f.svc.DeleteEntry(f.ctx, f.jordan, other.ID))
+	f.check(f.svc.DeleteEntry(f.ctx, f.jordan, late.ID))
+	entry, err := f.svc.AddEntry(f.ctx, f.jordan, card, accounts.EntryInput{PostedOn: day("2026-11-06"), Amount: 30000, Description: "Payment"})
+	f.check(err)
+	if n := f.count(`transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, pay, entry.ID); n != 1 {
+		t.Fatal("the hand-entered payment was not paired")
+	}
+	if a := f.account(f.jordan, card); a.Balance != -70000 {
+		t.Fatalf("balance = %d, want -70000", a.Balance)
+	}
+	// The payment is paired now: a second matching entry stays unpaired.
+	again, err := f.svc.AddEntry(f.ctx, f.jordan, card, accounts.EntryInput{PostedOn: day("2026-11-06"), Amount: 30000, Description: "Again"})
+	f.check(err)
+	if n := f.count(`transfer_pairs where in_transaction_id = $1`, again.ID); n != 0 {
+		t.Fatal("a payment was paired twice")
+	}
+}
+
+// pairedEntry is a manual card owing 1000.00 with a 300.00 payment from
+// Everyday linked to it, paired with its hand-entered 300.00 payment.
+func (f *linkFixture) pairedEntry() (card, pay, entry int64) {
+	f.t.Helper()
+	card = f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, card, accounts.Details{DueDay: 10, MinPaymentCents: ptr[money.Cents](2500)}))
+	pay = f.tx(f.everyday, "2026-11-04", -30000, "STORE CARD PAYMENT")
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
+	e, err := f.svc.AddEntry(f.ctx, f.jordan, card, accounts.EntryInput{PostedOn: day("2026-11-05"), Amount: 30000, Description: "Payment"})
+	f.check(err)
+	if n := f.count(`transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, pay, e.ID); n != 1 {
+		f.t.Fatal("the hand-entered payment was not paired")
+	}
+	return card, pay, e.ID
+}
+
+// TestUnlinkPairedEntryRemovesPayment: unlinking the hand-entered side of a
+// paired payment removes the payment link too, as unlinking the payment
+// does, so the card counts the money once.
+func TestUnlinkPairedEntryRemovesPayment(t *testing.T) {
+	f := newLinkFixture(t)
+	card, pay, entry := f.pairedEntry()
+	f.check(f.svc.Unlink(f.ctx, f.jordan, entry))
+	if n := f.count(`payment_links where transaction_id = $1`, pay); n != 0 {
+		t.Fatal("the payment link stayed")
+	}
+	if n := f.count(`transfer_pairs where in_transaction_id = $1`, entry); n != 0 {
+		t.Fatal("the pair stayed")
+	}
+	if a := f.account(f.jordan, card); a.Balance != -70000 {
+		t.Fatalf("balance = %d, want -70000", a.Balance)
+	}
+	if p := f.predictions(f.jordan, card); len(p) != 1 || p[0].Balance != -70000 {
+		t.Fatalf("predictions = %+v, want one of -70000", p)
+	}
+	// Link, transfer link, payment unlink, transfer unlink on each account.
+	want := []string{accounts.ActionLink, accounts.ActionLink, accounts.ActionUnlink, accounts.ActionUnlink}
+	for _, acct := range []int64{f.everyday, card} {
+		if a := f.actions(acct); !slices.Equal(a, want) {
+			t.Fatalf("history of %d = %v, want %v", acct, a, want)
+		}
+	}
+}
+
+// TestUnlinkPairedEntryNeedsEditOnSource: without edit rights on the
+// payment's account, unlinking the entry side is refused and changes
+// nothing.
+func TestUnlinkPairedEntryNeedsEditOnSource(t *testing.T) {
+	f := newLinkFixture(t)
+	card, pay, entry := f.pairedEntry()
+	f.share(card, f.casey, accounts.RightsEdit)
+	if err := f.svc.Unlink(f.ctx, f.casey, entry); !errors.Is(err, accounts.ErrForbidden) {
+		t.Fatalf("no rights on the source: %v", err)
+	}
+	f.share(f.everyday, f.casey, accounts.RightsView)
+	if err := f.svc.Unlink(f.ctx, f.casey, entry); !errors.Is(err, accounts.ErrForbidden) {
+		t.Fatalf("view on the source: %v", err)
+	}
+	if n := f.count(`payment_links where transaction_id = $1`, pay); n != 1 {
+		t.Fatal("the payment link went")
+	}
+	if n := f.count(`transfer_pairs where in_transaction_id = $1`, entry); n != 1 {
+		t.Fatal("the pair went")
+	}
+	f.share(f.everyday, f.casey, accounts.RightsEdit)
+	f.check(f.svc.Unlink(f.ctx, f.casey, entry))
+	if n := f.count(`payment_links where transaction_id = $1`, pay); n != 0 {
+		t.Fatal("the payment link stayed")
+	}
+}
+
+// TestEntryPairsOnlyWithEditOnSource: a person with edit rights on the
+// manual card only adds the matching entry, unpaired, and writes nothing on
+// the payment's account.
+func TestEntryPairsOnlyWithEditOnSource(t *testing.T) {
+	f := newLinkFixture(t)
+	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
+	pay := f.tx(f.everyday, "2026-11-04", -30000, "STORE CARD PAYMENT")
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
+	f.share(card, f.casey, accounts.RightsEdit)
+	before := f.actions(f.everyday)
+	e, err := f.svc.AddEntry(f.ctx, f.casey, card, accounts.EntryInput{PostedOn: day("2026-11-05"), Amount: 30000, Description: "Payment"})
+	f.check(err)
+	if n := f.count(`transfer_pairs where in_transaction_id = $1`, e.ID); n != 0 {
+		t.Fatal("paired without edit rights on the source")
+	}
+	if a := f.actions(f.everyday); !slices.Equal(a, before) {
+		t.Fatalf("history of the source = %v, want %v", a, before)
 	}
 }

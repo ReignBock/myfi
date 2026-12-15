@@ -31,6 +31,10 @@ import (
 // balance or a promotion's inside a card, or a manual loan or promotion
 // account's balance when it is less than the payment. A planned payment
 // never is.
+//
+// SinceOn is where the item's transactions start on the account screen:
+// the newest linked payment dated on or before DueOn, else the due date
+// before it. Planned is a card's planned payment for DueOn, nil when none.
 type Due struct {
 	AccountID     int64
 	AccountName   string
@@ -44,6 +48,8 @@ type Due struct {
 	Overdue       bool
 	Handled       bool
 	Predicted     bool
+	SinceOn       time.Time
+	Planned       *money.Cents
 }
 
 // dueAccount is what the amount due rules read about an account.
@@ -199,7 +205,17 @@ func dueItems(ctx context.Context, q querier, a dueAccount, days financeday.Days
 			start = previousDueDate(det.DueDay, due)
 		}
 
+		d.SinceOn = previousDueDate(det.DueDay, due)
+		for _, l := range links {
+			if l.on.After(due) {
+				break
+			}
+			d.SinceOn = l.on
+		}
+
 		if a.kind == KindCard && planned[due] > 0 {
+			plan := planned[due]
+			d.Planned = &plan
 			d.Amount = planned[due]
 		} else {
 			owed, known, predicted, err := owedOn(ctx, q, a, det, promos, start, today)

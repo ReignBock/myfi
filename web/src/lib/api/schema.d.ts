@@ -2229,6 +2229,18 @@ export interface components {
             handled: boolean;
             /** @description True when a predicted balance set `amountCents`. */
             predicted: boolean;
+            /**
+             * Format: date
+             * @description Where this item's transactions start: the newest linked payment dated on or before `dueOn`, else the due date before it.
+             * @example 2026-11-10
+             */
+            sinceOn: string;
+            /**
+             * Format: int64
+             * @description A card's planned payment for `dueOn`, positive cents. Left out when none is set.
+             * @example 30000
+             */
+            plannedCents?: number;
         };
         PlannedPaymentInput: {
             /**

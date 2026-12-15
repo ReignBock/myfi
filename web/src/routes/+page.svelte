@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { api } from '#lib/api/client.ts';
+	import { landingPath, shownCount } from '#lib/overview.ts';
 	import Button from '#lib/components/Button.svelte';
 	import ButtonLink from '#lib/components/ButtonLink.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
@@ -12,15 +13,29 @@
 	// /me is read directly, not through call(), so a 401 shows the signed-out
 	// page here instead of redirecting. Only a 401 means signed out: a server
 	// error or a failed request means myFi cannot be reached right now.
+
+	// Sign-in lands here. A person who can see an account opens Overview,
+	// anyone else Splits. When the accounts cannot be read, Splits it is.
+	// Neither page sends anyone back here, so this cannot loop.
 	async function check() {
 		state = 'loading';
 		try {
 			const { data, response } = await api.GET('/me');
 			if (!live) return;
 			if (response.ok && data) {
-				await goto(data.kind === 'admin' ? resolve('/admin') : resolve('/(app)/splits'), {
-					replaceState: true
-				});
+				let count = 0;
+				if (data.kind !== 'admin') {
+					const accounts = await api.GET('/accounts').catch(() => null);
+					if (!live) return;
+					count = shownCount(accounts?.data ?? []);
+				}
+				const to = landingPath(data.kind, count);
+				const href = {
+					'/admin': resolve('/admin'),
+					'/overview': resolve('/(app)/overview'),
+					'/splits': resolve('/(app)/splits')
+				}[to];
+				await goto(href, { replaceState: true });
 				return;
 			}
 			if (response.status === 401) {

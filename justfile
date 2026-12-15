@@ -26,7 +26,7 @@ gen-check: gen
     git diff --exit-code -- internal/api/gen web/src/lib/api/schema.d.ts
     test -z "$(git ls-files --others --exclude-standard -- internal/api/gen web/src/lib/api/schema.d.ts)"
 
-# golangci-lint (includes the gofmt formatter), actionlint for the workflows, Redocly lint, and the pages' Prettier, ESLint, and svelte-check.
+# golangci-lint (includes the gofmt formatter), actionlint for the workflows, Redocly lint, the pages' Prettier, ESLint, and svelte-check, and the user guide build.
 lint: web-deps
     golangci-lint run ./...
     golangci-lint fmt --diff ./...
@@ -38,6 +38,8 @@ lint: web-deps
     cd web && npm exec --no -- svelte-check --tsconfig ./tsconfig.json --fail-on-warnings
     # The service worker has its own tsconfig (worker types, not DOM), so svelte-check skips it.
     cd web && npm exec --no -- tsc -p src/service-worker
+    # The user guide builds: a missing page or include fails it.
+    mdbook build docs/user --dest-dir "$(mktemp -d)"
 
 # Go tests against the local PostgreSQL (run `just db` first), then the pages' unit tests.
 test: test-web
@@ -76,13 +78,23 @@ audit-image image="myfi:ci":
 # Drift check, lint, and tests (the CI check job).
 check: gen-check lint test
 
+# The GitHub Pages site in _site: the user guide from docs/user, and the API docs at api/.
+site:
+    rm -rf _site
+    mdbook build docs/user
+    redocly build-docs api/openapi.yaml --output _site/api/index.html
+
 # Local development on one origin, http://localhost:5173. Runs PostgreSQL, the
-# fake sign-in provider on :9998, the Go server on :8081 (database myfi_dev),
-# and the Vite dev server on :5173. These ports differ from the e2e servers'
-# (:9999 and :8080), so `just dev` and `just e2e` can run side by side. Vite
-# forwards /api and /auth to the Go server and keeps the Host and Origin
-# headers. The Go server's public URL is the Vite origin, so its Origin check
-# accepts the dev page's unsafe requests and sign-in returns to Vite. Open
+# fake sign-in provider on :9998, the fake SimpleFIN Bridge on :9997 (seeded
+# from web/e2e/simplefin-seed.json), the Go server on :8081 (database
+# myfi_dev), and the Vite dev server on :5173. These ports differ from the e2e
+# servers' (:9999, :9996 and :8080), so `just dev` and `just e2e` can run side
+# by side. Vite forwards /api and /auth to the Go server and keeps the Host and
+# Origin headers. The Go server's public URL is the Vite origin, so its Origin
+# check accepts the dev page's unsafe requests and sign-in returns to Vite.
+# The encryption key for bank credentials lives in .direnv/dev/encryption-key,
+# made on the first run and kept, so connections in myfi_dev stay readable.
+# Get a setup token with `curl http://localhost:9997/setup-token`. Open
 # http://localhost:5173; Ctrl-C stops everything.
 dev: db web-deps
     #!/usr/bin/env bash
@@ -90,10 +102,15 @@ dev: db web-deps
     psql -tAc "SELECT 1 FROM pg_database WHERE datname = 'myfi_dev'" | grep -q 1 || createdb myfi_dev
     bin=.direnv/dev
     mkdir -p "$bin"
+    if [ ! -s "$bin/encryption-key" ]; then
+        (umask 077 && head -c 32 /dev/urandom | base64 > "$bin/encryption-key")
+    fi
     go build -o "$bin/fake-oidc" ./cmd/fake-oidc
+    go build -o "$bin/fake-simplefin" ./cmd/fake-simplefin
     go build -o "$bin/myfi" ./cmd/myfi
     trap 'kill $(jobs -p) 2>/dev/null' EXIT
     "$bin/fake-oidc" -addr localhost:9998 -issuer http://localhost:9998 &
+    "$bin/fake-simplefin" -addr localhost:9997 -seed web/e2e/simplefin-seed.json &
     # myFi reads the provider's discovery document at start, so wait for it.
     for _ in $(seq 100); do
         (exec 3<>/dev/tcp/127.0.0.1/9998) 2>/dev/null && break
@@ -108,6 +125,7 @@ dev: db web-deps
         MYFI_API_AUDIENCE=myfi-api \
         MYFI_OIDC_USER_GROUPS=family \
         MYFI_OIDC_ADMIN_GROUPS=admins \
+        MYFI_ENCRYPTION_KEY_FILE="$bin/encryption-key" \
         MYFI_LOG_LEVEL=debug \
         "$bin/myfi" &
     cd web && npm exec --no -- vite dev
