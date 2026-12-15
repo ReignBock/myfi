@@ -309,6 +309,22 @@ func TestPaySourceRightsAndHistory(t *testing.T) {
 	if _, err := f.svc.AddPaySource(f.ctx, f.jordan, card, pay("Salary")); validationField(err) != "accountId" {
 		t.Fatalf("pay into a card = %v", err)
 	}
+	// Pay never shows on a hidden or non-USD account, so it is refused there
+	// (ruling R2).
+	hidden := f.syncedAccount(f.jordan, accounts.KindChecking, "Hidden")
+	f.exec(`update accounts set hidden = true where id = $1`, hidden)
+	euro := f.syncedAccount(f.jordan, accounts.KindSavings, "Euro savings")
+	f.exec(`update accounts set currency = 'EUR' where id = $1`, euro)
+	for name, acct := range map[string]int64{"hidden": hidden, "non-USD": euro} {
+		if _, err := f.svc.AddPaySource(f.ctx, f.jordan, acct, pay("Salary")); validationField(err) != "accountId" {
+			t.Fatalf("pay into a %s account = %v", name, err)
+		}
+	}
+	// A start date before 2000 is refused.
+	if _, err := f.svc.AddPaySource(f.ctx, f.jordan, joint, accounts.PaySourceInput{Name: "Pay", Amount: 1, Schedule: "weekly",
+		StartOn: day("1999-12-31")}); validationField(err) != "startOn" {
+		t.Fatalf("a start before 2000 = %v", err)
+	}
 
 	in := accounts.PaySourceInput{Name: " Salary ", Amount: 210000, Schedule: "semimonthly", Day1: 31, Day2: 15, StartOn: day("2026-11-01")}
 	ps, err := f.svc.AddPaySource(origin.WithAI(f.ctx), f.jordan, joint, in)
@@ -337,6 +353,20 @@ func TestPaySourceRightsAndHistory(t *testing.T) {
 	f.check(err)
 	if !reflect.DeepEqual(same, up) {
 		t.Fatalf("same values = %+v, want %+v", same, up)
+	}
+	// Once its account is hidden or not in US dollars, a pay source cannot
+	// be changed.
+	side, err := f.svc.AddPaySource(f.ctx, f.jordan, f.everyday, pay("Side job"))
+	f.check(err)
+	for _, c := range []struct{ set, undo string }{
+		{`update accounts set hidden = true where id = $1`, `update accounts set hidden = false where id = $1`},
+		{`update accounts set currency = 'EUR' where id = $1`, `update accounts set currency = 'USD' where id = $1`},
+	} {
+		f.exec(c.set, f.everyday)
+		if _, err := f.svc.UpdatePaySource(f.ctx, f.jordan, side.ID, pay("Night job")); validationField(err) != "accountId" {
+			t.Fatalf("update after %q = %v", c.set, err)
+		}
+		f.exec(c.undo, f.everyday)
 	}
 	f.check(f.svc.RemovePaySource(f.ctx, f.jordan, ps.ID))
 	if err := f.svc.RemovePaySource(f.ctx, f.jordan, ps.ID); !isNotFound(err) {
@@ -683,6 +713,20 @@ func TestPaidFromHiddenFromViewers(t *testing.T) {
 	if got.PaidFromAccountID == nil || *got.PaidFromAccountID != caseys || got.DueDay != 21 {
 		t.Fatalf("Casey's details after Jordan's change = %+v", got)
 	}
+	// An explicit clear from another editor who cannot see the account keeps
+	// it; from the card's owner it clears it (ruling R13).
+	f.share(card, f.riley, accounts.RightsEdit)
+	d.PaidFromClear = true
+	f.check(f.svc.SetDetails(f.ctx, f.riley, card, d))
+	if got, err = f.svc.Details(f.ctx, f.casey, card); err != nil || got.PaidFromAccountID == nil {
+		t.Fatalf("after Riley's clear = %+v, %v", got, err)
+	}
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, card, d))
+	if got, err = f.svc.Details(f.ctx, f.casey, card); err != nil || got.PaidFromAccountID != nil {
+		t.Fatalf("after the owner's clear = %+v, %v", got, err)
+	}
+	d.PaidFromClear = false
+	f.check(f.svc.SetDetails(f.ctx, f.casey, card, accounts.Details{DueDay: 21, RateBP: 2499, MinPaymentCents: cents(2500), PaidFromAccountID: &caseys}))
 	// A kind change records the details it removed, without the account.
 	f.must(f.svc.UpdateAccount(f.ctx, f.jordan, card, accounts.AccountUpdate{Kind: ptr(accounts.KindChecking)}))
 	h, err = f.svc.History(f.ctx, f.jordan, card)
@@ -705,5 +749,38 @@ func TestRecurringPaidFromHidesBillOutsideGroup(t *testing.T) {
 		if len(h) != 1 || rec(t, h[0].After, "recurringBillId") != want || rec(t, h[0].After, "accountId") != float64(savings) {
 			t.Fatalf("%d sees %s", who, h[0].After)
 		}
+	}
+}
+
+// TestSetBudgetWithNothingMakesNoRow: a save that changes nothing creates no
+// budgets row.
+func TestSetBudgetWithNothingMakesNoRow(t *testing.T) {
+	f := newLinkFixture(t)
+	f.check(f.svc.SetBudget(f.ctx, f.jordan, []money.PersonID{f.jordan}, nil, nil))
+	if n := f.count(`budgets`); n != 0 {
+		t.Fatalf("%d budgets rows after a save that changed nothing", n)
+	}
+}
+
+// TestHidingClearsADefault: a default paying account that is hidden leaves
+// the panel's settings with a record, so unhiding does not bring it back
+// unseen.
+func TestHidingClearsADefault(t *testing.T) {
+	f := newLinkFixture(t)
+	mine := []money.PersonID{f.jordan}
+	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
+	f.check(f.svc.SetBudget(f.ctx, f.jordan, mine, nil, &savings))
+	f.must(f.svc.UpdateAccount(f.ctx, f.jordan, savings, accounts.AccountUpdate{Hidden: ptr(true)}))
+	if n := f.count(`budgets where default_account_id is not null`); n != 0 {
+		t.Fatal("the default stayed after its account was hidden")
+	}
+	h := f.budgetHistory(f.jordan, f.jordan)
+	if len(h) != 2 || h[0].Action != accounts.ActionBudgetDefault || rec(t, h[0].Before, "defaultAccountId") != float64(savings) ||
+		rec(t, h[0].After, "defaultAccountId") != nil {
+		t.Fatalf("Mine history = %v", historyActions(h))
+	}
+	f.must(f.svc.UpdateAccount(f.ctx, f.jordan, savings, accounts.AccountUpdate{Hidden: ptr(false)}))
+	if p := f.panelOf(f.jordan, f.jordan); p.DefaultAccountID != nil {
+		t.Fatalf("the default came back: %d", *p.DefaultAccountID)
 	}
 }

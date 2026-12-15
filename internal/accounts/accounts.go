@@ -365,6 +365,11 @@ func (s *Service) UpdateAccount(ctx context.Context, actor money.PersonID, id in
 			if err := record(ctx, tx, id, &actor, ActionHidden, hiddenRecord{cur.hidden}, hiddenRecord{*in.Hidden}); err != nil {
 				return err
 			}
+			if *in.Hidden {
+				if err := clearDefaults(ctx, tx, actor, id, nil); err != nil {
+					return err
+				}
+			}
 		}
 		var err error
 		out, err = getAccount(ctx, tx, actor, id, s.today())

@@ -15,10 +15,26 @@ type Item struct {
 	On        time.Time
 	Amount    money.Cents
 	Label     string
-	// Expected marks a value that has not happened, for the caller to label.
-	// LookAhead does not read it.
-	Expected bool
+	// Expected marks a value that has not happened, and Predicted one worked
+	// out from a predicted balance, for the caller to label. LookAhead reads
+	// neither.
+	Expected, Predicted bool
+	// Kind and RefID name what the item stands for, so the caller can link
+	// it: one of the Item kinds below and that thing's ID, 0 when it has
+	// none. LookAhead reads neither.
+	Kind  string
+	RefID int64
 }
+
+// The kinds of Item.
+const (
+	ItemDue      = "due"      // an amount due or a loan payment; RefID is its account
+	ItemBill     = "bill"     // a whole split bill; RefID is the bill
+	ItemShare    = "share"    // a person's share of a split bill; RefID is the bill
+	ItemExpected = "expected" // an expected transaction; RefID is the transaction
+	ItemPay      = "pay"      // pay; RefID is the pay source
+	ItemSpending = "spending" // the spending amount; RefID is 0
+)
 
 // Point is a balance at the end of a day. Cause is the Label of the largest
 // subtraction that day, or empty when nothing was subtracted.

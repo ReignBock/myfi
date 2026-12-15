@@ -301,11 +301,12 @@ func TestRepeatOnlyOnExpected(t *testing.T) {
 		 values (1, '2026-01-01', -100, 'x', 'expected', 'yearly')`,
 		`insert into transactions (account_id, posted_on, amount_cents, description, source, repeat_anchor)
 		 values (1, '2026-01-01', -100, 'x', 'expected', '2026-01-01')`,
+		`insert into transactions (account_id, posted_on, amount_cents, description, source, budget_bill)
+		 values (1, '2026-01-01', -100, 'x', 'expected', true)`,
 	}
 	for _, q := range bad {
-		if _, err := pool.Exec(ctx, q); err == nil {
-			t.Errorf("insert succeeded, want a constraint error: %s", q)
-		}
+		_, err := pool.Exec(ctx, q)
+		wantCode(t, q, err, "23514")
 	}
 	good := []string{
 		`insert into transactions (account_id, posted_on, amount_cents, description, source, repeat, repeat_anchor)
@@ -354,9 +355,8 @@ func TestPaySourceDayChecks(t *testing.T) {
 		"zero amount":                ins(0, "weekly", "null", "null"),
 	}
 	for name, q := range bad {
-		if _, err := pool.Exec(ctx, q); err == nil {
-			t.Errorf("%s: insert succeeded, want a constraint error", name)
-		}
+		_, err := pool.Exec(ctx, q)
+		wantCode(t, name, err, "23514")
 	}
 	good := []string{
 		ins(100, "weekly", "null", "null"),
@@ -385,14 +385,22 @@ func TestBudgetChecks(t *testing.T) {
 		t.Fatalf("valid budget rejected: %v", err)
 	}
 	for name, q := range bad {
-		if _, err := pool.Exec(ctx, q); err == nil {
-			t.Errorf("%s: insert succeeded, want a constraint error", name)
-		}
+		_, err := pool.Exec(ctx, q)
+		wantCode(t, name, err, "23514")
 	}
-	if _, err := pool.Exec(ctx, `insert into budgets (members) values ('{1,2}')`); err == nil {
-		t.Error("duplicate member set accepted")
-	}
+	_, err := pool.Exec(ctx, `insert into budgets (members) values ('{1,2}')`)
+	wantCode(t, "duplicate member set", err, "23505")
 	if _, err := pool.Exec(ctx, `insert into budget_amounts (budget_id, from_on, amount_cents) values (1, '2026-01-01', 0)`); err != nil {
 		t.Errorf("zero spending amount rejected: %v", err)
+	}
+}
+
+// wantCode fails the test unless err is a PostgreSQL error with the given
+// SQLSTATE code.
+func wantCode(t *testing.T, name string, err error, code string) {
+	t.Helper()
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != code {
+		t.Errorf("%s: err = %v, want PostgreSQL code %s", name, err, code)
 	}
 }

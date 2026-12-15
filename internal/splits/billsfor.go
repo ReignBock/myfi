@@ -22,20 +22,56 @@ type PersonBill struct {
 }
 
 // BillsFor returns the bills of the groups person is a member of, dated from
-// from to to, both included, that person pays or has a portion in. Deleted
-// bills are left out. An active recurring bill adds the bills it has not
-// made yet for the months in range: they have ID 0, the recurring bill's
-// expected amount, payer and due date, and its type's percentages; one whose
-// percentages do not fit the members is left out, as the generator leaves
-// it. Bills are ordered by date, then by ID with the not-yet-made last.
+// from to to, both included, that person pays or has a portion in, plus
+// those dated before from that have no actual amount yet: they still wait to
+// be paid (ruling R11). Deleted bills are left out. An active recurring bill
+// adds the bills it has not made yet for the months in range: they have ID
+// 0, the recurring bill's expected amount, payer and due date, and its
+// type's percentages; one whose percentages do not fit the members is left
+// out, as the generator leaves it. Bills are ordered by date, then by ID
+// with the not-yet-made last.
 func (s *Service) BillsFor(ctx context.Context, person money.PersonID, from, to time.Time) ([]PersonBill, error) {
-	var out []PersonBill
+	return s.personBills(ctx, from, to,
+		`select b.id, b.group_id from bills b
+			join group_members m on m.group_id = b.group_id and m.person_id = $3
+			where b.deleted_at is null and (b.bill_date between $1 and $2 or (b.bill_date < $1 and b.actual_cents is null))
+			  and (b.payer_id = $3 or exists (select 1 from bill_portions p where p.bill_id = b.id and p.person_id = $3))
+			order by b.id`, int64(person),
+		func(ctx context.Context, tx pgx.Tx) ([]RecurringBill, error) {
+			return activeRecurring(ctx, tx, `group_id in (select group_id from group_members where person_id = $1)`, int64(person))
+		},
+		func(r RecurringBill, portions []money.Portion) bool {
+			return r.Payer == person || slices.ContainsFunc(portions, func(p money.Portion) bool { return p.Person == person })
+		})
+}
+
+// BillsOfRecurring returns the bills of the given recurring bills, by the
+// same rules as BillsFor but whoever pays or has a portion in them. A finance
+// day uses it for bills paid from an account the viewer sees in a group the
+// viewer is not in; it shows them without names (ruling R12).
+func (s *Service) BillsOfRecurring(ctx context.Context, recurringIDs []int64, from, to time.Time) ([]PersonBill, error) {
+	if len(recurringIDs) == 0 {
+		return []PersonBill{}, nil
+	}
+	return s.personBills(ctx, from, to,
+		`select b.id, b.group_id from bills b
+			where b.deleted_at is null and (b.bill_date between $1 and $2 or (b.bill_date < $1 and b.actual_cents is null))
+			  and b.recurring_bill_id = any($3)
+			order by b.id`, recurringIDs,
+		func(ctx context.Context, tx pgx.Tx) ([]RecurringBill, error) {
+			return activeRecurring(ctx, tx, `id = any($1)`, recurringIDs)
+		},
+		func(RecurringBill, []money.Portion) bool { return true })
+}
+
+// personBills reads the bills billSQL lists (its arguments: from, to and
+// arg) and the bills the recurring bills from recurring have not made yet
+// whose portions keep says to keep, in the order BillsFor gives.
+func (s *Service) personBills(ctx context.Context, from, to time.Time, billSQL string, arg any,
+	recurring func(context.Context, pgx.Tx) ([]RecurringBill, error), keep func(RecurringBill, []money.Portion) bool) ([]PersonBill, error) {
+	out := []PersonBill{}
 	err := s.snapshot(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `select b.id, b.group_id from bills b
-			join group_members m on m.group_id = b.group_id and m.person_id = $1
-			where b.deleted_at is null and b.bill_date between $2 and $3
-			  and (b.payer_id = $1 or exists (select 1 from bill_portions p where p.bill_id = b.id and p.person_id = $1))
-			order by b.id`, int64(person), from, to)
+		rows, err := tx.Query(ctx, billSQL, from, to, arg)
 		if err != nil {
 			return fmt.Errorf("list bills: %w", err)
 		}
@@ -57,7 +93,11 @@ func (s *Service) BillsFor(ctx context.Context, person money.PersonID, from, to 
 				return err
 			}
 		}
-		future, err := s.unmadeBills(ctx, tx, person, from, to)
+		active, err := recurring(ctx, tx)
+		if err != nil {
+			return err
+		}
+		future, err := unmadeBills(ctx, tx, active, keep, from, to)
 		if err != nil {
 			return err
 		}
@@ -102,14 +142,10 @@ func appendPersonBill(out []PersonBill, b Bill) ([]PersonBill, error) {
 	return append(out, PersonBill{Bill: b, Shares: shares}), nil
 }
 
-// unmadeBills returns the bills the active recurring bills of person's groups
-// have not made yet, for months whose due date falls from from to to, that
-// person pays or has a portion in. They follow the generator's rules
-// (unmadeMonths, recurringPortions, recurringDates), so each is the bill the
-// generator will make for its month.
-func (s *Service) unmadeBills(ctx context.Context, tx pgx.Tx, person money.PersonID, from, to time.Time) ([]Bill, error) {
-	rows, err := tx.Query(ctx, recurringSelect+` where stopped_at is null
-		and group_id in (select group_id from group_members where person_id = $1) order by id`, int64(person))
+// activeRecurring returns the active recurring bills that where selects,
+// with arg as its $1.
+func activeRecurring(ctx context.Context, tx pgx.Tx, where string, arg any) ([]RecurringBill, error) {
+	rows, err := tx.Query(ctx, recurringSelect+` where stopped_at is null and `+where+` order by id`, arg)
 	if err != nil {
 		return nil, fmt.Errorf("list recurring bills: %w", err)
 	}
@@ -117,6 +153,16 @@ func (s *Service) unmadeBills(ctx context.Context, tx pgx.Tx, person money.Perso
 	if err != nil {
 		return nil, fmt.Errorf("list recurring bills: %w", err)
 	}
+	return active, nil
+}
+
+// unmadeBills returns the bills the active recurring bills have not made
+// yet, for months whose due date falls from from to to, keeping those whose
+// portions keep accepts. They follow the generator's rules (unmadeMonths,
+// recurringPortions, recurringDates), so each is the bill the generator will
+// make for its month.
+func unmadeBills(ctx context.Context, tx pgx.Tx, active []RecurringBill, keep func(RecurringBill, []money.Portion) bool,
+	from, to time.Time) ([]Bill, error) {
 	var out []Bill
 	for _, r := range active {
 		missing, err := unmadeMonths(ctx, tx, r, months.Of(to))
@@ -134,7 +180,7 @@ func (s *Service) unmadeBills(ctx context.Context, tx pgx.Tx, person money.Perso
 		if err != nil {
 			return nil, err
 		}
-		if !ok || (r.Payer != person && !slices.ContainsFunc(portions, func(p money.Portion) bool { return p.Person == person })) {
+		if !ok || !keep(r, portions) {
 			continue
 		}
 		settled, err := settledMonths(ctx, tx, r.GroupID)

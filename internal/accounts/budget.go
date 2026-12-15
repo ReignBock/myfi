@@ -5,11 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -38,104 +36,6 @@ type Panel struct {
 	PaySources       []PaySource
 }
 
-// PaySource is pay that arrives in a checking or savings account on a
-// schedule (plan decision B4). Schedule is weekly, biweekly, semimonthly or
-// monthly. Day1 is the day of the month for monthly and semimonthly pay and
-// Day2 the second day of semimonthly pay, Day1 before Day2; unused days are
-// 0. StoppedOn, when set, is the first day without pay. Amount is positive.
-type PaySource struct {
-	ID         int64
-	AccountID  int64
-	Name       string
-	Amount     money.Cents
-	Schedule   string
-	Day1, Day2 int
-	StartOn    time.Time
-	StoppedOn  *time.Time
-}
-
-// PayDates returns the schedule the pay source pays on.
-func (p PaySource) PayDates() budget.Schedule {
-	return budget.Schedule{Kind: p.Schedule, Day1: p.Day1, Day2: p.Day2, Start: p.StartOn, Stop: p.StoppedOn}
-}
-
-// PaySourceInput adds or changes a pay source. Its fields are those of
-// PaySource. Semimonthly days may come in either order.
-type PaySourceInput struct {
-	Name       string
-	Amount     money.Cents
-	Schedule   string
-	Day1, Day2 int
-	StartOn    time.Time
-	StoppedOn  *time.Time
-}
-
-func (in PaySourceInput) validate() (PaySourceInput, error) {
-	bad := func(field, msg string) (PaySourceInput, error) {
-		return PaySourceInput{}, &ValidationError{Field: field, Message: msg}
-	}
-	in.Name = strings.TrimSpace(in.Name)
-	if n := utf8.RuneCountInString(in.Name); n < 1 || n > maxName {
-		return bad("name", "A name is 1 to 60 characters.")
-	}
-	if in.Amount < 1 || in.Amount > money.MaxBillCents {
-		return bad("amountCents", "Enter an amount from $0.01 to $999,999,999.99.")
-	}
-	validDay := func(d int) bool { return d >= 1 && d <= 31 }
-	switch in.Schedule {
-	case budget.Weekly, budget.Biweekly:
-		if in.Day1 != 0 {
-			return bad("day1", "Pay every week or every two weeks takes no day of the month.")
-		}
-		if in.Day2 != 0 {
-			return bad("day2", "Pay every week or every two weeks takes no day of the month.")
-		}
-	case budget.Monthly:
-		if !validDay(in.Day1) {
-			return bad("day1", "Choose a day from 1 to 31.")
-		}
-		if in.Day2 != 0 {
-			return bad("day2", "Monthly pay takes one day.")
-		}
-	case budget.Semimonthly:
-		if !validDay(in.Day1) {
-			return bad("day1", "Choose a day from 1 to 31.")
-		}
-		if !validDay(in.Day2) || in.Day2 == in.Day1 {
-			return bad("day2", "Choose a second, different day from 1 to 31.")
-		}
-		in.Day1, in.Day2 = min(in.Day1, in.Day2), max(in.Day1, in.Day2)
-	default:
-		return bad("schedule", "Choose weekly, biweekly, semimonthly, or monthly.")
-	}
-	if in.StartOn.IsZero() {
-		return bad("startOn", "Enter the first pay date.")
-	}
-	in.StartOn = dateOf(in.StartOn)
-	in.StoppedOn = dateOfPtr(in.StoppedOn)
-	if in.StoppedOn != nil && !in.StoppedOn.After(in.StartOn) {
-		return bad("stoppedOn", "The stop date comes after the start date.")
-	}
-	return in, nil
-}
-
-// payRecord is a pay source as budget history stores it.
-type payRecord struct {
-	ID        int64       `json:"id"`
-	AccountID int64       `json:"accountId"`
-	Name      string      `json:"name"`
-	Amount    money.Cents `json:"amountCents"`
-	Schedule  string      `json:"schedule"`
-	Day1      int         `json:"day1,omitempty"`
-	Day2      int         `json:"day2,omitempty"`
-	StartOn   string      `json:"startOn"`
-	StoppedOn *string     `json:"stoppedOn,omitempty"`
-}
-
-func (p PaySource) record() payRecord {
-	return payRecord{p.ID, p.AccountID, p.Name, p.Amount, p.Schedule, p.Day1, p.Day2, p.StartOn.Format("2006-01-02"), dateString(p.StoppedOn)}
-}
-
 type amountRecord struct {
 	Amount money.Cents `json:"amountCents"`
 	FromOn string      `json:"fromOn,omitempty"`
@@ -143,11 +43,6 @@ type amountRecord struct {
 
 type defaultRecord struct {
 	DefaultAccountID *int64 `json:"defaultAccountId"`
-}
-
-type paidFromRecord struct {
-	RecurringBillID int64 `json:"recurringBillId"`
-	AccountID       int64 `json:"accountId"`
 }
 
 // Panels returns the budget panels the actor can see: Mine first, then the
@@ -238,9 +133,10 @@ func panelsOf(ctx context.Context, q querier, actor money.PersonID, today time.T
 		for _, m := range p.Members {
 			p.MemberNames = append(p.MemberNames, names[m])
 		}
-		in := map[int64]bool{}
+		in, cash := map[int64]bool{}, map[int64]bool{}
 		for _, a := range p.Accounts {
 			in[a.ID] = true
+			cash[a.ID] = a.Kind == KindChecking || a.Kind == KindSavings
 		}
 		for _, ps := range pays {
 			if in[ps.AccountID] {
@@ -254,12 +150,16 @@ func panelsOf(ctx context.Context, q querier, actor money.PersonID, today time.T
 		if id == 0 {
 			continue
 		}
-		if def != nil && in[*def] {
+		// A default that left the panel or is no longer checking or savings
+		// is none (ruling R14).
+		if def != nil && cash[*def] {
 			p.DefaultAccountID = def
 		}
-		if p.SpendingAmount, err = amountOn(ctx, q, id, today); err != nil {
+		amounts, err := amountsOf(ctx, q, id)
+		if err != nil {
 			return nil, err
 		}
+		p.SpendingAmount = amountAt(amounts, today)
 	}
 	mine := func(p Panel) bool { return len(p.Members) == 1 && p.Members[0] == actor }
 	slices.SortFunc(panels, func(a, b Panel) int {
@@ -281,29 +181,6 @@ func panelsOf(ctx context.Context, q querier, actor money.PersonID, today time.T
 		panels = []Panel{}
 	}
 	return panels, nil
-}
-
-// paySourcesOf returns the pay sources of the given accounts, by name.
-func paySourcesOf(ctx context.Context, q querier, accountIDs []int64) ([]PaySource, error) {
-	rows, err := q.Query(ctx, `select `+payColumns+` from pay_sources where account_id = any($1) order by lower(name), id`, accountIDs)
-	if err != nil {
-		return nil, fmt.Errorf("list pay sources: %w", err)
-	}
-	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (PaySource, error) { return scanPaySource(r) })
-	if err != nil {
-		return nil, fmt.Errorf("list pay sources: %w", err)
-	}
-	return out, nil
-}
-
-const payColumns = `id, account_id, name, amount_cents, schedule, coalesce(day1, 0), coalesce(day2, 0), start_on, stopped_on`
-
-func scanPaySource(row pgx.Row) (PaySource, error) {
-	var p PaySource
-	var amount int64
-	err := row.Scan(&p.ID, &p.AccountID, &p.Name, &amount, &p.Schedule, &p.Day1, &p.Day2, &p.StartOn, &p.StoppedOn)
-	p.Amount = money.Cents(amount)
-	return p, err
 }
 
 // budgetOf returns the budgets row of a member set and its default paying
@@ -351,6 +228,54 @@ func amountOn(ctx context.Context, q querier, budgetID int64, on time.Time) (*mo
 	return &v, nil
 }
 
+// dated is a spending amount from a day on.
+type dated struct {
+	from   time.Time
+	amount money.Cents
+}
+
+// spendingAmounts returns a panel's spending amounts, oldest first. A panel
+// without a budgets row has none.
+func spendingAmounts(ctx context.Context, q querier, members []money.PersonID) ([]dated, error) {
+	id, _, err := budgetOf(ctx, q, members)
+	if err != nil || id == 0 {
+		return nil, err
+	}
+	return amountsOf(ctx, q, id)
+}
+
+// amountsOf returns the spending amounts of a budgets row, oldest first.
+func amountsOf(ctx context.Context, q querier, budgetID int64) ([]dated, error) {
+	var out []dated
+	err := collect(ctx, q, `select from_on, amount_cents from budget_amounts where budget_id = $1 order by from_on`, budgetID, func(r pgx.Rows) error {
+		var d dated
+		var amount int64
+		err := r.Scan(&d.from, &amount)
+		d.amount = money.Cents(amount)
+		out = append(out, d)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read spending amounts: %w", err)
+	}
+	return out, nil
+}
+
+// amountAt returns the spending amount in effect on day: the one with the
+// latest start on or before it (plan decision B3). It is nil when none is.
+// amountOn is the same rule in SQL, for writes.
+func amountAt(amounts []dated, day time.Time) *money.Cents {
+	var out *money.Cents
+	for _, a := range amounts {
+		if a.from.After(day) {
+			break
+		}
+		v := a.amount
+		out = &v
+	}
+	return out
+}
+
 func memberIDs(members []money.PersonID) []int64 {
 	out := make([]int64, len(members))
 	for i, m := range members {
@@ -389,31 +314,6 @@ func membersOfAccount(ctx context.Context, q querier, accountID int64) ([]money.
 	}
 	slices.Sort(out)
 	return out, nil
-}
-
-// checkPaidFrom checks that an account can pay something for actor (plan
-// decision B7): a checking or savings account the actor can edit. Anything
-// else, an account they cannot see included, is a ValidationError on field.
-func checkPaidFrom(ctx context.Context, q querier, actor money.PersonID, accountID int64, field string) error {
-	bad := &ValidationError{Field: field, Message: "Choose a checking or savings account you can edit."}
-	have, err := rightsOn(ctx, q, actor, accountID)
-	if errors.Is(err, ErrNotFound) {
-		return bad
-	}
-	if err != nil {
-		return err
-	}
-	if !have.atLeast(RightsEdit) {
-		return bad
-	}
-	var kind string
-	if err := q.QueryRow(ctx, `select kind from accounts where id = $1`, accountID).Scan(&kind); err != nil {
-		return fmt.Errorf("read account %d: %w", accountID, err)
-	}
-	if kind != KindChecking && kind != KindSavings {
-		return bad
-	}
-	return nil
 }
 
 // SetBudget sets a panel's spending amount and default paying account. The
@@ -457,6 +357,13 @@ func (s *Service) SetBudget(ctx context.Context, actor money.PersonID, members [
 		}) {
 			return &ValidationError{Field: "defaultAccountId", Message: "Choose a checking or savings account in this panel."}
 		}
+		// A panel without a row has no amount and no default: clearing the
+		// default alone changes nothing, so no row is made.
+		if amount == nil && defaultAccount == nil {
+			if id, _, err := budgetOf(ctx, tx, set); err != nil || id == 0 {
+				return err
+			}
+		}
 		id, err := ensureBudget(ctx, tx, set)
 		if err != nil {
 			return err
@@ -476,12 +383,10 @@ func (s *Service) SetBudget(ctx context.Context, actor money.PersonID, members [
 		if _, err := tx.Exec(ctx, `update budgets set default_account_id = $2 where id = $1`, id, defaultAccount); err != nil {
 			return fmt.Errorf("set default account: %w", err)
 		}
-		// A stored default that left the panel shows as none, so the change
-		// is recorded from what the panel showed. Clearing it records nothing.
-		shown := cur
-		if cur != nil && !slices.ContainsFunc(p.Accounts, func(a Account) bool { return a.ID == *cur }) {
-			shown = nil
-		}
+		// A stored default that left the panel or is no longer checking or
+		// savings shows as none (ruling R14), so the change is recorded from
+		// what the panel showed. Clearing it records nothing.
+		shown := p.DefaultAccountID
 		if equalID(shown, defaultAccount) {
 			return nil
 		}
@@ -534,214 +439,6 @@ func equalID(a, b *int64) bool {
 		return a == b
 	}
 	return *a == *b
-}
-
-// AddPaySource adds a pay source to a checking or savings account. It needs
-// edit rights on the account, and records pay.added in the history of the
-// account's panel.
-func (s *Service) AddPaySource(ctx context.Context, actor money.PersonID, accountID int64, in PaySourceInput) (PaySource, error) {
-	var out PaySource
-	err := s.writeAccount(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
-		v, err := in.validate()
-		if err != nil {
-			return err
-		}
-		var kind string
-		if err := tx.QueryRow(ctx, `select kind from accounts where id = $1`, accountID).Scan(&kind); err != nil {
-			return fmt.Errorf("read account %d: %w", accountID, err)
-		}
-		if kind != KindChecking && kind != KindSavings {
-			return &ValidationError{Field: "accountId", Message: "Pay arrives in a checking or savings account."}
-		}
-		out, err = scanPaySource(tx.QueryRow(ctx, `insert into pay_sources (account_id, name, amount_cents, schedule, day1, day2, start_on, stopped_on)
-			values ($1, $2, $3, $4, nullif($5, 0), nullif($6, 0), $7, $8) returning `+payColumns,
-			accountID, v.Name, int64(v.Amount), v.Schedule, v.Day1, v.Day2, v.StartOn, v.StoppedOn))
-		if err != nil {
-			return fmt.Errorf("add pay source: %w", err)
-		}
-		return recordPay(ctx, tx, actor, accountID, ActionPayAdded, nil, &out)
-	})
-	if err != nil {
-		return PaySource{}, err
-	}
-	return out, nil
-}
-
-// UpdatePaySource changes a pay source. It stays in its account. It needs
-// edit rights on the account. A change records pay.updated; the same values
-// record nothing.
-func (s *Service) UpdatePaySource(ctx context.Context, actor money.PersonID, id int64, in PaySourceInput) (PaySource, error) {
-	var out PaySource
-	err := s.writePay(ctx, actor, id, func(tx pgx.Tx, cur PaySource) error {
-		v, err := in.validate()
-		if err != nil {
-			return err
-		}
-		out = PaySource{ID: cur.ID, AccountID: cur.AccountID, Name: v.Name, Amount: v.Amount, Schedule: v.Schedule,
-			Day1: v.Day1, Day2: v.Day2, StartOn: v.StartOn, StoppedOn: v.StoppedOn}
-		if reflect.DeepEqual(out.record(), cur.record()) {
-			out = cur
-			return nil
-		}
-		out, err = scanPaySource(tx.QueryRow(ctx, `update pay_sources set name = $2, amount_cents = $3, schedule = $4,
-				day1 = nullif($5, 0), day2 = nullif($6, 0), start_on = $7, stopped_on = $8
-			where id = $1 returning `+payColumns, id, v.Name, int64(v.Amount), v.Schedule, v.Day1, v.Day2, v.StartOn, v.StoppedOn))
-		if err != nil {
-			return fmt.Errorf("change pay source: %w", err)
-		}
-		return recordPay(ctx, tx, actor, cur.AccountID, ActionPayUpdated, &cur, &out)
-	})
-	if err != nil {
-		return PaySource{}, err
-	}
-	return out, nil
-}
-
-// RemovePaySource removes a pay source. It needs edit rights on the account,
-// and records pay.removed.
-func (s *Service) RemovePaySource(ctx context.Context, actor money.PersonID, id int64) error {
-	return s.writePay(ctx, actor, id, func(tx pgx.Tx, cur PaySource) error {
-		if _, err := tx.Exec(ctx, `delete from pay_sources where id = $1`, id); err != nil {
-			return fmt.Errorf("remove pay source: %w", err)
-		}
-		return recordPay(ctx, tx, actor, cur.AccountID, ActionPayRemoved, &cur, nil)
-	})
-}
-
-// writePay runs fn on a pay source holding its account's lock, after checking
-// edit rights there. A missing pay source, or one the actor cannot see, is
-// ErrNotFound.
-func (s *Service) writePay(ctx context.Context, actor money.PersonID, id int64, fn func(tx pgx.Tx, cur PaySource) error) error {
-	var acct int64
-	err := s.db.QueryRow(ctx, `select account_id from pay_sources where id = $1`, id).Scan(&acct)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrNotFound
-	}
-	if err != nil {
-		return fmt.Errorf("find pay source %d: %w", id, err)
-	}
-	return s.writeAccount(ctx, actor, acct, RightsEdit, func(tx pgx.Tx, _ Rights) error {
-		cur, err := scanPaySource(tx.QueryRow(ctx, `select `+payColumns+` from pay_sources where id = $1 and account_id = $2`, id, acct))
-		if errors.Is(err, pgx.ErrNoRows) {
-			// It went while we waited for the lock.
-			return ErrNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("read pay source %d: %w", id, err)
-		}
-		return fn(tx, cur)
-	})
-}
-
-// recordPay records a pay source change in the history of the panel its
-// account is in now.
-func recordPay(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID int64, action string, before, after *PaySource) error {
-	set, err := membersOfAccount(ctx, tx, accountID)
-	if err != nil {
-		return err
-	}
-	var b, a any
-	if before != nil {
-		b = before.record()
-	}
-	if after != nil {
-		a = after.record()
-	}
-	return recordBudget(ctx, tx, set, actor, action, b, a)
-}
-
-// SetRecurringPaidFrom picks the account the actor pays a recurring bill
-// from (plan decision B7), or clears the pick when accountID is nil. Only
-// the bill's payer can: another member of its group gets ErrForbidden,
-// anyone else ErrNotFound. The account must be checking or savings that the
-// actor can edit. The change records recurring.paidfrom in the history of
-// the panel of each account involved; each record names only that panel's
-// account.
-func (s *Service) SetRecurringPaidFrom(ctx context.Context, actor money.PersonID, recurringID int64, accountID *int64) error {
-	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		if err := requirePerson(ctx, tx, actor); err != nil {
-			return err
-		}
-		var payer, group int64
-		err := tx.QueryRow(ctx, `select payer_id, group_id from recurring_bills where id = $1 for update`, recurringID).Scan(&payer, &group)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("read recurring bill %d: %w", recurringID, err)
-		}
-		var member bool
-		if err := tx.QueryRow(ctx, `select exists (select 1 from group_members where group_id = $1 and person_id = $2)`,
-			group, int64(actor)).Scan(&member); err != nil {
-			return fmt.Errorf("check group member: %w", err)
-		}
-		if !member {
-			return ErrNotFound
-		}
-		if payer != int64(actor) {
-			return ErrForbidden
-		}
-		if accountID != nil {
-			if err := checkPaidFrom(ctx, tx, actor, *accountID, "accountId"); err != nil {
-				return err
-			}
-		}
-		var cur *int64
-		err = tx.QueryRow(ctx, `select account_id from recurring_paid_from where recurring_bill_id = $1 and person_id = $2`,
-			recurringID, int64(actor)).Scan(&cur)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("read the paying account: %w", err)
-		}
-		if equalID(cur, accountID) {
-			return nil
-		}
-		if accountID == nil {
-			_, err = tx.Exec(ctx, `delete from recurring_paid_from where recurring_bill_id = $1 and person_id = $2`, recurringID, int64(actor))
-		} else {
-			_, err = tx.Exec(ctx, `insert into recurring_paid_from (recurring_bill_id, person_id, account_id) values ($1, $2, $3)
-				on conflict (recurring_bill_id, person_id) do update set account_id = excluded.account_id`, recurringID, int64(actor), *accountID)
-		}
-		if err != nil {
-			return fmt.Errorf("store the paying account: %w", err)
-		}
-		return recordPaidFrom(ctx, tx, actor, recurringID, cur, accountID)
-	})
-}
-
-// recordPaidFrom records a recurring bill's change of paying account from
-// old to new. Accounts in one panel give one record with both; accounts in
-// two panels give each panel a record with only its own account.
-func recordPaidFrom(ctx context.Context, tx pgx.Tx, actor money.PersonID, recurringID int64, oldID, newID *int64) error {
-	rec := func(id *int64) any {
-		if id == nil {
-			return nil
-		}
-		return paidFromRecord{recurringID, *id}
-	}
-	var oldSet, newSet []money.PersonID
-	var err error
-	if oldID != nil {
-		if oldSet, err = membersOfAccount(ctx, tx, *oldID); err != nil {
-			return err
-		}
-	}
-	if newID != nil {
-		if newSet, err = membersOfAccount(ctx, tx, *newID); err != nil {
-			return err
-		}
-	}
-	if oldID != nil && newID != nil && slices.Equal(oldSet, newSet) {
-		return recordBudget(ctx, tx, newSet, actor, ActionRecurringPaidFrom, rec(oldID), rec(newID))
-	}
-	if oldID != nil {
-		if err := recordBudget(ctx, tx, oldSet, actor, ActionRecurringPaidFrom, rec(oldID), nil); err != nil {
-			return err
-		}
-	}
-	if newID != nil {
-		return recordBudget(ctx, tx, newSet, actor, ActionRecurringPaidFrom, nil, rec(newID))
-	}
-	return nil
 }
 
 // MaxBudgetHistoryLimit is the most entries BudgetHistory returns in one

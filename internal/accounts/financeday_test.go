@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -218,12 +219,13 @@ func TestFinanceDayStepsFromSeed(t *testing.T) {
 	}
 
 	// Step 4 starts from checking's balance, on the finance days only.
-	if got := p.LookAhead.Points[0]; got.On != day("2026-12-15") || got.Balance != 250000 {
-		t.Fatalf("first point = %+v, want 250000 on Dec 15", got)
+	if got := p.LookAhead.Points[0]; got.On != day("2026-12-16") || got.Balance != 250000 {
+		t.Fatalf("first point = %+v, want 250000 today, Dec 16", got)
 	}
-	if got := pointDays(p.LookAhead.Points[:3]); !slices.Equal(got, []string{"2026-12-15", "2027-01-01", "2027-01-15"}) {
+	if got := pointDays(p.LookAhead.Points[:3]); !slices.Equal(got, []string{"2026-12-16", "2027-01-01", "2027-01-15"}) {
 		t.Fatalf("point days = %v", got)
 	}
+	agree(t, fd)
 }
 
 func TestSharedPanelUsesViewerFinanceDays(t *testing.T) {
@@ -262,18 +264,19 @@ func TestSharedPanelUsesViewerFinanceDays(t *testing.T) {
 	if jp.Summary.Spending != 0 || cp.Summary.Spending != 1000 {
 		t.Fatalf("spending: Jordan %d, Casey %d, want 0 and 1000 (the bakery is in Casey's period only)", jp.Summary.Spending, cp.Summary.Spending)
 	}
-	if got := pointDays(jp.LookAhead.Points[:3]); !slices.Equal(got, []string{"2026-12-05", "2027-01-05", "2027-02-05"}) {
+	if got := pointDays(jp.LookAhead.Points[:3]); !slices.Equal(got, []string{"2026-12-16", "2027-01-05", "2027-02-05"}) {
 		t.Fatalf("Jordan's point days = %v", got)
 	}
-	if got := pointDays(cp.LookAhead.Points[:3]); !slices.Equal(got, []string{"2026-12-15", "2027-01-01", "2027-01-15"}) {
+	if got := pointDays(cp.LookAhead.Points[:3]); !slices.Equal(got, []string{"2026-12-16", "2027-01-01", "2027-01-15"}) {
 		t.Fatalf("Casey's point days = %v", got)
 	}
-	// The spending amount comes off at the start of each viewer's period:
-	// 12 times in Jordan's year, 24 in Casey's.
-	if got := jp.LookAhead.Lowest; got != (budget.Point{On: day("2027-11-05"), Balance: 1000000 - 12*60000, Cause: accounts.LabelSpending}) {
+	// The spending amount comes off today for the current period, then at the
+	// start of each of the viewer's periods to a year from today: 13 times
+	// for Jordan, 25 for Casey.
+	if got := jp.LookAhead.Lowest; got != (budget.Point{On: day("2027-12-05"), Balance: 1000000 - 13*60000, Cause: accounts.LabelSpending}) {
 		t.Fatalf("Jordan's lowest = %+v", got)
 	}
-	if got := cp.LookAhead.Lowest; got != (budget.Point{On: day("2027-12-01"), Balance: 1000000 - 24*60000, Cause: accounts.LabelSpending}) {
+	if got := cp.LookAhead.Lowest; got != (budget.Point{On: day("2027-12-15"), Balance: 1000000 - 25*60000, Cause: accounts.LabelSpending}) {
 		t.Fatalf("Casey's lowest = %+v", got)
 	}
 }
@@ -387,9 +390,10 @@ func TestOverdueExpectedStaysInToPay(t *testing.T) {
 		t.Fatalf("to pay = %+v, want %+v", got, wantPay)
 	}
 	// The look-ahead takes it off on its first day.
-	if got := mine.LookAhead.Points[0]; got != (budget.Point{On: day("2026-12-15"), Balance: 92000, Cause: "Vet"}) {
+	if got := mine.LookAhead.Points[0]; got != (budget.Point{On: day("2026-12-16"), Balance: 92000, Cause: "Vet"}) {
 		t.Fatalf("first point = %+v", got)
 	}
+	agree(t, f.financeDay(f.jordan, ""))
 
 	// Still listed on the next finance day.
 	f.today("2027-01-02")
@@ -416,12 +420,16 @@ func TestPastFinanceDayUsesAmountThen(t *testing.T) {
 	f.check(f.svc.SetBudget(f.ctx, f.jordan, mineSet, cents(80000), nil))
 
 	// Dec 15 reviews Dec 1 to 14, when $500 was in effect. Today's amount is
-	// $800, and the look-ahead takes it off on Dec 15.
-	dec15 := f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
+	// $800, and the look-ahead takes it off today.
+	fd := f.financeDay(f.jordan, "")
+	dec15 := f.panelDay(fd, f.jordan)
 	if dec15.SpendingAmount == nil || *dec15.SpendingAmount != 50000 || *dec15.Panel.SpendingAmount != 80000 {
 		t.Fatalf("Dec 15 amounts = %v, today %v", dec15.SpendingAmount, dec15.Panel.SpendingAmount)
 	}
-	if got := dec15.LookAhead.Points[0]; got.On != day("2026-12-15") || got.Balance != 20000 {
+	if !fd.LookAheadShown {
+		t.Fatal("the current finance day has no look-ahead")
+	}
+	if got := dec15.LookAhead.Points[0]; got.On != day("2026-12-16") || got.Balance != 20000 {
 		t.Fatalf("Dec 15 first point = %+v", got)
 	}
 	// A date that is not a finance day opens the finance day before it.
@@ -429,14 +437,36 @@ func TestPastFinanceDayUsesAmountThen(t *testing.T) {
 		t.Fatalf("Dec 20 opens %v", fd.On)
 	}
 
-	// Dec 1 reviews Nov 15 to 30, before any amount. Its look-ahead takes off
-	// $500 on Dec 1 and $800 on Dec 15.
-	dec1 := f.panelDay(f.financeDay(f.jordan, "2026-12-01"), f.jordan)
+	// Dec 1 reviews Nov 15 to 30, before any amount. A past finance day shows
+	// steps 1 to 3 and no look-ahead (ruling R10): today's cash already holds
+	// what happened since.
+	past := f.financeDay(f.jordan, "2026-12-01")
+	dec1 := f.panelDay(past, f.jordan)
 	if dec1.SpendingAmount != nil {
 		t.Fatalf("Dec 1 amount = %d, want none", *dec1.SpendingAmount)
 	}
-	if a, b := pointAt(t, dec1.LookAhead.Points, "2026-12-01"), pointAt(t, dec1.LookAhead.Points, "2026-12-15"); a.Balance != 50000 || b.Balance != -30000 {
-		t.Fatalf("Dec 1 points = %+v, %+v", a, b)
+	if past.LookAheadShown || len(dec1.LookAhead.Points) != 0 || len(dec1.LookAhead.ByAccount) != 0 || len(dec1.LookAheadItems) != 0 {
+		t.Fatalf("Dec 1 look-ahead = shown %v, %+v, items %+v", past.LookAheadShown, dec1.LookAhead, dec1.LookAheadItems)
+	}
+}
+
+// TestLookAheadRunsAYearFromToday: the look-ahead starts today and ends 365
+// days after today, whatever day the finance day was (ruling R10).
+func TestLookAheadRunsAYearFromToday(t *testing.T) {
+	f := newLinkFixture(t)
+	f.today("2026-12-16")
+	f.days(f.jordan, 1, 15)
+	f.balance(f.everyday, "2026-12-16", 100000)
+	f.expected(f.everyday, "2027-12-16", -50000, "Last day", accounts.RepeatNone)
+	f.expected(f.everyday, "2027-12-17", -30000, "After the end", accounts.RepeatNone)
+
+	mine := f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
+	if got := mine.LookAhead.Lowest; got != (budget.Point{On: day("2027-12-16"), Balance: 50000, Cause: "Last day"}) {
+		t.Fatalf("lowest = %+v, want the item a year from today and nothing after", got)
+	}
+	pts := mine.LookAhead.Points
+	if got := pointDays(pts[:2]); !slices.Equal(got, []string{"2026-12-16", "2027-01-01"}) || pts[len(pts)-1].On != day("2027-12-15") {
+		t.Fatalf("points = %v ... %v", got, pts[len(pts)-1].On)
 	}
 }
 
@@ -463,9 +493,9 @@ func TestLookAheadPaysSplitBillPerB10(t *testing.T) {
 		pts  []budget.Point
 		want map[string]money.Cents
 	}{
-		{"Jordan", jordan.LookAhead.Points, map[string]money.Cents{"2026-12-15": 500000, "2027-01-01": 300000, "2027-01-15": 300000, "2027-02-01": 100000}},
+		{"Jordan", jordan.LookAhead.Points, map[string]money.Cents{"2026-12-16": 500000, "2027-01-01": 300000, "2027-01-15": 300000, "2027-02-01": 100000}},
 		{"Jordan's checking", jordan.LookAhead.ByAccount[f.everyday], map[string]money.Cents{"2027-01-01": 300000}},
-		{"Casey", casey.LookAhead.Points, map[string]money.Cents{"2026-12-15": 300000, "2027-01-01": 200000, "2027-02-01": 100000}},
+		{"Casey", casey.LookAhead.Points, map[string]money.Cents{"2026-12-16": 300000, "2027-01-01": 200000, "2027-02-01": 100000}},
 	} {
 		for on, want := range c.want {
 			if got := pointAt(t, c.pts, on); got.Balance != want {
@@ -479,6 +509,8 @@ func TestLookAheadPaysSplitBillPerB10(t *testing.T) {
 	if got := casey.LookAhead.Lowest; got != (budget.Point{On: day("2027-12-01"), Balance: 300000 - 12*100000, Cause: "Rent"}) {
 		t.Fatalf("Casey's lowest = %+v", got)
 	}
+	agree(t, f.financeDay(f.jordan, ""))
+	agree(t, f.financeDay(f.casey, ""))
 }
 
 func TestNoFinanceDays(t *testing.T) {
@@ -538,14 +570,20 @@ func TestLookAheadPayDuesAndLoanPayments(t *testing.T) {
 		}
 		prev = p.Balance
 	}
-	if got := mine.LookAheadItems[1]; len(got) != 3 || got[0].Label != "Car loan" || got[0].AccountID != savings ||
-		got[1].Label != "Visa" || got[2].Label != "Salary" || !got[2].Expected {
+	// The overdue loan payment comes off today, from savings.
+	if got := mine.LookAheadItems[0]; len(got) != 1 || got[0].Label != "Car loan" || got[0].AccountID != savings ||
+		got[0].Kind != budget.ItemDue || got[0].RefID != loan {
+		t.Fatalf("items today = %+v", got)
+	}
+	if got := mine.LookAheadItems[1]; len(got) != 2 || got[0].Label != "Visa" || got[1].Label != "Salary" || !got[1].Expected ||
+		got[1].Kind != budget.ItemPay {
 		t.Fatalf("items behind Jan 1 = %+v", got)
 	}
-	// Dec 1 pay was before today. The loan's Dec 10 and Jan 10 payments are
-	// known; then Feb 10 pays the $331.40 left and nothing more.
+	// Dec 1 pay was before today. The first point is today's cash less the
+	// overdue loan payment. The loan's Dec 10 and Jan 10 payments are known;
+	// then Feb 10 pays the $331.40 left and nothing more.
 	for on, want := range map[string]money.Cents{
-		"2026-12-01": 300000,
+		"2026-12-16": 300000 - 33430,
 		"2027-01-01": 300000 - 33430 - 5000 + 250000,
 		"2027-02-01": 300000 - 2*33430 - 5000 + 2*250000,
 		"2027-03-01": 300000 - 100000 - 5000 + 3*250000,
@@ -561,6 +599,7 @@ func TestLookAheadPayDuesAndLoanPayments(t *testing.T) {
 	if la.Lowest != (budget.Point{On: day("2026-12-20"), Balance: 300000 - 33430 - 5000, Cause: "Visa"}) {
 		t.Fatalf("lowest = %+v", la.Lowest)
 	}
+	agree(t, f.financeDay(f.jordan, ""))
 }
 
 func TestFinanceDayRefusesALaterDayAndCountsPayAfterToday(t *testing.T) {
@@ -606,7 +645,7 @@ func TestMissedRepeatsCountOnce(t *testing.T) {
 		t.Fatalf("to pay names %+v", mine.ToPay[0].Transaction)
 	}
 	// Today's Dec 16 repeat is the one the row waits for, not another.
-	for on, want := range map[string]money.Cents{"2026-12-15": 99000, "2027-01-01": 99000, "2027-01-15": 99000, "2027-02-01": 98000} {
+	for on, want := range map[string]money.Cents{"2026-12-16": 99000, "2027-01-01": 99000, "2027-01-15": 99000, "2027-02-01": 98000} {
 		if got := pointAt(t, mine.LookAhead.Points, on); got.Balance != want {
 			t.Fatalf("on %s = %+v, want %d", on, got, want)
 		}
@@ -614,6 +653,7 @@ func TestMissedRepeatsCountOnce(t *testing.T) {
 	if got := mine.LookAheadItems[0]; len(got) != 1 || !got[0].On.Equal(day("2026-09-16")) || got[0].Amount != -1000 {
 		t.Fatalf("items on the first day = %+v", got)
 	}
+	agree(t, f.financeDay(f.jordan, ""))
 }
 
 // TestBillShareWithoutMinePanel: Casey's only account is shared, so Casey's
@@ -646,4 +686,218 @@ func TestBillShareWithoutMinePanel(t *testing.T) {
 	if jc := f.panelDay(fd, f.jordan, f.casey); jc.Summary.Bills != 0 {
 		t.Fatalf("joint panel bills = %d", jc.Summary.Bills)
 	}
+	agree(t, fd)
+}
+
+// itemKey names a step 3 or look-ahead item by what it stands for.
+type itemKey struct {
+	kind string
+	ref  int64
+	on   string
+}
+
+// agree checks that step 3 and the look-ahead of every panel of a current
+// finance day agree (rulings R9 and R11): every step 3 item not yet covered
+// is among the look-ahead items, and every look-ahead item of a kind step 3
+// lists, money out dated before the next finance day, is in step 3.
+func agree(t *testing.T, fd accounts.FinanceDay) {
+	t.Helper()
+	if !fd.LookAheadShown {
+		t.Fatal("no look-ahead to agree with")
+	}
+	listed := map[string]bool{budget.ItemDue: true, budget.ItemBill: true, budget.ItemShare: true, budget.ItemExpected: true}
+	for _, p := range fd.Panels {
+		ahead, step3 := map[itemKey]bool{}, map[itemKey]bool{}
+		for _, g := range p.LookAheadItems {
+			for _, it := range g {
+				k := itemKey{it.Kind, it.RefID, it.On.Format("2006-01-02")}
+				ahead[k] = true
+				if listed[it.Kind] && it.Amount < 0 && it.On.Before(fd.Next) {
+					step3[k] = false
+				}
+			}
+		}
+		for _, it := range p.ToPay {
+			k := itemKey{it.RefKind, it.RefID, it.On.Format("2006-01-02")}
+			if _, ok := step3[k]; ok {
+				step3[k] = true
+			}
+			if !it.Covered && !ahead[k] {
+				t.Errorf("panel %v: step 3 item %+v is not in the look-ahead", p.Members, k)
+			}
+		}
+		for k, found := range step3 {
+			if !found {
+				t.Errorf("panel %v: look-ahead item %+v is not in step 3", p.Members, k)
+			}
+		}
+	}
+}
+
+// TestExpectedBillStaysUntilPaid: a split bill still waiting for its amount
+// stays in step 3 and comes off the look-ahead on the first day, however
+// old (ruling R11). A bill dated from the finance day to today is in both.
+// An older bill with an amount is taken to be in today's cash.
+func TestExpectedBillStaysUntilPaid(t *testing.T) {
+	f := newLinkFixture(t)
+	f.today("2026-12-16")
+	f.days(f.jordan, 1, 15)
+	f.balance(f.everyday, "2026-12-16", 100000)
+	waiting := f.bill(f.jordan, "2026-11-12", 12000)
+	f.exec(`update bills set expected_cents = actual_cents, actual_cents = null where id = $1`, waiting.ID)
+	onDay := f.bill(f.jordan, "2026-12-15", 9000)
+	f.bill(f.jordan, "2026-12-10", 5000)
+
+	fd := f.financeDay(f.jordan, "")
+	mine := f.panelDay(fd, f.jordan)
+	wantPay := []payRow{
+		{Kind: accounts.PayBill, On: "2026-11-12", Name: "Utility Co", Amount: 12000, Share: 7200, Overdue: true, Expected: true},
+		{Kind: accounts.PayBill, On: "2026-12-15", Name: "Utility Co", Amount: 9000, Share: 5400},
+	}
+	if got := payRows(mine.ToPay); !slices.Equal(got, wantPay) {
+		t.Fatalf("to pay = %+v, want %+v", got, wantPay)
+	}
+	if mine.ToPay[0].RefID != waiting.ID || mine.ToPay[1].RefID != onDay.ID || mine.ToPay[0].RefKind != budget.ItemBill {
+		t.Fatalf("to pay refs = %+v", mine.ToPay)
+	}
+	if got := mine.LookAhead.Points[0]; got.Balance != 100000-12000-9000 {
+		t.Fatalf("first point = %+v", got)
+	}
+	agree(t, fd)
+}
+
+// TestPredictedDueIsLabeled: an amount due worked out from a predicted
+// balance carries Predicted in the look-ahead, and step 3 and the look-ahead
+// name it the same way.
+func TestPredictedDueIsLabeled(t *testing.T) {
+	f := newLinkFixture(t)
+	f.today("2026-12-16")
+	f.days(f.jordan, 1, 15)
+	f.balance(f.everyday, "2026-12-16", 250000)
+	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -30000, "2026-11-15")
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, card, accounts.Details{DueDay: 20, MinPaymentCents: ptr[money.Cents](2500)}))
+	f.entry(card, "2026-11-18", -4000, "Garden center")
+
+	fd := f.financeDay(f.jordan, "")
+	mine := f.panelDay(fd, f.jordan)
+	i := slices.IndexFunc(mine.ToPay, func(p accounts.PayItem) bool { return p.Predicted })
+	if i < 0 || mine.ToPay[i].RefKind != budget.ItemDue || mine.ToPay[i].RefID != card {
+		t.Fatalf("to pay = %+v", mine.ToPay)
+	}
+	predicted := mine.ToPay[i]
+	var due *budget.Item
+	for _, g := range mine.LookAheadItems {
+		for i := range g {
+			if g[i].Kind == budget.ItemDue && g[i].RefID == card && g[i].On.Equal(predicted.On) {
+				due = &g[i]
+			}
+		}
+	}
+	if due == nil || !due.Predicted || due.Expected || due.Amount != -predicted.Amount {
+		t.Fatalf("look-ahead due = %+v", due)
+	}
+	agree(t, fd)
+}
+
+// TestOtherGroupsBillOnASharedAccount: Casey and Riley's bill, paid by Casey
+// from the account Jordan and Casey share, comes off Jordan's view of that
+// panel too, without names (ruling R12).
+func TestOtherGroupsBillOnASharedAccount(t *testing.T) {
+	f := newLinkFixture(t)
+	f.today("2026-12-16")
+	f.days(f.jordan, 1, 15)
+	f.days(f.casey, 1, 15)
+	joint := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint")
+	f.share(joint, f.casey, accounts.RightsEdit)
+	f.balance(joint, "2026-12-16", 100000)
+	flat, err := f.sp.CreateGroup(f.ctx, f.casey, "Flat")
+	f.check(err)
+	_, err = f.sp.AddMember(f.ctx, f.casey, flat.ID, f.riley)
+	f.check(err)
+	water, err := f.sp.CreateBillType(f.ctx, f.casey, flat.ID, "Water",
+		[]money.Portion{{Person: f.casey, BP: 5000}, {Person: f.riley, BP: 5000}})
+	f.check(err)
+	rec, err := f.sp.CreateRecurring(f.ctx, f.casey, flat.ID, splits.RecurringInput{BillTypeID: water.ID, Payee: "Water Co",
+		Payer: f.casey, Expected: 6000, DayOfMonth: 20, StartMonth: months.Month{Year: 2027, Month: time.January}})
+	f.check(err)
+	f.check(f.svc.SetRecurringPaidFrom(f.ctx, f.casey, rec.ID, &joint))
+
+	jc := []money.PersonID{f.jordan, f.casey}
+	jordanFD, caseyFD := f.financeDay(f.jordan, ""), f.financeDay(f.casey, "")
+	jordan, casey := f.panelDay(jordanFD, jc...), f.panelDay(caseyFD, jc...)
+	for name, p := range map[string]accounts.PanelDay{"Jordan": jordan, "Casey": casey} {
+		if got := pointAt(t, p.LookAhead.Points, "2027-02-01"); got.Balance != 100000-6000 {
+			t.Fatalf("%s's joint panel on Feb 1 = %+v", name, got)
+		}
+	}
+	var found bool
+	for _, g := range jordan.LookAheadItems {
+		for _, it := range g {
+			if it.Label == "Water Co" || it.RefID != 0 && it.Kind == budget.ItemBill {
+				t.Fatalf("Jordan sees a named item: %+v", it)
+			}
+			if it.On.Equal(day("2027-01-20")) {
+				found = true
+				if it != (budget.Item{AccountID: joint, On: day("2027-01-20"), Amount: -6000, Label: accounts.LabelSplitBill, Expected: true,
+					Kind: budget.ItemBill}) {
+					t.Fatalf("Jordan's item = %+v", it)
+				}
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("Jordan's items = %+v, want the split bill on Jan 20", jordan.LookAheadItems)
+	}
+	if jordan.Summary.Bills != 0 || len(jordan.PossibleBillPayments) != 0 {
+		t.Fatalf("Jordan's summary = %+v, bill payments %+v", jordan.Summary, jordan.PossibleBillPayments)
+	}
+	agree(t, jordanFD)
+	agree(t, caseyFD)
+}
+
+// TestStalePicksAreAbsent: a pick that can no longer pay is read as no pick
+// (ruling R14). A default paying account that became a card no longer takes
+// items, and a recurring pick on an account its payer can no longer edit no
+// longer places the bill there.
+func TestStalePicksAreAbsent(t *testing.T) {
+	f := newLinkFixture(t)
+	f.today("2026-12-16")
+	f.days(f.jordan, 1, 15)
+	mine := []money.PersonID{f.jordan}
+	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
+	f.check(f.svc.SetBudget(f.ctx, f.jordan, mine, nil, &savings))
+	f.must(f.svc.UpdateAccount(f.ctx, f.jordan, savings, accounts.AccountUpdate{Kind: ptr(accounts.KindCard)}))
+	own := f.bill(f.jordan, "2026-12-22", 12000)
+
+	joint := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint")
+	f.share(joint, f.casey, accounts.RightsEdit)
+	rec, err := f.sp.CreateRecurring(f.ctx, f.jordan, f.group, splits.RecurringInput{BillTypeID: f.electric, Payee: "Power Co",
+		Payer: f.casey, Expected: 10000, DayOfMonth: 20, StartMonth: months.Month{Year: 2027, Month: time.January}})
+	f.check(err)
+	f.check(f.svc.SetRecurringPaidFrom(f.ctx, f.casey, rec.ID, &joint))
+	f.share(joint, f.casey, accounts.RightsView)
+
+	fd := f.financeDay(f.jordan, "")
+	items := func(p accounts.PanelDay) map[string]budget.Item {
+		out := map[string]budget.Item{}
+		for _, g := range p.LookAheadItems {
+			for _, it := range g {
+				out[it.Kind+" "+it.On.Format("2006-01-02")] = it
+			}
+		}
+		return out
+	}
+	m := items(f.panelDay(fd, f.jordan))
+	if it, ok := m[budget.ItemBill+" 2026-12-22"]; !ok || it.RefID != own.ID || it.AccountID != f.everyday {
+		t.Fatalf("Jordan's own bill = %+v, want it on checking, not the card", it)
+	}
+	if it, ok := m[budget.ItemShare+" 2027-01-20"]; !ok || it.Amount != -6000 {
+		t.Fatalf("Jordan's share of Casey's bill = %+v, want it in Mine", it)
+	}
+	for k := range items(f.panelDay(fd, f.jordan, f.casey)) {
+		if strings.HasPrefix(k, budget.ItemBill) {
+			t.Fatalf("the joint panel still pays Casey's bill: %s", k)
+		}
+	}
+	agree(t, fd)
 }

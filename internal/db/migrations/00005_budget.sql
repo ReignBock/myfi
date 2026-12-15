@@ -58,7 +58,8 @@ alter table transactions
     add column repeat_anchor date,
     add column budget_bill boolean not null default false,
     add constraint transactions_repeat_expected_check check (repeat = 'none' or source = 'expected'),
-    add constraint transactions_repeat_anchor_check check ((repeat = 'none') = (repeat_anchor is null));
+    add constraint transactions_repeat_anchor_check check ((repeat = 'none') = (repeat_anchor is null)),
+    add constraint transactions_budget_bill_check check (not budget_bill or source <> 'expected');
 
 alter table account_details
     add column paid_from_account_id bigint references accounts (id) on delete restrict;

@@ -184,10 +184,18 @@ func clearMovedDefaults(ctx context.Context, tx pgx.Tx, actor money.PersonID, ac
 	if err != nil {
 		return err
 	}
+	return clearDefaults(ctx, tx, actor, accountID, memberIDs(set))
+}
+
+// clearDefaults clears the account as the default paying account of every
+// panel but the one of keep (nil keeps none) and records budget.default in
+// each. Hiding an account clears it everywhere, so unhiding does not bring
+// a default back unseen.
+func clearDefaults(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID int64, keep []int64) error {
 	var left [][]int64
-	err = func() error {
+	err := func() error {
 		rows, err := tx.Query(ctx, `update budgets set default_account_id = null
-			where default_account_id = $1 and members <> $2 returning members`, accountID, memberIDs(set))
+			where default_account_id = $1 and ($2::bigint[] is null or members <> $2) returning members`, accountID, keep)
 		if err != nil {
 			return err
 		}

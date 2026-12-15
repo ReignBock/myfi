@@ -51,6 +51,10 @@ type Details struct {
 	// from (plan decision B7), nil when not chosen. Any kind of details takes
 	// it. The person who sets it must be able to edit that account.
 	PaidFromAccountID *int64
+	// PaidFromClear, with PaidFromAccountID nil, clears a paying account the
+	// actor cannot see. Only the account's owner can (ruling R13); for anyone
+	// else such an account stays. It is input only: it is never stored.
+	PaidFromClear bool
 }
 
 // detailsRecord is Details as account history stores it.
@@ -266,11 +270,18 @@ func setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountI
 		return err
 	}
 	// A paying account the actor cannot see stays: they cannot have meant to
-	// clear what they were never shown.
+	// clear what they were never shown. The owner's explicit clear removes it
+	// (ruling R13).
 	if d.PaidFromAccountID == nil && cur != nil && cur.PaidFromAccountID != nil {
-		if _, err := rightsOn(ctx, tx, actor, *cur.PaidFromAccountID); errors.Is(err, ErrNotFound) {
+		owner := false
+		if in.PaidFromClear {
+			if err := tx.QueryRow(ctx, `select owner_id = $2 from accounts where id = $1`, accountID, int64(actor)).Scan(&owner); err != nil {
+				return fmt.Errorf("read account %d: %w", accountID, err)
+			}
+		}
+		if _, err := rightsOn(ctx, tx, actor, *cur.PaidFromAccountID); errors.Is(err, ErrNotFound) && !owner {
 			d.PaidFromAccountID = cur.PaidFromAccountID
-		} else if err != nil {
+		} else if err != nil && !errors.Is(err, ErrNotFound) {
 			return err
 		}
 	}

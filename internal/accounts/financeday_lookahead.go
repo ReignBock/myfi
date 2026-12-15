@@ -1,0 +1,204 @@
+package accounts
+
+import (
+	"slices"
+	"time"
+
+	"github.com/ReignBock/myfi/internal/budget"
+	"github.com/ReignBock/myfi/internal/financeday"
+	"github.com/ReignBock/myfi/internal/money"
+)
+
+// lookAhead runs panel i's look-ahead (plan decisions B9 and B10, ruling
+// R10) from the cash today to lookAheadDays days after today, and keeps the
+// points today and on the viewer's later finance days.
+//
+// What happened is in today's cash, so pay counts only after today, and a
+// split bill only while the panel still owes it (placedBill.owing): an
+// owing bill dated before today, overdue, comes off today. Amounts due
+// count what is still unpaid; loan and promotion payments go on at each
+// later due date from their details, never more than is owed when the
+// balance is known. Expected transactions count on the dates expectedDates
+// gives, so an overdue one comes off once, today. The spending amount of
+// the current period comes off today, and the one in effect at each later
+// finance day on that day.
+//
+// An item without its own cash account uses the card's paid-from account,
+// else the panel's default paying account, else its first checking or
+// savings account; a pick that is not one of the panel's cash accounts is
+// read as none (ruling R14). In a panel without cash accounts such items use
+// account 0 (see PanelDay).
+func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, [][]budget.Item) {
+	start := map[int64]money.Cents{}
+	for _, a := range p.Accounts {
+		if a.Kind == KindChecking || a.Kind == KindSavings {
+			start[a.ID] = a.Balance
+		}
+	}
+	cash := func(acct *int64) bool {
+		if acct == nil {
+			return false
+		}
+		_, ok := start[*acct]
+		return ok
+	}
+	paidFrom := func(acct int64) int64 {
+		if cash(&acct) {
+			return acct
+		}
+		if det := b.details[acct]; det != nil && cash(det.PaidFromAccountID) {
+			return *det.PaidFromAccountID
+		}
+		if cash(p.DefaultAccountID) {
+			return *p.DefaultAccountID
+		}
+		for _, a := range p.Accounts {
+			if cash(&a.ID) {
+				return a.ID
+			}
+		}
+		return 0
+	}
+
+	var items []budget.Item
+	for _, ps := range p.PaySources {
+		for _, d := range ps.PayDates().Dates(b.today.AddDate(0, 0, 1), b.end) {
+			items = append(items, budget.Item{AccountID: ps.AccountID, On: d, Amount: ps.Amount, Label: ps.Name, Expected: true,
+				Kind: budget.ItemPay, RefID: ps.ID})
+		}
+	}
+	for _, e := range b.expected {
+		if b.panelOf[e.AccountID] != i {
+			continue
+		}
+		for _, d := range expectedDates(e, b.today, b.end) {
+			items = append(items, budget.Item{AccountID: paidFrom(e.AccountID), On: d, Amount: e.Amount, Label: e.Description, Expected: true,
+				Kind: budget.ItemExpected, RefID: e.ID})
+		}
+	}
+	for _, a := range p.Accounts {
+		dues := b.dueByAcct[a.ID]
+		if !paymentKind(a.Kind) {
+			continue
+		}
+		acct := paidFrom(a.ID)
+		owed, capped := owedOf(a.Balance), !a.BalanceOn.IsZero()
+		last := b.today
+		for _, d := range dues {
+			last = d.DueOn
+			if d.Covered || d.Handled {
+				continue
+			}
+			left := d.Amount - d.Paid
+			owed -= left
+			items = append(items, budget.Item{AccountID: acct, On: d.DueOn, Amount: -left, Label: d.AccountName, Predicted: d.Predicted,
+				Kind: budget.ItemDue, RefID: a.ID})
+		}
+		det := b.details[a.ID]
+		if a.Kind == KindCard || det == nil || det.PaymentCents == nil {
+			continue
+		}
+		for _, due := range dueDatesIn(det.DueDay, last, b.end) {
+			pay := *det.PaymentCents
+			if capped {
+				pay = min(pay, max(owed, 0))
+				owed -= pay
+			}
+			if pay <= 0 {
+				break
+			}
+			items = append(items, budget.Item{AccountID: acct, On: due, Amount: -pay, Label: a.ShownName(), Expected: true,
+				Kind: budget.ItemDue, RefID: a.ID})
+		}
+	}
+	for _, pl := range b.bills {
+		if pl.panel != i || pl.pays <= 0 || !b.owing(pl) || pl.Date.After(b.end) {
+			continue
+		}
+		acct := pl.account
+		if acct == 0 {
+			acct = paidFrom(0)
+		}
+		label := pl.Payee
+		if pl.anon {
+			label = LabelSplitBill
+		}
+		items = append(items, budget.Item{AccountID: acct, On: pl.Date, Amount: -pl.pays, Label: label, Expected: true,
+			Kind: pl.kind, RefID: pl.ref()})
+	}
+	spend := func(on, at time.Time) {
+		if a := amountAt(amounts, at); a != nil && *a > 0 {
+			items = append(items, budget.Item{AccountID: paidFrom(0), On: on, Amount: -*a, Label: LabelSpending, Expected: true,
+				Kind: budget.ItemSpending})
+		}
+	}
+	fdays := []time.Time{b.today}
+	spend(b.today, b.fd.On)
+	for d := financeday.Next(b.today, b.days); !d.After(b.end); d = financeday.Next(d, b.days) {
+		fdays = append(fdays, d)
+		spend(d, d)
+	}
+
+	res := budget.LookAhead(start, items, b.today, lookAheadDays+1)
+	res.Points = atDays(res.Points, fdays)
+	for id, pts := range res.ByAccount {
+		res.ByAccount[id] = atDays(pts, fdays)
+	}
+	return res, itemsAtDays(items, fdays, b.end)
+}
+
+// itemsAtDays groups the look-ahead items by the finance-day point they lead
+// to: group k holds the items applied after day k-1 up to and including day
+// k, and group 0 those on the first day, earlier ones included. Items after
+// the last finance day, or after end, lead to no point. Each group is in
+// date order.
+func itemsAtDays(items []budget.Item, days []time.Time, end time.Time) [][]budget.Item {
+	out := make([][]budget.Item, len(days))
+	for k := range out {
+		out[k] = []budget.Item{}
+	}
+	for _, it := range items {
+		if it.On.After(end) {
+			continue
+		}
+		k, _ := slices.BinarySearchFunc(days, it.On, func(a, b time.Time) int { return a.Compare(b) })
+		if k < len(days) {
+			out[k] = append(out[k], it)
+		}
+	}
+	for _, g := range out {
+		slices.SortStableFunc(g, func(a, b budget.Item) int { return a.On.Compare(b.On) })
+	}
+	return out
+}
+
+// atDays keeps the points on the given days. Both are in date order.
+func atDays(pts []budget.Point, days []time.Time) []budget.Point {
+	out := make([]budget.Point, 0, len(days))
+	for _, p := range pts {
+		if _, ok := slices.BinarySearchFunc(days, p.On, func(a, b time.Time) int { return a.Compare(b) }); ok {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// expectedDates returns the dates an expected transaction e counts on, up to
+// to (ruling R9): its own date once, overdue or not, then for a repeating
+// one each repeat after today and after its own date, counted from its
+// anchor. Repeats from its own date through today are not counted: the row
+// stands for the one it is waiting to match.
+func expectedDates(e Transaction, today, to time.Time) []time.Time {
+	var out []time.Time
+	if !e.PostedOn.After(to) {
+		out = append(out, e.PostedOn)
+	}
+	if e.Repeat == RepeatNone || e.RepeatAnchor == nil {
+		return out
+	}
+	from := today.AddDate(0, 0, 1)
+	if after := e.PostedOn.AddDate(0, 0, 1); after.After(from) {
+		from = after
+	}
+	return append(out, budget.Repeat(*e.RepeatAnchor, e.Repeat, from, to)...)
+}
