@@ -1364,7 +1364,7 @@ export interface paths {
         };
         /**
          * List the admin log
-         * @description Returns the recorded administrator actions, newest first. A page holds at most `limit` entries. To read the next page, send the `nextBefore` of the last page as `before`. `nextBefore` is null when the page holds fewer than `limit` entries. A `limit` outside 1 to 100 (default 50), or a negative `before`, answers 422 with the field `limit` or `before`. A bearer token never sees `aiaccess.set` records: only a signed-in session reads the AI access switch history.
+         * @description Returns the recorded administrator actions, newest first. A page holds at most `limit` entries. To read the next page, send the `nextBefore` of the last page as `before`. `nextBefore` is null when the page holds fewer than `limit` entries. A `limit` outside 1 to 100 (default 50), or a negative `before`, answers 422 with the field `limit` or `before`.
          */
         get: operations["adminListLog"];
         put?: never;
