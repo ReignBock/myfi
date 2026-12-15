@@ -345,7 +345,7 @@ type getFinanceDayIn struct {
 }
 
 type getFinanceDayOut struct {
-	FinanceDaysSet bool              `json:"finance_days_set" jsonschema:"false when you have no finance days yet; set them with set_finance_days"`
+	FinanceDaysSet *bool             `json:"finance_days_set,omitempty" jsonschema:"false when you have no finance days yet; set them with set_finance_days. Left out with history_members"`
 	On             string            `json:"on,omitempty" jsonschema:"the finance day shown, YYYY-MM-DD"`
 	PeriodStartOn  string            `json:"period_start_on,omitempty" jsonschema:"the first day of the period reviewed"`
 	PeriodEndOn    string            `json:"period_end_on,omitempty" jsonschema:"the last day of the period reviewed, the day before on"`
@@ -395,7 +395,7 @@ func (e env) getFinanceDay(ctx context.Context, in getFinanceDayIn) (getFinanceD
 	if err != nil {
 		return getFinanceDayOut{}, err
 	}
-	out := getFinanceDayOut{FinanceDaysSet: fd.FinanceDaysSet, LookAheadShown: fd.LookAheadShown,
+	out := getFinanceDayOut{FinanceDaysSet: &fd.FinanceDaysSet, LookAheadShown: fd.LookAheadShown,
 		Panels: make([]panelOut, 0, len(fd.Panels))}
 	if fd.FinanceDaysSet {
 		out.On, out.NextOn = fd.On.Format(dateOnly), fd.Next.Format(dateOnly)

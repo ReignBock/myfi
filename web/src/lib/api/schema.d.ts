@@ -2338,7 +2338,7 @@ export interface components {
             postPromoRateBp?: number;
             /**
              * Format: int64
-             * @description The checking or savings account a card, loan or promotion is paid from, so the look-ahead takes its payments off that account. The caller must be able to edit it. Left out when none is chosen, or for someone who cannot see that account. Leaving it out keeps an account the caller cannot see.
+             * @description The checking or savings account a card, loan or promotion is paid from, so the look-ahead takes its payments off that account. The caller must be able to edit it when picking it, and it must be in US dollars and not hidden. Left out when none is chosen, or for someone who cannot see that account. Leaving it out keeps an account the caller cannot see.
              */
             paidFromAccountId?: number;
             /** @description With `paidFromAccountId` left out, the account owner clears a paying account they cannot see. Only sent, never returned. */
@@ -2923,9 +2923,15 @@ export interface components {
              */
             amountCents: number;
             schedule: components["schemas"]["PaySchedule"];
-            /** @example 1 */
+            /**
+             * @description The day of the month of monthly pay, or one day of semimonthly pay.
+             * @example 1
+             */
             day1?: number;
-            /** @example 15 */
+            /**
+             * @description The other day of semimonthly pay.
+             * @example 15
+             */
             day2?: number;
             /**
              * Format: date
@@ -2956,7 +2962,7 @@ export interface components {
             spendingAmountCents: number;
             /**
              * Format: int64
-             * @description The checking or savings account in the panel that pays what has no account of its own, such as a share of a split bill. Null for none.
+             * @description The checking or savings account in the panel that pays what has no account of its own, such as a share of a split bill. Null for none. Leaving it out answers 400.
              */
             defaultAccountId: number | null;
         };
@@ -2970,7 +2976,7 @@ export interface components {
         RecurringPaidFromInput: {
             /**
              * Format: int64
-             * @description A checking or savings account the caller can edit, or null to clear the pick.
+             * @description A checking or savings account in US dollars, not hidden, that the caller can edit. Null clears the pick. Leaving it out answers 400.
              */
             accountId: number | null;
         };

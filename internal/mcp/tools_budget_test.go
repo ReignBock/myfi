@@ -253,6 +253,12 @@ func TestGetFinanceDayTool(t *testing.T) {
 			t.Errorf("history actions = %v, want %s", actions, a)
 		}
 	}
+	// History mode leaves out finance_days_set, which it does not read.
+	var raw map[string]any
+	decode(t, callTool(t, cs, "get_finance_day", map[string]any{"history_members": []int64{int64(s.jordan)}}), &raw)
+	if _, ok := raw["finance_days_set"]; ok {
+		t.Errorf("history has finance_days_set: %v", raw["finance_days_set"])
+	}
 	decode(t, callTool(t, cs, "get_finance_day", map[string]any{"history_members": []int64{int64(s.jordan)}, "limit": 1}), &fd)
 	if len(fd.History) != 1 || fd.NextBefore != fd.History[0].ID {
 		t.Errorf("history page = %+v", fd)
@@ -501,7 +507,7 @@ func TestSaveBudgetRecurringPaidFrom(t *testing.T) {
 	h.wantAI("budget_history", "recurring.paidfrom")
 
 	wantError(t, call(h.writer(oidctest.Jordan), checking), noRights)
-	wantError(t, call(cs, h.card(f.casey)), "account_id: Choose a checking or savings account you can edit.")
+	wantError(t, call(cs, h.card(f.casey)), "account_id: Choose a visible checking or savings account in US dollars that you can edit.")
 	wantError(t, callTool(t, cs, "save_budget", map[string]any{"action": "recurring_paid_from", "account_id": checking}),
 		"recurring_bill_id: Choose the recurring bill.")
 }
@@ -596,7 +602,7 @@ func TestUpdateAccountPaidFrom(t *testing.T) {
 	}
 	h.wantAI("account_history", "details.set")
 	wantError(t, setDetails(map[string]any{"paid_from_account_id": card}),
-		"details.paid_from_account_id: Choose a checking or savings account you can edit.")
+		"details.paid_from_account_id: Choose a visible checking or savings account in US dollars that you can edit.")
 
 	// R13: once Casey stops sharing, Jordan keeps the paying account unless
 	// they clear it on purpose.

@@ -235,21 +235,30 @@ func toMembers(ids []int64) []money.PersonID {
 	return out
 }
 
+// badRequest is a 400 problem naming what to send.
+func badRequest(detail string) gen.ProblemApplicationProblemPlusJSONResponse {
+	return gen.ProblemApplicationProblemPlusJSONResponse{
+		Type: "about:blank", Title: http.StatusText(http.StatusBadRequest), Status: http.StatusBadRequest, Detail: &detail}
+}
+
 // SetBudget replaces a panel's spending amount and default paying account.
 // Both are required: an omitted spending amount answers 400, so it is never
-// read as 0.
+// read as 0, and an omitted default answers 400, so it never clears (ruling
+// R24). A null default clears it.
 func (s *Server) SetBudget(ctx context.Context, req gen.SetBudgetRequestObject) (gen.SetBudgetResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if req.Body.SpendingAmountCents == nil {
-		detail := "Send spendingAmountCents."
-		return gen.SetBudget400ApplicationProblemPlusJSONResponse{ProblemApplicationProblemPlusJSONResponse: gen.ProblemApplicationProblemPlusJSONResponse{
-			Type: "about:blank", Title: http.StatusText(http.StatusBadRequest), Status: http.StatusBadRequest, Detail: &detail}}, nil
+		return gen.SetBudget400ApplicationProblemPlusJSONResponse{ProblemApplicationProblemPlusJSONResponse: badRequest("Send spendingAmountCents.")}, nil
+	}
+	if !req.Body.DefaultAccountId.Present {
+		return gen.SetBudget400ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: badRequest("Send defaultAccountId, or null for none.")}, nil
 	}
 	amount := money.Cents(*req.Body.SpendingAmountCents)
-	if err := s.Accounts.SetBudget(ctx, me, toMembers(req.Body.Members), &amount, req.Body.DefaultAccountId); err != nil {
+	if err := s.Accounts.SetBudget(ctx, me, toMembers(req.Body.Members), &amount, req.Body.DefaultAccountId.Value); err != nil {
 		return nil, err
 	}
 	return gen.SetBudget204Response{}, nil
@@ -341,13 +350,18 @@ func (s *Server) GetRecurringPaidFrom(ctx context.Context, req gen.GetRecurringP
 }
 
 // SetRecurringPaidFrom picks or clears the account the caller pays a
-// recurring bill from.
+// recurring bill from. An omitted accountId answers 400, so it never clears
+// (ruling R24); null clears.
 func (s *Server) SetRecurringPaidFrom(ctx context.Context, req gen.SetRecurringPaidFromRequestObject) (gen.SetRecurringPaidFromResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.Accounts.SetRecurringPaidFrom(ctx, me, req.RecurringBillId, req.Body.AccountId); err != nil {
+	if !req.Body.AccountId.Present {
+		return gen.SetRecurringPaidFrom400ApplicationProblemPlusJSONResponse{
+			ProblemApplicationProblemPlusJSONResponse: badRequest("Send accountId, or null to clear the pick.")}, nil
+	}
+	if err := s.Accounts.SetRecurringPaidFrom(ctx, me, req.RecurringBillId, req.Body.AccountId.Value); err != nil {
 		return nil, err
 	}
 	return gen.SetRecurringPaidFrom204Response{}, nil

@@ -260,14 +260,20 @@ func setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountI
 	if err != nil {
 		return err
 	}
-	if d.PaidFromAccountID != nil {
-		if err := checkPaidFrom(ctx, tx, actor, *d.PaidFromAccountID, "paidFromAccountId"); err != nil {
-			return err
-		}
-	}
 	cur, err := readDetails(ctx, tx, accountID)
 	if err != nil {
 		return err
+	}
+	// An unchanged paying account is not checked again: an editor with only
+	// view rights on it can still change the other details (ruling R22).
+	var curFrom *int64
+	if cur != nil {
+		curFrom = cur.PaidFromAccountID
+	}
+	if d.PaidFromAccountID != nil && !equalID(curFrom, d.PaidFromAccountID) {
+		if err := checkPaidFrom(ctx, tx, actor, *d.PaidFromAccountID, "paidFromAccountId"); err != nil {
+			return err
+		}
 	}
 	// A paying account the actor cannot see stays: they cannot have meant to
 	// clear what they were never shown. The owner's explicit clear removes it

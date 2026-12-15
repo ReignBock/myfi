@@ -4588,8 +4588,9 @@ components:
           description: >-
             The checking or savings account a card, loan or promotion is paid
             from, so the look-ahead takes its payments off that account. The
-            caller must be able to edit it. Left out when none is chosen, or
-            for someone who cannot see that account. Leaving it out keeps an
+            caller must be able to edit it when picking it, and it must be in
+            US dollars and not hidden. Left out when none is chosen, or for
+            someone who cannot see that account. Leaving it out keeps an
             account the caller cannot see.
         paidFromClear:
           type: boolean
@@ -5477,9 +5478,15 @@ components:
           $ref: "#/components/schemas/PaySchedule"
         day1:
           type: integer
+          minimum: 1
+          maximum: 31
+          description: The day of the month of monthly pay, or one day of semimonthly pay.
           example: 1
         day2:
           type: integer
+          minimum: 1
+          maximum: 31
+          description: The other day of semimonthly pay.
           example: 15
         startOn:
           type: string
@@ -5518,10 +5525,14 @@ components:
           type: integer
           format: int64
           nullable: true
+          x-go-type: present.Int64
+          x-go-type-skip-optional-pointer: true
+          x-go-type-import:
+            path: github.com/ReignBock/myfi/internal/api/present
           description: >-
             The checking or savings account in the panel that pays what has
             no account of its own, such as a share of a split bill. Null for
-            none.
+            none. Leaving it out answers 400.
     RecurringPaidFrom:
       type: object
       required:
@@ -5541,7 +5552,13 @@ components:
           type: integer
           format: int64
           nullable: true
-          description: A checking or savings account the caller can edit, or null to clear the pick.
+          x-go-type: present.Int64
+          x-go-type-skip-optional-pointer: true
+          x-go-type-import:
+            path: github.com/ReignBock/myfi/internal/api/present
+          description: >-
+            A checking or savings account in US dollars, not hidden, that the
+            caller can edit. Null clears the pick. Leaving it out answers 400.
     BudgetHistoryPage:
       type: object
       required:

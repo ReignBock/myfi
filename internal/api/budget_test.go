@@ -287,6 +287,8 @@ func TestSetBudgetNeedsEditOnPanel(t *testing.T) {
 	wantProblem(t, e.As(jordan).Do("PUT", at("/budgets"), map[string]any{"members": members, "defaultAccountId": joint}), 400)
 	wantProblem(t, e.As(jordan).Do("PUT", at("/budgets"), map[string]any{"members": members, "spendingAmountCents": nil,
 		"defaultAccountId": joint}), 400)
+	// An omitted default never clears: it answers 400 (ruling R24).
+	wantProblem(t, e.As(jordan).Do("PUT", at("/budgets"), map[string]any{"members": members, "spendingAmountCents": 80000}), 400)
 	if p := wantProblem(t, e.As(jordan).Do("PUT", at("/budgets"), map[string]any{"members": members,
 		"spendingAmountCents": -1, "defaultAccountId": nil}), 422); p.Field != "spendingAmountCents" {
 		t.Fatalf("negative amount = %+v", p)
@@ -543,6 +545,12 @@ func TestRecurringPaidFrom(t *testing.T) {
 		t.Fatalf("joint panel = %+v", panelWith(t, fd, jordan, casey).LookAhead)
 	}
 
+	// An omitted account never clears the pick: it answers 400 (ruling R24).
+	wantProblem(t, e.As(jordan).Do("PUT", pick, map[string]any{}), 400)
+	e.As(jordan).Do("GET", pick, nil).Decode(&read)
+	if read.AccountID == nil || *read.AccountID != joint {
+		t.Fatalf("after an empty body = %v", read.AccountID)
+	}
 	wantStatus(t, e.As(jordan).Do("PUT", pick, map[string]any{"accountId": nil}), 204)
 	var h budgetHistoryBody
 	e.As(jordan).Do("GET", at("/budgets/history?members=%d&members=%d", jordan, casey), nil).Decode(&h)
@@ -576,6 +584,24 @@ func TestRecurringPaidFrom(t *testing.T) {
 	e.As(casey).Do("GET", details, nil).Decode(&view)
 	if view.Details.PaidFrom != nil {
 		t.Fatalf("Casey sees paid from %d", *view.Details.PaidFrom)
+	}
+	// The owner's paidFromClear removes an account another editor picked.
+	caseys := syncedAccount(t, e, casey, "Casey checking", "checking", 0)
+	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/shares/%d", visa.ID, casey), map[string]any{"rights": "edit"}), 204)
+	wantStatus(t, e.As(casey).Do("PUT", details, map[string]any{"dueDay": 20, "rateBp": 0, "minPaymentCents": 2500,
+		"paidFromAccountId": caseys}), 204)
+	wantStatus(t, e.As(jordan).Do("PUT", details, map[string]any{"dueDay": 20, "rateBp": 0, "minPaymentCents": 2500}), 204)
+	view.Details.PaidFrom = nil
+	e.As(casey).Do("GET", details, nil).Decode(&view)
+	if view.Details.PaidFrom == nil || *view.Details.PaidFrom != caseys {
+		t.Fatalf("Jordan's save without the account cleared it: %+v", view.Details)
+	}
+	wantStatus(t, e.As(jordan).Do("PUT", details, map[string]any{"dueDay": 20, "rateBp": 0, "minPaymentCents": 2500,
+		"paidFromClear": true}), 204)
+	view.Details.PaidFrom = nil
+	e.As(casey).Do("GET", details, nil).Decode(&view)
+	if view.Details.PaidFrom != nil {
+		t.Fatalf("after the owner's clear = %d", *view.Details.PaidFrom)
 	}
 }
 
