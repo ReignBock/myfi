@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -40,7 +41,8 @@ func callTool(t *testing.T, cs *sdk.ClientSession, name string, args map[string]
 	return res
 }
 
-// decode reads a tool result's structured content into v.
+// decode reads a tool result's structured content into v, a pointer. v is
+// zeroed first, so nothing from an earlier result stays in it.
 func decode(t *testing.T, res *sdk.CallToolResult, v any) {
 	t.Helper()
 	if res.IsError {
@@ -50,6 +52,7 @@ func decode(t *testing.T, res *sdk.CallToolResult, v any) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	reflect.ValueOf(v).Elem().SetZero()
 	if err := json.Unmarshal(b, v); err != nil {
 		t.Fatalf("%s: %v", b, err)
 	}

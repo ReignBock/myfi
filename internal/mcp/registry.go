@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 
@@ -40,6 +41,26 @@ var registry = []Tool{
 	listTransactionsTool,
 	listSuggestionsTool,
 	getHistoryTool,
+
+	createGroupTool,
+	updateGroupTool,
+	saveBillTypeTool,
+	saveRecurringBillTool,
+	saveBillTool,
+	setMonthSettledTool,
+
+	createAccountTool,
+	updateAccountTool,
+	shareAccountTool,
+	planPaymentTool,
+	saveEntryTool,
+	confirmBalanceTool,
+	addCommentTool,
+	linkTransactionTool,
+	answerSuggestionTool,
+	setAutoConfirmTool,
+	setFinanceDaysTool,
+	syncNowTool,
 }
 
 // env is what a tool sees of one request: the services, the person it acts
@@ -158,8 +179,8 @@ func addTool[In, Out any](s *sdk.Server, e env, t *sdk.Tool, run func(context.Co
 
 // toolError turns a service error into the text the API gives for it (M9).
 // A toolMessage, such as a guard refusal, is sent as is.
-// A validation error names its field first. Any other error is logged and
-// says only somethingWrong.
+// A validation error names its field first, as the tool argument (argName).
+// Any other error is logged and says only somethingWrong.
 func (e env) toolError(ctx context.Context, tool string, err error) error {
 	var m toolMessage
 	if errors.As(err, &m) {
@@ -171,8 +192,72 @@ func (e env) toolError(ctx context.Context, tool string, err error) error {
 		e.log.LogAttrs(ctx, slog.LevelError, "mcp tool error", slog.String("tool", tool), slog.Any("error", err))
 		return somethingWrong
 	case field != "":
-		return toolMessage(field + ": " + message)
+		return toolMessage(argName(field) + ": " + message)
 	default:
 		return toolMessage(message)
 	}
+}
+
+// argNames are the API fields whose tool argument is not the field's
+// snake_case name without its Cents suffix.
+var argNames = map[string]string{
+	"rateBp":           "rate",
+	"postPromoRateBp":  "post_promo_rate",
+	"minPaymentBp":     "min_payment_percent",
+	"person":           "person_id",
+	"outTransactionId": "transaction_id",
+}
+
+// argName turns an API field name into the tool argument a model sent, so
+// it can fix that argument: "startingBalanceCents" is "starting_balance" and
+// "promotions[1].endOn" is "promotions[1].end_on". The tools name their
+// arguments by this rule.
+func argName(field string) string {
+	parts := strings.Split(field, ".")
+	for i, p := range parts {
+		name, index := p, ""
+		if j := strings.IndexByte(p, '['); j >= 0 {
+			name, index = p[:j], p[j:]
+		}
+		if n, ok := argNames[name]; ok {
+			name = n
+		} else {
+			name = snakeCase(strings.TrimSuffix(name, "Cents"))
+		}
+		parts[i] = name + index
+	}
+	return strings.Join(parts, ".")
+}
+
+func snakeCase(s string) string {
+	var b strings.Builder
+	for i, r := range s {
+		if unicode.IsUpper(r) {
+			if i > 0 {
+				b.WriteByte('_')
+			}
+			r = unicode.ToLower(r)
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// fieldAs names the field of a validation error as name gives it, after
+// argName, for a tool whose argument differs from the API's field, such as
+// one nested under "details.". Other errors pass unchanged.
+func fieldAs(err error, name func(string) string) error {
+	if err == nil {
+		return nil
+	}
+	status, field, message := api.Describe(err)
+	if status != http.StatusUnprocessableEntity || field == "" {
+		return err
+	}
+	return toolMessage(name(argName(field)) + ": " + message)
+}
+
+// under names a field under prefix, such as "details.".
+func under(prefix string) func(string) string {
+	return func(f string) string { return prefix + f }
 }

@@ -610,6 +610,13 @@ type promotionOut struct {
 	BalanceOn     string `json:"balance_on" jsonschema:"YYYY-MM-DD"`
 }
 
+func toPromotionOut(p accounts.Promotion) promotionOut {
+	return promotionOut{ID: p.ID, Name: p.Name, PurchaseOn: p.PurchaseOn.Format(dateOnly),
+		EndOn: p.EndOn.Format(dateOnly), Payment: money.FormatDollars(p.PaymentCents),
+		PostPromoRate: money.FormatPercent(p.PostPromoRateBP), Balance: money.FormatDollars(p.Balance),
+		BalanceOn: p.BalanceOn.Format(dateOnly)}
+}
+
 type predictionOut struct {
 	PromotionID     *int64 `json:"promotion_id,omitempty" jsonschema:"set when the prediction is of a promotion inside a card"`
 	OnDay           string `json:"on_day" jsonschema:"the due date, YYYY-MM-DD"`
@@ -725,10 +732,7 @@ func (e env) getAccount(ctx context.Context, in getAccountIn) (getAccountOut, er
 		out.Details = toDetailsOut(*det)
 	}
 	for _, p := range promos {
-		out.Promotions = append(out.Promotions, promotionOut{ID: p.ID, Name: p.Name, PurchaseOn: p.PurchaseOn.Format(dateOnly),
-			EndOn: p.EndOn.Format(dateOnly), Payment: money.FormatDollars(p.PaymentCents),
-			PostPromoRate: money.FormatPercent(p.PostPromoRateBP), Balance: money.FormatDollars(p.Balance),
-			BalanceOn: p.BalanceOn.Format(dateOnly)})
+		out.Promotions = append(out.Promotions, toPromotionOut(p))
 	}
 	for _, d := range due {
 		out.Due = append(out.Due, toDueOut(d))
@@ -852,13 +856,7 @@ func (e env) listTransactions(ctx context.Context, in listTransactionsIn) (listT
 		out.NextCursor = *c
 	}
 	for _, t := range page {
-		x := transactionOut{ID: t.ID, AccountID: t.AccountID, PostedOn: t.PostedOn.Format(dateOnly),
-			Amount: money.FormatDollars(t.Amount), Description: t.Description, Source: t.Source, Pending: t.Pending,
-			Links: make([]linkOut, 0, len(t.Links))}
-		for _, l := range t.Links {
-			x.Links = append(x.Links, linkOut{Kind: l.Kind, TargetName: l.TargetName, Automatic: l.Automatic,
-				GroupID: l.GroupID, BillID: l.BillID, TargetAccountID: l.TargetAccountID})
-		}
+		x := toTransactionOut(t)
 		if in.IncludeComments {
 			cs, err := e.d.Accounts.Comments(ctx, me, t.ID)
 			if err != nil {
@@ -873,6 +871,17 @@ func (e env) listTransactions(ctx context.Context, in listTransactionsIn) (listT
 		out.Transactions = append(out.Transactions, x)
 	}
 	return out, nil
+}
+
+func toTransactionOut(t accounts.Transaction) transactionOut {
+	x := transactionOut{ID: t.ID, AccountID: t.AccountID, PostedOn: t.PostedOn.Format(dateOnly),
+		Amount: money.FormatDollars(t.Amount), Description: t.Description, Source: t.Source, Pending: t.Pending,
+		Links: make([]linkOut, 0, len(t.Links))}
+	for _, l := range t.Links {
+		x.Links = append(x.Links, linkOut{Kind: l.Kind, TargetName: l.TargetName, Automatic: l.Automatic,
+			GroupID: l.GroupID, BillID: l.BillID, TargetAccountID: l.TargetAccountID})
+	}
+	return x
 }
 
 type suggestionOut struct {

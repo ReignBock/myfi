@@ -1,0 +1,673 @@
+package mcp
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/ReignBock/myfi/internal/accounts"
+	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/splits"
+)
+
+// detailsIn is a card, loan or promotion's terms. Each kind takes only its
+// own fields.
+type detailsIn struct {
+	DueDay            int    `json:"due_day" jsonschema:"the day of the month a payment is due, 1 to 31, such as 25"`
+	Rate              string `json:"rate" jsonschema:"yearly interest rate (APR) in percent, such as 6.49; 0 for a 0% loan"`
+	MinPayment        string `json:"min_payment,omitempty" jsonschema:"card: the minimum payment in dollars, such as 35.00; or give min_payment_percent"`
+	MinPaymentPercent string `json:"min_payment_percent,omitempty" jsonschema:"card: the minimum payment as a percent of the balance, such as 2"`
+	MinPaymentFloor   string `json:"min_payment_floor,omitempty" jsonschema:"card with min_payment_percent: dollars the minimum never goes below, such as 35.00"`
+	Payment           string `json:"payment,omitempty" jsonschema:"loan or promotion: the monthly payment in dollars, such as 334.30"`
+	TermMonths        *int   `json:"term_months,omitempty" jsonschema:"loan: the term in months, such as 60; or give payoff_on"`
+	PayoffOn          string `json:"payoff_on,omitempty" jsonschema:"loan: the payoff date, YYYY-MM-DD; or give term_months"`
+	PromoEndOn        string `json:"promo_end_on,omitempty" jsonschema:"promotion: the date the promotional rate ends, YYYY-MM-DD"`
+	PostPromoRate     string `json:"post_promo_rate,omitempty" jsonschema:"promotion: the yearly rate in percent after the promotion ends, such as 26.99"`
+}
+
+// details reads d. A refused value names its argument under prefix.
+func (d detailsIn) details(prefix string) (accounts.Details, error) {
+	out := accounts.Details{DueDay: d.DueDay, TermMonths: d.TermMonths}
+	var err error
+	if out.RateBP, err = percentArg(prefix+"rate", d.Rate); err != nil {
+		return accounts.Details{}, err
+	}
+	if out.MinPaymentCents, err = optDollarsArg(prefix+"min_payment", d.MinPayment); err != nil {
+		return accounts.Details{}, err
+	}
+	minPercent, err := optPercentArg(prefix+"min_payment_percent", d.MinPaymentPercent)
+	if err != nil {
+		return accounts.Details{}, err
+	}
+	if minPercent != nil {
+		bp := money.BasisPoints(*minPercent)
+		out.MinPaymentBP = &bp
+	}
+	if out.MinPaymentFloorCents, err = optDollarsArg(prefix+"min_payment_floor", d.MinPaymentFloor); err != nil {
+		return accounts.Details{}, err
+	}
+	if out.PaymentCents, err = optDollarsArg(prefix+"payment", d.Payment); err != nil {
+		return accounts.Details{}, err
+	}
+	if out.PayoffOn, err = optDateArg(prefix+"payoff_on", d.PayoffOn); err != nil {
+		return accounts.Details{}, err
+	}
+	if out.PromoEndOn, err = optDateArg(prefix+"promo_end_on", d.PromoEndOn); err != nil {
+		return accounts.Details{}, err
+	}
+	if out.PostPromoRateBP, err = optPercentArg(prefix+"post_promo_rate", d.PostPromoRate); err != nil {
+		return accounts.Details{}, err
+	}
+	return out, nil
+}
+
+// promotionIn is a 0% promotion inside a card.
+type promotionIn struct {
+	Name          string `json:"name" jsonschema:"what was bought, such as Laptop"`
+	PurchaseOn    string `json:"purchase_on" jsonschema:"the purchase date, YYYY-MM-DD"`
+	EndOn         string `json:"end_on" jsonschema:"the date the promotion ends, YYYY-MM-DD"`
+	Payment       string `json:"payment" jsonschema:"the monthly payment in dollars, such as 100.00"`
+	PostPromoRate string `json:"post_promo_rate" jsonschema:"the yearly rate in percent after the promotion ends, such as 29.99"`
+	Balance       string `json:"balance" jsonschema:"dollars the promotion still owes, positive, such as 1200.00"`
+}
+
+// input reads p. A refused value names its argument under prefix.
+func (p promotionIn) input(prefix string) (accounts.PromotionInput, error) {
+	out := accounts.PromotionInput{Name: p.Name}
+	var err error
+	if out.PurchaseOn, err = dateArg(prefix+"purchase_on", p.PurchaseOn); err != nil {
+		return accounts.PromotionInput{}, err
+	}
+	if out.EndOn, err = dateArg(prefix+"end_on", p.EndOn); err != nil {
+		return accounts.PromotionInput{}, err
+	}
+	if out.PaymentCents, err = dollarsArg(prefix+"payment", p.Payment); err != nil {
+		return accounts.PromotionInput{}, err
+	}
+	if out.PostPromoRateBP, err = percentArg(prefix+"post_promo_rate", p.PostPromoRate); err != nil {
+		return accounts.PromotionInput{}, err
+	}
+	if out.Balance, err = dollarsArg(prefix+"balance", p.Balance); err != nil {
+		return accounts.PromotionInput{}, err
+	}
+	return out, nil
+}
+
+type createAccountIn struct {
+	Name            string        `json:"name" jsonschema:"the account's name, such as Car loan"`
+	Kind            string        `json:"kind" jsonschema:"checking, savings, card, loan, or promotion (a 0% financing plan of its own)"`
+	StartingBalance string        `json:"starting_balance" jsonschema:"the balance in dollars on starting_on, with the bank's sign: negative when owed, such as -8412.00"`
+	StartingOn      string        `json:"starting_on" jsonschema:"the date of the starting balance, YYYY-MM-DD"`
+	Details         *detailsIn    `json:"details,omitempty" jsonschema:"card, loan or promotion terms"`
+	Promotions      []promotionIn `json:"promotions,omitempty" jsonschema:"card only: 0% promotions inside the card"`
+}
+
+var createAccountTool = Tool{Name: "create_account", Ops: []string{"createManualAccount"}, Write: true,
+	Register: registerCreateAccount}
+
+func registerCreateAccount(s *sdk.Server, e env, t Tool) {
+	writeTool(s, e, t, &sdk.Tool{
+		Title: "Create a manual account",
+		Description: "Creates an account you keep by hand, with everything a statement or loan document gives, in one call. " +
+			"Before calling, show the person every value you read from the document and ask them to confirm it. " +
+			"Fields: name (such as \"Car loan\"); kind: checking, savings, card, loan, or promotion (a 0% financing " +
+			"plan of its own); starting_balance: dollars on starting_on with the bank's sign, negative when owed " +
+			"(\"-8412.00\"); starting_on: YYYY-MM-DD. " +
+			"details, for a card, loan or promotion: due_day (1 to 31, such as 25); rate: yearly percent (\"6.49\", " +
+			"\"0\" for 0%). A card adds min_payment (dollars, \"35.00\") or min_payment_percent (\"2\") with an " +
+			"optional min_payment_floor (dollars). A loan adds payment (monthly dollars, \"334.30\") and term_months " +
+			"(60) or payoff_on (YYYY-MM-DD). A promotion adds payment, promo_end_on (YYYY-MM-DD) and post_promo_rate " +
+			"(percent after it ends, \"26.99\"). " +
+			"promotions, for a card only: each with name, purchase_on and end_on (YYYY-MM-DD), payment (monthly " +
+			"dollars), post_promo_rate (percent) and balance (dollars still owed, positive, \"1200.00\"). " +
+			"Amounts are dollar strings, never cents; rates are percent strings. If any part is refused, nothing " +
+			"is created and the error names the part, such as promotions[1].end_on.",
+		Annotations: adds(),
+	}, func(ctx context.Context, in createAccountIn) (accountOut, error) {
+		mi := accounts.ManualInput{Name: in.Name, Kind: in.Kind}
+		var err error
+		if mi.StartingBalance, err = signedDollarsArg("starting_balance", in.StartingBalance); err != nil {
+			return accountOut{}, err
+		}
+		if mi.StartingOn, err = dateArg("starting_on", in.StartingOn); err != nil {
+			return accountOut{}, err
+		}
+		if in.Details != nil {
+			d, err := in.Details.details("details.")
+			if err != nil {
+				return accountOut{}, err
+			}
+			mi.Details = &d
+		}
+		for i, p := range in.Promotions {
+			pi, err := p.input(fmt.Sprintf("promotions[%d].", i))
+			if err != nil {
+				return accountOut{}, err
+			}
+			mi.Promotions = append(mi.Promotions, pi)
+		}
+		a, err := e.d.Accounts.CreateManual(ctx, e.p.PersonID, mi)
+		if err != nil {
+			return accountOut{}, err
+		}
+		return toAccountOut(a), nil
+	})
+}
+
+type updateAccountIn struct {
+	AccountID   int64        `json:"account_id"`
+	Action      string       `json:"action" jsonschema:"update, set_details, add_promotion, or remove"`
+	DisplayName *string      `json:"display_name,omitempty" jsonschema:"update: the name people see; empty clears it"`
+	Kind        *string      `json:"kind,omitempty" jsonschema:"update: checking, savings, card, loan, or promotion"`
+	Hidden      *bool        `json:"hidden,omitempty" jsonschema:"update: true hides the account from totals"`
+	Details     *detailsIn   `json:"details,omitempty" jsonschema:"set_details: the terms, as in create_account"`
+	Promotion   *promotionIn `json:"promotion,omitempty" jsonschema:"add_promotion: the promotion, as in create_account"`
+}
+
+type updateAccountOut struct {
+	Account    *accountOut   `json:"account,omitempty"`
+	Promotion  *promotionOut `json:"promotion,omitempty"`
+	DetailsSet bool          `json:"details_set,omitempty"`
+	Removed    bool          `json:"removed,omitempty"`
+}
+
+var updateAccountTool = Tool{Name: "update_account",
+	Ops: []string{"updateAccount", "setAccountDetails", "addPromotion", "removeAccount"}, Write: true,
+	Register: registerUpdateAccount}
+
+func registerUpdateAccount(s *sdk.Server, e env, t Tool) {
+	writeTool(s, e, t, &sdk.Tool{
+		Title: "Change an account",
+		Description: "Changes an account (account_id from overview). action update sets any of display_name, kind " +
+			"and hidden. action set_details replaces a card, loan or promotion's terms with details, as in " +
+			"create_account. action add_promotion adds a 0% promotion to a card, as in create_account; its balance " +
+			"is the positive amount still owed. action remove removes the account and all its data from myFi. " +
+			"Amounts are dollar strings such as \"334.30\"; rates are percent strings such as \"6.49\".",
+	}, func(ctx context.Context, in updateAccountIn) (updateAccountOut, error) {
+		me, id := e.p.PersonID, in.AccountID
+		switch in.Action {
+		case "update":
+			a, err := e.d.Accounts.UpdateAccount(ctx, me, id, accounts.AccountUpdate{DisplayName: in.DisplayName,
+				Kind: in.Kind, Hidden: in.Hidden})
+			if err != nil {
+				return updateAccountOut{}, err
+			}
+			out := toAccountOut(a)
+			return updateAccountOut{Account: &out}, nil
+		case "set_details":
+			if in.Details == nil {
+				return updateAccountOut{}, toolMessage("details: Give the details to set.")
+			}
+			d, err := in.Details.details("details.")
+			if err != nil {
+				return updateAccountOut{}, err
+			}
+			if err := e.d.Accounts.SetDetails(ctx, me, id, d); err != nil {
+				return updateAccountOut{}, fieldAs(err, under("details."))
+			}
+			return updateAccountOut{DetailsSet: true}, nil
+		case "add_promotion":
+			if in.Promotion == nil {
+				return updateAccountOut{}, toolMessage("promotion: Give the promotion to add.")
+			}
+			pi, err := in.Promotion.input("promotion.")
+			if err != nil {
+				return updateAccountOut{}, err
+			}
+			p, err := e.d.Accounts.AddPromotion(ctx, me, id, pi)
+			if err != nil {
+				return updateAccountOut{}, fieldAs(err, under("promotion."))
+			}
+			out := toPromotionOut(p)
+			return updateAccountOut{Promotion: &out}, nil
+		case "remove":
+			if err := e.d.Accounts.RemoveAccount(ctx, me, id); err != nil {
+				return updateAccountOut{}, err
+			}
+			return updateAccountOut{Removed: true}, nil
+		}
+		return updateAccountOut{}, badAction("update, set_details, add_promotion, or remove")
+	})
+}
+
+type shareAccountIn struct {
+	AccountID int64  `json:"account_id"`
+	PersonID  int64  `json:"person_id" jsonschema:"the person, from overview's people"`
+	Rights    string `json:"rights" jsonschema:"view, edit, or none (stop sharing)"`
+}
+
+type shareAccountOut struct {
+	AccountID int64  `json:"account_id"`
+	PersonID  int64  `json:"person_id"`
+	Rights    string `json:"rights"`
+}
+
+var shareAccountTool = Tool{Name: "share_account", Ops: []string{"setAccountShare"}, Write: true,
+	Register: registerShareAccount}
+
+func registerShareAccount(s *sdk.Server, e env, t Tool) {
+	writeTool(s, e, t, &sdk.Tool{
+		Title: "Share an account",
+		Description: "Shares an account you own with a person: rights view lets them see it, edit lets them change " +
+			"it too, and none stops sharing it with them.",
+	}, func(ctx context.Context, in shareAccountIn) (shareAccountOut, error) {
+		var r accounts.Rights
+		switch in.Rights {
+		case "view", "edit":
+			r = accounts.Rights(in.Rights)
+		case "none":
+		default:
+			return shareAccountOut{}, toolMessage("rights: Choose view, edit, or none.")
+		}
+		if err := e.d.Accounts.Share(ctx, e.p.PersonID, in.AccountID, money.PersonID(in.PersonID), r); err != nil {
+			return shareAccountOut{}, err
+		}
+		return shareAccountOut(in), nil
+	})
+}
+
+type planPaymentIn struct {
+	AccountID int64  `json:"account_id"`
+	Action    string `json:"action" jsonschema:"plan, remove_plan, or mark_handled"`
+	DueOn     string `json:"due_on" jsonschema:"the due date, YYYY-MM-DD, from get_account's due list"`
+	Amount    string `json:"amount,omitempty" jsonschema:"plan: dollars you plan to pay, positive, such as 150.00"`
+}
+
+type planPaymentOut struct {
+	AccountID int64  `json:"account_id"`
+	DueOn     string `json:"due_on"`
+	Planned   string `json:"planned,omitempty" jsonschema:"dollars planned, after plan"`
+	Handled   bool   `json:"handled,omitempty" jsonschema:"true after mark_handled"`
+}
+
+var planPaymentTool = Tool{Name: "plan_payment", Ops: []string{"setPlannedPayment", "removePlannedPayment", "markDueHandled"},
+	Write: true, Register: registerPlanPayment}
+
+func registerPlanPayment(s *sdk.Server, e env, t Tool) {
+	writeTool(s, e, t, &sdk.Tool{
+		Title: "Plan a payment",
+		Description: "Works on one due date of an account (account_id from overview, due_on from get_account). " +
+			"action plan sets the amount you plan to pay on a card's due date: amount is a positive dollar string " +
+			"such as \"150.00\". action remove_plan removes that plan. action mark_handled marks a past due date " +
+			"of a card, loan or promotion handled, so it no longer shows as overdue.",
+	}, func(ctx context.Context, in planPaymentIn) (planPaymentOut, error) {
+		me := e.p.PersonID
+		due, err := dateArg("due_on", in.DueOn)
+		if err != nil {
+			return planPaymentOut{}, err
+		}
+		out := planPaymentOut{AccountID: in.AccountID, DueOn: in.DueOn}
+		switch in.Action {
+		case "plan":
+			amount, err := dollarsArg("amount", in.Amount)
+			if err != nil {
+				return planPaymentOut{}, err
+			}
+			if err := e.d.Accounts.SetPlannedPayment(ctx, me, in.AccountID, due, &amount); err != nil {
+				return planPaymentOut{}, err
+			}
+			out.Planned = money.FormatDollars(amount)
+		case "remove_plan":
+			if err := e.d.Accounts.SetPlannedPayment(ctx, me, in.AccountID, due, nil); err != nil {
+				return planPaymentOut{}, err
+			}
+		case "mark_handled":
+			if err := e.d.Accounts.MarkHandled(ctx, me, in.AccountID, due); err != nil {
+				return planPaymentOut{}, err
+			}
+			out.Handled = true
+		default:
+			return planPaymentOut{}, badAction("plan, remove_plan, or mark_handled")
+		}
+		return out, nil
+	})
+}
+
+type saveEntryIn struct {
+	Action        string `json:"action" jsonschema:"add, add_expected, update, or delete"`
+	AccountID     int64  `json:"account_id,omitempty" jsonschema:"add and add_expected: the account"`
+	TransactionID int64  `json:"transaction_id,omitempty" jsonschema:"update and delete: the transaction"`
+	PostedOn      string `json:"posted_on,omitempty" jsonschema:"add, add_expected and update: the date, YYYY-MM-DD"`
+	Amount        string `json:"amount,omitempty" jsonschema:"add, add_expected and update: dollars with the bank's sign: negative is money out, such as -45.99"`
+	Description   string `json:"description,omitempty" jsonschema:"add, add_expected and update: what it was, such as Grocer"`
+}
+
+type saveEntryOut struct {
+	Transaction *transactionOut `json:"transaction,omitempty"`
+	Deleted     bool            `json:"deleted,omitempty"`
+}
+
+var saveEntryTool = Tool{Name: "save_entry", Ops: []string{"addEntry", "addExpected", "updateEntry", "deleteEntry"},
+	Write: true, Register: registerSaveEntry}
+
+func registerSaveEntry(s *sdk.Server, e env, t Tool) {
+	writeTool(s, e, t, &sdk.Tool{
+		Title: "Save a transaction by hand",
+		Description: "action add enters a transaction in a manual account. action add_expected enters a transaction " +
+			"you expect, in any account; it changes no total. Both need account_id, posted_on, amount and " +
+			"description. action update changes a hand-entered or expected transaction: transaction_id and all of " +
+			"posted_on, amount and description. action delete removes one: transaction_id. amount is a dollar " +
+			"string with the bank's sign: negative is money out (\"-45.99\"), positive is money in (\"2000.00\"). " +
+			"Transactions synced from a bank cannot be changed.",
+	}, func(ctx context.Context, in saveEntryIn) (saveEntryOut, error) {
+		me := e.p.PersonID
+		if in.Action == "delete" {
+			if err := e.d.Accounts.DeleteEntry(ctx, me, in.TransactionID); err != nil {
+				return saveEntryOut{}, err
+			}
+			return saveEntryOut{Deleted: true}, nil
+		}
+		if in.Action != "add" && in.Action != "add_expected" && in.Action != "update" {
+			return saveEntryOut{}, badAction("add, add_expected, update, or delete")
+		}
+		ei := accounts.EntryInput{Description: in.Description}
+		var err error
+		if ei.PostedOn, err = dateArg("posted_on", in.PostedOn); err != nil {
+			return saveEntryOut{}, err
+		}
+		if ei.Amount, err = signedDollarsArg("amount", in.Amount); err != nil {
+			return saveEntryOut{}, err
+		}
+		var tx accounts.Transaction
+		switch in.Action {
+		case "add":
+			tx, err = e.d.Accounts.AddEntry(ctx, me, in.AccountID, ei)
+		case "add_expected":
+			tx, err = e.d.Accounts.AddExpected(ctx, me, in.AccountID, ei)
+		default:
+			tx, err = e.d.Accounts.UpdateEntry(ctx, me, in.TransactionID, ei)
+		}
+		if err != nil {
+			return saveEntryOut{}, err
+		}
+		out := toTransactionOut(tx)
+		return saveEntryOut{Transaction: &out}, nil
+	})
+}
+
+type confirmBalanceIn struct {
+	AccountID   int64  `json:"account_id"`
+	PromotionID *int64 `json:"promotion_id,omitempty" jsonschema:"a promotion inside the card, from get_account; leave out for the account itself"`
+	OnDay       string `json:"on_day" jsonschema:"the date of the balance, YYYY-MM-DD, today or earlier"`
+	Balance     string `json:"balance" jsonschema:"dollars with the bank's sign: negative when owed, such as -8000.00"`
+}
+
+type confirmBalanceOut struct {
+	AccountID   int64  `json:"account_id"`
+	PromotionID *int64 `json:"promotion_id,omitempty"`
+	OnDay       string `json:"on_day"`
+	Balance     string `json:"balance"`
+}
+
+var confirmBalanceTool = Tool{Name: "confirm_balance", Ops: []string{"confirmBalance"}, Write: true,
+	Register: registerConfirmBalance}
+
+func registerConfirmBalance(s *sdk.Server, e env, t Tool) {
+	writeTool(s, e, t, &sdk.Tool{
+		Title: "Confirm a balance",
+		Description: "Records the balance of a manual account, or of a promotion inside a card, on a day, such as " +
+			"from a statement. Predictions start from it. balance is a dollar string with the bank's sign: " +
+			"negative when owed (\"-8000.00\"). A promotion's balance is zero or negative.",
+	}, func(ctx context.Context, in confirmBalanceIn) (confirmBalanceOut, error) {
+		on, err := dateArg("on_day", in.OnDay)
+		if err != nil {
+			return confirmBalanceOut{}, err
+		}
+		bal, err := signedDollarsArg("balance", in.Balance)
+		if err != nil {
+			return confirmBalanceOut{}, err
+		}
+		if err := e.d.Accounts.Confirm(ctx, e.p.PersonID, in.AccountID, in.PromotionID, on, bal); err != nil {
+			return confirmBalanceOut{}, err
+		}
+		return confirmBalanceOut{AccountID: in.AccountID, PromotionID: in.PromotionID, OnDay: on.Format(dateOnly),
+			Balance: money.FormatDollars(bal)}, nil
+	})
+}
+
+type addCommentIn struct {
+	TransactionID int64  `json:"transaction_id"`
+	Body          string `json:"body" jsonschema:"the comment, 1 to 500 characters"`
+}
+
+var addCommentTool = Tool{Name: "add_comment", Ops: []string{"addComment"}, Write: true, Register: registerAddComment}
+
+func registerAddComment(s *sdk.Server, e env, t Tool) {
+	writeTool(s, e, t, &sdk.Tool{
+		Title:       "Comment on a transaction",
+		Description: "Adds your comment to a transaction (transaction_id from list_transactions). Everyone who sees the account sees it.",
+		Annotations: adds(),
+	}, func(ctx context.Context, in addCommentIn) (commentOut, error) {
+		c, err := e.d.Accounts.Comment(ctx, e.p.PersonID, in.TransactionID, in.Body)
+		if err != nil {
+			return commentOut{}, err
+		}
+		return commentOut{ID: c.ID, PersonID: int64(c.PersonID), PersonName: c.PersonName, Body: c.Body, At: c.At}, nil
+	})
+}
+
+type linkTransactionIn struct {
+	TransactionID   int64       `json:"transaction_id" jsonschema:"the transaction; for transfer, the money out"`
+	Action          string      `json:"action" jsonschema:"bill, payment, transfer, unlink, or create_bill"`
+	GroupID         *int64      `json:"group_id,omitempty" jsonschema:"bill and create_bill: the group"`
+	BillID          *int64      `json:"bill_id,omitempty" jsonschema:"bill: the bill"`
+	TargetAccountID *int64      `json:"target_account_id,omitempty" jsonschema:"payment: the card, loan or promotion paid"`
+	InTransactionID *int64      `json:"in_transaction_id,omitempty" jsonschema:"transfer: the money in on the other account"`
+	BillTypeID      int64       `json:"bill_type_id,omitempty" jsonschema:"create_bill: the bill type"`
+	Payee           string      `json:"payee,omitempty" jsonschema:"create_bill: who was paid"`
+	PayerID         int64       `json:"payer_id,omitempty" jsonschema:"create_bill: the member who paid; leave out for the account's owner"`
+	Date            string      `json:"date,omitempty" jsonschema:"create_bill: the bill's date, YYYY-MM-DD; leave out for the transaction's"`
+	Comment         string      `json:"comment,omitempty" jsonschema:"create_bill: a comment"`
+	Portions        []portionIn `json:"portions,omitempty" jsonschema:"create_bill: each member's share in percent; leave out to use the bill type's"`
+}
+
+type linkTransactionOut struct {
+	TransactionID int64    `json:"transaction_id"`
+	Linked        bool     `json:"linked" jsonschema:"true when the transaction is now linked"`
+	Bill          *billOut `json:"bill,omitempty" jsonschema:"create_bill: the bill made"`
+}
+
+var linkTransactionTool = Tool{Name: "link_transaction",
+	Ops: []string{"linkTransaction", "unlinkTransaction", "createBillFromTransaction"}, Write: true,
+	Register: registerLinkTransaction}
+
+func registerLinkTransaction(s *sdk.Server, e env, t Tool) {
+	writeTool(s, e, t, &sdk.Tool{
+		Title: "Link a transaction",
+		Description: "Links a transaction (transaction_id from list_transactions) to what it paid. " +
+			"action bill links money out to a shared bill: group_id and bill_id; the bill's amount becomes the total " +
+			"of its links. action payment links money out to the card, loan or promotion it paid: target_account_id. " +
+			"action transfer pairs money out with the money in on another account: in_transaction_id; the amounts " +
+			"must match and the dates be at most 3 days apart. action unlink removes the transaction's links. " +
+			"action create_bill makes a shared bill from money out and links it: group_id, bill_type_id and payee; " +
+			"payer_id, date, comment and portions are optional.",
+	}, func(ctx context.Context, in linkTransactionIn) (linkTransactionOut, error) {
+		me, tx := e.p.PersonID, in.TransactionID
+		out := linkTransactionOut{TransactionID: tx, Linked: true}
+		var err error
+		switch in.Action {
+		case "bill":
+			switch {
+			case in.GroupID == nil:
+				return out, toolMessage("group_id: Choose the group.")
+			case in.BillID == nil:
+				return out, toolMessage("bill_id: Choose the bill.")
+			}
+			err = e.d.Accounts.LinkToBill(ctx, me, tx, *in.GroupID, *in.BillID)
+		case "payment":
+			if in.TargetAccountID == nil {
+				return out, toolMessage("target_account_id: Choose the card, loan, or promotion.")
+			}
+			err = e.d.Accounts.LinkPayment(ctx, me, tx, *in.TargetAccountID)
+		case "transfer":
+			if in.InTransactionID == nil {
+				return out, toolMessage("in_transaction_id: Choose the money in on the other account.")
+			}
+			err = e.d.Accounts.LinkTransfer(ctx, me, tx, *in.InTransactionID)
+		case "unlink":
+			err = e.d.Accounts.Unlink(ctx, me, tx)
+			out.Linked = false
+		case "create_bill":
+			if in.GroupID == nil {
+				return out, toolMessage("group_id: Choose the group.")
+			}
+			var bi splits.BillInput
+			bi, err = billIn{BillTypeID: in.BillTypeID, Payee: in.Payee, PayerID: in.PayerID, Date: in.Date,
+				Comment: in.Comment, Portions: in.Portions}.input(nil)
+			if err != nil {
+				return out, err
+			}
+			var b splits.Bill
+			if b, err = e.d.Accounts.CreateBillFrom(ctx, me, tx, *in.GroupID, bi); err == nil {
+				bill := toBillOut(b, nil)
+				out.Bill = &bill
+			}
+		default:
+			return out, badAction("bill, payment, transfer, unlink, or create_bill")
+		}
+		if err != nil {
+			return linkTransactionOut{}, err
+		}
+		return out, nil
+	})
+}
+
+type answerSuggestionIn struct {
+	SuggestionID int64  `json:"suggestion_id" jsonschema:"the suggestion, from list_suggestions"`
+	Action       string `json:"action" jsonschema:"accept or reject"`
+}
+
+type answerSuggestionOut struct {
+	SuggestionID int64 `json:"suggestion_id"`
+	Accepted     bool  `json:"accepted" jsonschema:"true when the link was made, false when the suggestion was turned down"`
+}
+
+var answerSuggestionTool = Tool{Name: "answer_suggestion", Ops: []string{"acceptSuggestion", "rejectSuggestion"},
+	Write: true, Register: registerAnswerSuggestion}
+
+func registerAnswerSuggestion(s *sdk.Server, e env, t Tool) {
+	writeTool(s, e, t, &sdk.Tool{
+		Title: "Answer a link suggestion",
+		Description: "action accept makes the link a suggestion proposes (suggestion_id from list_suggestions). " +
+			"action reject turns it down.",
+	}, func(ctx context.Context, in answerSuggestionIn) (answerSuggestionOut, error) {
+		me := e.p.PersonID
+		var err error
+		switch in.Action {
+		case "accept":
+			err = e.d.Accounts.Accept(ctx, me, in.SuggestionID)
+		case "reject":
+			err = e.d.Accounts.Reject(ctx, me, in.SuggestionID)
+		default:
+			return answerSuggestionOut{}, badAction("accept or reject")
+		}
+		if err != nil {
+			return answerSuggestionOut{}, err
+		}
+		return answerSuggestionOut{SuggestionID: in.SuggestionID, Accepted: in.Action == "accept"}, nil
+	})
+}
+
+type setAutoConfirmIn struct {
+	AccountID       *int64 `json:"account_id,omitempty" jsonschema:"a card, loan or promotion: confirm payments to it"`
+	RecurringBillID *int64 `json:"recurring_bill_id,omitempty" jsonschema:"a recurring bill: confirm links to its bills"`
+	On              bool   `json:"on"`
+}
+
+var setAutoConfirmTool = Tool{Name: "set_auto_confirm", Ops: []string{"setAutoConfirm"}, Write: true,
+	Register: registerSetAutoConfirm}
+
+func registerSetAutoConfirm(s *sdk.Server, e env, t Tool) {
+	writeTool(s, e, t, &sdk.Tool{
+		Title: "Turn auto-confirm on or off",
+		Description: "Turns your auto-confirm switch on or off for a card, loan or promotion (account_id) or for a " +
+			"recurring bill (recurring_bill_id). Give exactly one. While on, myFi makes the links it suggests for " +
+			"that target without asking. It can be turned on only after you accept three suggestions for the " +
+			"target in a row. Returns the switch.",
+	}, func(ctx context.Context, in setAutoConfirmIn) (autoConfirmOut, error) {
+		var kind, arg string
+		var id int64
+		switch {
+		case (in.AccountID == nil) == (in.RecurringBillID == nil):
+			return autoConfirmOut{}, toolMessage("Give account_id or recurring_bill_id, exactly one.")
+		case in.AccountID != nil:
+			kind, arg, id = accounts.AutoAccount, "account_id", *in.AccountID
+		default:
+			kind, arg, id = accounts.AutoRecurring, "recurring_bill_id", *in.RecurringBillID
+		}
+		me := e.p.PersonID
+		if err := e.d.Accounts.SetAutoConfirm(ctx, me, kind, id, in.On); err != nil {
+			return autoConfirmOut{}, fieldAs(err, func(f string) string {
+				if f == "target_id" {
+					return arg
+				}
+				return f
+			})
+		}
+		ac, err := e.d.Accounts.AutoConfirmOf(ctx, me, kind, id)
+		if err != nil {
+			return autoConfirmOut{}, err
+		}
+		return *toAutoConfirmOut(ac), nil
+	})
+}
+
+type setFinanceDaysIn struct {
+	Days []int `json:"days" jsonschema:"the days of the month you are paid, 1 to 31, each once, such as [1, 15]; empty clears them"`
+}
+
+type setFinanceDaysOut struct {
+	FinanceDays []int `json:"finance_days"`
+}
+
+var setFinanceDaysTool = Tool{Name: "set_finance_days", Ops: []string{"setFinanceDays"}, Write: true,
+	Register: registerSetFinanceDays}
+
+func registerSetFinanceDays(s *sdk.Server, e env, t Tool) {
+	writeTool(s, e, t, &sdk.Tool{
+		Title: "Set your finance days",
+		Description: "Replaces your finance days: the days of the month you are paid. myFi groups what is due by " +
+			"the finance day before it.",
+	}, func(ctx context.Context, in setFinanceDaysIn) (setFinanceDaysOut, error) {
+		me := e.p.PersonID
+		if err := e.d.Accounts.SetFinanceDays(ctx, me, in.Days); err != nil {
+			return setFinanceDaysOut{}, err
+		}
+		days, err := e.d.Accounts.FinanceDays(ctx, me)
+		if err != nil {
+			return setFinanceDaysOut{}, err
+		}
+		return setFinanceDaysOut{FinanceDays: append([]int{}, days...)}, nil
+	})
+}
+
+type syncNowIn struct {
+	ConnectionID int64 `json:"connection_id" jsonschema:"your bank connection, from overview"`
+}
+
+type syncNowOut struct {
+	NextAllowed time.Time `json:"next_allowed" jsonschema:"when Sync now may run again"`
+	Added       int       `json:"added" jsonschema:"transactions added"`
+	Updated     int       `json:"updated" jsonschema:"transactions changed"`
+}
+
+var syncNowTool = Tool{Name: "sync_now", Ops: []string{"syncNow"}, Write: true, Register: registerSyncNow}
+
+func registerSyncNow(s *sdk.Server, e env, t Tool) {
+	writeTool(s, e, t, &sdk.Tool{
+		Title: "Sync a bank connection now",
+		Description: "Reads new transactions and balances from one of your bank connections now, instead of " +
+			"waiting for the daily sync. It may run again only after next_allowed.",
+		Annotations: adds(),
+	}, func(ctx context.Context, in syncNowIn) (syncNowOut, error) {
+		// The sync runs on the request's context, so changes it makes, such as
+		// auto-confirmed links, carry the AI mark (ruling R7).
+		r, err := e.d.Accounts.SyncNow(ctx, e.p.PersonID, in.ConnectionID)
+		if err != nil {
+			return syncNowOut{}, err
+		}
+		return syncNowOut{NextAllowed: r.NextAllowed.UTC(), Added: r.Added, Updated: r.Updated}, nil
+	})
+}

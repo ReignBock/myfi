@@ -27,7 +27,9 @@ import (
 	"github.com/ReignBock/myfi/internal/httpserver"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/oidctest"
+	"github.com/ReignBock/myfi/internal/secret"
 	"github.com/ReignBock/myfi/internal/simplefin"
+	"github.com/ReignBock/myfi/internal/simplefintest"
 	"github.com/ReignBock/myfi/internal/splits"
 	"github.com/ReignBock/myfi/internal/testdb"
 )
@@ -56,7 +58,8 @@ func (b *lockedBuffer) String() string {
 }
 
 // harness serves the whole app, /mcp included, over a fresh database, with a
-// fake provider. The zone is UTC and the clock reads 2026-11-15 12:00 UTC.
+// fake provider and a fake SimpleFIN Bridge. The zone is UTC and the clock
+// reads 2026-11-15 12:00 UTC.
 type harness struct {
 	t        *testing.T
 	P        *oidctest.Provider
@@ -65,6 +68,7 @@ type harness struct {
 	Public   *url.URL
 	Splits   *splits.Service
 	Accounts *accounts.Service
+	Bank     *simplefintest.Server
 	Logs     *lockedBuffer
 }
 
@@ -103,7 +107,12 @@ func newHarness(t *testing.T, extra ...Tool) *harness {
 	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
 	sp := splits.NewService(pool, time.UTC, clock).WithAccessGroups(cfg.OIDC.UserGroups, cfg.OIDC.AdminGroups)
-	acc := accounts.NewService(pool, nil, &simplefin.Client{}, time.UTC, clock).WithSplits(sp).WithLogger(log)
+	box, err := secret.New(bytes.Repeat([]byte("k"), 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bank := simplefintest.NewServer(t)
+	acc := accounts.NewService(pool, box, &simplefin.Client{}, time.UTC, clock).WithSplits(sp).WithLogger(log)
 	ts.Config.Handler = httpserver.New(httpserver.Deps{
 		Config: cfg,
 		DB:     pool,
@@ -113,7 +122,7 @@ func newHarness(t *testing.T, extra ...Tool) *harness {
 		MCP: newHandler(Deps{Auth: a, Splits: sp, Accounts: acc, PublicURL: pub, Issuer: p.URL,
 			Log: log}, append(slices.Clone(registry), extra...)),
 	})
-	return &harness{t: t, P: p, DB: pool, TS: ts, Public: pub, Splits: sp, Accounts: acc, Logs: logs}
+	return &harness{t: t, P: p, DB: pool, TS: ts, Public: pub, Splits: sp, Accounts: acc, Bank: bank, Logs: logs}
 }
 
 // resource is the MCP audience.
