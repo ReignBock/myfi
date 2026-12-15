@@ -266,12 +266,20 @@ func setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountI
 	}
 	// An unchanged paying account is not checked again: an editor with only
 	// view rights on it can still change the other details (ruling R22).
+	// They must still see it, so a guess at an account they cannot see is
+	// refused the same way whether or not it matches.
 	var curFrom *int64
 	if cur != nil {
 		curFrom = cur.PaidFromAccountID
 	}
 	if d.PaidFromAccountID != nil && !equalID(curFrom, d.PaidFromAccountID) {
 		if err := checkPaidFrom(ctx, tx, actor, *d.PaidFromAccountID, "paidFromAccountId"); err != nil {
+			return err
+		}
+	} else if d.PaidFromAccountID != nil {
+		if _, err := rightsOn(ctx, tx, actor, *d.PaidFromAccountID); errors.Is(err, ErrNotFound) {
+			return &ValidationError{Field: "paidFromAccountId", Message: paidFromMessage}
+		} else if err != nil {
 			return err
 		}
 	}

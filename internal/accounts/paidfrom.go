@@ -16,13 +16,16 @@ type paidFromRecord struct {
 	AccountID       int64 `json:"accountId"`
 }
 
+// paidFromMessage refuses an account that cannot pay something.
+const paidFromMessage = "Choose a visible checking or savings account in US dollars that you can edit."
+
 // checkPaidFrom checks that an account can pay something for actor (plan
 // decision B7): a checking or savings account in US dollars, not hidden,
 // that the actor can edit. These are the accounts the pages offer.
 // Anything else, an account they cannot see included, is a ValidationError
 // on field.
 func checkPaidFrom(ctx context.Context, q querier, actor money.PersonID, accountID int64, field string) error {
-	bad := &ValidationError{Field: field, Message: "Choose a visible checking or savings account in US dollars that you can edit."}
+	bad := &ValidationError{Field: field, Message: paidFromMessage}
 	have, err := rightsOn(ctx, q, actor, accountID)
 	if errors.Is(err, ErrNotFound) {
 		return bad

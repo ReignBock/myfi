@@ -30,7 +30,7 @@
 	<h2>Reopen a month</h2>
 	<p>You can reopen only the latest settled month.</p>
 	<ol>
-		<li>Open History.</li>
+		<li>Open History. On a phone, open Profile, then Group history.</li>
 		<li>Find the month under Settled months.</li>
 		<li>Tap Reopen and confirm.</li>
 	</ol>

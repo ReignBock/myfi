@@ -888,3 +888,31 @@ func TestSetDetailsKeepsAnUnchangedPayingAccount(t *testing.T) {
 		t.Fatalf("a new pick with view rights = %v", err)
 	}
 }
+
+// TestSetDetailsRefusesAGuessedPayingAccount: an editor of a card who cannot
+// see its paying account gets the same refusal for the right ID as for a
+// wrong one, so a guess confirms nothing.
+func TestSetDetailsRefusesAGuessedPayingAccount(t *testing.T) {
+	f := newLinkFixture(t)
+	card := f.card(f.casey, "Visa", 20)
+	f.share(card, f.jordan, accounts.RightsEdit)
+	caseys := f.syncedAccount(f.casey, accounts.KindChecking, "Casey checking")
+	other := f.syncedAccount(f.casey, accounts.KindChecking, "Casey other")
+	d := accounts.Details{DueDay: 20, RateBP: 2499, MinPaymentCents: cents(2500), PaidFromAccountID: &caseys}
+	f.check(f.svc.SetDetails(f.ctx, f.casey, card, d))
+	d.DueDay = 22
+	right := f.svc.SetDetails(f.ctx, f.jordan, card, d)
+	d.PaidFromAccountID = &other
+	wrong := f.svc.SetDetails(f.ctx, f.jordan, card, d)
+	if validationField(right) != "paidFromAccountId" || validationField(wrong) != "paidFromAccountId" || right.Error() != wrong.Error() {
+		t.Fatalf("right guess = %v, wrong guess = %v", right, wrong)
+	}
+	// Leaving it out still keeps it (ruling R13).
+	d.PaidFromAccountID = nil
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, card, d))
+	got, err := f.svc.Details(f.ctx, f.casey, card)
+	f.check(err)
+	if got.DueDay != 22 || got.PaidFromAccountID == nil || *got.PaidFromAccountID != caseys {
+		t.Fatalf("details = %+v", got)
+	}
+}

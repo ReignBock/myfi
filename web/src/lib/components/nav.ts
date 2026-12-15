@@ -12,13 +12,12 @@ export type NavItem = {
 	label: string;
 };
 
-// The phone tab bar.
+// The phone tab bar. History opens from Profile there.
 export const tabs: NavItem[] = [
 	{ route: '/(app)/overview', path: '/overview', label: 'Overview' },
 	{ route: '/(app)/finance-day', path: '/finance-day', label: 'Finance day' },
 	{ route: '/(app)/splits', path: '/splits', label: 'Splits' },
 	{ route: '/(app)/add', path: '/add', label: 'Add' },
-	{ route: '/(app)/history', path: '/history', label: 'History' },
 	{ route: '/(app)/profile', path: '/profile', label: 'Profile' }
 ];
 

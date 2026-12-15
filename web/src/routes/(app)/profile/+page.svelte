@@ -94,6 +94,9 @@
 					</ul>
 				{/if}
 				<a class="new" href={resolve('/(app)/groups/new')}>New group</a>
+				{#if data.groups.length > 0}
+					<a class="new" href={resolve('/(app)/history')}>Group history</a>
+				{/if}
 			{/if}
 		</Card>
 
