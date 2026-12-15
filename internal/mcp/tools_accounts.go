@@ -8,6 +8,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/ReignBock/myfi/internal/accounts"
+	"github.com/ReignBock/myfi/internal/api"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/splits"
 )
@@ -104,12 +105,15 @@ type createAccountIn struct {
 	Promotions      []promotionIn `json:"promotions,omitempty" jsonschema:"card only: 0% promotions inside the card"`
 }
 
+var createAccountSchema = enumSchema[createAccountIn](map[string][]string{"kind": accountKinds})
+
 var createAccountTool = Tool{Name: "create_account", Ops: []string{"createManualAccount"}, Write: true,
 	Register: registerCreateAccount}
 
 func registerCreateAccount(s *sdk.Server, e env, t Tool) {
 	writeTool(s, e, t, &sdk.Tool{
-		Title: "Create a manual account",
+		Title:       "Create a manual account",
+		InputSchema: createAccountSchema,
 		Description: "Creates an account you keep by hand, with everything a statement or loan document gives, in one call. " +
 			"Before calling, show the person every value you read from the document and ask them to confirm it. " +
 			"Fields: name (such as \"Car loan\"); kind: checking, savings, card, loan, or promotion (a 0% financing " +
@@ -173,13 +177,16 @@ type updateAccountOut struct {
 	Removed    bool          `json:"removed,omitempty"`
 }
 
+var updateAccountSchema = enumSchema[updateAccountIn](map[string][]string{"action": {"update", "set_details", "add_promotion", "remove"}, "kind": accountKinds})
+
 var updateAccountTool = Tool{Name: "update_account",
 	Ops: []string{"updateAccount", "setAccountDetails", "addPromotion", "removeAccount"}, Write: true,
 	Register: registerUpdateAccount}
 
 func registerUpdateAccount(s *sdk.Server, e env, t Tool) {
 	writeTool(s, e, t, &sdk.Tool{
-		Title: "Change an account",
+		Title:       "Change an account",
+		InputSchema: updateAccountSchema,
 		Description: "Changes an account (account_id from overview). action update sets any of display_name, kind " +
 			"and hidden. action set_details replaces a card, loan or promotion's terms with details, as in " +
 			"create_account. action add_promotion adds a 0% promotion to a card, as in create_account; its balance " +
@@ -244,12 +251,15 @@ type shareAccountOut struct {
 	Rights    string `json:"rights"`
 }
 
+var shareAccountSchema = enumSchema[shareAccountIn](map[string][]string{"rights": {"view", "edit", "none"}})
+
 var shareAccountTool = Tool{Name: "share_account", Ops: []string{"setAccountShare"}, Write: true,
 	Register: registerShareAccount}
 
 func registerShareAccount(s *sdk.Server, e env, t Tool) {
 	writeTool(s, e, t, &sdk.Tool{
-		Title: "Share an account",
+		Title:       "Share an account",
+		InputSchema: shareAccountSchema,
 		Description: "Shares an account you own with a person: rights view lets them see it, edit lets them change " +
 			"it too, and none stops sharing it with them.",
 	}, func(ctx context.Context, in shareAccountIn) (shareAccountOut, error) {
@@ -282,12 +292,15 @@ type planPaymentOut struct {
 	Handled   bool   `json:"handled,omitempty" jsonschema:"true after mark_handled"`
 }
 
+var planPaymentSchema = enumSchema[planPaymentIn](map[string][]string{"action": {"plan", "remove_plan", "mark_handled"}})
+
 var planPaymentTool = Tool{Name: "plan_payment", Ops: []string{"setPlannedPayment", "removePlannedPayment", "markDueHandled"},
 	Write: true, Register: registerPlanPayment}
 
 func registerPlanPayment(s *sdk.Server, e env, t Tool) {
 	writeTool(s, e, t, &sdk.Tool{
-		Title: "Plan a payment",
+		Title:       "Plan a payment",
+		InputSchema: planPaymentSchema,
 		Description: "Works on one due date of an account (account_id from overview, due_on from get_account). " +
 			"action plan sets the amount you plan to pay on a card's due date: amount is a positive dollar string " +
 			"such as \"150.00\". action remove_plan removes that plan. action mark_handled marks a past due date " +
@@ -339,12 +352,15 @@ type saveEntryOut struct {
 	Deleted     bool            `json:"deleted,omitempty"`
 }
 
+var saveEntrySchema = enumSchema[saveEntryIn](map[string][]string{"action": {"add", "add_expected", "update", "delete"}})
+
 var saveEntryTool = Tool{Name: "save_entry", Ops: []string{"addEntry", "addExpected", "updateEntry", "deleteEntry"},
 	Write: true, Register: registerSaveEntry}
 
 func registerSaveEntry(s *sdk.Server, e env, t Tool) {
 	writeTool(s, e, t, &sdk.Tool{
-		Title: "Save a transaction by hand",
+		Title:       "Save a transaction by hand",
+		InputSchema: saveEntrySchema,
 		Description: "action add enters a transaction in a manual account. action add_expected enters a transaction " +
 			"you expect, in any account; it changes no total. Both need account_id, posted_on, amount and " +
 			"description. action update changes a hand-entered or expected transaction: transaction_id and all of " +
@@ -469,13 +485,16 @@ type linkTransactionOut struct {
 	Bill          *billOut `json:"bill,omitempty" jsonschema:"create_bill: the bill made"`
 }
 
+var linkTransactionSchema = enumSchema[linkTransactionIn](map[string][]string{"action": {"bill", "payment", "transfer", "unlink", "create_bill"}})
+
 var linkTransactionTool = Tool{Name: "link_transaction",
 	Ops: []string{"linkTransaction", "unlinkTransaction", "createBillFromTransaction"}, Write: true,
 	Register: registerLinkTransaction}
 
 func registerLinkTransaction(s *sdk.Server, e env, t Tool) {
 	writeTool(s, e, t, &sdk.Tool{
-		Title: "Link a transaction",
+		Title:       "Link a transaction",
+		InputSchema: linkTransactionSchema,
 		Description: "Links a transaction (transaction_id from list_transactions) to what it paid. " +
 			"action bill links money out to a shared bill: group_id and bill_id; the bill's amount becomes the total " +
 			"of its links. action payment links money out to the card, loan or promotion it paid: target_account_id. " +
@@ -544,12 +563,15 @@ type answerSuggestionOut struct {
 	Accepted     bool  `json:"accepted" jsonschema:"true when the link was made, false when the suggestion was turned down"`
 }
 
+var answerSuggestionSchema = enumSchema[answerSuggestionIn](map[string][]string{"action": {"accept", "reject"}})
+
 var answerSuggestionTool = Tool{Name: "answer_suggestion", Ops: []string{"acceptSuggestion", "rejectSuggestion"},
 	Write: true, Register: registerAnswerSuggestion}
 
 func registerAnswerSuggestion(s *sdk.Server, e env, t Tool) {
 	writeTool(s, e, t, &sdk.Tool{
-		Title: "Answer a link suggestion",
+		Title:       "Answer a link suggestion",
+		InputSchema: answerSuggestionSchema,
 		Description: "action accept makes the link a suggestion proposes (suggestion_id from list_suggestions). " +
 			"action reject turns it down.",
 	}, func(ctx context.Context, in answerSuggestionIn) (answerSuggestionOut, error) {
@@ -662,9 +684,13 @@ func registerSyncNow(s *sdk.Server, e env, t Tool) {
 			"waiting for the daily sync. It may run again only after next_allowed.",
 		Annotations: adds(),
 	}, func(ctx context.Context, in syncNowIn) (syncNowOut, error) {
-		// The sync runs on the request's context, so changes it makes, such as
-		// auto-confirmed links, carry the AI mark (ruling R7).
-		r, err := e.d.Accounts.SyncNow(ctx, e.p.PersonID, in.ConnectionID)
+		// As in the API, the sync runs to the end even if the client goes away,
+		// within its own time limit (ruling R12). WithoutCancel keeps the
+		// context's values, so changes the sync makes, such as auto-confirmed
+		// links, carry the AI mark (ruling R7). No goroutine starts.
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), api.SyncTimeout)
+		defer cancel()
+		r, err := e.d.Accounts.SyncNow(sctx, e.p.PersonID, in.ConnectionID)
 		if err != nil {
 			return syncNowOut{}, err
 		}

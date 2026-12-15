@@ -69,7 +69,10 @@ type harness struct {
 	Splits   *splits.Service
 	Accounts *accounts.Service
 	Bank     *simplefintest.Server
-	Logs     *lockedBuffer
+	// aiSince is the last history row ID per table before the first writer
+	// session; wantAI checks the rows after it.
+	aiSince map[string]int64
+	Logs    *lockedBuffer
 }
 
 // Tools in extra are served after the registry's.

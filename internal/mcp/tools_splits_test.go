@@ -13,31 +13,64 @@ import (
 	"github.com/ReignBock/myfi/internal/oidctest"
 )
 
+// historyTables are the history tables and the column naming each row's
+// action.
+var historyTables = map[string]string{"history": "kind", "account_history": "action", "person_history": "action"}
+
 // writer is u's session with every scope. u's AI access and Allow changes
-// must be on.
+// must be on. The first call marks where the test's setup ends: wantAI
+// checks only history written after it.
 func (h *harness) writer(u oidctest.User) *sdk.ClientSession {
 	h.t.Helper()
+	if h.aiSince == nil {
+		h.aiSince = map[string]int64{}
+		for table := range historyTables {
+			var last int64
+			if err := h.DB.QueryRow(context.Background(), `select coalesce(max(id), 0) from `+table).Scan(&last); err != nil {
+				h.t.Fatal(err)
+			}
+			h.aiSince[table] = last
+		}
+	}
 	return h.connect(h.token(u, allScopes...))
 }
 
-// wantAI fails unless the newest row of table for each action exists and
-// carries via_ai. Group history names the action kind; the others action.
+// wantAI fails unless table has a row for each action written after setup,
+// and every row written after setup carries via_ai: through MCP, nothing is
+// recorded without the AI mark.
 func (h *harness) wantAI(table string, actions ...string) {
 	h.t.Helper()
-	col := "action"
-	if table == "history" {
-		col = "kind"
+	ctx := context.Background()
+	col, since := historyTables[table], h.aiSince[table]
+	if h.aiSince == nil || col == "" {
+		h.t.Fatalf("wantAI(%s) before any writer session", table)
 	}
 	for _, a := range actions {
-		var via bool
-		if err := h.DB.QueryRow(context.Background(),
-			`select via_ai from `+table+` where `+col+` = $1 order by id desc limit 1`, a).Scan(&via); err != nil {
-			h.t.Errorf("%s %s: %v", table, a, err)
-			continue
+		var n int
+		if err := h.DB.QueryRow(ctx, `select count(*) from `+table+` where id > $1 and `+col+` = $2`, since, a).Scan(&n); err != nil {
+			h.t.Fatal(err)
 		}
-		if !via {
-			h.t.Errorf("%s %s: via_ai is false", table, a)
+		if n == 0 {
+			h.t.Errorf("%s: no %s row after setup", table, a)
 		}
+	}
+	rows, err := h.DB.Query(ctx, `select `+col+` from `+table+` where id > $1 and not via_ai order by id`, since)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	var unmarked []string
+	for rows.Next() {
+		var a string
+		if err := rows.Scan(&a); err != nil {
+			h.t.Fatal(err)
+		}
+		unmarked = append(unmarked, a)
+	}
+	if err := rows.Err(); err != nil {
+		h.t.Fatal(err)
+	}
+	if len(unmarked) > 0 {
+		h.t.Errorf("%s rows after setup without via_ai: %v", table, unmarked)
 	}
 }
 
@@ -129,7 +162,7 @@ func TestUpdateGroupTool(t *testing.T) {
 	wantErrorPrefix(t, call(map[string]any{"action": "rename", "name": ""}), "name: ")
 	wantError(t, call(map[string]any{"action": "add_member", "person_id": 9999}),
 		"person_id: No person with access has this ID.")
-	wantError(t, call(map[string]any{"action": "archive"}), "action: Choose rename, add_member, or remove_member.")
+	wantEnum(t, call(map[string]any{"action": "archive"}), "action", "archive")
 	wantError(t, callTool(t, h.writer(oidctest.Riley), "update_group",
 		map[string]any{"group_id": f.group, "action": "rename", "name": "Mine"}), notFound)
 }
@@ -234,7 +267,7 @@ func TestSaveRecurringBillTool(t *testing.T) {
 		"expected: Write the amount in dollars, like 1234.56, without a sign.")
 	args = bill("create", "5")
 	args["start_month"] = "December"
-	wantErrorPrefix(t, callTool(t, cs, "save_recurring_bill", args), "start_month: ")
+	wantError(t, callTool(t, cs, "save_recurring_bill", args), "start_month: Enter a month as YYYY-MM.")
 	wantError(t, callTool(t, h.writer(oidctest.Riley), "save_recurring_bill", bill("create", "5")), notFound)
 }
 
@@ -341,6 +374,20 @@ func TestSetMonthSettledTool(t *testing.T) {
 		t.Errorf("reopened = %+v", out.MonthView)
 	}
 	h.wantAI("history", "month.settled", "month.reopened")
-	wantError(t, callTool(t, cs, "set_month_settled", map[string]any{"group_id": f.group, "month": "2026-11",
-		"action": "close"}), "action: Choose settle or reopen.")
+	for _, m := range []string{"2026-13", "Nov 2026", ""} {
+		wantError(t, callTool(t, cs, "set_month_settled", map[string]any{"group_id": f.group, "month": m,
+			"action": "reopen"}), "month: Enter a month as YYYY-MM.")
+	}
+	wantEnum(t, callTool(t, cs, "set_month_settled", map[string]any{"group_id": f.group, "month": "2026-11",
+		"action": "close"}), "action", "close")
+}
+
+// wantEnum fails unless res is the SDK's refusal of value for argument arg,
+// which the input schema limits to a list (an enum).
+func wantEnum(t *testing.T, res *sdk.CallToolResult, arg, value string) {
+	t.Helper()
+	want := "validating /properties/" + arg + ": enum: " + value + " does not equal any of: ["
+	if got := toolText(t, res); !strings.Contains(got, want) {
+		t.Errorf("error = %q, want it to contain %q", got, want)
+	}
 }

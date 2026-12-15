@@ -3,9 +3,12 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/ReignBock/myfi/internal/money"
@@ -38,12 +41,24 @@ func optDollarsArg(name, s string) (*money.Cents, error) {
 	return &c, err
 }
 
+// signedRange is the refusal for a signed amount written right but too large.
+const signedRange = "Enter an amount from -999,999,999.99 to 999,999,999.99."
+
+// dollarsForm is the form money.ParseDollars reads (plan Task 5), without
+// its range check.
+var dollarsForm = regexp.MustCompile(`^\$?(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$`)
+
 // signedDollarsArg reads an amount with the bank's sign: a leading "-" makes
-// it negative.
+// it negative. A well-written amount past the largest gets the range in its
+// refusal; anything else gets the expected form.
 func signedDollarsArg(name, s string) (money.Cents, error) {
 	t := strings.TrimSpace(s)
-	c, err := money.ParseDollars(strings.TrimPrefix(t, "-"))
+	abs := strings.TrimPrefix(t, "-")
+	c, err := money.ParseDollars(abs)
 	if err != nil {
+		if dollarsForm.MatchString(strings.TrimSpace(abs)) {
+			return 0, toolMessage(name + ": " + signedRange)
+		}
 		return 0, toolMessage(name + ": " + signedDollars)
 	}
 	if strings.HasPrefix(t, "-") {
@@ -92,14 +107,13 @@ func optDateArg(name, s string) (*time.Time, error) {
 	return &d, err
 }
 
-// monthArg reads YYYY-MM. One that is not goes on as the zero month, which
-// the services refuse after their membership check, as the API does.
-func monthArg(s string) months.Month {
+// monthArg reads a YYYY-MM month.
+func monthArg(name, s string) (months.Month, error) {
 	m, err := months.Parse(s)
 	if err != nil {
-		return months.Month{}
+		return months.Month{}, toolMessage(name + ": Enter a month as YYYY-MM.")
 	}
-	return m
+	return m, nil
 }
 
 // badAction is the refusal for an action the tool does not have.
@@ -128,6 +142,33 @@ func portionsArg(in []portionIn) ([]money.Portion, error) {
 	}
 	return out, nil
 }
+
+// enumSchema is In's input schema with each named property limited to its
+// values, so the AI app sees the choices and the SDK refuses any other
+// value before the tool runs. Built once at start: the SDK caches a given
+// schema by its pointer. It panics on a property In does not have.
+func enumSchema[In any](enums map[string][]string) *jsonschema.Schema {
+	s, err := jsonschema.For[In](nil)
+	if err != nil {
+		panic("mcp: input schema: " + err.Error())
+	}
+	for name, values := range enums {
+		p, ok := s.Properties[name]
+		if !ok {
+			panic("mcp: input schema has no property " + name)
+		}
+		for _, v := range values {
+			p.Enum = append(p.Enum, v)
+		}
+		if slices.Contains(p.Types, "null") {
+			p.Enum = append(p.Enum, nil)
+		}
+	}
+	return s
+}
+
+// accountKinds are the kinds of account.
+var accountKinds = []string{"checking", "savings", "card", "loan", "promotion"}
 
 // adds marks a write tool that only adds something (M8).
 func adds() *sdk.ToolAnnotations {
@@ -162,12 +203,15 @@ type updateGroupIn struct {
 	PersonID int64  `json:"person_id,omitempty" jsonschema:"add_member and remove_member: the person, from overview's people"`
 }
 
+var updateGroupSchema = enumSchema[updateGroupIn](map[string][]string{"action": {"rename", "add_member", "remove_member"}})
+
 var updateGroupTool = Tool{Name: "update_group", Ops: []string{"renameGroup", "addGroupMember", "removeGroupMember"},
 	Write: true, Register: registerUpdateGroup}
 
 func registerUpdateGroup(s *sdk.Server, e env, t Tool) {
 	writeTool(s, e, t, &sdk.Tool{
-		Title: "Change a split group",
+		Title:       "Change a split group",
+		InputSchema: updateGroupSchema,
 		Description: "Changes a group (group_id from get_group). action rename needs name. action add_member and " +
 			"remove_member need person_id (from overview's people). Returns the group.",
 	}, func(ctx context.Context, in updateGroupIn) (groupOut, error) {
@@ -204,12 +248,15 @@ type saveBillTypeOut struct {
 	Archived bool         `json:"archived,omitempty"`
 }
 
+var saveBillTypeSchema = enumSchema[saveBillTypeIn](map[string][]string{"action": {"create", "update", "archive"}})
+
 var saveBillTypeTool = Tool{Name: "save_bill_type", Ops: []string{"createBillType", "updateBillType", "archiveBillType"},
 	Write: true, Register: registerSaveBillType}
 
 func registerSaveBillType(s *sdk.Server, e env, t Tool) {
 	writeTool(s, e, t, &sdk.Tool{
-		Title: "Save a bill type",
+		Title:       "Save a bill type",
+		InputSchema: saveBillTypeSchema,
 		Description: "Creates, changes or archives a bill type of a group (group_id from get_group). " +
 			"action create needs name and portions. action update needs bill_type_id, name and portions. " +
 			"action archive needs bill_type_id. portions give each member's default share as a percent string " +
@@ -262,13 +309,16 @@ type saveRecurringBillOut struct {
 	Stopped       bool          `json:"stopped,omitempty"`
 }
 
+var saveRecurringBillSchema = enumSchema[saveRecurringBillIn](map[string][]string{"action": {"create", "update", "stop"}})
+
 var saveRecurringBillTool = Tool{Name: "save_recurring_bill",
 	Ops: []string{"createRecurringBill", "updateRecurringBill", "stopRecurringBill"}, Write: true,
 	Register: registerSaveRecurringBill}
 
 func registerSaveRecurringBill(s *sdk.Server, e env, t Tool) {
 	writeTool(s, e, t, &sdk.Tool{
-		Title: "Save a recurring bill",
+		Title:       "Save a recurring bill",
+		InputSchema: saveRecurringBillSchema,
 		Description: "Creates, changes or stops a bill that repeats every month in a group (group_id from get_group). " +
 			"action create needs bill_type_id, payee, payer_id, expected, day_of_month and start_month. " +
 			"action update needs recurring_bill_id and all of those again. action stop needs recurring_bill_id. " +
@@ -288,8 +338,12 @@ func registerSaveRecurringBill(s *sdk.Server, e env, t Tool) {
 		if err != nil {
 			return saveRecurringBillOut{}, err
 		}
+		start, err := monthArg("start_month", in.StartMonth)
+		if err != nil {
+			return saveRecurringBillOut{}, err
+		}
 		ri := splits.RecurringInput{BillTypeID: in.BillTypeID, Payee: in.Payee, Payer: money.PersonID(in.PayerID),
-			Expected: expected, DayOfMonth: in.DayOfMonth, StartMonth: monthArg(in.StartMonth)}
+			Expected: expected, DayOfMonth: in.DayOfMonth, StartMonth: start}
 		var r splits.RecurringBill
 		if in.Action == "create" {
 			r, err = e.d.Splits.CreateRecurring(ctx, me, in.GroupID, ri)
@@ -353,12 +407,15 @@ type saveBillOut struct {
 	Deleted bool     `json:"deleted,omitempty"`
 }
 
+var saveBillSchema = enumSchema[saveBillIn](map[string][]string{"action": {"create", "update", "delete"}})
+
 var saveBillTool = Tool{Name: "save_bill", Ops: []string{"createBill", "updateBill", "deleteBill"}, Write: true,
 	Register: registerSaveBill}
 
 func registerSaveBill(s *sdk.Server, e env, t Tool) {
 	writeTool(s, e, t, &sdk.Tool{
-		Title: "Save a bill",
+		Title:       "Save a bill",
+		InputSchema: saveBillSchema,
 		Description: "Enters, changes or deletes a shared bill in a group (group_id from get_group). " +
 			"action create needs bill_type_id, payee, payer_id, date and actual; comment and portions are optional. " +
 			"action update needs bill_id and all of the bill's fields again. action delete needs bill_id. " +
@@ -409,19 +466,25 @@ type setMonthSettledOut struct {
 	MonthView *monthOut `json:"month_view"`
 }
 
+var setMonthSettledSchema = enumSchema[setMonthSettledIn](map[string][]string{"action": {"settle", "reopen"}})
+
 var setMonthSettledTool = Tool{Name: "set_month_settled", Ops: []string{"settleMonth", "reopenMonth"}, Write: true,
 	Register: registerSetMonthSettled}
 
 func registerSetMonthSettled(s *sdk.Server, e env, t Tool) {
 	writeTool(s, e, t, &sdk.Tool{
-		Title: "Settle or reopen a month",
+		Title:       "Settle or reopen a month",
+		InputSchema: setMonthSettledSchema,
 		Description: "action settle closes a month of a group and records the transfers that settle it. It needs " +
 			"the version from get_month; if the month changed since, review it again. Bills with no actual amount " +
 			"move to the next unsettled month. action reopen reopens the latest settled month. Returns the month.",
 	}, func(ctx context.Context, in setMonthSettledIn) (setMonthSettledOut, error) {
-		me, m := e.p.PersonID, monthArg(in.Month)
+		me := e.p.PersonID
+		m, err := monthArg("month", in.Month)
+		if err != nil {
+			return setMonthSettledOut{}, err
+		}
 		var v splits.MonthView
-		var err error
 		switch in.Action {
 		case "settle":
 			v, err = e.d.Splits.SettleMonth(ctx, me, in.GroupID, m, in.Version)

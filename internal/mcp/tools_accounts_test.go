@@ -2,6 +2,8 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -112,7 +114,7 @@ func TestCreateAccountTool(t *testing.T) {
 
 	args := card()
 	args["kind"] = "brokerage"
-	wantError(t, callTool(t, cs, "create_account", args), "kind: Choose checking, savings, card, loan, or promotion.")
+	wantEnum(t, callTool(t, cs, "create_account", args), "kind", "brokerage")
 	args = card()
 	args["starting_balance"] = "12.345"
 	wantError(t, callTool(t, cs, "create_account", args), "starting_balance: Write the amount in dollars, like 1234.56 or -1234.56.")
@@ -211,8 +213,8 @@ func TestUpdateAccountTool(t *testing.T) {
 		"balance": "50"}}), "promotion.end_on: The end date comes after the purchase date.")
 	wantError(t, call(map[string]any{"action": "set_details"}), "details: Give the details to set.")
 	wantError(t, call(map[string]any{"action": "add_promotion"}), "promotion: Give the promotion to add.")
-	wantError(t, call(map[string]any{"action": "close"}),
-		"action: Choose update, set_details, add_promotion, or remove.")
+	wantEnum(t, call(map[string]any{"action": "close"}),
+		"action", "close")
 
 	decode(t, call(map[string]any{"action": "remove"}), &out)
 	var removed bool
@@ -250,7 +252,7 @@ func TestShareAccountTool(t *testing.T) {
 	}
 	h.wantAI("account_history", "share.set", "share.removed")
 
-	wantError(t, share(cs, casey, "admin"), "rights: Choose view, edit, or none.")
+	wantEnum(t, share(cs, casey, "admin"), "rights", "admin")
 	wantError(t, share(cs, jordan, "view"), "person_id: You own this account already.")
 	wantError(t, share(h.writer(oidctest.Casey), riley, "view"), noRights)
 }
@@ -295,8 +297,8 @@ func TestPlanPaymentTool(t *testing.T) {
 		"due_on: Enter a date as YYYY-MM-DD.")
 	wantError(t, call(cs, map[string]any{"action": "plan", "due_on": "2026-12-10", "amount": "1e3"}),
 		"amount: Write the amount in dollars, like 1234.56, without a sign.")
-	wantError(t, call(cs, map[string]any{"action": "pay", "due_on": "2026-12-10"}),
-		"action: Choose plan, remove_plan, or mark_handled.")
+	wantEnum(t, call(cs, map[string]any{"action": "pay", "due_on": "2026-12-10"}),
+		"action", "pay")
 	wantError(t, call(h.writer(oidctest.Casey), map[string]any{"action": "mark_handled", "due_on": "2026-11-10"}), noRights)
 }
 
@@ -353,8 +355,11 @@ func TestSaveEntryTool(t *testing.T) {
 	wantError(t, callTool(t, cs, "save_entry", map[string]any{"action": "add", "account_id": checking,
 		"posted_on": "2026-11-10", "amount": "--5", "description": "Typo"}),
 		"amount: Write the amount in dollars, like 1234.56 or -1234.56.")
-	wantError(t, callTool(t, cs, "save_entry", map[string]any{"action": "move", "transaction_id": tx.ID}),
-		"action: Choose add, add_expected, update, or delete.")
+	wantError(t, callTool(t, cs, "save_entry", map[string]any{"action": "add", "account_id": checking,
+		"posted_on": "2026-11-10", "amount": "-1,000,000,000.00", "description": "Too much"}),
+		"amount: Enter an amount from -999,999,999.99 to 999,999,999.99.")
+	wantEnum(t, callTool(t, cs, "save_entry", map[string]any{"action": "move", "transaction_id": tx.ID}),
+		"action", "move")
 	wantError(t, callTool(t, h.writer(oidctest.Casey), "save_entry", map[string]any{"action": "delete",
 		"transaction_id": tx.ID}), noRights)
 }
@@ -467,8 +472,8 @@ func TestLinkTransactionTool(t *testing.T) {
 	wantError(t, link(map[string]any{"action": "bill", "transaction_id": power, "group_id": f.group}), "bill_id: Choose the bill.")
 	wantError(t, link(map[string]any{"action": "payment", "transaction_id": moveIn, "target_account_id": card}),
 		"transaction_id: Only money out of an account can be a payment.")
-	wantError(t, link(map[string]any{"action": "pair", "transaction_id": power}),
-		"action: Choose bill, payment, transfer, unlink, or create_bill.")
+	wantEnum(t, link(map[string]any{"action": "pair", "transaction_id": power}),
+		"action", "pair")
 	wantError(t, callTool(t, h.writer(oidctest.Riley), "link_transaction", map[string]any{"action": "unlink",
 		"transaction_id": cardPay}), notFound)
 }
@@ -511,8 +516,8 @@ func TestAnswerSuggestionTool(t *testing.T) {
 	h.wantAI("account_history", "link", "suggestion.rejected")
 
 	wantError(t, callTool(t, cs, "answer_suggestion", map[string]any{"suggestion_id": second, "action": "accept"}), notFound)
-	wantError(t, callTool(t, cs, "answer_suggestion", map[string]any{"suggestion_id": second, "action": "maybe"}),
-		"action: Choose accept or reject.")
+	wantEnum(t, callTool(t, cs, "answer_suggestion", map[string]any{"suggestion_id": second, "action": "maybe"}),
+		"action", "maybe")
 }
 
 func TestSetAutoConfirmTool(t *testing.T) {
@@ -641,6 +646,46 @@ func TestWriteToolHints(t *testing.T) {
 		}
 		if res.Tools[i].Description == "" {
 			t.Errorf("%s has no description", name)
+		}
+	}
+
+	// Every choice argument lists its values in the input schema.
+	enums := map[string]map[string][]any{
+		"update_group":        {"action": {"rename", "add_member", "remove_member"}},
+		"save_bill_type":      {"action": {"create", "update", "archive"}},
+		"save_recurring_bill": {"action": {"create", "update", "stop"}},
+		"save_bill":           {"action": {"create", "update", "delete"}},
+		"set_month_settled":   {"action": {"settle", "reopen"}},
+		"create_account":      {"kind": {"checking", "savings", "card", "loan", "promotion"}},
+		"update_account": {"action": {"update", "set_details", "add_promotion", "remove"},
+			"kind": {"checking", "savings", "card", "loan", "promotion", nil}},
+		"share_account":     {"rights": {"view", "edit", "none"}},
+		"plan_payment":      {"action": {"plan", "remove_plan", "mark_handled"}},
+		"save_entry":        {"action": {"add", "add_expected", "update", "delete"}},
+		"link_transaction":  {"action": {"bill", "payment", "transfer", "unlink", "create_bill"}},
+		"answer_suggestion": {"action": {"accept", "reject"}},
+	}
+	for name, props := range enums {
+		i := slices.IndexFunc(res.Tools, func(t *sdk.Tool) bool { return t.Name == name })
+		if i < 0 {
+			continue
+		}
+		var schema struct {
+			Properties map[string]struct {
+				Enum []any `json:"enum"`
+			} `json:"properties"`
+		}
+		b, err := json.Marshal(res.Tools[i].InputSchema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(b, &schema); err != nil {
+			t.Fatal(err)
+		}
+		for prop, want := range props {
+			if got := schema.Properties[prop].Enum; !reflect.DeepEqual(got, want) {
+				t.Errorf("%s %s enum = %v, want %v", name, prop, got, want)
+			}
 		}
 	}
 }

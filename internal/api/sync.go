@@ -9,9 +9,10 @@ import (
 	"github.com/ReignBock/myfi/internal/api/gen"
 )
 
-// syncTimeout bounds one Sync now. The sync runs apart from the request, so
-// a closed page does not waste a counted request (ruling R31).
-const syncTimeout = 2 * time.Minute
+// SyncTimeout bounds one Sync now, from the API or MCP. The sync runs apart
+// from the request, so a closed page or a gone client does not waste a
+// counted request (ruling R31).
+const SyncTimeout = 2 * time.Minute
 
 func toConnection(c accounts.ConnectionInfo) gen.Connection {
 	out := gen.Connection{Id: c.ID, Status: gen.ConnectionStatusConnected, LastSyncedAt: c.LastSyncedAt,
@@ -85,7 +86,7 @@ func (s *Server) SyncNow(ctx context.Context, req gen.SyncNowRequestObject) (gen
 	if err != nil {
 		return nil, err
 	}
-	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), syncTimeout)
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), SyncTimeout)
 	defer cancel()
 	r, err := s.Accounts.SyncNow(sctx, me, req.ConnectionId)
 	if err != nil {
