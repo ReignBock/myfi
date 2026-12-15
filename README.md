@@ -12,6 +12,7 @@ myFi is a self-hosted finance app for one family. It splits shared bills between
 - Set your finance days. Overview shows what is due on each one and whether it is covered.
 - Link bank transactions to shared bills and to card and loan payments.
 - Every account is private until you share it, with view or edit rights per person.
+- Connect an AI app, such as Claude Code, to read your data, and to make changes if you allow it. Each person has two switches in Profile, both off until turned on. Changes made through an AI app show in history with (AI) after the name.
 
 All amounts are US dollars. myFi tracks numbers. It does not give financial advice.
 
@@ -38,6 +39,7 @@ myFi has no passwords of its own. People sign in through your OIDC provider. The
 - Support the authorization code flow with a confidential client.
 - Send each user's groups in a claim.
 - Issue access tokens for the API as signed JWTs, if you use the API.
+- Support Client ID Metadata Documents and issue access tokens for the MCP resource, if you use AI apps. [docs/deploy.md](docs/deploy.md#ai-apps-mcp) has the steps.
 
 Members of the user groups use myFi. Members of the admin groups manage it and see no financial data.
 

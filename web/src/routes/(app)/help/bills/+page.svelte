@@ -31,4 +31,8 @@
 	<h2>Who changed what</h2>
 	<p>myFi records every change. It saves who made it, when, and the values before and after.</p>
 	<p>Everyone in the group can read these records under Changes in History.</p>
+	<p>
+		Changes also cover groups, members, bill types, and recurring bills. A change made through an AI
+		app shows the person's name with (AI) after it.
+	</p>
 </HelpTopic>

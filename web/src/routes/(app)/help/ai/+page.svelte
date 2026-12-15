@@ -1,0 +1,65 @@
+<script lang="ts">
+	import HelpTopic from '#lib/components/HelpTopic.svelte';
+</script>
+
+<HelpTopic title="Connect an AI app">
+	<p>
+		An AI app, such as Claude Code, can read your myFi data and, if you allow it, add and change
+		things. It sees exactly what you see, and nothing else.
+	</p>
+
+	<h2>Turn on AI access</h2>
+	<ol>
+		<li>Open Profile and find AI access.</li>
+		<li>Turn on Allow AI access.</li>
+		<li>To let the AI app make changes, turn on Allow changes.</li>
+	</ol>
+	<p>Both switches are off until you turn them on. Each person has their own.</p>
+	<p>
+		With Allow changes off, the AI app can only read. A switch takes effect on the next request the
+		AI app makes.
+	</p>
+	<p>Turning off Allow AI access keeps your Allow changes choice for when you turn it back on.</p>
+
+	<h2>Connect the app</h2>
+	<ol>
+		<li>
+			On your computer, run this command. Replace the address with your myFi address:
+			<code>claude mcp add --transport http myfi https://myfi.example.com/mcp</code>
+		</li>
+		<li>On first use, the app opens your browser.</li>
+		<li>Sign in with your family's sign-in service.</li>
+		<li>Approve the access.</li>
+	</ol>
+	<p>
+		To connect again, or to approve a different set of rights, run the same steps. Administrator
+		logins cannot connect an AI app.
+	</p>
+
+	<h2>What the AI app can do</h2>
+	<ul>
+		<li>Read bills, groups, accounts, transactions, and amounts due.</li>
+		<li>
+			With Allow changes on, add and change bills and accounts, link transactions, and settle
+			months.
+		</li>
+		<li>Add a loan or card in one step from a document you give it.</li>
+	</ul>
+	<p>
+		An AI app cannot connect or disconnect a bank, and it cannot change these switches. Do those in
+		myFi.
+	</p>
+
+	<h2>See what the AI app changed</h2>
+	<p>
+		Profile lists your own changes under Changes. These are your finance days and your AI access
+		switches.
+	</p>
+	<p>
+		Group History and an account's History list the rest: groups, members, bill types, bills,
+		recurring bills, auto-confirm, comments, and rejected suggestions.
+	</p>
+	<p>
+		A change made through an AI app shows your name with (AI) after it, for example Jordan (AI).
+	</p>
+</HelpTopic>

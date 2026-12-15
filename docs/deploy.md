@@ -49,6 +49,18 @@ Without the key, manual accounts work and connecting SimpleFIN answers 409. Losi
 12. Configure the provider to send the user's groups as a list of names in a claim of the ID token, the access token, or the userinfo response.
 13. Set `MYFI_OIDC_GROUPS_CLAIM` to that claim's name if it is not `groups`.
 
+## AI apps (MCP)
+
+myFi serves MCP at `<public URL>/mcp`.
+
+1. In the OIDC provider, turn on Client ID Metadata Documents.
+2. Add the AI app's client URL to the provider's allowlist of metadata clients. For Claude Code, use the client URL its documentation gives.
+3. Create a second API resource whose audience is `<public URL>/mcp`, for example `https://myfi.example.com/mcp`.
+4. Add the same four permissions to it: `read:splits`, `write:splits`, `read:accounts`, and `write:accounts`.
+5. Configure the provider to issue access tokens for this resource as signed JWTs, with the granted permissions in the `scope` claim.
+6. Give the user group access to the resource.
+7. Tell each person to turn on Allow AI access in Profile, then follow Connect an AI app under Help.
+
 ## Reverse proxy
 
 1. End TLS at the reverse proxy for the host in `MYFI_PUBLIC_URL`.

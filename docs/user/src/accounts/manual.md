@@ -83,3 +83,5 @@ It shows in Transactions, marked Expected. It changes no total or amount due.
 ## History
 
 Open the account and find History. It lists each change to the account, newest first.
+
+It also lists auto-confirm switches, comments, and rejected suggestions. A change made through an AI app shows the person's name with (AI) after it.

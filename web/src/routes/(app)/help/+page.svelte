@@ -49,6 +49,10 @@
 			<span>View and edit rights, and what a shared bill shows.</span>
 		</li>
 		<li>
+			<a href={resolve('/(app)/help/ai')}>Connect an AI app</a>
+			<span>Let an AI app read, and change, your myFi data.</span>
+		</li>
+		<li>
 			<a href={resolve('/(app)/help/offline')}>Using myFi without a connection</a>
 			<span>What works offline and what needs a connection.</span>
 		</li>

@@ -12,6 +12,7 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 - The phase 2 design (accounts and bank sync) is approved: `docs/superpowers/specs/2026-12-12-myfi-bank-sync-design.md`. Its section 12 lists what it changes in the first design.
 - The first version (bill splitting) is built: all five milestones of `docs/superpowers/plans/2026-12-11-myfi-bill-splitting.md`. The plan's "Decisions this plan makes" settle the design's builder's calls.
 - Phase 2 (accounts and bank sync) is built: all five milestones of `docs/superpowers/plans/2026-12-13-myfi-bank-sync.md`. Its decisions P1 to P13 settle the phase 2 design's builder's calls.
+- Phase 3 (the MCP server) is built: `docs/superpowers/plans/2026-12-14-myfi-mcp.md`. Its decisions M1 to M15 settle the design's builder's calls. Design: `docs/superpowers/specs/2026-12-14-myfi-mcp-design.md`.
 - CI runs `just audit-web` (the pages' `npm audit`) and `just audit-image` (govulncheck on the server binary in the built image). The source scan, `just audit`, joins CI when the flake's Go reaches 1.27.5.
 
 ## Commands
@@ -46,6 +47,8 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 - `internal/secret`: seals stored bank access URLs with AES-256-GCM.
 - `internal/auth`: OIDC sign-in, sessions, bearer tokens, and the identity a request acts as.
 - `internal/admin`: what administrators do. It never reads financial data.
+- `internal/mcp`: the MCP server at `/mcp`: bearer check, switches, the 25 tools, and the list of API operations left out (`excluded.go`). Tools call the same services as the API.
+- `internal/origin`: marks a request context as made through the AI endpoint, so history records "(AI)".
 - `internal/api`: the HTTP API from `api/openapi.yaml`; `internal/api/gen` is generated.
 - `internal/httpserver`: the HTTP handler: health endpoints, the API, and the embedded pages.
 - `internal/version`: the build version, set by the image build.
@@ -68,11 +71,16 @@ Read `.claude/skills/money-rules/SKILL.md` before changing anything that handles
 - The flake lives in `nix/` and is loaded as `path:./nix`, because the repository uses SHA-256 object IDs, which Nix cannot read as a flake yet.
 - Where `.claude/skills/svelte-core-bestpractices` conflicts with this project, the project wins. Never pass `--css-prop` attributes to a component: Svelte's wrapper uses an inline style, which the Content Security Policy blocks. Do not enable `experimental.async` or use `hydratable`: the app is an SPA with `ssr = false`. Do not rewrite existing stores, `use:` actions, or `class:` directives unless that rewrite is the task.
 
+## MCP rule
+
+Every new API operation gets an MCP tool (its operation ID in the tool's `Ops` in `internal/mcp`), or an entry with a reason in `internal/mcp/excluded.go`. `TestEveryOperationHasAToolOrAReason` fails otherwise.
+
 ## Architecture (as designed)
 
 - The repository lives on GitHub. GitHub Actions builds, tests, and releases it, and publishes the image to ghcr.io. The owner's GitLab is not involved. CI runs its checks inside `nix develop`.
 - The Go server holds the data, the money math, and the API. The pages are an installable Svelte web app; one container image serving both is preferred.
 - The OpenAPI file is the contract. The API docs and the pages' API client are generated from it, and CI fails when they drift. Every screen uses this API; there are no hidden endpoints.
+- MCP is a second front for the same services, not a second path into the data. Each person's Allow AI access and Allow changes switches (Profile) are read on every `/mcp` request. Only the app changes them.
 - Sign-in is OIDC only. The app has no passwords or tokens of its own. API tokens are JWTs checked locally against the provider's keys, and always act as one person.
 - Administrators are separate logins with no access to any financial data.
 - PostgreSQL is the only state. Migrations are forward-only and tested.

@@ -11,6 +11,8 @@ Each card, loan, and 0% promotion payment belongs to one of your finance days.
 3. Add more days the same way. To drop one, tap Remove.
 4. Tap Save finance days.
 
+Profile lists each change to your finance days under Changes.
+
 A finance day on the 29th, 30th, or 31st falls on the last day in shorter months.
 
 Each person sets their own finance days. A shared card or loan uses the finance days of the person looking at it.

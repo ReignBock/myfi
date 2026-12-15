@@ -153,11 +153,12 @@ The approved mockup is `2026-12-11-myfi-visual-direction.html`, next to this doc
 
 The app uses the standards Pocket ID implements. A future provider must support them too: resource indicators with JWT access tokens, the device code flow, and Client ID Metadata Documents (for MCP). **Provider status (checked 2026-12-11 from the provider's discovery document):** the owner runs the latest Pocket ID. It advertises authorization code with `S256` PKCE, refresh tokens, the device code flow, client credentials, pushed authorization requests, RS256 ID tokens, a `groups` claim, and OAuth authorization server metadata. `client_id_metadata_document_supported` is `false`: CIMD is a feature switch in Pocket ID that is off. The owner turns on CIMD before the MCP phase, and turns on the APIs feature before phase 1's API work. Discovery does not show the APIs feature, so the first API task confirms that a token requested with `resource` carries the resource as `aud` and the permission keys in `scope`.
 
-### MCP server (later phase)
+### MCP server
 
 - Lets a person connect their AI harness. It reads and writes within the permissions the person approved, and sees what they see.
 - Authorization follows the current MCP spec. The server publishes protected resource metadata pointing at the OIDC provider. Clients register through Client ID Metadata Documents; the provider holds an allowlist of client URLs.
 - Built on the same API rules. It is not a second path into the data.
+- Each person has two switches in Profile, Allow AI access and Allow changes, both off until turned on. Changes made through MCP show in history with the person's name and (AI). See the MCP design, sections 4 and 7.
 
 ## 7. Visual design and experience
 
@@ -199,7 +200,7 @@ The owner confirmed this order on 2026-12-12. The phase 2 design, `2026-12-12-my
    - A warning before each 0% cutoff, shown inside the app.
    - Private unless shared, like accounts.
 7. **Savings:** high-yield savings balance, the rate with its history (entered by the person when it changes), interest earned each month, and whether savings cover the total remaining 0% loan balances.
-8. **MCP server:** section 6.
+8. **MCP server:** section 6. Built as phase 3 (design `2026-12-14-myfi-mcp-design.md`, section 10): budgeting, finance day review, expected versus actual, loans, and savings become phases 4 to 8, and notifications stay last.
 9. **Notifications:** added after the family is using the app. Until then, everything is shown inside the app.
 
 ## 9. Deployment contract
@@ -220,6 +221,7 @@ All checks run on every pull request and block the merge if they fail.
 
 - **Formatting and linting:** `gofmt`, `golangci-lint` (with `gosec`), Prettier, ESLint, `svelte-check`.
 - **Tests:** `go test` with the race detector; Vitest for page logic; Playwright end-to-end tests on phone-sized and desktop screens, in dark and light; database tests against a real PostgreSQL. Money math gets table-driven tests and property-based tests (for example: shares always add up to the bill; settlement transfers always zero every balance).
+- **MCP coverage:** every API operation has an MCP tool or a reason in `internal/mcp/excluded.go`, checked by `go test`.
 - **Security scanning:** CodeQL for Go and TypeScript, secret scanning with push protection, `govulncheck`, a dependency check for the page packages (builder's call on tool), Trivy on the built image.
 - **Dependencies:** Dependabot for Go modules, npm packages, GitHub Actions, and the base image.
 - **Releases:** automated from `main`. Commit messages follow a convention that produces version numbers and release notes (builder's call on tooling). A release creates a tag, a GitHub release, and the images.

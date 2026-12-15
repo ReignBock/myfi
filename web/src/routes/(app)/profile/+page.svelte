@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import AIAccess from '#lib/components/AIAccess.svelte';
 	import Avatar from '#lib/components/Avatar.svelte';
 	import Button from '#lib/components/Button.svelte';
 	import ButtonLink from '#lib/components/ButtonLink.svelte';
@@ -120,6 +121,10 @@
 					</label>
 				{/each}
 			</fieldset>
+		</Card>
+
+		<Card>
+			<AIAccess onsaved={() => historyVersion++} />
 		</Card>
 
 		<Card>
