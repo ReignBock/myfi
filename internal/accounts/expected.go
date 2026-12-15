@@ -26,9 +26,16 @@ const ActionExpectedHandled = "expected.handled"
 // AddExpected adds an expected transaction to any account, synced or manual.
 // It needs edit rights. It shows in the account's list, marked by its Source,
 // and changes no total, amount due, coverage or prediction. UpdateEntry and
-// DeleteEntry change and remove it.
+// DeleteEntry change and remove it. A synced charge already in the account
+// that fits it may match it at once (plan decision E5); a failure there is
+// logged, never returned.
 func (s *Service) AddExpected(ctx context.Context, actor money.PersonID, accountID int64, in EntryInput) (Transaction, error) {
-	return s.addEntry(ctx, actor, accountID, in, SourceExpected)
+	t, err := s.addEntry(ctx, actor, accountID, in, SourceExpected)
+	if err != nil {
+		return Transaction{}, err
+	}
+	s.matchAfterExpected(ctx, t)
+	return t, nil
 }
 
 // expectedHandledRecord is what expected.handled records after the change:

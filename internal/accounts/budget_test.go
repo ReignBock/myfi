@@ -396,10 +396,9 @@ func TestRepeatingExpectedMovesOnMatch(t *testing.T) {
 	if exp.Repeat != accounts.RepeatMonthly {
 		t.Fatalf("repeat = %q", exp.Repeat)
 	}
+	// The synced charge matches it on its own (phase 5, plan decision E4).
 	tx := f.tx(f.everyday, "2026-11-02", -5200, "GYM CLUB")
 	f.suggestRun(f.jordan)
-	s := f.only(f.jordan, tx)
-	f.check(f.svc.Accept(f.ctx, f.jordan, s.ID))
 	got := f.txList(f.jordan, f.everyday)[exp.ID]
 	if got.ID != exp.ID || got.PostedOn.Format("2006-01-02") != "2026-11-30" || got.Repeat != accounts.RepeatMonthly || got.Amount != -5000 {
 		t.Fatalf("expected after the match = %+v", got)
@@ -499,8 +498,8 @@ func TestMatchSetsBudgetBill(t *testing.T) {
 	f.check(err)
 	tx := f.tx(f.everyday, "2026-11-05", -5200, "GYM CLUB")
 	other := f.tx(f.everyday, "2026-11-05", -800, "Lunch")
+	// The synced charge matches it on its own (phase 5, plan decision E4).
 	f.suggestRun(f.jordan)
-	f.check(f.svc.Accept(f.ctx, f.jordan, f.only(f.jordan, tx).ID))
 	if n := f.count(`transactions where id = $1 and budget_bill`, tx); n != 1 {
 		t.Fatal("the matched transaction is not a budget bill")
 	}
