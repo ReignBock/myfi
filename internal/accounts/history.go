@@ -122,7 +122,7 @@ func (s *Service) History(ctx context.Context, actor money.PersonID, accountID i
 			return err
 		}
 		rows.Close()
-		return hideLinkDetails(ctx, tx, actor, out)
+		return hideHistoryDetails(ctx, tx, actor, out)
 	})
 	if err != nil {
 		return nil, err

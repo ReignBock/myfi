@@ -297,6 +297,10 @@ func TestRepeatOnlyOnExpected(t *testing.T) {
 		 values (1, '2026-01-01', -100, 'x', 'manual', 'monthly')`,
 		`insert into transactions (account_id, posted_on, amount_cents, description, source, repeat)
 		 values (1, '2026-01-01', -100, 'x', 'expected', 'weekly')`,
+		`insert into transactions (account_id, posted_on, amount_cents, description, source, repeat)
+		 values (1, '2026-01-01', -100, 'x', 'expected', 'yearly')`,
+		`insert into transactions (account_id, posted_on, amount_cents, description, source, repeat_anchor)
+		 values (1, '2026-01-01', -100, 'x', 'expected', '2026-01-01')`,
 	}
 	for _, q := range bad {
 		if _, err := pool.Exec(ctx, q); err == nil {
@@ -304,8 +308,8 @@ func TestRepeatOnlyOnExpected(t *testing.T) {
 		}
 	}
 	good := []string{
-		`insert into transactions (account_id, posted_on, amount_cents, description, source, repeat)
-		 values (1, '2026-01-01', -100, 'x', 'expected', 'yearly')`,
+		`insert into transactions (account_id, posted_on, amount_cents, description, source, repeat, repeat_anchor)
+		 values (1, '2026-01-01', -100, 'x', 'expected', 'yearly', '2026-01-01')`,
 		`insert into transactions (account_id, posted_on, amount_cents, description, source)
 		 values (1, '2026-01-01', -100, 'x', 'manual')`,
 	}

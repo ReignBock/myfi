@@ -265,6 +265,15 @@ func setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountI
 	if err != nil {
 		return err
 	}
+	// A paying account the actor cannot see stays: they cannot have meant to
+	// clear what they were never shown.
+	if d.PaidFromAccountID == nil && cur != nil && cur.PaidFromAccountID != nil {
+		if _, err := rightsOn(ctx, tx, actor, *cur.PaidFromAccountID); errors.Is(err, ErrNotFound) {
+			d.PaidFromAccountID = cur.PaidFromAccountID
+		} else if err != nil {
+			return err
+		}
+	}
 	var before *detailsRecord
 	if cur != nil {
 		r := cur.record()
@@ -292,12 +301,21 @@ func setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountI
 }
 
 // Details returns an account's details, or nil when none are set. Anyone who
-// can see the account can read them.
+// can see the account can read them. PaidFromAccountID is nil for someone
+// who cannot see that account.
 func (s *Service) Details(ctx context.Context, actor money.PersonID, accountID int64) (*Details, error) {
 	var out *Details
 	err := s.readAccount(ctx, actor, accountID, RightsView, func(tx pgx.Tx, _ Rights) (err error) {
 		out, err = readDetails(ctx, tx, accountID)
-		return err
+		if err != nil || out == nil || out.PaidFromAccountID == nil {
+			return err
+		}
+		if _, err := rightsOn(ctx, tx, actor, *out.PaidFromAccountID); errors.Is(err, ErrNotFound) {
+			out.PaidFromAccountID = nil
+		} else if err != nil {
+			return err
+		}
+		return nil
 	})
 	return out, err
 }

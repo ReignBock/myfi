@@ -55,8 +55,10 @@ create index pay_sources_account_id_idx on pay_sources (account_id);
 
 alter table transactions
     add column repeat text not null default 'none' check (repeat in ('none', 'monthly', 'yearly')),
+    add column repeat_anchor date,
     add column budget_bill boolean not null default false,
-    add constraint transactions_repeat_expected_check check (repeat = 'none' or source = 'expected');
+    add constraint transactions_repeat_expected_check check (repeat = 'none' or source = 'expected'),
+    add constraint transactions_repeat_anchor_check check ((repeat = 'none') = (repeat_anchor is null));
 
 alter table account_details
     add column paid_from_account_id bigint references accounts (id) on delete restrict;
@@ -92,3 +94,4 @@ comment on column pay_sources.amount_cents is 'Positive.';
 comment on column pay_sources.day1 is 'Day of month for monthly and semimonthly; 29 to 31 clamp to the month end.';
 comment on column transactions.budget_bill is 'A real transaction matched to an expected one: a bill, not spending.';
 comment on column pay_sources.stopped_on is 'The first day without pay: pay dates on or after it are left out.';
+comment on column transactions.repeat_anchor is 'The date a repeat counts from, so a repeat on the 31st or on Feb 29 returns to that day. Null when repeat is none.';

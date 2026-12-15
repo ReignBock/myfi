@@ -287,12 +287,15 @@ func (s *Service) BillLinks(ctx context.Context, actor money.PersonID, groupID, 
 	return links, nil
 }
 
-// hideLinkDetails removes from link and unlink records in history what the
-// actor may not see. groupId and billId go for someone outside that group
-// (ruling R54). targetAccountId goes for someone who cannot see that
-// account, and transactionId and inTransactionId for someone who cannot see
-// that transaction's account (ruling R61).
-func hideLinkDetails(ctx context.Context, q querier, actor money.PersonID, entries []HistoryEntry) error {
+// hideHistoryDetails removes from history records what the actor may not
+// see. In link and unlink records, groupId and billId go for someone outside
+// that group (ruling R54). targetAccountId goes for someone who cannot see
+// that account, and transactionId and inTransactionId for someone who cannot
+// see that transaction's account (ruling R61). In details records, and the
+// details a kind change removed, paidFromAccountId goes for someone who
+// cannot see that account. In recurring.paidfrom records, recurringBillId
+// goes for someone outside the recurring bill's group.
+func hideHistoryDetails(ctx context.Context, q querier, actor money.PersonID, entries []HistoryEntry) error {
 	member := map[int64]bool{}
 	sees := map[int64]bool{}
 	canSee := func(acct int64) (bool, error) {
@@ -328,6 +331,17 @@ func hideLinkDetails(ctx context.Context, q querier, actor money.PersonID, entri
 		member[group] = in
 		return in, nil
 	}
+	inRecurringGroup := func(recurring int64) (bool, error) {
+		var group int64
+		err := q.QueryRow(ctx, `select group_id from recurring_bills where id = $1`, recurring).Scan(&group)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("read recurring bill %d: %w", recurring, err)
+		}
+		return inGroup(group)
+	}
 	// drop removes the keys when keep says the ID in m[key] is not visible.
 	drop := func(m map[string]json.RawMessage, key string, keep func(int64) (bool, error), also ...string) (bool, error) {
 		raw, ok := m[key]
@@ -348,7 +362,8 @@ func hideLinkDetails(ctx context.Context, q querier, actor money.PersonID, entri
 		}
 		return true, nil
 	}
-	hide := func(raw json.RawMessage) (json.RawMessage, error) {
+	var hide func(raw json.RawMessage) (json.RawMessage, error)
+	hide = func(raw json.RawMessage) (json.RawMessage, error) {
 		if len(raw) == 0 || string(raw) == "null" {
 			return raw, nil
 		}
@@ -366,12 +381,25 @@ func hideLinkDetails(ctx context.Context, q querier, actor money.PersonID, entri
 			{"targetAccountId", canSee, nil},
 			{"transactionId", canSeeTx, nil},
 			{"inTransactionId", canSeeTx, nil},
+			{"paidFromAccountId", canSee, nil},
+			{"recurringBillId", inRecurringGroup, nil},
 		} {
 			c, err := drop(m, d.key, d.keep, d.also...)
 			if err != nil {
 				return nil, err
 			}
 			changed = changed || c
+		}
+		// A kind change records the details it removed inside its record.
+		if d, ok := m["details"]; ok {
+			h, err := hide(d)
+			if err != nil {
+				return nil, err
+			}
+			if string(h) != string(d) {
+				m["details"] = h
+				changed = true
+			}
 		}
 		if !changed {
 			return raw, nil
@@ -384,7 +412,9 @@ func hideLinkDetails(ctx context.Context, q querier, actor money.PersonID, entri
 	}
 	for i := range entries {
 		e := &entries[i]
-		if e.Action != ActionLink && e.Action != ActionUnlink {
+		switch e.Action {
+		case ActionLink, ActionUnlink, ActionDetails, ActionKind, ActionRecurringPaidFrom:
+		default:
 			continue
 		}
 		var err error

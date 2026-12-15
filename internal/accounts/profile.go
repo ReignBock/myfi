@@ -125,5 +125,12 @@ func (s *Service) ProfileHistory(ctx context.Context, actor money.PersonID, befo
 	if err != nil {
 		return nil, fmt.Errorf("list profile history: %w", err)
 	}
-	return scanHistory(rows, []HistoryEntry{})
+	out, err := scanHistory(rows, []HistoryEntry{})
+	if err != nil {
+		return nil, err
+	}
+	if err := hideHistoryDetails(ctx, s.db, actor, out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }

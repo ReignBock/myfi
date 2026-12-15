@@ -2,6 +2,7 @@ package accounts_test
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -331,6 +332,12 @@ func TestPaySourceRightsAndHistory(t *testing.T) {
 	if up.StoppedOn == nil || !up.StoppedOn.Equal(stop) || up.ID != ps.ID {
 		t.Fatalf("updated = %+v", up)
 	}
+	// The same values again, a stop date included, change and record nothing.
+	same, err := f.svc.UpdatePaySource(f.ctx, f.jordan, ps.ID, in)
+	f.check(err)
+	if !reflect.DeepEqual(same, up) {
+		t.Fatalf("same values = %+v, want %+v", same, up)
+	}
 	f.check(f.svc.RemovePaySource(f.ctx, f.jordan, ps.ID))
 	if err := f.svc.RemovePaySource(f.ctx, f.jordan, ps.ID); !isNotFound(err) {
 		t.Fatalf("remove twice = %v", err)
@@ -370,6 +377,11 @@ func TestRepeatingExpectedMovesOnMatch(t *testing.T) {
 	if last.Action != accounts.ActionExpectedMatched || rec(t, last.After, "transactionId") != float64(tx) || rec(t, last.After, "nextOn") != "2026-11-30" {
 		t.Fatalf("record = %s %s", last.Action, last.After)
 	}
+	// The repeat counts from its first date, the 31st, not from the 30th.
+	f.check(f.svc.MarkExpectedHandled(f.ctx, f.jordan, exp.ID))
+	if got := f.txList(f.jordan, f.everyday)[exp.ID]; got.PostedOn.Format("2006-01-02") != "2026-12-31" {
+		t.Fatalf("after November = %s", got.PostedOn.Format("2006-01-02"))
+	}
 	// A manual entry does not repeat, and neither does an update to one.
 	m := f.manualOf(f.jordan, accounts.KindChecking, "Cash", 1000, "2026-11-01")
 	if _, err := f.svc.AddEntry(f.ctx, f.jordan, m, accounts.EntryInput{PostedOn: day("2026-11-02"), Amount: -100,
@@ -391,6 +403,9 @@ func TestRepeatingExpectedMovesOnMatch(t *testing.T) {
 	f.check(err)
 	if up.Repeat != accounts.RepeatYearly || f.txList(f.jordan, f.everyday)[exp.ID].Repeat != accounts.RepeatYearly {
 		t.Fatalf("update with a repeat = %+v", up)
+	}
+	if up.RepeatAnchor == nil || up.RepeatAnchor.Format("2006-01-02") != "2026-11-30" {
+		t.Fatalf("a new date or repeat starts a new anchor: %v", up.RepeatAnchor)
 	}
 }
 
@@ -435,6 +450,13 @@ func TestHandledOneOffDeletesRepeatingMoves(t *testing.T) {
 	if len(handled) != 2 || !handled[0].ViaAI || handled[0].After != nil || rec(t, handled[0].Before, "description") != "Dentist" ||
 		rec(t, handled[1].After, "nextOn") != "2029-02-28" || rec(t, handled[1].Before, "repeat") != "yearly" {
 		t.Fatalf("handled records = %+v", handled)
+	}
+	// February 29 comes back in the next leap year.
+	for _, want := range []string{"2030-02-28", "2031-02-28", "2032-02-29"} {
+		f.check(f.svc.MarkExpectedHandled(f.ctx, f.jordan, yearly.ID))
+		if got := f.txList(f.jordan, f.everyday)[yearly.ID]; got.PostedOn.Format("2006-01-02") != want {
+			t.Fatalf("yearly = %s, want %s", got.PostedOn.Format("2006-01-02"), want)
+		}
 	}
 }
 
@@ -590,5 +612,98 @@ func TestProfileChangesIncludeMineBudget(t *testing.T) {
 	}
 	if h := f.profile(f.casey); len(h) != 0 {
 		t.Fatalf("Casey's profile = %v", historyActions(h))
+	}
+}
+
+func TestDefaultLeavesWithItsAccount(t *testing.T) {
+	f := newLinkFixture(t)
+	mine := []money.PersonID{f.jordan}
+	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
+	f.check(f.svc.SetBudget(f.ctx, f.jordan, mine, nil, &savings))
+	f.share(savings, f.casey, accounts.RightsEdit)
+	if n := f.count(`budgets where default_account_id is not null`); n != 0 {
+		t.Fatal("the default stayed with Mine after its account was shared")
+	}
+	h := f.budgetHistory(f.jordan, f.jordan)
+	if len(h) != 2 || h[0].Action != accounts.ActionBudgetDefault || rec(t, h[0].Before, "defaultAccountId") != float64(savings) ||
+		rec(t, h[0].After, "defaultAccountId") != nil {
+		t.Fatalf("Mine history = %v %s %s", historyActions(h), h[0].Before, h[0].After)
+	}
+	// Sharing back does not bring it back unseen.
+	f.share(savings, f.casey, "")
+	if p := f.panelOf(f.jordan, f.jordan); p.DefaultAccountID != nil {
+		t.Fatalf("the default came back: %d", *p.DefaultAccountID)
+	}
+	// A stored default outside the panel shows as none: clearing it records
+	// nothing, and a new pick records from none.
+	joint := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint")
+	f.share(joint, f.casey, accounts.RightsEdit)
+	f.exec(`update budgets set default_account_id = $1 where members = $2`, f.everyday, []int64{int64(f.jordan), int64(f.casey)})
+	jc := []money.PersonID{f.jordan, f.casey}
+	f.check(f.svc.SetBudget(f.ctx, f.jordan, jc, nil, nil))
+	f.check(f.svc.SetBudget(f.ctx, f.jordan, jc, nil, nil))
+	if h := f.budgetHistory(f.jordan, jc...); len(h) != 0 {
+		t.Fatalf("clearing a default nobody saw = %v", historyActions(h))
+	}
+	f.exec(`update budgets set default_account_id = $1 where members = $2`, f.everyday, []int64{int64(f.jordan), int64(f.casey)})
+	f.check(f.svc.SetBudget(f.ctx, f.jordan, jc, nil, &joint))
+	if h := f.budgetHistory(f.jordan, jc...); len(h) != 1 || rec(t, h[0].Before, "defaultAccountId") != nil {
+		t.Fatalf("a new pick = %v %s", historyActions(h), h[0].Before)
+	}
+}
+
+func TestPaidFromHiddenFromViewers(t *testing.T) {
+	f := newLinkFixture(t)
+	card := f.card(f.jordan, "Visa", 20)
+	f.share(card, f.casey, accounts.RightsEdit)
+	caseys := f.syncedAccount(f.casey, accounts.KindChecking, "Casey checking")
+	d := accounts.Details{DueDay: 20, RateBP: 2499, MinPaymentCents: cents(2500), PaidFromAccountID: &caseys}
+	f.check(f.svc.SetDetails(f.ctx, f.casey, card, d))
+	got, err := f.svc.Details(f.ctx, f.jordan, card)
+	f.check(err)
+	if got.PaidFromAccountID != nil {
+		t.Fatalf("Jordan sees Casey's private account: %d", *got.PaidFromAccountID)
+	}
+	h, err := f.svc.History(f.ctx, f.jordan, card)
+	f.check(err)
+	if last := h[len(h)-1]; last.Action != accounts.ActionDetails || rec(t, last.After, "paidFromAccountId") != nil || rec(t, last.After, "dueDay") != float64(20) {
+		t.Fatalf("Jordan's history = %s", last.After)
+	}
+	h, err = f.svc.History(f.ctx, f.casey, card)
+	f.check(err)
+	if rec(t, h[len(h)-1].After, "paidFromAccountId") != float64(caseys) {
+		t.Fatalf("Casey's history = %s", h[len(h)-1].After)
+	}
+	// Jordan's change to the details keeps the account he was not shown.
+	d.PaidFromAccountID = nil
+	d.DueDay = 21
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, card, d))
+	got, err = f.svc.Details(f.ctx, f.casey, card)
+	f.check(err)
+	if got.PaidFromAccountID == nil || *got.PaidFromAccountID != caseys || got.DueDay != 21 {
+		t.Fatalf("Casey's details after Jordan's change = %+v", got)
+	}
+	// A kind change records the details it removed, without the account.
+	f.must(f.svc.UpdateAccount(f.ctx, f.jordan, card, accounts.AccountUpdate{Kind: ptr(accounts.KindChecking)}))
+	h, err = f.svc.History(f.ctx, f.jordan, card)
+	f.check(err)
+	last := h[len(h)-1]
+	details, _ := rec(t, last.Before, "details").(map[string]any)
+	if last.Action != accounts.ActionKind || details == nil || details["paidFromAccountId"] != nil {
+		t.Fatalf("kind record = %s", last.Before)
+	}
+}
+
+func TestRecurringPaidFromHidesBillOutsideGroup(t *testing.T) {
+	f := newLinkFixture(t)
+	r := f.mortgage()
+	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
+	f.share(savings, f.riley, accounts.RightsEdit)
+	f.check(f.svc.SetRecurringPaidFrom(f.ctx, f.jordan, r.ID, &savings))
+	for who, want := range map[money.PersonID]any{f.jordan: float64(r.ID), f.riley: nil} {
+		h := f.budgetHistory(who, f.jordan, f.riley)
+		if len(h) != 1 || rec(t, h[0].After, "recurringBillId") != want || rec(t, h[0].After, "accountId") != float64(savings) {
+			t.Fatalf("%d sees %s", who, h[0].After)
+		}
 	}
 }

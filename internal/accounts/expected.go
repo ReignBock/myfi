@@ -66,7 +66,7 @@ func closeExpected(ctx context.Context, tx pgx.Tx, e Transaction) (*time.Time, e
 	if _, err := tx.Exec(ctx, `delete from suggestions where target_kind = $1 and target_id = $2`, TargetExpected, e.ID); err != nil {
 		return nil, fmt.Errorf("remove suggestions to the expected transaction: %w", err)
 	}
-	next, ok := nextRepeat(e.PostedOn, e.Repeat)
+	next, ok := nextRepeat(e)
 	if !ok {
 		if _, err := tx.Exec(ctx, `delete from transactions where id = $1`, e.ID); err != nil {
 			return nil, fmt.Errorf("remove expected transaction: %w", err)
@@ -79,14 +79,19 @@ func closeExpected(ctx context.Context, tx pgx.Tx, e Transaction) (*time.Time, e
 	return &next, nil
 }
 
-// nextRepeat returns the first date after on that an expected transaction
-// with the given repeat falls on. It reports false for RepeatNone.
-func nextRepeat(on time.Time, repeat string) (time.Time, bool) {
-	if repeat == RepeatNone {
+// nextRepeat returns the first date after its date that the repeating
+// expected transaction e falls on, counted from its anchor. It reports
+// false when e does not repeat.
+func nextRepeat(e Transaction) (time.Time, bool) {
+	if e.Repeat == RepeatNone {
 		return time.Time{}, false
 	}
-	from := on.AddDate(0, 0, 1)
-	dates := budget.Repeat(on, repeat, from, from.AddDate(1, 1, 0))
+	anchor := e.PostedOn
+	if e.RepeatAnchor != nil {
+		anchor = *e.RepeatAnchor
+	}
+	from := e.PostedOn.AddDate(0, 0, 1)
+	dates := budget.Repeat(anchor, e.Repeat, from, from.AddDate(1, 1, 0))
 	if len(dates) == 0 {
 		return time.Time{}, false
 	}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -475,7 +476,16 @@ func (s *Service) SetBudget(ctx context.Context, actor money.PersonID, members [
 		if _, err := tx.Exec(ctx, `update budgets set default_account_id = $2 where id = $1`, id, defaultAccount); err != nil {
 			return fmt.Errorf("set default account: %w", err)
 		}
-		return recordBudget(ctx, tx, set, actor, ActionBudgetDefault, defaultRecord{cur}, defaultRecord{defaultAccount})
+		// A stored default that left the panel shows as none, so the change
+		// is recorded from what the panel showed. Clearing it records nothing.
+		shown := cur
+		if cur != nil && !slices.ContainsFunc(p.Accounts, func(a Account) bool { return a.ID == *cur }) {
+			shown = nil
+		}
+		if equalID(shown, defaultAccount) {
+			return nil
+		}
+		return recordBudget(ctx, tx, set, actor, ActionBudgetDefault, defaultRecord{shown}, defaultRecord{defaultAccount})
 	})
 }
 
@@ -569,7 +579,7 @@ func (s *Service) UpdatePaySource(ctx context.Context, actor money.PersonID, id 
 		}
 		out = PaySource{ID: cur.ID, AccountID: cur.AccountID, Name: v.Name, Amount: v.Amount, Schedule: v.Schedule,
 			Day1: v.Day1, Day2: v.Day2, StartOn: v.StartOn, StoppedOn: v.StoppedOn}
-		if out.record() == cur.record() {
+		if reflect.DeepEqual(out.record(), cur.record()) {
 			out = cur
 			return nil
 		}
@@ -774,8 +784,10 @@ func (s *Service) BudgetHistory(ctx context.Context, actor money.PersonID, membe
 		if err != nil {
 			return fmt.Errorf("list budget history: %w", err)
 		}
-		out, err = scanHistory(rows, out)
-		return err
+		if out, err = scanHistory(rows, out); err != nil {
+			return err
+		}
+		return hideHistoryDetails(ctx, tx, actor, out)
 	})
 	if err != nil {
 		return nil, err
