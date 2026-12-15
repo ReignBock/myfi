@@ -16,7 +16,8 @@ import (
 
 // historyTables are the history tables and the column naming each row's
 // action.
-var historyTables = map[string]string{"history": "kind", "account_history": "action", "person_history": "action"}
+var historyTables = map[string]string{"history": "kind", "account_history": "action", "person_history": "action",
+	"budget_history": "action"}
 
 // writer is u's session with every scope. u's AI access and Allow changes
 // must be on. The first call marks where the test's setup ends: wantAI

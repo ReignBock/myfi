@@ -26,7 +26,6 @@ func specOperations(t *testing.T) map[string]bool {
 
 // M15: every API operation has a tool or a reason it has none.
 func TestEveryOperationHasAToolOrAReason(t *testing.T) {
-	t.Skip("Task 6 adds the budget tools")
 	ops := specOperations(t)
 	covered := map[string]string{}
 	for _, tool := range registry {

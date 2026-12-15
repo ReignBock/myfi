@@ -1,0 +1,613 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"testing"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/ReignBock/myfi/internal/accounts"
+	"github.com/ReignBock/myfi/internal/auth"
+	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/oidctest"
+)
+
+type fdPoint struct {
+	On        string `json:"on"`
+	Balance   string `json:"balance"`
+	Cause     string `json:"cause"`
+	Expected  bool   `json:"expected"`
+	Predicted bool   `json:"predicted"`
+	Changes   []struct {
+		Kind      string   `json:"kind"`
+		Label     string   `json:"label"`
+		AccountID int64    `json:"account_id"`
+		RefID     int64    `json:"ref_id"`
+		Dates     []string `json:"dates"`
+		Amount    string   `json:"amount"`
+		Expected  bool     `json:"expected"`
+	} `json:"changes"`
+}
+
+type fdTx struct {
+	ID          int64  `json:"id"`
+	AccountID   int64  `json:"account_id"`
+	PostedOn    string `json:"posted_on"`
+	Amount      string `json:"amount"`
+	Description string `json:"description"`
+}
+
+type fdPanel struct {
+	Members []struct {
+		ID   int64  `json:"id"`
+		Name string `json:"name"`
+	} `json:"members"`
+	Mine     bool `json:"mine"`
+	CanEdit  bool `json:"can_edit"`
+	Accounts []struct {
+		ID      int64  `json:"id"`
+		Name    string `json:"name"`
+		Balance string `json:"balance"`
+	} `json:"accounts"`
+	SpendingAmount       string `json:"spending_amount"`
+	PeriodSpendingAmount string `json:"period_spending_amount"`
+	DefaultAccountID     *int64 `json:"default_account_id"`
+	PaySources           []struct {
+		ID       int64  `json:"id"`
+		Name     string `json:"name"`
+		Amount   string `json:"amount"`
+		Schedule string `json:"schedule"`
+	} `json:"pay_sources"`
+	Summary struct {
+		In                   string `json:"in"`
+		Out                  string `json:"out"`
+		Spending             string `json:"spending"`
+		Bills                string `json:"bills"`
+		InTransactions       []fdTx `json:"in_transactions"`
+		SpendingTransactions []fdTx `json:"spending_transactions"`
+	} `json:"summary"`
+	ToPay []struct {
+		Kind     string `json:"kind"`
+		On       string `json:"on"`
+		Name     string `json:"name"`
+		Amount   string `json:"amount"`
+		Expected bool   `json:"expected"`
+		Overdue  bool   `json:"overdue"`
+		RefKind  string `json:"ref_kind"`
+		RefID    int64  `json:"ref_id"`
+	} `json:"to_pay"`
+	LookAhead *struct {
+		Points   []fdPoint `json:"points"`
+		Lowest   fdPoint   `json:"lowest"`
+		Accounts []struct {
+			AccountID int64   `json:"account_id"`
+			Lowest    fdPoint `json:"lowest"`
+		} `json:"accounts"`
+	} `json:"look_ahead"`
+}
+
+type fdResult struct {
+	FinanceDaysSet bool      `json:"finance_days_set"`
+	On             string    `json:"on"`
+	PeriodStartOn  string    `json:"period_start_on"`
+	PeriodEndOn    string    `json:"period_end_on"`
+	NextOn         string    `json:"next_on"`
+	LookAheadShown bool      `json:"look_ahead_shown"`
+	Panels         []fdPanel `json:"panels"`
+	History        []struct {
+		ID     int64          `json:"id"`
+		Action string         `json:"action"`
+		ViaAI  bool           `json:"via_ai"`
+		After  map[string]any `json:"after"`
+	} `json:"history"`
+	NextBefore int64 `json:"next_before"`
+}
+
+// budgetSeed is Jordan's Mine panel on the test clock (2026-11-15, finance
+// days on the 1st and 15th): checking with pay in and a coffee out, a $500
+// spending amount, a monthly salary and a yearly expected bill.
+type budgetSeed struct {
+	jordan, casey, riley money.PersonID
+	checking, joint      int64
+	coffee, insurance    int64
+}
+
+func (h *harness) budgetSeed() budgetSeed {
+	h.t.Helper()
+	ctx := context.Background()
+	s := budgetSeed{jordan: h.person(oidctest.Jordan, true, true), casey: h.person(oidctest.Casey, true, true),
+		riley: h.person(oidctest.Riley, true, true)}
+	for _, p := range []money.PersonID{s.jordan, s.casey} {
+		if err := h.Accounts.SetFinanceDays(ctx, p, []int{1, 15}); err != nil {
+			h.t.Fatal(err)
+		}
+	}
+	s.checking = h.manual(s.jordan, "Everyday checking", accounts.KindChecking, 300000)
+	h.entry(s.jordan, s.checking, "2026-11-03", 100000, "Payroll")
+	s.coffee = h.entry(s.jordan, s.checking, "2026-11-05", -2500, "Coffee")
+	if err := h.Accounts.SetBudget(ctx, s.jordan, []money.PersonID{s.jordan}, ptr(money.Cents(50000)), &s.checking); err != nil {
+		h.t.Fatal(err)
+	}
+	if _, err := h.Accounts.AddPaySource(ctx, s.jordan, s.checking, accounts.PaySourceInput{Name: "Salary",
+		Amount: 250000, Schedule: "monthly", Day1: 1, StartOn: day("2026-11-01")}); err != nil {
+		h.t.Fatal(err)
+	}
+	tx, err := h.Accounts.AddExpected(ctx, s.jordan, s.checking, accounts.EntryInput{PostedOn: day("2026-11-20"),
+		Amount: -12000, Description: "Car insurance", Repeat: accounts.RepeatYearly})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	s.insurance = tx.ID
+	// A joint account Jordan shares with Casey, not with Riley.
+	s.joint = h.manual(s.jordan, "Joint savings", accounts.KindSavings, 80000)
+	h.share(s.jordan, s.joint, s.casey, accounts.RightsEdit)
+	h.entry(s.jordan, s.joint, "2026-11-06", -4000, "Hardware store")
+	return s
+}
+
+func (r fdResult) panel(t *testing.T, members ...money.PersonID) fdPanel {
+	t.Helper()
+	for _, p := range r.Panels {
+		var ids []money.PersonID
+		for _, m := range p.Members {
+			ids = append(ids, money.PersonID(m.ID))
+		}
+		if slices.Equal(ids, members) {
+			return p
+		}
+	}
+	t.Fatalf("no panel %v in %+v", members, r.Panels)
+	return fdPanel{}
+}
+
+func TestGetFinanceDayTool(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	s := h.budgetSeed()
+	cs := h.connect(h.token(oidctest.Jordan, "read:accounts"))
+
+	var fd fdResult
+	decode(t, callTool(t, cs, "get_finance_day", nil), &fd)
+	if !fd.FinanceDaysSet || fd.On != "2026-11-15" || fd.PeriodStartOn != "2026-11-01" || fd.PeriodEndOn != "2026-11-14" ||
+		fd.NextOn != "2026-12-01" || !fd.LookAheadShown || len(fd.Panels) != 2 {
+		t.Fatalf("finance day = %+v", fd)
+	}
+	p := fd.panel(t, s.jordan)
+	if !p.Mine || !p.CanEdit || len(p.Accounts) != 1 || p.Accounts[0].ID != s.checking || p.SpendingAmount != "500.00" ||
+		p.DefaultAccountID == nil || *p.DefaultAccountID != s.checking || len(p.PaySources) != 1 ||
+		p.PaySources[0].Amount != "2500.00" || p.PaySources[0].Schedule != "monthly" {
+		t.Fatalf("panel = %+v", p)
+	}
+	if sm := p.Summary; sm.In != "1000.00" || sm.Out != "25.00" || sm.Spending != "25.00" || sm.Bills != "0.00" ||
+		len(sm.SpendingTransactions) != 1 || sm.SpendingTransactions[0].ID != s.coffee ||
+		sm.SpendingTransactions[0].Amount != "-25.00" || len(sm.InTransactions) != 1 {
+		t.Fatalf("summary = %+v", sm)
+	}
+	if len(p.ToPay) != 1 || p.ToPay[0].Kind != "expected" || p.ToPay[0].Amount != "120.00" || !p.ToPay[0].Expected ||
+		p.ToPay[0].RefID != s.insurance || p.ToPay[0].Name != "Car insurance" {
+		t.Fatalf("to pay = %+v", p.ToPay)
+	}
+	la := p.LookAhead
+	if la == nil || len(la.Points) != 25 || len(la.Accounts) != 1 || la.Accounts[0].AccountID != s.checking {
+		t.Fatalf("look-ahead = %+v", la)
+	}
+	first, second := la.Points[0], la.Points[1]
+	if first.On != "2026-11-15" || first.Balance != "3475.00" || first.Cause != "Spending amount" || !first.Expected ||
+		len(first.Changes) != 1 || first.Changes[0].Kind != "spending" || first.Changes[0].Amount != "-500.00" {
+		t.Fatalf("first point = %+v", first)
+	}
+	if second.On != "2026-12-01" || second.Balance != "5355.00" || len(second.Changes) != 3 {
+		t.Fatalf("second point = %+v", second)
+	}
+	var kinds []string
+	for _, c := range second.Changes {
+		kinds = append(kinds, c.Kind)
+		if !c.Expected || len(c.Dates) != 1 {
+			t.Errorf("change = %+v", c)
+		}
+	}
+	if slices.Sort(kinds); !slices.Equal(kinds, []string{"expected", "pay", "spending"}) {
+		t.Errorf("second point changes = %v", kinds)
+	}
+	if la.Lowest.On == "" || la.Lowest.Balance == "" || la.Lowest.Cause == "" || !la.Lowest.Expected {
+		t.Errorf("lowest = %+v", la.Lowest)
+	}
+
+	// The joint panel: Jordan and Casey see it, Riley does not.
+	if joint := fd.panel(t, s.jordan, s.casey); len(joint.Accounts) != 1 || joint.Accounts[0].ID != s.joint ||
+		joint.Summary.Spending != "40.00" {
+		t.Errorf("joint panel = %+v", joint)
+	}
+	var riley fdResult
+	decode(t, callTool(t, h.connect(h.token(oidctest.Riley, "read:accounts")), "get_finance_day", nil), &riley)
+	if riley.FinanceDaysSet || len(riley.Panels) != 0 {
+		t.Errorf("Riley sees %+v", riley)
+	}
+
+	// A past finance day has no look-ahead; a later one is refused.
+	decode(t, callTool(t, cs, "get_finance_day", map[string]any{"on": "2026-11-10"}), &fd)
+	if fd.On != "2026-11-01" || fd.LookAheadShown || fd.panel(t, s.jordan).LookAhead != nil {
+		t.Errorf("past finance day = %+v", fd)
+	}
+	wantError(t, callTool(t, cs, "get_finance_day", map[string]any{"on": "2026-12-01"}),
+		"on: Choose a finance day on or before today.")
+	wantError(t, callTool(t, cs, "get_finance_day", map[string]any{"on": "someday"}), "on: Enter a date as YYYY-MM-DD.")
+
+	// A panel's change history, newest first, with amounts as dollars.
+	decode(t, callTool(t, cs, "get_finance_day", map[string]any{"history_members": []int64{int64(s.jordan)}}), &fd)
+	if len(fd.Panels) != 0 || len(fd.History) < 3 || fd.History[0].ID < fd.History[len(fd.History)-1].ID {
+		t.Fatalf("history = %+v", fd)
+	}
+	var actions []string
+	for _, e := range fd.History {
+		actions = append(actions, e.Action)
+		if e.Action == "budget.amount" && e.After["amountDollars"] != "500.00" {
+			t.Errorf("budget.amount record = %v", e.After)
+		}
+	}
+	for _, a := range []string{"budget.amount", "budget.default", "pay.added"} {
+		if !slices.Contains(actions, a) {
+			t.Errorf("history actions = %v, want %s", actions, a)
+		}
+	}
+	decode(t, callTool(t, cs, "get_finance_day", map[string]any{"history_members": []int64{int64(s.jordan)}, "limit": 1}), &fd)
+	if len(fd.History) != 1 || fd.NextBefore != fd.History[0].ID {
+		t.Errorf("history page = %+v", fd)
+	}
+	// Riley cannot read Jordan's Mine panel history.
+	wantError(t, callTool(t, h.connect(h.token(oidctest.Riley, "read:accounts")), "get_finance_day",
+		map[string]any{"history_members": []int64{int64(s.jordan)}}), notFound)
+}
+
+// The tool shows the same numbers as the API for the same data.
+func TestGetFinanceDayMatchesAPI(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	s := h.budgetSeed()
+	h.card(s.jordan)
+
+	r := h.do(http.MethodGet, "/api/v1/finance-day", "", map[string]string{"Cookie": auth.SessionCookie + "=" + h.sessionCookie(s.jordan)})
+	if r.Status != http.StatusOK {
+		t.Fatalf("API: %d %s", r.Status, r.Body)
+	}
+	type apiPoint struct {
+		On      string `json:"on"`
+		Balance int64  `json:"balanceCents"`
+		Cause   string `json:"cause"`
+	}
+	var api struct {
+		On     string `json:"on"`
+		Panels []struct {
+			Members []struct {
+				ID int64 `json:"id"`
+			} `json:"members"`
+			RawSummary struct {
+				In       int64 `json:"inCents"`
+				Out      int64 `json:"outCents"`
+				Spending int64 `json:"spendingCents"`
+				Bills    int64 `json:"billsCents"`
+			} `json:"summary"`
+			ToPay []struct {
+				Amount int64 `json:"amountCents"`
+			} `json:"toPay"`
+			LookAhead struct {
+				Points []apiPoint `json:"points"`
+				Lowest apiPoint   `json:"lowest"`
+			} `json:"lookAhead"`
+		} `json:"panels"`
+	}
+	if err := json.Unmarshal([]byte(r.Body), &api); err != nil {
+		t.Fatal(err)
+	}
+	var fd fdResult
+	decode(t, callTool(t, h.connect(h.token(oidctest.Jordan, "read:accounts")), "get_finance_day", nil), &fd)
+	if fd.On != api.On || len(fd.Panels) != len(api.Panels) || len(fd.Panels) == 0 {
+		t.Fatalf("tool %+v, API %+v", fd, api)
+	}
+	dollars := func(c int64) string { return money.FormatDollars(money.Cents(c)) }
+	for i, ap := range api.Panels {
+		p := fd.Panels[i]
+		if len(p.Members) != len(ap.Members) || p.Members[0].ID != ap.Members[0].ID {
+			t.Fatalf("panel %d members: %+v, API %+v", i, p.Members, ap.Members)
+		}
+		sm := ap.RawSummary
+		if p.Summary.In != dollars(sm.In) || p.Summary.Out != dollars(sm.Out) || p.Summary.Spending != dollars(sm.Spending) ||
+			p.Summary.Bills != dollars(sm.Bills) {
+			t.Errorf("panel %d summary %+v, API %+v", i, p.Summary, sm)
+		}
+		if len(p.ToPay) != len(ap.ToPay) {
+			t.Errorf("panel %d to pay %d, API %d", i, len(p.ToPay), len(ap.ToPay))
+		} else {
+			for k := range ap.ToPay {
+				if p.ToPay[k].Amount != dollars(ap.ToPay[k].Amount) {
+					t.Errorf("panel %d to pay %d: %s, API %d", i, k, p.ToPay[k].Amount, ap.ToPay[k].Amount)
+				}
+			}
+		}
+		if p.LookAhead == nil || len(p.LookAhead.Points) != len(ap.LookAhead.Points) {
+			t.Fatalf("panel %d look-ahead %+v, API %d points", i, p.LookAhead, len(ap.LookAhead.Points))
+		}
+		for k, pt := range ap.LookAhead.Points {
+			if got := p.LookAhead.Points[k]; got.On != pt.On || got.Balance != dollars(pt.Balance) || got.Cause != pt.Cause {
+				t.Errorf("panel %d point %d: %+v, API %+v", i, k, got, pt)
+			}
+		}
+		if lw, al := p.LookAhead.Lowest, ap.LookAhead.Lowest; lw.On != al.On || lw.Balance != dollars(al.Balance) || lw.Cause != al.Cause {
+			t.Errorf("panel %d lowest %+v, API %+v", i, lw, al)
+		}
+	}
+}
+
+type budgetResult struct {
+	Panel *struct {
+		Members          []int64 `json:"members"`
+		SpendingAmount   string  `json:"spending_amount"`
+		DefaultAccountID *int64  `json:"default_account_id"`
+	} `json:"panel"`
+	PaySource *struct {
+		ID        int64  `json:"id"`
+		AccountID int64  `json:"account_id"`
+		Name      string `json:"name"`
+		Amount    string `json:"amount"`
+		Schedule  string `json:"schedule"`
+		Day1      int    `json:"day1"`
+		Day2      int    `json:"day2"`
+		StartOn   string `json:"start_on"`
+		StoppedOn string `json:"stopped_on"`
+	} `json:"pay_source"`
+	Removed         bool   `json:"removed"`
+	RecurringBillID int64  `json:"recurring_bill_id"`
+	AccountID       *int64 `json:"account_id"`
+}
+
+func TestSaveBudgetSet(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	jordan := h.person(oidctest.Jordan, true, true)
+	h.person(oidctest.Casey, true, true)
+	checking := h.manual(jordan, "Everyday checking", accounts.KindChecking, 100000)
+	savings := h.manual(jordan, "Rainy day", accounts.KindSavings, 50000)
+	cs := h.writer(oidctest.Jordan)
+	set := func(cs *sdk.ClientSession, args map[string]any) *sdk.CallToolResult {
+		args["action"] = "set"
+		if _, ok := args["members"]; !ok {
+			args["members"] = []int64{int64(jordan)}
+		}
+		return callTool(t, cs, "save_budget", args)
+	}
+
+	var out budgetResult
+	decode(t, set(cs, map[string]any{"spending_amount": "$1,200", "default_account_id": checking}), &out)
+	if out.Panel == nil || out.Panel.SpendingAmount != "1200.00" || out.Panel.DefaultAccountID == nil ||
+		*out.Panel.DefaultAccountID != checking || !slices.Equal(out.Panel.Members, []int64{int64(jordan)}) {
+		t.Fatalf("set = %+v", out.Panel)
+	}
+	// R5: an omitted field keeps its value.
+	decode(t, set(cs, map[string]any{"spending_amount": "900"}), &out)
+	if out.Panel.SpendingAmount != "900.00" || out.Panel.DefaultAccountID == nil || *out.Panel.DefaultAccountID != checking {
+		t.Errorf("amount only = %+v", out.Panel)
+	}
+	decode(t, set(cs, map[string]any{"default_account_id": savings}), &out)
+	if out.Panel.SpendingAmount != "900.00" || *out.Panel.DefaultAccountID != savings {
+		t.Errorf("default only = %+v", out.Panel)
+	}
+	// 0 clears the default.
+	decode(t, set(cs, map[string]any{"default_account_id": 0}), &out)
+	if out.Panel.SpendingAmount != "900.00" || out.Panel.DefaultAccountID != nil {
+		t.Errorf("cleared = %+v", out.Panel)
+	}
+	h.wantAI("budget_history", "budget.amount", "budget.default")
+
+	wantError(t, set(cs, map[string]any{"spending_amount": "lots"}),
+		"spending_amount: Write the amount in dollars, like 1234.56, without a sign.")
+	wantError(t, set(cs, map[string]any{"default_account_id": 999999}),
+		"default_account_id: Choose a checking or savings account in this panel.")
+	wantError(t, set(cs, map[string]any{"members": []int64{}}), "members: Choose the panel's people.")
+	wantError(t, set(h.writer(oidctest.Casey), map[string]any{"spending_amount": "1"}), notFound)
+	wantEnum(t, callTool(t, cs, "save_budget", map[string]any{"action": "spend"}), "action", "spend")
+}
+
+func TestSaveBudgetPaySources(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	jordan := h.person(oidctest.Jordan, true, true)
+	casey := h.person(oidctest.Casey, true, true)
+	checking := h.manual(jordan, "Everyday checking", accounts.KindChecking, 100000)
+	card := h.card(jordan)
+	h.share(jordan, checking, casey, accounts.RightsView)
+	cs := h.writer(oidctest.Jordan)
+	call := func(cs *sdk.ClientSession, args map[string]any) *sdk.CallToolResult {
+		return callTool(t, cs, "save_budget", args)
+	}
+
+	var out budgetResult
+	decode(t, call(cs, map[string]any{"action": "add_pay", "account_id": checking, "name": "Salary", "amount": "2,500",
+		"schedule": "semimonthly", "day1": 20, "day2": 5, "start_on": "2026-11-05"}), &out)
+	ps := out.PaySource
+	if ps == nil || ps.ID == 0 || ps.AccountID != checking || ps.Name != "Salary" || ps.Amount != "2500.00" ||
+		ps.Schedule != "semimonthly" || ps.Day1 != 5 || ps.Day2 != 20 || ps.StartOn != "2026-11-05" || ps.StoppedOn != "" {
+		t.Fatalf("added = %+v", ps)
+	}
+	id := ps.ID
+	// R5: an omitted field keeps its value.
+	decode(t, call(cs, map[string]any{"action": "update_pay", "pay_source_id": id, "amount": "2600"}), &out)
+	if ps := out.PaySource; ps.Amount != "2600.00" || ps.Name != "Salary" || ps.Schedule != "semimonthly" || ps.Day1 != 5 ||
+		ps.Day2 != 20 || ps.StartOn != "2026-11-05" {
+		t.Errorf("amount only = %+v", ps)
+	}
+	decode(t, call(cs, map[string]any{"action": "update_pay", "pay_source_id": id, "stopped_on": "2027-01-01"}), &out)
+	if out.PaySource.StoppedOn != "2027-01-01" || out.PaySource.Amount != "2600.00" {
+		t.Errorf("stopped = %+v", out.PaySource)
+	}
+	decode(t, call(cs, map[string]any{"action": "update_pay", "pay_source_id": id, "stopped_on": "none"}), &out)
+	if out.PaySource.StoppedOn != "" {
+		t.Errorf("stop cleared = %+v", out.PaySource)
+	}
+	// A new schedule takes only the days given with it.
+	decode(t, call(cs, map[string]any{"action": "update_pay", "pay_source_id": id, "schedule": "biweekly"}), &out)
+	if out.PaySource.Schedule != "biweekly" || out.PaySource.Day1 != 0 || out.PaySource.Day2 != 0 {
+		t.Errorf("biweekly = %+v", out.PaySource)
+	}
+	decode(t, call(cs, map[string]any{"action": "remove_pay", "pay_source_id": id}), &out)
+	if !out.Removed {
+		t.Errorf("removed = %+v", out)
+	}
+	h.wantAI("budget_history", "pay.added", "pay.updated", "pay.removed")
+
+	add := func(args map[string]any) map[string]any {
+		base := map[string]any{"action": "add_pay", "account_id": checking, "name": "Bonus", "amount": "100",
+			"schedule": "monthly", "day1": 1, "start_on": "2026-12-01"}
+		for k, v := range args {
+			base[k] = v
+		}
+		return base
+	}
+	wantError(t, call(cs, add(map[string]any{"day1": 40})), "day1: Choose a day from 1 to 31.")
+	wantError(t, call(cs, add(map[string]any{"amount": "-5"})), "amount: Write the amount in dollars, like 1234.56, without a sign.")
+	wantError(t, call(cs, add(map[string]any{"start_on": "Dec 1"})), "start_on: Enter a date as YYYY-MM-DD.")
+	wantError(t, call(cs, add(map[string]any{"account_id": card})), "account_id: Pay arrives in a checking or savings account.")
+	wantEnum(t, call(cs, add(map[string]any{"schedule": "daily"})), "schedule", "daily")
+	wantError(t, call(h.writer(oidctest.Casey), add(nil)), noRights)
+	wantError(t, call(cs, map[string]any{"action": "update_pay", "pay_source_id": id, "amount": "1"}), notFound)
+	wantError(t, call(cs, map[string]any{"action": "remove_pay"}), "pay_source_id: Choose the pay source.")
+}
+
+func TestSaveBudgetRecurringPaidFrom(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	f := h.splitsFixture()
+	h.setAI(f.jordan, true, true)
+	h.setAI(f.casey, true, true)
+	// Casey pays the recurring water bill.
+	checking := h.manual(f.casey, "Casey checking", accounts.KindChecking, 100000)
+	cs := h.writer(oidctest.Casey)
+	call := func(cs *sdk.ClientSession, account int64) *sdk.CallToolResult {
+		return callTool(t, cs, "save_budget", map[string]any{"action": "recurring_paid_from",
+			"recurring_bill_id": f.recur, "account_id": account})
+	}
+
+	var out budgetResult
+	decode(t, call(cs, checking), &out)
+	if out.RecurringBillID != f.recur || out.AccountID == nil || *out.AccountID != checking {
+		t.Errorf("picked = %+v", out)
+	}
+	decode(t, call(cs, 0), &out)
+	if out.RecurringBillID != f.recur || out.AccountID != nil {
+		t.Errorf("cleared = %+v", out)
+	}
+	h.wantAI("budget_history", "recurring.paidfrom")
+
+	wantError(t, call(h.writer(oidctest.Jordan), checking), noRights)
+	wantError(t, call(cs, h.card(f.casey)), "account_id: Choose a checking or savings account you can edit.")
+	wantError(t, callTool(t, cs, "save_budget", map[string]any{"action": "recurring_paid_from", "account_id": checking}),
+		"recurring_bill_id: Choose the recurring bill.")
+}
+
+func TestSaveEntryRepeatAndHandled(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	jordan := h.person(oidctest.Jordan, true, true)
+	casey := h.person(oidctest.Casey, true, true)
+	checking := h.manual(jordan, "Everyday checking", accounts.KindChecking, 100000)
+	h.share(jordan, checking, casey, accounts.RightsView)
+	manualTx := h.entry(jordan, checking, "2026-11-10", -4599, "Grocer")
+	cs := h.writer(oidctest.Jordan)
+	type result struct {
+		Transaction *struct {
+			ID       int64  `json:"id"`
+			PostedOn string `json:"posted_on"`
+			Repeat   string `json:"repeat"`
+		} `json:"transaction"`
+		Handled bool `json:"handled"`
+	}
+
+	var out result
+	decode(t, callTool(t, cs, "save_entry", map[string]any{"action": "add_expected", "account_id": checking,
+		"posted_on": "2026-11-12", "amount": "-80", "description": "Phone", "repeat": "monthly"}), &out)
+	if out.Transaction == nil || out.Transaction.Repeat != "monthly" {
+		t.Fatalf("added = %+v", out.Transaction)
+	}
+	phone := out.Transaction.ID
+	// Changing without repeat keeps it.
+	decode(t, callTool(t, cs, "save_entry", map[string]any{"action": "update", "transaction_id": phone,
+		"posted_on": "2026-11-12", "amount": "-85", "description": "Phone"}), &out)
+	if out.Transaction.Repeat != "monthly" {
+		t.Errorf("updated = %+v", out.Transaction)
+	}
+	decode(t, callTool(t, cs, "save_entry", map[string]any{"action": "handled", "transaction_id": phone}), &out)
+	if !out.Handled || out.Transaction != nil {
+		t.Errorf("handled = %+v", out)
+	}
+	var on string
+	if err := h.DB.QueryRow(context.Background(), `select posted_on::text from transactions where id = $1`, phone).Scan(&on); err != nil || on != "2026-12-12" {
+		t.Errorf("after handled: %q %v", on, err)
+	}
+	h.wantAI("account_history", "transaction.added", "transaction.changed", "expected.handled")
+
+	wantError(t, callTool(t, cs, "save_entry", map[string]any{"action": "handled", "transaction_id": manualTx}),
+		"transaction_id: Only an expected transaction is marked handled.")
+	wantError(t, callTool(t, cs, "save_entry", map[string]any{"action": "add", "account_id": checking,
+		"posted_on": "2026-11-12", "amount": "-1", "description": "Gum", "repeat": "yearly"}),
+		"repeat: Only expected transactions repeat.")
+	wantEnum(t, callTool(t, cs, "save_entry", map[string]any{"action": "add_expected", "account_id": checking,
+		"posted_on": "2026-11-12", "amount": "-1", "description": "Gum", "repeat": "weekly"}), "repeat", "weekly")
+	wantError(t, callTool(t, h.writer(oidctest.Casey), "save_entry", map[string]any{"action": "handled",
+		"transaction_id": phone}), noRights)
+}
+
+func TestUpdateAccountPaidFrom(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	ctx := context.Background()
+	jordan := h.person(oidctest.Jordan, true, true)
+	casey := h.person(oidctest.Casey, true, true)
+	card := h.card(jordan)
+	mine := h.manual(jordan, "Everyday checking", accounts.KindChecking, 100000)
+	theirs := h.manual(casey, "Casey checking", accounts.KindChecking, 100000)
+	h.share(casey, theirs, jordan, accounts.RightsEdit)
+	cs := h.writer(oidctest.Jordan)
+	setDetails := func(extra map[string]any) *sdk.CallToolResult {
+		details := map[string]any{"due_day": 10, "rate": "24.99", "min_payment": "35"}
+		for k, v := range extra {
+			details[k] = v
+		}
+		return callTool(t, cs, "update_account", map[string]any{"account_id": card, "action": "set_details", "details": details})
+	}
+	paidFrom := func() *int64 {
+		var id *int64
+		if err := h.DB.QueryRow(ctx, `select paid_from_account_id from account_details where account_id = $1`, card).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+
+	var acct struct {
+		Details *struct {
+			PaidFromAccountID *int64 `json:"paid_from_account_id"`
+		} `json:"details"`
+	}
+	decode(t, setDetails(map[string]any{"paid_from_account_id": mine}), &struct{}{})
+	decode(t, callTool(t, cs, "get_account", map[string]any{"account_id": card}), &acct)
+	if acct.Details == nil || acct.Details.PaidFromAccountID == nil || *acct.Details.PaidFromAccountID != mine {
+		t.Errorf("details = %+v", acct.Details)
+	}
+	h.wantAI("account_history", "details.set")
+	wantError(t, setDetails(map[string]any{"paid_from_account_id": card}),
+		"details.paid_from_account_id: Choose a checking or savings account you can edit.")
+
+	// R13: once Casey stops sharing, Jordan keeps the paying account unless
+	// they clear it on purpose.
+	decode(t, setDetails(map[string]any{"paid_from_account_id": theirs}), &struct{}{})
+	h.share(casey, theirs, jordan, "")
+	decode(t, setDetails(map[string]any{"min_payment": "40"}), &struct{}{})
+	if id := paidFrom(); id == nil || *id != theirs {
+		t.Errorf("kept = %v", id)
+	}
+	decode(t, setDetails(map[string]any{"paid_from_clear": true}), &struct{}{})
+	if id := paidFrom(); id != nil {
+		t.Errorf("cleared = %v", *id)
+	}
+}
