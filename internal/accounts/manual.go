@@ -134,7 +134,8 @@ func (s *Service) addEntry(ctx context.Context, actor money.PersonID, accountID 
 // other way round (ruling R52): exactly one linked payment of the opposite
 // amount, posted at most 3 days apart and in no transfer pair. The account
 // then counts the payment once, whichever is entered first. The pair takes
-// the payment link's automatic flag.
+// the payment link's automatic flag. It needs edit rights on the payment's
+// account; without them the entry stays unpaired.
 func pairLinkedPayment(ctx context.Context, tx pgx.Tx, actor money.PersonID, in Transaction) error {
 	type match struct {
 		id, acct  int64
@@ -159,6 +160,15 @@ func pairLinkedPayment(ctx context.Context, tx pgx.Tx, actor money.PersonID, in 
 		return nil
 	}
 	m := found[0]
+	// Pairing writes on the payment's account, so it needs edit rights there
+	// too. Without them the entry stays unpaired.
+	have, err := rightsOn(ctx, tx, actor, m.acct)
+	if errors.Is(err, ErrNotFound) || (err == nil && !have.atLeast(RightsEdit)) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
 	return pairTransfer(ctx, tx, actor, m.id, m.acct, in.ID, in.AccountID, m.automatic)
 }
 

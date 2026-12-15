@@ -505,7 +505,9 @@ func linkTransferTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, outTxI
 }
 
 // Unlink removes a transaction's links: its bill link, or else its payment
-// link and its transfer pair. It needs edit rights on the transaction's
+// link and its transfer pair. Unlinking the money in of a pair made from a
+// payment link removes that payment link too, and needs edit rights on the
+// payment's account (else ErrForbidden). It needs edit rights on the transaction's
 // account, and for a bill link membership of the bill's group. A bill in a
 // settled month keeps its links. The bill's actual amount becomes the total
 // of its other links; without any it stays as it was and can be typed
@@ -534,7 +536,7 @@ func (s *Service) Unlink(ctx context.Context, actor money.PersonID, txID int64) 
 				return err
 			}
 		}
-		if err := lockForEdit(ctx, tx, actor, acct); err != nil {
+		if err := lockForUnlink(ctx, tx, actor, txID, acct); err != nil {
 			return err
 		}
 		var nowBill int64
@@ -573,23 +575,81 @@ func (s *Service) Unlink(ctx context.Context, actor money.PersonID, txID int64) 
 	return nil
 }
 
+// pairedPaymentSource returns the account of the payment paired with txID
+// when txID is the money in of a transfer pair whose money out is linked as
+// a payment into acct, else 0.
+func pairedPaymentSource(ctx context.Context, q querier, txID, acct int64) (int64, error) {
+	var src int64
+	err := q.QueryRow(ctx, `select t.account_id from transfer_pairs p
+		join payment_links pl on pl.transaction_id = p.out_transaction_id and pl.target_account_id = $2
+		join transactions t on t.id = p.out_transaction_id
+		where p.in_transaction_id = $1`, txID, acct).Scan(&src)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("read the paired payment: %w", err)
+	}
+	return src, nil
+}
+
+// lockForUnlink locks acct, and the account of a paired payment into it
+// (pairedPaymentSource), in ID order. The actor needs edit rights on acct as
+// lockForEdit checks, and on the payment's account, whose payment link the
+// unlink removes too: without them it is ErrForbidden.
+func lockForUnlink(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct int64) error {
+	src, err := pairedPaymentSource(ctx, tx, txID, acct)
+	if err != nil {
+		return err
+	}
+	if src == 0 {
+		return lockForEdit(ctx, tx, actor, acct)
+	}
+	for _, id := range []int64{min(acct, src), max(acct, src)} {
+		if _, err := tx.Exec(ctx, `select id from accounts where id = $1 for update`, id); err != nil {
+			return fmt.Errorf("lock account %d: %w", id, err)
+		}
+	}
+	if err := lockForEdit(ctx, tx, actor, acct); err != nil {
+		return err
+	}
+	have, err := rightsOn(ctx, tx, actor, src)
+	if errors.Is(err, ErrNotFound) || (err == nil && !have.atLeast(RightsEdit)) {
+		return ErrForbidden
+	}
+	return err
+}
+
 // unlinkPaymentAndTransfer removes a transaction's payment link and transfer
-// pair and records each on the accounts involved. It reports whether the
-// payment link was one myFi made by itself.
+// pair and records each on the accounts involved. Unlinking the money in of
+// a pair made from a payment link also removes that payment link, as
+// unlinking the payment does; lockForUnlink has checked the rights. It
+// reports whether a payment link removed was one myFi made by itself.
 func (s *Service) unlinkPaymentAndTransfer(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct int64) (bool, error) {
 	found, undone := false, false
+	src, err := pairedPaymentSource(ctx, tx, txID, acct)
+	if err != nil {
+		return false, err
+	}
+	payTx, payAcct := txID, acct
+	if src != 0 {
+		if err := tx.QueryRow(ctx, `select out_transaction_id from transfer_pairs where in_transaction_id = $1`, txID).Scan(&payTx); err != nil {
+			return false, fmt.Errorf("read the paired payment: %w", err)
+		}
+		payAcct = src
+	}
 	var target int64
 	var automatic bool
-	err := tx.QueryRow(ctx, `delete from payment_links where transaction_id = $1 returning target_account_id, automatic`, txID).
+	err = tx.QueryRow(ctx, `delete from payment_links where transaction_id = $1 returning target_account_id, automatic`, payTx).
 		Scan(&target, &automatic)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
 		return false, fmt.Errorf("unlink payment: %w", err)
 	default:
-		found, undone = true, automatic
-		rec := linkRecord{Kind: linkPayment, TransactionID: txID, TargetAccountID: &target, Automatic: automatic}
-		for _, id := range []int64{acct, target} {
+		found, undone = true, automatic && payTx == txID
+		rec := linkRecord{Kind: linkPayment, TransactionID: payTx, TargetAccountID: &target, Automatic: automatic}
+		for _, id := range []int64{payAcct, target} {
 			if err := record(ctx, tx, id, &actor, ActionUnlink, rec, nil); err != nil {
 				return false, err
 			}

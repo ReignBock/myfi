@@ -367,6 +367,23 @@ test('link a card payment', async ({ page }, info) => {
 	for (const item of await items.all()) {
 		await expect(item.getByText('Covered')).toBeVisible();
 	}
+
+	// The same payment entered on the card pairs with it. Unlinking it there
+	// removes the payment link too.
+	await entry(page.request, card.id, today, owed, 'PAYMENT THANK YOU');
+	await page.reload();
+	const paid = page
+		.getByRole('region', { name: 'Transactions' })
+		.getByRole('listitem')
+		.filter({ hasText: 'PAYMENT THANK YOU' });
+	await expect(paid.getByText('Transfer with Paying checking')).toBeVisible();
+	await paid.getByRole('button', { name: 'Unlink PAYMENT THANK YOU', exact: true }).click();
+	await expect(paid.getByText('Transfer with Paying checking')).toHaveCount(0);
+	await expect(
+		page.getByRole('region', { name: 'Payments' }).getByText('No payments linked yet.')
+	).toBeVisible();
+	await page.goto(`/accounts/${checking.id}`);
+	await expect(row.getByText('Payment to Paid card')).toHaveCount(0);
 });
 
 test('create a bill from a transaction', async ({ page, browser }, info) => {
