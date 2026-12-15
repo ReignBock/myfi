@@ -129,3 +129,11 @@ test('renaming a group shows in Changes', async ({ page, browser }, info) => {
 	).toBeVisible();
 	await expect(changes.getByText('(AI)')).toHaveCount(0);
 });
+
+test('Profile opens the group history', async ({ page, browser }, info) => {
+	await seedGroup(page, browser, info, 'Profile history');
+	await page.goto('/profile');
+	await page.getByRole('link', { name: 'Group history' }).click();
+	await expect(page).toHaveURL(/\/history$/);
+	await expect(page.getByRole('heading', { name: 'History', level: 1 })).toBeVisible();
+});

@@ -70,6 +70,9 @@ test('a failed save puts the switches back', async ({ page }, info) => {
 	await page.unroute('**/api/v1/profile/ai-access');
 	await access.check();
 	const changes = section.getByRole('switch', { name: 'Allow changes' });
+	// The switches stay disabled until the save finishes; a forced click on a
+	// disabled switch sends nothing.
+	await expect(changes).toBeEnabled();
 	await page.route('**/api/v1/profile/ai-access', (route) =>
 		route.request().method() === 'PUT'
 			? route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{}' })
