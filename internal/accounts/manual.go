@@ -50,6 +50,9 @@ type Transaction struct {
 	Repeat       string
 	RepeatAnchor *time.Time
 	Links        []LinkSummary
+	// Match is its match to an expected transaction, nil without one; only
+	// the list readers fill it in.
+	Match *ExpectedMatch
 }
 
 // EntryInput is a hand-entered or expected transaction. Amount keeps the
@@ -224,8 +227,9 @@ func pairLinkedPayment(ctx context.Context, tx pgx.Tx, actor money.PersonID, in 
 
 // UpdateEntry changes a hand-entered or expected transaction. It needs edit
 // rights on its account. A synced transaction is never changed. A transaction
-// linked to a bill, a payment or a transfer must be unlinked first: a
-// ConflictError.
+// linked to a bill, a payment or a transfer, or matched to an expected
+// transaction, must be unlinked first: a ConflictError. A changed expected
+// transaction may match a synced charge at once, as after AddExpected.
 func (s *Service) UpdateEntry(ctx context.Context, actor money.PersonID, txID int64, in EntryInput) (Transaction, error) {
 	var out Transaction
 	err := s.writeEntry(ctx, actor, txID, func(tx pgx.Tx, cur Transaction) error {
@@ -251,6 +255,9 @@ func (s *Service) UpdateEntry(ctx context.Context, actor money.PersonID, txID in
 	})
 	if err != nil {
 		return Transaction{}, err
+	}
+	if out.Source == SourceExpected {
+		s.matchAfterExpected(ctx, out)
 	}
 	return out, nil
 }
@@ -293,7 +300,8 @@ func (s *Service) writeEntry(ctx context.Context, actor money.PersonID, txID int
 		var linked bool
 		if err := tx.QueryRow(ctx, `select exists (select 1 from bill_links where transaction_id = $1)
 			or exists (select 1 from payment_links where transaction_id = $1)
-			or exists (select 1 from transfer_pairs where out_transaction_id = $1 or in_transaction_id = $1)`, txID).Scan(&linked); err != nil {
+			or exists (select 1 from transfer_pairs where out_transaction_id = $1 or in_transaction_id = $1)
+			or exists (select 1 from expected_matches where transaction_id = $1)`, txID).Scan(&linked); err != nil {
 			return fmt.Errorf("check links: %w", err)
 		}
 		if linked {
@@ -321,6 +329,9 @@ func (s *Service) Transactions(ctx context.Context, actor money.PersonID, accoun
 	var out []Transaction
 	err := s.readAccount(ctx, actor, accountID, RightsView, func(tx pgx.Tx, _ Rights) (err error) {
 		if out, err = listTransactions(ctx, tx, accountID, since, nil, 0); err != nil {
+			return err
+		}
+		if err := fillMatches(ctx, tx, out); err != nil {
 			return err
 		}
 		return fillLinks(ctx, tx, actor, out)

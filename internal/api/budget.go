@@ -193,6 +193,11 @@ func toBudgetPanel(me money.PersonID, p accounts.PanelDay, lookAhead bool) gen.B
 			gen.PossibleBillPayment{Transaction: toTransaction(c.Transaction), Bill: toBudgetBill(c.Bill)})
 	}
 	for _, it := range p.ToPay {
+		// PayItem.kind does not list "matched" yet; milestone 2 of phase 5
+		// adds it and removes this filter.
+		if it.Kind == accounts.PayMatched {
+			continue
+		}
 		out.ToPay = append(out.ToPay, toPayItem(it))
 	}
 	if lookAhead {

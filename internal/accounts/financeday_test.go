@@ -999,3 +999,78 @@ func TestAnonymousSplitBillInStepThree(t *testing.T) {
 	}
 	agree(t, fd)
 }
+
+// matchedItems returns the step 3 items of kind matched.
+func matchedItems(items []accounts.PayItem) []accounts.PayItem {
+	var out []accounts.PayItem
+	for _, it := range items {
+		if it.Kind == accounts.PayMatched {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+func TestStep3ListsMatches(t *testing.T) {
+	f := newLinkFixture(t)
+	f.days(f.jordan, 1, 15)
+	f.balance(f.everyday, "2027-08-01", 500000)
+	_, car := f.carInsurance()
+	f.expected(f.everyday, "2027-08-04", -4500, "Water", accounts.RepeatMonthly)
+	water := f.tx(f.everyday, "2027-08-04", -4500, "CITY WATER")
+	f.suggestRun(f.jordan)
+	if m := f.matchOf(f.jordan, f.everyday, water); m == nil || m.State != accounts.MatchPaid {
+		t.Fatalf("water match = %+v", m)
+	}
+
+	// The finance day of Aug 1 lists both: step 3 runs Aug 1 to 14.
+	fd := f.financeDay(f.jordan, "")
+	got := matchedItems(f.panelDay(fd, f.jordan).ToPay)
+	if len(got) != 2 {
+		t.Fatalf("matched items on Aug 1 = %+v", got)
+	}
+	ins, wat := got[0], got[1]
+	if ins.Name != "Car insurance" || !ins.On.Equal(day("2027-08-02")) || ins.Amount != 128400 || !ins.Covered ||
+		ins.Overdue || ins.Expected || ins.Transaction == nil || ins.Transaction.ID != car ||
+		ins.Match == nil || ins.Match.State != accounts.MatchDifferent || ins.Match.Expected != -120000 {
+		t.Fatalf("car insurance item = %+v, match %+v", ins, ins.Match)
+	}
+	if wat.Name != "Water" || wat.Amount != 4500 || !wat.Covered || wat.Match == nil || wat.Match.State != accounts.MatchPaid {
+		t.Fatalf("water item = %+v", wat)
+	}
+	agree(t, fd)
+
+	// The next two finance days list the different one only, also opened as
+	// a past finance day.
+	carOnly := func(fd accounts.FinanceDay, state string) {
+		t.Helper()
+		got := matchedItems(f.panelDay(fd, f.jordan).ToPay)
+		if len(got) != 1 || got[0].Transaction.ID != car || got[0].Match.State != state {
+			t.Fatalf("matched items on %s = %+v", fd.On.Format("2006-01-02"), got)
+		}
+	}
+	f.today("2027-08-16")
+	carOnly(f.financeDay(f.jordan, ""), accounts.MatchDifferent)
+	f.today("2027-09-02")
+	fd = f.financeDay(f.jordan, "")
+	carOnly(fd, accounts.MatchDifferent)
+	carOnly(f.financeDay(f.jordan, "2027-08-15"), accounts.MatchDifferent)
+	agree(t, fd)
+	// It sorts with the overdue items, ahead of the coming water bill.
+	if first := f.panelDay(fd, f.jordan).ToPay[0]; first.Kind != accounts.PayMatched {
+		t.Fatalf("first item on Sep 1 = %+v", first)
+	}
+
+	// Got it leaves the offer in place; the answer clears it.
+	f.check(f.svc.UpdateMatch(f.ctx, f.jordan, car, accounts.MatchUpdate{Acknowledge: true}))
+	carOnly(f.financeDay(f.jordan, ""), accounts.MatchOffer)
+	f.check(f.svc.UpdateMatch(f.ctx, f.jordan, car, accounts.MatchUpdate{Amount: ptr("keep")}))
+	if got := matchedItems(f.panelDay(f.financeDay(f.jordan, ""), f.jordan).ToPay); len(got) != 0 {
+		t.Fatalf("matched items after the answer = %+v", got)
+	}
+	// Its own finance day still lists it, now done.
+	got = matchedItems(f.panelDay(f.financeDay(f.jordan, "2027-08-01"), f.jordan).ToPay)
+	if len(got) != 2 || got[0].Match.State != accounts.MatchDone {
+		t.Fatalf("matched items on Aug 1 after the answer = %+v", got)
+	}
+}

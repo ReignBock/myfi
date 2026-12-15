@@ -20,6 +20,7 @@ const (
 	PayDue      = "due"
 	PayBill     = "bill"
 	PayExpected = "expected"
+	PayMatched  = "matched"
 )
 
 // LabelSpending is the look-ahead label of the spending amount.
@@ -127,7 +128,8 @@ type BillCandidate struct {
 }
 
 // PayItem is one thing to pay before the next finance day. Kind says which
-// of Due, Bill or Transaction is set.
+// of Due, Bill or Transaction is set; a matched item sets Transaction and
+// Match.
 //
 //   - PayDue: a card, loan or promotion amount due. Amount is Due.Amount;
 //     Covered, Overdue and Predicted are the Due's.
@@ -141,6 +143,12 @@ type BillCandidate struct {
 //   - PayExpected: an expected transaction. Amount is its size. Overdue
 //     means its date has passed and it is neither matched nor handled.
 //     Expected is always true.
+//   - PayMatched: a real transaction matched to an expected transaction
+//     (plan decision E9). Transaction is the real one and Match its match;
+//     On is the expected date, which decides the step it belongs to, and
+//     Amount the actual amount. Covered is always true. A match still
+//     different or waiting on its offer stays listed on every later finance
+//     day, at the top with the overdue items.
 //
 // Amounts are positive. Name is the account name, the payee or the
 // description. RefKind, RefID and RecurringBillID are the Kind, RefID and
@@ -163,6 +171,7 @@ type PayItem struct {
 	RefKind         string
 	RefID           int64
 	RecurringBillID int64
+	Match           *ExpectedMatch
 }
 
 // FinanceDay builds the actor's finance day on the finance day on, or on
@@ -249,6 +258,7 @@ type dayBuilder struct {
 	mine      int           // the index of the actor's Mine panel, or -1
 	txs       []dayTx
 	expected  []Transaction
+	matched   []Transaction
 	bills     []placedBill
 	details   map[int64]*Details
 	editable  map[int64]bool
@@ -313,7 +323,8 @@ func (b *dayBuilder) load(ctx context.Context, q querier, bills, others []splits
 
 // loadTransactions reads the posted transactions of the accounts from three
 // days before the period to three days after it, enough to pair transfers,
-// and all their expected transactions.
+// and all their expected transactions, and their matched transactions
+// with expected dates before the next finance day.
 func (b *dayBuilder) loadTransactions(ctx context.Context, q querier, ids []int64) error {
 	rows, err := q.Query(ctx, `select t.id, t.account_id, t.posted_on, t.amount_cents, t.description, t.source, t.pending,
 			t.repeat, t.repeat_anchor, t.budget_bill,
@@ -348,7 +359,16 @@ func (b *dayBuilder) loadTransactions(ctx context.Context, q querier, ids []int6
 	if b.expected, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Transaction, error) { return scanTransaction(r) }); err != nil {
 		return fmt.Errorf("list expected transactions: %w", err)
 	}
-	return nil
+	// Matches dated before the next finance day; toPay picks those it lists.
+	rows, err = q.Query(ctx, `select `+transactionColumns+` from transactions where id in (select transaction_id from expected_matches
+		where account_id = any($1) and expected_cents < 0 and expected_on < $2) order by id`, ids, b.fd.Next)
+	if err != nil {
+		return fmt.Errorf("list matched transactions: %w", err)
+	}
+	if b.matched, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Transaction, error) { return scanTransaction(r) }); err != nil {
+		return fmt.Errorf("list matched transactions: %w", err)
+	}
+	return fillMatches(ctx, q, b.matched)
 }
 
 // panelDay works through panel i.
@@ -460,9 +480,11 @@ func (b *dayBuilder) possibleBillPayments(in func(int64) bool) []BillCandidate {
 // toPay lists panel i's step 3: amounts due that belong to the finance day
 // and older ones still overdue; the bills that land in the panel from On to
 // the day before Next, and older ones still owing (placedBill.owing); and
-// money-out expected transactions in that time plus those overdue. Handled
-// amounts due are left out. Everything listed and not covered is also in
-// the look-ahead (rulings R9 and R11).
+// money-out expected transactions in that time plus those overdue; and
+// matches whose expected date is in that time, plus older ones still
+// different or waiting on their offer (E9). Handled amounts due are left
+// out. Everything listed and not covered is also in the look-ahead (rulings
+// R9 and R11).
 func (b *dayBuilder) toPay(p Panel, i int) []PayItem {
 	out := []PayItem{}
 	for _, a := range p.Accounts {
@@ -504,9 +526,18 @@ func (b *dayBuilder) toPay(p Panel, i int) []PayItem {
 			}
 		}
 	}
+	for _, t := range b.matched {
+		m := t.Match
+		listed := b.inComing(m.ExpectedOn) || (m.ExpectedOn.Before(b.fd.On) && matchOpen(m))
+		if b.panelOf[t.AccountID] != i || !listed {
+			continue
+		}
+		out = append(out, PayItem{Kind: PayMatched, On: m.ExpectedOn, Name: m.Description, Amount: -m.Actual,
+			Transaction: &t, Match: m, Covered: true})
+	}
 	slices.SortStableFunc(out, func(a, b PayItem) int {
-		if a.Overdue != b.Overdue {
-			if a.Overdue {
+		if sortsFirst(a) != sortsFirst(b) {
+			if sortsFirst(a) {
 				return -1
 			}
 			return 1
@@ -517,4 +548,16 @@ func (b *dayBuilder) toPay(p Panel, i int) []PayItem {
 		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 	})
 	return out
+}
+
+// matchOpen reports whether a match still waits on a person: different, or
+// acknowledged with its offer unanswered.
+func matchOpen(m *ExpectedMatch) bool {
+	return m.State == MatchDifferent || m.State == MatchOffer
+}
+
+// sortsFirst reports whether a step 3 item sorts at the top: overdue, or a match
+// still open.
+func sortsFirst(it PayItem) bool {
+	return it.Overdue || it.Kind == PayMatched && matchOpen(it.Match)
 }

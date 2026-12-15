@@ -181,6 +181,9 @@ func (s *Service) TransactionPage(ctx context.Context, actor money.PersonID, acc
 			next = &TxCursor{PostedOn: last.PostedOn, ID: last.ID}
 		}
 		page = got
+		if err := fillMatches(ctx, tx, page); err != nil {
+			return err
+		}
 		return fillLinks(ctx, tx, actor, page)
 	})
 	if err != nil {

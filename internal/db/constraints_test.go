@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/ReignBock/myfi/internal/testdb"
@@ -402,5 +403,52 @@ func wantCode(t *testing.T, name string, err error, code string) {
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) || pgErr.Code != code {
 		t.Errorf("%s: err = %v, want PostgreSQL code %s", name, err, code)
+	}
+}
+
+func TestMatchNoteLength(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.New(t)
+
+	setup := []string{
+		`insert into people (id, sub, display_name) values (1, 's1', 'Jordan')`,
+		`insert into accounts (id, owner_id, bank_name, name, kind, manual) values (1, 1, 'Bank', 'Checking', 'checking', true)`,
+		`insert into transactions (id, account_id, posted_on, amount_cents, description, source)
+		 values (1, 1, '2026-01-05', -12043, 'Power', 'manual')`,
+	}
+	for _, q := range setup {
+		if _, err := pool.Exec(ctx, q); err != nil {
+			t.Fatalf("setup %q: %v", q, err)
+		}
+	}
+	const insert = `insert into expected_matches
+		(transaction_id, account_id, description, expected_on, expected_cents, repeat, automatic, note)
+		values (1, 1, 'Power', '2026-01-05', -12000, 'none', true, $1)`
+
+	for _, tt := range []struct {
+		name string
+		note any
+		ok   bool
+	}{
+		{"no note", nil, true},
+		{"500 characters", strings.Repeat("a", 500), true},
+		{"501 characters", strings.Repeat("a", 501), false},
+		{"empty note", "", false},
+	} {
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = tx.Exec(ctx, insert, tt.note)
+		if tt.ok && err != nil {
+			t.Errorf("%s: insert failed: %v", tt.name, err)
+		}
+		if !tt.ok {
+			var pgErr *pgconn.PgError
+			if !errors.As(err, &pgErr) || pgErr.Code != "23514" {
+				t.Errorf("%s: err = %v, want PostgreSQL code 23514", tt.name, err)
+			}
+		}
+		_ = tx.Rollback(ctx)
 	}
 }

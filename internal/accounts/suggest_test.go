@@ -433,12 +433,16 @@ func TestAutoNeedsAmountInRange(t *testing.T) {
 	}
 }
 
+// A hand-entered transaction keeps the suggestion; a synced one matches on
+// its own (match_test.go).
 func TestExpectedMatchRemovesExpected(t *testing.T) {
 	f := newLinkFixture(t)
-	exp, err := f.svc.AddExpected(f.ctx, f.jordan, f.everyday, accounts.EntryInput{PostedOn: day("2026-11-03"), Amount: -5000, Description: "Gym membership"})
+	box := f.manual(f.jordan, "Cash Box").ID
+	exp, err := f.svc.AddExpected(f.ctx, f.jordan, box, accounts.EntryInput{PostedOn: day("2026-11-03"), Amount: -5000, Description: "Gym membership"})
 	f.check(err)
-	tx := f.tx(f.everyday, "2026-11-05", -5200, "GYM CLUB")
-	f.suggestRun(f.jordan)
+	entry, err := f.svc.AddEntry(f.ctx, f.jordan, box, accounts.EntryInput{PostedOn: day("2026-11-05"), Amount: -5200, Description: "GYM CLUB"})
+	f.check(err)
+	tx := entry.ID
 	s := f.only(f.jordan, tx)
 	if s.TargetKind != accounts.TargetExpected || s.TargetID != exp.ID || s.TargetName != "Gym membership" || s.Score != 80 {
 		t.Fatalf("suggestion = %+v", s)
@@ -448,12 +452,12 @@ func TestExpectedMatchRemovesExpected(t *testing.T) {
 		t.Fatal("the expected transaction is still there")
 	}
 	if n := f.count(`transactions where id = $1`, tx); n != 1 {
-		t.Fatal("the synced transaction went")
+		t.Fatal("the hand-entered transaction went")
 	}
 	if n := f.count(`bill_links`) + f.count(`payment_links`) + f.count(`transfer_pairs`) + f.count(`suggestions`) + f.count(`auto_confirm`); n != 0 {
 		t.Fatalf("%d links, suggestions or streaks after matching an expected transaction", n)
 	}
-	h, err := f.svc.History(f.ctx, f.jordan, f.everyday)
+	h, err := f.svc.History(f.ctx, f.jordan, box)
 	f.check(err)
 	if last := h[len(h)-1]; last.Action != accounts.ActionExpectedMatched || last.Before == nil || last.After == nil {
 		t.Fatalf("history = %+v", last)
@@ -590,6 +594,8 @@ func TestSuggestionFailureNeverFailsSync(t *testing.T) {
 	}
 }
 
+// Money in keeps the suggestion; money out matches on its own
+// (TestSyncMatchesOnItsOwn).
 func TestSyncMakesSuggestions(t *testing.T) {
 	f := newSyncFixture(t, time.UTC, start.Add(15*time.Hour))
 	jordan := f.person("Jordan")
@@ -597,10 +603,10 @@ func TestSyncMakesSuggestions(t *testing.T) {
 	conn := f.connect(jordan)
 	f.syncNow(jordan, conn.ID)
 	acct := f.scalar(`select id from accounts where simplefin_id = 'a1'`)
-	exp, err := f.svc.AddExpected(f.ctx, jordan, acct, accounts.EntryInput{PostedOn: day("2026-11-14"), Amount: -4500, Description: "Water"})
+	exp, err := f.svc.AddExpected(f.ctx, jordan, acct, accounts.EntryInput{PostedOn: day("2026-11-14"), Amount: 4500, Description: "Water"})
 	f.check(err)
 
-	f.bank.AddTransaction("a1", simplefin.Transaction{ID: "w1", Posted: start.Add(10 * time.Hour), Amount: -4500, Description: "CITY WATER"})
+	f.bank.AddTransaction("a1", simplefin.Transaction{ID: "w1", Posted: start.Add(10 * time.Hour), Amount: 4500, Description: "CITY WATER"})
 	f.clk.add(15 * time.Minute)
 	f.syncNow(jordan, conn.ID)
 	got, err := f.svc.Suggestions(f.ctx, jordan)
@@ -629,6 +635,8 @@ func TestStaleSuggestionsGo(t *testing.T) {
 	exp, err := f.svc.AddExpected(f.ctx, f.jordan, f.everyday, accounts.EntryInput{PostedOn: day("2026-11-03"), Amount: -5000, Description: "Gym membership"})
 	f.check(err)
 	tx := f.tx(f.everyday, "2026-11-05", -5200, "GYM CLUB")
+	// A second charge that fits keeps the first from matching on its own.
+	f.tx(f.everyday, "2026-11-02", -5000, "GYM CLUB")
 	// Three stale rows that score higher than any real candidate.
 	for i := range 3 {
 		f.exec(`insert into suggestions (transaction_id, person_id, target_kind, target_id, score) values ($1, $2, 'payment', $3, 99)`,

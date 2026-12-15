@@ -329,6 +329,11 @@ func toPanelOut(me money.PersonID, p accounts.PanelDay, lookAhead bool) panelOut
 			Bill: toBudgetBillOut(c.Bill)})
 	}
 	for _, it := range p.ToPay {
+		// The API's PayItem.kind does not list "matched" yet; milestone 2
+		// of phase 5 adds it and removes this filter.
+		if it.Kind == accounts.PayMatched {
+			continue
+		}
 		out.ToPay = append(out.ToPay, toPayItemOut(it))
 	}
 	if lookAhead {

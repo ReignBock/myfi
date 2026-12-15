@@ -40,6 +40,10 @@ import (
 //   - expected: an expected transaction of the same account, the same sign,
 //     at most 7 days away, the amount within 20% of it.
 //
+// A transaction in a link or a match (match.go) gets no suggestions. A
+// posted synced charge whose only candidate is one expected transaction
+// matches it by itself, with no switch (match.go, plan decision E4).
+//
 // A candidate is stored when it scores match.Threshold or more, the best 3
 // per transaction and person. A rejected one is never stored again.
 //
@@ -67,8 +71,8 @@ const (
 	AutoAccount   = "account"
 )
 
-// ActionExpectedMatched records an expected transaction removed because a
-// real one matched it.
+// ActionExpectedMatched records an expected transaction matched to the real
+// one that paid it.
 const ActionExpectedMatched = "expected.matched"
 
 const (
@@ -183,6 +187,7 @@ func (s *Service) suggestAfterSync(ctx context.Context, connID int64) error {
 		  and not exists (select 1 from bill_links l where l.transaction_id = t.id)
 		  and not exists (select 1 from payment_links l where l.transaction_id = t.id)
 		  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
+		  and not exists (select 1 from expected_matches m where m.transaction_id = t.id)
 		order by t.posted_on, t.id`, connID, from)
 	if err != nil {
 		return fmt.Errorf("list transactions to suggest for: %w", err)
@@ -256,7 +261,7 @@ func (s *Service) suggestOne(ctx context.Context, txID int64, cache *suggestCach
 			return nil
 		}
 		l, err := linksOf(ctx, tx, txID)
-		if err != nil || l.bill || l.payment || l.transfer {
+		if err != nil || l.any() {
 			return err
 		}
 		var owner int64
@@ -288,6 +293,12 @@ func (s *Service) suggestOne(ctx context.Context, txID int64, cache *suggestCach
 	if err != nil {
 		return err
 	}
+	if expID, ok := loneExpected(t, plans); ok && !undone {
+		matched, err := s.autoMatch(ctx, t, expID)
+		if err != nil || matched {
+			return err
+		}
+	}
 	txn := txnOf(t)
 	for _, p := range plans {
 		if !undone && !p.prior && len(p.cands) == 1 && autoLinkable(txn, p.cands[0]) {
@@ -310,14 +321,16 @@ func (s *Service) suggestOne(ctx context.Context, txID int64, cache *suggestCach
 	return nil
 }
 
-// readUndone reads the transaction's undone automatic links. Any one sets
-// *undone: the transaction never links automatically again. It returns the
-// bills among them, which stay candidates though they keep the actual amount
-// their link gave them.
+// readUndone reads the transaction's undone automatic links, and its undone
+// matches, automatic or not (design section 4). Any one sets *undone: the
+// transaction never links automatically again. It returns the bills among
+// them, which stay candidates though they keep the actual amount their link
+// gave them.
 func readUndone(ctx context.Context, q querier, acct, txID int64, undone *bool) ([]int64, error) {
 	rows, err := q.Query(ctx, `select before->>'kind', before->>'billId' from account_history
-		where account_id = $1 and action = $2 and before->>'transactionId' = $3 and before->>'automatic' = 'true'`,
-		acct, ActionUnlink, strconv.FormatInt(txID, 10))
+		where account_id = $1 and action = $2 and before->>'transactionId' = $3
+		  and (before->>'automatic' = 'true' or before->>'kind' = $4)`,
+		acct, ActionUnlink, strconv.FormatInt(txID, 10), linkExpected)
 	if err != nil {
 		return nil, fmt.Errorf("read undone links: %w", err)
 	}
@@ -608,6 +621,7 @@ func transferCandidates(ctx context.Context, q querier, p money.PersonID, t Tran
 		  and abs(t.posted_on - $3::date) <= $4 and a.removed_at is null
 		  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
 		  and not exists (select 1 from bill_links l where l.transaction_id = t.id)
+		  and not exists (select 1 from expected_matches m where m.transaction_id = t.id)
 		order by t.id`, t.AccountID, -int64(t.Amount), t.PostedOn, transferDays)
 	if err != nil {
 		return nil, fmt.Errorf("list transfer candidates: %w", err)
@@ -657,14 +671,10 @@ func expectedCandidates(ctx context.Context, q querier, t Transaction) ([]candid
 	if err != nil {
 		return nil, fmt.Errorf("list expected candidates: %w", err)
 	}
-	txn := txnOf(t)
 	var out []candidate
 	for _, e := range got {
-		exp := abs(e.Amount)
-		low, high := match.Around(exp, rangeBP)
-		c := match.Candidate{Kind: TargetExpected, ID: e.ID, Name: e.Description, Expected: exp, Low: low, High: high, On: e.PostedOn}
-		if match.InRange(txn, c) && daysBetween(t.PostedOn, e.PostedOn) <= expectedDays {
-			out = append(out, candidate{Candidate: c})
+		if fitsExpected(t, e) {
+			out = append(out, candidate{Candidate: expectedCandidate(e)})
 		}
 	}
 	return out, nil
@@ -778,6 +788,7 @@ func (s *Service) Suggestions(ctx context.Context, actor money.PersonID) ([]Sugg
 			  and not exists (select 1 from bill_links l where l.transaction_id = t.id)
 			  and not exists (select 1 from payment_links l where l.transaction_id = t.id)
 			  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
+			  and not exists (select 1 from expected_matches m where m.transaction_id = t.id)
 			order by t.posted_on desc, t.id desc, s.score desc, s.id`, int64(actor))
 		if err != nil {
 			return fmt.Errorf("list suggestions: %w", err)
@@ -846,7 +857,8 @@ func describeTarget(ctx context.Context, q querier, actor money.PersonID, g *Sug
 		err = q.QueryRow(ctx, `select t.account_id, coalesce(a.display_name, a.name) from transactions t join accounts a on a.id = t.account_id
 			where t.id = $1 and not t.pending and t.source <> 'expected'
 			  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
-			  and not exists (select 1 from bill_links l where l.transaction_id = t.id)`, g.TargetID).Scan(&acct, &g.TargetName)
+			  and not exists (select 1 from bill_links l where l.transaction_id = t.id)
+			  and not exists (select 1 from expected_matches m where m.transaction_id = t.id)`, g.TargetID).Scan(&acct, &g.TargetName)
 		if err == nil {
 			var ok bool
 			if ok, err = canEdit(ctx, q, actor, acct); err != nil || !ok {
@@ -870,8 +882,9 @@ func describeTarget(ctx context.Context, q querier, actor money.PersonID, g *Sug
 
 // Accept makes the link a suggestion proposes, through the same rules as
 // LinkToBill, LinkPayment and LinkTransfer; for an expected transaction it
-// removes the expected one instead. Only the person it was made for can
-// accept it, with edit rights on the account: anyone else gets ErrNotFound.
+// makes a match, not automatic (plan decision E6). Only the person it was
+// made for can accept it, with edit rights on the account: anyone else gets
+// ErrNotFound.
 // The transaction's suggestions all go, for everyone. For a recurring bill or
 // a card, loan or promotion the person's streak goes up by one. A
 // transaction linked meanwhile gives a ConflictError, and the suggestion
@@ -905,7 +918,7 @@ func (s *Service) Accept(ctx context.Context, actor money.PersonID, suggestionID
 		if err != nil {
 			return err
 		}
-		if l.bill || l.payment || l.transfer {
+		if l.any() {
 			return &ConflictError{Reason: reasonLinked}
 		}
 		var key *autoKey
@@ -943,7 +956,7 @@ func (s *Service) Accept(ctx context.Context, actor money.PersonID, suggestionID
 				return err
 			}
 		case TargetExpected:
-			if err := matchExpected(ctx, tx, actor, txID, acct, target); err != nil {
+			if err := matchExpected(ctx, tx, &actor, txID, acct, target, false); err != nil {
 				return err
 			}
 		default:
@@ -993,18 +1006,38 @@ type autoConfirmRecord struct {
 	Payee           string `json:"payee,omitempty"`
 }
 
-// matchExpected closes an expected transaction of acct that txID, a real
-// transaction of the same account, turned out to be: a one-off one goes, a
-// repeating one moves to its next date (plan decision B5). The real
-// transaction becomes a budget bill, so budgeting counts it as a bill, not as
-// spending (B6). It records the match.
-func matchExpected(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct, expID int64) error {
-	if err := lockForEdit(ctx, tx, actor, acct); err != nil {
-		return err
+// matchExpected matches txID, a real transaction of acct, to expID, an
+// expected transaction of the same account (plan decisions E1, E4 and E6).
+// The match keeps what the expected transaction was; then a one-off one goes
+// and a repeating one moves to its next date (B5). The real transaction
+// becomes a budget bill, so budgeting counts it as a bill, not as spending
+// (B6). Its suggestions go, and the match is recorded. A nil actor is myFi,
+// with automatic true: no rights are checked, and checkAutomatic must pass.
+func matchExpected(ctx context.Context, tx pgx.Tx, actor *money.PersonID, txID, acct, expID int64, automatic bool) error {
+	if actor != nil {
+		if err := lockForEdit(ctx, tx, *actor, acct); err != nil {
+			return err
+		}
+	} else {
+		var locked int64
+		err := tx.QueryRow(ctx, `select id from accounts where id = $1 and removed_at is null for update`, acct).Scan(&locked)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("lock account %d: %w", acct, err)
+		}
 	}
 	t, err := linkable(ctx, tx, txID, acct, "transactionId")
 	if err != nil {
 		return err
+	}
+	l, err := linksOf(ctx, tx, txID)
+	if err != nil {
+		return err
+	}
+	if l.any() {
+		return &ConflictError{Reason: reasonLinked}
 	}
 	e, err := scanTransaction(tx.QueryRow(ctx, `select `+transactionColumns+` from transactions
 		where id = $1 and account_id = $2 and source = 'expected'`, expID, acct))
@@ -1017,6 +1050,27 @@ func matchExpected(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, a
 	if (e.Amount < 0) != (t.Amount < 0) {
 		return &ValidationError{Field: "targetId", Message: "Money in matches money in, and money out matches money out."}
 	}
+	if automatic {
+		if err := checkAutomatic(ctx, tx, t, e); err != nil {
+			return err
+		}
+	}
+	// A one-off expected transaction is deleted below, so only a repeating
+	// one is named.
+	var expectedID, matchedBy *int64
+	if e.Repeat != RepeatNone {
+		expectedID = &e.ID
+	}
+	if actor != nil {
+		a := int64(*actor)
+		matchedBy = &a
+	}
+	if _, err := tx.Exec(ctx, `insert into expected_matches (transaction_id, account_id, expected_id, description, expected_on,
+			expected_cents, repeat, repeat_anchor, automatic, matched_by)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, txID, acct, expectedID, e.Description, e.PostedOn,
+		int64(e.Amount), e.Repeat, e.RepeatAnchor, automatic, matchedBy); err != nil {
+		return fmt.Errorf("store match: %w", err)
+	}
 	next, err := closeExpected(ctx, tx, e)
 	if err != nil {
 		return err
@@ -1024,7 +1078,10 @@ func matchExpected(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, a
 	if _, err := tx.Exec(ctx, `update transactions set budget_bill = true where id = $1`, txID); err != nil {
 		return fmt.Errorf("mark the budget bill: %w", err)
 	}
-	return record(ctx, tx, acct, &actor, ActionExpectedMatched, e.record(), matchedRecord{TransactionID: txID, NextOn: dateString(next)})
+	if err := clearSuggestions(ctx, tx, txID); err != nil {
+		return err
+	}
+	return record(ctx, tx, acct, actor, ActionExpectedMatched, e.record(), matchedRecord{TransactionID: txID, NextOn: dateString(next)})
 }
 
 // Reject turns a suggestion down. It never comes back, and the person's

@@ -154,16 +154,21 @@ func linkable(ctx context.Context, q querier, txID, acct int64, field string) (T
 	return t, nil
 }
 
-// links reports which links a transaction is in.
-type links struct{ bill, payment, transfer bool }
+// links reports which links a transaction is in. expected is a match to an
+// expected transaction (match.go), which excludes every other link.
+type links struct{ bill, payment, transfer, expected bool }
+
+// any reports whether the transaction is in any link or match.
+func (l links) any() bool { return l.bill || l.payment || l.transfer || l.expected }
 
 func linksOf(ctx context.Context, q querier, txID int64) (links, error) {
 	var l links
 	if err := q.QueryRow(ctx, `select
 			exists (select 1 from bill_links where transaction_id = $1),
 			exists (select 1 from payment_links where transaction_id = $1),
-			exists (select 1 from transfer_pairs where out_transaction_id = $1 or in_transaction_id = $1)`, txID).
-		Scan(&l.bill, &l.payment, &l.transfer); err != nil {
+			exists (select 1 from transfer_pairs where out_transaction_id = $1 or in_transaction_id = $1),
+			exists (select 1 from expected_matches where transaction_id = $1)`, txID).
+		Scan(&l.bill, &l.payment, &l.transfer, &l.expected); err != nil {
 		return links{}, fmt.Errorf("read links of transaction %d: %w", txID, err)
 	}
 	return l, nil
@@ -176,7 +181,7 @@ func billSource(ctx context.Context, q querier, t Transaction) error {
 	if err != nil {
 		return err
 	}
-	if l.bill || l.payment || l.transfer {
+	if l.any() {
 		return &ConflictError{Reason: reasonLinked}
 	}
 	if t.Amount >= 0 {
@@ -375,7 +380,7 @@ func linkPaymentTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, a
 	if err != nil {
 		return err
 	}
-	if l.bill || l.payment {
+	if l.bill || l.payment || l.expected {
 		return &ConflictError{Reason: reasonLinked}
 	}
 	src, err := readLinkAccount(ctx, tx, acct)
@@ -410,6 +415,7 @@ func linkPaymentTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, a
 		  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
 		  and not exists (select 1 from bill_links b where b.transaction_id = t.id)
 		  and not exists (select 1 from payment_links pl where pl.transaction_id = t.id)
+		  and not exists (select 1 from expected_matches m where m.transaction_id = t.id)
 		order by t.id limit 2`, targetAccountID, -int64(t.Amount), t.PostedOn, transferDays, source)
 	if err != nil {
 		return fmt.Errorf("find the incoming payment: %w", err)
@@ -497,15 +503,16 @@ func linkTransferTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, outTxI
 		if err != nil {
 			return err
 		}
-		if l.bill || l.transfer {
+		if l.bill || l.transfer || l.expected {
 			return &ConflictError{Reason: reasonLinked}
 		}
 	}
 	return pairTransfer(ctx, tx, actor, outTxID, outAcct, inTxID, inAcct, false)
 }
 
-// Unlink removes a transaction's links: its bill link, or else its payment
-// link and its transfer pair. Unlinking the money in of a pair made from a
+// Unlink removes a transaction's links: its bill link, its match to an
+// expected transaction (undoMatch), or else its payment link and its
+// transfer pair. Unlinking the money in of a pair made from a
 // payment link removes that payment link too, and needs edit rights on the
 // payment's account (else ErrForbidden). It needs edit rights on the transaction's
 // account, and for a bill link membership of the bill's group. A bill in a
@@ -560,6 +567,12 @@ func (s *Service) Unlink(ctx context.Context, actor money.PersonID, txID int64) 
 			return record(ctx, tx, acct, &actor, ActionUnlink,
 				linkRecord{Kind: linkBill, TransactionID: txID, GroupID: &groupID, BillID: &billID, Automatic: automatic}, nil)
 		}
+		matched, err := undoMatch(ctx, tx, actor, txID, acct)
+		if err != nil || matched {
+			// Any undone match returns the charge to the suggestions.
+			undone = matched
+			return err
+		}
 		undone, err = s.unlinkPaymentAndTransfer(ctx, tx, actor, txID, acct)
 		return err
 	}))
@@ -567,8 +580,8 @@ func (s *Service) Unlink(ctx context.Context, actor money.PersonID, txID int64) 
 		return err
 	}
 	if undone {
-		// Undoing an automatic link returns the transaction to the
-		// suggestions. The unlink history row keeps it from being linked
+		// Undoing an automatic link or a match returns the transaction to
+		// the suggestions. The unlink history row keeps it from being linked
 		// automatically again.
 		s.suggestQuietly(ctx, txID)
 	}
