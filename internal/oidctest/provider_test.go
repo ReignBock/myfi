@@ -285,3 +285,35 @@ func TestSomeoneNewNeedsAName(t *testing.T) {
 		t.Fatalf("status %d, want 400", resp.StatusCode)
 	}
 }
+
+func TestAccessTokenGroups(t *testing.T) {
+	t.Parallel()
+	p := oidctest.Start(t)
+	groups := func(raw string) ([]string, bool) {
+		t.Helper()
+		tok, err := jwt.ParseSigned(raw, []jose.SignatureAlgorithm{jose.RS256})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var claims map[string]any
+		if err := tok.UnsafeClaimsWithoutVerification(&claims); err != nil {
+			t.Fatal(err)
+		}
+		raw2, ok := claims["groups"].([]any)
+		var out []string
+		for _, g := range raw2 {
+			s, _ := g.(string)
+			out = append(out, s)
+		}
+		return out, ok
+	}
+	if _, ok := groups(p.AccessToken(oidctest.Jordan, "myfi-api")); ok {
+		t.Error("groups claim before SetGroupsInAccessTokens")
+	}
+	p.SetGroupsInAccessTokens(true)
+	u := oidctest.Jordan
+	u.Groups = []string{"other"}
+	if got, ok := groups(p.AccessToken(u, "myfi-api")); !ok || len(got) != 1 || got[0] != "other" {
+		t.Errorf("groups = %v, %v", got, ok)
+	}
+}

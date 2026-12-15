@@ -20,6 +20,8 @@ Build in this order. Each step has its tests before the next step starts. Use th
 3. **API.** Edit `api/openapi.yaml`, `just gen`, write `apitest` tests in `internal/api/*_test.go`, then the strict handler.
 4. Run `just db` once, then `just test && just gen-check`.
 
+   MCP step: give the new API operation an MCP tool in `internal/mcp`, or add it to `internal/mcp/excluded.go` with a reason. `TestEveryOperationHasAToolOrAReason` enforces it.
+
 ## Pages
 
 5. **Logic in a module.** Put parsing, validation, and formatting in `web/src/lib/<name>.ts` with `web/src/lib/<name>.test.ts` beside it (Vitest, Node environment). Run `just test-web`.

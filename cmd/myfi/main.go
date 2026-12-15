@@ -23,6 +23,7 @@ import (
 	"github.com/ReignBock/myfi/internal/config"
 	"github.com/ReignBock/myfi/internal/db"
 	"github.com/ReignBock/myfi/internal/httpserver"
+	"github.com/ReignBock/myfi/internal/mcp"
 	"github.com/ReignBock/myfi/internal/secret"
 	"github.com/ReignBock/myfi/internal/simplefin"
 	"github.com/ReignBock/myfi/internal/splits"
@@ -133,6 +134,8 @@ func serve(ctx, force context.Context, getenv func(string) string, stdout io.Wri
 		logger.Warn("pages not built: run `npm run build` in web before building the server", "error", err)
 	}
 	apiHandler := signIn.Middleware(api.NewHandler(&api.Server{Splits: svc, Admin: admin.New(pool, auth.NewSessions(pool)), Accounts: accts}, logger))
+	mcpHandler := mcp.New(mcp.Deps{Auth: signIn, Splits: svc, Accounts: accts, PublicURL: cfg.PublicURL,
+		Issuer: cfg.OIDC.Issuer, Log: logger})
 
 	srv := &http.Server{
 		Addr: cfg.ListenAddr,
@@ -142,6 +145,7 @@ func serve(ctx, force context.Context, getenv func(string) string, stdout io.Wri
 			Logger: logger,
 			API:    apiHandler,
 			Auth:   signIn.Routes(),
+			MCP:    mcpHandler,
 			Pages:  pages,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,

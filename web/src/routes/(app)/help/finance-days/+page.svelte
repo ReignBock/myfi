@@ -13,6 +13,7 @@
 		<li>Add more days the same way. To drop one, tap Remove.</li>
 		<li>Tap Save finance days.</li>
 	</ol>
+	<p>Profile lists each change to your finance days under Changes.</p>
 	<p>A finance day on the 29th, 30th, or 31st falls on the last day in shorter months.</p>
 	<p>
 		Each person sets their own finance days. A shared card or loan uses the finance days of the

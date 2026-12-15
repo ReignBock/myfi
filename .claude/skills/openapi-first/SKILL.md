@@ -15,6 +15,8 @@ Follow this order for every API change.
 4. Implement the method on `*Server` in `internal/api/<area>.go`. It satisfies `gen.StrictServerInterface`.
 5. Run `just test`, then `just gen-check`, and commit the generated files with the change.
 
+6. Add the MCP tool: list the operation ID in a tool's `Ops` in `internal/mcp`, or add it to `Excluded` in `internal/mcp/excluded.go` with a reason. `TestEveryOperationHasAToolOrAReason` fails without one of them.
+
 ## Operation rules (`loadPolicies` in `internal/api/server.go`)
 
 The route guard reads each operation's tags and security from the embedded spec. It fails closed: the server panics at start on a bad operation.

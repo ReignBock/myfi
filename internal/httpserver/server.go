@@ -13,14 +13,16 @@ import (
 )
 
 // Deps holds what the handler needs. A nil API or Auth makes its prefix
-// answer 404. Pages holds the built web app; a nil Pages makes every other path
-// answer 404.
+// answer 404. MCP serves /mcp and the protected resource metadata paths; a
+// nil MCP makes them answer 404. Pages holds the built web app; a nil Pages
+// makes every other path answer 404.
 type Deps struct {
 	Config config.Config
 	DB     *pgxpool.Pool
 	Logger *slog.Logger
 	API    http.Handler
 	Auth   http.Handler
+	MCP    http.Handler
 	Pages  fs.FS
 }
 
@@ -40,6 +42,11 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("/auth", notFoundProblem)
 	mux.Handle("/api/", orNotFound(d.API))
 	mux.Handle("/auth/", orNotFound(d.Auth))
+	// Exact paths: /mcp/ and anything below the metadata paths are not MCP.
+	mcp := orNotFound(d.MCP)
+	mux.Handle("/mcp", mcp)
+	mux.Handle("/.well-known/oauth-protected-resource", mcp)
+	mux.Handle("/.well-known/oauth-protected-resource/mcp", mcp)
 	if d.Pages != nil {
 		mux.Handle("/", pagesHandler(d.Pages))
 	}

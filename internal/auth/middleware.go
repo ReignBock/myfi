@@ -73,6 +73,10 @@ func originKey(u *url.URL) string {
 	return scheme + "://" + host
 }
 
+// SameOrigin reports whether an Origin header names the public URL's
+// origin. A missing or "null" Origin never matches.
+func SameOrigin(public *url.URL, origin string) bool { return sameOrigin(public, origin) }
+
 // sameOrigin reports whether an Origin header names the public URL's origin.
 // A missing or "null" Origin never matches.
 func sameOrigin(public *url.URL, origin string) bool {

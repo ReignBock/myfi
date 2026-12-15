@@ -89,7 +89,7 @@ The tool list is designed for a local model: few tools, plain names, and descrip
 - Today history records bills, settled and reopened months, and account changes. This phase adds records for the rest, whether the change came from the app or the AI, so history stays one record of what happened (Claude's call):
   - Groups: creating and renaming a group, adding and removing members, bill types, and recurring bills. These show under Changes in the group's History, like bills.
   - Accounts: auto-confirm turned on or off, and comments added. These show in the account's History.
-  - Finance days, which belong to one person: shown in a short history under Finance days in Profile (Claude's call on placement).
+  - Finance days and AI access, which belong to one person: shown in one Changes list at the bottom of Profile (plan decision M11 moved this from a short history under Finance days, because AI access changes belong in the same list).
 - Accepting or rejecting a suggestion already records the link it makes. A rejection adds a record too (Claude's call).
 - History screens show the mark next to the person's name, for example "Jordan (AI)" (Claude's call on wording).
 - The mark is set by the server from how the request arrived, never from anything the AI sends.

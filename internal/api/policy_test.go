@@ -278,6 +278,28 @@ func TestAdminGets403OnAccounts(t *testing.T) {
 	}
 }
 
+// TestMCPPrincipalRefusedEverywhere: a principal from an /mcp token never
+// passes the API guard, whatever scopes it holds. MCP tools call the services
+// directly; the API is not a second door for MCP tokens.
+func TestMCPPrincipalRefusedEverywhere(t *testing.T) {
+	doc, err := gen.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pols, err := loadPolicies(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := []string{"read:splits", "write:splits", "read:accounts", "write:accounts"}
+	for id, pol := range pols {
+		for _, kind := range []auth.Kind{auth.KindPerson, auth.KindAdmin} {
+			if allowed(pol, auth.Principal{Kind: kind, Via: auth.ViaMCP, PersonID: 1, Scopes: all}) {
+				t.Errorf("%s allows an MCP principal of kind %d", id, kind)
+			}
+		}
+	}
+}
+
 func serveAs(h http.Handler, method, target string, p *auth.Principal) int {
 	req := httptest.NewRequestWithContext(context.Background(), method, target, strings.NewReader("{}"))
 	req.Header.Set("Content-Type", "application/json")

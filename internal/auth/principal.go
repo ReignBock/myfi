@@ -21,9 +21,11 @@ const (
 type Via int
 
 // Sign-in routes. Bearer tokens carry scopes. Sessions hold every scope.
+// ViaMCP is a bearer token for the /mcp endpoint. The API guard refuses it.
 const (
 	ViaSession Via = iota + 1
 	ViaToken
+	ViaMCP
 )
 
 // Principal is the authenticated caller. PersonID is zero for an administrator.
