@@ -1,0 +1,176 @@
+package mcp
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"slices"
+	"unicode"
+	"unicode/utf8"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/ReignBock/myfi/internal/accounts"
+	"github.com/ReignBock/myfi/internal/api"
+	"github.com/ReignBock/myfi/internal/api/gen"
+	"github.com/ReignBock/myfi/internal/auth"
+	"github.com/ReignBock/myfi/internal/origin"
+	"github.com/ReignBock/myfi/internal/version"
+)
+
+// Tool is one MCP tool. Ops are the API operations it covers, by their
+// operationId in api/openapi.yaml (M15). The tool needs every bearer scope of
+// every one of them (M7). A Write tool also needs Allow changes. Register
+// adds the tool to a server built for one request.
+type Tool struct {
+	Name     string
+	Ops      []string
+	Write    bool
+	Register func(*sdk.Server, env)
+}
+
+// registry lists every tool, in the order clients see them.
+var registry = []Tool{
+	overviewTool,
+}
+
+// env is what a tool sees of one request: the services, the person it acts
+// as, and their AI switches as read for this request.
+type env struct {
+	d      Deps
+	log    *slog.Logger
+	p      auth.Principal
+	access accounts.AIAccess
+}
+
+type envKey struct{}
+
+// opScopes maps each operationId that takes a bearer token to the scopes
+// the token must hold, read from the embedded OpenAPI document. Operations
+// that only take a session are left out, so no tool can use them.
+var opScopes = loadOpScopes()
+
+func loadOpScopes() map[string][]string {
+	doc, err := gen.GetSpec()
+	if err != nil {
+		panic("mcp: read embedded spec: " + err.Error())
+	}
+	out := map[string][]string{}
+	for _, item := range doc.Paths.Map() {
+		for _, op := range item.Operations() {
+			if op.Security == nil {
+				continue
+			}
+			for _, req := range *op.Security {
+				if scopes, ok := req["bearer"]; ok {
+					// The embedded spec holds oapi-codegen's Go-cased IDs:
+					// the file's ID with its first letter upper case.
+					out[lowerFirst(op.OperationID)] = scopes
+				}
+			}
+		}
+	}
+	return out
+}
+
+func lowerFirst(s string) string {
+	r, n := utf8.DecodeRuneInString(s)
+	return string(unicode.ToLower(r)) + s[n:]
+}
+
+// toolScopes is every scope the tool's operations need. It reports false
+// when an operation takes no bearer token or is unknown.
+func toolScopes(t Tool) ([]string, bool) {
+	var out []string
+	for _, op := range t.Ops {
+		scopes, ok := opScopes[op]
+		if !ok {
+			return nil, false
+		}
+		for _, s := range scopes {
+			if !slices.Contains(out, s) {
+				out = append(out, s)
+			}
+		}
+	}
+	return out, len(t.Ops) > 0
+}
+
+// lists reports whether the request may see and call t: the token holds
+// every scope t needs (M7), and a Write tool also needs Allow changes.
+func (e env) lists(t Tool) bool {
+	scopes, ok := toolScopes(t)
+	if !ok {
+		return false
+	}
+	for _, s := range scopes {
+		if !slices.Contains(e.p.Scopes, s) {
+			return false
+		}
+	}
+	return !t.Write || e.access.Changes
+}
+
+// server builds the MCP server for one request, with the tools this person
+// may use now (M1). ServeHTTP put the request's env in its context.
+func (h *handler) server(r *http.Request, cache *sdk.SchemaCache) *sdk.Server {
+	e, ok := r.Context().Value(envKey{}).(env)
+	if !ok {
+		return nil
+	}
+	s := sdk.NewServer(&sdk.Implementation{Name: "myfi", Title: "myFi", Version: version.Version},
+		&sdk.ServerOptions{
+			SchemaCache:  cache,
+			Capabilities: &sdk.ServerCapabilities{Tools: &sdk.ToolCapabilities{}},
+		})
+	for _, t := range registry {
+		if e.lists(t) {
+			t.Register(s, e)
+		}
+	}
+	return s
+}
+
+// somethingWrong is the tool error for a fault that is not the caller's (M9).
+const somethingWrong toolMessage = "Something went wrong in myFi."
+
+// toolMessage is a tool error: a sentence for the model to read, sent as is.
+type toolMessage string
+
+func (m toolMessage) Error() string { return string(m) }
+
+// addTool adds a tool whose run acts as e's person. It marks the context as
+// the person's and as an AI request, whatever the SDK passes in, logs each
+// call (person, tool, and whether it worked, never arguments or results), and
+// turns a service error into a tool error with the API's text.
+func addTool[In, Out any](s *sdk.Server, e env, t *sdk.Tool, run func(context.Context, In) (Out, error)) {
+	sdk.AddTool(s, t, func(ctx context.Context, _ *sdk.CallToolRequest, in In) (*sdk.CallToolResult, Out, error) {
+		ctx = origin.WithAI(auth.WithPrincipal(ctx, e.p))
+		out, err := run(ctx, in)
+		e.log.LogAttrs(ctx, slog.LevelInfo, "mcp tool",
+			slog.Int64("person_id", int64(e.p.PersonID)),
+			slog.String("tool", t.Name),
+			slog.Bool("ok", err == nil))
+		if err != nil {
+			var zero Out
+			return nil, zero, e.toolError(ctx, t.Name, err)
+		}
+		return nil, out, nil
+	})
+}
+
+// toolError turns a service error into the text the API gives for it (M9).
+// A validation error names its field first. Any other error is logged and
+// says only somethingWrong.
+func (e env) toolError(ctx context.Context, tool string, err error) error {
+	status, field, message := api.Describe(err)
+	switch {
+	case status == http.StatusInternalServerError || message == "":
+		e.log.LogAttrs(ctx, slog.LevelError, "mcp tool error", slog.String("tool", tool), slog.Any("error", err))
+		return somethingWrong
+	case field != "":
+		return toolMessage(field + ": " + message)
+	default:
+		return toolMessage(message)
+	}
+}

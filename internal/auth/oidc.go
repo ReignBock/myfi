@@ -53,6 +53,8 @@ type Auth struct {
 	atVerifier *oidc.IDTokenVerifier
 	// apiVerifier checks bearer tokens for the API audience.
 	apiVerifier *oidc.IDTokenVerifier
+	// mcpVerifier checks bearer tokens for the MCP audience (MCPResource).
+	mcpVerifier *oidc.IDTokenVerifier
 	oauth       oauth2.Config
 	now         func() time.Time
 }
@@ -63,6 +65,12 @@ type Auth struct {
 func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool) (*Auth, error) {
 	if cfg.PublicURL == nil {
 		return nil, errors.New("auth: public URL is not set")
+	}
+	// Each audience must be its own, or a token for one door would open
+	// another. An ID token's aud is the client ID.
+	mcpAudience := MCPResource(cfg.PublicURL)
+	if mcpAudience == cfg.OIDC.APIAudience || mcpAudience == cfg.OIDC.ClientID {
+		return nil, fmt.Errorf("auth: the MCP audience %s must differ from the API audience and the client ID", mcpAudience)
 	}
 	prov, err := oidc.NewProvider(ctx, cfg.OIDC.Issuer)
 	if err != nil {
@@ -86,6 +94,7 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool) (*Auth, err
 		idVerifier:  prov.Verifier(&oidc.Config{ClientID: cfg.OIDC.ClientID}),
 		atVerifier:  prov.Verifier(&oidc.Config{SkipClientIDCheck: true}),
 		apiVerifier: prov.Verifier(&oidc.Config{ClientID: cfg.OIDC.APIAudience}),
+		mcpVerifier: prov.Verifier(&oidc.Config{ClientID: mcpAudience}),
 		oauth: oauth2.Config{
 			ClientID:     cfg.OIDC.ClientID,
 			ClientSecret: cfg.OIDC.ClientSecret,
