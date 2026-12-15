@@ -8,6 +8,8 @@
 	type EntryInput = components['schemas']['EntryInput'];
 
 	// A transaction typed by hand: what it was, how much, in or out, and when.
+	// An expected one, whose initial form has a repeat, also asks how it
+	// repeats.
 	// onsubmit sends it and returns nothing when it saved, or the message to
 	// show. A saved new entry clears the form; oncancel, when given, adds a
 	// Cancel button.
@@ -99,6 +101,17 @@
 				/>
 			{/snippet}
 		</Field>
+		{#if form.repeat !== undefined}
+			<Field label="Repeat">
+				{#snippet input({ id })}
+					<select {id} bind:value={form.repeat}>
+						<option value="none">Once</option>
+						<option value="monthly">Every month</option>
+						<option value="yearly">Every year</option>
+					</select>
+				{/snippet}
+			</Field>
+		{/if}
 	</div>
 	{#if message}<p class="error" role="alert">{message}</p>{/if}
 	<div class="buttons">

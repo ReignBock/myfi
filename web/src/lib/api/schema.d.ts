@@ -1255,7 +1255,11 @@ export interface paths {
             };
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Read the account a recurring bill is paid from
+         * @description Returns the checking or savings account the caller picked to pay a recurring bill from, or null for none. A pick that is no longer a checking or savings account the caller can edit reads as null. Only the bill's payer can read it: another member of its group gets 403, anyone else 404.
+         */
+        get: operations["getRecurringPaidFrom"];
         /**
          * Pick the account a recurring bill is paid from
          * @description Sets the checking or savings account the caller pays a recurring bill from, or clears it with null. The bill's share then lands in that account's budget panel. Only the bill's payer can: another member of its group gets 403, anyone else 404. The account must be one the caller can edit, else 422. The change is recorded in the history of each panel involved.
@@ -2955,6 +2959,13 @@ export interface components {
              * @description The checking or savings account in the panel that pays what has no account of its own, such as a share of a split bill. Null for none.
              */
             defaultAccountId: number | null;
+        };
+        RecurringPaidFrom: {
+            /**
+             * Format: int64
+             * @description The checking or savings account the caller pays the bill from, or null for none.
+             */
+            accountId: number | null;
         };
         RecurringPaidFromInput: {
             /**
@@ -5365,6 +5376,34 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    getRecurringPaidFrom: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The recurring bill. */
+                recurringBillId: components["parameters"]["RecurringBillId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's pick. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecurringPaidFrom"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

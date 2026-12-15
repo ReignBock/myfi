@@ -24,15 +24,15 @@ To connect again, or to approve a different set of rights, run the same steps.
 
 ## What the AI app can do
 
-- Read bills, groups, accounts, transactions, and amounts due.
-- With Allow changes on, add and change bills and accounts, link transactions, and settle months.
+- Read bills, groups, accounts, transactions, amounts due, and the finance day with its look-ahead.
+- With Allow changes on, add and change bills and accounts, link transactions, settle months, and set spending amounts, pay, and expected transactions.
 - Add a loan or card in one step from a document you give it.
 
 An AI app cannot connect or disconnect a bank, and it cannot change these switches. Do those in myFi.
 
 ## See what the AI app changed
 
-Profile lists your own changes under Changes. These are your finance days and your AI access switches.
+Profile lists your own changes under Changes. These are your finance days, your AI access switches, and changes to your Mine budget panel.
 
 Group History and an account's History list the rest: groups, members, bill types, bills, recurring bills, auto-confirm, comments, and rejected suggestions.
 

@@ -359,3 +359,148 @@ test('adding a yearly expected bill moves the lowest point', async ({ page }, in
 	await withBill.locator('summary').click();
 	await expect(withBill.getByText('Car insurance')).toBeVisible();
 });
+
+/** The same day a year later; Feb 29 becomes Feb 28. */
+function nextYear(d: string): string {
+	const [y, m, day] = d.split('-').map(Number) as [number, number, number];
+	const dd = m === 2 && day === 29 ? 28 : day;
+	return `${y + 1}-${String(m).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+}
+
+/** "2027-12-04" as history shows it: "4 December 2027". */
+function historyDay(d: string): string {
+	const [y, m, day] = d.split('-').map(Number) as [number, number, number];
+	const month = new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en-US', {
+		month: 'long',
+		timeZone: 'UTC'
+	});
+	return `${day} ${month} ${y}`;
+}
+
+/** "2027-12-04" as the account page shows it: "Dec 4, 2027". */
+function longDay(d: string): string {
+	return `${shortDay(d)}, ${d.slice(0, 4)}`;
+}
+
+test('a yearly expected transaction repeats after it is marked handled', async ({ page }, info) => {
+	const who = await signInNew(page, info, 'Expected repeat');
+	const { today } = await me(page.request);
+	const checking = await manualAccount(
+		page.request,
+		'Repeat checking',
+		'checking',
+		100000,
+		addDays(today, -10)
+	);
+
+	await page.goto(`/accounts/${checking.id}`);
+	const add = page.getByRole('region', { name: 'Add an expected transaction' });
+	await add.getByLabel('Description').fill('Car insurance');
+	await add.getByLabel('Amount').fill('1200');
+	await add.getByLabel('Date').fill(today);
+	await add.getByLabel('Repeat').selectOption('yearly');
+	await add.getByRole('button', { name: 'Add expected transaction' }).click();
+
+	const list = page.getByRole('region', { name: 'Transactions' });
+	const row = list.getByRole('listitem').filter({ hasText: 'Car insurance' });
+	await expect(row.getByText(`${longDay(today)}, every year`, { exact: true })).toBeVisible();
+
+	// Mark handled moves it to the same day next year, and history says so.
+	await row.getByRole('button', { name: 'Mark handled Car insurance', exact: true }).click();
+	await expect(
+		row.getByText(`${longDay(nextYear(today))}, every year`, { exact: true })
+	).toBeVisible();
+	const history = page.getByRole('region', { name: 'History' });
+	await expect(history.getByRole('heading', { level: 3 }).first()).toHaveText(
+		`${who} marked the expected "Car insurance" handled`
+	);
+	await expect(
+		history.getByText(`Next date ${historyDay(nextYear(today))}`, { exact: true })
+	).toBeVisible();
+
+	// Edit changes the repeat.
+	await row.getByRole('button', { name: 'Edit Car insurance', exact: true }).click();
+	const editing = list.getByRole('listitem').filter({ has: page.getByLabel('Description') });
+	await expect(editing.getByLabel('Repeat')).toHaveValue('yearly');
+	await editing.getByLabel('Repeat').selectOption('monthly');
+	await editing.getByRole('button', { name: 'Save' }).click();
+	await expect(
+		row.getByText(`${longDay(nextYear(today))}, every month`, { exact: true })
+	).toBeVisible();
+});
+
+test('paid-from appears on card details', async ({ page }, info) => {
+	await signInNew(page, info, 'Paid from');
+	const { today } = await me(page.request);
+	await manualAccount(page.request, 'Bills checking', 'checking', 100000, addDays(today, -10));
+	const card = await manualAccount(page.request, 'Store card', 'card', -30000, addDays(today, -10));
+
+	await page.goto(`/accounts/${card.id}`);
+	const details = page.getByRole('region', { name: 'Details' });
+	await details.getByRole('button', { name: 'Edit details' }).click();
+	await details.getByLabel('Due day').fill('20');
+	await details.getByLabel('Interest rate').fill('24.99');
+	await details.getByLabel('Minimum payment').fill('25');
+	// Only checking and savings accounts you can edit pay a card.
+	await expect(details.getByLabel('Paid from').locator('option')).toHaveText([
+		'None',
+		'Bills checking'
+	]);
+	await details.getByLabel('Paid from').selectOption({ label: 'Bills checking' });
+	await details.getByRole('button', { name: 'Save details' }).click();
+	await expect(details.getByText('Paid from Bills checking.', { exact: true })).toBeVisible();
+
+	// Choosing None clears it.
+	await details.getByRole('button', { name: 'Edit details' }).click();
+	await expect(details.getByLabel('Paid from')).toHaveValue(/\d+/);
+	await details.getByLabel('Paid from').selectOption({ label: 'None' });
+	await details.getByRole('button', { name: 'Save details' }).click();
+	await expect(details.getByText('Due on day 20 of each month.')).toBeVisible();
+	await expect(details.getByText(/^Paid from/)).toHaveCount(0);
+});
+
+test('the payer picks the account a recurring bill is paid from', async ({ page }, info) => {
+	await signInNew(page, info, 'Recurring paid from');
+	const { person, today } = await me(page.request);
+	await manualAccount(page.request, 'Rent checking', 'checking', 100000, addDays(today, -10));
+	const group = await ok<{ id: number }>(
+		await page.request.post('/api/v1/groups', {
+			headers: origin,
+			data: { name: `Paid from ${info.project.name} ${info.retry}` }
+		})
+	);
+	const type = await ok<{ id: number }>(
+		await page.request.post(`/api/v1/groups/${group.id}/bill-types`, {
+			headers: origin,
+			data: { name: 'Home', portions: [{ personId: person.id, bp: 10000 }] }
+		})
+	);
+	await ok(
+		await page.request.post(`/api/v1/groups/${group.id}/recurring-bills`, {
+			headers: origin,
+			data: {
+				billTypeId: type.id,
+				payee: 'Landlord',
+				payerId: person.id,
+				expectedCents: 90000,
+				dayOfMonth: 1,
+				startMonth: today.slice(0, 7)
+			}
+		})
+	);
+
+	await page.goto(`/groups/${group.id}/settings`);
+	const bill = page
+		.getByRole('region', { name: 'Recurring bills' })
+		.getByRole('listitem')
+		.filter({ hasText: 'Landlord' });
+	const from = bill.getByLabel('Paid from');
+	await expect(from).toHaveValue('');
+	await from.selectOption({ label: 'Rent checking' });
+	await bill.getByRole('button', { name: 'Save Landlord paid from', exact: true }).click();
+	await expect(bill.getByText('Saved.', { exact: true })).toBeVisible();
+
+	await page.reload();
+	await expect(bill.getByLabel('Paid from')).not.toHaveValue('');
+	await expect(bill.getByLabel('Paid from').locator('option:checked')).toHaveText('Rent checking');
+});

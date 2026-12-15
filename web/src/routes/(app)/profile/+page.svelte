@@ -99,6 +99,10 @@
 
 		<Card>
 			<FinanceDays onsaved={() => historyVersion++} />
+			<p class="panels">
+				<a href={resolve('/(app)/finance-day')}>Open the finance day</a> to set each budget panel's spending
+				amount, pay, and default paying account.
+			</p>
 		</Card>
 
 		<Card>
@@ -167,6 +171,9 @@
 	}
 	.muted {
 		color: var(--muted);
+	}
+	.panels {
+		margin-top: var(--space-3);
 	}
 	.error {
 		margin-top: var(--space-2);

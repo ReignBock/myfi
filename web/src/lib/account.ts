@@ -14,6 +14,7 @@ type Source = components['schemas']['Transaction']['source'];
 type Details = components['schemas']['AccountDetails'];
 type EntryInput = components['schemas']['EntryInput'];
 type LinkSummary = components['schemas']['LinkSummary'];
+type Repeat = components['schemas']['Repeat'];
 
 /** Kinds whose balance is an amount owed. */
 export const owedKinds: ReadonlySet<Kind> = new Set(['card', 'loan', 'promotion']);
@@ -32,13 +33,31 @@ type Row = { source: Source; pending: boolean };
 
 /**
  * The controls a row gets. A synced row has none: the bank's data is never
- * writable. A hand-entered row can be changed and removed, an expected row
- * removed, both only with edit rights.
+ * writable. A hand-entered or expected row can be changed and removed, only
+ * with edit rights.
  */
 export function rowControls(t: Row, editable: boolean): { edit: boolean; remove: boolean } {
 	if (!editable || t.source === 'synced') return { edit: false, remove: false };
-	return { edit: t.source === 'manual', remove: true };
+	return { edit: true, remove: true };
 }
+
+/**
+ * When a row happens, as its list shows it. An expected row carries its year
+ * and its repeat, since a yearly one may be months away.
+ */
+export function rowWhen(t: Row & { postedOn: string; repeat: Repeat }): string {
+	if (t.pending) return 'Not posted yet';
+	if (t.source === 'manual') return `${shortDate(t.postedOn)}, entered by hand`;
+	if (t.source !== 'expected') return shortDate(t.postedOn);
+	const every = repeatText[t.repeat];
+	return every ? `${longDate(t.postedOn)}, ${every}` : longDate(t.postedOn);
+}
+
+const repeatText: Record<Repeat, string> = {
+	none: '',
+	monthly: 'every month',
+	yearly: 'every year'
+};
 
 /** The label a row carries: Pending, Expected, or none. */
 export function rowTag(t: Row): 'Pending' | 'Expected' | null {
@@ -98,11 +117,16 @@ export function dueNote(d: {
 	return parts.join(', ');
 }
 
+/**
+ * A transaction typed by hand. repeat is there only for an expected one: a
+ * hand-entered transaction never repeats.
+ */
 export type EntryForm = {
 	description: string;
 	amount: string;
 	direction: 'in' | 'out';
 	date: string;
+	repeat?: Repeat;
 };
 
 /** An entry form as the API takes it: money out is negative. */
@@ -117,21 +141,27 @@ export function entryInput(
 	if (!f.date) errors.date = 'Enter a date.';
 	if (Object.keys(errors).length > 0 || 'error' in amount) return { errors };
 	const cents = f.direction === 'out' ? -amount.cents : amount.cents;
-	return { input: { description, amountCents: cents, postedOn: f.date } };
+	const input: EntryInput = { description, amountCents: cents, postedOn: f.date };
+	if (f.repeat) input.repeat = f.repeat;
+	return { input };
 }
 
-/** The form for an existing entry. */
+/** The form for an existing entry, with the repeat of an expected one. */
 export function entryFormOf(t: {
 	description: string;
 	amountCents: number;
 	postedOn: string;
+	source: Source;
+	repeat: Repeat;
 }): EntryForm {
-	return {
+	const f: EntryForm = {
 		description: t.description,
 		amount: centsToInput(Math.abs(t.amountCents)),
 		direction: t.amountCents < 0 ? 'out' : 'in',
 		date: t.postedOn
 	};
+	if (t.source === 'expected') f.repeat = t.repeat;
+	return f;
 }
 
 const zero = /^\$?0*(\.0{0,2})?$/;
@@ -200,6 +230,8 @@ export type DetailsForm = {
 	payoffOn: string;
 	promoEndOn: string;
 	postRate: string;
+	/** The paying account's ID, or '' for none. */
+	paidFrom: string;
 };
 
 function bpInput(bp: number | undefined): string {
@@ -224,7 +256,8 @@ export function detailsFormOf(_kind: Kind, d?: Details): DetailsForm {
 		term: d?.termMonths != null ? String(d.termMonths) : '',
 		payoffOn: d?.payoffOn ?? '',
 		promoEndOn: d?.promoEndOn ?? '',
-		postRate: bpInput(d?.postPromoRateBp)
+		postRate: bpInput(d?.postPromoRateBp),
+		paidFrom: d?.paidFromAccountId != null ? String(d.paidFromAccountId) : ''
 	};
 }
 
@@ -289,6 +322,7 @@ export function detailsToInput(
 		details.promoEndOn = f.promoEndOn;
 		details.postPromoRateBp = percent('postRate', f.postRate);
 	}
+	if (f.paidFrom !== '') details.paidFromAccountId = Number(f.paidFrom);
 
 	if (Object.keys(errors).length > 0) return { errors };
 	// Drop fields left undefined, so the body holds only what the kind takes.
@@ -303,8 +337,15 @@ export function longDate(d: string): string {
 	return `${shortDate(d)}, ${d.slice(0, 4)}`;
 }
 
-/** Saved details as short sentences, in the order the form asks for them. */
-export function detailsLines(kind: Kind, d: Details): string[] {
+/**
+ * Saved details as short sentences, in the order the form asks for them.
+ * nameOf names the paying account; without a name the line is left out.
+ */
+export function detailsLines(
+	kind: Kind,
+	d: Details,
+	nameOf: (id: number) => string | undefined = () => undefined
+): string[] {
 	const lines = [`Due on day ${d.dueDay} of each month.`];
 	if (kind !== 'promotion') lines.push(`Interest rate ${formatBp(d.rateBp)}.`);
 	if (d.minPaymentCents != null) lines.push(`Minimum payment ${formatCents(d.minPaymentCents)}.`);
@@ -319,5 +360,28 @@ export function detailsLines(kind: Kind, d: Details): string[] {
 	if (d.promoEndOn) lines.push(`Promotion ends ${longDate(d.promoEndOn)}.`);
 	if (d.postPromoRateBp != null)
 		lines.push(`Rate after the promotion ${formatBp(d.postPromoRateBp)}.`);
+	const from = d.paidFromAccountId != null ? nameOf(d.paidFromAccountId) : undefined;
+	if (from) lines.push(`Paid from ${from}.`);
 	return lines;
+}
+
+type PaidFromCandidate = {
+	kind: Kind;
+	rights: Rights;
+	hidden: boolean;
+	currency: string;
+};
+
+/**
+ * The accounts a card, loan, promotion or recurring bill can be paid from:
+ * US dollar checking and savings accounts the person can edit, not hidden.
+ */
+export function paidFromChoices<T extends PaidFromCandidate>(list: T[]): T[] {
+	return list.filter(
+		(a) =>
+			(a.kind === 'checking' || a.kind === 'savings') &&
+			a.currency === 'USD' &&
+			!a.hidden &&
+			canEdit(a.rights)
+	);
 }

@@ -11,6 +11,8 @@ var Excluded = map[string]string{
 	"getAiAccess": "The AI switches are read and changed only in the app (design section 4). " +
 		"A tool that reaches the AI is already allowed in.",
 	"setAiAccess": "The AI switches are changed only in the app, so an AI cannot grant itself access (design section 4).",
+	"getRecurringPaidFrom": "The app reads the pick to fill its Paid from control. An AI app sees which account " +
+		"a recurring bill's share comes out of in get_finance_day, and save_budget recurring_paid_from answers with the pick it set.",
 
 	"adminListPeople":    "Administrators have no MCP access (design section 5).",
 	"adminRelinkPerson":  "Administrators have no MCP access (design section 5).",

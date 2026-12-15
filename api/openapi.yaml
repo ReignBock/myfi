@@ -2641,6 +2641,38 @@ paths:
   /recurring-bills/{recurringBillId}/paid-from:
     parameters:
       - $ref: "#/components/parameters/RecurringBillId"
+    get:
+      operationId: getRecurringPaidFrom
+      summary: Read the account a recurring bill is paid from
+      description: >-
+        Returns the checking or savings account the caller picked to pay a
+        recurring bill from, or null for none. A pick that is no longer a
+        checking or savings account the caller can edit reads as null. Only
+        the bill's payer can read it: another member of its group gets 403,
+        anyone else 404.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      responses:
+        "200":
+          description: The caller's pick.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecurringPaidFrom"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
     put:
       operationId: setRecurringPaidFrom
       summary: Pick the account a recurring bill is paid from
@@ -5490,6 +5522,16 @@ components:
             The checking or savings account in the panel that pays what has
             no account of its own, such as a share of a split bill. Null for
             none.
+    RecurringPaidFrom:
+      type: object
+      required:
+        - accountId
+      properties:
+        accountId:
+          type: integer
+          format: int64
+          nullable: true
+          description: The checking or savings account the caller pays the bill from, or null for none.
     RecurringPaidFromInput:
       type: object
       required:

@@ -787,3 +787,39 @@ func TestHidingClearsADefault(t *testing.T) {
 		t.Fatalf("the default came back: %d", *p.DefaultAccountID)
 	}
 }
+
+func TestRecurringPaidFromReadsThePayersPick(t *testing.T) {
+	f := newLinkFixture(t)
+	r := f.mortgage()
+	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
+	caseys := f.syncedAccount(f.casey, accounts.KindChecking, "Casey checking")
+	f.share(caseys, f.jordan, accounts.RightsEdit)
+	if _, err := f.svc.RecurringPaidFrom(f.ctx, f.casey, r.ID); !errors.Is(err, accounts.ErrForbidden) {
+		t.Fatalf("a group member who does not pay = %v", err)
+	}
+	if _, err := f.svc.RecurringPaidFrom(f.ctx, f.riley, r.ID); !isNotFound(err) {
+		t.Fatalf("someone outside the group = %v", err)
+	}
+	if _, err := f.svc.RecurringPaidFrom(f.ctx, f.jordan, r.ID+1000); !isNotFound(err) {
+		t.Fatalf("no such recurring bill = %v", err)
+	}
+	got, err := f.svc.RecurringPaidFrom(f.ctx, f.jordan, r.ID)
+	f.check(err)
+	if got != nil {
+		t.Fatalf("before a pick = %d", *got)
+	}
+	f.check(f.svc.SetRecurringPaidFrom(f.ctx, f.jordan, r.ID, &savings))
+	got, err = f.svc.RecurringPaidFrom(f.ctx, f.jordan, r.ID)
+	f.check(err)
+	if got == nil || *got != savings {
+		t.Fatalf("after a pick = %v", got)
+	}
+	// A pick Jordan can no longer edit reads as none (ruling R14).
+	f.check(f.svc.SetRecurringPaidFrom(f.ctx, f.jordan, r.ID, &caseys))
+	f.exec(`delete from account_shares where account_id = $1`, caseys)
+	got, err = f.svc.RecurringPaidFrom(f.ctx, f.jordan, r.ID)
+	f.check(err)
+	if got != nil {
+		t.Fatalf("a stale pick = %d", *got)
+	}
+}

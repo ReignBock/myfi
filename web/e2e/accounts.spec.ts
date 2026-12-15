@@ -537,7 +537,9 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 	const expected = list.getByRole('listitem').filter({ hasText: 'Rent' });
 	await expect(expected.getByText('Expected', { exact: true })).toBeVisible();
 	await expect(expected.getByText('-$1,200', { exact: true })).toBeVisible();
-	await expect(expected.getByRole('button', { name: 'Edit' })).toHaveCount(0);
+	// An expected row can be changed, marked handled, and removed.
+	await expect(expected.getByRole('button', { name: 'Edit' })).toBeVisible();
+	await expect(expected.getByRole('button', { name: 'Mark handled' })).toBeVisible();
 	await expected.getByRole('button', { name: 'Delete' }).click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
 	await expect(list.getByText('Rent')).toHaveCount(0);

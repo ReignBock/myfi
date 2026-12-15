@@ -49,6 +49,10 @@
 			<span>View and edit rights, and what a shared bill shows.</span>
 		</li>
 		<li>
+			<a href={resolve('/(app)/help/finance-day')}>The finance day</a>
+			<span>Budget panels, spending, pay, expected transactions, and the look-ahead.</span>
+		</li>
+		<li>
 			<a href={resolve('/(app)/help/ai')}>Connect an AI app</a>
 			<span>Let an AI app read, and change, your myFi data.</span>
 		</li>

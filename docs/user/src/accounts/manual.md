@@ -18,9 +18,10 @@ The starting balance includes its own day. An entry dated that day does not chan
 1. Open the account and find Details.
 2. Tap Edit details.
 3. Enter the Due day and the other fields for its kind.
-4. Tap Save details.
+4. In Paid from, choose the checking or savings account you pay it from.
+5. Tap Save details.
 
-Amounts due and predictions need these details. Synced cards and loans need them too.
+Amounts due and predictions need these details. Synced cards and loans need them too. The finance day look-ahead takes the payments out of the Paid from account.
 
 ## Promotions inside a card
 
@@ -76,9 +77,21 @@ Add a transaction you expect in the future, on any account you can edit.
 1. Open the account and find Add an expected transaction.
 2. Enter the Description and the Amount.
 3. Choose Money out or Money in, and the Date.
-4. Tap Add expected transaction.
+4. In Repeat, choose Once, Every month, or Every year.
+5. Tap Add expected transaction.
 
-It shows in Transactions, marked Expected. It changes no total or amount due.
+It shows in Transactions, marked Expected, with its date and how it repeats. It changes no total or amount due. The finance day look-ahead counts it on its date.
+
+A monthly one on the 29th, 30th, or 31st falls on the last day of a shorter month. A yearly one on February 29 falls on February 28 in other years.
+
+To change it, tap Edit. To remove it, tap Delete and confirm.
+
+## Mark an expected transaction handled
+
+If you paid an expected transaction without a matching transaction in myFi, tap Mark handled on it.
+
+- Once: it leaves the list.
+- Every month or Every year: it moves to its next date.
 
 ## History
 

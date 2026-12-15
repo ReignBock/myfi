@@ -510,7 +510,22 @@ func TestRecurringPaidFrom(t *testing.T) {
 	if p := wantProblem(t, e.As(jordan).Do("PUT", pick, map[string]any{"accountId": card}), 422); p.Field != "accountId" {
 		t.Fatalf("a card = %+v", p)
 	}
+	var read struct {
+		AccountID *int64 `json:"accountId"`
+	}
+	wantProblem(t, e.As(casey).Do("GET", pick, nil), 403)
+	wantProblem(t, e.As(riley).Do("GET", pick, nil), 404)
+	res = e.As(jordan).Do("GET", pick, nil)
+	wantStatus(t, res, 200)
+	res.Decode(&read)
+	if read.AccountID != nil {
+		t.Fatalf("before a pick = %d", *read.AccountID)
+	}
 	wantStatus(t, e.As(jordan).Do("PUT", pick, map[string]any{"accountId": joint}), 204)
+	e.As(jordan).Do("GET", pick, nil).Decode(&read)
+	if read.AccountID == nil || *read.AccountID != joint {
+		t.Fatalf("after a pick = %v", read.AccountID)
+	}
 
 	// The unmade December bill lands in the joint panel, named by its
 	// recurring bill.

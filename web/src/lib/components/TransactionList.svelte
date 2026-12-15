@@ -3,7 +3,15 @@
 	import { resolve } from '$app/paths';
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { canUndo, canUnlink, entryFormOf, linkText, rowControls, rowTag } from '#lib/account.ts';
+	import {
+		canUndo,
+		canUnlink,
+		entryFormOf,
+		linkText,
+		rowControls,
+		rowTag,
+		rowWhen
+	} from '#lib/account.ts';
 	import { canLink } from '#lib/links.ts';
 	import { formatCents } from '#lib/money.ts';
 	import { shortDate } from '#lib/months.ts';
@@ -21,11 +29,11 @@
 	// An account's transactions, newest first, 100 at a time: synced,
 	// pending, hand-entered and expected. With since, only those posted on or
 	// after it, and a link to show all. Synced rows have no edit or delete
-	// control; with edit rights, hand-entered rows can be changed and removed,
-	// expected rows removed, a posted row with no link linked, an automatic
-	// link undone and another unlinked. Anyone who can see the account can
-	// comment. onchanged runs after each change, so the page can reload the
-	// balance.
+	// control; with edit rights, hand-entered and expected rows can be changed
+	// and removed, an expected row marked handled, a posted row with no link
+	// linked, an automatic link undone and another unlinked. Anyone who can see
+	// the account can comment. onchanged runs after each change, so the page
+	// can reload the balance.
 	let {
 		accountId,
 		ownerId,
@@ -176,6 +184,29 @@
 		}
 	}
 
+	// Mark handled closes an expected row that will not be matched: a one-off
+	// one leaves the list, a repeating one moves to its next date.
+	let handling = $state<number | null>(null);
+
+	async function markHandled(t: Transaction) {
+		if (handling !== null) return;
+		handling = t.id;
+		rowError = null;
+		try {
+			await call(
+				api.POST('/transactions/{transactionId}/handled', {
+					params: { path: { transactionId: t.id } }
+				})
+			);
+			await reload();
+			onchanged();
+		} catch (e) {
+			rowError = { id: t.id, text: problemText(e, 'It could not be marked handled. Try again.') };
+		} finally {
+			handling = null;
+		}
+	}
+
 	async function linked() {
 		linking = null;
 		await reload();
@@ -221,9 +252,7 @@
 						<span class="name">
 							{t.description}
 							<span class="meta">
-								{t.pending ? 'Not posted yet' : shortDate(t.postedOn)}{t.source === 'manual'
-									? ', entered by hand'
-									: ''}
+								{rowWhen(t)}
 							</span>
 						</span>
 						<span class="amount">
@@ -271,6 +300,20 @@
 							{#if canLink(t, editable)}
 								<Button variant="secondary" needsConnection onclick={() => (linking = t.id)}>
 									{@render named('Link', t.description)}
+								</Button>
+							{/if}
+							{#if editable && t.source === 'expected'}
+								<Button
+									variant="secondary"
+									needsConnection
+									disabled={handling === t.id}
+									onclick={() => markHandled(t)}
+								>
+									{#if handling === t.id}
+										Saving
+									{:else}
+										{@render named('Mark handled', t.description)}
+									{/if}
 								</Button>
 							{/if}
 							{#if controls.edit}

@@ -461,6 +461,47 @@ describe('accountHistoryText', () => {
 			'Jordan removed "Lunch"'
 		);
 	});
+	it('describes expected repeats and handled expected transactions', () => {
+		const e = {
+			id: 4,
+			source: 'expected',
+			postedOn: '2026-08-02',
+			amountCents: -120000,
+			description: 'Car insurance',
+			repeat: 'yearly'
+		};
+		expect(text({ action: 'transaction.added', after: e }, 'checking').changes).toEqual([
+			'Amount -$1,200',
+			'Date 2 August 2026',
+			'Repeats every year'
+		]);
+		expect(
+			text(
+				{ action: 'transaction.changed', before: e, after: { ...e, repeat: 'monthly' } },
+				'checking'
+			).changes
+		).toEqual(['Repeat every year to every month']);
+		const once = { ...e, repeat: undefined };
+		expect(
+			text({ action: 'transaction.changed', before: e, after: once }, 'checking').changes
+		).toEqual(['Repeat every year removed']);
+		expect(
+			text({ action: 'expected.handled', before: e, after: { nextOn: '2027-08-02' } }, 'checking')
+		).toEqual({
+			title: 'Jordan marked the expected "Car insurance" handled',
+			changes: ['Next date 2 August 2027']
+		});
+		expect(text({ action: 'expected.handled', before: once }, 'checking').changes).toEqual([]);
+	});
+	it('notes a changed paying account without naming it', () => {
+		expect(
+			text({
+				action: 'details.set',
+				before: { dueDay: 10, rateBp: 0 },
+				after: { dueDay: 10, rateBp: 0, paidFromAccountId: 7 }
+			}).changes
+		).toEqual(['Paying account changed']);
+	});
 	it('describes links by kind', () => {
 		expect(
 			text({ action: 'link', after: { kind: 'bill', transactionId: 4, automatic: false } }).title

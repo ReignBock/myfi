@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import {
@@ -7,6 +7,7 @@
 		detailsLines,
 		detailsToInput,
 		longDate,
+		paidFromChoices,
 		type DetailsForm
 	} from '#lib/account.ts';
 	import { formatBp, formatCents, parseDollars, parsePercent } from '#lib/money.ts';
@@ -17,17 +18,22 @@
 	type Kind = components['schemas']['AccountKind'];
 	type Details = components['schemas']['AccountDetails'];
 	type Promotion = components['schemas']['Promotion'];
+	type Account = components['schemas']['Account'];
 
 	// What SimpleFIN never supplies for a card, loan or promotion account, and
 	// a card's 0% promotions. Everyone who can see the account reads them;
-	// only edit rights get Edit details and Add a promotion. onsaved runs
-	// after a change, so the page reloads what the details decide.
+	// only edit rights get Edit details and Add a promotion. Paid from is the
+	// checking or savings account the payments come out of in the look-ahead;
+	// only the owner can clear one picked by someone whose account they cannot
+	// see. onsaved runs after a change, so the page reloads what the details
+	// decide.
 	let {
 		accountId,
 		kind,
 		details,
 		promotions,
 		editable,
+		owner,
 		today,
 		onsaved
 	}: {
@@ -36,6 +42,7 @@
 		details: Details | undefined;
 		promotions: Promotion[];
 		editable: boolean;
+		owner: boolean;
 		today: string;
 		onsaved: () => Promise<void>;
 	} = $props();
@@ -57,12 +64,44 @@
 		termMonths: 'term',
 		payoffOn: 'payoffOn',
 		promoEndOn: 'promoEndOn',
-		postPromoRateBp: 'postRate'
+		postPromoRateBp: 'postRate',
+		paidFromAccountId: 'paidFrom'
 	};
+
+	// The person's accounts name the paying account and give its choices.
+	// Until they load, or when they fail, the details show without it.
+	let accounts = $state<Account[] | null>(null);
+	let clearUnseen = $state(false);
+
+	$effect(() => {
+		untrack(() => void loadAccounts());
+	});
+
+	async function loadAccounts() {
+		try {
+			accounts = await call(api.GET('/accounts'));
+		} catch {
+			accounts = null;
+		}
+	}
+
+	const nameOf = (id: number) => accounts?.find((a) => a.id === id)?.shownName;
+
+	// The choices, plus the saved account when it is not one of them, so an
+	// unchanged form saves it unchanged.
+	const paidFromOptions = $derived.by(() => {
+		const list = paidFromChoices(accounts ?? []).filter((a) => a.id !== accountId);
+		const saved = details?.paidFromAccountId;
+		if (saved != null && !list.some((a) => a.id === saved)) {
+			list.push(...(accounts ?? []).filter((a) => a.id === saved));
+		}
+		return list.map((a) => ({ id: a.id, name: a.shownName }));
+	});
 
 	function edit() {
 		form = detailsFormOf(kind, details);
 		errors = {};
+		clearUnseen = false;
 		editing = true;
 	}
 
@@ -86,7 +125,10 @@
 			await call(
 				api.PUT('/accounts/{accountId}/details', {
 					params: { path: { accountId } },
-					body: r.details
+					body:
+						owner && clearUnseen && form.paidFrom === ''
+							? { ...r.details, paidFromClear: true }
+							: r.details
 				})
 			);
 			await onsaved();
@@ -215,6 +257,27 @@
 					{@render text('Promotion end date', 'promoEndOn', 'date')}
 					{@render text('Rate after the promotion', 'postRate')}
 				{/if}
+				<Field label="Paid from" error={errors.paidFrom}>
+					{#snippet input({ id, describedby, invalid })}
+						<select
+							{id}
+							bind:value={form.paidFrom}
+							aria-describedby={describedby}
+							aria-invalid={invalid}
+						>
+							<option value="">None</option>
+							{#each paidFromOptions as a (a.id)}
+								<option value={String(a.id)}>{a.name}</option>
+							{/each}
+						</select>
+					{/snippet}
+				</Field>
+				{#if owner && form.paidFrom === ''}
+					<label class="check">
+						<input type="checkbox" bind:checked={clearUnseen} />
+						Also clear a paying account that only someone you share with can see
+					</label>
+				{/if}
 				{#if errors.top}<p class="error" role="alert">{errors.top}</p>{/if}
 				<div class="buttons">
 					<Button variant="secondary" disabled={busy} onclick={done}>Cancel</Button>
@@ -225,7 +288,7 @@
 			</form>
 		{:else}
 			{#if details}
-				{#each detailsLines(kind, details) as line (line)}<p>{line}</p>{/each}
+				{#each detailsLines(kind, details, nameOf) as line (line)}<p>{line}</p>{/each}
 			{:else}
 				<p class="muted">No details yet. Amounts due and predictions need them.</p>
 			{/if}
@@ -357,6 +420,12 @@
 	}
 	.amount {
 		text-align: right;
+	}
+	.check {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		font-size: var(--text-sm);
 	}
 	.error {
 		color: var(--attention);

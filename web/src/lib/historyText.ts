@@ -449,8 +449,18 @@ const detailFields: [string, string, (v: unknown) => string | null][] = [
 	['termMonths', 'Term in months', plain],
 	['payoffOn', 'Paid off by', longDate],
 	['promoEndOn', 'Promotion ends', longDate],
-	['postPromoRateBp', 'Rate after the promotion', rate]
+	['postPromoRateBp', 'Rate after the promotion', rate],
+	// The record holds an account ID, which may name an account the reader
+	// cannot see, so the line never names it.
+	['paidFromAccountId', 'Paying account', () => null]
 ];
+
+/** How an expected transaction repeats, or null for none. */
+function repeatText(v: unknown): string | null {
+	if (v === 'monthly') return 'every month';
+	if (v === 'yearly') return 'every year';
+	return null;
+}
 
 function detailChanges(before: Rec, after: Rec): string[] {
 	const out: string[] = [];
@@ -593,6 +603,8 @@ export function accountHistoryText(
 			if (amount) changes.push(`Amount ${amount}`);
 			const on = longDate(after.postedOn);
 			if (on) changes.push(`Date ${on}`);
+			const every = repeatText(after.repeat);
+			if (every) changes.push(`Repeats ${every}`);
 			return { title: `${who} added ${expected}${d}`, changes };
 		}
 		case 'transaction.changed': {
@@ -608,6 +620,9 @@ export function accountHistoryText(
 			if (!same('description', before.description, after.description)) {
 				changes.push(line('Description', desc(before), d));
 			}
+			if (!same('repeat', before.repeat, after.repeat)) {
+				changes.push(line('Repeat', repeatText(before.repeat), repeatText(after.repeat)));
+			}
 			return { title: `${who} changed ${d}`, changes };
 		}
 		case 'transaction.removed': {
@@ -619,6 +634,15 @@ export function accountHistoryText(
 			const d = desc(before);
 			if (!d) return generic;
 			return { title: `${who} matched the expected ${d} to a transaction`, changes: [] };
+		}
+		case 'expected.handled': {
+			const d = desc(before);
+			if (!d) return generic;
+			const next = longDate(after?.nextOn);
+			return {
+				title: `${who} marked the expected ${d} handled`,
+				changes: next ? [`Next date ${next}`] : []
+			};
 		}
 		case 'autoconfirm.set': {
 			if (typeof after?.on !== 'boolean') return generic;

@@ -326,6 +326,20 @@ func (s *Server) RemovePaySource(ctx context.Context, req gen.RemovePaySourceReq
 	return gen.RemovePaySource204Response{}, nil
 }
 
+// GetRecurringPaidFrom returns the account the caller pays a recurring bill
+// from, or null.
+func (s *Server) GetRecurringPaidFrom(ctx context.Context, req gen.GetRecurringPaidFromRequestObject) (gen.GetRecurringPaidFromResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	id, err := s.Accounts.RecurringPaidFrom(ctx, me, req.RecurringBillId)
+	if err != nil {
+		return nil, err
+	}
+	return gen.GetRecurringPaidFrom200JSONResponse{AccountId: id}, nil
+}
+
 // SetRecurringPaidFrom picks or clears the account the caller pays a
 // recurring bill from.
 func (s *Server) SetRecurringPaidFrom(ctx context.Context, req gen.SetRecurringPaidFromRequestObject) (gen.SetRecurringPaidFromResponseObject, error) {

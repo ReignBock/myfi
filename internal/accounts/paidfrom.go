@@ -53,24 +53,8 @@ func (s *Service) SetRecurringPaidFrom(ctx context.Context, actor money.PersonID
 		if err := requirePerson(ctx, tx, actor); err != nil {
 			return err
 		}
-		var payer, group int64
-		err := tx.QueryRow(ctx, `select payer_id, group_id from recurring_bills where id = $1 for update`, recurringID).Scan(&payer, &group)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("read recurring bill %d: %w", recurringID, err)
-		}
-		var member bool
-		if err := tx.QueryRow(ctx, `select exists (select 1 from group_members where group_id = $1 and person_id = $2)`,
-			group, int64(actor)).Scan(&member); err != nil {
-			return fmt.Errorf("check group member: %w", err)
-		}
-		if !member {
-			return ErrNotFound
-		}
-		if payer != int64(actor) {
-			return ErrForbidden
+		if err := requirePayer(ctx, tx, actor, recurringID, true); err != nil {
+			return err
 		}
 		if accountID != nil {
 			if err := checkPaidFrom(ctx, tx, actor, *accountID, "accountId"); err != nil {
@@ -78,7 +62,7 @@ func (s *Service) SetRecurringPaidFrom(ctx context.Context, actor money.PersonID
 			}
 		}
 		var cur *int64
-		err = tx.QueryRow(ctx, `select account_id from recurring_paid_from where recurring_bill_id = $1 and person_id = $2`,
+		err := tx.QueryRow(ctx, `select account_id from recurring_paid_from where recurring_bill_id = $1 and person_id = $2`,
 			recurringID, int64(actor)).Scan(&cur)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("read the paying account: %w", err)
@@ -97,6 +81,71 @@ func (s *Service) SetRecurringPaidFrom(ctx context.Context, actor money.PersonID
 		}
 		return recordPaidFrom(ctx, tx, actor, recurringID, cur, accountID)
 	})
+}
+
+// RecurringPaidFrom returns the account the actor picked to pay a recurring
+// bill from, or nil for none. A pick that is no longer a checking or savings
+// account the actor can edit reads as none (ruling R14). Only the bill's
+// payer can read it: another member of its group gets ErrForbidden, anyone
+// else ErrNotFound.
+func (s *Service) RecurringPaidFrom(ctx context.Context, actor money.PersonID, recurringID int64) (*int64, error) {
+	if actor <= 0 {
+		return nil, ErrNotFound
+	}
+	var out *int64
+	err := s.snapshot(ctx, func(tx pgx.Tx) error {
+		if err := requirePayer(ctx, tx, actor, recurringID, false); err != nil {
+			return err
+		}
+		var id int64
+		err := tx.QueryRow(ctx, `select account_id from recurring_paid_from where recurring_bill_id = $1 and person_id = $2`,
+			recurringID, int64(actor)).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("read the paying account: %w", err)
+		}
+		var bad *ValidationError
+		if err := checkPaidFrom(ctx, tx, actor, id, "accountId"); errors.As(err, &bad) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		out = &id
+		return nil
+	})
+	return out, err
+}
+
+// requirePayer checks that actor pays the recurring bill: ErrNotFound when
+// there is no such bill or the actor is not in its group, ErrForbidden for
+// another member. lock takes the bill's row for an update.
+func requirePayer(ctx context.Context, tx pgx.Tx, actor money.PersonID, recurringID int64, lock bool) error {
+	sql := `select payer_id, group_id from recurring_bills where id = $1`
+	if lock {
+		sql += ` for update`
+	}
+	var payer, group int64
+	err := tx.QueryRow(ctx, sql, recurringID).Scan(&payer, &group)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("read recurring bill %d: %w", recurringID, err)
+	}
+	var member bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from group_members where group_id = $1 and person_id = $2)`,
+		group, int64(actor)).Scan(&member); err != nil {
+		return fmt.Errorf("check group member: %w", err)
+	}
+	if !member {
+		return ErrNotFound
+	}
+	if payer != int64(actor) {
+		return ErrForbidden
+	}
+	return nil
 }
 
 // recordPaidFrom records a recurring bill's change of paying account from
