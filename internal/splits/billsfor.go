@@ -3,7 +3,6 @@ package splits
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -105,8 +104,9 @@ func appendPersonBill(out []PersonBill, b Bill) ([]PersonBill, error) {
 
 // unmadeBills returns the bills the active recurring bills of person's groups
 // have not made yet, for months whose due date falls from from to to, that
-// person pays or has a portion in. A month that ever had a bill, even one
-// deleted since, gets none, as in the generator.
+// person pays or has a portion in. They follow the generator's rules
+// (unmadeMonths, recurringPortions, recurringDates), so each is the bill the
+// generator will make for its month.
 func (s *Service) unmadeBills(ctx context.Context, tx pgx.Tx, person money.PersonID, from, to time.Time) ([]Bill, error) {
 	rows, err := tx.Query(ctx, recurringSelect+` where stopped_at is null
 		and group_id in (select group_id from group_members where person_id = $1) order by id`, int64(person))
@@ -119,46 +119,22 @@ func (s *Service) unmadeBills(ctx context.Context, tx pgx.Tx, person money.Perso
 	}
 	var out []Bill
 	for _, r := range active {
-		rows, err := tx.Query(ctx, `select period from bills where recurring_bill_id = $1`, r.ID)
+		missing, err := unmadeMonths(ctx, tx, r, months.Of(to))
 		if err != nil {
-			return nil, fmt.Errorf("load periods: %w", err)
+			return nil, err
 		}
-		periods, err := pgx.CollectRows(rows, pgx.RowTo[time.Time])
-		if err != nil {
-			return nil, fmt.Errorf("load periods: %w", err)
-		}
-		have := make(map[months.Month]bool, len(periods))
-		for _, p := range periods {
-			have[months.Of(p)] = true
-		}
-		var missing []months.Month
-		for m := months.Of(from); !months.Of(to).Before(m); m = m.Next() {
-			if m.Before(r.StartMonth) || have[m] {
-				continue
-			}
-			if due := months.DueDate(m, r.DayOfMonth); !due.Before(from) && !due.After(to) {
-				missing = append(missing, m)
-			}
-		}
+		missing = slices.DeleteFunc(missing, func(m months.Month) bool {
+			due := months.DueDate(m, r.DayOfMonth)
+			return due.Before(from) || due.After(to)
+		})
 		if len(missing) == 0 {
 			continue
 		}
-		bt, err := loadBillTypeIn(ctx, tx, r.GroupID, r.BillTypeID)
+		bt, portions, ok, err := recurringPortions(ctx, tx, r)
 		if err != nil {
 			return nil, err
 		}
-		portions, err := memberPortions(ctx, tx, r.GroupID, bt.Portions)
-		if err != nil {
-			return nil, err
-		}
-		if err := checkPortions(ctx, tx, r.GroupID, portions); err != nil {
-			var ve *ValidationError
-			if errors.As(err, &ve) {
-				continue
-			}
-			return nil, err
-		}
-		if r.Payer != person && !slices.ContainsFunc(portions, func(p money.Portion) bool { return p.Person == person }) {
+		if !ok || (r.Payer != person && !slices.ContainsFunc(portions, func(p money.Portion) bool { return p.Person == person })) {
 			continue
 		}
 		settled, err := settledMonths(ctx, tx, r.GroupID)
@@ -166,11 +142,10 @@ func (s *Service) unmadeBills(ctx context.Context, tx pgx.Tx, person money.Perso
 			return nil, err
 		}
 		for _, m := range missing {
-			due := months.DueDate(m, r.DayOfMonth)
+			due, month := recurringDates(r, m, settled)
 			expected, id := r.Expected, r.ID
 			out = append(out, Bill{GroupID: r.GroupID, BillTypeID: r.BillTypeID, BillTypeName: bt.Name, Payee: r.Payee,
-				Payer: r.Payer, Date: due, Month: months.Assign(months.Of(due), settled), Expected: &expected,
-				RecurringBillID: &id, Portions: portions})
+				Payer: r.Payer, Date: due, Month: month, Expected: &expected, RecurringBillID: &id, Portions: portions})
 		}
 	}
 	return out, nil

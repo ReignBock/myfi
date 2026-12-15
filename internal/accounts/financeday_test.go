@@ -162,6 +162,35 @@ func TestFinanceDayStepsFromSeed(t *testing.T) {
 	if p.Summary != want {
 		t.Fatalf("summary = %+v, want %+v", p.Summary, want)
 	}
+	// Each total opens to what it counts.
+	si := p.SummaryItems
+	descs := func(ts []accounts.Transaction) []string {
+		var out []string
+		for _, t := range ts {
+			out = append(out, t.Description)
+		}
+		slices.Sort(out)
+		return out
+	}
+	sum := func(ts []accounts.Transaction) money.Cents {
+		var s money.Cents
+		for _, t := range ts {
+			s += t.Amount
+		}
+		return s
+	}
+	if got := descs(si.In); !slices.Equal(got, []string{"Payroll"}) || sum(si.In) != want.In {
+		t.Fatalf("in items = %v", got)
+	}
+	if got := descs(si.Out); !slices.Equal(got, []string{"Coffee", "Grocer", "Hardware store", "Rent", "Store card payment"}) || -sum(si.Out) != want.Out {
+		t.Fatalf("out items = %v", got)
+	}
+	if got := descs(si.Spending); !slices.Equal(got, []string{"Coffee", "Grocer", "Hardware store"}) || -sum(si.Spending) != want.Spending {
+		t.Fatalf("spending items = %v", got)
+	}
+	if len(si.Bills) != 1 || si.Bills[0].Bill.ID != rent.ID || si.Bills[0].Share != 100000 || len(si.BillTransactions) != 0 {
+		t.Fatalf("bill items = %+v, transactions %+v", si.Bills, si.BillTransactions)
+	}
 	if len(p.PossibleTransfers) != 0 || len(p.PossibleBillPayments) != 0 {
 		t.Fatalf("possible transfers %+v, bill payments %+v, want none", p.PossibleTransfers, p.PossibleBillPayments)
 	}
@@ -266,6 +295,7 @@ func TestPanelsArePrivate(t *testing.T) {
 		Payer: f.casey, Date: day("2026-12-06"), Actual: ptr[money.Cents](9000)})
 	f.check(err)
 	jointTx := f.tx(joint, "2026-12-08", -9000, "INTERNET CO")
+	rileyTx := f.tx(rileys, "2026-12-09", -9000, "INTERNET CO SHARE")
 
 	jp := f.panelDay(f.financeDay(f.jordan, ""), f.jordan, f.casey)
 	if len(jp.PossibleBillPayments) != 1 || jp.PossibleBillPayments[0].Transaction.ID != jointTx || jp.PossibleBillPayments[0].Bill.ID != bill.ID {
@@ -277,12 +307,9 @@ func TestPanelsArePrivate(t *testing.T) {
 		!slices.Equal(panelAccountIDs(riley.Panels[0].Panel), []int64{rileys}) {
 		t.Fatalf("Riley's panels = %+v, want Mine with Riley's checking only", riley.Panels)
 	}
-	for _, p := range riley.Panels {
-		for _, c := range p.PossibleBillPayments {
-			if c.Transaction.AccountID == joint {
-				t.Fatalf("Riley sees a joint transaction: %+v", c)
-			}
-		}
+	// Riley's own $90 is listed; the joint one is not.
+	if got := riley.Panels[0].PossibleBillPayments; len(got) != 1 || got[0].Transaction.ID != rileyTx || got[0].Bill.ID != bill.ID {
+		t.Fatalf("Riley's bill payments = %+v, want only %d", got, rileyTx)
 	}
 	// Riley's share counts in Riley's own panel: Casey's paying account is
 	// not one Riley sees.
@@ -496,6 +523,25 @@ func TestLookAheadPayDuesAndLoanPayments(t *testing.T) {
 	}
 
 	la := mine.LookAhead
+	// The items behind each point add up to its change.
+	if len(mine.LookAheadItems) != len(la.Points) {
+		t.Fatalf("%d item groups for %d points", len(mine.LookAheadItems), len(la.Points))
+	}
+	prev := money.Cents(300000)
+	for k, p := range la.Points {
+		var moved money.Cents
+		for _, it := range mine.LookAheadItems[k] {
+			moved += it.Amount
+		}
+		if moved != p.Balance-prev {
+			t.Fatalf("point %s moved %d, items %+v add to %d", p.On.Format("2006-01-02"), p.Balance-prev, mine.LookAheadItems[k], moved)
+		}
+		prev = p.Balance
+	}
+	if got := mine.LookAheadItems[1]; len(got) != 3 || got[0].Label != "Car loan" || got[0].AccountID != savings ||
+		got[1].Label != "Visa" || got[2].Label != "Salary" || !got[2].Expected {
+		t.Fatalf("items behind Jan 1 = %+v", got)
+	}
 	// Dec 1 pay was before today. The loan's Dec 10 and Jan 10 payments are
 	// known; then Feb 10 pays the $331.40 left and nothing more.
 	for on, want := range map[string]money.Cents{
@@ -514,5 +560,90 @@ func TestLookAheadPayDuesAndLoanPayments(t *testing.T) {
 	}
 	if la.Lowest != (budget.Point{On: day("2026-12-20"), Balance: 300000 - 33430 - 5000, Cause: "Visa"}) {
 		t.Fatalf("lowest = %+v", la.Lowest)
+	}
+}
+
+func TestFinanceDayRefusesALaterDayAndCountsPayAfterToday(t *testing.T) {
+	f := newLinkFixture(t)
+	f.today("2026-12-16")
+	f.days(f.jordan, 1, 15)
+	f.balance(f.everyday, "2026-12-16", 100000)
+	in := pay("Bonus")
+	in.Day1, in.Amount = 20, 50000
+	_, err := f.svc.AddPaySource(f.ctx, f.jordan, f.everyday, in)
+	f.check(err)
+
+	if _, err := f.svc.FinanceDay(f.ctx, f.jordan, ptr(day("2027-01-01"))); validationField(err) != "on" {
+		t.Fatalf("a later finance day = %v, want a validation error on on", err)
+	}
+	// A date before the next finance day opens the current one.
+	if fd := f.financeDay(f.jordan, "2026-12-31"); !fd.On.Equal(day("2026-12-15")) {
+		t.Fatalf("Dec 31 opens %v", fd.On)
+	}
+	// Dec 20's pay, after today, is in the Jan 1 point.
+	mine := f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
+	if got := pointAt(t, mine.LookAhead.Points, "2027-01-01"); got.Balance != 150000 {
+		t.Fatalf("Jan 1 = %+v, want Dec 20's pay counted", got)
+	}
+}
+
+// TestMissedRepeatsCountOnce: a monthly expected transaction unmatched since
+// three months ago counts once, as overdue, then each month after today
+// (ruling R9). Step 3 lists what the look-ahead takes off.
+func TestMissedRepeatsCountOnce(t *testing.T) {
+	f := newLinkFixture(t)
+	f.today("2026-12-16")
+	f.days(f.jordan, 1, 15)
+	f.balance(f.everyday, "2026-12-16", 100000)
+	gym := f.expected(f.everyday, "2026-09-16", -1000, "Gym", accounts.RepeatMonthly)
+
+	mine := f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
+	wantPay := []payRow{{Kind: accounts.PayExpected, On: "2026-09-16", Name: "Gym", Amount: 1000, Overdue: true, Expected: true}}
+	if got := payRows(mine.ToPay); !slices.Equal(got, wantPay) {
+		t.Fatalf("to pay = %+v, want %+v", got, wantPay)
+	}
+	if mine.ToPay[0].Transaction.ID != gym.ID {
+		t.Fatalf("to pay names %+v", mine.ToPay[0].Transaction)
+	}
+	// Today's Dec 16 repeat is the one the row waits for, not another.
+	for on, want := range map[string]money.Cents{"2026-12-15": 99000, "2027-01-01": 99000, "2027-01-15": 99000, "2027-02-01": 98000} {
+		if got := pointAt(t, mine.LookAhead.Points, on); got.Balance != want {
+			t.Fatalf("on %s = %+v, want %d", on, got, want)
+		}
+	}
+	if got := mine.LookAheadItems[0]; len(got) != 1 || !got[0].On.Equal(day("2026-09-16")) || got[0].Amount != -1000 {
+		t.Fatalf("items on the first day = %+v", got)
+	}
+}
+
+// TestBillShareWithoutMinePanel: Casey's only account is shared, so Casey's
+// shares of Jordan's bills land in a Mine panel with no accounts.
+func TestBillShareWithoutMinePanel(t *testing.T) {
+	f := newLinkFixture(t)
+	f.today("2026-12-16")
+	f.days(f.casey, 1, 15)
+	joint := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint")
+	f.share(joint, f.casey, accounts.RightsEdit)
+	dec3 := f.bill(f.jordan, "2026-12-03", 12000)
+	f.bill(f.jordan, "2026-12-22", 10000)
+
+	fd := f.financeDay(f.casey, "")
+	if len(fd.Panels) != 2 || !slices.Equal(fd.Panels[0].Members, []money.PersonID{f.casey}) || len(fd.Panels[0].Accounts) != 0 ||
+		!slices.Equal(fd.Panels[0].MemberNames, []string{"Casey"}) {
+		t.Fatalf("Casey's panels = %+v, want an empty Mine first, then the joint panel", fd.Panels)
+	}
+	mine := fd.Panels[0]
+	if mine.Summary.Bills != 4800 || len(mine.SummaryItems.Bills) != 1 || mine.SummaryItems.Bills[0].Bill.ID != dec3.ID {
+		t.Fatalf("Mine bills = %d, %+v", mine.Summary.Bills, mine.SummaryItems.Bills)
+	}
+	wantPay := []payRow{{Kind: accounts.PayBill, On: "2026-12-22", Name: "Utility Co", Amount: 4000, Share: 4000}}
+	if got := payRows(mine.ToPay); !slices.Equal(got, wantPay) {
+		t.Fatalf("to pay = %+v, want %+v", got, wantPay)
+	}
+	if got := pointAt(t, mine.LookAhead.Points, "2027-01-01"); got.Balance != -4000 {
+		t.Fatalf("Mine on Jan 1 = %+v, want Casey's share taken off", got)
+	}
+	if jc := f.panelDay(fd, f.jordan, f.casey); jc.Summary.Bills != 0 {
+		t.Fatalf("joint panel bills = %d", jc.Summary.Bills)
 	}
 }

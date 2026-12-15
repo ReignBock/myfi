@@ -59,15 +59,40 @@ type FinanceDay struct {
 // from On to the day before Next, overdue items first. LookAhead (step 4)
 // has points only at the viewer's finance days in the 365 days from On;
 // Lowest and LowestByAccount are the lowest points of every day.
+//
+// Every number opens to what is behind it (design section 5, ruling R7):
+// SummaryItems holds what each Summary total counts, and LookAheadItems[k]
+// the items that move the balance from point k-1 to point k of
+// LookAhead.Points, with LookAheadItems[0] those applied on the first day.
+// An item's AccountID names its line in LookAhead.ByAccount.
 type PanelDay struct {
 	Panel
 	Confirm              []Prediction
 	Summary              budget.Summary
+	SummaryItems         SummaryItems
 	SpendingAmount       *money.Cents
 	PossibleTransfers    []TxPair
 	PossibleBillPayments []BillCandidate
 	ToPay                []PayItem
 	LookAhead            budget.Result
+	LookAheadItems       [][]budget.Item
+}
+
+// SummaryItems are the transactions and bills behind each Summary total.
+// In, Out and Spending are the transactions counted in those totals. Bills
+// are the split bills whose shares count in Summary.Bills, with the share
+// counted, and BillTransactions the money out matched to expected
+// transactions that counts there too.
+type SummaryItems struct {
+	In, Out, Spending []Transaction
+	Bills             []BillShare
+	BillTransactions  []Transaction
+}
+
+// BillShare is a split bill and the panel members' share of it.
+type BillShare struct {
+	Bill  splits.Bill
+	Share money.Cents
 }
 
 // TxPair is a possible transfer: money out of one account and the same
@@ -114,9 +139,11 @@ type PayItem struct {
 }
 
 // FinanceDay builds the actor's finance day on the finance day on, or on
-// the latest finance day before it; nil means the current finance day. The
-// actor's own finance days decide, on shared panels too. Past finance days
-// are worked out from today's data with the spending amounts in effect then.
+// the latest finance day before it; nil means the current finance day. A
+// finance day after the current one is a ValidationError on "on" (ruling
+// R8). The actor's own finance days decide, on shared panels too. Past
+// finance days are worked out from today's data with the spending amounts in
+// effect then.
 func (s *Service) FinanceDay(ctx context.Context, actor money.PersonID, on *time.Time) (FinanceDay, error) {
 	if err := requirePerson(ctx, s.db, actor); err != nil {
 		return FinanceDay{}, err
@@ -137,6 +164,9 @@ func (s *Service) FinanceDay(ctx context.Context, actor money.PersonID, on *time
 		at = dateOf(*on)
 	}
 	start, _ := financeday.Current(at, days)
+	if current, _ := financeday.Current(today, days); start.After(current) {
+		return FinanceDay{}, &ValidationError{Field: "on", Message: "Choose a finance day on or before today."}
+	}
 	fd := FinanceDay{On: start, Next: financeday.Next(start, days), FinanceDaysSet: true}
 	fd.Period, _ = budget.PeriodOf(start.AddDate(0, 0, -1), days)
 
@@ -303,7 +333,8 @@ func (b *dayBuilder) loadTransactions(ctx context.Context, q querier, ids []int6
 // default paying account. When the viewer sees that account, the bill lands
 // in its panel: the panel pays the whole bill, and its members' shares are
 // its bills. Otherwise it lands in the viewer's Mine panel: the whole bill
-// when the viewer is the payer, else the viewer's share. Other people's
+// when the viewer is the payer, else the viewer's share. A viewer without a
+// Mine panel gets one with no accounts for this (addMine). Other people's
 // shares then land in panels of theirs the viewer does not see.
 func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills []splits.PersonBill) error {
 	var billIDs, recurringIDs, payers []int64
@@ -358,14 +389,11 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills []splits.P
 		return fmt.Errorf("read default paying accounts: %w", err)
 	}
 
-	for _, pb := range bills {
-		pl := placedBill{PersonBill: pb, linked: linked[pb.ID], panel: -1}
-		var whole money.Cents
-		shares := map[money.PersonID]money.Cents{}
-		for _, s := range pb.Shares {
-			whole += s.Amount
-			shares[s.Person] = s.Amount
-		}
+	// The paying account of each bill, 0 when there is none or the viewer
+	// does not see it.
+	paying := make([]int64, len(bills))
+	needMine := false
+	for k, pb := range bills {
 		acct, ok := linkAccount[pb.ID]
 		if !ok && pb.RecurringBillID != nil {
 			acct, ok = picks[pickKey{*pb.RecurringBillID, int64(pb.Payer)}]
@@ -373,7 +401,28 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills []splits.P
 		if !ok {
 			acct, ok = defaults[pb.Payer]
 		}
-		if i, seen := b.panelOf[acct]; ok && seen {
+		if _, seen := b.panelOf[acct]; ok && seen {
+			paying[k] = acct
+		} else if pb.Payer == b.actor || slices.ContainsFunc(pb.Shares, func(s money.Share) bool { return s.Person == b.actor && s.Amount > 0 }) {
+			needMine = true
+		}
+	}
+	if needMine && b.mine < 0 {
+		if err := b.addMine(ctx, q); err != nil {
+			return err
+		}
+	}
+
+	for k, pb := range bills {
+		pl := placedBill{PersonBill: pb, linked: linked[pb.ID], panel: -1}
+		var whole money.Cents
+		shares := map[money.PersonID]money.Cents{}
+		for _, s := range pb.Shares {
+			whole += s.Amount
+			shares[s.Person] = s.Amount
+		}
+		if acct := paying[k]; acct != 0 {
+			i := b.panelOf[acct]
 			pl.panel, pl.account, pl.pays = i, acct, whole
 			for _, m := range b.panels[i].Members {
 				pl.share += shares[m]
@@ -386,6 +435,34 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills []splits.P
 		}
 		b.bills = append(b.bills, pl)
 	}
+	return nil
+}
+
+// addMine puts a Mine panel with no accounts first, for a viewer whose
+// accounts are all shared, so their bills still land in a panel they see.
+// It has the Mine panel's spending amount of today and no default paying
+// account.
+func (b *dayBuilder) addMine(ctx context.Context, q querier) error {
+	var name string
+	if err := q.QueryRow(ctx, `select display_name from people where id = $1`, int64(b.actor)).Scan(&name); err != nil {
+		return fmt.Errorf("read the viewer's name: %w", err)
+	}
+	mine := Panel{Members: []money.PersonID{b.actor}, MemberNames: []string{name}, Accounts: []Account{}, CanEdit: true,
+		PaySources: []PaySource{}}
+	id, _, err := budgetOf(ctx, q, mine.Members)
+	if err != nil {
+		return err
+	}
+	if id != 0 {
+		if mine.SpendingAmount, err = amountOn(ctx, q, id, b.today); err != nil {
+			return err
+		}
+	}
+	b.panels = append([]Panel{mine}, b.panels...)
+	for acct, i := range b.panelOf {
+		b.panelOf[acct] = i + 1
+	}
+	b.mine = 0
 	return nil
 }
 
@@ -409,25 +486,39 @@ func (b *dayBuilder) panelDay(ctx context.Context, q querier, i int) (PanelDay, 
 	}
 	pd.SpendingAmount = amountAt(amounts, b.fd.Period.Start)
 
+	si := SummaryItems{In: []Transaction{}, Out: []Transaction{}, Spending: []Transaction{}, Bills: []BillShare{}, BillTransactions: []Transaction{}}
 	var period []budget.Tx
 	for _, t := range b.txs {
-		if in(t.AccountID) && b.inPeriod(t.PostedOn) {
-			period = append(period, budget.Tx{ID: t.ID, AccountID: t.AccountID, On: t.PostedOn, Amount: t.Amount,
-				Payment: t.payment, BillLinked: t.billLinked, BudgetBill: t.budgetBill,
-				TransferInPanel: t.pairAccount != 0 && in(t.pairAccount), TransferOut: t.transferOut})
+		if !in(t.AccountID) || !b.inPeriod(t.PostedOn) {
+			continue
+		}
+		bt := budget.Tx{ID: t.ID, AccountID: t.AccountID, On: t.PostedOn, Amount: t.Amount,
+			Payment: t.payment, BillLinked: t.billLinked, BudgetBill: t.budgetBill,
+			TransferInPanel: t.pairAccount != 0 && in(t.pairAccount), TransferOut: t.transferOut}
+		period = append(period, bt)
+		c := budget.Classify(bt)
+		for _, put := range []struct {
+			on   bool
+			list *[]Transaction
+		}{{c.In, &si.In}, {c.Out, &si.Out}, {c.Spending, &si.Spending}, {c.Bill, &si.BillTransactions}} {
+			if put.on {
+				*put.list = append(*put.list, t.Transaction)
+			}
 		}
 	}
 	var shares money.Cents
 	for _, pl := range b.bills {
-		if pl.panel == i && b.inPeriod(pl.Date) {
+		if pl.panel == i && b.inPeriod(pl.Date) && pl.share > 0 {
 			shares += pl.share
+			si.Bills = append(si.Bills, BillShare{Bill: pl.Bill, Share: pl.share})
 		}
 	}
 	pd.Summary = budget.Summarize(period, shares)
+	pd.SummaryItems = si
 	pd.PossibleTransfers = b.possibleTransfers(in)
 	pd.PossibleBillPayments = b.possibleBillPayments(in)
 	pd.ToPay = b.toPay(p, i)
-	pd.LookAhead = b.lookAhead(p, i, amounts)
+	pd.LookAhead, pd.LookAheadItems = b.lookAhead(p, i, amounts)
 	return pd, nil
 }
 
@@ -502,17 +593,12 @@ func (b *dayBuilder) toPay(p Panel, i int) []PayItem {
 		if e.Amount >= 0 || b.panelOf[e.AccountID] != i {
 			continue
 		}
-		overdue := e.PostedOn.Before(b.today)
-		if overdue {
-			out = append(out, PayItem{Kind: PayExpected, On: e.PostedOn, Name: e.Description, Amount: -e.Amount,
-				Transaction: &e, Overdue: true, Expected: true})
-		}
-		for _, d := range occurrences(e, b.fd.On, b.fd.Next.AddDate(0, 0, -1)) {
-			if overdue && d.Equal(e.PostedOn) {
-				continue
+		for _, d := range expectedDates(e, b.today, b.fd.Next.AddDate(0, 0, -1)) {
+			overdue := d.Equal(e.PostedOn) && d.Before(b.today)
+			if overdue || b.inComing(d) {
+				out = append(out, PayItem{Kind: PayExpected, On: d, Name: e.Description, Amount: -e.Amount,
+					Transaction: &e, Overdue: overdue, Expected: true})
 			}
-			out = append(out, PayItem{Kind: PayExpected, On: d, Name: e.Description, Amount: -e.Amount,
-				Transaction: &e, Expected: true})
 		}
 	}
 	slices.SortStableFunc(out, func(a, b PayItem) int {
@@ -537,13 +623,14 @@ func (b *dayBuilder) toPay(p Panel, i int) []PayItem {
 // count only after today, and a bill only while no transaction is linked to
 // it. Amounts due count what is still unpaid; loan and promotion payments go
 // on at each later due date from their details, never more than is owed
-// when the balance is known. Expected transactions count on each date from
-// their own, so an overdue one comes off on the first day. The spending
+// when the balance is known. Expected transactions count on the dates
+// expectedDates gives, so an overdue one comes off once, on the first day.
+// The spending
 // amount in effect comes off on the first day of each period. An item
 // without its own cash account uses the card's paid-from account, else the
 // panel's default paying account, else its first checking or savings
 // account.
-func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) budget.Result {
+func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, [][]budget.Item) {
 	start := map[int64]money.Cents{}
 	for _, a := range p.Accounts {
 		if a.Kind == KindChecking || a.Kind == KindSavings {
@@ -571,12 +658,8 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) budget.Result {
 	}
 
 	var items []budget.Item
-	payFrom := b.today.AddDate(0, 0, 1)
-	if payFrom.Before(b.fd.On) {
-		payFrom = b.fd.On
-	}
 	for _, ps := range p.PaySources {
-		for _, d := range ps.PayDates().Dates(payFrom, b.end) {
+		for _, d := range ps.PayDates().Dates(b.today.AddDate(0, 0, 1), b.end) {
 			items = append(items, budget.Item{AccountID: ps.AccountID, On: d, Amount: ps.Amount, Label: ps.Name, Expected: true})
 		}
 	}
@@ -584,7 +667,7 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) budget.Result {
 		if b.panelOf[e.AccountID] != i {
 			continue
 		}
-		for _, d := range occurrences(e, e.PostedOn, b.end) {
+		for _, d := range expectedDates(e, b.today, b.end) {
 			items = append(items, budget.Item{AccountID: paidFrom(e.AccountID), On: d, Amount: e.Amount, Label: e.Description, Expected: true})
 		}
 	}
@@ -644,7 +727,32 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) budget.Result {
 	for id, pts := range res.ByAccount {
 		res.ByAccount[id] = atDays(pts, fdays)
 	}
-	return res
+	return res, itemsAtDays(items, fdays, b.end)
+}
+
+// itemsAtDays groups the look-ahead items by the finance-day point they lead
+// to: group k holds the items applied after day k-1 up to and including day
+// k, and group 0 those on the first day, earlier ones included. Items after
+// the last finance day, or after end, lead to no point. Each group is in
+// date order.
+func itemsAtDays(items []budget.Item, days []time.Time, end time.Time) [][]budget.Item {
+	out := make([][]budget.Item, len(days))
+	for k := range out {
+		out[k] = []budget.Item{}
+	}
+	for _, it := range items {
+		if it.On.After(end) {
+			continue
+		}
+		k, _ := slices.BinarySearchFunc(days, it.On, func(a, b time.Time) int { return a.Compare(b) })
+		if k < len(days) {
+			out[k] = append(out[k], it)
+		}
+	}
+	for _, g := range out {
+		slices.SortStableFunc(g, func(a, b budget.Item) int { return a.On.Compare(b.On) })
+	}
+	return out
 }
 
 // atDays keeps the points on the given days. Both are in date order.
@@ -658,20 +766,24 @@ func atDays(pts []budget.Point, days []time.Time) []budget.Point {
 	return out
 }
 
-// occurrences returns the dates of the expected transaction e from from to
-// to, both included, starting at its own date: a repeating one counts on
-// from its anchor.
-func occurrences(e Transaction, from, to time.Time) []time.Time {
-	if from.Before(e.PostedOn) {
-		from = e.PostedOn
+// expectedDates returns the dates an expected transaction e counts on, up to
+// to (ruling R9): its own date once, overdue or not, then for a repeating
+// one each repeat after today and after its own date, counted from its
+// anchor. Repeats from its own date through today are not counted: the row
+// stands for the one it is waiting to match.
+func expectedDates(e Transaction, today, to time.Time) []time.Time {
+	var out []time.Time
+	if !e.PostedOn.After(to) {
+		out = append(out, e.PostedOn)
 	}
 	if e.Repeat == RepeatNone || e.RepeatAnchor == nil {
-		if !e.PostedOn.Before(from) && !e.PostedOn.After(to) {
-			return []time.Time{e.PostedOn}
-		}
-		return nil
+		return out
 	}
-	return budget.Repeat(*e.RepeatAnchor, e.Repeat, from, to)
+	from := today.AddDate(0, 0, 1)
+	if after := e.PostedOn.AddDate(0, 0, 1); after.After(from) {
+		from = after
+	}
+	return append(out, budget.Repeat(*e.RepeatAnchor, e.Repeat, from, to)...)
 }
 
 // dated is a spending amount from a day on.
