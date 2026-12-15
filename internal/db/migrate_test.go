@@ -16,18 +16,18 @@ func TestMigrateFromEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Migrate: %v", err)
 	}
-	if v != 5 {
-		t.Fatalf("first Migrate version = %d, want 5", v)
+	if v != 6 {
+		t.Fatalf("first Migrate version = %d, want 6", v)
 	}
 	v, err = db.Migrate(ctx, pool)
 	if err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	if v != 5 {
-		t.Fatalf("second Migrate version = %d, want 5", v)
+	if v != 6 {
+		t.Fatalf("second Migrate version = %d, want 6", v)
 	}
 
-	for _, version := range []int{1, 2, 3, 4, 5} {
+	for _, version := range []int{1, 2, 3, 4, 5, 6} {
 		var applied int
 		if err := pool.QueryRow(ctx, `select count(*) from goose_db_version where version_id = $1`, version).Scan(&applied); err != nil {
 			t.Fatal(err)
@@ -49,7 +49,7 @@ func TestMigrateFromEmpty(t *testing.T) {
 		"finance_days", "account_details", "promotions", "planned_payments",
 		"confirmed_balances", "due_handled", "bill_links", "payment_links",
 		"transfer_pairs", "suggestions", "auto_confirm", "account_history",
-		"budgets", "budget_amounts", "pay_sources", "recurring_paid_from", "budget_history",
+		"budgets", "budget_amounts", "pay_sources", "recurring_paid_from", "budget_history", "expected_matches",
 	} {
 		if err := pool.QueryRow(ctx, `select to_regclass('public.' || $1) is not null`, table).Scan(&exists); err != nil {
 			t.Fatal(err)

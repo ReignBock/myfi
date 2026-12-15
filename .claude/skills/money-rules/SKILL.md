@@ -92,6 +92,7 @@ Write the money math test before the screen that shows it.
 | D3 | `internal/money/settle_test.go` (`TestFewestTransfersTable`, `TestFewestTransfersProperties`, `TestSpecExample`) |
 | D4 | `internal/months/months_test.go` (`TestAssign`), `internal/splits/settle_test.go` (`TestSettleMovesOverdueToNextMonth`), `internal/splits/bills_test.go` (`TestCreateBillInSettledMonthGoesToNextUnsettled`) |
 | Signs | `internal/api/accounts_test.go` (`TestLinkToBillAndBillLinks`), `web/src/lib/overview.test.ts` (`balanceText`), `web/src/lib/account.test.ts` (`owed amounts`, `startingBalance`) |
+| Within 1% match | `internal/money/within_test.go` (`TestWithin`) |
 | Interest | `internal/money/interest_test.go` (`TestMonthlyInterest`, `TestPredictBalance`, `TestPredictBalanceProperties`), `internal/accounts/predict_test.go` |
 | Finance days | `internal/financeday/financeday_test.go` (`TestFor`, `TestCurrent`, `TestOnDate`), `web/src/lib/financeday.test.ts` |
 | Amounts due | `internal/accounts/due_test.go` (`TestDueOnFinanceDayBelongsToPrevious`, `TestCoveredBySumOfPayments`, `TestPaymentsCoverOldestFirst`) |
