@@ -14,9 +14,9 @@
 	</p>
 	<p>Until you set finance days in Profile, the screen asks you to set them.</p>
 	<p>
-		The screen opens on your current finance day. Tap Earlier to see the one before. A past finance
-		day is worked out from today's data. It is read-only and has no look-ahead. Tap Current to come
-		back.
+		The screen opens on your current finance day. Tap Earlier to see the one before, and Later to
+		see the one after. A past finance day is worked out from today's data. It is read-only and has
+		no look-ahead. Tap Current to come back.
 	</p>
 
 	<h2>Budget panels</h2>
@@ -26,8 +26,8 @@
 		<li>Shared with: the accounts shared with exactly the people it names.</li>
 	</ul>
 	<p>
-		Everyone who can see a panel's accounts sees the same panel, cut into their own finance days.
-		Hidden accounts are left out.
+		Everyone who can see a panel's accounts sees the same panel, with their own finance days. Hidden
+		accounts are left out.
 	</p>
 	<p>
 		You can change a panel when you own or can edit every account in it. Otherwise you can only view
@@ -60,7 +60,10 @@
 		Pay shows Expected. myFi never marks it received. To change pay, tap Edit next to it. To stop
 		counting it, tap Remove.
 	</p>
-	<p>Changes to your Mine panel's settings show in Profile under Changes.</p>
+	<p>
+		Tap History at the bottom of a panel to see each change to its settings and pay, who made it,
+		and when. Changes to your Mine panel's settings also show in Profile under Changes.
+	</p>
 
 	<h2>Work through the steps</h2>
 	<p>Each panel has four steps.</p>

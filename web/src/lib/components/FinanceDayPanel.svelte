@@ -20,6 +20,7 @@
 	import Card from './Card.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import LookAhead from './LookAhead.svelte';
+	import PagedHistory from './PagedHistory.svelte';
 	import PaySourceForm from './PaySourceForm.svelte';
 	import PredictionList from './PredictionList.svelte';
 
@@ -33,12 +34,16 @@
 	// read-only and there is no look-ahead. Changing anything needs edit
 	// rights: the settings on the whole panel (canEdit), a confirmation or a
 	// link on the account it touches. onchanged reloads the finance day.
+	// accountNames names the caller's accounts outside the panel, such as the
+	// other half of a possible transfer. History loads when it is opened.
 	let {
 		panel,
 		period,
 		current,
 		selfId,
 		today,
+		timeZone,
+		accountNames,
 		onchanged
 	}: {
 		panel: Panel;
@@ -46,6 +51,8 @@
 		current: boolean;
 		selfId: number | undefined;
 		today: string;
+		timeZone: string;
+		accountNames: ReadonlyMap<number, string>;
 		onchanged: () => Promise<void>;
 	} = $props();
 
@@ -57,7 +64,7 @@
 	const editable = $derived(current && panel.canEdit);
 
 	function accountName(id: number): string {
-		return names.get(id) ?? 'Account';
+		return names.get(id) ?? accountNames.get(id) ?? 'another account';
 	}
 
 	function canChange(accountId: number): boolean {
@@ -120,8 +127,26 @@
 	// The settings: which form is open, if any.
 	let editing = $state<'budget' | 'addPay' | number | null>(null);
 
+	// The panel's History: shown once opened, and read again after a change.
+	let historyOpen = $state(false);
+	let historyVersion = $state(0);
+
+	function historyPage(before: number | null) {
+		return call(
+			api.GET('/budgets/history', {
+				params: {
+					query: {
+						members: panel.members.map((m) => m.id),
+						...(before == null ? {} : { before })
+					}
+				}
+			})
+		);
+	}
+
 	async function saved() {
 		editing = null;
+		historyVersion++;
 		await onchanged();
 	}
 
@@ -139,6 +164,7 @@
 		} catch (e) {
 			return problemText(e, 'The pay could not be removed. Try again.');
 		}
+		historyVersion++;
 		await onchanged();
 	}
 </script>
@@ -480,6 +506,24 @@
 				</div>
 			{/if}
 		{/if}
+
+		<details
+			class="history"
+			ontoggle={(e) => {
+				if (e.currentTarget.open) historyOpen = true;
+			}}
+		>
+			<summary>History</summary>
+			{#if historyOpen}
+				<PagedHistory
+					fetchPage={historyPage}
+					{timeZone}
+					version={historyVersion}
+					label="history"
+					level={4}
+				/>
+			{/if}
+		</details>
 	</section>
 
 	<ConfirmDialog
@@ -558,6 +602,10 @@
 		gap: var(--space-3);
 		padding: var(--space-2) 0;
 		cursor: pointer;
+	}
+	.history {
+		margin-top: var(--space-3);
+		border-top: 1px solid var(--border);
 	}
 	details .items {
 		padding-left: var(--space-3);

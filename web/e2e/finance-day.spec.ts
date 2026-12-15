@@ -504,3 +504,30 @@ test('the payer picks the account a recurring bill is paid from', async ({ page 
 	await expect(bill.getByLabel('Paid from')).not.toHaveValue('');
 	await expect(bill.getByLabel('Paid from').locator('option:checked')).toHaveText('Rent checking');
 });
+
+test('a panel shows its history, and Profile shows Mine changes', async ({ page }, info) => {
+	await signInNew(page, info, 'Finance day history');
+	const { today } = await me(page.request);
+	await setFinanceDays(page.request, [dayOf(today)]);
+	await manualAccount(page.request, 'History checking', 'checking', 100000, addDays(today, -40));
+
+	await page.goto('/finance-day');
+	const mine = page.getByRole('region', { name: 'Mine', exact: true });
+	const settings = mine.getByRole('region', { name: 'Panel settings' });
+	await settings.getByRole('button', { name: 'Edit' }).click();
+	await settings.getByLabel('Spending amount per period').fill('650');
+	await settings.getByLabel('Default paying account').selectOption({ label: 'History checking' });
+	await settings.getByRole('button', { name: 'Save' }).click();
+	await expect(settings.getByText('$650 per period')).toBeVisible();
+
+	await settings.getByText('History', { exact: true }).click();
+	await expect(settings.getByText(/ changed the spending amount$/)).toBeVisible();
+	await expect(settings.getByText('Spending amount set to $650')).toBeVisible();
+	await expect(settings.getByText('Default paying account set to History checking')).toBeVisible();
+
+	await page.goto('/profile');
+	const changes = page.getByRole('region', { name: 'Changes' });
+	await expect(changes.getByText(/ changed the default paying account$/)).toBeVisible();
+	await expect(changes.getByText('Default paying account set to History checking')).toBeVisible();
+	await expect(changes.getByText(/made a change$/)).toHaveCount(0);
+});

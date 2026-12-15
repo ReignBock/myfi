@@ -789,3 +789,151 @@ describe('accountHistoryText for the newer records', () => {
 		expect(text({ action: 'aiaccess.set', after: {} }).title).toBe('Jordan made a change');
 	});
 });
+
+describe('accountHistoryText for budget panel records', () => {
+	const entry = (over: Partial<AccountHistoryEntry>): AccountHistoryEntry => ({
+		id: 1,
+		at: '2026-12-01T10:00:00Z',
+		viaAi: false,
+		action: 'budget.amount',
+		actor: jordan,
+		...over
+	});
+	// The reader sees Everyday and Savings; account 9 is someone else's.
+	const accounts = new Map([
+		[10, 'Everyday'],
+		[11, 'Savings']
+	]);
+	const text = (over: Partial<AccountHistoryEntry>) =>
+		accountHistoryText(entry(over), names, 'checking', 'USD', accounts);
+	const salary = {
+		id: 4,
+		accountId: 10,
+		name: 'Salary',
+		amountCents: 250000,
+		schedule: 'semimonthly',
+		day1: 1,
+		day2: 15,
+		startOn: '2026-11-01'
+	};
+
+	it.each([
+		{
+			action: 'budget.amount',
+			before: undefined,
+			after: { amountCents: 50000, fromOn: '2026-11-01' },
+			title: 'Jordan changed the spending amount',
+			changes: ['Spending amount set to $500', 'From 1 November 2026']
+		},
+		{
+			action: 'budget.amount',
+			before: { amountCents: 50000 },
+			after: { amountCents: 0, fromOn: '2026-12-01' },
+			title: 'Jordan changed the spending amount',
+			changes: ['Spending amount $500 to $0', 'From 1 December 2026']
+		},
+		{
+			action: 'budget.default',
+			before: { defaultAccountId: null },
+			after: { defaultAccountId: 10 },
+			title: 'Jordan changed the default paying account',
+			changes: ['Default paying account set to Everyday']
+		},
+		{
+			action: 'budget.default',
+			before: { defaultAccountId: 10 },
+			after: { defaultAccountId: 11 },
+			title: 'Jordan changed the default paying account',
+			changes: ['Default paying account Everyday to Savings']
+		},
+		{
+			action: 'budget.default',
+			before: { defaultAccountId: 9 },
+			after: { defaultAccountId: null },
+			title: 'Jordan changed the default paying account',
+			changes: ['Default paying account another account removed']
+		},
+		{
+			action: 'pay.added',
+			before: undefined,
+			after: salary,
+			title: 'Jordan added pay "Salary"',
+			changes: ['Each payment $2,500', 'On the 1st and 15th from Nov 1', 'Arrives in Everyday']
+		},
+		{
+			action: 'pay.updated',
+			before: salary,
+			after: { ...salary, amountCents: 260000, stoppedOn: '2027-01-01', accountId: 11 },
+			title: 'Jordan changed pay "Salary"',
+			changes: [
+				'Each payment $2,500 to $2,600',
+				'Schedule On the 1st and 15th from Nov 1 to On the 1st and 15th from Nov 1, until Jan 1',
+				'Arrives in Everyday to Savings'
+			]
+		},
+		{
+			action: 'pay.updated',
+			before: salary,
+			after: { ...salary, name: 'Wages' },
+			title: 'Jordan changed pay "Wages"',
+			changes: ['Name "Salary" to "Wages"']
+		},
+		{
+			action: 'pay.removed',
+			before: salary,
+			after: undefined,
+			title: 'Jordan removed pay "Salary"',
+			changes: []
+		},
+		{
+			action: 'recurring.paidfrom',
+			before: undefined,
+			after: { recurringBillId: 7, accountId: 10 },
+			title: 'Jordan chose the account a recurring bill is paid from',
+			changes: ['Paid from set to Everyday']
+		},
+		{
+			action: 'recurring.paidfrom',
+			before: { recurringBillId: 7, accountId: 10 },
+			after: { recurringBillId: 7, accountId: 9 },
+			title: 'Jordan chose the account a recurring bill is paid from',
+			changes: ['Paid from Everyday to another account']
+		},
+		{
+			action: 'recurring.paidfrom',
+			before: { recurringBillId: null, accountId: 11 },
+			after: undefined,
+			title: 'Jordan chose the account a recurring bill is paid from',
+			changes: ['Paid from Savings removed']
+		}
+	])('$action: $title, $changes', ({ action, before, after, title, changes }) => {
+		expect(text({ action, before, after })).toEqual({ title, changes });
+	});
+
+	it('marks an AI change and names nobody it cannot', () => {
+		expect(
+			text({ viaAi: true, before: undefined, after: { amountCents: 100, fromOn: '2026-11-01' } })
+				.title
+		).toBe('Jordan (AI) changed the spending amount');
+		expect(
+			accountHistoryText(
+				entry({ action: 'budget.default', after: { defaultAccountId: 10 } }),
+				names,
+				'checking'
+			).changes
+		).toEqual(['Default paying account set to another account']);
+	});
+
+	it('reads a malformed record as a generic change', () => {
+		for (const [action, before, after] of [
+			['budget.amount', undefined, { amountCents: 'x' }],
+			['budget.default', undefined, { other: 1 }],
+			['pay.added', undefined, { name: 'Salary' }],
+			['pay.updated', salary, undefined],
+			['pay.removed', undefined, undefined],
+			['recurring.paidfrom', undefined, undefined]
+		] as const) {
+			expect(text({ action, before, after }).title).toBe('Jordan made a change');
+		}
+	});
+});

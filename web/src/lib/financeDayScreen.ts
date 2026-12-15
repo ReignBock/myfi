@@ -85,7 +85,7 @@ export function spendingText(spentCents: number, amountCents: number | undefined
 export function spendingInput(s: string): { cents: number } | { error: string } {
 	const t = s.trim();
 	if (t === '') return { error: 'Enter a spending amount, or 0.' };
-	if (/^\$?0*(\.0{0,2})?$/.test(t)) return { cents: 0 };
+	if (/^\$?(0+(\.0{0,2})?|\.0{1,2})$/.test(t)) return { cents: 0 };
 	return parseDollars(t);
 }
 

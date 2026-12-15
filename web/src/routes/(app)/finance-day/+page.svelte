@@ -24,6 +24,8 @@
 	let failure = $state<unknown>(null);
 	let selfId = $state<number | undefined>(undefined);
 	let today = $state('');
+	let timeZone = $state('');
+	let accountNames = $state.raw<ReadonlyMap<number, string>>(new Map());
 
 	let seq = 0;
 
@@ -34,7 +36,9 @@
 
 	// A quiet load keeps what the page shows while it runs and when it fails.
 	// The panels show once the person is known too: their names are left out
-	// of panel titles, and today starts the pay form.
+	// of panel titles, today starts the pay form, and history shows their times.
+	// The caller's accounts name the other half of a possible transfer outside
+	// a panel; without them it reads "another account".
 	async function load(on: string | null, quiet = false) {
 		const s = ++seq;
 		if (!quiet) {
@@ -42,14 +46,17 @@
 			failure = null;
 		}
 		try {
-			const [got, me] = await Promise.all([
+			const [got, me, list] = await Promise.all([
 				call(api.GET('/finance-day', { params: { query: on ? { on } : {} } })),
-				loadMe()
+				loadMe(),
+				call(api.GET('/accounts')).catch(() => [])
 			]);
 			if (s !== seq) return;
 			fd = got;
 			selfId = me.person?.id;
 			today = me.today;
+			timeZone = me.timeZone;
+			accountNames = new Map(list.map((a) => [a.id, a.shownName]));
 			status = 'ready';
 		} catch (e) {
 			if (s !== seq || quiet) return;
@@ -144,6 +151,8 @@
 				current={fd.lookAheadShown}
 				{selfId}
 				{today}
+				{timeZone}
+				{accountNames}
 				onchanged={reload}
 			/>
 		{/each}

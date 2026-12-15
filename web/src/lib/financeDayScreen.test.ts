@@ -126,6 +126,9 @@ describe('spendingInput', () => {
 	it('refuses a blank or a bad amount', () => {
 		expect(spendingInput('')).toEqual({ error: 'Enter a spending amount, or 0.' });
 		expect(spendingInput('abc')).toEqual({ error: 'Enter an amount like 12.50.' });
+		for (const s of ['$', '.', '$.']) expect(spendingInput(s)).toHaveProperty('error');
+		expect(spendingInput('$0')).toEqual({ cents: 0 });
+		expect(spendingInput('.00')).toEqual({ cents: 0 });
 	});
 });
 
