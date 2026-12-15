@@ -49,3 +49,33 @@ test('AI access stays off after reload until turned on', async ({ page }, info) 
 		page.getByRole('region', { name: 'AI access' }).getByRole('switch', { name: 'Allow AI access' })
 	).toBeChecked();
 });
+
+test('a failed save puts the switches back', async ({ page }, info) => {
+	await signInNew(page, info, 'Jordan');
+	const section = page.getByRole('region', { name: 'AI access' });
+	const access = section.getByRole('switch', { name: 'Allow AI access' });
+	await expect(access).not.toBeChecked();
+
+	await page.route('**/api/v1/profile/ai-access', (route) =>
+		route.request().method() === 'PUT'
+			? route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{}' })
+			: route.continue()
+	);
+	await access.check({ force: true }).catch(() => {});
+	await expect(section.getByRole('alert')).toBeVisible();
+	await expect(access).not.toBeChecked();
+	await expect(section.getByRole('switch', { name: 'Allow changes' })).toHaveCount(0);
+
+	// With access on, a failed Allow changes save also puts it back.
+	await page.unroute('**/api/v1/profile/ai-access');
+	await access.check();
+	const changes = section.getByRole('switch', { name: 'Allow changes' });
+	await page.route('**/api/v1/profile/ai-access', (route) =>
+		route.request().method() === 'PUT'
+			? route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{}' })
+			: route.continue()
+	);
+	await changes.check({ force: true }).catch(() => {});
+	await expect(section.getByRole('alert')).toBeVisible();
+	await expect(changes).not.toBeChecked();
+});

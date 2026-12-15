@@ -19,7 +19,6 @@
 		With Allow changes off, the AI app can only read. A switch takes effect on the next request the
 		AI app makes.
 	</p>
-	<p>Turning off Allow AI access keeps your Allow changes choice for when you turn it back on.</p>
 
 	<h2>Connect the app</h2>
 	<ol>
@@ -31,10 +30,7 @@
 		<li>Sign in with your family's sign-in service.</li>
 		<li>Approve the access.</li>
 	</ol>
-	<p>
-		To connect again, or to approve a different set of rights, run the same steps. Administrator
-		logins cannot connect an AI app.
-	</p>
+	<p>To connect again, or to approve a different set of rights, run the same steps.</p>
 
 	<h2>What the AI app can do</h2>
 	<ul>

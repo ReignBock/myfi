@@ -12,8 +12,6 @@ Both switches are off until you turn them on. Each person has their own.
 
 With Allow changes off, the AI app can only read. A switch takes effect on the next request the AI app makes.
 
-Turning off Allow AI access keeps your Allow changes choice for when you turn it back on.
-
 ## Connect the app
 
 1. On your computer, run this command. Replace the address with your myFi address: `claude mcp add --transport http myfi https://myfi.example.com/mcp`
@@ -21,7 +19,7 @@ Turning off Allow AI access keeps your Allow changes choice for when you turn it
 3. Sign in with your family's sign-in service.
 4. Approve the access.
 
-To connect again, or to approve a different set of rights, run the same steps. Administrator logins cannot connect an AI app.
+To connect again, or to approve a different set of rights, run the same steps.
 
 ## What the AI app can do
 

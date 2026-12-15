@@ -17,6 +17,7 @@
 	let loadError = $state<unknown>(null);
 	let saving = $state(false);
 	let error = $state('');
+	let accessInput = $state<HTMLInputElement | null>(null);
 
 	$effect(() => {
 		void load();
@@ -31,7 +32,7 @@
 		}
 	}
 
-	async function save(next: AiAccess) {
+	async function save(next: AiAccess, input: HTMLInputElement) {
 		if (saving) return;
 		saving = true;
 		error = '';
@@ -40,6 +41,8 @@
 			onsaved?.();
 		} catch (err) {
 			error = problemText(err, 'AI access could not be saved. Try again.');
+			// The input shows what the person did. Put it back to what is saved.
+			input.checked = input === accessInput ? current!.access : current!.changes;
 		} finally {
 			saving = false;
 		}
@@ -59,9 +62,10 @@
 			<input
 				type="checkbox"
 				role="switch"
+				bind:this={accessInput}
 				checked={current.access}
 				disabled={saving}
-				onchange={(e) => save(withAccess(current!, e.currentTarget.checked))}
+				onchange={(e) => save(withAccess(current!, e.currentTarget.checked), e.currentTarget)}
 			/>
 			Allow AI access
 		</label>
@@ -75,7 +79,7 @@
 					role="switch"
 					checked={current.changes}
 					disabled={saving}
-					onchange={(e) => save(withChanges(current!, e.currentTarget.checked))}
+					onchange={(e) => save(withChanges(current!, e.currentTarget.checked), e.currentTarget)}
 				/>
 				Allow changes
 			</label>
