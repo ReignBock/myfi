@@ -206,6 +206,8 @@ The owner confirmed this order on 2026-12-12. The phase 2 design, `2026-12-12-my
    > Note (2026-12-16): The phase 7 design, `2026-12-16-myfi-savings-design.md` (section 9), changes this phase: it is built as that design describes, with the rate history, interest earned, the interest pick, the rate warning, and the check that savings cover the 0% payoffs.
 8. **Notifications:** added after the family is using the app. Until then, everything is shown inside the app.
 
+   > Note (2026-12-16): The owner decided to skip notifications outside the app. Phase 7 (savings) is the last planned phase; everything is shown inside the app.
+
 ## 9. Deployment contract
 
 The repository delivers an image; the owner's deploy project runs it. The image must:
