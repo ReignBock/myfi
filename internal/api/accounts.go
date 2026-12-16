@@ -301,7 +301,8 @@ func toDetails(d accounts.Details) gen.AccountDetails {
 		MinPaymentFloorCents: centsPtr(d.MinPaymentFloorCents), PaymentCents: centsPtr(d.PaymentCents),
 		TermMonths: d.TermMonths, PayoffOn: datePtr(d.PayoffOn), PromoEndOn: datePtr(d.PromoEndOn),
 		PurchaseOn: datePtr(d.PurchaseOn), PurchaseCents: centsPtr(d.PurchaseCents), PayoffDays: d.PayoffDays,
-		LenderBackInterestCents: centsPtr(d.LenderBackInterestCents), PaidFromAccountId: d.PaidFromAccountID}
+		LenderBackInterestCents: centsPtr(d.LenderBackInterestCents), OriginalCents: centsPtr(d.OriginalCents),
+		FirstPaymentOn: datePtr(d.FirstPaymentOn), PaidFromAccountId: d.PaidFromAccountID}
 	if d.MinPaymentBP != nil {
 		v := int(*d.MinPaymentBP)
 		out.MinPaymentBp = &v
@@ -318,8 +319,9 @@ func fromDetails(in *gen.AccountDetails) accounts.Details {
 		MinPaymentFloorCents: toCentsPtr(in.MinPaymentFloorCents), PaymentCents: toCentsPtr(in.PaymentCents),
 		TermMonths: in.TermMonths, PayoffOn: timePtr(in.PayoffOn), PromoEndOn: timePtr(in.PromoEndOn),
 		PurchaseOn: timePtr(in.PurchaseOn), PurchaseCents: toCentsPtr(in.PurchaseCents), PayoffDays: in.PayoffDays,
-		LenderBackInterestCents: toCentsPtr(in.LenderBackInterestCents),
-		PaidFromAccountID:       in.PaidFromAccountId, PaidFromClear: in.PaidFromClear != nil && *in.PaidFromClear}
+		LenderBackInterestCents: toCentsPtr(in.LenderBackInterestCents), OriginalCents: toCentsPtr(in.OriginalCents),
+		FirstPaymentOn:    timePtr(in.FirstPaymentOn),
+		PaidFromAccountID: in.PaidFromAccountId, PaidFromClear: in.PaidFromClear != nil && *in.PaidFromClear}
 	if in.MinPaymentBp != nil {
 		// Outside 0 to 100% becomes 0, which the service refuses.
 		v := money.BasisPoints(0)

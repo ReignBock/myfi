@@ -63,8 +63,9 @@ type LoanSummary struct {
 // it. extra, from 1 cent to $999,999,999.99, redraws the future payments
 // with that much more principal each month; with savingsRate as well, 0 to
 // 10000 basis points, Comparison weighs paying faster against saving. A
-// savings rate alone changes nothing. An account that is not a loan with
-// details is a ConflictError.
+// savings rate alone changes nothing. A rate at which the savings outgrow
+// int64 cents is a ValidationError on savingsRateBp. An account that is not
+// a loan with details is a ConflictError.
 func (s *Service) LoanFor(ctx context.Context, actor money.PersonID, accountID int64, extra *money.Cents, savingsRate *money.RateBP) (LoanSummary, error) {
 	if extra != nil && (*extra < 1 || *extra > money.MaxBillCents) {
 		return LoanSummary{}, &ValidationError{Field: "extraCents", Message: "Enter an amount from $0.01 to $999,999,999.99."}
@@ -163,6 +164,9 @@ func loanSummary(ctx context.Context, q querier, a dueAccount, det *Details, ext
 		}
 		if extra != nil && savingsRate != nil {
 			c, err := money.Compare(owed, det.RateBP, regular, *extra, *savingsRate)
+			if errors.Is(err, money.ErrOverflow) {
+				return LoanSummary{}, &ValidationError{Field: "savingsRateBp", Message: "The savings grow too large to count at this rate. Enter a lower rate."}
+			}
 			if err != nil {
 				return LoanSummary{}, fmt.Errorf("compare loan %d: %w", a.id, err)
 			}

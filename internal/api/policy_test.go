@@ -179,7 +179,8 @@ func TestAnonymousGets401OnEveryOperation(t *testing.T) {
 var sessionOnly = map[string]bool{"GetAiAccess": true, "SetAiAccess": true}
 
 // accountsOps returns every operation tagged accounts, with its path filled
-// in with 1 for each parameter (a date for dueOn, account for targetKind).
+// in with 1 for each parameter (a date for dueOn and fromOn, account for
+// targetKind).
 func accountsOps(t *testing.T) []struct{ method, target, id string } {
 	t.Helper()
 	doc, err := gen.GetSpec()
@@ -194,6 +195,7 @@ func accountsOps(t *testing.T) []struct{ method, target, id string } {
 			}
 			target := basePath + path
 			target = strings.ReplaceAll(target, "{dueOn}", "2026-12-10")
+			target = strings.ReplaceAll(target, "{fromOn}", "2026-01-01")
 			target = strings.ReplaceAll(target, "{targetKind}", "account")
 			for strings.Contains(target, "{") {
 				i, j := strings.Index(target, "{"), strings.Index(target, "}")

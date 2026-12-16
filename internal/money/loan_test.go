@@ -207,3 +207,30 @@ func TestCompareNeverPaid(t *testing.T) {
 		t.Errorf("got %v, want ErrNeverPaid", err)
 	}
 }
+
+// TestSavingsGrowthOverflow: a balance too large for int64 cents is
+// ErrOverflow, not a wrapped number.
+func TestSavingsGrowthOverflow(t *testing.T) {
+	deposits := make([]money.Cents, money.MaxLoanMonths)
+	for i := range deposits {
+		deposits[i] = money.MaxBillCents
+	}
+	if _, err := money.SavingsGrowth(deposits, money.MaxRateBP); !errors.Is(err, money.ErrOverflow) {
+		t.Errorf("100%% for 100 years: got %v, want ErrOverflow", err)
+	}
+	if got, err := money.SavingsGrowth(deposits[:12], money.MaxRateBP); err != nil || got <= 0 {
+		t.Errorf("one year = %d, %v, want a positive balance", got, err)
+	}
+}
+
+// TestCompareOverflow: a 0% loan paid over 1200 months with 1 cent saved at
+// 100% grows past int64 cents (about (13/12)^1200), so Compare is
+// ErrOverflow.
+func TestCompareOverflow(t *testing.T) {
+	if _, err := money.Compare(1200000, 0, 1000, 1, money.MaxRateBP); !errors.Is(err, money.ErrOverflow) {
+		t.Errorf("got %v, want ErrOverflow", err)
+	}
+	if _, err := money.Compare(1200000, 0, 1000, 1, 400); err != nil {
+		t.Errorf("4%%: %v", err)
+	}
+}

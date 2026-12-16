@@ -205,6 +205,7 @@ func (e env) toolError(ctx context.Context, tool string, err error) error {
 // snake_case name without its Cents suffix.
 var argNames = map[string]string{
 	"rateBp":           "rate",
+	"savingsRateBp":    "savings_rate",
 	"postPromoRateBp":  "post_promo_rate",
 	"minPaymentBp":     "min_payment_percent",
 	"person":           "person_id",

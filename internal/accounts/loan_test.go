@@ -336,6 +336,24 @@ func TestLoanRejectsBadExtra(t *testing.T) {
 	}
 }
 
+// TestLoanComparisonOverflow: savings that grow past what myFi can count
+// refuse the savings rate. A 0% loan of $12,000.00 paid $10.00 a month runs
+// 1200 months; 1 cent saved at 100% for that long overflows.
+func TestLoanComparisonOverflow(t *testing.T) {
+	f := newDueFixture(t, "2026-12-15")
+	jordan := f.person("Jordan")
+	loan := f.manualOf(jordan, accounts.KindLoan, "Long loan", -1200000, "2026-12-15")
+	f.check(f.svc.SetDetails(f.ctx, jordan, loan, accounts.Details{DueDay: 10, RateBP: 0, PaymentCents: ptr[money.Cents](1000), TermMonths: ptr(1200)}))
+	extra, rate := money.Cents(1), money.MaxRateBP
+	if _, err := f.svc.LoanFor(f.ctx, jordan, loan, &extra, &rate); validationField(err) != "savingsRateBp" {
+		t.Fatalf("100%%: %v, want a ValidationError on savingsRateBp", err)
+	}
+	rate = 400
+	if s := f.loanSummary(jordan, loan, &extra, &rate); s.Comparison == nil {
+		t.Fatal("4%: no comparison")
+	}
+}
+
 // TestLoanOnlyForLoansWithDetails: a card, or a loan without details, has no
 // loan summary.
 func TestLoanOnlyForLoansWithDetails(t *testing.T) {

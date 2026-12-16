@@ -1528,6 +1528,133 @@ paths:
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/loan:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+    get:
+      operationId: getLoan
+      summary: Show a loan's payments and payoff
+      description: >-
+        Returns a loan's summary: each past payment split into principal,
+        interest and escrow, the future payments to payoff, and the totals.
+        View rights are enough. Give `extraCents` to redraw the future
+        payments with that much more each month; give `savingsRateBp` as
+        well to add `comparison`. A savings rate alone changes nothing. An
+        account that is not a loan, or a loan without details, answers 409.
+        A savings rate at which the savings grow too large to count answers
+        422 on `savingsRateBp`.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      parameters:
+        - name: extraCents
+          in: query
+          required: false
+          description: More to pay each month, 1 to 99999999999 cents.
+          schema:
+            type: integer
+            format: int64
+            example: 20000
+        - name: savingsRateBp
+          in: query
+          required: false
+          description: >-
+            The yearly rate savings would earn, 0 to 10000 basis points. Used
+            only with `extraCents`.
+          schema:
+            type: integer
+            example: 410
+      responses:
+        "200":
+          description: The loan's summary.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Loan"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/escrow/{fromOn}:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+      - $ref: "#/components/parameters/FromOn"
+    put:
+      operationId: setEscrow
+      summary: Set a loan's escrow
+      description: >-
+        Sets the part of each loan payment that goes to escrow, for payments
+        from `fromOn` until the next entry. An entry on the same date is
+        replaced. It needs edit rights. An account that is not a loan answers
+        422 on `fromOn`.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EscrowInput"
+      responses:
+        "204":
+          description: The escrow is set.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: removeEscrow
+      summary: Remove a loan's escrow entry
+      description: >-
+        Removes the escrow entry from `fromOn`. It needs edit rights. No
+        entry on that date answers 404. An account that is not a loan answers
+        422 on `fromOn`.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      responses:
+        "204":
+          description: The entry is removed.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
   /accounts/{accountId}/due:
     parameters:
       - $ref: "#/components/parameters/AccountId"
@@ -3636,6 +3763,15 @@ components:
         type: string
         format: date
         example: "2026-12-10"
+    FromOn:
+      name: fromOn
+      in: path
+      required: true
+      description: The first payment date an escrow amount applies to.
+      schema:
+        type: string
+        format: date
+        example: "2026-01-01"
     View:
       name: view
       in: query
@@ -4728,7 +4864,8 @@ components:
         What SimpleFIN never supplies. A card takes `dueDay`, `rateBp`, and
         either `minPaymentCents` or `minPaymentBp` (with an optional
         `minPaymentFloorCents`). A loan takes `dueDay`, `rateBp`,
-        `paymentCents`, and either `termMonths` or `payoffOn`. A promotion
+        `paymentCents`, and either `termMonths` or `payoffOn`, and
+        optionally `originalCents` and `firstPaymentOn`. A promotion
         account takes `dueDay`, `rateBp`, `paymentCents`, `promoEndOn` and
         `postPromoRateBp`, and optionally `purchaseOn`, `purchaseCents`,
         `payoffDays` and `lenderBackInterestCents`. Amounts are positive
@@ -4807,6 +4944,20 @@ components:
             The back-interest the lender states for a promotion account,
             positive cents. Left out when myFi estimates it.
           example: 242910
+        originalCents:
+          type: integer
+          format: int64
+          description: >-
+            The amount a loan borrowed, positive cents. With `firstPaymentOn`,
+            the payments before myFi had the account are estimated from it.
+          example: 25000000
+        firstPaymentOn:
+          type: string
+          format: date
+          description: >-
+            A loan's first payment date. The loan's payments are listed from
+            it, and a term in `termMonths` counts from it.
+          example: "2023-01-01"
         paidFromAccountId:
           type: integer
           format: int64
@@ -4925,6 +5076,204 @@ components:
           type: integer
           format: int64
           description: A promotion inside the card. Left out for a promotion account.
+    EscrowInput:
+      type: object
+      required:
+        - amountCents
+      properties:
+        amountCents:
+          type: integer
+          format: int64
+          description: The part of each payment that goes to escrow, 1 to 99999999999 cents.
+          example: 60071
+    LoanPayment:
+      type: object
+      description: >-
+        One loan payment: a past one on a due date, or a future one from the
+        schedule. Amounts are positive cents. A past due date with no payment
+        has `paidCents` 0 and an empty split.
+      required:
+        - "on"
+        - paidCents
+        - principalCents
+        - interestCents
+        - escrowCents
+        - extraCents
+        - estimated
+        - future
+      properties:
+        "on":
+          type: string
+          format: date
+          description: The due date.
+          example: "2026-12-01"
+        paidCents:
+          type: integer
+          format: int64
+          description: The whole payment, escrow included.
+          example: 214000
+        principalCents:
+          type: integer
+          format: int64
+          description: What lowered the loan.
+          example: 30025
+        interestCents:
+          type: integer
+          format: int64
+          description: What the lender charged.
+          example: 123904
+        escrowCents:
+          type: integer
+          format: int64
+          description: What went to escrow.
+          example: 60071
+        extraCents:
+          type: integer
+          format: int64
+          description: The principal above the schedule's for that month.
+          example: 0
+        estimated:
+          type: boolean
+          description: >-
+            True when the split is worked out from the rate, not from the
+            loan's balances. Every future payment is estimated.
+        future:
+          type: boolean
+          description: True for a payment from the schedule, after today.
+    LoanComparison:
+      type: object
+      description: >-
+        Paying the extra amount on the loan set against saving it, over the
+        months the regular payment takes. Every figure is an estimate.
+      required:
+        - baseMonths
+        - fastMonths
+        - interestSavedCents
+        - saveSideCents
+        - fastSideCents
+      properties:
+        baseMonths:
+          type: integer
+          description: Months to pay off at the regular payment.
+          example: 11
+        fastMonths:
+          type: integer
+          description: Months to pay off with the extra amount.
+          example: 7
+        interestSavedCents:
+          type: integer
+          format: int64
+          description: The loan interest the extra amount avoids.
+          example: 2210
+        saveSideCents:
+          type: integer
+          format: int64
+          description: >-
+            The savings after `baseMonths` months when the extra amount is
+            saved each month instead.
+          example: 56000
+        fastSideCents:
+          type: integer
+          format: int64
+          description: >-
+            The savings after `baseMonths` months when the loan is paid
+            faster, then the whole payment is saved each month.
+          example: 57400
+    Loan:
+      type: object
+      description: >-
+        A loan's summary. Payments are oldest first, past then future. A
+        payment made before its due date is listed on that due date, and the
+        future starts after it.
+      required:
+        - accountId
+        - balanceCents
+        - balancePredicted
+        - rateBp
+        - paymentCents
+        - escrowCents
+        - payments
+        - interestPaidCents
+        - interestToComeCents
+        - paidCount
+        - estimatedCount
+        - startKnown
+        - neverPaid
+      properties:
+        accountId:
+          type: integer
+          format: int64
+        balanceCents:
+          type: integer
+          format: int64
+          description: Today's balance with the bank's sign, negative when owed.
+          example: -23791240
+        balancePredicted:
+          type: boolean
+          description: True when the balance is a manual loan's prediction.
+        rateBp:
+          type: integer
+          example: 625
+        paymentCents:
+          type: integer
+          format: int64
+          description: The statement payment, escrow included.
+          example: 214000
+        escrowCents:
+          type: integer
+          format: int64
+          description: Today's escrow part of each payment.
+          example: 60071
+        payments:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoanPayment"
+        interestPaidCents:
+          type: integer
+          format: int64
+          description: The interest in the past payments.
+          example: 123904
+        interestToComeCents:
+          type: integer
+          format: int64
+          description: The interest in the future payments.
+          example: 15000000
+        paidCount:
+          type: integer
+          description: Past payments with money paid.
+          example: 48
+        estimatedCount:
+          type: integer
+          description: Past payments with money paid whose split is estimated.
+          example: 47
+        endOn:
+          type: string
+          format: date
+          description: >-
+            The last payment's date. Left out when the loan is never paid off
+            or its balance is not known.
+          example: "2052-12-01"
+        statedEndOn:
+          type: string
+          format: date
+          description: >-
+            The end the details state (the term from `firstPaymentOn`, or
+            `payoffOn`), given only when it falls in another month than
+            `endOn`.
+          example: "2052-12-01"
+        startKnown:
+          type: boolean
+          description: >-
+            True when the payments before myFi had the account are estimated
+            from `originalCents` and `firstPaymentOn`. False when they are
+            left out.
+        neverPaid:
+          type: boolean
+          description: >-
+            True when the regular payment does not cover the interest. There
+            are then no future payments and no comparison.
+        comparison:
+          $ref: "#/components/schemas/LoanComparison"
     PromoPlan:
       type: object
       description: >-
