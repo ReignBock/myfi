@@ -3,7 +3,7 @@
 	import type { components } from '#lib/api/schema.d.ts';
 	import { longDate } from '#lib/account.ts';
 	import { parsePercent } from '#lib/money.ts';
-	import { formatApy, rateInput, rateLine } from '#lib/savings.ts';
+	import { formatApy, rateDateTaken, rateInput, rateLine } from '#lib/savings.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 
@@ -13,7 +13,8 @@
 	// Change rate, under the balance; view "history" lists every rate row,
 	// newest first, with Correct and Remove. Correct opens the same form
 	// filled with the row; a new date removes the old row after the new one
-	// is saved. initial opens Change rate filled in, as Update the rate on the
+	// is saved, and a date another row has is refused. initial opens Change
+	// rate on a date with myFi's estimate as a hint, as Update the rate on the
 	// Overview does. onsaved runs after a change, so the page loads again.
 	let {
 		view,
@@ -31,7 +32,7 @@
 		current: SavingsRate | undefined;
 		editable: boolean;
 		today: string;
-		initial?: { rate: string; from: string } | null;
+		initial?: { rate: string; from: string; hint: string } | null;
 		onsaved: () => Promise<void>;
 	} = $props();
 
@@ -40,6 +41,7 @@
 	let editing = $state<string | null | undefined>(undefined);
 	let rate = $state('');
 	let fromOn = $state('');
+	let hint = $state('');
 	let errors = $state<Record<string, string>>({});
 	let busy = $state<string | null>(null);
 
@@ -48,13 +50,14 @@
 	$effect(() => {
 		if (opened || !initial || !editable || view !== 'line') return;
 		opened = true;
-		open(null, initial.rate, initial.from);
+		open(null, initial.rate, initial.from, initial.hint);
 	});
 
-	function open(row: string | null, r: string, on: string) {
+	function open(row: string | null, r: string, on: string, h = '') {
 		editing = row;
 		rate = r;
 		fromOn = on;
+		hint = h;
 		errors = {};
 	}
 
@@ -68,10 +71,13 @@
 		if (!on) errs.fromOn = 'Enter the date the rate took effect.';
 		const r = parsePercent(rate);
 		if ('error' in r) errs.rate = 'Enter a rate from 0% to 100%, like 4.10.';
+		const was = editing ?? null;
+		const taken = on ? rateDateTaken(rates, was, on) : null;
+		if (taken) errs.fromOn = taken;
 		errors = errs;
 		if (Object.keys(errs).length > 0 || 'error' in r) return;
-		const was = editing;
 		busy = 'save';
+		let saved = false;
 		try {
 			await call(
 				api.PUT('/accounts/{accountId}/savings-rates/{fromOn}', {
@@ -79,6 +85,7 @@
 					body: { rateBp: r.bp }
 				})
 			);
+			saved = true;
 			if (was && was !== on) {
 				await call(
 					api.DELETE('/accounts/{accountId}/savings-rates/{fromOn}', {
@@ -89,6 +96,15 @@
 			editing = undefined;
 			await onsaved();
 		} catch (err) {
+			if (saved) {
+				// The new row is saved; only the old one is left. Show both.
+				editing = undefined;
+				errors = {
+					top: `The rate from ${longDate(on)} is saved, but the rate from ${longDate(was ?? on)} could not be removed. Remove it from the rate history.`
+				};
+				await onsaved().catch(() => {});
+				return;
+			}
 			const field = err instanceof ApiError ? fields[err.problem.field ?? ''] : undefined;
 			const text = problemText(err, 'The rate could not be saved. Try again.');
 			errors = field ? { [field]: text } : { top: text };
@@ -130,6 +146,7 @@
 				/>
 			{/snippet}
 		</Field>
+		{#if hint}<p class="muted hint">{hint}</p>{/if}
 		<Field label="From" error={errors.fromOn}>
 			{#snippet input({ id, describedby, invalid })}
 				<input

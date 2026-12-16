@@ -126,6 +126,19 @@ test('a savings account keeps its rate and interest', async ({ page }, info) => 
 	await expect(rows.nth(0)).toContainText(`from ${longDay(today)}`);
 	await expect(rows.nth(1)).toContainText('4.10%');
 
+	// Correcting a row onto another row's date is refused, and both stay.
+	await history.getByRole('button', { name: `Correct the rate from ${longDay(today)}` }).click();
+	await history.getByLabel('From').fill(firstOf(today, -1));
+	await history.getByRole('button', { name: 'Save rate' }).click();
+	await expect(
+		history.getByText(
+			`There is already a rate from ${longDay(firstOf(today, -1))}. Correct that one instead.`
+		)
+	).toBeVisible();
+	await history.getByRole('button', { name: 'Cancel' }).click();
+	await expect(rows).toHaveCount(2);
+	await expect(rows.nth(1)).toContainText('4.10%');
+
 	// Remove takes a row out, and the earlier rate is current again.
 	await history.getByRole('button', { name: `Remove the rate from ${longDay(today)}` }).click();
 	await expect(rows).toHaveCount(1);

@@ -3337,7 +3337,7 @@ export interface components {
             repeat: components["schemas"]["Repeat"];
             /** @description The transaction's links as the caller sees them. A write that answers with one transaction always lists none: a new entry has no links, and a linked one cannot be changed until it is unlinked. The finance day lists none. */
             links: components["schemas"]["LinkSummary"][];
-            /** @description True when the transaction counts as interest on a savings account: it matches the interest pick, or is marked as interest. Always false on other accounts. */
+            /** @description True when the transaction counts as interest on a savings account: it matches the interest pick, or is marked as interest. Always false on other accounts. Only the account's transaction list fills it in; other answers give false. */
             interest: boolean;
             match?: components["schemas"]["ExpectedMatch"];
         };
@@ -3775,6 +3775,8 @@ export interface components {
              * @example 385
              */
             impliedBp?: number;
+            /** @description Kind rate only. Always true: `impliedBp` is myFi's estimate, not the bank's figure. */
+            estimated?: boolean;
             /**
              * @description Kind rate only. The typed APY over the period, each rate weighted by its days.
              * @example 410

@@ -305,7 +305,7 @@ func TestListAttentionRate(t *testing.T) {
 	a := o.NeedsAttention[0]
 	if a.Kind != "rate" || a.AccountID == nil || *a.AccountID != s.acct || a.AccountName != "High-Yield Savings" ||
 		a.TransactionID == nil || *a.TransactionID != s.oct || a.InterestOn != "2026-10-30" || a.RateFrom != "2026-10-01" ||
-		a.ImpliedRate != "3.85" || a.TypedRate != "4.10" || !a.CanEdit {
+		a.ImpliedRate != "3.85" || a.TypedRate != "4.10" || !a.CanEdit || !a.Estimated {
 		t.Fatalf("rate item = %+v", a)
 	}
 }

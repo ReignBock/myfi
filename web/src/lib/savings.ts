@@ -38,6 +38,11 @@ export function rateWarningText(a: Warning): string {
 	return `The rate may have changed. ${month}'s interest suggests about ${formatApy(a.impliedBp ?? 0)}, not ${formatApy(a.typedBp ?? 0)}.`;
 }
 
+/** The rate warning's date: the interest payment's day, with no time. */
+export function rateWarningDate(a: Pick<Attention, 'interestOn'>): string {
+	return a.interestOn ? `Interest paid ${longDate(a.interestOn)}` : '';
+}
+
 /** The query Update the rate adds to the account: "?rate=385&from=2026-11-01". */
 export function rateWarningQuery(a: Pick<Attention, 'impliedBp' | 'rateFrom'>): string {
 	return `?rate=${a.impliedBp ?? 0}&from=${a.rateFrom ?? ''}`;
@@ -48,7 +53,7 @@ export function rateWarningShowsUpdate(a: Pick<Attention, 'canEdit'>): boolean {
 	return a.canEdit === true;
 }
 
-/** Where Update the rate leads: the account, with Change rate filled in. */
+/** Where Update the rate leads: the account, with Change rate open on the period start. */
 export function rateWarningHref(
 	a: Pick<Attention, 'accountId' | 'impliedBp' | 'rateFrom'>
 ): string {
@@ -59,16 +64,33 @@ const dayPattern = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
 /**
  * The Change rate form from ?rate=&from=, as Update the rate opens it: the
- * rate in basis points (0 to 10000) and a day. Null when either is missing
- * or does not read.
+ * day only, with the rate field empty. myFi's estimate (?rate=, basis points
+ * 0 to 10000) shows beside the field as a hint, not as the value, so a
+ * guess is never saved as the bank's APY. Null without a good day.
  */
-export function rateFormFromQuery(params: URLSearchParams): { rate: string; from: string } | null {
+export function rateFormFromQuery(
+	params: URLSearchParams
+): { rate: string; from: string; hint: string } | null {
 	const rate = params.get('rate') ?? '';
 	const from = params.get('from') ?? '';
-	if (!/^\d{1,5}$/.test(rate) || !dayPattern.test(from)) return null;
-	const bp = parseInt(rate, 10);
-	if (bp > 10000) return null;
-	return { rate: rateInput(bp), from };
+	if (!dayPattern.test(from)) return null;
+	const bp = /^\d{1,5}$/.test(rate) ? parseInt(rate, 10) : -1;
+	const hint = bp >= 0 && bp <= 10000 ? `myFi's estimate: about ${formatApy(bp)}` : '';
+	return { rate: '', from, hint };
+}
+
+/**
+ * Why correcting the row from was onto the day on is refused: another row
+ * already has that day, and saving would overwrite it. Null when the save
+ * may go ahead. Change rate (was null) replaces a row on its day.
+ */
+export function rateDateTaken(
+	rates: Pick<SavingsRate, 'fromOn'>[],
+	was: string | null,
+	on: string
+): string | null {
+	if (was === null || was === on || !rates.some((r) => r.fromOn === on)) return null;
+	return `There is already a rate from ${longDate(on)}. Correct that one instead.`;
 }
 
 const notChecked = ', so the rate was not checked.';

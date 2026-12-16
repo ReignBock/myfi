@@ -100,6 +100,7 @@ type attentionOut struct {
 	TransactionID *int64 `json:"transaction_id,omitempty" jsonschema:"rate: the interest payment; dismiss its warning with save_savings dismiss_rate_warning"`
 	InterestOn    string `json:"interest_on,omitempty" jsonschema:"rate: the interest payment's date, YYYY-MM-DD"`
 	ImpliedRate   string `json:"implied_rate,omitempty" jsonschema:"rate: the APY in percent the interest suggests, an estimate"`
+	Estimated     bool   `json:"estimated,omitempty" jsonschema:"rate: always true; implied_rate is myFi's estimate, not the bank's figure"`
 	TypedRate     string `json:"typed_rate,omitempty" jsonschema:"rate: the typed APY in percent over the period, each rate weighted by its days"`
 	RateFrom      string `json:"rate_from,omitempty" jsonschema:"rate: the day after the previous interest payment; a rate set from this date covers the period and clears the warning"`
 	CanEdit       bool   `json:"can_edit,omitempty" jsonschema:"rate: true when the caller has edit rights on the account, so may set the rate with save_savings"`
@@ -111,7 +112,7 @@ func toAttentionOut(a accounts.Attention) attentionOut {
 	if a.Kind == accounts.KindAttentionRate {
 		out.TransactionID, out.InterestOn, out.RateFrom = a.TransactionID, dateOf(a.InterestOn), dateOf(a.RateFrom)
 		out.ImpliedRate, out.TypedRate = money.FormatPercent(a.ImpliedBP), money.FormatPercent(a.TypedBP)
-		out.CanEdit = a.CanEdit
+		out.CanEdit, out.Estimated = a.CanEdit, true
 		return out
 	}
 	if a.Kind != accounts.KindAttentionPromotion {
@@ -859,7 +860,7 @@ type transactionOut struct {
 	Repeat      string       `json:"repeat,omitempty" jsonschema:"an expected transaction that repeats: monthly or yearly"`
 	Links       []linkOut    `json:"links"`
 	Match       *matchOut    `json:"match,omitempty" jsonschema:"its match to an expected transaction, if any"`
-	Interest    bool         `json:"interest,omitempty" jsonschema:"true on a savings account when it counts as interest: it matches the interest pick, or is marked as interest"`
+	Interest    bool         `json:"interest,omitempty" jsonschema:"true on a savings account when it counts as interest: it matches the interest pick, or is marked as interest. Only list_transactions fills it in; save_entry answers leave it out"`
 	Comments    []commentOut `json:"comments,omitzero" jsonschema:"present when include_comments is true"`
 }
 

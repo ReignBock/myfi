@@ -6276,7 +6276,8 @@ components:
           description: >-
             True when the transaction counts as interest on a savings
             account: it matches the interest pick, or is marked as interest.
-            Always false on other accounts.
+            Always false on other accounts. Only the account's transaction
+            list fills it in; other answers give false.
         match:
           $ref: "#/components/schemas/ExpectedMatch"
     ExpectedMatch:
@@ -6929,6 +6930,11 @@ components:
           type: integer
           description: Kind rate only. The APY the interest suggests, an estimate.
           example: 385
+        estimated:
+          type: boolean
+          description: >-
+            Kind rate only. Always true: `impliedBp` is myFi's estimate, not
+            the bank's figure.
         typedBp:
           type: integer
           description: Kind rate only. The typed APY over the period, each rate weighted by its days.

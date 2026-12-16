@@ -59,7 +59,11 @@
 	let {
 		data
 	}: {
-		data: { id: number; since: string | null; rateForm: { rate: string; from: string } | null };
+		data: {
+			id: number;
+			since: string | null;
+			rateForm: { rate: string; from: string; hint: string } | null;
+		};
 	} = $props();
 
 	type Loaded = {

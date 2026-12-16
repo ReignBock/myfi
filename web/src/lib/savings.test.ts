@@ -4,9 +4,11 @@ import {
 	formatApy,
 	interestBars,
 	pickText,
+	rateDateTaken,
 	rateFormFromQuery,
 	rateInput,
 	rateLine,
+	rateWarningDate,
 	rateWarningHref,
 	rateWarningShowsUpdate,
 	rateWarningText
@@ -56,23 +58,56 @@ describe('the rate warning', () => {
 		expect(rateWarningShowsUpdate({ canEdit: false })).toBe(false);
 		expect(rateWarningShowsUpdate({})).toBe(false);
 	});
-	it('reads the form back from the address', () => {
-		const q = new URLSearchParams('rate=385&from=2026-11-01');
-		expect(rateFormFromQuery(q)).toEqual({ rate: '3.85', from: '2026-11-01' });
+	it('dates the warning by the interest payment, with no time', () => {
+		expect(rateWarningDate(warning)).toBe('Interest paid Nov 30, 2026');
+		expect(rateWarningDate({})).toBe('');
 	});
-	it('ignores an address without a good rate or date', () => {
+	it('opens Change rate with only the date; the estimate is a hint', () => {
+		const q = new URLSearchParams('rate=385&from=2026-11-01');
+		expect(rateFormFromQuery(q)).toEqual({
+			rate: '',
+			from: '2026-11-01',
+			hint: "myFi's estimate: about 3.85%"
+		});
+	});
+	it('opens Change rate without a hint when the rate does not read', () => {
 		for (const s of [
-			'',
+			'from=2026-11-01',
 			'rate=abc&from=2026-11-01',
 			'rate=10001&from=2026-11-01',
 			'rate=-5&from=2026-11-01',
-			'rate=3.85&from=2026-11-01',
-			'rate=385',
-			'rate=385&from=2026-13-01',
-			'rate=385&from=yesterday'
+			'rate=3.85&from=2026-11-01'
 		]) {
+			expect(rateFormFromQuery(new URLSearchParams(s)), s).toEqual({
+				rate: '',
+				from: '2026-11-01',
+				hint: ''
+			});
+		}
+	});
+	it('ignores an address without a good date', () => {
+		for (const s of ['', 'rate=385', 'rate=385&from=2026-13-01', 'rate=385&from=yesterday']) {
 			expect(rateFormFromQuery(new URLSearchParams(s)), s).toBeNull();
 		}
+	});
+});
+
+describe('rateDateTaken', () => {
+	const rates = [
+		{ fromOn: '2026-12-01', rateBp: 385 },
+		{ fromOn: '2026-09-01', rateBp: 410 }
+	];
+	it('refuses moving a row onto a date another row has', () => {
+		expect(rateDateTaken(rates, '2026-12-01', '2026-09-01')).toBe(
+			'There is already a rate from Sep 1, 2026. Correct that one instead.'
+		);
+	});
+	it('lets a row keep its date or move to a free one', () => {
+		expect(rateDateTaken(rates, '2026-12-01', '2026-12-01')).toBeNull();
+		expect(rateDateTaken(rates, '2026-12-01', '2026-11-15')).toBeNull();
+	});
+	it('lets Change rate replace a row on the same date', () => {
+		expect(rateDateTaken(rates, null, '2026-09-01')).toBeNull();
 	});
 });
 
