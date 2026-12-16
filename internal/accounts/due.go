@@ -75,45 +75,49 @@ type dueAccount struct {
 // before today. They run through the first due date on or after today, and on
 // through every later one that belongs to a finance day on or before today, so
 // the current finance day's items are all there. extra are more dates, such
-// as payoff dates, oldest first and each once: they are listed among the due
-// dates by the same rules.
+// as payoff dates, in any order. Each is listed once when it is on or after
+// that start and before today, on or before the first due date on or after
+// today, or in a finance day on or before today. Extra dates never change
+// which due dates are listed.
 func dueDates(dueDay int, created, today time.Time, days financeday.Days, extra []time.Time) []time.Time {
 	floor := today.AddDate(0, -12, 0)
 	if c := dateOf(created); c.After(floor) {
 		floor = c
 	}
 	current, hasCurrent := financeday.Current(today, days)
+	inCurrent := func(d time.Time) bool {
+		fd, _ := financeday.For(d, days)
+		return hasCurrent && !fd.After(current)
+	}
 	year, month := floor.Year(), floor.Month()
-	// next returns the next of the due dates and extra.
-	next := func() time.Time {
-		d := financeday.OnDate(dueDay, year, month)
-		if len(extra) > 0 && !extra[0].After(d) {
-			e := extra[0]
-			extra = extra[1:]
-			if e.Before(d) {
-				return e
-			}
-		}
-		year, month, _ = time.Date(year, month+1, 1, 0, 0, 0, 0, time.UTC).Date()
-		return d
-	}
 	var out []time.Time
-	future := false
+	var firstFuture time.Time
 	for {
-		d := next()
-		if !d.Before(floor) {
-			if !d.Before(today) {
-				if future {
-					fd, _ := financeday.For(d, days)
-					if !hasCurrent || fd.After(current) {
-						return out
-					}
-				}
-				future = true
+		d := financeday.OnDate(dueDay, year, month)
+		year, month, _ = time.Date(year, month+1, 1, 0, 0, 0, 0, time.UTC).Date()
+		if d.Before(floor) {
+			continue
+		}
+		if !d.Before(today) {
+			if !firstFuture.IsZero() && !inCurrent(d) {
+				break
 			}
-			out = append(out, d)
+			if firstFuture.IsZero() {
+				firstFuture = d
+			}
+		}
+		out = append(out, d)
+	}
+	for _, e := range extra {
+		if e.Before(floor) || slices.ContainsFunc(out, e.Equal) {
+			continue
+		}
+		if e.Before(today) || !e.After(firstFuture) || inCurrent(e) {
+			out = append(out, e)
 		}
 	}
+	slices.SortFunc(out, time.Time.Compare)
+	return out
 }
 
 // previousDueDate returns the due date in the month before due's month.
@@ -233,8 +237,6 @@ func dueItems(ctx context.Context, q querier, a dueAccount, days financeday.Days
 	for _, p := range payoffs {
 		extra = append(extra, p.on)
 	}
-	slices.SortFunc(extra, time.Time.Compare)
-	extra = slices.CompactFunc(extra, time.Time.Equal)
 	dates := dueDates(det.DueDay, a.createdAt, today, days, extra)
 	// A promotion account pays nothing on or after its payoff date but the
 	// payoff.
@@ -322,7 +324,7 @@ func dueItems(ctx context.Context, q querier, a dueAccount, days financeday.Days
 			}
 			d, start := newItem(due)
 			d.PromotionID, d.Payoff = p.terms.promotionID, true
-			if d.Amount, d.Predicted, err = p.amount(ctx, q, a, det, start, today); err != nil {
+			if d.Amount, d.Predicted, err = p.amount(ctx, q, a, det, days, start, today); err != nil {
 				return nil, err
 			}
 			add(d, start)

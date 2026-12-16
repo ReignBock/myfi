@@ -743,3 +743,67 @@ func TestLookAheadSubtractsPayoffOnce(t *testing.T) {
 		t.Fatalf("payoff item = %+v, want predicted", last)
 	}
 }
+
+// An installment linked before its due date is already in the balance, so
+// the payoff does not take it off again (review of Task 2, Critical 1).
+func TestPayoffCountsAnEarlyInstallmentOnce(t *testing.T) {
+	f := newLinkFixture(t)
+	f.today("2026-12-01")
+	f.days(f.jordan, 1)
+	sofa := f.manualOf(f.jordan, accounts.KindPromotion, "Sofa", -100000, "2026-12-01")
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, sofa, accounts.Details{DueDay: 10, PaymentCents: ptr[money.Cents](10000),
+		PromoEndOn: ptr(day("2027-04-20")), PostPromoRateBP: ptr[money.RateBP](2699),
+		PurchaseOn: ptr(day("2026-06-01")), PurchaseCents: ptr[money.Cents](150000), PayoffDays: ptr(20)}))
+	f.payment(sofa, f.jordan, "2026-12-08", -10000) // the Dec 10 installment
+	f.today("2026-12-09")
+	// 90000 left; Jan 10, Feb 10 and Mar 10 still to pay.
+	if p := f.plans(f.jordan, sofa)[0]; p.Remaining != 90000 || p.PayoffAmount != 60000 {
+		t.Fatalf("plan = %+v, want 60000 to pay off", p)
+	}
+}
+
+// The payoff item, read on its finance day, does not take off an
+// installment linked on that day before the installment's due date.
+func TestPayoffItemCountsAnEarlyInstallmentOnce(t *testing.T) {
+	f := newDueFixture(t, "2026-12-01")
+	jordan := f.person("Jordan")
+	f.days(jordan, 1)
+	sofa := f.manualOf(jordan, accounts.KindPromotion, "Sofa", -100000, "2026-12-01")
+	f.check(f.svc.SetDetails(f.ctx, jordan, sofa, accounts.Details{DueDay: 5, PaymentCents: ptr[money.Cents](10000),
+		PromoEndOn: ptr(day("2027-02-09")), PostPromoRateBP: ptr[money.RateBP](2699),
+		PurchaseOn: ptr(day("2026-06-01")), PurchaseCents: ptr[money.Cents](150000), PayoffDays: ptr(30)}))
+	f.payment(sofa, jordan, "2026-12-04", -10000) // Dec 5
+	f.payment(sofa, jordan, "2027-01-01", -10000) // Jan 5
+	f.today("2027-01-03")
+
+	items := f.dueFor(jordan, sofa)
+	if got := dueDates(items); !slices.Equal(got, []string{"2026-12-05", "2027-01-05", "2027-01-10"}) {
+		t.Fatalf("due dates = %v", got)
+	}
+	if d := f.dueOn(items, "2027-01-05"); !d.Covered {
+		t.Fatalf("Jan 5 = %+v, want covered", d)
+	}
+	if d := f.dueOn(items, "2027-01-10"); !d.Payoff || d.Amount != 80000 {
+		t.Fatalf("payoff = %+v, want 80000", d)
+	}
+	if p := f.plans(jordan, sofa)[0]; p.PayoffAmount != 80000 {
+		t.Fatalf("plan = %+v, want 80000", p)
+	}
+}
+
+// A payoff date before a card's next due date does not push that due date
+// out of the list (review of Task 2, Important 1).
+func TestPayoffKeepsTheNextDueDate(t *testing.T) {
+	f := newDueFixture(t, "2027-01-05")
+	jordan := f.person("Jordan")
+	f.days(jordan, 1, 10)
+	card := f.card(jordan, "Card", 15)
+	f.balance(card, "2027-01-01", -50000)
+	f.must(f.svc.AddPromotion(f.ctx, jordan, card, accounts.PromotionInput{Name: "Desk", PurchaseOn: day("2026-06-15"),
+		EndOn: day("2027-01-18"), PaymentCents: 5000, PostPromoRateBP: 2699, Balance: 20000, PurchaseCents: 30000, PayoffDays: ptr(10)}))
+	items := f.dueFor(jordan, card)
+	got := dueDates(items)
+	if !slices.Contains(got, "2027-01-08") || !slices.Contains(got, "2027-01-15") {
+		t.Fatalf("due dates = %v, want the Jan 8 payoff and the Jan 15 due date", got)
+	}
+}

@@ -315,7 +315,7 @@ func (b *dayBuilder) load(ctx context.Context, q querier, bills, others []splits
 			if b.dueByAcct[a.ID], err = dueItems(ctx, q, dueAccountOf(a, b.loc), b.days, b.today); err != nil {
 				return err
 			}
-			if b.plans[a.ID], err = readPlans(ctx, q, dueAccountOf(a, b.loc), b.today); err != nil {
+			if b.plans[a.ID], err = readPlans(ctx, q, dueAccountOf(a, b.loc), b.days, b.today); err != nil {
 				return err
 			}
 		}
