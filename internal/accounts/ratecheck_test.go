@@ -258,7 +258,7 @@ func TestRateWarning(t *testing.T) {
 		r := w[0]
 		if r.AccountID == nil || *r.AccountID != sav || r.AccountName != "High-Yield Savings" || r.TransactionID == nil || *r.TransactionID != nov ||
 			r.InterestOn == nil || !r.InterestOn.Equal(day("2026-11-30")) || r.RateFrom == nil || !r.RateFrom.Equal(day("2026-11-01")) ||
-			r.ImpliedBP != 385 || r.TypedBP != 410 || !r.At.Equal(day("2026-11-30")) {
+			r.ImpliedBP != 385 || r.TypedBP != 410 || !r.At.Equal(day("2026-11-30")) || r.CanEdit != (who == jordan) {
 			t.Fatalf("rate warning of %d = %+v", who, r)
 		}
 	}

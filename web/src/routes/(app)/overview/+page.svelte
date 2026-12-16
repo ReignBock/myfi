@@ -27,7 +27,7 @@
 		type View
 	} from '#lib/overview.ts';
 	import { dueWhen, warningText } from '#lib/promoPlan.ts';
-	import { rateWarningText } from '#lib/savings.ts';
+	import { rateWarningShowsUpdate, rateWarningText } from '#lib/savings.ts';
 	import { loadMe } from '#lib/session.ts';
 	import { countText, transactionCount } from '#lib/suggestions.ts';
 
@@ -481,7 +481,8 @@
 {/snippet}
 
 <!-- A rate warning: the interest suggests the rate changed. Its rate is an
-     estimate. Update the rate opens Change rate filled in; Dismiss hides
+     estimate. Update the rate, for people with edit rights, opens Change rate
+     filled in; Dismiss hides
      this interest payment's warning for the viewer only. -->
 {#snippet rate(item: Attention)}
 	{@const key = attentionKey(item)}
@@ -502,7 +503,9 @@
 			<span class="meta">{formatDayTime(item.at, timeZone)}</span>
 		</span>
 		<div class="buttons">
-			<ButtonLink variant="secondary" {href}>Update the rate</ButtonLink>
+			{#if rateWarningShowsUpdate(item)}
+				<ButtonLink variant="secondary" {href}>Update the rate</ButtonLink>
+			{/if}
 			<Button
 				variant="secondary"
 				needsConnection

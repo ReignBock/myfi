@@ -113,7 +113,8 @@ func (e *SyncLimitError) Error() string { return "Sync now is not available yet.
 // A rate warning (plan decision S9) has AccountID and AccountName of the
 // savings account, TransactionID and InterestOn of the newest interest
 // payment, the implied and typed APYs, and RateFrom, the day after the
-// previous payment. At is InterestOn.
+// previous payment. At is InterestOn. CanEdit is true when the actor has edit
+// rights on the account, so may update the rate.
 type Attention struct {
 	Kind          string
 	ConnectionID  *int64
@@ -134,6 +135,7 @@ type Attention struct {
 	TransactionID        *int64
 	InterestOn, RateFrom *time.Time
 	ImpliedBP, TypedBP   money.RateBP
+	CanEdit              bool
 }
 
 // KindAttentionPromotion is the Attention kind of a promotion warning.

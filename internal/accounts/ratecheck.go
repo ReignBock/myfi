@@ -244,7 +244,8 @@ func rateWarnings(ctx context.Context, tx pgx.Tx, actor money.PersonID, today ti
 		}
 		id, txID, on, from := a.ID, c.TransactionID, c.InterestOn, c.RateFrom
 		out = append(out, Attention{Kind: KindAttentionRate, AccountID: &id, AccountName: a.ShownName(), At: on,
-			TransactionID: &txID, InterestOn: &on, RateFrom: &from, ImpliedBP: c.ImpliedBP, TypedBP: c.TypedBP})
+			TransactionID: &txID, InterestOn: &on, RateFrom: &from, ImpliedBP: c.ImpliedBP, TypedBP: c.TypedBP,
+			CanEdit: a.Rights.atLeast(RightsEdit)})
 	}
 	slices.SortStableFunc(out, func(x, y Attention) int {
 		return cmp.Or(y.InterestOn.Compare(*x.InterestOn),

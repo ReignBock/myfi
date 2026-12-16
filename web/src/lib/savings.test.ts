@@ -8,6 +8,7 @@ import {
 	rateInput,
 	rateLine,
 	rateWarningHref,
+	rateWarningShowsUpdate,
 	rateWarningText
 } from './savings';
 
@@ -49,6 +50,11 @@ describe('the rate warning', () => {
 	});
 	it('opens Change rate filled with the implied rate and the period start', () => {
 		expect(rateWarningHref(warning)).toBe('/accounts/7?rate=385&from=2026-11-01');
+	});
+	it('offers Update the rate only with edit rights', () => {
+		expect(rateWarningShowsUpdate({ canEdit: true })).toBe(true);
+		expect(rateWarningShowsUpdate({ canEdit: false })).toBe(false);
+		expect(rateWarningShowsUpdate({})).toBe(false);
 	});
 	it('reads the form back from the address', () => {
 		const q = new URLSearchParams('rate=385&from=2026-11-01');

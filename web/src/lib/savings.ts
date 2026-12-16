@@ -43,6 +43,11 @@ export function rateWarningQuery(a: Pick<Attention, 'impliedBp' | 'rateFrom'>): 
 	return `?rate=${a.impliedBp ?? 0}&from=${a.rateFrom ?? ''}`;
 }
 
+/** Whether a rate warning offers Update the rate: only with edit rights on the account. */
+export function rateWarningShowsUpdate(a: Pick<Attention, 'canEdit'>): boolean {
+	return a.canEdit === true;
+}
+
 /** Where Update the rate leads: the account, with Change rate filled in. */
 export function rateWarningHref(
 	a: Pick<Attention, 'accountId' | 'impliedBp' | 'rateFrom'>

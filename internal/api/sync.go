@@ -111,7 +111,9 @@ func toAttention(as []accounts.Attention) []gen.Attention {
 		if a.Kind == accounts.KindAttentionRate {
 			implied, typed := int(a.ImpliedBP), int(a.TypedBP)
 			g.TransactionId, g.InterestOn, g.RateFrom = a.TransactionID, datePtr(a.InterestOn), datePtr(a.RateFrom)
+			canEdit := a.CanEdit
 			g.ImpliedBp, g.TypedBp = &implied, &typed
+			g.CanEdit = &canEdit
 		}
 		out = append(out, g)
 	}

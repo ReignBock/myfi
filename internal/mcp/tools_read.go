@@ -102,6 +102,7 @@ type attentionOut struct {
 	ImpliedRate   string `json:"implied_rate,omitempty" jsonschema:"rate: the APY in percent the interest suggests, an estimate"`
 	TypedRate     string `json:"typed_rate,omitempty" jsonschema:"rate: the typed APY in percent over the period, each rate weighted by its days"`
 	RateFrom      string `json:"rate_from,omitempty" jsonschema:"rate: the day after the previous interest payment; a rate set from this date covers the period and clears the warning"`
+	CanEdit       bool   `json:"can_edit,omitempty" jsonschema:"rate: true when the caller has edit rights on the account, so may set the rate with save_savings"`
 }
 
 func toAttentionOut(a accounts.Attention) attentionOut {
@@ -110,6 +111,7 @@ func toAttentionOut(a accounts.Attention) attentionOut {
 	if a.Kind == accounts.KindAttentionRate {
 		out.TransactionID, out.InterestOn, out.RateFrom = a.TransactionID, dateOf(a.InterestOn), dateOf(a.RateFrom)
 		out.ImpliedRate, out.TypedRate = money.FormatPercent(a.ImpliedBP), money.FormatPercent(a.TypedBP)
+		out.CanEdit = a.CanEdit
 		return out
 	}
 	if a.Kind != accounts.KindAttentionPromotion {

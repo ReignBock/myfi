@@ -3786,6 +3786,8 @@ export interface components {
              * @example 2026-11-01
              */
             rateFrom?: string;
+            /** @description Kind rate only. True when the caller has edit rights on the account, so may set the rate with `setSavingsRate`. */
+            canEdit?: boolean;
         };
         Overview: {
             /**

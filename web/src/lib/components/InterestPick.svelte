@@ -145,7 +145,7 @@
 	<p class:muted={!pick}>
 		{pick
 			? pickText(pick)
-			: "Pick the bank's interest payment once, and myFi marks the ones after it."}
+			: "Pick the bank's interest payment once, and myFi marks the ones like it."}
 	</p>
 	{#if editable}
 		<div class="buttons">

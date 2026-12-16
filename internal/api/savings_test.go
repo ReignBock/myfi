@@ -72,6 +72,7 @@ type rateAttentionBody struct {
 	RateFrom      *string `json:"rateFrom"`
 	ImpliedBp     *int    `json:"impliedBp"`
 	TypedBp       *int    `json:"typedBp"`
+	CanEdit       *bool   `json:"canEdit"`
 }
 
 // savingsSeed is Jordan's synced "High-Yield Savings", shared with Casey
@@ -319,7 +320,8 @@ func TestAttentionRate(t *testing.T) {
 		if a.AccountID == nil || *a.AccountID != s.acct || a.AccountName != "High-Yield Savings" ||
 			a.At != "2026-10-30T00:00:00Z" || a.TransactionID == nil || *a.TransactionID != s.oct ||
 			a.InterestOn == nil || *a.InterestOn != "2026-10-30" || a.RateFrom == nil || *a.RateFrom != "2026-10-01" ||
-			a.ImpliedBp == nil || *a.ImpliedBp != 385 || a.TypedBp == nil || *a.TypedBp != 410 {
+			a.ImpliedBp == nil || *a.ImpliedBp != 385 || a.TypedBp == nil || *a.TypedBp != 410 ||
+			a.CanEdit == nil || *a.CanEdit != (who == s.jordan) {
 			t.Fatalf("warning = %+v", a)
 		}
 	}

@@ -6940,6 +6940,11 @@ components:
             Kind rate only. The day after the previous interest payment: a
             rate row from this date covers the period and clears the warning.
           example: "2026-11-01"
+        canEdit:
+          type: boolean
+          description: >-
+            Kind rate only. True when the caller has edit rights on the
+            account, so may set the rate with `setSavingsRate`.
     Overview:
       type: object
       required:
