@@ -478,89 +478,136 @@ func (p PromoPlan) warning(accountName string, today time.Time) (Attention, bool
 // account.
 type dismissKey struct{ account, promotion int64 }
 
+// visiblePlan is one payoff plan the actor can see, with its account's
+// shown name. payoffHandled is true for a promotion account whose payoff
+// item on PayoffOn is marked handled; a card promotion's handled payoff is
+// PayoffPaid instead.
+type visiblePlan struct {
+	plan          PromoPlan
+	accountName   string
+	payoffHandled bool
+}
+
+// visiblePlans lists the plans of the 0% promotions on every account the
+// actor can see, by the actor's finance days, in account ID order. The
+// owner's own hidden accounts count too: a hidden account still has a
+// cutoff. An account whose plans fail is logged and left out.
+func (s *Service) visiblePlans(ctx context.Context, tx pgx.Tx, actor money.PersonID, days financeday.Days, today time.Time) ([]visiblePlan, error) {
+	var ids []int64
+	if err := collect(ctx, tx, `select a.id from accounts a
+		left join account_shares s on s.account_id = a.id and s.person_id = $1
+		where a.removed_at is null and a.kind in ('promotion', 'card')
+		  and (a.owner_id = $1 or (not a.hidden and s.person_id is not null))
+		order by a.id`, int64(actor), func(r pgx.Rows) error {
+		var id int64
+		err := r.Scan(&id)
+		ids = append(ids, id)
+		return err
+	}); err != nil {
+		return nil, fmt.Errorf("list promotion accounts: %w", err)
+	}
+	out := []visiblePlan{}
+	for _, id := range ids {
+		a, plans, handled, err := s.accountPlans(ctx, tx, id, days, today)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, err
+			}
+			// One account's failure must not hide every other plan.
+			s.log.LogAttrs(ctx, slog.LevelError, "promotion plans of an account failed",
+				slog.Int64("account_id", id), slog.Any("error", err))
+			continue
+		}
+		for _, p := range plans {
+			out = append(out, visiblePlan{plan: p, accountName: a.name,
+				payoffHandled: p.PromotionID == nil && p.PayoffOn != nil && handled[dateOf(*p.PayoffOn)]})
+		}
+	}
+	return out, nil
+}
+
 // promotionWarnings lists the warnings of the 0% promotions on every account
-// the actor can see, by the actor's finance days, less those the actor
-// dismissed. An account whose plans fail is logged and left out. The
-// soonest payoff date (else end date) comes first. The owner's own hidden
-// accounts warn too: a hidden account still has a cutoff.
+// the actor can see (visiblePlans), less those the actor dismissed.
 func (s *Service) promotionWarnings(ctx context.Context, actor money.PersonID) ([]Attention, error) {
-	out := []Attention{}
+	var out []Attention
 	err := s.snapshot(ctx, func(tx pgx.Tx) error {
-		var ids []int64
-		if err := collect(ctx, tx, `select a.id from accounts a
-			left join account_shares s on s.account_id = a.id and s.person_id = $1
-			where a.removed_at is null and a.kind in ('promotion', 'card')
-			  and (a.owner_id = $1 or (not a.hidden and s.person_id is not null))
-			order by a.id`, int64(actor), func(r pgx.Rows) error {
-			var id int64
-			err := r.Scan(&id)
-			ids = append(ids, id)
-			return err
-		}); err != nil {
-			return fmt.Errorf("list promotion accounts: %w", err)
-		}
-		dismissed := map[dismissKey]bool{}
-		if err := collect(ctx, tx, `select account_id, coalesce(promotion_id, 0) from promotion_dismissals where person_id = $1`,
-			int64(actor), func(r pgx.Rows) error {
-				var k dismissKey
-				err := r.Scan(&k.account, &k.promotion)
-				dismissed[k] = true
-				return err
-			}); err != nil {
-			return fmt.Errorf("read dismissed warnings: %w", err)
-		}
 		days, err := financeDaysOf(ctx, tx, actor)
 		if err != nil {
 			return err
 		}
 		today := s.today()
-		for _, id := range ids {
-			a, plans, err := s.accountPlans(ctx, tx, id, days, today)
-			if err != nil {
-				if ctx.Err() != nil {
-					return err
-				}
-				// One account's failure must not hide every other warning.
-				s.log.LogAttrs(ctx, slog.LevelError, "promotion warnings of an account failed",
-					slog.Int64("account_id", id), slog.Any("error", err))
-				continue
-			}
-			for _, p := range plans {
-				k := dismissKey{account: p.AccountID}
-				if p.PromotionID != nil {
-					k.promotion = *p.PromotionID
-				}
-				if w, ok := p.warning(a.name, today); ok && !dismissed[k] {
-					out = append(out, w)
-				}
-			}
+		plans, err := s.visiblePlans(ctx, tx, actor, days, today)
+		if err != nil {
+			return err
 		}
-		return nil
+		out, err = promotionWarningsOf(ctx, tx, actor, plans, today)
+		return err
 	})
 	if err != nil {
 		return nil, err
+	}
+	return out, nil
+}
+
+// promotionWarningsOf turns the actor's visible plans into warnings, less
+// those the actor dismissed. The soonest payoff date (else end date) comes
+// first.
+func promotionWarningsOf(ctx context.Context, tx pgx.Tx, actor money.PersonID, plans []visiblePlan, today time.Time) ([]Attention, error) {
+	dismissed := map[dismissKey]bool{}
+	if err := collect(ctx, tx, `select account_id, coalesce(promotion_id, 0) from promotion_dismissals where person_id = $1`,
+		int64(actor), func(r pgx.Rows) error {
+			var k dismissKey
+			err := r.Scan(&k.account, &k.promotion)
+			dismissed[k] = true
+			return err
+		}); err != nil {
+		return nil, fmt.Errorf("read dismissed warnings: %w", err)
+	}
+	out := []Attention{}
+	for _, vp := range plans {
+		p := vp.plan
+		k := dismissKey{account: p.AccountID}
+		if p.PromotionID != nil {
+			k.promotion = *p.PromotionID
+		}
+		if w, ok := p.warning(vp.accountName, today); ok && !dismissed[k] {
+			out = append(out, w)
+		}
 	}
 	slices.SortStableFunc(out, func(x, y Attention) int { return warningDay(x).Compare(warningDay(y)) })
 	return out, nil
 }
 
-// accountPlans reads one account and its plans inside a savepoint, so a
-// failure leaves the transaction usable for the next account.
-func (s *Service) accountPlans(ctx context.Context, tx pgx.Tx, id int64, days financeday.Days, today time.Time) (dueAccount, []PromoPlan, error) {
+// accountPlans reads one account, its plans, and for a promotion account the
+// dates of its payoff items marked handled, inside a savepoint, so a failure
+// leaves the transaction usable for the next account.
+func (s *Service) accountPlans(ctx context.Context, tx pgx.Tx, id int64, days financeday.Days, today time.Time) (dueAccount, []PromoPlan, map[time.Time]bool, error) {
 	sp, err := tx.Begin(ctx)
 	if err != nil {
-		return dueAccount{}, nil, fmt.Errorf("savepoint for account %d: %w", id, err)
+		return dueAccount{}, nil, nil, fmt.Errorf("savepoint for account %d: %w", id, err)
 	}
 	defer func() { _ = sp.Rollback(ctx) }()
 	a, err := s.readDueAccount(ctx, sp, id)
 	if err != nil {
-		return dueAccount{}, nil, err
+		return dueAccount{}, nil, nil, err
 	}
 	plans, err := readPlans(ctx, sp, a, days, today)
 	if err != nil {
-		return dueAccount{}, nil, err
+		return dueAccount{}, nil, nil, err
 	}
-	return a, plans, nil
+	handled := map[time.Time]bool{}
+	if a.kind == KindPromotion {
+		if err := collect(ctx, sp, `select due_on from due_handled where account_id = $1 and payoff and promotion_id is null`,
+			id, func(r pgx.Rows) error {
+				var on time.Time
+				err := r.Scan(&on)
+				handled[dateOf(on)] = true
+				return err
+			}); err != nil {
+			return dueAccount{}, nil, nil, fmt.Errorf("read handled payoffs of account %d: %w", id, err)
+		}
+	}
+	return a, plans, handled, nil
 }
 
 // warningDay is the day a warning sorts by: its payoff date, else its end
