@@ -45,7 +45,8 @@ func TestGetLoanListsPromotionPlans(t *testing.T) {
 			Remaining     string `json:"remaining"`
 			PayoffAmount  string `json:"payoff_amount"`
 			AmountUnknown bool   `json:"amount_unknown"`
-			Predicted     bool   `json:"predicted"`
+			RemainingPred bool   `json:"remaining_predicted"`
+			PayoffPred    bool   `json:"payoff_predicted"`
 			NeedsPayoff   bool   `json:"needs_payoff"`
 			Ended         bool   `json:"ended"`
 			BackInterest  string `json:"back_interest"`
@@ -53,6 +54,8 @@ func TestGetLoanListsPromotionPlans(t *testing.T) {
 			WarnFrom      string `json:"warn_from"`
 		} `json:"promotion_plans"`
 	}
+	// The balance is from 2026-11-01 and the Nov 15 due date is today, so
+	// remaining is a prediction.
 	decode(t, callTool(t, cs, "get_loan", map[string]any{"account_id": sofa}), &out)
 	if len(out.PromotionPlans) != 1 {
 		t.Fatalf("plans = %+v", out)
@@ -62,7 +65,7 @@ func TestGetLoanListsPromotionPlans(t *testing.T) {
 		p.PayoffOn != "2027-05-01" || p.PayoffDays == nil || *p.PayoffDays != 75 || p.WarnFrom != "2027-04-01" {
 		t.Errorf("plan dates = %+v", p)
 	}
-	if p.Remaining != "1500.00" || p.PayoffAmount != "1250.00" || p.AmountUnknown || !p.Predicted || !p.NeedsPayoff || p.Ended ||
+	if p.Remaining != "1500.00" || p.PayoffAmount != "1250.00" || p.AmountUnknown || !p.RemainingPred || !p.PayoffPred || !p.NeedsPayoff || p.Ended ||
 		p.BackInterest != "2429.10" || p.FromLender {
 		t.Errorf("plan amounts = %+v", p)
 	}

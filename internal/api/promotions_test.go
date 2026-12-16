@@ -27,7 +27,8 @@ type promoPlanBody struct {
 	Remaining     int64   `json:"remainingCents"`
 	Payoff        int64   `json:"payoffCents"`
 	AmountUnknown *bool   `json:"amountUnknown"`
-	Predicted     *bool   `json:"predicted"`
+	RemainingPred *bool   `json:"remainingPredicted"`
+	PayoffPred    *bool   `json:"payoffPredicted"`
 	NeedsPayoff   *bool   `json:"needsPayoff"`
 	Ended         *bool   `json:"ended"`
 	BackInterest  *int64  `json:"backInterestCents"`
@@ -132,7 +133,8 @@ func TestListPromotionPlans(t *testing.T) {
 		t.Fatalf("plan dates = %+v", p)
 	}
 	// $1,500.00 less $50.00 on Dec 15, Jan 15, Feb 15, Mar 15 and Apr 15.
-	if p.Remaining != 150000 || p.Payoff != 125000 || p.AmountUnknown == nil || *p.AmountUnknown || p.Predicted == nil || !*p.Predicted ||
+	if p.Remaining != 150000 || p.Payoff != 125000 || p.AmountUnknown == nil || *p.AmountUnknown || p.RemainingPred == nil || *p.RemainingPred ||
+		p.PayoffPred == nil || !*p.PayoffPred ||
 		p.NeedsPayoff == nil || !*p.NeedsPayoff || p.Ended == nil || *p.Ended || p.WarnFrom != "2027-04-01" {
 		t.Fatalf("plan amounts = %+v", p)
 	}
@@ -201,6 +203,50 @@ func TestAttentionPromotion(t *testing.T) {
 	}
 }
 
+// A warning without payoff days shows the remaining balance with that
+// figure's own flag, even when a regular payment falls before the end.
+func TestAttentionPromotionPredictedFlag(t *testing.T) {
+	e := apitest.New(t)
+	jordan := e.Person("Jordan")
+	// Lamp: $500.00 confirmed today, $100.00 due on the 1st, ending
+	// 2026-12-10: the Dec 1 payment comes before the end.
+	lamp := createManual(t, e, jordan, "Lamp", "promotion", -50000, "2026-11-15")
+	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/details", lamp.ID), map[string]any{"dueDay": 1, "rateBp": 0,
+		"paymentCents": 10000, "promoEndOn": "2026-12-10", "postPromoRateBp": 2499}), 204)
+	var plans []promoPlanBody
+	e.As(jordan).Do("GET", at("/accounts/%d/promotion-plans", lamp.ID), nil).Decode(&plans)
+	if len(plans) != 1 || plans[0].Remaining != 50000 || *plans[0].RemainingPred || plans[0].Payoff != 40000 || !*plans[0].PayoffPred {
+		t.Fatalf("lamp plans = %+v", plans)
+	}
+	w := promotionWarnings(t, e, jordan)
+	if len(w) != 1 || *w[0].Amount != 50000 || w[0].Predicted == nil || *w[0].Predicted {
+		t.Fatalf("lamp warning = %+v, want the exact 50000", w)
+	}
+
+	// Chair: $500.00 on 2026-11-01, $100.00 due on the 5th: the Nov 5
+	// payment is predicted into today's balance.
+	chair := createManual(t, e, jordan, "Chair", "promotion", -50000, "2026-11-01")
+	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/details", chair.ID), map[string]any{"dueDay": 5, "rateBp": 0,
+		"paymentCents": 10000, "promoEndOn": "2026-12-10", "postPromoRateBp": 2499}), 204)
+	plans = nil
+	e.As(jordan).Do("GET", at("/accounts/%d/promotion-plans", chair.ID), nil).Decode(&plans)
+	if len(plans) != 1 || !*plans[0].RemainingPred || !*plans[0].PayoffPred {
+		t.Fatalf("chair plans = %+v", plans)
+	}
+	var found bool
+	for _, a := range promotionWarnings(t, e, jordan) {
+		if *a.AccountID == chair.ID {
+			found = true
+			if *a.Amount != plans[0].Remaining || !*a.Predicted {
+				t.Fatalf("chair warning = %+v, want the predicted %d", a, plans[0].Remaining)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no warning for Chair")
+	}
+}
+
 func TestDismissPromotionWarning(t *testing.T) {
 	e := apitest.New(t)
 	jordan, casey, riley := e.Person("Jordan"), e.Person("Casey"), e.Person("Riley")
@@ -221,6 +267,8 @@ func TestDismissPromotionWarning(t *testing.T) {
 		t.Fatalf("warnings = %+v", w)
 	}
 	wantProblem(t, e.As(riley).Do("POST", at("/accounts/%d/promotion-warning/dismiss", rug.ID), nil), 404)
+	wantStatus(t, e.As(casey).Do("POST", at("/accounts/%d/promotion-warning/dismiss", rug.ID), nil), 204)
+	// Again: no error, no change.
 	wantStatus(t, e.As(casey).Do("POST", at("/accounts/%d/promotion-warning/dismiss", rug.ID), nil), 204)
 	if w := promotionWarnings(t, e, casey); len(w) != 0 {
 		t.Fatalf("Casey's warnings after dismissing = %+v", w)

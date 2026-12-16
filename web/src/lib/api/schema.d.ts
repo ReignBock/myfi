@@ -2582,14 +2582,16 @@ export interface components {
             remainingCents: number;
             /**
              * Format: int64
-             * @description What is left to pay on the payoff date: `remainingCents` less the payment on each due date before it, never below 0. Once the payoff date has passed, the same as `remainingCents`.
+             * @description What is left to pay on the payoff date: `remainingCents` less the payment on each due date before it, never below 0. Without `payoffOn`, what is left on the end date the same way. Once the payoff date has passed, the same as `remainingCents`.
              * @example 130000
              */
             payoffCents: number;
             /** @description True when the promotion has neither a balance nor a purchase amount: `remainingCents` and `payoffCents` are 0 and not known. */
             amountUnknown: boolean;
-            /** @description True when `remainingCents` or `payoffCents` is an estimate. */
-            predicted: boolean;
+            /** @description True when `remainingCents` is an estimate: it comes from a predicted balance, or from the purchase less the payments since. */
+            remainingPredicted: boolean;
+            /** @description True when `payoffCents` is an estimate: scheduled payments were taken off, or `remainingCents` is an estimate. */
+            payoffPredicted: boolean;
             /** @description True when `payoffOn` is set and a payoff is left after the regular payments, or the amount is not known. */
             needsPayoff: boolean;
             /** @description True when the end date has passed. */

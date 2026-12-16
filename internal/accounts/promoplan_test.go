@@ -45,7 +45,7 @@ func TestPromotionPlan(t *testing.T) {
 		t.Fatalf("payoff date = %v, days = %v, want 2027-11-01 and 75", p.PayoffOn, p.PayoffDays)
 	}
 	// $1,500.00 less $50.00 on Jul 15, Aug 15, Sep 15 and Oct 15.
-	if p.Remaining != 150000 || p.PayoffAmount != 130000 || !p.Predicted || !p.NeedsPayoff || p.Ended {
+	if p.Remaining != 150000 || p.PayoffAmount != 130000 || p.RemainingPredicted || !p.PayoffPredicted || !p.NeedsPayoff || p.Ended {
 		t.Fatalf("plan amounts = %+v, want 150000 left and 130000 to pay off", p)
 	}
 	if p.BackInterest == nil || *p.BackInterest != 242910 || p.FromLender {
@@ -108,7 +108,7 @@ func TestPromotionWithoutBalanceStartsFromPurchase(t *testing.T) {
 	f.payment(desk, jordan, "2027-01-10", -20000)
 
 	p := f.plans(jordan, desk)
-	if len(p) != 1 || p[0].Remaining != 80000 || !p[0].Predicted {
+	if len(p) != 1 || p[0].Remaining != 80000 || !p[0].RemainingPredicted || !p[0].PayoffPredicted {
 		t.Fatalf("plans = %+v, want 80000 left, predicted", p)
 	}
 	if p[0].PayoffOn != nil || p[0].NeedsPayoff || !p[0].WarnFrom.Equal(day("2027-11-01")) {
@@ -458,4 +458,34 @@ func TestWarningWithUnknownBalance(t *testing.T) {
 func conflict(err error) bool {
 	_, ok := isConflict(err)
 	return ok
+}
+
+// A warning without payoff days shows the remaining balance, so it carries
+// that figure's flag: exact for a balance confirmed today even when a
+// regular payment falls before the end, predicted once a payment is
+// predicted into it.
+func TestWarningWithoutPayoffDaysFlagsTheRemainingBalance(t *testing.T) {
+	f := newDueFixture(t, "2027-12-21")
+	jordan := f.person("Jordan")
+	// Ends Jan 20, so the Jan 15 payment falls before the end.
+	sofa := f.manualOf(jordan, accounts.KindPromotion, "Sofa", -150000, "2027-12-21")
+	f.check(f.svc.SetDetails(f.ctx, jordan, sofa, with(sofaDetails(), func(d *accounts.Details) {
+		d.PayoffDays, d.PromoEndOn = nil, ptr(day("2028-01-20"))
+	})))
+
+	p := f.plans(jordan, sofa)[0]
+	if p.Remaining != 150000 || p.RemainingPredicted || p.PayoffAmount != 145000 || !p.PayoffPredicted {
+		t.Fatalf("plan = %+v, want an exact 150000 and a predicted 145000", p)
+	}
+	w := f.warnings(jordan)
+	if len(w) != 1 || w[0].Amount != 150000 || w[0].Predicted {
+		t.Fatalf("warnings = %+v, want the exact remaining balance", w)
+	}
+
+	f.today("2028-01-21")
+	p = f.plans(jordan, sofa)[0]
+	w = f.warnings(jordan)
+	if !p.RemainingPredicted || len(w) != 1 || w[0].Amount != p.Remaining || !w[0].Predicted {
+		t.Fatalf("plan = %+v, warnings = %+v, want a predicted remaining balance", p, w)
+	}
 }

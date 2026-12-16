@@ -40,14 +40,17 @@ func payoffBeforePurchase(end time.Time, days *int, purchase time.Time) bool {
 //
 // PayoffOn is the end date less PayoffDays, nil without them. Remaining is
 // what it owes today, positive; with no balance known it is the purchase
-// less the payments since, and Predicted. With neither a balance nor a
+// less the payments since. RemainingPredicted is true when Remaining comes
+// from a predicted balance or from the purchase less the payments since.
+// With neither a balance nor a
 // purchase amount, AmountUnknown is true: Remaining and PayoffAmount are 0
 // but not known, so NeedsPayoff is true whenever PayoffOn is set.
 // PayoffAmount is Remaining less the payment on each due date after today
 // and before PayoffOn (before EndOn without one), never below 0; for a
 // promotion account, payments already linked toward the first of those due
 // dates leave only the rest of it. Once PayoffOn has passed it is Remaining.
-// Predicted is true when any payment was taken off. NeedsPayoff is true when
+// PayoffPredicted is true when any payment was taken off or Remaining is
+// predicted. Both are true when the amount is not known. NeedsPayoff is true when
 // PayoffOn is set and PayoffAmount is above 0, also after PayoffOn while a
 // balance is left. WarnFrom is promoWarnDays before PayoffOn, or before EndOn
 // without one. BackInterest is the lender's figure when set (FromLender),
@@ -55,22 +58,23 @@ func payoffBeforePurchase(end time.Time, days *int, purchase time.Time) bool {
 // EndOn is before today. PurchaseOn is zero when a promotion account has
 // none.
 type PromoPlan struct {
-	AccountID     int64
-	PromotionID   *int64
-	Name          string
-	PurchaseOn    time.Time
-	EndOn         time.Time
-	PayoffOn      *time.Time
-	PayoffDays    *int
-	Remaining     money.Cents
-	PayoffAmount  money.Cents
-	AmountUnknown bool
-	Predicted     bool
-	NeedsPayoff   bool
-	Ended         bool
-	FromLender    bool
-	BackInterest  *money.Cents
-	WarnFrom      time.Time
+	AccountID          int64
+	PromotionID        *int64
+	Name               string
+	PurchaseOn         time.Time
+	EndOn              time.Time
+	PayoffOn           *time.Time
+	PayoffDays         *int
+	Remaining          money.Cents
+	PayoffAmount       money.Cents
+	AmountUnknown      bool
+	RemainingPredicted bool
+	PayoffPredicted    bool
+	NeedsPayoff        bool
+	Ended              bool
+	FromLender         bool
+	BackInterest       *money.Cents
+	WarnFrom           time.Time
 }
 
 // promoTerms are what a plan reads about one promotion, from a promotion
@@ -133,7 +137,8 @@ func (t promoTerms) plan(remaining money.Cents, predicted, unknown bool, paidAhe
 	until := t.until()
 	var taken bool
 	p.PayoffAmount, taken = t.leftBefore(remaining, today, until, paidAhead)
-	p.Predicted = predicted || taken || unknown
+	p.RemainingPredicted = predicted || unknown
+	p.PayoffPredicted = p.RemainingPredicted || taken
 	p.NeedsPayoff = p.PayoffOn != nil && (p.PayoffAmount > 0 || unknown)
 	p.WarnFrom = until.AddDate(0, 0, -promoWarnDays)
 	switch {
@@ -401,17 +406,18 @@ const endedOnlyMessage = "This warning stays until the promotion ends."
 // Without them today's remaining balance decides, so predicted payments never
 // hold the warning back. Amount is the payoff amount, or the remaining
 // balance without payoff days; once PayoffOn has passed the two are the same.
+// Predicted is the flag of the figure Amount shows.
 func (p PromoPlan) warning(accountName string, today time.Time) (Attention, bool) {
-	owed := p.Remaining
+	owed, predicted := p.Remaining, p.RemainingPredicted
 	if p.PayoffOn != nil {
-		owed = p.PayoffAmount
+		owed, predicted = p.PayoffAmount, p.PayoffPredicted
 	}
 	if today.Before(p.WarnFrom) || (owed == 0 && !p.AmountUnknown) {
 		return Attention{}, false
 	}
 	id := p.AccountID
 	w := Attention{Kind: KindAttentionPromotion, AccountID: &id, AccountName: accountName, Message: p.Name,
-		At: p.WarnFrom, PromotionID: p.PromotionID, Amount: owed, AmountUnknown: p.AmountUnknown, Predicted: p.Predicted,
+		At: p.WarnFrom, PromotionID: p.PromotionID, Amount: owed, AmountUnknown: p.AmountUnknown, Predicted: predicted,
 		PayoffOn: p.PayoffOn, BackInterest: p.BackInterest, FromLender: p.FromLender, Ended: p.Ended}
 	end := p.EndOn
 	w.EndOn = &end

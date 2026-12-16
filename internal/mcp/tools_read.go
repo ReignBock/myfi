@@ -87,6 +87,7 @@ type attentionOut struct {
 	PromotionName string `json:"promotion_name,omitempty" jsonschema:"promotion: the promotion's name"`
 	PromotionID   *int64 `json:"promotion_id,omitempty" jsonschema:"promotion: the promotion inside a card; missing for a promotion account"`
 	Amount        string `json:"amount,omitempty" jsonschema:"promotion: dollars to pay, the payoff amount or, once the payoff date has passed or without one, the remaining balance; missing when not known"`
+	AmountUnknown bool   `json:"amount_unknown,omitempty" jsonschema:"promotion: true when the promotion has neither a balance nor a purchase amount, so amount is not known"`
 	Predicted     bool   `json:"predicted,omitempty" jsonschema:"promotion: true when amount is an estimate"`
 	PayoffOn      string `json:"payoff_on,omitempty" jsonschema:"promotion: the payoff date, YYYY-MM-DD"`
 	EndOn         string `json:"end_on,omitempty" jsonschema:"promotion: the day the 0% rate ends, YYYY-MM-DD"`
@@ -104,7 +105,7 @@ func toAttentionOut(a accounts.Attention) attentionOut {
 	// The service carries the promotion's name in Message.
 	out.PromotionName, out.PromotionID, out.Predicted = a.Message, a.PromotionID, a.Predicted
 	out.PayoffOn, out.EndOn, out.BackInterest = dateOf(a.PayoffOn), dateOf(a.EndOn), dollarsOf(a.BackInterest)
-	out.FromLender, out.Ended = a.FromLender, a.Ended
+	out.FromLender, out.Ended, out.AmountUnknown = a.FromLender, a.Ended, a.AmountUnknown
 	if !a.AmountUnknown {
 		out.Amount = money.FormatDollars(a.Amount)
 	}
@@ -1244,28 +1245,29 @@ func percentString(i int64) (string, bool) {
 
 // promoPlanOut is a 0% promotion's payoff plan.
 type promoPlanOut struct {
-	AccountID     int64  `json:"account_id"`
-	PromotionID   *int64 `json:"promotion_id,omitempty" jsonschema:"the promotion inside a card; missing for a promotion account"`
-	Name          string `json:"name"`
-	PurchaseOn    string `json:"purchase_on,omitempty" jsonschema:"YYYY-MM-DD; missing when a promotion account has none"`
-	EndOn         string `json:"end_on" jsonschema:"the day the 0% rate ends, YYYY-MM-DD"`
-	PayoffOn      string `json:"payoff_on,omitempty" jsonschema:"the end date less payoff_days, YYYY-MM-DD; missing to pay it off by the end date"`
-	PayoffDays    *int   `json:"payoff_days,omitempty"`
-	Remaining     string `json:"remaining" jsonschema:"dollars owed today, positive"`
-	PayoffAmount  string `json:"payoff_amount" jsonschema:"dollars left to pay on the payoff date after the regular payments before it, positive; once the payoff date has passed, the same as remaining"`
-	AmountUnknown bool   `json:"amount_unknown" jsonschema:"true when the promotion has neither a balance nor a purchase amount: remaining and payoff_amount are 0 and not known"`
-	Predicted     bool   `json:"predicted" jsonschema:"true when remaining or payoff_amount is an estimate"`
-	NeedsPayoff   bool   `json:"needs_payoff" jsonschema:"true when payoff_on is set and a payoff is left after the regular payments, or the amount is not known"`
-	Ended         bool   `json:"ended" jsonschema:"true when the end date has passed"`
-	BackInterest  string `json:"back_interest,omitempty" jsonschema:"dollars of interest charged back to the purchase date if a balance is left at the end; missing without a purchase amount"`
-	FromLender    bool   `json:"back_interest_from_lender" jsonschema:"true when back_interest is the lender's figure; false when it is myFi's estimate"`
-	WarnFrom      string `json:"warn_from" jsonschema:"the day the warning under needs_attention starts, YYYY-MM-DD"`
+	AccountID          int64  `json:"account_id"`
+	PromotionID        *int64 `json:"promotion_id,omitempty" jsonschema:"the promotion inside a card; missing for a promotion account"`
+	Name               string `json:"name"`
+	PurchaseOn         string `json:"purchase_on,omitempty" jsonschema:"YYYY-MM-DD; missing when a promotion account has none"`
+	EndOn              string `json:"end_on" jsonschema:"the day the 0% rate ends, YYYY-MM-DD"`
+	PayoffOn           string `json:"payoff_on,omitempty" jsonschema:"the end date less payoff_days, YYYY-MM-DD; missing to pay it off by the end date"`
+	PayoffDays         *int   `json:"payoff_days,omitempty"`
+	Remaining          string `json:"remaining" jsonschema:"dollars owed today, positive"`
+	PayoffAmount       string `json:"payoff_amount" jsonschema:"dollars left to pay on the payoff date after the regular payments before it, positive; once the payoff date has passed, the same as remaining"`
+	AmountUnknown      bool   `json:"amount_unknown" jsonschema:"true when the promotion has neither a balance nor a purchase amount: remaining and payoff_amount are 0 and not known"`
+	RemainingPredicted bool   `json:"remaining_predicted" jsonschema:"true when remaining is an estimate: from a predicted balance, or the purchase less the payments since"`
+	PayoffPredicted    bool   `json:"payoff_predicted" jsonschema:"true when payoff_amount is an estimate: scheduled payments were taken off, or remaining is an estimate"`
+	NeedsPayoff        bool   `json:"needs_payoff" jsonschema:"true when payoff_on is set and a payoff is left after the regular payments, or the amount is not known"`
+	Ended              bool   `json:"ended" jsonschema:"true when the end date has passed"`
+	BackInterest       string `json:"back_interest,omitempty" jsonschema:"dollars of interest charged back to the purchase date if a balance is left at the end; missing without a purchase amount"`
+	FromLender         bool   `json:"back_interest_from_lender" jsonschema:"true when back_interest is the lender's figure; false when it is myFi's estimate"`
+	WarnFrom           string `json:"warn_from" jsonschema:"the day the warning under needs_attention starts, YYYY-MM-DD"`
 }
 
 func toPromoPlanOut(p accounts.PromoPlan) promoPlanOut {
 	out := promoPlanOut{AccountID: p.AccountID, PromotionID: p.PromotionID, Name: p.Name, EndOn: p.EndOn.Format(dateOnly),
 		PayoffOn: dateOf(p.PayoffOn), PayoffDays: p.PayoffDays, Remaining: money.FormatDollars(p.Remaining),
-		PayoffAmount: money.FormatDollars(p.PayoffAmount), AmountUnknown: p.AmountUnknown, Predicted: p.Predicted,
+		PayoffAmount: money.FormatDollars(p.PayoffAmount), AmountUnknown: p.AmountUnknown, RemainingPredicted: p.RemainingPredicted, PayoffPredicted: p.PayoffPredicted,
 		NeedsPayoff: p.NeedsPayoff, Ended: p.Ended, BackInterest: dollarsOf(p.BackInterest), FromLender: p.FromLender,
 		WarnFrom: p.WarnFrom.Format(dateOnly)}
 	if !p.PurchaseOn.IsZero() {

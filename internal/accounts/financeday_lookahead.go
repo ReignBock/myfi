@@ -107,7 +107,7 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 				continue
 			}
 			items = append(items, budget.Item{AccountID: acct, On: *pl.PayoffOn, Amount: -pl.PayoffAmount, Label: pl.Name + " payoff",
-				Predicted: pl.Predicted, Kind: budget.ItemDue, RefID: a.ID})
+				Predicted: pl.PayoffPredicted, Kind: budget.ItemDue, RefID: a.ID})
 		}
 		det := b.details[a.ID]
 		if a.Kind == KindCard || det == nil || det.PaymentCents == nil {
