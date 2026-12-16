@@ -10,6 +10,10 @@
 	--accent: #818cf8;
 	--on-accent: #111827;
 	--attention: #f59e0b;
+	/* A loan payment's split: fixed categorical colors (loans plan). */
+	--split-principal: #338ced;
+	--split-interest: #e76624;
+	--split-escrow: #00a888;
 	color-scheme: dark;
 
 	--radius: 8px;
@@ -36,6 +40,9 @@
 	--accent: #4f46e5;
 	--on-accent: #ffffff;
 	--attention: #b45309;
+	--split-principal: #257de0;
+	--split-interest: #f47230;
+	--split-escrow: #00b894;
 	color-scheme: light;
 }
 
@@ -90,6 +97,9 @@ a {
 		--accent: #4f46e5;
 		--on-accent: #ffffff;
 		--attention: #b45309;
+		--split-principal: #257de0;
+		--split-interest: #f47230;
+		--split-escrow: #00b894;
 		color-scheme: light;
 	}
 }

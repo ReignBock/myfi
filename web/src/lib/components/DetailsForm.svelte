@@ -76,6 +76,8 @@
 		purchaseCents: 'purchase',
 		payoffDays: 'payoffDays',
 		lenderBackInterestCents: 'lender',
+		originalCents: 'original',
+		firstPaymentOn: 'firstPaymentOn',
 		paidFromAccountId: 'paidFrom'
 	};
 
@@ -348,6 +350,8 @@
 					{:else}
 						{@render text('Payoff date', 'payoffOn', 'date')}
 					{/if}
+					{@render text('Original amount', 'original')}
+					{@render text('First payment date', 'firstPaymentOn', 'date')}
 				{/if}
 				{#if kind === 'promotion'}
 					{@render text('Promotion end date', 'promoEndOn', 'date')}

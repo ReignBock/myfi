@@ -8,6 +8,10 @@ export type Tokens = {
 	accent: string;
 	onAccent: string;
 	attention: string;
+	/** A loan payment's split. Series colors only: text never uses them. */
+	splitPrincipal: string;
+	splitInterest: string;
+	splitEscrow: string;
 };
 
 // The design's palette (section 7). The dark accent is adjusted for contrast
@@ -23,7 +27,10 @@ export const themes: { dark: Tokens; light: Tokens } = {
 		muted: '#9ca3af',
 		accent: '#818cf8',
 		onAccent: '#111827',
-		attention: '#f59e0b'
+		attention: '#f59e0b',
+		splitPrincipal: '#338ced',
+		splitInterest: '#e76624',
+		splitEscrow: '#00a888'
 	},
 	light: {
 		bg: '#f9fafb',
@@ -34,7 +41,10 @@ export const themes: { dark: Tokens; light: Tokens } = {
 		muted: '#6b7280',
 		accent: '#4f46e5',
 		onAccent: '#ffffff',
-		attention: '#b45309'
+		attention: '#b45309',
+		splitPrincipal: '#257de0',
+		splitInterest: '#f47230',
+		splitEscrow: '#00b894'
 	}
 };
 

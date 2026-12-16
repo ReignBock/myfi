@@ -234,6 +234,35 @@ describe('details', () => {
 		});
 	});
 
+	it("adds a loan's original amount and first payment date when given", () => {
+		const f = {
+			...detailsFormOf('loan'),
+			dueDay: '10',
+			rate: '12',
+			payment: '150',
+			term: '360',
+			original: '1200',
+			firstPaymentOn: '2026-09-10'
+		};
+		const d = {
+			dueDay: 10,
+			rateBp: 1200,
+			paymentCents: 15000,
+			termMonths: 360,
+			originalCents: 120000,
+			firstPaymentOn: '2026-09-10'
+		};
+		expect(detailsToInput('loan', f)).toEqual({ details: d });
+		expect(detailsToInput('loan', { ...f, original: 'x' })).toEqual({
+			errors: { original: 'Enter an amount like 12.50.' }
+		});
+		expect(detailsToInput('loan', detailsFormOf('loan', d))).toEqual({ details: d });
+		expect(detailsLines('loan', d).slice(-2)).toEqual([
+			'Term 360 months.',
+			'Borrowed $1,200.00, first payment Sep 10, 2026.'
+		]);
+	});
+
 	it('builds a promotion account at 0%', () => {
 		const f = {
 			...detailsFormOf('promotion'),
