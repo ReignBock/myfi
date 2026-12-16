@@ -2607,6 +2607,20 @@ export interface components {
              */
             promotionId?: number;
         };
+        /** @description The escrow part of each loan payment from `fromOn` until the next entry. */
+        EscrowEntry: {
+            /**
+             * Format: date
+             * @example 2026-01-01
+             */
+            fromOn: string;
+            /**
+             * Format: int64
+             * @description Positive cents.
+             * @example 60071
+             */
+            amountCents: number;
+        };
         EscrowInput: {
             /**
              * Format: int64
@@ -2724,7 +2738,7 @@ export interface components {
             interestPaidCents: number;
             /**
              * Format: int64
-             * @description The interest in the future payments.
+             * @description The interest in the future payments, an estimate from the rate and the schedule.
              * @example 15000000
              */
             interestToComeCents: number;
@@ -2740,10 +2754,14 @@ export interface components {
             estimatedCount: number;
             /**
              * Format: date
-             * @description The last payment's date. Left out when the loan is never paid off or its balance is not known.
+             * @description The last payment's date: an estimate from the schedule when `endOnEstimated` is true, else the payment that paid the loan off. Left out when the loan is never paid off or its balance is not known.
              * @example 2052-12-01
              */
             endOn?: string;
+            /** @description True when `endOn` is the last future payment of the schedule, an estimate. False when it is the payment that paid the loan off, or `endOn` is left out. */
+            endOnEstimated: boolean;
+            /** @description The loan's escrow entries, oldest first. Empty without escrow. */
+            escrow: components["schemas"]["EscrowEntry"][];
             /**
              * Format: date
              * @description The end the details state (the term from `firstPaymentOn`, or `payoffOn`), given only when it falls in another month than `endOn`.
@@ -5101,7 +5119,7 @@ export interface operations {
             query?: {
                 /** @description More to pay each month, 1 to 99999999999 cents. */
                 extraCents?: number;
-                /** @description The yearly rate savings would earn, 0 to 10000 basis points. Used only with `extraCents`. */
+                /** @description The yearly rate savings would earn, 0 to 10000 basis points. It is always checked, but used only with `extraCents`. */
                 savingsRateBp?: number;
             };
             header?: never;

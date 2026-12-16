@@ -47,10 +47,15 @@ type loanToolOut struct {
 		PaidCount      int    `json:"paid_count"`
 		EstimatedCount int    `json:"estimated_count"`
 		EndOn          string `json:"end_on"`
-		StatedEndOn    string `json:"stated_end_on"`
-		StartKnown     bool   `json:"start_known"`
-		NeverPaid      bool   `json:"never_paid"`
-		Comparison     *struct {
+		EndOnEstimated bool   `json:"end_on_estimated"`
+		EscrowEntries  []struct {
+			FromOn string `json:"from_on"`
+			Amount string `json:"amount"`
+		} `json:"escrow_entries"`
+		StatedEndOn string `json:"stated_end_on"`
+		StartKnown  bool   `json:"start_known"`
+		NeverPaid   bool   `json:"never_paid"`
+		Comparison  *struct {
 			BaseMonths    int    `json:"base_months"`
 			FastMonths    int    `json:"fast_months"`
 			InterestSaved string `json:"interest_saved"`
@@ -58,7 +63,8 @@ type loanToolOut struct {
 			FastSide      string `json:"fast_side"`
 		} `json:"comparison"`
 	} `json:"loan"`
-	PromotionPlans []struct {
+	LoanUnavailable string `json:"loan_unavailable"`
+	PromotionPlans  []struct {
 		Name string `json:"name"`
 	} `json:"promotion_plans"`
 }
@@ -84,7 +90,8 @@ func TestGetLoanTool(t *testing.T) {
 	if l.Balance != money.FormatDollars(want.Balance) || l.BalancePredicted != want.BalancePredicted || l.Rate != "12.00" ||
 		l.Payment != "150.00" || l.Escrow != "50.00" || l.StartKnown || l.NeverPaid || l.Comparison != nil ||
 		l.InterestToCome != money.FormatDollars(want.InterestToCome) || l.EndOn != want.EndOn.Format(dateOnly) ||
-		l.PaidCount != want.PaidCount || l.EstimatedCount != want.EstimatedCount || l.StatedEndOn != "" {
+		l.PaidCount != want.PaidCount || l.EstimatedCount != want.EstimatedCount || l.StatedEndOn != "" || !l.EndOnEstimated ||
+		len(l.EscrowEntries) != 1 || l.EscrowEntries[0].FromOn != "2026-01-01" || l.EscrowEntries[0].Amount != "50.00" || out.LoanUnavailable != "" {
 		t.Fatalf("loan = %+v, want %+v", l, want)
 	}
 	if len(l.Payments) != len(want.Payments) {
@@ -135,13 +142,13 @@ func TestGetLoanTool(t *testing.T) {
 	// Not a loan, or a loan without details: the promotion plans alone.
 	sofa := h.sofa(jordan)
 	decode(t, callTool(t, cs, "get_loan", map[string]any{"account_id": sofa}), &out)
-	if out.Loan != nil || len(out.PromotionPlans) != 1 {
+	if out.Loan != nil || len(out.PromotionPlans) != 1 || out.LoanUnavailable != "Only a loan has a loan summary." {
 		t.Fatalf("a promotion account = %+v", out)
 	}
 	bare := h.manual(jordan, "Bare loan", accounts.KindLoan, -100)
 	out = loanToolOut{}
 	decode(t, callTool(t, cs, "get_loan", map[string]any{"account_id": bare}), &out)
-	if out.Loan != nil || out.PromotionPlans == nil {
+	if out.Loan != nil || out.PromotionPlans == nil || out.LoanUnavailable != "Enter the loan's details first." {
 		t.Fatalf("a loan without details = %+v", out)
 	}
 }

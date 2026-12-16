@@ -18,6 +18,11 @@ type loanPaymentBody struct {
 	Future    *bool  `json:"future"`
 }
 
+type escrowBody struct {
+	FromOn string `json:"fromOn"`
+	Amount int64  `json:"amountCents"`
+}
+
 type comparisonBody struct {
 	BaseMonths    int   `json:"baseMonths"`
 	FastMonths    int   `json:"fastMonths"`
@@ -39,6 +44,8 @@ type loanBody struct {
 	PaidCount        int               `json:"paidCount"`
 	EstimatedCount   int               `json:"estimatedCount"`
 	EndOn            *string           `json:"endOn"`
+	EndOnEstimated   *bool             `json:"endOnEstimated"`
+	EscrowEntries    []escrowBody      `json:"escrow"`
 	StatedEndOn      *string           `json:"statedEndOn"`
 	StartKnown       *bool             `json:"startKnown"`
 	NeverPaid        *bool             `json:"neverPaid"`
@@ -150,12 +157,27 @@ func TestGetLoan(t *testing.T) {
 		}
 		toCome += int64(s.Interest)
 	}
-	if fut[0].On != "2026-12-10" || l.EndOn == nil || *l.EndOn != fut[len(fut)-1].On || l.InterestToCome != toCome {
-		t.Fatalf("future starts %s, ends %v, interest to come %d", fut[0].On, l.EndOn, l.InterestToCome)
+	if fut[0].On != "2026-12-10" || l.EndOn == nil || *l.EndOn != fut[len(fut)-1].On || !isTrue(l.EndOnEstimated) || l.InterestToCome != toCome {
+		t.Fatalf("future starts %s, ends %v (estimated %v), interest to come %d", fut[0].On, l.EndOn, l.EndOnEstimated, l.InterestToCome)
+	}
+	if len(l.EscrowEntries) != 1 || l.EscrowEntries[0] != (escrowBody{FromOn: "2026-01-01", Amount: 5000}) {
+		t.Fatalf("escrow entries = %+v", l.EscrowEntries)
 	}
 	// A 30-year term from 2026-09-10 ends 2056-08-10.
 	if l.StatedEndOn == nil || *l.StatedEndOn != "2056-08-10" {
 		t.Fatalf("stated end = %v", l.StatedEndOn)
+	}
+	// A loan paid off on 2026-11-10 ends on that payment, not an estimate.
+	done := createManual(t, e, jordan, "Paid loan", "loan", -15000, "2026-11-01").ID
+	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/details", done), map[string]any{"dueDay": 10, "rateBp": 0,
+		"paymentCents": 15000, "termMonths": 1}), 204)
+	wantStatus(t, e.As(jordan).Do("POST", at("/accounts/%d/entries", done), map[string]any{"postedOn": "2026-11-08",
+		"amountCents": 15000, "description": "Payment"}), 201)
+	wantStatus(t, e.As(jordan).Do("POST", at("/accounts/%d/confirmations", done), map[string]any{"onDay": "2026-11-10",
+		"balanceCents": 0}), 204)
+	if d := getLoan(t, e, jordan, done, ""); d.EndOn == nil || *d.EndOn != "2026-11-10" || !isFalse(d.EndOnEstimated) ||
+		d.EscrowEntries == nil || len(d.EscrowEntries) != 0 {
+		t.Fatalf("paid off: end %v (estimated %v), escrow %+v", d.EndOn, d.EndOnEstimated, d.EscrowEntries)
 	}
 
 	// The extra alone redraws the future payments; both values add the comparison.
@@ -215,8 +237,10 @@ func TestSetEscrow(t *testing.T) {
 	path := at("/accounts/%d/escrow/2026-11-01", loan)
 
 	wantStatus(t, e.As(jordan).Do("PUT", path, map[string]any{"amountCents": 6000}), 204)
-	if l := getLoan(t, e, jordan, loan, ""); l.Escrow != 6000 {
-		t.Fatalf("escrow today = %d, want 6000", l.Escrow)
+	l := getLoan(t, e, jordan, loan, "")
+	want := []escrowBody{{FromOn: "2026-01-01", Amount: 5000}, {FromOn: "2026-11-01", Amount: 6000}}
+	if l.Escrow != 6000 || len(l.EscrowEntries) != 2 || l.EscrowEntries[0] != want[0] || l.EscrowEntries[1] != want[1] {
+		t.Fatalf("escrow today = %d, entries %+v; want 6000 and %+v", l.Escrow, l.EscrowEntries, want)
 	}
 	wantProblem(t, e.As(casey).Do("PUT", path, map[string]any{"amountCents": 7000}), 403)
 	wantProblem(t, e.As(riley).Do("PUT", path, map[string]any{"amountCents": 7000}), 404)
@@ -232,15 +256,20 @@ func TestSetEscrow(t *testing.T) {
 
 func TestRemoveEscrow(t *testing.T) {
 	e := apitest.New(t)
-	jordan, casey := e.Person("Jordan"), e.Person("Casey")
+	jordan, casey, riley := e.Person("Jordan"), e.Person("Casey"), e.Person("Riley")
 	loan := carLoan(t, e, jordan)
 	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/shares/%d", loan, casey), map[string]any{"rights": "view"}), 204)
 	path := at("/accounts/%d/escrow/2026-01-01", loan)
 
 	wantProblem(t, e.As(casey).Do("DELETE", path, nil), 403)
+	wantProblem(t, e.As(riley).Do("DELETE", path, nil), 404)
 	wantStatus(t, e.As(jordan).Do("DELETE", path, nil), 204)
-	if l := getLoan(t, e, jordan, loan, ""); l.Escrow != 0 {
-		t.Fatalf("escrow after removing = %d, want 0", l.Escrow)
+	if l := getLoan(t, e, jordan, loan, ""); l.Escrow != 0 || l.EscrowEntries == nil || len(l.EscrowEntries) != 0 {
+		t.Fatalf("after removing: escrow %d, entries %+v; want 0 and []", l.Escrow, l.EscrowEntries)
 	}
 	wantProblem(t, e.As(jordan).Do("DELETE", path, nil), 404)
+	card := createManual(t, e, jordan, "Card", "card", -100, "2026-11-01")
+	if p := wantProblem(t, e.As(jordan).Do("DELETE", at("/accounts/%d/escrow/2026-01-01", card.ID), nil), 422); p.Field != "fromOn" {
+		t.Errorf("a card: field %q", p.Field)
+	}
 }

@@ -218,8 +218,11 @@ func TestLoanFutureAndEnd(t *testing.T) {
 	if principal != 100000 || s.InterestToCome != interest {
 		t.Fatalf("principal %d, interest to come %d, want 100000 and %d", principal, s.InterestToCome, interest)
 	}
-	if !s.EndOn.Equal(day("2027-11-10")) || s.StatedEndOn == nil || !s.StatedEndOn.Equal(day("2028-11-10")) {
-		t.Fatalf("end %s, stated %v", s.EndOn, s.StatedEndOn)
+	if !s.EndOn.Equal(day("2027-11-10")) || !s.EndOnEstimated || s.StatedEndOn == nil || !s.StatedEndOn.Equal(day("2028-11-10")) {
+		t.Fatalf("end %s (estimated %v), stated %v", s.EndOn, s.EndOnEstimated, s.StatedEndOn)
+	}
+	if len(s.EscrowEntries) != 1 || s.EscrowEntries[0] != (accounts.Escrow{FromOn: day("2026-01-01"), Amount: 5000}) {
+		t.Fatalf("escrow entries = %+v", s.EscrowEntries)
 	}
 
 	// A stated end within a month of EndOn is left out.
@@ -426,7 +429,7 @@ func TestLoanPaidOffEndsAtLastPayment(t *testing.T) {
 	f.check(f.svc.SetDetails(f.ctx, jordan, loan, accounts.Details{DueDay: 10, RateBP: 600, PaymentCents: ptr[money.Cents](33430), TermMonths: ptr(60)}))
 	f.payment(loan, jordan, "2026-11-05", -20000)
 	s := f.loanSummary(jordan, loan, nil, nil)
-	if len(future(s)) != 0 || len(past(s)) != 2 || !s.EndOn.Equal(day("2026-11-10")) || s.Balance != 0 {
+	if len(future(s)) != 0 || len(past(s)) != 2 || !s.EndOn.Equal(day("2026-11-10")) || s.EndOnEstimated || s.Balance != 0 {
 		t.Fatalf("summary = %+v, want the end on Nov 10", s)
 	}
 }

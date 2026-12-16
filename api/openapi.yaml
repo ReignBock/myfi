@@ -1562,8 +1562,9 @@ paths:
           in: query
           required: false
           description: >-
-            The yearly rate savings would earn, 0 to 10000 basis points. Used
-            only with `extraCents`.
+            The yearly rate savings would earn, 0 to 10000 basis points. It is
+            always checked, but used only with
+            `extraCents`.
           schema:
             type: integer
             example: 410
@@ -5076,6 +5077,24 @@ components:
           type: integer
           format: int64
           description: A promotion inside the card. Left out for a promotion account.
+    EscrowEntry:
+      type: object
+      description: >-
+        The escrow part of each loan payment from `fromOn` until the next
+        entry.
+      required:
+        - fromOn
+        - amountCents
+      properties:
+        fromOn:
+          type: string
+          format: date
+          example: "2026-01-01"
+        amountCents:
+          type: integer
+          format: int64
+          description: Positive cents.
+          example: 60071
     EscrowInput:
       type: object
       required:
@@ -5199,6 +5218,8 @@ components:
         - estimatedCount
         - startKnown
         - neverPaid
+        - endOnEstimated
+        - escrow
       properties:
         accountId:
           type: integer
@@ -5236,7 +5257,9 @@ components:
         interestToComeCents:
           type: integer
           format: int64
-          description: The interest in the future payments.
+          description: >-
+            The interest in the future payments, an estimate from the rate
+            and the schedule.
           example: 15000000
         paidCount:
           type: integer
@@ -5250,9 +5273,22 @@ components:
           type: string
           format: date
           description: >-
-            The last payment's date. Left out when the loan is never paid off
-            or its balance is not known.
+            The last payment's date: an estimate from the schedule when
+            `endOnEstimated` is true, else the payment that paid the loan off.
+            Left out when the loan is never paid off or its balance is not
+            known.
           example: "2052-12-01"
+        endOnEstimated:
+          type: boolean
+          description: >-
+            True when `endOn` is the last future payment of the schedule, an
+            estimate. False when it is the payment that paid the loan off, or
+            `endOn` is left out.
+        escrow:
+          type: array
+          description: The loan's escrow entries, oldest first. Empty without escrow.
+          items:
+            $ref: "#/components/schemas/EscrowEntry"
         statedEndOn:
           type: string
           format: date

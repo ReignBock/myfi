@@ -37,6 +37,8 @@ type LoanPayment struct {
 // InterestToCome the future ones. EndOn is the last payment's date: the last
 // future one, or the last past one with money paid when nothing is owed;
 // zero when the loan is never paid off or its balance is unknown.
+// EndOnEstimated is true when EndOn is the last future payment, a
+// projection. EscrowEntries are the loan's escrow entries, oldest first.
 // StatedEndOn is the end the details state, given only when it is in
 // another calendar month than EndOn. StartKnown is true when the months
 // before myFi had the account come from the original amount. NeverPaid is
@@ -54,6 +56,8 @@ type LoanSummary struct {
 	InterestToCome            money.Cents
 	PaidCount, EstimatedCount int
 	EndOn                     time.Time
+	EndOnEstimated            bool
+	EscrowEntries             []Escrow
 	StatedEndOn               *time.Time
 	StartKnown, NeverPaid     bool
 	Comparison                *money.Comparison
@@ -104,7 +108,8 @@ func loanSummary(ctx context.Context, q querier, a dueAccount, det *Details, ext
 	if err != nil {
 		return LoanSummary{}, err
 	}
-	sum := LoanSummary{AccountID: a.id, RateBP: det.RateBP, Payment: *det.PaymentCents, Escrow: escrowOn(escrow, today), Payments: []LoanPayment{}}
+	sum := LoanSummary{AccountID: a.id, RateBP: det.RateBP, Payment: *det.PaymentCents, Escrow: escrowOn(escrow, today),
+		Payments: []LoanPayment{}, EscrowEntries: escrow}
 
 	pastPayments, startKnown, err := loanPast(ctx, q, a, det, escrow, today)
 	if err != nil {
@@ -160,7 +165,7 @@ func loanSummary(ctx context.Context, q querier, a dueAccount, det *Details, ext
 			sum.Payments = append(sum.Payments, LoanPayment{On: on, Paid: split.Principal + split.Interest + split.Escrow,
 				Split: split, Estimated: true, Future: true})
 			sum.InterestToCome += split.Interest
-			sum.EndOn = on
+			sum.EndOn, sum.EndOnEstimated = on, true
 		}
 		if extra != nil && savingsRate != nil {
 			c, err := money.Compare(owed, det.RateBP, regular, *extra, *savingsRate)

@@ -1302,6 +1302,12 @@ type loanComparisonOut struct {
 	FastSide      string `json:"fast_side" jsonschema:"dollars saved after base_months months when the loan is paid faster, then the whole payment is saved each month"`
 }
 
+// escrowEntryOut is one escrow entry of a loan.
+type escrowEntryOut struct {
+	FromOn string `json:"from_on" jsonschema:"the first payment date the amount applies to, YYYY-MM-DD"`
+	Amount string `json:"amount" jsonschema:"dollars of each payment that go to escrow"`
+}
+
 // loanOut is a loan's summary.
 type loanOut struct {
 	Balance          string             `json:"balance" jsonschema:"today's balance in dollars, negative when owed"`
@@ -1311,10 +1317,12 @@ type loanOut struct {
 	Escrow           string             `json:"escrow" jsonschema:"dollars of today's escrow part of each payment"`
 	Payments         []loanPaymentOut   `json:"payments" jsonschema:"oldest first, past then future"`
 	InterestPaid     string             `json:"interest_paid" jsonschema:"dollars of interest in the past payments"`
-	InterestToCome   string             `json:"interest_to_come" jsonschema:"dollars of interest in the future payments"`
+	InterestToCome   string             `json:"interest_to_come" jsonschema:"dollars of interest in the future payments, an estimate"`
 	PaidCount        int                `json:"paid_count" jsonschema:"past payments with money paid"`
 	EstimatedCount   int                `json:"estimated_count" jsonschema:"past payments with money paid whose split is estimated"`
-	EndOn            string             `json:"end_on,omitempty" jsonschema:"the last payment's date, YYYY-MM-DD; missing when the loan is never paid off or its balance is not known"`
+	EndOn            string             `json:"end_on,omitempty" jsonschema:"the last payment's date, YYYY-MM-DD: an estimate when end_on_estimated is true, else the payment that paid the loan off; missing when the loan is never paid off or its balance is not known"`
+	EndOnEstimated   bool               `json:"end_on_estimated" jsonschema:"true when end_on is the last future payment of the schedule, an estimate"`
+	EscrowEntries    []escrowEntryOut   `json:"escrow_entries" jsonschema:"the loan's escrow entries, oldest first; update_account's remove_escrow takes an entry's from_on"`
 	StatedEndOn      string             `json:"stated_end_on,omitempty" jsonschema:"the end the loan's details state, YYYY-MM-DD; given only when it falls in another month than end_on"`
 	StartKnown       bool               `json:"start_known" jsonschema:"true when the payments before myFi had the account are estimated from the original amount; false when they are left out"`
 	NeverPaid        bool               `json:"never_paid" jsonschema:"true when the regular payment does not cover the interest: there are no future payments and no comparison"`
@@ -1326,7 +1334,11 @@ func toLoanOut(l accounts.LoanSummary) *loanOut {
 		Payment: money.FormatDollars(l.Payment), Escrow: money.FormatDollars(l.Escrow), Payments: make([]loanPaymentOut, 0, len(l.Payments)),
 		InterestPaid: money.FormatDollars(l.InterestPaid), InterestToCome: money.FormatDollars(l.InterestToCome),
 		PaidCount: l.PaidCount, EstimatedCount: l.EstimatedCount, StatedEndOn: dateOf(l.StatedEndOn),
-		StartKnown: l.StartKnown, NeverPaid: l.NeverPaid}
+		StartKnown: l.StartKnown, NeverPaid: l.NeverPaid, EndOnEstimated: l.EndOnEstimated,
+		EscrowEntries: make([]escrowEntryOut, 0, len(l.EscrowEntries))}
+	for _, e := range l.EscrowEntries {
+		out.EscrowEntries = append(out.EscrowEntries, escrowEntryOut{FromOn: e.FromOn.Format(dateOnly), Amount: money.FormatDollars(e.Amount)})
+	}
 	for _, p := range l.Payments {
 		out.Payments = append(out.Payments, loanPaymentOut{On: p.On.Format(dateOnly), Paid: money.FormatDollars(p.Paid),
 			Principal: money.FormatDollars(p.Split.Principal), Interest: money.FormatDollars(p.Split.Interest),
@@ -1350,8 +1362,9 @@ type getLoanIn struct {
 }
 
 type getLoanOut struct {
-	Loan           *loanOut       `json:"loan,omitempty" jsonschema:"a loan's payments and payoff; missing for other accounts and for a loan without details"`
-	PromotionPlans []promoPlanOut `json:"promotion_plans" jsonschema:"one payoff plan for a promotion account, or one per promotion inside a card; empty for other accounts"`
+	Loan            *loanOut       `json:"loan,omitempty" jsonschema:"a loan's payments and payoff; missing for other accounts and for a loan without details"`
+	LoanUnavailable string         `json:"loan_unavailable,omitempty" jsonschema:"why loan is missing: the account is not a loan, or the loan has no details yet"`
+	PromotionPlans  []promoPlanOut `json:"promotion_plans" jsonschema:"one payoff plan for a promotion account, or one per promotion inside a card; empty for other accounts"`
 }
 
 var getLoanTool = Tool{
@@ -1396,7 +1409,8 @@ func (e env) getLoan(ctx context.Context, in getLoanIn) (getLoanOut, error) {
 	var conflict *accounts.ConflictError
 	switch {
 	case errors.As(err, &conflict):
-		// Not a loan, or a loan without details: no loan summary.
+		// Not a loan, or a loan without details: no loan summary, and why.
+		out.LoanUnavailable = conflict.Reason
 	case err != nil:
 		return getLoanOut{}, err
 	default:
