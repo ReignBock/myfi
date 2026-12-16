@@ -1413,6 +1413,121 @@ paths:
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/promotions/{promotionId}:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+      - $ref: "#/components/parameters/PromotionId"
+    patch:
+      operationId: updatePromotion
+      summary: Change a promotion's payoff settings
+      description: >-
+        Changes the purchase amount, payoff days or lender's back-interest
+        figure of a promotion inside a card. It needs edit rights. A field
+        left out stays as it is. A payoff date before the purchase date
+        answers 422 on `payoffDays`. The change is recorded in the account's
+        history.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PromotionUpdate"
+      responses:
+        "204":
+          description: The promotion is changed.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/promotion-plans:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+    get:
+      operationId: listPromotionPlans
+      summary: List an account's promotion payoff plans
+      description: >-
+        Returns the payoff plan of a promotion account, or one per promotion
+        inside a card, by purchase date. Other accounts, and a promotion
+        account without details, return an empty list. The caller's finance
+        days decide which linked payments count toward the next due date.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      responses:
+        "200":
+          description: The plans.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PromoPlan"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/promotion-warning/dismiss:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+    post:
+      operationId: dismissPromotionWarning
+      summary: Dismiss a promotion warning
+      description: >-
+        Hides a promotion's warning under Needs attention for the caller
+        only. View rights are enough. Give `promotionId` for a promotion
+        inside a card; leave it out for a promotion account. Before the
+        promotion's end date it answers 409: the warning stays until the
+        promotion ends. Dismissing it again changes nothing.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PromotionWarningDismissal"
+      responses:
+        "204":
+          description: The warning is dismissed for the caller.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
   /accounts/{accountId}/due:
     parameters:
       - $ref: "#/components/parameters/AccountId"
@@ -3029,7 +3144,11 @@ paths:
       operationId: listAttention
       summary: List what needs attention
       description: >-
-        Returns what the caller should look at, newest first: open errors of
+        Returns what the caller should look at. Promotion warnings come
+        first, soonest payoff or end date first: one for each 0% promotion
+        on an account the caller can see, from 30 days before its payoff
+        date (or end date) while a balance is left, until the caller
+        dismisses it after the end date. Then, newest first: open errors of
         their connections with SimpleFIN's own message or a plain one, their
         synced accounts whose guessed kind is not confirmed, and their
         disconnected connections that still have accounts.
@@ -3447,6 +3566,14 @@ components:
       in: path
       required: true
       description: The account.
+      schema:
+        type: integer
+        format: int64
+    PromotionId:
+      name: promotionId
+      in: path
+      required: true
+      description: A promotion inside the card.
       schema:
         type: integer
         format: int64
@@ -4585,8 +4712,9 @@ components:
         `minPaymentFloorCents`). A loan takes `dueDay`, `rateBp`,
         `paymentCents`, and either `termMonths` or `payoffOn`. A promotion
         account takes `dueDay`, `rateBp`, `paymentCents`, `promoEndOn` and
-        `postPromoRateBp`. Amounts are positive cents. Rates are basis
-        points a year: 2499 is 24.99%.
+        `postPromoRateBp`, and optionally `purchaseOn`, `purchaseCents`,
+        `payoffDays` and `lenderBackInterestCents`. Amounts are positive
+        cents. Rates are basis points a year: 2499 is 24.99%.
       required:
         - dueDay
         - rateBp
@@ -4635,6 +4763,32 @@ components:
           minimum: 0
           maximum: 10000
           example: 2999
+        purchaseOn:
+          type: string
+          format: date
+          description: A promotion account's purchase date, before `promoEndOn`.
+          example: "2025-01-15"
+        purchaseCents:
+          type: integer
+          format: int64
+          description: A promotion account's purchase amount, positive cents.
+          example: 300000
+        payoffDays:
+          type: integer
+          minimum: 1
+          maximum: 1095
+          description: >-
+            How many days before `promoEndOn` to pay a promotion account off.
+            Left out to pay it off by the end date. The payoff date may not
+            come before `purchaseOn`.
+          example: 75
+        lenderBackInterestCents:
+          type: integer
+          format: int64
+          description: >-
+            The back-interest the lender states for a promotion account,
+            positive cents. Left out when myFi estimates it.
+          example: 242910
         paidFromAccountId:
           type: integer
           format: int64
@@ -4664,6 +4818,7 @@ components:
         - paymentCents
         - postPromoRateBp
         - balanceCents
+        - purchaseCents
       properties:
         name:
           type: string
@@ -4692,6 +4847,159 @@ components:
           format: int64
           description: What the promotion still owes today, positive cents.
           example: 60000
+        purchaseCents:
+          type: integer
+          format: int64
+          description: The amount of the purchase, positive cents.
+          example: 120000
+        payoffDays:
+          type: integer
+          minimum: 1
+          maximum: 1095
+          description: >-
+            How many days before `endOn` to pay it off. Left out to pay it
+            off by the end date. The payoff date may not come before
+            `purchaseOn`.
+          example: 30
+        lenderBackInterestCents:
+          type: integer
+          format: int64
+          description: >-
+            The back-interest the lender states, positive cents. Left out
+            when myFi estimates it.
+          example: 30000
+    PromotionUpdate:
+      type: object
+      description: >-
+        Changes to a promotion's payoff settings. A field left out stays as
+        it is. A clear flag wins over a value given with it.
+      properties:
+        purchaseCents:
+          type: integer
+          format: int64
+          description: The amount of the purchase, positive cents.
+          example: 120000
+        payoffDays:
+          type: integer
+          minimum: 1
+          maximum: 1095
+          description: How many days before the end date to pay it off.
+          example: 30
+        lenderBackInterestCents:
+          type: integer
+          format: int64
+          description: The back-interest the lender states, positive cents.
+          example: 30000
+        clearPayoffDays:
+          type: boolean
+          description: True pays it off by the end date again.
+        clearLenderBackInterest:
+          type: boolean
+          description: True removes the lender's figure, so myFi estimates it.
+    PromotionWarningDismissal:
+      type: object
+      properties:
+        promotionId:
+          type: integer
+          format: int64
+          description: A promotion inside the card. Left out for a promotion account.
+    PromoPlan:
+      type: object
+      description: >-
+        The payoff plan of a 0% promotion: a promotion account when
+        `promotionId` is left out, else a promotion inside a card.
+      required:
+        - accountId
+        - name
+        - endOn
+        - remainingCents
+        - payoffCents
+        - amountUnknown
+        - predicted
+        - needsPayoff
+        - ended
+        - backInterestFromLender
+        - warnFrom
+      properties:
+        accountId:
+          type: integer
+          format: int64
+        promotionId:
+          type: integer
+          format: int64
+          description: The promotion inside the card. Left out for a promotion account.
+        name:
+          type: string
+          example: Sofa
+        purchaseOn:
+          type: string
+          format: date
+          description: Left out when a promotion account has none.
+          example: "2025-01-15"
+        endOn:
+          type: string
+          format: date
+          description: The day the 0% rate ends.
+          example: "2028-01-15"
+        payoffOn:
+          type: string
+          format: date
+          description: >-
+            The end date less `payoffDays`. Left out without payoff days:
+            the promotion is then paid off by the end date.
+          example: "2027-11-01"
+        payoffDays:
+          type: integer
+          example: 75
+        remainingCents:
+          type: integer
+          format: int64
+          description: >-
+            What it owes today, positive cents. With no balance known, the
+            purchase less the payments since, and `predicted` is true.
+          example: 150000
+        payoffCents:
+          type: integer
+          format: int64
+          description: >-
+            What is left to pay on the payoff date: `remainingCents` less the
+            payment on each due date before it, never below 0. Once the
+            payoff date has passed, the same as `remainingCents`.
+          example: 130000
+        amountUnknown:
+          type: boolean
+          description: >-
+            True when the promotion has neither a balance nor a purchase
+            amount: `remainingCents` and `payoffCents` are 0 and not known.
+        predicted:
+          type: boolean
+          description: True when `remainingCents` or `payoffCents` is an estimate.
+        needsPayoff:
+          type: boolean
+          description: >-
+            True when `payoffOn` is set and a payoff is left after the
+            regular payments, or the amount is not known.
+        ended:
+          type: boolean
+          description: True when the end date has passed.
+        backInterestCents:
+          type: integer
+          format: int64
+          description: >-
+            The interest charged back to the purchase date if a balance is
+            left at the end, positive cents. Left out without a purchase
+            amount.
+          example: 242910
+        backInterestFromLender:
+          type: boolean
+          description: >-
+            True when `backInterestCents` is the lender's figure; false when
+            it is myFi's estimate.
+        warnFrom:
+          type: string
+          format: date
+          description: The day the warning starts, 30 days before the payoff date or the end date.
+          example: "2027-10-02"
     Promotion:
       type: object
       required:
@@ -4739,6 +5047,22 @@ components:
         balanceOn:
           type: string
           format: date
+        purchaseCents:
+          type: integer
+          format: int64
+          description: >-
+            The amount of the purchase, positive cents. Left out for a
+            promotion added before purchase amounts were asked for.
+          example: 120000
+        payoffDays:
+          type: integer
+          description: How many days before `endOn` to pay it off. Left out to pay it off by the end date.
+          example: 30
+        lenderBackInterestCents:
+          type: integer
+          format: int64
+          description: The back-interest the lender states, positive cents. Left out when myFi estimates it.
+          example: 30000
     Due:
       type: object
       description: One amount due on a card, loan or promotion, as the caller sees it.
@@ -4754,6 +5078,7 @@ components:
         - handled
         - predicted
         - sinceOn
+        - payoff
       properties:
         accountId:
           type: integer
@@ -4809,6 +5134,15 @@ components:
           format: int64
           description: A card's planned payment for `dueOn`, positive cents. Left out when none is set.
           example: 30000
+        payoff:
+          type: boolean
+          description: >-
+            True for a promotion's payoff: `dueOn` is its payoff date and
+            `amountCents` what is left to pay off then.
+        promotionId:
+          type: integer
+          format: int64
+          description: The promotion inside a card that a payoff item is for. Left out otherwise.
     PlannedPaymentInput:
       type: object
       required:
@@ -5479,10 +5813,12 @@ components:
             - error
             - kind
             - disconnected
+            - promotion
           description: >-
             error: SimpleFIN or myFi could not sync. kind: confirm a synced
             account's guessed kind. disconnected: a disconnected connection
-            still has accounts.
+            still has accounts. promotion: a 0% promotion is near its payoff
+            or end date, or has ended, with a balance left.
         connectionId:
           type: integer
           format: int64
@@ -5497,10 +5833,61 @@ components:
           description: The error code, for example http.402. Empty when kind is not error.
         message:
           type: string
-          description: What happened and what to do.
+          description: What happened and what to do. For kind promotion, the promotion's name.
         at:
           type: string
           format: date-time
+          description: When it happened. For kind promotion, the day the warning started.
+        promotionName:
+          type: string
+          description: Kind promotion only. The promotion's name.
+          example: Sofa
+        promotionId:
+          type: integer
+          format: int64
+          description: Kind promotion, for a promotion inside a card. Left out for a promotion account.
+        amountCents:
+          type: integer
+          format: int64
+          description: >-
+            Kind promotion only. What to pay, positive cents: the payoff
+            amount, or the remaining balance once the payoff date has passed
+            or without one.
+          example: 130000
+        amountUnknown:
+          type: boolean
+          description: >-
+            Kind promotion only. True when the promotion has neither a
+            balance nor a purchase amount: `amountCents` is 0 and not known.
+        predicted:
+          type: boolean
+          description: Kind promotion only. True when `amountCents` is an estimate.
+        payoffOn:
+          type: string
+          format: date
+          description: Kind promotion only. The payoff date, left out without payoff days.
+          example: "2027-11-01"
+        endOn:
+          type: string
+          format: date
+          description: Kind promotion only. The day the 0% rate ends.
+          example: "2028-01-15"
+        backInterestCents:
+          type: integer
+          format: int64
+          description: >-
+            Kind promotion only. The interest charged back to the purchase
+            date if a balance is left at the end, positive cents. Left out
+            without a purchase amount.
+          example: 242910
+        backInterestFromLender:
+          type: boolean
+          description: >-
+            Kind promotion only. True when `backInterestCents` is the
+            lender's figure; false when it is myFi's estimate.
+        ended:
+          type: boolean
+          description: Kind promotion only. True when the end date has passed.
     Overview:
       type: object
       required:

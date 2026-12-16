@@ -411,7 +411,7 @@ func (p PromoPlan) warning(accountName string, today time.Time) (Attention, bool
 	}
 	id := p.AccountID
 	w := Attention{Kind: KindAttentionPromotion, AccountID: &id, AccountName: accountName, Message: p.Name,
-		At: p.WarnFrom, PromotionID: p.PromotionID, Amount: owed, AmountUnknown: p.AmountUnknown,
+		At: p.WarnFrom, PromotionID: p.PromotionID, Amount: owed, AmountUnknown: p.AmountUnknown, Predicted: p.Predicted,
 		PayoffOn: p.PayoffOn, BackInterest: p.BackInterest, FromLender: p.FromLender, Ended: p.Ended}
 	end := p.EndOn
 	w.EndOn = &end

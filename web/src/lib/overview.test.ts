@@ -31,6 +31,7 @@ function due(
 		handled: false,
 		predicted: false,
 		sinceOn: '2026-11-18',
+		payoff: false,
 		...over
 	};
 }

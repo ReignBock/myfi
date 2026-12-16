@@ -182,7 +182,10 @@
 						endOn: promo.endOn,
 						paymentCents: payment.cents,
 						postPromoRateBp: rate.bp,
-						balanceCents: owed.cents
+						balanceCents: owed.cents,
+						// Until this form asks for the purchase amount (phase 6 pages), the
+						// amount owed stands in for it.
+						purchaseCents: owed.cents
 					}
 				})
 			);

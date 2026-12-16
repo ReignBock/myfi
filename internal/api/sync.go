@@ -98,8 +98,17 @@ func (s *Server) SyncNow(ctx context.Context, req gen.SyncNowRequestObject) (gen
 func toAttention(as []accounts.Attention) []gen.Attention {
 	out := make([]gen.Attention, 0, len(as))
 	for _, a := range as {
-		out = append(out, gen.Attention{Kind: gen.AttentionKind(a.Kind), ConnectionId: a.ConnectionID, AccountId: a.AccountID,
-			AccountName: a.AccountName, Code: a.Code, Message: a.Message, At: a.At})
+		g := gen.Attention{Kind: gen.AttentionKind(a.Kind), ConnectionId: a.ConnectionID, AccountId: a.AccountID,
+			AccountName: a.AccountName, Code: a.Code, Message: a.Message, At: a.At}
+		if a.Kind == accounts.KindAttentionPromotion {
+			// The service carries the promotion's name in Message.
+			name, amount := a.Message, int64(a.Amount)
+			unknown, predicted, fromLender, ended := a.AmountUnknown, a.Predicted, a.FromLender, a.Ended
+			g.PromotionName, g.PromotionId, g.AmountCents = &name, a.PromotionID, &amount
+			g.AmountUnknown, g.Predicted, g.PayoffOn, g.EndOn = &unknown, &predicted, datePtr(a.PayoffOn), datePtr(a.EndOn)
+			g.BackInterestCents, g.BackInterestFromLender, g.Ended = centsPtr(a.BackInterest), &fromLender, &ended
+		}
+		out = append(out, g)
 	}
 	return out
 }

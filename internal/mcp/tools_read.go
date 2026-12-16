@@ -62,6 +62,8 @@ type dueOut struct {
 	Handled     bool   `json:"handled" jsonschema:"true when someone marked a past due date handled"`
 	SinceOn     string `json:"since_on" jsonschema:"where the item's transactions start: the newest linked payment on or before due_on, else the due date before it, YYYY-MM-DD"`
 	Predicted   bool   `json:"predicted" jsonschema:"true when the amount is a prediction"`
+	Payoff      bool   `json:"payoff,omitempty" jsonschema:"true for a 0% promotion's payoff: due_on is its payoff date and amount what is left to pay off then"`
+	PromotionID *int64 `json:"promotion_id,omitempty" jsonschema:"the promotion inside a card that a payoff is for"`
 }
 
 // connectionOut is a bank connection. It never holds a credential.
@@ -74,13 +76,39 @@ type connectionOut struct {
 
 // attentionOut is one item that needs the person's attention.
 type attentionOut struct {
-	Kind         string    `json:"kind"`
+	Kind         string    `json:"kind" jsonschema:"error, kind, disconnected, or promotion (a 0% promotion near its payoff or end date, or ended, with a balance left)"`
 	ConnectionID *int64    `json:"connection_id,omitempty"`
 	AccountID    *int64    `json:"account_id,omitempty"`
 	AccountName  string    `json:"account_name,omitempty"`
 	Code         string    `json:"code"`
 	Message      string    `json:"message"`
 	At           time.Time `json:"at"`
+
+	PromotionName string `json:"promotion_name,omitempty" jsonschema:"promotion: the promotion's name"`
+	PromotionID   *int64 `json:"promotion_id,omitempty" jsonschema:"promotion: the promotion inside a card; missing for a promotion account"`
+	Amount        string `json:"amount,omitempty" jsonschema:"promotion: dollars to pay, the payoff amount or, once the payoff date has passed or without one, the remaining balance; missing when not known"`
+	Predicted     bool   `json:"predicted,omitempty" jsonschema:"promotion: true when amount is an estimate"`
+	PayoffOn      string `json:"payoff_on,omitempty" jsonschema:"promotion: the payoff date, YYYY-MM-DD"`
+	EndOn         string `json:"end_on,omitempty" jsonschema:"promotion: the day the 0% rate ends, YYYY-MM-DD"`
+	BackInterest  string `json:"back_interest,omitempty" jsonschema:"promotion: dollars of interest charged back to the purchase date if a balance is left at the end"`
+	FromLender    bool   `json:"back_interest_from_lender,omitempty" jsonschema:"promotion: true when back_interest is the lender's figure; false when it is myFi's estimate"`
+	Ended         bool   `json:"ended,omitempty" jsonschema:"promotion: true when the end date has passed; dismiss it with plan_payment"`
+}
+
+func toAttentionOut(a accounts.Attention) attentionOut {
+	out := attentionOut{Kind: a.Kind, ConnectionID: a.ConnectionID, AccountID: a.AccountID, AccountName: a.AccountName,
+		Code: a.Code, Message: a.Message, At: a.At}
+	if a.Kind != accounts.KindAttentionPromotion {
+		return out
+	}
+	// The service carries the promotion's name in Message.
+	out.PromotionName, out.PromotionID, out.Predicted = a.Message, a.PromotionID, a.Predicted
+	out.PayoffOn, out.EndOn, out.BackInterest = dateOf(a.PayoffOn), dateOf(a.EndOn), dollarsOf(a.BackInterest)
+	out.FromLender, out.Ended = a.FromLender, a.Ended
+	if !a.AmountUnknown {
+		out.Amount = money.FormatDollars(a.Amount)
+	}
+	return out
 }
 
 type overviewIn struct {
@@ -183,8 +211,7 @@ func (e env) overview(ctx context.Context, in overviewIn) (overviewOut, error) {
 			LastSyncedAt: c.LastSyncedAt, HistoryComplete: c.BackfillDone})
 	}
 	for _, a := range o.Attention {
-		out.NeedsAttention = append(out.NeedsAttention, attentionOut{Kind: a.Kind, ConnectionID: a.ConnectionID,
-			AccountID: a.AccountID, AccountName: a.AccountName, Code: a.Code, Message: a.Message, At: a.At})
+		out.NeedsAttention = append(out.NeedsAttention, toAttentionOut(a))
 	}
 	return out, nil
 }
@@ -206,7 +233,8 @@ func toAccountOut(a accounts.Account) accountOut {
 func toDueOut(d accounts.Due) dueOut {
 	out := dueOut{AccountID: d.AccountID, AccountName: d.AccountName, Kind: d.Kind, DueOn: d.DueOn.Format(dateOnly),
 		Amount: money.FormatDollars(d.Amount), Paid: money.FormatDollars(d.Paid), Covered: d.Covered,
-		Overdue: d.Overdue, Handled: d.Handled, Predicted: d.Predicted, SinceOn: d.SinceOn.Format(dateOnly)}
+		Overdue: d.Overdue, Handled: d.Handled, Predicted: d.Predicted, SinceOn: d.SinceOn.Format(dateOnly),
+		Payoff: d.Payoff, PromotionID: d.PromotionID}
 	if d.HasFinanceDay {
 		out.FinanceDay = d.FinanceDay.Format(dateOnly)
 	}
@@ -558,23 +586,29 @@ func toMonthOut(v splits.MonthView) *monthOut {
 }
 
 type detailsOut struct {
-	DueDay            int    `json:"due_day" jsonschema:"the day of the month a payment is due"`
-	Rate              string `json:"rate" jsonschema:"yearly interest rate in percent, such as 6.00"`
-	MinPayment        string `json:"min_payment,omitempty" jsonschema:"a card's minimum payment in dollars"`
-	MinPaymentPercent string `json:"min_payment_percent,omitempty" jsonschema:"a card's minimum payment as a percent of the balance"`
-	MinPaymentFloor   string `json:"min_payment_floor,omitempty" jsonschema:"dollars the percent minimum payment never goes below"`
-	Payment           string `json:"payment,omitempty" jsonschema:"a loan or promotion's monthly payment in dollars"`
-	TermMonths        *int   `json:"term_months,omitempty"`
-	PayoffOn          string `json:"payoff_on,omitempty" jsonschema:"YYYY-MM-DD"`
-	PromoEndOn        string `json:"promo_end_on,omitempty" jsonschema:"YYYY-MM-DD"`
-	PostPromoRate     string `json:"post_promo_rate,omitempty" jsonschema:"percent rate after the promotion ends"`
-	PaidFromAccountID *int64 `json:"paid_from_account_id,omitempty" jsonschema:"the checking or savings account the payments come from; missing when none is chosen or you cannot see it"`
+	DueDay             int    `json:"due_day" jsonschema:"the day of the month a payment is due"`
+	Rate               string `json:"rate" jsonschema:"yearly interest rate in percent, such as 6.00"`
+	MinPayment         string `json:"min_payment,omitempty" jsonschema:"a card's minimum payment in dollars"`
+	MinPaymentPercent  string `json:"min_payment_percent,omitempty" jsonschema:"a card's minimum payment as a percent of the balance"`
+	MinPaymentFloor    string `json:"min_payment_floor,omitempty" jsonschema:"dollars the percent minimum payment never goes below"`
+	Payment            string `json:"payment,omitempty" jsonschema:"a loan or promotion's monthly payment in dollars"`
+	TermMonths         *int   `json:"term_months,omitempty"`
+	PayoffOn           string `json:"payoff_on,omitempty" jsonschema:"YYYY-MM-DD"`
+	PromoEndOn         string `json:"promo_end_on,omitempty" jsonschema:"YYYY-MM-DD"`
+	PostPromoRate      string `json:"post_promo_rate,omitempty" jsonschema:"percent rate after the promotion ends"`
+	PurchaseOn         string `json:"purchase_on,omitempty" jsonschema:"a promotion's purchase date, YYYY-MM-DD"`
+	Purchase           string `json:"purchase,omitempty" jsonschema:"a promotion's purchase amount in dollars"`
+	PayoffDays         *int   `json:"payoff_days,omitempty" jsonschema:"how many days before promo_end_on to pay a promotion off; missing to pay it off by the end date"`
+	LenderBackInterest string `json:"lender_back_interest,omitempty" jsonschema:"the back-interest in dollars the lender states for a promotion; missing when myFi estimates it"`
+	PaidFromAccountID  *int64 `json:"paid_from_account_id,omitempty" jsonschema:"the checking or savings account the payments come from; missing when none is chosen or you cannot see it"`
 }
 
 func toDetailsOut(d accounts.Details) *detailsOut {
 	out := &detailsOut{DueDay: d.DueDay, Rate: money.FormatPercent(d.RateBP), MinPayment: dollarsOf(d.MinPaymentCents),
 		MinPaymentFloor: dollarsOf(d.MinPaymentFloorCents), Payment: dollarsOf(d.PaymentCents), TermMonths: d.TermMonths,
-		PayoffOn: dateOf(d.PayoffOn), PromoEndOn: dateOf(d.PromoEndOn), PaidFromAccountID: d.PaidFromAccountID}
+		PayoffOn: dateOf(d.PayoffOn), PromoEndOn: dateOf(d.PromoEndOn), PurchaseOn: dateOf(d.PurchaseOn),
+		Purchase: dollarsOf(d.PurchaseCents), PayoffDays: d.PayoffDays, LenderBackInterest: dollarsOf(d.LenderBackInterestCents),
+		PaidFromAccountID: d.PaidFromAccountID}
 	if d.MinPaymentBP != nil {
 		out.MinPaymentPercent = money.FormatPercent(money.RateBP(*d.MinPaymentBP))
 	}
@@ -601,21 +635,29 @@ func dateOf(d *time.Time) string {
 }
 
 type promotionOut struct {
-	ID            int64  `json:"id"`
-	Name          string `json:"name"`
-	PurchaseOn    string `json:"purchase_on" jsonschema:"YYYY-MM-DD"`
-	EndOn         string `json:"end_on" jsonschema:"YYYY-MM-DD"`
-	Payment       string `json:"payment" jsonschema:"monthly payment in dollars"`
-	PostPromoRate string `json:"post_promo_rate" jsonschema:"percent rate after the promotion ends"`
-	Balance       string `json:"balance" jsonschema:"latest confirmed remaining balance in dollars, negative when owed"`
-	BalanceOn     string `json:"balance_on" jsonschema:"YYYY-MM-DD"`
+	ID                 int64  `json:"id"`
+	Name               string `json:"name"`
+	PurchaseOn         string `json:"purchase_on" jsonschema:"YYYY-MM-DD"`
+	EndOn              string `json:"end_on" jsonschema:"YYYY-MM-DD"`
+	Payment            string `json:"payment" jsonschema:"monthly payment in dollars"`
+	PostPromoRate      string `json:"post_promo_rate" jsonschema:"percent rate after the promotion ends"`
+	Balance            string `json:"balance" jsonschema:"latest confirmed remaining balance in dollars, negative when owed"`
+	BalanceOn          string `json:"balance_on" jsonschema:"YYYY-MM-DD"`
+	Purchase           string `json:"purchase,omitempty" jsonschema:"the purchase amount in dollars; missing for a promotion added before purchase amounts were asked for"`
+	PayoffDays         *int   `json:"payoff_days,omitempty" jsonschema:"how many days before end_on to pay it off; missing to pay it off by the end date"`
+	LenderBackInterest string `json:"lender_back_interest,omitempty" jsonschema:"the back-interest in dollars the lender states; missing when myFi estimates it"`
 }
 
 func toPromotionOut(p accounts.Promotion) promotionOut {
-	return promotionOut{ID: p.ID, Name: p.Name, PurchaseOn: p.PurchaseOn.Format(dateOnly),
+	out := promotionOut{ID: p.ID, Name: p.Name, PurchaseOn: p.PurchaseOn.Format(dateOnly),
 		EndOn: p.EndOn.Format(dateOnly), Payment: money.FormatDollars(p.PaymentCents),
 		PostPromoRate: money.FormatPercent(p.PostPromoRateBP), Balance: money.FormatDollars(p.Balance),
-		BalanceOn: p.BalanceOn.Format(dateOnly)}
+		BalanceOn: p.BalanceOn.Format(dateOnly), PayoffDays: p.PayoffDays, LenderBackInterest: dollarsOf(p.LenderBackInterestCents)}
+	// 0 means the promotion was added before purchase amounts were asked for.
+	if p.PurchaseCents > 0 {
+		out.Purchase = money.FormatDollars(p.PurchaseCents)
+	}
+	return out
 }
 
 type predictionOut struct {
@@ -1198,4 +1240,73 @@ func percentString(i int64) (string, bool) {
 		return "", false
 	}
 	return money.FormatPercent(money.RateBP(i)), true
+}
+
+// promoPlanOut is a 0% promotion's payoff plan.
+type promoPlanOut struct {
+	AccountID     int64  `json:"account_id"`
+	PromotionID   *int64 `json:"promotion_id,omitempty" jsonschema:"the promotion inside a card; missing for a promotion account"`
+	Name          string `json:"name"`
+	PurchaseOn    string `json:"purchase_on,omitempty" jsonschema:"YYYY-MM-DD; missing when a promotion account has none"`
+	EndOn         string `json:"end_on" jsonschema:"the day the 0% rate ends, YYYY-MM-DD"`
+	PayoffOn      string `json:"payoff_on,omitempty" jsonschema:"the end date less payoff_days, YYYY-MM-DD; missing to pay it off by the end date"`
+	PayoffDays    *int   `json:"payoff_days,omitempty"`
+	Remaining     string `json:"remaining" jsonschema:"dollars owed today, positive"`
+	PayoffAmount  string `json:"payoff_amount" jsonschema:"dollars left to pay on the payoff date after the regular payments before it, positive; once the payoff date has passed, the same as remaining"`
+	AmountUnknown bool   `json:"amount_unknown" jsonschema:"true when the promotion has neither a balance nor a purchase amount: remaining and payoff_amount are 0 and not known"`
+	Predicted     bool   `json:"predicted" jsonschema:"true when remaining or payoff_amount is an estimate"`
+	NeedsPayoff   bool   `json:"needs_payoff" jsonschema:"true when payoff_on is set and a payoff is left after the regular payments, or the amount is not known"`
+	Ended         bool   `json:"ended" jsonschema:"true when the end date has passed"`
+	BackInterest  string `json:"back_interest,omitempty" jsonschema:"dollars of interest charged back to the purchase date if a balance is left at the end; missing without a purchase amount"`
+	FromLender    bool   `json:"back_interest_from_lender" jsonschema:"true when back_interest is the lender's figure; false when it is myFi's estimate"`
+	WarnFrom      string `json:"warn_from" jsonschema:"the day the warning under needs_attention starts, YYYY-MM-DD"`
+}
+
+func toPromoPlanOut(p accounts.PromoPlan) promoPlanOut {
+	out := promoPlanOut{AccountID: p.AccountID, PromotionID: p.PromotionID, Name: p.Name, EndOn: p.EndOn.Format(dateOnly),
+		PayoffOn: dateOf(p.PayoffOn), PayoffDays: p.PayoffDays, Remaining: money.FormatDollars(p.Remaining),
+		PayoffAmount: money.FormatDollars(p.PayoffAmount), AmountUnknown: p.AmountUnknown, Predicted: p.Predicted,
+		NeedsPayoff: p.NeedsPayoff, Ended: p.Ended, BackInterest: dollarsOf(p.BackInterest), FromLender: p.FromLender,
+		WarnFrom: p.WarnFrom.Format(dateOnly)}
+	if !p.PurchaseOn.IsZero() {
+		out.PurchaseOn = p.PurchaseOn.Format(dateOnly)
+	}
+	return out
+}
+
+type getLoanIn struct {
+	AccountID int64 `json:"account_id" jsonschema:"the loan, promotion, or card with promotions"`
+}
+
+type getLoanOut struct {
+	PromotionPlans []promoPlanOut `json:"promotion_plans" jsonschema:"one payoff plan for a promotion account, or one per promotion inside a card; empty for other accounts"`
+}
+
+var getLoanTool = Tool{
+	Name:     "get_loan",
+	Ops:      []string{"listPromotionPlans"},
+	Register: registerGetLoan,
+}
+
+func registerGetLoan(s *sdk.Server, e env, t Tool) {
+	readTool(s, e, t, &sdk.Tool{
+		Title: "Loan and promotion plans",
+		Description: "Shows the payoff plans of a 0% promotion account, or of each promotion inside a card " +
+			"(account_id from overview): the payoff date, what is owed today, what is left to pay off on the " +
+			"payoff date after the regular payments, and the back-interest charged if a balance is left at the " +
+			"end. Amounts are positive dollar strings such as \"1250.00\". A value marked predicted is myFi's " +
+			"estimate; back_interest is myFi's estimate unless back_interest_from_lender is true.",
+	}, e.getLoan)
+}
+
+func (e env) getLoan(ctx context.Context, in getLoanIn) (getLoanOut, error) {
+	plans, err := e.d.Accounts.PromotionPlans(ctx, e.p.PersonID, in.AccountID)
+	if err != nil {
+		return getLoanOut{}, err
+	}
+	out := getLoanOut{PromotionPlans: make([]promoPlanOut, 0, len(plans))}
+	for _, p := range plans {
+		out.PromotionPlans = append(out.PromotionPlans, toPromoPlanOut(p))
+	}
+	return out, nil
 }

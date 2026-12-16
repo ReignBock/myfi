@@ -42,6 +42,7 @@ var registry = []Tool{
 	listSuggestionsTool,
 	getHistoryTool,
 	getFinanceDayTool,
+	getLoanTool,
 
 	createGroupTool,
 	updateGroupTool,

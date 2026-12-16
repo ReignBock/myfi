@@ -250,7 +250,7 @@ func TestWarningStartsThirtyDaysBefore(t *testing.T) {
 	if w.AccountID == nil || *w.AccountID != sofa || w.PromotionID != nil || w.AccountName != "Sofa" || w.Message != "Sofa" ||
 		w.Amount != 130000 || w.AmountUnknown || w.PayoffOn == nil || !w.PayoffOn.Equal(day("2027-11-01")) ||
 		w.EndOn == nil || !w.EndOn.Equal(day("2028-01-15")) || w.BackInterest == nil || *w.BackInterest != 242910 ||
-		w.FromLender || w.Ended || !w.At.Equal(day("2027-10-02")) {
+		w.FromLender || w.Ended || !w.Predicted || !w.At.Equal(day("2027-10-02")) {
 		t.Fatalf("warning = %+v", w)
 	}
 }

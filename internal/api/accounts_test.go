@@ -448,7 +448,7 @@ func TestPromotionsPredictionsAndConfirm(t *testing.T) {
 		Payment int64  `json:"paymentCents"`
 	}
 	res := e.As(jordan).Do("POST", at("/accounts/%d/promotions", card.ID), map[string]any{"name": "Sofa", "purchaseOn": "2026-10-01",
-		"endOn": "2027-10-01", "paymentCents": 5000, "postPromoRateBp": 2999, "balanceCents": 60000})
+		"endOn": "2027-10-01", "paymentCents": 5000, "postPromoRateBp": 2999, "balanceCents": 60000, "purchaseCents": 70000})
 	res.Decode(&promo)
 	if res.Status != 201 || promo.Balance != -60000 || promo.On != "2026-11-15" || promo.Payment != 5000 {
 		t.Fatalf("promotion: %d %s", res.Status, res.Body)
@@ -460,7 +460,7 @@ func TestPromotionsPredictionsAndConfirm(t *testing.T) {
 	}
 	checking := createManual(t, e, jordan, "Cash", "checking", 1, "2026-11-01")
 	wantProblem(t, e.As(jordan).Do("POST", at("/accounts/%d/promotions", checking.ID), map[string]any{"name": "Sofa", "purchaseOn": "2026-10-01",
-		"endOn": "2027-10-01", "paymentCents": 5000, "postPromoRateBp": 2999, "balanceCents": 60000}), 409)
+		"endOn": "2027-10-01", "paymentCents": 5000, "postPromoRateBp": 2999, "balanceCents": 60000, "purchaseCents": 70000}), 409)
 
 	loan := createManual(t, e, jordan, "Car loan", "loan", -841200, "2026-11-01")
 	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/details", loan.ID), map[string]any{"dueDay": 10, "rateBp": 600,
