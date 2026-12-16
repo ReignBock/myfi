@@ -12,3 +12,6 @@ const SyncLockNamespace = syncLockNamespace
 func (s *Service) SuggestAfterSync(ctx context.Context, connID int64) error {
 	return s.suggestAfterSync(ctx, connID)
 }
+
+// EscrowOn is escrowOn, for tests of plan decision L3.
+var EscrowOn = escrowOn

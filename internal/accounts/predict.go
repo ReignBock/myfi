@@ -78,8 +78,10 @@ type move struct {
 // a payment linked from one. A payment whose source is paired as a transfer
 // with a hand-entered transaction on this account is that transaction, so
 // only the hand-entered one counts, by its own date (ruling R56). Coverage
-// of amounts due still uses the link.
-func readMoves(ctx context.Context, q querier, accountID int64, after, through time.Time) ([]move, error) {
+// of amounts due still uses the link. On a loan, each payment (a positive
+// move) is less the escrow on its day, never below 0 (plan decision L7):
+// only the rest lowers the balance. escrow is nil for other kinds.
+func readMoves(ctx context.Context, q querier, accountID int64, escrow []Escrow, after, through time.Time) ([]move, error) {
 	rows, err := q.Query(ctx, `select posted_on, amount_cents from transactions
 			where account_id = $1 and source = 'manual' and posted_on > $2 and posted_on <= $3
 		union all
@@ -98,6 +100,9 @@ func readMoves(ctx context.Context, q querier, accountID int64, after, through t
 		var amount int64
 		err := r.Scan(&m.on, &amount)
 		m.amount = money.Cents(amount)
+		if m.amount > 0 && escrow != nil {
+			m.amount = toLoan(m.amount, escrowOn(escrow, m.on))
+		}
 		return m, err
 	})
 	if err != nil {
@@ -145,13 +150,20 @@ type manualBalance struct {
 // the previous step plus the charges and minus the payments since it. Cards
 // and loans with a rate above 0 accrue interest; a promotion account accrues
 // none. A card's interest leaves out what its promotions still owe on that
-// due date. Changes after the last due date are added after it.
+// due date. Changes after the last due date are added after it. A loan's
+// payments lower it by the payment less escrow (plan decision L7).
 func manualBalanceOn(ctx context.Context, q querier, accountID int64, kind string, det *Details, promos []promoInfo, day, today time.Time) (manualBalance, error) {
 	conf, confOn, ok, err := latestConfirmed(ctx, q, accountID, day)
 	if err != nil || !ok {
 		return manualBalance{}, err
 	}
-	moves, err := readMoves(ctx, q, accountID, confOn, day)
+	var escrow []Escrow
+	if kind == KindLoan {
+		if escrow, err = readEscrow(ctx, q, accountID); err != nil {
+			return manualBalance{}, err
+		}
+	}
+	moves, err := readMoves(ctx, q, accountID, escrow, confOn, day)
 	if err != nil {
 		return manualBalance{}, err
 	}

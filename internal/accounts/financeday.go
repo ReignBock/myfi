@@ -264,6 +264,7 @@ type dayBuilder struct {
 	editable  map[int64]bool
 	dueByAcct map[int64][]Due
 	plans     map[int64][]PromoPlan
+	escrow    map[int64][]Escrow
 }
 
 // dayTx is a posted transaction of a panel account with its links.
@@ -296,7 +297,7 @@ func (b *dayBuilder) load(ctx context.Context, q querier, bills, others []splits
 	}
 	b.panelOf, b.mine = map[int64]int{}, -1
 	b.details, b.editable, b.dueByAcct = map[int64]*Details{}, map[int64]bool{}, map[int64][]Due{}
-	b.plans = map[int64][]PromoPlan{}
+	b.plans, b.escrow = map[int64][]PromoPlan{}, map[int64][]Escrow{}
 	var ids []int64
 	for i, p := range b.panels {
 		if len(p.Members) == 1 && p.Members[0] == b.actor {
@@ -317,6 +318,11 @@ func (b *dayBuilder) load(ctx context.Context, q querier, bills, others []splits
 			}
 			if b.plans[a.ID], err = readPlans(ctx, q, dueAccountOf(a, b.loc), b.days, b.today); err != nil {
 				return err
+			}
+			if a.Kind == KindLoan {
+				if b.escrow[a.ID], err = readEscrow(ctx, q, a.ID); err != nil {
+					return err
+				}
 			}
 		}
 	}

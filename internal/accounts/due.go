@@ -208,7 +208,8 @@ func owedOn(ctx context.Context, q querier, a dueAccount, det *Details, promos [
 // dueItems returns the account's amounts due for a viewer with finance days
 // days, oldest first. Amounts of 0 are left out. A checking or savings
 // account, or one without details, has none. A promotion with payoff days
-// has a payoff item on its payoff date (plan decision L5).
+// has a payoff item on its payoff date (plan decision L5). A loan's amount
+// is its payment, never more than it owes plus escrow (plan decision L7).
 func dueItems(ctx context.Context, q querier, a dueAccount, days financeday.Days, today time.Time) ([]Due, error) {
 	if a.kind != KindCard && a.kind != KindLoan && a.kind != KindPromotion {
 		return nil, nil
@@ -256,6 +257,12 @@ func dueItems(ctx context.Context, q querier, a dueAccount, days financeday.Days
 	var promos []promoInfo
 	if a.kind == KindCard {
 		if promos, err = readPromoInfos(ctx, q, a.id); err != nil {
+			return nil, err
+		}
+	}
+	var escrow []Escrow
+	if a.kind == KindLoan {
+		if escrow, err = readEscrow(ctx, q, a.id); err != nil {
 			return nil, err
 		}
 	}
@@ -336,9 +343,16 @@ func dueItems(ctx context.Context, q querier, a dueAccount, days financeday.Days
 				case a.kind == KindCard:
 					// A card's amount comes from its balance only.
 				case det.PaymentCents != nil && known:
-					d.Amount = min(*det.PaymentCents, owed)
+					// A loan's payment also pays its escrow, so the cap is
+					// what it owes plus escrow (plan decision L7). Nothing
+					// is due once it owes nothing.
+					limit := owed
+					if owed > 0 {
+						limit += escrowOn(escrow, due)
+					}
+					d.Amount = min(*det.PaymentCents, limit)
 					// Predicted only when the prediction set the amount.
-					d.Predicted = predicted && owed < *det.PaymentCents
+					d.Predicted = predicted && limit < *det.PaymentCents
 				case det.PaymentCents != nil:
 					d.Amount = *det.PaymentCents
 				}

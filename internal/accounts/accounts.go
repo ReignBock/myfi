@@ -393,12 +393,14 @@ type kindRecord struct {
 	Details         *detailsRecord    `json:"details,omitempty"`
 	Promotions      []promotionRecord `json:"promotions,omitempty"`
 	PlannedPayments []plannedRecord   `json:"plannedPayments,omitempty"`
+	Escrow          []escrowRecord    `json:"escrow,omitempty"`
 }
 
 // dropForKind removes what an account of kind to would not take, when its
 // kind changes from from: details the new kind refuses, and a card's
 // promotions, their balances and its planned payments when it stops being a
-// card. It adds what it removed to rec.
+// card, and a loan's escrow when it stops being a loan. It adds what it
+// removed to rec.
 func dropForKind(ctx context.Context, tx pgx.Tx, id int64, from, to string, rec *kindRecord) error {
 	det, err := readDetails(ctx, tx, id)
 	if err != nil {
@@ -411,6 +413,18 @@ func dropForKind(ctx context.Context, tx pgx.Tx, id int64, from, to string, rec 
 			if _, err := tx.Exec(ctx, `delete from account_details where account_id = $1`, id); err != nil {
 				return fmt.Errorf("remove details: %w", err)
 			}
+		}
+	}
+	if from == KindLoan && to != KindLoan {
+		escrow, err := readEscrow(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		for _, e := range escrow {
+			rec.Escrow = append(rec.Escrow, e.record())
+		}
+		if _, err := tx.Exec(ctx, `delete from loan_escrow where account_id = $1`, id); err != nil {
+			return fmt.Errorf("remove escrow: %w", err)
 		}
 	}
 	if from != KindCard || to == KindCard {
@@ -483,6 +497,7 @@ func (s *Service) RemoveAccount(ctx context.Context, actor money.PersonID, id in
 			{"delete planned payments", `delete from planned_payments where account_id = $1`},
 			{"delete handled dues", `delete from due_handled where account_id = $1`},
 			{"delete promotion dismissals", `delete from promotion_dismissals where account_id = $1`},
+			{"delete escrow", `delete from loan_escrow where account_id = $1`},
 			{"delete connection errors", `delete from connection_errors where account_id = $1`},
 			{"delete auto confirm", `delete from auto_confirm where target_kind = 'account' and target_id = $1`},
 			{"delete pay sources", `delete from pay_sources where account_id = $1`},
