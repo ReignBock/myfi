@@ -6,6 +6,7 @@ import {
 	balanceText,
 	cashAccounts,
 	dueGroups,
+	dueKey,
 	dueStatus,
 	formatMoney,
 	hiddenAccounts,
@@ -195,6 +196,27 @@ describe('attentionKey', () => {
 		];
 		expect(new Set(keys).size).toBe(keys.length);
 	});
+	it('tells apart the warnings of two promotions inside one card', () => {
+		const keys = [
+			attentionKey({ kind: 'promotion', accountId: 1, code: '', at }),
+			attentionKey({ kind: 'promotion', accountId: 1, promotionId: 3, code: '', at }),
+			attentionKey({ kind: 'promotion', accountId: 1, promotionId: 4, code: '', at })
+		];
+		expect(new Set(keys).size).toBe(keys.length);
+	});
+});
+
+describe('dueKey', () => {
+	it('tells apart a payment and payoffs due on the same day', () => {
+		const keys = [
+			dueKey(due({ dueOn: '2026-12-10' })),
+			dueKey(due({ dueOn: '2026-12-10', payoff: true })),
+			dueKey(due({ dueOn: '2026-12-10', payoff: true, promotionId: 3 })),
+			dueKey(due({ dueOn: '2026-12-10', payoff: true, promotionId: 4 })),
+			dueKey(due({ dueOn: '2026-12-10', accountId: 2 }))
+		];
+		expect(new Set(keys).size).toBe(keys.length);
+	});
 });
 
 describe('shownCount', () => {
@@ -220,6 +242,9 @@ describe('hiddenAccounts', () => {
 describe('attentionHref', () => {
 	it('opens the account for an item about one account', () => {
 		expect(attentionHref({ accountId: 4, connectionId: 2 })).toEqual({ to: 'account', id: 4 });
+	});
+	it('opens the account of a promotion warning', () => {
+		expect(attentionHref({ accountId: 4, promotionId: 9 })).toEqual({ to: 'account', id: 4 });
 	});
 	it('opens Profile for an item about a connection', () => {
 		expect(attentionHref({ connectionId: 2 })).toEqual({ to: 'profile' });

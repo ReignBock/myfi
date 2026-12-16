@@ -1,0 +1,228 @@
+import { describe, expect, it } from 'vitest';
+import {
+	daysBetween,
+	dueWhen,
+	planRows,
+	promotionEditOf,
+	promotionSettingsText,
+	promotionUpdateInput,
+	warningText
+} from './promoPlan';
+
+const warning = {
+	promotionName: 'Sofa',
+	amountCents: 130000,
+	amountUnknown: false,
+	predicted: true,
+	payoffOn: '2027-11-01',
+	endOn: '2028-01-15',
+	backInterestCents: 242910,
+	backInterestFromLender: false,
+	ended: false
+};
+
+describe('warningText', () => {
+	it('names the amount, the payoff date and the back-interest estimate', () => {
+		expect(warningText(warning)).toBe(
+			'Pay off $1,300.00 by Nov 1, 2027. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
+		);
+	});
+
+	it('says the promotion ended with a balance left', () => {
+		expect(warningText({ ...warning, ended: true })).toBe(
+			'Ended Jan 15, 2028 with $1,300.00 left. Back-interest is about $2,429.10.'
+		);
+	});
+
+	it("gives the lender's figure in place of the estimate", () => {
+		const lender = { ...warning, backInterestFromLender: true };
+		expect(warningText(lender)).toBe(
+			'Pay off $1,300.00 by Nov 1, 2027. If a balance is left on Jan 15, 2028, back-interest from the lender: $2,429.10.'
+		);
+		expect(warningText({ ...lender, ended: true })).toBe(
+			'Ended Jan 15, 2028 with $1,300.00 left. Back-interest from the lender: $2,429.10.'
+		);
+	});
+
+	it('pays off by the end date without payoff days', () => {
+		expect(warningText({ ...warning, payoffOn: undefined })).toBe(
+			'Pay off $1,300.00 by Jan 15, 2028. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
+		);
+	});
+
+	it('leaves out an unknown amount and a missing back-interest figure', () => {
+		const unknown = {
+			...warning,
+			amountCents: 0,
+			amountUnknown: true,
+			backInterestCents: undefined
+		};
+		expect(warningText(unknown)).toBe('Pay off the balance by Nov 1, 2027.');
+		expect(warningText({ ...unknown, ended: true })).toBe(
+			'Ended Jan 15, 2028 with a balance left.'
+		);
+	});
+});
+
+const plan = {
+	accountId: 4,
+	promotionId: 9,
+	name: 'Sofa',
+	purchaseOn: '2025-01-15',
+	endOn: '2028-01-15',
+	payoffOn: '2027-11-01',
+	payoffDays: 75,
+	remainingCents: 150000,
+	payoffCents: 130000,
+	amountUnknown: false,
+	remainingPredicted: false,
+	payoffPredicted: true,
+	needsPayoff: true,
+	ended: false,
+	backInterestCents: 242910,
+	backInterestFromLender: false,
+	warnFrom: '2027-10-02'
+};
+
+describe('planRows', () => {
+	it('lists the end date, days left, payoff date, payoff amount, remaining and back-interest', () => {
+		expect(planRows(plan, '2027-10-15')).toEqual([
+			{ label: 'Ends', value: 'Jan 15, 2028' },
+			{ label: 'Days left', value: '92 days' },
+			{ label: 'Pay off by', value: 'Nov 1, 2027, 75 days before the end' },
+			{ label: 'Payoff amount', value: '$1,300.00', tag: 'Predicted' },
+			{ label: 'Owed today', value: '$1,500.00' },
+			{ label: 'Back-interest', value: '$2,429.10', tag: 'Estimate' }
+		]);
+	});
+
+	it("marks the lender's figure and a predicted remaining balance", () => {
+		const rows = planRows(
+			{ ...plan, remainingPredicted: true, payoffPredicted: false, backInterestFromLender: true },
+			'2027-10-15'
+		);
+		expect(rows[3]).toEqual({ label: 'Payoff amount', value: '$1,300.00' });
+		expect(rows[4]).toEqual({ label: 'Owed today', value: '$1,500.00', tag: 'Predicted' });
+		expect(rows[5]).toEqual({
+			label: 'Back-interest',
+			value: '$2,429.10',
+			tag: 'From the lender'
+		});
+	});
+
+	it('pays off by the end date without payoff days', () => {
+		const rows = planRows({ ...plan, payoffOn: undefined, payoffDays: undefined }, '2027-10-15');
+		expect(rows[2]).toEqual({ label: 'Pay off by', value: 'Jan 15, 2028, the end date' });
+	});
+
+	it('says when the payments clear it, when it ended, and what is unknown', () => {
+		const cleared = planRows({ ...plan, payoffCents: 0, needsPayoff: false }, '2028-01-14');
+		expect(cleared[1]).toEqual({ label: 'Days left', value: '1 day' });
+		expect(cleared[3]).toEqual({ label: 'Payoff amount', value: 'None: the payments clear it' });
+
+		expect(planRows(plan, '2028-01-15')[1]).toEqual({ label: 'Days left', value: 'Ends today' });
+		expect(planRows({ ...plan, ended: true }, '2028-01-16')[1]).toEqual({
+			label: 'Days left',
+			value: 'Ended'
+		});
+
+		const unknown = planRows(
+			{
+				...plan,
+				amountUnknown: true,
+				payoffCents: 0,
+				remainingCents: 0,
+				backInterestCents: undefined
+			},
+			'2027-10-15'
+		);
+		expect(unknown[3]).toEqual({ label: 'Payoff amount', value: 'Unknown' });
+		expect(unknown[4]).toEqual({ label: 'Owed today', value: 'Unknown' });
+		expect(unknown[5]).toEqual({
+			label: 'Back-interest',
+			value: 'Add the purchase amount to see it'
+		});
+	});
+});
+
+describe('daysBetween', () => {
+	it('counts calendar days across months and years', () => {
+		expect(daysBetween('2025-01-15', '2028-01-15')).toBe(1095);
+		expect(daysBetween('2027-10-15', '2028-01-15')).toBe(92);
+		expect(daysBetween('2027-10-15', '2027-10-15')).toBe(0);
+	});
+});
+
+describe('dueWhen', () => {
+	it('names a payoff apart from a regular payment', () => {
+		expect(dueWhen({ dueOn: '2027-11-01', payoff: true })).toBe('Payoff due Nov 1');
+		expect(dueWhen({ dueOn: '2027-11-01', payoff: false })).toBe('Due Nov 1');
+		expect(dueWhen({ dueOn: '2027-11-01', payoff: true }, true)).toBe('Payoff was due Nov 1');
+		expect(dueWhen({ dueOn: '2027-11-01', payoff: false }, true)).toBe('Was due Nov 1');
+	});
+});
+
+describe('promotion payoff settings', () => {
+	const saved = {
+		id: 9,
+		accountId: 4,
+		name: 'Sofa',
+		purchaseOn: '2025-01-15',
+		endOn: '2028-01-15',
+		paymentCents: 5000,
+		postPromoRateBp: 2699,
+		balanceCents: -150000,
+		balanceOn: '2027-10-01',
+		purchaseCents: 300000,
+		payoffDays: 75
+	};
+
+	it('fills the form from the saved promotion', () => {
+		expect(promotionEditOf(saved)).toEqual({ purchase: '3000', payoffDays: '75', lender: '' });
+		expect(promotionEditOf({ ...saved, purchaseCents: undefined, payoffDays: undefined })).toEqual({
+			purchase: '',
+			payoffDays: '',
+			lender: ''
+		});
+	});
+
+	it('reads the saved payoff settings as one line', () => {
+		expect(promotionSettingsText(saved)).toBe(
+			'Purchase $3,000. Pay off 75 days before the end. Back-interest estimated.'
+		);
+		expect(
+			promotionSettingsText({
+				...saved,
+				purchaseCents: undefined,
+				payoffDays: undefined,
+				lenderBackInterestCents: 242910
+			})
+		).toBe(
+			'Purchase amount not set. Pay off by the end date. Back-interest from the lender $2,429.10.'
+		);
+	});
+
+	it('sends values, and clears what was left blank', () => {
+		expect(
+			promotionUpdateInput({ purchase: '3,000', payoffDays: '75', lender: '2429.10' })
+		).toEqual({
+			update: { purchaseCents: 300000, payoffDays: 75, lenderBackInterestCents: 242910 }
+		});
+		expect(promotionUpdateInput({ purchase: '3000', payoffDays: ' ', lender: '' })).toEqual({
+			update: { purchaseCents: 300000, clearPayoffDays: true, clearLenderBackInterest: true }
+		});
+	});
+
+	it('names fields that do not parse', () => {
+		expect(promotionUpdateInput({ purchase: '', payoffDays: '0', lender: 'x' })).toEqual({
+			errors: {
+				purchase: 'Enter an amount like 12.50.',
+				payoffDays: 'Enter 1 to 1095 days.',
+				lender: 'Enter an amount like 12.50.'
+			}
+		});
+		expect(promotionUpdateInput({ purchase: '1', payoffDays: '1096', lender: '' })).toEqual({
+			errors: { payoffDays: 'Enter 1 to 1095 days.' }
+		});
+	});
+});

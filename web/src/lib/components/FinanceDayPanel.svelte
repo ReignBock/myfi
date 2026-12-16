@@ -15,6 +15,7 @@
 	import { formatCents } from '#lib/money.ts';
 	import { shortDate } from '#lib/months.ts';
 	import { cashAccounts } from '#lib/overview.ts';
+	import { dueWhen } from '#lib/promoPlan.ts';
 	import BudgetForm from './BudgetForm.svelte';
 	import Button from './Button.svelte';
 	import Card from './Card.svelte';
@@ -418,9 +419,9 @@
 								{item.name}
 							{/if}
 							<span class="meta">
-								{item.overdue ? 'Was due' : 'Due'}
-								{shortDate(
-									item.on
+								{dueWhen(
+									{ dueOn: item.on, payoff: item.due?.payoff ?? false },
+									item.overdue
 								)}{#if item.shareCents != null && item.shareCents !== item.amountCents}, share {formatCents(
 										item.shareCents
 									)}{/if}

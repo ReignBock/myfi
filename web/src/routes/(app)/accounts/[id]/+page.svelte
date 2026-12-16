@@ -15,6 +15,7 @@
 	import Field from '#lib/components/Field.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import PredictionCard from '#lib/components/PredictionCard.svelte';
+	import PromoPlanCard from '#lib/components/PromoPlanCard.svelte';
 	import ShareForm from '#lib/components/ShareForm.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import TransactionList from '#lib/components/TransactionList.svelte';
@@ -23,7 +24,8 @@
 	import { formatCents, parseDollars } from '#lib/money.ts';
 	import { countText, transactionCount } from '#lib/suggestions.ts';
 	import { shortDate } from '#lib/months.ts';
-	import { balanceText, dueStatus, formatMoney, kindLabel } from '#lib/overview.ts';
+	import { balanceText, dueKey, dueStatus, formatMoney, kindLabel } from '#lib/overview.ts';
+	import { dueWhen } from '#lib/promoPlan.ts';
 	import { loadMe } from '#lib/session.ts';
 
 	type Account = components['schemas']['Account'];
@@ -34,6 +36,7 @@
 	type PaymentLink = components['schemas']['PaymentLink'];
 	type Prediction = components['schemas']['Prediction'];
 	type Promotion = components['schemas']['Promotion'];
+	type PromoPlan = components['schemas']['PromoPlan'];
 
 	// One account: its balance, amounts due with their coverage, payments,
 	// predictions with Confirm and Adjust, details, transactions, and for the
@@ -50,6 +53,7 @@
 		due: Due[];
 		payments: PaymentLink[];
 		predictions: Prediction[];
+		plans: PromoPlan[];
 	};
 
 	let loaded = $state<Loaded | null>(null);
@@ -102,7 +106,8 @@
 			const account = await call(api.GET('/accounts/{accountId}', path));
 			const owed = owedKinds.has(account.kind);
 			const none = <T,>(): Promise<T[]> => Promise.resolve([]);
-			const [details, promotions, due, payments, predictions] = await Promise.all([
+			const promos = account.kind === 'card' || account.kind === 'promotion';
+			const [details, promotions, due, payments, predictions, plans] = await Promise.all([
 				owed
 					? call(api.GET('/accounts/{accountId}/details', path)).then((d) => d.details)
 					: Promise.resolve(undefined),
@@ -111,10 +116,11 @@
 					: none<Promotion>(),
 				owed ? call(api.GET('/accounts/{accountId}/due', path)) : none<Due>(),
 				owed ? call(api.GET('/accounts/{accountId}/payments', path)) : none<PaymentLink>(),
-				owed ? call(api.GET('/accounts/{accountId}/predictions', path)) : none<Prediction>()
+				owed ? call(api.GET('/accounts/{accountId}/predictions', path)) : none<Prediction>(),
+				promos ? call(api.GET('/accounts/{accountId}/promotion-plans', path)) : none<PromoPlan>()
 			]);
 			if (s !== seq) return;
-			loaded = { account, details, promotions, due, payments, predictions };
+			loaded = { account, details, promotions, due, payments, predictions, plans };
 			historyVersion++;
 			if (canEdit(account.rights)) void loadSuggestions(id, s);
 			else suggestions = 0;
@@ -361,6 +367,12 @@
 			</Card>
 		</section>
 
+		{#if today}
+			{#each loaded.plans as p (p.promotionId ?? 0)}
+				<PromoPlanCard plan={p} {today} />
+			{/each}
+		{/if}
+
 		{#if owner && !account.kindConfirmed}
 			<section aria-labelledby="kind-title">
 				<Card>
@@ -405,7 +417,7 @@
 						</p>
 					{:else}
 						<ul>
-							{#each loaded.due as d (d.dueOn)}
+							{#each loaded.due as d (dueKey(d))}
 								<li>
 									<div class="line">
 										<span class="name">
@@ -414,7 +426,7 @@
 													id: String(account.id)
 												})}{sinceQuery(d.sinceOn)}"
 											>
-												Due {shortDate(d.dueOn)}
+												{dueWhen(d)}
 											</a>
 											<span class="meta">
 												{dueNote(d)}
@@ -427,7 +439,7 @@
 										</span>
 									</div>
 									{#if editable}
-										{#if planning === d.dueOn}
+										{#if planning === d.dueOn && !d.payoff}
 											<form onsubmit={(e) => plan(e, d.dueOn)} novalidate>
 												<Field label="Planned payment" error={planError}>
 													{#snippet input({ id, describedby, invalid })}
@@ -462,7 +474,7 @@
 											</form>
 										{:else}
 											<div class="buttons">
-												{#if account.kind === 'card' && d.dueOn >= today}
+												{#if account.kind === 'card' && !d.payoff && d.dueOn >= today}
 													<Button
 														variant="secondary"
 														onclick={() => {

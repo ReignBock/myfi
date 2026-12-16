@@ -1,16 +1,17 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { api, call } from '#lib/api/client.ts';
+	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
+	import Button from '#lib/components/Button.svelte';
 	import Card from '#lib/components/Card.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import SyncNowControl from '#lib/components/SyncNowControl.svelte';
 	import { sinceQuery } from '#lib/account.ts';
+	import { exactDollars } from '#lib/expectedMatch.ts';
 	import { formatDayTime } from '#lib/historyText.ts';
 	import { formatCents } from '#lib/money.ts';
-	import { shortDate } from '#lib/months.ts';
 	import {
 		accountNote,
 		attentionHref,
@@ -18,16 +19,19 @@
 		balanceText,
 		cashAccounts,
 		dueGroups,
+		dueKey,
 		dueStatus,
 		hiddenAccounts,
 		type View
 	} from '#lib/overview.ts';
+	import { dueWhen, warningText } from '#lib/promoPlan.ts';
 	import { loadMe } from '#lib/session.ts';
 	import { countText, transactionCount } from '#lib/suggestions.ts';
 
 	type Overview = components['schemas']['Overview'];
 	type Connection = components['schemas']['Connection'];
 	type Account = components['schemas']['Account'];
+	type Attention = components['schemas']['Attention'];
 
 	// Cash right now, what is due by finance day, what is left after it, the
 	// accounts, and what needs attention, for one view: ours or mine. Every
@@ -114,6 +118,34 @@
 			suggestions = transactionCount(await call(api.GET('/suggestions')));
 		} catch {
 			// The link stays hidden; the suggestions screen shows its own errors.
+		}
+	}
+
+	// A promotion warning can be dismissed once the promotion has ended, for
+	// the person who dismisses it only. dismissBusy holds the warning's key.
+	let dismissBusy = $state<string | null>(null);
+	let dismissError = $state<{ key: string; text: string } | null>(null);
+
+	async function dismiss(item: Attention) {
+		if (dismissBusy || item.accountId == null) return;
+		const key = attentionKey(item);
+		dismissBusy = key;
+		dismissError = null;
+		try {
+			await call(
+				api.POST('/accounts/{accountId}/promotion-warning/dismiss', {
+					params: { path: { accountId: item.accountId } },
+					body: item.promotionId != null ? { promotionId: item.promotionId } : {}
+				})
+			);
+			await load(data.view, true);
+		} catch (err) {
+			dismissError = {
+				key,
+				text: problemText(err, 'The warning could not be dismissed. Try again.')
+			};
+		} finally {
+			dismissBusy = null;
 		}
 	}
 
@@ -250,7 +282,7 @@
 				{#each groups as g, i (g.title)}
 					<h3 id="due-group-{i}">{g.title}</h3>
 					<ul aria-labelledby="due-group-{i}">
-						{#each g.items as d (`${d.accountId} ${d.dueOn}`)}
+						{#each g.items as d (dueKey(d))}
 							<li>
 								<span class="name">
 									<a
@@ -260,7 +292,7 @@
 									>
 										{d.accountName}
 									</a>
-									<span class="meta">Due {shortDate(d.dueOn)}</span>
+									<span class="meta">{dueWhen(d)}</span>
 								</span>
 								<span class="amount">
 									<span>{formatCents(d.amountCents)}</span>
@@ -333,7 +365,8 @@
 	</ul>
 {/snippet}
 
-<!-- Each item opens its account, or Profile for a connection. -->
+<!-- Each item opens its account, or Profile for a connection. Promotion
+     warnings come first, from the server, highlighted in the attention color. -->
 {#snippet attention(items: Overview['attention'])}
 	{#if items.length > 0}
 		<section aria-labelledby="attention-title">
@@ -342,24 +375,68 @@
 				<ul>
 					{#each items as item (attentionKey(item))}
 						{@const target = attentionHref(item)}
-						<li>
-							<span class="name">
-								<a
-									href={target.to === 'account'
-										? resolve('/(app)/accounts/[id]', { id: String(target.id) })
-										: resolve('/(app)/profile')}
-								>
-									{#if item.accountName}<strong>{item.accountName}</strong>{/if}
-									{item.message}
-								</a>
-								<span class="meta">{formatDayTime(item.at, timeZone)}</span>
-							</span>
-						</li>
+						{#if item.kind === 'promotion'}
+							{@render promotion(item)}
+						{:else}
+							<li>
+								<span class="name">
+									<a
+										href={target.to === 'account'
+											? resolve('/(app)/accounts/[id]', { id: String(target.id) })
+											: resolve('/(app)/profile')}
+									>
+										{#if item.accountName}<strong>{item.accountName}</strong>{/if}
+										{item.message}
+									</a>
+									<span class="meta">{formatDayTime(item.at, timeZone)}</span>
+								</span>
+							</li>
+						{/if}
 					{/each}
 				</ul>
 			</Card>
 		</section>
 	{/if}
+{/snippet}
+
+<!-- A promotion warning: what to pay and by when, with the amount on the
+     right. Dismiss shows only once the promotion has ended. -->
+{#snippet promotion(item: Attention)}
+	{@const key = attentionKey(item)}
+	<li class="attention">
+		<div class="line">
+			<span class="name">
+				<a href={resolve('/(app)/accounts/[id]', { id: String(item.accountId) })}>
+					<strong>{item.promotionName ?? item.message}</strong>
+					{#if item.accountName && item.accountName !== (item.promotionName ?? item.message)}
+						on {item.accountName}
+					{/if}
+				</a>
+				<span class="meta">{warningText(item)}</span>
+			</span>
+			<span class="amount">
+				{#if item.amountUnknown}
+					<span class="meta">Amount unknown</span>
+				{:else}
+					<span>{exactDollars(item.amountCents ?? 0)}</span>
+					{#if item.predicted}<span class="tag">Predicted</span>{/if}
+				{/if}
+			</span>
+		</div>
+		{#if item.ended}
+			<div class="buttons">
+				<Button
+					variant="secondary"
+					needsConnection
+					disabled={dismissBusy !== null}
+					onclick={() => dismiss(item)}
+				>
+					{dismissBusy === key ? 'Dismissing' : 'Dismiss'}
+				</Button>
+			</div>
+		{/if}
+		{#if dismissError?.key === key}<p class="error" role="alert">{dismissError.text}</p>{/if}
+	</li>
 {/snippet}
 
 <style>
@@ -477,6 +554,27 @@
 	.tag.quiet {
 		border-color: var(--border);
 		color: var(--muted);
+	}
+	li.attention {
+		display: block;
+		padding-left: var(--space-2);
+		border-left: 4px solid var(--attention);
+	}
+	.line {
+		display: flex;
+		justify-content: space-between;
+		align-items: baseline;
+		gap: var(--space-3);
+	}
+	.buttons {
+		display: flex;
+		gap: var(--space-2);
+		margin-top: var(--space-2);
+	}
+	.error {
+		margin-top: var(--space-2);
+		color: var(--attention);
+		font-size: var(--text-sm);
 	}
 	.add {
 		margin-top: var(--space-2);

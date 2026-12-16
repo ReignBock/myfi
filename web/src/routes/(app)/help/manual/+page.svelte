@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import HelpTopic from '#lib/components/HelpTopic.svelte';
 </script>
 
@@ -42,11 +43,19 @@
 		<li>Tap Add a promotion.</li>
 		<li>
 			Enter the Promotion name, Purchase date, End date, Payment each due date, Rate after it ends,
-			and Still owed today.
+			Still owed today, and Purchase amount.
 		</li>
+		<li>
+			In Pay off this many days before the end, enter the days. Leave it blank to pay it off by the
+			end date.
+		</li>
+		<li>If the lender states the back-interest, enter it in Lender's back-interest figure.</li>
 		<li>Tap Add promotion.</li>
 	</ol>
-	<p>myFi predicts each promotion's remaining balance after each due date.</p>
+	<p>
+		myFi predicts each promotion's remaining balance after each due date. See
+		<a href={resolve('/(app)/help/promotions')}>0% promotions</a> for the payoff plan.
+	</p>
 
 	<h2>Add a transaction</h2>
 	<ol>

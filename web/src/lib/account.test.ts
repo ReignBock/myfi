@@ -301,6 +301,62 @@ describe('details', () => {
 			'Rate after the promotion 29.99%.'
 		]);
 	});
+
+	it("takes a promotion account's purchase, payoff days and lender's figure", () => {
+		const f = {
+			...detailsFormOf('promotion'),
+			dueDay: '5',
+			payment: '50',
+			promoEndOn: '2028-01-15',
+			postRate: '26.99',
+			purchaseOn: '2025-01-15',
+			purchase: '3,000',
+			payoffDays: '75',
+			lender: '2429.10'
+		};
+		const details = {
+			dueDay: 5,
+			rateBp: 0,
+			paymentCents: 5000,
+			promoEndOn: '2028-01-15',
+			postPromoRateBp: 2699,
+			purchaseOn: '2025-01-15',
+			purchaseCents: 300000,
+			payoffDays: 75,
+			lenderBackInterestCents: 242910
+		};
+		expect(detailsToInput('promotion', f)).toEqual({ details });
+		expect(detailsToInput('promotion', detailsFormOf('promotion', details))).toEqual({ details });
+		expect(detailsLines('promotion', details)).toEqual([
+			'Due on day 5 of each month.',
+			'Payment $50.',
+			'Promotion ends Jan 15, 2028.',
+			'Rate after the promotion 26.99%.',
+			'Bought Jan 15, 2025 for $3,000.',
+			'Pay off 75 days before the end.',
+			'Back-interest from the lender $2,429.10.'
+		]);
+	});
+
+	it('names promotion fields that do not parse', () => {
+		const f = {
+			...detailsFormOf('promotion'),
+			dueDay: '5',
+			payment: '50',
+			promoEndOn: '2028-01-15',
+			postRate: '26.99',
+			purchase: 'x',
+			payoffDays: '2000',
+			lender: '0'
+		};
+		expect(detailsToInput('promotion', f)).toEqual({
+			errors: {
+				purchase: 'Enter an amount like 12.50.',
+				payoffDays: 'Enter 1 to 1095 days.',
+				lender: 'The amount must be more than $0.'
+			}
+		});
+	});
 });
 
 describe('canUndo', () => {

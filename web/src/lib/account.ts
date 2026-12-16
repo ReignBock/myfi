@@ -5,6 +5,7 @@
 
 import type { components } from './api/schema';
 import { centsToInput } from './billForm.ts';
+import { exactDollars } from './expectedMatch.ts';
 import { formatBp, formatCents, parseDollars, parsePercent } from './money.ts';
 import { shortDate } from './months.ts';
 
@@ -232,6 +233,11 @@ export type DetailsForm = {
 	payoffOn: string;
 	promoEndOn: string;
 	postRate: string;
+	/** A promotion account's purchase date, amount, payoff days and lender's back-interest. */
+	purchaseOn: string;
+	purchase: string;
+	payoffDays: string;
+	lender: string;
 	/** The paying account's ID, or '' for none. */
 	paidFrom: string;
 };
@@ -259,6 +265,10 @@ export function detailsFormOf(_kind: Kind, d?: Details): DetailsForm {
 		payoffOn: d?.payoffOn ?? '',
 		promoEndOn: d?.promoEndOn ?? '',
 		postRate: bpInput(d?.postPromoRateBp),
+		purchaseOn: d?.purchaseOn ?? '',
+		purchase: centsField(d?.purchaseCents),
+		payoffDays: d?.payoffDays != null ? String(d.payoffDays) : '',
+		lender: centsField(d?.lenderBackInterestCents),
 		paidFrom: d?.paidFromAccountId != null ? String(d.paidFromAccountId) : ''
 	};
 }
@@ -323,6 +333,15 @@ export function detailsToInput(
 		if (!f.promoEndOn) errors.promoEndOn = 'Enter the promotion end date.';
 		details.promoEndOn = f.promoEndOn;
 		details.postPromoRateBp = percent('postRate', f.postRate);
+		// The purchase and the payoff settings are optional; blank leaves them out.
+		if (f.purchaseOn) details.purchaseOn = f.purchaseOn;
+		if (f.purchase.trim()) details.purchaseCents = dollars('purchase', f.purchase);
+		if (f.payoffDays.trim()) {
+			const r = parsePayoffDays(f.payoffDays);
+			if ('error' in r) errors.payoffDays = r.error;
+			else details.payoffDays = r.days;
+		}
+		if (f.lender.trim()) details.lenderBackInterestCents = dollars('lender', f.lender);
 	}
 	if (f.paidFrom !== '') details.paidFromAccountId = Number(f.paidFrom);
 
@@ -332,6 +351,17 @@ export function detailsToInput(
 		Object.entries(details).filter(([, v]) => v !== undefined)
 	) as Details;
 	return { details: clean };
+}
+
+/** The most days before its end date a promotion can be paid off. */
+export const maxPayoffDays = 1095;
+
+/** Days before a promotion's end date to pay it off, from what a person typed. */
+export function parsePayoffDays(s: string): { days: number } | { error: string } {
+	const t = s.trim();
+	const n = /^\d{1,4}$/.test(t) ? parseInt(t, 10) : 0;
+	if (n < 1 || n > maxPayoffDays) return { error: `Enter 1 to ${maxPayoffDays} days.` };
+	return { days: n };
 }
 
 /** "2027-06-01" becomes "Jun 1, 2027". */
@@ -362,6 +392,14 @@ export function detailsLines(
 	if (d.promoEndOn) lines.push(`Promotion ends ${longDate(d.promoEndOn)}.`);
 	if (d.postPromoRateBp != null)
 		lines.push(`Rate after the promotion ${formatBp(d.postPromoRateBp)}.`);
+	if (d.purchaseOn || d.purchaseCents != null) {
+		const on = d.purchaseOn ? ` ${longDate(d.purchaseOn)}` : '';
+		const amount = d.purchaseCents != null ? ` for ${formatCents(d.purchaseCents)}` : '';
+		lines.push(`Bought${on}${amount}.`);
+	}
+	if (d.payoffDays != null) lines.push(`Pay off ${d.payoffDays} days before the end.`);
+	if (d.lenderBackInterestCents != null)
+		lines.push(`Back-interest from the lender ${exactDollars(d.lenderBackInterestCents)}.`);
 	const from = d.paidFromAccountId != null ? nameOf(d.paidFromAccountId) : undefined;
 	if (from) lines.push(`Paid from ${from}.`);
 	return lines;

@@ -37,6 +37,10 @@
 			<span>Accounts you keep by hand, and confirming or adjusting predictions.</span>
 		</li>
 		<li>
+			<a href={resolve('/(app)/help/promotions')}>0% promotions</a>
+			<span>The payoff plan, the warning, and back-interest.</span>
+		</li>
+		<li>
 			<a href={resolve('/(app)/help/finance-days')}>Finance days</a>
 			<span>When payments are due, and when they are covered.</span>
 		</li>
