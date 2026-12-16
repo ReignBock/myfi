@@ -28,19 +28,25 @@ type LoanPayment struct {
 }
 
 // LoanSummary is what a loan's page shows (plan decision L9). Balance is
-// today's balance with the bank's sign: negative when owed. Payment is the
-// statement payment, escrow included, and Escrow today's escrow. Payments
-// are oldest first, past then future. InterestPaid, PaidCount and
-// EstimatedCount cover the past payments with money paid; InterestToCome the
-// future ones. EndOn is the last payment's date, zero when the loan is never
-// paid off. StatedEndOn is the end the details state, given only when it is
-// a month or more from EndOn. StartKnown is true when the months before myFi
-// had the account come from the original amount. NeverPaid is true when the
-// payment does not cover the interest: then there are no future payments.
+// today's balance with the bank's sign: negative when owed. BalancePredicted
+// is true when it is a manual loan's prediction. Payment is the statement
+// payment, escrow included, and Escrow today's escrow. Payments are oldest
+// first, past then future. A payment made after the last due date is listed
+// on the next due date, and the future starts after it. InterestPaid,
+// PaidCount and EstimatedCount cover the past payments with money paid;
+// InterestToCome the future ones. EndOn is the last payment's date: the last
+// future one, or the last past one with money paid when nothing is owed;
+// zero when the loan is never paid off or its balance is unknown.
+// StatedEndOn is the end the details state, given only when it is in
+// another calendar month than EndOn. StartKnown is true when the months
+// before myFi had the account come from the original amount. NeverPaid is
+// true when the regular payment does not cover the interest: then there are
+// no future payments and no comparison, whatever the extra. Otherwise
 // Comparison is filled when an extra amount and a savings rate are given.
 type LoanSummary struct {
 	AccountID                 int64
 	Balance                   money.Cents
+	BalancePredicted          bool
 	RateBP                    money.RateBP
 	Payment, Escrow           money.Cents
 	Payments                  []LoanPayment
@@ -104,9 +110,17 @@ func loanSummary(ctx context.Context, q querier, a dueAccount, det *Details, ext
 		return LoanSummary{}, err
 	}
 	sum.StartKnown = startKnown
+	// The future starts after the last listed payment: today, or the next due
+	// date when a payment made before it is listed.
+	from := today
+	var lastPaid time.Time
 	for _, p := range pastPayments {
 		sum.Payments = append(sum.Payments, p)
+		if p.On.After(from) {
+			from = p.On
+		}
 		if p.Paid > 0 {
+			lastPaid = p.On
 			sum.InterestPaid += p.Split.Interest
 			sum.PaidCount++
 			if p.Estimated {
@@ -115,44 +129,48 @@ func loanSummary(ctx context.Context, q querier, a dueAccount, det *Details, ext
 		}
 	}
 
-	owed, known, _, err := owedOn(ctx, q, a, det, nil, today, today)
+	owed, known, predicted, err := owedOn(ctx, q, a, det, nil, today, today)
 	if err != nil {
 		return LoanSummary{}, err
 	}
-	sum.Balance = -owed
+	sum.Balance, sum.BalancePredicted = -owed, predicted
 	regular := toLoan(sum.Payment, sum.Escrow)
 	if known && owed > 0 {
+		// The regular payment decides whether the loan is ever paid off.
+		if _, err := money.Schedule(owed, det.RateBP, regular, money.MaxLoanMonths); errors.Is(err, money.ErrNeverPaid) {
+			sum.NeverPaid = true
+		} else if err != nil {
+			return LoanSummary{}, fmt.Errorf("schedule loan %d: %w", a.id, err)
+		}
+	}
+	if known && owed > 0 && !sum.NeverPaid {
 		perMonth := regular
 		if extra != nil {
 			perMonth += *extra
 		}
 		sched, err := money.Schedule(owed, det.RateBP, perMonth, money.MaxLoanMonths)
-		switch {
-		case errors.Is(err, money.ErrNeverPaid):
-			sum.NeverPaid = true
-		case err != nil:
+		if err != nil {
 			return LoanSummary{}, fmt.Errorf("schedule loan %d: %w", a.id, err)
 		}
-		on := today
+		on := from
 		for _, split := range sched {
 			on = nextDueDate(det.DueDay, on)
 			split.Escrow = sum.Escrow
 			sum.Payments = append(sum.Payments, LoanPayment{On: on, Paid: split.Principal + split.Interest + split.Escrow,
 				Split: split, Estimated: true, Future: true})
 			sum.InterestToCome += split.Interest
+			sum.EndOn = on
 		}
-		if extra != nil && savingsRate != nil && !sum.NeverPaid {
+		if extra != nil && savingsRate != nil {
 			c, err := money.Compare(owed, det.RateBP, regular, *extra, *savingsRate)
-			if err != nil && !errors.Is(err, money.ErrNeverPaid) {
+			if err != nil {
 				return LoanSummary{}, fmt.Errorf("compare loan %d: %w", a.id, err)
 			}
-			if err == nil {
-				sum.Comparison = &c
-			}
+			sum.Comparison = &c
 		}
 	}
-	if n := len(sum.Payments); n > 0 && !sum.NeverPaid {
-		sum.EndOn = sum.Payments[n-1].On
+	if known && owed == 0 {
+		sum.EndOn = lastPaid
 	}
 	sum.StatedEndOn = statedEnd(det, sum.EndOn)
 	return sum, nil
@@ -169,8 +187,8 @@ func nextDueDate(dueDay int, day time.Time) time.Time {
 
 // statedEnd is the last payment date the details state: the term's last
 // month counted from the first payment, or the payoff date. It is nil
-// without one, or when it is within a month of end. With end zero (never
-// paid off) any stated end is given.
+// without one, or when it is in the same calendar month as end. With end
+// zero (never paid off) any stated end is given.
 func statedEnd(det *Details, end time.Time) *time.Time {
 	var stated time.Time
 	switch {
@@ -183,18 +201,23 @@ func statedEnd(det *Details, end time.Time) *time.Time {
 	default:
 		return nil
 	}
-	if !end.IsZero() && stated.After(end.AddDate(0, -1, 0)) && stated.Before(end.AddDate(0, 1, 0)) {
+	if !end.IsZero() && monthNumber(stated) == monthNumber(end) {
 		return nil
 	}
 	return &stated
 }
 
-// loanPast lists a loan's past payments, one per due date through today. The
+// monthNumber counts calendar months from year 0.
+func monthNumber(t time.Time) int { return t.Year()*12 + int(t.Month()) - 1 }
+
+// loanPast lists a loan's past payments, one per due date through today,
+// and one on the next due date when payments were made since the last. The
 // dates start at FirstPaymentOn, else after the day myFi first has the
 // account (since). Dates on or before since come from the schedule of
 // OriginalCents, estimated, when both start fields are set (startKnown);
 // otherwise they are left out. Later dates use the payments in
-// (previous date, date] and the loan's balances.
+// (previous date, date] and the loan's balances; the next due date's use those
+// up to today and today's balance.
 func loanPast(ctx context.Context, q querier, a dueAccount, det *Details, escrow []Escrow, today time.Time) ([]LoanPayment, bool, error) {
 	since, err := loanSince(ctx, q, a)
 	if err != nil {
@@ -215,10 +238,22 @@ func loanPast(ctx context.Context, q querier, a dueAccount, det *Details, escrow
 	if startKnown {
 		first := dateOf(*det.FirstPaymentOn)
 		sched, err = money.Schedule(*det.OriginalCents, det.RateBP, toLoan(*det.PaymentCents, escrowOn(escrow, first)), money.MaxLoanMonths)
-		if err != nil {
+		switch {
+		case errors.Is(err, money.ErrNeverPaid):
 			startKnown = false
+		case err != nil:
+			return nil, false, fmt.Errorf("schedule loan %d from its original amount: %w", a.id, err)
 		}
 	}
+
+	// The next due date takes the payments made after the last one, up to
+	// today; it is listed only when there are any.
+	next := nextDueDate(det.DueDay, today)
+	if det.FirstPaymentOn != nil && det.FirstPaymentOn.After(today) {
+		next = dateOf(*det.FirstPaymentOn)
+	}
+	dates = append(dates, next)
+	pending := len(dates) - 1
 
 	var out []LoanPayment
 	firstOwn := -1
@@ -237,29 +272,34 @@ func loanPast(ctx context.Context, q querier, a dueAccount, det *Details, escrow
 		return out, startKnown, nil
 	}
 
-	own := dates[firstOwn:]
 	prevOf := func(i int) time.Time {
-		if firstOwn+i > 0 {
-			return dates[firstOwn+i-1]
+		if i > 0 {
+			return dates[i-1]
 		}
-		return previousDueDate(det.DueDay, own[0])
+		return previousDueDate(det.DueDay, dates[0])
 	}
-	paid, err := loanPaymentsIn(ctx, q, a, prevOf(0), today)
+	paid, err := loanPaymentsIn(ctx, q, a, prevOf(firstOwn), today)
 	if err != nil {
 		return nil, false, err
 	}
-	for i, d := range own {
-		prev := prevOf(i)
-		var p LoanPayment
-		p.On = d
-		for len(paid) > 0 && !paid[0].on.After(d) {
+	for i := firstOwn; i < len(dates); i++ {
+		prev, p := prevOf(i), LoanPayment{On: dates[i]}
+		for len(paid) > 0 && !paid[0].on.After(p.On) {
 			if paid[0].on.After(prev) {
 				p.Paid += paid[0].amount
 			}
 			paid = paid[1:]
 		}
+		if i == pending && p.Paid == 0 {
+			break
+		}
 		if p.Paid > 0 {
-			if p, err = splitPayment(ctx, q, a, det, escrow, p, prev, since, today); err != nil {
+			// The pending payment's later bound is today's balance.
+			through := p.On
+			if i == pending {
+				through = today
+			}
+			if p, err = splitPayment(ctx, q, a, det, escrow, p, prev, through, since, today); err != nil {
 				return nil, false, err
 			}
 		}
@@ -269,20 +309,21 @@ func loanPast(ctx context.Context, q querier, a dueAccount, det *Details, escrow
 }
 
 // splitPayment splits a past payment due on p.On whose previous due date is
-// prev. When the loan's balance on both days is known (a synced balance or a
+// prev. When the loan's balance on prev and on through (p.On, or today for a
+// payment made before its due date) is known (a synced balance or a
 // confirmed balance on that very day), principal is how much it went down
 // and interest the rest after escrow, if that lies between 0 and the payment
 // less escrow. Otherwise interest is a month's interest on what was owed at
 // the start (on prev, or on since when that is later) and the split is
 // estimated.
-func splitPayment(ctx context.Context, q querier, a dueAccount, det *Details, escrow []Escrow, p LoanPayment, prev, since, today time.Time) (LoanPayment, error) {
+func splitPayment(ctx context.Context, q querier, a dueAccount, det *Details, escrow []Escrow, p LoanPayment, prev, through, since, today time.Time) (LoanPayment, error) {
 	esc := min(escrowOn(escrow, p.On), p.Paid)
 	rest := p.Paid - esc
 	before, okBefore, err := balanceOnDay(ctx, q, a, prev)
 	if err != nil {
 		return p, err
 	}
-	after, okAfter, err := balanceOnDay(ctx, q, a, p.On)
+	after, okAfter, err := balanceOnDay(ctx, q, a, through)
 	if err != nil {
 		return p, err
 	}

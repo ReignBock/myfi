@@ -77,6 +77,17 @@ func TestLoanRealSplit(t *testing.T) {
 	if s.InterestPaid != 123904 || s.PaidCount != 1 || s.EstimatedCount != 0 || s.StartKnown {
 		t.Fatalf("totals = paid %d count %d estimated %d start %v", s.InterestPaid, s.PaidCount, s.EstimatedCount, s.StartKnown)
 	}
+	if s.BalancePredicted {
+		t.Fatal("a synced balance is not predicted")
+	}
+
+	// Without the Dec 1 balance the split is estimated from what was owed on
+	// Nov 1: round_half_up(23821265 * 625 / 120000) = 124069.
+	f.exec(`delete from account_balances where account_id = $1 and day = '2026-12-01'`, loan)
+	if p := past(f.loanSummary(jordan, loan, nil, nil))[0]; !p.Estimated ||
+		p.Split != (money.PaymentSplit{Principal: 214000 - 60071 - 124069, Interest: 124069, Escrow: 60071}) {
+		t.Fatalf("Dec 1 without its balance = %+v", p)
+	}
 }
 
 // TestLoanEstimatedSplitWhenBalanceMissing: without a confirmed balance on a
@@ -89,7 +100,11 @@ func TestLoanEstimatedSplitWhenBalanceMissing(t *testing.T) {
 	f.payment(loan, jordan, "2026-11-05", -33430)
 	f.payment(loan, jordan, "2026-12-05", -43430) // 10000 extra
 
-	got := past(f.loanSummary(jordan, loan, nil, nil))
+	first := f.loanSummary(jordan, loan, nil, nil)
+	if !first.BalancePredicted {
+		t.Fatal("a manual loan's balance after predicted due dates is predicted")
+	}
+	got := past(first)
 	if len(got) != 2 {
 		t.Fatalf("past payments = %+v, want Nov 10 and Dec 10", got)
 	}
@@ -112,6 +127,9 @@ func TestLoanEstimatedSplitWhenBalanceMissing(t *testing.T) {
 	got = past(s)
 	if p := got[1]; p.Estimated || p.Split != (money.PaymentSplit{Principal: 28000, Interest: 15430}) || p.Extra != 10000 {
 		t.Fatalf("Dec 10 with balances = %+v", p)
+	}
+	if s.BalancePredicted {
+		t.Fatal("a balance confirmed on the last due date is not predicted")
 	}
 	if !got[0].Estimated || s.EstimatedCount != 1 || s.PaidCount != 2 || s.InterestPaid != 4206+15430 {
 		t.Fatalf("totals = %+v", s)
@@ -275,6 +293,12 @@ func TestLoanNeverPaid(t *testing.T) {
 	if !s.NeverPaid || len(future(s)) != 0 || s.Comparison != nil || !s.EndOn.IsZero() || s.InterestToCome != 0 {
 		t.Fatalf("summary = %+v", s)
 	}
+	// The regular payment decides: an extra that would cover the interest
+	// draws no schedule and no comparison.
+	big := money.Cents(10000)
+	if s := f.loanSummary(jordan, loan, &big, &savings); !s.NeverPaid || len(future(s)) != 0 || s.Comparison != nil {
+		t.Fatalf("with a large extra = %+v", s)
+	}
 	got := past(s)
 	if len(got) != 2 || got[0].Split != (money.PaymentSplit{Interest: 15000}) || got[0].Paid != 15000 {
 		t.Fatalf("past payments = %+v", got)
@@ -324,5 +348,67 @@ func TestLoanOnlyForLoansWithDetails(t *testing.T) {
 	bare := f.syncedAccount(jordan, accounts.KindLoan, "Bare loan")
 	if _, err := f.svc.LoanFor(f.ctx, jordan, bare, nil, nil); !errors.As(err, &conflict) {
 		t.Fatalf("loan without details: %v", err)
+	}
+}
+
+// TestLoanPaymentBeforeItsDueDate: a payment made after the last due date
+// and before the next counts as the next due date's payment, and the
+// schedule starts at the due date after it.
+func TestLoanPaymentBeforeItsDueDate(t *testing.T) {
+	f := newDueFixture(t, "2026-12-15")
+	jordan := f.person("Jordan")
+
+	// A manual loan owing $1,000.00 on Dec 10 pays $150.00 on Dec 12, before
+	// Jan 10: round_half_up(100000 * 1200 / 120000) = 1000 interest, 9000
+	// principal, 5000 escrow, estimated.
+	loan := f.futureLoan(jordan, "2026-01-10")
+	f.payment(loan, jordan, "2026-12-12", -15000)
+	s := f.loanSummary(jordan, loan, nil, nil)
+	got := past(s)
+	if len(got) != 1 || !got[0].On.Equal(day("2027-01-10")) || got[0].Paid != 15000 || !got[0].Estimated ||
+		got[0].Split != (money.PaymentSplit{Principal: 9000, Interest: 1000, Escrow: 5000}) {
+		t.Fatalf("past payments = %+v, want Jan 10 with the Dec 12 payment", got)
+	}
+	if s.PaidCount != 1 || s.InterestPaid != 1000 || s.Balance != -90000 {
+		t.Fatalf("totals = %+v", s)
+	}
+	sched, err := money.Schedule(90000, 1200, 10000, money.MaxLoanMonths)
+	f.check(err)
+	fut := future(s)
+	if len(fut) != len(sched) || !fut[0].On.Equal(day("2027-02-10")) || !s.EndOn.Equal(fut[len(fut)-1].On) {
+		t.Fatalf("future = %d from %s, want %d from Feb 10", len(fut), fut[0].On, len(sched))
+	}
+
+	// A synced loan with today's balance after the payment splits it for
+	// real: 23791240 - 23761000 = 30240 principal, 214000 - 60071 - 30240 =
+	// 123689 interest.
+	synced := f.syncedAccount(jordan, accounts.KindLoan, "Mortgage")
+	f.check(f.svc.SetDetails(f.ctx, jordan, synced, accounts.Details{DueDay: 1, RateBP: 625, PaymentCents: ptr[money.Cents](214000), TermMonths: ptr(360)}))
+	f.check(f.svc.SetEscrow(f.ctx, jordan, synced, day("2026-01-01"), 60071))
+	f.balance(synced, "2026-12-01", -23791240)
+	f.balance(synced, "2026-12-15", -23761000)
+	f.syncedTx(synced, "2026-12-10", 214000)
+	s = f.loanSummary(jordan, synced, nil, nil)
+	got = past(s)
+	if len(got) != 1 || !got[0].On.Equal(day("2027-01-01")) || got[0].Estimated ||
+		got[0].Split != (money.PaymentSplit{Principal: 30240, Interest: 123689, Escrow: 60071}) {
+		t.Fatalf("synced past payments = %+v", got)
+	}
+	if fut := future(s); len(fut) == 0 || !fut[0].On.Equal(day("2027-02-01")) {
+		t.Fatalf("synced future starts %+v, want Feb 1", fut)
+	}
+}
+
+// TestLoanPaidOffEndsAtLastPayment: a paid-off loan ends on its last due
+// date with money paid, not on a later empty one.
+func TestLoanPaidOffEndsAtLastPayment(t *testing.T) {
+	f := newDueFixture(t, "2026-12-15")
+	jordan := f.person("Jordan")
+	loan := f.manualOf(jordan, accounts.KindLoan, "Car loan", -20000, "2026-11-01")
+	f.check(f.svc.SetDetails(f.ctx, jordan, loan, accounts.Details{DueDay: 10, RateBP: 600, PaymentCents: ptr[money.Cents](33430), TermMonths: ptr(60)}))
+	f.payment(loan, jordan, "2026-11-05", -20000)
+	s := f.loanSummary(jordan, loan, nil, nil)
+	if len(future(s)) != 0 || len(past(s)) != 2 || !s.EndOn.Equal(day("2026-11-10")) || s.Balance != 0 {
+		t.Fatalf("summary = %+v, want the end on Nov 10", s)
 	}
 }
