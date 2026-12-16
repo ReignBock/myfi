@@ -54,7 +54,7 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 - `internal/secret`: seals stored bank access URLs with AES-256-GCM.
 - `internal/auth`: OIDC sign-in, sessions, bearer tokens, and the identity a request acts as.
 - `internal/admin`: what administrators do. It never reads financial data.
-- `internal/mcp`: the MCP server at `/mcp`: bearer check, switches, the 28 tools, and the list of API operations left out (`excluded.go`). Tools call the same services as the API.
+- `internal/mcp`: the MCP server at `/mcp`: bearer check, switches, the 30 tools (savings: `get_savings` and `save_savings`), and the list of API operations left out (`excluded.go`). Tools call the same services as the API.
 - `internal/origin`: marks a request context as made through the AI endpoint, so history records "(AI)".
 - `internal/api`: the HTTP API from `api/openapi.yaml`; `internal/api/gen` is generated.
 - `internal/httpserver`: the HTTP handler: health endpoints, the API, and the embedded pages.

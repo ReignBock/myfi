@@ -774,6 +774,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/accounts/{accountId}/savings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Show a savings account's rate and interest
+         * @description Returns a savings account's rate rows, newest first, and the current rate; its interest pick; the interest earned each month of `year` (the current year when left out) and in that year; every year with interest; and the rate check of the newest interest payment. View rights are enough. Any other kind of account answers 409. A year before 2000 or after the current year answers 422 on `year`.
+         */
+        get: operations["getSavings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{accountId}/savings-rates/{fromOn}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+                /** @description The date a savings rate took effect. */
+                fromOn: components["parameters"]["RateFromOn"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set a savings account's rate
+         * @description Sets the savings account's rate (an APY) from `fromOn` until the next row. A row on the same date is replaced. A future date is allowed. It needs edit rights. Any other kind of account answers 422 on `fromOn`. The change is recorded in the account's history.
+         */
+        put: operations["setSavingsRate"];
+        post?: never;
+        /**
+         * Remove a savings account's rate row
+         * @description Removes the rate row from `fromOn`. To correct a row's date, remove it and set the rate again. It needs edit rights. No row on that date answers 404. Any other kind of account answers 422 on `fromOn`. The change is recorded in the account's history.
+         */
+        delete: operations["removeSavingsRate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{accountId}/interest-pick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Pick a synced savings account's interest payment
+         * @description Picks the bank's interest payment: a synced, posted, incoming transaction on the account. Its description is kept, and every synced, posted, incoming transaction on the account with the same words in the same order counts as interest. Digits and punctuation do not count. It needs edit rights. Any other transaction, a description with no words, or a manual account answers 422 on `transactionId`. The change is recorded in the account's history.
+         */
+        put: operations["setInterestPick"];
+        post?: never;
+        /**
+         * Clear a savings account's interest pick
+         * @description Clears the interest pick. Transactions marked by hand keep their marks. It needs edit rights. No pick answers 404. The change is recorded in the account's history.
+         */
+        delete: operations["clearInterestPick"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{accountId}/rate-warning/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss a rate warning
+         * @description Hides the rate warning of one interest payment from the caller only. The next interest payment is checked again. View rights are enough. A transaction not on the account answers 404. Dismissing it again changes nothing.
+         */
+        post: operations["dismissRateWarning"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/accounts/{accountId}/due": {
         parameters: {
             query?: never;
@@ -1389,6 +1491,33 @@ export interface paths {
          * @description Records answers to the transaction's match, in this order: Got it, the amount answer, the note. An answer counts for everyone who sees the account. It needs edit rights on the account. Got it on a match paid as expected answers 422; on one already acknowledged it does nothing. The amount answer needs the match acknowledged, here or earlier, and the newest match of a repeating expected transaction that still exists, with no earlier answer: otherwise 409. change sets that expected transaction's amount to this transaction's amount; keep leaves it. A money-in match takes only a note: Got it or an amount answer on one answers 409, as does a transaction with no match. Undo a match with `unlinkTransaction`. Each answer is recorded in the account's history.
          */
         patch: operations["updateMatch"];
+        trace?: never;
+    };
+    "/transactions/{transactionId}/interest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction. */
+                transactionId: components["parameters"]["TransactionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mark a transaction as interest or not
+         * @description Marks a savings account's transaction as interest (`interest` true) or not interest (false). A mark overrides the interest pick either way. Marking true needs an incoming transaction that is not expected and has posted. It needs edit rights on the account. Any other account, or a transaction that cannot be marked, answers 422 on `transactionId`. The change is recorded in the account's history.
+         */
+        put: operations["markInterest"];
+        post?: never;
+        /**
+         * Clear a transaction's interest mark
+         * @description Removes the mark, so the interest pick decides again. It needs edit rights on the account. No mark answers 404. The change is recorded in the account's history.
+         */
+        delete: operations["clearInterestMark"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/recurring-bills/{recurringBillId}/paid-from": {
@@ -2773,6 +2902,201 @@ export interface components {
             /** @description True when the regular payment does not cover the interest. There are then no future payments and no comparison. */
             neverPaid: boolean;
             comparison?: components["schemas"]["LoanComparison"];
+            /** @description The savings accounts the comparison can use: ones the caller sees, not hidden, in US dollars, with a current rate. Largest balance first, then name. Empty without one. */
+            savingsChoices: components["schemas"]["SavingsChoice"][];
+        };
+        /** @description A savings account the loan comparison can use: one the caller sees, not hidden, in US dollars, with a current rate. */
+        SavingsChoice: {
+            /** Format: int64 */
+            accountId: number;
+            /** @example High-Yield Savings */
+            name: string;
+            /**
+             * Format: int64
+             * @description Today's balance with the bank's sign.
+             * @example 1845012
+             */
+            balanceCents: number;
+            /**
+             * @description The current rate, an APY in basis points.
+             * @example 410
+             */
+            rateBp: number;
+        };
+        /** @description A savings rate row. The rate applies from `fromOn` until the next row. */
+        SavingsRate: {
+            /**
+             * Format: date
+             * @example 2026-09-01
+             */
+            fromOn: string;
+            /**
+             * @description The APY in basis points, 0 to 10000.
+             * @example 410
+             */
+            rateBp: number;
+        };
+        SavingsRateInput: {
+            /**
+             * @description The APY in basis points, 0 to 10000.
+             * @example 410
+             */
+            rateBp: number;
+        };
+        InterestPickInput: {
+            /**
+             * Format: int64
+             * @description A synced, posted, incoming transaction on the account.
+             */
+            transactionId: number;
+        };
+        InterestMarkInput: {
+            /** @description True marks the transaction as interest; false keeps it out. */
+            interest: boolean;
+        };
+        RateWarningDismissal: {
+            /**
+             * Format: int64
+             * @description The interest payment the warning is about.
+             */
+            transactionId: number;
+        };
+        /** @description One interest payment. Same-day payments are listed apart. */
+        InterestPayment: {
+            /** Format: int64 */
+            transactionId: number;
+            /**
+             * Format: date
+             * @example 2026-10-30
+             */
+            on: string;
+            /**
+             * Format: int64
+             * @description Positive cents.
+             * @example 6210
+             */
+            amountCents: number;
+            /** @example INTEREST PAID 10/30 */
+            description: string;
+        };
+        /** @description A synced savings account's interest pick: the description of the transaction the person picked. */
+        InterestPick: {
+            /** @example INTEREST PAID 10/30 */
+            description: string;
+            /**
+             * Format: int64
+             * @description The picked transaction, left out once it is gone.
+             */
+            transactionId?: number;
+            latest?: components["schemas"]["InterestPayment"];
+        };
+        /** @description The interest a savings account earned in one calendar month. */
+        InterestMonth: {
+            /**
+             * @description 1 for January to 12 for December.
+             * @example 10
+             */
+            month: number;
+            /**
+             * Format: int64
+             * @description Positive cents, 0 without interest.
+             * @example 6210
+             */
+            amountCents: number;
+            /** @description True for the current month while its interest has not come and myFi knows what to look for: a pick, or a transaction marked as interest. */
+            pending: boolean;
+            /** @description True for a month after the current one. */
+            future: boolean;
+        };
+        /** @description The check of the newest interest payment against the typed rate. `ran` is false with a `reason` when it could not run; the fields it reached are still given. The period runs from `periodFrom`, included, to `interestOn`, left out. `impliedBp` is an estimate. */
+        RateCheck: {
+            ran: boolean;
+            /** @description True when the check ran. `impliedBp` is then an estimate. */
+            estimated: boolean;
+            /**
+             * @description Why the check did not run. manual: a manual account is not checked. no-interest: no interest payment. no-earlier-payment: only one payment. period: the period is shorter than 20 days or longer than 45. no-rate: a day of the period has no typed rate. missing-balances: more than 3 days of the period have no balance. no-balance: the balances give no rate. Left out when it ran.
+             * @enum {string}
+             */
+            reason?: "manual" | "no-interest" | "no-earlier-payment" | "period" | "no-rate" | "missing-balances" | "no-balance";
+            /**
+             * Format: int64
+             * @description The newest interest payment, left out without one.
+             */
+            transactionId?: number;
+            /**
+             * Format: date
+             * @description The newest interest payment's date.
+             * @example 2026-10-30
+             */
+            interestOn?: string;
+            /**
+             * Format: date
+             * @description The previous interest payment's date, the first day of the period.
+             * @example 2026-09-30
+             */
+            periodFrom?: string;
+            /**
+             * Format: date
+             * @description The day after the previous payment, where a new rate row covers the period.
+             * @example 2026-10-01
+             */
+            rateFrom?: string;
+            /** @example 30 */
+            days: number;
+            /**
+             * @description Days of the period with no balance, filled from an earlier day.
+             * @example 0
+             */
+            missingDays: number;
+            /**
+             * Format: int64
+             * @description The newest payment's interest, same-day payments summed.
+             * @example 6210
+             */
+            interestCents: number;
+            /**
+             * Format: int64
+             * @description The sum of the period's daily balances.
+             * @example 60000000
+             */
+            balanceDaysCents: number;
+            /**
+             * @description The APY the interest suggests, an estimate.
+             * @example 385
+             */
+            impliedBp: number;
+            /**
+             * @description The typed APY over the period, each rate weighted by its days.
+             * @example 410
+             */
+            typedBp: number;
+            /** @description True when the two APYs are more than 10 basis points apart. */
+            differs: boolean;
+            /** @description True when a rate row starts inside the period. No warning then. */
+            changedInPeriod: boolean;
+        };
+        /** @description A savings account's rate, interest pick, interest earned and rate check. */
+        Savings: {
+            /** Format: int64 */
+            accountId: number;
+            manual: boolean;
+            /** @description The rate rows, newest first. */
+            rates: components["schemas"]["SavingsRate"][];
+            current?: components["schemas"]["SavingsRate"];
+            pick?: components["schemas"]["InterestPick"];
+            /** @example 2026 */
+            year: number;
+            /** @description 12 months, January first. */
+            months: components["schemas"]["InterestMonth"][];
+            /**
+             * Format: int64
+             * @description The interest earned in `year`, positive cents.
+             * @example 12310
+             */
+            yearTotalCents: number;
+            /** @description Every year with interest, newest first, always with the current year. */
+            years: number[];
+            check: components["schemas"]["RateCheck"];
         };
         /** @description The payoff plan of a 0% promotion: a promotion account when `promotionId` is left out, else a promotion inside a card. */
         PromoPlan: {
@@ -3013,6 +3337,8 @@ export interface components {
             repeat: components["schemas"]["Repeat"];
             /** @description The transaction's links as the caller sees them. A write that answers with one transaction always lists none: a new entry has no links, and a linked one cannot be changed until it is unlinked. The finance day lists none. */
             links: components["schemas"]["LinkSummary"][];
+            /** @description True when the transaction counts as interest on a savings account: it matches the interest pick, or is marked as interest. Always false on other accounts. */
+            interest: boolean;
             match?: components["schemas"]["ExpectedMatch"];
         };
         /** @description A transaction's match to an expected transaction. The transaction's `amountCents` is the actual amount. `description`, `expectedOn`, `expectedCents` and `repeat` are what the expected transaction was when it matched. */
@@ -3372,10 +3698,10 @@ export interface components {
         };
         Attention: {
             /**
-             * @description error: SimpleFIN or myFi could not sync. kind: confirm a synced account's guessed kind. disconnected: a disconnected connection still has accounts. promotion: a 0% promotion is near its payoff or end date, or has ended, with a balance left.
+             * @description error: SimpleFIN or myFi could not sync. kind: confirm a synced account's guessed kind. disconnected: a disconnected connection still has accounts. promotion: a 0% promotion is near its payoff or end date, or has ended, with a balance left. rate: the newest interest payment on a synced savings account suggests its rate changed.
              * @enum {string}
              */
-            kind: "error" | "kind" | "disconnected" | "promotion";
+            kind: "error" | "kind" | "disconnected" | "promotion" | "rate";
             /** Format: int64 */
             connectionId?: number;
             /** Format: int64 */
@@ -3388,7 +3714,7 @@ export interface components {
             message: string;
             /**
              * Format: date-time
-             * @description When it happened. For kind promotion, the day the warning started.
+             * @description When it happened. For kind promotion, the day the warning started. For kind rate, the interest payment's date.
              */
             at: string;
             /**
@@ -3433,6 +3759,33 @@ export interface components {
             backInterestFromLender?: boolean;
             /** @description Kind promotion only. True when the end date has passed. */
             ended?: boolean;
+            /**
+             * Format: int64
+             * @description Kind rate only. The interest payment; dismiss its warning with `dismissRateWarning`.
+             */
+            transactionId?: number;
+            /**
+             * Format: date
+             * @description Kind rate only. The interest payment's date.
+             * @example 2026-11-30
+             */
+            interestOn?: string;
+            /**
+             * @description Kind rate only. The APY the interest suggests, an estimate.
+             * @example 385
+             */
+            impliedBp?: number;
+            /**
+             * @description Kind rate only. The typed APY over the period, each rate weighted by its days.
+             * @example 410
+             */
+            typedBp?: number;
+            /**
+             * Format: date
+             * @description Kind rate only. The day after the previous interest payment: a rate row from this date covers the period and clears the warning.
+             * @example 2026-11-01
+             */
+            rateFrom?: string;
         };
         Overview: {
             /**
@@ -3893,6 +4246,8 @@ export interface components {
         DueOn: string;
         /** @description The first payment date an escrow amount applies to. */
         FromOn: string;
+        /** @description The date a savings rate took effect. */
+        RateFromOn: string;
         /** @description ours (the default): the caller's accounts and every account shared with them. mine: only the caller's own. */
         View: "ours" | "mine";
     };
@@ -5119,7 +5474,7 @@ export interface operations {
             query?: {
                 /** @description More to pay each month, 1 to 99999999999 cents. */
                 extraCents?: number;
-                /** @description The yearly rate savings would earn, 0 to 10000 basis points. It is always checked, but used only with `extraCents`. */
+                /** @description The yearly rate savings would earn, an APY, 0 to 10000 basis points. It is always checked, but used only with `extraCents`. */
                 savingsRateBp?: number;
             };
             header?: never;
@@ -5208,6 +5563,189 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    getSavings: {
+        parameters: {
+            query?: {
+                /** @description The calendar year of the interest earned, from 2000 to the current year. */
+                year?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account's savings details. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Savings"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    setSavingsRate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+                /** @description The date a savings rate took effect. */
+                fromOn: components["parameters"]["RateFromOn"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavingsRateInput"];
+            };
+        };
+        responses: {
+            /** @description The rate is set. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    removeSavingsRate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+                /** @description The date a savings rate took effect. */
+                fromOn: components["parameters"]["RateFromOn"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The row is removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    setInterestPick: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InterestPickInput"];
+            };
+        };
+        responses: {
+            /** @description The interest payment is picked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    clearInterestPick: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pick is cleared. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    dismissRateWarning: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RateWarningDismissal"];
+            };
+        };
+        responses: {
+            /** @description The warning is dismissed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };
@@ -6205,6 +6743,63 @@ export interface operations {
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    markInterest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction. */
+                transactionId: components["parameters"]["TransactionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InterestMarkInput"];
+            };
+        };
+        responses: {
+            /** @description The mark is set. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    clearInterestMark: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction. */
+                transactionId: components["parameters"]["TransactionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The mark is cleared. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

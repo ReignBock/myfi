@@ -54,6 +54,7 @@ type txBody struct {
 	Pending     bool              `json:"pending"`
 	Links       []linkSummaryBody `json:"links"`
 	Match       *matchBody        `json:"match"`
+	Interest    *bool             `json:"interest"`
 }
 
 type txPageBody struct {

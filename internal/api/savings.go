@@ -1,0 +1,174 @@
+package api
+
+import (
+	"context"
+	"time"
+
+	openapi_types "github.com/oapi-codegen/runtime/types"
+
+	"github.com/ReignBock/myfi/internal/accounts"
+	"github.com/ReignBock/myfi/internal/api/gen"
+)
+
+func toSavingsRate(r accounts.SavingsRate) gen.SavingsRate {
+	return gen.SavingsRate{FromOn: date(r.FromOn), RateBp: int(r.RateBP)}
+}
+
+// dateIfSet is t as a date, or nil for the zero time: a field the rate
+// check did not reach.
+func dateIfSet(t time.Time) *openapi_types.Date {
+	if t.IsZero() {
+		return nil
+	}
+	return datePtr(&t)
+}
+
+func toRateCheck(c accounts.RateCheck) gen.RateCheck {
+	out := gen.RateCheck{Ran: c.Ran, Estimated: c.Ran, Days: c.Days, MissingDays: c.MissingDays,
+		InterestCents: int64(c.Interest), BalanceDaysCents: int64(c.BalanceDays), ImpliedBp: int(c.ImpliedBP),
+		TypedBp: int(c.TypedBP), Differs: c.Differs, ChangedInPeriod: c.ChangedInPeriod}
+	if c.Reason != "" {
+		r := gen.RateCheckReason(c.Reason)
+		out.Reason = &r
+	}
+	if c.TransactionID != 0 {
+		id := c.TransactionID
+		out.TransactionId = &id
+	}
+	out.InterestOn, out.PeriodFrom, out.RateFrom = dateIfSet(c.InterestOn), dateIfSet(c.PeriodFrom), dateIfSet(c.RateFrom)
+	return out
+}
+
+func toSavings(s accounts.Savings) gen.Savings {
+	out := gen.Savings{AccountId: s.AccountID, Manual: s.Manual, Year: s.Year, YearTotalCents: int64(s.YearTotal),
+		Rates: make([]gen.SavingsRate, 0, len(s.Rates)), Months: make([]gen.InterestMonth, 0, len(s.Months)),
+		Years: append([]int{}, s.Years...), Check: toRateCheck(s.Check)}
+	for _, r := range s.Rates {
+		out.Rates = append(out.Rates, toSavingsRate(r))
+	}
+	if s.Current != nil {
+		r := toSavingsRate(*s.Current)
+		out.Current = &r
+	}
+	if p := s.Pick; p != nil {
+		out.Pick = &gen.InterestPick{Description: p.Description, TransactionId: p.TransactionID}
+		if l := p.Latest; l != nil {
+			out.Pick.Latest = &gen.InterestPayment{TransactionId: l.TransactionID, On: date(l.On), AmountCents: int64(l.Amount),
+				Description: l.Description}
+		}
+	}
+	for _, m := range s.Months {
+		out.Months = append(out.Months, gen.InterestMonth{Month: int(m.Month), AmountCents: int64(m.Amount), Pending: m.Pending,
+			Future: m.Future})
+	}
+	return out
+}
+
+func toSavingsChoices(cs []accounts.SavingsChoice) []gen.SavingsChoice {
+	out := make([]gen.SavingsChoice, 0, len(cs))
+	for _, c := range cs {
+		out = append(out, gen.SavingsChoice{AccountId: c.AccountID, Name: c.Name, BalanceCents: int64(c.Balance), RateBp: int(c.RateBP)})
+	}
+	return out
+}
+
+// GetSavings shows a savings account's rate, interest and rate check.
+func (s *Server) GetSavings(ctx context.Context, req gen.GetSavingsRequestObject) (gen.GetSavingsResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	year := 0
+	if req.Params.Year != nil {
+		year = *req.Params.Year
+	}
+	v, err := s.Accounts.SavingsFor(ctx, me, req.AccountId, year)
+	if err != nil {
+		return nil, err
+	}
+	return gen.GetSavings200JSONResponse(toSavings(v)), nil
+}
+
+// SetSavingsRate sets a savings account's rate from a date.
+func (s *Server) SetSavingsRate(ctx context.Context, req gen.SetSavingsRateRequestObject) (gen.SetSavingsRateResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Accounts.SetSavingsRate(ctx, me, req.AccountId, req.FromOn.Time, rateOf(req.Body.RateBp)); err != nil {
+		return nil, err
+	}
+	return gen.SetSavingsRate204Response{}, nil
+}
+
+// RemoveSavingsRate removes a savings account's rate row.
+func (s *Server) RemoveSavingsRate(ctx context.Context, req gen.RemoveSavingsRateRequestObject) (gen.RemoveSavingsRateResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Accounts.RemoveSavingsRate(ctx, me, req.AccountId, req.FromOn.Time); err != nil {
+		return nil, err
+	}
+	return gen.RemoveSavingsRate204Response{}, nil
+}
+
+// SetInterestPick picks a synced savings account's interest payment.
+func (s *Server) SetInterestPick(ctx context.Context, req gen.SetInterestPickRequestObject) (gen.SetInterestPickResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Accounts.SetInterestPick(ctx, me, req.AccountId, req.Body.TransactionId); err != nil {
+		return nil, err
+	}
+	return gen.SetInterestPick204Response{}, nil
+}
+
+// ClearInterestPick clears a savings account's interest pick.
+func (s *Server) ClearInterestPick(ctx context.Context, req gen.ClearInterestPickRequestObject) (gen.ClearInterestPickResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Accounts.ClearInterestPick(ctx, me, req.AccountId); err != nil {
+		return nil, err
+	}
+	return gen.ClearInterestPick204Response{}, nil
+}
+
+// MarkInterest marks a transaction as interest or not.
+func (s *Server) MarkInterest(ctx context.Context, req gen.MarkInterestRequestObject) (gen.MarkInterestResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Accounts.MarkInterest(ctx, me, req.TransactionId, req.Body.Interest); err != nil {
+		return nil, err
+	}
+	return gen.MarkInterest204Response{}, nil
+}
+
+// ClearInterestMark clears a transaction's interest mark.
+func (s *Server) ClearInterestMark(ctx context.Context, req gen.ClearInterestMarkRequestObject) (gen.ClearInterestMarkResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Accounts.ClearInterestMark(ctx, me, req.TransactionId); err != nil {
+		return nil, err
+	}
+	return gen.ClearInterestMark204Response{}, nil
+}
+
+// DismissRateWarning hides one interest payment's rate warning from the caller.
+func (s *Server) DismissRateWarning(ctx context.Context, req gen.DismissRateWarningRequestObject) (gen.DismissRateWarningResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Accounts.DismissRateWarning(ctx, me, req.AccountId, req.Body.TransactionId); err != nil {
+		return nil, err
+	}
+	return gen.DismissRateWarning204Response{}, nil
+}

@@ -43,6 +43,7 @@ var registry = []Tool{
 	getHistoryTool,
 	getFinanceDayTool,
 	getLoanTool,
+	getSavingsTool,
 
 	createGroupTool,
 	updateGroupTool,
@@ -64,6 +65,7 @@ var registry = []Tool{
 	setFinanceDaysTool,
 	syncNowTool,
 	saveBudgetTool,
+	saveSavingsTool,
 }
 
 // env is what a tool sees of one request: the services, the person it acts

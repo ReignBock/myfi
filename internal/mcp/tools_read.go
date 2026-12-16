@@ -78,7 +78,7 @@ type connectionOut struct {
 
 // attentionOut is one item that needs the person's attention.
 type attentionOut struct {
-	Kind         string    `json:"kind" jsonschema:"error, kind, disconnected, or promotion (a 0% promotion near its payoff or end date, or ended, with a balance left)"`
+	Kind         string    `json:"kind" jsonschema:"error, kind, disconnected, promotion (a 0% promotion near its payoff or end date, or ended, with a balance left), or rate (the newest interest payment on a synced savings account suggests its rate changed)"`
 	ConnectionID *int64    `json:"connection_id,omitempty"`
 	AccountID    *int64    `json:"account_id,omitempty"`
 	AccountName  string    `json:"account_name,omitempty"`
@@ -96,11 +96,22 @@ type attentionOut struct {
 	BackInterest  string `json:"back_interest,omitempty" jsonschema:"promotion: dollars of interest charged back to the purchase date if a balance is left at the end"`
 	FromLender    bool   `json:"back_interest_from_lender,omitempty" jsonschema:"promotion: true when back_interest is the lender's figure; false when it is myFi's estimate"`
 	Ended         bool   `json:"ended,omitempty" jsonschema:"promotion: true when the end date has passed; dismiss it with plan_payment"`
+
+	TransactionID *int64 `json:"transaction_id,omitempty" jsonschema:"rate: the interest payment; dismiss its warning with save_savings dismiss_rate_warning"`
+	InterestOn    string `json:"interest_on,omitempty" jsonschema:"rate: the interest payment's date, YYYY-MM-DD"`
+	ImpliedRate   string `json:"implied_rate,omitempty" jsonschema:"rate: the APY in percent the interest suggests, an estimate"`
+	TypedRate     string `json:"typed_rate,omitempty" jsonschema:"rate: the typed APY in percent over the period, each rate weighted by its days"`
+	RateFrom      string `json:"rate_from,omitempty" jsonschema:"rate: the day after the previous interest payment; a rate set from this date covers the period and clears the warning"`
 }
 
 func toAttentionOut(a accounts.Attention) attentionOut {
 	out := attentionOut{Kind: a.Kind, ConnectionID: a.ConnectionID, AccountID: a.AccountID, AccountName: a.AccountName,
 		Code: a.Code, Message: a.Message, At: a.At}
+	if a.Kind == accounts.KindAttentionRate {
+		out.TransactionID, out.InterestOn, out.RateFrom = a.TransactionID, dateOf(a.InterestOn), dateOf(a.RateFrom)
+		out.ImpliedRate, out.TypedRate = money.FormatPercent(a.ImpliedBP), money.FormatPercent(a.TypedBP)
+		return out
+	}
 	if a.Kind != accounts.KindAttentionPromotion {
 		return out
 	}
@@ -846,6 +857,7 @@ type transactionOut struct {
 	Repeat      string       `json:"repeat,omitempty" jsonschema:"an expected transaction that repeats: monthly or yearly"`
 	Links       []linkOut    `json:"links"`
 	Match       *matchOut    `json:"match,omitempty" jsonschema:"its match to an expected transaction, if any"`
+	Interest    bool         `json:"interest,omitempty" jsonschema:"true on a savings account when it counts as interest: it matches the interest pick, or is marked as interest"`
 	Comments    []commentOut `json:"comments,omitzero" jsonschema:"present when include_comments is true"`
 }
 
@@ -935,6 +947,7 @@ func toTransactionOut(t accounts.Transaction) transactionOut {
 			GroupID: l.GroupID, BillID: l.BillID, TargetAccountID: l.TargetAccountID})
 	}
 	x.Match = toMatchOut(t.Match)
+	x.Interest = t.Interest
 	return x
 }
 
@@ -1308,6 +1321,14 @@ type escrowEntryOut struct {
 	Amount string `json:"amount" jsonschema:"dollars of each payment that go to escrow"`
 }
 
+// savingsChoiceOut is a savings account the loan comparison can use.
+type savingsChoiceOut struct {
+	AccountID int64  `json:"account_id"`
+	Name      string `json:"name"`
+	Balance   string `json:"balance" jsonschema:"today's balance in dollars"`
+	Rate      string `json:"rate" jsonschema:"the current rate, an APY in percent"`
+}
+
 // loanOut is a loan's summary.
 type loanOut struct {
 	Balance          string             `json:"balance" jsonschema:"today's balance in dollars, negative when owed"`
@@ -1327,6 +1348,7 @@ type loanOut struct {
 	StartKnown       bool               `json:"start_known" jsonschema:"true when the payments before myFi had the account are estimated from the original amount; false when they are left out"`
 	NeverPaid        bool               `json:"never_paid" jsonschema:"true when the regular payment does not cover the interest: there are no future payments and no comparison"`
 	Comparison       *loanComparisonOut `json:"comparison,omitempty" jsonschema:"given with both extra and savings_rate; every figure is an estimate"`
+	SavingsChoices   []savingsChoiceOut `json:"savings_choices" jsonschema:"savings accounts you can see with a current rate, not hidden, in US dollars, largest balance first; a choice's rate can be savings_rate"`
 }
 
 func toLoanOut(l accounts.LoanSummary) *loanOut {
@@ -1335,7 +1357,11 @@ func toLoanOut(l accounts.LoanSummary) *loanOut {
 		InterestPaid: money.FormatDollars(l.InterestPaid), InterestToCome: money.FormatDollars(l.InterestToCome),
 		PaidCount: l.PaidCount, EstimatedCount: l.EstimatedCount, StatedEndOn: dateOf(l.StatedEndOn),
 		StartKnown: l.StartKnown, NeverPaid: l.NeverPaid, EndOnEstimated: l.EndOnEstimated,
-		EscrowEntries: make([]escrowEntryOut, 0, len(l.EscrowEntries))}
+		EscrowEntries: make([]escrowEntryOut, 0, len(l.EscrowEntries)), SavingsChoices: make([]savingsChoiceOut, 0, len(l.SavingsChoices))}
+	for _, c := range l.SavingsChoices {
+		out.SavingsChoices = append(out.SavingsChoices, savingsChoiceOut{AccountID: c.AccountID, Name: c.Name,
+			Balance: money.FormatDollars(c.Balance), Rate: money.FormatPercent(c.RateBP)})
+	}
 	for _, e := range l.EscrowEntries {
 		out.EscrowEntries = append(out.EscrowEntries, escrowEntryOut{FromOn: e.FromOn.Format(dateOnly), Amount: money.FormatDollars(e.Amount)})
 	}
@@ -1358,7 +1384,7 @@ func toLoanOut(l accounts.LoanSummary) *loanOut {
 type getLoanIn struct {
 	AccountID   int64  `json:"account_id" jsonschema:"the loan, promotion, or card with promotions"`
 	Extra       string `json:"extra,omitempty" jsonschema:"a loan: dollars more to pay each month, such as 200.00; redraws the future payments"`
-	SavingsRate string `json:"savings_rate,omitempty" jsonschema:"a loan, with extra: the yearly percent savings would earn, such as 4.10; adds comparison"`
+	SavingsRate string `json:"savings_rate,omitempty" jsonschema:"a loan, with extra: the APY in percent savings would earn, such as 4.10, for example a rate from savings_choices; adds comparison"`
 }
 
 type getLoanOut struct {
@@ -1379,7 +1405,8 @@ func registerGetLoan(s *sdk.Server, e env, t Tool) {
 		Description: "Shows a loan or 0% promotion's payoff (account_id from overview). For a loan with details, " +
 			"loan lists each past payment split into principal, interest and escrow, the future payments to " +
 			"payoff, and the totals. Give extra (dollars more each month) to redraw the future payments, and " +
-			"savings_rate (yearly percent) as well to compare paying faster against saving the extra. For a " +
+			"savings_rate (an APY in percent, such as a rate from savings_choices) as well to compare paying faster against " +
+			"saving the extra. For a " +
 			"promotion account or a card with promotions, promotion_plans gives each payoff plan: the payoff date, " +
 			"what is owed today, what is left to pay off on the payoff date after the regular payments, and the " +
 			"back-interest charged if a balance is left at the end. Amounts are dollar strings such as \"1250.00\". " +
