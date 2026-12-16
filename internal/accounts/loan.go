@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -45,6 +46,8 @@ type LoanPayment struct {
 // true when the regular payment does not cover the interest: then there are
 // no future payments and no comparison, whatever the extra. Otherwise
 // Comparison is filled when an extra amount and a savings rate are given.
+// SavingsChoices lists the actor's savings accounts with a current rate,
+// largest balance first, then name, then ID; it is never nil (plan S10).
 type LoanSummary struct {
 	AccountID                 int64
 	Balance                   money.Cents
@@ -61,13 +64,23 @@ type LoanSummary struct {
 	StatedEndOn               *time.Time
 	StartKnown, NeverPaid     bool
 	Comparison                *money.Comparison
+	SavingsChoices            []SavingsChoice
+}
+
+// SavingsChoice is a savings account the loan comparison can use: one the
+// actor sees, not hidden, in US dollars, with a current typed rate (an APY).
+type SavingsChoice struct {
+	AccountID int64
+	Name      string
+	Balance   money.Cents
+	RateBP    money.RateBP
 }
 
 // LoanFor returns a loan's summary. Anyone who can see the account can read
 // it. extra, from 1 cent to $999,999,999.99, redraws the future payments
 // with that much more principal each month; with savingsRate as well, 0 to
-// 10000 basis points, Comparison weighs paying faster against saving. A
-// savings rate alone changes nothing. A rate at which the savings outgrow
+// 10000 basis points and read as an APY, Comparison weighs paying faster
+// against saving. A savings rate alone changes nothing. A rate at which the savings outgrow
 // int64 cents is a ValidationError on savingsRateBp. An account that is not
 // a loan with details is a ConflictError.
 func (s *Service) LoanFor(ctx context.Context, actor money.PersonID, accountID int64, extra *money.Cents, savingsRate *money.RateBP) (LoanSummary, error) {
@@ -94,6 +107,10 @@ func (s *Service) LoanFor(ctx context.Context, actor money.PersonID, accountID i
 			return &ConflictError{Reason: "Enter the loan's details first."}
 		}
 		out, err = loanSummary(ctx, tx, a, det, extra, savingsRate, s.today())
+		if err != nil {
+			return err
+		}
+		out.SavingsChoices, err = savingsChoices(ctx, tx, actor, s.today())
 		return err
 	})
 	if err != nil {
@@ -455,5 +472,44 @@ func loanPaymentsIn(ctx context.Context, q querier, a dueAccount, after, through
 	if err != nil {
 		return nil, fmt.Errorf("read payments of account %d: %w", a.id, err)
 	}
+	return out, nil
+}
+
+// savingsChoices lists the savings accounts the actor sees, not hidden, in
+// US dollars, that have a typed rate today (plan decision S10): largest
+// balance first, then name, then ID. It is empty, never nil, with none.
+func savingsChoices(ctx context.Context, q querier, actor money.PersonID, today time.Time) ([]SavingsChoice, error) {
+	accts, err := listAccounts(ctx, q, actor, ViewOurs, false, today)
+	if err != nil {
+		return nil, err
+	}
+	out := []SavingsChoice{}
+	for _, a := range accts {
+		if a.Kind != KindSavings || a.Currency != usd {
+			continue
+		}
+		rates, err := readSavingsRates(ctx, q, a.ID)
+		if err != nil {
+			return nil, err
+		}
+		bp, ok := rateOn(rates, today)
+		if !ok {
+			continue
+		}
+		name := a.Name
+		if a.DisplayName != nil && *a.DisplayName != "" {
+			name = *a.DisplayName
+		}
+		out = append(out, SavingsChoice{AccountID: a.ID, Name: name, Balance: a.Balance, RateBP: bp})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Balance != out[j].Balance {
+			return out[i].Balance > out[j].Balance
+		}
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].AccountID < out[j].AccountID
+	})
 	return out, nil
 }
