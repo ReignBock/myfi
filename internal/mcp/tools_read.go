@@ -1259,7 +1259,7 @@ type promoPlanOut struct {
 	RemainingPredicted bool   `json:"remaining_predicted" jsonschema:"true when remaining is an estimate: from a predicted balance, or the purchase less the payments since"`
 	PayoffPredicted    bool   `json:"payoff_predicted" jsonschema:"true when payoff_amount is an estimate: scheduled payments were taken off, or remaining is an estimate"`
 	NeedsPayoff        bool   `json:"needs_payoff" jsonschema:"true when payoff_on is set and a payoff is left after the regular payments, or the amount is not known"`
-	PayoffPaid         bool   `json:"payoff_paid" jsonschema:"true when a promotion inside a card has its payoff item covered by linked payments or marked handled: payoff_amount is 0, and from the payoff date remaining is 0 until a balance confirmed on or after it says otherwise"`
+	PayoffPaid         bool   `json:"payoff_paid" jsonschema:"true when a promotion inside a card has its payoff item marked handled (linked payments that cover it do not count): payoff_amount is 0, and from the payoff date remaining is 0 until a balance confirmed on or after it says otherwise"`
 	Ended              bool   `json:"ended" jsonschema:"true when the end date has passed"`
 	BackInterest       string `json:"back_interest,omitempty" jsonschema:"dollars of interest charged back to the purchase date if a balance is left at the end; missing without a purchase amount"`
 	FromLender         bool   `json:"back_interest_from_lender" jsonschema:"true when back_interest is the lender's figure; false when it is myFi's estimate"`

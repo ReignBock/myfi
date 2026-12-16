@@ -56,7 +56,7 @@ func payoffBeforePurchase(end time.Time, days *int, purchase time.Time) bool {
 // without one. BackInterest is the lender's figure when set (FromLender),
 // else the estimate on the purchase amount, nil without one. Ended means
 // EndOn is before today. PayoffPaid is true when a card promotion's payoff
-// item is covered or handled (plansOf). PurchaseOn is zero when a promotion account has
+// item is marked handled (plansOf). PurchaseOn is zero when a promotion account has
 // none.
 type PromoPlan struct {
 	AccountID          int64
@@ -282,7 +282,7 @@ func promoAccountAhead(ctx context.Context, q querier, a dueAccount, det *Detail
 // none for other accounts or one without details. A promotion inside a card
 // cannot tell which card payments were its own, so its plan takes off every
 // payment after today. For the same reason a card promotion whose payoff item
-// is covered or handled is paid off (paidPayoffs): its payoff amount is 0,
+// is marked handled is paid off (paidPayoffs): its payoff amount is 0,
 // PayoffPaid is true, and from the payoff date it owes 0, predicted. A balance
 // confirmed on or after the payoff date overrides that.
 func plansOf(ctx context.Context, q querier, a dueAccount, det *Details, promos []promoInfo, days financeday.Days, today time.Time) ([]PromoPlan, error) {
@@ -304,7 +304,7 @@ func plansOf(ctx context.Context, q querier, a dueAccount, det *Details, promos 
 	if a.kind != KindCard {
 		return out, nil
 	}
-	paid, err := paidPayoffs(ctx, q, a, promos, days, today)
+	paid, err := paidPayoffs(ctx, q, a, promos)
 	if err != nil {
 		return nil, err
 	}
@@ -329,9 +329,11 @@ func plansOf(ctx context.Context, q querier, a dueAccount, det *Details, promos 
 }
 
 // paidPayoffs returns the promotions inside a card whose payoff item, on
-// its current payoff date, is covered by linked payments or marked handled.
+// its current payoff date, is marked handled. Coverage does not count: card
+// payments go to the oldest item first, so a routine card payment can cover
+// a payoff item while the promotion still owes it.
 // paid is false for a promotion without payoff days.
-func paidPayoffs(ctx context.Context, q querier, a dueAccount, promos []promoInfo, days financeday.Days, today time.Time) (map[int64]bool, error) {
+func paidPayoffs(ctx context.Context, q querier, a dueAccount, promos []promoInfo) (map[int64]bool, error) {
 	paid := map[int64]bool{}
 	payoffOn := map[int64]time.Time{}
 	for _, p := range promos {
@@ -353,15 +355,6 @@ func paidPayoffs(ctx context.Context, q querier, a dueAccount, promos []promoInf
 			return err
 		}); err != nil {
 		return nil, fmt.Errorf("read handled payoffs: %w", err)
-	}
-	items, err := dueItems(ctx, q, a, days, today)
-	if err != nil {
-		return nil, err
-	}
-	for _, d := range items {
-		if d.Payoff && d.PromotionID != nil && (d.Covered || d.Handled) {
-			paid[*d.PromotionID] = true
-		}
 	}
 	return paid, nil
 }

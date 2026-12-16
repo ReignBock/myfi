@@ -25,7 +25,7 @@
 	import { countText, transactionCount } from '#lib/suggestions.ts';
 	import { shortDate } from '#lib/months.ts';
 	import { balanceText, dueKey, dueStatus, formatMoney, kindLabel } from '#lib/overview.ts';
-	import { dueWhen } from '#lib/promoPlan.ts';
+	import { canMarkHandled, dueWhen } from '#lib/promoPlan.ts';
 	import { loadMe } from '#lib/session.ts';
 
 	type Account = components['schemas']['Account'];
@@ -493,7 +493,7 @@
 														Plan a payment
 													</Button>
 												{/if}
-												{#if d.overdue}
+												{#if canMarkHandled(d, today)}
 													<Button
 														variant="secondary"
 														needsConnection

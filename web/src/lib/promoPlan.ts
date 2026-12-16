@@ -96,6 +96,8 @@ export function planRows(p: PromoPlan, today: string): PlanRow[] {
 	let payoff: PlanRow;
 	if (p.payoffOn == null) payoff = { label: 'Payoff amount', value: 'No payoff date set' };
 	else if (p.payoffPaid) payoff = { label: 'Payoff amount', value: 'Paid' };
+	else if (!p.amountUnknown && p.remainingCents === 0)
+		payoff = { label: 'Payoff amount', value: 'None: nothing is owed' };
 	else if (!p.amountUnknown && p.payoffCents === 0)
 		payoff = { label: 'Payoff amount', value: 'None: the payments clear it' };
 	else payoff = amountRow('Payoff amount', p.payoffCents, p.amountUnknown, p.payoffPredicted);
@@ -187,4 +189,17 @@ export function promotionUpdateInput(
 	}
 	if (Object.keys(errors).length > 0) return { errors };
 	return { update };
+}
+
+/**
+ * Whether an amount due offers Mark handled: when it is overdue, and for a
+ * promotion inside a card also a past payoff that a card payment covered.
+ * Only a handled mark pays a card promotion off, since card payments go to
+ * the oldest item first and may have been meant for the card.
+ */
+export function canMarkHandled(
+	d: { dueOn: string; overdue: boolean; handled: boolean; payoff: boolean; promotionId?: number },
+	today: string
+): boolean {
+	return d.overdue || (d.payoff && d.promotionId != null && !d.handled && d.dueOn < today);
 }

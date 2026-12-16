@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	canMarkHandled,
 	daysBetween,
 	dueWhen,
 	planRows,
@@ -150,6 +151,11 @@ describe('planRows', () => {
 		const cleared = planRows({ ...plan, payoffCents: 0, needsPayoff: false }, '2028-01-14');
 		expect(cleared[1]).toEqual({ label: 'Days left', value: '1 day' });
 		expect(cleared[3]).toEqual({ label: 'Payoff amount', value: 'None: the payments clear it' });
+		const nothing = planRows(
+			{ ...plan, payoffCents: 0, remainingCents: 0, needsPayoff: false },
+			'2027-11-10'
+		);
+		expect(nothing[3]).toEqual({ label: 'Payoff amount', value: 'None: nothing is owed' });
 
 		expect(planRows(plan, '2028-01-15')[1]).toEqual({ label: 'Days left', value: 'Ends today' });
 		expect(planRows({ ...plan, ended: true }, '2028-01-16')[1]).toEqual({
@@ -196,6 +202,26 @@ describe('dueWhen', () => {
 		expect(dueWhen({ dueOn: '2027-11-01', payoff: true, promotionName: 'Laptop' }, true)).toBe(
 			'Laptop payoff was due Nov 1'
 		);
+	});
+});
+
+describe('canMarkHandled', () => {
+	const item = {
+		dueOn: '2027-04-05',
+		overdue: false,
+		handled: false,
+		payoff: true,
+		promotionId: 3
+	};
+	it('offers a past card payoff even when a payment covered it', () => {
+		expect(canMarkHandled(item, '2027-04-06')).toBe(true);
+		expect(canMarkHandled(item, '2027-04-05')).toBe(false);
+		expect(canMarkHandled({ ...item, handled: true }, '2027-04-06')).toBe(false);
+		expect(canMarkHandled({ ...item, promotionId: undefined }, '2027-04-06')).toBe(false);
+		expect(canMarkHandled({ ...item, payoff: false, promotionId: undefined }, '2027-04-06')).toBe(
+			false
+		);
+		expect(canMarkHandled({ ...item, overdue: true, payoff: false }, '2027-04-06')).toBe(true);
 	});
 });
 

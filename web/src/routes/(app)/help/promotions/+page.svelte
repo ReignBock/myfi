@@ -69,6 +69,10 @@
 		To mark a past payoff handled, tap Mark handled on its payoff item. The card's own payment due
 		that day stays as it is.
 	</p>
+	<p>
+		For a promotion inside a card, myFi cannot tell which card payments paid the promotion. After
+		you pay it off and the payoff date passes, tap Mark handled on its payoff item.
+	</p>
 
 	<h2>The warning</h2>
 	<p>
@@ -81,9 +85,9 @@
 		account.
 	</p>
 	<p>
-		It goes away when the promotion's balance reaches zero. For a promotion inside a card, it also
-		goes away when linked payments cover the payoff or you mark the payoff handled. If the lender
-		still shows a balance, confirm the promotion's balance to bring the warning back.
+		It goes away when the promotion's balance reaches zero. For a promotion inside a card, it goes
+		away when you mark its payoff handled. If the lender still shows a balance on or after the
+		payoff date, confirm that balance to bring the warning back.
 	</p>
 	<p>
 		If the promotion ends with a balance left, the warning says so. Tap Dismiss to hide it for you.

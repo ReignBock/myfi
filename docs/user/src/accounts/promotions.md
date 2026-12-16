@@ -41,12 +41,14 @@ When the payments clear the promotion before the payoff date, no payoff is due.
 
 To mark a past payoff handled, tap Mark handled on its payoff item. The card's own payment due that day stays as it is.
 
+For a promotion inside a card, myFi cannot tell which card payments paid the promotion. After you pay it off and the payoff date passes, tap Mark handled on its payoff item.
+
 ## The warning
 
 Thirty days before the payoff date, a warning shows at the top of Overview, above your accounts. Without payoff days, it starts 30 days before the end date and names what the promotion owes today.
 
 The warning names the amount to pay, the payoff date, and the back-interest. Tap it to open the account.
 
-It goes away when the promotion's balance reaches zero. For a promotion inside a card, it also goes away when linked payments cover the payoff or you mark the payoff handled. If the lender still shows a balance, confirm the promotion's balance to bring the warning back.
+It goes away when the promotion's balance reaches zero. For a promotion inside a card, it goes away when you mark its payoff handled. If the lender still shows a balance on or after the payoff date, confirm that balance to bring the warning back.
 
 If the promotion ends with a balance left, the warning says so. Tap Dismiss to hide it for you. Everyone who can see the account still sees it until they dismiss it.

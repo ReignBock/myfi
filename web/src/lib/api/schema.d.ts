@@ -2594,7 +2594,7 @@ export interface components {
             payoffPredicted: boolean;
             /** @description True when `payoffOn` is set and a payoff is left after the regular payments, or the amount is not known. */
             needsPayoff: boolean;
-            /** @description True when a promotion inside a card has its payoff item covered by linked payments or marked handled. `payoffCents` is then 0, and from the payoff date `remainingCents` is 0, predicted, until a balance confirmed on or after the payoff date says otherwise. */
+            /** @description True when a promotion inside a card has its payoff item marked handled. Linked payments that cover the item do not count. `payoffCents` is then 0, and from the payoff date `remainingCents` is 0, predicted, until a balance confirmed on or after the payoff date says otherwise. */
             payoffPaid: boolean;
             /** @description True when the end date has passed. */
             ended: boolean;

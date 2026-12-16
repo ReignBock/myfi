@@ -506,32 +506,32 @@ func (f *dueFixture) laptopCard(who money.PersonID) (card int64, promo accounts.
 	return card, promo
 }
 
-// A card's payments never reach its promotion's balance, so a covered
-// payoff item pays the promotion off: no warning, the plan shows it paid,
-// and from the payoff date it owes 0 (milestone 1 ruling).
-func TestCoveredCardPayoffPaysThePromotionOff(t *testing.T) {
+// A routine card payment can cover a payoff item, since payments go to the
+// oldest item first, so coverage alone never pays a card promotion off: the
+// warning stays and the plan is not paid (milestone 1 re-review ruling).
+func TestCoveringCardPaymentKeepsThePromotionWarning(t *testing.T) {
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
 	card, _ := f.laptopCard(jordan)
-	f.today("2027-04-03")
-	if w := f.warnings(jordan); len(w) != 1 || w[0].Amount != 20000 {
-		t.Fatalf("warnings before paying = %+v, want the 20000 payoff", w)
-	}
+	// A card payment on Apr 2, meant for Apr 10, covers the Apr 5 payoff item.
 	f.payment(card, jordan, "2027-04-02", -20000)
-	if w := f.warnings(jordan); len(w) != 0 {
-		t.Fatalf("warnings once paid = %+v, want none", w)
+	f.today("2027-04-03")
+	if d := f.dueOn(payoffItems(f.dueFor(jordan, card)), "2027-04-05"); !d.Covered {
+		t.Fatalf("payoff item = %+v, want covered", d)
 	}
-	if p := f.plans(jordan, card)[0]; !p.PayoffPaid || p.PayoffAmount != 0 || p.NeedsPayoff {
-		t.Fatalf("plan once paid = %+v, want the payoff paid", p)
+	if w := f.warnings(jordan); len(w) != 1 || w[0].Amount != 20000 {
+		t.Fatalf("warnings = %+v, want the 20000 payoff", w)
 	}
-	for _, today := range []string{"2027-04-05", "2027-04-12", "2027-04-25"} {
-		f.today(today)
-		if w := f.warnings(jordan); len(w) != 0 {
-			t.Fatalf("warnings on %s = %+v, want none", today, w)
-		}
-		if p := f.plans(jordan, card)[0]; !p.PayoffPaid || p.Remaining != 0 || p.PayoffAmount != 0 || p.NeedsPayoff {
-			t.Fatalf("plan on %s = %+v, want 0 owed", today, p)
-		}
+	if p := f.plans(jordan, card)[0]; p.PayoffPaid || p.PayoffAmount != 20000 || !p.NeedsPayoff {
+		t.Fatalf("plan = %+v, want 20000 to pay off", p)
+	}
+	// After the payoff date it still owes something and is not paid.
+	f.today("2027-04-12")
+	if w := f.warnings(jordan); len(w) != 1 || w[0].Amount == 0 {
+		t.Fatalf("warnings after the payoff date = %+v, want one", w)
+	}
+	if p := f.plans(jordan, card)[0]; p.PayoffPaid || p.Remaining == 0 || !p.NeedsPayoff {
+		t.Fatalf("plan after the payoff date = %+v, want a balance left", p)
 	}
 }
 
