@@ -96,6 +96,9 @@ func (p promotionIn) input(prefix string) (accounts.PromotionInput, error) {
 	if out.Balance, err = dollarsArg(prefix+"balance", p.Balance); err != nil {
 		return accounts.PromotionInput{}, err
 	}
+	// Until the tool takes a purchase amount (phase 6 Task 4), the balance
+	// stands in for it.
+	out.PurchaseCents = out.Balance
 	return out, nil
 }
 

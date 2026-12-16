@@ -421,8 +421,7 @@ func dropForKind(ctx context.Context, tx pgx.Tx, id int64, from, to string, rec 
 		return err
 	}
 	for _, p := range promos {
-		rec.Promotions = append(rec.Promotions, promotionRecord{p.ID, p.Name, p.PurchaseOn.Format("2006-01-02"),
-			p.EndOn.Format("2006-01-02"), p.PaymentCents, p.PostPromoRateBP, p.Balance})
+		rec.Promotions = append(rec.Promotions, p.record())
 	}
 	err = collect(ctx, tx, `select due_on, amount_cents from planned_payments where account_id = $1 order by due_on`, id, func(r pgx.Rows) error {
 		var on time.Time

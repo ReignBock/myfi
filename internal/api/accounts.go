@@ -381,9 +381,12 @@ func (s *Server) ListPromotions(ctx context.Context, req gen.ListPromotionsReque
 	return out, nil
 }
 
+// fromPromotionInput reads a promotion. Until the API takes a purchase amount
+// (phase 6 Task 4), the balance stands in for it.
 func fromPromotionInput(b gen.PromotionInput) accounts.PromotionInput {
 	return accounts.PromotionInput{Name: b.Name, PurchaseOn: b.PurchaseOn.Time, EndOn: b.EndOn.Time,
-		PaymentCents: money.Cents(b.PaymentCents), PostPromoRateBP: rateOf(b.PostPromoRateBp), Balance: money.Cents(b.BalanceCents)}
+		PaymentCents: money.Cents(b.PaymentCents), PostPromoRateBP: rateOf(b.PostPromoRateBp), Balance: money.Cents(b.BalanceCents),
+		PurchaseCents: money.Cents(b.BalanceCents)}
 }
 
 // AddPromotion adds a promotion inside a card.

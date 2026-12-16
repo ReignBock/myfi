@@ -151,7 +151,7 @@ func TestPromotionNoInterestBeforeEnd(t *testing.T) {
 	card := f.manualOf(jordan, accounts.KindCard, "Card", -150000, "2026-11-01")
 	f.check(f.svc.SetDetails(f.ctx, jordan, card, accounts.Details{DueDay: 10, RateBP: 1200, MinPaymentCents: ptr[money.Cents](2500)}))
 	inside, err := f.svc.AddPromotion(f.ctx, jordan, card, accounts.PromotionInput{Name: "Laptop", PurchaseOn: day("2026-10-01"),
-		EndOn: day("2027-10-01"), PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 100000})
+		EndOn: day("2027-10-01"), PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 100000, PurchaseCents: 100000})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestPromotionInsideCardPredicted(t *testing.T) {
 	card := f.card(jordan, "Card", 10)
 	f.balance(card, "2026-11-01", -50000)
 	p, err := f.svc.AddPromotion(f.ctx, jordan, card, accounts.PromotionInput{Name: "Desk", PurchaseOn: day("2026-11-01"),
-		EndOn: day("2027-12-01"), PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 25000})
+		EndOn: day("2027-12-01"), PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 25000, PurchaseCents: 25000})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +267,7 @@ func TestConfirmMakesConfirmed(t *testing.T) {
 	// promotion is not found.
 	f.balance(synced, "2026-11-01", -5000)
 	promo, err := f.svc.AddPromotion(f.ctx, jordan, synced, accounts.PromotionInput{Name: "TV", PurchaseOn: day("2026-10-01"),
-		EndOn: day("2027-10-01"), PaymentCents: 1000, PostPromoRateBP: 2699, Balance: 4000})
+		EndOn: day("2027-10-01"), PaymentCents: 1000, PostPromoRateBP: 2699, Balance: 4000, PurchaseCents: 4000})
 	if err != nil {
 		t.Fatal(err)
 	}

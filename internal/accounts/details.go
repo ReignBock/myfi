@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -16,15 +17,20 @@ import (
 
 // More history actions.
 const (
-	ActionDetails        = "details.set"
-	ActionPromotionAdded = "promotion.added"
-	ActionPlannedSet     = "planned.set"
-	ActionPlannedRemoved = "planned.removed"
-	ActionHandled        = "due.handled"
+	ActionDetails          = "details.set"
+	ActionPromotionAdded   = "promotion.added"
+	ActionPromotionChanged = "promotion.changed"
+	ActionPlannedSet       = "planned.set"
+	ActionPlannedRemoved   = "planned.removed"
+	ActionHandled          = "due.handled"
 )
 
 // maxTermMonths is the longest loan term accepted: 100 years.
 const maxTermMonths = 1200
+
+// maxPayoffDays is the most days before a promotion's end date it can be paid
+// off: 3 years.
+const maxPayoffDays = 1095
 
 // Details are what SimpleFIN never supplies for a card, loan or promotion
 // account. Each kind takes its own fields; the others stay nil.
@@ -33,7 +39,8 @@ const maxTermMonths = 1200
 //     percentage minimum may have MinPaymentFloorCents.
 //   - Loan: DueDay, RateBP, PaymentCents, and either TermMonths or PayoffOn.
 //   - Promotion account: DueDay, RateBP, PaymentCents, PromoEndOn,
-//     PostPromoRateBP.
+//     PostPromoRateBP, and optionally PurchaseOn, PurchaseCents, PayoffDays
+//     and LenderBackInterestCents.
 //
 // Amounts are positive cents. Rates are basis points.
 type Details struct {
@@ -47,6 +54,13 @@ type Details struct {
 	PayoffOn             *time.Time
 	PromoEndOn           *time.Time
 	PostPromoRateBP      *money.RateBP
+	// PurchaseOn and PurchaseCents are the promotion's purchase. PayoffDays is
+	// how many days before PromoEndOn to pay it off, nil for the end date.
+	// LenderBackInterestCents is the back-interest the lender states.
+	PurchaseOn              *time.Time
+	PurchaseCents           *money.Cents
+	PayoffDays              *int
+	LenderBackInterestCents *money.Cents
 	// PaidFromAccountID is the checking or savings account the payments come
 	// from (plan decision B7), nil when not chosen. Any kind of details takes
 	// it. The person who sets it must be able to edit that account.
@@ -59,22 +73,27 @@ type Details struct {
 
 // detailsRecord is Details as account history stores it.
 type detailsRecord struct {
-	DueDay               int                `json:"dueDay"`
-	RateBP               money.RateBP       `json:"rateBp"`
-	MinPaymentCents      *money.Cents       `json:"minPaymentCents,omitempty"`
-	MinPaymentBP         *money.BasisPoints `json:"minPaymentBp,omitempty"`
-	MinPaymentFloorCents *money.Cents       `json:"minPaymentFloorCents,omitempty"`
-	PaymentCents         *money.Cents       `json:"paymentCents,omitempty"`
-	TermMonths           *int               `json:"termMonths,omitempty"`
-	PayoffOn             *string            `json:"payoffOn,omitempty"`
-	PromoEndOn           *string            `json:"promoEndOn,omitempty"`
-	PostPromoRateBP      *money.RateBP      `json:"postPromoRateBp,omitempty"`
-	PaidFromAccountID    *int64             `json:"paidFromAccountId,omitempty"`
+	DueDay                  int                `json:"dueDay"`
+	RateBP                  money.RateBP       `json:"rateBp"`
+	MinPaymentCents         *money.Cents       `json:"minPaymentCents,omitempty"`
+	MinPaymentBP            *money.BasisPoints `json:"minPaymentBp,omitempty"`
+	MinPaymentFloorCents    *money.Cents       `json:"minPaymentFloorCents,omitempty"`
+	PaymentCents            *money.Cents       `json:"paymentCents,omitempty"`
+	TermMonths              *int               `json:"termMonths,omitempty"`
+	PayoffOn                *string            `json:"payoffOn,omitempty"`
+	PromoEndOn              *string            `json:"promoEndOn,omitempty"`
+	PostPromoRateBP         *money.RateBP      `json:"postPromoRateBp,omitempty"`
+	PaidFromAccountID       *int64             `json:"paidFromAccountId,omitempty"`
+	PurchaseOn              *string            `json:"purchaseOn,omitempty"`
+	PurchaseCents           *money.Cents       `json:"purchaseCents,omitempty"`
+	PayoffDays              *int               `json:"payoffDays,omitempty"`
+	LenderBackInterestCents *money.Cents       `json:"lenderBackInterestCents,omitempty"`
 }
 
 func (d Details) record() detailsRecord {
 	return detailsRecord{d.DueDay, d.RateBP, d.MinPaymentCents, d.MinPaymentBP, d.MinPaymentFloorCents,
-		d.PaymentCents, d.TermMonths, dateString(d.PayoffOn), dateString(d.PromoEndOn), d.PostPromoRateBP, d.PaidFromAccountID}
+		d.PaymentCents, d.TermMonths, dateString(d.PayoffOn), dateString(d.PromoEndOn), d.PostPromoRateBP, d.PaidFromAccountID,
+		dateString(d.PurchaseOn), d.PurchaseCents, d.PayoffDays, d.LenderBackInterestCents}
 }
 
 func dateString(t *time.Time) *string {
@@ -119,7 +138,8 @@ func (d Details) validate(kind string) (Details, error) {
 	for _, c := range []struct {
 		field string
 		v     *money.Cents
-	}{{"minPaymentCents", d.MinPaymentCents}, {"minPaymentFloorCents", d.MinPaymentFloorCents}, {"paymentCents", d.PaymentCents}} {
+	}{{"minPaymentCents", d.MinPaymentCents}, {"minPaymentFloorCents", d.MinPaymentFloorCents}, {"paymentCents", d.PaymentCents},
+		{"purchaseCents", d.PurchaseCents}, {"lenderBackInterestCents", d.LenderBackInterestCents}} {
 		if c.v != nil && (*c.v < 1 || *c.v > money.MaxBillCents) {
 			return bad(c.field, "Enter an amount from $0.01 to $999,999,999.99.")
 		}
@@ -136,10 +156,16 @@ func (d Details) validate(kind string) (Details, error) {
 	if d.PromoEndOn != nil && d.PromoEndOn.IsZero() {
 		return bad("promoEndOn", "Enter the promotion end date.")
 	}
+	if d.PurchaseOn != nil && d.PurchaseOn.IsZero() {
+		return bad("purchaseOn", "Enter the purchase date.")
+	}
+	if d.PayoffDays != nil && (*d.PayoffDays < 1 || *d.PayoffDays > maxPayoffDays) {
+		return bad("payoffDays", "Enter 1 to 1095 days.")
+	}
 	// notFor names the first field set that the kind does not take.
 	notFor := func(fields map[string]bool) string {
 		for _, name := range []string{"minPaymentCents", "minPaymentBp", "minPaymentFloorCents", "paymentCents",
-			"termMonths", "payoffOn", "promoEndOn", "postPromoRateBp"} {
+			"termMonths", "payoffOn", "promoEndOn", "postPromoRateBp", "purchaseOn", "purchaseCents", "payoffDays", "lenderBackInterestCents"} {
 			if fields[name] {
 				return name
 			}
@@ -151,6 +177,8 @@ func (d Details) validate(kind string) (Details, error) {
 		"minPaymentFloorCents": d.MinPaymentFloorCents != nil, "paymentCents": d.PaymentCents != nil,
 		"termMonths": d.TermMonths != nil, "payoffOn": d.PayoffOn != nil,
 		"promoEndOn": d.PromoEndOn != nil, "postPromoRateBp": d.PostPromoRateBP != nil,
+		"purchaseOn": d.PurchaseOn != nil, "purchaseCents": d.PurchaseCents != nil,
+		"payoffDays": d.PayoffDays != nil, "lenderBackInterestCents": d.LenderBackInterestCents != nil,
 	}
 	only := func(allowed ...string) map[string]bool {
 		extra := map[string]bool{}
@@ -184,7 +212,7 @@ func (d Details) validate(kind string) (Details, error) {
 			return bad("termMonths", "Enter the term or the payoff date, not both.")
 		}
 	case KindPromotion:
-		if f := notFor(only("paymentCents", "promoEndOn", "postPromoRateBp")); f != "" {
+		if f := notFor(only("paymentCents", "promoEndOn", "postPromoRateBp", "purchaseOn", "purchaseCents", "payoffDays", "lenderBackInterestCents")); f != "" {
 			return bad(f, "A promotion does not take this field.")
 		}
 		if d.PaymentCents == nil {
@@ -196,9 +224,16 @@ func (d Details) validate(kind string) (Details, error) {
 		if d.PostPromoRateBP == nil {
 			return bad("postPromoRateBp", "Enter the rate after the promotion ends.")
 		}
+		if d.PurchaseOn != nil && !dateOf(*d.PromoEndOn).After(dateOf(*d.PurchaseOn)) {
+			return bad("promoEndOn", "The end date comes after the purchase date.")
+		}
+		if d.PurchaseOn != nil && payoffBeforePurchase(dateOf(*d.PromoEndOn), d.PayoffDays, dateOf(*d.PurchaseOn)) {
+			return bad("payoffDays", payoffBeforeMessage)
+		}
 	}
 	d.PayoffOn = dateOfPtr(d.PayoffOn)
 	d.PromoEndOn = dateOfPtr(d.PromoEndOn)
+	d.PurchaseOn = dateOfPtr(d.PurchaseOn)
 	return d, nil
 }
 
@@ -206,12 +241,14 @@ func (d Details) validate(kind string) (Details, error) {
 func readDetails(ctx context.Context, q querier, accountID int64) (*Details, error) {
 	var d Details
 	var rate int32
-	var minCents, floor, payment *int64
+	var minCents, floor, payment, purchase, lender *int64
 	var minBP, postRate *int32
 	err := q.QueryRow(ctx, `select due_day, rate_bp, min_payment_cents, min_payment_bp, min_payment_floor_cents,
-			payment_cents, term_months, payoff_on, promo_end_on, post_promo_rate_bp, paid_from_account_id
+			payment_cents, term_months, payoff_on, promo_end_on, post_promo_rate_bp, paid_from_account_id,
+			purchase_on, purchase_cents, payoff_days, lender_back_interest_cents
 		from account_details where account_id = $1`, accountID).
-		Scan(&d.DueDay, &rate, &minCents, &minBP, &floor, &payment, &d.TermMonths, &d.PayoffOn, &d.PromoEndOn, &postRate, &d.PaidFromAccountID)
+		Scan(&d.DueDay, &rate, &minCents, &minBP, &floor, &payment, &d.TermMonths, &d.PayoffOn, &d.PromoEndOn, &postRate, &d.PaidFromAccountID,
+			&d.PurchaseOn, &purchase, &d.PayoffDays, &lender)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -222,6 +259,8 @@ func readDetails(ctx context.Context, q querier, accountID int64) (*Details, err
 	d.MinPaymentCents = toCents(minCents)
 	d.MinPaymentFloorCents = toCents(floor)
 	d.PaymentCents = toCents(payment)
+	d.PurchaseCents = toCents(purchase)
+	d.LenderBackInterestCents = toCents(lender)
 	if minBP != nil {
 		v := money.BasisPoints(*minBP)
 		d.MinPaymentBP = &v
@@ -310,16 +349,19 @@ func setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountI
 	}
 	if _, err := tx.Exec(ctx, `insert into account_details (account_id, due_day, rate_bp, min_payment_cents, min_payment_bp,
 				min_payment_floor_cents, payment_cents, term_months, payoff_on, promo_end_on, post_promo_rate_bp,
-				paid_from_account_id)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+				paid_from_account_id, purchase_on, purchase_cents, payoff_days, lender_back_interest_cents)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 			on conflict (account_id) do update set due_day = excluded.due_day, rate_bp = excluded.rate_bp,
 				min_payment_cents = excluded.min_payment_cents, min_payment_bp = excluded.min_payment_bp,
 				min_payment_floor_cents = excluded.min_payment_floor_cents, payment_cents = excluded.payment_cents,
 				term_months = excluded.term_months, payoff_on = excluded.payoff_on,
 				promo_end_on = excluded.promo_end_on, post_promo_rate_bp = excluded.post_promo_rate_bp,
-				paid_from_account_id = excluded.paid_from_account_id`,
+				paid_from_account_id = excluded.paid_from_account_id, purchase_on = excluded.purchase_on,
+				purchase_cents = excluded.purchase_cents, payoff_days = excluded.payoff_days,
+				lender_back_interest_cents = excluded.lender_back_interest_cents`,
 		accountID, d.DueDay, int32(d.RateBP), d.MinPaymentCents, d.MinPaymentBP, d.MinPaymentFloorCents,
-		d.PaymentCents, d.TermMonths, d.PayoffOn, d.PromoEndOn, d.PostPromoRateBP, d.PaidFromAccountID); err != nil {
+		d.PaymentCents, d.TermMonths, d.PayoffOn, d.PromoEndOn, d.PostPromoRateBP, d.PaidFromAccountID,
+		d.PurchaseOn, d.PurchaseCents, d.PayoffDays, d.LenderBackInterestCents); err != nil {
 		return fmt.Errorf("store details: %w", err)
 	}
 	return record(ctx, tx, accountID, &actor, ActionDetails, before, after)
@@ -346,39 +388,85 @@ func (s *Service) Details(ctx context.Context, actor money.PersonID, accountID i
 }
 
 // PromotionInput adds a 0% promotion inside a card. Balance is the remaining
-// amount owed, positive.
+// amount owed, positive. PurchaseCents is the amount of the purchase. PayoffDays
+// is how many days before EndOn to pay it off, nil for the end date.
+// LenderBackInterestCents is the back-interest the lender states, nil when
+// myFi estimates it.
 type PromotionInput struct {
-	Name            string
-	PurchaseOn      time.Time
-	EndOn           time.Time
-	PaymentCents    money.Cents
-	PostPromoRateBP money.RateBP
-	Balance         money.Cents
+	Name                    string
+	PurchaseOn              time.Time
+	EndOn                   time.Time
+	PaymentCents            money.Cents
+	PostPromoRateBP         money.RateBP
+	Balance                 money.Cents
+	PurchaseCents           money.Cents
+	PayoffDays              *int
+	LenderBackInterestCents *money.Cents
 }
 
 // Promotion is a 0% promotion inside a card. Balance is its latest confirmed
 // remaining balance with the bank's sign: negative when owed. BalanceOn is
-// that balance's day.
+// that balance's day. PurchaseCents is 0 for a promotion added before
+// purchase amounts were asked for.
 type Promotion struct {
-	ID              int64
-	AccountID       int64
-	Name            string
-	PurchaseOn      time.Time
-	EndOn           time.Time
-	PaymentCents    money.Cents
-	PostPromoRateBP money.RateBP
-	Balance         money.Cents
-	BalanceOn       time.Time
+	ID                      int64
+	AccountID               int64
+	Name                    string
+	PurchaseOn              time.Time
+	EndOn                   time.Time
+	PaymentCents            money.Cents
+	PostPromoRateBP         money.RateBP
+	Balance                 money.Cents
+	BalanceOn               time.Time
+	PurchaseCents           money.Cents
+	PayoffDays              *int
+	LenderBackInterestCents *money.Cents
 }
 
 type promotionRecord struct {
-	ID              int64        `json:"id"`
-	Name            string       `json:"name"`
-	PurchaseOn      string       `json:"purchaseOn"`
-	EndOn           string       `json:"endOn"`
-	PaymentCents    money.Cents  `json:"paymentCents"`
-	PostPromoRateBP money.RateBP `json:"postPromoRateBp"`
-	BalanceCents    money.Cents  `json:"balanceCents"`
+	ID                      int64        `json:"id"`
+	Name                    string       `json:"name"`
+	PurchaseOn              string       `json:"purchaseOn"`
+	EndOn                   string       `json:"endOn"`
+	PaymentCents            money.Cents  `json:"paymentCents"`
+	PostPromoRateBP         money.RateBP `json:"postPromoRateBp"`
+	BalanceCents            money.Cents  `json:"balanceCents"`
+	PurchaseCents           money.Cents  `json:"purchaseCents,omitempty"`
+	PayoffDays              *int         `json:"payoffDays,omitempty"`
+	LenderBackInterestCents *money.Cents `json:"lenderBackInterestCents,omitempty"`
+}
+
+func (p Promotion) record() promotionRecord {
+	return promotionRecord{p.ID, p.Name, p.PurchaseOn.Format("2006-01-02"), p.EndOn.Format("2006-01-02"),
+		p.PaymentCents, p.PostPromoRateBP, p.Balance, p.PurchaseCents, p.PayoffDays, p.LenderBackInterestCents}
+}
+
+// promotionChangeRecord is what UpdatePromotion changes, as account history
+// stores it.
+type promotionChangeRecord struct {
+	ID                      int64        `json:"id"`
+	Name                    string       `json:"name"`
+	PurchaseCents           money.Cents  `json:"purchaseCents,omitempty"`
+	PayoffDays              *int         `json:"payoffDays,omitempty"`
+	LenderBackInterestCents *money.Cents `json:"lenderBackInterestCents,omitempty"`
+}
+
+// checkPromotionSettings checks a promotion's purchase amount, payoff days
+// and lender's figure.
+func checkPromotionSettings(purchase money.Cents, payoffDays *int, lender *money.Cents, purchaseOn, endOn time.Time) error {
+	if purchase < 1 || purchase > money.MaxBillCents {
+		return &ValidationError{Field: "purchaseCents", Message: "Enter an amount from $0.01 to $999,999,999.99."}
+	}
+	if payoffDays != nil && (*payoffDays < 1 || *payoffDays > maxPayoffDays) {
+		return &ValidationError{Field: "payoffDays", Message: "Enter 1 to 1095 days."}
+	}
+	if payoffBeforePurchase(endOn, payoffDays, purchaseOn) {
+		return &ValidationError{Field: "payoffDays", Message: payoffBeforeMessage}
+	}
+	if lender != nil && (*lender < 1 || *lender > money.MaxBillCents) {
+		return &ValidationError{Field: "lenderBackInterestCents", Message: "Enter an amount from $0.01 to $999,999,999.99."}
+	}
+	return nil
 }
 
 // AddPromotion adds a 0% promotion inside a card. It needs edit rights. The
@@ -424,13 +512,18 @@ func (s *Service) addPromotionTx(ctx context.Context, tx pgx.Tx, actor money.Per
 	if in.Balance < 1 || in.Balance > money.MaxBillCents {
 		return Promotion{}, &ValidationError{Field: "balanceCents", Message: "Enter an amount from $0.01 to $999,999,999.99."}
 	}
+	if err := checkPromotionSettings(in.PurchaseCents, in.PayoffDays, in.LenderBackInterestCents, purchase, end); err != nil {
+		return Promotion{}, err
+	}
 	if kind != KindCard {
 		return Promotion{}, &ConflictError{Reason: "Only a card holds promotions."}
 	}
 	today := s.today()
 	var id int64
-	if err := tx.QueryRow(ctx, `insert into promotions (account_id, name, purchase_on, end_on, payment_cents, post_promo_rate_bp)
-		values ($1, $2, $3, $4, $5, $6) returning id`, accountID, name, purchase, end, int64(in.PaymentCents), int32(in.PostPromoRateBP)).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, `insert into promotions (account_id, name, purchase_on, end_on, payment_cents, post_promo_rate_bp,
+			purchase_cents, payoff_days, lender_back_interest_cents)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`, accountID, name, purchase, end, int64(in.PaymentCents),
+		int32(in.PostPromoRateBP), int64(in.PurchaseCents), in.PayoffDays, in.LenderBackInterestCents).Scan(&id); err != nil {
 		return Promotion{}, fmt.Errorf("add promotion: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `insert into confirmed_balances (account_id, promotion_id, on_day, balance_cents, confirmed_by)
@@ -438,10 +531,67 @@ func (s *Service) addPromotionTx(ctx context.Context, tx pgx.Tx, actor money.Per
 		return Promotion{}, fmt.Errorf("store promotion balance: %w", err)
 	}
 	out := Promotion{ID: id, AccountID: accountID, Name: name, PurchaseOn: purchase, EndOn: end,
-		PaymentCents: in.PaymentCents, PostPromoRateBP: in.PostPromoRateBP, Balance: -in.Balance, BalanceOn: today}
-	err := record(ctx, tx, accountID, &actor, ActionPromotionAdded, nil, promotionRecord{id, name,
-		purchase.Format("2006-01-02"), end.Format("2006-01-02"), in.PaymentCents, in.PostPromoRateBP, -in.Balance})
+		PaymentCents: in.PaymentCents, PostPromoRateBP: in.PostPromoRateBP, Balance: -in.Balance, BalanceOn: today,
+		PurchaseCents: in.PurchaseCents, PayoffDays: in.PayoffDays, LenderBackInterestCents: in.LenderBackInterestCents}
+	err := record(ctx, tx, accountID, &actor, ActionPromotionAdded, nil, out.record())
 	return out, err
+}
+
+// PromotionUpdate changes a promotion's settings. A nil field stays as it
+// is. ClearPayoffDays and ClearLender remove the payoff days and the lender's
+// figure; they win over a value given with them.
+type PromotionUpdate struct {
+	PurchaseCents           *money.Cents
+	LenderBackInterestCents *money.Cents
+	PayoffDays              *int
+	ClearPayoffDays         bool
+	ClearLender             bool
+}
+
+// UpdatePromotion changes the purchase amount, payoff days or lender's
+// back-interest figure of a promotion inside the account. It needs edit
+// rights. A change writes a history row; the same values write nothing.
+func (s *Service) UpdatePromotion(ctx context.Context, actor money.PersonID, accountID, promotionID int64, in PromotionUpdate) error {
+	return s.writeAccount(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
+		promos, err := readPromotions(ctx, tx, accountID)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(promos, func(p Promotion) bool { return p.ID == promotionID })
+		if i < 0 {
+			return ErrNotFound
+		}
+		cur := promos[i]
+		next := cur
+		if in.PurchaseCents != nil {
+			next.PurchaseCents = *in.PurchaseCents
+		}
+		if in.PayoffDays != nil {
+			next.PayoffDays = in.PayoffDays
+		}
+		if in.ClearPayoffDays {
+			next.PayoffDays = nil
+		}
+		if in.LenderBackInterestCents != nil {
+			next.LenderBackInterestCents = in.LenderBackInterestCents
+		}
+		if in.ClearLender {
+			next.LenderBackInterestCents = nil
+		}
+		if err := checkPromotionSettings(next.PurchaseCents, next.PayoffDays, next.LenderBackInterestCents, next.PurchaseOn, next.EndOn); err != nil {
+			return err
+		}
+		before := promotionChangeRecord{cur.ID, cur.Name, cur.PurchaseCents, cur.PayoffDays, cur.LenderBackInterestCents}
+		after := promotionChangeRecord{next.ID, next.Name, next.PurchaseCents, next.PayoffDays, next.LenderBackInterestCents}
+		if reflect.DeepEqual(before, after) {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `update promotions set purchase_cents = $2, payoff_days = $3, lender_back_interest_cents = $4
+			where id = $1`, promotionID, int64(next.PurchaseCents), next.PayoffDays, next.LenderBackInterestCents); err != nil {
+			return fmt.Errorf("update promotion: %w", err)
+		}
+		return record(ctx, tx, accountID, &actor, ActionPromotionChanged, before, after)
+	})
 }
 
 // Promotions lists the promotions inside a card, by purchase date. Anyone who
@@ -457,7 +607,8 @@ func (s *Service) Promotions(ctx context.Context, actor money.PersonID, accountI
 
 func readPromotions(ctx context.Context, q querier, accountID int64) ([]Promotion, error) {
 	rows, err := q.Query(ctx, `select p.id, p.account_id, p.name, p.purchase_on, p.end_on, p.payment_cents, p.post_promo_rate_bp,
-			coalesce(b.balance_cents, 0), coalesce(b.on_day, p.purchase_on)
+			coalesce(b.balance_cents, 0), coalesce(b.on_day, p.purchase_on), coalesce(p.purchase_cents, 0), p.payoff_days,
+			p.lender_back_interest_cents
 		from promotions p
 		left join lateral (
 			select balance_cents, on_day from confirmed_balances
@@ -469,10 +620,13 @@ func readPromotions(ctx context.Context, q querier, accountID int64) ([]Promotio
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Promotion, error) {
 		var p Promotion
-		var payment, balance int64
+		var payment, balance, purchase int64
+		var lender *int64
 		var rate int32
-		err := r.Scan(&p.ID, &p.AccountID, &p.Name, &p.PurchaseOn, &p.EndOn, &payment, &rate, &balance, &p.BalanceOn)
+		err := r.Scan(&p.ID, &p.AccountID, &p.Name, &p.PurchaseOn, &p.EndOn, &payment, &rate, &balance, &p.BalanceOn,
+			&purchase, &p.PayoffDays, &lender)
 		p.PaymentCents, p.PostPromoRateBP, p.Balance = money.Cents(payment), money.RateBP(rate), money.Cents(balance)
+		p.PurchaseCents, p.LenderBackInterestCents = money.Cents(purchase), toCents(lender)
 		return p, err
 	})
 	if err != nil {

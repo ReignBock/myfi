@@ -148,7 +148,7 @@ func TestKindChangeDropsWhatTheNewKindRefuses(t *testing.T) {
 	f.balance(card, "2026-12-01", -150000)
 	f.must(f.svc.AddPromotion(f.ctx, jordan, card, accounts.PromotionInput{
 		Name: "Sofa", PurchaseOn: day("2026-06-15"), EndOn: day("2027-06-15"),
-		PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 100000}))
+		PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 100000, PurchaseCents: 100000}))
 	f.check(f.svc.SetPlannedPayment(f.ctx, jordan, card, day("2026-12-10"), ptr[money.Cents](25000)))
 	f.must(f.svc.UpdateAccount(f.ctx, jordan, card, accounts.AccountUpdate{Kind: ptr(accounts.KindLoan)}))
 	if p, err := f.svc.Promotions(f.ctx, jordan, card); err != nil || len(p) != 0 {

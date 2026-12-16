@@ -77,6 +77,8 @@ This gives `n - blocks` transfers, the true minimum. The fixed order keeps the r
 - A card's amount due is its planned payment, else its owed balance on the finance day. A loan or promotion account's amount is its payment, never more than its owed balance when that is known.
 - Paid is the sum of linked payments on or after the item's finance day. A payment counts toward the oldest uncovered item first, each cent once. A handled item takes none.
 - Covered means Paid is at least the amount. Overdue means the due date passed, not covered and not handled.
+- A promotion with payoff days has a payoff item on its payoff date (end date less the days): what it owes on the item's balance day less its payment at each due date before the payoff date. A promotion account has no payment due on or after that date; a card leaves the promotion's payment out from then on (phase 6 decision L5, `internal/accounts/promoplan.go`, tests in `due_test.go`: `TestPayoffReplacesThatMonthsPayment`, `TestNoPayoffWhenPaymentsClearIt`, `TestPayoffInsideACard`).
+- Back-interest is `round_half_up(purchase * rate * days / 3650000)`, days from purchase to end (`money.BackInterest`).
 
 ## Pages
 
