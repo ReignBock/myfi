@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -602,6 +603,8 @@ type detailsOut struct {
 	Purchase           string `json:"purchase,omitempty" jsonschema:"a promotion's purchase amount in dollars"`
 	PayoffDays         *int   `json:"payoff_days,omitempty" jsonschema:"how many days before promo_end_on to pay a promotion off; missing to pay it off by the end date"`
 	LenderBackInterest string `json:"lender_back_interest,omitempty" jsonschema:"the back-interest in dollars the lender states for a promotion; missing when myFi estimates it"`
+	Original           string `json:"original,omitempty" jsonschema:"the amount a loan borrowed in dollars"`
+	FirstPaymentOn     string `json:"first_payment_on,omitempty" jsonschema:"a loan's first payment date, YYYY-MM-DD"`
 	PaidFromAccountID  *int64 `json:"paid_from_account_id,omitempty" jsonschema:"the checking or savings account the payments come from; missing when none is chosen or you cannot see it"`
 }
 
@@ -610,7 +613,7 @@ func toDetailsOut(d accounts.Details) *detailsOut {
 		MinPaymentFloor: dollarsOf(d.MinPaymentFloorCents), Payment: dollarsOf(d.PaymentCents), TermMonths: d.TermMonths,
 		PayoffOn: dateOf(d.PayoffOn), PromoEndOn: dateOf(d.PromoEndOn), PurchaseOn: dateOf(d.PurchaseOn),
 		Purchase: dollarsOf(d.PurchaseCents), PayoffDays: d.PayoffDays, LenderBackInterest: dollarsOf(d.LenderBackInterestCents),
-		PaidFromAccountID: d.PaidFromAccountID}
+		Original: dollarsOf(d.OriginalCents), FirstPaymentOn: dateOf(d.FirstPaymentOn), PaidFromAccountID: d.PaidFromAccountID}
 	if d.MinPaymentBP != nil {
 		out.MinPaymentPercent = money.FormatPercent(money.RateBP(*d.MinPaymentBP))
 	}
@@ -1278,32 +1281,122 @@ func toPromoPlanOut(p accounts.PromoPlan) promoPlanOut {
 	return out
 }
 
+// loanPaymentOut is one loan payment, past or future.
+type loanPaymentOut struct {
+	On        string `json:"on" jsonschema:"the due date, YYYY-MM-DD"`
+	Paid      string `json:"paid" jsonschema:"dollars of the whole payment, escrow included; 0.00 for a past due date with no payment"`
+	Principal string `json:"principal" jsonschema:"dollars that lowered the loan"`
+	Interest  string `json:"interest" jsonschema:"dollars the lender charged"`
+	Escrow    string `json:"escrow" jsonschema:"dollars that went to escrow"`
+	Extra     string `json:"extra" jsonschema:"dollars of principal above the schedule's for that month"`
+	Estimated bool   `json:"estimated" jsonschema:"true when the split is myFi's estimate from the rate, not from the loan's balances; every future payment is estimated"`
+	Future    bool   `json:"future" jsonschema:"true for a payment from the schedule, after today"`
+}
+
+// loanComparisonOut sets paying a loan faster against saving the extra.
+type loanComparisonOut struct {
+	BaseMonths    int    `json:"base_months" jsonschema:"months to pay off at the regular payment"`
+	FastMonths    int    `json:"fast_months" jsonschema:"months to pay off with the extra amount"`
+	InterestSaved string `json:"interest_saved" jsonschema:"dollars of loan interest the extra amount avoids"`
+	SaveSide      string `json:"save_side" jsonschema:"dollars saved after base_months months when the extra amount is saved each month instead"`
+	FastSide      string `json:"fast_side" jsonschema:"dollars saved after base_months months when the loan is paid faster, then the whole payment is saved each month"`
+}
+
+// escrowEntryOut is one escrow entry of a loan.
+type escrowEntryOut struct {
+	FromOn string `json:"from_on" jsonschema:"the first payment date the amount applies to, YYYY-MM-DD"`
+	Amount string `json:"amount" jsonschema:"dollars of each payment that go to escrow"`
+}
+
+// loanOut is a loan's summary.
+type loanOut struct {
+	Balance          string             `json:"balance" jsonschema:"today's balance in dollars, negative when owed"`
+	BalancePredicted bool               `json:"balance_predicted" jsonschema:"true when the balance is a manual loan's prediction"`
+	Rate             string             `json:"rate" jsonschema:"yearly interest rate in percent"`
+	Payment          string             `json:"payment" jsonschema:"dollars of the statement payment, escrow included"`
+	Escrow           string             `json:"escrow" jsonschema:"dollars of today's escrow part of each payment"`
+	Payments         []loanPaymentOut   `json:"payments" jsonschema:"oldest first, past then future"`
+	InterestPaid     string             `json:"interest_paid" jsonschema:"dollars of interest in the past payments"`
+	InterestToCome   string             `json:"interest_to_come" jsonschema:"dollars of interest in the future payments, an estimate"`
+	PaidCount        int                `json:"paid_count" jsonschema:"past payments with money paid"`
+	EstimatedCount   int                `json:"estimated_count" jsonschema:"past payments with money paid whose split is estimated"`
+	EndOn            string             `json:"end_on,omitempty" jsonschema:"the last payment's date, YYYY-MM-DD: an estimate when end_on_estimated is true, else the payment that paid the loan off; missing when the loan is never paid off or its balance is not known"`
+	EndOnEstimated   bool               `json:"end_on_estimated" jsonschema:"true when end_on is the last future payment of the schedule, an estimate"`
+	EscrowEntries    []escrowEntryOut   `json:"escrow_entries" jsonschema:"the loan's escrow entries, oldest first; update_account's remove_escrow takes an entry's from_on"`
+	StatedEndOn      string             `json:"stated_end_on,omitempty" jsonschema:"the end the loan's details state, YYYY-MM-DD; given only when it falls in another month than end_on"`
+	StartKnown       bool               `json:"start_known" jsonschema:"true when the payments before myFi had the account are estimated from the original amount; false when they are left out"`
+	NeverPaid        bool               `json:"never_paid" jsonschema:"true when the regular payment does not cover the interest: there are no future payments and no comparison"`
+	Comparison       *loanComparisonOut `json:"comparison,omitempty" jsonschema:"given with both extra and savings_rate; every figure is an estimate"`
+}
+
+func toLoanOut(l accounts.LoanSummary) *loanOut {
+	out := &loanOut{Balance: money.FormatDollars(l.Balance), BalancePredicted: l.BalancePredicted, Rate: money.FormatPercent(l.RateBP),
+		Payment: money.FormatDollars(l.Payment), Escrow: money.FormatDollars(l.Escrow), Payments: make([]loanPaymentOut, 0, len(l.Payments)),
+		InterestPaid: money.FormatDollars(l.InterestPaid), InterestToCome: money.FormatDollars(l.InterestToCome),
+		PaidCount: l.PaidCount, EstimatedCount: l.EstimatedCount, StatedEndOn: dateOf(l.StatedEndOn),
+		StartKnown: l.StartKnown, NeverPaid: l.NeverPaid, EndOnEstimated: l.EndOnEstimated,
+		EscrowEntries: make([]escrowEntryOut, 0, len(l.EscrowEntries))}
+	for _, e := range l.EscrowEntries {
+		out.EscrowEntries = append(out.EscrowEntries, escrowEntryOut{FromOn: e.FromOn.Format(dateOnly), Amount: money.FormatDollars(e.Amount)})
+	}
+	for _, p := range l.Payments {
+		out.Payments = append(out.Payments, loanPaymentOut{On: p.On.Format(dateOnly), Paid: money.FormatDollars(p.Paid),
+			Principal: money.FormatDollars(p.Split.Principal), Interest: money.FormatDollars(p.Split.Interest),
+			Escrow: money.FormatDollars(p.Split.Escrow), Extra: money.FormatDollars(p.Extra), Estimated: p.Estimated, Future: p.Future})
+	}
+	if !l.EndOn.IsZero() {
+		out.EndOn = l.EndOn.Format(dateOnly)
+	}
+	if c := l.Comparison; c != nil {
+		out.Comparison = &loanComparisonOut{BaseMonths: c.BaseMonths, FastMonths: c.FastMonths,
+			InterestSaved: money.FormatDollars(c.InterestSaved), SaveSide: money.FormatDollars(c.SaveSide),
+			FastSide: money.FormatDollars(c.FastSide)}
+	}
+	return out
+}
+
 type getLoanIn struct {
-	AccountID int64 `json:"account_id" jsonschema:"the loan, promotion, or card with promotions"`
+	AccountID   int64  `json:"account_id" jsonschema:"the loan, promotion, or card with promotions"`
+	Extra       string `json:"extra,omitempty" jsonschema:"a loan: dollars more to pay each month, such as 200.00; redraws the future payments"`
+	SavingsRate string `json:"savings_rate,omitempty" jsonschema:"a loan, with extra: the yearly percent savings would earn, such as 4.10; adds comparison"`
 }
 
 type getLoanOut struct {
-	PromotionPlans []promoPlanOut `json:"promotion_plans" jsonschema:"one payoff plan for a promotion account, or one per promotion inside a card; empty for other accounts"`
+	Loan            *loanOut       `json:"loan,omitempty" jsonschema:"a loan's payments and payoff; missing for other accounts and for a loan without details"`
+	LoanUnavailable string         `json:"loan_unavailable,omitempty" jsonschema:"why loan is missing: the account is not a loan, or the loan has no details yet"`
+	PromotionPlans  []promoPlanOut `json:"promotion_plans" jsonschema:"one payoff plan for a promotion account, or one per promotion inside a card; empty for other accounts"`
 }
 
 var getLoanTool = Tool{
 	Name:     "get_loan",
-	Ops:      []string{"listPromotionPlans"},
+	Ops:      []string{"getLoan", "listPromotionPlans"},
 	Register: registerGetLoan,
 }
 
 func registerGetLoan(s *sdk.Server, e env, t Tool) {
 	readTool(s, e, t, &sdk.Tool{
 		Title: "Loan and promotion plans",
-		Description: "Shows the payoff plans of a 0% promotion account, or of each promotion inside a card " +
-			"(account_id from overview): the payoff date, what is owed today, what is left to pay off on the " +
-			"payoff date after the regular payments, and the back-interest charged if a balance is left at the " +
-			"end. Amounts are positive dollar strings such as \"1250.00\". A value marked predicted is myFi's " +
-			"estimate; back_interest is myFi's estimate unless back_interest_from_lender is true.",
+		Description: "Shows a loan or 0% promotion's payoff (account_id from overview). For a loan with details, " +
+			"loan lists each past payment split into principal, interest and escrow, the future payments to " +
+			"payoff, and the totals. Give extra (dollars more each month) to redraw the future payments, and " +
+			"savings_rate (yearly percent) as well to compare paying faster against saving the extra. For a " +
+			"promotion account or a card with promotions, promotion_plans gives each payoff plan: the payoff date, " +
+			"what is owed today, what is left to pay off on the payoff date after the regular payments, and the " +
+			"back-interest charged if a balance is left at the end. Amounts are dollar strings such as \"1250.00\". " +
+			"A value marked estimated or predicted is myFi's estimate; back_interest is myFi's estimate unless " +
+			"back_interest_from_lender is true.",
 	}, e.getLoan)
 }
 
 func (e env) getLoan(ctx context.Context, in getLoanIn) (getLoanOut, error) {
+	extra, err := optDollarsArg("extra", in.Extra)
+	if err != nil {
+		return getLoanOut{}, err
+	}
+	rate, err := optPercentArg("savings_rate", in.SavingsRate)
+	if err != nil {
+		return getLoanOut{}, err
+	}
 	plans, err := e.d.Accounts.PromotionPlans(ctx, e.p.PersonID, in.AccountID)
 	if err != nil {
 		return getLoanOut{}, err
@@ -1311,6 +1404,17 @@ func (e env) getLoan(ctx context.Context, in getLoanIn) (getLoanOut, error) {
 	out := getLoanOut{PromotionPlans: make([]promoPlanOut, 0, len(plans))}
 	for _, p := range plans {
 		out.PromotionPlans = append(out.PromotionPlans, toPromoPlanOut(p))
+	}
+	l, err := e.d.Accounts.LoanFor(ctx, e.p.PersonID, in.AccountID, extra, rate)
+	var conflict *accounts.ConflictError
+	switch {
+	case errors.As(err, &conflict):
+		// Not a loan, or a loan without details: no loan summary, and why.
+		out.LoanUnavailable = conflict.Reason
+	case err != nil:
+		return getLoanOut{}, err
+	default:
+		out.Loan = toLoanOut(l)
 	}
 	return out, nil
 }

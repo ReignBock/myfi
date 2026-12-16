@@ -199,6 +199,8 @@ The owner confirmed this order on 2026-12-12. The phase 2 design, `2026-12-12-my
    - 0% deferred-interest loans: promo end date, days left, post-promo rate, balance, and the back-interest that would be charged if a balance remained at the cutoff. Back-interest accrues from the purchase date at the post-promo rate. Lenders calculate it differently, so the app shows it as an estimate, and the person can enter the lender's own figure.
    - A warning before each 0% cutoff, shown inside the app.
    - Private unless shared, like accounts.
+
+   > Note (2026-12-15): The phase 6 design, `2026-12-15-myfi-loans-design.md` (section 9), changes this phase: it is built as that design describes, with the payoff plan, the warning, back-interest, escrow, the loan page and the pay-faster-or-save comparison.
 7. **Savings:** high-yield savings balance, the rate with its history (entered by the person when it changes), interest earned each month, and whether savings cover the total remaining 0% loan balances.
 8. **Notifications:** added after the family is using the app. Until then, everything is shown inside the app.
 

@@ -4,22 +4,28 @@
 	import { resolve } from '$app/paths';
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { canEdit, dueNote, owedKinds, sinceQuery } from '#lib/account.ts';
+	import { canEdit, dueNote, longDate, owedKinds, sinceQuery } from '#lib/account.ts';
 	import AccountHistory from '#lib/components/AccountHistory.svelte';
 	import AutoConfirmSwitch from '#lib/components/AutoConfirmSwitch.svelte';
 	import Button from '#lib/components/Button.svelte';
 	import Card from '#lib/components/Card.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import DetailsForm from '#lib/components/DetailsForm.svelte';
+	import EscrowEditor from '#lib/components/EscrowEditor.svelte';
 	import EntryForm from '#lib/components/EntryForm.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
+	import LoanSchedule from '#lib/components/LoanSchedule.svelte';
+	import PayFasterOrSave from '#lib/components/PayFasterOrSave.svelte';
+	import PaymentSplitBar from '#lib/components/PaymentSplitBar.svelte';
 	import PredictionCard from '#lib/components/PredictionCard.svelte';
 	import PromoPlanCard from '#lib/components/PromoPlanCard.svelte';
 	import ShareForm from '#lib/components/ShareForm.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import TransactionList from '#lib/components/TransactionList.svelte';
 	import { formatDayTime } from '#lib/historyText.ts';
+	import { exactDollars } from '#lib/expectedMatch.ts';
+	import { monthYear, type WhatIfQuery } from '#lib/loan.ts';
 	import { centsToInput } from '#lib/billForm.ts';
 	import { formatCents, parseDollars } from '#lib/money.ts';
 	import { countText, transactionCount } from '#lib/suggestions.ts';
@@ -37,6 +43,7 @@
 	type Prediction = components['schemas']['Prediction'];
 	type Promotion = components['schemas']['Promotion'];
 	type PromoPlan = components['schemas']['PromoPlan'];
+	type Loan = components['schemas']['Loan'];
 
 	// One account: its balance, amounts due with their coverage, payments,
 	// predictions with Confirm and Adjust, details, transactions, and for the
@@ -54,6 +61,9 @@
 		payments: PaymentLink[];
 		predictions: Prediction[];
 		plans: PromoPlan[];
+		/** A loan with details: its summary, or the error that kept it from loading. */
+		loan: Loan | undefined;
+		loanError: unknown;
 	};
 
 	let loaded = $state<Loaded | null>(null);
@@ -96,6 +106,7 @@
 			status = 'loading';
 			loaded = null;
 			failure = null;
+			void loadWhatIf(id, {});
 		}
 		if (!Number.isInteger(id) || id < 1) {
 			status = 'missing';
@@ -119,8 +130,30 @@
 				owed ? call(api.GET('/accounts/{accountId}/predictions', path)) : none<Prediction>(),
 				promos ? call(api.GET('/accounts/{accountId}/promotion-plans', path)) : none<PromoPlan>()
 			]);
+			// The loan summary needs the details. A failure shows in the loan
+			// cards only, so the rest of the page still works.
+			let loan: Loan | undefined;
+			let loanError: unknown = null;
+			if (account.kind === 'loan' && details) {
+				try {
+					loan = await call(api.GET('/accounts/{accountId}/loan', path));
+				} catch (e) {
+					loanError = e;
+				}
+			}
 			if (s !== seq) return;
-			loaded = { account, details, promotions, due, payments, predictions, plans };
+			loaded = {
+				account,
+				details,
+				promotions,
+				due,
+				payments,
+				predictions,
+				plans,
+				loan,
+				loanError
+			};
+			if (whatIfQuery.extraCents != null) void loadWhatIf(id, whatIfQuery);
 			historyVersion++;
 			if (canEdit(account.rights)) void loadSuggestions(id, s);
 			else suggestions = 0;
@@ -134,6 +167,49 @@
 
 	// A reload also counts the suggestions again: a link may have used some.
 	const reload = () => load(data.id, true);
+
+	// Pay faster or save: the loan loaded again with the typed extra amount
+	// and savings rate. Nothing is saved. The whole-loan chart draws this
+	// answer while there is one, and the loan as it is otherwise.
+	let whatIfQuery = $state<WhatIfQuery>({});
+	let whatIfLoan = $state<Loan | null>(null);
+	let whatIfBusy = $state(false);
+	let whatIfError = $state('');
+	let whatIfSeq = 0;
+
+	async function loadWhatIf(id: number, query: WhatIfQuery) {
+		const s = ++whatIfSeq;
+		whatIfQuery = query;
+		whatIfError = '';
+		if (query.extraCents == null) {
+			whatIfLoan = null;
+			whatIfBusy = false;
+			return;
+		}
+		whatIfBusy = true;
+		try {
+			const l = await call(
+				api.GET('/accounts/{accountId}/loan', { params: { path: { accountId: id }, query } })
+			);
+			if (s === whatIfSeq) whatIfLoan = l;
+		} catch (e) {
+			if (s !== whatIfSeq) return;
+			whatIfLoan = null;
+			whatIfError = problemText(e, 'The comparison could not be worked out. Try again.');
+		} finally {
+			if (s === whatIfSeq) whatIfBusy = false;
+		}
+	}
+
+	const loan = $derived(loaded?.loan);
+	const chartLoan = $derived(whatIfLoan ?? loan);
+	const pastPayments = $derived((loan?.payments ?? []).filter((p) => !p.future));
+	const latestIndex = $derived(pastPayments.findLastIndex((p) => p.paidCents > 0));
+	const latest = $derived(latestIndex >= 0 ? pastPayments[latestIndex] : undefined);
+	// Earlier payments, newest first: the ones before the latest.
+	const earlier = $derived(pastPayments.slice(0, Math.max(0, latestIndex)).reverse());
+	const earlierShown = 12;
+	let allEarlier = $state(false);
 
 	// How many of this account's transactions wait in the suggestions. Only
 	// people with edit rights get suggestions.
@@ -377,6 +453,181 @@
 			{#each loaded.plans as p (p.promotionId ?? 0)}
 				<PromoPlanCard plan={p} {today} />
 			{/each}
+		{/if}
+
+		{#if account.kind === 'loan'}
+			<section aria-labelledby="loan-title">
+				<Card>
+					<h2 id="loan-title">Loan</h2>
+					{#if !loaded.details}
+						<p class="muted">Add the details to see each payment's split and the whole loan.</p>
+					{:else if !loan}
+						<LoadFailed
+							text="The loan could not be loaded."
+							error={loaded.loanError}
+							onretry={reload}
+						/>
+					{:else}
+						<p class="big">
+							<span>{exactDollars(Math.max(0, -loan.balanceCents))} owed</span>
+							{#if loan.balancePredicted}<span class="tag">Predicted</span>{/if}
+						</p>
+						<p>
+							{#if loan.neverPaid}
+								The payment does not cover the interest, so at this payment the loan is never paid
+								off.
+							{:else if loan.endOn}
+								Paid off {monthYear(loan.endOn)}{loan.endOnEstimated ? ' at this payment' : ''}.
+								{#if loan.endOnEstimated}<span class="tag">Estimate</span>{/if}
+							{:else}
+								The end is not known until the loan has a balance.
+							{/if}
+						</p>
+						{#if loan.statedEndOn}
+							<p class="muted">The details say {monthYear(loan.statedEndOn)}.</p>
+						{/if}
+
+						<h3>
+							{#if latest}
+								Latest payment: {exactDollars(latest.paidCents)} on {longDate(latest.on)}
+								{#if latest.estimated}<span class="tag">Estimate</span>{/if}
+							{:else}
+								Latest payment
+							{/if}
+						</h3>
+						{#if latest}
+							<PaymentSplitBar split={latest} legend />
+							{#if latest.extraCents > 0}
+								<p class="muted">
+									Included {exactDollars(latest.extraCents)} extra, all to principal.
+								</p>
+							{/if}
+						{:else}
+							<p class="muted">No payments yet.</p>
+						{/if}
+
+						{#if earlier.length > 0}
+							<h3>Earlier payments</h3>
+							<ul class="earlier" aria-label="Earlier payments">
+								{#each allEarlier ? earlier : earlier.slice(0, earlierShown) as p (p.on)}
+									<li>
+										<span class="when">
+											{longDate(p.on)}
+											{#if p.estimated && p.paidCents > 0}<span class="tag">Estimate</span>{/if}
+										</span>
+										<PaymentSplitBar split={p} thin />
+										{#if p.extraCents > 0}
+											<span class="meta">
+												Included {exactDollars(p.extraCents)} extra, all to principal.
+											</span>
+										{/if}
+									</li>
+								{/each}
+							</ul>
+							{#if earlier.length > earlierShown}
+								<div class="buttons">
+									<Button
+										variant="secondary"
+										expanded={allEarlier}
+										onclick={() => (allEarlier = !allEarlier)}
+									>
+										{allEarlier ? 'Show fewer' : `Show all ${earlier.length}`}
+									</Button>
+								</div>
+							{/if}
+						{/if}
+					{/if}
+				</Card>
+			</section>
+
+			{#if loan}
+				<section aria-labelledby="interest-title">
+					<Card>
+						<h2 id="interest-title">Interest</h2>
+						<p>
+							Paid so far: <strong>{exactDollars(loan.interestPaidCents)}</strong>
+							({loan.paidCount}
+							{loan.paidCount === 1 ? 'payment' : 'payments'})
+						</p>
+						{#if loan.estimatedCount > 0}
+							<p class="muted">
+								{loan.estimatedCount === loan.paidCount ? 'All' : loan.estimatedCount} of them worked
+								out from the rate.
+							</p>
+						{/if}
+						{#if !loan.startKnown}
+							<p class="muted">
+								Interest paid counts only the payments myFi has. Add the original amount and first
+								payment date in Details to count the whole loan.
+							</p>
+						{/if}
+						{#if !loan.neverPaid}
+							<p>
+								Still to come: <strong>{exactDollars(loan.interestToComeCents)}</strong>
+								<span class="tag">Estimate</span>
+							</p>
+						{/if}
+					</Card>
+				</section>
+
+				<section aria-labelledby="faster-title">
+					<Card>
+						<h2 id="faster-title">Pay faster or save?</h2>
+						{#if loan.neverPaid}
+							<p class="muted">
+								The payment does not cover the interest, so there is no end to compare with.
+							</p>
+						{:else}
+							<PayFasterOrSave
+								comparison={whatIfLoan?.comparison}
+								fastEndOn={whatIfLoan?.endOn}
+								baseEndOn={loan.endOn}
+								loading={whatIfBusy}
+								error={whatIfError}
+								onchange={(q) => loadWhatIf(account.id, q)}
+							/>
+						{/if}
+					</Card>
+				</section>
+
+				<!-- A loan without escrow shows no escrow to a person who cannot add it. -->
+				{#if editable || loan.escrow.length > 0}
+					<section aria-labelledby="escrow-title">
+						<Card>
+							<h2 id="escrow-title">Escrow</h2>
+							<EscrowEditor
+								accountId={account.id}
+								entries={loan.escrow}
+								{editable}
+								{today}
+								onsaved={reload}
+							/>
+						</Card>
+					</section>
+				{/if}
+
+				<section aria-labelledby="schedule-title" class="wide">
+					<Card>
+						<h2 id="schedule-title">Whole loan</h2>
+						{#if loan.neverPaid}
+							<p class="muted">
+								The payment does not cover the interest, so the loan has no end to chart.
+							</p>
+						{:else if chartLoan}
+							{#if whatIfBusy}
+								<p class="muted" role="status">Updating the chart.</p>
+							{:else if whatIfLoan && whatIfQuery.extraCents != null}
+								<p class="muted">
+									With {exactDollars(whatIfQuery.extraCents)} extra each month.
+								</p>
+							{/if}
+							<div class:updating={whatIfBusy} aria-busy={whatIfBusy}>
+								<LoanSchedule payments={chartLoan.payments} />
+							</div>
+						{/if}
+					</Card>
+				</section>
+			{/if}
 		{/if}
 
 		{#if owner && !account.kindConfirmed}
@@ -730,6 +981,10 @@
 	.meta {
 		color: var(--muted);
 	}
+	/* The whole-loan chart while a what-if loads: the old drawing, dimmed. */
+	.updating {
+		opacity: 0.5;
+	}
 	.meta {
 		display: block;
 		font-size: var(--text-xs);
@@ -841,6 +1096,16 @@
 		.wide {
 			grid-column: 1 / -1;
 		}
+	}
+	h3 {
+		margin: var(--space-3) 0 var(--space-2);
+		font-size: var(--text-sm);
+	}
+	.earlier li {
+		gap: var(--space-1);
+	}
+	.when {
+		font-size: var(--text-xs);
 	}
 	.suggest {
 		margin: 0 0 var(--space-2);

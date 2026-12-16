@@ -2,6 +2,7 @@ package money
 
 import (
 	"errors"
+	"math"
 	"time"
 )
 
@@ -19,6 +20,12 @@ var ErrNeverPaid = errors.New("the payment does not cover the interest, so the l
 // ErrSchedule means the amount owed or the payment is negative, or the month
 // limit is below 1.
 var ErrSchedule = errors.New("owed and the payment must be 0 or more and the month limit at least 1")
+
+// ErrCompare means the extra amount is negative.
+var ErrCompare = errors.New("the extra amount must be 0 or more")
+
+// ErrOverflow means a savings balance grows past what int64 cents hold.
+var ErrOverflow = errors.New("the savings balance grows too large to count")
 
 // BackInterest estimates the interest a lender charges when a promotion ends
 // with a balance left: round_half_up(purchase * rate * days / 3650000), with
@@ -82,15 +89,23 @@ func Schedule(owed Cents, rate RateBP, toLoan Cents, maxMonths int) ([]PaymentSp
 	return out, nil
 }
 
-// SavingsGrowth is the balance after the deposits, one per month. Each month
-// the balance gains MonthlyInterest, then that month's deposit is added.
+// SavingsGrowth is the balance after the deposits, one per month, each 0 or
+// more. Each month the balance gains MonthlyInterest, then that month's
+// deposit is added. ErrOverflow means the balance outgrows int64 cents.
 func SavingsGrowth(deposits []Cents, rate RateBP) (Cents, error) {
 	if rate < 0 || rate > MaxRateBP {
 		return 0, ErrInterest
 	}
 	var balance Cents
 	for _, d := range deposits {
+		// MonthlyInterest multiplies the balance by the rate, then adds 60000.
+		if rate > 0 && balance > (math.MaxInt64-60000)/Cents(rate) {
+			return 0, ErrOverflow
+		}
 		interest, _ := MonthlyInterest(balance, rate)
+		if balance > math.MaxInt64-interest-d {
+			return 0, ErrOverflow
+		}
 		balance += interest + d
 	}
 	return balance, nil
@@ -107,11 +122,21 @@ type Comparison struct {
 	SaveSide, FastSide Cents
 }
 
-// Compare weighs two choices over BaseMonths months. The save side keeps
-// paying toLoan and deposits extra every month. The fast side pays toLoan plus
+// Compare weighs two choices over BaseMonths months, each spending toLoan
+// plus extra every month. The save side keeps paying toLoan and deposits
+// extra every month, plus, in the regular schedule's last month, what that
+// month's smaller payment leaves of toLoan. The fast side pays toLoan plus
 // extra until the loan is gone, deposits what that last payment leaves of
-// toLoan plus extra, then deposits toLoan plus extra every month.
+// toLoan plus extra, then deposits toLoan plus extra every month. A negative
+// extra is ErrCompare. ErrOverflow means toLoan plus extra, or a savings
+// balance, outgrows int64 cents.
 func Compare(owed Cents, rate RateBP, toLoan, extra Cents, savingsRate RateBP) (Comparison, error) {
+	if extra < 0 {
+		return Comparison{}, ErrCompare
+	}
+	if toLoan > math.MaxInt64-extra {
+		return Comparison{}, ErrOverflow
+	}
 	base, err := Schedule(owed, rate, toLoan, MaxLoanMonths)
 	if err != nil {
 		return Comparison{}, err
@@ -132,6 +157,10 @@ func Compare(owed Cents, rate RateBP, toLoan, extra Cents, savingsRate RateBP) (
 	fastDeposits := make([]Cents, c.BaseMonths)
 	for i := range save {
 		save[i] = extra
+	}
+	if c.BaseMonths > 0 {
+		last := base[c.BaseMonths-1]
+		save[c.BaseMonths-1] += toLoan - (last.Principal + last.Interest)
 	}
 	if c.FastMonths > 0 {
 		last := fast[c.FastMonths-1]

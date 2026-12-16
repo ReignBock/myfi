@@ -18,7 +18,9 @@ import (
 // owing bill dated before today, overdue, comes off today. Amounts due
 // count what is still unpaid; loan and promotion payments go on at each
 // later due date from their details, never more than is owed when the
-// balance is known. A promotion's payoff after the listed due dates comes
+// balance is known. A loan's payment lowers what it owes by the payment
+// less escrow, and is never more than it owes plus escrow (plan decision
+// L7). A promotion's payoff after the listed due dates comes
 // off once on its payoff date, for its plan's PayoffAmount, and a promotion
 // account's payments stop there (plan decision L5). Expected transactions
 // count on the dates expectedDates gives, so an overdue one comes off once,
@@ -93,7 +95,7 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 				continue
 			}
 			left := d.Amount - d.Paid
-			owed -= left
+			owed -= toLoan(left, escrowOn(b.escrow[a.ID], d.DueOn))
 			items = append(items, budget.Item{AccountID: acct, On: d.DueOn, Amount: -left, Label: d.AccountName, Predicted: d.Predicted,
 				Kind: budget.ItemDue, RefID: a.ID})
 		}
@@ -121,8 +123,14 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 			}
 			pay := *det.PaymentCents
 			if capped {
-				pay = min(pay, max(owed, 0))
-				owed -= pay
+				// A loan's payment pays escrow too: only the rest lowers
+				// what it owes, and it stops once nothing is owed.
+				if owed <= 0 {
+					break
+				}
+				escrow := escrowOn(b.escrow[a.ID], due)
+				pay = min(pay, owed+escrow)
+				owed -= toLoan(pay, escrow)
 			}
 			if pay <= 0 {
 				break

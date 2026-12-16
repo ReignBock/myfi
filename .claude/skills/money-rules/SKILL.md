@@ -59,7 +59,7 @@ This gives `n - blocks` transfers, the true minimum. The fixed order keeps the r
 - It is an estimate, and the pages show every predicted value as "Predicted" until the person confirms or adjusts it. An unconfirmed prediction is never used as a confirmed value.
 - `money.BackInterest(purchase, rate, from, to)` is `round_half_up(purchase × rateBP × days / 3650000)`, days being the whole calendar days from the purchase date to the end date (`internal/money/loan_test.go`, `TestBackInterest`).
 - `money.Schedule(owed, rate, toLoan, maxMonths)` splits each month's payment into a `money.PaymentSplit`: interest is `MonthlyInterest(owed)`, principal is the rest of `toLoan`, at most what is owed. A payment that does not exceed the first month's interest returns `ErrNeverPaid` (`TestSchedule`, `TestScheduleNeverPaid`). Escrow is the caller's.
-- `money.SavingsGrowth` adds a month's interest, then the deposit. `money.Compare` weighs paying extra against saving it over the regular schedule's months (`TestSavingsGrowth`, `TestCompare`).
+- `money.SavingsGrowth` adds a month's interest, then the deposit. `money.Compare` weighs paying extra against saving it over the regular schedule's months, both sides spending the payment plus the extra each month: the save side also saves what the regular schedule's smaller last payment leaves unused (`TestSavingsGrowth`, `TestCompare`); a negative extra is `ErrCompare`, and savings past int64 cents are `ErrOverflow` (`TestSavingsGrowthOverflow`, `TestCompareOverflow`), which the loan summary refuses as a `savingsRateBp` ValidationError. The loan summary (plan decision L9, `internal/accounts/loan.go`) splits a past payment from the balances on both bounding due dates when it has them and the interest is within 15% of a month's interest on the balance before, else estimates the interest from the rate (`loan_test.go`).
 - A confirmed or starting balance includes its own day. Entries dated that day do not change it; entries after it do.
 
 ## Phase 2: finance days (`internal/financeday`)
@@ -80,6 +80,7 @@ This gives `n - blocks` transfers, the true minimum. The fixed order keeps the r
 - A promotion with payoff days has a payoff item on its payoff date (end date less the days): what it owes on the item's balance day less its payment at each due date before the payoff date. A promotion account has no payment due on or after that date; a card leaves the promotion's payment out from then on (phase 6 decision L5, `internal/accounts/promoplan.go`, tests in `due_test.go`: `TestPayoffReplacesThatMonthsPayment`, `TestNoPayoffWhenPaymentsClearIt`, `TestPayoffInsideACard`).
 - A payoff has its own handled mark, apart from a regular due date on the same day. A card promotion's payoff item marked handled pays the promotion off (coverage by linked payments does not: a routine card payment can cover it): its payoff amount is 0 and, from the payoff date, it owes 0 (predicted) until a balance confirmed on or after that date says otherwise (`TestCoveringCardPaymentKeepsThePromotionWarning`, `TestHandledCardPayoffPaysThePromotionOff`).
 - Back-interest is `round_half_up(purchase * rate * days / 3650000)`, days from purchase to end (`money.BackInterest`).
+- Escrow (phase 6 decisions L3 and L7, `internal/accounts/escrow.go`): a payment's escrow is the latest entry from on or before its day, else the earliest entry, else 0. Only the payment less escrow, never below 0, lowers a loan's balance, in manual predictions and the look-ahead; a loan's amount due is its payment, never more than it owes plus escrow, and 0 once it owes nothing (`escrow_test.go`: `TestEscrowOn`, `TestManualLoanPredictionTakesEscrowOff`, `TestLoanDueCapIncludesEscrow`, `TestLookAheadLoanPaymentsTakeEscrowOff`).
 
 ## Pages
 
@@ -100,7 +101,7 @@ Write the money math test before the screen that shows it.
 | Signs | `internal/api/accounts_test.go` (`TestLinkToBillAndBillLinks`), `web/src/lib/overview.test.ts` (`balanceText`), `web/src/lib/account.test.ts` (`owed amounts`, `startingBalance`) |
 | Within 1% match | `internal/money/within_test.go` (`TestWithin`) |
 | Interest | `internal/money/interest_test.go` (`TestMonthlyInterest`, `TestPredictBalance`, `TestPredictBalanceProperties`), `internal/accounts/predict_test.go` |
-| Loans | `internal/money/loan_test.go` (`TestBackInterest`, `TestSchedule`, `TestScheduleNeverPaid`, `TestSavingsGrowth`, `TestCompare`) |
+| Loans | `internal/money/loan_test.go` (`TestBackInterest`, `TestSchedule`, `TestScheduleNeverPaid`, `TestSavingsGrowth`, `TestCompare`, `TestSavingsGrowthOverflow`, `TestCompareOverflow`), `internal/accounts/loan_test.go` (`TestLoanRealSplit`, `TestLoanEstimatedSplitWhenBalanceMissing`, `TestLoanNeverPaid`) |
 | Finance days | `internal/financeday/financeday_test.go` (`TestFor`, `TestCurrent`, `TestOnDate`), `web/src/lib/financeday.test.ts` |
 | Amounts due | `internal/accounts/due_test.go` (`TestDueOnFinanceDayBelongsToPrevious`, `TestCoveredBySumOfPayments`, `TestPaymentsCoverOldestFirst`) |
 | Pages | `web/src/lib/money.test.ts` |

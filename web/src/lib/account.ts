@@ -238,6 +238,9 @@ export type DetailsForm = {
 	purchase: string;
 	payoffDays: string;
 	lender: string;
+	/** A loan's original amount and first payment date. */
+	original: string;
+	firstPaymentOn: string;
 	/** The paying account's ID, or '' for none. */
 	paidFrom: string;
 };
@@ -269,6 +272,8 @@ export function detailsFormOf(_kind: Kind, d?: Details): DetailsForm {
 		purchase: centsField(d?.purchaseCents),
 		payoffDays: d?.payoffDays != null ? String(d.payoffDays) : '',
 		lender: centsField(d?.lenderBackInterestCents),
+		original: centsField(d?.originalCents),
+		firstPaymentOn: d?.firstPaymentOn ?? '',
 		paidFrom: d?.paidFromAccountId != null ? String(d.paidFromAccountId) : ''
 	};
 }
@@ -327,6 +332,9 @@ export function detailsToInput(
 			if (!f.payoffOn) errors.payoffOn = 'Enter the payoff date.';
 			details.payoffOn = f.payoffOn;
 		}
+		// The start of the loan is optional; blank leaves it out.
+		if (f.original.trim()) details.originalCents = dollars('original', f.original);
+		if (f.firstPaymentOn) details.firstPaymentOn = f.firstPaymentOn;
 	}
 
 	if (kind === 'promotion') {
@@ -389,6 +397,13 @@ export function detailsLines(
 	if (d.paymentCents != null) lines.push(`Payment ${formatCents(d.paymentCents)}.`);
 	if (d.termMonths != null) lines.push(`Term ${d.termMonths} months.`);
 	if (d.payoffOn) lines.push(`Paid off by ${longDate(d.payoffOn)}.`);
+	if (d.originalCents != null || d.firstPaymentOn) {
+		const parts = [];
+		if (d.originalCents != null) parts.push(`Borrowed ${exactDollars(d.originalCents)}`);
+		if (d.firstPaymentOn) parts.push(`first payment ${longDate(d.firstPaymentOn)}`);
+		const text = parts.join(', ');
+		lines.push(`${text.charAt(0).toUpperCase()}${text.slice(1)}.`);
+	}
 	if (d.promoEndOn) lines.push(`Promotion ends ${longDate(d.promoEndOn)}.`);
 	if (d.postPromoRateBp != null)
 		lines.push(`Rate after the promotion ${formatBp(d.postPromoRateBp)}.`);

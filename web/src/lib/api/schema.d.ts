@@ -722,6 +722,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/accounts/{accountId}/loan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Show a loan's payments and payoff
+         * @description Returns a loan's summary: each past payment split into principal, interest and escrow, the future payments to payoff, and the totals. View rights are enough. Give `extraCents` to redraw the future payments with that much more each month; give `savingsRateBp` as well to add `comparison`. A savings rate alone changes nothing. An account that is not a loan, or a loan without details, answers 409. A savings rate at which the savings grow too large to count answers 422 on `savingsRateBp`.
+         */
+        get: operations["getLoan"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{accountId}/escrow/{fromOn}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+                /** @description The first payment date an escrow amount applies to. */
+                fromOn: components["parameters"]["FromOn"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set a loan's escrow
+         * @description Sets the part of each loan payment that goes to escrow, for payments from `fromOn` until the next entry. An entry on the same date is replaced. It needs edit rights. An account that is not a loan answers 422 on `fromOn`.
+         */
+        put: operations["setEscrow"];
+        post?: never;
+        /**
+         * Remove a loan's escrow entry
+         * @description Removes the escrow entry from `fromOn`. It needs edit rights. No entry on that date answers 404. An account that is not a loan answers 422 on `fromOn`.
+         */
+        delete: operations["removeEscrow"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/accounts/{accountId}/due": {
         parameters: {
             query?: never;
@@ -2396,7 +2448,7 @@ export interface components {
              */
             rights: "view" | "edit" | "none";
         };
-        /** @description What SimpleFIN never supplies. A card takes `dueDay`, `rateBp`, and either `minPaymentCents` or `minPaymentBp` (with an optional `minPaymentFloorCents`). A loan takes `dueDay`, `rateBp`, `paymentCents`, and either `termMonths` or `payoffOn`. A promotion account takes `dueDay`, `rateBp`, `paymentCents`, `promoEndOn` and `postPromoRateBp`, and optionally `purchaseOn`, `purchaseCents`, `payoffDays` and `lenderBackInterestCents`. Amounts are positive cents. Rates are basis points a year: 2499 is 24.99%. */
+        /** @description What SimpleFIN never supplies. A card takes `dueDay`, `rateBp`, and either `minPaymentCents` or `minPaymentBp` (with an optional `minPaymentFloorCents`). A loan takes `dueDay`, `rateBp`, `paymentCents`, and either `termMonths` or `payoffOn`, and optionally `originalCents` and `firstPaymentOn`. A promotion account takes `dueDay`, `rateBp`, `paymentCents`, `promoEndOn` and `postPromoRateBp`, and optionally `purchaseOn`, `purchaseCents`, `payoffDays` and `lenderBackInterestCents`. Amounts are positive cents. Rates are basis points a year: 2499 is 24.99%. */
         AccountDetails: {
             /**
              * @description The day of the month a payment is due. A day past the end of a month falls on its last day.
@@ -2453,6 +2505,18 @@ export interface components {
              * @example 242910
              */
             lenderBackInterestCents?: number;
+            /**
+             * Format: int64
+             * @description The amount a loan borrowed, positive cents. With `firstPaymentOn`, the payments before myFi had the account are estimated from it.
+             * @example 25000000
+             */
+            originalCents?: number;
+            /**
+             * Format: date
+             * @description A loan's first payment date. The loan's payments are listed from it, and a term in `termMonths` counts from it.
+             * @example 2023-01-01
+             */
+            firstPaymentOn?: string;
             /**
              * Format: int64
              * @description The checking or savings account a card, loan or promotion is paid from, so the look-ahead takes its payments off that account. The caller must be able to edit it when picking it, and it must be in US dollars and not hidden. Left out when none is chosen, or for someone who cannot see that account. Leaving it out keeps an account the caller cannot see.
@@ -2542,6 +2606,173 @@ export interface components {
              * @description A promotion inside the card. Left out for a promotion account.
              */
             promotionId?: number;
+        };
+        /** @description The escrow part of each loan payment from `fromOn` until the next entry. */
+        EscrowEntry: {
+            /**
+             * Format: date
+             * @example 2026-01-01
+             */
+            fromOn: string;
+            /**
+             * Format: int64
+             * @description Positive cents.
+             * @example 60071
+             */
+            amountCents: number;
+        };
+        EscrowInput: {
+            /**
+             * Format: int64
+             * @description The part of each payment that goes to escrow, 1 to 99999999999 cents.
+             * @example 60071
+             */
+            amountCents: number;
+        };
+        /** @description One loan payment: a past one on a due date, or a future one from the schedule. Amounts are positive cents. A past due date with no payment has `paidCents` 0 and an empty split. */
+        LoanPayment: {
+            /**
+             * Format: date
+             * @description The due date.
+             * @example 2026-12-01
+             */
+            on: string;
+            /**
+             * Format: int64
+             * @description The whole payment, escrow included.
+             * @example 214000
+             */
+            paidCents: number;
+            /**
+             * Format: int64
+             * @description What lowered the loan.
+             * @example 30025
+             */
+            principalCents: number;
+            /**
+             * Format: int64
+             * @description What the lender charged.
+             * @example 123904
+             */
+            interestCents: number;
+            /**
+             * Format: int64
+             * @description What went to escrow.
+             * @example 60071
+             */
+            escrowCents: number;
+            /**
+             * Format: int64
+             * @description The principal above the schedule's for that month.
+             * @example 0
+             */
+            extraCents: number;
+            /** @description True when the split is worked out from the rate, not from the loan's balances. Every future payment is estimated. */
+            estimated: boolean;
+            /** @description True for a payment from the schedule, after today. */
+            future: boolean;
+        };
+        /** @description Paying the extra amount on the loan set against saving it, over the months the regular payment takes. Every figure is an estimate. */
+        LoanComparison: {
+            /**
+             * @description Months to pay off at the regular payment.
+             * @example 11
+             */
+            baseMonths: number;
+            /**
+             * @description Months to pay off with the extra amount.
+             * @example 7
+             */
+            fastMonths: number;
+            /**
+             * Format: int64
+             * @description The loan interest the extra amount avoids.
+             * @example 2210
+             */
+            interestSavedCents: number;
+            /**
+             * Format: int64
+             * @description The savings after `baseMonths` months when the extra amount is saved each month instead.
+             * @example 56000
+             */
+            saveSideCents: number;
+            /**
+             * Format: int64
+             * @description The savings after `baseMonths` months when the loan is paid faster, then the whole payment is saved each month.
+             * @example 57400
+             */
+            fastSideCents: number;
+        };
+        /** @description A loan's summary. Payments are oldest first, past then future. A payment made before its due date is listed on that due date, and the future starts after it. */
+        Loan: {
+            /** Format: int64 */
+            accountId: number;
+            /**
+             * Format: int64
+             * @description Today's balance with the bank's sign, negative when owed.
+             * @example -23791240
+             */
+            balanceCents: number;
+            /** @description True when the balance is a manual loan's prediction. */
+            balancePredicted: boolean;
+            /** @example 625 */
+            rateBp: number;
+            /**
+             * Format: int64
+             * @description The statement payment, escrow included.
+             * @example 214000
+             */
+            paymentCents: number;
+            /**
+             * Format: int64
+             * @description Today's escrow part of each payment.
+             * @example 60071
+             */
+            escrowCents: number;
+            payments: components["schemas"]["LoanPayment"][];
+            /**
+             * Format: int64
+             * @description The interest in the past payments.
+             * @example 123904
+             */
+            interestPaidCents: number;
+            /**
+             * Format: int64
+             * @description The interest in the future payments, an estimate from the rate and the schedule.
+             * @example 15000000
+             */
+            interestToComeCents: number;
+            /**
+             * @description Past payments with money paid.
+             * @example 48
+             */
+            paidCount: number;
+            /**
+             * @description Past payments with money paid whose split is estimated.
+             * @example 47
+             */
+            estimatedCount: number;
+            /**
+             * Format: date
+             * @description The last payment's date: an estimate from the schedule when `endOnEstimated` is true, else the payment that paid the loan off. Left out when the loan is never paid off or its balance is not known.
+             * @example 2052-12-01
+             */
+            endOn?: string;
+            /** @description True when `endOn` is the last future payment of the schedule, an estimate. False when it is the payment that paid the loan off, or `endOn` is left out. */
+            endOnEstimated: boolean;
+            /** @description The loan's escrow entries, oldest first. Empty without escrow. */
+            escrow: components["schemas"]["EscrowEntry"][];
+            /**
+             * Format: date
+             * @description The end the details state (the term from `firstPaymentOn`, or `payoffOn`), given only when it falls in another month than `endOn`.
+             * @example 2052-12-01
+             */
+            statedEndOn?: string;
+            /** @description True when the payments before myFi had the account are estimated from `originalCents` and `firstPaymentOn`. False when they are left out. */
+            startKnown: boolean;
+            /** @description True when the regular payment does not cover the interest. There are then no future payments and no comparison. */
+            neverPaid: boolean;
+            comparison?: components["schemas"]["LoanComparison"];
         };
         /** @description The payoff plan of a 0% promotion: a promotion account when `promotionId` is left out, else a promotion inside a card. */
         PromoPlan: {
@@ -3660,6 +3891,8 @@ export interface components {
         ConnectionId: number;
         /** @description One of the account's due dates. */
         DueOn: string;
+        /** @description The first payment date an escrow amount applies to. */
+        FromOn: string;
         /** @description ours (the default): the caller's accounts and every account shared with them. mine: only the caller's own. */
         View: "ours" | "mine";
     };
@@ -4878,6 +5111,103 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    getLoan: {
+        parameters: {
+            query?: {
+                /** @description More to pay each month, 1 to 99999999999 cents. */
+                extraCents?: number;
+                /** @description The yearly rate savings would earn, 0 to 10000 basis points. It is always checked, but used only with `extraCents`. */
+                savingsRateBp?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The loan's summary. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Loan"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    setEscrow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+                /** @description The first payment date an escrow amount applies to. */
+                fromOn: components["parameters"]["FromOn"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EscrowInput"];
+            };
+        };
+        responses: {
+            /** @description The escrow is set. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    removeEscrow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account. */
+                accountId: components["parameters"]["AccountId"];
+                /** @description The first payment date an escrow amount applies to. */
+                fromOn: components["parameters"]["FromOn"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The entry is removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

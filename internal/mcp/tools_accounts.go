@@ -30,6 +30,8 @@ type detailsIn struct {
 	Purchase           string `json:"purchase,omitempty" jsonschema:"promotion: the purchase amount in dollars, such as 3000.00"`
 	PayoffDays         *int   `json:"payoff_days,omitempty" jsonschema:"promotion: how many days before promo_end_on to pay it off, 1 to 1095; leave it out to pay it off by the end date"`
 	LenderBackInterest string `json:"lender_back_interest,omitempty" jsonschema:"promotion: the back-interest in dollars the lender states; leave it out for myFi's estimate"`
+	Original           string `json:"original,omitempty" jsonschema:"loan: the amount borrowed in dollars, such as 250000.00"`
+	FirstPaymentOn     string `json:"first_payment_on,omitempty" jsonschema:"loan: the first payment date, YYYY-MM-DD; the term counts from it"`
 	PaidFromAccountID  *int64 `json:"paid_from_account_id,omitempty" jsonschema:"the checking or savings account the payments come from, one you can edit; leaving it out clears it, except one you cannot see"`
 	PaidFromClear      bool   `json:"paid_from_clear,omitempty" jsonschema:"the account's owner, with paid_from_account_id left out: true also clears a paying account you cannot see"`
 }
@@ -78,7 +80,19 @@ func (d detailsIn) details(prefix string) (accounts.Details, error) {
 	if out.LenderBackInterestCents, err = optDollarsArg(prefix+"lender_back_interest", d.LenderBackInterest); err != nil {
 		return accounts.Details{}, err
 	}
+	if out.OriginalCents, err = optDollarsArg(prefix+"original", d.Original); err != nil {
+		return accounts.Details{}, err
+	}
+	if out.FirstPaymentOn, err = optDateArg(prefix+"first_payment_on", d.FirstPaymentOn); err != nil {
+		return accounts.Details{}, err
+	}
 	return out, nil
+}
+
+// escrowIn is one escrow entry of a loan.
+type escrowIn struct {
+	FromOn string `json:"from_on" jsonschema:"the first payment date the amount applies to, YYYY-MM-DD"`
+	Amount string `json:"amount,omitempty" jsonschema:"set_escrow: dollars of each payment that go to escrow, such as 600.71"`
 }
 
 // promotionIn is a 0% promotion inside a card.
@@ -214,7 +228,7 @@ func registerCreateAccount(s *sdk.Server, e env, t Tool) {
 
 type updateAccountIn struct {
 	AccountID       int64              `json:"account_id"`
-	Action          string             `json:"action" jsonschema:"update, set_details, add_promotion, update_promotion, or remove"`
+	Action          string             `json:"action" jsonschema:"update, set_details, add_promotion, update_promotion, set_escrow, remove_escrow, or remove"`
 	DisplayName     *string            `json:"display_name,omitempty" jsonschema:"update: the name people see; empty clears it"`
 	Kind            *string            `json:"kind,omitempty" jsonschema:"update: checking, savings, card, loan, or promotion"`
 	Hidden          *bool              `json:"hidden,omitempty" jsonschema:"update: true hides the account from totals"`
@@ -222,6 +236,7 @@ type updateAccountIn struct {
 	Promotion       *promotionIn       `json:"promotion,omitempty" jsonschema:"add_promotion: the promotion, as in create_account"`
 	PromotionID     *int64             `json:"promotion_id,omitempty" jsonschema:"update_promotion: the promotion inside the card, from get_account's promotions"`
 	PromotionUpdate *promotionUpdateIn `json:"promotion_update,omitempty" jsonschema:"update_promotion: the changes; a field left out stays as it is"`
+	Escrow          *escrowIn          `json:"escrow,omitempty" jsonschema:"set_escrow and remove_escrow: the loan's escrow entry"`
 }
 
 type updateAccountOut struct {
@@ -229,14 +244,18 @@ type updateAccountOut struct {
 	Promotion        *promotionOut `json:"promotion,omitempty"`
 	PromotionUpdated bool          `json:"promotion_updated,omitempty"`
 	DetailsSet       bool          `json:"details_set,omitempty"`
+	EscrowSet        bool          `json:"escrow_set,omitempty"`
+	EscrowRemoved    bool          `json:"escrow_removed,omitempty"`
 	Removed          bool          `json:"removed,omitempty"`
 }
 
 var updateAccountSchema = enumSchema[updateAccountIn](map[string][]string{
-	"action": {"update", "set_details", "add_promotion", "update_promotion", "remove"}, "kind": accountKinds})
+	"action": {"update", "set_details", "add_promotion", "update_promotion", "set_escrow", "remove_escrow", "remove"},
+	"kind":   accountKinds})
 
 var updateAccountTool = Tool{Name: "update_account",
-	Ops: []string{"updateAccount", "setAccountDetails", "addPromotion", "updatePromotion", "removeAccount"}, Write: true,
+	Ops: []string{"updateAccount", "setAccountDetails", "addPromotion", "updatePromotion", "setEscrow", "removeEscrow",
+		"removeAccount"}, Write: true,
 	Register: registerUpdateAccount}
 
 func registerUpdateAccount(s *sdk.Server, e env, t Tool) {
@@ -250,7 +269,10 @@ func registerUpdateAccount(s *sdk.Server, e env, t Tool) {
 			"is the positive amount still owed and purchase the amount of the purchase. action update_promotion " +
 			"changes a promotion inside a card (promotion_id) with promotion_update: any of purchase (dollars), " +
 			"payoff_days (days before the end date to pay it off) and lender_back_interest (dollars), or " +
-			"clear_payoff_days and clear_lender_back_interest. action remove removes the account and all its data " +
+			"clear_payoff_days and clear_lender_back_interest. action set_escrow sets the part of each loan " +
+			"payment that goes to escrow, with escrow: from_on (the first payment date it applies to) and amount " +
+			"(dollars); an entry on the same date is replaced. action remove_escrow removes the entry from " +
+			"escrow.from_on. action remove removes the account and all its data " +
 			"from myFi. Amounts are dollar strings such as \"334.30\"; rates are percent strings such as \"6.49\".",
 	}, func(ctx context.Context, in updateAccountIn) (updateAccountOut, error) {
 		me, id := e.p.PersonID, in.AccountID
@@ -304,13 +326,41 @@ func registerUpdateAccount(s *sdk.Server, e env, t Tool) {
 				return updateAccountOut{}, fieldAs(err, under("promotion_update."))
 			}
 			return updateAccountOut{PromotionUpdated: true}, nil
+		case "set_escrow", "remove_escrow":
+			if in.Escrow == nil {
+				return updateAccountOut{}, toolMessage("escrow: Give the escrow entry.")
+			}
+			from, err := dateArg("escrow.from_on", in.Escrow.FromOn)
+			if err != nil {
+				return updateAccountOut{}, err
+			}
+			if in.Action == "remove_escrow" {
+				if from.IsZero() {
+					return updateAccountOut{}, toolMessage("escrow.from_on: Enter the date the amount starts.")
+				}
+				if err := e.d.Accounts.RemoveEscrow(ctx, me, id, from); err != nil {
+					return updateAccountOut{}, fieldAs(err, under("escrow."))
+				}
+				return updateAccountOut{EscrowRemoved: true}, nil
+			}
+			// A missing amount is 0, which the service refuses by name.
+			var amount money.Cents
+			if in.Escrow.Amount != "" {
+				if amount, err = dollarsArg("escrow.amount", in.Escrow.Amount); err != nil {
+					return updateAccountOut{}, err
+				}
+			}
+			if err := e.d.Accounts.SetEscrow(ctx, me, id, from, amount); err != nil {
+				return updateAccountOut{}, fieldAs(err, under("escrow."))
+			}
+			return updateAccountOut{EscrowSet: true}, nil
 		case "remove":
 			if err := e.d.Accounts.RemoveAccount(ctx, me, id); err != nil {
 				return updateAccountOut{}, err
 			}
 			return updateAccountOut{Removed: true}, nil
 		}
-		return updateAccountOut{}, badAction("update, set_details, add_promotion, update_promotion, or remove")
+		return updateAccountOut{}, badAction("update, set_details, add_promotion, update_promotion, set_escrow, remove_escrow, or remove")
 	})
 }
 

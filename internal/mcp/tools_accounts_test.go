@@ -741,7 +741,7 @@ func TestWriteToolHints(t *testing.T) {
 		"save_bill":           {"action": {"create", "update", "delete"}},
 		"set_month_settled":   {"action": {"settle", "reopen"}},
 		"create_account":      {"kind": {"checking", "savings", "card", "loan", "promotion"}},
-		"update_account": {"action": {"update", "set_details", "add_promotion", "update_promotion", "remove"},
+		"update_account": {"action": {"update", "set_details", "add_promotion", "update_promotion", "set_escrow", "remove_escrow", "remove"},
 			"kind": {"checking", "savings", "card", "loan", "promotion", nil}},
 		"share_account": {"rights": {"view", "edit", "none"}},
 		"plan_payment":  {"action": {"plan", "remove_plan", "mark_handled", "dismiss_warning"}},
