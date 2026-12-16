@@ -1876,6 +1876,66 @@ paths:
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
+  /savings-coverage:
+    get:
+      operationId: getSavingsCoverage
+      summary: Check that savings cover the 0% payoffs
+      description: >-
+        Adds the current balances of the US dollar savings accounts the caller
+        can see (hidden accounts left out), then walks the 0% promotion
+        payoffs the caller can see in date order, each taking what is left.
+        A payoff the savings hold is covered; one they do not is short by the
+        rest, and nothing is left after it. A payoff whose amount is not known
+        takes nothing and is neither. A promotion not in US dollars is left
+        out. `ran` is false, and nothing else is set, when the caller sees no
+        such savings account.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      responses:
+        "200":
+          description: The coverage check.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavingsCoverage"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /savings-coverage/dismiss:
+    post:
+      operationId: dismissShortfallWarning
+      summary: Dismiss the shortfall warning
+      description: >-
+        Hides the shortfall warning from the caller only, at today's total
+        short and short payoffs. It shows again when the total short grows,
+        when another payoff falls short, or after savings covered every
+        payoff: reading `listAttention`, `getOverview` or
+        `getSavingsCoverage` while nothing is short clears the dismissal.
+        Without a shortfall it answers 409.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      responses:
+        "204":
+          description: The warning is dismissed.
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
   /accounts/{accountId}/due:
     parameters:
       - $ref: "#/components/parameters/AccountId"
@@ -5758,6 +5818,122 @@ components:
         future:
           type: boolean
           description: True for a month after the current one.
+    CoveragePayoff:
+      type: object
+      description: One 0% promotion payoff in the coverage check.
+      required:
+        - key
+        - accountId
+        - accountName
+        - name
+        - "on"
+        - amountCents
+        - amountUnknown
+        - predicted
+        - resultPredicted
+        - covered
+        - leftCents
+        - shortCents
+      properties:
+        key:
+          type: string
+          description: "Names the payoff: `a<account ID>` for a promotion account, `p<promotion ID>` for a promotion inside a card."
+          example: p12
+        accountId:
+          type: integer
+          format: int64
+        accountName:
+          type: string
+        promotionId:
+          type: integer
+          format: int64
+          description: For a promotion inside a card. Left out for a promotion account.
+        name:
+          type: string
+          description: The promotion's name.
+        "on":
+          type: string
+          format: date
+          description: The payoff date, else the end date.
+          example: "2028-01-20"
+        amountCents:
+          type: integer
+          format: int64
+          description: The payoff amount, positive. 0 when `amountUnknown`.
+          example: 661000
+        amountUnknown:
+          type: boolean
+          description: True when the amount is not known. The payoff takes nothing and is neither covered nor short.
+        predicted:
+          type: boolean
+          description: True when `amountCents` is an estimate.
+        resultPredicted:
+          type: boolean
+          description: >-
+            True when `covered`, `leftCents` and `shortCents` depend on a
+            predicted amount, on predicted savings, or on an earlier amount
+            not known.
+        covered:
+          type: boolean
+          description: True when the savings left held the amount.
+        leftCents:
+          type: integer
+          format: int64
+          description: What the savings hold after this payoff. 0 unless `covered`.
+        shortCents:
+          type: integer
+          format: int64
+          description: What the savings lack for this payoff. 0 unless short.
+    SavingsCoverage:
+      type: object
+      description: >-
+        Whether savings cover the 0% payoffs. When `ran` is false nothing
+        else is set.
+      required:
+        - ran
+        - savingsCents
+        - savingsPredicted
+        - payoffs
+        - totalCents
+        - totalShortCents
+        - shortCount
+        - totalShortPredicted
+      properties:
+        ran:
+          type: boolean
+          description: False when the caller sees no US dollar savings account that is not hidden.
+        savingsCents:
+          type: integer
+          format: int64
+          description: The current balances of those savings accounts added.
+          example: 1845012
+        savingsPredicted:
+          type: boolean
+          description: True when any of those balances is predicted.
+        payoffs:
+          type: array
+          description: In date order, then account name, promotion name and promotion ID.
+          items:
+            $ref: "#/components/schemas/CoveragePayoff"
+        totalCents:
+          type: integer
+          format: int64
+          description: The known payoff amounts added.
+          example: 2015000
+        totalShortCents:
+          type: integer
+          format: int64
+          description: What the savings lack across the short payoffs.
+          example: 169988
+        shortCount:
+          type: integer
+          description: How many payoffs are short.
+        totalShortPredicted:
+          type: boolean
+          description: >-
+            True when `totalShortCents` rests on a predicted figure: a
+            predicted or unknown amount up to the last short payoff, or
+            predicted savings. False when nothing is short.
     RateCheck:
       type: object
       description: >-
@@ -6839,13 +7015,17 @@ components:
             - disconnected
             - promotion
             - rate
+            - shortfall
           description: >-
             error: SimpleFIN or myFi could not sync. kind: confirm a synced
             account's guessed kind. disconnected: a disconnected connection
             still has accounts. promotion: a 0% promotion is near its payoff
             or end date, or has ended, with a balance left. rate: the newest
             interest payment on a synced savings account suggests its rate
-            changed.
+            changed. shortfall: the savings do not cover every 0% payoff; it
+            names the first short payoff, with `promotionName`,
+            `promotionId`, `payoffOn` and `predicted` of that payoff and
+            `amountCents` what the savings lack for it.
         connectionId:
           type: integer
           format: int64
@@ -6860,28 +7040,34 @@ components:
           description: The error code, for example http.402. Empty when kind is not error.
         message:
           type: string
-          description: What happened and what to do. For kind promotion, the promotion's name.
+          description: >-
+            What happened and what to do. For kinds promotion and shortfall,
+            the promotion's name.
         at:
           type: string
           format: date-time
           description: >-
             When it happened. For kind promotion, the day the warning
-            started. For kind rate, the interest payment's date.
+            started. For kind rate, the interest payment's date. For kind
+            shortfall, the first short payoff's date.
         promotionName:
           type: string
-          description: Kind promotion only. The promotion's name.
+          description: Kind promotion, and kind shortfall for its first short payoff. The promotion's name.
           example: Sofa
         promotionId:
           type: integer
           format: int64
-          description: Kind promotion, for a promotion inside a card. Left out for a promotion account.
+          description: >-
+            Kinds promotion and shortfall (its first short payoff), for a
+            promotion inside a card. Left out for a promotion account.
         amountCents:
           type: integer
           format: int64
           description: >-
-            Kind promotion only. What to pay, positive cents: the payoff
-            amount, or the remaining balance once the payoff date has passed
-            or without one.
+            Kind promotion: what to pay, positive cents: the payoff amount,
+            or the remaining balance once the payoff date has passed or
+            without one. Kind shortfall: what the savings lack for its first
+            short payoff, positive cents.
           example: 130000
         amountUnknown:
           type: boolean
@@ -6890,11 +7076,17 @@ components:
             balance nor a purchase amount: `amountCents` is 0 and not known.
         predicted:
           type: boolean
-          description: Kind promotion only. True when `amountCents` is an estimate.
+          description: >-
+            Kind promotion: true when `amountCents` is an estimate. Kind
+            shortfall: true when the first short payoff's result rests on a
+            predicted figure.
         payoffOn:
           type: string
           format: date
-          description: Kind promotion only. The payoff date, left out without payoff days.
+          description: >-
+            Kind promotion: the payoff date, left out without payoff days.
+            Kind shortfall: the first short payoff's date, its payoff date
+            or else its end date.
           example: "2027-11-01"
         endOn:
           type: string
@@ -6951,6 +7143,40 @@ components:
           description: >-
             Kind rate only. True when the caller has edit rights on the
             account, so may set the rate with `setSavingsRate`.
+        totalShortCents:
+          type: integer
+          format: int64
+          description: Kind shortfall only. What the savings lack across every short payoff, positive cents.
+          example: 169988
+        shortCount:
+          type: integer
+          description: Kind shortfall only. How many payoffs are short.
+        totalShortPredicted:
+          type: boolean
+          description: >-
+            Kind shortfall only. True when `totalShortCents` rests on a
+            predicted figure: a predicted or unknown amount up to the last
+            short payoff, or predicted savings.
+        savingsAccountId:
+          type: integer
+          format: int64
+          description: >-
+            Kind shortfall only. The first savings account the check counts,
+            the caller's own before shared ones. Its account screen shows the
+            coverage list.
+        savingsChecked:
+          type: boolean
+          description: >-
+            Kind promotion only. True when the coverage check counts this
+            payoff with a known amount: `savingsShortCents` then says whether
+            the savings cover it.
+        savingsShortCents:
+          type: integer
+          format: int64
+          description: >-
+            Kind promotion only, with `savingsChecked`. What the savings lack
+            for this payoff, positive cents; 0 when they cover it.
+          example: 0
     Overview:
       type: object
       required:

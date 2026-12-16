@@ -26,3 +26,6 @@ func (s *Service) InterestPayments(ctx context.Context, accountID int64, manual 
 
 // CheckRate is checkRate, for tests of plan decision S8.
 var CheckRate = checkRate
+
+// CoverageOf is coverageOf, for tests of plan decision S14.
+var CoverageOf = coverageOf

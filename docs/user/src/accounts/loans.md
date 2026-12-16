@@ -43,7 +43,7 @@ If Interest says it counts only the payments myFi has, add the Original amount a
 
 1. Find Pay faster or save?
 2. In Extra each month, enter an amount.
-3. In Savings rate, enter the yearly rate a savings account pays.
+3. Savings rate (APY) starts with the rate of your savings account. With two or more savings accounts, pick one in Savings account. Change the rate if you like, or enter one if you have no savings account with a rate.
 4. Read the two sides.
 
 Pay faster shows the interest you save, and how much sooner the loan ends. Save instead shows saving the same amount each month, plus what the smaller last regular payment leaves over. Both sides show the money in savings on the date the loan ends at its regular payment, and the line below them says which side leaves more. Both are estimates. Taxes are not counted.

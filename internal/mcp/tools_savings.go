@@ -12,8 +12,9 @@ import (
 )
 
 type getSavingsIn struct {
-	AccountID int64 `json:"account_id" jsonschema:"the savings account"`
+	AccountID int64 `json:"account_id,omitempty" jsonschema:"the savings account; leave out with coverage"`
 	Year      int   `json:"year,omitempty" jsonschema:"the calendar year of the interest earned, from 2000 to this year; leave out for this year"`
+	Coverage  bool  `json:"coverage,omitempty" jsonschema:"true to check that savings cover the 0% payoffs; account_id may then be left out"`
 }
 
 // savingsRateOut is one rate row of a savings account.
@@ -65,26 +66,30 @@ type rateCheckOut struct {
 	ChangedInPeriod bool   `json:"changed_in_period" jsonschema:"true when a rate row starts inside the period; there is no warning then"`
 }
 
+// getSavingsOut is a savings account's rate and interest, with coverage when
+// asked. With coverage and no account_id only coverage is set: the account
+// fields are left out, not zero.
 type getSavingsOut struct {
-	AccountID int64              `json:"account_id"`
-	Manual    bool               `json:"manual"`
-	Rate      string             `json:"rate,omitempty" jsonschema:"the current rate, an APY in percent; missing before the first rate row"`
-	RateFrom  string             `json:"rate_from,omitempty" jsonschema:"the date the current rate took effect, YYYY-MM-DD"`
-	Rates     []savingsRateOut   `json:"rates" jsonschema:"every rate row, newest first; a future row is a change the bank announced"`
-	Pick      *interestPickOut   `json:"pick,omitempty" jsonschema:"a synced account's interest pick; missing on a manual account and before a pick"`
-	Year      int                `json:"year"`
-	Months    []interestMonthOut `json:"months" jsonschema:"the 12 months of year, January first"`
-	YearTotal string             `json:"year_total" jsonschema:"dollars of interest earned in year"`
-	Years     []int              `json:"years" jsonschema:"every year with interest, newest first, always with this year"`
-	Check     rateCheckOut       `json:"check" jsonschema:"the check of the newest interest payment against the typed rate"`
+	AccountID *int64              `json:"account_id,omitempty" jsonschema:"the savings account; missing when only coverage was asked for"`
+	Manual    *bool               `json:"manual,omitempty" jsonschema:"true for a manual account; missing when only coverage was asked for"`
+	Rate      string              `json:"rate,omitempty" jsonschema:"the current rate, an APY in percent; missing before the first rate row"`
+	RateFrom  string              `json:"rate_from,omitempty" jsonschema:"the date the current rate took effect, YYYY-MM-DD"`
+	Rates     *[]savingsRateOut   `json:"rates,omitempty" jsonschema:"every rate row, newest first; a future row is a change the bank announced"`
+	Pick      *interestPickOut    `json:"pick,omitempty" jsonschema:"a synced account's interest pick; missing on a manual account and before a pick"`
+	Year      *int                `json:"year,omitempty" jsonschema:"the calendar year of months"`
+	Months    *[]interestMonthOut `json:"months,omitempty" jsonschema:"the 12 months of year, January first"`
+	YearTotal *string             `json:"year_total,omitempty" jsonschema:"dollars of interest earned in year"`
+	Years     *[]int              `json:"years,omitempty" jsonschema:"every year with interest, newest first, always with this year"`
+	Check     *rateCheckOut       `json:"check,omitempty" jsonschema:"the check of the newest interest payment against the typed rate"`
+	Coverage  *coverageOut        `json:"coverage,omitempty" jsonschema:"with coverage true: whether savings cover the 0% payoffs"`
 }
 
 func toGetSavingsOut(s accounts.Savings) getSavingsOut {
-	out := getSavingsOut{AccountID: s.AccountID, Manual: s.Manual, Year: s.Year, YearTotal: money.FormatDollars(s.YearTotal),
-		Rates: make([]savingsRateOut, 0, len(s.Rates)), Months: make([]interestMonthOut, 0, len(s.Months)),
-		Years: append([]int{}, s.Years...)}
+	id, manual, year, yearTotal := s.AccountID, s.Manual, s.Year, money.FormatDollars(s.YearTotal)
+	rates, months, years := make([]savingsRateOut, 0, len(s.Rates)), make([]interestMonthOut, 0, len(s.Months)), append([]int{}, s.Years...)
+	out := getSavingsOut{AccountID: &id, Manual: &manual, Year: &year, YearTotal: &yearTotal, Rates: &rates, Months: &months, Years: &years}
 	for _, r := range s.Rates {
-		out.Rates = append(out.Rates, savingsRateOut{FromOn: r.FromOn.Format(dateOnly), Rate: money.FormatPercent(r.RateBP)})
+		rates = append(rates, savingsRateOut{FromOn: r.FromOn.Format(dateOnly), Rate: money.FormatPercent(r.RateBP)})
 	}
 	if c := s.Current; c != nil {
 		out.Rate, out.RateFrom = money.FormatPercent(c.RateBP), c.FromOn.Format(dateOnly)
@@ -97,15 +102,57 @@ func toGetSavingsOut(s accounts.Savings) getSavingsOut {
 		}
 	}
 	for _, m := range s.Months {
-		out.Months = append(out.Months, interestMonthOut{Month: fmt.Sprintf("%04d-%02d", s.Year, int(m.Month)),
+		months = append(months, interestMonthOut{Month: fmt.Sprintf("%04d-%02d", s.Year, int(m.Month)),
 			Amount: money.FormatDollars(m.Amount), Pending: m.Pending, Future: m.Future})
 	}
 	c := s.Check
-	out.Check = rateCheckOut{Ran: c.Ran, Estimated: c.Ran, Reason: c.Reason, TransactionID: c.TransactionID,
+	out.Check = &rateCheckOut{Ran: c.Ran, Estimated: c.Ran, Reason: c.Reason, TransactionID: c.TransactionID,
 		InterestOn: dayIfSet(c.InterestOn), PeriodFrom: dayIfSet(c.PeriodFrom), RateFrom: dayIfSet(c.RateFrom),
 		Days: c.Days, MissingDays: c.MissingDays, Interest: money.FormatDollars(c.Interest),
 		BalanceDays: money.FormatDollars(c.BalanceDays), ImpliedRate: money.FormatPercent(c.ImpliedBP),
 		TypedRate: money.FormatPercent(c.TypedBP), Differs: c.Differs, ChangedInPeriod: c.ChangedInPeriod}
+	return out
+}
+
+// coveragePayoffOut is one 0% payoff in the coverage check.
+type coveragePayoffOut struct {
+	Key             string `json:"key" jsonschema:"a<account ID> for a promotion account, p<promotion ID> for a promotion inside a card"`
+	AccountID       int64  `json:"account_id"`
+	AccountName     string `json:"account_name"`
+	PromotionID     *int64 `json:"promotion_id,omitempty" jsonschema:"the promotion inside a card; missing for a promotion account"`
+	Name            string `json:"name" jsonschema:"the promotion's name"`
+	On              string `json:"on" jsonschema:"the payoff date, else the end date, YYYY-MM-DD"`
+	Amount          string `json:"amount" jsonschema:"dollars to pay off, positive; 0.00 when amount_unknown"`
+	AmountUnknown   bool   `json:"amount_unknown" jsonschema:"true when the amount is not known: the payoff takes nothing and is neither covered nor short"`
+	Predicted       bool   `json:"predicted" jsonschema:"true when amount is an estimate"`
+	ResultPredicted bool   `json:"result_predicted" jsonschema:"true when covered, left and short depend on a predicted amount, on predicted savings, or on an earlier amount not known"`
+	Covered         bool   `json:"covered" jsonschema:"true when the savings left held the amount"`
+	Left            string `json:"left" jsonschema:"dollars the savings hold after this payoff; 0.00 unless covered"`
+	Short           string `json:"short" jsonschema:"dollars the savings lack for this payoff; 0.00 unless short"`
+}
+
+// coverageOut is the check that savings cover the 0% payoffs.
+type coverageOut struct {
+	Ran                 bool                `json:"ran" jsonschema:"false when you see no US dollar savings account that is not hidden; nothing else is set then"`
+	Savings             string              `json:"savings" jsonschema:"dollars in those savings accounts now"`
+	SavingsPredicted    bool                `json:"savings_predicted" jsonschema:"true when any of those balances is predicted"`
+	Payoffs             []coveragePayoffOut `json:"payoffs" jsonschema:"in date order, each taking what the savings still hold"`
+	Total               string              `json:"total" jsonschema:"dollars of every known payoff amount added"`
+	TotalShort          string              `json:"total_short" jsonschema:"dollars the savings lack across the short payoffs"`
+	ShortCount          int                 `json:"short_count" jsonschema:"how many payoffs are short"`
+	TotalShortPredicted bool                `json:"total_short_predicted" jsonschema:"true when total_short rests on a predicted figure: a predicted or unknown amount up to the last short payoff, or predicted savings; false when nothing is short"`
+}
+
+func toCoverageOut(c accounts.Coverage) *coverageOut {
+	out := &coverageOut{Ran: c.Ran, Savings: money.FormatDollars(c.Savings), SavingsPredicted: c.SavingsPredicted,
+		Payoffs: make([]coveragePayoffOut, 0, len(c.Payoffs)), Total: money.FormatDollars(c.Total),
+		TotalShort: money.FormatDollars(c.TotalShort), ShortCount: c.ShortCount, TotalShortPredicted: c.TotalShortPredicted}
+	for _, p := range c.Payoffs {
+		out.Payoffs = append(out.Payoffs, coveragePayoffOut{Key: p.Key, AccountID: p.AccountID, AccountName: p.AccountName,
+			PromotionID: p.PromotionID, Name: p.Name, On: p.On.Format(dateOnly), Amount: money.FormatDollars(p.Amount),
+			AmountUnknown: p.AmountUnknown, Predicted: p.Predicted, ResultPredicted: p.ResultPredicted, Covered: p.Covered,
+			Left: money.FormatDollars(p.Left), Short: money.FormatDollars(p.Short)})
+	}
 	return out
 }
 
@@ -119,7 +166,7 @@ func dayIfSet(t time.Time) string {
 
 var getSavingsTool = Tool{
 	Name:     "get_savings",
-	Ops:      []string{"getSavings"},
+	Ops:      []string{"getSavings", "getSavingsCoverage"},
 	Register: registerGetSavings,
 }
 
@@ -132,18 +179,35 @@ func registerGetSavings(s *sdk.Server, e env, t Tool) {
 			"order count as interest. months gives the interest earned each month of year (this year when left " +
 			"out), with year_total and the years that have interest. check compares the newest interest payment " +
 			"with the typed rate: implied_rate is myFi's estimate, and reason says why the check did not run. " +
+			"coverage true adds coverage, whether the savings you see cover the 0% payoffs: each payoff, in " +
+			"date order, takes what is left; covered says it fits and short what it lacks. A payoff with an " +
+			"unknown amount takes nothing, and result_predicted flags a result that rests on a predicted " +
+			"figure. With coverage true, account_id may be left out: only coverage comes back then, and the account fields are missing. total_short_predicted flags a total_short that rests on a predicted figure. " +
 			"Amounts are dollar strings such as \"62.10\".",
 	}, func(ctx context.Context, in getSavingsIn) (getSavingsOut, error) {
+		var cov *coverageOut
+		if in.Coverage {
+			c, err := e.d.Accounts.SavingsCoverage(ctx, e.p.PersonID)
+			if err != nil {
+				return getSavingsOut{}, err
+			}
+			cov = toCoverageOut(c)
+			if in.AccountID == 0 {
+				return getSavingsOut{Coverage: cov}, nil
+			}
+		}
 		v, err := e.d.Accounts.SavingsFor(ctx, e.p.PersonID, in.AccountID, in.Year)
 		if err != nil {
 			return getSavingsOut{}, err
 		}
-		return toGetSavingsOut(v), nil
+		out := toGetSavingsOut(v)
+		out.Coverage = cov
+		return out, nil
 	})
 }
 
 type saveSavingsIn struct {
-	Action        string `json:"action" jsonschema:"set_rate, remove_rate, set_interest_pick, clear_interest_pick, mark_interest, clear_interest_mark, or dismiss_rate_warning"`
+	Action        string `json:"action" jsonschema:"set_rate, remove_rate, set_interest_pick, clear_interest_pick, mark_interest, clear_interest_mark, dismiss_rate_warning, or dismiss_shortfall_warning"`
 	AccountID     int64  `json:"account_id,omitempty" jsonschema:"set_rate, remove_rate, set_interest_pick, clear_interest_pick and dismiss_rate_warning: the savings account"`
 	TransactionID int64  `json:"transaction_id,omitempty" jsonschema:"set_interest_pick, mark_interest and clear_interest_mark: the transaction; dismiss_rate_warning: the interest payment, from overview's needs_attention"`
 	FromOn        string `json:"from_on,omitempty" jsonschema:"set_rate and remove_rate: the date the rate took effect, YYYY-MM-DD"`
@@ -157,13 +221,13 @@ type saveSavingsOut struct {
 }
 
 var saveSavingsActions = []string{"set_rate", "remove_rate", "set_interest_pick", "clear_interest_pick", "mark_interest",
-	"clear_interest_mark", "dismiss_rate_warning"}
+	"clear_interest_mark", "dismiss_rate_warning", "dismiss_shortfall_warning"}
 
 var saveSavingsSchema = enumSchema[saveSavingsIn](map[string][]string{"action": saveSavingsActions})
 
 var saveSavingsTool = Tool{Name: "save_savings",
 	Ops: []string{"setSavingsRate", "removeSavingsRate", "setInterestPick", "clearInterestPick", "markInterest",
-		"clearInterestMark", "dismissRateWarning"},
+		"clearInterestMark", "dismissRateWarning", "dismissShortfallWarning"},
 	Write: true, Register: registerSaveSavings}
 
 func registerSaveSavings(s *sdk.Server, e env, t Tool) {
@@ -178,7 +242,9 @@ func registerSaveSavings(s *sdk.Server, e env, t Tool) {
 			"clear_interest_pick clears it. action mark_interest marks one transaction (transaction_id) as interest " +
 			"(interest true) or not interest (false), whatever the pick matches; on a manual account it is the " +
 			"only way. action clear_interest_mark removes the mark. action dismiss_rate_warning hides the rate " +
-			"warning of one interest payment (transaction_id) from overview's needs_attention, for you only.",
+			"warning of one interest payment (transaction_id) from overview's needs_attention, for you only. action " +
+			"dismiss_shortfall_warning hides the shortfall warning (savings do not cover every 0% payoff) for you only; " +
+			"it shows again when the total short grows, when another payoff falls short, or after savings covered every payoff (reading overview or get_savings coverage while nothing is short clears it), and it fails when savings cover every payoff.",
 	}, func(ctx context.Context, in saveSavingsIn) (saveSavingsOut, error) {
 		me, id := e.p.PersonID, in.AccountID
 		var err error
@@ -211,11 +277,13 @@ func registerSaveSavings(s *sdk.Server, e env, t Tool) {
 			err = e.d.Accounts.MarkInterest(ctx, me, in.TransactionID, *in.Interest)
 		case "clear_interest_mark":
 			err = e.d.Accounts.ClearInterestMark(ctx, me, in.TransactionID)
+		case "dismiss_shortfall_warning":
+			err = e.d.Accounts.DismissShortfallWarning(ctx, me)
 		case "dismiss_rate_warning":
 			err = e.d.Accounts.DismissRateWarning(ctx, me, id, in.TransactionID)
 		default:
 			return saveSavingsOut{}, badAction("set_rate, remove_rate, set_interest_pick, clear_interest_pick, " +
-				"mark_interest, clear_interest_mark, or dismiss_rate_warning")
+				"mark_interest, clear_interest_mark, dismiss_rate_warning, or dismiss_shortfall_warning")
 		}
 		if err != nil {
 			return saveSavingsOut{}, err

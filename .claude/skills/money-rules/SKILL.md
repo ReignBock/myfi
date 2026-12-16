@@ -84,6 +84,13 @@ This gives `n - blocks` transfers, the true minimum. The fixed order keeps the r
 - Back-interest is `round_half_up(purchase * rate * days / 3650000)`, days from purchase to end (`money.BackInterest`).
 - Escrow (phase 6 decisions L3 and L7, `internal/accounts/escrow.go`): a payment's escrow is the latest entry from on or before its day, else the earliest entry, else 0. Only the payment less escrow, never below 0, lowers a loan's balance, in manual predictions and the look-ahead; a loan's amount due is its payment, never more than it owes plus escrow, and 0 once it owes nothing (`escrow_test.go`: `TestEscrowOn`, `TestManualLoanPredictionTakesEscrowOff`, `TestLoanDueCapIncludesEscrow`, `TestLookAheadLoanPaymentsTakeEscrowOff`).
 
+## Phase 7: savings coverage (plan S14 to S16, `internal/accounts/coverage.go`)
+
+- Savings are the current balances of the US dollar savings accounts the viewer can see, hidden ones left out. Payoffs are the viewer's 0% payoffs in US dollars, by payoff date (else end date), then account name with case ignored, promotion name, promotion ID.
+- What is left starts at the savings, never below 0. Each payoff in order: covered when what is left holds it (left minus the amount), else short by the rest, and nothing is left after it. Plain subtraction, no interest or deposits.
+- An amount not known takes nothing and is neither covered nor short. Every result from the first predicted amount, from predicted savings, or after an amount not known is predicted. The total short is predicted when the last short payoff's result is.
+- A shortfall dismissal holds while the total short is at most the dismissed one and every short payoff was short then. A read with nothing short clears it.
+
 ## Pages
 
 - Read typed amounts with `parseDollars` and show them with `formatCents` (`web/src/lib/money.ts`).
@@ -107,6 +114,7 @@ Write the money math test before the screen that shows it.
 | Savings | `internal/money/savings_test.go` (`TestAPYPeriodRate`, `TestPeriodInterest`, `TestImpliedAPY`, `TestMeanRate`), `internal/match/match_test.go` (`TestSameWords`) |
 | Finance days | `internal/financeday/financeday_test.go` (`TestFor`, `TestCurrent`, `TestOnDate`), `web/src/lib/financeday.test.ts` |
 | Amounts due | `internal/accounts/due_test.go` (`TestDueOnFinanceDayBelongsToPrevious`, `TestCoveredBySumOfPayments`, `TestPaymentsCoverOldestFirst`) |
+| Savings coverage | `internal/accounts/coverage_test.go` (`TestCoverageOf`, `TestCoverageOrder`, `TestShortfallDismiss`, `TestShortfallDismissClearsOnceCovered`), `web/src/lib/savings.test.ts` (`coverageRows`, `coverageTotals`) |
 | Pages | `web/src/lib/money.test.ts` |
 
 Run them:

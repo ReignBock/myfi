@@ -75,7 +75,11 @@
 	<ol>
 		<li>Find Pay faster or save?</li>
 		<li>In Extra each month, enter an amount.</li>
-		<li>In Savings rate, enter the yearly rate a savings account pays.</li>
+		<li>
+			Savings rate (APY) starts with the rate of your savings account. With two or more savings
+			accounts, pick one in Savings account. Change the rate if you like, or enter one if you have
+			no savings account with a rate.
+		</li>
 		<li>Read the two sides.</li>
 	</ol>
 	<p>

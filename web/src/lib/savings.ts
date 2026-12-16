@@ -1,5 +1,6 @@
 // The savings account screen: how the rate, the rate check, the interest
-// earned and the interest pick read, and the rate warning on the Overview.
+// earned, the interest pick and the coverage of the 0% payoffs read, and the
+// rate and shortfall warnings on the Overview.
 // Rates are basis points (an APY) and amounts integer cents; only bar
 // heights are fractions.
 
@@ -153,4 +154,83 @@ export function pickText(p: InterestPick): string {
 	if (!p.latest) return `${start} "${p.description}".`;
 	const l = p.latest;
 	return `${start} "${l.description}" on ${shortDate(l.on)}, ${exactDollars(l.amountCents)}.`;
+}
+
+type SavingsCoverage = components['schemas']['SavingsCoverage'];
+
+type Shortfall = Pick<
+	Attention,
+	'message' | 'amountCents' | 'payoffOn' | 'totalShortCents' | 'shortCount'
+>;
+
+/**
+ * The shortfall warning: first, "Savings are $1,199.88 short of the Furnace
+ * promo payoff on Jan 20, 2028.", names the first short payoff (its
+ * promotion's name is the message). all, "In all, savings are $1,699.88
+ * short.", gives the total short when more than one is short. Each takes its
+ * own Predicted tag: `predicted` for first, `totalShortPredicted` for all.
+ */
+export function shortfallText(a: Shortfall): { first: string; all?: string } {
+	const first = `Savings are ${exactDollars(a.amountCents ?? 0)} short of the ${a.message} payoff on ${longDate(a.payoffOn ?? '')}.`;
+	if ((a.shortCount ?? 0) < 2) return { first };
+	return { first, all: `In all, savings are ${exactDollars(a.totalShortCents ?? 0)} short.` };
+}
+
+export type CoverageRow = {
+	/** "Couch promo (Store card)", or the name alone for a promotion account. */
+	title: string;
+	/** "$3,840.00", or "Amount not known". */
+	amountText: string;
+	/** "by Mar 12, 2027". */
+	byText: string;
+	/** "Covered, $14,610.12 left", "Short by $1,199.88", or "Not counted". */
+	result: string;
+	tone: 'ok' | 'short' | 'unknown';
+	/** The result depends on a predicted amount or on predicted savings. */
+	predicted: boolean;
+};
+
+/**
+ * The coverage list's rows, in the server's order: each payoff with what the
+ * savings hold after it, or what they lack for it. A payoff whose amount is
+ * not known takes nothing and is neither.
+ */
+export function coverageRows(c: SavingsCoverage): CoverageRow[] {
+	return c.payoffs.map((p) => {
+		const row: CoverageRow = {
+			title: p.name === p.accountName ? p.name : `${p.name} (${p.accountName})`,
+			amountText: p.amountUnknown ? 'Amount not known' : exactDollars(p.amountCents),
+			byText: `by ${longDate(p.on)}`,
+			result: 'Not counted',
+			tone: 'unknown',
+			predicted: p.resultPredicted
+		};
+		if (p.amountUnknown) return row;
+		if (p.covered)
+			return { ...row, result: `Covered, ${exactDollars(p.leftCents)} left`, tone: 'ok' };
+		return { ...row, result: `Short by ${exactDollars(p.shortCents)}`, tone: 'short' };
+	});
+}
+
+/**
+ * The line under the list: "All payoffs $19,650.00" next to "Savings
+ * $18,450.12". The total adds the known amounts only, so it says how many are
+ * not known: "All payoffs $19,650.00, not counting 1 amount not known".
+ * payoffsPredicted is true when a predicted amount is part of it.
+ */
+export function coverageTotals(c: SavingsCoverage): {
+	payoffs: string;
+	payoffsPredicted: boolean;
+	savings: string;
+} {
+	const unknown = c.payoffs.filter((p) => p.amountUnknown).length;
+	const all = `All payoffs ${exactDollars(c.totalCents)}`;
+	return {
+		payoffs:
+			unknown === 0
+				? all
+				: `${all}, not counting ${unknown} ${unknown === 1 ? 'amount' : 'amounts'} not known`,
+		payoffsPredicted: c.payoffs.some((p) => !p.amountUnknown && p.predicted),
+		savings: `Savings ${exactDollars(c.savingsCents)}`
+	};
 }

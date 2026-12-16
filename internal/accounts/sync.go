@@ -97,8 +97,9 @@ func (e *SyncLimitError) Error() string { return "Sync now is not available yet.
 // Attention is one item under Needs attention. Kind is "error" (an open
 // SimpleFIN or myFi error, with Code and Message), "kind" (a synced account
 // whose kind is not confirmed), "disconnected" (a disconnected connection
-// that still has accounts), "promotion" (a 0% promotion's warning), or
-// "rate" (a savings account's rate warning).
+// that still has accounts), "promotion" (a 0% promotion's warning),
+// "shortfall" (savings short of the 0% payoffs), or "rate" (a savings
+// account's rate warning).
 //
 // A promotion warning (plan decision L6) has AccountID and AccountName of
 // the account, PromotionID for a promotion inside a card (nil for a
@@ -109,6 +110,17 @@ func (e *SyncLimitError) Error() string { return "Sync now is not available yet.
 // Amount is an estimate. BackInterest is the
 // lender's figure when FromLender, else the estimate, nil without a purchase
 // amount. Ended means EndOn has passed. At is the day the warning started.
+// SavingsChecked is true when the coverage check (plan decision S16) ran
+// and knows the payoff's amount; SavingsShort is then what the savings lack
+// for it, 0 when they cover it.
+//
+// The shortfall warning (plan decision S15) names the first short payoff:
+// AccountID, AccountName, PromotionID and Message (the promotion's name) as
+// in a promotion warning, Amount its short, PayoffOn and At its date, and
+// Predicted when its result is predicted. TotalShort adds the shorts of all
+// ShortCount short payoffs; TotalShortPredicted is true when it rests on a
+// predicted figure (Coverage.TotalShortPredicted). SavingsAccountID is the
+// first savings account counted, which shows the coverage list.
 //
 // A rate warning (plan decision S9) has AccountID and AccountName of the
 // savings account, TransactionID and InterestOn of the newest interest
@@ -136,6 +148,13 @@ type Attention struct {
 	InterestOn, RateFrom *time.Time
 	ImpliedBP, TypedBP   money.RateBP
 	CanEdit              bool
+
+	TotalShort          money.Cents
+	ShortCount          int
+	TotalShortPredicted bool
+	SavingsAccountID    *int64
+	SavingsChecked      bool
+	SavingsShort        money.Cents
 }
 
 // KindAttentionPromotion is the Attention kind of a promotion warning.
@@ -1048,20 +1067,28 @@ const (
 )
 
 // NeedsAttention lists what the actor should look at. First come the
-// warnings of the 0% promotions on every account the actor can see,
-// soonest payoff date (else end date) first (promotionWarnings). Then the
-// rate warnings of the savings accounts they can see, newest interest
-// payment first (rateWarnings). Then,
-// newest first: open errors of their open connections, their synced
-// accounts whose kind is not confirmed, and their disconnected connections
-// that still have accounts. Only the actor's own connections and accounts
-// appear there. Removed accounts never do.
+// warnings (topWarnings): those of the 0% promotions on every account the
+// actor can see, soonest payoff date (else end date) first, then the
+// shortfall warning, then the rate warnings of the savings accounts they
+// can see, newest interest payment first. Then, newest first: open errors
+// of their open connections, their synced accounts whose kind is not
+// confirmed, and their disconnected connections that still have accounts.
+// Only the actor's own connections and accounts appear there. Removed
+// accounts never do. With nothing short it clears the actor's shortfall
+// dismissal (clearStaleDismissal).
 func (s *Service) NeedsAttention(ctx context.Context, actor money.PersonID) ([]Attention, error) {
 	if err := requirePerson(ctx, s.db, actor); err != nil {
 		return nil, err
 	}
-	warnings, err := s.promotionWarnings(ctx, actor)
-	if err != nil {
+	var warnings []Attention
+	var stale *time.Time
+	if err := s.snapshot(ctx, func(tx pgx.Tx) (err error) {
+		warnings, stale, err = s.topWarnings(ctx, tx, actor)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	if err := s.clearStaleDismissal(ctx, actor, stale); err != nil {
 		return nil, err
 	}
 	rows, err := s.db.Query(ctx, `select kind, connection_id, account_id, account_name, code, message, at from (
@@ -1093,12 +1120,5 @@ func (s *Service) NeedsAttention(ctx context.Context, actor money.PersonID) ([]A
 	if err != nil {
 		return nil, fmt.Errorf("list needs attention: %w", err)
 	}
-	var rates []Attention
-	if err := s.snapshot(ctx, func(tx pgx.Tx) (err error) {
-		rates, err = rateWarnings(ctx, tx, actor, s.today())
-		return err
-	}); err != nil {
-		return nil, err
-	}
-	return append(append(warnings, rates...), out...), nil
+	return append(warnings, out...), nil
 }

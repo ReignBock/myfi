@@ -45,6 +45,10 @@
 			<span>Each payment's split, escrow, interest, and pay faster or save.</span>
 		</li>
 		<li>
+			<a href={resolve('/(app)/help/savings')}>Savings</a>
+			<span>The rate, interest earned, and whether savings cover the 0% payoffs.</span>
+		</li>
+		<li>
 			<a href={resolve('/(app)/help/finance-days')}>Finance days</a>
 			<span>When payments are due, and when they are covered.</span>
 		</li>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import HelpTopic from '#lib/components/HelpTopic.svelte';
 </script>
 
@@ -81,8 +82,10 @@
 		today.
 	</p>
 	<p>
-		The warning names the amount to pay, the payoff date, and the back-interest. Tap it to open the
-		account.
+		The warning names the amount to pay, the payoff date, and the back-interest. It also says
+		whether savings cover it: "Savings cover it." or, for example, "Savings are $1,199.88 short of
+		it." See
+		<a href={resolve('/(app)/help/savings')}>Savings</a>. Tap it to open the account.
 	</p>
 	<p>
 		It goes away when the promotion's balance reaches zero. For a promotion inside a card, it goes

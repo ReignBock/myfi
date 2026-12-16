@@ -19,6 +19,8 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 - Phase 5 (expected versus actual) is built: `docs/superpowers/plans/2026-12-15-myfi-expected-vs-actual.md`. Its decisions E1 to E12 settle the design's builder's calls.
 - The phase 6 design (loans and 0% promotion payoff) is approved: `docs/superpowers/specs/2026-12-15-myfi-loans-design.md`. Its section 9 lists what it changes in the earlier designs.
 - Phase 6 (loans and 0% promotion payoff) is built: `docs/superpowers/plans/2026-12-15-myfi-loans.md`. Its decisions L1 to L12 settle the design's builder's calls.
+- The phase 7 design (savings) is approved: `docs/superpowers/specs/2026-12-16-myfi-savings-design.md`. Its section 9 lists what it changes in the earlier designs.
+- Phase 7 (savings) is built: `docs/superpowers/plans/2026-12-16-myfi-savings.md`. Its decisions S1 to S18 settle the design's builder's calls.
 - CI runs `just audit-web` (the pages' `npm audit`) and `just audit-image` (govulncheck on the server binary in the built image). The source scan, `just audit`, joins CI when the flake's Go reaches 1.27.5.
 
 ## Commands
@@ -42,13 +44,13 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 - `cmd/fake-simplefin`: a fake SimpleFIN Bridge for `just dev` (port 9997) and the e2e tests (port 9996), seeded from a JSON file. `GET /setup-token` returns a fresh setup token. Never part of the image.
 - `internal/config`: settings from `MYFI_*` environment variables and `*_FILE` files.
 - `internal/db`: the PostgreSQL pool and the embedded, forward-only migrations.
-- `internal/money`: money math in integer cents and basis points: splits, balances, fewest transfers, the interest estimate, and the loan math (back-interest, the payment schedule, savings growth, and the pay-faster-or-save comparison).
+- `internal/money`: money math in integer cents and basis points: splits, balances, fewest transfers, the interest estimate, and the loan math (back-interest, the payment schedule, savings growth, and the pay-faster-or-save comparison), and the savings math (an APY as a period rate, a period's interest, the APY implied by interest paid, and the mean of daily rates).
 - `internal/months`: the month type and the rules for which month a bill belongs to.
 - `internal/financeday`: finance days, and which finance day a due date belongs to.
 - `internal/splits`: groups, members, bill types, bills, recurring bills, settlement, and change history.
-- `internal/accounts`: SimpleFIN connections, the sync engine and scheduler, synced and manual accounts, sharing, details, amounts due and coverage, predictions, links, suggestions, auto-confirm, the overview, 0% promotion payoff plans and their warnings, comments, account history, budget panels, pay sources, paid-from accounts, the finance day, and expected matches (synced charges linked to expected transactions, with Got it, notes, and Undo link), loan escrow amounts, and the loan summary (each payment's split, interest paid and to come, the whole-loan schedule, and the pay-faster-or-save comparison, built on `internal/money`).
+- `internal/accounts`: SimpleFIN connections, the sync engine and scheduler, synced and manual accounts, sharing, details, amounts due and coverage, predictions, links, suggestions, auto-confirm, the overview, 0% promotion payoff plans and their warnings, comments, account history, budget panels, pay sources, paid-from accounts, the finance day, and expected matches (synced charges linked to expected transactions, with Got it, notes, and Undo link), loan escrow amounts, and the loan summary (each payment's split, interest paid and to come, the whole-loan schedule, and the pay-faster-or-save comparison, built on `internal/money`), savings rates, the interest pick, interest earned by month, the rate check and its warning, and the coverage of the 0% payoffs by savings with its shortfall warning.
 - `internal/budget`: the finance-day money math: finance-day periods, pay schedules, expected repeats, what counts as spending (step 2), and the look-ahead with its lowest point. Pure; `internal/accounts` gathers panels and their data and calls it.
-- `internal/match`: scores how well a transaction fits a link target. Pure; `internal/accounts` gathers candidates and acts on the scores.
+- `internal/match`: scores how well a transaction fits a link target, and `SameWords` tells whether two descriptions have the same words (the interest pick). Pure; `internal/accounts` gathers candidates and acts on the scores.
 - `internal/simplefin`: the only code that talks to SimpleFIN Bridge: claims setup tokens and reads accounts. It never logs or returns the access URL.
 - `internal/simplefintest`: a scripted fake SimpleFIN Bridge for tests, also served by `cmd/fake-simplefin`.
 - `internal/secret`: seals stored bank access URLs with AES-256-GCM.

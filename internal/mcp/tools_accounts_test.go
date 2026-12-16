@@ -752,7 +752,7 @@ func TestWriteToolHints(t *testing.T) {
 		"link_transaction":  {"action": {"bill", "payment", "transfer", "unlink", "create_bill", "match"}, "amount": {"change", "keep"}},
 		"answer_suggestion": {"action": {"accept", "reject"}},
 		"save_savings": {"action": {"set_rate", "remove_rate", "set_interest_pick", "clear_interest_pick", "mark_interest",
-			"clear_interest_mark", "dismiss_rate_warning"}},
+			"clear_interest_mark", "dismiss_rate_warning", "dismiss_shortfall_warning"}},
 	}
 	for name, props := range enums {
 		i := slices.IndexFunc(res.Tools, func(t *sdk.Tool) bool { return t.Name == name })
