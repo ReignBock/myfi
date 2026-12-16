@@ -43,7 +43,7 @@ Phase 7 makes that monthly check unnecessary. myFi does four things:
 ## 3. The rate and its history
 
 - **Which accounts:** every account of kind savings, synced or manual (phase 2 kinds) (Claude's call). The rate is optional. An account without one shows no rate features.
-- **What is typed:** the APY, as the bank shows it (Claude's call). myFi converts it to a daily rate, (1 + APY)^(1/365) − 1, wherever it does math: the rate check and the comparison. The screen shows the APY.
+- **What is typed:** the APY, as the bank shows it (Claude's call). myFi does its math in APY terms: the rate check compares APYs, and the comparison compounds monthly at the rate the APY gives (section 7). The screen shows the APY.
 - **Setting it:** a person with edit rights on the account types the APY and the date it took effect, from the savings account's screen (**Change rate**). Each change adds a row. Rows can be corrected or removed, like phase 6 escrow entries (Claude's call).
 - **Current rate:** the row with the latest date on or before today. Days before the first row have no typed rate.
 - **Rate history:** the screen lists every row, newest first.
