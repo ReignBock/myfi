@@ -2032,9 +2032,11 @@ paths:
         edit rights on its account, and for a bill link membership of the
         bill's group. A bill in a settled month keeps its links: 409. A
         transaction with no link answers 409. Undoing an automatic link
-        returns the transaction to the suggestions. Undoing a match brings
-        the expected transaction back as it was; only the newest match of a
-        repeating expected transaction can be undone, else 409.
+        returns the transaction to the suggestions. This also undoes a match
+        to an expected transaction: the expected transaction comes back as it
+        was, and the transaction returns to the suggestions, whether myFi or a
+        person made the match. Only a match whose `undoable` is true can be
+        undone, else 409.
       tags:
         - accounts
       security:
@@ -4935,6 +4937,7 @@ components:
         - repeat
         - automatic
         - state
+        - undoable
       properties:
         description:
           type: string
@@ -4972,6 +4975,12 @@ components:
             off and not acknowledged. offer: acknowledged, and the newest
             match of a repeating expected transaction that waits for change
             or keep. done: nothing left to answer, and every money-in match.
+        undoable:
+          type: boolean
+          description: >-
+            True when unlinkTransaction can undo the match: every match of a
+            one-off expected transaction, and the newest match of a repeating
+            one. An older match answers 409 until the later ones are undone.
         note:
           type: string
           description: The note on the match, 1 to 500 characters. Left out for none.

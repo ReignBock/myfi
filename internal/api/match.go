@@ -45,5 +45,5 @@ func toExpectedMatch(m *accounts.ExpectedMatch) *gen.ExpectedMatch {
 	}
 	return &gen.ExpectedMatch{Description: m.Description, ExpectedOn: date(m.ExpectedOn), ExpectedCents: int64(m.Expected),
 		DifferenceCents: int64(m.Difference), Repeat: gen.Repeat(m.Repeat), Automatic: m.Automatic,
-		State: gen.ExpectedMatchState(m.State), Note: m.Note}
+		State: gen.ExpectedMatchState(m.State), Note: m.Note, Undoable: m.Undoable}
 }

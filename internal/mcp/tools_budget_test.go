@@ -653,6 +653,7 @@ type matchResult struct {
 	Automatic   bool   `json:"automatic"`
 	State       string `json:"state"`
 	Note        string `json:"note"`
+	Undoable    *bool  `json:"undoable"`
 }
 
 func TestGetFinanceDayListsMatched(t *testing.T) {
@@ -672,7 +673,7 @@ func TestGetFinanceDayListsMatched(t *testing.T) {
 		m := it.Match
 		if it.On != "2026-11-20" || it.Name != "Car insurance" || it.Amount != "120.00" || it.TransactionID != paid ||
 			!it.Covered || it.Expected || it.RefKind != "" || m == nil || m.State != "paid" || m.Expected != "-120.00" ||
-			m.Difference != "0.00" || m.Repeat != "yearly" || m.Automatic {
+			m.Difference != "0.00" || m.Repeat != "yearly" || m.Automatic || m.Undoable == nil || !*m.Undoable {
 			t.Errorf("matched = %+v, match %+v", it, m)
 		}
 	}

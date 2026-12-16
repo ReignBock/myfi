@@ -23,6 +23,7 @@ function m(actual: number, expected: number, more: Partial<ExpectedMatch> = {}):
 		repeat: 'yearly',
 		automatic: true,
 		state: 'different',
+		undoable: true,
 		...more
 	};
 }
@@ -130,6 +131,12 @@ describe('showsUndo', () => {
 		expect(showsUndo(m(-1, -1, { state: 'paid' }), 'step', true)).toBe(false);
 		expect(showsUndo(m(-1, -1, { state: 'offer' }), 'step', true)).toBe(false);
 		expect(showsUndo(m(-1, -1, { state: 'done' }), 'step', true)).toBe(false);
+	});
+
+	it('never shows it on an older match of a repeating expected transaction', () => {
+		const older = { state: 'different', undoable: false } as const;
+		expect(showsUndo(m(-1, -1, older), 'account', true)).toBe(false);
+		expect(showsUndo(m(-1, -1, older), 'step', true)).toBe(false);
 	});
 
 	it('never shows it without edit rights', () => {

@@ -68,8 +68,13 @@
 
 	let seq = 0;
 
+	// The page passes accountId from an account it loads again after each
+	// change. A derived ID changes only when the number does, so a reload of
+	// the page does not load the list again, which would drop the focus.
+	const shownAccount = $derived(accountId);
+
 	$effect(() => {
-		const args = [accountId, since] as const;
+		const args = [shownAccount, since] as const;
 		untrack(() => void load(...args));
 	});
 

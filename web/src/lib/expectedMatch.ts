@@ -73,10 +73,12 @@ export function noteBody(typed: string, current: string | undefined): string | n
 }
 
 /**
- * Whether Undo link shows. It needs edit rights. The account screen always
- * offers it; step 3 only while the difference waits for Got it.
+ * Whether Undo link shows. It needs edit rights and a match the server can
+ * undo (an older match of a repeating expected transaction cannot). The
+ * account screen then always offers it; step 3 only while the difference
+ * waits for Got it.
  */
 export function showsUndo(m: ExpectedMatch, place: MatchPlace, editable: boolean): boolean {
-	if (!editable) return false;
+	if (!editable || !m.undoable) return false;
 	return place === 'account' || m.state === 'different';
 }

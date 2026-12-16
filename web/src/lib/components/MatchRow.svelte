@@ -45,6 +45,7 @@
 	let noteOpen = $state(false);
 	let noteText = $state('');
 	let question = $state<HTMLElement>();
+	let amounts = $state<HTMLElement>();
 	const uid = $props.id();
 
 	const undo = $derived(showsUndo(match, place, editable));
@@ -62,17 +63,23 @@
 					body
 				})
 			);
-			noteOpen = false;
-			offerNote = '';
-			await onchanged();
-			if (kind === 'ack') {
-				await tick();
-				question?.focus();
-			}
 		} catch (e) {
 			error = problemText(e, 'The match could not be saved. Try again.');
+			busy = null;
+			return;
+		}
+		// Saved: a failed reload is the screen's to report, not a failed save.
+		noteOpen = false;
+		offerNote = '';
+		try {
+			await onchanged();
 		} finally {
 			busy = null;
+		}
+		if (kind === 'ack') {
+			// After Got it, the offer if there is one, else the row's amounts.
+			await tick();
+			(question ?? amounts)?.focus();
 		}
 	}
 
@@ -124,9 +131,9 @@
 			Expected transaction: {match.description}
 			{#if match.automatic}<span class="tag">Automatic</span>{/if}
 		</p>
-		<p class="amounts">{matchText(match)}</p>
+		<p class="amounts" tabindex="-1" bind:this={amounts}>{matchText(match)}</p>
 	{:else}
-		<p class="amounts">
+		<p class="amounts" tabindex="-1" bind:this={amounts}>
 			<span>{matchText(match)}</span>
 			{#if match.automatic}<span class="tag">Automatic</span>{/if}
 		</p>
