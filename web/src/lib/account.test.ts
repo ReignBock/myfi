@@ -13,6 +13,7 @@ import {
 	parseOwed,
 	predictionLabel,
 	rowControls,
+	interestAction,
 	rowTag,
 	sinceQuery,
 	dayBefore,
@@ -99,6 +100,11 @@ describe('rowTag', () => {
 		expect(rowTag({ source: 'expected', pending: false })).toBe('Expected');
 		expect(rowTag({ source: 'synced', pending: false })).toBeNull();
 		expect(rowTag({ source: 'manual', pending: false })).toBeNull();
+	});
+	it('marks interest on a savings account', () => {
+		expect(rowTag({ source: 'synced', pending: false, interest: true })).toBe('Interest');
+		expect(rowTag({ source: 'manual', pending: false, interest: true })).toBe('Interest');
+		expect(rowTag({ source: 'synced', pending: false, interest: false })).toBeNull();
 	});
 });
 
@@ -524,5 +530,23 @@ describe('paid from', () => {
 		const names = (id: number) => (id === 7 ? 'Bills checking' : undefined);
 		expect(detailsLines('loan', d, names).at(-1)).toBe('Paid from Bills checking.');
 		expect(detailsLines('loan', d)).not.toContain('Paid from Bills checking.');
+	});
+});
+
+describe('interestAction', () => {
+	const row = { source: 'synced' as const, pending: false, amountCents: 6210, interest: false };
+	it('offers Mark as interest on posted money in, with edit rights on a savings account', () => {
+		expect(interestAction(row, true, true)).toBe('mark');
+		expect(interestAction({ ...row, source: 'manual' }, true, true)).toBe('mark');
+	});
+	it('offers Not interest on a row counted as interest', () => {
+		expect(interestAction({ ...row, interest: true }, true, true)).toBe('unmark');
+	});
+	it('offers nothing elsewhere', () => {
+		expect(interestAction(row, false, true)).toBeNull();
+		expect(interestAction(row, true, false)).toBeNull();
+		expect(interestAction({ ...row, pending: true }, true, true)).toBeNull();
+		expect(interestAction({ ...row, amountCents: -6210 }, true, true)).toBeNull();
+		expect(interestAction({ ...row, source: 'expected' }, true, true)).toBeNull();
 	});
 });

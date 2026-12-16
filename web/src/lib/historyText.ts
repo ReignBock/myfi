@@ -7,6 +7,9 @@ import { formatBp, formatCents } from './money.ts';
 import { isMonth, monthLabel } from './months.ts';
 import { balanceText, kindLabel } from './overview.ts';
 import { scheduleText } from './financeDayScreen.ts';
+import { longDate as dayText } from './account.ts';
+import { exactDollars } from './expectedMatch.ts';
+import { formatApy } from './savings.ts';
 
 export type HistoryEntry = components['schemas']['HistoryEntry'];
 export type AccountHistoryEntry = components['schemas']['AccountHistoryEntry'];
@@ -104,6 +107,21 @@ function line(label: string, from: string | null, to: string | null): string {
 
 function quoted(v: unknown): string | null {
 	return typeof v === 'string' && v !== '' ? `"${v}"` : null;
+}
+
+/** "2026-09-01" becomes "Sep 1, 2026", as the savings screen writes it. */
+function shortDay(v: unknown): string | null {
+	return longDate(v) ? dayText(v as string) : null;
+}
+
+/** A savings rate in basis points: 410 becomes "4.10%". */
+function apy(v: unknown): string | null {
+	return isInt(v) && v >= 0 && v <= 10000 ? formatApy(v) : null;
+}
+
+/** "a $500.00 transaction", from an interest mark record. */
+function markedRow(r: Rec | null): string | null {
+	return r && isInt(r.amountCents) ? `a ${exactDollars(r.amountCents)} transaction` : null;
 }
 
 // The fields of a bill record that history explains, in the order shown.
@@ -657,7 +675,13 @@ export function accountHistoryText(
 			const to = kindText(after?.kind);
 			if (from && to && from === to) return { title: `${who} confirmed the kind`, changes: [] };
 			const changes = [line('Kind', from, to)];
-			if (before?.details || before?.promotions || before?.plannedPayments) {
+			if (
+				before?.details ||
+				before?.promotions ||
+				before?.plannedPayments ||
+				before?.savingsRates ||
+				before?.interestPick
+			) {
 				changes.push('Details that no longer apply removed');
 			}
 			return { title: `${who} changed the kind`, changes };
@@ -861,6 +885,51 @@ export function accountHistoryText(
 				title: `${who} ${e.action === 'link' ? titles[0] : titles[1]}`,
 				changes: r.automatic === true ? ['Automatic'] : []
 			};
+		}
+		case 'rate.set': {
+			const to = apy(after?.rateBp);
+			const from = shortDay(after?.fromOn);
+			if (!to || !from) return generic;
+			const was = apy(before?.rateBp);
+			return {
+				title: `${who} set the rate to ${to} from ${from}`,
+				changes: was && was !== to ? [line('Rate', was, to)] : []
+			};
+		}
+		case 'rate.removed': {
+			const was = apy(before?.rateBp);
+			const from = shortDay(before?.fromOn);
+			if (!was || !from) return generic;
+			return { title: `${who} removed the rate of ${was} from ${from}`, changes: [] };
+		}
+		case 'interest.picked': {
+			const d = desc(after);
+			if (!d) return generic;
+			const was = desc(before);
+			return {
+				title: `${who} picked the interest payment ${d}`,
+				changes: was ? [line('Interest payment', was, d)] : []
+			};
+		}
+		case 'interest.cleared': {
+			const d = desc(before);
+			if (!d) return generic;
+			return { title: `${who} cleared the interest payment ${d}`, changes: [] };
+		}
+		case 'interest.marked': {
+			const row = markedRow(after);
+			if (!row || typeof after?.interest !== 'boolean') return generic;
+			const d = desc(after);
+			const on = shortDay(after.postedOn);
+			return {
+				title: `${who} marked ${row} as ${after.interest ? 'interest' : 'not interest'}`,
+				changes: d && on ? [`${d} on ${on}`] : []
+			};
+		}
+		case 'interest.unmarked': {
+			const row = markedRow(before);
+			if (!row) return generic;
+			return { title: `${who} cleared the interest mark on ${row}`, changes: [] };
 		}
 		default:
 			return budgetText(e.action, who, before, after, accounts) ?? generic;

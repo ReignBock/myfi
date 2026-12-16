@@ -14,12 +14,15 @@
 	import EscrowEditor from '#lib/components/EscrowEditor.svelte';
 	import EntryForm from '#lib/components/EntryForm.svelte';
 	import Field from '#lib/components/Field.svelte';
+	import InterestChart from '#lib/components/InterestChart.svelte';
+	import InterestPick from '#lib/components/InterestPick.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import LoanSchedule from '#lib/components/LoanSchedule.svelte';
 	import PayFasterOrSave from '#lib/components/PayFasterOrSave.svelte';
 	import PaymentSplitBar from '#lib/components/PaymentSplitBar.svelte';
 	import PredictionCard from '#lib/components/PredictionCard.svelte';
 	import PromoPlanCard from '#lib/components/PromoPlanCard.svelte';
+	import SavingsRate from '#lib/components/SavingsRate.svelte';
 	import ShareForm from '#lib/components/ShareForm.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import TransactionList from '#lib/components/TransactionList.svelte';
@@ -29,9 +32,10 @@
 	import { centsToInput } from '#lib/billForm.ts';
 	import { formatCents, parseDollars } from '#lib/money.ts';
 	import { countText, transactionCount } from '#lib/suggestions.ts';
-	import { shortDate } from '#lib/months.ts';
+	import { monthName, shortDate } from '#lib/months.ts';
 	import { balanceText, dueKey, dueStatus, formatMoney, kindLabel } from '#lib/overview.ts';
 	import { canMarkHandled, dueWhen } from '#lib/promoPlan.ts';
+	import { checkReasonText } from '#lib/savings.ts';
 	import { loadMe } from '#lib/session.ts';
 
 	type Account = components['schemas']['Account'];
@@ -44,6 +48,7 @@
 	type Promotion = components['schemas']['Promotion'];
 	type PromoPlan = components['schemas']['PromoPlan'];
 	type Loan = components['schemas']['Loan'];
+	type Savings = components['schemas']['Savings'];
 
 	// One account: its balance, amounts due with their coverage, payments,
 	// predictions with Confirm and Adjust, details, transactions, and for the
@@ -51,7 +56,11 @@
 	// them: edit rights change the account, the owner also shares, confirms
 	// the kind, hides and removes it.
 
-	let { data }: { data: { id: number; since: string | null } } = $props();
+	let {
+		data
+	}: {
+		data: { id: number; since: string | null; rateForm: { rate: string; from: string } | null };
+	} = $props();
 
 	type Loaded = {
 		account: Account;
@@ -106,6 +115,9 @@
 			status = 'loading';
 			loaded = null;
 			failure = null;
+			savings = null;
+			savingsFailure = null;
+			savingsYear = undefined;
 			void loadWhatIf(id, {});
 		}
 		if (!Number.isInteger(id) || id < 1) {
@@ -142,6 +154,7 @@
 				}
 			}
 			if (s !== seq) return;
+			if (account.kind === 'savings') void loadSavings(id, savingsYear, quiet);
 			loaded = {
 				account,
 				details,
@@ -167,6 +180,44 @@
 
 	// A reload also counts the suggestions again: a link may have used some.
 	const reload = () => load(data.id, true);
+
+	// A savings account's rate, interest pick, interest earned for one year,
+	// and rate check. It loads apart from the account, so a failure shows in
+	// the savings cards only. A quiet load keeps what shows while it runs.
+	let savings = $state<Savings | null>(null);
+	let savingsFailure = $state<unknown>(null);
+	let savingsYear = $state<number | undefined>(undefined);
+	let savingsSeq = 0;
+
+	async function loadSavings(id: number, year: number | undefined, quiet = false) {
+		const s = ++savingsSeq;
+		if (!quiet) {
+			savings = null;
+			savingsFailure = null;
+		}
+		try {
+			const query = year != null ? { year } : {};
+			const got = await call(
+				api.GET('/accounts/{accountId}/savings', { params: { path: { accountId: id }, query } })
+			);
+			if (s !== savingsSeq) return;
+			savings = got;
+			savingsFailure = null;
+		} catch (e) {
+			if (s === savingsSeq && !quiet) savingsFailure = e;
+		}
+	}
+
+	function showYear(year: number) {
+		savingsYear = year;
+		void loadSavings(data.id, year);
+	}
+
+	// After a savings change the rate history and the account history change.
+	async function savingsSaved() {
+		await Promise.all([loadSavings(data.id, savingsYear, true), list?.reload()]);
+		historyVersion++;
+	}
 
 	// Pay faster or save: the loan loaded again with the typed extra amount
 	// and savings rate. Nothing is saved. The whole-loan chart draws this
@@ -446,8 +497,120 @@
 						In {account.currency}, not counted in totals.
 					{/if}
 				</p>
+				{#if account.kind === 'savings'}
+					<div class="rate">
+						{#if savings}
+							<SavingsRate
+								view="line"
+								accountId={account.id}
+								rates={savings.rates}
+								current={savings.current}
+								{editable}
+								{today}
+								initial={data.rateForm}
+								onsaved={savingsSaved}
+							/>
+							<p class="muted check">{checkReasonText(savings.check)}</p>
+						{:else if !savingsFailure}
+							<div class="stack" role="status" aria-label="Loading the rate">
+								<Skeleton class="line" />
+							</div>
+						{/if}
+					</div>
+				{/if}
 			</Card>
 		</section>
+
+		{#if account.kind === 'savings'}
+			{#if savingsFailure}
+				<section aria-labelledby="savings-failed-title">
+					<Card>
+						<h2 id="savings-failed-title">Interest earned</h2>
+						<LoadFailed
+							text="The rate and interest could not be loaded."
+							error={savingsFailure}
+							onretry={() => loadSavings(account.id, savingsYear)}
+						/>
+					</Card>
+				</section>
+			{:else if !savings}
+				<div class="stack" role="status" aria-label="Loading the interest">
+					<Card>
+						<div class="stack">
+							<Skeleton class="short" />
+							<Skeleton class="big" />
+						</div>
+					</Card>
+				</div>
+			{:else}
+				{@const pending = savings.months.find((m) => m.pending)}
+				<section aria-labelledby="interest-earned-title" class="wide">
+					<Card>
+						<h2 id="interest-earned-title">Interest earned</h2>
+						<p>
+							{savings.year}{today.startsWith(`${savings.year}-`) ? ' so far' : ''}:
+							<strong>{exactDollars(savings.yearTotalCents)}</strong>
+							{#if pending}
+								<span class="muted">
+									{monthName(`${savings.year}-${String(pending.month).padStart(2, '0')}`)}'s
+									interest has not posted yet.
+								</span>
+							{/if}
+						</p>
+						{#if savings.years.length > 1}
+							<div class="row">
+								<Field label="Year">
+									{#snippet input({ id })}
+										<select
+											{id}
+											value={savings!.year}
+											onchange={(e) => showYear(Number(e.currentTarget.value))}
+										>
+											{#each savings!.years as y (y)}
+												<option value={y}>{y}</option>
+											{/each}
+										</select>
+									{/snippet}
+								</Field>
+							</div>
+						{/if}
+						{#if savings.yearTotalCents === 0 && !pending}
+							<p class="muted">No interest in {savings.year}.</p>
+						{:else}
+							<InterestChart months={savings.months} year={savings.year} />
+						{/if}
+					</Card>
+				</section>
+
+				<section aria-labelledby="rate-history-title">
+					<Card>
+						<h2 id="rate-history-title">Rate history</h2>
+						<SavingsRate
+							view="history"
+							accountId={account.id}
+							rates={savings.rates}
+							current={savings.current}
+							{editable}
+							{today}
+							onsaved={savingsSaved}
+						/>
+					</Card>
+				</section>
+
+				<section aria-labelledby="interest-payment-title">
+					<Card>
+						<h2 id="interest-payment-title">Interest payment</h2>
+						<InterestPick
+							accountId={account.id}
+							manual={savings.manual}
+							pick={savings.pick}
+							{editable}
+							onsaved={savingsSaved}
+						/>
+					</Card>
+				</section>
+			{/if}
+		{/if}
 
 		{#if today}
 			{#each loaded.plans as p (p.promotionId ?? 0)}
@@ -584,6 +747,7 @@
 								baseEndOn={loan.endOn}
 								loading={whatIfBusy}
 								error={whatIfError}
+								choices={loan.savingsChoices}
 								onchange={(q) => loadWhatIf(account.id, q)}
 							/>
 						{/if}
@@ -835,6 +999,7 @@
 					since={data.since}
 					{editable}
 					{timeZone}
+					savings={account.kind === 'savings' ? { manual: account.manual } : null}
 					onchanged={() => void reload()}
 				/>
 			</Card>
@@ -1109,6 +1274,15 @@
 	}
 	.suggest {
 		margin: 0 0 var(--space-2);
+		font-size: var(--text-sm);
+	}
+	.rate {
+		margin-top: var(--space-3);
+		padding-top: var(--space-3);
+		border-top: 1px solid var(--border);
+	}
+	.check {
+		margin-top: var(--space-2);
 		font-size: var(--text-sm);
 	}
 </style>

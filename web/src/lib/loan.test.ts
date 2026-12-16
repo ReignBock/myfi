@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	comparisonChoices,
 	comparisonText,
 	differenceText,
 	monthsText,
@@ -182,5 +183,29 @@ describe('scheduleColumns', () => {
 	it('puts today after the last column when nothing is in the future', () => {
 		expect(scheduleColumns(payments.slice(0, 2)).todayIndex).toBe(2);
 		expect(scheduleColumns([]).columns).toEqual([]);
+	});
+});
+
+describe('comparisonChoices', () => {
+	const savings = (accountId: number, name: string, rateBp: number) => ({
+		accountId,
+		name,
+		balanceCents: 100000,
+		rateBp
+	});
+	it('starts on the first choice with its rate', () => {
+		const c = comparisonChoices([
+			savings(3, 'High-Yield Savings', 410),
+			savings(4, 'Rainy day', 385)
+		]);
+		expect(c.accountId).toBe(3);
+		expect(c.rate).toBe('4.10');
+		expect(c.options).toEqual([
+			{ accountId: 3, label: 'High-Yield Savings, 4.10%', rate: '4.10' },
+			{ accountId: 4, label: 'Rainy day, 3.85%', rate: '3.85' }
+		]);
+	});
+	it('starts empty without a savings account', () => {
+		expect(comparisonChoices([])).toEqual({ accountId: null, rate: '', options: [] });
 	});
 });

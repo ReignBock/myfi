@@ -5,9 +5,11 @@ import type { components } from './api/schema.d.ts';
 import { exactDollars } from './expectedMatch.ts';
 import { parseDollars, parsePercent } from './money.ts';
 import { monthShort } from './months.ts';
+import { formatApy, rateInput } from './savings.ts';
 
 type LoanPayment = components['schemas']['LoanPayment'];
 type LoanComparison = components['schemas']['LoanComparison'];
+type SavingsChoice = components['schemas']['SavingsChoice'];
 
 export type SplitKey = 'principal' | 'interest' | 'escrow';
 
@@ -171,4 +173,27 @@ export function scheduleColumns(
 	});
 	const first = payments.findIndex((p) => p.future);
 	return { columns, todayIndex: first === -1 ? payments.length : first };
+}
+
+export type ComparisonChoices = {
+	/** The savings account the comparison starts on, null without one. */
+	accountId: number | null;
+	/** Its rate as the rate field holds it: "4.10". */
+	rate: string;
+	options: { accountId: number; label: string; rate: string }[];
+};
+
+/**
+ * The savings accounts the comparison offers, in the server's order (largest
+ * balance first). It starts on the first, with its rate in the field; a
+ * person may pick another or type a rate of their own.
+ */
+export function comparisonChoices(list: SavingsChoice[]): ComparisonChoices {
+	const options = list.map((c) => ({
+		accountId: c.accountId,
+		label: `${c.name}, ${formatApy(c.rateBp)}`,
+		rate: rateInput(c.rateBp)
+	}));
+	const first = options[0];
+	return { accountId: first?.accountId ?? null, rate: first?.rate ?? '', options };
 }

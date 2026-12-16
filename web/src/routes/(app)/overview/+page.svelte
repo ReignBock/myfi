@@ -4,6 +4,7 @@
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import Button from '#lib/components/Button.svelte';
+	import ButtonLink from '#lib/components/ButtonLink.svelte';
 	import Card from '#lib/components/Card.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
@@ -26,6 +27,7 @@
 		type View
 	} from '#lib/overview.ts';
 	import { dueWhen, warningText } from '#lib/promoPlan.ts';
+	import { rateWarningText } from '#lib/savings.ts';
 	import { loadMe } from '#lib/session.ts';
 	import { countText, transactionCount } from '#lib/suggestions.ts';
 
@@ -130,8 +132,9 @@
 		}
 	}
 
-	// A promotion warning can be dismissed once the promotion has ended, for
-	// the person who dismisses it only. dismissBusy holds the warning's key.
+	// A promotion warning can be dismissed once the promotion has ended, and a
+	// rate warning any time, for the person who dismisses it only. dismissBusy
+	// holds the warning's key.
 	let dismissBusy = $state<string | null>(null);
 	let dismissError = $state<{ key: string; text: string } | null>(null);
 
@@ -141,12 +144,22 @@
 		dismissBusy = key;
 		dismissError = null;
 		try {
-			await call(
-				api.POST('/accounts/{accountId}/promotion-warning/dismiss', {
-					params: { path: { accountId: item.accountId } },
-					body: item.promotionId != null ? { promotionId: item.promotionId } : {}
-				})
-			);
+			const path = { params: { path: { accountId: item.accountId } } };
+			if (item.kind === 'rate') {
+				await call(
+					api.POST('/accounts/{accountId}/rate-warning/dismiss', {
+						...path,
+						body: { transactionId: item.transactionId ?? 0 }
+					})
+				);
+			} else {
+				await call(
+					api.POST('/accounts/{accountId}/promotion-warning/dismiss', {
+						...path,
+						body: item.promotionId != null ? { promotionId: item.promotionId } : {}
+					})
+				);
+			}
 			await load(data.view, true);
 		} catch (err) {
 			dismissError = {
@@ -403,19 +416,23 @@
 				<ul>
 					{#each items as item (attentionKey(item))}
 						{@const target = attentionHref(item)}
-						<li>
-							<span class="name">
-								<a
-									href={target.to === 'account'
-										? resolve('/(app)/accounts/[id]', { id: String(target.id) })
-										: resolve('/(app)/profile')}
-								>
-									{#if item.accountName}<strong>{item.accountName}</strong>{/if}
-									{item.message}
-								</a>
-								<span class="meta">{formatDayTime(item.at, timeZone)}</span>
-							</span>
-						</li>
+						{#if item.kind === 'rate'}
+							{@render rate(item)}
+						{:else}
+							<li>
+								<span class="name">
+									<a
+										href={target.to === 'account'
+											? resolve('/(app)/accounts/[id]', { id: String(target.id) })
+											: resolve('/(app)/profile')}
+									>
+										{#if item.accountName}<strong>{item.accountName}</strong>{/if}
+										{item.message}
+									</a>
+									<span class="meta">{formatDayTime(item.at, timeZone)}</span>
+								</span>
+							</li>
+						{/if}
 					{/each}
 				</ul>
 			</Card>
@@ -459,6 +476,42 @@
 				</Button>
 			</div>
 		{/if}
+		{#if dismissError?.key === key}<p class="error" role="alert">{dismissError.text}</p>{/if}
+	</li>
+{/snippet}
+
+<!-- A rate warning: the interest suggests the rate changed. Its rate is an
+     estimate. Update the rate opens Change rate filled in; Dismiss hides
+     this interest payment's warning for the viewer only. -->
+{#snippet rate(item: Attention)}
+	{@const key = attentionKey(item)}
+	{@const target = attentionHref(item)}
+	{@const href =
+		target.to === 'account'
+			? `${resolve('/(app)/accounts/[id]', { id: String(target.id) })}${target.query ?? ''}`
+			: resolve('/(app)/profile')}
+	<li class="attention">
+		<span class="name">
+			<a href={resolve('/(app)/accounts/[id]', { id: String(item.accountId) })}>
+				<strong>{item.accountName}</strong>
+			</a>
+			<span class="text">
+				{rateWarningText(item)}
+				<span class="tag">Estimate</span>
+			</span>
+			<span class="meta">{formatDayTime(item.at, timeZone)}</span>
+		</span>
+		<div class="buttons">
+			<ButtonLink variant="secondary" {href}>Update the rate</ButtonLink>
+			<Button
+				variant="secondary"
+				needsConnection
+				disabled={dismissBusy !== null}
+				onclick={() => dismiss(item)}
+			>
+				{dismissBusy === key ? 'Dismissing' : 'Dismiss'}
+			</Button>
+		</div>
 		{#if dismissError?.key === key}<p class="error" role="alert">{dismissError.text}</p>{/if}
 	</li>
 {/snippet}
@@ -586,6 +639,10 @@
 		display: block;
 		padding-left: var(--space-2);
 		border-left: 4px solid var(--attention);
+	}
+	.text {
+		display: block;
+		font-weight: 400;
 	}
 	.line {
 		display: flex;

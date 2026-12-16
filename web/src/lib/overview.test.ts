@@ -205,6 +205,13 @@ describe('attentionKey', () => {
 		];
 		expect(new Set(keys).size).toBe(keys.length);
 	});
+	it('tells apart the rate warnings of two interest payments on one day', () => {
+		const keys = [
+			attentionKey({ kind: 'rate', accountId: 1, transactionId: 8, code: '', at }),
+			attentionKey({ kind: 'rate', accountId: 1, transactionId: 9, code: '', at })
+		];
+		expect(new Set(keys).size).toBe(keys.length);
+	});
 });
 
 describe('splitAttention', () => {
@@ -261,6 +268,16 @@ describe('attentionHref', () => {
 	});
 	it('opens the account of a promotion warning', () => {
 		expect(attentionHref({ accountId: 4, promotionId: 9 })).toEqual({ to: 'account', id: 4 });
+	});
+	it('opens Change rate on the account for a rate warning', () => {
+		expect(
+			attentionHref({
+				kind: 'rate',
+				accountId: 7,
+				impliedBp: 385,
+				rateFrom: '2026-11-01'
+			})
+		).toEqual({ to: 'account', id: 7, query: '?rate=385&from=2026-11-01' });
 	});
 	it('opens Profile for an item about a connection', () => {
 		expect(attentionHref({ connectionId: 2 })).toEqual({ to: 'profile' });

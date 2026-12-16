@@ -4,6 +4,7 @@
 import type { components } from './api/schema';
 import { formatCents } from './money.ts';
 import { shortDate } from './months.ts';
+import { rateWarningQuery } from './savings.ts';
 
 type Kind = components['schemas']['AccountKind'];
 type Due = components['schemas']['Due'];
@@ -124,19 +125,21 @@ export function landingPath(
 }
 
 /**
- * A key for a Needs attention item: its kind, its account (or connection)
- * and promotion, its code and its time. Two items never share them all.
+ * A key for a Needs attention item: its kind, its account (or connection),
+ * promotion and interest payment, its code and its time. Two items never
+ * share them all.
  */
 export function attentionKey(a: {
 	kind: string;
 	accountId?: number;
 	connectionId?: number;
 	promotionId?: number;
+	transactionId?: number;
 	code: string;
 	at: string;
 }): string {
 	const about = a.accountId != null ? `a${a.accountId}` : `c${a.connectionId ?? ''}`;
-	return `${a.kind} ${about} p${a.promotionId ?? ''} ${a.code} ${a.at}`;
+	return `${a.kind} ${about} p${a.promotionId ?? ''} t${a.transactionId ?? ''} ${a.code} ${a.at}`;
 }
 
 /**
@@ -170,19 +173,24 @@ export function hiddenAccounts<T extends { hidden: boolean; rights: string }>(li
 	return list.filter((a) => a.hidden && a.rights === 'owner');
 }
 
-export type AttentionTarget = { to: 'account'; id: number } | { to: 'profile' };
+export type AttentionTarget = { to: 'account'; id: number; query?: string } | { to: 'profile' };
 
 /**
  * Where a Needs attention item leads: its account when it is about one (a
- * promotion warning opens the account with the promotion), else Profile,
- * where the connection is.
+ * promotion warning opens the account with the promotion, a rate warning
+ * opens Change rate filled in), else Profile, where the connection is.
  */
 export function attentionHref(a: {
+	kind?: string;
 	accountId?: number;
 	connectionId?: number;
 	promotionId?: number;
+	impliedBp?: number;
+	rateFrom?: string;
 }): AttentionTarget {
-	return a.accountId != null ? { to: 'account', id: a.accountId } : { to: 'profile' };
+	if (a.accountId == null) return { to: 'profile' };
+	if (a.kind === 'rate') return { to: 'account', id: a.accountId, query: rateWarningQuery(a) };
+	return { to: 'account', id: a.accountId };
 }
 
 /**

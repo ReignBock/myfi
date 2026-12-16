@@ -30,7 +30,7 @@ export function sinceQuery(since: string | null): string {
 	return since ? `?since=${since}` : '';
 }
 
-type Row = { source: Source; pending: boolean };
+type Row = { source: Source; pending: boolean; interest?: boolean };
 
 /**
  * The controls a row gets. A synced row has none: the bank's data is never
@@ -60,10 +60,28 @@ const repeatText: Record<Repeat, string> = {
 	yearly: 'every year'
 };
 
-/** The label a row carries: Pending, Expected, or none. */
-export function rowTag(t: Row): 'Pending' | 'Expected' | null {
+/** The label a row carries: Pending, Expected, Interest (on a savings account), or none. */
+export function rowTag(t: Row): 'Pending' | 'Expected' | 'Interest' | null {
 	if (t.source === 'expected') return 'Expected';
-	return t.pending ? 'Pending' : null;
+	if (t.pending) return 'Pending';
+	return t.interest ? 'Interest' : null;
+}
+
+/**
+ * The interest control a row gets on a savings account, with edit rights:
+ * Not interest ('unmark') on a row that counts as interest, Mark as interest
+ * ('mark') on other posted money in. Expected and pending rows get none: a
+ * pending row can be marked once it has posted.
+ */
+export function interestAction(
+	t: Row & { amountCents: number },
+	savings: boolean,
+	editable: boolean
+): 'mark' | 'unmark' | null {
+	if (!savings || !editable) return null;
+	if (t.interest) return 'unmark';
+	if (t.source === 'expected' || t.pending || t.amountCents <= 0) return null;
+	return 'mark';
 }
 
 /** What a row is linked to, as far as the caller may see. */

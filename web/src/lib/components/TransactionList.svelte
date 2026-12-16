@@ -7,6 +7,7 @@
 		canUndo,
 		canUnlink,
 		entryFormOf,
+		interestAction,
 		linkText,
 		rowControls,
 		rowTag,
@@ -34,7 +35,8 @@
 	// and removed, an expected row marked handled, a posted row with no link
 	// linked, an automatic link undone and another unlinked. Anyone who can see
 	// the account can comment. A match to an expected transaction shows in
-	// MatchRow. onchanged runs after each change, so the page
+	// MatchRow. On a savings account, edit rights mark posted money in as
+	// interest or not. onchanged runs after each change, so the page
 	// can reload the balance.
 	let {
 		accountId,
@@ -42,6 +44,7 @@
 		since,
 		editable,
 		timeZone,
+		savings = null,
 		onchanged
 	}: {
 		accountId: number;
@@ -49,6 +52,8 @@
 		since: string | null;
 		editable: boolean;
 		timeZone: string;
+		/** On a savings account: whether it is kept by hand. */
+		savings?: { manual: boolean } | null;
 		onchanged: () => void;
 	} = $props();
 
@@ -214,6 +219,37 @@
 		}
 	}
 
+	// Mark as interest marks a row as interest. Not interest keeps a row out:
+	// on a manual account it clears the mark, the only way a row counts
+	// there; on a synced account it marks the row as not interest, which
+	// also overrides the interest pick.
+	let marking = $state<number | null>(null);
+
+	async function markInterest(t: Transaction, interest: boolean) {
+		if (marking !== null) return;
+		marking = t.id;
+		rowError = null;
+		const path = { params: { path: { transactionId: t.id } } };
+		try {
+			if (!interest && savings?.manual) {
+				await call(api.DELETE('/transactions/{transactionId}/interest', path));
+			} else {
+				await call(
+					api.PUT('/transactions/{transactionId}/interest', { ...path, body: { interest } })
+				);
+			}
+			await reload();
+			onchanged();
+		} catch (e) {
+			rowError = {
+				id: t.id,
+				text: problemText(e, 'The interest mark could not be saved. Try again.')
+			};
+		} finally {
+			marking = null;
+		}
+	}
+
 	// A match changed or was undone: its row and the balance load again.
 	async function matchChanged() {
 		await reload();
@@ -251,6 +287,7 @@
 		{#each rows as t (t.id)}
 			{@const controls = rowControls(t, editable)}
 			{@const tag = rowTag(t)}
+			{@const interest = interestAction(t, savings != null, editable)}
 			<li>
 				{#if editing === t.id}
 					<EntryForm
@@ -336,6 +373,23 @@
 										Saving
 									{:else}
 										{@render named('Mark handled', t.description)}
+									{/if}
+								</Button>
+							{/if}
+							{#if interest}
+								<Button
+									variant="secondary"
+									needsConnection
+									disabled={marking !== null}
+									onclick={() => markInterest(t, interest === 'mark')}
+								>
+									{#if marking === t.id}
+										Saving
+									{:else}
+										{@render named(
+											interest === 'mark' ? 'Mark as interest' : 'Not interest',
+											t.description
+										)}
 									{/if}
 								</Button>
 							{/if}

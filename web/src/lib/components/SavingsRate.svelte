@@ -1,0 +1,267 @@
+<script lang="ts">
+	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
+	import type { components } from '#lib/api/schema.d.ts';
+	import { longDate } from '#lib/account.ts';
+	import { parsePercent } from '#lib/money.ts';
+	import { formatApy, rateInput, rateLine } from '#lib/savings.ts';
+	import Button from './Button.svelte';
+	import Field from './Field.svelte';
+
+	type SavingsRate = components['schemas']['SavingsRate'];
+
+	// A savings account's rate (an APY). view "line" is the rate line with
+	// Change rate, under the balance; view "history" lists every rate row,
+	// newest first, with Correct and Remove. Correct opens the same form
+	// filled with the row; a new date removes the old row after the new one
+	// is saved. initial opens Change rate filled in, as Update the rate on the
+	// Overview does. onsaved runs after a change, so the page loads again.
+	let {
+		view,
+		accountId,
+		rates,
+		current,
+		editable,
+		today,
+		initial = null,
+		onsaved
+	}: {
+		view: 'line' | 'history';
+		accountId: number;
+		rates: SavingsRate[];
+		current: SavingsRate | undefined;
+		editable: boolean;
+		today: string;
+		initial?: { rate: string; from: string } | null;
+		onsaved: () => Promise<void>;
+	} = $props();
+
+	// The form is open on Change rate (null: a new row) or on the row being
+	// corrected (its date). Closed is undefined.
+	let editing = $state<string | null | undefined>(undefined);
+	let rate = $state('');
+	let fromOn = $state('');
+	let errors = $state<Record<string, string>>({});
+	let busy = $state<string | null>(null);
+
+	// Update the rate opens the form once, filled from the address.
+	let opened = false;
+	$effect(() => {
+		if (opened || !initial || !editable || view !== 'line') return;
+		opened = true;
+		open(null, initial.rate, initial.from);
+	});
+
+	function open(row: string | null, r: string, on: string) {
+		editing = row;
+		rate = r;
+		fromOn = on;
+		errors = {};
+	}
+
+	const fields: Record<string, string> = { fromOn: 'fromOn', rateBp: 'rate' };
+
+	async function save(e: SubmitEvent) {
+		e.preventDefault();
+		if (busy) return;
+		const errs: Record<string, string> = {};
+		const on = fromOn;
+		if (!on) errs.fromOn = 'Enter the date the rate took effect.';
+		const r = parsePercent(rate);
+		if ('error' in r) errs.rate = 'Enter a rate from 0% to 100%, like 4.10.';
+		errors = errs;
+		if (Object.keys(errs).length > 0 || 'error' in r) return;
+		const was = editing;
+		busy = 'save';
+		try {
+			await call(
+				api.PUT('/accounts/{accountId}/savings-rates/{fromOn}', {
+					params: { path: { accountId, fromOn: on } },
+					body: { rateBp: r.bp }
+				})
+			);
+			if (was && was !== on) {
+				await call(
+					api.DELETE('/accounts/{accountId}/savings-rates/{fromOn}', {
+						params: { path: { accountId, fromOn: was } }
+					})
+				);
+			}
+			editing = undefined;
+			await onsaved();
+		} catch (err) {
+			const field = err instanceof ApiError ? fields[err.problem.field ?? ''] : undefined;
+			const text = problemText(err, 'The rate could not be saved. Try again.');
+			errors = field ? { [field]: text } : { top: text };
+		} finally {
+			busy = null;
+		}
+	}
+
+	async function remove(on: string) {
+		if (busy) return;
+		busy = on;
+		errors = {};
+		try {
+			await call(
+				api.DELETE('/accounts/{accountId}/savings-rates/{fromOn}', {
+					params: { path: { accountId, fromOn: on } }
+				})
+			);
+			await onsaved();
+		} catch (err) {
+			errors = { top: problemText(err, 'The rate could not be removed. Try again.') };
+		} finally {
+			busy = null;
+		}
+	}
+</script>
+
+{#snippet form()}
+	<form onsubmit={save} novalidate>
+		<Field label="Rate (APY)" error={errors.rate}>
+			{#snippet input({ id, describedby, invalid })}
+				<input
+					{id}
+					type="text"
+					inputmode="decimal"
+					bind:value={rate}
+					aria-describedby={describedby}
+					aria-invalid={invalid}
+				/>
+			{/snippet}
+		</Field>
+		<Field label="From" error={errors.fromOn}>
+			{#snippet input({ id, describedby, invalid })}
+				<input
+					{id}
+					type="date"
+					bind:value={fromOn}
+					aria-describedby={describedby}
+					aria-invalid={invalid}
+				/>
+			{/snippet}
+		</Field>
+		<p class="muted">
+			Enter the APY the bank shows. A rate from a later date keeps the earlier ones.
+		</p>
+		<div class="buttons">
+			<Button variant="secondary" disabled={busy !== null} onclick={() => (editing = undefined)}>
+				Cancel
+			</Button>
+			<Button type="submit" needsConnection disabled={busy !== null}>
+				{busy === 'save' ? 'Saving' : 'Save rate'}
+			</Button>
+		</div>
+	</form>
+{/snippet}
+
+{#if view === 'line'}
+	<div class="line">
+		<p>
+			{#if current}
+				Earning <strong>{formatApy(current.rateBp)}</strong> since {longDate(current.fromOn)}
+			{:else}
+				{rateLine(current)}
+			{/if}
+		</p>
+		{#if editable && editing === undefined}
+			<Button variant="secondary" onclick={() => open(null, '', today)}>Change rate</Button>
+		{/if}
+	</div>
+	{#if editable && editing === null}
+		{@render form()}
+	{/if}
+	{#if errors.top}<p class="error" role="alert">{errors.top}</p>{/if}
+{:else}
+	{#if rates.length === 0}
+		<p class="muted">No rate yet.</p>
+	{:else}
+		<ul>
+			{#each rates as r (r.fromOn)}
+				<li>
+					{#if editing === r.fromOn}
+						{@render form()}
+					{:else}
+						<div class="row">
+							<span>{formatApy(r.rateBp)}</span>
+							<span class="muted">from {longDate(r.fromOn)}</span>
+						</div>
+						{#if editable}
+							<div class="buttons">
+								<Button
+									variant="secondary"
+									disabled={busy !== null}
+									onclick={() => open(r.fromOn, rateInput(r.rateBp), r.fromOn)}
+								>
+									Correct
+									<span class="visually-hidden">the rate from {longDate(r.fromOn)}</span>
+								</Button>
+								<Button
+									variant="secondary"
+									needsConnection
+									disabled={busy !== null}
+									onclick={() => remove(r.fromOn)}
+								>
+									{busy === r.fromOn ? 'Removing' : 'Remove'}
+									<span class="visually-hidden">the rate from {longDate(r.fromOn)}</span>
+								</Button>
+							</div>
+						{/if}
+					{/if}
+				</li>
+			{/each}
+		</ul>
+	{/if}
+	{#if errors.top}<p class="error" role="alert">{errors.top}</p>{/if}
+{/if}
+
+<style>
+	p {
+		margin: 0;
+	}
+	.muted {
+		color: var(--muted);
+	}
+	.line {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-2);
+	}
+	ul {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	li {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
+		padding: var(--space-2) 0;
+	}
+	li + li {
+		border-top: 1px solid var(--border);
+	}
+	.row {
+		display: flex;
+		justify-content: space-between;
+		gap: var(--space-3);
+	}
+	form {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
+		margin-top: var(--space-2);
+	}
+	.buttons {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+	}
+	.error {
+		margin-top: var(--space-2);
+		color: var(--attention);
+		font-size: var(--text-sm);
+	}
+</style>
