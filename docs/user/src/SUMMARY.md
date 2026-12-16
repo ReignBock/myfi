@@ -23,6 +23,7 @@
 - [Manual accounts and predictions](accounts/manual.md)
 - [0% promotions](accounts/promotions.md)
 - [Loans](accounts/loans.md)
+- [Savings](accounts/savings.md)
 - [Finance days](accounts/finance-days.md)
 - [Link transactions and auto-confirm](accounts/linking.md)
 - [Share an account](accounts/sharing.md)

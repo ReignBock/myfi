@@ -202,6 +202,8 @@ The owner confirmed this order on 2026-12-12. The phase 2 design, `2026-12-12-my
 
    > Note (2026-12-15): The phase 6 design, `2026-12-15-myfi-loans-design.md` (section 9), changes this phase: it is built as that design describes, with the payoff plan, the warning, back-interest, escrow, the loan page and the pay-faster-or-save comparison.
 7. **Savings:** high-yield savings balance, the rate with its history (entered by the person when it changes), interest earned each month, and whether savings cover the total remaining 0% loan balances.
+
+   > Note (2026-12-16): The phase 7 design, `2026-12-16-myfi-savings-design.md` (section 9), changes this phase: it is built as that design describes, with the rate history, interest earned, the interest pick, the rate warning, and the check that savings cover the 0% payoffs.
 8. **Notifications:** added after the family is using the app. Until then, everything is shown inside the app.
 
 ## 9. Deployment contract

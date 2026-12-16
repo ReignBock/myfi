@@ -123,6 +123,8 @@ This applies to accounts of kind loan (phase 2): the owner's motorcycle loan and
 - **Phase 4, the look-ahead:** follows from the amounts due above; no separate rule.
 - **First design, section 8:** phase 6 is built as this design describes.
 
+> Note (2026-12-16): The phase 7 design, `2026-12-16-myfi-savings-design.md` (section 9), changes the loan comparison and the payoff warning: the comparison starts with the savings rate (an APY), and the payoff warning says whether savings cover the payoff.
+
 ## 10. Left to the builder
 
 - How the payoff days, purchase amount, lender's figure and escrow history are stored and shown in the details forms.
