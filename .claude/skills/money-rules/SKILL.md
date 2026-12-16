@@ -57,6 +57,9 @@ This gives `n - blocks` transfers, the true minimum. The fixed order keeps the r
 - A 0% promotion accrues nothing before its end date: the caller passes `accrues` false.
 - A manual card with promotions inside it accrues interest only on what it owes outside its promotions.
 - It is an estimate, and the pages show every predicted value as "Predicted" until the person confirms or adjusts it. An unconfirmed prediction is never used as a confirmed value.
+- `money.BackInterest(purchase, rate, from, to)` is `round_half_up(purchase × rateBP × days / 3650000)`, days being the whole calendar days from the purchase date to the end date (`internal/money/loan_test.go`, `TestBackInterest`).
+- `money.Schedule(owed, rate, toLoan, maxMonths)` splits each month's payment into a `money.PaymentSplit`: interest is `MonthlyInterest(owed)`, principal is the rest of `toLoan`, at most what is owed. A payment that does not exceed the first month's interest returns `ErrNeverPaid` (`TestSchedule`, `TestScheduleNeverPaid`). Escrow is the caller's.
+- `money.SavingsGrowth` adds a month's interest, then the deposit. `money.Compare` weighs paying extra against saving it over the regular schedule's months (`TestSavingsGrowth`, `TestCompare`).
 - A confirmed or starting balance includes its own day. Entries dated that day do not change it; entries after it do.
 
 ## Phase 2: finance days (`internal/financeday`)
@@ -94,6 +97,7 @@ Write the money math test before the screen that shows it.
 | Signs | `internal/api/accounts_test.go` (`TestLinkToBillAndBillLinks`), `web/src/lib/overview.test.ts` (`balanceText`), `web/src/lib/account.test.ts` (`owed amounts`, `startingBalance`) |
 | Within 1% match | `internal/money/within_test.go` (`TestWithin`) |
 | Interest | `internal/money/interest_test.go` (`TestMonthlyInterest`, `TestPredictBalance`, `TestPredictBalanceProperties`), `internal/accounts/predict_test.go` |
+| Loans | `internal/money/loan_test.go` (`TestBackInterest`, `TestSchedule`, `TestScheduleNeverPaid`, `TestSavingsGrowth`, `TestCompare`) |
 | Finance days | `internal/financeday/financeday_test.go` (`TestFor`, `TestCurrent`, `TestOnDate`), `web/src/lib/financeday.test.ts` |
 | Amounts due | `internal/accounts/due_test.go` (`TestDueOnFinanceDayBelongsToPrevious`, `TestCoveredBySumOfPayments`, `TestPaymentsCoverOldestFirst`) |
 | Pages | `web/src/lib/money.test.ts` |

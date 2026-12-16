@@ -452,3 +452,61 @@ func TestMatchNoteLength(t *testing.T) {
 		_ = tx.Rollback(ctx)
 	}
 }
+
+func TestPayoffDaysRange(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.New(t)
+	setup := []string{
+		`insert into people (id, sub, display_name) values (1, 's1', 'Jordan')`,
+		`insert into accounts (id, owner_id, bank_name, name, kind, manual) values (1, 1, 'Bank', 'Card', 'card', true)`,
+		`insert into account_details (account_id, due_day, rate_bp) values (1, 15, 2499)`,
+	}
+	for _, q := range setup {
+		if _, err := pool.Exec(ctx, q); err != nil {
+			t.Fatalf("setup %q: %v", q, err)
+		}
+	}
+	promo := func(days string) string {
+		return `insert into promotions (account_id, name, purchase_on, end_on, payment_cents, post_promo_rate_bp, payoff_days)
+			values (1, 'Sofa', '2026-01-01', '2027-01-01', 5000, 2699, ` + days + `)`
+	}
+	detail := func(days string) string {
+		return `update account_details set payoff_days = ` + days + ` where account_id = 1`
+	}
+	for _, days := range []string{"0", "1096", "-1"} {
+		_, err := pool.Exec(ctx, promo(days))
+		wantCode(t, "promotion payoff_days "+days, err, "23514")
+		_, err = pool.Exec(ctx, detail(days))
+		wantCode(t, "details payoff_days "+days, err, "23514")
+	}
+	for _, days := range []string{"1", "1095", "null"} {
+		if _, err := pool.Exec(ctx, promo(days)); err != nil {
+			t.Errorf("promotion payoff_days %s rejected: %v", days, err)
+		}
+		if _, err := pool.Exec(ctx, detail(days)); err != nil {
+			t.Errorf("details payoff_days %s rejected: %v", days, err)
+		}
+	}
+	for _, col := range []string{"purchase_cents", "lender_back_interest_cents"} {
+		_, err := pool.Exec(ctx, `update promotions set `+col+` = 0`)
+		wantCode(t, "promotions "+col, err, "23514")
+		_, err = pool.Exec(ctx, `update account_details set `+col+` = 0 where account_id = 1`)
+		wantCode(t, "details "+col, err, "23514")
+	}
+	for _, col := range []string{"original_cents"} {
+		_, err := pool.Exec(ctx, `update account_details set `+col+` = 0 where account_id = 1`)
+		wantCode(t, "details "+col, err, "23514")
+	}
+	_, err := pool.Exec(ctx, `insert into loan_escrow (account_id, from_on, amount_cents) values (1, '2026-01-01', 0)`)
+	wantCode(t, "zero escrow", err, "23514")
+	if _, err := pool.Exec(ctx, `insert into loan_escrow (account_id, from_on, amount_cents) values (1, '2026-01-01', 10000)`); err != nil {
+		t.Fatalf("valid escrow rejected: %v", err)
+	}
+	_, err = pool.Exec(ctx, `insert into loan_escrow (account_id, from_on, amount_cents) values (1, '2026-01-01', 20000)`)
+	wantCode(t, "duplicate escrow date", err, "23505")
+	if _, err := pool.Exec(ctx, `insert into promotion_dismissals (person_id, account_id) values (1, 1)`); err != nil {
+		t.Fatalf("valid dismissal rejected: %v", err)
+	}
+	_, err = pool.Exec(ctx, `insert into promotion_dismissals (person_id, account_id) values (1, 1)`)
+	wantCode(t, "duplicate card dismissal", err, "23505")
+}
