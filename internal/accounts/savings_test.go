@@ -426,8 +426,9 @@ func TestSavingsInterestEarned(t *testing.T) {
 	if got.YearTotal != 12310 || !slices.Equal(got.Years, []int{2026}) {
 		t.Fatalf("total %d, years %v", got.YearTotal, got.Years)
 	}
-	if got.Check != (accounts.RateCheck{}) {
-		t.Fatalf("check = %+v, want zero until the rate check", got.Check)
+	// No balances are stored, so the check stops at the missing balances.
+	if got.Check.Ran || got.Check.Reason != accounts.CheckMissingBalances || got.Check.TransactionID != a.nov || got.Check.MissingDays != 30 {
+		t.Fatalf("check = %+v, want %q", got.Check, accounts.CheckMissingBalances)
 	}
 
 	// With no pick and no marks, nothing is pending.

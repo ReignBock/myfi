@@ -23,3 +23,6 @@ var RateOn = rateOn
 func (s *Service) InterestPayments(ctx context.Context, accountID int64, manual bool) ([]InterestPayment, error) {
 	return interestPayments(ctx, s.db, accountID, manual)
 }
+
+// CheckRate is checkRate, for tests of plan decision S8.
+var CheckRate = checkRate

@@ -225,20 +225,6 @@ type InterestMonth struct {
 	Pending, Future bool
 }
 
-// RateCheck compares the newest interest payment with the typed rate. Task 4
-// fills it in; until then it is the zero value.
-type RateCheck struct {
-	Ran                      bool
-	Reason                   string
-	TransactionID            int64
-	InterestOn, PeriodFrom   time.Time
-	RateFrom                 time.Time
-	Days, MissingDays        int
-	Interest, BalanceDays    money.Cents
-	ImpliedBP, TypedBP       money.RateBP
-	Differs, ChangedInPeriod bool
-}
-
 // Savings is a savings account's savings details for one calendar year:
 // its rate rows (newest first) and the current one, the interest pick (nil
 // on a manual account and before a pick), the interest earned each month
@@ -564,7 +550,7 @@ func (s *Service) ClearInterestMark(ctx context.Context, actor money.PersonID, t
 // year, 0 meaning the current one (plan decision S7). Anyone who can see the
 // account can read them. A year before 2000 or after the current year is a
 // ValidationError on year; other kinds are a ConflictError. Check is the
-// zero value until the rate check runs.
+// rate check of the newest interest payment (plan decision S8).
 func (s *Service) SavingsFor(ctx context.Context, actor money.PersonID, accountID int64, year int) (Savings, error) {
 	today := s.today()
 	if year == 0 {
@@ -598,6 +584,9 @@ func (s *Service) SavingsFor(ctx context.Context, actor money.PersonID, accountI
 		}
 		payments, err := interestPayments(ctx, tx, accountID, manual)
 		if err != nil {
+			return err
+		}
+		if out.Check, err = rateCheckOf(ctx, tx, accountID, manual, payments); err != nil {
 			return err
 		}
 		lookFor := false
