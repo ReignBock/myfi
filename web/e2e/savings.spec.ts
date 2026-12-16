@@ -1,0 +1,184 @@
+import type { APIRequestContext } from '@playwright/test';
+import { expect, test } from './fixtures';
+import { signInNew } from './helpers';
+import { ok, origin } from './seed';
+
+// Each test signs in as a family member of its own, named for the test and
+// the project, so its accounts never meet another project's. page.route
+// does not see requests the service worker answers, so the worker is kept
+// out. The rate warning needs synced daily balances, which the fake Bridge
+// does not give; Vitest and the Go tests cover it.
+test.use({ serviceWorkers: 'block' });
+
+const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "2026-12-01" as the page shows it with its year: "Dec 1, 2026". */
+function longDay(d: string): string {
+	const [, m, day] = d.split('-').map(Number) as [number, number, number];
+	return `${months[m - 1]} ${day}, ${d.slice(0, 4)}`;
+}
+
+/** The first of the month n months from the month of d. */
+function firstOf(d: string, n: number): string {
+	const [y, m] = d.split('-').map(Number) as [number, number];
+	return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 10);
+}
+
+async function done(res: Awaited<ReturnType<APIRequestContext['get']>>): Promise<void> {
+	expect(res.ok(), `${res.url()} answered ${res.status()}: ${await res.text()}`).toBe(true);
+}
+
+async function addSavings(page: import('@playwright/test').Page, today: string): Promise<number> {
+	const a = await ok<{ id: number }>(
+		await page.request.post('/api/v1/accounts', {
+			headers: origin,
+			data: {
+				name: 'High-Yield Savings',
+				kind: 'savings',
+				startingBalanceCents: 1845012,
+				startingOn: firstOf(today, -2)
+			}
+		})
+	);
+	return a.id;
+}
+
+test('a savings account keeps its rate and interest', async ({ page }, info) => {
+	await signInNew(page, info, 'Savings page');
+	const { today } = await ok<{ today: string }>(await page.request.get('/api/v1/me'));
+	const id = await addSavings(page, today);
+
+	// Two interest payments entered by hand: last month and today.
+	const paid = [
+		{ on: firstOf(today, -1), cents: 6210, text: '$62.10' },
+		{ on: today, cents: 3105, text: '$31.05' }
+	];
+	for (const p of paid) {
+		await done(
+			await page.request.post(`/api/v1/accounts/${id}/entries`, {
+				headers: origin,
+				data: { postedOn: p.on, amountCents: p.cents, description: 'Interest paid' }
+			})
+		);
+	}
+
+	await page.goto(`/accounts/${id}`);
+	const balance = page.getByRole('region', { name: 'Balance' });
+	await expect(balance.getByText('No rate set')).toBeVisible();
+
+	// Change rate saves with a loading state.
+	let release = () => {};
+	const held = new Promise<void>((r) => (release = r));
+	await page.route('**/api/v1/accounts/*/savings-rates/*', async (route) => {
+		await held;
+		await route.continue();
+	});
+	await balance.getByRole('button', { name: 'Change rate' }).click();
+	await balance.getByLabel('Rate (APY)').fill('4.10');
+	await balance.getByLabel('From').fill(firstOf(today, -1));
+	await balance.getByRole('button', { name: 'Save rate' }).click();
+	await expect(balance.getByRole('button', { name: 'Saving' })).toBeDisabled();
+	release();
+	await expect(
+		balance.getByText(`Earning 4.10% since ${longDay(firstOf(today, -1))}`)
+	).toBeVisible();
+	await page.unroute('**/api/v1/accounts/*/savings-rates/*');
+
+	// Each hand entry is marked as interest from the transaction list.
+	const transactions = page.getByRole('region', { name: 'Transactions' });
+	const mark = transactions.getByRole('button', { name: 'Mark as interest Interest paid' });
+	await expect(mark).toHaveCount(2);
+	await mark.first().click();
+	await expect(mark).toHaveCount(1);
+	await mark.click();
+	await expect(mark).toHaveCount(0);
+	await expect(transactions.getByText('Interest', { exact: true })).toHaveCount(2);
+	await expect(
+		transactions.getByRole('button', { name: 'Not interest Interest paid' })
+	).toHaveCount(2);
+
+	// The chart has a bar for each month of this year with interest, and the
+	// year's total; the table lists the same amounts.
+	const year = today.slice(0, 4);
+	const shown = paid.filter((p) => p.on.startsWith(year));
+	const total = shown.reduce((s, p) => s + p.cents, 0);
+	const earned = page.getByRole('region', { name: 'Interest earned' });
+	await expect(earned.getByText(`${year} so far:`)).toBeVisible();
+	const totalText = `$${Math.floor(total / 100)}.${String(total % 100).padStart(2, '0')}`;
+	await expect(earned.getByText(totalText, { exact: true })).toBeVisible();
+	await expect(earned.locator('rect.bar')).toHaveCount(shown.length);
+	await earned.getByRole('button', { name: 'Show as table' }).click();
+	const table = earned.getByRole('table');
+	for (const p of shown) {
+		await expect(table.getByRole('cell', { name: p.text, exact: true })).toBeVisible();
+	}
+
+	// A second rate from today; the history lists the newest first.
+	await balance.getByRole('button', { name: 'Change rate' }).click();
+	await balance.getByLabel('Rate (APY)').fill('3.85');
+	await balance.getByLabel('From').fill(today);
+	await balance.getByRole('button', { name: 'Save rate' }).click();
+	await expect(balance.getByText(`Earning 3.85% since ${longDay(today)}`)).toBeVisible();
+	const history = page.getByRole('region', { name: 'Rate history' });
+	const rows = history.getByRole('listitem');
+	await expect(rows).toHaveCount(2);
+	await expect(rows.nth(0)).toContainText('3.85%');
+	await expect(rows.nth(0)).toContainText(`from ${longDay(today)}`);
+	await expect(rows.nth(1)).toContainText('4.10%');
+
+	// Correcting a row onto another row's date is refused, and both stay.
+	await history.getByRole('button', { name: `Correct the rate from ${longDay(today)}` }).click();
+	await history.getByLabel('From').fill(firstOf(today, -1));
+	await history.getByRole('button', { name: 'Save rate' }).click();
+	await expect(
+		history.getByText(
+			`There is already a rate from ${longDay(firstOf(today, -1))}. Correct that one instead.`
+		)
+	).toBeVisible();
+	await history.getByRole('button', { name: 'Cancel' }).click();
+	await expect(rows).toHaveCount(2);
+	await expect(rows.nth(1)).toContainText('4.10%');
+
+	// Remove takes a row out, and the earlier rate is current again.
+	await history.getByRole('button', { name: `Remove the rate from ${longDay(today)}` }).click();
+	await expect(rows).toHaveCount(1);
+	await expect(rows.first()).toContainText('4.10%');
+	await expect(
+		balance.getByText(`Earning 4.10% since ${longDay(firstOf(today, -1))}`)
+	).toBeVisible();
+});
+
+test('the loan comparison starts with the savings rate', async ({ page }, info) => {
+	await signInNew(page, info, 'Savings loan');
+	const { today } = await ok<{ today: string }>(await page.request.get('/api/v1/me'));
+	const savings = await addSavings(page, today);
+	await done(
+		await page.request.put(`/api/v1/accounts/${savings}/savings-rates/${firstOf(today, -1)}`, {
+			headers: origin,
+			data: { rateBp: 410 }
+		})
+	);
+
+	// A manual loan with details.
+	const loan = await ok<{ id: number }>(
+		await page.request.post('/api/v1/accounts', {
+			headers: origin,
+			data: { name: 'Car loan', kind: 'loan', startingBalanceCents: -100000, startingOn: today }
+		})
+	);
+	await done(
+		await page.request.put(`/api/v1/accounts/${loan.id}/details`, {
+			headers: origin,
+			data: { dueDay: 1, rateBp: 1200, paymentCents: 15000, termMonths: 12 }
+		})
+	);
+
+	await page.goto(`/accounts/${loan.id}`);
+	const faster = page.getByRole('region', { name: 'Pay faster or save?' });
+	await expect(faster.getByLabel('Savings rate (APY)')).toHaveValue('4.10');
+	// One savings account: no choice of account.
+	await expect(faster.getByLabel('Savings account')).toHaveCount(0);
+	await faster.getByLabel('Extra each month').fill('100');
+	await expect(faster.getByRole('region', { name: 'Pay faster', exact: true })).toBeVisible();
+	await expect(faster.getByRole('region', { name: 'Save instead', exact: true })).toBeVisible();
+});

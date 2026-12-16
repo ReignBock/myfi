@@ -129,8 +129,10 @@ func TestSavingsGrowth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != 20100 {
-		t.Errorf("got %d, want 20100", got)
+	// 10000 cents earn round_half_up(10000 * 9488792934 / 10^12) = 95
+	// cents, a month at 12% APY.
+	if got != 20095 {
+		t.Errorf("got %d, want 20095", got)
 	}
 	got, err = money.SavingsGrowth([]money.Cents{10000}, 1200)
 	if err != nil || got != 10000 {
@@ -245,8 +247,7 @@ func TestSavingsGrowthOverflow(t *testing.T) {
 }
 
 // TestCompareOverflow: a 0% loan paid over 1200 months with 1 cent saved at
-// 100% grows past int64 cents (about (13/12)^1200), so Compare is
-// ErrOverflow.
+// 100% APY grows past int64 cents (about 2^100), so Compare is ErrOverflow.
 func TestCompareOverflow(t *testing.T) {
 	if _, err := money.Compare(1200000, 0, 1000, 1, money.MaxRateBP); !errors.Is(err, money.ErrOverflow) {
 		t.Errorf("got %v, want ErrOverflow", err)

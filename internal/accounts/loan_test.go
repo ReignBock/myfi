@@ -481,3 +481,40 @@ func TestLoanPaidOffEndsAtLastPayment(t *testing.T) {
 		t.Fatalf("summary = %+v, want the end on Nov 10", s)
 	}
 }
+
+// TestLoanSavingsChoices (plan decision S10): the savings accounts the actor
+// sees, not hidden, with a current rate, largest balance first.
+func TestLoanSavingsChoices(t *testing.T) {
+	f := newDueFixture(t, "2026-12-16")
+	jordan, riley := f.person("Jordan"), f.person("Riley")
+	loan := f.futureLoan(jordan, "2026-01-10")
+	f.check(f.svc.Share(f.ctx, jordan, loan, riley, accounts.RightsView))
+
+	high := f.manualOf(jordan, accounts.KindSavings, "High-Yield Savings", 1845012, "2026-01-01")
+	f.check(f.svc.SetSavingsRate(f.ctx, jordan, high, day("2026-09-01"), 410))
+	emergency := f.manualOf(jordan, accounts.KindSavings, "Emergency Fund", 2500000, "2026-01-01")
+	f.check(f.svc.SetSavingsRate(f.ctx, jordan, emergency, day("2026-01-01"), 435))
+	f.manualOf(jordan, accounts.KindSavings, "Old Savings", 90000, "2026-01-01")
+	secret := f.manualOf(jordan, accounts.KindSavings, "Secret Savings", 9900000, "2026-01-01")
+	f.check(f.svc.SetSavingsRate(f.ctx, jordan, secret, day("2026-01-01"), 500))
+	_, err := f.svc.UpdateAccount(f.ctx, jordan, secret, accounts.AccountUpdate{Hidden: ptr(true)})
+	f.check(err)
+
+	s := f.loanSummary(jordan, loan, nil, nil)
+	want := []accounts.SavingsChoice{
+		{AccountID: emergency, Name: "Emergency Fund", Balance: 2500000, RateBP: 435},
+		{AccountID: high, Name: "High-Yield Savings", Balance: 1845012, RateBP: 410},
+	}
+	if len(s.SavingsChoices) != len(want) {
+		t.Fatalf("choices = %+v, want %+v", s.SavingsChoices, want)
+	}
+	for i, c := range want {
+		if s.SavingsChoices[i] != c {
+			t.Fatalf("choice %d = %+v, want %+v", i, s.SavingsChoices[i], c)
+		}
+	}
+	r := f.loanSummary(riley, loan, nil, nil)
+	if r.SavingsChoices == nil || len(r.SavingsChoices) != 0 {
+		t.Fatalf("Riley's choices = %#v, want empty and not nil", r.SavingsChoices)
+	}
+}

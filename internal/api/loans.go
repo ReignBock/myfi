@@ -14,7 +14,8 @@ func toLoan(l accounts.LoanSummary) gen.Loan {
 		Payments: make([]gen.LoanPayment, 0, len(l.Payments)), InterestPaidCents: int64(l.InterestPaid),
 		InterestToComeCents: int64(l.InterestToCome), PaidCount: l.PaidCount, EstimatedCount: l.EstimatedCount,
 		EndOnEstimated: l.EndOnEstimated, Escrow: make([]gen.EscrowEntry, 0, len(l.EscrowEntries)),
-		StatedEndOn: datePtr(l.StatedEndOn), StartKnown: l.StartKnown, NeverPaid: l.NeverPaid}
+		StatedEndOn: datePtr(l.StatedEndOn), StartKnown: l.StartKnown, NeverPaid: l.NeverPaid,
+		SavingsChoices: toSavingsChoices(l.SavingsChoices)}
 	for _, e := range l.EscrowEntries {
 		out.Escrow = append(out.Escrow, gen.EscrowEntry{FromOn: date(e.FromOn), AmountCents: int64(e.Amount)})
 	}

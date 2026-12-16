@@ -1,8 +1,9 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { exactDollars } from '#lib/expectedMatch.ts';
 	import {
+		comparisonChoices,
 		comparisonText,
 		differenceText,
 		monthYear,
@@ -13,19 +14,23 @@
 	import Skeleton from './Skeleton.svelte';
 
 	type LoanComparison = components['schemas']['LoanComparison'];
+	type SavingsChoice = components['schemas']['SavingsChoice'];
 
 	// Pay faster or save: an extra amount each month and a savings rate. The
 	// values are a what-if and are not saved. onchange runs 300 ms after
 	// typing stops, with the query the loan is loaded again with (empty when a
 	// value does not parse, so no old answer stays on screen); the page
 	// redraws the whole-loan chart from that answer. Both sides are money in
-	// savings on the loan's current end date (baseEndOn).
+	// savings on the loan's current end date (baseEndOn). The rate starts at
+	// the first savings account's rate; with two or more, a choice of account
+	// fills it in. A typed rate is a what-if too.
 	let {
 		comparison,
 		fastEndOn,
 		baseEndOn,
 		loading,
 		error,
+		choices,
 		onchange
 	}: {
 		comparison: LoanComparison | undefined;
@@ -34,11 +39,16 @@
 		baseEndOn: string | undefined;
 		loading: boolean;
 		error: string;
+		/** The savings accounts with a rate, largest balance first. */
+		choices: SavingsChoice[];
 		onchange: (query: WhatIfQuery) => void;
 	} = $props();
 
 	let extra = $state('');
-	let rate = $state('');
+	const start = comparisonChoices(untrack(() => choices));
+	const options = start.options;
+	let account = $state(start.accountId);
+	let rate = $state(start.rate);
 	let errors = $state<Record<string, string>>({});
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -77,7 +87,25 @@
 				/>
 			{/snippet}
 		</Field>
-		<Field label="Savings rate" error={errors.rate}>
+		{#if options.length >= 2}
+			<Field label="Savings account">
+				{#snippet input({ id })}
+					<select
+						{id}
+						bind:value={account}
+						onchange={() => {
+							rate = options.find((o) => o.accountId === account)?.rate ?? rate;
+							typed();
+						}}
+					>
+						{#each options as o (o.accountId)}
+							<option value={o.accountId}>{o.label}</option>
+						{/each}
+					</select>
+				{/snippet}
+			</Field>
+		{/if}
+		<Field label="Savings rate (APY)" error={errors.rate}>
 			{#snippet input({ id, describedby, invalid })}
 				<input
 					{id}
@@ -140,7 +168,9 @@
 		</p>
 	{:else}
 		<p class="muted">
-			Enter an extra amount each month and a savings rate to compare. They are not saved.
+			{options.length > 0
+				? 'Enter an extra amount each month to compare. The rate comes from the savings account. Neither is saved.'
+				: 'Enter an extra amount each month and a savings rate to compare. They are not saved.'}
 		</p>
 	{/if}
 </div>

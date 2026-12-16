@@ -707,9 +707,9 @@ func TestWriteToolHints(t *testing.T) {
 	writes := []string{"create_group", "update_group", "save_bill_type", "save_recurring_bill", "save_bill",
 		"set_month_settled", "create_account", "update_account", "share_account", "plan_payment", "save_entry",
 		"confirm_balance", "add_comment", "link_transaction", "answer_suggestion", "set_auto_confirm",
-		"set_finance_days", "sync_now", "save_budget"}
-	if len(registry) != 28 {
-		t.Errorf("%d tools in the registry, want 28", len(registry))
+		"set_finance_days", "sync_now", "save_budget", "save_savings"}
+	if len(registry) != 30 {
+		t.Errorf("%d tools in the registry, want 30", len(registry))
 	}
 	if len(res.Tools) != len(readTools)+len(writes) {
 		t.Errorf("%d tools listed, want %d", len(res.Tools), len(readTools)+len(writes))
@@ -751,6 +751,8 @@ func TestWriteToolHints(t *testing.T) {
 			"schedule": {"weekly", "biweekly", "semimonthly", "monthly"}},
 		"link_transaction":  {"action": {"bill", "payment", "transfer", "unlink", "create_bill", "match"}, "amount": {"change", "keep"}},
 		"answer_suggestion": {"action": {"accept", "reject"}},
+		"save_savings": {"action": {"set_rate", "remove_rate", "set_interest_pick", "clear_interest_pick", "mark_interest",
+			"clear_interest_mark", "dismiss_rate_warning"}},
 	}
 	for name, props := range enums {
 		i := slices.IndexFunc(res.Tools, func(t *sdk.Tool) bool { return t.Name == name })

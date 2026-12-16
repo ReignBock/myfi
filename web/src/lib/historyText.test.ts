@@ -1020,3 +1020,114 @@ describe('accountHistoryText for budget panel records', () => {
 		}
 	});
 });
+
+describe('accountHistoryText for savings', () => {
+	const entry = (over: Partial<AccountHistoryEntry>): AccountHistoryEntry => ({
+		id: 1,
+		at: '2026-12-01T10:00:00Z',
+		viaAi: false,
+		action: 'rate.set',
+		actor: jordan,
+		...over
+	});
+	const text = (over: Partial<AccountHistoryEntry>) =>
+		accountHistoryText(entry(over), names, 'savings');
+
+	it('describes a rate set and replaced', () => {
+		expect(text({ after: { fromOn: '2026-09-01', rateBp: 410 } })).toEqual({
+			title: 'Jordan set the rate to 4.10% from Sep 1, 2026',
+			changes: []
+		});
+		expect(
+			text({
+				before: { fromOn: '2026-09-01', rateBp: 435 },
+				after: { fromOn: '2026-09-01', rateBp: 410 }
+			})
+		).toEqual({
+			title: 'Jordan set the rate to 4.10% from Sep 1, 2026',
+			changes: ['Rate 4.35% to 4.10%']
+		});
+	});
+
+	it('describes a rate removed', () => {
+		expect(
+			text({ action: 'rate.removed', before: { fromOn: '2026-09-01', rateBp: 410 } }).title
+		).toBe('Jordan removed the rate of 4.10% from Sep 1, 2026');
+	});
+
+	it('describes the interest pick picked, changed and cleared', () => {
+		expect(
+			text({
+				action: 'interest.picked',
+				after: {
+					description: 'INTEREST PAID 11/30',
+					transactionId: 9,
+					postedOn: '2026-11-30',
+					amountCents: 6210
+				}
+			})
+		).toEqual({ title: 'Jordan picked the interest payment "INTEREST PAID 11/30"', changes: [] });
+		expect(
+			text({
+				action: 'interest.picked',
+				before: { description: 'INT EARNED' },
+				after: { description: 'INTEREST PAID 11/30' }
+			}).changes
+		).toEqual(['Interest payment "INT EARNED" to "INTEREST PAID 11/30"']);
+		expect(
+			text({ action: 'interest.cleared', before: { description: 'INTEREST PAID 11/30' } }).title
+		).toBe('Jordan cleared the interest payment "INTEREST PAID 11/30"');
+	});
+
+	it('describes marks, either way, and a mark cleared', () => {
+		const mark = {
+			transactionId: 12,
+			postedOn: '2026-11-03',
+			amountCents: 50000,
+			description: 'Transfer from checking'
+		};
+		expect(text({ action: 'interest.marked', after: { ...mark, interest: false } })).toEqual({
+			title: 'Jordan marked a $500.00 transaction as not interest',
+			changes: ['"Transfer from checking" on Nov 3, 2026']
+		});
+		expect(text({ action: 'interest.marked', after: { ...mark, interest: true } }).title).toBe(
+			'Jordan marked a $500.00 transaction as interest'
+		);
+		expect(text({ action: 'interest.unmarked', before: { ...mark, interest: true } }).title).toBe(
+			'Jordan cleared the interest mark on a $500.00 transaction'
+		);
+	});
+
+	it('marks an AI change', () => {
+		expect(text({ viaAi: true, after: { fromOn: '2026-09-01', rateBp: 410 } }).title).toBe(
+			'Jordan (AI) set the rate to 4.10% from Sep 1, 2026'
+		);
+	});
+
+	it('notes the savings rate and pick dropped by a kind change', () => {
+		expect(
+			text({
+				action: 'account.kind',
+				before: {
+					kind: 'savings',
+					savingsRates: [{ fromOn: '2026-09-01', rateBp: 410 }]
+				},
+				after: { kind: 'checking' }
+			}).changes
+		).toEqual(['Kind Savings to Checking', 'Details that no longer apply removed']);
+	});
+
+	it('reads a malformed record as a generic change', () => {
+		for (const [action, before, after] of [
+			['rate.set', undefined, { rateBp: 410 }],
+			['rate.set', undefined, { fromOn: '2026-09-01', rateBp: 'x' }],
+			['rate.removed', undefined, undefined],
+			['interest.picked', undefined, { description: '' }],
+			['interest.cleared', undefined, undefined],
+			['interest.marked', undefined, { amountCents: 100 }],
+			['interest.unmarked', undefined, undefined]
+		] as const) {
+			expect(text({ action, before, after }).title).toBe('Jordan made a change');
+		}
+	});
+});

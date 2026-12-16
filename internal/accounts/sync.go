@@ -96,8 +96,9 @@ func (e *SyncLimitError) Error() string { return "Sync now is not available yet.
 
 // Attention is one item under Needs attention. Kind is "error" (an open
 // SimpleFIN or myFi error, with Code and Message), "kind" (a synced account
-// whose kind is not confirmed), or "disconnected" (a disconnected connection
-// that still has accounts), or "promotion" (a 0% promotion's warning).
+// whose kind is not confirmed), "disconnected" (a disconnected connection
+// that still has accounts), "promotion" (a 0% promotion's warning), or
+// "rate" (a savings account's rate warning).
 //
 // A promotion warning (plan decision L6) has AccountID and AccountName of
 // the account, PromotionID for a promotion inside a card (nil for a
@@ -108,6 +109,12 @@ func (e *SyncLimitError) Error() string { return "Sync now is not available yet.
 // Amount is an estimate. BackInterest is the
 // lender's figure when FromLender, else the estimate, nil without a purchase
 // amount. Ended means EndOn has passed. At is the day the warning started.
+//
+// A rate warning (plan decision S9) has AccountID and AccountName of the
+// savings account, TransactionID and InterestOn of the newest interest
+// payment, the implied and typed APYs, and RateFrom, the day after the
+// previous payment. At is InterestOn. CanEdit is true when the actor has edit
+// rights on the account, so may update the rate.
 type Attention struct {
 	Kind          string
 	ConnectionID  *int64
@@ -124,6 +131,11 @@ type Attention struct {
 	BackInterest    *money.Cents
 	FromLender      bool
 	Ended           bool
+
+	TransactionID        *int64
+	InterestOn, RateFrom *time.Time
+	ImpliedBP, TypedBP   money.RateBP
+	CanEdit              bool
 }
 
 // KindAttentionPromotion is the Attention kind of a promotion warning.
@@ -1037,7 +1049,9 @@ const (
 
 // NeedsAttention lists what the actor should look at. First come the
 // warnings of the 0% promotions on every account the actor can see,
-// soonest payoff date (else end date) first (promotionWarnings). Then,
+// soonest payoff date (else end date) first (promotionWarnings). Then the
+// rate warnings of the savings accounts they can see, newest interest
+// payment first (rateWarnings). Then,
 // newest first: open errors of their open connections, their synced
 // accounts whose kind is not confirmed, and their disconnected connections
 // that still have accounts. Only the actor's own connections and accounts
@@ -1079,5 +1093,12 @@ func (s *Service) NeedsAttention(ctx context.Context, actor money.PersonID) ([]A
 	if err != nil {
 		return nil, fmt.Errorf("list needs attention: %w", err)
 	}
-	return append(warnings, out...), nil
+	var rates []Attention
+	if err := s.snapshot(ctx, func(tx pgx.Tx) (err error) {
+		rates, err = rateWarnings(ctx, tx, actor, s.today())
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	return append(append(warnings, rates...), out...), nil
 }

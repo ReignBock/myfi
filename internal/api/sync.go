@@ -108,6 +108,13 @@ func toAttention(as []accounts.Attention) []gen.Attention {
 			g.AmountUnknown, g.Predicted, g.PayoffOn, g.EndOn = &unknown, &predicted, datePtr(a.PayoffOn), datePtr(a.EndOn)
 			g.BackInterestCents, g.BackInterestFromLender, g.Ended = centsPtr(a.BackInterest), &fromLender, &ended
 		}
+		if a.Kind == accounts.KindAttentionRate {
+			implied, typed := int(a.ImpliedBP), int(a.TypedBP)
+			g.TransactionId, g.InterestOn, g.RateFrom = a.TransactionID, datePtr(a.InterestOn), datePtr(a.RateFrom)
+			canEdit, estimated := a.CanEdit, true
+			g.ImpliedBp, g.TypedBp = &implied, &typed
+			g.CanEdit, g.Estimated = &canEdit, &estimated
+		}
 		out = append(out, g)
 	}
 	return out

@@ -90,19 +90,17 @@ func Schedule(owed Cents, rate RateBP, toLoan Cents, maxMonths int) ([]PaymentSp
 }
 
 // SavingsGrowth is the balance after the deposits, one per month, each 0 or
-// more. Each month the balance gains MonthlyInterest, then that month's
-// deposit is added. ErrOverflow means the balance outgrows int64 cents.
-func SavingsGrowth(deposits []Cents, rate RateBP) (Cents, error) {
-	if rate < 0 || rate > MaxRateBP {
-		return 0, ErrInterest
+// more, at apy, an APY. Each month the balance gains PeriodInterest at
+// APYPeriodRate(apy, 12), then that month's deposit is added. ErrOverflow
+// means the balance outgrows int64 cents.
+func SavingsGrowth(deposits []Cents, apy RateBP) (Cents, error) {
+	r, err := APYPeriodRate(apy, 12)
+	if err != nil {
+		return 0, err
 	}
 	var balance Cents
 	for _, d := range deposits {
-		// MonthlyInterest multiplies the balance by the rate, then adds 60000.
-		if rate > 0 && balance > (math.MaxInt64-60000)/Cents(rate) {
-			return 0, ErrOverflow
-		}
-		interest, _ := MonthlyInterest(balance, rate)
+		interest, _ := PeriodInterest(balance, r)
 		if balance > math.MaxInt64-interest-d {
 			return 0, ErrOverflow
 		}
@@ -127,9 +125,10 @@ type Comparison struct {
 // extra every month, plus, in the regular schedule's last month, what that
 // month's smaller payment leaves of toLoan. The fast side pays toLoan plus
 // extra until the loan is gone, deposits what that last payment leaves of
-// toLoan plus extra, then deposits toLoan plus extra every month. A negative
-// extra is ErrCompare. ErrOverflow means toLoan plus extra, or a savings
-// balance, outgrows int64 cents.
+// toLoan plus extra, then deposits toLoan plus extra every month. Both sides
+// grow at savingsRate, an APY (SavingsGrowth). A negative extra is
+// ErrCompare. ErrOverflow means toLoan plus extra, or a savings balance,
+// outgrows int64 cents.
 func Compare(owed Cents, rate RateBP, toLoan, extra Cents, savingsRate RateBP) (Comparison, error) {
 	if extra < 0 {
 		return Comparison{}, ErrCompare

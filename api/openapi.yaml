@@ -1562,9 +1562,8 @@ paths:
           in: query
           required: false
           description: >-
-            The yearly rate savings would earn, 0 to 10000 basis points. It is
-            always checked, but used only with
-            `extraCents`.
+            The yearly rate savings would earn, an APY, 0 to 10000 basis
+            points. It is always checked, but used only with `extraCents`.
           schema:
             type: integer
             example: 410
@@ -1653,6 +1652,227 @@ paths:
         "404":
           $ref: "#/components/responses/Problem"
         "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/savings:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+    get:
+      operationId: getSavings
+      summary: Show a savings account's rate and interest
+      description: >-
+        Returns a savings account's rate rows, newest first, and the current
+        rate; its interest pick; the interest earned each month of `year`
+        (the current year when left out) and in that year; every year with
+        interest; and the rate check of the newest interest payment. View
+        rights are enough. Any other kind of account answers 409. A year
+        before 2000 or after the current year answers 422 on `year`.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      parameters:
+        - name: year
+          in: query
+          required: false
+          description: The calendar year of the interest earned, from 2000 to the current year.
+          schema:
+            type: integer
+            example: 2026
+      responses:
+        "200":
+          description: The account's savings details.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Savings"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/savings-rates/{fromOn}:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+      - $ref: "#/components/parameters/RateFromOn"
+    put:
+      operationId: setSavingsRate
+      summary: Set a savings account's rate
+      description: >-
+        Sets the savings account's rate (an APY) from `fromOn` until the next
+        row. A row on the same date is replaced. A future date is allowed. It
+        needs edit rights. Any other kind of account answers 422 on `fromOn`.
+        The change is recorded in the account's history.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SavingsRateInput"
+      responses:
+        "204":
+          description: The rate is set.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: removeSavingsRate
+      summary: Remove a savings account's rate row
+      description: >-
+        Removes the rate row from `fromOn`. To correct a row's date, remove
+        it and set the rate again. It needs edit rights. No row on that date
+        answers 404. Any other kind of account answers 422 on `fromOn`. The
+        change is recorded in the account's history.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      responses:
+        "204":
+          description: The row is removed.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/interest-pick:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+    put:
+      operationId: setInterestPick
+      summary: Pick a synced savings account's interest payment
+      description: >-
+        Picks the bank's interest payment: a synced, posted, incoming
+        transaction on the account. Its description is kept, and every
+        synced, posted, incoming transaction on the account with the same
+        words in the same order counts as interest. Digits and punctuation
+        do not count. It needs edit rights. Any other transaction, a
+        description with no words, or a manual account answers 422 on
+        `transactionId`. The change is recorded in the account's history.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InterestPickInput"
+      responses:
+        "204":
+          description: The interest payment is picked.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: clearInterestPick
+      summary: Clear a savings account's interest pick
+      description: >-
+        Clears the interest pick. Transactions marked by hand keep their
+        marks. It needs edit rights. No pick answers 404. The change is
+        recorded in the account's history.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      responses:
+        "204":
+          description: The pick is cleared.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /accounts/{accountId}/rate-warning/dismiss:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+    post:
+      operationId: dismissRateWarning
+      summary: Dismiss a rate warning
+      description: >-
+        Hides the rate warning of one interest payment from the caller only.
+        The next interest payment is checked again. View rights are enough.
+        A transaction not on the account answers 404. Dismissing it again
+        changes nothing.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RateWarningDismissal"
+      responses:
+        "204":
+          description: The warning is dismissed.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
@@ -2952,6 +3172,72 @@ paths:
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
+  /transactions/{transactionId}/interest:
+    parameters:
+      - $ref: "#/components/parameters/TransactionId"
+    put:
+      operationId: markInterest
+      summary: Mark a transaction as interest or not
+      description: >-
+        Marks a savings account's transaction as interest (`interest` true)
+        or not interest (false). A mark overrides the interest pick either
+        way. Marking true needs an incoming transaction that is not expected
+        and has posted. It needs edit rights on the account. Any other
+        account, or a transaction that cannot be marked, answers 422 on
+        `transactionId`. The change is recorded in the account's history.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InterestMarkInput"
+      responses:
+        "204":
+          description: The mark is set.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: clearInterestMark
+      summary: Clear a transaction's interest mark
+      description: >-
+        Removes the mark, so the interest pick decides again. It needs edit
+        rights on the account. No mark answers 404. The change is recorded in
+        the account's history.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      responses:
+        "204":
+          description: The mark is cleared.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
   /recurring-bills/{recurringBillId}/paid-from:
     parameters:
       - $ref: "#/components/parameters/RecurringBillId"
@@ -3773,6 +4059,15 @@ components:
         type: string
         format: date
         example: "2026-01-01"
+    RateFromOn:
+      name: fromOn
+      in: path
+      required: true
+      description: The date a savings rate took effect.
+      schema:
+        type: string
+        format: date
+        example: "2026-09-01"
     View:
       name: view
       in: query
@@ -5220,6 +5515,7 @@ components:
         - neverPaid
         - endOnEstimated
         - escrow
+        - savingsChoices
       properties:
         accountId:
           type: integer
@@ -5310,6 +5606,296 @@ components:
             are then no future payments and no comparison.
         comparison:
           $ref: "#/components/schemas/LoanComparison"
+        savingsChoices:
+          type: array
+          description: >-
+            The savings accounts the comparison can use: ones the caller
+            sees, not hidden, in US dollars, with a current rate. Largest
+            balance first, then name. Empty without one.
+          items:
+            $ref: "#/components/schemas/SavingsChoice"
+    SavingsChoice:
+      type: object
+      description: >-
+        A savings account the loan comparison can use: one the caller sees,
+        not hidden, in US dollars, with a current rate.
+      required:
+        - accountId
+        - name
+        - balanceCents
+        - rateBp
+      properties:
+        accountId:
+          type: integer
+          format: int64
+        name:
+          type: string
+          example: High-Yield Savings
+        balanceCents:
+          type: integer
+          format: int64
+          description: Today's balance with the bank's sign.
+          example: 1845012
+        rateBp:
+          type: integer
+          description: The current rate, an APY in basis points.
+          example: 410
+    SavingsRate:
+      type: object
+      description: A savings rate row. The rate applies from `fromOn` until the next row.
+      required:
+        - fromOn
+        - rateBp
+      properties:
+        fromOn:
+          type: string
+          format: date
+          example: "2026-09-01"
+        rateBp:
+          type: integer
+          description: The APY in basis points, 0 to 10000.
+          example: 410
+    SavingsRateInput:
+      type: object
+      required:
+        - rateBp
+      properties:
+        rateBp:
+          type: integer
+          description: The APY in basis points, 0 to 10000.
+          example: 410
+    InterestPickInput:
+      type: object
+      required:
+        - transactionId
+      properties:
+        transactionId:
+          type: integer
+          format: int64
+          description: A synced, posted, incoming transaction on the account.
+    InterestMarkInput:
+      type: object
+      required:
+        - interest
+      properties:
+        interest:
+          type: boolean
+          description: True marks the transaction as interest; false keeps it out.
+    RateWarningDismissal:
+      type: object
+      required:
+        - transactionId
+      properties:
+        transactionId:
+          type: integer
+          format: int64
+          description: The interest payment the warning is about.
+    InterestPayment:
+      type: object
+      description: One interest payment. Same-day payments are listed apart.
+      required:
+        - transactionId
+        - "on"
+        - amountCents
+        - description
+      properties:
+        transactionId:
+          type: integer
+          format: int64
+        "on":
+          type: string
+          format: date
+          example: "2026-10-30"
+        amountCents:
+          type: integer
+          format: int64
+          description: Positive cents.
+          example: 6210
+        description:
+          type: string
+          example: INTEREST PAID 10/30
+    InterestPick:
+      type: object
+      description: >-
+        A synced savings account's interest pick: the description of the
+        transaction the person picked.
+      required:
+        - description
+      properties:
+        description:
+          type: string
+          example: INTEREST PAID 10/30
+        transactionId:
+          type: integer
+          format: int64
+          description: The picked transaction, left out once it is gone.
+        latest:
+          $ref: "#/components/schemas/InterestPayment"
+    InterestMonth:
+      type: object
+      description: The interest a savings account earned in one calendar month.
+      required:
+        - month
+        - amountCents
+        - pending
+        - future
+      properties:
+        month:
+          type: integer
+          description: 1 for January to 12 for December.
+          example: 10
+        amountCents:
+          type: integer
+          format: int64
+          description: Positive cents, 0 without interest.
+          example: 6210
+        pending:
+          type: boolean
+          description: >-
+            True for the current month while its interest has not come and
+            myFi knows what to look for: a pick, or a transaction marked as
+            interest.
+        future:
+          type: boolean
+          description: True for a month after the current one.
+    RateCheck:
+      type: object
+      description: >-
+        The check of the newest interest payment against the typed rate.
+        `ran` is false with a `reason` when it could not run; the fields it
+        reached are still given. The period runs from `periodFrom`, included,
+        to `interestOn`, left out. `impliedBp` is an estimate.
+      required:
+        - ran
+        - estimated
+        - days
+        - missingDays
+        - interestCents
+        - balanceDaysCents
+        - impliedBp
+        - typedBp
+        - differs
+        - changedInPeriod
+      properties:
+        ran:
+          type: boolean
+        estimated:
+          type: boolean
+          description: True when the check ran. `impliedBp` is then an estimate.
+        reason:
+          type: string
+          enum:
+            - manual
+            - no-interest
+            - no-earlier-payment
+            - period
+            - no-rate
+            - missing-balances
+            - no-balance
+          description: >-
+            Why the check did not run. manual: a manual account is not
+            checked. no-interest: no interest payment. no-earlier-payment:
+            only one payment. period: the period is shorter than 20 days or
+            longer than 45. no-rate: a day of the period has no typed rate.
+            missing-balances: more than 3 days of the period have no balance.
+            no-balance: the balances give no rate. Left out when it ran.
+        transactionId:
+          type: integer
+          format: int64
+          description: The newest interest payment, left out without one.
+        interestOn:
+          type: string
+          format: date
+          description: The newest interest payment's date.
+          example: "2026-10-30"
+        periodFrom:
+          type: string
+          format: date
+          description: The previous interest payment's date, the first day of the period.
+          example: "2026-09-30"
+        rateFrom:
+          type: string
+          format: date
+          description: The day after the previous payment, where a new rate row covers the period.
+          example: "2026-10-01"
+        days:
+          type: integer
+          example: 30
+        missingDays:
+          type: integer
+          description: Days of the period with no balance, filled from an earlier day.
+          example: 0
+        interestCents:
+          type: integer
+          format: int64
+          description: The newest payment's interest, same-day payments summed.
+          example: 6210
+        balanceDaysCents:
+          type: integer
+          format: int64
+          description: The sum of the period's daily balances.
+          example: 60000000
+        impliedBp:
+          type: integer
+          description: The APY the interest suggests, an estimate.
+          example: 385
+        typedBp:
+          type: integer
+          description: The typed APY over the period, each rate weighted by its days.
+          example: 410
+        differs:
+          type: boolean
+          description: True when the two APYs are more than 10 basis points apart.
+        changedInPeriod:
+          type: boolean
+          description: True when a rate row starts inside the period. No warning then.
+    Savings:
+      type: object
+      description: A savings account's rate, interest pick, interest earned and rate check.
+      required:
+        - accountId
+        - manual
+        - rates
+        - year
+        - months
+        - yearTotalCents
+        - years
+        - check
+      properties:
+        accountId:
+          type: integer
+          format: int64
+        manual:
+          type: boolean
+        rates:
+          type: array
+          description: The rate rows, newest first.
+          items:
+            $ref: "#/components/schemas/SavingsRate"
+        current:
+          $ref: "#/components/schemas/SavingsRate"
+        pick:
+          $ref: "#/components/schemas/InterestPick"
+        year:
+          type: integer
+          example: 2026
+        months:
+          type: array
+          description: 12 months, January first.
+          items:
+            $ref: "#/components/schemas/InterestMonth"
+        yearTotalCents:
+          type: integer
+          format: int64
+          description: The interest earned in `year`, positive cents.
+          example: 12310
+        years:
+          type: array
+          description: Every year with interest, newest first, always with the current year.
+          items:
+            type: integer
+        check:
+          $ref: "#/components/schemas/RateCheck"
     PromoPlan:
       type: object
       description: >-
@@ -5638,6 +6224,7 @@ components:
         - pending
         - repeat
         - links
+        - interest
       properties:
         id:
           type: integer
@@ -5684,6 +6271,13 @@ components:
             The finance day lists none.
           items:
             $ref: "#/components/schemas/LinkSummary"
+        interest:
+          type: boolean
+          description: >-
+            True when the transaction counts as interest on a savings
+            account: it matches the interest pick, or is marked as interest.
+            Always false on other accounts. Only the account's transaction
+            list fills it in; other answers give false.
         match:
           $ref: "#/components/schemas/ExpectedMatch"
     ExpectedMatch:
@@ -6244,11 +6838,14 @@ components:
             - kind
             - disconnected
             - promotion
+            - rate
           description: >-
             error: SimpleFIN or myFi could not sync. kind: confirm a synced
             account's guessed kind. disconnected: a disconnected connection
             still has accounts. promotion: a 0% promotion is near its payoff
-            or end date, or has ended, with a balance left.
+            or end date, or has ended, with a balance left. rate: the newest
+            interest payment on a synced savings account suggests its rate
+            changed.
         connectionId:
           type: integer
           format: int64
@@ -6267,7 +6864,9 @@ components:
         at:
           type: string
           format: date-time
-          description: When it happened. For kind promotion, the day the warning started.
+          description: >-
+            When it happened. For kind promotion, the day the warning
+            started. For kind rate, the interest payment's date.
         promotionName:
           type: string
           description: Kind promotion only. The promotion's name.
@@ -6318,6 +6917,40 @@ components:
         ended:
           type: boolean
           description: Kind promotion only. True when the end date has passed.
+        transactionId:
+          type: integer
+          format: int64
+          description: Kind rate only. The interest payment; dismiss its warning with `dismissRateWarning`.
+        interestOn:
+          type: string
+          format: date
+          description: Kind rate only. The interest payment's date.
+          example: "2026-11-30"
+        impliedBp:
+          type: integer
+          description: Kind rate only. The APY the interest suggests, an estimate.
+          example: 385
+        estimated:
+          type: boolean
+          description: >-
+            Kind rate only. Always true: `impliedBp` is myFi's estimate, not
+            the bank's figure.
+        typedBp:
+          type: integer
+          description: Kind rate only. The typed APY over the period, each rate weighted by its days.
+          example: 410
+        rateFrom:
+          type: string
+          format: date
+          description: >-
+            Kind rate only. The day after the previous interest payment: a
+            rate row from this date covers the period and clears the warning.
+          example: "2026-11-01"
+        canEdit:
+          type: boolean
+          description: >-
+            Kind rate only. True when the caller has edit rights on the
+            account, so may set the rate with `setSavingsRate`.
     Overview:
       type: object
       required:

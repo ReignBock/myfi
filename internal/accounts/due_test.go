@@ -2,6 +2,7 @@ package accounts_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -48,6 +49,15 @@ func (f *dueFixture) syncedAccount(who money.PersonID, kind, name string) int64 
 	}
 	return f.scalar(`insert into accounts (owner_id, connection_id, simplefin_id, bank_name, name, kind, kind_confirmed, created_at)
 		values ($1, $2, $3, 'Test Bank', $3, $4, true, '2026-12-01T00:00:00Z') returning id`, int64(who), conn, name, kind)
+}
+
+// syncedTxDesc stores a posted synced transaction with a description and
+// returns its ID.
+func (f *dueFixture) syncedTxDesc(acct int64, on string, cents money.Cents, desc string) int64 {
+	f.t.Helper()
+	return f.scalar(`insert into transactions (account_id, simplefin_id, posted_on, amount_cents, description, source)
+		values ($1, $5, $2, $3, $4, 'synced') returning id`, acct, day(on), int64(cents), desc,
+		fmt.Sprintf("tx-%d-%s-%d-%s", acct, on, cents, desc))
 }
 
 // balance stores a synced balance, negative when owed.

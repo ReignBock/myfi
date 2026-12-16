@@ -9,6 +9,7 @@ import (
 
 	"github.com/ReignBock/myfi/internal/testdb"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestConstraintsRejectBadRows(t *testing.T) {
@@ -548,4 +549,46 @@ func TestDueHandledKeepsAPayoffApart(t *testing.T) {
 	}
 	_, err := pool.Exec(ctx, `insert into due_handled (account_id, due_on, by_person, payoff, promotion_id) values (1, '2026-12-03', 1, false, 7)`)
 	wantCode(t, "a promotion on a regular item", err, "23514")
+}
+
+func savingsAccount(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	ctx := context.Background()
+	pool := testdb.New(t)
+	setup := []string{
+		`insert into people (id, sub, display_name) values (1, 's1', 'Jordan')`,
+		`insert into accounts (id, owner_id, bank_name, name, kind, manual) values (1, 1, 'Bank', 'Savings', 'savings', true)`,
+	}
+	for _, q := range setup {
+		if _, err := pool.Exec(ctx, q); err != nil {
+			t.Fatalf("setup %q: %v", q, err)
+		}
+	}
+	return pool
+}
+
+func TestSavingsRateRange(t *testing.T) {
+	ctx := context.Background()
+	pool := savingsAccount(t)
+	ins := `insert into savings_rates (account_id, from_on, rate_bp) values (1, $1, $2)`
+	for _, rate := range []int{-1, 10001} {
+		_, err := pool.Exec(ctx, ins, "2026-01-01", rate)
+		wantCode(t, fmt.Sprintf("rate %d", rate), err, "23514")
+	}
+	for i, rate := range []int{0, 410, 10000} {
+		if _, err := pool.Exec(ctx, ins, fmt.Sprintf("2026-0%d-01", i+1), rate); err != nil {
+			t.Errorf("rate %d rejected: %v", rate, err)
+		}
+	}
+}
+
+func TestSavingsRateUniquePerDate(t *testing.T) {
+	ctx := context.Background()
+	pool := savingsAccount(t)
+	ins := `insert into savings_rates (account_id, from_on, rate_bp) values (1, '2026-01-01', $1)`
+	if _, err := pool.Exec(ctx, ins, 410); err != nil {
+		t.Fatalf("valid rate rejected: %v", err)
+	}
+	_, err := pool.Exec(ctx, ins, 385)
+	wantCode(t, "duplicate rate date", err, "23505")
 }
