@@ -479,12 +479,13 @@ func (p PromoPlan) warning(accountName string, today time.Time) (Attention, bool
 type dismissKey struct{ account, promotion int64 }
 
 // visiblePlan is one payoff plan the actor can see, with its account's
-// shown name. payoffHandled is true for a promotion account whose payoff
-// item on PayoffOn is marked handled; a card promotion's handled payoff is
-// PayoffPaid instead.
+// shown name and currency. payoffHandled is true for a promotion account
+// whose payoff item on PayoffOn is marked handled; a card promotion's
+// handled payoff is PayoffPaid instead.
 type visiblePlan struct {
 	plan          PromoPlan
 	accountName   string
+	currency      string
 	payoffHandled bool
 }
 
@@ -493,21 +494,26 @@ type visiblePlan struct {
 // owner's own hidden accounts count too: a hidden account still has a
 // cutoff. An account whose plans fail is logged and left out.
 func (s *Service) visiblePlans(ctx context.Context, tx pgx.Tx, actor money.PersonID, days financeday.Days, today time.Time) ([]visiblePlan, error) {
-	var ids []int64
-	if err := collect(ctx, tx, `select a.id from accounts a
+	type promoAccount struct {
+		id       int64
+		currency string
+	}
+	var accts []promoAccount
+	if err := collect(ctx, tx, `select a.id, a.currency from accounts a
 		left join account_shares s on s.account_id = a.id and s.person_id = $1
 		where a.removed_at is null and a.kind in ('promotion', 'card')
 		  and (a.owner_id = $1 or (not a.hidden and s.person_id is not null))
 		order by a.id`, int64(actor), func(r pgx.Rows) error {
-		var id int64
-		err := r.Scan(&id)
-		ids = append(ids, id)
+		var pa promoAccount
+		err := r.Scan(&pa.id, &pa.currency)
+		accts = append(accts, pa)
 		return err
 	}); err != nil {
 		return nil, fmt.Errorf("list promotion accounts: %w", err)
 	}
 	out := []visiblePlan{}
-	for _, id := range ids {
+	for _, pa := range accts {
+		id := pa.id
 		a, plans, handled, err := s.accountPlans(ctx, tx, id, days, today)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -519,32 +525,9 @@ func (s *Service) visiblePlans(ctx context.Context, tx pgx.Tx, actor money.Perso
 			continue
 		}
 		for _, p := range plans {
-			out = append(out, visiblePlan{plan: p, accountName: a.name,
+			out = append(out, visiblePlan{plan: p, accountName: a.name, currency: pa.currency,
 				payoffHandled: p.PromotionID == nil && p.PayoffOn != nil && handled[dateOf(*p.PayoffOn)]})
 		}
-	}
-	return out, nil
-}
-
-// promotionWarnings lists the warnings of the 0% promotions on every account
-// the actor can see (visiblePlans), less those the actor dismissed.
-func (s *Service) promotionWarnings(ctx context.Context, actor money.PersonID) ([]Attention, error) {
-	var out []Attention
-	err := s.snapshot(ctx, func(tx pgx.Tx) error {
-		days, err := financeDaysOf(ctx, tx, actor)
-		if err != nil {
-			return err
-		}
-		today := s.today()
-		plans, err := s.visiblePlans(ctx, tx, actor, days, today)
-		if err != nil {
-			return err
-		}
-		out, err = promotionWarningsOf(ctx, tx, actor, plans, today)
-		return err
-	})
-	if err != nil {
-		return nil, err
 	}
 	return out, nil
 }
