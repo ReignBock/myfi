@@ -81,7 +81,7 @@ A payoff whose amount is not known is marked Not counted. The total under the li
 
 ## The shortfall warning
 
-When savings fall short of a payoff, the yellow warnings card on Overview says, for example, "Savings are $1,199.88 short of the Furnace promo payoff on Jan 20, 2028." When more than one payoff is short, it adds the total, for example "In all, savings are $1,699.88 short." Each sentence is marked Predicted when it rests on a predicted amount. Tap the warning to open a savings account with the coverage list.
+When savings fall short of a payoff, the yellow warnings card on Overview says, for example, "Savings are $1,199.88 short of the Furnace promo payoff on Jan 20, 2028." When more than one payoff is short, it adds the total, for example "In all, savings are $1,699.88 short." Each sentence is marked Predicted when it rests on a predicted figure. Tap the warning to open a savings account with the coverage list.
 
 Tap Dismiss to hide it for you. It comes back when the total short grows, when another payoff becomes short, or after savings covered every payoff.
 

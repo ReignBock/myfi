@@ -587,3 +587,24 @@ func TestPayoffWarningWithoutSavingsNote(t *testing.T) {
 		t.Fatalf("euro promotion = %+v, want one warning, not checked", w)
 	}
 }
+
+// A failed dismissal cleanup is logged; the read still answers.
+func TestFailedDismissalCleanupKeepsTheWarnings(t *testing.T) {
+	f := newDueFixture(t, "2027-01-05")
+	jordan := f.person("Jordan")
+	f.mockupCard(jordan)
+	sav := f.manualOf(jordan, accounts.KindSavings, "Savings", 1845012, "2027-01-01")
+	f.check(f.svc.DismissShortfallWarning(f.ctx, jordan))
+	f.check(f.svc.Confirm(f.ctx, jordan, sav, nil, day("2027-01-05"), 1965000))
+	f.exec(`create function refuse_delete() returns trigger language plpgsql as $$ begin raise exception 'refused'; end $$`)
+	f.exec(`create trigger refuse before delete on shortfall_dismissals for each row execute function refuse_delete()`)
+	f.today("2027-02-10")
+
+	w := f.warnings(jordan)
+	if len(w) != 1 || w[0].Message != "Couch promo" {
+		t.Fatalf("warnings = %+v, want the couch", w)
+	}
+	if c, err := f.svc.SavingsCoverage(f.ctx, jordan); err != nil || !c.Ran || c.ShortCount != 0 {
+		t.Fatalf("coverage = %+v, %v, want covered", c, err)
+	}
+}

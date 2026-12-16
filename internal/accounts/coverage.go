@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -252,13 +253,19 @@ func readShortfallDismissal(ctx context.Context, tx pgx.Tx, actor money.PersonID
 // which a read found with nothing short, so a later shortfall shows again,
 // even a smaller one on the same payoff (milestone 2 ruling). Reads run
 // read-only, so this is its own small write after the read. A dismissal made
-// since then is kept. A nil at does nothing.
+// since then is kept. A nil at does nothing. A failure is logged, not
+// returned, so it never hides the warnings; only an ended context is an
+// error.
 func (s *Service) clearStaleDismissal(ctx context.Context, actor money.PersonID, at *time.Time) error {
 	if at == nil {
 		return nil
 	}
 	if _, err := s.db.Exec(ctx, `delete from shortfall_dismissals where person_id = $1 and at = $2`, int64(actor), *at); err != nil {
-		return fmt.Errorf("clear dismissed shortfall: %w", err)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		s.log.LogAttrs(ctx, slog.LevelError, "clear dismissed shortfall failed",
+			slog.Int64("person_id", int64(actor)), slog.Any("error", err))
 	}
 	return nil
 }
