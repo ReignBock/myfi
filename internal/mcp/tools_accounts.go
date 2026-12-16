@@ -484,7 +484,7 @@ func registerAddComment(s *sdk.Server, e env, t Tool) {
 
 type linkTransactionIn struct {
 	TransactionID   int64       `json:"transaction_id" jsonschema:"the transaction; for transfer, the money out"`
-	Action          string      `json:"action" jsonschema:"bill, payment, transfer, unlink, or create_bill"`
+	Action          string      `json:"action" jsonschema:"bill, payment, transfer, unlink, create_bill, or match"`
 	GroupID         *int64      `json:"group_id,omitempty" jsonschema:"bill and create_bill: the group"`
 	BillID          *int64      `json:"bill_id,omitempty" jsonschema:"bill: the bill"`
 	TargetAccountID *int64      `json:"target_account_id,omitempty" jsonschema:"payment: the card, loan or promotion paid"`
@@ -495,6 +495,9 @@ type linkTransactionIn struct {
 	Date            string      `json:"date,omitempty" jsonschema:"create_bill: the bill's date, YYYY-MM-DD; leave out for the transaction's"`
 	Comment         string      `json:"comment,omitempty" jsonschema:"create_bill: a comment"`
 	Portions        []portionIn `json:"portions,omitempty" jsonschema:"create_bill: each member's share in percent; leave out to use the bill type's"`
+	Acknowledge     bool        `json:"acknowledge,omitempty" jsonschema:"match: true for Got it: you saw that the amount is more than 1% off"`
+	Amount          string      `json:"amount,omitempty" jsonschema:"match: for a repeating expected transaction, after Got it: change sets its amount to this transaction's amount from now on, keep leaves it"`
+	Note            *string     `json:"note,omitempty" jsonschema:"match: a note on the match, 1 to 500 characters; empty removes it"`
 }
 
 type linkTransactionOut struct {
@@ -503,10 +506,11 @@ type linkTransactionOut struct {
 	Bill          *billOut `json:"bill,omitempty" jsonschema:"create_bill: the bill made"`
 }
 
-var linkTransactionSchema = enumSchema[linkTransactionIn](map[string][]string{"action": {"bill", "payment", "transfer", "unlink", "create_bill"}})
+var linkTransactionSchema = enumSchema[linkTransactionIn](map[string][]string{
+	"action": {"bill", "payment", "transfer", "unlink", "create_bill", "match"}, "amount": {accounts.AmountChange, accounts.AmountKeep}})
 
 var linkTransactionTool = Tool{Name: "link_transaction",
-	Ops: []string{"linkTransaction", "unlinkTransaction", "createBillFromTransaction"}, Write: true,
+	Ops: []string{"linkTransaction", "unlinkTransaction", "createBillFromTransaction", "updateMatch"}, Write: true,
 	Register: registerLinkTransaction}
 
 func registerLinkTransaction(s *sdk.Server, e env, t Tool) {
@@ -517,9 +521,13 @@ func registerLinkTransaction(s *sdk.Server, e env, t Tool) {
 			"action bill links money out to a shared bill: group_id and bill_id; the bill's amount becomes the total " +
 			"of its links. action payment links money out to the card, loan or promotion it paid: target_account_id. " +
 			"action transfer pairs money out with the money in on another account: in_transaction_id; the amounts " +
-			"must match and the dates be at most 3 days apart. action unlink removes the transaction's links. " +
+			"must match and the dates be at most 3 days apart. action unlink removes the transaction's links, and undoes " +
+			"a match to an expected transaction. " +
 			"action create_bill makes a shared bill from money out and links it: group_id, bill_type_id and payee; " +
-			"payer_id, date, comment and portions are optional.",
+			"payer_id, date, comment and portions are optional. action match answers the transaction's match to an " +
+			"expected transaction (match in list_transactions), for everyone who sees the account: acknowledge true " +
+			"is Got it for a match in state different; amount change or keep answers a match in state offer; note " +
+			"sets a note, and an empty note removes it.",
 	}, func(ctx context.Context, in linkTransactionIn) (linkTransactionOut, error) {
 		me, tx := e.p.PersonID, in.TransactionID
 		out := linkTransactionOut{TransactionID: tx, Linked: true}
@@ -561,8 +569,10 @@ func registerLinkTransaction(s *sdk.Server, e env, t Tool) {
 				bill := toBillOut(b, nil)
 				out.Bill = &bill
 			}
+		case "match":
+			err = e.d.Accounts.UpdateMatch(ctx, me, tx, in.matchUpdate())
 		default:
-			return out, badAction("bill, payment, transfer, unlink, or create_bill")
+			return out, badAction("bill, payment, transfer, unlink, create_bill, or match")
 		}
 		if err != nil {
 			return linkTransactionOut{}, err
@@ -715,4 +725,17 @@ func registerSyncNow(s *sdk.Server, e env, t Tool) {
 		}
 		return syncNowOut{NextAllowed: r.NextAllowed.UTC(), Added: r.Added, Updated: r.Updated}, nil
 	})
+}
+
+// matchUpdate is the match action's answers. An empty note removes it.
+func (in linkTransactionIn) matchUpdate() accounts.MatchUpdate {
+	out := accounts.MatchUpdate{Acknowledge: in.Acknowledge}
+	if in.Amount != "" {
+		amount := in.Amount
+		out.Amount = &amount
+	}
+	if in.Note != nil {
+		out.Note, out.ClearNote = in.Note, *in.Note == ""
+	}
+	return out
 }

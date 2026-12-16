@@ -133,19 +133,20 @@ type billPaymentOut struct {
 
 // payItemOut is one thing to pay before the next finance day.
 type payItemOut struct {
-	Kind            string         `json:"kind" jsonschema:"due (a card, loan or promotion), bill (a split bill), or expected (an expected transaction)"`
+	Kind            string         `json:"kind" jsonschema:"due (a card, loan or promotion), bill (a split bill), expected (an expected transaction), or matched (a real transaction matched to an expected transaction; on is the expected date, amount the actual)"`
 	On              string         `json:"on" jsonschema:"YYYY-MM-DD"`
 	Name            string         `json:"name"`
 	Amount          string         `json:"amount" jsonschema:"dollars this panel pays, positive"`
 	Share           string         `json:"share,omitempty" jsonschema:"bill: the panel members' share in dollars"`
 	AccountID       int64          `json:"account_id,omitempty" jsonschema:"due: the card, loan or promotion"`
-	TransactionID   int64          `json:"transaction_id,omitempty" jsonschema:"expected: the expected transaction"`
+	TransactionID   int64          `json:"transaction_id,omitempty" jsonschema:"expected: the expected transaction; matched: the real transaction"`
+	Match           *matchOut      `json:"match,omitempty" jsonschema:"matched: the match; one still different or waiting on change or keep stays listed on later finance days"`
 	Bill            *budgetBillOut `json:"bill,omitempty"`
 	Covered         bool           `json:"covered"`
 	Overdue         bool           `json:"overdue"`
 	Predicted       bool           `json:"predicted"`
 	Expected        bool           `json:"expected"`
-	RefKind         string         `json:"ref_kind" jsonschema:"the kind of the matching look-ahead change"`
+	RefKind         string         `json:"ref_kind,omitempty" jsonschema:"the kind of the matching look-ahead change; none for matched"`
 	RefID           int64          `json:"ref_id,omitempty" jsonschema:"the ref_id of the matching look-ahead change"`
 	RecurringBillID int64          `json:"recurring_bill_id,omitempty" jsonschema:"a bill not made yet: its recurring bill"`
 }
@@ -153,7 +154,7 @@ type payItemOut struct {
 func toPayItemOut(it accounts.PayItem) payItemOut {
 	out := payItemOut{Kind: it.Kind, On: it.On.Format(dateOnly), Name: it.Name, Amount: money.FormatDollars(it.Amount),
 		Covered: it.Covered, Overdue: it.Overdue, Predicted: it.Predicted, Expected: it.Expected, RefKind: it.RefKind,
-		RefID: it.RefID, RecurringBillID: it.RecurringBillID}
+		RefID: it.RefID, RecurringBillID: it.RecurringBillID, Match: toMatchOut(it.Match)}
 	if it.Due != nil {
 		out.AccountID = it.Due.AccountID
 	}
@@ -329,11 +330,6 @@ func toPanelOut(me money.PersonID, p accounts.PanelDay, lookAhead bool) panelOut
 			Bill: toBudgetBillOut(c.Bill)})
 	}
 	for _, it := range p.ToPay {
-		// The API's PayItem.kind does not list "matched" yet; milestone 2
-		// of phase 5 adds it and removes this filter.
-		if it.Kind == accounts.PayMatched {
-			continue
-		}
 		out.ToPay = append(out.ToPay, toPayItemOut(it))
 	}
 	if lookAhead {
@@ -373,7 +369,8 @@ func registerGetFinanceDay(s *sdk.Server, e env, t Tool) {
 		Description: "Shows your finance day as budget panels: your own accounts, and each set of accounts shared " +
 			"among the same people. Each panel has step 1, predicted balances to confirm; step 2, money in, out, " +
 			"spending and bills in the period since the finance day before, with the transactions behind each " +
-			"total; step 3, what to pay before the next finance day; and step 4, on the current finance day only, " +
+			"total; step 3, what to pay before the next finance day, with charges matched to expected transactions; " +
+			"and step 4, on the current finance day only, " +
 			"the look-ahead: the panel's expected cash today and on each finance day for a year, what changes it " +
 			"between them, and its lowest point with the cause. Give on (YYYY-MM-DD) for a past finance day. " +
 			"Give history_members (a panel's member IDs) instead to list the panel's recorded changes. " +

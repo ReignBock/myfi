@@ -513,6 +513,85 @@ describe('accountHistoryText', () => {
 			'Jordan unlinked a transfer'
 		);
 	});
+	it('describes matches to expected transactions and their answers', () => {
+		const insurance = {
+			id: 9,
+			source: 'expected',
+			postedOn: '2026-08-02',
+			amountCents: -120000,
+			description: 'Car insurance',
+			repeat: 'yearly'
+		};
+		const matched = { transactionId: 4, nextOn: '2027-08-02' };
+		expect(
+			text({ action: 'expected.matched', actor: undefined, before: insurance, after: matched })
+				.title
+		).toBe('myFi matched the expected "Car insurance" to a transaction');
+		expect(text({ action: 'expected.matched', before: insurance, after: matched }).title).toBe(
+			'Jordan matched the expected "Car insurance" to a transaction'
+		);
+		expect(
+			text({ action: 'unlink', before: { kind: 'expected', transactionId: 4, automatic: true } })
+		).toEqual({ title: 'Jordan undid a match to an expected transaction', changes: ['Automatic'] });
+		expect(text({ action: 'match.acknowledged', after: { transactionId: 4 } }, 'checking')).toEqual(
+			{ title: 'Jordan acknowledged a different amount', changes: [] }
+		);
+		expect(
+			text(
+				{
+					action: 'match.amount',
+					before: { transactionId: 4, expectedId: 9, amountCents: -120000 },
+					after: { transactionId: 4, expectedId: 9, answer: 'changed', amountCents: -128400 }
+				},
+				'checking'
+			)
+		).toEqual({
+			title: 'Jordan changed the expected amount',
+			changes: ['Expected amount -$1,200 to -$1,284']
+		});
+		expect(
+			text(
+				{
+					action: 'match.amount',
+					before: { transactionId: 4, expectedId: 9, amountCents: -120000 },
+					after: { transactionId: 4, expectedId: 9, answer: 'kept', amountCents: -120000 }
+				},
+				'checking'
+			)
+		).toEqual({ title: 'Jordan kept the expected amount', changes: ['Expected amount -$1,200'] });
+		expect(
+			text({
+				action: 'match.note',
+				before: { transactionId: 4 },
+				after: { transactionId: 4, note: 'The rate went up.' }
+			})
+		).toEqual({ title: 'Jordan added a note to a match', changes: ['Note "The rate went up."'] });
+		expect(
+			text({
+				action: 'match.note',
+				before: { transactionId: 4, note: 'The rate went up.' },
+				after: { transactionId: 4, note: 'New driver.' }
+			})
+		).toEqual({
+			title: 'Jordan changed the note on a match',
+			changes: ['Note "The rate went up." to "New driver."']
+		});
+		expect(
+			text({
+				action: 'match.note',
+				before: { transactionId: 4, note: 'New driver.' },
+				after: { transactionId: 4 }
+			})
+		).toEqual({ title: 'Jordan removed the note on a match', changes: [] });
+	});
+	it('reads a match answer of an unknown shape as a change', () => {
+		expect(text({ action: 'match.amount', after: { answer: 'maybe' } }).title).toBe(
+			'Jordan made a change'
+		);
+		expect(text({ action: 'match.note', after: { transactionId: 4 } }).title).toBe(
+			'Jordan made a change'
+		);
+	});
 	it('describes confirmed balances, plans and handled payments', () => {
 		expect(
 			text({ action: 'balance.confirmed', after: { onDay: '2026-12-10', balanceCents: -50000 } })

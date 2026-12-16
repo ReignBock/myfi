@@ -70,14 +70,17 @@ type fdPanel struct {
 		SpendingTransactions []fdTx `json:"spending_transactions"`
 	} `json:"summary"`
 	ToPay []struct {
-		Kind     string `json:"kind"`
-		On       string `json:"on"`
-		Name     string `json:"name"`
-		Amount   string `json:"amount"`
-		Expected bool   `json:"expected"`
-		Overdue  bool   `json:"overdue"`
-		RefKind  string `json:"ref_kind"`
-		RefID    int64  `json:"ref_id"`
+		Kind          string       `json:"kind"`
+		On            string       `json:"on"`
+		Name          string       `json:"name"`
+		Amount        string       `json:"amount"`
+		Expected      bool         `json:"expected"`
+		Overdue       bool         `json:"overdue"`
+		RefKind       string       `json:"ref_kind"`
+		RefID         int64        `json:"ref_id"`
+		Covered       bool         `json:"covered"`
+		TransactionID int64        `json:"transaction_id"`
+		Match         *matchResult `json:"match"`
 	} `json:"to_pay"`
 	LookAhead *struct {
 		Points   []fdPoint `json:"points"`
@@ -618,36 +621,63 @@ func TestUpdateAccountPaidFrom(t *testing.T) {
 	}
 }
 
-// Until milestone 2 adds "matched" to the API's PayItem kinds, get_finance_day
-// leaves matched items out of step 3, as the API does.
-func TestGetFinanceDayLeavesMatchesOut(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	s := h.budgetSeed()
+// matchInsurance enters Jordan's car insurance payment of amount cents on
+// 2026-11-18 and accepts the suggestion to match it to the expected car
+// insurance. It returns the payment.
+func (h *harness) matchInsurance(s budgetSeed, amount money.Cents) int64 {
+	h.t.Helper()
 	ctx := context.Background()
-	paid := h.entry(s.jordan, s.checking, "2026-11-18", -12000, "Car insurance")
+	paid := h.entry(s.jordan, s.checking, "2026-11-18", amount, "Car insurance")
 	got, err := h.Accounts.Suggestions(ctx, s.jordan)
 	if err != nil {
-		t.Fatal(err)
+		h.t.Fatal(err)
 	}
-	accepted := false
 	for _, sg := range got {
 		if sg.TransactionID == paid && sg.TargetKind == accounts.TargetExpected && sg.TargetID == s.insurance {
 			if err := h.Accounts.Accept(ctx, s.jordan, sg.ID); err != nil {
-				t.Fatal(err)
+				h.t.Fatal(err)
 			}
-			accepted = true
+			return paid
 		}
 	}
-	if !accepted {
-		t.Fatalf("no suggestion to match the car insurance: %+v", got)
-	}
+	h.t.Fatalf("no suggestion to match the car insurance: %+v", got)
+	return 0
+}
+
+type matchResult struct {
+	Description string `json:"description"`
+	ExpectedOn  string `json:"expected_on"`
+	Expected    string `json:"expected"`
+	Difference  string `json:"difference"`
+	Repeat      string `json:"repeat"`
+	Automatic   bool   `json:"automatic"`
+	State       string `json:"state"`
+	Note        string `json:"note"`
+	Undoable    *bool  `json:"undoable"`
+}
+
+func TestGetFinanceDayListsMatched(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	s := h.budgetSeed()
+	paid := h.matchInsurance(s, -12000)
 	cs := h.connect(h.token(oidctest.Jordan, "read:accounts"))
 	var fd fdResult
 	decode(t, callTool(t, cs, "get_finance_day", nil), &fd)
+	var found bool
 	for _, it := range fd.panel(t, s.jordan).ToPay {
-		if it.Kind == "matched" {
-			t.Fatalf("step 3 lists a matched item: %+v", it)
+		if it.Kind != "matched" {
+			continue
 		}
+		found = true
+		m := it.Match
+		if it.On != "2026-11-20" || it.Name != "Car insurance" || it.Amount != "120.00" || it.TransactionID != paid ||
+			!it.Covered || it.Expected || it.RefKind != "" || m == nil || m.State != "paid" || m.Expected != "-120.00" ||
+			m.Difference != "0.00" || m.Repeat != "yearly" || m.Automatic || m.Undoable == nil || !*m.Undoable {
+			t.Errorf("matched = %+v, match %+v", it, m)
+		}
+	}
+	if !found {
+		t.Errorf("step 3 lists no matched item: %+v", fd.panel(t, s.jordan).ToPay)
 	}
 }

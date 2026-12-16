@@ -30,7 +30,10 @@
 			"currency": "USD",
 			"balance": "1317.63",
 			"balance_days_ago": 0,
-			"transactions": []
+			"transactions": [
+				{ "id": "t5", "posted_days_ago": 2, "amount": "-1284.00", "description": "STATE AUTO INS" },
+				{ "id": "t6", "posted_days_ago": 2, "amount": "-45.30", "description": "CITY UTILITIES" }
+			]
 		},
 		{
 			"id": "a4",

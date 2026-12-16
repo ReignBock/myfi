@@ -772,8 +772,8 @@ func (e env) getAccount(ctx context.Context, in getAccountIn) (getAccountOut, er
 }
 
 type linkOut struct {
-	Kind            string `json:"kind" jsonschema:"bill, payment, or transfer"`
-	TargetName      string `json:"target_name,omitempty" jsonschema:"the bill's payee or the other account's name, when you can see it"`
+	Kind            string `json:"kind" jsonschema:"bill, payment, transfer, or expected (a match to an expected transaction; see match)"`
+	TargetName      string `json:"target_name,omitempty" jsonschema:"the bill's payee or the other account's name, when you can see it; the expected transaction's description"`
 	Automatic       bool   `json:"automatic"`
 	GroupID         *int64 `json:"group_id,omitempty"`
 	BillID          *int64 `json:"bill_id,omitempty"`
@@ -798,6 +798,7 @@ type transactionOut struct {
 	Pending     bool         `json:"pending"`
 	Repeat      string       `json:"repeat,omitempty" jsonschema:"an expected transaction that repeats: monthly or yearly"`
 	Links       []linkOut    `json:"links"`
+	Match       *matchOut    `json:"match,omitempty" jsonschema:"its match to an expected transaction, if any"`
 	Comments    []commentOut `json:"comments,omitzero" jsonschema:"present when include_comments is true"`
 }
 
@@ -886,7 +887,34 @@ func toTransactionOut(t accounts.Transaction) transactionOut {
 		x.Links = append(x.Links, linkOut{Kind: l.Kind, TargetName: l.TargetName, Automatic: l.Automatic,
 			GroupID: l.GroupID, BillID: l.BillID, TargetAccountID: l.TargetAccountID})
 	}
+	x.Match = toMatchOut(t.Match)
 	return x
+}
+
+// matchOut is a transaction's match to an expected transaction.
+type matchOut struct {
+	Description string `json:"description" jsonschema:"the expected transaction's description when it matched"`
+	ExpectedOn  string `json:"expected_on" jsonschema:"the expected date, YYYY-MM-DD"`
+	Expected    string `json:"expected" jsonschema:"the expected dollars with the bank's sign"`
+	Difference  string `json:"difference" jsonschema:"the actual minus the expected dollars, with the bank's sign: on money out, negative means it cost more"`
+	Repeat      string `json:"repeat" jsonschema:"none, monthly, or yearly"`
+	Automatic   bool   `json:"automatic" jsonschema:"true when myFi made the match by itself"`
+	State       string `json:"state" jsonschema:"paid (within 1%), different (more than 1% off, not acknowledged), offer (acknowledged; answer change or keep with link_transaction action match), or done"`
+	Note        string `json:"note,omitempty"`
+	Undoable    bool   `json:"undoable" jsonschema:"true when link_transaction action unlink can undo the match: a one-off match, or the newest match of a repeating expected transaction"`
+}
+
+func toMatchOut(m *accounts.ExpectedMatch) *matchOut {
+	if m == nil {
+		return nil
+	}
+	out := &matchOut{Description: m.Description, ExpectedOn: m.ExpectedOn.Format(dateOnly),
+		Expected: money.FormatDollars(m.Expected), Difference: money.FormatDollars(m.Difference), Repeat: m.Repeat,
+		Automatic: m.Automatic, State: m.State, Undoable: m.Undoable}
+	if m.Note != nil {
+		out.Note = *m.Note
+	}
+	return out
 }
 
 type suggestionOut struct {

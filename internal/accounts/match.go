@@ -80,7 +80,9 @@ var errNotAutomatic = errors.New("accounts: not an automatic match")
 // Actual minus Expected. Description, ExpectedOn, Expected and Repeat are
 // what the expected transaction was when it matched. ExpectedID is the
 // repeating expected transaction that moved on, nil for a one-off one or
-// one deleted since. Automatic is true when myFi made the match.
+// one deleted since. Automatic is true when myFi made the match. Undoable is
+// true when Unlink may undo it: a one-off match, or the newest match of its
+// repeating expected transaction (laterMatchSQL).
 type ExpectedMatch struct {
 	Description string
 	ExpectedOn  time.Time
@@ -92,6 +94,7 @@ type ExpectedMatch struct {
 	State       string
 	Note        *string
 	ExpectedID  *int64
+	Undoable    bool
 }
 
 // matchState derives a match's state (E3). open is whether the match still
@@ -143,6 +146,7 @@ func readMatches(ctx context.Context, q querier, txIDs []int64) (map[int64]Expec
 		m.Actual, m.Expected = money.Cents(actual), money.Cents(expected)
 		m.Difference = m.Actual - m.Expected
 		m.State = matchState(m.Actual, m.Expected, acknowledged, offerOpen(m.Expected, m.Repeat, m.ExpectedID, later, answer))
+		m.Undoable = !later
 		return row, nil
 	})
 	if err != nil {

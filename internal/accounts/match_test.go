@@ -281,7 +281,7 @@ func TestUndoOneOffRestoresIt(t *testing.T) {
 	exp := f.expected(f.everyday, "2026-11-10", -5000, "Gym membership", accounts.RepeatNone)
 	tx := f.tx(f.everyday, "2026-11-11", -5200, "GYM CLUB")
 	f.suggestRun(f.jordan)
-	if m := f.matchOf(f.jordan, f.everyday, tx); m == nil || m.State != accounts.MatchDifferent || m.Difference != -200 {
+	if m := f.matchOf(f.jordan, f.everyday, tx); m == nil || m.State != accounts.MatchDifferent || m.Difference != -200 || !m.Undoable {
 		t.Fatalf("match = %+v", m)
 	}
 	if n := f.count(`transactions where id = $1`, exp.ID); n != 0 {
@@ -319,6 +319,12 @@ func TestUndoOlderMatchIsAConflict(t *testing.T) {
 	}
 	if on := f.postedOn(exp.ID); on != "2026-12-10" {
 		t.Fatalf("the expected transaction is on %s, want 2026-12-10", on)
+	}
+	if m := f.matchOf(f.jordan, f.everyday, october); m == nil || m.Undoable {
+		t.Fatalf("the older match = %+v, want not undoable", m)
+	}
+	if m := f.matchOf(f.jordan, f.everyday, november); m == nil || !m.Undoable {
+		t.Fatalf("the newest match = %+v, want undoable", m)
 	}
 	if reason, ok := isConflict(f.svc.Unlink(f.ctx, f.jordan, october)); !ok || reason != "Undo the later match first." {
 		t.Fatalf("undo of the older match: %q", reason)

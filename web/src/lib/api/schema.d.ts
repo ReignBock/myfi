@@ -962,7 +962,7 @@ export interface paths {
         post: operations["linkTransaction"];
         /**
          * Unlink a transaction
-         * @description Removes the transaction's bill link, or else its payment link and transfer pair. It needs edit rights on its account, and for a bill link membership of the bill's group. A bill in a settled month keeps its links: 409. A transaction with no link answers 409. Undoing an automatic link returns the transaction to the suggestions.
+         * @description Removes the transaction's bill link, its match to an expected transaction, or else its payment link and transfer pair. It needs edit rights on its account, and for a bill link membership of the bill's group. A bill in a settled month keeps its links: 409. A transaction with no link answers 409. Undoing an automatic link returns the transaction to the suggestions. This also undoes a match to an expected transaction: the expected transaction comes back as it was, and the transaction returns to the suggestions, whether myFi or a person made the match. Only a match whose `undoable` is true can be undone, else 409.
          */
         delete: operations["unlinkTransaction"];
         options?: never;
@@ -1243,6 +1243,29 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/transactions/{transactionId}/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction. */
+                transactionId: components["parameters"]["TransactionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Answer a match to an expected transaction
+         * @description Records answers to the transaction's match, in this order: Got it, the amount answer, the note. An answer counts for everyone who sees the account. It needs edit rights on the account. Got it on a match paid as expected answers 422; on one already acknowledged it does nothing. The amount answer needs the match acknowledged, here or earlier, and the newest match of a repeating expected transaction that still exists, with no earlier answer: otherwise 409. change sets that expected transaction's amount to this transaction's amount; keep leaves it. A money-in match takes only a note: Got it or an amount answer on one answers 409, as does a transaction with no match. Undo a match with `unlinkTransaction`. Each answer is recorded in the account's history.
+         */
+        patch: operations["updateMatch"];
         trace?: never;
     };
     "/recurring-bills/{recurringBillId}/paid-from": {
@@ -2469,16 +2492,16 @@ export interface components {
         /** @description One link of a transaction, as the caller sees it. A bill's payee, group and bill show only to members of its group. Another account's name and ID show only to people who can see that account. */
         LinkSummary: {
             /**
-             * @description bill: a shared bill. payment: a payment to a card, loan or promotion. transfer: the other half of a transfer between accounts.
+             * @description bill: a shared bill. payment: a payment to a card, loan or promotion. transfer: the other half of a transfer between accounts. expected: a match to an expected transaction, in the transaction's `match`.
              * @enum {string}
              */
-            kind: "bill" | "payment" | "transfer";
+            kind: "bill" | "payment" | "transfer" | "expected";
             /**
-             * @description The bill's payee, or the other account's shown name.
+             * @description The bill's payee, the other account's shown name, or the expected transaction's description.
              * @example Utility Co
              */
             targetName?: string;
-            /** @description True when myFi made the link by itself (auto-confirm). */
+            /** @description True when myFi made the link by itself (auto-confirm, or a match it made on its own). */
             automatic: boolean;
             /** Format: int64 */
             groupId?: number;
@@ -2518,6 +2541,58 @@ export interface components {
             repeat: components["schemas"]["Repeat"];
             /** @description The transaction's links as the caller sees them. A write that answers with one transaction always lists none: a new entry has no links, and a linked one cannot be changed until it is unlinked. The finance day lists none. */
             links: components["schemas"]["LinkSummary"][];
+            match?: components["schemas"]["ExpectedMatch"];
+        };
+        /** @description A transaction's match to an expected transaction. The transaction's `amountCents` is the actual amount. `description`, `expectedOn`, `expectedCents` and `repeat` are what the expected transaction was when it matched. */
+        ExpectedMatch: {
+            /** @example Water */
+            description: string;
+            /**
+             * Format: date
+             * @example 2026-11-16
+             */
+            expectedOn: string;
+            /**
+             * Format: int64
+             * @description The expected amount in cents with the bank's sign.
+             * @example -4500
+             */
+            expectedCents: number;
+            /**
+             * Format: int64
+             * @description The actual amount minus the expected amount, in cents with the bank's sign: on money out, negative means it cost more.
+             * @example -840
+             */
+            differenceCents: number;
+            repeat: components["schemas"]["Repeat"];
+            /** @description True when myFi made the match by itself. */
+            automatic: boolean;
+            /**
+             * @description paid: within 1% of the expected amount. different: more than 1% off and not acknowledged. offer: acknowledged, and the newest match of a repeating expected transaction that waits for change or keep. done: nothing left to answer, and every money-in match.
+             * @enum {string}
+             */
+            state: "paid" | "different" | "offer" | "done";
+            /** @description True when unlinkTransaction can undo the match: every match of a one-off expected transaction, and the newest match of a repeating one. An older match answers 409 until the later ones are undone. */
+            undoable: boolean;
+            /**
+             * @description The note on the match, 1 to 500 characters. Left out for none.
+             * @example The rate went up in November.
+             */
+            note?: string;
+        };
+        MatchUpdateInput: {
+            /** @description True records Got it. False or left out changes nothing. */
+            acknowledge?: boolean;
+            /**
+             * @description The answer for a repeating expected transaction: change sets its amount to this transaction's amount, keep leaves it. Left out changes nothing.
+             * @enum {string}
+             */
+            amount?: "change" | "keep";
+            /**
+             * @description The note, 1 to 500 characters once spaces around it are dropped. Null removes it. Left out keeps it.
+             * @example The rate went up in November.
+             */
+            note?: string | null;
         };
         TransactionPage: {
             transactions: components["schemas"]["Transaction"][];
@@ -3139,10 +3214,10 @@ export interface components {
             transaction: components["schemas"]["Transaction"];
             bill: components["schemas"]["BudgetBill"];
         };
-        /** @description One thing to pay before the next finance day. due: a card, loan or promotion amount due, in `due`. bill: a split bill, in `bill`; `amountCents` is the whole bill when the panel pays it, else the caller's share. A bill of a group the caller is not in, paid from an account they see, has the name Split bill and no `bill` or `shareCents`. expected: an expected transaction, in `transaction`. `refKind`, `refId` and `recurringBillId` match the look-ahead item for the same thing. */
+        /** @description One thing to pay before the next finance day. due: a card, loan or promotion amount due, in `due`. bill: a split bill, in `bill`; `amountCents` is the whole bill when the panel pays it, else the caller's share. A bill of a group the caller is not in, paid from an account they see, has the name Split bill and no `bill` or `shareCents`. expected: an expected transaction, in `transaction`. matched: a real transaction matched to an expected transaction, in `transaction` and `match`; `on` is the expected date and `amountCents` the actual amount. A matched item still different or waiting on its offer stays listed on later finance days. `refKind`, `refId` and `recurringBillId` match the look-ahead item for the same thing; a matched item has none. */
         PayItem: {
             /** @enum {string} */
-            kind: "due" | "bill" | "expected";
+            kind: "due" | "bill" | "expected" | "matched";
             /** Format: date */
             on: string;
             /**
@@ -3164,7 +3239,8 @@ export interface components {
             due?: components["schemas"]["Due"];
             bill?: components["schemas"]["BudgetBill"];
             transaction?: components["schemas"]["Transaction"];
-            /** @description Paid in full, or a transaction is linked to the bill. */
+            match?: components["schemas"]["ExpectedMatch"];
+            /** @description Paid in full, a transaction is linked to the bill, or matched. */
             covered: boolean;
             /** @description The date passed and it is neither covered nor handled. */
             overdue: boolean;
@@ -3172,7 +3248,7 @@ export interface components {
             predicted: boolean;
             /** @description True when the amount has not happened yet, as with a bill without an actual amount. */
             expected: boolean;
-            refKind: components["schemas"]["LookAheadItemKind"];
+            refKind?: components["schemas"]["LookAheadItemKind"];
             /**
              * Format: int64
              * @description The account of an amount due, the bill, or the expected transaction. Left out for a bill not made yet and for a Split bill.
@@ -5381,6 +5457,38 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    updateMatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction. */
+                transactionId: components["parameters"]["TransactionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MatchUpdateInput"];
+            };
+        };
+        responses: {
+            /** @description The answers are recorded. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };

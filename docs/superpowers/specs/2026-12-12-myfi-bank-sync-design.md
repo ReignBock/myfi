@@ -66,6 +66,8 @@ Checked 2026-12-12 against `https://www.simplefin.org/protocol.html` (protocol 2
 
 ## 5. Accounts
 
+> Note (2026-12-15): The phase 5 design, `2026-12-15-myfi-expected-vs-actual-design.md` (section 9), changes expected transactions here: a synced charge links to its expected transaction on its own and keeps the expected amount on the match, instead of a confirmed suggestion removing it.
+
 ### Kinds
 
 Every account is one of: checking, savings, credit card, loan, or 0% deferred-interest promotion. Each kind can be **synced** or **manual**.

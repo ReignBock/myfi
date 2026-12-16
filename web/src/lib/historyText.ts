@@ -596,7 +596,11 @@ function budgetText(
 const linkTitles: Record<string, [string, string]> = {
 	bill: ['linked a transaction to a bill', 'unlinked a transaction from a bill'],
 	payment: ['linked a payment', 'unlinked a payment'],
-	transfer: ['linked a transfer', 'unlinked a transfer']
+	transfer: ['linked a transfer', 'unlinked a transfer'],
+	expected: [
+		'matched a transaction to an expected transaction',
+		'undid a match to an expected transaction'
+	]
 };
 
 /**
@@ -604,9 +608,10 @@ const linkTitles: Record<string, [string, string]> = {
  * "Jordan changed the details" with "Due day 10 to 12". names maps person
  * IDs to names; a missing name reads "Someone". kind is the account's kind:
  * a card, loan or promotion balance reads as owed. A change no person made
- * came from the bank sync. accounts maps the account IDs the reader can see
- * to names, for a budget panel's records; any other account reads "another
- * account". Anything unexpected reads as a generic change.
+ * came from the bank sync, or for a match, from myFi. accounts maps the
+ * account IDs the reader can see to names, for a budget panel's records; any
+ * other account reads "another account". Anything unexpected reads as a
+ * generic change.
  */
 export function accountHistoryText(
 	e: AccountHistoryEntry,
@@ -758,7 +763,40 @@ export function accountHistoryText(
 		case 'expected.matched': {
 			const d = desc(before);
 			if (!d) return generic;
-			return { title: `${who} matched the expected ${d} to a transaction`, changes: [] };
+			// A match no person made is one myFi made by itself.
+			const by = e.actor == null ? 'myFi' : who;
+			return { title: `${by} matched the expected ${d} to a transaction`, changes: [] };
+		}
+		case 'match.acknowledged':
+			return { title: `${who} acknowledged a different amount`, changes: [] };
+		case 'match.amount': {
+			const to = money(after?.amountCents);
+			if (!to) return generic;
+			if (after?.answer === 'changed') {
+				return {
+					title: `${who} changed the expected amount`,
+					changes: [line('Expected amount', money(before?.amountCents), to)]
+				};
+			}
+			if (after?.answer === 'kept') {
+				return { title: `${who} kept the expected amount`, changes: [`Expected amount ${to}`] };
+			}
+			return generic;
+		}
+		case 'match.note': {
+			if (!before || !after) return generic;
+			const from = quoted(before.note);
+			const to = quoted(after.note);
+			if (from === null && to !== null) {
+				return { title: `${who} added a note to a match`, changes: [`Note ${to}`] };
+			}
+			if (from !== null && to === null) {
+				return { title: `${who} removed the note on a match`, changes: [] };
+			}
+			if (from !== null && to !== null) {
+				return { title: `${who} changed the note on a match`, changes: [line('Note', from, to)] };
+			}
+			return generic;
 		}
 		case 'expected.handled': {
 			const d = desc(before);

@@ -57,8 +57,9 @@
 	</ol>
 	<p>A rejected suggestion does not come back.</p>
 	<p>
-		A suggestion can also match an expected transaction. Accepting it removes the expected
-		transaction.
+		A suggestion can also match an expected transaction. Accept it to link the charge. A one-off
+		expected transaction leaves the list, and a repeating one moves to its next date. A synced
+		money-out charge usually links on its own. See Expected transactions on the finance day page.
 	</p>
 
 	<h2>Auto-confirm</h2>

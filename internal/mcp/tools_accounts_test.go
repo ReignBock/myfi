@@ -480,6 +480,85 @@ func TestLinkTransactionTool(t *testing.T) {
 		"transaction_id": cardPay}), notFound)
 }
 
+func TestLinkTransactionMatchAction(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	s := h.budgetSeed()
+	paid := h.matchInsurance(s, -13000)
+	matchOf := func() *matchResult {
+		t.Helper()
+		var out struct {
+			Transactions []struct {
+				ID    int64 `json:"id"`
+				Links []struct {
+					Kind       string `json:"kind"`
+					TargetName string `json:"target_name"`
+				} `json:"links"`
+				Match *matchResult `json:"match"`
+			} `json:"transactions"`
+		}
+		decode(t, callTool(t, h.connect(h.token(oidctest.Jordan, "read:accounts")), "list_transactions",
+			map[string]any{"account_id": s.checking}), &out)
+		for _, x := range out.Transactions {
+			if x.ID == paid {
+				if len(x.Links) != 1 || x.Links[0].Kind != "expected" || x.Links[0].TargetName != "Car insurance" {
+					t.Errorf("links = %+v", x.Links)
+				}
+				return x.Match
+			}
+		}
+		t.Fatalf("no transaction %d", paid)
+		return nil
+	}
+	if m := matchOf(); m == nil || m.State != "different" || m.Expected != "-120.00" || m.Difference != "-10.00" ||
+		m.ExpectedOn != "2026-11-20" || m.Repeat != "yearly" || m.Automatic || m.Description != "Car insurance" {
+		t.Fatalf("match = %+v", m)
+	}
+
+	// The match action needs Allow changes.
+	h.setAI(s.jordan, true, false)
+	args := map[string]any{"action": "match", "transaction_id": paid, "acknowledge": true}
+	wantError(t, callTool(t, h.connect(h.token(oidctest.Jordan, allScopes...)), "link_transaction", args), string(changesOff))
+	if m := matchOf(); m.State != "different" {
+		t.Fatalf("changes off acknowledged it: %+v", m)
+	}
+	h.setAI(s.jordan, true, true)
+
+	cs := h.writer(oidctest.Jordan)
+	link := func(args map[string]any) *sdk.CallToolResult {
+		args["action"], args["transaction_id"] = "match", paid
+		return callTool(t, cs, "link_transaction", args)
+	}
+	var out struct {
+		TransactionID int64 `json:"transaction_id"`
+		Linked        bool  `json:"linked"`
+	}
+	wantError(t, link(map[string]any{"amount": "keep"}), "Choose Got it first.")
+	decode(t, link(map[string]any{"acknowledge": true, "note": "The premium went up."}), &out)
+	if out.TransactionID != paid || !out.Linked {
+		t.Errorf("acknowledged = %+v", out)
+	}
+	if m := matchOf(); m.State != "offer" || m.Note != "The premium went up." {
+		t.Fatalf("acknowledged = %+v", m)
+	}
+	wantEnum(t, link(map[string]any{"amount": "maybe"}), "amount", "maybe")
+	decode(t, link(map[string]any{"amount": "change"}), &out)
+	var n int64
+	if err := h.DB.QueryRow(context.Background(), `select amount_cents from transactions where id = $1`, s.insurance).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != -13000 {
+		t.Errorf("expected amount = %d, want -13000", n)
+	}
+	wantError(t, link(map[string]any{"amount": "keep"}), "This match is already answered.")
+	decode(t, link(map[string]any{"note": ""}), &out)
+	if m := matchOf(); m.State != "done" || m.Note != "" {
+		t.Fatalf("answered = %+v", m)
+	}
+	wantError(t, link(map[string]any{"note": " "}), "note: A note is 1 to 500 characters.")
+	h.wantAI("account_history", "match.acknowledged", "match.amount", "match.note")
+}
+
 func TestAnswerSuggestionTool(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -670,7 +749,7 @@ func TestWriteToolHints(t *testing.T) {
 			"repeat": {"none", "monthly", "yearly"}},
 		"save_budget": {"action": {"set", "add_pay", "update_pay", "remove_pay", "recurring_paid_from"},
 			"schedule": {"weekly", "biweekly", "semimonthly", "monthly"}},
-		"link_transaction":  {"action": {"bill", "payment", "transfer", "unlink", "create_bill"}},
+		"link_transaction":  {"action": {"bill", "payment", "transfer", "unlink", "create_bill", "match"}, "amount": {"change", "keep"}},
 		"answer_suggestion": {"action": {"accept", "reject"}},
 	}
 	for name, props := range enums {
