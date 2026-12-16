@@ -98,23 +98,32 @@
 	</p>
 	<p>The check counts:</p>
 	<ul>
-		<li>The whole balance of the savings accounts you can see, except hidden ones.</li>
+		<li>
+			The whole balance of the savings accounts in US dollars you can see, except hidden ones.
+		</li>
 		<li>Payoffs in US dollars. A promotion in another currency is left out.</li>
 		<li>No future interest and no future deposits.</li>
 	</ul>
-	<p>A payoff whose amount is not known is marked Not counted.</p>
+	<p>
+		A payoff whose amount is not known is marked Not counted. The total under the list, All payoffs,
+		adds the known amounts and says how many are not known.
+	</p>
 	<h2>The shortfall warning</h2>
 	<p>
 		When savings fall short of a payoff, the yellow warnings card on Overview says, for example,
-		"Savings are $1,199.88 short of the Furnace promo payoff on Jan 20, 2028." Tap it to open the
-		coverage list.
+		"Savings are $1,199.88 short of the Furnace promo payoff on Jan 20, 2028." When more than one
+		payoff is short, it adds the total, for example "In all, savings are $1,699.88 short." Each
+		sentence is marked Predicted when it rests on a predicted amount. Tap the warning to open a
+		savings account with the coverage list.
 	</p>
 	<p>
-		Tap Dismiss to hide it for you. It comes back when the total short grows or another payoff
-		becomes short.
+		Tap Dismiss to hide it for you. It comes back when the total short grows, when another payoff
+		becomes short, or after savings covered every payoff.
 	</p>
 	<p>
-		The 30-day warning for a payoff says Savings cover it. or Savings are an amount short of it.
+		The 30-day warning for a payoff says "Savings cover it." or, for example, "Savings are $1,199.88
+		short of it." Without payoff days it says "Savings cover the balance predicted for" the end
+		date, or that savings are an amount short of that balance.
 	</p>
 	<h2>After you move money for a payoff</h2>
 	<p>

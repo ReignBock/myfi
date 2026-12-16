@@ -907,7 +907,7 @@ export interface paths {
         put?: never;
         /**
          * Dismiss the shortfall warning
-         * @description Hides the shortfall warning from the caller only, at today's total short and short payoffs. It shows again when the total short grows or another payoff falls short. Without a shortfall it answers 409.
+         * @description Hides the shortfall warning from the caller only, at today's total short and short payoffs. It shows again when the total short grows, when another payoff falls short, or after savings covered every payoff: reading `listAttention`, `getOverview` or `getSavingsCoverage` while nothing is short clears the dismissal. Without a shortfall it answers 409.
          */
         post: operations["dismissShortfallWarning"];
         delete?: never;
@@ -3124,6 +3124,8 @@ export interface components {
             totalShortCents: number;
             /** @description How many payoffs are short. */
             shortCount: number;
+            /** @description True when `totalShortCents` rests on a predicted figure: a predicted or unknown amount up to the last short payoff, or predicted savings. False when nothing is short. */
+            totalShortPredicted: boolean;
         };
         /** @description The check of the newest interest payment against the typed rate. `ran` is false with a `reason` when it could not run; the fields it reached are still given. The period runs from `periodFrom`, included, to `interestOn`, left out. `impliedBp` is an estimate. */
         RateCheck: {
@@ -3827,11 +3829,11 @@ export interface components {
             accountName: string;
             /** @description The error code, for example http.402. Empty when kind is not error. */
             code: string;
-            /** @description What happened and what to do. For kind promotion, the promotion's name. */
+            /** @description What happened and what to do. For kinds promotion and shortfall, the promotion's name. */
             message: string;
             /**
              * Format: date-time
-             * @description When it happened. For kind promotion, the day the warning started. For kind rate, the interest payment's date.
+             * @description When it happened. For kind promotion, the day the warning started. For kind rate, the interest payment's date. For kind shortfall, the first short payoff's date.
              */
             at: string;
             /**
@@ -3841,22 +3843,22 @@ export interface components {
             promotionName?: string;
             /**
              * Format: int64
-             * @description Kind promotion, for a promotion inside a card. Left out for a promotion account.
+             * @description Kinds promotion and shortfall (its first short payoff), for a promotion inside a card. Left out for a promotion account.
              */
             promotionId?: number;
             /**
              * Format: int64
-             * @description Kind promotion only. What to pay, positive cents: the payoff amount, or the remaining balance once the payoff date has passed or without one.
+             * @description Kind promotion: what to pay, positive cents: the payoff amount, or the remaining balance once the payoff date has passed or without one. Kind shortfall: what the savings lack for its first short payoff, positive cents.
              * @example 130000
              */
             amountCents?: number;
             /** @description Kind promotion only. True when the promotion has neither a balance nor a purchase amount: `amountCents` is 0 and not known. */
             amountUnknown?: boolean;
-            /** @description Kind promotion only. True when `amountCents` is an estimate. */
+            /** @description Kind promotion: true when `amountCents` is an estimate. Kind shortfall: true when the first short payoff's result rests on a predicted figure. */
             predicted?: boolean;
             /**
              * Format: date
-             * @description Kind promotion only. The payoff date, left out without payoff days.
+             * @description Kind promotion: the payoff date, left out without payoff days. Kind shortfall: the first short payoff's date, its payoff date or else its end date.
              * @example 2027-11-01
              */
             payoffOn?: string;
@@ -3915,6 +3917,13 @@ export interface components {
             totalShortCents?: number;
             /** @description Kind shortfall only. How many payoffs are short. */
             shortCount?: number;
+            /** @description Kind shortfall only. True when `totalShortCents` rests on a predicted figure: a predicted or unknown amount up to the last short payoff, or predicted savings. */
+            totalShortPredicted?: boolean;
+            /**
+             * Format: int64
+             * @description Kind shortfall only. The first savings account the check counts, the caller's own before shared ones. Its account screen shows the coverage list.
+             */
+            savingsAccountId?: number;
             /** @description Kind promotion only. True when the coverage check counts this payoff with a known amount: `savingsShortCents` then says whether the savings cover it. */
             savingsChecked?: boolean;
             /**

@@ -164,14 +164,16 @@ type Shortfall = Pick<
 >;
 
 /**
- * The shortfall warning: "Savings are $1,199.88 short of the Furnace promo
- * payoff on Jan 20, 2028." It names the first short payoff (its promotion's
- * name is the message), and the total short when more than one is short.
+ * The shortfall warning: first, "Savings are $1,199.88 short of the Furnace
+ * promo payoff on Jan 20, 2028.", names the first short payoff (its
+ * promotion's name is the message). all, "In all, savings are $1,699.88
+ * short.", gives the total short when more than one is short. Each takes its
+ * own Predicted tag: `predicted` for first, `totalShortPredicted` for all.
  */
-export function shortfallText(a: Shortfall): string {
+export function shortfallText(a: Shortfall): { first: string; all?: string } {
 	const first = `Savings are ${exactDollars(a.amountCents ?? 0)} short of the ${a.message} payoff on ${longDate(a.payoffOn ?? '')}.`;
-	if ((a.shortCount ?? 0) < 2) return first;
-	return `${first} In all, savings are ${exactDollars(a.totalShortCents ?? 0)} short.`;
+	if ((a.shortCount ?? 0) < 2) return { first };
+	return { first, all: `In all, savings are ${exactDollars(a.totalShortCents ?? 0)} short.` };
 }
 
 export type CoverageRow = {
@@ -210,10 +212,25 @@ export function coverageRows(c: SavingsCoverage): CoverageRow[] {
 	});
 }
 
-/** The line under the list: "All payoffs $19,650.00" next to "Savings $18,450.12". */
-export function coverageTotals(c: SavingsCoverage): { payoffs: string; savings: string } {
+/**
+ * The line under the list: "All payoffs $19,650.00" next to "Savings
+ * $18,450.12". The total adds the known amounts only, so it says how many are
+ * not known: "All payoffs $19,650.00, not counting 1 amount not known".
+ * payoffsPredicted is true when a predicted amount is part of it.
+ */
+export function coverageTotals(c: SavingsCoverage): {
+	payoffs: string;
+	payoffsPredicted: boolean;
+	savings: string;
+} {
+	const unknown = c.payoffs.filter((p) => p.amountUnknown).length;
+	const all = `All payoffs ${exactDollars(c.totalCents)}`;
 	return {
-		payoffs: `All payoffs ${exactDollars(c.totalCents)}`,
+		payoffs:
+			unknown === 0
+				? all
+				: `${all}, not counting ${unknown} ${unknown === 1 ? 'amount' : 'amounts'} not known`,
+		payoffsPredicted: c.payoffs.some((p) => !p.amountUnknown && p.predicted),
 		savings: `Savings ${exactDollars(c.savingsCents)}`
 	};
 }

@@ -119,6 +119,8 @@ func toAttention(as []accounts.Attention) []gen.Attention {
 			total, count := int64(a.TotalShort), a.ShortCount
 			g.PromotionName, g.PromotionId, g.AmountCents, g.Predicted = &name, a.PromotionID, &short, &predicted
 			g.PayoffOn, g.TotalShortCents, g.ShortCount = datePtr(a.PayoffOn), &total, &count
+			totalPredicted := a.TotalShortPredicted
+			g.TotalShortPredicted, g.SavingsAccountId = &totalPredicted, a.SavingsAccountID
 		}
 		if a.Kind == accounts.KindAttentionRate {
 			implied, typed := int(a.ImpliedBP), int(a.TypedBP)

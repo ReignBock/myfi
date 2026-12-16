@@ -64,9 +64,6 @@
 	// Promotion warnings and the shortfall warning show first, above the
 	// accounts; the other items stay at the end.
 	const attn = $derived(splitAttention(overview?.attention ?? []));
-	// The shortfall warning opens the first savings account, where the
-	// coverage list is: one that counts in cash, as in the check.
-	const savingsId = $derived(cash.find((a) => a.kind === 'savings')?.id);
 
 	// The viewer's own hidden accounts. They count in no total and show only
 	// in their own list, so the owner can open one and show it again.
@@ -496,12 +493,14 @@
 {/snippet}
 
 <!-- The shortfall warning: savings fall short of a 0% payoff. It opens the
-     first savings account, where the coverage list is. Predicted when its
-     result rests on an estimate. Dismiss hides it for the viewer only, until
-     the total short grows or another payoff falls short. -->
+     savings account the server names, where the coverage list is, in every
+     view. Each sentence is Predicted when it rests on an estimate. Dismiss
+     hides it for the viewer only, until the total short grows, another payoff
+     falls short, or savings cover every payoff again. -->
 {#snippet shortfall(item: Attention)}
 	{@const key = attentionKey(item)}
-	{@const target = attentionHref(item, savingsId)}
+	{@const target = attentionHref(item)}
+	{@const text = shortfallText(item)}
 	<li class="attention">
 		<span class="name">
 			<a
@@ -509,9 +508,13 @@
 					? resolve('/(app)/accounts/[id]', { id: String(target.id) })
 					: resolve('/(app)/profile')}
 			>
-				{shortfallText(item)}
+				{text.first}
 			</a>
 			{#if item.predicted}<span class="tag">Predicted</span>{/if}
+			{#if text.all}
+				{text.all}
+				{#if item.totalShortPredicted}<span class="tag">Predicted</span>{/if}
+			{/if}
 		</span>
 		<div class="buttons">
 			<Button

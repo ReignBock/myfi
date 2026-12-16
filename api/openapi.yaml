@@ -1914,8 +1914,11 @@ paths:
       summary: Dismiss the shortfall warning
       description: >-
         Hides the shortfall warning from the caller only, at today's total
-        short and short payoffs. It shows again when the total short grows or
-        another payoff falls short. Without a shortfall it answers 409.
+        short and short payoffs. It shows again when the total short grows,
+        when another payoff falls short, or after savings covered every
+        payoff: reading `listAttention`, `getOverview` or
+        `getSavingsCoverage` while nothing is short clears the dismissal.
+        Without a shortfall it answers 409.
       tags:
         - accounts
       security:
@@ -5894,6 +5897,7 @@ components:
         - totalCents
         - totalShortCents
         - shortCount
+        - totalShortPredicted
       properties:
         ran:
           type: boolean
@@ -5924,6 +5928,12 @@ components:
         shortCount:
           type: integer
           description: How many payoffs are short.
+        totalShortPredicted:
+          type: boolean
+          description: >-
+            True when `totalShortCents` rests on a predicted figure: a
+            predicted or unknown amount up to the last short payoff, or
+            predicted savings. False when nothing is short.
     RateCheck:
       type: object
       description: >-
@@ -7030,13 +7040,16 @@ components:
           description: The error code, for example http.402. Empty when kind is not error.
         message:
           type: string
-          description: What happened and what to do. For kind promotion, the promotion's name.
+          description: >-
+            What happened and what to do. For kinds promotion and shortfall,
+            the promotion's name.
         at:
           type: string
           format: date-time
           description: >-
             When it happened. For kind promotion, the day the warning
-            started. For kind rate, the interest payment's date.
+            started. For kind rate, the interest payment's date. For kind
+            shortfall, the first short payoff's date.
         promotionName:
           type: string
           description: Kind promotion, and kind shortfall for its first short payoff. The promotion's name.
@@ -7044,14 +7057,17 @@ components:
         promotionId:
           type: integer
           format: int64
-          description: Kind promotion, for a promotion inside a card. Left out for a promotion account.
+          description: >-
+            Kinds promotion and shortfall (its first short payoff), for a
+            promotion inside a card. Left out for a promotion account.
         amountCents:
           type: integer
           format: int64
           description: >-
-            Kind promotion only. What to pay, positive cents: the payoff
-            amount, or the remaining balance once the payoff date has passed
-            or without one.
+            Kind promotion: what to pay, positive cents: the payoff amount,
+            or the remaining balance once the payoff date has passed or
+            without one. Kind shortfall: what the savings lack for its first
+            short payoff, positive cents.
           example: 130000
         amountUnknown:
           type: boolean
@@ -7060,11 +7076,17 @@ components:
             balance nor a purchase amount: `amountCents` is 0 and not known.
         predicted:
           type: boolean
-          description: Kind promotion only. True when `amountCents` is an estimate.
+          description: >-
+            Kind promotion: true when `amountCents` is an estimate. Kind
+            shortfall: true when the first short payoff's result rests on a
+            predicted figure.
         payoffOn:
           type: string
           format: date
-          description: Kind promotion only. The payoff date, left out without payoff days.
+          description: >-
+            Kind promotion: the payoff date, left out without payoff days.
+            Kind shortfall: the first short payoff's date, its payoff date
+            or else its end date.
           example: "2027-11-01"
         endOn:
           type: string
@@ -7129,6 +7151,19 @@ components:
         shortCount:
           type: integer
           description: Kind shortfall only. How many payoffs are short.
+        totalShortPredicted:
+          type: boolean
+          description: >-
+            Kind shortfall only. True when `totalShortCents` rests on a
+            predicted figure: a predicted or unknown amount up to the last
+            short payoff, or predicted savings.
+        savingsAccountId:
+          type: integer
+          format: int64
+          description: >-
+            Kind shortfall only. The first savings account the check counts,
+            the caller's own before shared ones. Its account screen shows the
+            coverage list.
         savingsChecked:
           type: boolean
           description: >-

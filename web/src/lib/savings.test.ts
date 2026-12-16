@@ -243,14 +243,15 @@ describe('shortfallText', () => {
 		shortCount: 1
 	};
 	it('names the first short payoff, as the design says', () => {
-		expect(shortfallText(one)).toBe(
-			'Savings are $1,199.88 short of the Furnace promo payoff on Jan 20, 2028.'
-		);
+		expect(shortfallText(one)).toEqual({
+			first: 'Savings are $1,199.88 short of the Furnace promo payoff on Jan 20, 2028.'
+		});
 	});
 	it('adds the total short when more than one is short', () => {
-		expect(shortfallText({ ...one, totalShortCents: 169988, shortCount: 2 })).toBe(
-			'Savings are $1,199.88 short of the Furnace promo payoff on Jan 20, 2028. In all, savings are $1,699.88 short.'
-		);
+		expect(shortfallText({ ...one, totalShortCents: 169988, shortCount: 2 })).toEqual({
+			first: 'Savings are $1,199.88 short of the Furnace promo payoff on Jan 20, 2028.',
+			all: 'In all, savings are $1,699.88 short.'
+		});
 	});
 });
 
@@ -303,7 +304,8 @@ const coverage = {
 	],
 	totalCents: 1965000,
 	totalShortCents: 119988,
-	shortCount: 1
+	shortCount: 1,
+	totalShortPredicted: true
 };
 
 describe('coverageRows', () => {
@@ -370,10 +372,25 @@ describe('coverageRows', () => {
 });
 
 describe('coverageTotals', () => {
-	it('gives all payoffs next to the savings', () => {
+	it('gives all payoffs next to the savings, predicted when an amount is', () => {
 		expect(coverageTotals(coverage)).toEqual({
 			payoffs: 'All payoffs $19,650.00',
+			payoffsPredicted: true,
 			savings: 'Savings $18,450.12'
 		});
+		const confirmed = coverage.payoffs.map((p) => ({ ...p, predicted: false }));
+		expect(coverageTotals({ ...coverage, payoffs: confirmed }).payoffsPredicted).toBe(false);
+	});
+	it('says how many amounts are not known', () => {
+		const unknown = { ...payoff, key: 'a9', amountCents: 0, amountUnknown: true };
+		expect(coverageTotals({ ...coverage, payoffs: [...coverage.payoffs, unknown] }).payoffs).toBe(
+			'All payoffs $19,650.00, not counting 1 amount not known'
+		);
+		expect(
+			coverageTotals({
+				...coverage,
+				payoffs: [...coverage.payoffs, unknown, { ...unknown, key: 'a8' }]
+			}).payoffs
+		).toBe('All payoffs $19,650.00, not counting 2 amounts not known');
 	});
 });

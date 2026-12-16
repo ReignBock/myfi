@@ -394,6 +394,17 @@ func TestGetSavingsCoverage(t *testing.T) {
 	h.manual(jordan, "Rainy day", accounts.KindSavings, 20000)
 	out = coverageToolOut{}
 	decode(t, callTool(t, cs, "get_savings", map[string]any{"coverage": true}), &out)
+	// Only coverage comes back: no account fields that read as data.
+	var only map[string]any
+	decode(t, callTool(t, cs, "get_savings", map[string]any{"coverage": true}), &only)
+	for _, k := range []string{"account_id", "manual", "rate", "rate_from", "rates", "pick", "year", "months", "year_total", "years", "check"} {
+		if v, ok := only[k]; ok {
+			t.Errorf("coverage only: %s = %v, want it left out", k, v)
+		}
+	}
+	if cov, _ := only["coverage"].(map[string]any); cov == nil || cov["total_short_predicted"] != false {
+		t.Fatalf("coverage only: coverage = %v, want total_short_predicted false", only["coverage"])
+	}
 	c := out.Coverage
 	if c == nil || !c.Ran || c.Savings != "200.00" || c.SavingsPredicted || c.Total != "300.00" || c.TotalShort != "100.00" ||
 		c.ShortCount != 1 || len(c.Payoffs) != 1 {
@@ -432,7 +443,7 @@ func TestSaveSavingsDismissesShortfall(t *testing.T) {
 
 	wantError(t, callTool(t, cs, "save_savings", map[string]any{"action": "dismiss_shortfall_warning"}), "Savings cover every payoff.")
 
-	h.manual(jordan, "Rainy day", accounts.KindSavings, 20000)
+	rainy := h.manual(jordan, "Rainy day", accounts.KindSavings, 20000)
 	var o overviewOut
 	decode(t, callTool(t, cs, "overview", nil), &o)
 	var short, promo *attentionOut
@@ -445,7 +456,8 @@ func TestSaveSavingsDismissesShortfall(t *testing.T) {
 		}
 	}
 	if short == nil || short.PromotionName != "Rug" || short.Amount != "100.00" || short.PayoffOn != "2026-11-01" || short.Predicted ||
-		short.TotalShort != "100.00" || short.ShortCount != 1 || short.AccountName != "Rug" {
+		short.TotalShort != "100.00" || short.ShortCount != 1 || short.AccountName != "Rug" || short.TotalShortPredicted ||
+		short.SavingsAccountID == nil || *short.SavingsAccountID != rainy {
 		t.Fatalf("shortfall = %+v", short)
 	}
 	if promo == nil || !promo.SavingsChecked || promo.SavingsShort != "100.00" {

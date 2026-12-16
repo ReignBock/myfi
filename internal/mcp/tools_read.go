@@ -86,12 +86,12 @@ type attentionOut struct {
 	Message      string    `json:"message"`
 	At           time.Time `json:"at"`
 
-	PromotionName string `json:"promotion_name,omitempty" jsonschema:"promotion: the promotion's name"`
-	PromotionID   *int64 `json:"promotion_id,omitempty" jsonschema:"promotion: the promotion inside a card; missing for a promotion account"`
-	Amount        string `json:"amount,omitempty" jsonschema:"promotion: dollars to pay, the payoff amount or, once the payoff date has passed or without one, the remaining balance; missing when not known"`
+	PromotionName string `json:"promotion_name,omitempty" jsonschema:"promotion and shortfall (its first short payoff): the promotion's name"`
+	PromotionID   *int64 `json:"promotion_id,omitempty" jsonschema:"promotion and shortfall (its first short payoff): the promotion inside a card; missing for a promotion account"`
+	Amount        string `json:"amount,omitempty" jsonschema:"promotion: dollars to pay, the payoff amount or, once the payoff date has passed or without one, the remaining balance; missing when not known. shortfall: dollars the savings lack for its first short payoff"`
 	AmountUnknown bool   `json:"amount_unknown,omitempty" jsonschema:"promotion: true when the promotion has neither a balance nor a purchase amount, so amount is not known"`
-	Predicted     bool   `json:"predicted,omitempty" jsonschema:"promotion: true when amount is an estimate"`
-	PayoffOn      string `json:"payoff_on,omitempty" jsonschema:"promotion: the payoff date, YYYY-MM-DD"`
+	Predicted     bool   `json:"predicted,omitempty" jsonschema:"promotion: true when amount is an estimate. shortfall: true when the first short payoff's result rests on a predicted figure"`
+	PayoffOn      string `json:"payoff_on,omitempty" jsonschema:"promotion: the payoff date, YYYY-MM-DD. shortfall: the first short payoff's payoff date, else its end date"`
 	EndOn         string `json:"end_on,omitempty" jsonschema:"promotion: the day the 0% rate ends, YYYY-MM-DD"`
 	BackInterest  string `json:"back_interest,omitempty" jsonschema:"promotion: dollars of interest charged back to the purchase date if a balance is left at the end"`
 	FromLender    bool   `json:"back_interest_from_lender,omitempty" jsonschema:"promotion: true when back_interest is the lender's figure; false when it is myFi's estimate"`
@@ -105,10 +105,12 @@ type attentionOut struct {
 	RateFrom      string `json:"rate_from,omitempty" jsonschema:"rate: the day after the previous interest payment; a rate set from this date covers the period and clears the warning"`
 	CanEdit       bool   `json:"can_edit,omitempty" jsonschema:"rate: true when the caller has edit rights on the account, so may set the rate with save_savings"`
 
-	TotalShort     string `json:"total_short,omitempty" jsonschema:"shortfall: dollars the savings lack across every short payoff"`
-	ShortCount     int    `json:"short_count,omitempty" jsonschema:"shortfall: how many payoffs are short"`
-	SavingsChecked bool   `json:"savings_checked,omitempty" jsonschema:"promotion: true when the coverage check counts this payoff with a known amount; savings_short then says what the savings lack for it"`
-	SavingsShort   string `json:"savings_short,omitempty" jsonschema:"promotion, with savings_checked: dollars the savings lack for this payoff; 0.00 when they cover it"`
+	TotalShort          string `json:"total_short,omitempty" jsonschema:"shortfall: dollars the savings lack across every short payoff"`
+	ShortCount          int    `json:"short_count,omitempty" jsonschema:"shortfall: how many payoffs are short"`
+	TotalShortPredicted bool   `json:"total_short_predicted,omitempty" jsonschema:"shortfall: true when total_short rests on a predicted figure: a predicted or unknown amount up to the last short payoff, or predicted savings"`
+	SavingsAccountID    *int64 `json:"savings_account_id,omitempty" jsonschema:"shortfall: the first savings account the check counts, yours before shared ones; get_savings with coverage true lists every payoff"`
+	SavingsChecked      bool   `json:"savings_checked,omitempty" jsonschema:"promotion: true when the coverage check counts this payoff with a known amount; savings_short then says what the savings lack for it"`
+	SavingsShort        string `json:"savings_short,omitempty" jsonschema:"promotion, with savings_checked: dollars the savings lack for this payoff; 0.00 when they cover it"`
 }
 
 func toAttentionOut(a accounts.Attention) attentionOut {
@@ -126,6 +128,7 @@ func toAttentionOut(a accounts.Attention) attentionOut {
 		out.PromotionName, out.PromotionID, out.Predicted = a.Message, a.PromotionID, a.Predicted
 		out.Amount, out.PayoffOn = money.FormatDollars(a.Amount), dateOf(a.PayoffOn)
 		out.TotalShort, out.ShortCount = money.FormatDollars(a.TotalShort), a.ShortCount
+		out.TotalShortPredicted, out.SavingsAccountID = a.TotalShortPredicted, a.SavingsAccountID
 		return out
 	}
 	if a.Kind != accounts.KindAttentionPromotion {

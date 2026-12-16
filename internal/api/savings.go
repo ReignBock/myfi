@@ -176,7 +176,7 @@ func (s *Server) DismissRateWarning(ctx context.Context, req gen.DismissRateWarn
 func toSavingsCoverage(c accounts.Coverage) gen.SavingsCoverage {
 	out := gen.SavingsCoverage{Ran: c.Ran, SavingsCents: int64(c.Savings), SavingsPredicted: c.SavingsPredicted,
 		Payoffs: make([]gen.CoveragePayoff, 0, len(c.Payoffs)), TotalCents: int64(c.Total), TotalShortCents: int64(c.TotalShort),
-		ShortCount: c.ShortCount}
+		ShortCount: c.ShortCount, TotalShortPredicted: c.TotalShortPredicted}
 	for _, p := range c.Payoffs {
 		out.Payoffs = append(out.Payoffs, gen.CoveragePayoff{Key: p.Key, AccountId: p.AccountID, AccountName: p.AccountName,
 			PromotionId: p.PromotionID, Name: p.Name, On: date(p.On), AmountCents: int64(p.Amount), AmountUnknown: p.AmountUnknown,

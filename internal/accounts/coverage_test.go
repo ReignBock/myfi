@@ -93,6 +93,35 @@ func TestCoverageOf(t *testing.T) {
 		t.Fatalf("with an unknown amount: total %d, short %d in %d", c.Total, c.TotalShort, c.ShortCount)
 	}
 
+	// The total short is predicted when any amount up to the last short
+	// payoff is predicted or not known, or the savings are predicted.
+	if !c.TotalShortPredicted {
+		t.Fatal("an unknown amount before the furnace: total short not predicted")
+	}
+	if c = accounts.CoverageOf(1845012, false, mockupPayoffs()); c.TotalShortPredicted {
+		t.Fatal("confirmed amounts: total short predicted")
+	}
+	if c = accounts.CoverageOf(1845012, true, mockupPayoffs()); !c.TotalShortPredicted {
+		t.Fatal("predicted savings: total short not predicted")
+	}
+	// Furnace short on a confirmed amount, then the Desk short on a
+	// predicted one: the furnace's result is not predicted, the total is.
+	deskPredicted := append(mockupPayoffs(), accounts.CoveragePayoff{Key: "a9", Name: "Desk promo", On: day("2028-03-01"), Amount: 50000, Predicted: true})
+	c = accounts.CoverageOf(1845012, false, deskPredicted)
+	if c.Payoffs[2].ResultPredicted || !c.TotalShortPredicted {
+		t.Fatalf("predicted desk: furnace predicted %v, total predicted %v, want false true", c.Payoffs[2].ResultPredicted, c.TotalShortPredicted)
+	}
+	// An amount not known after the last short payoff leaves the total alone.
+	after := append(mockupPayoffs(), accounts.CoveragePayoff{Key: "a8", Name: "Lamp promo", On: day("2028-02-01"), AmountUnknown: true})
+	c = accounts.CoverageOf(1845012, false, after)
+	if c.ShortCount != 1 || c.TotalShortPredicted {
+		t.Fatalf("unknown after the last short: %d short, total predicted %v, want 1, false", c.ShortCount, c.TotalShortPredicted)
+	}
+	// Nothing short: never predicted.
+	if c = accounts.CoverageOf(1845012, true, mockupPayoffs()[:1]); c.ShortCount != 0 || c.TotalShortPredicted {
+		t.Fatalf("covered: %d short, total predicted %v", c.ShortCount, c.TotalShortPredicted)
+	}
+
 	// Savings below 0 start at 0.
 	c = accounts.CoverageOf(-5000, false, mockupPayoffs()[:1])
 	if p := c.Payoffs[0]; c.Savings != -5000 || p.Covered || p.Short != 384000 {
@@ -356,7 +385,7 @@ func TestShortfallWarning(t *testing.T) {
 	s := f.shortfalls(jordan)[0]
 	if s.AccountID == nil || *s.AccountID != card || s.AccountName != "Store card" || s.PromotionID == nil ||
 		s.Message != "Furnace promo" || s.Amount != 119988 || s.PayoffOn == nil || !s.PayoffOn.Equal(day("2028-01-20")) ||
-		!s.At.Equal(day("2028-01-20")) || s.TotalShort != 119988 || s.ShortCount != 1 || !s.Predicted {
+		!s.At.Equal(day("2028-01-20")) || s.TotalShort != 119988 || s.ShortCount != 1 || !s.Predicted || !s.TotalShortPredicted {
 		t.Fatalf("shortfall = %+v", s)
 	}
 
@@ -421,6 +450,52 @@ func TestShortfallDismiss(t *testing.T) {
 	}
 }
 
+// Once savings cover every payoff, a read clears the dismissal, so a later
+// shortfall shows again, even a smaller one on the same payoff. The coverage
+// list's read clears it too; a read while short does not.
+func TestShortfallDismissClearsOnceCovered(t *testing.T) {
+	f := newDueFixture(t, "2027-01-05")
+	jordan := f.person("Jordan")
+	f.mockupCard(jordan)
+	sav := f.manualOf(jordan, accounts.KindSavings, "Savings", 1845012, "2027-01-01")
+	savings := func(c money.Cents) { f.check(f.svc.Confirm(f.ctx, jordan, sav, nil, day("2027-01-05"), c)) }
+
+	f.check(f.svc.DismissShortfallWarning(f.ctx, jordan))
+	if got := f.shortfalls(jordan); len(got) != 0 {
+		t.Fatalf("dismissed = %+v, want none", got)
+	}
+	savings(1965000)
+	if got := f.shortfalls(jordan); len(got) != 0 {
+		t.Fatalf("covered = %+v, want none", got)
+	}
+	// $500.00 short on the Furnace promo, less than the dismissed $1,199.88.
+	savings(1965000 - 50000)
+	if got := f.shortfalls(jordan); len(got) != 1 || got[0].Message != "Furnace promo" || got[0].TotalShort != 50000 {
+		t.Fatalf("short again after a covered read = %+v, want the furnace 50000 short", got)
+	}
+
+	// The same through the coverage list.
+	f.check(f.svc.DismissShortfallWarning(f.ctx, jordan))
+	savings(1965000)
+	if c, err := f.svc.SavingsCoverage(f.ctx, jordan); err != nil || c.ShortCount != 0 {
+		t.Fatalf("coverage = %+v, %v, want nothing short", c, err)
+	}
+	savings(1965000 - 40000)
+	if got := f.shortfalls(jordan); len(got) != 1 || got[0].TotalShort != 40000 {
+		t.Fatalf("short again after a covered coverage read = %+v, want 40000 short", got)
+	}
+
+	// A read while short keeps the dismissal.
+	f.check(f.svc.DismissShortfallWarning(f.ctx, jordan))
+	savings(1965000 - 30000)
+	if got := f.shortfalls(jordan); len(got) != 0 {
+		t.Fatalf("smaller while still short = %+v, want none", got)
+	}
+	if got := f.shortfalls(jordan); len(got) != 0 {
+		t.Fatalf("read again while short = %+v, want none", got)
+	}
+}
+
 // Two viewers, two answers (Review Focus 5): Riley, view only, dismisses the
 // shortfall for Riley alone.
 func TestShortfallDismissIsPersonal(t *testing.T) {
@@ -430,8 +505,10 @@ func TestShortfallDismissIsPersonal(t *testing.T) {
 	sav := f.manualOf(jordan, accounts.KindSavings, "Savings", 1845012, "2027-01-01")
 	f.check(f.svc.Share(f.ctx, jordan, card, riley, accounts.RightsView))
 	f.check(f.svc.Share(f.ctx, jordan, sav, riley, accounts.RightsView))
-	if len(f.shortfalls(riley)) != 1 {
-		t.Fatalf("Riley's shortfalls = %+v, want one", f.shortfalls(riley))
+	// Riley's warning opens the savings account shared with Riley, which
+	// shows the coverage list.
+	if got := f.shortfalls(riley); len(got) != 1 || got[0].SavingsAccountID == nil || *got[0].SavingsAccountID != sav {
+		t.Fatalf("Riley's shortfalls = %+v, want one opening savings %d", got, sav)
 	}
 	f.check(f.svc.DismissShortfallWarning(f.ctx, riley))
 	if got := f.shortfalls(riley); len(got) != 0 {
@@ -480,5 +557,33 @@ func TestPayoffWarningSaysWhetherSavingsCover(t *testing.T) {
 	if w := f.warnings(jordan); len(w) != 1 || w[0].Message != "Furnace promo" || w[0].Amount != 661000 ||
 		!w[0].SavingsChecked || w[0].SavingsShort != 119988 {
 		t.Fatalf("furnace warning = %+v, want savings 119988 short", w)
+	}
+}
+
+// The 30-day warning of a payoff the check does not count has no savings
+// note: an amount not known, and a promotion not in US dollars (plan
+// decision S16).
+func TestPayoffWarningWithoutSavingsNote(t *testing.T) {
+	f := newDueFixture(t, "2027-06-20")
+	jordan := f.person("Jordan")
+	f.manualOf(jordan, accounts.KindSavings, "Savings", 1000000, "2027-06-01")
+	sofa := f.sofa(jordan, func(d *accounts.Details) { d.PurchaseCents = nil })
+	f.exec(`delete from confirmed_balances where account_id = $1`, sofa)
+	f.today("2027-10-02")
+	w := f.warnings(jordan)
+	if len(w) != 1 || !w[0].AmountUnknown || w[0].SavingsChecked || w[0].SavingsShort != 0 {
+		t.Fatalf("unknown amount = %+v, want one warning, not checked", w)
+	}
+
+	f = newDueFixture(t, "2027-01-05")
+	jordan = f.person("Jordan")
+	f.manualOf(jordan, accounts.KindSavings, "Savings", 1000000, "2027-01-01")
+	euroCard := f.card(jordan, "Euro card", 10)
+	f.exec(`update accounts set currency = 'EUR' where id = $1`, euroCard)
+	f.addPromotion(jordan, euroCard, "Bike promo", "2027-03-01", 300000)
+	f.today("2027-02-10")
+	w = f.warnings(jordan)
+	if len(w) != 1 || w[0].Message != "Bike promo" || w[0].AmountUnknown || w[0].SavingsChecked || w[0].SavingsShort != 0 {
+		t.Fatalf("euro promotion = %+v, want one warning, not checked", w)
 	}
 }

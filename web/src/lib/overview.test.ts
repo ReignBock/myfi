@@ -295,8 +295,10 @@ describe('attentionHref', () => {
 			})
 		).toEqual({ to: 'account', id: 7, query: '?rate=385&from=2026-11-01' });
 	});
-	it('opens the first savings account for the shortfall warning', () => {
-		expect(attentionHref({ kind: 'shortfall', accountId: 4, promotionId: 9 }, 12)).toEqual({
+	it('opens the savings account the server names for the shortfall warning', () => {
+		expect(
+			attentionHref({ kind: 'shortfall', accountId: 4, promotionId: 9, savingsAccountId: 12 })
+		).toEqual({
 			to: 'account',
 			id: 12
 		});

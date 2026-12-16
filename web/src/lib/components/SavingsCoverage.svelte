@@ -22,7 +22,6 @@
 
 	const rows = $derived(coverage ? coverageRows(coverage) : []);
 	const totals = $derived(coverage ? coverageTotals(coverage) : null);
-	const totalPredicted = $derived(coverage?.payoffs.some((p) => p.predicted) ?? false);
 
 	$effect(() => {
 		const quiet = version > 0;
@@ -88,7 +87,7 @@
 				<li class="totals">
 					<strong>
 						{totals.payoffs}
-						{#if totalPredicted}<span class="tag">Predicted</span>{/if}
+						{#if totals.payoffsPredicted}<span class="tag">Predicted</span>{/if}
 					</strong>
 					<strong>
 						{totals.savings}

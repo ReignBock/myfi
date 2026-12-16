@@ -408,6 +408,7 @@ type coverageBody struct {
 	Total            int64                `json:"totalCents"`
 	TotalShort       int64                `json:"totalShortCents"`
 	ShortCount       int                  `json:"shortCount"`
+	TotalShortPred   *bool                `json:"totalShortPredicted"`
 }
 
 type coverageAttentionBody struct {
@@ -423,6 +424,8 @@ type coverageAttentionBody struct {
 	EndOn             *string `json:"endOn"`
 	TotalShort        *int64  `json:"totalShortCents"`
 	ShortCount        *int    `json:"shortCount"`
+	TotalShortPred    *bool   `json:"totalShortPredicted"`
+	SavingsAccountID  *int64  `json:"savingsAccountId"`
 	SavingsChecked    *bool   `json:"savingsChecked"`
 	SavingsShortCents *int64  `json:"savingsShortCents"`
 }
@@ -462,7 +465,7 @@ func TestGetSavingsCoverage(t *testing.T) {
 	sav := createManual(t, e, jordan, "Rainy day", "savings", 50000, "2026-11-15")
 	c := getCoverage(t, e, jordan)
 	if c.Ran == nil || !*c.Ran || c.Savings != 50000 || c.SavingsPredicted == nil || *c.SavingsPredicted ||
-		c.Total != 80000 || c.TotalShort != 30000 || c.ShortCount != 1 || len(c.Payoffs) != 1 {
+		c.Total != 80000 || c.TotalShort != 30000 || c.ShortCount != 1 || c.TotalShortPred == nil || *c.TotalShortPred || len(c.Payoffs) != 1 {
 		t.Fatalf("coverage = %+v", c)
 	}
 	p := c.Payoffs[0]
@@ -546,7 +549,8 @@ func TestAttentionShortfall(t *testing.T) {
 	if a.AccountID == nil || *a.AccountID != d || a.AccountName != "Desk" || a.PromotionName == nil || *a.PromotionName != "Desk" ||
 		a.PromotionID != nil || a.Amount == nil || *a.Amount != 30000 || a.PayoffOn == nil || *a.PayoffOn != "2026-12-10" ||
 		a.At != "2026-12-10T00:00:00Z" || a.Predicted == nil || *a.Predicted || a.TotalShort == nil || *a.TotalShort != 30000 ||
-		a.ShortCount == nil || *a.ShortCount != 1 {
+		a.ShortCount == nil || *a.ShortCount != 1 || a.TotalShortPred == nil || *a.TotalShortPred ||
+		a.SavingsAccountID == nil || *a.SavingsAccountID != sav.ID {
 		t.Fatalf("shortfall = %+v", a)
 	}
 	// Casey sees neither the payoff nor a shortfall.

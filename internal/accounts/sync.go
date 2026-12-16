@@ -118,7 +118,9 @@ func (e *SyncLimitError) Error() string { return "Sync now is not available yet.
 // AccountID, AccountName, PromotionID and Message (the promotion's name) as
 // in a promotion warning, Amount its short, PayoffOn and At its date, and
 // Predicted when its result is predicted. TotalShort adds the shorts of all
-// ShortCount short payoffs.
+// ShortCount short payoffs; TotalShortPredicted is true when it rests on a
+// predicted figure (Coverage.TotalShortPredicted). SavingsAccountID is the
+// first savings account counted, which shows the coverage list.
 //
 // A rate warning (plan decision S9) has AccountID and AccountName of the
 // savings account, TransactionID and InterestOn of the newest interest
@@ -147,10 +149,12 @@ type Attention struct {
 	ImpliedBP, TypedBP   money.RateBP
 	CanEdit              bool
 
-	TotalShort     money.Cents
-	ShortCount     int
-	SavingsChecked bool
-	SavingsShort   money.Cents
+	TotalShort          money.Cents
+	ShortCount          int
+	TotalShortPredicted bool
+	SavingsAccountID    *int64
+	SavingsChecked      bool
+	SavingsShort        money.Cents
 }
 
 // KindAttentionPromotion is the Attention kind of a promotion warning.
@@ -1070,16 +1074,21 @@ const (
 // of their open connections, their synced accounts whose kind is not
 // confirmed, and their disconnected connections that still have accounts.
 // Only the actor's own connections and accounts appear there. Removed
-// accounts never do.
+// accounts never do. With nothing short it clears the actor's shortfall
+// dismissal (clearStaleDismissal).
 func (s *Service) NeedsAttention(ctx context.Context, actor money.PersonID) ([]Attention, error) {
 	if err := requirePerson(ctx, s.db, actor); err != nil {
 		return nil, err
 	}
 	var warnings []Attention
+	var stale *time.Time
 	if err := s.snapshot(ctx, func(tx pgx.Tx) (err error) {
-		warnings, err = s.topWarnings(ctx, tx, actor)
+		warnings, stale, err = s.topWarnings(ctx, tx, actor)
 		return err
 	}); err != nil {
+		return nil, err
+	}
+	if err := s.clearStaleDismissal(ctx, actor, stale); err != nil {
 		return nil, err
 	}
 	rows, err := s.db.Query(ctx, `select kind, connection_id, account_id, account_name, code, message, at from (

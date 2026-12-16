@@ -83,7 +83,8 @@
 	</p>
 	<p>
 		The warning names the amount to pay, the payoff date, and the back-interest. It also says
-		Savings cover it. or Savings are an amount short of it. See
+		whether savings cover it: "Savings cover it." or, for example, "Savings are $1,199.88 short of
+		it." See
 		<a href={resolve('/(app)/help/savings')}>Savings</a>. Tap it to open the account.
 	</p>
 	<p>

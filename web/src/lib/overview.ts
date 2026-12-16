@@ -179,21 +179,20 @@ export type AttentionTarget = { to: 'account'; id: number; query?: string } | { 
  * Where a Needs attention item leads: its account when it is about one (a
  * promotion warning opens the account with the promotion, a rate warning
  * opens Change rate filled in), else Profile, where the connection is. The
- * shortfall warning opens savingsId, the first savings account, where the
- * coverage list is; without one, the short payoff's account.
+ * shortfall warning opens the savings account the server names, which shows
+ * the coverage list, in every view; without one, the short payoff's account.
  */
-export function attentionHref(
-	a: {
-		kind?: string;
-		accountId?: number;
-		connectionId?: number;
-		promotionId?: number;
-		impliedBp?: number;
-		rateFrom?: string;
-	},
-	savingsId?: number
-): AttentionTarget {
-	if (a.kind === 'shortfall' && savingsId != null) return { to: 'account', id: savingsId };
+export function attentionHref(a: {
+	kind?: string;
+	accountId?: number;
+	connectionId?: number;
+	promotionId?: number;
+	impliedBp?: number;
+	rateFrom?: string;
+	savingsAccountId?: number;
+}): AttentionTarget {
+	if (a.kind === 'shortfall' && a.savingsAccountId != null)
+		return { to: 'account', id: a.savingsAccountId };
 	if (a.accountId == null) return { to: 'profile' };
 	if (a.kind === 'rate') return { to: 'account', id: a.accountId, query: rateWarningQuery(a) };
 	return { to: 'account', id: a.accountId };
