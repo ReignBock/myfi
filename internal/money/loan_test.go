@@ -196,6 +196,10 @@ func TestCompare(t *testing.T) {
 	if c.FastSide != wantFast {
 		t.Errorf("FastSide = %d, want %d", c.FastSide, wantFast)
 	}
+
+	if _, err := money.Compare(owed, rate, toLoan, -1, savings); !errors.Is(err, money.ErrCompare) {
+		t.Errorf("negative extra: got %v, want ErrCompare", err)
+	}
 }
 
 func TestCompareNeverPaid(t *testing.T) {

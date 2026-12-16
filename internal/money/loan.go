@@ -20,6 +20,9 @@ var ErrNeverPaid = errors.New("the payment does not cover the interest, so the l
 // limit is below 1.
 var ErrSchedule = errors.New("owed and the payment must be 0 or more and the month limit at least 1")
 
+// ErrCompare means the extra amount is negative.
+var ErrCompare = errors.New("the extra amount must be 0 or more")
+
 // BackInterest estimates the interest a lender charges when a promotion ends
 // with a balance left: round_half_up(purchase * rate * days / 3650000), with
 // days the whole calendar days from the purchase date to the end date.
@@ -110,8 +113,12 @@ type Comparison struct {
 // Compare weighs two choices over BaseMonths months. The save side keeps
 // paying toLoan and deposits extra every month. The fast side pays toLoan plus
 // extra until the loan is gone, deposits what that last payment leaves of
-// toLoan plus extra, then deposits toLoan plus extra every month.
+// toLoan plus extra, then deposits toLoan plus extra every month. A negative
+// extra is ErrCompare.
 func Compare(owed Cents, rate RateBP, toLoan, extra Cents, savingsRate RateBP) (Comparison, error) {
+	if extra < 0 {
+		return Comparison{}, ErrCompare
+	}
 	base, err := Schedule(owed, rate, toLoan, MaxLoanMonths)
 	if err != nil {
 		return Comparison{}, err
