@@ -80,9 +80,9 @@
 	</ol>
 	<p>
 		Pay faster shows the interest you save, and how much sooner the loan ends. Save instead shows
-		saving the same amount each month. Both sides show the money in savings on the date the loan
-		ends today, and the line below them says which side leaves more. Both are estimates. Taxes are
-		not counted.
+		saving the same amount each month, plus what the smaller last regular payment leaves over. Both
+		sides show the money in savings on the date the loan ends at its regular payment, and the line
+		below them says which side leaves more. Both are estimates. Taxes are not counted.
 	</p>
 	<p>
 		If you enter only the extra amount, the chart shows the shorter loan, and the comparison waits

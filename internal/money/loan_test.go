@@ -171,10 +171,22 @@ func TestCompare(t *testing.T) {
 		t.Errorf("InterestSaved = %d, want %d", c.InterestSaved, baseInterest-fastInterest)
 	}
 
+	// Each schedule's last payment, from its totals: what was owed plus all
+	// the interest, less the full payments before it.
+	baseLast := owed + baseInterest - toLoan*money.Cents(c.BaseMonths-1)
+	fastLast := owed + fastInterest - (toLoan+extra)*money.Cents(c.FastMonths-1)
+	if baseLast >= toLoan {
+		t.Fatalf("base last payment %d is not short of %d; the case needs a short one", baseLast, toLoan)
+	}
+
+	// Both sides spend toLoan plus extra every month to BaseMonths. The save
+	// side deposits extra, plus, in the base schedule's last month, what that
+	// short payment leaves of toLoan.
 	saveDeposits := make([]money.Cents, c.BaseMonths)
 	for i := range saveDeposits {
 		saveDeposits[i] = extra
 	}
+	saveDeposits[c.BaseMonths-1] = toLoan + extra - baseLast
 	wantSave, err := money.SavingsGrowth(saveDeposits, savings)
 	if err != nil {
 		t.Fatal(err)
@@ -184,9 +196,8 @@ func TestCompare(t *testing.T) {
 	}
 
 	fastDeposits := make([]money.Cents, c.BaseMonths)
-	last := fast[len(fast)-1]
-	fastDeposits[len(fast)-1] = toLoan + extra - (last.Principal + last.Interest)
-	for i := len(fast); i < c.BaseMonths; i++ {
+	fastDeposits[c.FastMonths-1] = toLoan + extra - fastLast
+	for i := c.FastMonths; i < c.BaseMonths; i++ {
 		fastDeposits[i] = toLoan + extra
 	}
 	wantFast, err := money.SavingsGrowth(fastDeposits, savings)
@@ -195,6 +206,16 @@ func TestCompare(t *testing.T) {
 	}
 	if c.FastSide != wantFast {
 		t.Errorf("FastSide = %d, want %d", c.FastSide, wantFast)
+	}
+
+	// With no savings interest, each side holds what it did not pay the
+	// lender, so the difference is the interest saved.
+	z, err := money.Compare(owed, rate, toLoan, extra, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if z.FastSide-z.SaveSide != z.InterestSaved {
+		t.Errorf("at 0%%, FastSide-SaveSide = %d, want InterestSaved %d", z.FastSide-z.SaveSide, z.InterestSaved)
 	}
 
 	if _, err := money.Compare(owed, rate, toLoan, -1, savings); !errors.Is(err, money.ErrCompare) {

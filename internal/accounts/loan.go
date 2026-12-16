@@ -322,7 +322,8 @@ func loanPast(ctx context.Context, q querier, a dueAccount, det *Details, escrow
 // payment made before its due date) is known (a synced balance or a
 // confirmed balance on that very day), principal is how much it went down
 // and interest the rest after escrow, if that lies between 0 and the payment
-// less escrow. Otherwise interest is a month's interest on what was owed at
+// less escrow and within 15% of a month's interest on the balance before.
+// Otherwise interest is a month's interest on what was owed at
 // the start (on prev, or on since when that is later) and the split is
 // estimated.
 func splitPayment(ctx context.Context, q querier, a dueAccount, det *Details, escrow []Escrow, p LoanPayment, prev, through, since, today time.Time) (LoanPayment, error) {
@@ -341,7 +342,11 @@ func splitPayment(ctx context.Context, q querier, a dueAccount, det *Details, es
 	if okBefore && okAfter {
 		principal := owedOf(before) - owedOf(after)
 		interest = rest - principal
-		exact = interest >= 0 && interest <= rest
+		expected, err := money.MonthlyInterest(owedOf(before), det.RateBP)
+		if err != nil {
+			return p, fmt.Errorf("interest of loan %d: %w", a.id, err)
+		}
+		exact = interest >= 0 && interest <= rest && plausibleInterest(interest, expected)
 	}
 	if !exact {
 		start := prev
@@ -362,6 +367,18 @@ func splitPayment(ctx context.Context, q querier, a dueAccount, det *Details, es
 	scheduled := max(0, toLoan(*det.PaymentCents, escrowOn(escrow, p.On))-interest)
 	p.Extra = max(0, p.Split.Principal-scheduled)
 	return p, nil
+}
+
+// plausibleInterest reports whether interest from two balances is within 15%
+// of a month's interest on the balance before (milestone 2 ruling). Days in
+// a month move real interest by about 10%; a balance that misses a payment
+// moves it much further.
+func plausibleInterest(interest, expected money.Cents) bool {
+	diff := interest - expected
+	if diff < 0 {
+		diff = -diff
+	}
+	return diff*100 <= expected*15
 }
 
 // loanSince is the first day myFi has the loan: the earlier of the day the

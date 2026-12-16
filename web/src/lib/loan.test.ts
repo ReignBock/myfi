@@ -121,6 +121,12 @@ describe('whatIfQuery', () => {
 		});
 	});
 
+	it('treats an extra of 0 as no what-if, never sent', () => {
+		for (const zero of ['0', '$0', '0.00', '0.', '.0', ' 00 ']) {
+			expect(whatIfQuery(zero, '4')).toEqual({ query: {} });
+		}
+	});
+
 	it('names fields that do not parse', () => {
 		expect(whatIfQuery('abc', '200')).toEqual({
 			errors: {

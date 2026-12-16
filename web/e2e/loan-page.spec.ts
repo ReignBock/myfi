@@ -4,7 +4,9 @@ import { signInNew } from './helpers';
 import { ok, origin } from './seed';
 
 // The test signs in as a family member of its own, named for the test and
-// the project, so its loan never meets another project's.
+// the project, so its loan never meets another project's. page.route does
+// not see requests the service worker answers, so the worker is kept out.
+test.use({ serviceWorkers: 'block' });
 
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -115,20 +117,110 @@ test("the loan page shows each payment's split", async ({ page }, info) => {
 	await expect(columns.first()).toBeAttached();
 	const before = await columns.count();
 	const faster = page.getByRole('region', { name: 'Pay faster or save?' });
+	const whatIf = (u: URL) => u.pathname.endsWith('/loan') && u.searchParams.has('extraCents');
+	const extras: string[] = [];
+	page.on('request', (r) => {
+		const u = new URL(r.url());
+		if (whatIf(u)) extras.push(u.searchParams.get('extraCents') ?? '');
+	});
+	// While the what-if loads, the chart says it is updating.
+	let releaseWhatIf = () => {};
+	const whatIfHeld = new Promise<void>((r) => (releaseWhatIf = r));
+	await page.route(whatIf, async (route) => {
+		await whatIfHeld;
+		await route.continue();
+	});
 	await faster.getByLabel('Extra each month').fill('100');
 	await faster.getByLabel('Savings rate').fill('4');
+	await expect(schedule.getByRole('status')).toHaveText('Updating the chart.');
+	releaseWhatIf();
+	await expect(schedule.getByRole('status')).toHaveCount(0);
 	const fast = faster.getByRole('region', { name: 'Pay faster', exact: true });
 	const save = faster.getByRole('region', { name: 'Save instead', exact: true });
-	await expect(fast.getByText(/^Saves \$[\d,]+\.\d{2} in interest\. Paid off /)).toBeVisible();
+	await expect(
+		fast.getByText(/^Saves \$[\d,]+\.\d{2} in interest\. Paid off .*Estimate$/)
+	).toBeVisible();
 	await expect(fast.getByText(/In savings by .*: \$[\d,]+\.\d{2}/)).toBeVisible();
 	await expect(save.getByText(/In savings by .*: \$[\d,]+\.\d{2}/)).toBeVisible();
-	await expect(faster.getByText(/leaves? .* in savings by /)).toBeVisible();
+	await expect(faster.getByText(/leaves? .* in savings by .*Estimate$/)).toBeVisible();
 	await expect(schedule.getByText('With $100.00 extra each month.')).toBeVisible();
 	await expect.poll(() => columns.count()).toBeLessThan(before);
+
+	// An amount that does not parse clears the old answer and the chart.
+	await faster.getByLabel('Extra each month').fill('abc');
+	await expect(faster.getByText('Enter an amount like 12.50.')).toBeVisible();
+	await expect(fast).toHaveCount(0);
+	await expect(schedule.getByText(/extra each month/)).toHaveCount(0);
+	await expect.poll(() => columns.count()).toBe(before);
+
+	// An extra of 0 is no what-if, and is never sent.
+	await faster.getByLabel('Extra each month').fill('100');
+	await expect(fast).toBeVisible();
+	await faster.getByLabel('Extra each month').fill('0');
+	await expect(fast).toHaveCount(0);
+	await expect(faster.getByText('Enter an amount like 12.50.')).toHaveCount(0);
+	await expect(schedule.getByText(/extra each month/)).toHaveCount(0);
+	await expect.poll(() => columns.count()).toBe(before);
+	expect(extras).not.toContain('0');
+
+	// Back to $100.00 for the table below.
+	await faster.getByLabel('Extra each month').fill('100');
+	await expect(schedule.getByText('With $100.00 extra each month.')).toBeVisible();
 
 	// The chart is also a table of every payment.
 	await schedule.getByRole('button', { name: 'Show as table' }).click();
 	const table = schedule.getByRole('table');
 	await expect(table.getByRole('rowheader', { name: longDay(thisMonth) })).toBeVisible();
 	await expect(table.locator('tbody tr')).toHaveCount(await columns.count());
+});
+
+test('a viewer sees escrow only when the loan has it', async ({ page, browser }, info) => {
+	await signInNew(page, info, 'Loan escrow owner');
+	const { today } = await ok<{ today: string }>(await page.request.get('/api/v1/me'));
+	const viewerContext = await browser.newContext();
+	try {
+		const viewer = await viewerContext.newPage();
+		await signInNew(viewer, info, 'Loan escrow viewer');
+		const self = await ok<{ person: { id: number } }>(await viewer.request.get('/api/v1/me'));
+
+		// The owner's loan, with details and no escrow, shared with view rights.
+		const loan = await ok<{ id: number }>(
+			await page.request.post('/api/v1/accounts', {
+				headers: origin,
+				data: { name: 'Boat loan', kind: 'loan', startingBalanceCents: -100000, startingOn: today }
+			})
+		);
+		await done(
+			await page.request.put(`/api/v1/accounts/${loan.id}/details`, {
+				headers: origin,
+				data: { dueDay: 1, rateBp: 1200, paymentCents: 15000, termMonths: 12 }
+			})
+		);
+		await done(
+			await page.request.put(`/api/v1/accounts/${loan.id}/shares/${self.person.id}`, {
+				headers: origin,
+				data: { rights: 'view' }
+			})
+		);
+
+		// Without escrow the viewer sees no Escrow card at all.
+		await viewer.goto(`/accounts/${loan.id}`);
+		await expect(viewer.getByRole('region', { name: 'Whole loan' })).toBeVisible();
+		await expect(viewer.getByRole('region', { name: 'Escrow' })).toHaveCount(0);
+
+		// With escrow the viewer reads it, with no controls to change it.
+		await done(
+			await page.request.put(`/api/v1/accounts/${loan.id}/escrow/${today}`, {
+				headers: origin,
+				data: { amountCents: 5000 }
+			})
+		);
+		await viewer.reload();
+		const escrow = viewer.getByRole('region', { name: 'Escrow' });
+		await expect(escrow.getByRole('listitem')).toContainText('$50.00');
+		await expect(escrow.getByRole('button')).toHaveCount(0);
+		await expect(escrow.getByLabel('Escrow each payment')).toHaveCount(0);
+	} finally {
+		await viewerContext.close();
+	}
 });

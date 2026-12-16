@@ -16,7 +16,8 @@
 
 	// Pay faster or save: an extra amount each month and a savings rate. The
 	// values are a what-if and are not saved. onchange runs 300 ms after
-	// typing stops, with the query the loan is loaded again with; the page
+	// typing stops, with the query the loan is loaded again with (empty when a
+	// value does not parse, so no old answer stays on screen); the page
 	// redraws the whole-loan chart from that answer. Both sides are money in
 	// savings on the loan's current end date (baseEndOn).
 	let {
@@ -47,6 +48,7 @@
 			const r = whatIfQuery(extra, rate);
 			if ('errors' in r) {
 				errors = r.errors;
+				onchange({});
 				return;
 			}
 			errors = {};
@@ -56,7 +58,8 @@
 
 	onDestroy(() => clearTimeout(timer));
 
-	const extraGiven = $derived(extra.trim() !== '');
+	const parsed = $derived(whatIfQuery(extra, rate));
+	const extraGiven = $derived('query' in parsed && parsed.query.extraCents != null);
 </script>
 
 <div class="stack">
@@ -101,7 +104,10 @@
 		<div class="sides">
 			<section aria-labelledby="fast-title">
 				<h3 id="fast-title">Pay faster</h3>
-				<p>{comparisonText(comparison, fastEndOn)}</p>
+				<p>
+					{comparisonText(comparison, fastEndOn)}
+					<span class="tag">Estimate</span>
+				</p>
 				<p>
 					In savings by {monthYear(baseEndOn)}:
 					<strong>{exactDollars(comparison.fastSideCents)}</strong>
@@ -110,7 +116,10 @@
 			</section>
 			<section aria-labelledby="save-title">
 				<h3 id="save-title">Save instead</h3>
-				<p>Saving the extra amount each month at the savings rate.</p>
+				<p>
+					Saving the extra amount each month at the savings rate, plus what the smaller last regular
+					payment leaves over.
+				</p>
 				<p>
 					In savings by {monthYear(baseEndOn)}:
 					<strong>{exactDollars(comparison.saveSideCents)}</strong>
@@ -118,7 +127,10 @@
 				</p>
 			</section>
 		</div>
-		<p><strong>{differenceText(comparison, baseEndOn)}</strong></p>
+		<p>
+			<strong>{differenceText(comparison, baseEndOn)}</strong>
+			<span class="tag">Estimate</span>
+		</p>
 		<p class="muted">
 			Pay faster saves the whole freed payment once the loan is paid off. Taxes are not counted.
 		</p>

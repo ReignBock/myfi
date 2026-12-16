@@ -590,18 +590,21 @@
 					</Card>
 				</section>
 
-				<section aria-labelledby="escrow-title">
-					<Card>
-						<h2 id="escrow-title">Escrow</h2>
-						<EscrowEditor
-							accountId={account.id}
-							entries={loan.escrow}
-							{editable}
-							{today}
-							onsaved={reload}
-						/>
-					</Card>
-				</section>
+				<!-- A loan without escrow shows no escrow to a person who cannot add it. -->
+				{#if editable || loan.escrow.length > 0}
+					<section aria-labelledby="escrow-title">
+						<Card>
+							<h2 id="escrow-title">Escrow</h2>
+							<EscrowEditor
+								accountId={account.id}
+								entries={loan.escrow}
+								{editable}
+								{today}
+								onsaved={reload}
+							/>
+						</Card>
+					</section>
+				{/if}
 
 				<section aria-labelledby="schedule-title" class="wide">
 					<Card>
@@ -611,12 +614,16 @@
 								The payment does not cover the interest, so the loan has no end to chart.
 							</p>
 						{:else if chartLoan}
-							{#if whatIfLoan && whatIfQuery.extraCents != null}
+							{#if whatIfBusy}
+								<p class="muted" role="status">Updating the chart.</p>
+							{:else if whatIfLoan && whatIfQuery.extraCents != null}
 								<p class="muted">
 									With {exactDollars(whatIfQuery.extraCents)} extra each month.
 								</p>
 							{/if}
-							<LoanSchedule payments={chartLoan.payments} />
+							<div class:updating={whatIfBusy} aria-busy={whatIfBusy}>
+								<LoanSchedule payments={chartLoan.payments} />
+							</div>
 						{/if}
 					</Card>
 				</section>
@@ -973,6 +980,10 @@
 	.muted,
 	.meta {
 		color: var(--muted);
+	}
+	/* The whole-loan chart while a what-if loads: the old drawing, dimmed. */
+	.updating {
+		opacity: 0.5;
 	}
 	.meta {
 		display: block;

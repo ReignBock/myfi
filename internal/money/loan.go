@@ -122,8 +122,10 @@ type Comparison struct {
 	SaveSide, FastSide Cents
 }
 
-// Compare weighs two choices over BaseMonths months. The save side keeps
-// paying toLoan and deposits extra every month. The fast side pays toLoan plus
+// Compare weighs two choices over BaseMonths months, each spending toLoan
+// plus extra every month. The save side keeps paying toLoan and deposits
+// extra every month, plus, in the regular schedule's last month, what that
+// month's smaller payment leaves of toLoan. The fast side pays toLoan plus
 // extra until the loan is gone, deposits what that last payment leaves of
 // toLoan plus extra, then deposits toLoan plus extra every month. A negative
 // extra is ErrCompare. ErrOverflow means toLoan plus extra, or a savings
@@ -155,6 +157,10 @@ func Compare(owed Cents, rate RateBP, toLoan, extra Cents, savingsRate RateBP) (
 	fastDeposits := make([]Cents, c.BaseMonths)
 	for i := range save {
 		save[i] = extra
+	}
+	if c.BaseMonths > 0 {
+		last := base[c.BaseMonths-1]
+		save[c.BaseMonths-1] += toLoan - (last.Principal + last.Interest)
 	}
 	if c.FastMonths > 0 {
 		last := fast[c.FastMonths-1]

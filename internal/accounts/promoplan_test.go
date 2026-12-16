@@ -255,6 +255,24 @@ func TestWarningStartsThirtyDaysBefore(t *testing.T) {
 	}
 }
 
+// TestWarningSkipsAnAccountThatFails: one account whose plan cannot be
+// worked out (here a stored purchase date after the end date, which back-
+// interest refuses) is left out of Needs attention; the other warnings stay.
+func TestWarningSkipsAnAccountThatFails(t *testing.T) {
+	f := newDueFixture(t, "2027-06-20")
+	jordan := f.person("Jordan")
+	broken := f.sofa(jordan, func(*accounts.Details) {})
+	f.exec(`update accounts set name = 'Chair' where id = $1`, broken)
+	f.exec(`update account_details set purchase_on = '2029-01-01' where account_id = $1`, broken)
+	sofa := f.sofa(jordan, func(*accounts.Details) {})
+
+	f.today("2027-11-02")
+	w := f.warnings(jordan)
+	if len(w) != 1 || w[0].AccountID == nil || *w[0].AccountID != sofa {
+		t.Fatalf("warnings = %+v, want only the sofa's", w)
+	}
+}
+
 func TestWarningWithoutPayoffDaysUsesEndDate(t *testing.T) {
 	f := newDueFixture(t, "2027-06-20")
 	jordan := f.person("Jordan")

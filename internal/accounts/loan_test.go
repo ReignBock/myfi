@@ -90,6 +90,53 @@ func TestLoanRealSplit(t *testing.T) {
 	}
 }
 
+// TestLoanImplausibleSplitIsEstimated: a synced balance that lags a payment
+// by a day gives a split whose interest is far from a month's interest on
+// the balance before. It is estimated, not shown as real (milestone 2
+// ruling: within 15%).
+func TestLoanImplausibleSplitIsEstimated(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		nov1   money.Cents // owed on Nov 1
+		dec1   money.Cents // owed on Dec 1
+		missed string
+	}{
+		// The Dec 1 balance does not have the Nov 20 payment yet: principal 0.
+		{"after misses the payment", 23821265, 23821265, "after"},
+		// The Nov 1 balance does not have October's payment yet: two months'
+		// principal, interest 94169 against 124224.
+		{"before misses the previous payment", 23851000, 23791240, "before"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newDueFixture(t, "2026-12-15")
+			jordan := f.person("Jordan")
+			loan := f.syncedAccount(jordan, accounts.KindLoan, "Mortgage")
+			f.check(f.svc.SetDetails(f.ctx, jordan, loan, accounts.Details{DueDay: 1, RateBP: 625, PaymentCents: ptr[money.Cents](214000), TermMonths: ptr(360)}))
+			f.check(f.svc.SetEscrow(f.ctx, jordan, loan, day("2026-01-01"), 60071))
+			f.balance(loan, "2026-11-01", -tc.nov1)
+			f.balance(loan, "2026-12-01", -tc.dec1)
+			f.syncedTx(loan, "2026-11-20", 214000)
+
+			s := f.loanSummary(jordan, loan, nil, nil)
+			got := past(s)
+			if len(got) != 1 {
+				t.Fatalf("past payments = %+v, want one (Dec 1)", got)
+			}
+			interest, err := money.MonthlyInterest(tc.nov1, 625)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := money.PaymentSplit{Principal: 214000 - 60071 - interest, Interest: interest, Escrow: 60071}
+			if p := got[0]; !p.Estimated || p.Split != want {
+				t.Fatalf("Dec 1 = %+v, want estimated %+v", p, want)
+			}
+			if s.EstimatedCount != 1 || s.InterestPaid != interest {
+				t.Fatalf("totals = estimated %d paid %d", s.EstimatedCount, s.InterestPaid)
+			}
+		})
+	}
+}
+
 // TestLoanEstimatedSplitWhenBalanceMissing: without a confirmed balance on a
 // bounding due date, interest is a month's interest on what was owed at the
 // start, and the split is an estimate.
@@ -120,18 +167,19 @@ func TestLoanEstimatedSplitWhenBalanceMissing(t *testing.T) {
 		t.Fatalf("Dec 10 = %+v", p)
 	}
 
-	// Confirmed balances on both bounding due dates make it real.
+	// Confirmed balances on both bounding due dates make it real: interest is
+	// 4040, a month's interest on 808000 at 6.00%.
 	f.check(f.svc.Confirm(f.ctx, jordan, loan, nil, day("2026-11-10"), -808000))
-	f.check(f.svc.Confirm(f.ctx, jordan, loan, nil, day("2026-12-10"), -780000))
+	f.check(f.svc.Confirm(f.ctx, jordan, loan, nil, day("2026-12-10"), -768610))
 	s := f.loanSummary(jordan, loan, nil, nil)
 	got = past(s)
-	if p := got[1]; p.Estimated || p.Split != (money.PaymentSplit{Principal: 28000, Interest: 15430}) || p.Extra != 10000 {
+	if p := got[1]; p.Estimated || p.Split != (money.PaymentSplit{Principal: 39390, Interest: 4040}) || p.Extra != 10000 {
 		t.Fatalf("Dec 10 with balances = %+v", p)
 	}
 	if s.BalancePredicted {
 		t.Fatal("a balance confirmed on the last due date is not predicted")
 	}
-	if !got[0].Estimated || s.EstimatedCount != 1 || s.PaidCount != 2 || s.InterestPaid != 4206+15430 {
+	if !got[0].Estimated || s.EstimatedCount != 1 || s.PaidCount != 2 || s.InterestPaid != 4206+4040 {
 		t.Fatalf("totals = %+v", s)
 	}
 }

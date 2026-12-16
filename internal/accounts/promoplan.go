@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -479,8 +480,9 @@ type dismissKey struct{ account, promotion int64 }
 
 // promotionWarnings lists the warnings of the 0% promotions on every account
 // the actor can see, by the actor's finance days, less those the actor
-// dismissed. The soonest payoff date (else end date) comes first. The
-// owner's own hidden accounts warn too: a hidden account still has a cutoff.
+// dismissed. An account whose plans fail is logged and left out. The
+// soonest payoff date (else end date) comes first. The owner's own hidden
+// accounts warn too: a hidden account still has a cutoff.
 func (s *Service) promotionWarnings(ctx context.Context, actor money.PersonID) ([]Attention, error) {
 	out := []Attention{}
 	err := s.snapshot(ctx, func(tx pgx.Tx) error {
@@ -513,13 +515,15 @@ func (s *Service) promotionWarnings(ctx context.Context, actor money.PersonID) (
 		}
 		today := s.today()
 		for _, id := range ids {
-			a, err := s.readDueAccount(ctx, tx, id)
+			a, plans, err := s.accountPlans(ctx, tx, id, days, today)
 			if err != nil {
-				return err
-			}
-			plans, err := readPlans(ctx, tx, a, days, today)
-			if err != nil {
-				return err
+				if ctx.Err() != nil {
+					return err
+				}
+				// One account's failure must not hide every other warning.
+				s.log.LogAttrs(ctx, slog.LevelError, "promotion warnings of an account failed",
+					slog.Int64("account_id", id), slog.Any("error", err))
+				continue
 			}
 			for _, p := range plans {
 				k := dismissKey{account: p.AccountID}
@@ -538,6 +542,25 @@ func (s *Service) promotionWarnings(ctx context.Context, actor money.PersonID) (
 	}
 	slices.SortStableFunc(out, func(x, y Attention) int { return warningDay(x).Compare(warningDay(y)) })
 	return out, nil
+}
+
+// accountPlans reads one account and its plans inside a savepoint, so a
+// failure leaves the transaction usable for the next account.
+func (s *Service) accountPlans(ctx context.Context, tx pgx.Tx, id int64, days financeday.Days, today time.Time) (dueAccount, []PromoPlan, error) {
+	sp, err := tx.Begin(ctx)
+	if err != nil {
+		return dueAccount{}, nil, fmt.Errorf("savepoint for account %d: %w", id, err)
+	}
+	defer func() { _ = sp.Rollback(ctx) }()
+	a, err := s.readDueAccount(ctx, sp, id)
+	if err != nil {
+		return dueAccount{}, nil, err
+	}
+	plans, err := readPlans(ctx, sp, a, days, today)
+	if err != nil {
+		return dueAccount{}, nil, err
+	}
+	return a, plans, nil
 }
 
 // warningDay is the day a warning sorts by: its payoff date, else its end

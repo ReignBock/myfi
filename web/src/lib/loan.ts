@@ -105,15 +105,16 @@ export function differenceText(
 export type WhatIfQuery = { extraCents?: number; savingsRateBp?: number };
 
 /**
- * The what-if inputs as the loan request's query. A blank extra amount asks
- * for the loan as it is; the extra alone redraws the schedule; with a rate
- * too the comparison comes back. Each field that does not parse gets a message.
+ * The what-if inputs as the loan request's query. A blank extra amount, or 0,
+ * asks for the loan as it is, and nothing is sent; the extra alone redraws the
+ * schedule; with a rate too the comparison comes back. Each field that does
+ * not parse gets a message.
  */
 export function whatIfQuery(
 	extra: string,
 	rate: string
 ): { query: WhatIfQuery } | { errors: Record<string, string> } {
-	if (!extra.trim()) return { query: {} };
+	if (/^\$?(0+\.?0{0,2}|\.0{1,2})?$/.test(extra.trim())) return { query: {} };
 	const errors: Record<string, string> = {};
 	const query: WhatIfQuery = {};
 	const e = parseDollars(extra);
