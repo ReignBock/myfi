@@ -74,6 +74,55 @@ describe('warningText', () => {
 	});
 });
 
+describe('warningText with the savings check', () => {
+	it('says whether savings cover the payoff, right after it', () => {
+		expect(warningText({ ...warning, savingsChecked: true, savingsShortCents: 0 })).toBe(
+			'Pay off $1,300.00 by Nov 1, 2027. Savings cover it. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
+		);
+		expect(warningText({ ...warning, savingsChecked: true, savingsShortCents: 119988 })).toBe(
+			'Pay off $1,300.00 by Nov 1, 2027. Savings are $1,199.88 short of it. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
+		);
+	});
+	it('appends the note when there is no back-interest', () => {
+		const bare = { ...warning, backInterestCents: undefined, savingsChecked: true };
+		expect(warningText({ ...bare, savingsShortCents: 0 })).toBe(
+			'Pay off $1,300.00 by Nov 1, 2027. Savings cover it.'
+		);
+		expect(warningText({ ...bare, savingsShortCents: 119988 })).toBe(
+			'Pay off $1,300.00 by Nov 1, 2027. Savings are $1,199.88 short of it.'
+		);
+	});
+	it('adds nothing when the savings were not checked', () => {
+		expect(warningText({ ...warning, savingsChecked: false, savingsShortCents: 0 })).toBe(
+			'Pay off $1,300.00 by Nov 1, 2027. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
+		);
+		expect(warningText({ ...warning, backInterestCents: undefined })).toBe(
+			'Pay off $1,300.00 by Nov 1, 2027.'
+		);
+	});
+	it('ties the note to the amount left once the promotion ended', () => {
+		expect(
+			warningText({ ...warning, ended: true, savingsChecked: true, savingsShortCents: 20000 })
+		).toBe(
+			'Ended Jan 15, 2028 with $1,300.00 left. Savings are $200.00 short of it. Back-interest is about $2,429.10.'
+		);
+	});
+	it('names the predicted balance without payoff days, since the check measures that', () => {
+		const noDays = {
+			...warning,
+			payoffOn: undefined,
+			backInterestCents: undefined,
+			savingsChecked: true
+		};
+		expect(warningText({ ...noDays, savingsShortCents: 20000 })).toBe(
+			'Pay off $1,300.00 by Jan 15, 2028. Savings are $200.00 short of the balance predicted for Jan 15, 2028.'
+		);
+		expect(warningText({ ...noDays, savingsShortCents: 0 })).toBe(
+			'Pay off $1,300.00 by Jan 15, 2028. Savings cover the balance predicted for Jan 15, 2028.'
+		);
+	});
+});
+
 const plan = {
 	accountId: 4,
 	promotionId: 9,

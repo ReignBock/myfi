@@ -178,31 +178,39 @@ export type AttentionTarget = { to: 'account'; id: number; query?: string } | { 
 /**
  * Where a Needs attention item leads: its account when it is about one (a
  * promotion warning opens the account with the promotion, a rate warning
- * opens Change rate filled in), else Profile, where the connection is.
+ * opens Change rate filled in), else Profile, where the connection is. The
+ * shortfall warning opens savingsId, the first savings account, where the
+ * coverage list is; without one, the short payoff's account.
  */
-export function attentionHref(a: {
-	kind?: string;
-	accountId?: number;
-	connectionId?: number;
-	promotionId?: number;
-	impliedBp?: number;
-	rateFrom?: string;
-}): AttentionTarget {
+export function attentionHref(
+	a: {
+		kind?: string;
+		accountId?: number;
+		connectionId?: number;
+		promotionId?: number;
+		impliedBp?: number;
+		rateFrom?: string;
+	},
+	savingsId?: number
+): AttentionTarget {
+	if (a.kind === 'shortfall' && savingsId != null) return { to: 'account', id: savingsId };
 	if (a.accountId == null) return { to: 'profile' };
 	if (a.kind === 'rate') return { to: 'account', id: a.accountId, query: rateWarningQuery(a) };
 	return { to: 'account', id: a.accountId };
 }
 
+const warningKinds = ['promotion', 'shortfall'];
+
 /**
- * Needs attention split in two: the promotion warnings, which the Overview
- * shows first, above the accounts, and the other items, which stay at the
- * end. Each keeps the server's order.
+ * Needs attention split in two: the promotion warnings and then the
+ * shortfall warning, which the Overview shows first, above the accounts, and
+ * the other items, which stay at the end. Each keeps the server's order.
  */
 export function splitAttention<T extends { kind: string }>(
 	items: T[]
 ): { warnings: T[]; others: T[] } {
 	return {
-		warnings: items.filter((i) => i.kind === 'promotion'),
-		others: items.filter((i) => i.kind !== 'promotion')
+		warnings: warningKinds.flatMap((k) => items.filter((i) => i.kind === k)),
+		others: items.filter((i) => !warningKinds.includes(i.kind))
 	};
 }

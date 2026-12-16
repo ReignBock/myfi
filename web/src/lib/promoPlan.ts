@@ -23,6 +23,8 @@ type Warning = Pick<
 	| 'backInterestCents'
 	| 'backInterestFromLender'
 	| 'ended'
+	| 'savingsChecked'
+	| 'savingsShortCents'
 >;
 
 function backInterestWords(cents: number, fromLender: boolean | undefined): string {
@@ -30,25 +32,43 @@ function backInterestWords(cents: number, fromLender: boolean | undefined): stri
 }
 
 /**
- * A promotion warning in words: what to pay and by when, and the
- * back-interest if a balance is left at the end. Once the payoff date has
- * passed (today is after it), the end date is the cutoff. Once the
- * promotion has ended, that it ended with a balance left.
+ * Whether savings cover the payoff, from the coverage check (plan decision
+ * S16), or nothing when it did not check this payoff. The check measures the
+ * payoff amount. That is the amount the warning shows with payoff days, and
+ * once the promotion has ended; then "it" names it. Without payoff days the
+ * warning shows today's balance, while the check measures the balance
+ * predicted for the end date, so the note names that.
+ */
+function savingsNote(w: Warning, end: string): string {
+	if (!w.savingsChecked) return '';
+	const what = w.payoffOn != null || w.ended ? 'it' : `the balance predicted for ${end}`;
+	const short = w.savingsShortCents ?? 0;
+	return short > 0
+		? ` Savings are ${exactDollars(short)} short of ${what}.`
+		: ` Savings cover ${what}.`;
+}
+
+/**
+ * A promotion warning in words: what to pay and by when, whether savings
+ * cover it, and the back-interest if a balance is left at the end. Once the
+ * payoff date has passed (today is after it), the end date is the cutoff.
+ * Once the promotion has ended, that it ended with a balance left.
  */
 export function warningText(w: Warning, today?: string): string {
 	const end = w.endOn ? longDate(w.endOn) : '';
 	const back = w.backInterestCents;
+	const note = savingsNote(w, end);
 	if (w.ended) {
 		const left = w.amountUnknown
 			? `Ended ${end} with a balance left.`
-			: `Ended ${end} with ${exactDollars(w.amountCents ?? 0)} left.`;
+			: `Ended ${end} with ${exactDollars(w.amountCents ?? 0)} left.${note}`;
 		if (back == null) return left;
 		return `${left} Back-interest ${backInterestWords(back, w.backInterestFromLender)}.`;
 	}
 	const passed = w.payoffOn != null && today != null && w.payoffOn < today;
 	const by = longDate((passed ? w.endOn : w.payoffOn) ?? w.endOn ?? '');
 	const what = w.amountUnknown ? 'the balance' : exactDollars(w.amountCents ?? 0);
-	const pay = `${passed ? 'The payoff date passed. ' : ''}Pay off ${what} by ${by}.`;
+	const pay = `${passed ? 'The payoff date passed. ' : ''}Pay off ${what} by ${by}.${w.amountUnknown ? '' : note}`;
 	if (back == null) return pay;
 	return `${pay} If a balance is left on ${end}, back-interest ${backInterestWords(back, w.backInterestFromLender)}.`;
 }

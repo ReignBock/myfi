@@ -197,6 +197,12 @@ describe('attentionKey', () => {
 		];
 		expect(new Set(keys).size).toBe(keys.length);
 	});
+	it('tells apart a promotion warning and the shortfall warning of one payoff', () => {
+		const about = { accountId: 1, promotionId: 3, code: '', at };
+		expect(attentionKey({ kind: 'promotion', ...about })).not.toBe(
+			attentionKey({ kind: 'shortfall', ...about })
+		);
+	});
 	it('tells apart the warnings of two promotions inside one card', () => {
 		const keys = [
 			attentionKey({ kind: 'promotion', accountId: 1, code: '', at }),
@@ -226,6 +232,16 @@ describe('splitAttention', () => {
 			others: [err, kind]
 		});
 		expect(splitAttention([err])).toEqual({ warnings: [], others: [err] });
+	});
+	it('puts the shortfall warning in the warnings, after the promotion warnings', () => {
+		const at = '2026-12-14T20:59:00Z';
+		const short = { kind: 'shortfall' as const, accountId: 3, code: '', message: 'TV', at };
+		const w1 = { kind: 'promotion' as const, accountId: 1, code: '', message: 'Sofa', at };
+		const rate = { kind: 'rate' as const, accountId: 2, code: '', message: '', at };
+		expect(splitAttention([short, rate, w1])).toEqual({
+			warnings: [w1, short],
+			others: [rate]
+		});
 	});
 });
 
@@ -278,6 +294,14 @@ describe('attentionHref', () => {
 				rateFrom: '2026-11-01'
 			})
 		).toEqual({ to: 'account', id: 7, query: '?rate=385&from=2026-11-01' });
+	});
+	it('opens the first savings account for the shortfall warning', () => {
+		expect(attentionHref({ kind: 'shortfall', accountId: 4, promotionId: 9 }, 12)).toEqual({
+			to: 'account',
+			id: 12
+		});
+		// Without a savings account to open, the short payoff's account.
+		expect(attentionHref({ kind: 'shortfall', accountId: 4 })).toEqual({ to: 'account', id: 4 });
 	});
 	it('opens Profile for an item about a connection', () => {
 		expect(attentionHref({ connectionId: 2 })).toEqual({ to: 'profile' });

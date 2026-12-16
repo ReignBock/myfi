@@ -27,7 +27,12 @@
 		type View
 	} from '#lib/overview.ts';
 	import { dueWhen, warningText } from '#lib/promoPlan.ts';
-	import { rateWarningDate, rateWarningShowsUpdate, rateWarningText } from '#lib/savings.ts';
+	import {
+		rateWarningDate,
+		rateWarningShowsUpdate,
+		rateWarningText,
+		shortfallText
+	} from '#lib/savings.ts';
 	import { loadMe } from '#lib/session.ts';
 	import { countText, transactionCount } from '#lib/suggestions.ts';
 
@@ -56,9 +61,12 @@
 
 	const groups = $derived(overview ? dueGroups(overview.due, overview.financeDaysSet) : []);
 	const cash = $derived(overview ? cashAccounts(overview.accounts) : []);
-	// Promotion warnings show first, above the accounts; the other items stay
-	// at the end.
+	// Promotion warnings and the shortfall warning show first, above the
+	// accounts; the other items stay at the end.
 	const attn = $derived(splitAttention(overview?.attention ?? []));
+	// The shortfall warning opens the first savings account, where the
+	// coverage list is: one that counts in cash, as in the check.
+	const savingsId = $derived(cash.find((a) => a.kind === 'savings')?.id);
 
 	// The viewer's own hidden accounts. They count in no total and show only
 	// in their own list, so the owner can open one and show it again.
@@ -133,8 +141,8 @@
 	}
 
 	// A promotion warning can be dismissed once the promotion has ended, and a
-	// rate warning any time, for the person who dismisses it only. dismissBusy
-	// holds the warning's key.
+	// rate warning and the shortfall warning any time, for the person who
+	// dismisses it only. dismissBusy holds the warning's key.
 	let dismissBusy = $state<string | null>(null);
 	let dismissError = $state<{ key: string; text: string } | null>(null);
 
@@ -145,7 +153,9 @@
 		dismissError = null;
 		try {
 			const path = { params: { path: { accountId: item.accountId } } };
-			if (item.kind === 'rate') {
+			if (item.kind === 'shortfall') {
+				await call(api.POST('/savings-coverage/dismiss'));
+			} else if (item.kind === 'rate') {
 				await call(
 					api.POST('/accounts/{accountId}/rate-warning/dismiss', {
 						...path,
@@ -389,8 +399,9 @@
 	</ul>
 {/snippet}
 
-<!-- The promotion warnings, first on the page, above the accounts, so a
-     0% cutoff is impossible to overlook. Highlighted in the attention color. -->
+<!-- The promotion warnings and then the shortfall warning, first on the page,
+     above the accounts, so a 0% cutoff is impossible to overlook. Highlighted
+     in the attention color. -->
 {#snippet warnings(items: Overview['attention'])}
 	{#if items.length > 0}
 		<section class="warnings" aria-labelledby="warnings-title">
@@ -398,7 +409,11 @@
 				<h2 id="warnings-title">0% promotion warnings</h2>
 				<ul>
 					{#each items as item (attentionKey(item))}
-						{@render promotion(item)}
+						{#if item.kind === 'shortfall'}
+							{@render shortfall(item)}
+						{:else}
+							{@render promotion(item)}
+						{/if}
 					{/each}
 				</ul>
 			</Card>
@@ -476,6 +491,38 @@
 				</Button>
 			</div>
 		{/if}
+		{#if dismissError?.key === key}<p class="error" role="alert">{dismissError.text}</p>{/if}
+	</li>
+{/snippet}
+
+<!-- The shortfall warning: savings fall short of a 0% payoff. It opens the
+     first savings account, where the coverage list is. Predicted when its
+     result rests on an estimate. Dismiss hides it for the viewer only, until
+     the total short grows or another payoff falls short. -->
+{#snippet shortfall(item: Attention)}
+	{@const key = attentionKey(item)}
+	{@const target = attentionHref(item, savingsId)}
+	<li class="attention">
+		<span class="name">
+			<a
+				href={target.to === 'account'
+					? resolve('/(app)/accounts/[id]', { id: String(target.id) })
+					: resolve('/(app)/profile')}
+			>
+				{shortfallText(item)}
+			</a>
+			{#if item.predicted}<span class="tag">Predicted</span>{/if}
+		</span>
+		<div class="buttons">
+			<Button
+				variant="secondary"
+				needsConnection
+				disabled={dismissBusy !== null}
+				onclick={() => dismiss(item)}
+			>
+				{dismissBusy === key ? 'Dismissing' : 'Dismiss'}
+			</Button>
+		</div>
 		{#if dismissError?.key === key}<p class="error" role="alert">{dismissError.text}</p>{/if}
 	</li>
 {/snippet}

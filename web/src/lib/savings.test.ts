@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
 	checkReasonText,
+	coverageRows,
+	coverageTotals,
 	formatApy,
 	interestBars,
 	pickText,
@@ -11,7 +13,8 @@ import {
 	rateWarningDate,
 	rateWarningHref,
 	rateWarningShowsUpdate,
-	rateWarningText
+	rateWarningText,
+	shortfallText
 } from './savings';
 
 describe('formatApy', () => {
@@ -228,5 +231,149 @@ describe('pickText', () => {
 		expect(pickText({ description: 'INTEREST PAID 11/30' })).toBe(
 			'myFi counts transactions like this one as interest: "INTEREST PAID 11/30".'
 		);
+	});
+});
+
+describe('shortfallText', () => {
+	const one = {
+		message: 'Furnace promo',
+		amountCents: 119988,
+		payoffOn: '2028-01-20',
+		totalShortCents: 119988,
+		shortCount: 1
+	};
+	it('names the first short payoff, as the design says', () => {
+		expect(shortfallText(one)).toBe(
+			'Savings are $1,199.88 short of the Furnace promo payoff on Jan 20, 2028.'
+		);
+	});
+	it('adds the total short when more than one is short', () => {
+		expect(shortfallText({ ...one, totalShortCents: 169988, shortCount: 2 })).toBe(
+			'Savings are $1,199.88 short of the Furnace promo payoff on Jan 20, 2028. In all, savings are $1,699.88 short.'
+		);
+	});
+});
+
+const payoff = {
+	key: 'p1',
+	accountId: 3,
+	accountName: 'Store card',
+	promotionId: 1,
+	name: 'Couch promo',
+	on: '2027-03-12',
+	amountCents: 384000,
+	amountUnknown: false,
+	predicted: false,
+	resultPredicted: false,
+	covered: true,
+	leftCents: 1461012,
+	shortCents: 0
+};
+
+const coverage = {
+	ran: true,
+	savingsCents: 1845012,
+	savingsPredicted: false,
+	payoffs: [
+		payoff,
+		{
+			...payoff,
+			key: 'p2',
+			promotionId: 2,
+			name: 'Appliance promo',
+			on: '2027-08-03',
+			amountCents: 920000,
+			leftCents: 541012
+		},
+		{
+			...payoff,
+			key: 'p3',
+			accountId: 4,
+			accountName: 'Home loan card',
+			promotionId: 3,
+			name: 'Furnace promo',
+			on: '2028-01-20',
+			amountCents: 661000,
+			predicted: true,
+			resultPredicted: true,
+			covered: false,
+			leftCents: 0,
+			shortCents: 119988
+		}
+	],
+	totalCents: 1965000,
+	totalShortCents: 119988,
+	shortCount: 1
+};
+
+describe('coverageRows', () => {
+	it('lists each payoff with what is left or what is short', () => {
+		expect(coverageRows(coverage)).toEqual([
+			{
+				title: 'Couch promo (Store card)',
+				amountText: '$3,840.00',
+				byText: 'by Mar 12, 2027',
+				result: 'Covered, $14,610.12 left',
+				tone: 'ok',
+				predicted: false
+			},
+			{
+				title: 'Appliance promo (Store card)',
+				amountText: '$9,200.00',
+				byText: 'by Aug 3, 2027',
+				result: 'Covered, $5,410.12 left',
+				tone: 'ok',
+				predicted: false
+			},
+			{
+				title: 'Furnace promo (Home loan card)',
+				amountText: '$6,610.00',
+				byText: 'by Jan 20, 2028',
+				result: 'Short by $1,199.88',
+				tone: 'short',
+				predicted: true
+			}
+		]);
+	});
+	it('names a promotion account once', () => {
+		const own = {
+			...payoff,
+			key: 'a5',
+			accountId: 5,
+			accountName: 'Desk',
+			promotionId: undefined,
+			name: 'Desk'
+		};
+		expect(coverageRows({ ...coverage, payoffs: [own] })[0]?.title).toBe('Desk');
+	});
+	it('says when an amount is not known, and counts nothing for it', () => {
+		const unknown = {
+			...payoff,
+			amountCents: 0,
+			amountUnknown: true,
+			predicted: true,
+			resultPredicted: true,
+			covered: false,
+			leftCents: 0
+		};
+		expect(coverageRows({ ...coverage, payoffs: [unknown] })).toEqual([
+			{
+				title: 'Couch promo (Store card)',
+				amountText: 'Amount not known',
+				byText: 'by Mar 12, 2027',
+				result: 'Not counted',
+				tone: 'unknown',
+				predicted: true
+			}
+		]);
+	});
+});
+
+describe('coverageTotals', () => {
+	it('gives all payoffs next to the savings', () => {
+		expect(coverageTotals(coverage)).toEqual({
+			payoffs: 'All payoffs $19,650.00',
+			savings: 'Savings $18,450.12'
+		});
 	});
 });
