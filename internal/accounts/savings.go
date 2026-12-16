@@ -277,18 +277,18 @@ type markRecord struct {
 }
 
 // isInterest reports whether a transaction is an interest payment (plan
-// decision S6). Only money in that is not expected can be interest. A mark
-// decides either way. Without one, a synced posted transaction is interest
-// when its description has the same words as the pick; a manual account has
-// no pick.
+// decision S6). Only money in that is not expected or pending can be
+// interest: sync replaces a pending row, mark and all. A mark decides either
+// way. Without one, a synced transaction is interest when its description
+// has the same words as the pick; a manual account has no pick.
 func isInterest(source string, pending bool, amount money.Cents, description string, mark *bool, pick string, manual bool) bool {
-	if amount <= 0 || source == SourceExpected {
+	if amount <= 0 || source == SourceExpected || pending {
 		return false
 	}
 	if mark != nil {
 		return *mark
 	}
-	return !manual && pick != "" && source == SourceSynced && !pending && match.SameWords(description, pick)
+	return !manual && pick != "" && source == SourceSynced && match.SameWords(description, pick)
 }
 
 // interestPayments lists a savings account's interest payments, oldest
@@ -468,29 +468,29 @@ func (s *Service) ClearInterestPick(ctx context.Context, actor money.PersonID, a
 }
 
 // readMark returns a transaction and its interest mark as history stores
-// it, with ok false when it has no mark.
-func readMark(ctx context.Context, q querier, transactionID int64) (rec markRecord, source string, ok bool, err error) {
+// it, whether it is pending, and ok false when it has no mark.
+func readMark(ctx context.Context, q querier, transactionID int64) (rec markRecord, source string, pending, ok bool, err error) {
 	var on time.Time
 	var amount int64
 	var mark *bool
-	err = q.QueryRow(ctx, `select t.posted_on, t.amount_cents, t.description, t.source, m.interest
+	err = q.QueryRow(ctx, `select t.posted_on, t.amount_cents, t.description, t.source, t.pending, m.interest
 		from transactions t left join interest_marks m on m.transaction_id = t.id where t.id = $1`, transactionID).
-		Scan(&on, &amount, &rec.Description, &source, &mark)
+		Scan(&on, &amount, &rec.Description, &source, &pending, &mark)
 	if err != nil {
-		return rec, "", false, fmt.Errorf("read transaction %d: %w", transactionID, err)
+		return rec, "", false, false, fmt.Errorf("read transaction %d: %w", transactionID, err)
 	}
 	rec.TransactionID, rec.PostedOn, rec.AmountCents = transactionID, on.Format("2006-01-02"), money.Cents(amount)
 	if mark != nil {
 		rec.Interest = *mark
 	}
-	return rec, source, mark != nil, nil
+	return rec, source, pending, mark != nil, nil
 }
 
 // MarkInterest marks a savings account's transaction as interest (true) or
 // not interest (false), whatever the pick matches (plan decision S6). It
-// needs edit rights on the account. Only money in that is not expected can
-// be marked true. A change writes a history row; the same mark again writes
-// nothing.
+// needs edit rights on the account. A pending transaction cannot be marked
+// either way. Only money in that is not expected can be marked true. A
+// change writes a history row; the same mark again writes nothing.
 func (s *Service) MarkInterest(ctx context.Context, actor money.PersonID, transactionID int64, interest bool) error {
 	acct, err := accountOfTransaction(ctx, s.db, transactionID)
 	if err != nil {
@@ -504,9 +504,13 @@ func (s *Service) MarkInterest(ctx context.Context, actor money.PersonID, transa
 		if _, err := savingsKind(ctx, tx, acct); err != nil {
 			return err
 		}
-		cur, source, marked, err := readMark(ctx, tx, transactionID)
+		cur, source, pending, marked, err := readMark(ctx, tx, transactionID)
 		if err != nil {
 			return err
+		}
+		// Sync replaces a pending row, so a mark on one would vanish.
+		if pending {
+			return &ValidationError{Field: "transactionId", Message: "Wait until this transaction has posted."}
 		}
 		if interest && (cur.AmountCents <= 0 || source == SourceExpected) {
 			return &ValidationError{Field: "transactionId", Message: "Only money in can be interest."}
@@ -542,7 +546,7 @@ func (s *Service) ClearInterestMark(ctx context.Context, actor money.PersonID, t
 		if got, err := accountOfTransaction(ctx, tx, transactionID); err != nil || got != acct {
 			return ErrNotFound
 		}
-		cur, _, marked, err := readMark(ctx, tx, transactionID)
+		cur, _, _, marked, err := readMark(ctx, tx, transactionID)
 		if err != nil {
 			return err
 		}
@@ -583,7 +587,8 @@ func (s *Service) SavingsFor(ctx context.Context, actor money.PersonID, accountI
 		if out.Rates, err = readSavingsRates(ctx, tx, accountID); err != nil {
 			return err
 		}
-		// Rates are newest first, so the first that has started is current.
+		// The current rate is rateOn today (plan decision S3). Rates are newest
+		// first, so the first that has started is current.
 		for i := range out.Rates {
 			if !out.Rates[i].FromOn.After(today) {
 				r := out.Rates[i]

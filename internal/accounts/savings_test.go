@@ -510,3 +510,24 @@ func TestTransactionsShowInterest(t *testing.T) {
 		}
 	}
 }
+
+// TestPendingIsNeverInterest: a pending synced transaction is replaced at
+// the next sync, so it cannot be marked and is never interest.
+func TestPendingIsNeverInterest(t *testing.T) {
+	f := newDueFixture(t, "2026-12-16")
+	jordan := f.person("Jordan")
+	a := f.interestAccount(jordan)
+	pending := f.scalar(`insert into transactions (account_id, simplefin_id, posted_on, amount_cents, description, source, pending)
+		values ($1, 'pending-1', '2026-12-15', 6300, 'Bonus', 'synced', true) returning id`, a.acct)
+	for _, mark := range []bool{true, false} {
+		if err := f.svc.MarkInterest(f.ctx, jordan, pending, mark); validationField(err) != "transactionId" ||
+			validationMessage(err) != "Wait until this transaction has posted." {
+			t.Errorf("marking a pending transaction %v: %v", mark, err)
+		}
+	}
+	// A mark stored before is ignored while the transaction is pending.
+	f.exec(`insert into interest_marks (transaction_id, interest, marked_by) values ($1, true, $2)`, pending, int64(jordan))
+	if got := f.paymentIDs(a.acct, false); len(got) != 0 {
+		t.Fatalf("payments = %v, want none", got)
+	}
+}
