@@ -196,3 +196,236 @@ func TestAddPromotionNeedsPurchase(t *testing.T) {
 		t.Fatalf("card plans = %+v", plans)
 	}
 }
+
+func (f *dueFixture) attention(who money.PersonID) []accounts.Attention {
+	f.t.Helper()
+	a, err := f.svc.NeedsAttention(f.ctx, who)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return a
+}
+
+// warnings returns the promotion warnings under the person's Needs attention.
+func (f *dueFixture) warnings(who money.PersonID) []accounts.Attention {
+	f.t.Helper()
+	var out []accounts.Attention
+	for _, a := range f.attention(who) {
+		if a.Kind == accounts.KindAttentionPromotion {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// sofa makes Jordan's sofa promotion account: $1,500.00 owed on 2027-06-15,
+// with the sofa details changed by change.
+func (f *dueFixture) sofa(who money.PersonID, change func(*accounts.Details)) int64 {
+	f.t.Helper()
+	sofa := f.manualOf(who, accounts.KindPromotion, "Sofa", -150000, "2027-06-15")
+	f.check(f.svc.SetDetails(f.ctx, who, sofa, with(sofaDetails(), change)))
+	return sofa
+}
+
+func TestWarningStartsThirtyDaysBefore(t *testing.T) {
+	f := newDueFixture(t, "2027-06-20")
+	jordan := f.person("Jordan")
+	sofa := f.sofa(jordan, func(*accounts.Details) {})
+	for _, on := range []string{"2027-07-10", "2027-08-10", "2027-09-10"} {
+		f.payment(sofa, jordan, on, -5000)
+	}
+	conn := f.scalar(`insert into simplefin_connections (person_id, access_url_enc, sync_minute) values ($1, '\x00', 5) returning id`, int64(jordan))
+	f.exec(`insert into connection_errors (connection_id, code, message, at) values ($1, 'bridge', 'The bank did not answer.', '2027-09-30T00:00:00Z')`, conn)
+
+	f.today("2027-10-01")
+	if w := f.warnings(jordan); len(w) != 0 {
+		t.Fatalf("warnings on Oct 1 = %+v, want none", w)
+	}
+	f.today("2027-10-02")
+	all := f.attention(jordan)
+	if len(all) != 2 || all[0].Kind != accounts.KindAttentionPromotion || all[1].Kind != "error" {
+		t.Fatalf("needs attention = %+v, want the warning before the error", all)
+	}
+	w := all[0]
+	if w.AccountID == nil || *w.AccountID != sofa || w.PromotionID != nil || w.AccountName != "Sofa" || w.Message != "Sofa" ||
+		w.Amount != 130000 || w.AmountUnknown || w.PayoffOn == nil || !w.PayoffOn.Equal(day("2027-11-01")) ||
+		w.EndOn == nil || !w.EndOn.Equal(day("2028-01-15")) || w.BackInterest == nil || *w.BackInterest != 242910 ||
+		w.FromLender || w.Ended || !w.At.Equal(day("2027-10-02")) {
+		t.Fatalf("warning = %+v", w)
+	}
+}
+
+func TestWarningWithoutPayoffDaysUsesEndDate(t *testing.T) {
+	f := newDueFixture(t, "2027-06-20")
+	jordan := f.person("Jordan")
+	sofa := f.sofa(jordan, func(d *accounts.Details) { d.PayoffDays = nil })
+
+	f.today("2027-12-15")
+	if w := f.warnings(jordan); len(w) != 0 {
+		t.Fatalf("warnings on Dec 15 = %+v, want none", w)
+	}
+	f.today("2027-12-16")
+	w := f.warnings(jordan)
+	p := f.plans(jordan, sofa)[0]
+	if len(w) != 1 || w[0].PayoffOn != nil || w[0].Amount != p.Remaining || p.Remaining == 0 ||
+		!w[0].At.Equal(day("2027-12-16")) {
+		t.Fatalf("warnings = %+v, plan %+v, want one for the remaining balance", w, p)
+	}
+}
+
+func TestNoWarningWhenPaymentsClearIt(t *testing.T) {
+	f := newDueFixture(t, "2027-09-20")
+	jordan := f.person("Jordan")
+	// $900.00 left, $300.00 due Oct 15, Nov 15 and Dec 15, paid off Dec 16.
+	tv := f.manualOf(jordan, accounts.KindPromotion, "TV", -90000, "2027-09-20")
+	f.check(f.svc.SetDetails(f.ctx, jordan, tv, with(sofaDetails(), func(d *accounts.Details) {
+		d.PaymentCents, d.PayoffDays = ptr[money.Cents](30000), ptr(30)
+	})))
+	f.payment(tv, jordan, "2027-10-14", -30000)
+	f.payment(tv, jordan, "2027-11-14", -30000)
+	for _, today := range []string{"2027-11-16", "2027-12-01"} {
+		f.today(today)
+		if w := f.warnings(jordan); len(w) != 0 {
+			t.Fatalf("warnings on %s = %+v, want none", today, w)
+		}
+	}
+	f.payment(tv, jordan, "2027-12-14", -30000)
+	f.today("2027-12-15")
+	if w := f.warnings(jordan); len(w) != 0 {
+		t.Fatalf("warnings when paid = %+v, want none", w)
+	}
+}
+
+func TestWarningAfterPayoffDateBeforeEnd(t *testing.T) {
+	f := newDueFixture(t, "2027-06-20")
+	jordan := f.person("Jordan")
+	sofa := f.sofa(jordan, func(*accounts.Details) {})
+
+	f.today("2027-11-10")
+	w := f.warnings(jordan)
+	p := f.plans(jordan, sofa)[0]
+	if len(w) != 1 || w[0].Ended || w[0].Amount != p.Remaining || p.PayoffAmount != p.Remaining || p.Remaining == 0 {
+		t.Fatalf("warnings = %+v, plan %+v, want the remaining balance, not ended", w, p)
+	}
+	if err := f.svc.DismissPromotionWarning(f.ctx, jordan, sofa, nil); !conflict(err) {
+		t.Fatalf("dismiss after the payoff date, before the end: %v", err)
+	}
+}
+
+func TestEndedPromotionWarning(t *testing.T) {
+	f := newDueFixture(t, "2027-06-20")
+	jordan, casey := f.person("Jordan"), f.person("Casey")
+	sofa := f.sofa(jordan, func(*accounts.Details) {})
+	f.check(f.svc.Share(f.ctx, jordan, sofa, casey, accounts.RightsView))
+
+	for _, today := range []string{"2027-12-01", "2028-01-15"} {
+		f.today(today)
+		err := f.svc.DismissPromotionWarning(f.ctx, jordan, sofa, nil)
+		var c *accounts.ConflictError
+		if !errors.As(err, &c) || c.Reason != "This warning stays until the promotion ends." {
+			t.Fatalf("dismiss on %s: %v", today, err)
+		}
+	}
+	f.today("2028-01-16")
+	w := f.warnings(jordan)
+	if len(w) != 1 || !w[0].Ended || w[0].Amount == 0 || w[0].BackInterest == nil || *w[0].BackInterest != 242910 {
+		t.Fatalf("ended warnings = %+v", w)
+	}
+	f.check(f.svc.DismissPromotionWarning(f.ctx, jordan, sofa, nil))
+	f.check(f.svc.DismissPromotionWarning(f.ctx, jordan, sofa, nil)) // again: no error
+	if w := f.warnings(jordan); len(w) != 0 {
+		t.Fatalf("Jordan's warnings after dismissing = %+v", w)
+	}
+	if w := f.warnings(casey); len(w) != 1 {
+		t.Fatalf("Casey's warnings = %+v, want the warning still", w)
+	}
+	f.check(f.svc.Confirm(f.ctx, jordan, sofa, nil, day("2028-01-16"), 0))
+	if w := f.warnings(casey); len(w) != 0 {
+		t.Fatalf("Casey's warnings at a zero balance = %+v", w)
+	}
+	other := f.card(jordan, "Card", 10)
+	if err := f.svc.DismissPromotionWarning(f.ctx, jordan, other, nil); !isNotFound(err) {
+		t.Fatalf("dismiss on a card without a promotion: %v", err)
+	}
+	riley := f.person("Riley")
+	if err := f.svc.DismissPromotionWarning(f.ctx, riley, sofa, nil); !isNotFound(err) {
+		t.Fatalf("dismiss without rights: %v", err)
+	}
+}
+
+func TestWarningIsSharedAndDismissIsPersonal(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan, casey, riley := f.person("Jordan"), f.person("Casey"), f.person("Riley")
+	card := f.card(jordan, "Card", 10)
+	promo, err := f.svc.AddPromotion(f.ctx, jordan, card, accounts.PromotionInput{Name: "Sofa", PurchaseOn: day("2026-06-15"),
+		EndOn: day("2027-06-15"), PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 100000, PurchaseCents: 120000})
+	f.check(err)
+	f.check(f.svc.Share(f.ctx, jordan, card, casey, accounts.RightsEdit))
+	f.check(f.svc.Share(f.ctx, jordan, card, riley, accounts.RightsView))
+	f.check(f.svc.UpdatePromotion(f.ctx, casey, card, promo.ID, accounts.PromotionUpdate{PayoffDays: ptr(30)}))
+	if err := f.svc.UpdatePromotion(f.ctx, riley, card, promo.ID, accounts.PromotionUpdate{PayoffDays: ptr(10)}); !errors.Is(err, accounts.ErrForbidden) {
+		t.Fatalf("Riley changes payoff days: %v", err)
+	}
+
+	// Payoff May 16, so the warning starts Apr 16.
+	f.today("2027-04-16")
+	for _, who := range []money.PersonID{jordan, casey, riley} {
+		w := f.warnings(who)
+		if len(w) != 1 || w[0].PromotionID == nil || *w[0].PromotionID != promo.ID || w[0].AccountName != "Card" ||
+			w[0].Message != "Sofa" || w[0].Amount <= 0 || w[0].PayoffOn == nil || !w[0].PayoffOn.Equal(day("2027-05-16")) {
+			t.Fatalf("warnings of %d = %+v", who, w)
+		}
+	}
+	if err := f.svc.DismissPromotionWarning(f.ctx, riley, card, &promo.ID); !conflict(err) {
+		t.Fatalf("Riley dismisses before the end: %v", err)
+	}
+	f.today("2027-06-16")
+	f.check(f.svc.DismissPromotionWarning(f.ctx, riley, card, &promo.ID))
+	if w := f.warnings(riley); len(w) != 0 {
+		t.Fatalf("Riley's warnings after dismissing = %+v", w)
+	}
+	for _, who := range []money.PersonID{jordan, casey} {
+		if w := f.warnings(who); len(w) != 1 || !w[0].Ended {
+			t.Fatalf("warnings of %d = %+v, want the ended warning", who, w)
+		}
+	}
+	missing := promo.ID + 1000
+	if err := f.svc.DismissPromotionWarning(f.ctx, riley, card, &missing); !isNotFound(err) {
+		t.Fatalf("dismiss a promotion not on the card: %v", err)
+	}
+}
+
+func TestWarningWithUnknownBalance(t *testing.T) {
+	f := newDueFixture(t, "2027-06-20")
+	jordan := f.person("Jordan")
+	sofa := f.sofa(jordan, func(d *accounts.Details) { d.PurchaseCents = nil })
+	f.exec(`delete from confirmed_balances where account_id = $1`, sofa)
+
+	f.today("2027-10-02")
+	p := f.plans(jordan, sofa)[0]
+	if !p.AmountUnknown || p.Remaining != 0 || !p.NeedsPayoff {
+		t.Fatalf("plan = %+v, want an unknown amount that still needs a payoff", p)
+	}
+	w := f.warnings(jordan)
+	if len(w) != 1 || !w[0].AmountUnknown || w[0].Amount != 0 {
+		t.Fatalf("warnings = %+v, want one with the amount unknown", w)
+	}
+
+	// A promotion inside a card with neither a balance nor a purchase amount.
+	card := f.card(jordan, "Card", 10)
+	promo, err := f.svc.AddPromotion(f.ctx, jordan, card, accounts.PromotionInput{Name: "Desk", PurchaseOn: day("2027-01-15"),
+		EndOn: day("2027-10-20"), PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 100000, PurchaseCents: 120000})
+	f.check(err)
+	f.exec(`delete from confirmed_balances where promotion_id = $1`, promo.ID)
+	f.exec(`update promotions set purchase_cents = null where id = $1`, promo.ID)
+	w = f.warnings(jordan)
+	// It ends Oct 20, before the sofa's payoff date, so it comes first.
+	if len(w) != 2 || w[0].PromotionID == nil || *w[0].PromotionID != promo.ID || !w[0].AmountUnknown || w[0].Amount != 0 {
+		t.Fatalf("warnings = %+v, want the desk's with the amount unknown", w)
+	}
+}
+
+func conflict(err error) bool {
+	_, ok := isConflict(err)
+	return ok
+}
