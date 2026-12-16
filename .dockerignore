@@ -7,7 +7,9 @@
 **/.env*
 **/*.out
 **/*.test
-**/coverage.*
+**/coverage.html
+**/coverage.txt
+**/coverage.xml
 Dockerfile
 .dockerignore
 docs
