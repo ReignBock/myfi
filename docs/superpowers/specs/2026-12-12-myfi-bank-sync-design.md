@@ -81,6 +81,8 @@ SimpleFIN never supplies these, so each card, loan or promotion has a details se
 
 - Card: due day of month, interest rate, minimum payment (Claude's call: a fixed amount or a percentage of the balance with a floor, builder's call on exactly which forms).
 - Loan: due day of month, interest rate, payment amount, term or payoff date.
+
+> Note (2026-12-15): The phase 6 design, `2026-12-15-myfi-loans-design.md` (section 9), changes details, amounts due and predictions here: loans gain escrow amounts with dates, an original amount and a first payment date; promotions gain a purchase amount, payoff days and a lender's back-interest figure; a promotion's amount due on its payoff date is its predicted remaining balance; and a manual loan's payments lower its balance by the payment minus escrow.
 - 0% promotion: due day of month, payment amount, promotion end date, the rate after the promotion (stored for phase 6, not used in phase 2).
 - **Promotion inside a card:** a card can also carry one or more 0% promotional balances, because some promotions sit inside an ordinary card account (owner decision: the owner has both kinds). Each has its own remaining balance, payment amount, purchase date, end date, and the rate after the promotion. SimpleFIN reports only the card's total, so a promotion's remaining balance is predicted (its last confirmed balance minus its payment at each due date) and confirmed or adjusted like any prediction (Claude's call).
 - Any card can have a **planned payment** for a given finance day. The owner pays cards in full, so the default amount due for a card is its whole current balance. When that is not possible, the person enters the amount they plan to pay that time.

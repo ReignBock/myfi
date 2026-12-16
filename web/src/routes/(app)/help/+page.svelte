@@ -41,6 +41,10 @@
 			<span>The payoff plan, the warning, and back-interest.</span>
 		</li>
 		<li>
+			<a href={resolve('/(app)/help/loans')}>Loans</a>
+			<span>Each payment's split, escrow, interest, and pay faster or save.</span>
+		</li>
+		<li>
 			<a href={resolve('/(app)/help/finance-days')}>Finance days</a>
 			<span>When payments are due, and when they are covered.</span>
 		</li>
