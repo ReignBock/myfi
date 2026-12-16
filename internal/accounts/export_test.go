@@ -15,3 +15,6 @@ func (s *Service) SuggestAfterSync(ctx context.Context, connID int64) error {
 
 // EscrowOn is escrowOn, for tests of plan decision L3.
 var EscrowOn = escrowOn
+
+// RateOn is rateOn, for tests of plan decision S3.
+var RateOn = rateOn

@@ -394,13 +394,16 @@ type kindRecord struct {
 	Promotions      []promotionRecord `json:"promotions,omitempty"`
 	PlannedPayments []plannedRecord   `json:"plannedPayments,omitempty"`
 	Escrow          []escrowRecord    `json:"escrow,omitempty"`
+	SavingsRates    []rateRecord      `json:"savingsRates,omitempty"`
+	InterestPick    *pickRecord       `json:"interestPick,omitempty"`
 }
 
 // dropForKind removes what an account of kind to would not take, when its
 // kind changes from from: details the new kind refuses, and a card's
 // promotions, their balances and its planned payments when it stops being a
-// card, and a loan's escrow when it stops being a loan. It adds what it
-// removed to rec.
+// card, a loan's escrow when it stops being a loan, and a savings account's
+// rates, interest pick and interest marks when it stops being savings. It
+// adds what it removed to rec.
 func dropForKind(ctx context.Context, tx pgx.Tx, id int64, from, to string, rec *kindRecord) error {
 	det, err := readDetails(ctx, tx, id)
 	if err != nil {
@@ -425,6 +428,11 @@ func dropForKind(ctx context.Context, tx pgx.Tx, id int64, from, to string, rec 
 		}
 		if _, err := tx.Exec(ctx, `delete from loan_escrow where account_id = $1`, id); err != nil {
 			return fmt.Errorf("remove escrow: %w", err)
+		}
+	}
+	if from == KindSavings && to != KindSavings {
+		if err := dropSavings(ctx, tx, id, rec); err != nil {
+			return err
 		}
 	}
 	if from != KindCard || to == KindCard {
@@ -498,6 +506,8 @@ func (s *Service) RemoveAccount(ctx context.Context, actor money.PersonID, id in
 			{"delete handled dues", `delete from due_handled where account_id = $1`},
 			{"delete promotion dismissals", `delete from promotion_dismissals where account_id = $1`},
 			{"delete escrow", `delete from loan_escrow where account_id = $1`},
+			{"delete savings rates", `delete from savings_rates where account_id = $1`},
+			{"delete interest pick", `delete from savings_interest where account_id = $1`},
 			{"delete connection errors", `delete from connection_errors where account_id = $1`},
 			{"delete auto confirm", `delete from auto_confirm where target_kind = 'account' and target_id = $1`},
 			{"delete pay sources", `delete from pay_sources where account_id = $1`},
