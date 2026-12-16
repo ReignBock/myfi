@@ -107,6 +107,23 @@ func TestWords(t *testing.T) {
 	}
 }
 
+func TestSameWords(t *testing.T) {
+	tests := []struct {
+		a, b string
+		want bool
+	}{
+		{"INTEREST PAID 11/30", "Interest paid 12/31", true},
+		{"INTEREST PAID", "INTEREST ADJUSTMENT", false},
+		{"Interest", "Interest paid", false},
+		{"0001234", "0001234", false},
+	}
+	for _, tt := range tests {
+		if got := match.SameWords(tt.a, tt.b); got != tt.want {
+			t.Errorf("SameWords(%q, %q) = %v, want %v", tt.a, tt.b, got, tt.want)
+		}
+	}
+}
+
 func TestDescriptionMatches(t *testing.T) {
 	c := mortgage()
 	tests := []struct {

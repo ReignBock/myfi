@@ -21,6 +21,7 @@
 package match
 
 import (
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -166,4 +167,12 @@ func shareWord(desc, name string) bool {
 		}
 	}
 	return false
+}
+
+// SameWords reports whether a and b have the same Words in the same order,
+// and at least one. Digits and punctuation do not count, so
+// "INTEREST PAID 11/30" and "Interest paid 12/31" are the same.
+func SameWords(a, b string) bool {
+	wa := Words(a)
+	return len(wa) > 0 && slices.Equal(wa, Words(b))
 }
