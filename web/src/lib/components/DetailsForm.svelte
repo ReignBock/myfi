@@ -477,12 +477,18 @@
 			{#if editable}
 				{#if adding}
 					<form onsubmit={addPromotion} novalidate>
-						{#snippet promoField(label: string, key: keyof typeof promo, type = 'text')}
+						{#snippet promoField(
+							label: string,
+							key: keyof typeof promo,
+							type = 'text',
+							mode?: 'decimal' | 'numeric'
+						)}
 							<Field {label} error={promoErrors[key]}>
 								{#snippet input({ id, describedby, invalid })}
 									<input
 										{id}
 										{type}
+										inputmode={mode}
 										bind:value={promo[key]}
 										aria-describedby={describedby}
 										aria-invalid={invalid}
@@ -493,12 +499,17 @@
 						{@render promoField('Promotion name', 'name')}
 						{@render promoField('Purchase date', 'purchaseOn', 'date')}
 						{@render promoField('End date', 'endOn', 'date')}
-						{@render promoField('Payment each due date', 'payment')}
-						{@render promoField('Rate after it ends', 'postRate')}
-						{@render promoField('Still owed today', 'owed')}
-						{@render promoField('Purchase amount', 'purchase')}
-						{@render promoField('Pay off this many days before the end', 'payoffDays')}
-						{@render promoField("Lender's back-interest figure", 'lender')}
+						{@render promoField('Payment each due date', 'payment', 'text', 'decimal')}
+						{@render promoField('Rate after it ends', 'postRate', 'text', 'decimal')}
+						{@render promoField('Still owed today', 'owed', 'text', 'decimal')}
+						{@render promoField('Purchase amount', 'purchase', 'text', 'decimal')}
+						{@render promoField(
+							'Pay off this many days before the end',
+							'payoffDays',
+							'text',
+							'numeric'
+						)}
+						{@render promoField("Lender's back-interest figure", 'lender', 'text', 'decimal')}
 						{#if promoErrors.top}<p class="error" role="alert">{promoErrors.top}</p>{/if}
 						<div class="buttons">
 							<Button variant="secondary" disabled={promoBusy} onclick={() => (adding = false)}>

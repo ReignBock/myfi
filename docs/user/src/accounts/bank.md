@@ -41,7 +41,7 @@ While it waits, myFi shows when you can use Sync now again.
 
 ## Needs attention
 
-Bank errors show under Needs attention on Overview, with the message from SimpleFIN Bridge. 0% promotion warnings show above them.
+Bank errors show under Needs attention on Overview, with the message from SimpleFIN Bridge. 0% promotion warnings show at the top of Overview.
 
 When a bank asks you to sign in again, do that in SimpleFIN Bridge. The next sync reads it.
 

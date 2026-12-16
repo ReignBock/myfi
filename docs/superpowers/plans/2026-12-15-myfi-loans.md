@@ -51,15 +51,18 @@ These settle the design's builder's calls. Each is a Claude's call the owner may
   - A promotion inside a card: `cardAmount` counts the promotion only for due dates before its `PayoffOn` (or on or before its end date without one), and one card `Due` with `PromotionID` and `Payoff` is dated `PayoffOn`.
   - `dueDates` lists `PayoffOn` like any due date it covers, so coverage, Handled and Overdue work unchanged. Payments go to the oldest item first, as today.
   - The look-ahead adds a payoff item (`Kind budget.ItemDue`, label "<name> payoff") for each plan whose `PayoffOn` is after the last listed due date and within the look-ahead; future regular payments of a promotion account stop at `PayoffOn`.
+  - A payoff has its own handled mark, apart from a regular due date on the same day: `due_handled` gains `payoff` and `promotion_id` (in `00007`), and `MarkHandled` takes a `DueItem{Payoff, PromotionID}`. `Due` also gains `PromotionName` (API `promotionName`, MCP `promotion_name`) for a promotion inside a card, and the payoff item shows it.
+  - Milestone 1 ruling: a card promotion's payoff item that is covered by linked payments or marked handled pays the promotion off, because card payments cannot otherwise reach a promotion. `PromoPlan.PayoffPaid` is true, `PayoffAmount` is 0, and from `PayoffOn` `Remaining` is 0, predicted, until a balance confirmed on or after `PayoffOn` says otherwise.
 - **L6 Warnings:**
   - `Attention` gains kind `promotion` and fields `PromotionID *int64`, `Amount money.Cents`, `PayoffOn`, `EndOn *time.Time`, `BackInterest *money.Cents`, `FromLender`, `Ended bool`.
   - `NeedsAttention` adds one per promotion on every account the actor can see when today is on or after `WarnFrom` and the remaining balance is above 0. Promotion warnings sort before every other kind, soonest `PayoffOn` (else `EndOn`) first. `At` is `WarnFrom`.
   - `Amount` is `PayoffAmount`, or `Remaining` once `PayoffOn` has passed or there is none.
+  - Milestone 1 ruling: without payoff days the warning shows from `WarnFrom` while any balance remains (`Remaining` above 0), even when the payments are predicted to clear it by the end date. This amends design section 3's no-warning sentence, which the owner answered for the case with payoff days set. The plan card then says "No payoff date set" for the payoff amount.
   - `DismissPromotionWarning(ctx, actor, accountID int64, promotionID *int64) error`: view rights are enough; before the end date it is a ConflictError "This warning stays until the promotion ends."; it hides the warning for that person only.
 - **L7 Escrow in predictions and the look-ahead:** `readMoves` takes `escrowOn(payment day)` off each payment to a manual loan (positive move), never below 0. The look-ahead's future loan payments lower `owed` by the payment minus escrow; a loan's amount due is `min(payment, owed + escrowOn(due))`.
 - **L8 Loan math** (`internal/money/loan.go`):
   - `BackInterest(purchase Cents, rate RateBP, from, to time.Time) (Cents, error)`.
-  - `type Split struct{ Principal, Interest, Escrow Cents }` and `Schedule(owed Cents, rate RateBP, toLoan Cents, maxMonths int) ([]Split, error)`: each month interest is `MonthlyInterest(owed)`, principal is `min(toLoan - interest, owed)`; stops when owed is 0. `ErrNeverPaid` when `toLoan <= MonthlyInterest(owed)` in the first month; `maxMonths` is 1200. Escrow is left 0 for the caller to fill.
+  - `type PaymentSplit struct{ Principal, Interest, Escrow Cents }` and `Schedule(owed Cents, rate RateBP, toLoan Cents, maxMonths int) ([]PaymentSplit, error)` (`PaymentSplit`, because `money.Split` is the bill split): each month interest is `MonthlyInterest(owed)`, principal is `min(toLoan - interest, owed)`; stops when owed is 0. `ErrNeverPaid` when `toLoan <= MonthlyInterest(owed)` in the first month; `maxMonths` is 1200. Escrow is left 0 for the caller to fill.
   - `SavingsGrowth(deposits []Cents, rate RateBP) (Cents, error)`: each month the balance gains `MonthlyInterest(balance)`, then that month's deposit is added.
   - `Compare(owed Cents, rate RateBP, toLoan, extra Cents, savingsRate RateBP) (Comparison, error)` with `Comparison{BaseMonths, FastMonths int; InterestSaved, SaveSide, FastSide Cents}`. Both sides run `BaseMonths`. Save side deposits `extra` every month. Fast side deposits nothing while paying; in its last month it deposits `toLoan + extra` minus that month's payment; then `toLoan + extra` every month to `BaseMonths`.
 - **L9 Loan summary** (`type LoanSummary` in `internal/accounts/loan.go`, `LoanFor(ctx, actor, accountID int64, extra *money.Cents, savingsRate *money.RateBP) (LoanSummary, error)`), loans with details only, view rights:
@@ -85,7 +88,7 @@ These settle the design's builder's calls. Each is a Claude's call the owner may
   - Page logic in `web/src/lib/loan.ts` (bar widths, labels, the comparison text) and `web/src/lib/promoPlan.ts` (warning and plan text).
   - Components `PromoPlanCard.svelte`, `PaymentSplitBar.svelte` (one bar, three labeled segments, a 2px surface gap between them), `LoanSchedule.svelte` (one thin column per payment, a today line, lighter estimated columns, a tooltip on hover and tap, and a table view behind a "Show as table" button), `PayFasterOrSave.svelte`, `EscrowEditor.svelte`.
   - Split colors are CSS custom properties in `web/src/app.css`, light and dark.
-  - The Overview warning uses the existing attention color as a highlighted row at the top of Needs attention.
+  - The Overview warning uses the existing attention color as a highlighted row. Milestone 1 ruling: when any promotion warning exists, the Overview shows the warnings first, in their own card ("0% promotion warnings") above Cash right now and the accounts, so the design's "impossible to overlook" holds on a phone. The other Needs attention items stay at the end.
 
 ## Review Focus
 
@@ -132,7 +135,7 @@ web/src/lib/loan.ts, promoPlan.ts, components listed in L12
 - Modify: `internal/db/migrate_test.go` (version 7), `internal/admin/admin.go` (`hasDataSQL` names `promotion_dismissals`), `.claude/skills/money-rules/SKILL.md` (back-interest, the schedule, savings growth and the comparison, one line each with where the tests live)
 
 **Interfaces:**
-- Produces: L1 tables; `money.BackInterest`, `money.Split`, `money.Schedule`, `money.ErrNeverPaid`, `money.SavingsGrowth`, `money.Comparison`, `money.Compare` as L8.
+- Produces: L1 tables; `money.BackInterest`, `money.PaymentSplit`, `money.Schedule`, `money.ErrNeverPaid`, `money.SavingsGrowth`, `money.Comparison`, `money.Compare` as L8.
 
 - [ ] **Step 1:** Write the tests:
   - `TestBackInterest`: $3,000.00 at 26.99% from 2025-01-15 to 2028-01-15 (1095 days) is `round_half_up(300000 * 2699 * 1095 / 3650000)` = 242910 cents; 0% is 0; `to` before `from` is an error; a negative purchase is an error.
@@ -237,6 +240,7 @@ web/src/lib/loan.ts, promoPlan.ts, components listed in L12
   - `TestLoanDueCapIncludesEscrow`: owed $1,000.00, payment $2,140.00, escrow $600.71: the amount due is $1,600.71.
 - [ ] **Step 2:** `go test ./internal/accounts -run 'Escrow'`. Expected: FAIL.
 - [ ] **Step 3:** Implement L2 (loan parts and escrow), L3 and L7.
+  - `RemoveAccount` deletes the account's `loan_escrow` rows with the rest of its data (and `dropForKind` deletes them when a loan changes kind), as it deletes `promotion_dismissals`.
 - [ ] **Step 4:** `go test -race ./internal/accounts`. Expected: PASS, every earlier prediction test green.
 - [ ] **Step 5:** Commit: `feat(accounts): escrow on loans`.
 
@@ -247,7 +251,7 @@ web/src/lib/loan.ts, promoPlan.ts, components listed in L12
 
 **Interfaces:**
 - Consumes: `money.Schedule`, `money.Compare`, `escrowOn`, `owedOn`.
-- Produces: `type LoanPayment struct{ On time.Time; Paid money.Cents; Split money.Split; Extra money.Cents; Estimated, Future bool }` (`Extra` is principal above the schedule's for that month, for the "included extra" note); `type LoanSummary struct{ AccountID int64; Balance money.Cents; RateBP money.RateBP; Payment, Escrow money.Cents; Payments []LoanPayment /* oldest first, past then future */; InterestPaid, InterestToCome money.Cents; PaidCount, EstimatedCount int; EndOn time.Time; StatedEndOn *time.Time; StartKnown, NeverPaid bool; Comparison *money.Comparison }`; `LoanFor`.
+- Produces: `type LoanPayment struct{ On time.Time; Paid money.Cents; Split money.PaymentSplit; Extra money.Cents; Estimated, Future bool }` (`Extra` is principal above the schedule's for that month, for the "included extra" note); `type LoanSummary struct{ AccountID int64; Balance money.Cents; RateBP money.RateBP; Payment, Escrow money.Cents; Payments []LoanPayment /* oldest first, past then future */; InterestPaid, InterestToCome money.Cents; PaidCount, EstimatedCount int; EndOn time.Time; StatedEndOn *time.Time; StartKnown, NeverPaid bool; Comparison *money.Comparison }`; `LoanFor`.
 
 - [ ] **Step 1:** Write the tests, with made-up data:
   - `TestLoanRealSplit`: a synced loan with daily balances; a $2,140.00 payment between two due dates where owed goes from $238,212.65 to $237,912.40 and escrow is $600.71: the split is principal 30025, interest 123904, escrow 60071, not estimated.
@@ -256,6 +260,7 @@ web/src/lib/loan.ts, promoPlan.ts, components listed in L12
   - `TestLoanFutureAndEnd`: future payments run to 0; `EndOn` is the last one; a stated 30-year term ending a year later fills `StatedEndOn`.
   - `TestLoanComparison`: with extra $200.00 and savings 4.10%, the future payments are shorter and `Comparison` equals `money.Compare` on the same inputs.
   - `TestLoanNeverPaid` (Review Focus 5), and `TestLoanNeedsViewRights` (no rights: ErrNotFound) and `TestLoanRejectsBadExtra`.
+  - `money.Compare` rejects a negative `extra` with an error, and `LoanFor` answers a negative extra with a ValidationError (field `extraCents`) before calling it. Add the guard and its case to `TestCompare` in `internal/money/loan_test.go`.
 - [ ] **Step 2:** `go test ./internal/accounts -run 'Loan'`. Expected: FAIL.
 - [ ] **Step 3:** Implement L9.
 - [ ] **Step 4:** `go test -race ./internal/accounts`. Expected: PASS.

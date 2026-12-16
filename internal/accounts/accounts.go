@@ -482,6 +482,7 @@ func (s *Service) RemoveAccount(ctx context.Context, actor money.PersonID, id in
 			{"delete promotions", `delete from promotions where account_id = $1`},
 			{"delete planned payments", `delete from planned_payments where account_id = $1`},
 			{"delete handled dues", `delete from due_handled where account_id = $1`},
+			{"delete promotion dismissals", `delete from promotion_dismissals where account_id = $1`},
 			{"delete connection errors", `delete from connection_errors where account_id = $1`},
 			{"delete auto confirm", `delete from auto_confirm where target_kind = 'account' and target_id = $1`},
 			{"delete pay sources", `delete from pay_sources where account_id = $1`},

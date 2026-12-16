@@ -36,6 +36,19 @@ create unique index promotion_dismissals_person_account_promotion_idx
 create index promotion_dismissals_account_id_idx on promotion_dismissals (account_id);
 create index promotion_dismissals_promotion_id_idx on promotion_dismissals (promotion_id) where promotion_id is not null;
 
+-- A payoff has its own handled mark, apart from a regular due date on the
+-- same day, and apart from another promotion's payoff on that day.
+alter table due_handled
+    drop constraint due_handled_pkey,
+    add column payoff       boolean not null default false,
+    add column promotion_id bigint references promotions (id) on delete cascade,
+    add constraint due_handled_promotion_payoff check (promotion_id is null or payoff);
+create unique index due_handled_item_idx
+    on due_handled (account_id, due_on, payoff, coalesce(promotion_id, 0));
+create index due_handled_promotion_id_idx on due_handled (promotion_id) where promotion_id is not null;
+
+comment on column due_handled.payoff is 'True for a promotion''s payoff, false for a regular due date.';
+comment on column due_handled.promotion_id is 'The promotion inside a card whose payoff this is. Null for a promotion account or a regular due date.';
 comment on column promotions.purchase_cents is 'The amount of the purchase, positive. Back-interest is figured on it.';
 comment on column promotions.payoff_days is 'Days before the end date to pay the promotion off. Null means the end date.';
 comment on column promotions.lender_back_interest_cents is 'The back-interest the lender states, positive. Null means myFi estimates it.';

@@ -612,6 +612,10 @@ describe('accountHistoryText', () => {
 			'Jordan marked the payment due 10 November 2026 as handled'
 		);
 		expect(
+			text({ action: 'due.handled', after: { dueOn: '2026-11-10', payoff: true, promotionId: 3 } })
+				.title
+		).toBe('Jordan marked the payoff due 10 November 2026 as handled');
+		expect(
 			text({
 				action: 'promotion.added',
 				after: {

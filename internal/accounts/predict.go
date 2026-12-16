@@ -474,3 +474,9 @@ func fillManual(ctx context.Context, q querier, a *Account, today time.Time) err
 	a.Balance, a.BalanceOn, a.Predicted = mb.balance, mb.on, mb.predicted
 	return nil
 }
+
+// confirmedFrom reports whether the promotion has a balance confirmed on or
+// after day.
+func (p promoInfo) confirmedFrom(day time.Time) bool {
+	return slices.ContainsFunc(p.balances, func(b promotionBalance) bool { return !b.on.Before(day) })
+}

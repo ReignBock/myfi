@@ -358,7 +358,8 @@ type planPaymentIn struct {
 	Action      string `json:"action" jsonschema:"plan, remove_plan, mark_handled, or dismiss_warning"`
 	DueOn       string `json:"due_on,omitempty" jsonschema:"plan, remove_plan and mark_handled: the due date, YYYY-MM-DD, from get_account's due list"`
 	Amount      string `json:"amount,omitempty" jsonschema:"plan: dollars you plan to pay, positive, such as 150.00"`
-	PromotionID *int64 `json:"promotion_id,omitempty" jsonschema:"dismiss_warning: the promotion inside a card; leave it out for a promotion account"`
+	PromotionID *int64 `json:"promotion_id,omitempty" jsonschema:"dismiss_warning, and mark_handled with payoff: the promotion inside a card; leave it out for a promotion account"`
+	Payoff      bool   `json:"payoff,omitempty" jsonschema:"mark_handled: true marks the payoff due on due_on, not the regular payment"`
 }
 
 type planPaymentOut struct {
@@ -382,7 +383,8 @@ func registerPlanPayment(s *sdk.Server, e env, t Tool) {
 		Description: "Works on one due date of an account (account_id from overview, due_on from get_account). " +
 			"action plan sets the amount you plan to pay on a card's due date: amount is a positive dollar string " +
 			"such as \"150.00\". action remove_plan removes that plan. action mark_handled marks a past due date " +
-			"of a card, loan or promotion handled, so it no longer shows as overdue. action dismiss_warning hides " +
+			"of a card, loan or promotion handled, so it no longer shows as overdue; with payoff true it marks the payoff due that day " +
+			"(give promotion_id for a promotion inside a card), apart from the regular payment. action dismiss_warning hides " +
 			"a 0% promotion's warning from overview's needs_attention, for you only, once the promotion has ended " +
 			"(give promotion_id for a promotion inside a card); before then the warning stays.",
 	}, func(ctx context.Context, in planPaymentIn) (planPaymentOut, error) {
@@ -414,7 +416,7 @@ func registerPlanPayment(s *sdk.Server, e env, t Tool) {
 				return planPaymentOut{}, err
 			}
 		case "mark_handled":
-			if err := e.d.Accounts.MarkHandled(ctx, me, in.AccountID, due); err != nil {
+			if err := e.d.Accounts.MarkHandled(ctx, me, in.AccountID, due, accounts.DueItem{Payoff: in.Payoff, PromotionID: in.PromotionID}); err != nil {
 				return planPaymentOut{}, err
 			}
 			out.Handled = true

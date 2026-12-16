@@ -434,17 +434,17 @@ func TestMarkHandledClearsOverdue(t *testing.T) {
 	loan := f.loan(jordan, "Loan", 5, 20000)
 	f.exec(`update accounts set created_at = '2026-11-01T00:00:00Z' where id = $1`, loan)
 	f.check(f.svc.Share(f.ctx, jordan, loan, casey, accounts.RightsView))
-	if err := f.svc.MarkHandled(f.ctx, casey, loan, day("2026-11-05")); !errors.Is(err, accounts.ErrForbidden) {
+	if err := f.svc.MarkHandled(f.ctx, casey, loan, day("2026-11-05"), accounts.DueItem{}); !errors.Is(err, accounts.ErrForbidden) {
 		t.Fatalf("view rights: %v", err)
 	}
 	var v *accounts.ValidationError
 	for _, bad := range []string{"2026-11-06", "2027-01-05"} {
-		if err := f.svc.MarkHandled(f.ctx, jordan, loan, day(bad)); !errors.As(err, &v) {
+		if err := f.svc.MarkHandled(f.ctx, jordan, loan, day(bad), accounts.DueItem{}); !errors.As(err, &v) {
 			t.Fatalf("%s: %v", bad, err)
 		}
 	}
-	f.check(f.svc.MarkHandled(f.ctx, jordan, loan, day("2026-11-05")))
-	f.check(f.svc.MarkHandled(f.ctx, jordan, loan, day("2026-11-05"))) // twice is fine
+	f.check(f.svc.MarkHandled(f.ctx, jordan, loan, day("2026-11-05"), accounts.DueItem{}))
+	f.check(f.svc.MarkHandled(f.ctx, jordan, loan, day("2026-11-05"), accounts.DueItem{})) // twice is fine
 	if n := f.scalar(`select count(*) from account_history where account_id = $1 and action = 'due.handled'`, loan); n != 1 {
 		t.Fatalf("history rows = %d, want 1", n)
 	}
@@ -516,7 +516,7 @@ func TestHandledItemTakesNoPayments(t *testing.T) {
 	f.days(jordan, 1)
 	loan := f.loan(jordan, "Loan", 5, 20000)
 	f.exec(`update accounts set created_at = '2026-11-01T00:00:00Z' where id = $1`, loan)
-	f.check(f.svc.MarkHandled(f.ctx, jordan, loan, day("2026-11-05")))
+	f.check(f.svc.MarkHandled(f.ctx, jordan, loan, day("2026-11-05"), accounts.DueItem{}))
 	f.payment(loan, jordan, "2026-12-03", -20000)
 	items := f.dueFor(jordan, loan)
 	if nov := f.dueOn(items, "2026-11-05"); nov.Paid != 0 || !nov.Handled {
@@ -636,7 +636,7 @@ func TestPayoffReplacesThatMonthsPayment(t *testing.T) {
 	}
 	// The payoff date can be marked handled once it has passed.
 	f.today("2027-01-12")
-	f.check(f.svc.MarkHandled(f.ctx, f.jordan, sofa, day("2027-01-10")))
+	f.check(f.svc.MarkHandled(f.ctx, f.jordan, sofa, day("2027-01-10"), accounts.DueItem{Payoff: true}))
 	if d := f.dueOn(f.dueFor(f.jordan, sofa), "2027-01-10"); !d.Handled || d.Overdue {
 		t.Fatalf("handled payoff = %+v", d)
 	}
@@ -805,5 +805,75 @@ func TestPayoffKeepsTheNextDueDate(t *testing.T) {
 	got := dueDates(items)
 	if !slices.Contains(got, "2027-01-08") || !slices.Contains(got, "2027-01-15") {
 		t.Fatalf("due dates = %v, want the Jan 8 payoff and the Jan 15 due date", got)
+	}
+}
+
+// A payoff on a card's due date has its own handled mark: marking the card's
+// payment handled leaves the payoff overdue, and the other way round (review
+// of milestone 1, ruling on a separate handled mark).
+func TestPayoffHandledApartFromTheCardPayment(t *testing.T) {
+	f := newDueFixture(t, "2027-01-05")
+	jordan := f.person("Jordan")
+	f.days(jordan, 1)
+	card := f.card(jordan, "Card", 10)
+	p, err := f.svc.AddPromotion(f.ctx, jordan, card, accounts.PromotionInput{Name: "Laptop", PurchaseOn: day("2026-06-15"),
+		EndOn: day("2027-04-20"), PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 50000, PurchaseCents: 120000, PayoffDays: ptr(10)})
+	f.check(err)
+	f.balance(card, "2027-03-01", -80000)
+	f.balance(card, "2027-04-01", -60000)
+	f.today("2027-04-12")
+
+	both := func() (regular, payoff accounts.Due) {
+		t.Helper()
+		for _, d := range f.dueFor(jordan, card) {
+			if !d.DueOn.Equal(day("2027-04-10")) {
+				continue
+			}
+			if d.Payoff {
+				payoff = d
+			} else {
+				regular = d
+			}
+		}
+		if !payoff.Payoff || regular.Amount == 0 {
+			t.Fatalf("Apr 10 items: regular %+v, payoff %+v", regular, payoff)
+		}
+		return regular, payoff
+	}
+	if r, po := both(); r.Handled || po.Handled || !r.Overdue || !po.Overdue {
+		t.Fatalf("before: regular %+v, payoff %+v", r, po)
+	}
+	var v *accounts.ValidationError
+	for _, bad := range []accounts.DueItem{{Payoff: true}, {PromotionID: &p.ID}, {Payoff: true, PromotionID: ptr[int64](p.ID + 99)}} {
+		if err := f.svc.MarkHandled(f.ctx, jordan, card, day("2027-04-10"), bad); !errors.As(err, &v) {
+			t.Fatalf("mark %+v handled: %v, want a ValidationError", bad, err)
+		}
+	}
+	f.check(f.svc.MarkHandled(f.ctx, jordan, card, day("2027-04-10"), accounts.DueItem{}))
+	if r, po := both(); !r.Handled || po.Handled || !po.Overdue {
+		t.Fatalf("card payment handled: regular %+v, payoff %+v", r, po)
+	}
+	f.check(f.svc.MarkHandled(f.ctx, jordan, card, day("2027-04-10"), accounts.DueItem{Payoff: true, PromotionID: &p.ID}))
+	if r, po := both(); !r.Handled || !po.Handled || po.Overdue {
+		t.Fatalf("both handled: regular %+v, payoff %+v", r, po)
+	}
+}
+
+// A payoff item names its promotion; a regular item names none.
+func TestPayoffItemNamesItsPromotion(t *testing.T) {
+	f := newDueFixture(t, "2027-04-03")
+	jordan := f.person("Jordan")
+	f.days(jordan, 1)
+	card := f.card(jordan, "Card", 10)
+	f.must(f.svc.AddPromotion(f.ctx, jordan, card, accounts.PromotionInput{Name: "Laptop", PurchaseOn: day("2026-06-15"),
+		EndOn: day("2027-04-20"), PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 50000, PurchaseCents: 120000, PayoffDays: ptr(15)}))
+	f.balance(card, "2027-04-01", -60000)
+	for _, d := range f.dueFor(jordan, card) {
+		if want := map[bool]string{true: "Laptop", false: ""}[d.Payoff]; d.PromotionName != want {
+			t.Fatalf("item %+v names %q, want %q", d, d.PromotionName, want)
+		}
+	}
+	if len(payoffItems(f.dueFor(jordan, card))) != 1 {
+		t.Fatal("want one payoff item")
 	}
 }

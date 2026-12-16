@@ -31,10 +31,11 @@ function backInterestWords(cents: number, fromLender: boolean | undefined): stri
 
 /**
  * A promotion warning in words: what to pay and by when, and the
- * back-interest if a balance is left at the end. Once the promotion has
- * ended, that it ended with a balance left.
+ * back-interest if a balance is left at the end. Once the payoff date has
+ * passed (today is after it), the end date is the cutoff. Once the
+ * promotion has ended, that it ended with a balance left.
  */
-export function warningText(w: Warning): string {
+export function warningText(w: Warning, today?: string): string {
 	const end = w.endOn ? longDate(w.endOn) : '';
 	const back = w.backInterestCents;
 	if (w.ended) {
@@ -44,9 +45,10 @@ export function warningText(w: Warning): string {
 		if (back == null) return left;
 		return `${left} Back-interest ${backInterestWords(back, w.backInterestFromLender)}.`;
 	}
-	const by = longDate(w.payoffOn ?? w.endOn ?? '');
+	const passed = w.payoffOn != null && today != null && w.payoffOn < today;
+	const by = longDate((passed ? w.endOn : w.payoffOn) ?? w.endOn ?? '');
 	const what = w.amountUnknown ? 'the balance' : exactDollars(w.amountCents ?? 0);
-	const pay = `Pay off ${what} by ${by}.`;
+	const pay = `${passed ? 'The payoff date passed. ' : ''}Pay off ${what} by ${by}.`;
 	if (back == null) return pay;
 	return `${pay} If a balance is left on ${end}, back-interest ${backInterestWords(back, w.backInterestFromLender)}.`;
 }
@@ -83,17 +85,20 @@ function amountRow(label: string, cents: number, unknown: boolean, predicted: bo
 /**
  * The plan card's rows: the end date, the days left, the payoff date, the
  * amount to pay off then, what is owed today, and the back-interest. Each
- * estimate carries its tag.
+ * estimate carries its tag. Without payoff days there is no payoff amount:
+ * the warning names what is owed today.
  */
 export function planRows(p: PromoPlan, today: string): PlanRow[] {
 	const by =
 		p.payoffOn != null
 			? `${longDate(p.payoffOn)}, ${p.payoffDays} days before the end`
 			: `${longDate(p.endOn)}, the end date`;
-	const payoff =
-		!p.amountUnknown && p.payoffCents === 0
-			? { label: 'Payoff amount', value: 'None: the payments clear it' }
-			: amountRow('Payoff amount', p.payoffCents, p.amountUnknown, p.payoffPredicted);
+	let payoff: PlanRow;
+	if (p.payoffOn == null) payoff = { label: 'Payoff amount', value: 'No payoff date set' };
+	else if (p.payoffPaid) payoff = { label: 'Payoff amount', value: 'Paid' };
+	else if (!p.amountUnknown && p.payoffCents === 0)
+		payoff = { label: 'Payoff amount', value: 'None: the payments clear it' };
+	else payoff = amountRow('Payoff amount', p.payoffCents, p.amountUnknown, p.payoffPredicted);
 	const back: PlanRow =
 		p.backInterestCents == null
 			? { label: 'Back-interest', value: 'Add the purchase amount to see it' }
@@ -114,11 +119,16 @@ export function planRows(p: PromoPlan, today: string): PlanRow[] {
 
 /**
  * When an amount due falls: "Due Nov 1", or "Payoff due Nov 1" for a
- * promotion's payoff. A past one that is not paid "was due".
+ * promotion's payoff, "Laptop payoff due Nov 1" for a promotion inside a
+ * card. A past one that is not paid "was due".
  */
-export function dueWhen(d: { dueOn: string; payoff: boolean }, overdue = false): string {
+export function dueWhen(
+	d: { dueOn: string; payoff: boolean; promotionName?: string },
+	overdue = false
+): string {
 	const when = `${overdue ? 'was due' : 'due'} ${shortDate(d.dueOn)}`;
-	return d.payoff ? `Payoff ${when}` : when.charAt(0).toUpperCase() + when.slice(1);
+	if (d.payoff) return d.promotionName ? `${d.promotionName} payoff ${when}` : `Payoff ${when}`;
+	return when.charAt(0).toUpperCase() + when.slice(1);
 }
 
 /** A promotion's saved payoff settings in one line, under it in the card's list. */

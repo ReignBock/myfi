@@ -489,3 +489,88 @@ func TestWarningWithoutPayoffDaysFlagsTheRemainingBalance(t *testing.T) {
 		t.Fatalf("plan = %+v, warnings = %+v, want a predicted remaining balance", p, w)
 	}
 }
+
+// laptopCard is a card due on the 10th with a $500.00 laptop promotion
+// inside it, $100.00 a month, ending 2027-04-20 and paid off 15 days before:
+// a $200.00 payoff due 2027-04-05.
+func (f *dueFixture) laptopCard(who money.PersonID) (card int64, promo accounts.Promotion) {
+	f.t.Helper()
+	f.days(who, 1)
+	card = f.card(who, "Card", 10)
+	promo, err := f.svc.AddPromotion(f.ctx, who, card, accounts.PromotionInput{Name: "Laptop", PurchaseOn: day("2026-06-15"),
+		EndOn: day("2027-04-20"), PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 50000, PurchaseCents: 120000, PayoffDays: ptr(15)})
+	f.check(err)
+	f.balance(card, "2027-03-01", -80000)
+	f.balance(card, "2027-04-01", -60000)
+	f.payment(card, who, "2027-03-05", -60000)
+	return card, promo
+}
+
+// A card's payments never reach its promotion's balance, so a covered
+// payoff item pays the promotion off: no warning, the plan shows it paid,
+// and from the payoff date it owes 0 (milestone 1 ruling).
+func TestCoveredCardPayoffPaysThePromotionOff(t *testing.T) {
+	f := newDueFixture(t, "2027-01-05")
+	jordan := f.person("Jordan")
+	card, _ := f.laptopCard(jordan)
+	f.today("2027-04-03")
+	if w := f.warnings(jordan); len(w) != 1 || w[0].Amount != 20000 {
+		t.Fatalf("warnings before paying = %+v, want the 20000 payoff", w)
+	}
+	f.payment(card, jordan, "2027-04-02", -20000)
+	if w := f.warnings(jordan); len(w) != 0 {
+		t.Fatalf("warnings once paid = %+v, want none", w)
+	}
+	if p := f.plans(jordan, card)[0]; !p.PayoffPaid || p.PayoffAmount != 0 || p.NeedsPayoff {
+		t.Fatalf("plan once paid = %+v, want the payoff paid", p)
+	}
+	for _, today := range []string{"2027-04-05", "2027-04-12", "2027-04-25"} {
+		f.today(today)
+		if w := f.warnings(jordan); len(w) != 0 {
+			t.Fatalf("warnings on %s = %+v, want none", today, w)
+		}
+		if p := f.plans(jordan, card)[0]; !p.PayoffPaid || p.Remaining != 0 || p.PayoffAmount != 0 || p.NeedsPayoff {
+			t.Fatalf("plan on %s = %+v, want 0 owed", today, p)
+		}
+	}
+}
+
+// A payoff item marked handled pays the promotion off too. A balance
+// confirmed on or after the payoff date overrides that.
+func TestHandledCardPayoffPaysThePromotionOff(t *testing.T) {
+	f := newDueFixture(t, "2027-01-05")
+	jordan := f.person("Jordan")
+	card, promo := f.laptopCard(jordan)
+	f.today("2027-04-07")
+	if w := f.warnings(jordan); len(w) != 1 {
+		t.Fatalf("warnings before handled = %+v, want one", w)
+	}
+	f.check(f.svc.MarkHandled(f.ctx, jordan, card, day("2027-04-05"), accounts.DueItem{Payoff: true, PromotionID: &promo.ID}))
+	if w := f.warnings(jordan); len(w) != 0 {
+		t.Fatalf("warnings once handled = %+v, want none", w)
+	}
+	if p := f.plans(jordan, card)[0]; !p.PayoffPaid || p.Remaining != 0 {
+		t.Fatalf("plan once handled = %+v, want 0 owed", p)
+	}
+	// The lender still shows $50.00 on Apr 7: the warning comes back.
+	f.check(f.svc.Confirm(f.ctx, jordan, card, &promo.ID, day("2027-04-07"), -5000))
+	p := f.plans(jordan, card)[0]
+	w := f.warnings(jordan)
+	if p.PayoffPaid || p.Remaining != 5000 || len(w) != 1 || w[0].Amount != 5000 {
+		t.Fatalf("plan = %+v, warnings = %+v, want the confirmed 5000", p, w)
+	}
+}
+
+// Removing a promotion account deletes its dismissals with the rest of its
+// data (review of milestone 1, Minor 3).
+func TestRemoveAccountDeletesDismissals(t *testing.T) {
+	f := newDueFixture(t, "2027-06-20")
+	jordan := f.person("Jordan")
+	sofa := f.sofa(jordan, func(*accounts.Details) {})
+	f.today("2028-01-16")
+	f.check(f.svc.DismissPromotionWarning(f.ctx, jordan, sofa, nil))
+	f.check(f.svc.RemoveAccount(f.ctx, jordan, sofa))
+	if n := f.scalar(`select count(*) from promotion_dismissals where account_id = $1`, sofa); n != 0 {
+		t.Fatalf("dismissals left = %d, want 0", n)
+	}
+}

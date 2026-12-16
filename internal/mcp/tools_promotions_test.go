@@ -193,3 +193,63 @@ func TestPlanPaymentDismissesPromotionWarning(t *testing.T) {
 	wantError(t, callTool(t, cs, "plan_payment", map[string]any{"account_id": h.card(jordan), "action": "plan", "amount": "10"}),
 		"due_on: Choose one of the card's due dates.")
 }
+
+// A payoff item names its promotion, mark_handled marks a payoff apart from
+// the card's payment on the same day, and get_loan then shows it paid.
+func TestPlanPaymentMarksAPayoffHandled(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	jordan := h.person(oidctest.Jordan, true, true)
+	card := h.card(jordan)
+	h.exec(`update accounts set created_at = '2026-10-01T00:00:00Z' where id = $1`, card)
+	// Paid off 10 days before its 2026-11-20 end: on 2026-11-10, the card's due date.
+	promo, err := h.Accounts.AddPromotion(context.Background(), jordan, card, accounts.PromotionInput{Name: "Tires",
+		PurchaseOn: day("2026-06-01"), EndOn: day("2026-11-20"), PaymentCents: 5000, PostPromoRateBP: 2499, Balance: 20000,
+		PurchaseCents: 60000, PayoffDays: ptr(10)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Its balance was confirmed before the payoff date: one confirmed after it would override the mark.
+	h.exec(`update confirmed_balances set on_day = '2026-11-01' where promotion_id = $1`, promo.ID)
+	cs := h.writer(oidctest.Jordan)
+	type dueItem struct {
+		DueOn         string `json:"due_on"`
+		Payoff        bool   `json:"payoff"`
+		PromotionName string `json:"promotion_name"`
+		Handled       bool   `json:"handled"`
+	}
+	items := func() map[bool]dueItem {
+		var acct struct {
+			Due []dueItem `json:"due"`
+		}
+		decode(t, callTool(t, cs, "get_account", map[string]any{"account_id": card}), &acct)
+		out := map[bool]dueItem{}
+		for _, d := range acct.Due {
+			if d.DueOn == "2026-11-10" {
+				out[d.Payoff] = d
+			}
+		}
+		return out
+	}
+	if it := items(); it[true].PromotionName != "Tires" || it[false].PromotionName != "" {
+		t.Fatalf("Nov 10 items = %+v, want the payoff named Tires", it)
+	}
+	var out struct {
+		Handled bool `json:"handled"`
+	}
+	decode(t, callTool(t, cs, "plan_payment", map[string]any{"account_id": card, "action": "mark_handled", "due_on": "2026-11-10",
+		"payoff": true, "promotion_id": promo.ID}), &out)
+	if it := items(); !out.Handled || !it[true].Handled || it[false].Handled {
+		t.Fatalf("Nov 10 items = %+v, want only the payoff handled", it)
+	}
+	var loan struct {
+		PromotionPlans []struct {
+			PayoffPaid bool   `json:"payoff_paid"`
+			Remaining  string `json:"remaining"`
+		} `json:"promotion_plans"`
+	}
+	decode(t, callTool(t, cs, "get_loan", map[string]any{"account_id": card}), &loan)
+	if len(loan.PromotionPlans) != 1 || !loan.PromotionPlans[0].PayoffPaid || loan.PromotionPlans[0].Remaining != "0.00" {
+		t.Fatalf("plans = %+v, want the payoff paid", loan.PromotionPlans)
+	}
+}

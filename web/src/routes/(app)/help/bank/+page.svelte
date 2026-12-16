@@ -49,7 +49,7 @@
 	<h2>Needs attention</h2>
 	<p>
 		Bank errors show under Needs attention on Overview, with the message from SimpleFIN Bridge. 0%
-		promotion warnings show above them.
+		promotion warnings show at the top of Overview.
 	</p>
 	<p>When a bank asks you to sign in again, do that in SimpleFIN Bridge. The next sync reads it.</p>
 

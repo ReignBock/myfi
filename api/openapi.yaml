@@ -1640,15 +1640,33 @@ paths:
       operationId: markDueHandled
       summary: Mark a past amount due handled
       description: >-
-        Marks a past due date of a card, loan or promotion handled, so it is
-        no longer overdue for anyone. It needs edit rights. Marking it again
-        changes nothing.
+        Marks a past amount due of a card, loan or promotion handled, so it
+        is no longer overdue for anyone: the regular payment due on `dueOn`,
+        or with `payoff` a promotion's payoff. A payoff's mark is apart from
+        the regular payment's on the same day. It needs edit rights. Marking
+        it again changes nothing.
       tags:
         - accounts
       security:
         - session: []
         - bearer:
             - write:accounts
+      parameters:
+        - name: payoff
+          in: query
+          required: false
+          description: True marks the payoff due on `dueOn`, not the regular payment.
+          schema:
+            type: boolean
+        - name: promotionId
+          in: query
+          required: false
+          description: >-
+            With `payoff`, the promotion inside a card whose payoff it is.
+            Left out for a promotion account's payoff.
+          schema:
+            type: integer
+            format: int64
       responses:
         "204":
           description: The due date is handled.
@@ -4877,7 +4895,9 @@ components:
         purchaseCents:
           type: integer
           format: int64
-          description: The amount of the purchase, positive cents.
+          minimum: 1
+          maximum: 99999999999
+          description: The amount of the purchase, 1 to 99999999999 cents.
           example: 120000
         payoffDays:
           type: integer
@@ -4888,7 +4908,9 @@ components:
         lenderBackInterestCents:
           type: integer
           format: int64
-          description: The back-interest the lender states, positive cents.
+          minimum: 1
+          maximum: 99999999999
+          description: The back-interest the lender states, 1 to 99999999999 cents.
           example: 30000
         clearPayoffDays:
           type: boolean
@@ -4918,6 +4940,7 @@ components:
         - remainingPredicted
         - payoffPredicted
         - needsPayoff
+        - payoffPaid
         - ended
         - backInterestFromLender
         - warnFrom
@@ -4957,7 +4980,7 @@ components:
           format: int64
           description: >-
             What it owes today, positive cents. With no balance known, the
-            purchase less the payments since, and `predicted` is true.
+            purchase less the payments since, and `remainingPredicted` is true.
           example: 150000
         payoffCents:
           type: integer
@@ -4988,6 +5011,13 @@ components:
           description: >-
             True when `payoffOn` is set and a payoff is left after the
             regular payments, or the amount is not known.
+        payoffPaid:
+          type: boolean
+          description: >-
+            True when a promotion inside a card has its payoff item covered by
+            linked payments or marked handled. `payoffCents` is then 0, and
+            from the payoff date `remainingCents` is 0, predicted, until a
+            balance confirmed on or after the payoff date says otherwise.
         ended:
           type: boolean
           description: True when the end date has passed.
@@ -5127,7 +5157,9 @@ components:
           description: The due date has passed and the item is neither covered nor handled.
         handled:
           type: boolean
-          description: Someone marked this past due date handled.
+          description: >-
+            Someone marked this past item handled. A payoff's mark is apart
+            from the regular payment's on the same day.
         predicted:
           type: boolean
           description: True when a predicted balance set `amountCents`.
@@ -5152,6 +5184,10 @@ components:
           type: integer
           format: int64
           description: The promotion inside a card that a payoff item is for. Left out otherwise.
+        promotionName:
+          type: string
+          description: The name of the promotion inside a card that a payoff item is for. Left out otherwise.
+          example: Laptop
     PlannedPaymentInput:
       type: object
       required:

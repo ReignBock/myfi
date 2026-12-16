@@ -94,6 +94,10 @@ func toDue(d accounts.Due) gen.Due {
 	out := gen.Due{AccountId: d.AccountID, AccountName: d.AccountName, Kind: gen.AccountKind(d.Kind), DueOn: date(d.DueOn),
 		AmountCents: int64(d.Amount), PaidCents: int64(d.Paid), Covered: d.Covered, Overdue: d.Overdue, Handled: d.Handled,
 		Predicted: d.Predicted, SinceOn: date(d.SinceOn), Payoff: d.Payoff, PromotionId: d.PromotionID}
+	if d.PromotionName != "" {
+		n := d.PromotionName
+		out.PromotionName = &n
+	}
 	if d.Planned != nil {
 		p := int64(*d.Planned)
 		out.PlannedCents = &p
@@ -448,13 +452,14 @@ func (s *Server) RemovePlannedPayment(ctx context.Context, req gen.RemovePlanned
 	return gen.RemovePlannedPayment204Response{}, nil
 }
 
-// MarkDueHandled marks a past due date handled.
+// MarkDueHandled marks a past amount due handled: the regular payment, or a payoff.
 func (s *Server) MarkDueHandled(ctx context.Context, req gen.MarkDueHandledRequestObject) (gen.MarkDueHandledResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.Accounts.MarkHandled(ctx, me, req.AccountId, req.DueOn.Time); err != nil {
+	item := accounts.DueItem{Payoff: req.Params.Payoff != nil && *req.Params.Payoff, PromotionID: req.Params.PromotionId}
+	if err := s.Accounts.MarkHandled(ctx, me, req.AccountId, req.DueOn.Time, item); err != nil {
 		return nil, err
 	}
 	return gen.MarkDueHandled204Response{}, nil

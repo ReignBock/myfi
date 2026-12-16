@@ -93,10 +93,20 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 	await expect(plan.getByText('$1,300.00', { exact: true }).first()).toBeVisible();
 	await expect(plan.getByText('From the lender', { exact: true })).toBeVisible();
 
-	// The Overview shows the warning first in Needs attention, highlighted.
+	// The Overview shows the warning first, above the accounts, highlighted.
 	await page.goto('/overview');
-	const attention = page.getByRole('region', { name: 'Needs attention' });
-	const first = attention.getByRole('listitem').first();
+	const warnings = page.getByRole('region', { name: '0% promotion warnings' });
+	const accounts = page.getByRole('region', { name: 'Accounts', exact: true });
+	await expect(warnings).toBeVisible();
+	await expect(accounts).toBeVisible();
+	const warningsBox = await warnings.boundingBox();
+	const accountsBox = await accounts.boundingBox();
+	expect(warningsBox!.y).toBeLessThan(accountsBox!.y);
+	await expect(page.locator('.grid > section').first()).toHaveAttribute(
+		'aria-labelledby',
+		'warnings-title'
+	);
+	const first = warnings.getByRole('listitem').first();
 	await expect(first).toHaveClass(/\battention\b/);
 	await expect(
 		first.getByText(
@@ -113,5 +123,7 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 	const step = page
 		.getByRole('region', { name: 'Mine', exact: true })
 		.getByRole('region', { name: '3. Pay before the next finance day' });
-	await expect(step.getByText(`Payoff due ${shortDay(payoffOn)}`, { exact: false })).toBeVisible();
+	await expect(
+		step.getByText(`Sofa payoff due ${shortDay(payoffOn)}`, { exact: false })
+	).toBeVisible();
 });

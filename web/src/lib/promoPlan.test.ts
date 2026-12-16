@@ -62,6 +62,15 @@ describe('warningText', () => {
 			'Ended Jan 15, 2028 with a balance left.'
 		);
 	});
+
+	it('says when the payoff date has passed, before the end', () => {
+		expect(warningText(warning, '2027-11-02')).toBe(
+			'The payoff date passed. Pay off $1,300.00 by Jan 15, 2028. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
+		);
+		expect(warningText(warning, '2027-11-01')).toBe(
+			'Pay off $1,300.00 by Nov 1, 2027. If a balance is left on Jan 15, 2028, back-interest is about $2,429.10.'
+		);
+	});
 });
 
 const plan = {
@@ -78,6 +87,7 @@ const plan = {
 	remainingPredicted: false,
 	payoffPredicted: true,
 	needsPayoff: true,
+	payoffPaid: false,
 	ended: false,
 	backInterestCents: 242910,
 	backInterestFromLender: false,
@@ -113,6 +123,27 @@ describe('planRows', () => {
 	it('pays off by the end date without payoff days', () => {
 		const rows = planRows({ ...plan, payoffOn: undefined, payoffDays: undefined }, '2027-10-15');
 		expect(rows[2]).toEqual({ label: 'Pay off by', value: 'Jan 15, 2028, the end date' });
+	});
+
+	it('names no payoff amount without payoff days', () => {
+		const none = { ...plan, payoffOn: undefined, payoffDays: undefined, needsPayoff: false };
+		expect(planRows({ ...none, payoffCents: 0 }, '2027-10-15')[3]).toEqual({
+			label: 'Payoff amount',
+			value: 'No payoff date set'
+		});
+		expect(planRows(none, '2027-10-15')[3]).toEqual({
+			label: 'Payoff amount',
+			value: 'No payoff date set'
+		});
+		expect(planRows({ ...none, payoffCents: 0 }, '2027-10-15')[4]).toEqual({
+			label: 'Owed today',
+			value: '$1,500.00'
+		});
+	});
+
+	it('shows a paid payoff', () => {
+		const paid = { ...plan, payoffPaid: true, payoffCents: 0, needsPayoff: false };
+		expect(planRows(paid, '2027-10-15')[3]).toEqual({ label: 'Payoff amount', value: 'Paid' });
 	});
 
 	it('says when the payments clear it, when it ended, and what is unknown', () => {
@@ -159,6 +190,12 @@ describe('dueWhen', () => {
 		expect(dueWhen({ dueOn: '2027-11-01', payoff: false })).toBe('Due Nov 1');
 		expect(dueWhen({ dueOn: '2027-11-01', payoff: true }, true)).toBe('Payoff was due Nov 1');
 		expect(dueWhen({ dueOn: '2027-11-01', payoff: false }, true)).toBe('Was due Nov 1');
+		expect(dueWhen({ dueOn: '2027-11-01', payoff: true, promotionName: 'Laptop' })).toBe(
+			'Laptop payoff due Nov 1'
+		);
+		expect(dueWhen({ dueOn: '2027-11-01', payoff: true, promotionName: 'Laptop' }, true)).toBe(
+			'Laptop payoff was due Nov 1'
+		);
 	});
 });
 

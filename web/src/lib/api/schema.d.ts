@@ -790,7 +790,7 @@ export interface paths {
         put?: never;
         /**
          * Mark a past amount due handled
-         * @description Marks a past due date of a card, loan or promotion handled, so it is no longer overdue for anyone. It needs edit rights. Marking it again changes nothing.
+         * @description Marks a past amount due of a card, loan or promotion handled, so it is no longer overdue for anyone: the regular payment due on `dueOn`, or with `payoff` a promotion's payoff. A payoff's mark is apart from the regular payment's on the same day. It needs edit rights. Marking it again changes nothing.
          */
         post: operations["markDueHandled"];
         delete?: never;
@@ -2516,7 +2516,7 @@ export interface components {
         PromotionUpdate: {
             /**
              * Format: int64
-             * @description The amount of the purchase, positive cents.
+             * @description The amount of the purchase, 1 to 99999999999 cents.
              * @example 120000
              */
             purchaseCents?: number;
@@ -2527,7 +2527,7 @@ export interface components {
             payoffDays?: number;
             /**
              * Format: int64
-             * @description The back-interest the lender states, positive cents.
+             * @description The back-interest the lender states, 1 to 99999999999 cents.
              * @example 30000
              */
             lenderBackInterestCents?: number;
@@ -2576,7 +2576,7 @@ export interface components {
             payoffDays?: number;
             /**
              * Format: int64
-             * @description What it owes today, positive cents. With no balance known, the purchase less the payments since, and `predicted` is true.
+             * @description What it owes today, positive cents. With no balance known, the purchase less the payments since, and `remainingPredicted` is true.
              * @example 150000
              */
             remainingCents: number;
@@ -2594,6 +2594,8 @@ export interface components {
             payoffPredicted: boolean;
             /** @description True when `payoffOn` is set and a payoff is left after the regular payments, or the amount is not known. */
             needsPayoff: boolean;
+            /** @description True when a promotion inside a card has its payoff item covered by linked payments or marked handled. `payoffCents` is then 0, and from the payoff date `remainingCents` is 0, predicted, until a balance confirmed on or after the payoff date says otherwise. */
+            payoffPaid: boolean;
             /** @description True when the end date has passed. */
             ended: boolean;
             /**
@@ -2691,7 +2693,7 @@ export interface components {
             covered: boolean;
             /** @description The due date has passed and the item is neither covered nor handled. */
             overdue: boolean;
-            /** @description Someone marked this past due date handled. */
+            /** @description Someone marked this past item handled. A payoff's mark is apart from the regular payment's on the same day. */
             handled: boolean;
             /** @description True when a predicted balance set `amountCents`. */
             predicted: boolean;
@@ -2714,6 +2716,11 @@ export interface components {
              * @description The promotion inside a card that a payoff item is for. Left out otherwise.
              */
             promotionId?: number;
+            /**
+             * @description The name of the promotion inside a card that a payoff item is for. Left out otherwise.
+             * @example Laptop
+             */
+            promotionName?: string;
         };
         PlannedPaymentInput: {
             /**
@@ -4968,7 +4975,12 @@ export interface operations {
     };
     markDueHandled: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description True marks the payoff due on `dueOn`, not the regular payment. */
+                payoff?: boolean;
+                /** @description With `payoff`, the promotion inside a card whose payoff it is. Left out for a promotion account's payoff. */
+                promotionId?: number;
+            };
             header?: never;
             path: {
                 /** @description The account. */

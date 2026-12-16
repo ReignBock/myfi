@@ -49,21 +49,22 @@ type accountOut struct {
 
 // dueOut is an amount due on the overview.
 type dueOut struct {
-	AccountID   int64  `json:"account_id"`
-	AccountName string `json:"account_name"`
-	Kind        string `json:"kind"`
-	DueOn       string `json:"due_on" jsonschema:"YYYY-MM-DD"`
-	FinanceDay  string `json:"finance_day,omitempty" jsonschema:"the finance day the payment belongs to, YYYY-MM-DD"`
-	Amount      string `json:"amount" jsonschema:"dollars due, positive"`
-	Paid        string `json:"paid" jsonschema:"dollars paid toward it so far, positive"`
-	Planned     string `json:"planned,omitempty" jsonschema:"dollars the person plans to pay on a card"`
-	Covered     bool   `json:"covered" jsonschema:"true when the payments made cover the amount"`
-	Overdue     bool   `json:"overdue"`
-	Handled     bool   `json:"handled" jsonschema:"true when someone marked a past due date handled"`
-	SinceOn     string `json:"since_on" jsonschema:"where the item's transactions start: the newest linked payment on or before due_on, else the due date before it, YYYY-MM-DD"`
-	Predicted   bool   `json:"predicted" jsonschema:"true when the amount is a prediction"`
-	Payoff      bool   `json:"payoff,omitempty" jsonschema:"true for a 0% promotion's payoff: due_on is its payoff date and amount what is left to pay off then"`
-	PromotionID *int64 `json:"promotion_id,omitempty" jsonschema:"the promotion inside a card that a payoff is for"`
+	AccountID     int64  `json:"account_id"`
+	AccountName   string `json:"account_name"`
+	Kind          string `json:"kind"`
+	DueOn         string `json:"due_on" jsonschema:"YYYY-MM-DD"`
+	FinanceDay    string `json:"finance_day,omitempty" jsonschema:"the finance day the payment belongs to, YYYY-MM-DD"`
+	Amount        string `json:"amount" jsonschema:"dollars due, positive"`
+	Paid          string `json:"paid" jsonschema:"dollars paid toward it so far, positive"`
+	Planned       string `json:"planned,omitempty" jsonschema:"dollars the person plans to pay on a card"`
+	Covered       bool   `json:"covered" jsonschema:"true when the payments made cover the amount"`
+	Overdue       bool   `json:"overdue"`
+	Handled       bool   `json:"handled" jsonschema:"true when someone marked a past due date handled"`
+	SinceOn       string `json:"since_on" jsonschema:"where the item's transactions start: the newest linked payment on or before due_on, else the due date before it, YYYY-MM-DD"`
+	Predicted     bool   `json:"predicted" jsonschema:"true when the amount is a prediction"`
+	Payoff        bool   `json:"payoff,omitempty" jsonschema:"true for a 0% promotion's payoff: due_on is its payoff date and amount what is left to pay off then"`
+	PromotionID   *int64 `json:"promotion_id,omitempty" jsonschema:"the promotion inside a card that a payoff is for"`
+	PromotionName string `json:"promotion_name,omitempty" jsonschema:"the name of the promotion inside a card that a payoff is for"`
 }
 
 // connectionOut is a bank connection. It never holds a credential.
@@ -235,7 +236,7 @@ func toDueOut(d accounts.Due) dueOut {
 	out := dueOut{AccountID: d.AccountID, AccountName: d.AccountName, Kind: d.Kind, DueOn: d.DueOn.Format(dateOnly),
 		Amount: money.FormatDollars(d.Amount), Paid: money.FormatDollars(d.Paid), Covered: d.Covered,
 		Overdue: d.Overdue, Handled: d.Handled, Predicted: d.Predicted, SinceOn: d.SinceOn.Format(dateOnly),
-		Payoff: d.Payoff, PromotionID: d.PromotionID}
+		Payoff: d.Payoff, PromotionID: d.PromotionID, PromotionName: d.PromotionName}
 	if d.HasFinanceDay {
 		out.FinanceDay = d.FinanceDay.Format(dateOnly)
 	}
@@ -1258,6 +1259,7 @@ type promoPlanOut struct {
 	RemainingPredicted bool   `json:"remaining_predicted" jsonschema:"true when remaining is an estimate: from a predicted balance, or the purchase less the payments since"`
 	PayoffPredicted    bool   `json:"payoff_predicted" jsonschema:"true when payoff_amount is an estimate: scheduled payments were taken off, or remaining is an estimate"`
 	NeedsPayoff        bool   `json:"needs_payoff" jsonschema:"true when payoff_on is set and a payoff is left after the regular payments, or the amount is not known"`
+	PayoffPaid         bool   `json:"payoff_paid" jsonschema:"true when a promotion inside a card has its payoff item covered by linked payments or marked handled: payoff_amount is 0, and from the payoff date remaining is 0 until a balance confirmed on or after it says otherwise"`
 	Ended              bool   `json:"ended" jsonschema:"true when the end date has passed"`
 	BackInterest       string `json:"back_interest,omitempty" jsonschema:"dollars of interest charged back to the purchase date if a balance is left at the end; missing without a purchase amount"`
 	FromLender         bool   `json:"back_interest_from_lender" jsonschema:"true when back_interest is the lender's figure; false when it is myFi's estimate"`
@@ -1268,7 +1270,7 @@ func toPromoPlanOut(p accounts.PromoPlan) promoPlanOut {
 	out := promoPlanOut{AccountID: p.AccountID, PromotionID: p.PromotionID, Name: p.Name, EndOn: p.EndOn.Format(dateOnly),
 		PayoffOn: dateOf(p.PayoffOn), PayoffDays: p.PayoffDays, Remaining: money.FormatDollars(p.Remaining),
 		PayoffAmount: money.FormatDollars(p.PayoffAmount), AmountUnknown: p.AmountUnknown, RemainingPredicted: p.RemainingPredicted, PayoffPredicted: p.PayoffPredicted,
-		NeedsPayoff: p.NeedsPayoff, Ended: p.Ended, BackInterest: dollarsOf(p.BackInterest), FromLender: p.FromLender,
+		NeedsPayoff: p.NeedsPayoff, PayoffPaid: p.PayoffPaid, Ended: p.Ended, BackInterest: dollarsOf(p.BackInterest), FromLender: p.FromLender,
 		WarnFrom: p.WarnFrom.Format(dateOnly)}
 	if !p.PurchaseOn.IsZero() {
 		out.PurchaseOn = p.PurchaseOn.Format(dateOnly)

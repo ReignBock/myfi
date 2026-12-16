@@ -30,6 +30,7 @@ type promoPlanBody struct {
 	RemainingPred *bool   `json:"remainingPredicted"`
 	PayoffPred    *bool   `json:"payoffPredicted"`
 	NeedsPayoff   *bool   `json:"needsPayoff"`
+	PayoffPaid    *bool   `json:"payoffPaid"`
 	Ended         *bool   `json:"ended"`
 	BackInterest  *int64  `json:"backInterestCents"`
 	FromLender    *bool   `json:"backInterestFromLender"`
@@ -135,7 +136,7 @@ func TestListPromotionPlans(t *testing.T) {
 	// $1,500.00 less $50.00 on Dec 15, Jan 15, Feb 15, Mar 15 and Apr 15.
 	if p.Remaining != 150000 || p.Payoff != 125000 || p.AmountUnknown == nil || *p.AmountUnknown || p.RemainingPred == nil || *p.RemainingPred ||
 		p.PayoffPred == nil || !*p.PayoffPred ||
-		p.NeedsPayoff == nil || !*p.NeedsPayoff || p.Ended == nil || *p.Ended || p.WarnFrom != "2027-04-01" {
+		p.NeedsPayoff == nil || !*p.NeedsPayoff || p.PayoffPaid == nil || *p.PayoffPaid || p.Ended == nil || *p.Ended || p.WarnFrom != "2027-04-01" {
 		t.Fatalf("plan amounts = %+v", p)
 	}
 	if p.BackInterest == nil || *p.BackInterest != 242910 || p.FromLender == nil || *p.FromLender {
@@ -296,10 +297,11 @@ func TestDuePayoffFields(t *testing.T) {
 	res.Decode(&promo)
 
 	var due []struct {
-		DueOn       string `json:"dueOn"`
-		Amount      int64  `json:"amountCents"`
-		PromotionID *int64 `json:"promotionId"`
-		Payoff      *bool  `json:"payoff"`
+		DueOn       string  `json:"dueOn"`
+		Amount      int64   `json:"amountCents"`
+		PromotionID *int64  `json:"promotionId"`
+		Name        *string `json:"promotionName"`
+		Payoff      *bool   `json:"payoff"`
 	}
 	e.As(jordan).Do("GET", at("/accounts/%d/due", card.ID), nil).Decode(&due)
 	var payoffs int
@@ -309,14 +311,59 @@ func TestDuePayoffFields(t *testing.T) {
 		}
 		if *d.Payoff {
 			payoffs++
-			if d.DueOn != "2026-12-05" || d.PromotionID == nil || *d.PromotionID != promo.ID || d.Amount != 60000 {
+			if d.DueOn != "2026-12-05" || d.PromotionID == nil || *d.PromotionID != promo.ID || d.Amount != 60000 ||
+				d.Name == nil || *d.Name != "Sofa" {
 				t.Fatalf("payoff item = %+v", d)
 			}
-		} else if d.PromotionID != nil {
+		} else if d.PromotionID != nil || d.Name != nil {
 			t.Fatalf("regular item with a promotion = %+v", d)
 		}
 	}
 	if payoffs != 1 {
 		t.Fatalf("due = %+v, want one payoff item", due)
 	}
+}
+
+// A payoff's handled mark is apart from the card's payment on the same day.
+func TestMarkPayoffHandled(t *testing.T) {
+	e := apitest.New(t)
+	jordan := e.Person("Jordan")
+	card := createManual(t, e, jordan, "Store card", "card", -100000, "2026-10-01")
+	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/details", card.ID), map[string]any{"dueDay": 10, "rateBp": 0, "minPaymentCents": 100}), 204)
+	// Paid off 10 days before its 2026-11-20 end: on 2026-11-10, the card's due date.
+	var promo promotionBody
+	res := e.As(jordan).Do("POST", at("/accounts/%d/promotions", card.ID), map[string]any{"name": "Sofa", "purchaseOn": "2026-06-20",
+		"endOn": "2026-11-20", "paymentCents": 5000, "postPromoRateBp": 2999, "balanceCents": 60000, "purchaseCents": 90000,
+		"payoffDays": 10})
+	wantStatus(t, res, 201)
+	res.Decode(&promo)
+
+	type item struct {
+		DueOn   string `json:"dueOn"`
+		Payoff  bool   `json:"payoff"`
+		Handled bool   `json:"handled"`
+	}
+	handled := func() map[bool]bool {
+		var due []item
+		e.As(jordan).Do("GET", at("/accounts/%d/due", card.ID), nil).Decode(&due)
+		out := map[bool]bool{}
+		for _, d := range due {
+			if d.DueOn == "2026-11-10" {
+				out[d.Payoff] = d.Handled
+			}
+		}
+		return out
+	}
+	wantStatus(t, e.As(jordan).Do("POST", at("/accounts/%d/handled/2026-11-10?payoff=true&promotionId=%d", card.ID, promo.ID), nil), 204)
+	if h := handled(); !h[true] || h[false] {
+		t.Fatalf("handled = %v, want the payoff only", h)
+	}
+	wantStatus(t, e.As(jordan).Do("POST", at("/accounts/%d/handled/2026-11-10", card.ID), nil), 204)
+	if h := handled(); !h[true] || !h[false] {
+		t.Fatalf("handled = %v, want both", h)
+	}
+	if p := wantProblem(t, e.As(jordan).Do("POST", at("/accounts/%d/handled/2026-11-10?promotionId=%d", card.ID, promo.ID), nil), 422); p.Field != "promotionId" {
+		t.Fatalf("a promotion without payoff: %+v", p)
+	}
+	wantProblem(t, e.As(jordan).Do("POST", at("/accounts/%d/handled/2026-11-10?payoff=true", card.ID), nil), 422)
 }

@@ -184,3 +184,17 @@ export function attentionHref(a: {
 }): AttentionTarget {
 	return a.accountId != null ? { to: 'account', id: a.accountId } : { to: 'profile' };
 }
+
+/**
+ * Needs attention split in two: the promotion warnings, which the Overview
+ * shows first, above the accounts, and the other items, which stay at the
+ * end. Each keeps the server's order.
+ */
+export function splitAttention<T extends { kind: string }>(
+	items: T[]
+): { warnings: T[]; others: T[] } {
+	return {
+		warnings: items.filter((i) => i.kind === 'promotion'),
+		others: items.filter((i) => i.kind !== 'promotion')
+	};
+}

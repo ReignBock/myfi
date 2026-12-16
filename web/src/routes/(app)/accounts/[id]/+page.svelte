@@ -230,10 +230,13 @@
 	let planning = $state<string | null>(null);
 	let planAmount = $state('');
 	let planError = $state('');
+	// dueBusy and dueError hold the item's dueKey: a card payment and a payoff
+	// can fall on one day.
 	let dueBusy = $state<string | null>(null);
-	let dueError = $state<{ dueOn: string; text: string } | null>(null);
+	let dueError = $state<{ key: string; text: string } | null>(null);
 
-	async function plan(e: SubmitEvent, dueOn: string) {
+	async function plan(e: SubmitEvent, d: Due) {
+		const dueOn = d.dueOn;
 		e.preventDefault();
 		if (dueBusy) return;
 		const r = parseDollars(planAmount);
@@ -242,7 +245,7 @@
 			return;
 		}
 		planError = '';
-		await dueAction(dueOn, () =>
+		await dueAction(dueKey(d), () =>
 			call(
 				api.PUT('/accounts/{accountId}/planned-payments/{dueOn}', {
 					params: { path: { accountId: data.id, dueOn } },
@@ -252,8 +255,9 @@
 		);
 	}
 
-	function clearPlan(dueOn: string) {
-		return dueAction(dueOn, () =>
+	function clearPlan(d: Due) {
+		const dueOn = d.dueOn;
+		return dueAction(dueKey(d), () =>
 			call(
 				api.DELETE('/accounts/{accountId}/planned-payments/{dueOn}', {
 					params: { path: { accountId: data.id, dueOn } }
@@ -262,25 +266,27 @@
 		);
 	}
 
-	function handled(dueOn: string) {
-		return dueAction(dueOn, () =>
+	// A payoff is marked apart from the regular payment on the same day.
+	function handled(d: Due) {
+		const query = d.payoff ? { payoff: true, promotionId: d.promotionId } : {};
+		return dueAction(dueKey(d), () =>
 			call(
 				api.POST('/accounts/{accountId}/handled/{dueOn}', {
-					params: { path: { accountId: data.id, dueOn } }
+					params: { path: { accountId: data.id, dueOn: d.dueOn }, query }
 				})
 			)
 		);
 	}
 
-	async function dueAction(dueOn: string, fn: () => Promise<unknown>) {
-		dueBusy = dueOn;
+	async function dueAction(key: string, fn: () => Promise<unknown>) {
+		dueBusy = key;
 		dueError = null;
 		try {
 			await fn();
 			planning = null;
 			await reload();
 		} catch (e) {
-			dueError = { dueOn, text: problemText(e, 'The amount due could not be changed. Try again.') };
+			dueError = { key, text: problemText(e, 'The amount due could not be changed. Try again.') };
 		} finally {
 			dueBusy = null;
 		}
@@ -440,7 +446,7 @@
 									</div>
 									{#if editable}
 										{#if planning === d.dueOn && !d.payoff}
-											<form onsubmit={(e) => plan(e, d.dueOn)} novalidate>
+											<form onsubmit={(e) => plan(e, d)} novalidate>
 												<Field label="Planned payment" error={planError}>
 													{#snippet input({ id, describedby, invalid })}
 														<input
@@ -462,13 +468,13 @@
 															variant="secondary"
 															needsConnection
 															disabled={dueBusy !== null}
-															onclick={() => clearPlan(d.dueOn)}
+															onclick={() => clearPlan(d)}
 														>
 															Pay the full amount
 														</Button>
 													{/if}
 													<Button type="submit" needsConnection disabled={dueBusy !== null}>
-														{dueBusy === d.dueOn ? 'Saving' : 'Save plan'}
+														{dueBusy === dueKey(d) ? 'Saving' : 'Save plan'}
 													</Button>
 												</div>
 											</form>
@@ -492,15 +498,15 @@
 														variant="secondary"
 														needsConnection
 														disabled={dueBusy !== null}
-														onclick={() => handled(d.dueOn)}
+														onclick={() => handled(d)}
 													>
-														{dueBusy === d.dueOn ? 'Saving' : 'Mark handled'}
+														{dueBusy === dueKey(d) ? 'Saving' : 'Mark handled'}
 													</Button>
 												{/if}
 											</div>
 										{/if}
 									{/if}
-									{#if dueError?.dueOn === d.dueOn}
+									{#if dueError?.key === dueKey(d)}
 										<p class="error" role="alert">{dueError.text}</p>
 									{/if}
 								</li>

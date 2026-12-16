@@ -420,7 +420,11 @@
 							{/if}
 							<span class="meta">
 								{dueWhen(
-									{ dueOn: item.on, payoff: item.due?.payoff ?? false },
+									{
+										dueOn: item.on,
+										payoff: item.due?.payoff ?? false,
+										promotionName: item.due?.promotionName
+									},
 									item.overdue
 								)}{#if item.shareCents != null && item.shareCents !== item.amountCents}, share {formatCents(
 										item.shareCents

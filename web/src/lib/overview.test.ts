@@ -9,6 +9,7 @@ import {
 	dueKey,
 	dueStatus,
 	formatMoney,
+	splitAttention,
 	hiddenAccounts,
 	kindLabel,
 	landingPath,
@@ -203,6 +204,21 @@ describe('attentionKey', () => {
 			attentionKey({ kind: 'promotion', accountId: 1, promotionId: 4, code: '', at })
 		];
 		expect(new Set(keys).size).toBe(keys.length);
+	});
+});
+
+describe('splitAttention', () => {
+	it('puts promotion warnings apart, keeping the order of each', () => {
+		const at = '2026-12-14T20:59:00Z';
+		const err = { kind: 'error' as const, connectionId: 7, code: 'con.auth', message: 'x', at };
+		const w1 = { kind: 'promotion' as const, accountId: 1, code: '', message: 'Sofa', at };
+		const kind = { kind: 'kind' as const, accountId: 2, code: '', message: 'y', at };
+		const w2 = { kind: 'promotion' as const, accountId: 3, code: '', message: 'TV', at };
+		expect(splitAttention([w1, w2, err, kind])).toEqual({
+			warnings: [w1, w2],
+			others: [err, kind]
+		});
+		expect(splitAttention([err])).toEqual({ warnings: [], others: [err] });
 	});
 });
 

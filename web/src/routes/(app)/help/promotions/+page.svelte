@@ -43,7 +43,10 @@
 		<li>Ends: the day the 0% rate ends.</li>
 		<li>Days left: the days until then.</li>
 		<li>Pay off by: the end date less the days you entered.</li>
-		<li>Payoff amount: what is left to pay on that date.</li>
+		<li>
+			Payoff amount: what is left to pay on that date. It says Paid once the payoff is paid, and No
+			payoff date set without payoff days.
+		</li>
 		<li>Owed today: what the promotion owes now.</li>
 		<li>
 			Back-interest: the interest the lender charges back to the purchase date if a balance is left
@@ -62,17 +65,26 @@
 		Payoff due under Amounts due, on Overview, and on the finance day.
 	</p>
 	<p>When the payments clear the promotion before the payoff date, no payoff is due.</p>
+	<p>
+		To mark a past payoff handled, tap Mark handled on its payoff item. The card's own payment due
+		that day stays as it is.
+	</p>
 
 	<h2>The warning</h2>
 	<p>
-		Thirty days before the payoff date, a warning shows at the top of Needs attention on Overview.
-		Without payoff days, it starts 30 days before the end date.
+		Thirty days before the payoff date, a warning shows at the top of Overview, above your accounts.
+		Without payoff days, it starts 30 days before the end date and names what the promotion owes
+		today.
 	</p>
 	<p>
 		The warning names the amount to pay, the payoff date, and the back-interest. Tap it to open the
 		account.
 	</p>
-	<p>It goes away when the promotion's balance reaches zero.</p>
+	<p>
+		It goes away when the promotion's balance reaches zero. For a promotion inside a card, it also
+		goes away when linked payments cover the payoff or you mark the payoff handled. If the lender
+		still shows a balance, confirm the promotion's balance to bring the warning back.
+	</p>
 	<p>
 		If the promotion ends with a balance left, the warning says so. Tap Dismiss to hide it for you.
 		Everyone who can see the account still sees it until they dismiss it.

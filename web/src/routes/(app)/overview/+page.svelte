@@ -22,6 +22,7 @@
 		dueKey,
 		dueStatus,
 		hiddenAccounts,
+		splitAttention,
 		type View
 	} from '#lib/overview.ts';
 	import { dueWhen, warningText } from '#lib/promoPlan.ts';
@@ -43,6 +44,9 @@
 	let overview = $state<Overview | null>(null);
 	let failure = $state<unknown>(null);
 	let timeZone = $state('UTC');
+	// Today in the person's zone, for the warning text once a payoff date has
+	// passed. Unknown until /me loads.
+	let today = $state<string | undefined>(undefined);
 
 	// The person's open SimpleFIN connection, for Sync now. None when they
 	// have not connected or it failed to load: Profile has the details.
@@ -50,6 +54,9 @@
 
 	const groups = $derived(overview ? dueGroups(overview.due, overview.financeDaysSet) : []);
 	const cash = $derived(overview ? cashAccounts(overview.accounts) : []);
+	// Promotion warnings show first, above the accounts; the other items stay
+	// at the end.
+	const attn = $derived(splitAttention(overview?.attention ?? []));
 
 	// The viewer's own hidden accounts. They count in no total and show only
 	// in their own list, so the owner can open one and show it again.
@@ -71,7 +78,9 @@
 
 	async function zone() {
 		try {
-			timeZone = (await loadMe()).timeZone;
+			const me = await loadMe();
+			timeZone = me.timeZone;
+			today = me.today;
 		} catch {
 			// Times then show in UTC; the overview still loads.
 		}
@@ -208,6 +217,7 @@
 	</div>
 {:else if overview.accounts.length === 0}
 	<div class="grid">
+		{@render warnings(attn.warnings)}
 		<Card>
 			<div class="stack">
 				<p>
@@ -235,10 +245,11 @@
 				</Card>
 			</section>
 		{/if}
-		{@render attention(overview.attention)}
+		{@render attention(attn.others)}
 	</div>
 {:else}
 	<div class="grid">
+		{@render warnings(attn.warnings)}
 		<section aria-labelledby="cash-title">
 			<Card>
 				<h2 id="cash-title">Cash right now</h2>
@@ -341,7 +352,7 @@
 			</Card>
 		</section>
 
-		{@render attention(overview.attention)}
+		{@render attention(attn.others)}
 	</div>
 {/if}
 
@@ -365,8 +376,25 @@
 	</ul>
 {/snippet}
 
-<!-- Each item opens its account, or Profile for a connection. Promotion
-     warnings come first, from the server, highlighted in the attention color. -->
+<!-- The promotion warnings, first on the page, above the accounts, so a
+     0% cutoff is impossible to overlook. Highlighted in the attention color. -->
+{#snippet warnings(items: Overview['attention'])}
+	{#if items.length > 0}
+		<section class="warnings" aria-labelledby="warnings-title">
+			<Card>
+				<h2 id="warnings-title">0% promotion warnings</h2>
+				<ul>
+					{#each items as item (attentionKey(item))}
+						{@render promotion(item)}
+					{/each}
+				</ul>
+			</Card>
+		</section>
+	{/if}
+{/snippet}
+
+<!-- The other items, after the accounts. Each opens its account, or Profile
+     for a connection. -->
 {#snippet attention(items: Overview['attention'])}
 	{#if items.length > 0}
 		<section aria-labelledby="attention-title">
@@ -375,23 +403,19 @@
 				<ul>
 					{#each items as item (attentionKey(item))}
 						{@const target = attentionHref(item)}
-						{#if item.kind === 'promotion'}
-							{@render promotion(item)}
-						{:else}
-							<li>
-								<span class="name">
-									<a
-										href={target.to === 'account'
-											? resolve('/(app)/accounts/[id]', { id: String(target.id) })
-											: resolve('/(app)/profile')}
-									>
-										{#if item.accountName}<strong>{item.accountName}</strong>{/if}
-										{item.message}
-									</a>
-									<span class="meta">{formatDayTime(item.at, timeZone)}</span>
-								</span>
-							</li>
-						{/if}
+						<li>
+							<span class="name">
+								<a
+									href={target.to === 'account'
+										? resolve('/(app)/accounts/[id]', { id: String(target.id) })
+										: resolve('/(app)/profile')}
+								>
+									{#if item.accountName}<strong>{item.accountName}</strong>{/if}
+									{item.message}
+								</a>
+								<span class="meta">{formatDayTime(item.at, timeZone)}</span>
+							</span>
+						</li>
 					{/each}
 				</ul>
 			</Card>
@@ -412,7 +436,7 @@
 						on {item.accountName}
 					{/if}
 				</a>
-				<span class="meta">{warningText(item)}</span>
+				<span class="meta">{warningText(item, today)}</span>
 			</span>
 			<span class="amount">
 				{#if item.amountUnknown}
@@ -486,6 +510,9 @@
 	}
 	.warn {
 		color: var(--attention);
+	}
+	.warnings :global(.card) {
+		border-color: var(--attention);
 	}
 	.grid {
 		display: grid;

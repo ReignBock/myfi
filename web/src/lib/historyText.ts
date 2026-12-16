@@ -715,7 +715,10 @@ export function accountHistoryText(
 		case 'due.handled': {
 			const due = longDate(after?.dueOn);
 			if (!due) return generic;
-			return { title: `${who} marked the payment due ${due} as handled`, changes: [] };
+			return {
+				title: `${who} marked the ${after?.payoff ? 'payoff' : 'payment'} due ${due} as handled`,
+				changes: []
+			};
 		}
 		case 'balance.confirmed': {
 			const b = balance(after?.balanceCents);
