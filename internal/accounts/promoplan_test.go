@@ -273,6 +273,24 @@ func TestWarningWithoutPayoffDaysUsesEndDate(t *testing.T) {
 	}
 }
 
+func TestWarningWithoutPayoffDaysIgnoresPredictedPayments(t *testing.T) {
+	f := newDueFixture(t, "2027-11-20")
+	jordan := f.person("Jordan")
+	// $600.00 owed, $300.00 due Dec 15 and Jan 15, ending Jan 20 with no
+	// payoff days: Dec 15 is paid, and Jan 15 would clear it before the end.
+	tv := f.manualOf(jordan, accounts.KindPromotion, "TV", -60000, "2027-11-20")
+	f.check(f.svc.SetDetails(f.ctx, jordan, tv, with(sofaDetails(), func(d *accounts.Details) {
+		d.PaymentCents, d.PayoffDays, d.PromoEndOn = ptr[money.Cents](30000), nil, ptr(day("2028-01-20"))
+	})))
+	f.payment(tv, jordan, "2027-12-10", -30000)
+	f.today("2027-12-21")
+	p := f.plans(jordan, tv)[0]
+	w := f.warnings(jordan)
+	if p.PayoffAmount != 0 || p.Remaining != 30000 || len(w) != 1 || w[0].Amount != 30000 {
+		t.Fatalf("plan = %+v, warnings = %+v, want a warning for the 30000 still owed", p, w)
+	}
+}
+
 func TestNoWarningWhenPaymentsClearIt(t *testing.T) {
 	f := newDueFixture(t, "2027-09-20")
 	jordan := f.person("Jordan")
@@ -339,6 +357,17 @@ func TestEndedPromotionWarning(t *testing.T) {
 	if w := f.warnings(casey); len(w) != 1 {
 		t.Fatalf("Casey's warnings = %+v, want the warning still", w)
 	}
+	// A later end date brings the warning back for Jordan, who dismissed it
+	// under the old one.
+	f.check(f.svc.SetDetails(f.ctx, jordan, sofa, with(sofaDetails(), func(d *accounts.Details) {
+		d.PromoEndOn = ptr(day("2028-02-15"))
+	})))
+	if w := f.warnings(jordan); len(w) != 1 || w[0].Ended {
+		t.Fatalf("Jordan's warnings after the end date moved = %+v, want the warning back", w)
+	}
+	if err := f.svc.DismissPromotionWarning(f.ctx, jordan, sofa, nil); !conflict(err) {
+		t.Fatalf("dismiss before the new end date: %v", err)
+	}
 	f.check(f.svc.Confirm(f.ctx, jordan, sofa, nil, day("2028-01-16"), 0))
 	if w := f.warnings(casey); len(w) != 0 {
 		t.Fatalf("Casey's warnings at a zero balance = %+v", w)
@@ -398,6 +427,7 @@ func TestWarningIsSharedAndDismissIsPersonal(t *testing.T) {
 func TestWarningWithUnknownBalance(t *testing.T) {
 	f := newDueFixture(t, "2027-06-20")
 	jordan := f.person("Jordan")
+	// Only data from before the purchase amount was required has neither.
 	sofa := f.sofa(jordan, func(d *accounts.Details) { d.PurchaseCents = nil })
 	f.exec(`delete from confirmed_balances where account_id = $1`, sofa)
 

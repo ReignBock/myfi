@@ -364,6 +364,13 @@ func setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountI
 		d.PurchaseOn, d.PurchaseCents, d.PayoffDays, d.LenderBackInterestCents); err != nil {
 		return fmt.Errorf("store details: %w", err)
 	}
+	// A new end date makes earlier dismissals of the warning stale: the
+	// warning stays until the new end (plan decision L6).
+	if cur == nil || !equalDate(cur.PromoEndOn, d.PromoEndOn) {
+		if _, err := tx.Exec(ctx, `delete from promotion_dismissals where account_id = $1 and promotion_id is null`, accountID); err != nil {
+			return fmt.Errorf("clear dismissed warnings: %w", err)
+		}
+	}
 	return record(ctx, tx, accountID, &actor, ActionDetails, before, after)
 }
 
@@ -636,4 +643,12 @@ func readPromotions(ctx context.Context, q querier, accountID int64) ([]Promotio
 		out = []Promotion{}
 	}
 	return out, nil
+}
+
+// equalDate reports whether two optional dates are both nil or the same day.
+func equalDate(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(*b)
 }

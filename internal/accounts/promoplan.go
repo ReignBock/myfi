@@ -395,21 +395,24 @@ func (p payoffDue) amount(ctx context.Context, q querier, a dueAccount, det *Det
 const endedOnlyMessage = "This warning stays until the promotion ends."
 
 // warning returns the plan's warning under Needs attention, ok false when
-// there is none today. It shows from WarnFrom while a payoff is needed: the
-// payoff amount (the balance on the end date without payoff days) is above
-// 0 or not known. Amount is the payoff amount, or the remaining balance
-// without payoff days; once PayoffOn has passed the two are the same.
+// there is none today. It shows from WarnFrom while something is owed or the
+// amount is not known. With payoff days the payoff amount must be above 0:
+// payments that clear the promotion before its payoff date leave no warning.
+// Without them today's remaining balance decides, so predicted payments never
+// hold the warning back. Amount is the payoff amount, or the remaining
+// balance without payoff days; once PayoffOn has passed the two are the same.
 func (p PromoPlan) warning(accountName string, today time.Time) (Attention, bool) {
-	if today.Before(p.WarnFrom) || (p.PayoffAmount == 0 && !p.AmountUnknown) {
+	owed := p.Remaining
+	if p.PayoffOn != nil {
+		owed = p.PayoffAmount
+	}
+	if today.Before(p.WarnFrom) || (owed == 0 && !p.AmountUnknown) {
 		return Attention{}, false
 	}
 	id := p.AccountID
 	w := Attention{Kind: KindAttentionPromotion, AccountID: &id, AccountName: accountName, Message: p.Name,
-		At: p.WarnFrom, PromotionID: p.PromotionID, Amount: p.Remaining, AmountUnknown: p.AmountUnknown,
+		At: p.WarnFrom, PromotionID: p.PromotionID, Amount: owed, AmountUnknown: p.AmountUnknown,
 		PayoffOn: p.PayoffOn, BackInterest: p.BackInterest, FromLender: p.FromLender, Ended: p.Ended}
-	if p.PayoffOn != nil {
-		w.Amount = p.PayoffAmount
-	}
 	end := p.EndOn
 	w.EndOn = &end
 	return w, true
@@ -421,7 +424,8 @@ type dismissKey struct{ account, promotion int64 }
 
 // promotionWarnings lists the warnings of the 0% promotions on every account
 // the actor can see, by the actor's finance days, less those the actor
-// dismissed. The soonest payoff date (else end date) comes first.
+// dismissed. The soonest payoff date (else end date) comes first. The
+// owner's own hidden accounts warn too: a hidden account still has a cutoff.
 func (s *Service) promotionWarnings(ctx context.Context, actor money.PersonID) ([]Attention, error) {
 	out := []Attention{}
 	err := s.snapshot(ctx, func(tx pgx.Tx) error {
