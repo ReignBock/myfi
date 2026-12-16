@@ -191,6 +191,9 @@ func (s *Service) TransactionPage(ctx context.Context, actor money.PersonID, acc
 		if err := fillMatches(ctx, tx, page); err != nil {
 			return err
 		}
+		if err := fillInterest(ctx, tx, accountID, page); err != nil {
+			return err
+		}
 		return fillLinks(ctx, tx, actor, page)
 	})
 	if err != nil {

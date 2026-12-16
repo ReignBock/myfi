@@ -2,7 +2,9 @@ package accounts_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/money"
@@ -182,6 +184,329 @@ func TestRemoveAccountDeletesSavings(t *testing.T) {
 	} {
 		if n := f.scalar(q, sav); n != 0 {
 			t.Fatalf("%s = %d, want 0", q, n)
+		}
+	}
+}
+
+// interestAccount is a synced savings account of Jordan's with two interest
+// payments, a transfer in and an outgoing adjustment.
+type interestAccount struct {
+	acct                    int64
+	oct, nov, transfer, adj int64
+}
+
+func (f *dueFixture) interestAccount(jordan money.PersonID) interestAccount {
+	f.t.Helper()
+	a := interestAccount{acct: f.syncedAccount(jordan, accounts.KindSavings, "High-Yield Savings")}
+	a.oct = f.syncedTxDesc(a.acct, "2026-10-31", 6100, "INTEREST PAID 10/31")
+	a.nov = f.syncedTxDesc(a.acct, "2026-11-30", 6210, "INTEREST PAID 11/30")
+	a.transfer = f.syncedTxDesc(a.acct, "2026-11-05", 50000, "Transfer from checking")
+	a.adj = f.syncedTxDesc(a.acct, "2026-11-06", -100, "INTEREST PAID ADJ")
+	return a
+}
+
+// paymentIDs lists the account's interest payments' transaction IDs, oldest
+// first.
+func (f *dueFixture) paymentIDs(acct int64, manual bool) []int64 {
+	f.t.Helper()
+	got, err := f.svc.InterestPayments(f.ctx, acct, manual)
+	f.check(err)
+	ids := []int64{}
+	for _, p := range got {
+		ids = append(ids, p.TransactionID)
+	}
+	return ids
+}
+
+func validationMessage(err error) string {
+	var v *accounts.ValidationError
+	if errors.As(err, &v) {
+		return v.Message
+	}
+	return ""
+}
+
+// TestInterestPickMatches: the pick matches posted money in with the same
+// words; a mark overrides it either way; clearing the mark returns to the
+// pattern (plan decision S6).
+func TestInterestPickMatches(t *testing.T) {
+	f := newDueFixture(t, "2026-12-16")
+	jordan := f.person("Jordan")
+	a := f.interestAccount(jordan)
+	f.check(f.svc.SetInterestPick(f.ctx, jordan, a.acct, a.nov))
+	if got := f.paymentIDs(a.acct, false); !slices.Equal(got, []int64{a.oct, a.nov}) {
+		t.Fatalf("payments = %v, want %v", got, []int64{a.oct, a.nov})
+	}
+	got, err := f.svc.InterestPayments(f.ctx, a.acct, false)
+	f.check(err)
+	if got[0] != (accounts.InterestPayment{TransactionID: a.oct, On: day("2026-10-31"), Amount: 6100, Description: "INTEREST PAID 10/31"}) {
+		t.Fatalf("first payment = %+v", got[0])
+	}
+	f.check(f.svc.MarkInterest(f.ctx, jordan, a.transfer, true))
+	if got := f.paymentIDs(a.acct, false); !slices.Equal(got, []int64{a.oct, a.transfer, a.nov}) {
+		t.Fatalf("payments with the transfer marked = %v", got)
+	}
+	f.check(f.svc.MarkInterest(f.ctx, jordan, a.oct, false))
+	if got := f.paymentIDs(a.acct, false); !slices.Equal(got, []int64{a.transfer, a.nov}) {
+		t.Fatalf("payments with October marked not interest = %v", got)
+	}
+	f.check(f.svc.ClearInterestMark(f.ctx, jordan, a.oct))
+	if got := f.paymentIDs(a.acct, false); !slices.Equal(got, []int64{a.oct, a.transfer, a.nov}) {
+		t.Fatalf("payments with October's mark cleared = %v", got)
+	}
+	if err := f.svc.ClearInterestMark(f.ctx, jordan, a.oct); !isNotFound(err) {
+		t.Fatalf("clearing a missing mark: %v", err)
+	}
+	for action, want := range map[string]int64{
+		accounts.ActionInterestPicked:   1,
+		accounts.ActionInterestMarked:   2,
+		accounts.ActionInterestUnmarked: 1,
+	} {
+		if n := f.scalar(`select count(*) from account_history where account_id = $1 and action = $2`, a.acct, action); n != want {
+			t.Errorf("%s rows = %d, want %d", action, n, want)
+		}
+	}
+	if n := f.scalar(`select count(*) from account_history where account_id = $1 and action = $2 and before is null
+		and after->>'description' = 'INTEREST PAID 11/30' and (after->>'transactionId')::bigint = $3
+		and after->>'postedOn' = '2026-11-30' and (after->>'amountCents')::bigint = 6210`,
+		a.acct, accounts.ActionInterestPicked, a.nov); n != 1 {
+		t.Errorf("interest.picked rows with the pick = %d, want 1", n)
+	}
+	if n := f.scalar(`select count(*) from account_history where account_id = $1 and action = $2
+		and (after->>'transactionId')::bigint = $3 and after->>'postedOn' = '2026-10-31'
+		and (after->>'amountCents')::bigint = 6100 and after->>'description' = 'INTEREST PAID 10/31'
+		and (after->>'interest')::boolean = false`, a.acct, accounts.ActionInterestMarked, a.oct); n != 1 {
+		t.Errorf("interest.marked rows for October = %d, want 1", n)
+	}
+
+	// A new pick replaces the old, with before and after; clearing it records
+	// the pick it removed.
+	f.check(f.svc.SetInterestPick(f.ctx, jordan, a.acct, a.oct))
+	if n := f.scalar(`select count(*) from account_history where account_id = $1 and action = $2
+		and before->>'description' = 'INTEREST PAID 11/30' and after->>'description' = 'INTEREST PAID 10/31'`,
+		a.acct, accounts.ActionInterestPicked); n != 1 {
+		t.Errorf("replacing pick rows = %d, want 1", n)
+	}
+	f.check(f.svc.ClearInterestPick(f.ctx, jordan, a.acct))
+	if n := f.scalar(`select count(*) from account_history where account_id = $1 and action = $2
+		and before->>'description' = 'INTEREST PAID 10/31' and after is null`, a.acct, accounts.ActionInterestCleared); n != 1 {
+		t.Errorf("interest.cleared rows = %d, want 1", n)
+	}
+	if got := f.paymentIDs(a.acct, false); !slices.Equal(got, []int64{a.transfer}) {
+		t.Fatalf("payments without a pick = %v, want only the marked transfer", got)
+	}
+}
+
+// TestInterestPickNeedsWords: a description with no words cannot be a pick
+// (Review Focus 3).
+func TestInterestPickNeedsWords(t *testing.T) {
+	f := newDueFixture(t, "2026-12-16")
+	jordan := f.person("Jordan")
+	acct := f.syncedAccount(jordan, accounts.KindSavings, "High-Yield Savings")
+	tx := f.syncedTxDesc(acct, "2026-11-30", 6210, "0001234")
+	err := f.svc.SetInterestPick(f.ctx, jordan, acct, tx)
+	if validationField(err) != "transactionId" || validationMessage(err) != "This description has nothing to match. Mark each interest payment instead." {
+		t.Fatalf("pick with no words: %v", err)
+	}
+	if n := f.scalar(`select count(*) from savings_interest where account_id = $1`, acct); n != 0 {
+		t.Fatalf("stored picks = %d, want 0", n)
+	}
+}
+
+func TestInterestPickRules(t *testing.T) {
+	f := newDueFixture(t, "2026-12-16")
+	jordan, riley := f.person("Jordan"), f.person("Riley")
+	a := f.interestAccount(jordan)
+	f.check(f.svc.Share(f.ctx, jordan, a.acct, riley, accounts.RightsView))
+	pending := f.scalar(`insert into transactions (account_id, simplefin_id, posted_on, amount_cents, description, source, pending)
+		values ($1, 'pending-1', '2026-12-15', 6300, 'INTEREST PAID 12/15', 'synced', true) returning id`, a.acct)
+	other := f.syncedAccount(jordan, accounts.KindSavings, "Other Savings")
+	elsewhere := f.syncedTxDesc(other, "2026-11-30", 900, "INTEREST PAID 11/30")
+	for name, tx := range map[string]int64{"outgoing": a.adj, "pending": pending, "another account": elsewhere, "missing": 999999} {
+		if err := f.svc.SetInterestPick(f.ctx, jordan, a.acct, tx); validationField(err) != "transactionId" {
+			t.Errorf("%s pick: %v", name, err)
+		}
+	}
+	sav := f.manualOf(jordan, accounts.KindSavings, "Cash Savings", 100000, "2026-01-01")
+	entry, err := f.svc.AddEntry(f.ctx, jordan, sav, accounts.EntryInput{PostedOn: day("2026-11-30"), Amount: 400, Description: "Interest"})
+	f.check(err)
+	if err := f.svc.SetInterestPick(f.ctx, jordan, sav, entry.ID); validationField(err) != "transactionId" ||
+		validationMessage(err) != "On a manual account, mark each interest payment." {
+		t.Errorf("manual pick: %v", err)
+	}
+	checking := f.syncedAccount(jordan, accounts.KindChecking, "Checking")
+	pay := f.syncedTxDesc(checking, "2026-11-30", 900, "INTEREST PAID 11/30")
+	if err := f.svc.SetInterestPick(f.ctx, jordan, checking, pay); validationMessage(err) != "Only a savings account has interest." {
+		t.Errorf("checking pick: %v", err)
+	}
+	if err := f.svc.MarkInterest(f.ctx, jordan, pay, true); validationMessage(err) != "Only a savings account has interest." {
+		t.Errorf("checking mark: %v", err)
+	}
+	if err := f.svc.SetInterestPick(f.ctx, riley, a.acct, a.nov); !errors.Is(err, accounts.ErrForbidden) {
+		t.Errorf("view rights pick: %v", err)
+	}
+	if err := f.svc.MarkInterest(f.ctx, riley, a.nov, true); !errors.Is(err, accounts.ErrForbidden) {
+		t.Errorf("view rights mark: %v", err)
+	}
+	if err := f.svc.ClearInterestPick(f.ctx, jordan, a.acct); !isNotFound(err) {
+		t.Errorf("clearing a missing pick: %v", err)
+	}
+}
+
+// TestManualInterestMarks: a manual savings account's interest is the
+// entries marked true.
+func TestManualInterestMarks(t *testing.T) {
+	f := newDueFixture(t, "2026-12-16")
+	jordan := f.person("Jordan")
+	sav := f.manualOf(jordan, accounts.KindSavings, "Cash Savings", 100000, "2026-01-01")
+	add := func(on string, cents money.Cents, desc string) int64 {
+		tx, err := f.svc.AddEntry(f.ctx, jordan, sav, accounts.EntryInput{PostedOn: day(on), Amount: cents, Description: desc})
+		f.check(err)
+		return tx.ID
+	}
+	oct := add("2026-10-31", 410, "Interest")
+	nov := add("2026-11-30", 415, "Interest")
+	add("2026-11-15", 2000, "Deposit")
+	out := add("2026-11-20", -500, "Withdrawal")
+	if got := f.paymentIDs(sav, true); len(got) != 0 {
+		t.Fatalf("payments before marks = %v", got)
+	}
+	f.check(f.svc.MarkInterest(f.ctx, jordan, oct, true))
+	f.check(f.svc.MarkInterest(f.ctx, jordan, nov, true))
+	if got := f.paymentIDs(sav, true); !slices.Equal(got, []int64{oct, nov}) {
+		t.Fatalf("payments = %v, want %v", got, []int64{oct, nov})
+	}
+	if err := f.svc.MarkInterest(f.ctx, jordan, out, true); validationField(err) != "transactionId" ||
+		validationMessage(err) != "Only money in can be interest." {
+		t.Fatalf("marking money out: %v", err)
+	}
+	exp, err := f.svc.AddExpected(f.ctx, jordan, sav, accounts.EntryInput{PostedOn: day("2026-12-31"), Amount: 420, Description: "Interest"})
+	f.check(err)
+	if err := f.svc.MarkInterest(f.ctx, jordan, exp.ID, true); validationMessage(err) != "Only money in can be interest." {
+		t.Fatalf("marking an expected transaction: %v", err)
+	}
+}
+
+func TestSavingsInterestEarned(t *testing.T) {
+	f := newDueFixture(t, "2026-12-16")
+	jordan := f.person("Jordan")
+	a := f.interestAccount(jordan)
+	f.check(f.svc.SetSavingsRate(f.ctx, jordan, a.acct, day("2026-01-01"), 410))
+	f.check(f.svc.SetSavingsRate(f.ctx, jordan, a.acct, day("2027-01-01"), 400))
+	f.check(f.svc.SetInterestPick(f.ctx, jordan, a.acct, a.nov))
+	got, err := f.svc.SavingsFor(f.ctx, jordan, a.acct, 0)
+	f.check(err)
+	if got.AccountID != a.acct || got.Manual || got.Year != 2026 || len(got.Rates) != 2 {
+		t.Fatalf("savings = %+v", got)
+	}
+	if got.Current == nil || *got.Current != (accounts.SavingsRate{FromOn: day("2026-01-01"), RateBP: 410}) {
+		t.Fatalf("current rate = %+v", got.Current)
+	}
+	if got.Pick == nil || got.Pick.Description != "INTEREST PAID 11/30" || got.Pick.TransactionID == nil || *got.Pick.TransactionID != a.nov ||
+		got.Pick.Latest == nil || got.Pick.Latest.TransactionID != a.nov {
+		t.Fatalf("pick = %+v", got.Pick)
+	}
+	if len(got.Months) != 12 {
+		t.Fatalf("months = %d, want 12", len(got.Months))
+	}
+	for i, m := range got.Months {
+		want := accounts.InterestMonth{Month: time.Month(i + 1)}
+		switch m.Month {
+		case time.October:
+			want.Amount = 6100
+		case time.November:
+			want.Amount = 6210
+		case time.December:
+			want.Pending = true
+		}
+		if m != want {
+			t.Errorf("month %d = %+v, want %+v", i+1, m, want)
+		}
+	}
+	if got.YearTotal != 12310 || !slices.Equal(got.Years, []int{2026}) {
+		t.Fatalf("total %d, years %v", got.YearTotal, got.Years)
+	}
+	if got.Check != (accounts.RateCheck{}) {
+		t.Fatalf("check = %+v, want zero until the rate check", got.Check)
+	}
+
+	// With no pick and no marks, nothing is pending.
+	bare := f.syncedAccount(jordan, accounts.KindSavings, "Bare Savings")
+	b, err := f.svc.SavingsFor(f.ctx, jordan, bare, 0)
+	f.check(err)
+	if b.Months[11].Pending || b.Pick != nil || b.Current != nil || len(b.Rates) != 0 || b.YearTotal != 0 || !slices.Equal(b.Years, []int{2026}) {
+		t.Fatalf("bare savings = %+v", b)
+	}
+
+	// A past year has no pending or future months; a payment in it lists it.
+	f.syncedTxDesc(a.acct, "2025-12-31", 5900, "INTEREST PAID 12/31")
+	last, err := f.svc.SavingsFor(f.ctx, jordan, a.acct, 2025)
+	f.check(err)
+	for _, m := range last.Months {
+		if m.Pending || m.Future {
+			t.Fatalf("2025 month %+v", m)
+		}
+	}
+	if last.Year != 2025 || last.YearTotal != 5900 || !slices.Equal(last.Years, []int{2026, 2025}) {
+		t.Fatalf("2025: year %d total %d years %v", last.Year, last.YearTotal, last.Years)
+	}
+	for _, y := range []int{1999, 2027} {
+		if _, err := f.svc.SavingsFor(f.ctx, jordan, a.acct, y); validationField(err) != "year" {
+			t.Errorf("year %d: %v", y, err)
+		}
+	}
+	card := f.card(jordan, "Card", 10)
+	if _, err := f.svc.SavingsFor(f.ctx, jordan, card, 0); conflictReason(err) != "Only a savings account has savings details." {
+		t.Errorf("card savings: %v", err)
+	}
+	if _, err := f.svc.SavingsFor(f.ctx, f.person("Riley"), a.acct, 0); !isNotFound(err) {
+		t.Errorf("stranger savings: %v", err)
+	}
+}
+
+// TestSavingsFutureMonths: in the current year, months after this one are
+// Future, and a mark set to true makes this month Pending.
+func TestSavingsFutureMonths(t *testing.T) {
+	f := newDueFixture(t, "2026-08-10")
+	jordan := f.person("Jordan")
+	sav := f.manualOf(jordan, accounts.KindSavings, "Cash Savings", 100000, "2026-01-01")
+	tx, err := f.svc.AddEntry(f.ctx, jordan, sav, accounts.EntryInput{PostedOn: day("2026-07-31"), Amount: 410, Description: "Interest"})
+	f.check(err)
+	f.check(f.svc.MarkInterest(f.ctx, jordan, tx.ID, true))
+	got, err := f.svc.SavingsFor(f.ctx, jordan, sav, 0)
+	f.check(err)
+	if !got.Manual || got.Pick != nil {
+		t.Fatalf("manual savings = %+v", got)
+	}
+	for _, m := range got.Months {
+		wantFuture := m.Month > time.August
+		wantPending := m.Month == time.August
+		if m.Future != wantFuture || m.Pending != wantPending {
+			t.Errorf("month %+v", m)
+		}
+	}
+	if got.Months[6].Amount != 410 {
+		t.Errorf("July = %+v", got.Months[6])
+	}
+}
+
+func TestTransactionsShowInterest(t *testing.T) {
+	f := newDueFixture(t, "2026-12-16")
+	jordan := f.person("Jordan")
+	a := f.interestAccount(jordan)
+	f.check(f.svc.SetInterestPick(f.ctx, jordan, a.acct, a.nov))
+	list, err := f.svc.Transactions(f.ctx, jordan, a.acct, nil)
+	f.check(err)
+	page, _, err := f.svc.TransactionPage(f.ctx, jordan, a.acct, nil, nil, 0)
+	f.check(err)
+	for name, ts := range map[string][]accounts.Transaction{"list": list, "page": page} {
+		if len(ts) != 4 {
+			t.Fatalf("%s has %d transactions", name, len(ts))
+		}
+		for _, tr := range ts {
+			if want := tr.ID == a.oct || tr.ID == a.nov; tr.Interest != want {
+				t.Errorf("%s: %s interest = %v, want %v", name, tr.Description, tr.Interest, want)
+			}
 		}
 	}
 }

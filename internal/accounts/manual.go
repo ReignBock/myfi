@@ -53,6 +53,9 @@ type Transaction struct {
 	// Match is its match to an expected transaction, nil without one; only
 	// the list readers fill it in.
 	Match *ExpectedMatch
+	// Interest is true for an interest payment of a savings account (plan
+	// decision S6); only the list readers fill it in.
+	Interest bool
 }
 
 // EntryInput is a hand-entered or expected transaction. Amount keeps the
@@ -332,6 +335,9 @@ func (s *Service) Transactions(ctx context.Context, actor money.PersonID, accoun
 			return err
 		}
 		if err := fillMatches(ctx, tx, out); err != nil {
+			return err
+		}
+		if err := fillInterest(ctx, tx, accountID, out); err != nil {
 			return err
 		}
 		return fillLinks(ctx, tx, actor, out)
