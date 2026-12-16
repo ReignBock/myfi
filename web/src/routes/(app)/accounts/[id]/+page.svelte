@@ -15,6 +15,7 @@
 	import Field from '#lib/components/Field.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import PredictionCard from '#lib/components/PredictionCard.svelte';
+	import PromoPlanCard from '#lib/components/PromoPlanCard.svelte';
 	import ShareForm from '#lib/components/ShareForm.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import TransactionList from '#lib/components/TransactionList.svelte';
@@ -23,7 +24,8 @@
 	import { formatCents, parseDollars } from '#lib/money.ts';
 	import { countText, transactionCount } from '#lib/suggestions.ts';
 	import { shortDate } from '#lib/months.ts';
-	import { balanceText, dueStatus, formatMoney, kindLabel } from '#lib/overview.ts';
+	import { balanceText, dueKey, dueStatus, formatMoney, kindLabel } from '#lib/overview.ts';
+	import { canMarkHandled, dueWhen } from '#lib/promoPlan.ts';
 	import { loadMe } from '#lib/session.ts';
 
 	type Account = components['schemas']['Account'];
@@ -34,6 +36,7 @@
 	type PaymentLink = components['schemas']['PaymentLink'];
 	type Prediction = components['schemas']['Prediction'];
 	type Promotion = components['schemas']['Promotion'];
+	type PromoPlan = components['schemas']['PromoPlan'];
 
 	// One account: its balance, amounts due with their coverage, payments,
 	// predictions with Confirm and Adjust, details, transactions, and for the
@@ -50,6 +53,7 @@
 		due: Due[];
 		payments: PaymentLink[];
 		predictions: Prediction[];
+		plans: PromoPlan[];
 	};
 
 	let loaded = $state<Loaded | null>(null);
@@ -102,7 +106,8 @@
 			const account = await call(api.GET('/accounts/{accountId}', path));
 			const owed = owedKinds.has(account.kind);
 			const none = <T,>(): Promise<T[]> => Promise.resolve([]);
-			const [details, promotions, due, payments, predictions] = await Promise.all([
+			const promos = account.kind === 'card' || account.kind === 'promotion';
+			const [details, promotions, due, payments, predictions, plans] = await Promise.all([
 				owed
 					? call(api.GET('/accounts/{accountId}/details', path)).then((d) => d.details)
 					: Promise.resolve(undefined),
@@ -111,10 +116,11 @@
 					: none<Promotion>(),
 				owed ? call(api.GET('/accounts/{accountId}/due', path)) : none<Due>(),
 				owed ? call(api.GET('/accounts/{accountId}/payments', path)) : none<PaymentLink>(),
-				owed ? call(api.GET('/accounts/{accountId}/predictions', path)) : none<Prediction>()
+				owed ? call(api.GET('/accounts/{accountId}/predictions', path)) : none<Prediction>(),
+				promos ? call(api.GET('/accounts/{accountId}/promotion-plans', path)) : none<PromoPlan>()
 			]);
 			if (s !== seq) return;
-			loaded = { account, details, promotions, due, payments, predictions };
+			loaded = { account, details, promotions, due, payments, predictions, plans };
 			historyVersion++;
 			if (canEdit(account.rights)) void loadSuggestions(id, s);
 			else suggestions = 0;
@@ -224,10 +230,13 @@
 	let planning = $state<string | null>(null);
 	let planAmount = $state('');
 	let planError = $state('');
+	// dueBusy and dueError hold the item's dueKey: a card payment and a payoff
+	// can fall on one day.
 	let dueBusy = $state<string | null>(null);
-	let dueError = $state<{ dueOn: string; text: string } | null>(null);
+	let dueError = $state<{ key: string; text: string } | null>(null);
 
-	async function plan(e: SubmitEvent, dueOn: string) {
+	async function plan(e: SubmitEvent, d: Due) {
+		const dueOn = d.dueOn;
 		e.preventDefault();
 		if (dueBusy) return;
 		const r = parseDollars(planAmount);
@@ -236,7 +245,7 @@
 			return;
 		}
 		planError = '';
-		await dueAction(dueOn, () =>
+		await dueAction(dueKey(d), () =>
 			call(
 				api.PUT('/accounts/{accountId}/planned-payments/{dueOn}', {
 					params: { path: { accountId: data.id, dueOn } },
@@ -246,8 +255,9 @@
 		);
 	}
 
-	function clearPlan(dueOn: string) {
-		return dueAction(dueOn, () =>
+	function clearPlan(d: Due) {
+		const dueOn = d.dueOn;
+		return dueAction(dueKey(d), () =>
 			call(
 				api.DELETE('/accounts/{accountId}/planned-payments/{dueOn}', {
 					params: { path: { accountId: data.id, dueOn } }
@@ -256,25 +266,27 @@
 		);
 	}
 
-	function handled(dueOn: string) {
-		return dueAction(dueOn, () =>
+	// A payoff is marked apart from the regular payment on the same day.
+	function handled(d: Due) {
+		const query = d.payoff ? { payoff: true, promotionId: d.promotionId } : {};
+		return dueAction(dueKey(d), () =>
 			call(
 				api.POST('/accounts/{accountId}/handled/{dueOn}', {
-					params: { path: { accountId: data.id, dueOn } }
+					params: { path: { accountId: data.id, dueOn: d.dueOn }, query }
 				})
 			)
 		);
 	}
 
-	async function dueAction(dueOn: string, fn: () => Promise<unknown>) {
-		dueBusy = dueOn;
+	async function dueAction(key: string, fn: () => Promise<unknown>) {
+		dueBusy = key;
 		dueError = null;
 		try {
 			await fn();
 			planning = null;
 			await reload();
 		} catch (e) {
-			dueError = { dueOn, text: problemText(e, 'The amount due could not be changed. Try again.') };
+			dueError = { key, text: problemText(e, 'The amount due could not be changed. Try again.') };
 		} finally {
 			dueBusy = null;
 		}
@@ -361,6 +373,12 @@
 			</Card>
 		</section>
 
+		{#if today}
+			{#each loaded.plans as p (p.promotionId ?? 0)}
+				<PromoPlanCard plan={p} {today} />
+			{/each}
+		{/if}
+
 		{#if owner && !account.kindConfirmed}
 			<section aria-labelledby="kind-title">
 				<Card>
@@ -405,7 +423,7 @@
 						</p>
 					{:else}
 						<ul>
-							{#each loaded.due as d (d.dueOn)}
+							{#each loaded.due as d (dueKey(d))}
 								<li>
 									<div class="line">
 										<span class="name">
@@ -414,7 +432,7 @@
 													id: String(account.id)
 												})}{sinceQuery(d.sinceOn)}"
 											>
-												Due {shortDate(d.dueOn)}
+												{dueWhen(d)}
 											</a>
 											<span class="meta">
 												{dueNote(d)}
@@ -427,8 +445,8 @@
 										</span>
 									</div>
 									{#if editable}
-										{#if planning === d.dueOn}
-											<form onsubmit={(e) => plan(e, d.dueOn)} novalidate>
+										{#if planning === d.dueOn && !d.payoff}
+											<form onsubmit={(e) => plan(e, d)} novalidate>
 												<Field label="Planned payment" error={planError}>
 													{#snippet input({ id, describedby, invalid })}
 														<input
@@ -450,19 +468,19 @@
 															variant="secondary"
 															needsConnection
 															disabled={dueBusy !== null}
-															onclick={() => clearPlan(d.dueOn)}
+															onclick={() => clearPlan(d)}
 														>
 															Pay the full amount
 														</Button>
 													{/if}
 													<Button type="submit" needsConnection disabled={dueBusy !== null}>
-														{dueBusy === d.dueOn ? 'Saving' : 'Save plan'}
+														{dueBusy === dueKey(d) ? 'Saving' : 'Save plan'}
 													</Button>
 												</div>
 											</form>
 										{:else}
 											<div class="buttons">
-												{#if account.kind === 'card' && d.dueOn >= today}
+												{#if account.kind === 'card' && !d.payoff && d.dueOn >= today}
 													<Button
 														variant="secondary"
 														onclick={() => {
@@ -475,20 +493,20 @@
 														Plan a payment
 													</Button>
 												{/if}
-												{#if d.overdue}
+												{#if canMarkHandled(d, today)}
 													<Button
 														variant="secondary"
 														needsConnection
 														disabled={dueBusy !== null}
-														onclick={() => handled(d.dueOn)}
+														onclick={() => handled(d)}
 													>
-														{dueBusy === d.dueOn ? 'Saving' : 'Mark handled'}
+														{dueBusy === dueKey(d) ? 'Saving' : 'Mark handled'}
 													</Button>
 												{/if}
 											</div>
 										{/if}
 									{/if}
-									{#if dueError?.dueOn === d.dueOn}
+									{#if dueError?.key === dueKey(d)}
 										<p class="error" role="alert">{dueError.text}</p>
 									{/if}
 								</li>

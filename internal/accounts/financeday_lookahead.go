@@ -18,8 +18,11 @@ import (
 // owing bill dated before today, overdue, comes off today. Amounts due
 // count what is still unpaid; loan and promotion payments go on at each
 // later due date from their details, never more than is owed when the
-// balance is known. Expected transactions count on the dates expectedDates
-// gives, so an overdue one comes off once, today. The spending amount of
+// balance is known. A promotion's payoff after the listed due dates comes
+// off once on its payoff date, for its plan's PayoffAmount, and a promotion
+// account's payments stop there (plan decision L5). Expected transactions
+// count on the dates expectedDates gives, so an overdue one comes off once,
+// today. The spending amount of
 // the current period comes off today, and the one in effect at each later
 // finance day on that day.
 //
@@ -94,11 +97,28 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 			items = append(items, budget.Item{AccountID: acct, On: d.DueOn, Amount: -left, Label: d.AccountName, Predicted: d.Predicted,
 				Kind: budget.ItemDue, RefID: a.ID})
 		}
+		// A payoff after the listed due dates comes off once, on its date.
+		var payoffOn *time.Time
+		for _, pl := range b.plans[a.ID] {
+			if pl.PromotionID == nil {
+				payoffOn = pl.PayoffOn
+			}
+			if pl.PayoffOn == nil || !pl.PayoffOn.After(last) || pl.PayoffOn.After(b.end) || pl.PayoffAmount <= 0 {
+				continue
+			}
+			items = append(items, budget.Item{AccountID: acct, On: *pl.PayoffOn, Amount: -pl.PayoffAmount, Label: pl.Name + " payoff",
+				Predicted: pl.PayoffPredicted, Kind: budget.ItemDue, RefID: a.ID})
+		}
 		det := b.details[a.ID]
 		if a.Kind == KindCard || det == nil || det.PaymentCents == nil {
 			continue
 		}
 		for _, due := range dueDatesIn(det.DueDay, last, b.end) {
+			// A promotion account pays nothing more on or after its payoff
+			// date.
+			if payoffOn != nil && !due.Before(*payoffOn) {
+				break
+			}
 			pay := *det.PaymentCents
 			if capped {
 				pay = min(pay, max(owed, 0))

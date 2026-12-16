@@ -29,10 +29,12 @@ A card can carry 0% promotional balances inside it.
 
 1. Open the card and find Promotions inside this card.
 2. Tap Add a promotion.
-3. Enter the Promotion name, Purchase date, End date, Payment each due date, Rate after it ends, and Still owed today.
-4. Tap Add promotion.
+3. Enter the Promotion name, Purchase date, End date, Payment each due date, Rate after it ends, Still owed today, and Purchase amount.
+4. In Pay off this many days before the end, enter the days. Leave it blank to pay it off by the end date.
+5. If the lender states the back-interest, enter it in Lender's back-interest figure.
+6. Tap Add promotion.
 
-myFi predicts each promotion's remaining balance after each due date.
+myFi predicts each promotion's remaining balance after each due date. See [0% promotions](promotions.md) for the payoff plan.
 
 ## Add a transaction
 

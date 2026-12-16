@@ -16,7 +16,7 @@ func newManual(kind string, extra map[string]any) map[string]any {
 
 func promo(name, purchase, end string) map[string]any {
 	return map[string]any{"name": name, "purchaseOn": purchase, "endOn": end, "paymentCents": 5000,
-		"postPromoRateBp": 2999, "balanceCents": 20000}
+		"postPromoRateBp": 2999, "balanceCents": 20000, "purchaseCents": 25000}
 }
 
 func counts(t *testing.T, e *apitest.Env) [4]int64 {

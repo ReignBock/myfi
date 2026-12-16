@@ -213,34 +213,51 @@ func predictStep(owed, charges, payments money.Cents, rate money.RateBP, accrues
 }
 
 // promoInfo is a promotion inside a card, with its confirmed balances.
+// purchase is its purchase date and purchaseCents its amount, 0 when not
+// given. rate is the rate after the end date.
 type promoInfo struct {
 	id            int64
 	accountID     int64
+	name          string
 	purchase, end time.Time
 	payment       money.Cents
+	purchaseCents money.Cents
+	payoffDays    *int
+	lender        *money.Cents
+	rate          money.RateBP
 	balances      []promotionBalance // oldest first
 }
+
+// payoffOn is the promotion's payoff date, nil without payoff days.
+func (p promoInfo) payoffOn() *time.Time { return payoffDate(p.end, p.payoffDays) }
 
 // readPromoInfos reads the promotions inside an account with their confirmed
 // balances.
 func readPromoInfos(ctx context.Context, q querier, accountID int64) ([]promoInfo, error) {
 	var out []promoInfo
 	byID := map[int64]int{}
-	err := collect(ctx, q, `select p.id, p.purchase_on, p.end_on, p.payment_cents, b.on_day, b.balance_cents
+	err := collect(ctx, q, `select p.id, p.name, p.purchase_on, p.end_on, p.payment_cents, coalesce(p.purchase_cents, 0),
+			p.payoff_days, p.lender_back_interest_cents, p.post_promo_rate_bp, b.on_day, b.balance_cents
 		from promotions p left join confirmed_balances b on b.promotion_id = p.id
-		where p.account_id = $1 order by p.id, b.on_day, b.id`, accountID, func(r pgx.Rows) error {
-		var id, payment int64
+		where p.account_id = $1 order by p.purchase_on, p.id, b.on_day, b.id`, accountID, func(r pgx.Rows) error {
+		var id, payment, purchaseCents int64
+		var name string
 		var purchase, end time.Time
+		var payoffDays *int
+		var lender *int64
+		var rate int32
 		var on *time.Time
 		var balance *int64
-		if err := r.Scan(&id, &purchase, &end, &payment, &on, &balance); err != nil {
+		if err := r.Scan(&id, &name, &purchase, &end, &payment, &purchaseCents, &payoffDays, &lender, &rate, &on, &balance); err != nil {
 			return err
 		}
 		i, ok := byID[id]
 		if !ok {
 			i = len(out)
 			byID[id] = i
-			out = append(out, promoInfo{id: id, accountID: accountID, purchase: purchase, end: end, payment: money.Cents(payment)})
+			out = append(out, promoInfo{id: id, accountID: accountID, name: name, purchase: purchase, end: end,
+				payment: money.Cents(payment), purchaseCents: money.Cents(purchaseCents), payoffDays: payoffDays,
+				lender: toCents(lender), rate: money.RateBP(rate)})
 		}
 		if on != nil {
 			out[i].balances = append(out[i].balances, promotionBalance{*on, money.Cents(*balance)})
@@ -456,4 +473,10 @@ func fillManual(ctx context.Context, q querier, a *Account, today time.Time) err
 	}
 	a.Balance, a.BalanceOn, a.Predicted = mb.balance, mb.on, mb.predicted
 	return nil
+}
+
+// confirmedFrom reports whether the promotion has a balance confirmed on or
+// after day.
+func (p promoInfo) confirmedFrom(day time.Time) bool {
+	return slices.ContainsFunc(p.balances, func(b promotionBalance) bool { return !b.on.Before(day) })
 }

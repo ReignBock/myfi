@@ -9,6 +9,7 @@ Overview shows your money at a glance. Open it from the first tab on a phone, or
 
 ## What Overview shows
 
+- 0% promotion warnings: first, above everything else, when a promotion needs paying off. See [0% promotions](promotions.md).
 - Cash right now: the total of your checking and savings balances, with when each last synced.
 - Due by finance day: what belongs to your current finance day, plus anything overdue. See [Finance days](finance-days.md).
 - Left after those: Cash right now minus what is due and not yet paid.

@@ -8,9 +8,16 @@
 		detailsToInput,
 		longDate,
 		paidFromChoices,
+		parsePayoffDays,
 		type DetailsForm
 	} from '#lib/account.ts';
 	import { formatBp, formatCents, parseDollars, parsePercent } from '#lib/money.ts';
+	import {
+		promotionEditOf,
+		promotionSettingsText as promoSettings,
+		promotionUpdateInput,
+		type PromotionEdit
+	} from '#lib/promoPlan.ts';
 	import Button from './Button.svelte';
 	import Card from './Card.svelte';
 	import Field from './Field.svelte';
@@ -22,7 +29,7 @@
 
 	// What SimpleFIN never supplies for a card, loan or promotion account, and
 	// a card's 0% promotions. Everyone who can see the account reads them;
-	// only edit rights get Edit details and Add a promotion. Paid from is the
+	// only edit rights get Edit details, Add a promotion and Edit payoff. Paid from is the
 	// checking or savings account the payments come out of in the look-ahead;
 	// only the owner can clear one picked by someone whose account they cannot
 	// see. onsaved runs after a change, so the page reloads what the details
@@ -65,6 +72,10 @@
 		payoffOn: 'payoffOn',
 		promoEndOn: 'promoEndOn',
 		postPromoRateBp: 'postRate',
+		purchaseOn: 'purchaseOn',
+		purchaseCents: 'purchase',
+		payoffDays: 'payoffDays',
+		lenderBackInterestCents: 'lender',
 		paidFromAccountId: 'paidFrom'
 	};
 
@@ -144,12 +155,23 @@
 
 	// A promotion inside a card.
 	let adding = $state(false);
-	let promo = $state({ name: '', purchaseOn: '', endOn: '', payment: '', postRate: '', owed: '' });
+	const blankPromo = {
+		name: '',
+		purchaseOn: '',
+		endOn: '',
+		payment: '',
+		postRate: '',
+		owed: '',
+		purchase: '',
+		payoffDays: '',
+		lender: ''
+	};
+	let promo = $state({ ...blankPromo });
 	let promoErrors = $state<Record<string, string>>({});
 	let promoBusy = $state(false);
 
 	function startPromotion() {
-		promo = { name: '', purchaseOn: today, endOn: '', payment: '', postRate: '', owed: '' };
+		promo = { ...blankPromo, purchaseOn: today };
 		promoErrors = {};
 		adding = true;
 	}
@@ -168,8 +190,24 @@
 		if ('error' in rate) errs.postRate = rate.error;
 		const owed = parseDollars(promo.owed);
 		if ('error' in owed) errs.owed = owed.error;
+		const purchase = parseDollars(promo.purchase);
+		if ('error' in purchase) errs.purchase = purchase.error;
+		// Blank payoff days pay it off by the end date; a blank lender's
+		// figure lets myFi estimate the back-interest.
+		const days = promo.payoffDays.trim() ? parsePayoffDays(promo.payoffDays) : null;
+		if (days && 'error' in days) errs.payoffDays = days.error;
+		const lender = promo.lender.trim() ? parseDollars(promo.lender) : null;
+		if (lender && 'error' in lender) errs.lender = lender.error;
 		promoErrors = errs;
-		if (Object.keys(errs).length > 0 || 'error' in payment || 'error' in rate || 'error' in owed)
+		if (
+			Object.keys(errs).length > 0 ||
+			'error' in payment ||
+			'error' in rate ||
+			'error' in owed ||
+			'error' in purchase ||
+			(days && 'error' in days) ||
+			(lender && 'error' in lender)
+		)
 			return;
 		promoBusy = true;
 		try {
@@ -182,16 +220,74 @@
 						endOn: promo.endOn,
 						paymentCents: payment.cents,
 						postPromoRateBp: rate.bp,
-						balanceCents: owed.cents
+						balanceCents: owed.cents,
+						purchaseCents: purchase.cents,
+						...(days ? { payoffDays: days.days } : {}),
+						...(lender ? { lenderBackInterestCents: lender.cents } : {})
 					}
 				})
 			);
 			adding = false;
 			await onsaved();
 		} catch (err) {
-			promoErrors = { top: problemText(err, 'The promotion could not be added. Try again.') };
+			const field = err instanceof ApiError ? promoFields[err.problem.field ?? ''] : undefined;
+			const text = problemText(err, 'The promotion could not be added. Try again.');
+			promoErrors = field ? { [field]: text } : { top: text };
 		} finally {
 			promoBusy = false;
+		}
+	}
+
+	// The server's promotion field names, as the forms name them.
+	const promoFields: Record<string, string> = {
+		name: 'name',
+		purchaseOn: 'purchaseOn',
+		endOn: 'endOn',
+		paymentCents: 'payment',
+		postPromoRateBp: 'postRate',
+		balanceCents: 'owed',
+		purchaseCents: 'purchase',
+		payoffDays: 'payoffDays',
+		lenderBackInterestCents: 'lender'
+	};
+
+	// The payoff settings of one promotion inside the card.
+	let editingPromo = $state<number | null>(null);
+	let promoEdit = $state<PromotionEdit>({ purchase: '', payoffDays: '', lender: '' });
+	let promoEditErrors = $state<Record<string, string>>({});
+	let promoEditBusy = $state(false);
+
+	function startPromoEdit(p: Promotion) {
+		promoEdit = promotionEditOf(p);
+		promoEditErrors = {};
+		editingPromo = p.id;
+	}
+
+	async function savePromoEdit(e: SubmitEvent, promotionId: number) {
+		e.preventDefault();
+		if (promoEditBusy) return;
+		const r = promotionUpdateInput(promoEdit);
+		if ('errors' in r) {
+			promoEditErrors = r.errors;
+			return;
+		}
+		promoEditErrors = {};
+		promoEditBusy = true;
+		try {
+			await call(
+				api.PATCH('/accounts/{accountId}/promotions/{promotionId}', {
+					params: { path: { accountId, promotionId } },
+					body: r.update
+				})
+			);
+			editingPromo = null;
+			await onsaved();
+		} catch (err) {
+			const field = err instanceof ApiError ? promoFields[err.problem.field ?? ''] : undefined;
+			const text = problemText(err, 'The payoff settings could not be saved. Try again.');
+			promoEditErrors = field ? { [field]: text } : { top: text };
+		} finally {
+			promoEditBusy = false;
 		}
 	}
 </script>
@@ -256,6 +352,10 @@
 				{#if kind === 'promotion'}
 					{@render text('Promotion end date', 'promoEndOn', 'date')}
 					{@render text('Rate after the promotion', 'postRate')}
+					{@render text('Purchase date', 'purchaseOn', 'date')}
+					{@render text('Purchase amount', 'purchase')}
+					{@render text('Pay off this many days before the end', 'payoffDays', 'text', 'numeric')}
+					{@render text("Lender's back-interest figure", 'lender')}
 				{/if}
 				<Field label="Paid from" error={errors.paidFrom}>
 					{#snippet input({ id, describedby, invalid })}
@@ -321,6 +421,55 @@
 									Confirmed {longDate(p.balanceOn)}, pays {formatCents(p.paymentCents)}
 								</span>
 							</span>
+							<span class="meta full">{promoSettings(p)}</span>
+							{#if editable}
+								{#if editingPromo === p.id}
+									<form class="full" onsubmit={(e) => savePromoEdit(e, p.id)} novalidate>
+										{#snippet editField(label: string, key: keyof PromotionEdit, mode = 'decimal')}
+											<Field {label} error={promoEditErrors[key]}>
+												{#snippet input({ id, describedby, invalid })}
+													<input
+														{id}
+														type="text"
+														inputmode={mode as 'decimal' | 'numeric'}
+														bind:value={promoEdit[key]}
+														aria-describedby={describedby}
+														aria-invalid={invalid}
+													/>
+												{/snippet}
+											</Field>
+										{/snippet}
+										{@render editField('Purchase amount', 'purchase')}
+										{@render editField(
+											'Pay off this many days before the end',
+											'payoffDays',
+											'numeric'
+										)}
+										{@render editField("Lender's back-interest figure", 'lender')}
+										{#if promoEditErrors.top}
+											<p class="error" role="alert">{promoEditErrors.top}</p>
+										{/if}
+										<div class="buttons">
+											<Button
+												variant="secondary"
+												disabled={promoEditBusy}
+												onclick={() => (editingPromo = null)}
+											>
+												Cancel
+											</Button>
+											<Button type="submit" needsConnection disabled={promoEditBusy}>
+												{promoEditBusy ? 'Saving' : 'Save payoff'}
+											</Button>
+										</div>
+									</form>
+								{:else}
+									<div class="buttons full">
+										<Button variant="secondary" onclick={() => startPromoEdit(p)}>
+											Edit payoff for {p.name}
+										</Button>
+									</div>
+								{/if}
+							{/if}
 						</li>
 					{/each}
 				</ul>
@@ -328,12 +477,18 @@
 			{#if editable}
 				{#if adding}
 					<form onsubmit={addPromotion} novalidate>
-						{#snippet promoField(label: string, key: keyof typeof promo, type = 'text')}
+						{#snippet promoField(
+							label: string,
+							key: keyof typeof promo,
+							type = 'text',
+							mode?: 'decimal' | 'numeric'
+						)}
 							<Field {label} error={promoErrors[key]}>
 								{#snippet input({ id, describedby, invalid })}
 									<input
 										{id}
 										{type}
+										inputmode={mode}
 										bind:value={promo[key]}
 										aria-describedby={describedby}
 										aria-invalid={invalid}
@@ -344,9 +499,17 @@
 						{@render promoField('Promotion name', 'name')}
 						{@render promoField('Purchase date', 'purchaseOn', 'date')}
 						{@render promoField('End date', 'endOn', 'date')}
-						{@render promoField('Payment each due date', 'payment')}
-						{@render promoField('Rate after it ends', 'postRate')}
-						{@render promoField('Still owed today', 'owed')}
+						{@render promoField('Payment each due date', 'payment', 'text', 'decimal')}
+						{@render promoField('Rate after it ends', 'postRate', 'text', 'decimal')}
+						{@render promoField('Still owed today', 'owed', 'text', 'decimal')}
+						{@render promoField('Purchase amount', 'purchase', 'text', 'decimal')}
+						{@render promoField(
+							'Pay off this many days before the end',
+							'payoffDays',
+							'text',
+							'numeric'
+						)}
+						{@render promoField("Lender's back-interest figure", 'lender', 'text', 'decimal')}
 						{#if promoErrors.top}<p class="error" role="alert">{promoErrors.top}</p>{/if}
 						<div class="buttons">
 							<Button variant="secondary" disabled={promoBusy} onclick={() => (adding = false)}>
@@ -407,6 +570,7 @@
 	}
 	li {
 		display: flex;
+		flex-wrap: wrap;
 		justify-content: space-between;
 		align-items: baseline;
 		gap: var(--space-3);
@@ -420,6 +584,9 @@
 	}
 	.amount {
 		text-align: right;
+	}
+	.full {
+		flex-basis: 100%;
 	}
 	.check {
 		display: flex;

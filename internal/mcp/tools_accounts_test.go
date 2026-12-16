@@ -99,7 +99,7 @@ func TestCreateAccountTool(t *testing.T) {
 			"details": map[string]any{"due_day": 5, "rate": "29.99", "min_payment_percent": "2",
 				"min_payment_floor": "35"},
 			"promotions": []map[string]any{{"name": "Laptop", "purchase_on": "2026-06-01", "end_on": "2027-06-01",
-				"payment": "100", "post_promo_rate": "29.99", "balance": "1,200"}},
+				"payment": "100", "post_promo_rate": "29.99", "balance": "1,200", "purchase": "1,500"}},
 		}
 	}
 
@@ -145,9 +145,9 @@ func TestCreateAccountAllOrNothingThroughMCP(t *testing.T) {
 		"details": map[string]any{"due_day": 5, "rate": "29.99", "min_payment": "35"},
 		"promotions": []map[string]any{
 			{"name": "Laptop", "purchase_on": "2026-06-01", "end_on": "2027-06-01", "payment": "100",
-				"post_promo_rate": "29.99", "balance": "1200"},
+				"post_promo_rate": "29.99", "balance": "1200", "purchase": "1500"},
 			{"name": "Phone", "purchase_on": "2026-06-01", "end_on": "2026-05-01", "payment": "50",
-				"post_promo_rate": "29.99", "balance": "600"},
+				"post_promo_rate": "29.99", "balance": "600", "purchase": "700"},
 		},
 	}), "promotions[1].end_on: The end date comes after the purchase date.")
 	for _, table := range []string{"accounts", "account_details", "promotions", "confirmed_balances", "account_history"} {
@@ -202,7 +202,7 @@ func TestUpdateAccountTool(t *testing.T) {
 	}
 	decode(t, call(map[string]any{"action": "add_promotion", "promotion": map[string]any{"name": "Tires",
 		"purchase_on": "2026-10-01", "end_on": "2027-04-01", "payment": "83.34", "post_promo_rate": "24.99",
-		"balance": "500"}}), &out)
+		"balance": "500", "purchase": "600"}}), &out)
 	if out.Promotion == nil || out.Promotion.Name != "Tires" || out.Promotion.Payment != "83.34" || out.Promotion.Balance != "-500.00" {
 		t.Errorf("promotion = %+v", out.Promotion)
 	}
@@ -212,7 +212,7 @@ func TestUpdateAccountTool(t *testing.T) {
 		"min_payment": "40"}}), "details.due_day: Choose a due day from 1 to 31.")
 	wantError(t, call(map[string]any{"action": "add_promotion", "promotion": map[string]any{"name": "Rims",
 		"purchase_on": "2026-10-01", "end_on": "2026-09-01", "payment": "10", "post_promo_rate": "1",
-		"balance": "50"}}), "promotion.end_on: The end date comes after the purchase date.")
+		"balance": "50", "purchase": "60"}}), "promotion.end_on: The end date comes after the purchase date.")
 	wantError(t, call(map[string]any{"action": "set_details"}), "details: Give the details to set.")
 	wantError(t, call(map[string]any{"action": "add_promotion"}), "promotion: Give the promotion to add.")
 	wantEnum(t, call(map[string]any{"action": "close"}),
@@ -708,8 +708,8 @@ func TestWriteToolHints(t *testing.T) {
 		"set_month_settled", "create_account", "update_account", "share_account", "plan_payment", "save_entry",
 		"confirm_balance", "add_comment", "link_transaction", "answer_suggestion", "set_auto_confirm",
 		"set_finance_days", "sync_now", "save_budget"}
-	if len(registry) != 27 {
-		t.Errorf("%d tools in the registry, want 27", len(registry))
+	if len(registry) != 28 {
+		t.Errorf("%d tools in the registry, want 28", len(registry))
 	}
 	if len(res.Tools) != len(readTools)+len(writes) {
 		t.Errorf("%d tools listed, want %d", len(res.Tools), len(readTools)+len(writes))
@@ -741,10 +741,10 @@ func TestWriteToolHints(t *testing.T) {
 		"save_bill":           {"action": {"create", "update", "delete"}},
 		"set_month_settled":   {"action": {"settle", "reopen"}},
 		"create_account":      {"kind": {"checking", "savings", "card", "loan", "promotion"}},
-		"update_account": {"action": {"update", "set_details", "add_promotion", "remove"},
+		"update_account": {"action": {"update", "set_details", "add_promotion", "update_promotion", "remove"},
 			"kind": {"checking", "savings", "card", "loan", "promotion", nil}},
 		"share_account": {"rights": {"view", "edit", "none"}},
-		"plan_payment":  {"action": {"plan", "remove_plan", "mark_handled"}},
+		"plan_payment":  {"action": {"plan", "remove_plan", "mark_handled", "dismiss_warning"}},
 		"save_entry": {"action": {"add", "add_expected", "update", "delete", "handled"},
 			"repeat": {"none", "monthly", "yearly"}},
 		"save_budget": {"action": {"set", "add_pay", "update_pay", "remove_pay", "recurring_paid_from"},

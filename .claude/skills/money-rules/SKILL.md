@@ -57,6 +57,9 @@ This gives `n - blocks` transfers, the true minimum. The fixed order keeps the r
 - A 0% promotion accrues nothing before its end date: the caller passes `accrues` false.
 - A manual card with promotions inside it accrues interest only on what it owes outside its promotions.
 - It is an estimate, and the pages show every predicted value as "Predicted" until the person confirms or adjusts it. An unconfirmed prediction is never used as a confirmed value.
+- `money.BackInterest(purchase, rate, from, to)` is `round_half_up(purchase × rateBP × days / 3650000)`, days being the whole calendar days from the purchase date to the end date (`internal/money/loan_test.go`, `TestBackInterest`).
+- `money.Schedule(owed, rate, toLoan, maxMonths)` splits each month's payment into a `money.PaymentSplit`: interest is `MonthlyInterest(owed)`, principal is the rest of `toLoan`, at most what is owed. A payment that does not exceed the first month's interest returns `ErrNeverPaid` (`TestSchedule`, `TestScheduleNeverPaid`). Escrow is the caller's.
+- `money.SavingsGrowth` adds a month's interest, then the deposit. `money.Compare` weighs paying extra against saving it over the regular schedule's months (`TestSavingsGrowth`, `TestCompare`).
 - A confirmed or starting balance includes its own day. Entries dated that day do not change it; entries after it do.
 
 ## Phase 2: finance days (`internal/financeday`)
@@ -74,6 +77,9 @@ This gives `n - blocks` transfers, the true minimum. The fixed order keeps the r
 - A card's amount due is its planned payment, else its owed balance on the finance day. A loan or promotion account's amount is its payment, never more than its owed balance when that is known.
 - Paid is the sum of linked payments on or after the item's finance day. A payment counts toward the oldest uncovered item first, each cent once. A handled item takes none.
 - Covered means Paid is at least the amount. Overdue means the due date passed, not covered and not handled.
+- A promotion with payoff days has a payoff item on its payoff date (end date less the days): what it owes on the item's balance day less its payment at each due date before the payoff date. A promotion account has no payment due on or after that date; a card leaves the promotion's payment out from then on (phase 6 decision L5, `internal/accounts/promoplan.go`, tests in `due_test.go`: `TestPayoffReplacesThatMonthsPayment`, `TestNoPayoffWhenPaymentsClearIt`, `TestPayoffInsideACard`).
+- A payoff has its own handled mark, apart from a regular due date on the same day. A card promotion's payoff item marked handled pays the promotion off (coverage by linked payments does not: a routine card payment can cover it): its payoff amount is 0 and, from the payoff date, it owes 0 (predicted) until a balance confirmed on or after that date says otherwise (`TestCoveringCardPaymentKeepsThePromotionWarning`, `TestHandledCardPayoffPaysThePromotionOff`).
+- Back-interest is `round_half_up(purchase * rate * days / 3650000)`, days from purchase to end (`money.BackInterest`).
 
 ## Pages
 
@@ -94,6 +100,7 @@ Write the money math test before the screen that shows it.
 | Signs | `internal/api/accounts_test.go` (`TestLinkToBillAndBillLinks`), `web/src/lib/overview.test.ts` (`balanceText`), `web/src/lib/account.test.ts` (`owed amounts`, `startingBalance`) |
 | Within 1% match | `internal/money/within_test.go` (`TestWithin`) |
 | Interest | `internal/money/interest_test.go` (`TestMonthlyInterest`, `TestPredictBalance`, `TestPredictBalanceProperties`), `internal/accounts/predict_test.go` |
+| Loans | `internal/money/loan_test.go` (`TestBackInterest`, `TestSchedule`, `TestScheduleNeverPaid`, `TestSavingsGrowth`, `TestCompare`) |
 | Finance days | `internal/financeday/financeday_test.go` (`TestFor`, `TestCurrent`, `TestOnDate`), `web/src/lib/financeday.test.ts` |
 | Amounts due | `internal/accounts/due_test.go` (`TestDueOnFinanceDayBelongsToPrevious`, `TestCoveredBySumOfPayments`, `TestPaymentsCoverOldestFirst`) |
 | Pages | `web/src/lib/money.test.ts` |

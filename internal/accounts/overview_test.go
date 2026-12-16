@@ -108,7 +108,7 @@ func TestHandledNotInLeftAfter(t *testing.T) {
 	if o := f.overview(jordan, accounts.ViewMine); o.LeftAfter != 80000 {
 		t.Fatalf("before handled: %d", o.LeftAfter)
 	}
-	f.check(f.svc.MarkHandled(f.ctx, jordan, loan, day("2026-12-05")))
+	f.check(f.svc.MarkHandled(f.ctx, jordan, loan, day("2026-12-05"), accounts.DueItem{}))
 	// R33: a handled item leaves the overview; the account screen keeps it.
 	o := f.overview(jordan, accounts.ViewMine)
 	if len(o.Due) != 0 || o.LeftAfter != 100000 {

@@ -29,7 +29,7 @@ func stubWrite(runs *atomic.Int64) Tool {
 }
 
 // readTools are the read tools every person with both read scopes sees.
-var readTools = []string{"get_account", "get_finance_day", "get_group", "get_history", "get_month",
+var readTools = []string{"get_account", "get_finance_day", "get_group", "get_history", "get_loan", "get_month",
 	"list_suggestions", "list_transactions", "overview"}
 
 func (h *harness) count(table string) int {

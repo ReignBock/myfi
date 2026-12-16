@@ -1,16 +1,17 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { api, call } from '#lib/api/client.ts';
+	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
+	import Button from '#lib/components/Button.svelte';
 	import Card from '#lib/components/Card.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import SyncNowControl from '#lib/components/SyncNowControl.svelte';
 	import { sinceQuery } from '#lib/account.ts';
+	import { exactDollars } from '#lib/expectedMatch.ts';
 	import { formatDayTime } from '#lib/historyText.ts';
 	import { formatCents } from '#lib/money.ts';
-	import { shortDate } from '#lib/months.ts';
 	import {
 		accountNote,
 		attentionHref,
@@ -18,16 +19,20 @@
 		balanceText,
 		cashAccounts,
 		dueGroups,
+		dueKey,
 		dueStatus,
 		hiddenAccounts,
+		splitAttention,
 		type View
 	} from '#lib/overview.ts';
+	import { dueWhen, warningText } from '#lib/promoPlan.ts';
 	import { loadMe } from '#lib/session.ts';
 	import { countText, transactionCount } from '#lib/suggestions.ts';
 
 	type Overview = components['schemas']['Overview'];
 	type Connection = components['schemas']['Connection'];
 	type Account = components['schemas']['Account'];
+	type Attention = components['schemas']['Attention'];
 
 	// Cash right now, what is due by finance day, what is left after it, the
 	// accounts, and what needs attention, for one view: ours or mine. Every
@@ -39,6 +44,9 @@
 	let overview = $state<Overview | null>(null);
 	let failure = $state<unknown>(null);
 	let timeZone = $state('UTC');
+	// Today in the person's zone, for the warning text once a payoff date has
+	// passed. Unknown until /me loads.
+	let today = $state<string | undefined>(undefined);
 
 	// The person's open SimpleFIN connection, for Sync now. None when they
 	// have not connected or it failed to load: Profile has the details.
@@ -46,6 +54,9 @@
 
 	const groups = $derived(overview ? dueGroups(overview.due, overview.financeDaysSet) : []);
 	const cash = $derived(overview ? cashAccounts(overview.accounts) : []);
+	// Promotion warnings show first, above the accounts; the other items stay
+	// at the end.
+	const attn = $derived(splitAttention(overview?.attention ?? []));
 
 	// The viewer's own hidden accounts. They count in no total and show only
 	// in their own list, so the owner can open one and show it again.
@@ -67,7 +78,9 @@
 
 	async function zone() {
 		try {
-			timeZone = (await loadMe()).timeZone;
+			const me = await loadMe();
+			timeZone = me.timeZone;
+			today = me.today;
 		} catch {
 			// Times then show in UTC; the overview still loads.
 		}
@@ -114,6 +127,34 @@
 			suggestions = transactionCount(await call(api.GET('/suggestions')));
 		} catch {
 			// The link stays hidden; the suggestions screen shows its own errors.
+		}
+	}
+
+	// A promotion warning can be dismissed once the promotion has ended, for
+	// the person who dismisses it only. dismissBusy holds the warning's key.
+	let dismissBusy = $state<string | null>(null);
+	let dismissError = $state<{ key: string; text: string } | null>(null);
+
+	async function dismiss(item: Attention) {
+		if (dismissBusy || item.accountId == null) return;
+		const key = attentionKey(item);
+		dismissBusy = key;
+		dismissError = null;
+		try {
+			await call(
+				api.POST('/accounts/{accountId}/promotion-warning/dismiss', {
+					params: { path: { accountId: item.accountId } },
+					body: item.promotionId != null ? { promotionId: item.promotionId } : {}
+				})
+			);
+			await load(data.view, true);
+		} catch (err) {
+			dismissError = {
+				key,
+				text: problemText(err, 'The warning could not be dismissed. Try again.')
+			};
+		} finally {
+			dismissBusy = null;
 		}
 	}
 
@@ -176,6 +217,7 @@
 	</div>
 {:else if overview.accounts.length === 0}
 	<div class="grid">
+		{@render warnings(attn.warnings)}
 		<Card>
 			<div class="stack">
 				<p>
@@ -203,10 +245,11 @@
 				</Card>
 			</section>
 		{/if}
-		{@render attention(overview.attention)}
+		{@render attention(attn.others)}
 	</div>
 {:else}
 	<div class="grid">
+		{@render warnings(attn.warnings)}
 		<section aria-labelledby="cash-title">
 			<Card>
 				<h2 id="cash-title">Cash right now</h2>
@@ -250,7 +293,7 @@
 				{#each groups as g, i (g.title)}
 					<h3 id="due-group-{i}">{g.title}</h3>
 					<ul aria-labelledby="due-group-{i}">
-						{#each g.items as d (`${d.accountId} ${d.dueOn}`)}
+						{#each g.items as d (dueKey(d))}
 							<li>
 								<span class="name">
 									<a
@@ -260,7 +303,7 @@
 									>
 										{d.accountName}
 									</a>
-									<span class="meta">Due {shortDate(d.dueOn)}</span>
+									<span class="meta">{dueWhen(d)}</span>
 								</span>
 								<span class="amount">
 									<span>{formatCents(d.amountCents)}</span>
@@ -309,7 +352,7 @@
 			</Card>
 		</section>
 
-		{@render attention(overview.attention)}
+		{@render attention(attn.others)}
 	</div>
 {/if}
 
@@ -333,7 +376,25 @@
 	</ul>
 {/snippet}
 
-<!-- Each item opens its account, or Profile for a connection. -->
+<!-- The promotion warnings, first on the page, above the accounts, so a
+     0% cutoff is impossible to overlook. Highlighted in the attention color. -->
+{#snippet warnings(items: Overview['attention'])}
+	{#if items.length > 0}
+		<section class="warnings" aria-labelledby="warnings-title">
+			<Card>
+				<h2 id="warnings-title">0% promotion warnings</h2>
+				<ul>
+					{#each items as item (attentionKey(item))}
+						{@render promotion(item)}
+					{/each}
+				</ul>
+			</Card>
+		</section>
+	{/if}
+{/snippet}
+
+<!-- The other items, after the accounts. Each opens its account, or Profile
+     for a connection. -->
 {#snippet attention(items: Overview['attention'])}
 	{#if items.length > 0}
 		<section aria-labelledby="attention-title">
@@ -360,6 +421,46 @@
 			</Card>
 		</section>
 	{/if}
+{/snippet}
+
+<!-- A promotion warning: what to pay and by when, with the amount on the
+     right. Dismiss shows only once the promotion has ended. -->
+{#snippet promotion(item: Attention)}
+	{@const key = attentionKey(item)}
+	<li class="attention">
+		<div class="line">
+			<span class="name">
+				<a href={resolve('/(app)/accounts/[id]', { id: String(item.accountId) })}>
+					<strong>{item.promotionName ?? item.message}</strong>
+					{#if item.accountName && item.accountName !== (item.promotionName ?? item.message)}
+						on {item.accountName}
+					{/if}
+				</a>
+				<span class="meta">{warningText(item, today)}</span>
+			</span>
+			<span class="amount">
+				{#if item.amountUnknown}
+					<span class="meta">Amount unknown</span>
+				{:else}
+					<span>{exactDollars(item.amountCents ?? 0)}</span>
+					{#if item.predicted}<span class="tag">Predicted</span>{/if}
+				{/if}
+			</span>
+		</div>
+		{#if item.ended}
+			<div class="buttons">
+				<Button
+					variant="secondary"
+					needsConnection
+					disabled={dismissBusy !== null}
+					onclick={() => dismiss(item)}
+				>
+					{dismissBusy === key ? 'Dismissing' : 'Dismiss'}
+				</Button>
+			</div>
+		{/if}
+		{#if dismissError?.key === key}<p class="error" role="alert">{dismissError.text}</p>{/if}
+	</li>
 {/snippet}
 
 <style>
@@ -409,6 +510,9 @@
 	}
 	.warn {
 		color: var(--attention);
+	}
+	.warnings :global(.card) {
+		border-color: var(--attention);
 	}
 	.grid {
 		display: grid;
@@ -477,6 +581,27 @@
 	.tag.quiet {
 		border-color: var(--border);
 		color: var(--muted);
+	}
+	li.attention {
+		display: block;
+		padding-left: var(--space-2);
+		border-left: 4px solid var(--attention);
+	}
+	.line {
+		display: flex;
+		justify-content: space-between;
+		align-items: baseline;
+		gap: var(--space-3);
+	}
+	.buttons {
+		display: flex;
+		gap: var(--space-2);
+		margin-top: var(--space-2);
+	}
+	.error {
+		margin-top: var(--space-2);
+		color: var(--attention);
+		font-size: var(--text-sm);
 	}
 	.add {
 		margin-top: var(--space-2);

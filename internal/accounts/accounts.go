@@ -421,8 +421,7 @@ func dropForKind(ctx context.Context, tx pgx.Tx, id int64, from, to string, rec 
 		return err
 	}
 	for _, p := range promos {
-		rec.Promotions = append(rec.Promotions, promotionRecord{p.ID, p.Name, p.PurchaseOn.Format("2006-01-02"),
-			p.EndOn.Format("2006-01-02"), p.PaymentCents, p.PostPromoRateBP, p.Balance})
+		rec.Promotions = append(rec.Promotions, p.record())
 	}
 	err = collect(ctx, tx, `select due_on, amount_cents from planned_payments where account_id = $1 order by due_on`, id, func(r pgx.Rows) error {
 		var on time.Time
@@ -483,6 +482,7 @@ func (s *Service) RemoveAccount(ctx context.Context, actor money.PersonID, id in
 			{"delete promotions", `delete from promotions where account_id = $1`},
 			{"delete planned payments", `delete from planned_payments where account_id = $1`},
 			{"delete handled dues", `delete from due_handled where account_id = $1`},
+			{"delete promotion dismissals", `delete from promotion_dismissals where account_id = $1`},
 			{"delete connection errors", `delete from connection_errors where account_id = $1`},
 			{"delete auto confirm", `delete from auto_confirm where target_kind = 'account' and target_id = $1`},
 			{"delete pay sources", `delete from pay_sources where account_id = $1`},

@@ -93,7 +93,11 @@ func toAccounts(as []accounts.Account) []gen.Account {
 func toDue(d accounts.Due) gen.Due {
 	out := gen.Due{AccountId: d.AccountID, AccountName: d.AccountName, Kind: gen.AccountKind(d.Kind), DueOn: date(d.DueOn),
 		AmountCents: int64(d.Amount), PaidCents: int64(d.Paid), Covered: d.Covered, Overdue: d.Overdue, Handled: d.Handled,
-		Predicted: d.Predicted, SinceOn: date(d.SinceOn)}
+		Predicted: d.Predicted, SinceOn: date(d.SinceOn), Payoff: d.Payoff, PromotionId: d.PromotionID}
+	if d.PromotionName != "" {
+		n := d.PromotionName
+		out.PromotionName = &n
+	}
 	if d.Planned != nil {
 		p := int64(*d.Planned)
 		out.PlannedCents = &p
@@ -296,7 +300,8 @@ func toDetails(d accounts.Details) gen.AccountDetails {
 	out := gen.AccountDetails{DueDay: d.DueDay, RateBp: int(d.RateBP), MinPaymentCents: centsPtr(d.MinPaymentCents),
 		MinPaymentFloorCents: centsPtr(d.MinPaymentFloorCents), PaymentCents: centsPtr(d.PaymentCents),
 		TermMonths: d.TermMonths, PayoffOn: datePtr(d.PayoffOn), PromoEndOn: datePtr(d.PromoEndOn),
-		PaidFromAccountId: d.PaidFromAccountID}
+		PurchaseOn: datePtr(d.PurchaseOn), PurchaseCents: centsPtr(d.PurchaseCents), PayoffDays: d.PayoffDays,
+		LenderBackInterestCents: centsPtr(d.LenderBackInterestCents), PaidFromAccountId: d.PaidFromAccountID}
 	if d.MinPaymentBP != nil {
 		v := int(*d.MinPaymentBP)
 		out.MinPaymentBp = &v
@@ -312,7 +317,9 @@ func fromDetails(in *gen.AccountDetails) accounts.Details {
 	out := accounts.Details{DueDay: in.DueDay, RateBP: rateOf(in.RateBp), MinPaymentCents: toCentsPtr(in.MinPaymentCents),
 		MinPaymentFloorCents: toCentsPtr(in.MinPaymentFloorCents), PaymentCents: toCentsPtr(in.PaymentCents),
 		TermMonths: in.TermMonths, PayoffOn: timePtr(in.PayoffOn), PromoEndOn: timePtr(in.PromoEndOn),
-		PaidFromAccountID: in.PaidFromAccountId, PaidFromClear: in.PaidFromClear != nil && *in.PaidFromClear}
+		PurchaseOn: timePtr(in.PurchaseOn), PurchaseCents: toCentsPtr(in.PurchaseCents), PayoffDays: in.PayoffDays,
+		LenderBackInterestCents: toCentsPtr(in.LenderBackInterestCents),
+		PaidFromAccountID:       in.PaidFromAccountId, PaidFromClear: in.PaidFromClear != nil && *in.PaidFromClear}
 	if in.MinPaymentBp != nil {
 		// Outside 0 to 100% becomes 0, which the service refuses.
 		v := money.BasisPoints(0)
@@ -359,9 +366,15 @@ func (s *Server) SetAccountDetails(ctx context.Context, req gen.SetAccountDetail
 }
 
 func toPromotion(p accounts.Promotion) gen.Promotion {
-	return gen.Promotion{Id: p.ID, AccountId: p.AccountID, Name: p.Name, PurchaseOn: date(p.PurchaseOn), EndOn: date(p.EndOn),
+	out := gen.Promotion{Id: p.ID, AccountId: p.AccountID, Name: p.Name, PurchaseOn: date(p.PurchaseOn), EndOn: date(p.EndOn),
 		PaymentCents: int64(p.PaymentCents), PostPromoRateBp: int(p.PostPromoRateBP), BalanceCents: int64(p.Balance),
-		BalanceOn: date(p.BalanceOn)}
+		BalanceOn: date(p.BalanceOn), PayoffDays: p.PayoffDays, LenderBackInterestCents: centsPtr(p.LenderBackInterestCents)}
+	// 0 means the promotion was added before purchase amounts were asked for.
+	if p.PurchaseCents > 0 {
+		v := int64(p.PurchaseCents)
+		out.PurchaseCents = &v
+	}
+	return out
 }
 
 // ListPromotions lists the promotions inside a card.
@@ -383,7 +396,9 @@ func (s *Server) ListPromotions(ctx context.Context, req gen.ListPromotionsReque
 
 func fromPromotionInput(b gen.PromotionInput) accounts.PromotionInput {
 	return accounts.PromotionInput{Name: b.Name, PurchaseOn: b.PurchaseOn.Time, EndOn: b.EndOn.Time,
-		PaymentCents: money.Cents(b.PaymentCents), PostPromoRateBP: rateOf(b.PostPromoRateBp), Balance: money.Cents(b.BalanceCents)}
+		PaymentCents: money.Cents(b.PaymentCents), PostPromoRateBP: rateOf(b.PostPromoRateBp), Balance: money.Cents(b.BalanceCents),
+		PurchaseCents: money.Cents(b.PurchaseCents), PayoffDays: b.PayoffDays,
+		LenderBackInterestCents: toCentsPtr(b.LenderBackInterestCents)}
 }
 
 // AddPromotion adds a promotion inside a card.
@@ -437,13 +452,14 @@ func (s *Server) RemovePlannedPayment(ctx context.Context, req gen.RemovePlanned
 	return gen.RemovePlannedPayment204Response{}, nil
 }
 
-// MarkDueHandled marks a past due date handled.
+// MarkDueHandled marks a past amount due handled: the regular payment, or a payoff.
 func (s *Server) MarkDueHandled(ctx context.Context, req gen.MarkDueHandledRequestObject) (gen.MarkDueHandledResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.Accounts.MarkHandled(ctx, me, req.AccountId, req.DueOn.Time); err != nil {
+	item := accounts.DueItem{Payoff: req.Params.Payoff != nil && *req.Params.Payoff, PromotionID: req.Params.PromotionId}
+	if err := s.Accounts.MarkHandled(ctx, me, req.AccountId, req.DueOn.Time, item); err != nil {
 		return nil, err
 	}
 	return gen.MarkDueHandled204Response{}, nil

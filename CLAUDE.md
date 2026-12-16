@@ -17,6 +17,8 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 - Phase 4 (budgeting and the finance day) is built: `docs/superpowers/plans/2026-12-15-myfi-budgeting.md`. Its decisions B1 to B15 settle the design's builder's calls.
 - The phase 5 design (expected versus actual for personal spending) is approved: `docs/superpowers/specs/2026-12-15-myfi-expected-vs-actual-design.md`. Its section 9 lists what it changes in the earlier designs.
 - Phase 5 (expected versus actual) is built: `docs/superpowers/plans/2026-12-15-myfi-expected-vs-actual.md`. Its decisions E1 to E12 settle the design's builder's calls.
+- The phase 6 design (loans and 0% promotion payoff) is approved: `docs/superpowers/specs/2026-12-15-myfi-loans-design.md`. Its section 9 lists what it changes in the earlier designs.
+- Phase 6 is being built from `docs/superpowers/plans/2026-12-15-myfi-loans.md`. Its decisions L1 to L12 settle the design's builder's calls.
 - CI runs `just audit-web` (the pages' `npm audit`) and `just audit-image` (govulncheck on the server binary in the built image). The source scan, `just audit`, joins CI when the flake's Go reaches 1.27.5.
 
 ## Commands
@@ -40,11 +42,11 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 - `cmd/fake-simplefin`: a fake SimpleFIN Bridge for `just dev` (port 9997) and the e2e tests (port 9996), seeded from a JSON file. `GET /setup-token` returns a fresh setup token. Never part of the image.
 - `internal/config`: settings from `MYFI_*` environment variables and `*_FILE` files.
 - `internal/db`: the PostgreSQL pool and the embedded, forward-only migrations.
-- `internal/money`: money math in integer cents and basis points: splits, balances, fewest transfers, and the interest estimate.
+- `internal/money`: money math in integer cents and basis points: splits, balances, fewest transfers, the interest estimate, and the loan math (back-interest, the payment schedule, savings growth, and the pay-faster-or-save comparison).
 - `internal/months`: the month type and the rules for which month a bill belongs to.
 - `internal/financeday`: finance days, and which finance day a due date belongs to.
 - `internal/splits`: groups, members, bill types, bills, recurring bills, settlement, and change history.
-- `internal/accounts`: SimpleFIN connections, the sync engine and scheduler, synced and manual accounts, sharing, details, amounts due and coverage, predictions, links, suggestions, auto-confirm, the overview, comments, account history, budget panels, pay sources, paid-from accounts, the finance day, and expected matches (synced charges linked to expected transactions, with Got it, notes, and Undo link).
+- `internal/accounts`: SimpleFIN connections, the sync engine and scheduler, synced and manual accounts, sharing, details, amounts due and coverage, predictions, links, suggestions, auto-confirm, the overview, 0% promotion payoff plans and their warnings, comments, account history, budget panels, pay sources, paid-from accounts, the finance day, and expected matches (synced charges linked to expected transactions, with Got it, notes, and Undo link).
 - `internal/budget`: the finance-day money math: finance-day periods, pay schedules, expected repeats, what counts as spending (step 2), and the look-ahead with its lowest point. Pure; `internal/accounts` gathers panels and their data and calls it.
 - `internal/match`: scores how well a transaction fits a link target. Pure; `internal/accounts` gathers candidates and acts on the scores.
 - `internal/simplefin`: the only code that talks to SimpleFIN Bridge: claims setup tokens and reads accounts. It never logs or returns the access URL.
@@ -52,7 +54,7 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 - `internal/secret`: seals stored bank access URLs with AES-256-GCM.
 - `internal/auth`: OIDC sign-in, sessions, bearer tokens, and the identity a request acts as.
 - `internal/admin`: what administrators do. It never reads financial data.
-- `internal/mcp`: the MCP server at `/mcp`: bearer check, switches, the 27 tools, and the list of API operations left out (`excluded.go`). Tools call the same services as the API.
+- `internal/mcp`: the MCP server at `/mcp`: bearer check, switches, the 28 tools, and the list of API operations left out (`excluded.go`). Tools call the same services as the API.
 - `internal/origin`: marks a request context as made through the AI endpoint, so history records "(AI)".
 - `internal/api`: the HTTP API from `api/openapi.yaml`; `internal/api/gen` is generated.
 - `internal/httpserver`: the HTTP handler: health endpoints, the API, and the embedded pages.

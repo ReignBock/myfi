@@ -124,18 +124,33 @@ export function landingPath(
 }
 
 /**
- * A key for a Needs attention item: its kind, its account (or connection),
- * its code and its time. Two items never share all four.
+ * A key for a Needs attention item: its kind, its account (or connection)
+ * and promotion, its code and its time. Two items never share them all.
  */
 export function attentionKey(a: {
 	kind: string;
 	accountId?: number;
 	connectionId?: number;
+	promotionId?: number;
 	code: string;
 	at: string;
 }): string {
 	const about = a.accountId != null ? `a${a.accountId}` : `c${a.connectionId ?? ''}`;
-	return `${a.kind} ${about} ${a.code} ${a.at}`;
+	return `${a.kind} ${about} p${a.promotionId ?? ''} ${a.code} ${a.at}`;
+}
+
+/**
+ * A key for an amount due: its account and date, and for a payoff its
+ * promotion. A card's payment and a payoff can fall on one day.
+ */
+export function dueKey(d: {
+	accountId: number;
+	dueOn: string;
+	payoff: boolean;
+	promotionId?: number;
+}): string {
+	const payoff = d.payoff ? ` payoff ${d.promotionId ?? ''}` : '';
+	return `${d.accountId} ${d.dueOn}${payoff}`;
 }
 
 /**
@@ -158,9 +173,28 @@ export function hiddenAccounts<T extends { hidden: boolean; rights: string }>(li
 export type AttentionTarget = { to: 'account'; id: number } | { to: 'profile' };
 
 /**
- * Where a Needs attention item leads: its account when it is about one,
- * else Profile, where the connection is.
+ * Where a Needs attention item leads: its account when it is about one (a
+ * promotion warning opens the account with the promotion), else Profile,
+ * where the connection is.
  */
-export function attentionHref(a: { accountId?: number; connectionId?: number }): AttentionTarget {
+export function attentionHref(a: {
+	accountId?: number;
+	connectionId?: number;
+	promotionId?: number;
+}): AttentionTarget {
 	return a.accountId != null ? { to: 'account', id: a.accountId } : { to: 'profile' };
+}
+
+/**
+ * Needs attention split in two: the promotion warnings, which the Overview
+ * shows first, above the accounts, and the other items, which stay at the
+ * end. Each keeps the server's order.
+ */
+export function splitAttention<T extends { kind: string }>(
+	items: T[]
+): { warnings: T[]; others: T[] } {
+	return {
+		warnings: items.filter((i) => i.kind === 'promotion'),
+		others: items.filter((i) => i.kind !== 'promotion')
+	};
 }

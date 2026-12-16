@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ReignBock/myfi/internal/accounts"
+	"github.com/ReignBock/myfi/internal/budget"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/simplefin"
 )
@@ -191,7 +192,7 @@ func TestCardWithPromotion(t *testing.T) {
 	f.balance(card, "2026-12-01", -150000)
 	p, err := f.svc.AddPromotion(f.ctx, jordan, card, accounts.PromotionInput{
 		Name: "Sofa", PurchaseOn: day("2026-06-15"), EndOn: day("2027-06-15"),
-		PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 100000})
+		PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 100000, PurchaseCents: 100000})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +208,7 @@ func TestCardWithPromotion(t *testing.T) {
 	}
 	f.must(f.svc.AddPromotion(f.ctx, jordan, card, accounts.PromotionInput{
 		Name: "Laptop", PurchaseOn: day("2026-09-01"), EndOn: day("2027-09-01"),
-		PaymentCents: 5000, PostPromoRateBP: 2699, Balance: 30000}))
+		PaymentCents: 5000, PostPromoRateBP: 2699, Balance: 30000, PurchaseCents: 30000}))
 	// 20000 outside plus 10000 plus 5000.
 	if d := f.dueOn(f.dueFor(jordan, card), "2026-12-10"); d.Amount != 35000 {
 		t.Fatalf("two promotions: %+v", d)
@@ -229,7 +230,7 @@ func TestPromotionPaymentCappedAtRemaining(t *testing.T) {
 	f.balance(card, "2026-12-01", -10000)
 	f.must(f.svc.AddPromotion(f.ctx, jordan, card, accounts.PromotionInput{
 		Name: "Desk", PurchaseOn: day("2026-06-15"), EndOn: day("2027-06-15"),
-		PaymentCents: 5000, PostPromoRateBP: 2699, Balance: 3000}))
+		PaymentCents: 5000, PostPromoRateBP: 2699, Balance: 3000, PurchaseCents: 3000}))
 	// 7000 outside plus the 3000 left on the promotion.
 	if d := f.dueOn(f.dueFor(jordan, card), "2026-12-10"); d.Amount != 10000 {
 		t.Fatalf("item = %+v", d)
@@ -241,7 +242,7 @@ func TestAddPromotionRules(t *testing.T) {
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	card := f.card(jordan, "Card", 10)
 	good := accounts.PromotionInput{Name: "Sofa", PurchaseOn: day("2026-06-15"), EndOn: day("2027-06-15"),
-		PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 100000}
+		PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 100000, PurchaseCents: 100000}
 	cases := map[string]func(*accounts.PromotionInput){
 		"empty name":      func(p *accounts.PromotionInput) { p.Name = "  " },
 		"long name":       func(p *accounts.PromotionInput) { p.Name = strings.Repeat("a", 61) },
@@ -252,6 +253,7 @@ func TestAddPromotionRules(t *testing.T) {
 		"negative rate":   func(p *accounts.PromotionInput) { p.PostPromoRateBP = -1 },
 		"zero balance":    func(p *accounts.PromotionInput) { p.Balance = 0 },
 		"balance too big": func(p *accounts.PromotionInput) { p.Balance = money.MaxBillCents + 1 },
+		"zero purchase":   func(p *accounts.PromotionInput) { p.PurchaseCents = 0 },
 	}
 	for name, change := range cases {
 		in := good
@@ -432,17 +434,17 @@ func TestMarkHandledClearsOverdue(t *testing.T) {
 	loan := f.loan(jordan, "Loan", 5, 20000)
 	f.exec(`update accounts set created_at = '2026-11-01T00:00:00Z' where id = $1`, loan)
 	f.check(f.svc.Share(f.ctx, jordan, loan, casey, accounts.RightsView))
-	if err := f.svc.MarkHandled(f.ctx, casey, loan, day("2026-11-05")); !errors.Is(err, accounts.ErrForbidden) {
+	if err := f.svc.MarkHandled(f.ctx, casey, loan, day("2026-11-05"), accounts.DueItem{}); !errors.Is(err, accounts.ErrForbidden) {
 		t.Fatalf("view rights: %v", err)
 	}
 	var v *accounts.ValidationError
 	for _, bad := range []string{"2026-11-06", "2027-01-05"} {
-		if err := f.svc.MarkHandled(f.ctx, jordan, loan, day(bad)); !errors.As(err, &v) {
+		if err := f.svc.MarkHandled(f.ctx, jordan, loan, day(bad), accounts.DueItem{}); !errors.As(err, &v) {
 			t.Fatalf("%s: %v", bad, err)
 		}
 	}
-	f.check(f.svc.MarkHandled(f.ctx, jordan, loan, day("2026-11-05")))
-	f.check(f.svc.MarkHandled(f.ctx, jordan, loan, day("2026-11-05"))) // twice is fine
+	f.check(f.svc.MarkHandled(f.ctx, jordan, loan, day("2026-11-05"), accounts.DueItem{}))
+	f.check(f.svc.MarkHandled(f.ctx, jordan, loan, day("2026-11-05"), accounts.DueItem{})) // twice is fine
 	if n := f.scalar(`select count(*) from account_history where account_id = $1 and action = 'due.handled'`, loan); n != 1 {
 		t.Fatalf("history rows = %d, want 1", n)
 	}
@@ -514,7 +516,7 @@ func TestHandledItemTakesNoPayments(t *testing.T) {
 	f.days(jordan, 1)
 	loan := f.loan(jordan, "Loan", 5, 20000)
 	f.exec(`update accounts set created_at = '2026-11-01T00:00:00Z' where id = $1`, loan)
-	f.check(f.svc.MarkHandled(f.ctx, jordan, loan, day("2026-11-05")))
+	f.check(f.svc.MarkHandled(f.ctx, jordan, loan, day("2026-11-05"), accounts.DueItem{}))
 	f.payment(loan, jordan, "2026-12-03", -20000)
 	items := f.dueFor(jordan, loan)
 	if nov := f.dueOn(items, "2026-11-05"); nov.Paid != 0 || !nov.Handled {
@@ -533,7 +535,7 @@ func TestCardWithoutBalanceNotListed(t *testing.T) {
 	f.balance(card, "2026-12-05", -150000) // after the finance day
 	f.must(f.svc.AddPromotion(f.ctx, jordan, card, accounts.PromotionInput{
 		Name: "Sofa", PurchaseOn: day("2026-06-15"), EndOn: day("2027-06-15"),
-		PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 100000}))
+		PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 100000, PurchaseCents: 100000}))
 	// R39: no balance on December 1, so the promotion's payment alone does
 	// not list it.
 	if items := f.dueFor(jordan, card); len(items) != 0 {
@@ -574,5 +576,304 @@ func TestDueCarriesItsPlannedPayment(t *testing.T) {
 	f.check(f.svc.SetPlannedPayment(f.ctx, jordan, card, day("2026-12-10"), ptr[money.Cents](20000)))
 	if d := f.dueOn(f.dueFor(jordan, card), "2026-12-10"); d.Planned == nil || *d.Planned != 20000 {
 		t.Fatalf("planned: %+v", d)
+	}
+}
+
+// payoffItems returns the payoff items in a due list.
+func payoffItems(items []accounts.Due) []accounts.Due {
+	var out []accounts.Due
+	for _, d := range items {
+		if d.Payoff {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// lookAheadOf returns the look-ahead items of who's own panel that pay acct.
+func (f *linkFixture) lookAheadOf(acct int64) []budget.Item {
+	f.t.Helper()
+	var out []budget.Item
+	for _, g := range f.panelDay(f.financeDay(f.jordan, ""), f.jordan).LookAheadItems {
+		for _, it := range g {
+			if it.Kind == budget.ItemDue && it.RefID == acct {
+				out = append(out, it)
+			}
+		}
+	}
+	return out
+}
+
+// Review Focus 1: a $150.00 payment due on the 15th and a payoff on the
+// 10th. One payoff item on the 10th for the predicted balance, nothing on
+// the 15th, and the look-ahead takes the money off once.
+func TestPayoffReplacesThatMonthsPayment(t *testing.T) {
+	f := newLinkFixture(t)
+	f.today("2026-12-01")
+	f.days(f.jordan, 1)
+	f.balance(f.everyday, "2026-12-01", 500000)
+	sofa := f.manualOf(f.jordan, accounts.KindPromotion, "Sofa", -100000, "2026-12-01")
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, sofa, accounts.Details{DueDay: 15, PaymentCents: ptr[money.Cents](15000),
+		PromoEndOn: ptr(day("2027-01-20")), PostPromoRateBP: ptr[money.RateBP](2699),
+		PurchaseOn: ptr(day("2026-06-01")), PurchaseCents: ptr[money.Cents](150000), PayoffDays: ptr(10)}))
+	f.payment(sofa, f.jordan, "2026-12-14", -15000)
+	f.today("2027-01-05")
+
+	items := f.dueFor(f.jordan, sofa)
+	if got := dueDates(items); !slices.Equal(got, []string{"2026-12-15", "2027-01-10"}) {
+		t.Fatalf("due dates = %v, want Dec 15 and the Jan 10 payoff only", got)
+	}
+	if d := f.dueOn(items, "2026-12-15"); d.Payoff || d.Amount != 15000 || !d.Covered {
+		t.Fatalf("Dec 15 = %+v", d)
+	}
+	d := f.dueOn(items, "2027-01-10")
+	if !d.Payoff || d.PromotionID != nil || d.Amount != 85000 || !d.Predicted || d.Covered || d.Kind != accounts.KindPromotion {
+		t.Fatalf("payoff = %+v, want 85000 predicted", d)
+	}
+	la := f.lookAheadOf(sofa)
+	if len(la) != 1 || !la[0].On.Equal(day("2027-01-10")) || la[0].Amount != -85000 {
+		t.Fatalf("look-ahead = %+v, want the payoff once", la)
+	}
+	// The payoff date can be marked handled once it has passed.
+	f.today("2027-01-12")
+	f.check(f.svc.MarkHandled(f.ctx, f.jordan, sofa, day("2027-01-10"), accounts.DueItem{Payoff: true}))
+	if d := f.dueOn(f.dueFor(f.jordan, sofa), "2027-01-10"); !d.Handled || d.Overdue {
+		t.Fatalf("handled payoff = %+v", d)
+	}
+}
+
+// Review Focus 2: $900.00 left, $300.00 a month, three due dates before the
+// payoff date. No payoff item.
+func TestNoPayoffWhenPaymentsClearIt(t *testing.T) {
+	f := newDueFixture(t, "2027-01-05")
+	jordan := f.person("Jordan")
+	tv := f.manualOf(jordan, accounts.KindPromotion, "TV", -90000, "2027-01-01")
+	f.check(f.svc.SetDetails(f.ctx, jordan, tv, accounts.Details{DueDay: 15, PaymentCents: ptr[money.Cents](30000),
+		PromoEndOn: ptr(day("2027-05-10")), PostPromoRateBP: ptr[money.RateBP](2699),
+		PurchaseOn: ptr(day("2026-12-20")), PurchaseCents: ptr[money.Cents](90000), PayoffDays: ptr(30)}))
+	p := f.plans(jordan, tv)
+	if len(p) != 1 || p[0].PayoffOn == nil || !p[0].PayoffOn.Equal(day("2027-04-10")) || p[0].PayoffAmount != 0 || p[0].NeedsPayoff {
+		t.Fatalf("plan = %+v, want no payoff needed", p)
+	}
+	for _, on := range []string{"2027-01-14", "2027-02-14", "2027-03-14"} {
+		f.payment(tv, jordan, on, -30000)
+	}
+	f.today("2027-04-05")
+	if got := payoffItems(f.dueFor(jordan, tv)); len(got) != 0 {
+		t.Fatalf("payoff items = %+v, want none", got)
+	}
+	if p := f.plans(jordan, tv); p[0].Remaining != 0 || p[0].NeedsPayoff {
+		t.Fatalf("plan = %+v", p[0])
+	}
+}
+
+// A card with a promotion: the card's item after the payoff date leaves the
+// promotion's payment out, and the payoff is its own item.
+func TestPayoffInsideACard(t *testing.T) {
+	f := newDueFixture(t, "2027-01-05")
+	jordan := f.person("Jordan")
+	f.days(jordan, 1)
+	card := f.card(jordan, "Card", 10)
+	p, err := f.svc.AddPromotion(f.ctx, jordan, card, accounts.PromotionInput{Name: "Laptop", PurchaseOn: day("2026-06-15"),
+		EndOn: day("2027-04-20"), PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 50000, PurchaseCents: 120000, PayoffDays: ptr(15)})
+	f.check(err)
+	f.balance(card, "2027-03-01", -80000)
+	f.balance(card, "2027-04-01", -60000)
+	f.payment(card, jordan, "2027-03-05", -60000)
+	f.today("2027-04-03")
+
+	items := f.dueFor(jordan, card)
+	if got := dueDates(items); !slices.Equal(got, []string{"2027-03-10", "2027-04-05", "2027-04-10"}) {
+		t.Fatalf("due dates = %v", got)
+	}
+	// Mar 10: 30000 left on the promotion on Mar 1, so 50000 outside plus
+	// its payment.
+	if d := f.dueOn(items, "2027-03-10"); d.Amount != 60000 || d.Payoff || !d.Covered {
+		t.Fatalf("Mar 10 = %+v", d)
+	}
+	// The payoff: 20000 left after the Jan 10, Feb 10 and Mar 10 payments.
+	d := f.dueOn(items, "2027-04-05")
+	if !d.Payoff || d.PromotionID == nil || *d.PromotionID != p.ID || d.Amount != 20000 || !d.Predicted || d.Covered {
+		t.Fatalf("payoff = %+v", d)
+	}
+	// Apr 10: what is owed outside the promotion, without its payment.
+	if d := f.dueOn(items, "2027-04-10"); d.Payoff || d.Amount != 40000 {
+		t.Fatalf("Apr 10 = %+v, want 40000", d)
+	}
+	f.payment(card, jordan, "2027-04-02", -20000)
+	if d := f.dueOn(f.dueFor(jordan, card), "2027-04-05"); !d.Payoff || d.Paid != 20000 || !d.Covered {
+		t.Fatalf("paid payoff = %+v", d)
+	}
+}
+
+// The look-ahead pays the promotion until its payoff date, then the payoff
+// once, then nothing.
+func TestLookAheadSubtractsPayoffOnce(t *testing.T) {
+	f := newLinkFixture(t)
+	f.today("2026-12-01")
+	f.days(f.jordan, 1)
+	f.balance(f.everyday, "2026-12-01", 500000)
+	sofa := f.manualOf(f.jordan, accounts.KindPromotion, "Sofa", -100000, "2026-12-01")
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, sofa, accounts.Details{DueDay: 10, PaymentCents: ptr[money.Cents](10000),
+		PromoEndOn: ptr(day("2027-04-20")), PostPromoRateBP: ptr[money.RateBP](2699),
+		PurchaseOn: ptr(day("2026-06-01")), PurchaseCents: ptr[money.Cents](150000), PayoffDays: ptr(20)}))
+	f.payment(sofa, f.jordan, "2026-12-09", -10000)
+	f.today("2026-12-16")
+
+	plan := f.plans(f.jordan, sofa)[0]
+	if plan.PayoffOn == nil || !plan.PayoffOn.Equal(day("2027-03-31")) || plan.PayoffAmount != 60000 {
+		t.Fatalf("plan = %+v, want 60000 on 2027-03-31", plan)
+	}
+	la := f.lookAheadOf(sofa)
+	type row struct {
+		on     string
+		amount money.Cents
+		label  string
+	}
+	var got []row
+	for _, it := range la {
+		got = append(got, row{it.On.Format("2006-01-02"), it.Amount, it.Label})
+	}
+	want := []row{{"2027-01-10", -10000, "Sofa"}, {"2027-02-10", -10000, "Sofa"}, {"2027-03-10", -10000, "Sofa"},
+		{"2027-03-31", -60000, "Sofa payoff"}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("look-ahead = %+v, want %+v", got, want)
+	}
+	if last := la[len(la)-1]; !last.Predicted {
+		t.Fatalf("payoff item = %+v, want predicted", last)
+	}
+}
+
+// An installment linked before its due date is already in the balance, so
+// the payoff does not take it off again (review of Task 2, Critical 1).
+func TestPayoffCountsAnEarlyInstallmentOnce(t *testing.T) {
+	f := newLinkFixture(t)
+	f.today("2026-12-01")
+	f.days(f.jordan, 1)
+	sofa := f.manualOf(f.jordan, accounts.KindPromotion, "Sofa", -100000, "2026-12-01")
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, sofa, accounts.Details{DueDay: 10, PaymentCents: ptr[money.Cents](10000),
+		PromoEndOn: ptr(day("2027-04-20")), PostPromoRateBP: ptr[money.RateBP](2699),
+		PurchaseOn: ptr(day("2026-06-01")), PurchaseCents: ptr[money.Cents](150000), PayoffDays: ptr(20)}))
+	f.payment(sofa, f.jordan, "2026-12-08", -10000) // the Dec 10 installment
+	f.today("2026-12-09")
+	// 90000 left; Jan 10, Feb 10 and Mar 10 still to pay.
+	if p := f.plans(f.jordan, sofa)[0]; p.Remaining != 90000 || p.PayoffAmount != 60000 {
+		t.Fatalf("plan = %+v, want 60000 to pay off", p)
+	}
+}
+
+// The payoff item, read on its finance day, does not take off an
+// installment linked on that day before the installment's due date.
+func TestPayoffItemCountsAnEarlyInstallmentOnce(t *testing.T) {
+	f := newDueFixture(t, "2026-12-01")
+	jordan := f.person("Jordan")
+	f.days(jordan, 1)
+	sofa := f.manualOf(jordan, accounts.KindPromotion, "Sofa", -100000, "2026-12-01")
+	f.check(f.svc.SetDetails(f.ctx, jordan, sofa, accounts.Details{DueDay: 5, PaymentCents: ptr[money.Cents](10000),
+		PromoEndOn: ptr(day("2027-02-09")), PostPromoRateBP: ptr[money.RateBP](2699),
+		PurchaseOn: ptr(day("2026-06-01")), PurchaseCents: ptr[money.Cents](150000), PayoffDays: ptr(30)}))
+	f.payment(sofa, jordan, "2026-12-04", -10000) // Dec 5
+	f.payment(sofa, jordan, "2027-01-01", -10000) // Jan 5
+	f.today("2027-01-03")
+
+	items := f.dueFor(jordan, sofa)
+	if got := dueDates(items); !slices.Equal(got, []string{"2026-12-05", "2027-01-05", "2027-01-10"}) {
+		t.Fatalf("due dates = %v", got)
+	}
+	if d := f.dueOn(items, "2027-01-05"); !d.Covered {
+		t.Fatalf("Jan 5 = %+v, want covered", d)
+	}
+	if d := f.dueOn(items, "2027-01-10"); !d.Payoff || d.Amount != 80000 {
+		t.Fatalf("payoff = %+v, want 80000", d)
+	}
+	if p := f.plans(jordan, sofa)[0]; p.PayoffAmount != 80000 {
+		t.Fatalf("plan = %+v, want 80000", p)
+	}
+}
+
+// A payoff date before a card's next due date does not push that due date
+// out of the list (review of Task 2, Important 1).
+func TestPayoffKeepsTheNextDueDate(t *testing.T) {
+	f := newDueFixture(t, "2027-01-05")
+	jordan := f.person("Jordan")
+	f.days(jordan, 1, 10)
+	card := f.card(jordan, "Card", 15)
+	f.balance(card, "2027-01-01", -50000)
+	f.must(f.svc.AddPromotion(f.ctx, jordan, card, accounts.PromotionInput{Name: "Desk", PurchaseOn: day("2026-06-15"),
+		EndOn: day("2027-01-18"), PaymentCents: 5000, PostPromoRateBP: 2699, Balance: 20000, PurchaseCents: 30000, PayoffDays: ptr(10)}))
+	items := f.dueFor(jordan, card)
+	got := dueDates(items)
+	if !slices.Contains(got, "2027-01-08") || !slices.Contains(got, "2027-01-15") {
+		t.Fatalf("due dates = %v, want the Jan 8 payoff and the Jan 15 due date", got)
+	}
+}
+
+// A payoff on a card's due date has its own handled mark: marking the card's
+// payment handled leaves the payoff overdue, and the other way round (review
+// of milestone 1, ruling on a separate handled mark).
+func TestPayoffHandledApartFromTheCardPayment(t *testing.T) {
+	f := newDueFixture(t, "2027-01-05")
+	jordan := f.person("Jordan")
+	f.days(jordan, 1)
+	card := f.card(jordan, "Card", 10)
+	p, err := f.svc.AddPromotion(f.ctx, jordan, card, accounts.PromotionInput{Name: "Laptop", PurchaseOn: day("2026-06-15"),
+		EndOn: day("2027-04-20"), PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 50000, PurchaseCents: 120000, PayoffDays: ptr(10)})
+	f.check(err)
+	f.balance(card, "2027-03-01", -80000)
+	f.balance(card, "2027-04-01", -60000)
+	f.today("2027-04-12")
+
+	both := func() (regular, payoff accounts.Due) {
+		t.Helper()
+		for _, d := range f.dueFor(jordan, card) {
+			if !d.DueOn.Equal(day("2027-04-10")) {
+				continue
+			}
+			if d.Payoff {
+				payoff = d
+			} else {
+				regular = d
+			}
+		}
+		if !payoff.Payoff || regular.Amount == 0 {
+			t.Fatalf("Apr 10 items: regular %+v, payoff %+v", regular, payoff)
+		}
+		return regular, payoff
+	}
+	if r, po := both(); r.Handled || po.Handled || !r.Overdue || !po.Overdue {
+		t.Fatalf("before: regular %+v, payoff %+v", r, po)
+	}
+	var v *accounts.ValidationError
+	for _, bad := range []accounts.DueItem{{Payoff: true}, {PromotionID: &p.ID}, {Payoff: true, PromotionID: ptr[int64](p.ID + 99)}} {
+		if err := f.svc.MarkHandled(f.ctx, jordan, card, day("2027-04-10"), bad); !errors.As(err, &v) {
+			t.Fatalf("mark %+v handled: %v, want a ValidationError", bad, err)
+		}
+	}
+	f.check(f.svc.MarkHandled(f.ctx, jordan, card, day("2027-04-10"), accounts.DueItem{}))
+	if r, po := both(); !r.Handled || po.Handled || !po.Overdue {
+		t.Fatalf("card payment handled: regular %+v, payoff %+v", r, po)
+	}
+	f.check(f.svc.MarkHandled(f.ctx, jordan, card, day("2027-04-10"), accounts.DueItem{Payoff: true, PromotionID: &p.ID}))
+	if r, po := both(); !r.Handled || !po.Handled || po.Overdue {
+		t.Fatalf("both handled: regular %+v, payoff %+v", r, po)
+	}
+}
+
+// A payoff item names its promotion; a regular item names none.
+func TestPayoffItemNamesItsPromotion(t *testing.T) {
+	f := newDueFixture(t, "2027-04-03")
+	jordan := f.person("Jordan")
+	f.days(jordan, 1)
+	card := f.card(jordan, "Card", 10)
+	f.must(f.svc.AddPromotion(f.ctx, jordan, card, accounts.PromotionInput{Name: "Laptop", PurchaseOn: day("2026-06-15"),
+		EndOn: day("2027-04-20"), PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 50000, PurchaseCents: 120000, PayoffDays: ptr(15)}))
+	f.balance(card, "2027-04-01", -60000)
+	for _, d := range f.dueFor(jordan, card) {
+		if want := map[bool]string{true: "Laptop", false: ""}[d.Payoff]; d.PromotionName != want {
+			t.Fatalf("item %+v names %q, want %q", d, d.PromotionName, want)
+		}
+	}
+	if len(payoffItems(f.dueFor(jordan, card))) != 1 {
+		t.Fatal("want one payoff item")
 	}
 }

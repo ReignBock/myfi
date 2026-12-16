@@ -97,7 +97,17 @@ func (e *SyncLimitError) Error() string { return "Sync now is not available yet.
 // Attention is one item under Needs attention. Kind is "error" (an open
 // SimpleFIN or myFi error, with Code and Message), "kind" (a synced account
 // whose kind is not confirmed), or "disconnected" (a disconnected connection
-// that still has accounts).
+// that still has accounts), or "promotion" (a 0% promotion's warning).
+//
+// A promotion warning (plan decision L6) has AccountID and AccountName of
+// the account, PromotionID for a promotion inside a card (nil for a
+// promotion account), and the promotion's name in Message. Amount is what to
+// pay: the payoff amount, or the remaining balance once PayoffOn has passed
+// or without one. AmountUnknown means the promotion has neither a balance
+// nor a purchase amount, so Amount is 0 and not known. Predicted means
+// Amount is an estimate. BackInterest is the
+// lender's figure when FromLender, else the estimate, nil without a purchase
+// amount. Ended means EndOn has passed. At is the day the warning started.
 type Attention struct {
 	Kind          string
 	ConnectionID  *int64
@@ -105,7 +115,19 @@ type Attention struct {
 	AccountName   string
 	Code, Message string
 	At            time.Time
+
+	PromotionID     *int64
+	Amount          money.Cents
+	AmountUnknown   bool
+	Predicted       bool
+	PayoffOn, EndOn *time.Time
+	BackInterest    *money.Cents
+	FromLender      bool
+	Ended           bool
 }
+
+// KindAttentionPromotion is the Attention kind of a promotion warning.
+const KindAttentionPromotion = "promotion"
 
 // WithLogger sets the logger for background work and returns s. Until then
 // the service logs to slog.Default().
@@ -1013,13 +1035,19 @@ const (
 	disconnectedMessage = "This connection is disconnected. Its accounts no longer sync. Connect again to sync them."
 )
 
-// NeedsAttention lists what the actor should look at, newest first: open
-// errors of their open connections, their synced accounts whose kind is not
-// confirmed, and their disconnected connections that still have accounts.
-// Only the actor's own connections and accounts appear. Removed accounts
-// never do.
+// NeedsAttention lists what the actor should look at. First come the
+// warnings of the 0% promotions on every account the actor can see,
+// soonest payoff date (else end date) first (promotionWarnings). Then,
+// newest first: open errors of their open connections, their synced
+// accounts whose kind is not confirmed, and their disconnected connections
+// that still have accounts. Only the actor's own connections and accounts
+// appear there. Removed accounts never do.
 func (s *Service) NeedsAttention(ctx context.Context, actor money.PersonID) ([]Attention, error) {
 	if err := requirePerson(ctx, s.db, actor); err != nil {
+		return nil, err
+	}
+	warnings, err := s.promotionWarnings(ctx, actor)
+	if err != nil {
 		return nil, err
 	}
 	rows, err := s.db.Query(ctx, `select kind, connection_id, account_id, account_name, code, message, at from (
@@ -1051,8 +1079,5 @@ func (s *Service) NeedsAttention(ctx context.Context, actor money.PersonID) ([]A
 	if err != nil {
 		return nil, fmt.Errorf("list needs attention: %w", err)
 	}
-	if out == nil {
-		out = []Attention{}
-	}
-	return out, nil
+	return append(warnings, out...), nil
 }
