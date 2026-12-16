@@ -876,6 +876,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/savings-coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check that savings cover the 0% payoffs
+         * @description Adds the current balances of the US dollar savings accounts the caller can see (hidden accounts left out), then walks the 0% promotion payoffs the caller can see in date order, each taking what is left. A payoff the savings hold is covered; one they do not is short by the rest, and nothing is left after it. A payoff whose amount is not known takes nothing and is neither. A promotion not in US dollars is left out. `ran` is false, and nothing else is set, when the caller sees no such savings account.
+         */
+        get: operations["getSavingsCoverage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/savings-coverage/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss the shortfall warning
+         * @description Hides the shortfall warning from the caller only, at today's total short and short payoffs. It shows again when the total short grows or another payoff falls short. Without a shortfall it answers 409.
+         */
+        post: operations["dismissShortfallWarning"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/accounts/{accountId}/due": {
         parameters: {
             query?: never;
@@ -3008,6 +3048,83 @@ export interface components {
             /** @description True for a month after the current one. */
             future: boolean;
         };
+        /** @description One 0% promotion payoff in the coverage check. */
+        CoveragePayoff: {
+            /**
+             * @description Names the payoff: `a<account ID>` for a promotion account, `p<promotion ID>` for a promotion inside a card.
+             * @example p12
+             */
+            key: string;
+            /** Format: int64 */
+            accountId: number;
+            accountName: string;
+            /**
+             * Format: int64
+             * @description For a promotion inside a card. Left out for a promotion account.
+             */
+            promotionId?: number;
+            /** @description The promotion's name. */
+            name: string;
+            /**
+             * Format: date
+             * @description The payoff date, else the end date.
+             * @example 2028-01-20
+             */
+            on: string;
+            /**
+             * Format: int64
+             * @description The payoff amount, positive. 0 when `amountUnknown`.
+             * @example 661000
+             */
+            amountCents: number;
+            /** @description True when the amount is not known. The payoff takes nothing and is neither covered nor short. */
+            amountUnknown: boolean;
+            /** @description True when `amountCents` is an estimate. */
+            predicted: boolean;
+            /** @description True when `covered`, `leftCents` and `shortCents` depend on a predicted amount, on predicted savings, or on an earlier amount not known. */
+            resultPredicted: boolean;
+            /** @description True when the savings left held the amount. */
+            covered: boolean;
+            /**
+             * Format: int64
+             * @description What the savings hold after this payoff. 0 unless `covered`.
+             */
+            leftCents: number;
+            /**
+             * Format: int64
+             * @description What the savings lack for this payoff. 0 unless short.
+             */
+            shortCents: number;
+        };
+        /** @description Whether savings cover the 0% payoffs. When `ran` is false nothing else is set. */
+        SavingsCoverage: {
+            /** @description False when the caller sees no US dollar savings account that is not hidden. */
+            ran: boolean;
+            /**
+             * Format: int64
+             * @description The current balances of those savings accounts added.
+             * @example 1845012
+             */
+            savingsCents: number;
+            /** @description True when any of those balances is predicted. */
+            savingsPredicted: boolean;
+            /** @description In date order, then account name, promotion name and promotion ID. */
+            payoffs: components["schemas"]["CoveragePayoff"][];
+            /**
+             * Format: int64
+             * @description The known payoff amounts added.
+             * @example 2015000
+             */
+            totalCents: number;
+            /**
+             * Format: int64
+             * @description What the savings lack across the short payoffs.
+             * @example 169988
+             */
+            totalShortCents: number;
+            /** @description How many payoffs are short. */
+            shortCount: number;
+        };
         /** @description The check of the newest interest payment against the typed rate. `ran` is false with a `reason` when it could not run; the fields it reached are still given. The period runs from `periodFrom`, included, to `interestOn`, left out. `impliedBp` is an estimate. */
         RateCheck: {
             ran: boolean;
@@ -3698,10 +3815,10 @@ export interface components {
         };
         Attention: {
             /**
-             * @description error: SimpleFIN or myFi could not sync. kind: confirm a synced account's guessed kind. disconnected: a disconnected connection still has accounts. promotion: a 0% promotion is near its payoff or end date, or has ended, with a balance left. rate: the newest interest payment on a synced savings account suggests its rate changed.
+             * @description error: SimpleFIN or myFi could not sync. kind: confirm a synced account's guessed kind. disconnected: a disconnected connection still has accounts. promotion: a 0% promotion is near its payoff or end date, or has ended, with a balance left. rate: the newest interest payment on a synced savings account suggests its rate changed. shortfall: the savings do not cover every 0% payoff; it names the first short payoff, with `promotionName`, `promotionId`, `payoffOn` and `predicted` of that payoff and `amountCents` what the savings lack for it.
              * @enum {string}
              */
-            kind: "error" | "kind" | "disconnected" | "promotion" | "rate";
+            kind: "error" | "kind" | "disconnected" | "promotion" | "rate" | "shortfall";
             /** Format: int64 */
             connectionId?: number;
             /** Format: int64 */
@@ -3718,7 +3835,7 @@ export interface components {
              */
             at: string;
             /**
-             * @description Kind promotion only. The promotion's name.
+             * @description Kind promotion, and kind shortfall for its first short payoff. The promotion's name.
              * @example Sofa
              */
             promotionName?: string;
@@ -3790,6 +3907,22 @@ export interface components {
             rateFrom?: string;
             /** @description Kind rate only. True when the caller has edit rights on the account, so may set the rate with `setSavingsRate`. */
             canEdit?: boolean;
+            /**
+             * Format: int64
+             * @description Kind shortfall only. What the savings lack across every short payoff, positive cents.
+             * @example 169988
+             */
+            totalShortCents?: number;
+            /** @description Kind shortfall only. How many payoffs are short. */
+            shortCount?: number;
+            /** @description Kind promotion only. True when the coverage check counts this payoff with a known amount: `savingsShortCents` then says whether the savings cover it. */
+            savingsChecked?: boolean;
+            /**
+             * Format: int64
+             * @description Kind promotion only, with `savingsChecked`. What the savings lack for this payoff, positive cents; 0 when they cover it.
+             * @example 0
+             */
+            savingsShortCents?: number;
         };
         Overview: {
             /**
@@ -5750,6 +5883,51 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    getSavingsCoverage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The coverage check. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavingsCoverage"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    dismissShortfallWarning: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The warning is dismissed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

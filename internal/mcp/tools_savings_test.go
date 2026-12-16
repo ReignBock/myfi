@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/ReignBock/myfi/internal/accounts"
@@ -335,4 +336,136 @@ func TestGetLoanSavingsChoices(t *testing.T) {
 	if c := out.Loan.SavingsChoices[0]; c.AccountID != s.acct || c.Name != "High-Yield Savings" || c.Balance != "20000.00" || c.Rate != "4.10" {
 		t.Fatalf("choice = %+v", c)
 	}
+}
+
+// rug adds p's promotion account: $300.00 left, ended on 2026-11-01, so
+// its payoff is $300.00 on that date.
+func (h *harness) rug(p money.PersonID) int64 {
+	h.t.Helper()
+	id := h.manual(p, "Rug", accounts.KindPromotion, -30000)
+	if err := h.Accounts.SetDetails(context.Background(), p, id, accounts.Details{DueDay: 1, PaymentCents: ptr(money.Cents(5000)),
+		PromoEndOn: ptr(day("2026-11-01")), PostPromoRateBP: ptr(money.RateBP(2499)), PurchaseOn: ptr(day("2025-11-01")),
+		PurchaseCents: ptr(money.Cents(60000))}); err != nil {
+		h.t.Fatal(err)
+	}
+	return id
+}
+
+type coverageToolOut struct {
+	Coverage *struct {
+		Ran              bool   `json:"ran"`
+		Savings          string `json:"savings"`
+		SavingsPredicted bool   `json:"savings_predicted"`
+		Payoffs          []struct {
+			Key             string `json:"key"`
+			AccountID       int64  `json:"account_id"`
+			AccountName     string `json:"account_name"`
+			PromotionID     *int64 `json:"promotion_id"`
+			Name            string `json:"name"`
+			On              string `json:"on"`
+			Amount          string `json:"amount"`
+			AmountUnknown   bool   `json:"amount_unknown"`
+			Predicted       bool   `json:"predicted"`
+			ResultPredicted bool   `json:"result_predicted"`
+			Covered         bool   `json:"covered"`
+			Left            string `json:"left"`
+			Short           string `json:"short"`
+		} `json:"payoffs"`
+		Total      string `json:"total"`
+		TotalShort string `json:"total_short"`
+		ShortCount int    `json:"short_count"`
+	} `json:"coverage"`
+}
+
+func TestGetSavingsCoverage(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	jordan := h.person(oidctest.Jordan, true, false)
+	h.person(oidctest.Riley, true, false)
+	cs := h.connect(h.token(oidctest.Jordan, "read:splits", "read:accounts"))
+
+	var out coverageToolOut
+	decode(t, callTool(t, cs, "get_savings", map[string]any{"coverage": true}), &out)
+	if out.Coverage == nil || out.Coverage.Ran || len(out.Coverage.Payoffs) != 0 {
+		t.Fatalf("without savings = %+v", out.Coverage)
+	}
+
+	rug := h.rug(jordan)
+	h.manual(jordan, "Rainy day", accounts.KindSavings, 20000)
+	out = coverageToolOut{}
+	decode(t, callTool(t, cs, "get_savings", map[string]any{"coverage": true}), &out)
+	c := out.Coverage
+	if c == nil || !c.Ran || c.Savings != "200.00" || c.SavingsPredicted || c.Total != "300.00" || c.TotalShort != "100.00" ||
+		c.ShortCount != 1 || len(c.Payoffs) != 1 {
+		t.Fatalf("coverage = %+v", c)
+	}
+	p := c.Payoffs[0]
+	if p.Key != fmt.Sprintf("a%d", rug) || p.AccountID != rug || p.AccountName != "Rug" || p.PromotionID != nil || p.Name != "Rug" ||
+		p.On != "2026-11-01" || p.Amount != "300.00" || p.AmountUnknown || p.Predicted || p.ResultPredicted || p.Covered ||
+		p.Left != "0.00" || p.Short != "100.00" {
+		t.Fatalf("payoff = %+v", p)
+	}
+
+	// Riley sees none of it.
+	rs := h.connect(h.token(oidctest.Riley, "read:splits", "read:accounts"))
+	out = coverageToolOut{}
+	decode(t, callTool(t, rs, "get_savings", map[string]any{"coverage": true}), &out)
+	if out.Coverage == nil || out.Coverage.Ran {
+		t.Fatalf("riley = %+v", out.Coverage)
+	}
+
+	// Without coverage, an account is needed and no coverage comes back.
+	s := h.savings(jordan, true)
+	var raw map[string]any
+	decode(t, callTool(t, cs, "get_savings", map[string]any{"account_id": s.acct}), &raw)
+	if _, ok := raw["coverage"]; ok {
+		t.Fatalf("coverage came back unasked: %v", raw["coverage"])
+	}
+}
+
+func TestSaveSavingsDismissesShortfall(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	jordan := h.person(oidctest.Jordan, true, true)
+	h.rug(jordan)
+	cs := h.writer(oidctest.Jordan)
+
+	wantError(t, callTool(t, cs, "save_savings", map[string]any{"action": "dismiss_shortfall_warning"}), "Savings cover every payoff.")
+
+	h.manual(jordan, "Rainy day", accounts.KindSavings, 20000)
+	var o overviewOut
+	decode(t, callTool(t, cs, "overview", nil), &o)
+	var short, promo *attentionOut
+	for i, a := range o.NeedsAttention {
+		switch a.Kind {
+		case "shortfall":
+			short = &o.NeedsAttention[i]
+		case "promotion":
+			promo = &o.NeedsAttention[i]
+		}
+	}
+	if short == nil || short.PromotionName != "Rug" || short.Amount != "100.00" || short.PayoffOn != "2026-11-01" || short.Predicted ||
+		short.TotalShort != "100.00" || short.ShortCount != 1 || short.AccountName != "Rug" {
+		t.Fatalf("shortfall = %+v", short)
+	}
+	if promo == nil || !promo.SavingsChecked || promo.SavingsShort != "100.00" {
+		t.Fatalf("promotion = %+v", promo)
+	}
+
+	var out saveSavingsOutBody
+	decode(t, callTool(t, cs, "save_savings", map[string]any{"action": "dismiss_shortfall_warning"}), &out)
+	if out.Action != "dismiss_shortfall_warning" || !out.Done {
+		t.Fatalf("dismissed = %+v", out)
+	}
+	decode(t, callTool(t, cs, "overview", nil), &o)
+	for _, a := range o.NeedsAttention {
+		if a.Kind == "shortfall" {
+			t.Fatalf("still warns: %+v", a)
+		}
+	}
+}
+
+type saveSavingsOutBody struct {
+	Action string `json:"action"`
+	Done   bool   `json:"done"`
 }

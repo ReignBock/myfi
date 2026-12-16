@@ -78,7 +78,7 @@ type connectionOut struct {
 
 // attentionOut is one item that needs the person's attention.
 type attentionOut struct {
-	Kind         string    `json:"kind" jsonschema:"error, kind, disconnected, promotion (a 0% promotion near its payoff or end date, or ended, with a balance left), or rate (the newest interest payment on a synced savings account suggests its rate changed)"`
+	Kind         string    `json:"kind" jsonschema:"error, kind, disconnected, promotion (a 0% promotion near its payoff or end date, or ended, with a balance left), rate (the newest interest payment on a synced savings account suggests its rate changed), or shortfall (the savings do not cover every 0% payoff; it names the first short payoff in promotion_name, amount and payoff_on; dismiss it with save_savings dismiss_shortfall_warning)"`
 	ConnectionID *int64    `json:"connection_id,omitempty"`
 	AccountID    *int64    `json:"account_id,omitempty"`
 	AccountName  string    `json:"account_name,omitempty"`
@@ -104,6 +104,11 @@ type attentionOut struct {
 	TypedRate     string `json:"typed_rate,omitempty" jsonschema:"rate: the typed APY in percent over the period, each rate weighted by its days"`
 	RateFrom      string `json:"rate_from,omitempty" jsonschema:"rate: the day after the previous interest payment; a rate set from this date covers the period and clears the warning"`
 	CanEdit       bool   `json:"can_edit,omitempty" jsonschema:"rate: true when the caller has edit rights on the account, so may set the rate with save_savings"`
+
+	TotalShort     string `json:"total_short,omitempty" jsonschema:"shortfall: dollars the savings lack across every short payoff"`
+	ShortCount     int    `json:"short_count,omitempty" jsonschema:"shortfall: how many payoffs are short"`
+	SavingsChecked bool   `json:"savings_checked,omitempty" jsonschema:"promotion: true when the coverage check counts this payoff with a known amount; savings_short then says what the savings lack for it"`
+	SavingsShort   string `json:"savings_short,omitempty" jsonschema:"promotion, with savings_checked: dollars the savings lack for this payoff; 0.00 when they cover it"`
 }
 
 func toAttentionOut(a accounts.Attention) attentionOut {
@@ -115,8 +120,19 @@ func toAttentionOut(a accounts.Attention) attentionOut {
 		out.CanEdit, out.Estimated = a.CanEdit, true
 		return out
 	}
+	if a.Kind == accounts.KindAttentionShortfall {
+		// The service carries the first short payoff's promotion name in Message
+		// and what the savings lack for it in Amount.
+		out.PromotionName, out.PromotionID, out.Predicted = a.Message, a.PromotionID, a.Predicted
+		out.Amount, out.PayoffOn = money.FormatDollars(a.Amount), dateOf(a.PayoffOn)
+		out.TotalShort, out.ShortCount = money.FormatDollars(a.TotalShort), a.ShortCount
+		return out
+	}
 	if a.Kind != accounts.KindAttentionPromotion {
 		return out
+	}
+	if a.SavingsChecked {
+		out.SavingsChecked, out.SavingsShort = true, money.FormatDollars(a.SavingsShort)
 	}
 	// The service carries the promotion's name in Message.
 	out.PromotionName, out.PromotionID, out.Predicted = a.Message, a.PromotionID, a.Predicted

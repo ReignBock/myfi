@@ -172,3 +172,41 @@ func (s *Server) DismissRateWarning(ctx context.Context, req gen.DismissRateWarn
 	}
 	return gen.DismissRateWarning204Response{}, nil
 }
+
+func toSavingsCoverage(c accounts.Coverage) gen.SavingsCoverage {
+	out := gen.SavingsCoverage{Ran: c.Ran, SavingsCents: int64(c.Savings), SavingsPredicted: c.SavingsPredicted,
+		Payoffs: make([]gen.CoveragePayoff, 0, len(c.Payoffs)), TotalCents: int64(c.Total), TotalShortCents: int64(c.TotalShort),
+		ShortCount: c.ShortCount}
+	for _, p := range c.Payoffs {
+		out.Payoffs = append(out.Payoffs, gen.CoveragePayoff{Key: p.Key, AccountId: p.AccountID, AccountName: p.AccountName,
+			PromotionId: p.PromotionID, Name: p.Name, On: date(p.On), AmountCents: int64(p.Amount), AmountUnknown: p.AmountUnknown,
+			Predicted: p.Predicted, ResultPredicted: p.ResultPredicted, Covered: p.Covered, LeftCents: int64(p.Left),
+			ShortCents: int64(p.Short)})
+	}
+	return out
+}
+
+// GetSavingsCoverage checks that the caller's savings cover the 0% payoffs.
+func (s *Server) GetSavingsCoverage(ctx context.Context, _ gen.GetSavingsCoverageRequestObject) (gen.GetSavingsCoverageResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c, err := s.Accounts.SavingsCoverage(ctx, me)
+	if err != nil {
+		return nil, err
+	}
+	return gen.GetSavingsCoverage200JSONResponse(toSavingsCoverage(c)), nil
+}
+
+// DismissShortfallWarning hides the shortfall warning from the caller.
+func (s *Server) DismissShortfallWarning(ctx context.Context, _ gen.DismissShortfallWarningRequestObject) (gen.DismissShortfallWarningResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Accounts.DismissShortfallWarning(ctx, me); err != nil {
+		return nil, err
+	}
+	return gen.DismissShortfallWarning204Response{}, nil
+}
