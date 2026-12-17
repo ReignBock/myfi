@@ -175,8 +175,9 @@ func TestAnonymousGets401OnEveryOperation(t *testing.T) {
 }
 
 // sessionOnly are the accounts operations a bearer token never reaches: the
-// switches that decide what an AI client may do.
-var sessionOnly = map[string]bool{"GetAiAccess": true, "SetAiAccess": true}
+// switches that decide what an AI client may do, and the app's own date
+// settings.
+var sessionOnly = map[string]bool{"GetAiAccess": true, "SetAiAccess": true, "SetDateSettings": true}
 
 // accountsOps returns every operation tagged accounts, with its path filled
 // in with 1 for each parameter (a date for dueOn and fromOn, account for

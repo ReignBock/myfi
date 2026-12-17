@@ -43,7 +43,10 @@ paths:
     get:
       operationId: getMe
       summary: Show the signed-in account
-      description: Returns who the caller is, the install time zone, and today's date in it.
+      description: >-
+        Returns who the caller is, the install time zone, today's date in it,
+        and how the caller sees dates and times. An administrator always gets
+        the default date settings.
       tags:
         - common
       security:
@@ -3489,6 +3492,40 @@ paths:
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
+  /profile/date-settings:
+    put:
+      operationId: setDateSettings
+      summary: Set how I see dates and times
+      description: >-
+        Sets the caller's date format and clock. Every screen shows dates and
+        times this way, on every device. /me returns the current values. A
+        value outside the listed ones answers 400. Only a signed-in session
+        can use this operation. A bearer token answers 403.
+      tags:
+        - accounts
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DateSettings"
+      responses:
+        "200":
+          description: The settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DateSettings"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
   /connections:
     get:
       operationId: listConnections
@@ -4200,6 +4237,7 @@ components:
         - kind
         - timeZone
         - today
+        - dates
       properties:
         kind:
           type: string
@@ -4217,6 +4255,8 @@ components:
           format: date
           description: Today's date in the install time zone.
           example: "2026-11-15"
+        dates:
+          $ref: "#/components/schemas/DateSettings"
     Group:
       type: object
       required:
@@ -6920,6 +6960,32 @@ components:
         changes:
           type: boolean
           description: An AI client may also make changes. It matters only while `access` is on.
+    DateSettings:
+      type: object
+      required:
+        - dateFormat
+        - clock
+      properties:
+        dateFormat:
+          type: string
+          enum:
+            - mdy-short
+            - dmy-short
+            - mdy-slash
+            - dmy-slash
+            - iso
+          description: >-
+            How a date shows, here for December 17, 2026. mdy-short: Dec 17,
+            2026 (the default). dmy-short: 17 Dec 2026. mdy-slash: 12/17/2026.
+            dmy-slash: 17/12/2026. iso: 2026-12-17.
+          example: mdy-short
+        clock:
+          type: string
+          enum:
+            - 12h
+            - 24h
+          description: How a time shows. 12h is 12:55 AM (the default); 24h is 00:55.
+          example: 12h
     ProfileHistoryPage:
       type: object
       required:

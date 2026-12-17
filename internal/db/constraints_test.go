@@ -592,3 +592,32 @@ func TestSavingsRateUniquePerDate(t *testing.T) {
 	_, err := pool.Exec(ctx, ins, 385)
 	wantCode(t, "duplicate rate date", err, "23505")
 }
+
+func TestDateSettings(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.New(t)
+	if _, err := pool.Exec(ctx, `insert into people (id, sub, display_name) values (1, 's1', 'Jordan')`); err != nil {
+		t.Fatal(err)
+	}
+	var format, clock string
+	if err := pool.QueryRow(ctx, `select date_format, clock from people where id = 1`).Scan(&format, &clock); err != nil {
+		t.Fatal(err)
+	}
+	if format != "mdy-short" || clock != "12h" {
+		t.Errorf("defaults = %q, %q, want mdy-short, 12h", format, clock)
+	}
+	for _, f := range []string{"mdy-short", "dmy-short", "mdy-slash", "dmy-slash", "iso"} {
+		if _, err := pool.Exec(ctx, `update people set date_format = $1 where id = 1`, f); err != nil {
+			t.Errorf("date format %q rejected: %v", f, err)
+		}
+	}
+	for _, c := range []string{"12h", "24h"} {
+		if _, err := pool.Exec(ctx, `update people set clock = $1 where id = 1`, c); err != nil {
+			t.Errorf("clock %q rejected: %v", c, err)
+		}
+	}
+	_, err := pool.Exec(ctx, `update people set date_format = 'ymd' where id = 1`)
+	wantCode(t, "date format ymd", err, "23514")
+	_, err = pool.Exec(ctx, `update people set clock = '13h' where id = 1`)
+	wantCode(t, "clock 13h", err, "23514")
+}
