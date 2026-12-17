@@ -11,13 +11,23 @@ test('the shell shows a tab bar on phones and a sidebar on desktop', async ({ pa
 
 	const labels = phone
 		? ['Overview', 'Finance day', 'Splits', 'Add', 'Profile']
-		: ['Overview', /^All Suggestions/, 'Accounts', 'Finance day', 'Splits', 'History', 'Profile'];
+		: ['Overview', 'Accounts', 'Finance day', 'Splits', 'History', 'Profile'];
 	// The sidebar also lists the person's groups and New group; only the fixed
 	// links are checked here.
 	await expect(nav.locator('a:not([href*="/splits?group="]):not([href="/groups/new"])')).toHaveText(
 		labels
 	);
 	await expect(nav.getByRole('link', { name: 'Splits' })).toHaveAttribute('aria-current', 'page');
+	if (!phone) {
+		// All Suggestions hides under Overview's arrow until it is opened.
+		const toggle = nav.getByRole('button', { name: 'Overview links' });
+		await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+		await toggle.click();
+		await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+		await expect(nav.getByRole('link', { name: /^All Suggestions/ })).toBeVisible();
+		await toggle.click();
+		await expect(nav.getByRole('link', { name: /^All Suggestions/ })).toHaveCount(0);
+	}
 
 	const box = await nav.boundingBox();
 	if (phone) {

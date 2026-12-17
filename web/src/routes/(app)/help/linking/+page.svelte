@@ -63,8 +63,8 @@
 			wait.
 		</li>
 		<li>
-			On a wide screen, tap All Suggestions under Overview in the sidebar. The number beside it is
-			how many transactions wait.
+			On a wide screen, tap the arrow beside Overview in the sidebar, then All Suggestions. The
+			number beside it is how many transactions wait.
 		</li>
 		<li>On an account, tap the suggestions link, such as 2 suggestions.</li>
 	</ul>

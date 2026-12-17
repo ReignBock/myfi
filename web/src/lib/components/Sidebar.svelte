@@ -2,7 +2,7 @@
 	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import Button from './Button.svelte';
-	import { isActive, sidebarItems } from './nav';
+	import { isActive, sidebarItems, type NavItem } from './nav';
 	import ThemeButton from './ThemeButton.svelte';
 	import { refreshWaiting, sidebarReadsWaiting, waitingCount } from '#lib/waiting.svelte.ts';
 
@@ -34,6 +34,13 @@
 		if (sidebarReadsWaiting(path, wide)) void refreshWaiting();
 	});
 	const waiting = $derived(waitingCount());
+
+	// A link with children shows them only when expanded. Until its arrow is
+	// used, it is expanded while one of its children is the current page.
+	let expanded = $state<Record<string, boolean>>({});
+	function isOpen(item: NavItem): boolean {
+		return expanded[item.path] ?? (item.children ?? []).some((c) => isActive(path, c.path));
+	}
 </script>
 
 <nav class="sidebar" aria-label="Main">
@@ -44,11 +51,30 @@
 	<ul>
 		{#each sidebarItems as item (item.path)}
 			<li>
-				<a href={resolve(item.route)} aria-current={isActive(path, item.path) ? 'page' : undefined}>
-					{item.label}
-				</a>
-				{#if item.children}
-					<ul class="sub">
+				<div class="row">
+					<a
+						href={resolve(item.route)}
+						aria-current={isActive(path, item.path) ? 'page' : undefined}
+					>
+						{item.label}
+					</a>
+					{#if item.children}
+						<button
+							type="button"
+							class="toggle"
+							aria-expanded={isOpen(item)}
+							aria-controls={`sub-${item.path.slice(1)}`}
+							aria-label={`${item.label} links`}
+							onclick={() => (expanded[item.path] = !isOpen(item))}
+						>
+							<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+								<path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2" />
+							</svg>
+						</button>
+					{/if}
+				</div>
+				{#if item.children && isOpen(item)}
+					<ul class="sub" id={`sub-${item.path.slice(1)}`}>
 						{#each item.children as child (child.path)}
 							<li>
 								<a
@@ -160,6 +186,34 @@
 		background: var(--accent);
 		color: var(--on-accent);
 		font-weight: 600;
+	}
+	/* A link with an arrow that shows the links under it. */
+	.row {
+		display: flex;
+		align-items: center;
+		gap: var(--space-1);
+	}
+	.row a {
+		flex: 1;
+	}
+	.toggle {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: var(--space-5);
+		height: var(--space-5);
+		padding: 0;
+		border: none;
+		border-radius: var(--radius);
+		background: none;
+		color: var(--muted);
+		cursor: pointer;
+	}
+	.toggle:hover {
+		background: var(--border);
+	}
+	.toggle[aria-expanded='true'] svg {
+		transform: rotate(90deg);
 	}
 	/* A link under another: indented, smaller. */
 	.sub {

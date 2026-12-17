@@ -160,7 +160,8 @@ test('accept a bill suggestion', async ({ page, browser }, info) => {
 	const desktop = info.project.name.startsWith('desktop');
 	const nav = page.getByRole('navigation', { name: 'Main' });
 	if (desktop) {
-		// The sidebar lists All Suggestions under Overview, with the number waiting.
+		// Overview's arrow shows All Suggestions, with the number waiting.
+		await nav.getByRole('button', { name: 'Overview links' }).click();
 		await expect(nav.getByRole('link', { name: /^All Suggestions, 1 waiting$/ })).toBeVisible();
 	}
 	await card.getByRole('link', { name: 'Review 1 suggestion', exact: true }).click();
