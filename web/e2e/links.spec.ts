@@ -154,16 +154,16 @@ test('accept a bill suggestion', async ({ page, browser }, info) => {
 	);
 	await entry(page.request, checking.id, `${month}-01`, -12000, 'CITY ELECTRIC');
 
-	// The overview counts it and opens the suggestions, from the Actions card.
+	// The overview counts it and opens the suggestions, from the Suggestions card.
 	await page.goto('/overview');
-	const actions = page.getByRole('region', { name: 'Actions' });
+	const card = page.getByRole('region', { name: 'Suggestions' });
 	const desktop = info.project.name.startsWith('desktop');
 	const nav = page.getByRole('navigation', { name: 'Main' });
 	if (desktop) {
 		// The sidebar lists All Suggestions under Overview, with the number waiting.
 		await expect(nav.getByRole('link', { name: /^All Suggestions, 1 waiting$/ })).toBeVisible();
 	}
-	await actions.getByRole('link', { name: 'Review 1 suggestion', exact: true }).click();
+	await card.getByRole('link', { name: 'Review 1 suggestion', exact: true }).click();
 	await page.waitForURL((u) => u.pathname === '/suggestions');
 	if (desktop) {
 		await expect(nav.getByRole('link', { name: /^All Suggestions/ })).toHaveAttribute(
@@ -200,7 +200,7 @@ test('accept a bill suggestion', async ({ page, browser }, info) => {
 	// With none left, the overview's button stays, greyed out.
 	await page.goto('/overview');
 	await expect(
-		actions.getByRole('button', { name: 'Review 0 suggestions', exact: true })
+		card.getByRole('button', { name: 'Review 0 suggestions', exact: true })
 	).toBeDisabled();
 
 	// The bill shows the transaction and its account, and keeps its amount.

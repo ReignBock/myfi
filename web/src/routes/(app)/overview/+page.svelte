@@ -182,9 +182,9 @@
 </header>
 
 {#if suggestionsLoaded}
-	<section class="actions-card" aria-labelledby="actions-title">
+	<section class="suggestions-card" aria-labelledby="suggestions-title">
 		<Card>
-			<h2 id="actions-title">Actions</h2>
+			<h2 id="suggestions-title">Suggestions</h2>
 			{#if suggestions > 0}
 				<ButtonLink variant="secondary" href={resolve('/(app)/suggestions')}>
 					{reviewText(suggestions)}
@@ -582,11 +582,13 @@
 		color: var(--on-accent);
 		font-weight: 600;
 	}
-	.actions-card {
+	/* As wide as its button, not the page. */
+	.suggestions-card {
 		display: block;
+		width: fit-content;
 		margin-bottom: var(--space-3);
 	}
-	.actions-card h2 {
+	.suggestions-card h2 {
 		margin: 0 0 var(--space-2);
 	}
 	.muted,
