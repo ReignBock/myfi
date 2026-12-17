@@ -1,22 +1,19 @@
 <script lang="ts">
-	import { formatSavedTime, online, savedAt } from '#lib/offline.ts';
+	import { formatTime } from '#lib/dates.svelte.ts';
+	import { online, savedAt } from '#lib/offline.ts';
 	import { loadMe } from '#lib/session.ts';
 
 	// Says when the pages show data saved on this device: without a
 	// connection, or when the server could not be reached. The time is the
-	// install time zone's, from /me; until /me answers, the device's.
-	let timeZone = $state<string | undefined>(undefined);
-
+	// install time zone's on the person's clock, both from /me; until /me
+	// answers, the device's time zone on a 12-hour clock.
 	$effect(() => {
-		loadMe().then(
-			(me) => (timeZone = me.timeZone),
-			() => {}
-		);
+		loadMe().catch(() => {});
 	});
 
 	const text = $derived.by(() => {
 		if ($savedAt) {
-			const saved = `Showing what was saved at ${formatSavedTime($savedAt, timeZone)}. It may be out of date.`;
+			const saved = `Showing what was saved at ${formatTime($savedAt)}. It may be out of date.`;
 			// Back online, the saved data stays on screen until a page loads afresh.
 			return $online ? saved : `You're offline. ${saved}`;
 		}

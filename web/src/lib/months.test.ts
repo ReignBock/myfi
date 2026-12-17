@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isMonth, monthLabel, monthName, monthShort, nextMonth, shortDate } from './months';
+import { isMonth, monthLabel, monthName, monthShort, nextMonth } from './months';
 
 describe('monthLabel', () => {
 	it('names the month and year', () => {
@@ -36,13 +36,5 @@ describe('nextMonth', () => {
 		expect(nextMonth('2026-11')).toBe('2026-12');
 		expect(nextMonth('2026-12')).toBe('2027-01');
 		expect(nextMonth('2026-09')).toBe('2026-10');
-	});
-});
-
-describe('shortDate', () => {
-	it('gives the short month and the day', () => {
-		expect(shortDate('2026-11-05')).toBe('Nov 5');
-		expect(shortDate('2026-12-31')).toBe('Dec 31');
-		expect(shortDate('2026-13-01')).toBe('2026-13-01');
 	});
 });

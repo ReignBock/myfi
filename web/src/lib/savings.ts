@@ -5,9 +5,9 @@
 // heights are fractions.
 
 import type { components } from './api/schema';
-import { longDate } from './account.ts';
 import { exactDollars } from './expectedMatch.ts';
-import { monthShort, monthName, shortDate } from './months.ts';
+import { monthShort, monthName } from './months.ts';
+import { formatDate } from './dates.svelte.ts';
 
 type SavingsRate = components['schemas']['SavingsRate'];
 type RateCheck = components['schemas']['RateCheck'];
@@ -28,7 +28,7 @@ export function rateInput(bp: number): string {
 /** "Earning 4.10% since Sep 1, 2026", or "No rate set". */
 export function rateLine(current?: SavingsRate): string {
 	if (!current) return 'No rate set';
-	return `Earning ${formatApy(current.rateBp)} since ${longDate(current.fromOn)}`;
+	return `Earning ${formatApy(current.rateBp)} since ${formatDate(current.fromOn)}`;
 }
 
 type Warning = Pick<Attention, 'interestOn' | 'impliedBp' | 'typedBp'>;
@@ -41,7 +41,7 @@ export function rateWarningText(a: Warning): string {
 
 /** The rate warning's date: the interest payment's day, with no time. */
 export function rateWarningDate(a: Pick<Attention, 'interestOn'>): string {
-	return a.interestOn ? `Interest paid ${longDate(a.interestOn)}` : '';
+	return a.interestOn ? `Interest paid ${formatDate(a.interestOn)}` : '';
 }
 
 /** The query Update the rate adds to the account: "?rate=385&from=2026-11-01". */
@@ -91,7 +91,7 @@ export function rateDateTaken(
 	on: string
 ): string | null {
 	if (was === null || was === on || !rates.some((r) => r.fromOn === on)) return null;
-	return `There is already a rate from ${longDate(on)}. Correct that one instead.`;
+	return `There is already a rate from ${formatDate(on)}. Correct that one instead.`;
 }
 
 const notChecked = ', so the rate was not checked.';
@@ -153,7 +153,7 @@ export function pickText(p: InterestPick): string {
 	const start = 'myFi counts transactions like this one as interest:';
 	if (!p.latest) return `${start} "${p.description}".`;
 	const l = p.latest;
-	return `${start} "${l.description}" on ${shortDate(l.on)}, ${exactDollars(l.amountCents)}.`;
+	return `${start} "${l.description}" on ${formatDate(l.on)}, ${exactDollars(l.amountCents)}.`;
 }
 
 type SavingsCoverage = components['schemas']['SavingsCoverage'];
@@ -171,7 +171,7 @@ type Shortfall = Pick<
  * own Predicted tag: `predicted` for first, `totalShortPredicted` for all.
  */
 export function shortfallText(a: Shortfall): { first: string; all?: string } {
-	const first = `Savings are ${exactDollars(a.amountCents ?? 0)} short of the ${a.message} payoff on ${longDate(a.payoffOn ?? '')}.`;
+	const first = `Savings are ${exactDollars(a.amountCents ?? 0)} short of the ${a.message} payoff on ${formatDate(a.payoffOn ?? '')}.`;
 	if ((a.shortCount ?? 0) < 2) return { first };
 	return { first, all: `In all, savings are ${exactDollars(a.totalShortCents ?? 0)} short.` };
 }
@@ -200,7 +200,7 @@ export function coverageRows(c: SavingsCoverage): CoverageRow[] {
 		const row: CoverageRow = {
 			title: p.name === p.accountName ? p.name : `${p.name} (${p.accountName})`,
 			amountText: p.amountUnknown ? 'Amount not known' : exactDollars(p.amountCents),
-			byText: `by ${longDate(p.on)}`,
+			byText: `by ${formatDate(p.on)}`,
 			result: 'Not counted',
 			tone: 'unknown',
 			predicted: p.resultPredicted

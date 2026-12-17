@@ -2,11 +2,11 @@
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { exactDollars } from '#lib/expectedMatch.ts';
-	import { shortDate } from '#lib/months.ts';
 	import { pickText } from '#lib/savings.ts';
 	import Button from './Button.svelte';
 	import LoadFailed from './LoadFailed.svelte';
 	import Skeleton from './Skeleton.svelte';
+	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type InterestPick = components['schemas']['InterestPick'];
 	type Transaction = components['schemas']['Transaction'];
@@ -125,7 +125,7 @@
 						<input type="radio" name="{uid}-pick" value={t.id} bind:group={chosen} />
 						<span>
 							{t.description}
-							<span class="meta">{shortDate(t.postedOn)}, {exactDollars(t.amountCents)}</span>
+							<span class="meta">{formatDate(t.postedOn)}, {exactDollars(t.amountCents)}</span>
 						</span>
 					</label>
 				{/each}

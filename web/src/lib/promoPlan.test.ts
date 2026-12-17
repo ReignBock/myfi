@@ -241,15 +241,15 @@ describe('daysBetween', () => {
 
 describe('dueWhen', () => {
 	it('names a payoff apart from a regular payment', () => {
-		expect(dueWhen({ dueOn: '2027-11-01', payoff: true })).toBe('Payoff due Nov 1');
-		expect(dueWhen({ dueOn: '2027-11-01', payoff: false })).toBe('Due Nov 1');
-		expect(dueWhen({ dueOn: '2027-11-01', payoff: true }, true)).toBe('Payoff was due Nov 1');
-		expect(dueWhen({ dueOn: '2027-11-01', payoff: false }, true)).toBe('Was due Nov 1');
+		expect(dueWhen({ dueOn: '2027-11-01', payoff: true })).toBe('Payoff due Nov 1, 2027');
+		expect(dueWhen({ dueOn: '2027-11-01', payoff: false })).toBe('Due Nov 1, 2027');
+		expect(dueWhen({ dueOn: '2027-11-01', payoff: true }, true)).toBe('Payoff was due Nov 1, 2027');
+		expect(dueWhen({ dueOn: '2027-11-01', payoff: false }, true)).toBe('Was due Nov 1, 2027');
 		expect(dueWhen({ dueOn: '2027-11-01', payoff: true, promotionName: 'Laptop' })).toBe(
-			'Laptop payoff due Nov 1'
+			'Laptop payoff due Nov 1, 2027'
 		);
 		expect(dueWhen({ dueOn: '2027-11-01', payoff: true, promotionName: 'Laptop' }, true)).toBe(
-			'Laptop payoff was due Nov 1'
+			'Laptop payoff was due Nov 1, 2027'
 		);
 	});
 });

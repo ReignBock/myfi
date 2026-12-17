@@ -1,9 +1,9 @@
 <script lang="ts">
 	import type { components } from '#lib/api/schema.d.ts';
-	import { longDate } from '#lib/account.ts';
 	import { exactDollars } from '#lib/expectedMatch.ts';
 	import { monthYear, scheduleColumns } from '#lib/loan.ts';
 	import Button from './Button.svelte';
+	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type LoanPayment = components['schemas']['LoanPayment'];
 
@@ -109,7 +109,7 @@
 					{#each payments as p (p.on)}
 						<tr>
 							<th scope="row">
-								{longDate(p.on)}
+								{formatDate(p.on)}
 								{#if p.estimated}<span class="tag">Estimate</span>{/if}
 							</th>
 							<td>{exactDollars(p.paidCents)}</td>

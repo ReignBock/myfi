@@ -224,7 +224,7 @@ describe('pickText', () => {
 				}
 			})
 		).toBe(
-			'myFi counts transactions like this one as interest: "INTEREST PAID" on Nov 30, $62.10.'
+			'myFi counts transactions like this one as interest: "INTEREST PAID" on Nov 30, 2026, $62.10.'
 		);
 	});
 	it('names the pick alone before a payment comes', () => {

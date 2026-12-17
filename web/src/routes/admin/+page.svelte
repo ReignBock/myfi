@@ -8,15 +8,14 @@
 	import Field from '#lib/components/Field.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
-	import { formatDayTime } from '#lib/historyText.ts';
 	import { loadMe } from '#lib/session.ts';
+	import { formatDateTime } from '#lib/dates.svelte.ts';
 
 	type Person = components['schemas']['AdminPerson'];
 
 	let people = $state<Person[] | null>(null);
 	// The last failure the page shows in place of the list, or null.
 	let failure = $state<{ text: string; error: unknown } | null>(null);
-	let timeZone = $state('UTC');
 
 	// The person an open dialog is about.
 	let target = $state<Person | null>(null);
@@ -29,8 +28,8 @@
 	async function load() {
 		failure = null;
 		try {
-			const me = await loadMe();
-			timeZone = me.timeZone;
+			// /me sets the time zone and date format the times show in.
+			await loadMe();
 			people = await call<Person[]>(api.GET('/admin/people'));
 		} catch (err) {
 			people = null;
@@ -41,7 +40,7 @@
 	onMount(load);
 
 	function lastSignIn(p: Person): string {
-		return p.lastSignInAt ? formatDayTime(p.lastSignInAt, timeZone) : 'Never';
+		return p.lastSignInAt ? formatDateTime(p.lastSignInAt) : 'Never';
 	}
 
 	function groupNames(p: Person): string {

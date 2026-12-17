@@ -7,7 +7,7 @@ import type { components } from './api/schema';
 import { centsToInput } from './billForm.ts';
 import { exactDollars } from './expectedMatch.ts';
 import { formatBp, formatCents, parseDollars, parsePercent } from './money.ts';
-import { shortDate } from './months.ts';
+import { formatDate } from './dates.svelte.ts';
 
 type Kind = components['schemas']['AccountKind'];
 type Rights = components['schemas']['Rights'];
@@ -43,15 +43,15 @@ export function rowControls(t: Row, editable: boolean): { edit: boolean; remove:
 }
 
 /**
- * When a row happens, as its list shows it. An expected row carries its year
- * and its repeat, since a yearly one may be months away.
+ * When a row happens, as its list shows it. An expected row also carries its
+ * repeat, since a yearly one may be months away.
  */
 export function rowWhen(t: Row & { postedOn: string; repeat: Repeat }): string {
 	if (t.pending) return 'Not posted yet';
-	if (t.source === 'manual') return `${shortDate(t.postedOn)}, entered by hand`;
-	if (t.source !== 'expected') return shortDate(t.postedOn);
+	if (t.source === 'manual') return `${formatDate(t.postedOn)}, entered by hand`;
+	if (t.source !== 'expected') return formatDate(t.postedOn);
 	const every = repeatText[t.repeat];
-	return every ? `${longDate(t.postedOn)}, ${every}` : longDate(t.postedOn);
+	return every ? `${formatDate(t.postedOn)}, ${every}` : formatDate(t.postedOn);
 }
 
 const repeatText: Record<Repeat, string> = {
@@ -132,7 +132,7 @@ export function dueNote(d: {
 	handled: boolean;
 }): string {
 	const parts: string[] = [];
-	if (d.financeDay) parts.push(`Finance day ${shortDate(d.financeDay)}`);
+	if (d.financeDay) parts.push(`Finance day ${formatDate(d.financeDay)}`);
 	if (d.plannedCents != null) parts.push(`Planned payment ${formatCents(d.plannedCents)}`);
 	if (d.handled) parts.push('Marked handled');
 	return parts.join(', ');
@@ -390,11 +390,6 @@ export function parsePayoffDays(s: string): { days: number } | { error: string }
 	return { days: n };
 }
 
-/** "2027-06-01" becomes "Jun 1, 2027". */
-export function longDate(d: string): string {
-	return `${shortDate(d)}, ${d.slice(0, 4)}`;
-}
-
 /**
  * Saved details as short sentences, in the order the form asks for them.
  * nameOf names the paying account; without a name the line is left out.
@@ -414,19 +409,19 @@ export function detailsLines(
 	}
 	if (d.paymentCents != null) lines.push(`Payment ${formatCents(d.paymentCents)}.`);
 	if (d.termMonths != null) lines.push(`Term ${d.termMonths} months.`);
-	if (d.payoffOn) lines.push(`Paid off by ${longDate(d.payoffOn)}.`);
+	if (d.payoffOn) lines.push(`Paid off by ${formatDate(d.payoffOn)}.`);
 	if (d.originalCents != null || d.firstPaymentOn) {
 		const parts = [];
 		if (d.originalCents != null) parts.push(`Borrowed ${exactDollars(d.originalCents)}`);
-		if (d.firstPaymentOn) parts.push(`first payment ${longDate(d.firstPaymentOn)}`);
+		if (d.firstPaymentOn) parts.push(`first payment ${formatDate(d.firstPaymentOn)}`);
 		const text = parts.join(', ');
 		lines.push(`${text.charAt(0).toUpperCase()}${text.slice(1)}.`);
 	}
-	if (d.promoEndOn) lines.push(`Promotion ends ${longDate(d.promoEndOn)}.`);
+	if (d.promoEndOn) lines.push(`Promotion ends ${formatDate(d.promoEndOn)}.`);
 	if (d.postPromoRateBp != null)
 		lines.push(`Rate after the promotion ${formatBp(d.postPromoRateBp)}.`);
 	if (d.purchaseOn || d.purchaseCents != null) {
-		const on = d.purchaseOn ? ` ${longDate(d.purchaseOn)}` : '';
+		const on = d.purchaseOn ? ` ${formatDate(d.purchaseOn)}` : '';
 		const amount = d.purchaseCents != null ? ` for ${formatCents(d.purchaseCents)}` : '';
 		lines.push(`Bought${on}${amount}.`);
 	}

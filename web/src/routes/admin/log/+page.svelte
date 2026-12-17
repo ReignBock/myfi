@@ -6,8 +6,8 @@
 	import Card from '#lib/components/Card.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
-	import { formatDayTime } from '#lib/historyText.ts';
 	import { loadMe } from '#lib/session.ts';
+	import { formatDateTime } from '#lib/dates.svelte.ts';
 
 	type Entry = components['schemas']['AdminLogEntry'];
 	type Page = components['schemas']['AdminLogPage'];
@@ -22,7 +22,6 @@
 	let entries = $state<Entry[] | null>(null);
 	let nextBefore = $state<number | null>(null);
 	let names = $state(new Map<number, string>());
-	let timeZone = $state('UTC');
 	// The error of the last failed first load, or null.
 	let failure = $state<unknown>(null);
 	let moreFailed = $state(false);
@@ -32,8 +31,8 @@
 		failure = null;
 		entries = null;
 		try {
-			const me = await loadMe();
-			timeZone = me.timeZone;
+			// /me sets the time zone and date format the times show in.
+			await loadMe();
 			const [log, people] = await Promise.all([
 				call<Page>(api.GET('/admin/log', { params: { query: { limit: 50 } } })),
 				call<Person[]>(api.GET('/admin/people')).catch(() => [] as Person[])
@@ -87,7 +86,7 @@
 				<Card>
 					<p class="what">{what[e.action]} for {target(e)}</p>
 					<p class="meta">By {e.adminName}</p>
-					<p class="meta">{formatDayTime(e.at, timeZone)}</p>
+					<p class="meta">{formatDateTime(e.at)}</p>
 				</Card>
 			</li>
 		{/each}

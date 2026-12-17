@@ -9,15 +9,10 @@ import { ok, origin } from './seed';
 
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** "2026-12-04" as the page shows it: "Dec 4". */
-function shortDay(d: string): string {
-	const [, m, day] = d.split('-').map(Number) as [number, number, number];
-	return `${months[m - 1]} ${day}`;
-}
-
-/** "2026-12-04" with its year: "Dec 4, 2026". */
+/** "2026-12-04" as the page shows it by default: "Dec 4, 2026". */
 function longDay(d: string): string {
-	return `${shortDay(d)}, ${d.slice(0, 4)}`;
+	const [y, m, day] = d.split('-').map(Number) as [number, number, number];
+	return `${months[m - 1]} ${day}, ${y}`;
 }
 
 function addDays(d: string, n: number): string {
@@ -124,6 +119,6 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 		.getByRole('region', { name: 'Mine', exact: true })
 		.getByRole('region', { name: '3. Pay before the next finance day' });
 	await expect(
-		step.getByText(`Sofa payoff due ${shortDay(payoffOn)}`, { exact: false })
+		step.getByText(`Sofa payoff due ${longDay(payoffOn)}`, { exact: false })
 	).toBeVisible();
 });

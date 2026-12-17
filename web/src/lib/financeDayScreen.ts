@@ -5,7 +5,7 @@
 import type { components } from './api/schema';
 import { formatCents, parseDollars } from './money.ts';
 import { ordinal } from './financeday.ts';
-import { shortDate } from './months.ts';
+import { formatDate } from './dates.svelte.ts';
 
 type LookAhead = components['schemas']['LookAhead'];
 type LookAheadItem = components['schemas']['LookAheadItem'];
@@ -16,7 +16,7 @@ export type Step = { n: 1 | 2 | 3 | 4; title: string; note?: string };
 
 /** "Dec 4 to Dec 17". */
 export function periodText(start: string, end: string): string {
-	return `${shortDate(start)} to ${shortDate(end)}`;
+	return `${formatDate(start)} to ${formatDate(end)}`;
 }
 
 /**
@@ -58,7 +58,7 @@ export function flags(v: {
 
 /** The lowest point: "$318 on Aug 2: Car insurance". */
 export function lowestText(p: { on: string; balanceCents: number; cause?: string }): string {
-	const base = `${formatCents(p.balanceCents)} on ${shortDate(p.on)}`;
+	const base = `${formatCents(p.balanceCents)} on ${formatDate(p.on)}`;
 	return p.cause ? `${base}: ${p.cause}` : base;
 }
 
@@ -128,8 +128,8 @@ export function scheduleText(p: {
 			text = `On the ${ordinal(p.day1 ?? 1)}`;
 			break;
 	}
-	text += ` from ${shortDate(p.startOn)}`;
-	return p.stoppedOn ? `${text}, until ${shortDate(p.stoppedOn)}` : text;
+	text += ` from ${formatDate(p.startOn)}`;
+	return p.stoppedOn ? `${text}, until ${formatDate(p.stoppedOn)}` : text;
 }
 
 export const scheduleLabels: Record<PaySchedule, string> = {

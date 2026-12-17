@@ -8,7 +8,6 @@
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { formatCents } from '#lib/money.ts';
-	import { shortDate } from '#lib/months.ts';
 	import {
 		afterAccept,
 		afterReject,
@@ -17,6 +16,7 @@
 		targetText,
 		type SuggestionGroup
 	} from '#lib/suggestions.ts';
+	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type Suggestion = components['schemas']['Suggestion'];
 	type Bill = components['schemas']['Bill'];
@@ -218,7 +218,7 @@
 
 	function billDate(s: Suggestion): string {
 		const b = s.targetKind === 'bill' ? bills[s.targetId] : undefined;
-		return b ? `, ${shortDate(b.date)}` : '';
+		return b ? `, ${formatDate(b.date)}` : '';
 	}
 </script>
 
@@ -286,7 +286,7 @@
 								<span class="amount">{formatCents(g.amountCents)}</span>
 							</div>
 							<p class="meta">
-								{shortDate(g.postedOn)},
+								{formatDate(g.postedOn)},
 								<a href={resolve('/(app)/accounts/[id]', { id: String(g.accountId) })}>
 									{g.accountName}
 								</a>

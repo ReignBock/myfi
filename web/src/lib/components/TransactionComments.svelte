@@ -1,17 +1,17 @@
 <script lang="ts">
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { formatDayTime } from '#lib/historyText.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 	import LoadFailed from './LoadFailed.svelte';
 	import Skeleton from './Skeleton.svelte';
+	import { formatDateTime } from '#lib/dates.svelte.ts';
 
 	type Comment = components['schemas']['Comment'];
 
 	// A transaction's comments, oldest first, and a field to add one. Anyone
 	// who can see the account can comment, view rights included.
-	let { transactionId, timeZone }: { transactionId: number; timeZone: string } = $props();
+	let { transactionId }: { transactionId: number } = $props();
 
 	let comments = $state<Comment[] | null>(null);
 	let failure = $state<unknown>(null);
@@ -80,7 +80,7 @@
 			<p>
 				<strong>{c.person.name}</strong>
 				{c.body}
-				<span class="meta">{formatDayTime(c.at, timeZone)}</span>
+				<span class="meta">{formatDateTime(c.at)}</span>
 			</p>
 		{/each}
 	{/if}

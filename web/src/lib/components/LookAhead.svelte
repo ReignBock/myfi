@@ -9,8 +9,8 @@
 		pointItems
 	} from '#lib/financeDayScreen.ts';
 	import { formatCents } from '#lib/money.ts';
-	import { shortDate } from '#lib/months.ts';
 	import Field from './Field.svelte';
+	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type LookAhead = components['schemas']['LookAhead'];
 
@@ -99,7 +99,7 @@
 	</svg>
 	<p class="readout" aria-live="polite">
 		{#if shown}
-			{shortDate(shown.on)}: {formatCents(shown.balanceCents)}
+			{formatDate(shown.on)}: {formatCents(shown.balanceCents)}
 			{#each flags(shown) as f (f)}<span class="tag">{f}</span>{/each}
 		{:else}
 			<span class="muted">Point at the line to read a finance day.</span>
@@ -114,7 +114,7 @@
 				<li>
 					<details>
 						<summary>
-							<span>{shortDate(p.on)}</span>
+							<span>{formatDate(p.on)}</span>
 							<span class="amount">
 								{formatCents(p.balanceCents)}
 								{#each flags(p) as f (f)}<span class="tag">{f}</span>{/each}
@@ -128,7 +128,7 @@
 									<li>
 										<span>
 											{item.label}
-											<span class="meta">{shortDate(item.on)}</span>
+											<span class="meta">{formatDate(item.on)}</span>
 										</span>
 										<span class="amount">
 											{formatCents(item.amountCents)}

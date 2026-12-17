@@ -15,7 +15,6 @@
 	} from '#lib/account.ts';
 	import { canLink } from '#lib/links.ts';
 	import { formatCents } from '#lib/money.ts';
-	import { shortDate } from '#lib/months.ts';
 	import Button from './Button.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import EntryForm from './EntryForm.svelte';
@@ -24,6 +23,7 @@
 	import MatchRow from './MatchRow.svelte';
 	import Skeleton from './Skeleton.svelte';
 	import TransactionComments from './TransactionComments.svelte';
+	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type Transaction = components['schemas']['Transaction'];
 	type EntryInput = components['schemas']['EntryInput'];
@@ -43,7 +43,6 @@
 		ownerId,
 		since,
 		editable,
-		timeZone,
 		savings = null,
 		onchanged
 	}: {
@@ -51,7 +50,6 @@
 		ownerId: number;
 		since: string | null;
 		editable: boolean;
-		timeZone: string;
 		/** On a savings account: whether it is kept by hand. */
 		savings?: { manual: boolean } | null;
 		onchanged: () => void;
@@ -265,7 +263,7 @@
 
 {#if since}
 	<p class="since">
-		Since {shortDate(since)}.
+		Since {formatDate(since)}.
 		<a href={resolve('/(app)/accounts/[id]', { id: String(accountId) })}>Show all</a>
 	</p>
 {/if}
@@ -406,7 +404,7 @@
 						</div>
 					{/if}
 					{#if open === t.id}
-						<TransactionComments transactionId={t.id} {timeZone} />
+						<TransactionComments transactionId={t.id} />
 					{/if}
 				{/if}
 			</li>
@@ -439,7 +437,7 @@
 	{#snippet body()}
 		{#if removing}
 			<p>
-				{removing.description}, {formatCents(removing.amountCents)} on {shortDate(
+				{removing.description}, {formatCents(removing.amountCents)} on {formatDate(
 					removing.postedOn
 				)}, leaves the account and its history keeps a record.
 			</p>

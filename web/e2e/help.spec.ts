@@ -9,7 +9,7 @@ test('every help link opens a page with a heading, no em-dash, no emoji', async 
 		.getByRole('main')
 		.getByRole('link')
 		.evaluateAll((links) => links.map((a) => a.getAttribute('href') ?? ''));
-	expect(hrefs.length).toBe(16);
+	expect(hrefs.length).toBe(17);
 
 	const pages = ['/help', ...hrefs];
 	for (const href of pages) {

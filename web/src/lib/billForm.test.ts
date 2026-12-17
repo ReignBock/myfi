@@ -18,7 +18,8 @@ const me: Me = {
 	kind: 'person',
 	person: { id: 1, name: 'Jordan' },
 	timeZone: 'America/Chicago',
-	today: '2026-11-15'
+	today: '2026-11-15',
+	dates: { dateFormat: 'mdy-short', clock: '12h' }
 };
 
 const group: Group = {

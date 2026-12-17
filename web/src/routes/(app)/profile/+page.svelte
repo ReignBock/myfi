@@ -7,6 +7,7 @@
 	import ButtonLink from '#lib/components/ButtonLink.svelte';
 	import Card from '#lib/components/Card.svelte';
 	import ConnectBank from '#lib/components/ConnectBank.svelte';
+	import DateSettings from '#lib/components/DateSettings.svelte';
 	import FinanceDays from '#lib/components/FinanceDays.svelte';
 	import ProfileHistory from '#lib/components/ProfileHistory.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
@@ -109,7 +110,7 @@
 		</Card>
 
 		<Card>
-			<ConnectBank timeZone={me.timeZone} />
+			<ConnectBank />
 		</Card>
 
 		<Card>
@@ -131,11 +132,15 @@
 		</Card>
 
 		<Card>
+			<DateSettings />
+		</Card>
+
+		<Card>
 			<AIAccess onsaved={() => historyVersion++} />
 		</Card>
 
 		<Card>
-			<ProfileHistory timeZone={me.timeZone} version={historyVersion} />
+			<ProfileHistory version={historyVersion} />
 		</Card>
 
 		<p><a href={resolve('/(app)/help')}>Help</a></p>

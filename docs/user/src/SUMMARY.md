@@ -7,6 +7,7 @@
 - [Sign in](start/sign-in.md)
 - [Add myFi to your home screen](start/install.md)
 - [Groups and members](start/groups.md)
+- [Dates and times](start/dates.md)
 - [Connect an AI app](start/ai.md)
 
 # Bills

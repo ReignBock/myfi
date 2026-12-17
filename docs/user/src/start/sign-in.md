@@ -13,6 +13,7 @@ People with at least one account land on Overview. Everyone else lands on Splits
 Open Profile to see your name, your groups, and Help.
 
 - To change how myFi looks, choose System, Light, or Dark under Theme.
+- To change how dates and times show, choose a date format and a 12-hour or 24-hour clock under Dates and times. See [Dates and times](dates.md).
 - To let an AI app read or change your data, turn on the switches under AI access. See [Connect an AI app](ai.md).
 - To see your own changes, read Changes. It lists your finance days and AI access switches. A change made through an AI app shows your name with (AI) after it.
 - To sign out, tap Sign out.

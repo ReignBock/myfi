@@ -2,9 +2,9 @@
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { owedInput, parseOwed, predictionLabel } from '#lib/account.ts';
-	import { shortDate } from '#lib/months.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
+	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type Prediction = components['schemas']['Prediction'];
 
@@ -87,7 +87,7 @@
 			<div class="row">
 				<span class="name">
 					{name(p)}
-					<span class="meta">On {shortDate(p.onDay)}</span>
+					<span class="meta">On {formatDate(p.onDay)}</span>
 				</span>
 				<span class="amount">
 					<span>{predictionLabel(p)}</span>

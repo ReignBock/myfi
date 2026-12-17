@@ -4,7 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { canEdit, dueNote, longDate, owedKinds, sinceQuery } from '#lib/account.ts';
+	import { canEdit, dueNote, owedKinds, sinceQuery } from '#lib/account.ts';
 	import AccountHistory from '#lib/components/AccountHistory.svelte';
 	import AutoConfirmSwitch from '#lib/components/AutoConfirmSwitch.svelte';
 	import Button from '#lib/components/Button.svelte';
@@ -27,17 +27,17 @@
 	import ShareForm from '#lib/components/ShareForm.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import TransactionList from '#lib/components/TransactionList.svelte';
-	import { formatDayTime } from '#lib/historyText.ts';
 	import { exactDollars } from '#lib/expectedMatch.ts';
-	import { monthYear, type WhatIfQuery } from '#lib/loan.ts';
+	import { type WhatIfQuery } from '#lib/loan.ts';
 	import { centsToInput } from '#lib/billForm.ts';
 	import { formatCents, parseDollars } from '#lib/money.ts';
 	import { countText, transactionCount } from '#lib/suggestions.ts';
-	import { monthName, shortDate } from '#lib/months.ts';
+	import { monthName } from '#lib/months.ts';
 	import { balanceText, dueKey, dueStatus, formatMoney, kindLabel } from '#lib/overview.ts';
 	import { canMarkHandled, dueWhen } from '#lib/promoPlan.ts';
 	import { checkReasonText } from '#lib/savings.ts';
 	import { loadMe } from '#lib/session.ts';
+	import { formatDate, formatDateTime } from '#lib/dates.svelte.ts';
 
 	type Account = components['schemas']['Account'];
 	type Kind = components['schemas']['AccountKind'];
@@ -84,7 +84,6 @@
 	let status = $state<'loading' | 'ready' | 'failed' | 'missing'>('loading');
 	let failure = $state<unknown>(null);
 	let today = $state('');
-	let timeZone = $state('UTC');
 	let selfId = $state<number | undefined>(undefined);
 	let list = $state<TransactionList>();
 	// Each load of the page loads the history again.
@@ -101,11 +100,10 @@
 		void loadMe()
 			.then((me) => {
 				today = me.today;
-				timeZone = me.timeZone;
 				selfId = me.person?.id;
 			})
 			.catch(() => {
-				// Dates then default to nothing and times show in UTC.
+				// Today then defaults to nothing and times show in the device's time zone.
 			});
 	});
 
@@ -487,9 +485,9 @@
 				</p>
 				<p class="muted">
 					{#if account.lastSyncedAt}
-						Synced {formatDayTime(account.lastSyncedAt, timeZone)}.
+						Synced {formatDateTime(account.lastSyncedAt)}.
 					{:else if account.balanceOn}
-						{account.manual ? 'Kept by hand' : 'Not synced yet'}, starting from {shortDate(
+						{account.manual ? 'Kept by hand' : 'Not synced yet'}, starting from {formatDate(
 							account.balanceOn
 						)}.
 					{:else}
@@ -648,19 +646,19 @@
 								The payment does not cover the interest, so at this payment the loan is never paid
 								off.
 							{:else if loan.endOn}
-								Paid off {monthYear(loan.endOn)}{loan.endOnEstimated ? ' at this payment' : ''}.
+								Paid off {formatDate(loan.endOn)}{loan.endOnEstimated ? ' at this payment' : ''}.
 								{#if loan.endOnEstimated}<span class="tag">Estimate</span>{/if}
 							{:else}
 								The end is not known until the loan has a balance.
 							{/if}
 						</p>
 						{#if loan.statedEndOn}
-							<p class="muted">The details say {monthYear(loan.statedEndOn)}.</p>
+							<p class="muted">The details say {formatDate(loan.statedEndOn)}.</p>
 						{/if}
 
 						<h3>
 							{#if latest}
-								Latest payment: {exactDollars(latest.paidCents)} on {longDate(latest.on)}
+								Latest payment: {exactDollars(latest.paidCents)} on {formatDate(latest.on)}
 								{#if latest.estimated}<span class="tag">Estimate</span>{/if}
 							{:else}
 								Latest payment
@@ -683,7 +681,7 @@
 								{#each allEarlier ? earlier : earlier.slice(0, earlierShown) as p (p.on)}
 									<li>
 										<span class="when">
-											{longDate(p.on)}
+											{formatDate(p.on)}
 											{#if p.estimated && p.paidCents > 0}<span class="tag">Estimate</span>{/if}
 										</span>
 										<PaymentSplitBar split={p} thin />
@@ -951,7 +949,7 @@
 									<div class="line">
 										<span class="name">
 											{p.accountName}
-											<span class="meta">{shortDate(p.postedOn)}, {p.description}</span>
+											<span class="meta">{formatDate(p.postedOn)}, {p.description}</span>
 										</span>
 										<span class="amount">
 											<span>{formatCents(p.amountCents)}</span>
@@ -1006,7 +1004,6 @@
 					ownerId={account.ownerId}
 					since={data.since}
 					{editable}
-					{timeZone}
 					savings={account.kind === 'savings' ? { manual: account.manual } : null}
 					onchanged={() => void reload()}
 				/>
@@ -1113,7 +1110,6 @@
 					accountId={account.id}
 					kind={account.kind}
 					currency={account.currency}
-					{timeZone}
 					version={historyVersion}
 				/>
 			</Card>
