@@ -4,7 +4,7 @@
 	import Button from './Button.svelte';
 	import { isActive, sidebarItems } from './nav';
 	import ThemeButton from './ThemeButton.svelte';
-	import { refreshWaiting, waitingCount } from '#lib/waiting.svelte.ts';
+	import { refreshWaiting, sidebarReadsWaiting, waitingCount } from '#lib/waiting.svelte.ts';
 
 	let {
 		path,
@@ -18,10 +18,20 @@
 		groupId?: number | null;
 	} = $props();
 
-	// The number by All Suggestions is read again on each page change.
+	// The sidebar shows on wide screens only, the width its CSS uses.
+	let wide = $state(false);
 	$effect(() => {
-		void path;
-		void refreshWaiting();
+		const mq = matchMedia('(min-width: 768px)');
+		const update = () => (wide = mq.matches);
+		update();
+		mq.addEventListener('change', update);
+		return () => mq.removeEventListener('change', update);
+	});
+
+	// The number by All Suggestions is read again on each page change while
+	// the sidebar shows. Overview and Suggestions set it from their own read.
+	$effect(() => {
+		if (sidebarReadsWaiting(path, wide)) void refreshWaiting();
 	});
 	const waiting = $derived(waitingCount());
 </script>
@@ -44,11 +54,13 @@
 								<a
 									href={resolve(child.route)}
 									aria-current={isActive(path, child.path) ? 'page' : undefined}
+									aria-label={child.path === '/suggestions' && waiting > 0
+										? `${child.label}, ${waiting} waiting`
+										: undefined}
 								>
 									<span>{child.label}</span>
 									{#if child.path === '/suggestions' && waiting > 0}
 										<span class="count" aria-hidden="true">{waiting}</span>
-										<span class="visually-hidden">, {waiting} waiting</span>
 									{/if}
 								</a>
 							</li>

@@ -1013,8 +1013,9 @@ type suggestionOut struct {
 	GroupID       *int64 `json:"group_id,omitempty" jsonschema:"the bill's group"`
 	GroupName     string `json:"group_name,omitempty" jsonschema:"the bill's group's name"`
 	TargetOn      string `json:"target_on,omitempty" jsonschema:"YYYY-MM-DD: the bill's date, the due date the payment would count toward, the money in's date, or the expected transaction's date; missing for a payment whose account has no open amount due"`
-	TargetAmount  string `json:"target_amount,omitempty" jsonschema:"positive dollars: the bill's total, the amount due on target_on, the money in, or the expected amount; the match compares the transaction's amount without its sign with it"`
+	TargetAmount  string `json:"target_amount,omitempty" jsonschema:"positive dollars: the bill's total (actual when known, else expected), the amount due on target_on, the money in, or the expected amount"`
 	Share         string `json:"share,omitempty" jsonschema:"positive dollars: your share of the bill's total"`
+	Paid          string `json:"paid,omitempty" jsonschema:"positive dollars: how much of the amount due on target_on is paid already"`
 	Score         int    `json:"score" jsonschema:"how well the transaction fits, higher is better"`
 }
 
@@ -1036,7 +1037,7 @@ func registerListSuggestions(s *sdk.Server, e env, t Tool) {
 			"promotions (payment), the money out of a transfer between your accounts (transfer), or an expected " +
 			"transaction you entered (expected). Each gives the transaction and what it would link to: the target's " +
 			"date and amount, and for a bill its group and your share. amount is a dollar string with the bank's " +
-			"sign: negative is money out. target_amount and share are positive. Accept or reject one with " +
+			"sign: negative is money out. target_amount, share and paid are positive; for a payment, paid is how much of the amount due is paid already. Accept or reject one with " +
 			"answer_suggestion.",
 	}, e.listSuggestions)
 }
@@ -1052,7 +1053,7 @@ func (e env) listSuggestions(ctx context.Context, _ struct{}) (listSuggestionsOu
 			AccountID: g.AccountID, AccountName: g.AccountName, PostedOn: g.PostedOn.Format(dateOnly),
 			Amount: money.FormatDollars(g.Amount), Description: g.Description, TargetKind: g.TargetKind,
 			TargetID: g.TargetID, TargetName: g.TargetName, GroupID: g.GroupID, TargetOn: dateOf(g.TargetOn),
-			TargetAmount: dollarsOf(g.TargetAmount), Share: dollarsOf(g.Share), Score: g.Score}
+			TargetAmount: dollarsOf(g.TargetAmount), Share: dollarsOf(g.Share), Paid: dollarsOf(g.Paid), Score: g.Score}
 		if g.GroupName != nil {
 			s.GroupName = *g.GroupName
 		}

@@ -74,12 +74,16 @@
 	</p>
 	<ul>
 		<li>A bill shows its group, date, total, and your share.</li>
-		<li>A payment shows the account, the due date it would count toward, and the amount due.</li>
+		<li>
+			A payment shows the account, the due date it would count toward, the amount due, and what is
+			paid of it so far.
+		</li>
 		<li>A transfer or an expected transaction shows its date and amount.</li>
 	</ul>
 	<p>
 		The line below says how far apart the two are, such as $35.80 less than the amount due, 9 days
-		apart. For a bill, myFi compares the transaction with the bill's total.
+		apart. For a bill, myFi compares the transaction with the bill's total. For a partly paid amount
+		due, it compares with what is left to pay.
 	</p>
 	<ol>
 		<li>

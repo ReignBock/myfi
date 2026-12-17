@@ -85,3 +85,24 @@ test('the sidebar theme button cycles Auto, Light and Dark', async ({ page }, in
 	await expect(page.getByRole('radio', { name: 'Light' })).toBeChecked();
 	await expect(button).toHaveAccessibleName('Theme: Light. Switch to Dark.');
 });
+
+test('the sidebar reads the suggestions count only where it shows', async ({ page }, info) => {
+	const phone = info.project.name.startsWith('phone');
+	await signIn(page, 'Jordan', '/splits');
+	const reads: string[] = [];
+	page.on('request', (r) => {
+		if (new URL(r.url()).pathname === '/api/v1/suggestions') reads.push(r.url());
+	});
+
+	// Overview reads the list for its button; the sidebar takes its count from
+	// that answer, with no read of its own.
+	await page.goto('/overview');
+	await page.waitForLoadState('networkidle');
+	expect(reads).toHaveLength(1);
+
+	// Elsewhere only the desktop sidebar reads it; a phone shows no count.
+	reads.length = 0;
+	await page.goto('/profile');
+	await page.waitForLoadState('networkidle');
+	expect(reads).toHaveLength(phone ? 0 : 1);
+});

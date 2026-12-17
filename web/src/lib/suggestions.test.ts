@@ -5,7 +5,6 @@ import {
 	autoConfirmKey,
 	autoConfirmShown,
 	countText,
-	daysApart,
 	differenceText,
 	groupSuggestions,
 	questionText,
@@ -159,15 +158,6 @@ describe('questionText', () => {
 	});
 });
 
-describe('daysApart', () => {
-	it('counts whole days either way', () => {
-		expect(daysApart('2026-12-01', '2026-12-01')).toBe(0);
-		expect(daysApart('2026-12-01', '2026-12-10')).toBe(9);
-		expect(daysApart('2026-12-10', '2026-12-01')).toBe(9);
-		expect(daysApart('2026-02-28', '2026-03-01')).toBe(1);
-	});
-});
-
 describe('differenceText', () => {
 	// A transaction of -$120 on December 1.
 	const at = (
@@ -190,11 +180,21 @@ describe('differenceText', () => {
 			'$35.80 less than the amount due, 9 days apart'
 		);
 		expect(differenceText(at('bill', 10800, '2026-12-01'))).toBe(
-			'$12 more than the bill, same day'
+			'$12.00 more than the bill, same day'
 		);
 		expect(differenceText(at('expected', 11999, '2026-12-03'))).toBe(
 			'$0.01 more than the expected amount, 2 days apart'
 		);
+	});
+
+	it('compares a partly paid amount due with what is left to pay', () => {
+		// $100 due, $35 paid: $65 left, and the charge is $120.
+		const paid = { ...at('payment', 10000, '2026-12-01'), paidCents: 3500 };
+		expect(differenceText(paid)).toBe('$55.00 more than what is left to pay, same day');
+		const exact = { ...at('payment', 15500, '2026-12-01'), paidCents: 3500 };
+		expect(differenceText(exact)).toBe('Same amount, same day');
+		const none = { ...at('payment', 15000, '2026-12-01'), paidCents: 0 };
+		expect(differenceText(none)).toBe('$30.00 less than the amount due, same day');
 	});
 
 	it('has nothing to say without a target date or amount', () => {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ReignBock/myfi/internal/financeday"
 	"github.com/ReignBock/myfi/internal/match"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/splits"
@@ -107,12 +108,15 @@ const (
 // transaction's description.
 //
 // The rest describe the target for the person deciding, amounts as positive
-// sizes. TargetOn and TargetAmount are what the match compares the
-// transaction with: the bill's date and total, the due date and amount due
-// it would count toward, the money in's date and amount, or the expected
-// transaction's date and amount. A payment whose account has no open amount
-// due left has neither. GroupName and Share are a bill's group and the
-// actor's share of its total; nil for other kinds.
+// sizes. TargetOn and TargetAmount are the target's date and amount, which
+// the page compares the transaction with: the bill's date and total, the
+// due date and amount due it would count toward, the money in's date and
+// amount, or the expected transaction's date and amount. A payment whose
+// account has no open amount due left has neither. For a bill the total is
+// its actual amount when it has one, as the bill page shows it, else its
+// expected amount. Paid is how much of a payment's amount due is paid
+// already. GroupName and Share are a bill's group and the actor's share of
+// its total; nil for other kinds.
 type Suggestion struct {
 	ID            int64
 	TransactionID int64
@@ -130,6 +134,7 @@ type Suggestion struct {
 	TargetAmount  *money.Cents
 	GroupName     *string
 	Share         *money.Cents
+	Paid          *money.Cents
 }
 
 // AutoConfirm is one person's auto-confirm switch for a target. Streak is how
@@ -807,6 +812,7 @@ func (s *Service) Suggestions(ctx context.Context, actor money.PersonID) ([]Sugg
 	}
 	out := []Suggestion{}
 	err := s.snapshot(ctx, func(tx pgx.Tx) error {
+		dues := &dueCache{items: map[int64][]Due{}}
 		rows, err := tx.Query(ctx, `select s.id, s.transaction_id, t.account_id, coalesce(a.display_name, a.name),
 				t.posted_on, t.amount_cents, t.description, s.target_kind, s.target_id, s.score
 			from suggestions s join transactions t on t.id = s.transaction_id join accounts a on a.id = t.account_id
@@ -838,7 +844,7 @@ func (s *Service) Suggestions(ctx context.Context, actor money.PersonID) ([]Sugg
 			if !ok {
 				continue
 			}
-			ok, err = s.describeTarget(ctx, tx, actor, &g)
+			ok, err = s.describeTarget(ctx, tx, actor, &g, dues)
 			if err != nil {
 				return err
 			}
@@ -857,7 +863,7 @@ func (s *Service) Suggestions(ctx context.Context, actor money.PersonID) ([]Sugg
 // describeTarget fills in what g links to: its name, date and amount, and
 // for a bill its group and the actor's share. It reports false when the
 // actor could no longer link to the target.
-func (s *Service) describeTarget(ctx context.Context, q querier, actor money.PersonID, g *Suggestion) (bool, error) {
+func (s *Service) describeTarget(ctx context.Context, q querier, actor money.PersonID, g *Suggestion, dues *dueCache) (bool, error) {
 	var err error
 	var on time.Time
 	var amount int64
@@ -865,7 +871,7 @@ func (s *Service) describeTarget(ctx context.Context, q querier, actor money.Per
 	case TargetBill:
 		var group int64
 		var groupName string
-		err = q.QueryRow(ctx, `select b.payee, b.group_id, sg.name, b.bill_date, coalesce(b.expected_cents, b.actual_cents, 0)
+		err = q.QueryRow(ctx, `select b.payee, b.group_id, sg.name, b.bill_date, coalesce(b.actual_cents, b.expected_cents, 0)
 			from bills b join split_groups sg on sg.id = b.group_id
 			where b.id = $1 and b.deleted_at is null
 			  and exists (select 1 from group_members m where m.group_id = b.group_id and m.person_id = $2)
@@ -887,7 +893,7 @@ func (s *Service) describeTarget(ctx context.Context, q querier, actor money.Per
 			return false, nil
 		}
 		if err == nil {
-			err = s.describeDue(ctx, q, actor, g)
+			err = s.describeDue(ctx, q, actor, g, dues)
 		}
 	case TargetTransfer:
 		var acct int64
@@ -954,25 +960,43 @@ func shareOf(ctx context.Context, q querier, actor money.PersonID, billID int64,
 	return &mine, nil
 }
 
-// describeDue fills in a payment suggestion's due date and amount due: the
-// open amount due nearest the transaction's date, as the actor sees it, the
-// one the match compared with. With none left open it leaves both nil.
-func (s *Service) describeDue(ctx context.Context, q querier, actor money.PersonID, g *Suggestion) error {
-	a, err := s.readDueAccount(ctx, q, g.TargetID)
-	if err != nil {
-		return err
+// dueCache keeps, for one Suggestions call, the actor's finance days and the
+// amounts due of each account, so each is read once however many
+// suggestions name it.
+type dueCache struct {
+	days     financeday.Days
+	haveDays bool
+	items    map[int64][]Due
+}
+
+// describeDue fills in a payment suggestion's due date, amount due and what
+// is paid of it: the open amount due nearest the transaction's date, as the
+// actor sees it, the one the match compared with. With none left open it
+// leaves all three nil.
+func (s *Service) describeDue(ctx context.Context, q querier, actor money.PersonID, g *Suggestion, dues *dueCache) error {
+	items, ok := dues.items[g.TargetID]
+	if !ok {
+		if !dues.haveDays {
+			days, err := financeDaysOf(ctx, q, actor)
+			if err != nil {
+				return err
+			}
+			dues.days, dues.haveDays = days, true
+		}
+		a, err := s.readDueAccount(ctx, q, g.TargetID)
+		if err != nil {
+			return err
+		}
+		all, err := dueItems(ctx, q, a, dues.days, s.today())
+		if err != nil {
+			return err
+		}
+		items = openDue(all)
+		dues.items[g.TargetID] = items
 	}
-	days, err := financeDaysOf(ctx, q, actor)
-	if err != nil {
-		return err
-	}
-	items, err := dueItems(ctx, q, a, days, s.today())
-	if err != nil {
-		return err
-	}
-	if d := nearestDue(openDue(items), g.PostedOn); d != nil {
-		on, amount := d.DueOn, d.Amount
-		g.TargetOn, g.TargetAmount = &on, &amount
+	if d := nearestDue(items, g.PostedOn); d != nil {
+		on, amount, paid := d.DueOn, d.Amount, d.Paid
+		g.TargetOn, g.TargetAmount, g.Paid = &on, &amount, &paid
 	}
 	return nil
 }

@@ -337,6 +337,12 @@
 															)}
 														</dd>
 													</div>
+													{#if s.targetKind === 'payment' && (s.paidCents ?? 0) > 0}
+														<div>
+															<dt>Paid so far</dt>
+															<dd>{formatCents(s.paidCents ?? 0)}</dd>
+														</div>
+													{/if}
 													{#if s.targetKind === 'bill' && s.shareCents != null}
 														<div>
 															<dt>Your share</dt>

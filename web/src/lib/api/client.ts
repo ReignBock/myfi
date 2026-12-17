@@ -13,6 +13,16 @@ api.use({
 	}
 });
 
+/**
+ * A client for reads in the background that are not what the page shows,
+ * such as the sidebar's count of suggestions waiting. Its answers never set
+ * or clear the offline banner.
+ */
+export const backgroundApi = createClient<paths>({
+	baseUrl: '/api/v1',
+	credentials: 'same-origin'
+});
+
 /** What the API says went wrong, from its RFC 9457 problem body. */
 export interface Problem {
 	title: string;

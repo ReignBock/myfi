@@ -624,6 +624,7 @@ func TestListSuggestionsTool(t *testing.T) {
 			TargetOn      string  `json:"target_on"`
 			TargetAmount  string  `json:"target_amount"`
 			Share         *string `json:"share"`
+			Paid          string  `json:"paid"`
 			Score         int     `json:"score"`
 		} `json:"suggestions"`
 	}
@@ -634,7 +635,7 @@ func TestListSuggestionsTool(t *testing.T) {
 	s := out.Suggestions[0]
 	if s.TransactionID != tx.ID || s.AccountID != checking || s.AccountName != "Everyday checking" || s.Amount != "-50.00" ||
 		s.TargetKind != "payment" || s.TargetID != card || s.TargetName != "Travel card" || s.Score != 90 || s.PostedOn != "2026-11-12" ||
-		s.TargetOn != "2027-01-10" || s.TargetAmount != "255.26" || s.Share != nil {
+		s.TargetOn != "2027-01-10" || s.TargetAmount != "255.26" || s.Share != nil || s.Paid != "0.00" {
 		t.Errorf("suggestion = %+v", s)
 	}
 }

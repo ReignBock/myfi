@@ -3762,7 +3762,7 @@ export interface components {
             targetOn?: string;
             /**
              * Format: int64
-             * @description The target's amount, positive: the bill's total, the amount due on targetOn, the money in, or the expected transaction's amount. The match compares the transaction's amount, without its sign, with this one. Missing when targetOn is.
+             * @description The target's amount, positive: the bill's total (its actual amount when it has one, else its expected amount), the amount due on targetOn, the money in, or the expected transaction's amount. Missing when targetOn is.
              * @example 12450
              */
             targetAmountCents?: number;
@@ -3772,6 +3772,12 @@ export interface components {
              * @example 6225
              */
             shareCents?: number;
+            /**
+             * Format: int64
+             * @description How much of the amount due on targetOn is paid already. Only for a payment with targetOn.
+             * @example 3500
+             */
+            paidCents?: number;
             /**
              * @description How well it matches, 0 to 100.
              * @example 85

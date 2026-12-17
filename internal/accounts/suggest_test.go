@@ -810,3 +810,77 @@ func TestSuggestionDescribesTransferAndExpected(t *testing.T) {
 		t.Fatalf("expected: on %s, amount %d", dateText(e.TargetOn), centsOf(e.TargetAmount))
 	}
 }
+
+func TestSuggestionBillTotalIsActualFirst(t *testing.T) {
+	f := newLinkFixture(t)
+	r := f.mortgage()
+	f.trust(f.jordan, accounts.AutoRecurring, r.ID)
+	tx := f.tx(f.everyday, "2026-11-01", -140000, "MORTGAGE PMT")
+	f.suggestRun(f.jordan)
+	f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
+	// The undone automatic link kept the bill's actual amount, which the
+	// bill page shows; the suggestion shows the same total and share.
+	bill := f.getBill(f.billFor(r, "2026-11-01"))
+	if bill.Actual == nil || *bill.Actual != 140000 {
+		t.Fatalf("bill actual = %v, want 140000", bill.Actual)
+	}
+	s := f.only(f.jordan, tx)
+	if centsOf(s.TargetAmount) != 140000 || centsOf(s.Share) != 84000 {
+		t.Fatalf("total %d, share %d, want 140000 and 84000", centsOf(s.TargetAmount), centsOf(s.Share))
+	}
+}
+
+func TestSuggestionBillWithoutShare(t *testing.T) {
+	f := newLinkFixture(t)
+	r := f.mortgage()
+	tx := f.tx(f.everyday, "2026-11-01", -150000, "MORTGAGE PMT")
+	f.suggestRun(f.jordan)
+	// Portions that no longer add up to 100% cannot be split.
+	f.exec(`update bill_portions set bp = 1000 where bill_id = $1`, f.billFor(r, "2026-11-01"))
+	s := f.only(f.jordan, tx)
+	if s.Share != nil || centsOf(s.TargetAmount) != 150000 || s.GroupName == nil {
+		t.Fatalf("share %v, total %d, group %v", s.Share, centsOf(s.TargetAmount), s.GroupName)
+	}
+}
+
+func TestSuggestionPaymentWithNoOpenDue(t *testing.T) {
+	f := newLinkFixture(t)
+	card := f.syncedAccount(f.jordan, accounts.KindCard, "Plain card")
+	tx := f.tx(f.everyday, "2026-11-10", -5000, "PLAIN CARD PAYMENT")
+	f.exec(`insert into suggestions (transaction_id, person_id, target_kind, target_id, score) values ($1, $2, 'payment', $3, 70)
+		on conflict do nothing`, tx, int64(f.jordan), card)
+	s := f.only(f.jordan, tx)
+	if s.TargetKind != accounts.TargetPayment || s.TargetOn != nil || s.TargetAmount != nil || s.Paid != nil {
+		t.Fatalf("payment with no amount due: on %s, amount %d, paid %v", dateText(s.TargetOn), centsOf(s.TargetAmount), s.Paid)
+	}
+}
+
+func TestSuggestionPaymentPartlyPaid(t *testing.T) {
+	f := newLinkFixture(t)
+	card := f.card(f.jordan, "Sapphire", 1)
+	f.exec(`update accounts set created_at = '2026-10-01T00:00:00Z' where id = $1`, card)
+	f.balance(card, "2026-10-01", -50000)
+	f.balance(card, "2026-11-01", -50000)
+	// One payment covers November and $10 of December.
+	first := f.tx(f.everyday, "2026-11-20", -51000, "SAPPHIRE PART")
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, first, card))
+	named := f.tx(f.everyday, "2026-11-29", -1234, "SAPPHIRE AUTOPAY")
+	f.suggestRun(f.jordan)
+
+	due, err := f.svc.DueFor(f.ctx, f.jordan, card)
+	f.check(err)
+	var want *accounts.Due
+	for i := range due {
+		if dateText(&due[i].DueOn) == "2026-12-01" {
+			want = &due[i]
+		}
+	}
+	if want == nil || want.Paid != 1000 || want.Covered {
+		t.Fatalf("the December amount due is not partly paid: %+v", want)
+	}
+	s := f.only(f.jordan, named)
+	if dateText(s.TargetOn) != "2026-12-01" || centsOf(s.TargetAmount) != want.Amount || centsOf(s.Paid) != 1000 {
+		t.Fatalf("on %s, amount %d, paid %d (want amount %d, paid 1000)", dateText(s.TargetOn),
+			centsOf(s.TargetAmount), centsOf(s.Paid), want.Amount)
+	}
+}
