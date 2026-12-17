@@ -243,7 +243,7 @@ test('overview offline', async ({ page, context }, info) => {
 
 	// On Accounts, Sync now needs a connection.
 	await openControlled(page, '/accounts');
-	const bank = page.getByRole('region', { name: 'Bank sync' });
+	const bank = page.getByRole('region', { name: 'SimpleFIN Bank Sync' });
 	const syncNow = bank.getByRole('button', { name: 'Sync now' });
 	await expect(syncNow).toBeEnabled();
 	await context.setOffline(true);
@@ -694,9 +694,9 @@ test('the accounts screen groups accounts by kind', async ({ page }, info) => {
 		);
 	}
 
-	// Bank sync holds Sync now with the runs left and when it is available.
+	// SimpleFIN Bank Sync holds Sync now with the runs left and when it is available.
 	await page.goto('/accounts');
-	const bank = page.getByRole('region', { name: 'Bank sync' });
+	const bank = page.getByRole('region', { name: 'SimpleFIN Bank Sync' });
 	await expect(bank.getByText('9 of 10 left in 24 hours.')).toBeVisible();
 	await expect(bank.getByRole('button', { name: 'Sync now' })).toBeDisabled();
 	await expect(bank.getByText(/^Available again at /)).toBeVisible();

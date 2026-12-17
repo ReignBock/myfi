@@ -17,9 +17,8 @@
 
 	// Every account the person can see in one view, ours or mine, grouped by
 	// kind, each opening its account screen. Their own hidden accounts come
-	// last, so they can open one and show it again. Bank sync, at the bottom,
-	// explains the daily sync and holds Sync now for the person's own
-	// connection.
+	// last, so they can open one and show it again. SimpleFIN Bank Sync, at
+	// the bottom, holds Sync now for the person's own connection.
 
 	let { data }: { data: { view: View } } = $props();
 
@@ -144,8 +143,7 @@
 {#if conn}
 	<section class="bank" aria-labelledby="bank-title">
 		<Card>
-			<h2 id="bank-title">Bank sync</h2>
-			<p>myFi syncs your bank once a day. Use Sync now only if you need the latest right away.</p>
+			<h2 id="bank-title">SimpleFIN Bank Sync</h2>
 			<p class="muted">
 				{conn.lastSyncedAt
 					? `Last synced ${formatDateTime(conn.lastSyncedAt)}.`
@@ -157,7 +155,7 @@
 {:else if conn === null}
 	<section class="bank" aria-labelledby="bank-title">
 		<Card>
-			<h2 id="bank-title">Bank sync</h2>
+			<h2 id="bank-title">SimpleFIN Bank Sync</h2>
 			<p>
 				No bank connected. <a href={resolve('/(app)/profile')}>Connect one on Profile</a>.
 			</p>
@@ -226,7 +224,7 @@
 		margin-top: var(--space-3);
 	}
 	.bank p:not(:last-child) {
-		margin-bottom: var(--space-3);
+		margin-bottom: var(--space-2);
 	}
 	.grid {
 		display: grid;

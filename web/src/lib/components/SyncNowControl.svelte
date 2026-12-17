@@ -76,6 +76,9 @@
 </script>
 
 <div class="sync">
+	{#if syncLimitText(conn.syncNowLeft)}
+		<p class="muted">{syncLimitText(conn.syncNowLeft)}</p>
+	{/if}
 	<div class="actions">
 		<Button needsConnection disabled={!ready || syncing} onclick={sync}>
 			{syncing ? 'Syncing' : 'Sync now'}
@@ -87,9 +90,6 @@
 			<span class="spinner" aria-hidden="true"></span>
 			Syncing. This can take a minute.
 		</p>
-	{/if}
-	{#if syncLimitText(conn.syncNowLeft)}
-		<p class="muted">{syncLimitText(conn.syncNowLeft)}</p>
 	{/if}
 	{#if !ready && next && !syncing}
 		<p class="muted">Available again at {formatDateTime(next)}.</p>
