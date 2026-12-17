@@ -14,7 +14,7 @@
 		</li>
 		<li>
 			<a href={resolve('/(app)/help/dates')}>Dates and times</a>
-			<span>Choose how dates and times show on every screen.</span>
+			<span>The date format, the clock, and the theme.</span>
 		</li>
 		<li>
 			<a href={resolve('/(app)/help/bills')}>Add and change bills</a>

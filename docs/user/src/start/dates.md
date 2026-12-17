@@ -21,3 +21,7 @@ Choose a 12-hour or a 24-hour clock. A time 55 minutes after midnight shows as 1
 myFi saves each choice as soon as you pick it. They apply to every screen, on every device you sign in on. Each person in the family chooses their own.
 
 Months on their own, such as November 2026 on Splits, show the month name and year.
+
+## Theme
+
+To change how myFi looks, choose System, Light, or Dark under Theme on Profile. On a wider screen, the theme button next to myFi at the top of the sidebar does the same: each click moves from Auto (the System choice) to Light, then Dark, then back to Auto.

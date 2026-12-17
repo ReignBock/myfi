@@ -1,3 +1,5 @@
+import { writable, type Readable } from 'svelte/store';
+
 export type ThemeChoice = 'system' | 'dark' | 'light';
 
 const key = 'myfi.theme';
@@ -26,6 +28,35 @@ export function saveThemeChoice(c: ThemeChoice): void {
 	}
 }
 
+const choice = writable<ThemeChoice>(loadThemeChoice());
+
+/**
+ * The choice on this device, shared by every control that shows it: the
+ * Profile radios and the sidebar button. Another tab's save updates it too.
+ */
+export const themeChoice: Readable<ThemeChoice> = { subscribe: choice.subscribe };
+
+/** Saves a choice on this device, shows it, and tells every control. */
+export function setThemeChoice(c: ThemeChoice): void {
+	saveThemeChoice(c);
+	choice.set(c);
+	applyTheme(c);
+}
+
+const order: ThemeChoice[] = ['system', 'light', 'dark'];
+
+/** The sidebar button's next choice: Auto, then Light, then Dark, then Auto. */
+export function nextTheme(c: ThemeChoice): ThemeChoice {
+	return order[(order.indexOf(c) + 1) % order.length]!;
+}
+
+const names: Record<ThemeChoice, string> = { system: 'Auto', light: 'Light', dark: 'Dark' };
+
+/** The sidebar button's label: "Theme: Auto. Switch to Light." */
+export function themeButtonLabel(c: ThemeChoice): string {
+	return `Theme: ${names[c]}. Switch to ${names[nextTheme(c)]}.`;
+}
+
 /** Sets data-theme on <html>. app.css defines both themes under that attribute. */
 export function applyTheme(choice: ThemeChoice): void {
 	const prefersLight = window.matchMedia('(prefers-color-scheme: light)').matches;
@@ -38,7 +69,11 @@ export function applyTheme(choice: ThemeChoice): void {
  */
 export function watchTheme(): () => void {
 	const query = window.matchMedia('(prefers-color-scheme: light)');
-	const update = () => applyTheme(loadThemeChoice());
+	const update = () => {
+		const c = loadThemeChoice();
+		choice.set(c);
+		applyTheme(c);
+	};
 	const onStorage = (e: StorageEvent) => {
 		if (e.key === key || e.key === null) update();
 	};

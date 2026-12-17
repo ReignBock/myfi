@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { loadThemeChoice, resolveTheme, saveThemeChoice } from './theme';
+import {
+	loadThemeChoice,
+	nextTheme,
+	resolveTheme,
+	saveThemeChoice,
+	themeButtonLabel
+} from './theme';
 
 describe('resolveTheme', () => {
 	it('follows the device, dark unless it prefers light', () => {
@@ -32,5 +38,18 @@ describe('stored choice', () => {
 	it('ignores an unknown stored value', () => {
 		store.set('myfi.theme', 'purple');
 		expect(loadThemeChoice()).toBe('system');
+	});
+});
+
+describe('the sidebar button', () => {
+	it('cycles Auto, Light, Dark, then Auto again', () => {
+		expect(nextTheme('system')).toBe('light');
+		expect(nextTheme('light')).toBe('dark');
+		expect(nextTheme('dark')).toBe('system');
+	});
+	it('names the current mode and the next one', () => {
+		expect(themeButtonLabel('system')).toBe('Theme: Auto. Switch to Light.');
+		expect(themeButtonLabel('light')).toBe('Theme: Light. Switch to Dark.');
+		expect(themeButtonLabel('dark')).toBe('Theme: Dark. Switch to Auto.');
 	});
 });

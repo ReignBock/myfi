@@ -51,3 +51,34 @@ test('the theme follows the device and a stored choice wins', async ({ page }, i
 	await page.reload();
 	await expect(page.locator('html')).toHaveAttribute('data-theme', dark ? 'light' : 'dark');
 });
+
+test('the sidebar theme button cycles Auto, Light and Dark', async ({ page }, info) => {
+	test.skip(!info.project.name.startsWith('desktop'), 'the sidebar shows only on wide screens');
+	const auto = info.project.name.endsWith('dark') ? 'dark' : 'light';
+	await signIn(page, 'Jordan', '/profile');
+	const html = page.locator('html');
+	const button = page.getByRole('navigation', { name: 'Main' }).getByRole('button', {
+		name: /^Theme: /
+	});
+
+	// Profile stays open, so its radios must follow each click.
+	await expect(button).toHaveAccessibleName('Theme: Auto. Switch to Light.');
+	await expect(page.getByRole('radio', { name: 'System' })).toBeChecked();
+	for (const [mode, radio, theme] of [
+		['Light', 'Light', 'light'],
+		['Dark', 'Dark', 'dark'],
+		['Auto', 'System', auto]
+	] as const) {
+		await button.click();
+		await expect(button).toHaveAttribute('title', new RegExp(`^Theme: ${mode}\\.`));
+		await expect(html).toHaveAttribute('data-theme', theme);
+		await expect(page.getByRole('radio', { name: radio })).toBeChecked();
+	}
+
+	await button.click();
+	await expect(html).toHaveAttribute('data-theme', 'light');
+	await page.reload();
+	await expect(html).toHaveAttribute('data-theme', 'light');
+	await expect(page.getByRole('radio', { name: 'Light' })).toBeChecked();
+	await expect(button).toHaveAccessibleName('Theme: Light. Switch to Dark.');
+});

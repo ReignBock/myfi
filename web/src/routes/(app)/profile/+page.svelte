@@ -13,7 +13,7 @@
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { loadMe, signOut, type Me } from '#lib/session.ts';
-	import { applyTheme, loadThemeChoice, saveThemeChoice, type ThemeChoice } from '#lib/theme.ts';
+	import { setThemeChoice, themeChoice, type ThemeChoice } from '#lib/theme.ts';
 
 	let { data }: { data: { groups: { id: number; name: string }[]; groupsError: unknown } } =
 		$props();
@@ -24,7 +24,6 @@
 	let signOutFailed = $state(false);
 	// A change made on this page loads the Changes list again.
 	let historyVersion = $state(0);
-	let choice = $state<ThemeChoice>(loadThemeChoice());
 
 	$effect(() => {
 		loadMe().then(
@@ -38,12 +37,6 @@
 		{ value: 'dark', label: 'Dark' },
 		{ value: 'light', label: 'Light' }
 	];
-
-	function pick(value: ThemeChoice) {
-		choice = value;
-		saveThemeChoice(value);
-		applyTheme(value);
-	}
 
 	async function leave() {
 		signingOut = true;
@@ -122,8 +115,8 @@
 							type="radio"
 							name="theme"
 							value={c.value}
-							checked={choice === c.value}
-							onchange={() => pick(c.value)}
+							checked={$themeChoice === c.value}
+							onchange={() => setThemeChoice(c.value)}
 						/>
 						{c.label}
 					</label>
