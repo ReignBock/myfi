@@ -88,15 +88,19 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 	await expect(plan.getByText('$1,300.00', { exact: true }).first()).toBeVisible();
 	await expect(plan.getByText('From the lender', { exact: true })).toBeVisible();
 
-	// The Overview shows the warning first, above the accounts, highlighted.
+	// The Overview shows the warning first, highlighted: above the balance and
+	// its accounts, or beside them on its left on a wide screen.
 	await page.goto('/overview');
 	const warnings = page.getByRole('region', { name: '0% promotion warnings' });
-	const accounts = page.getByRole('region', { name: 'Accounts', exact: true });
+	const accounts = page.getByRole('region', { name: 'Current balance', exact: true });
 	await expect(warnings).toBeVisible();
 	await expect(accounts).toBeVisible();
 	const warningsBox = await warnings.boundingBox();
 	const accountsBox = await accounts.boundingBox();
-	expect(warningsBox!.y).toBeLessThan(accountsBox!.y);
+	const before =
+		warningsBox!.y < accountsBox!.y ||
+		(warningsBox!.y === accountsBox!.y && warningsBox!.x < accountsBox!.x);
+	expect(before).toBe(true);
 	await expect(page.locator('.grid > section').first()).toHaveAttribute(
 		'aria-labelledby',
 		'warnings-title'

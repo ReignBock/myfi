@@ -10,10 +10,8 @@ Overview shows your money at a glance. Open it from the first tab on a phone, or
 ## What Overview shows
 
 - 0% promotion warnings: first, above everything else, when a promotion needs paying off. See [0% promotions](promotions.md). The same yellow card holds the shortfall warning when savings fall short of a 0% payoff. See [Savings](savings.md).
-- Cash right now: the total of your checking and savings balances, with when each last synced.
-- Due by finance day: what belongs to your current finance day, plus anything overdue. See [Finance days](finance-days.md).
-- Left after those: Cash right now minus what is due and not yet paid.
-- Accounts: each account's balance. A card, loan, or 0% promotion shows what it owes. Tap an account to open it.
+- Current balance: the total of your checking and savings balances, then each account's balance. A card, loan, or 0% promotion shows what it owes. Tap an account to open it.
+- Due by finance day: what belongs to your current finance day, plus anything overdue. See [Finance days](finance-days.md). At its foot, Left after those: Current balance minus what is due and not yet paid.
 - Hidden: accounts you hid. Only you see them.
 - Needs attention: bank errors, new accounts whose kind needs checking, and the rate warning for a savings account whose interest does not fit its rate. Tap an item to open the account or Profile. See [Savings](savings.md).
 

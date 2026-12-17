@@ -64,6 +64,6 @@ If you dealt with an overdue amount outside myFi, open the account and tap Mark 
 
 ## Left after those
 
-Left after those is Cash right now minus what is due and not yet paid.
+Left after those is Current balance minus what is due and not yet paid.
 
-Cash right now is the total of your checking and savings balances.
+Current balance is the total of your checking and savings balances.

@@ -77,6 +77,6 @@
 	</p>
 
 	<h2>Left after those</h2>
-	<p>Left after those is Cash right now minus what is due and not yet paid.</p>
-	<p>Cash right now is the total of your checking and savings balances.</p>
+	<p>Left after those is Current balance minus what is due and not yet paid.</p>
+	<p>Current balance is the total of your checking and savings balances.</p>
 </HelpTopic>

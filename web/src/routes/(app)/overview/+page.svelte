@@ -16,7 +16,6 @@
 		attentionHref,
 		attentionKey,
 		balanceText,
-		cashAccounts,
 		dueGroups,
 		dueKey,
 		dueStatus,
@@ -40,8 +39,8 @@
 	type Account = components['schemas']['Account'];
 	type Attention = components['schemas']['Attention'];
 
-	// Cash right now, what is due by finance day, what is left after it, the
-	// accounts, and what needs attention, for one view: ours or mine. Every
+	// The current balance with the accounts, what is due by finance day, what
+	// is left after it, and what needs attention, for one view: ours or mine. Every
 	// sum comes from the server. Offline, the saved answer shows under the
 	// offline banner.
 
@@ -54,7 +53,6 @@
 	let today = $state<string | undefined>(undefined);
 
 	const groups = $derived(overview ? dueGroups(overview.due, overview.financeDaysSet) : []);
-	const cash = $derived(overview ? cashAccounts(overview.accounts) : []);
 	// Promotion warnings and the shortfall warning show first, above the
 	// accounts; the other items stay at the end.
 	const attn = $derived(splitAttention(overview?.attention ?? []));
@@ -252,18 +250,16 @@
 {:else}
 	<div class="grid">
 		{@render warnings(attn.warnings)}
-		<section aria-labelledby="cash-title">
+		<section aria-labelledby="balance-title">
 			<Card>
-				<h2 id="cash-title">Cash right now</h2>
+				<h2 id="balance-title">Current balance</h2>
 				<p class="big">{formatCents(overview.cashCents)}</p>
 				<ul>
-					{#each cash as a (a.id)}
+					{#each overview.accounts as a (a.id)}
 						<li>
 							<span class="name">
 								<a href={resolve('/(app)/accounts/[id]', { id: String(a.id) })}>{a.shownName}</a>
-								<span class="meta">
-									{a.lastSyncedAt ? `Synced ${formatDateTime(a.lastSyncedAt)}` : 'Manual'}
-								</span>
+								<span class="meta">{accountNote(a)}</span>
 							</span>
 							<span class="amount">
 								<span>{balanceText(a)}</span>
@@ -272,6 +268,8 @@
 						</li>
 					{/each}
 				</ul>
+				{#if hidden.length > 0}{@render hiddenList()}{/if}
+				<p class="add"><a href={resolve('/(app)/accounts/new')}>Add a manual account</a></p>
 			</Card>
 		</section>
 
@@ -316,41 +314,13 @@
 						{/each}
 					</ul>
 				{/each}
-			</Card>
-		</section>
-
-		<section aria-labelledby="left-title">
-			<Card>
-				<h2 id="left-title">Left after those</h2>
-				<p class="big">
-					<span>{formatCents(overview.leftAfterCents)}</span>
-					{#if overview.leftAfterPredicted}<span class="tag">Predicted</span>{/if}
-				</p>
-				<p class="muted">Cash right now minus what is due and not yet paid.</p>
-			</Card>
-		</section>
-
-		<section aria-labelledby="accounts-title">
-			<Card>
-				<h2 id="accounts-title">Accounts</h2>
-				<ul>
-					{#each overview.accounts as a (a.id)}
-						<li>
-							<span class="name">
-								<a href={resolve('/(app)/accounts/[id]', { id: String(a.id) })}>{a.shownName}</a>
-								<span class="meta">
-									{accountNote(a)}
-								</span>
-							</span>
-							<span class="amount">
-								<span>{balanceText(a)}</span>
-								{#if a.predicted}<span class="tag">Predicted</span>{/if}
-							</span>
-						</li>
-					{/each}
-				</ul>
-				{#if hidden.length > 0}{@render hiddenList()}{/if}
-				<p class="add"><a href={resolve('/(app)/accounts/new')}>Add a manual account</a></p>
+				<div class="left">
+					<h3 id="left-title">Left after those</h3>
+					<p class="big">
+						<span>{formatCents(overview.leftAfterCents)}</span>
+						{#if overview.leftAfterPredicted}<span class="tag">Predicted</span>{/if}
+					</p>
+				</div>
 			</Card>
 		</section>
 
@@ -698,6 +668,15 @@
 		margin-top: var(--space-2);
 		color: var(--attention);
 		font-size: var(--text-sm);
+	}
+	/* Left after those closes the due card, under a line. */
+	.left {
+		margin-top: var(--space-3);
+		padding-top: var(--space-2);
+		border-top: 1px solid var(--border);
+	}
+	.left .big {
+		margin-bottom: 0;
 	}
 	.add {
 		margin-top: var(--space-2);
