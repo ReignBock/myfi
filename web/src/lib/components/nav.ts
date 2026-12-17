@@ -3,6 +3,7 @@
 export type NavItem = {
 	route:
 		| '/(app)/overview'
+		| '/(app)/accounts'
 		| '/(app)/finance-day'
 		| '/(app)/splits'
 		| '/(app)/add'
@@ -10,7 +11,14 @@ export type NavItem = {
 		| '/(app)/profile'
 		| '/(app)/suggestions';
 	path:
-		'/overview' | '/finance-day' | '/splits' | '/add' | '/history' | '/profile' | '/suggestions';
+		| '/overview'
+		| '/accounts'
+		| '/finance-day'
+		| '/splits'
+		| '/add'
+		| '/history'
+		| '/profile'
+		| '/suggestions';
 	label: string;
 	/** Links shown indented under this one, in the sidebar only. */
 	children?: NavItem[];
@@ -28,6 +36,7 @@ export const tabs: NavItem[] = [
 // The desktop sidebar's fixed links. Below them it lists the groups and New
 // group. On desktop, the Add bill link on Splits opens the form. All
 // Suggestions sits under Overview, with the number waiting beside it.
+// Accounts also covers each account's own screen, /accounts/<id>.
 export const sidebarItems: NavItem[] = [
 	{
 		route: '/(app)/overview',
@@ -35,6 +44,7 @@ export const sidebarItems: NavItem[] = [
 		label: 'Overview',
 		children: [{ route: '/(app)/suggestions', path: '/suggestions', label: 'All Suggestions' }]
 	},
+	{ route: '/(app)/accounts', path: '/accounts', label: 'Accounts' },
 	{ route: '/(app)/finance-day', path: '/finance-day', label: 'Finance day' },
 	{ route: '/(app)/splits', path: '/splits', label: 'Splits' },
 	{ route: '/(app)/history', path: '/history', label: 'History' },

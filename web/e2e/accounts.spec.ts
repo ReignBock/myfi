@@ -643,3 +643,51 @@ test('start an overdrawn account and a card in credit', async ({ page }, info) =
 		page.getByRole('region', { name: 'Balance' }).getByText('Credit $12', { exact: true })
 	).toBeVisible();
 });
+
+test('the accounts screen groups accounts by kind', async ({ page }, info) => {
+	await signInNew(page, info, 'Account list');
+	const conn = await connect(page);
+	await ok(await page.request.post(`/api/v1/connections/${conn}/sync`, { headers: origin }));
+	const mine = await ok<Account[]>(await page.request.get('/api/v1/accounts?view=mine'));
+	const card = mine.find((a) => a.name === 'Rewards Card')!;
+	await ok(
+		await page.request.patch(`/api/v1/accounts/${card.id}`, {
+			headers: origin,
+			data: { hidden: true }
+		})
+	);
+
+	await page.goto('/accounts');
+	await expect(page.getByRole('heading', { name: 'Accounts', level: 1 })).toBeVisible();
+
+	// Checking and savings are the cash; the hidden card is under Hidden only.
+	const cash = page.getByRole('region', { name: 'Cash' });
+	await expect(cash.getByRole('listitem')).toHaveCount(3);
+	const savings = cash.getByRole('listitem').filter({ hasText: 'Rainy Day Savings' });
+	await expect(savings.getByText('$1,000', { exact: true })).toBeVisible();
+	await expect(page.getByRole('region', { name: 'Credit cards' })).toHaveCount(0);
+	const hidden = page.getByRole('region', { name: 'Hidden' });
+	const cardRow = hidden.getByRole('listitem').filter({ hasText: 'Rewards Card' });
+	await expect(cardRow.getByText('Owes $1,284.10', { exact: true })).toBeVisible();
+
+	// Mine is the other view, in the address.
+	await page.getByRole('navigation', { name: 'View' }).getByRole('link', { name: 'Mine' }).click();
+	await page.waitForURL((u) => u.searchParams.get('view') === 'mine');
+	await expect(cash.getByRole('listitem')).toHaveCount(3);
+
+	// An account opens its screen, and the sidebar keeps Accounts current.
+	await savings.getByRole('link', { name: 'Rainy Day Savings' }).click();
+	await page.waitForURL((u) => /^\/accounts\/\d+$/.test(u.pathname));
+	if (info.project.name.startsWith('desktop')) {
+		const nav = page.getByRole('navigation', { name: 'Main' });
+		await expect(nav.getByRole('link', { name: 'Accounts', exact: true })).toHaveAttribute(
+			'aria-current',
+			'page'
+		);
+	}
+
+	// Add a manual account opens its form.
+	await page.goto('/accounts');
+	await page.getByRole('link', { name: 'Add a manual account' }).click();
+	await page.waitForURL((u) => u.pathname === '/accounts/new');
+});
