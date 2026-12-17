@@ -17,6 +17,7 @@ func (s *Server) GetOverview(ctx context.Context, req gen.GetOverviewRequestObje
 		return nil, err
 	}
 	return gen.GetOverview200JSONResponse(gen.Overview{CashCents: int64(o.Cash), Due: toDues(o.Due),
-		LeftAfterCents: int64(o.LeftAfter), LeftAfterPredicted: o.LeftAfterPredicted, Accounts: toAccounts(o.Accounts),
+		LeftAfterCents: int64(o.LeftAfter), LeftAfterPredicted: o.LeftAfterPredicted,
+		DebtCents: int64(o.Debt), DebtPredicted: o.DebtPredicted, Accounts: toAccounts(o.Accounts),
 		Attention: toAttention(o.Attention), FinanceDaysSet: o.FinanceDaysSet}), nil
 }

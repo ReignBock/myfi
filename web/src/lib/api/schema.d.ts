@@ -4015,6 +4015,14 @@ export interface components {
             leftAfterCents: number;
             /** @description True when a predicted amount is part of `leftAfterCents`. */
             leftAfterPredicted: boolean;
+            /**
+             * Format: int64
+             * @description What the US dollar cards, loans and 0% promotion accounts owe, as a positive amount. One in credit adds nothing.
+             * @example 3332784
+             */
+            debtCents: number;
+            /** @description True when a predicted balance is part of `debtCents`. */
+            debtPredicted: boolean;
             accounts: components["schemas"]["Account"][];
             attention: components["schemas"]["Attention"][];
             /** @description False until the caller sets finance days. Then `due` lists by due date. */

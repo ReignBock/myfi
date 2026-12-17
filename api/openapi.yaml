@@ -7291,6 +7291,8 @@ components:
         - due
         - leftAfterCents
         - leftAfterPredicted
+        - debtCents
+        - debtPredicted
         - accounts
         - attention
         - financeDaysSet
@@ -7313,6 +7315,17 @@ components:
         leftAfterPredicted:
           type: boolean
           description: True when a predicted amount is part of `leftAfterCents`.
+        debtCents:
+          type: integer
+          format: int64
+          minimum: 0
+          description: >-
+            What the US dollar cards, loans and 0% promotion accounts owe, as a
+            positive amount. One in credit adds nothing.
+          example: 3332784
+        debtPredicted:
+          type: boolean
+          description: True when a predicted balance is part of `debtCents`.
         accounts:
           type: array
           items:

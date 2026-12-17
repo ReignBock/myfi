@@ -5,6 +5,7 @@ import {
 	attentionKey,
 	balanceText,
 	cashAccounts,
+	splitByDebt,
 	dueGroups,
 	dueKey,
 	dueStatus,
@@ -83,6 +84,21 @@ describe('kindLabel', () => {
 		expect(kindLabel('card')).toBe('Credit card');
 		expect(kindLabel('loan')).toBe('Loan');
 		expect(kindLabel('promotion')).toBe('0% promotion');
+	});
+});
+
+describe('splitByDebt', () => {
+	it('puts checking and savings in cash, the rest in debt, in order', () => {
+		const list = [
+			{ id: 1, kind: 'checking' as Kind },
+			{ id: 2, kind: 'card' as Kind },
+			{ id: 3, kind: 'savings' as Kind },
+			{ id: 4, kind: 'promotion' as Kind },
+			{ id: 5, kind: 'loan' as Kind }
+		];
+		const { cash, debt } = splitByDebt(list);
+		expect(cash.map((a) => a.id)).toEqual([1, 3]);
+		expect(debt.map((a) => a.id)).toEqual([2, 4, 5]);
 	});
 });
 

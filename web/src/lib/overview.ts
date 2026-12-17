@@ -75,6 +75,18 @@ export function cashAccounts<T extends { kind: Kind; currency: string }>(list: T
 	);
 }
 
+/**
+ * The accounts split for the Overview's two cards: checking and savings under
+ * Current balance, cards, loans and promotions under Current debt. Every
+ * currency is listed; only the server's totals leave others out.
+ */
+export function splitByDebt<T extends { kind: Kind }>(list: T[]): { cash: T[]; debt: T[] } {
+	return {
+		cash: list.filter((a) => !owedKinds.has(a.kind)),
+		debt: list.filter((a) => owedKinds.has(a.kind))
+	};
+}
+
 /** Where an amount due stands: covered, overdue, or how much is paid. */
 export function dueStatus(d: Due): string {
 	if (d.covered) return 'Covered';

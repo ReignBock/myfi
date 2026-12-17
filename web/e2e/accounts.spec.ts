@@ -106,33 +106,37 @@ test('overview totals', async ({ page, browser }, info) => {
 	const views = page.getByRole('navigation', { name: 'View' });
 	await expect(views.getByRole('link', { name: 'Ours' })).toHaveAttribute('aria-current', 'page');
 
-	// Ours lists the shared loan, its balance marked predicted.
-	const accounts = page.getByRole('region', { name: 'Current balance' });
-	const loanRow = accounts.getByRole('listitem').filter({ hasText: 'Family car loan' });
+	// Ours lists the shared loan under Current debt, its balance marked
+	// predicted, and so the debt total too.
+	const cash = page.getByRole('region', { name: 'Current balance' });
+	const debt = page.getByRole('region', { name: 'Current debt' });
+	const loanRow = debt.getByRole('listitem').filter({ hasText: 'Family car loan' });
 	await expect(loanRow).toBeVisible();
 	await expect(loanRow.getByText('Predicted', { exact: true })).toBeVisible();
-	await expect(accounts.getByText('$6,420.18', { exact: true })).toBeVisible();
+	await expect(debt.getByRole('paragraph').first().getByText('Predicted')).toBeVisible();
+	await expect(cash.getByText('$6,420.18', { exact: true })).toBeVisible();
 
-	// Mine leaves it out.
+	// Mine leaves it out: the debt is the card alone, not predicted.
 	await views.getByRole('link', { name: 'Mine' }).click();
 	await page.waitForURL((u) => u.searchParams.get('view') === 'mine');
 	await expect(views.getByRole('link', { name: 'Mine' })).toHaveAttribute('aria-current', 'page');
-	await expect(accounts.getByText('Rewards Card')).toBeVisible();
-	await expect(accounts.getByText('Family car loan')).toHaveCount(0);
+	await expect(debt.getByText('Family car loan')).toHaveCount(0);
+	await expect(debt.getByText('$1,284.10', { exact: true })).toBeVisible();
+	await expect(debt.getByRole('paragraph').first().getByText('Predicted')).toHaveCount(0);
+	const mineCard = debt.getByRole('listitem').filter({ hasText: 'Rewards Card' });
+	await expect(mineCard.getByText('Owes $1,284.10', { exact: true })).toBeVisible();
 
-	// The current balance is the cash: 4102.55 + 1317.63 + 1000.00. The card
-	// lists every account, the card too, which the total leaves out.
-	const cash = accounts;
+	// The current balance is the cash: 4102.55 + 1317.63 + 1000.00.
 	await expect(cash.getByText('$6,420.18', { exact: true })).toBeVisible();
 	for (const [name, amount] of [
 		['Everyday Checking', '$4,102.55'],
 		['Bills Checking', '$1,317.63'],
-		['Rainy Day Savings', '$1,000'],
-		['Rewards Card', 'Owes $1,284.10']
+		['Rainy Day Savings', '$1,000']
 	]) {
 		const row = cash.getByRole('listitem').filter({ hasText: name! });
 		await expect(row.getByText(amount!, { exact: true })).toBeVisible();
 	}
+	await expect(cash.getByText('Rewards Card')).toHaveCount(0);
 
 	// The card belongs to today's finance day, with its real due date.
 	const dueList = page
@@ -208,7 +212,7 @@ test('hidden accounts and needs attention links', async ({ page }, info) => {
 	await page.getByRole('button', { name: 'Show account' }).click();
 	await expect(page.getByRole('button', { name: 'Hide account' })).toBeVisible();
 	await page.goto('/overview');
-	const accounts = page.getByRole('region', { name: 'Current balance' });
+	const accounts = page.getByRole('region', { name: 'Current debt' });
 	await expect(
 		accounts.getByRole('listitem').filter({ hasText: 'Rewards Card' }).first()
 	).toBeVisible();

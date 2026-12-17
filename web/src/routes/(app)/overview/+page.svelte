@@ -20,6 +20,7 @@
 		dueKey,
 		dueStatus,
 		hiddenAccounts,
+		splitByDebt,
 		splitAttention,
 		type View
 	} from '#lib/overview.ts';
@@ -55,6 +56,7 @@
 	const groups = $derived(overview ? dueGroups(overview.due, overview.financeDaysSet) : []);
 	// Promotion warnings and the shortfall warning show first, above the
 	// accounts; the other items stay at the end.
+	const split = $derived(splitByDebt(overview?.accounts ?? []));
 	const attn = $derived(splitAttention(overview?.attention ?? []));
 
 	// The viewer's own hidden accounts. They count in no total and show only
@@ -254,24 +256,24 @@
 			<Card>
 				<h2 id="balance-title">Current balance</h2>
 				<p class="big">{formatCents(overview.cashCents)}</p>
-				<ul>
-					{#each overview.accounts as a (a.id)}
-						<li>
-							<span class="name">
-								<a href={resolve('/(app)/accounts/[id]', { id: String(a.id) })}>{a.shownName}</a>
-								<span class="meta">{accountNote(a)}</span>
-							</span>
-							<span class="amount">
-								<span>{balanceText(a)}</span>
-								{#if a.predicted}<span class="tag">Predicted</span>{/if}
-							</span>
-						</li>
-					{/each}
-				</ul>
+				{@render accountList(split.cash)}
 				{#if hidden.length > 0}{@render hiddenList()}{/if}
 				<p class="add"><a href={resolve('/(app)/accounts/new')}>Add a manual account</a></p>
 			</Card>
 		</section>
+
+		{#if split.debt.length > 0}
+			<section aria-labelledby="debt-title">
+				<Card>
+					<h2 id="debt-title">Current debt</h2>
+					<p class="big">
+						<span>{formatCents(overview.debtCents)}</span>
+						{#if overview.debtPredicted}<span class="tag">Predicted</span>{/if}
+					</p>
+					{@render accountList(split.debt)}
+				</Card>
+			</section>
+		{/if}
 
 		<section aria-labelledby="due-title">
 			<Card>
@@ -327,6 +329,23 @@
 		{@render attention(attn.others)}
 	</div>
 {/if}
+
+{#snippet accountList(items: Account[])}
+	<ul>
+		{#each items as a (a.id)}
+			<li>
+				<span class="name">
+					<a href={resolve('/(app)/accounts/[id]', { id: String(a.id) })}>{a.shownName}</a>
+					<span class="meta">{accountNote(a)}</span>
+				</span>
+				<span class="amount">
+					<span>{balanceText(a)}</span>
+					{#if a.predicted}<span class="tag">Predicted</span>{/if}
+				</span>
+			</li>
+		{/each}
+	</ul>
+{/snippet}
 
 <!-- The viewer's own hidden accounts, each opening the account, where
      "Show account" is. -->

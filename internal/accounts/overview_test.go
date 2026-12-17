@@ -312,3 +312,31 @@ func TestOverviewPrivacy(t *testing.T) {
 		t.Fatalf("attention = %+v", o.Attention)
 	}
 }
+
+// TestOverviewDebt: the debt is what US dollar cards, loans and promotions
+// owe, positive; one in credit, cash and another currency add nothing.
+func TestOverviewDebt(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan := f.person("Jordan")
+	checking := f.syncedAccount(jordan, accounts.KindChecking, "Checking")
+	f.balance(checking, "2026-12-07", 100000)
+	card := f.syncedAccount(jordan, accounts.KindCard, "Card")
+	f.balance(card, "2026-12-07", -50000)
+	loan := f.syncedAccount(jordan, accounts.KindLoan, "Loan")
+	f.balance(loan, "2026-12-07", -200000)
+	promo := f.syncedAccount(jordan, accounts.KindPromotion, "Store 0%")
+	f.balance(promo, "2026-12-07", -30000)
+	credit := f.syncedAccount(jordan, accounts.KindCard, "Card in credit")
+	f.balance(credit, "2026-12-07", 5000)
+	euro := f.syncedAccount(jordan, accounts.KindCard, "Euro card")
+	f.balance(euro, "2026-12-07", -99900)
+	f.exec(`update accounts set currency = 'EUR' where id = $1`, euro)
+
+	o := f.overview(jordan, accounts.ViewMine)
+	if o.Debt != 280000 || o.DebtPredicted {
+		t.Fatalf("debt = %d predicted %v, want 280000 not predicted", o.Debt, o.DebtPredicted)
+	}
+	if o.Cash != 100000 {
+		t.Fatalf("cash = %d", o.Cash)
+	}
+}
