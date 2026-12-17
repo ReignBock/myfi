@@ -5,7 +5,11 @@ import {
 	autoConfirmKey,
 	autoConfirmShown,
 	countText,
+	differenceText,
 	groupSuggestions,
+	questionParts,
+	questionText,
+	reviewText,
 	targetText,
 	transactionCount
 } from './suggestions.ts';
@@ -128,5 +132,95 @@ describe('autoConfirmShown', () => {
 	});
 	it('hides a switch that was never offered', () => {
 		expect(autoConfirmShown({ on: false, offered: false, streak: 2 })).toBe(false);
+	});
+});
+
+describe('reviewText', () => {
+	it('reads as the Overview button', () => {
+		expect(reviewText(1)).toBe('Review 1 suggestion');
+		expect(reviewText(3)).toBe('Review 3 suggestions');
+	});
+});
+
+describe('questionText', () => {
+	it('asks one question per kind of target', () => {
+		expect(questionText(s(1, 1, 'bill', 1, 'City Utilities'))).toBe(
+			'Is this your City Utilities bill?'
+		);
+		expect(questionText(s(1, 1, 'payment', 1, 'Appliance store 0%'))).toBe(
+			'Is this a payment to Appliance store 0%?'
+		);
+		expect(questionText(s(1, 1, 'transfer', 1, 'Rainy Day'))).toBe(
+			'Is this a transfer to Rainy Day?'
+		);
+		expect(questionText(s(1, 1, 'expected', 1, 'Gym membership'))).toBe(
+			'Is this the expected Gym membership?'
+		);
+	});
+});
+
+describe('questionParts', () => {
+	it('sets the name apart from the words around it', () => {
+		expect(questionParts(s(1, 1, 'bill', 1, 'City Utilities'))).toEqual({
+			before: 'Is this your ',
+			name: 'City Utilities',
+			after: ' bill?'
+		});
+		expect(questionParts(s(1, 1, 'payment', 1, 'Is this a bill'))).toEqual({
+			before: 'Is this a payment to ',
+			name: 'Is this a bill',
+			after: '?'
+		});
+	});
+
+	it('joins back into the question', () => {
+		for (const kind of ['bill', 'payment', 'transfer', 'expected'] as const) {
+			const q = questionParts(s(1, 1, kind, 1, 'Rainy Day'));
+			expect(q.before + q.name + q.after).toBe(questionText(s(1, 1, kind, 1, 'Rainy Day')));
+		}
+	});
+});
+
+describe('differenceText', () => {
+	// A transaction of -$120 on December 1.
+	const at = (
+		targetKind: Kind,
+		targetAmountCents: number | undefined,
+		targetOn: string | undefined
+	) => ({ ...s(1, 1, targetKind, 1), targetAmountCents, targetOn });
+
+	it('says the same amount and the same day', () => {
+		expect(differenceText(at('bill', 12000, '2026-12-01'))).toBe('Same amount, same day');
+	});
+
+	it('counts one day, and more days', () => {
+		expect(differenceText(at('transfer', 12000, '2026-12-02'))).toBe('Same amount, 1 day apart');
+		expect(differenceText(at('transfer', 12000, '2026-11-22'))).toBe('Same amount, 9 days apart');
+	});
+
+	it('says how much less or more, compared with what the match compares', () => {
+		expect(differenceText(at('payment', 15580, '2026-12-10'))).toBe(
+			'$35.80 less than the amount due, 9 days apart'
+		);
+		expect(differenceText(at('bill', 10800, '2026-12-01'))).toBe(
+			'$12.00 more than the bill, same day'
+		);
+		expect(differenceText(at('expected', 11999, '2026-12-03'))).toBe(
+			'$0.01 more than the expected amount, 2 days apart'
+		);
+	});
+
+	it('compares a partly paid amount due with what is left to pay', () => {
+		// $100 due, $35 paid: $65 left, and the charge is $120.
+		const paid = { ...at('payment', 10000, '2026-12-01'), paidCents: 3500 };
+		expect(differenceText(paid)).toBe('$55.00 more than what is left to pay, same day');
+		const exact = { ...at('payment', 15500, '2026-12-01'), paidCents: 3500 };
+		expect(differenceText(exact)).toBe('Same amount, same day');
+		const none = { ...at('payment', 15000, '2026-12-01'), paidCents: 0 };
+		expect(differenceText(none)).toBe('$30.00 less than the amount due, same day');
+	});
+
+	it('has nothing to say without a target date or amount', () => {
+		expect(differenceText(at('payment', undefined, undefined))).toBeNull();
 	});
 });

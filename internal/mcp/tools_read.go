@@ -1011,6 +1011,11 @@ type suggestionOut struct {
 	TargetID      int64  `json:"target_id" jsonschema:"the bill, the account paid, the money in of a transfer, or the expected transaction"`
 	TargetName    string `json:"target_name"`
 	GroupID       *int64 `json:"group_id,omitempty" jsonschema:"the bill's group"`
+	GroupName     string `json:"group_name,omitempty" jsonschema:"the bill's group's name"`
+	TargetOn      string `json:"target_on,omitempty" jsonschema:"YYYY-MM-DD: the bill's date, the due date the payment would count toward, the money in's date, or the expected transaction's date; missing for a payment whose account has no open amount due"`
+	TargetAmount  string `json:"target_amount,omitempty" jsonschema:"positive dollars: the bill's total (actual when known, else expected), the amount due on target_on, the money in, or the expected amount"`
+	Share         string `json:"share,omitempty" jsonschema:"positive dollars: your share of the bill's total"`
+	Paid          string `json:"paid,omitempty" jsonschema:"positive dollars: how much of the amount due on target_on is paid already"`
 	Score         int    `json:"score" jsonschema:"how well the transaction fits, higher is better"`
 }
 
@@ -1027,9 +1032,13 @@ var listSuggestionsTool = Tool{
 func registerListSuggestions(s *sdk.Server, e env, t Tool) {
 	readTool(s, e, t, &sdk.Tool{
 		Title: "Link suggestions",
-		Description: "Lists your open suggestions to link a transaction to a bill, a payment to a card or loan, " +
-			"a transfer, or an expected transaction, newest transaction first. Amounts are dollar strings with " +
-			"the bank's sign: negative is money out.",
+		Description: "Lists your open suggestions, newest transaction first. A suggestion is myFi's guess that a bank " +
+			"transaction is one of your shared bills (target_kind bill), a payment on one of your cards, loans or " +
+			"promotions (payment), the money out of a transfer between your accounts (transfer), or an expected " +
+			"transaction you entered (expected). Each gives the transaction and what it would link to: the target's " +
+			"date and amount, and for a bill its group and your share. amount is a dollar string with the bank's " +
+			"sign: negative is money out. target_amount, share and paid are positive; for a payment, paid is how much of the amount due is paid already. Accept or reject one with " +
+			"answer_suggestion.",
 	}, e.listSuggestions)
 }
 
@@ -1040,10 +1049,15 @@ func (e env) listSuggestions(ctx context.Context, _ struct{}) (listSuggestionsOu
 	}
 	out := listSuggestionsOut{Suggestions: make([]suggestionOut, 0, len(gs))}
 	for _, g := range gs {
-		out.Suggestions = append(out.Suggestions, suggestionOut{ID: g.ID, TransactionID: g.TransactionID,
+		s := suggestionOut{ID: g.ID, TransactionID: g.TransactionID,
 			AccountID: g.AccountID, AccountName: g.AccountName, PostedOn: g.PostedOn.Format(dateOnly),
 			Amount: money.FormatDollars(g.Amount), Description: g.Description, TargetKind: g.TargetKind,
-			TargetID: g.TargetID, TargetName: g.TargetName, GroupID: g.GroupID, Score: g.Score})
+			TargetID: g.TargetID, TargetName: g.TargetName, GroupID: g.GroupID, TargetOn: dateOf(g.TargetOn),
+			TargetAmount: dollarsOf(g.TargetAmount), Share: dollarsOf(g.Share), Paid: dollarsOf(g.Paid), Score: g.Score}
+		if g.GroupName != nil {
+			s.GroupName = *g.GroupName
+		}
+		out.Suggestions = append(out.Suggestions, s)
 	}
 	return out, nil
 }

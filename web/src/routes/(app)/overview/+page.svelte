@@ -33,7 +33,8 @@
 		shortfallText
 	} from '#lib/savings.ts';
 	import { loadMe } from '#lib/session.ts';
-	import { countText, transactionCount } from '#lib/suggestions.ts';
+	import { reviewText, transactionCount } from '#lib/suggestions.ts';
+	import { setWaiting } from '#lib/waiting.svelte.ts';
 	import { formatDateTime } from '#lib/dates.svelte.ts';
 
 	type Overview = components['schemas']['Overview'];
@@ -123,15 +124,17 @@
 		}
 	}
 
-	// How many transactions wait in the suggestions. The link shows only when
-	// some do.
+	// How many transactions wait in the suggestions. The Review button shows
+	// only when some do.
 	let suggestions = $state(0);
 
 	async function loadSuggestions() {
 		try {
-			suggestions = transactionCount(await call(api.GET('/suggestions')));
+			const list = await call(api.GET('/suggestions'));
+			suggestions = transactionCount(list);
+			setWaiting(list);
 		} catch {
-			// The link stays hidden; the suggestions screen shows its own errors.
+			// The button stays hidden; the suggestions screen shows its own errors.
 		}
 	}
 
@@ -198,7 +201,11 @@
 </header>
 
 {#if suggestions > 0}
-	<p class="suggest"><a href={resolve('/(app)/suggestions')}>{countText(suggestions)}</a></p>
+	<p class="suggest">
+		<ButtonLink variant="secondary" href={resolve('/(app)/suggestions')}>
+			{reviewText(suggestions)}
+		</ButtonLink>
+	</p>
 {/if}
 
 {#if conn}

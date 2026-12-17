@@ -11,7 +11,7 @@ test('the shell shows a tab bar on phones and a sidebar on desktop', async ({ pa
 
 	const labels = phone
 		? ['Overview', 'Finance day', 'Splits', 'Add', 'Profile']
-		: ['Overview', 'Finance day', 'Splits', 'History', 'Profile'];
+		: ['Overview', /^All Suggestions/, 'Finance day', 'Splits', 'History', 'Profile'];
 	// The sidebar also lists the person's groups and New group; only the fixed
 	// links are checked here.
 	await expect(nav.locator('a:not([href*="/splits?group="]):not([href="/groups/new"])')).toHaveText(
@@ -84,4 +84,25 @@ test('the sidebar theme button cycles Auto, Light and Dark', async ({ page }, in
 	await expect(html).toHaveAttribute('data-theme', 'light');
 	await expect(page.getByRole('radio', { name: 'Light' })).toBeChecked();
 	await expect(button).toHaveAccessibleName('Theme: Light. Switch to Dark.');
+});
+
+test('the sidebar reads the suggestions count only where it shows', async ({ page }, info) => {
+	const phone = info.project.name.startsWith('phone');
+	await signIn(page, 'Jordan', '/splits');
+	const reads: string[] = [];
+	page.on('request', (r) => {
+		if (new URL(r.url()).pathname === '/api/v1/suggestions') reads.push(r.url());
+	});
+
+	// Overview reads the list for its button; the sidebar takes its count from
+	// that answer, with no read of its own.
+	await page.goto('/overview');
+	await page.waitForLoadState('networkidle');
+	expect(reads).toHaveLength(1);
+
+	// Elsewhere only the desktop sidebar reads it; a phone shows no count.
+	reads.length = 0;
+	await page.goto('/profile');
+	await page.waitForLoadState('networkidle');
+	expect(reads).toHaveLength(phone ? 0 : 1);
 });

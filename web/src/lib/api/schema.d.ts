@@ -3751,6 +3751,34 @@ export interface components {
              */
             groupId?: number;
             /**
+             * @description The bill's group's name. Only for a bill.
+             * @example House
+             */
+            groupName?: string;
+            /**
+             * Format: date
+             * @description The target's date: the bill's date, the due date the payment would count toward, the money in's date, or the expected transaction's date. Missing for a payment whose account has no open amount due left.
+             */
+            targetOn?: string;
+            /**
+             * Format: int64
+             * @description The target's amount, positive: the bill's total (its actual amount when it has one, else its expected amount), the amount due on targetOn, the money in, or the expected transaction's amount. Missing when targetOn is.
+             * @example 12450
+             */
+            targetAmountCents?: number;
+            /**
+             * Format: int64
+             * @description The caller's share of the bill's total. Only for a bill.
+             * @example 6225
+             */
+            shareCents?: number;
+            /**
+             * Format: int64
+             * @description How much of the amount due on targetOn is paid already. Only for a payment with targetOn.
+             * @example 3500
+             */
+            paidCents?: number;
+            /**
              * @description How well it matches, 0 to 100.
              * @example 85
              */

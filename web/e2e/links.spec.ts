@@ -156,16 +156,43 @@ test('accept a bill suggestion', async ({ page, browser }, info) => {
 
 	// The overview counts it and opens the suggestions.
 	await page.goto('/overview');
-	await page.getByRole('link', { name: '1 suggestion' }).click();
+	const desktop = info.project.name.startsWith('desktop');
+	const nav = page.getByRole('navigation', { name: 'Main' });
+	if (desktop) {
+		// The sidebar lists All Suggestions under Overview, with the number waiting.
+		await expect(nav.getByRole('link', { name: /^All Suggestions, 1 waiting$/ })).toBeVisible();
+	}
+	await page.getByRole('link', { name: 'Review 1 suggestion', exact: true }).click();
 	await page.waitForURL((u) => u.pathname === '/suggestions');
+	if (desktop) {
+		await expect(nav.getByRole('link', { name: /^All Suggestions/ })).toHaveAttribute(
+			'aria-current',
+			'page'
+		);
+		await expect(nav.getByRole('link', { name: 'Overview', exact: true })).not.toHaveAttribute(
+			'aria-current'
+		);
+	}
 
-	const item = page.getByRole('article', { name: 'CITY ELECTRIC' });
-	await expect(item.getByText('Links checking')).toBeVisible();
-	await expect(item.getByText('-$120', { exact: true })).toBeVisible();
-	const target = item.getByRole('listitem').filter({ hasText: 'Bill: City Electric' });
-	await target.getByRole('button', { name: 'Accept Bill: City Electric', exact: true }).click();
+	// The question shows the transaction and the bill side by side.
+	const item = page.getByRole('article', { name: 'Is this your City Electric bill?' });
+	const tx = item.getByRole('region', { name: 'Bank transaction' });
+	await expect(tx.getByText('CITY ELECTRIC')).toBeVisible();
+	await expect(tx.getByText('Links checking')).toBeVisible();
+	await expect(tx.getByText('-$120', { exact: true })).toBeVisible();
+	const side = item.getByRole('region', { name: 'Bill' });
+	await expect(side.getByText('City Electric', { exact: true })).toBeVisible();
+	await expect(side.getByText(f.groupName, { exact: false })).toBeVisible();
+	await expect(side.getByRole('definition').first()).toHaveText('$120');
+	await expect(side.getByRole('definition').nth(1)).toHaveText('$60');
+	await expect(item.getByText('Same amount, same day', { exact: true })).toBeVisible();
+	await item.getByRole('button', { name: 'Accept Bill: City Electric', exact: true }).click();
 	await expect(item).toHaveCount(0);
 	await expect(page.getByText('No suggestions waiting.')).toBeVisible();
+	if (desktop) {
+		// Nothing waits now, so no number.
+		await expect(nav.getByRole('link', { name: 'All Suggestions', exact: true })).toBeVisible();
+	}
 	// One accepted suggestion is not yet a streak worth offering auto-confirm.
 	await expect(page.getByRole('button', { name: 'Turn on' })).toHaveCount(0);
 
@@ -231,11 +258,12 @@ test('auto-confirm offered after three', async ({ page }, info) => {
 
 	await page.goto('/suggestions');
 	for (let i = 0; i < 3; i++) {
-		const item = page.getByRole('article', { name: names[i] });
-		const target = item.getByRole('listitem').filter({ hasText: 'Payment to Rewards Card' });
-		await target
-			.getByRole('button', { name: 'Accept Payment to Rewards Card', exact: true })
-			.click();
+		const item = page
+			.getByRole('article', { name: 'Is this a payment to Rewards Card?' })
+			.filter({ hasText: names[i] });
+		// The card is due in three days.
+		await expect(item.getByText(/, 3 days apart$/)).toBeVisible();
+		await item.getByRole('button', { name: 'Accept Payment to Rewards Card', exact: true }).click();
 		if (i < 2) {
 			await expect(item).toHaveCount(0);
 			await expect(page.getByRole('button', { name: 'Turn on' })).toHaveCount(0);
@@ -320,8 +348,10 @@ test('undo an automatic link', async ({ page }, info) => {
 
 	// Undoing returns it to the suggestions.
 	await page.goto('/suggestions');
-	const back = page.getByRole('article').filter({ hasText: '-$12.34' });
-	await expect(back.getByText('Payment to Rewards Card', { exact: true })).toBeVisible();
+	const back = page
+		.getByRole('article', { name: 'Is this a payment to Rewards Card?' })
+		.filter({ hasText: '-$12.34' });
+	await expect(back).toBeVisible();
 	const list = await ok<{ transactionId: number }[]>(await page.request.get('/api/v1/suggestions'));
 	expect(list.some((x) => x.transactionId === auto.id)).toBe(true);
 });

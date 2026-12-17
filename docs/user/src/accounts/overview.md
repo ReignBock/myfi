@@ -21,7 +21,7 @@ A value marked Predicted is an estimate. It stays marked until you confirm it. S
 
 ## Suggestions
 
-When myFi has links to suggest, Overview shows a link such as 2 suggestions. Tap it to review them. See [Link transactions and auto-confirm](linking.md).
+When myFi has links to suggest, Overview shows a button such as Review 2 suggestions. Tap it to review them. On a wide screen, All Suggestions under Overview in the sidebar opens them too. See [Link transactions and auto-confirm](linking.md).
 
 ## Add a manual account
 

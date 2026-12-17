@@ -4,6 +4,7 @@
 	import Button from './Button.svelte';
 	import { isActive, sidebarItems } from './nav';
 	import ThemeButton from './ThemeButton.svelte';
+	import { refreshWaiting, sidebarReadsWaiting, waitingCount } from '#lib/waiting.svelte.ts';
 
 	let {
 		path,
@@ -16,6 +17,23 @@
 		groupsError?: boolean;
 		groupId?: number | null;
 	} = $props();
+
+	// The sidebar shows on wide screens only, the width its CSS uses.
+	let wide = $state(false);
+	$effect(() => {
+		const mq = matchMedia('(min-width: 768px)');
+		const update = () => (wide = mq.matches);
+		update();
+		mq.addEventListener('change', update);
+		return () => mq.removeEventListener('change', update);
+	});
+
+	// The number by All Suggestions is read again on each page change while
+	// the sidebar shows. Overview and Suggestions set it from their own read.
+	$effect(() => {
+		if (sidebarReadsWaiting(path, wide)) void refreshWaiting();
+	});
+	const waiting = $derived(waitingCount());
 </script>
 
 <nav class="sidebar" aria-label="Main">
@@ -29,6 +47,26 @@
 				<a href={resolve(item.route)} aria-current={isActive(path, item.path) ? 'page' : undefined}>
 					{item.label}
 				</a>
+				{#if item.children}
+					<ul class="sub">
+						{#each item.children as child (child.path)}
+							<li>
+								<a
+									href={resolve(child.route)}
+									aria-current={isActive(path, child.path) ? 'page' : undefined}
+									aria-label={child.path === '/suggestions' && waiting > 0
+										? `${child.label}, ${waiting} waiting`
+										: undefined}
+								>
+									<span>{child.label}</span>
+									{#if child.path === '/suggestions' && waiting > 0}
+										<span class="count" aria-hidden="true">{waiting}</span>
+									{/if}
+								</a>
+							</li>
+						{/each}
+					</ul>
+				{/if}
 			</li>
 		{/each}
 	</ul>
@@ -122,6 +160,33 @@
 		background: var(--accent);
 		color: var(--on-accent);
 		font-weight: 600;
+	}
+	/* A link under another: indented, smaller. */
+	.sub {
+		margin-top: var(--space-1);
+	}
+	.sub a {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: var(--space-2);
+		padding-left: var(--space-4);
+		font-size: var(--text-sm);
+		white-space: nowrap;
+	}
+	.count {
+		min-width: var(--space-4);
+		padding: 0 var(--space-1);
+		border-radius: var(--radius);
+		background: var(--border);
+		color: var(--text);
+		font-size: var(--text-xs);
+		font-weight: 600;
+		text-align: center;
+	}
+	a[aria-current='page'] .count {
+		background: var(--on-accent);
+		color: var(--accent);
 	}
 	/* The group the Splits page shows. */
 	a[aria-current='true'] {

@@ -713,6 +713,9 @@ func TestSuggestionsAndAutoConfirm(t *testing.T) {
 		TargetKind string `json:"targetKind"`
 		TargetID   int64  `json:"targetId"`
 		TargetName string `json:"targetName"`
+		TargetOn   string `json:"targetOn"`
+		TargetAmt  *int64 `json:"targetAmountCents"`
+		Share      *int64 `json:"shareCents"`
 		Score      int    `json:"score"`
 	}
 	enter := func(desc string) int64 {
@@ -737,7 +740,8 @@ func TestSuggestionsAndAutoConfirm(t *testing.T) {
 		return suggestion{}
 	}
 	first := find(enter("VISA PAYMENT"), visa)
-	if first.TargetName != "Visa" || first.Amount != -5000 || first.Score < 60 {
+	if first.TargetName != "Visa" || first.Amount != -5000 || first.Score < 60 || first.TargetOn != "2026-11-20" ||
+		first.TargetAmt == nil || *first.TargetAmt != 5000 || first.Share != nil {
 		t.Fatalf("suggestion = %+v", first)
 	}
 	wantProblem(t, e.AsToken(jordan, "read:accounts").Do("POST", at("/suggestions/%d/accept", first.ID), nil), 403)

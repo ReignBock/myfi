@@ -30,7 +30,7 @@
 		color: var(--on-accent);
 	}
 	.secondary {
-		background: transparent;
+		background: var(--surface);
 		color: var(--text);
 		border-color: var(--border);
 	}
