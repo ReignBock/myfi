@@ -63,7 +63,7 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 - `internal/version`: the build version, set by the image build.
 - `internal/oidctest`, `internal/testdb`: test helpers (a fake OIDC provider, one database per test).
 - `web/src/routes`: the pages. `(app)` holds the family screens, `admin` the administrator screens.
-- `web/src/routes/(app)`: `overview` (cash, due by finance day, accounts, Needs attention), `finance-day` (the finance-day screen: a budget panel per group of accounts, its four steps, and panel settings; `?on=` opens an earlier one), `accounts/[id]` (the account screen), `accounts/new` (add a manual account), `suggestions`, and `help`. Profile holds finance days, the bank connection, AI access, and the Changes list.
+- `web/src/routes/(app)`: `overview` (cash, due by finance day, accounts, Needs attention), `finance-day` (the finance-day screen: a budget panel per group of accounts, its four steps, and panel settings; `?on=` opens an earlier one), `accounts` (every account, grouped by kind), `accounts/[id]` (the account screen), `accounts/new` (add a manual account), `suggestions`, and `help`. Profile holds finance days, the bank connection, AI access, and the Changes list.
 - `web/src/lib`: page logic with Vitest tests next to it; `lib/components` the Svelte components; `lib/api` the generated API types.
 - `web/e2e`: Playwright tests. `web/src/service-worker`: offline reading.
 
