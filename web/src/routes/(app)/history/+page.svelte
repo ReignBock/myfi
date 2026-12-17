@@ -12,18 +12,12 @@
 	import GroupPicker from '#lib/components/GroupPicker.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
-	import {
-		billLink,
-		formatDay,
-		formatDayTime,
-		historyText,
-		latestBillMonths,
-		type HistoryEntry
-	} from '#lib/historyText.ts';
+	import { billLink, historyText, latestBillMonths, type HistoryEntry } from '#lib/historyText.ts';
 	import { loadLastGroup } from '#lib/lastGroup.ts';
 	import { formatCents } from '#lib/money.ts';
 	import { monthLabel } from '#lib/months.ts';
 	import { loadMe } from '#lib/session.ts';
+	import { formatDate, formatDateTime } from '#lib/dates.svelte.ts';
 
 	type MonthSummary = components['schemas']['MonthSummary'];
 	type Group = { id: number; name: string };
@@ -38,8 +32,6 @@
 			data.groups.find((g) => g.id === loadLastGroup()) ??
 			data.groups[0]
 	);
-
-	let timeZone = $state('UTC');
 
 	// Settled months, newest first, each with its settlement. Only the newest
 	// can be reopened.
@@ -71,11 +63,12 @@
 		void loadHistory(groupId, s);
 	}
 
+	// /me sets the time zone and date format the dates and times show in.
 	async function zone() {
 		try {
-			timeZone = (await loadMe()).timeZone;
+			await loadMe();
 		} catch {
-			// Times then show in UTC; the sections still load.
+			// Times then show in the device's time zone; the sections still load.
 		}
 	}
 
@@ -250,7 +243,7 @@
 							<li>
 								<h3>{monthLabel(v.month)}</h3>
 								<p class="muted">
-									Settled by {nameIn(v, v.settledBy!)} on {formatDay(v.settledAt!, timeZone)}
+									Settled by {nameIn(v, v.settledBy!)} on {formatDate(v.settledAt!)}
 								</p>
 								{#each v.transfers ?? [] as t, n (n)}
 									<p>
@@ -323,7 +316,7 @@
 										{/each}
 									</ul>
 								{/if}
-								<p class="meta"><time datetime={e.at}>{formatDayTime(e.at, timeZone)}</time></p>
+								<p class="meta"><time datetime={e.at}>{formatDateTime(e.at)}</time></p>
 							</li>
 						{/each}
 					</ul>

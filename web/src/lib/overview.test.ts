@@ -121,7 +121,7 @@ describe('dueGroups', () => {
 			due({ accountId: 3, dueOn: '2026-12-20', financeDay: '2026-12-14' })
 		];
 		const groups = dueGroups(items, true);
-		expect(groups.map((g) => g.title)).toEqual(['Overdue', 'Finance day Dec 14']);
+		expect(groups.map((g) => g.title)).toEqual(['Overdue', 'Finance day Dec 14, 2026']);
 		expect(groups[0]!.items.map((d) => d.accountId)).toEqual([1]);
 		expect(groups[1]!.items.map((d) => d.accountId)).toEqual([2, 3]);
 	});
@@ -129,7 +129,7 @@ describe('dueGroups', () => {
 		const items = [
 			due({ accountId: 2, dueOn: '2026-12-18', financeDay: '2026-12-14', covered: true })
 		];
-		expect(dueGroups(items, true)).toEqual([{ title: 'Finance day Dec 14', items }]);
+		expect(dueGroups(items, true)).toEqual([{ title: 'Finance day Dec 14, 2026', items }]);
 	});
 	it('lists by due date without finance days', () => {
 		const items = [

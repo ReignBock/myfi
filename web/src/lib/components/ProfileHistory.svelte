@@ -6,7 +6,7 @@
 	// finance days, the AI switches, and their Mine panel's settings. Only
 	// this person's rows come back.
 
-	let { timeZone, version = 0 }: { timeZone: string; version?: number } = $props();
+	let { version = 0 }: { version?: number } = $props();
 
 	function fetchPage(before: number | null) {
 		return call(
@@ -17,7 +17,7 @@
 
 <section aria-labelledby="profile-changes-title">
 	<h2 id="profile-changes-title">Changes</h2>
-	<PagedHistory {fetchPage} {timeZone} {version} label="changes" />
+	<PagedHistory {fetchPage} {version} label="changes" />
 </section>
 
 <style>

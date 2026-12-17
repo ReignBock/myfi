@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import Button from './Button.svelte';
 	import { isActive, sidebarItems } from './nav';
+	import ThemeButton from './ThemeButton.svelte';
 
 	let {
 		path,
@@ -18,7 +19,10 @@
 </script>
 
 <nav class="sidebar" aria-label="Main">
-	<p class="brand">myFi</p>
+	<div class="top">
+		<p class="brand">myFi</p>
+		<ThemeButton />
+	</div>
 	<ul>
 		{#each sidebarItems as item (item.path)}
 			<li>
@@ -74,8 +78,14 @@
 			overflow-y: auto;
 		}
 	}
+	.top {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		margin-bottom: var(--space-4);
+	}
 	.brand {
-		margin: 0 0 var(--space-4);
+		margin: 0;
 		font-weight: 700;
 	}
 	.heading {

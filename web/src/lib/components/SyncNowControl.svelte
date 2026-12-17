@@ -3,8 +3,8 @@
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { msUntil, syncNowReady, syncResultText } from '#lib/bankConnection.ts';
-	import { formatDayTime } from '#lib/historyText.ts';
 	import Button from './Button.svelte';
+	import { formatDateTime } from '#lib/dates.svelte.ts';
 
 	type Connection = components['schemas']['Connection'];
 
@@ -17,13 +17,11 @@
 
 	let {
 		conn,
-		timeZone,
 		onsynced,
 		actions,
 		syncing = $bindable(false)
 	}: {
 		conn: Connection;
-		timeZone: string;
 		onsynced: () => Promise<void> | void;
 		actions?: Snippet;
 		syncing?: boolean;
@@ -85,7 +83,7 @@
 		{@render actions?.()}
 	</div>
 	{#if !ready && next}
-		<p class="muted">You can use Sync now again from {formatDayTime(next, timeZone)}.</p>
+		<p class="muted">You can use Sync now again from {formatDateTime(next)}.</p>
 	{/if}
 	{#if message}
 		<p role="status">{message}</p>

@@ -11,7 +11,6 @@
 	import SyncNowControl from '#lib/components/SyncNowControl.svelte';
 	import { sinceQuery } from '#lib/account.ts';
 	import { exactDollars } from '#lib/expectedMatch.ts';
-	import { formatDayTime } from '#lib/historyText.ts';
 	import { formatCents } from '#lib/money.ts';
 	import {
 		accountNote,
@@ -35,6 +34,7 @@
 	} from '#lib/savings.ts';
 	import { loadMe } from '#lib/session.ts';
 	import { countText, transactionCount } from '#lib/suggestions.ts';
+	import { formatDateTime } from '#lib/dates.svelte.ts';
 
 	type Overview = components['schemas']['Overview'];
 	type Connection = components['schemas']['Connection'];
@@ -50,7 +50,6 @@
 
 	let overview = $state<Overview | null>(null);
 	let failure = $state<unknown>(null);
-	let timeZone = $state('UTC');
 	// Today in the person's zone, for the warning text once a payoff date has
 	// passed. Unknown until /me loads.
 	let today = $state<string | undefined>(undefined);
@@ -86,10 +85,9 @@
 	async function zone() {
 		try {
 			const me = await loadMe();
-			timeZone = me.timeZone;
 			today = me.today;
 		} catch {
-			// Times then show in UTC; the overview still loads.
+			// Times then show in the device's time zone; the overview still loads.
 		}
 	}
 
@@ -206,11 +204,9 @@
 {#if conn}
 	<div class="sync">
 		<p class="muted">
-			{conn.lastSyncedAt
-				? `Last synced ${formatDayTime(conn.lastSyncedAt, timeZone)}.`
-				: 'Not synced yet.'}
+			{conn.lastSyncedAt ? `Last synced ${formatDateTime(conn.lastSyncedAt)}.` : 'Not synced yet.'}
 		</p>
-		<SyncNowControl {conn} {timeZone} onsynced={synced} />
+		<SyncNowControl {conn} onsynced={synced} />
 	</div>
 {/if}
 
@@ -280,7 +276,7 @@
 							<span class="name">
 								<a href={resolve('/(app)/accounts/[id]', { id: String(a.id) })}>{a.shownName}</a>
 								<span class="meta">
-									{a.lastSyncedAt ? `Synced ${formatDayTime(a.lastSyncedAt, timeZone)}` : 'Manual'}
+									{a.lastSyncedAt ? `Synced ${formatDateTime(a.lastSyncedAt)}` : 'Manual'}
 								</span>
 							</span>
 							<span class="amount">
@@ -441,7 +437,7 @@
 										{#if item.accountName}<strong>{item.accountName}</strong>{/if}
 										{item.message}
 									</a>
-									<span class="meta">{formatDayTime(item.at, timeZone)}</span>
+									<span class="meta">{formatDateTime(item.at)}</span>
 								</span>
 							</li>
 						{/if}

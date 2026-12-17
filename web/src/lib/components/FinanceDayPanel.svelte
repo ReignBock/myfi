@@ -13,7 +13,6 @@
 		steps
 	} from '#lib/financeDayScreen.ts';
 	import { formatCents } from '#lib/money.ts';
-	import { shortDate } from '#lib/months.ts';
 	import { cashAccounts } from '#lib/overview.ts';
 	import { dueWhen } from '#lib/promoPlan.ts';
 	import BudgetForm from './BudgetForm.svelte';
@@ -25,6 +24,7 @@
 	import PagedHistory from './PagedHistory.svelte';
 	import PaySourceForm from './PaySourceForm.svelte';
 	import PredictionList from './PredictionList.svelte';
+	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type Panel = components['schemas']['BudgetPanel'];
 	type PaySource = components['schemas']['PaySource'];
@@ -45,7 +45,6 @@
 		current,
 		selfId,
 		today,
-		timeZone,
 		accountNames,
 		onchanged
 	}: {
@@ -54,7 +53,6 @@
 		current: boolean;
 		selfId: number | undefined;
 		today: string;
-		timeZone: string;
 		accountNames: ReadonlyMap<number, string>;
 		onchanged: () => Promise<void>;
 	} = $props();
@@ -229,7 +227,7 @@
 				<li>
 					<span>
 						{t.description}
-						<span class="meta">{shortDate(t.postedOn)}, {accountName(t.accountId)}</span>
+						<span class="meta">{formatDate(t.postedOn)}, {accountName(t.accountId)}</span>
 					</span>
 					<span class="amount">{formatCents(t.amountCents)}</span>
 				</li>
@@ -272,7 +270,7 @@
 							<li>
 								<span>
 									{b.bill.payee}
-									<span class="meta">{b.bill.billTypeName}, {shortDate(b.bill.date)}, share</span>
+									<span class="meta">{b.bill.billTypeName}, {formatDate(b.bill.date)}, share</span>
 								</span>
 								<span class="amount">
 									{formatCents(b.shareCents)}
@@ -300,7 +298,7 @@
 								pt.in.accountId
 							)}
 							<span class="meta">
-								{pt.out.description}, {shortDate(pt.out.postedOn)}; {pt.in.description}, {shortDate(
+								{pt.out.description}, {formatDate(pt.out.postedOn)}; {pt.in.description}, {formatDate(
 									pt.in.postedOn
 								)}
 							</span>
@@ -337,8 +335,9 @@
 						<span>
 							{pb.transaction.description}
 							<span class="meta">
-								{shortDate(pb.transaction.postedOn)}, {accountName(pb.transaction.accountId)}. Bill:
-								{pb.bill.payee}, {shortDate(pb.bill.date)}
+								{formatDate(pb.transaction.postedOn)}, {accountName(pb.transaction.accountId)}.
+								Bill:
+								{pb.bill.payee}, {formatDate(pb.bill.date)}
 							</span>
 						</span>
 						<span class="amount">{formatCents(pb.transaction.amountCents)}</span>
@@ -380,7 +379,7 @@
 							<a href={resolve('/(app)/accounts/[id]', { id: String(t.accountId) })}>
 								{item.name}
 							</a>
-							<span class="meta">Expected {shortDate(item.on)}, {accountName(t.accountId)}</span>
+							<span class="meta">Expected {formatDate(item.on)}, {accountName(t.accountId)}</span>
 						</span>
 						<!-- The list is keyed by position: a new transaction here gets a new
 							MatchRow, with none of another one's state. -->
@@ -546,13 +545,7 @@
 		>
 			<summary>History</summary>
 			{#if historyOpen}
-				<PagedHistory
-					fetchPage={historyPage}
-					{timeZone}
-					version={historyVersion}
-					label="history"
-					level={4}
-				/>
+				<PagedHistory fetchPage={historyPage} version={historyVersion} label="history" level={4} />
 			{/if}
 		</details>
 	</section>

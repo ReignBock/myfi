@@ -10,7 +10,8 @@ var Excluded = map[string]string{
 		"People disconnect a bank in the app (design section 9).",
 	"getAiAccess": "The AI switches are read and changed only in the app (design section 4). " +
 		"A tool that reaches the AI is already allowed in.",
-	"setAiAccess": "The AI switches are changed only in the app, so an AI cannot grant itself access (design section 4).",
+	"setAiAccess":     "The AI switches are changed only in the app, so an AI cannot grant itself access (design section 4).",
+	"setDateSettings": "How the app's screens show dates and times. MCP tools always send and return dates as YYYY-MM-DD.",
 	"getRecurringPaidFrom": "The app reads the pick to fill its Paid from control. An AI app sees which account " +
 		"a recurring bill's share comes out of in get_finance_day, and save_budget recurring_paid_from answers with the pick it set.",
 

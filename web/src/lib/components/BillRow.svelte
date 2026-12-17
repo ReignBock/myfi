@@ -2,8 +2,8 @@
 	import { resolve } from '$app/paths';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { formatCents, formatDifference, formatSplit } from '#lib/money.ts';
-	import { shortDate } from '#lib/months.ts';
 	import Avatar from './Avatar.svelte';
+	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type Bill = components['schemas']['Bill'];
 	type Person = components['schemas']['Person'];
@@ -25,7 +25,7 @@
 	<span class="main">
 		<span class="payee">{bill.payee}</span>
 		<span class="meta">
-			{bill.billTypeName}, {formatSplit(bill.portions)}, {shortDate(bill.date)}
+			{bill.billTypeName}, {formatSplit(bill.portions)}, {formatDate(bill.date)}
 		</span>
 		{#if bill.comment}
 			<span class="note">{bill.comment}</span>

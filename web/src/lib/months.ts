@@ -47,10 +47,3 @@ export function nextMonth(m: string): string {
 	const n = parseInt(match[2]!, 10);
 	return n === 12 ? `${y + 1}-01` : `${y}-${String(n + 1).padStart(2, '0')}`;
 }
-
-/** "2026-11-05" becomes "Nov 5". Anything else comes back unchanged. */
-export function shortDate(d: string): string {
-	const match = /^(\d{4}-\d{2})-(\d{2})$/.exec(d);
-	if (!match || !isMonth(match[1])) return d;
-	return `${monthShort(match[1]!)} ${parseInt(match[2]!, 10)}`;
-}

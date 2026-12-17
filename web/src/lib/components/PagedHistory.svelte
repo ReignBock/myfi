@@ -2,10 +2,11 @@
 	import { untrack } from 'svelte';
 	import { api, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { accountHistoryText, formatDayTime, historyNames } from '#lib/historyText.ts';
+	import { accountHistoryText, historyNames } from '#lib/historyText.ts';
 	import Button from './Button.svelte';
 	import LoadFailed from './LoadFailed.svelte';
 	import Skeleton from './Skeleton.svelte';
+	import { formatDateTime } from '#lib/dates.svelte.ts';
 
 	type Entry = components['schemas']['AccountHistoryEntry'];
 	type Page = { entries: Entry[]; nextBefore?: number | null };
@@ -17,13 +18,11 @@
 
 	let {
 		fetchPage,
-		timeZone,
 		label,
 		level = 3,
 		version = 0
 	}: {
 		fetchPage: (before: number | null) => Promise<Page>;
-		timeZone: string;
 		/** What the list holds, for the loading and error text: "changes" or "history". */
 		label: string;
 		/** The heading level of each change. */
@@ -111,7 +110,7 @@
 						{/each}
 					</ul>
 				{/if}
-				<p class="meta"><time datetime={e.at}>{formatDayTime(e.at, timeZone)}</time></p>
+				<p class="meta"><time datetime={e.at}>{formatDateTime(e.at)}</time></p>
 			</li>
 		{/each}
 	</ul>

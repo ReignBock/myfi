@@ -13,6 +13,10 @@
 			<span>Open myFi from an icon, full screen.</span>
 		</li>
 		<li>
+			<a href={resolve('/(app)/help/dates')}>Dates and times</a>
+			<span>The date format, the clock, and the theme.</span>
+		</li>
+		<li>
 			<a href={resolve('/(app)/help/bills')}>Add and change bills</a>
 			<span>Add, edit, and delete bills, and see who changed what.</span>
 		</li>

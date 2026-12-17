@@ -3,8 +3,8 @@
 
 import type { components } from './api/schema';
 import { formatCents } from './money.ts';
-import { shortDate } from './months.ts';
 import { rateWarningQuery } from './savings.ts';
+import { formatDate } from './dates.svelte.ts';
 
 type Kind = components['schemas']['AccountKind'];
 type Due = components['schemas']['Due'];
@@ -105,7 +105,7 @@ export function dueGroups(due: Due[], financeDaysSet: boolean): DueGroup[] {
 		byDay.set(key, [...(byDay.get(key) ?? []), d]);
 	}
 	for (const key of [...byDay.keys()].sort()) {
-		const title = key ? `Finance day ${shortDate(key)}` : 'By due date';
+		const title = key ? `Finance day ${formatDate(key)}` : 'By due date';
 		groups.push({ title, items: byDay.get(key)! });
 	}
 	return groups;

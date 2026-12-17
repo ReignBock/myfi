@@ -64,15 +64,6 @@ describe('savedAt', () => {
 	});
 });
 
-describe('formatSavedTime', () => {
-	it('shows the hour and minute in the install time zone', async () => {
-		const { formatSavedTime } = await import('./offline.ts');
-		const t = new Date('2026-12-12T21:42:00Z');
-		expect(formatSavedTime(t, 'America/Chicago')).toBe('3:42 PM');
-		expect(formatSavedTime(t, 'UTC')).toBe('9:42 PM');
-	});
-});
-
 describe('clearOfflineData', () => {
 	it('deletes the saved answers and forgets the saved time', async () => {
 		const del = vi.fn(async () => true);

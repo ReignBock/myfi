@@ -27,7 +27,7 @@ describe('steps', () => {
 			'Pay before the next finance day',
 			'Look-ahead'
 		]);
-		expect(s[1]!.note).toBe('Dec 4 to Dec 17');
+		expect(s[1]!.note).toBe('Dec 4, 2026 to Dec 17, 2026');
 		expect(s[3]!.note).toBeUndefined();
 	});
 
@@ -50,20 +50,20 @@ describe('flags', () => {
 describe('lowestText', () => {
 	it('gives the balance, the date and the cause', () => {
 		expect(lowestText({ on: '2027-08-02', balanceCents: 31800, cause: 'Car insurance' })).toBe(
-			'$318 on Aug 2: Car insurance'
+			'$318 on Aug 2, 2027: Car insurance'
 		);
 		expect(lowestText({ on: '2027-08-02', balanceCents: 31850, cause: 'Car insurance' })).toBe(
-			'$318.50 on Aug 2: Car insurance'
+			'$318.50 on Aug 2, 2027: Car insurance'
 		);
 	});
 
 	it('leaves the cause out when nothing was taken off that day', () => {
-		expect(lowestText({ on: '2026-12-15', balanceCents: 100000 })).toBe('$1,000 on Dec 15');
+		expect(lowestText({ on: '2026-12-15', balanceCents: 100000 })).toBe('$1,000 on Dec 15, 2026');
 	});
 
 	it('shows a balance below zero with its sign', () => {
 		expect(lowestText({ on: '2027-01-02', balanceCents: -20000, cause: 'Rent' })).toBe(
-			'-$200 on Jan 2: Rent'
+			'-$200 on Jan 2, 2027: Rent'
 		);
 	});
 });
@@ -103,7 +103,7 @@ describe('panelTitle', () => {
 
 describe('periodText', () => {
 	it('gives the first and last day', () => {
-		expect(periodText('2026-12-04', '2026-12-17')).toBe('Dec 4 to Dec 17');
+		expect(periodText('2026-12-04', '2026-12-17')).toBe('Dec 4, 2026 to Dec 17, 2026');
 	});
 });
 
@@ -151,16 +151,16 @@ describe('payStatus', () => {
 describe('scheduleText', () => {
 	it('describes each schedule', () => {
 		expect(scheduleText({ schedule: 'weekly', startOn: '2026-11-06' })).toBe(
-			'Every week from Nov 6'
+			'Every week from Nov 6, 2026'
 		);
 		expect(scheduleText({ schedule: 'biweekly', startOn: '2026-11-06' })).toBe(
-			'Every two weeks from Nov 6'
+			'Every two weeks from Nov 6, 2026'
 		);
 		expect(
 			scheduleText({ schedule: 'semimonthly', day1: 1, day2: 15, startOn: '2026-11-01' })
-		).toBe('On the 1st and 15th from Nov 1');
+		).toBe('On the 1st and 15th from Nov 1, 2026');
 		expect(scheduleText({ schedule: 'monthly', day1: 31, startOn: '2026-11-30' })).toBe(
-			'On the 31st from Nov 30'
+			'On the 31st from Nov 30, 2026'
 		);
 		expect(
 			scheduleText({
@@ -169,7 +169,7 @@ describe('scheduleText', () => {
 				startOn: '2026-11-01',
 				stoppedOn: '2027-03-01'
 			})
-		).toBe('On the 1st from Nov 1, until Mar 1');
+		).toBe('On the 1st from Nov 1, 2026, until Mar 1, 2027');
 	});
 });
 

@@ -4,6 +4,7 @@
 import type { components } from './api/schema.d.ts';
 import { exactDollars } from './expectedMatch.ts';
 import { parseDollars, parsePercent } from './money.ts';
+import { formatDate } from './dates.svelte.ts';
 import { monthShort } from './months.ts';
 import { formatApy, rateInput } from './savings.ts';
 
@@ -74,13 +75,13 @@ export function monthsText(n: number): string {
 	return out.join(' ');
 }
 
-/** "2047-03-01" becomes "Mar 2047". */
+/** "2047-03-01" becomes "Mar 2047": the month labels at the ends of the whole-loan chart. */
 export function monthYear(d: string): string {
 	return `${monthShort(d.slice(0, 7))} ${d.slice(0, 4)}`;
 }
 
 /**
- * The pay-faster side: "Saves $63,420.15 in interest. Paid off Mar 2047,
+ * The pay-faster side: "Saves $63,420.15 in interest. Paid off Mar 1, 2047,
  * 5 years 10 months sooner." endOn is the loan's end with the extra amount.
  */
 export function comparisonText(
@@ -89,7 +90,7 @@ export function comparisonText(
 ): string {
 	const sooner = c.baseMonths - c.fastMonths;
 	const when = sooner > 0 ? `${monthsText(sooner)} sooner` : 'the same month';
-	return `Saves ${exactDollars(c.interestSavedCents)} in interest. Paid off ${monthYear(endOn)}, ${when}.`;
+	return `Saves ${exactDollars(c.interestSavedCents)} in interest. Paid off ${formatDate(endOn)}, ${when}.`;
 }
 
 /** Which side leaves more in savings on the loan's current end date, and by how much. */
@@ -97,7 +98,7 @@ export function differenceText(
 	c: Pick<LoanComparison, 'saveSideCents' | 'fastSideCents'>,
 	endOn: string
 ): string {
-	const by = monthYear(endOn);
+	const by = formatDate(endOn);
 	const d = c.fastSideCents - c.saveSideCents;
 	if (d === 0) return `Both leave the same in savings by ${by}.`;
 	const side = d > 0 ? 'Paying faster' : 'Saving';
@@ -136,7 +137,7 @@ export type Column = {
 	future: boolean;
 	/** Bottom to top: principal, interest, escrow. y counts down from the top. */
 	rects: { key: SplitKey; y: number; height: number }[];
-	/** "Sep 2026 (estimate): principal $88.00, interest $12.00, escrow $50.00". */
+	/** "Sep 1, 2026 (estimate): principal $88.00, interest $12.00, escrow $50.00". */
 	text: string;
 };
 
@@ -168,7 +169,7 @@ export function scheduleColumns(
 			estimated: p.estimated,
 			future: p.future,
 			rects,
-			text: `${monthYear(p.on)}${mark}: ${split}`
+			text: `${formatDate(p.on)}${mark}: ${split}`
 		};
 	});
 	const first = payments.findIndex((p) => p.future);

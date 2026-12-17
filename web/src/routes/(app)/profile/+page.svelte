@@ -7,12 +7,13 @@
 	import ButtonLink from '#lib/components/ButtonLink.svelte';
 	import Card from '#lib/components/Card.svelte';
 	import ConnectBank from '#lib/components/ConnectBank.svelte';
+	import DateSettings from '#lib/components/DateSettings.svelte';
 	import FinanceDays from '#lib/components/FinanceDays.svelte';
 	import ProfileHistory from '#lib/components/ProfileHistory.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { loadMe, signOut, type Me } from '#lib/session.ts';
-	import { applyTheme, loadThemeChoice, saveThemeChoice, type ThemeChoice } from '#lib/theme.ts';
+	import { setThemeChoice, themeChoice, themeName, type ThemeChoice } from '#lib/theme.ts';
 
 	let { data }: { data: { groups: { id: number; name: string }[]; groupsError: unknown } } =
 		$props();
@@ -23,7 +24,6 @@
 	let signOutFailed = $state(false);
 	// A change made on this page loads the Changes list again.
 	let historyVersion = $state(0);
-	let choice = $state<ThemeChoice>(loadThemeChoice());
 
 	$effect(() => {
 		loadMe().then(
@@ -33,16 +33,10 @@
 	});
 
 	const choices: { value: ThemeChoice; label: string }[] = [
-		{ value: 'system', label: 'System' },
-		{ value: 'dark', label: 'Dark' },
-		{ value: 'light', label: 'Light' }
+		{ value: 'system', label: themeName('system') },
+		{ value: 'dark', label: themeName('dark') },
+		{ value: 'light', label: themeName('light') }
 	];
-
-	function pick(value: ThemeChoice) {
-		choice = value;
-		saveThemeChoice(value);
-		applyTheme(value);
-	}
 
 	async function leave() {
 		signingOut = true;
@@ -109,7 +103,7 @@
 		</Card>
 
 		<Card>
-			<ConnectBank timeZone={me.timeZone} />
+			<ConnectBank />
 		</Card>
 
 		<Card>
@@ -121,8 +115,8 @@
 							type="radio"
 							name="theme"
 							value={c.value}
-							checked={choice === c.value}
-							onchange={() => pick(c.value)}
+							checked={$themeChoice === c.value}
+							onchange={() => setThemeChoice(c.value)}
 						/>
 						{c.label}
 					</label>
@@ -131,11 +125,15 @@
 		</Card>
 
 		<Card>
+			<DateSettings />
+		</Card>
+
+		<Card>
 			<AIAccess onsaved={() => historyVersion++} />
 		</Card>
 
 		<Card>
-			<ProfileHistory timeZone={me.timeZone} version={historyVersion} />
+			<ProfileHistory version={historyVersion} />
 		</Card>
 
 		<p><a href={resolve('/(app)/help')}>Help</a></p>

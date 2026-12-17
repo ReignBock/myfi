@@ -13,7 +13,7 @@ export interface paths {
         };
         /**
          * Show the signed-in account
-         * @description Returns who the caller is, the install time zone, and today's date in it.
+         * @description Returns who the caller is, the install time zone, today's date in it, and how the caller sees dates and times. An administrator always gets the default date settings.
          */
         get: operations["getMe"];
         put?: never;
@@ -1631,6 +1631,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/profile/date-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set how I see dates and times
+         * @description Sets the caller's date format and clock. Every screen shows dates and times this way, on every device. /me returns the current values. A value outside the listed ones answers 400. Only a signed-in session can use this operation. A bearer token answers 403.
+         */
+        put: operations["setDateSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/connections": {
         parameters: {
             query?: never;
@@ -1964,6 +1984,7 @@ export interface components {
              * @example 2026-11-15
              */
             today: string;
+            dates: components["schemas"]["DateSettings"];
         };
         Group: {
             /**
@@ -3763,6 +3784,20 @@ export interface components {
             access: boolean;
             /** @description An AI client may also make changes. It matters only while `access` is on. */
             changes: boolean;
+        };
+        DateSettings: {
+            /**
+             * @description How a date shows, here for December 17, 2026. mdy-short: Dec 17, 2026 (the default). dmy-short: 17 Dec 2026. mdy-slash: 12/17/2026. dmy-slash: 17/12/2026. iso: 2026-12-17.
+             * @example mdy-short
+             * @enum {string}
+             */
+            dateFormat: "mdy-short" | "dmy-short" | "mdy-slash" | "dmy-slash" | "iso";
+            /**
+             * @description How a time shows. 12h is 12:55 AM (the default); 24h is 00:55.
+             * @example 12h
+             * @enum {string}
+             */
+            clock: "12h" | "24h";
         };
         ProfileHistoryPage: {
             entries: components["schemas"]["AccountHistoryEntry"][];
@@ -7133,6 +7168,34 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    setDateSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DateSettings"];
+            };
+        };
+        responses: {
+            /** @description The settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DateSettings"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };
     };

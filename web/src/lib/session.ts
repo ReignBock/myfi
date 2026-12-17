@@ -1,5 +1,6 @@
 import { api, call } from './api/client.ts';
 import type { components } from './api/schema';
+import { applyDateSettings } from './dates.svelte.ts';
 import { clearOfflineData } from './offline.ts';
 
 export type Me = components['schemas']['Me'];
@@ -9,11 +10,13 @@ let meCache: Promise<Me> | null = null;
 /**
  * The signed-in session's /me answer. The promise is cached for the page's
  * life, so every screen shares one request. A failed load is not cached.
+ * The answer sets how every screen shows dates and times.
  */
 export function loadMe(): Promise<Me> {
 	if (!meCache) {
 		const p = call<Me>(api.GET('/me'));
 		meCache = p;
+		p.then((me) => applyDateSettings(me.dates ?? {}, me.timeZone)).catch(() => {});
 		p.catch(() => {
 			if (meCache === p) meCache = null;
 		});

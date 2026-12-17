@@ -2,13 +2,13 @@
 	import { tick } from 'svelte';
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { formatDayTime } from '#lib/historyText.ts';
 	import Button from './Button.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import Field from './Field.svelte';
 	import LoadFailed from './LoadFailed.svelte';
 	import Skeleton from './Skeleton.svelte';
 	import SyncNowControl from './SyncNowControl.svelte';
+	import { formatDateTime } from '#lib/dates.svelte.ts';
 
 	type Connection = components['schemas']['Connection'];
 
@@ -16,8 +16,6 @@
 	// Sync now, and disconnect. The setup token lives only in the field until
 	// Connect is pressed. Then the field is cleared before the request goes
 	// out, and nothing keeps it.
-
-	let { timeZone }: { timeZone: string } = $props();
 
 	const uid = $props.id();
 
@@ -106,19 +104,13 @@
 			<p><strong>Connected</strong> to SimpleFIN Bridge. It syncs once a day.</p>
 			<p class="muted">
 				{conn.lastSyncedAt
-					? `Last synced ${formatDayTime(conn.lastSyncedAt, timeZone)}.`
+					? `Last synced ${formatDateTime(conn.lastSyncedAt)}.`
 					: 'Not synced yet.'}
 			</p>
 			{#if conn.lastSyncedAt && !conn.historyComplete}
 				<p class="muted">Older history is still being read. This can take a few days.</p>
 			{/if}
-			<SyncNowControl
-				bind:this={syncControl}
-				{conn}
-				{timeZone}
-				onsynced={() => load(true)}
-				bind:syncing
-			>
+			<SyncNowControl bind:this={syncControl} {conn} onsynced={() => load(true)} bind:syncing>
 				{#snippet actions()}
 					<Button
 						variant="secondary"

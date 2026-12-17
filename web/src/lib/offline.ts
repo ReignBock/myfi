@@ -43,16 +43,6 @@ export function noteAnswer(res: Response): void {
 	}
 }
 
-/**
- * A saved time as the install time zone's clock shows it, like "3:42 PM".
- * Without a time zone it uses the device's.
- */
-export function formatSavedTime(t: Date, timeZone?: string): string {
-	return new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone })
-		.format(t)
-		.replace(/\s/g, ' ');
-}
-
 /** Deletes the API answers saved on this device. Sign-out runs it. */
 export async function clearOfflineData(): Promise<void> {
 	savedAt.set(null);

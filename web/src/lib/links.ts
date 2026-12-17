@@ -12,7 +12,7 @@ import {
 	type FormState
 } from './billForm.ts';
 import { formatCents } from './money.ts';
-import { shortDate } from './months.ts';
+import { formatDate } from './dates.svelte.ts';
 
 type BillType = components['schemas']['BillType'];
 type BillLink = components['schemas']['BillLink'];
@@ -93,7 +93,7 @@ export function billChoiceText(b: {
 	actualCents?: number;
 	expectedCents?: number;
 }): string {
-	const parts = [b.payee, shortDate(b.date)];
+	const parts = [b.payee, formatDate(b.date)];
 	if (b.actualCents != null) parts.push(formatCents(b.actualCents));
 	else if (b.expectedCents != null) parts.push(`expected ${formatCents(b.expectedCents)}`);
 	return parts.join(', ');

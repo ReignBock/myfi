@@ -25,6 +25,7 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/api"
 	"github.com/ReignBock/myfi/internal/auth"
 	"github.com/ReignBock/myfi/internal/config"
@@ -123,11 +124,12 @@ func newApp(t *testing.T, users ...oidctest.User) *app {
 	a.Logger = logger
 	clk := &clock{}
 	auth.SetNow(a, clk.Now)
+	sp := splits.NewService(pool, time.UTC, time.Now).WithAccessGroups(cfg.OIDC.UserGroups, cfg.OIDC.AdminGroups)
 	ts.Config.Handler = httpserver.New(httpserver.Deps{
 		Config: cfg,
 		DB:     pool,
 		Logger: logger,
-		API:    a.Middleware(api.NewHandler(&api.Server{Splits: splits.NewService(pool, time.UTC, time.Now).WithAccessGroups(cfg.OIDC.UserGroups, cfg.OIDC.AdminGroups)}, logger)),
+		API:    a.Middleware(api.NewHandler(&api.Server{Splits: sp, Accounts: accounts.NewService(pool, nil, nil, time.UTC, time.Now).WithSplits(sp)}, logger)),
 		Auth:   a.Routes(),
 	})
 	ap := &app{t: t, P: p, DB: pool, TS: ts, Auth: a, Clock: clk, Logs: logs}

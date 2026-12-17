@@ -7,7 +7,7 @@ import { formatBp, formatCents } from './money.ts';
 import { isMonth, monthLabel } from './months.ts';
 import { balanceText, kindLabel } from './overview.ts';
 import { scheduleText } from './financeDayScreen.ts';
-import { longDate as dayText } from './account.ts';
+import { formatDate } from './dates.svelte.ts';
 import { exactDollars } from './expectedMatch.ts';
 import { formatApy } from './savings.ts';
 
@@ -57,12 +57,12 @@ function monthText(v: unknown): string | null {
 
 const dayPattern = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-/** "2026-11-05" becomes "5 November 2026". */
-function longDate(d: unknown): string | null {
+/** A date in the person's format, or null when d is not a date. */
+function dateText(d: unknown): string | null {
 	if (typeof d !== 'string') return null;
 	const m = dayPattern.exec(d);
 	if (!m || !isMonth(`${m[1]}-${m[2]}`)) return null;
-	return `${parseInt(m[3]!, 10)} ${monthLabel(`${m[1]}-${m[2]}`)}`;
+	return formatDate(d);
 }
 
 function money(v: unknown): string | null {
@@ -109,11 +109,6 @@ function quoted(v: unknown): string | null {
 	return typeof v === 'string' && v !== '' ? `"${v}"` : null;
 }
 
-/** "2026-09-01" becomes "Sep 1, 2026", as the savings screen writes it. */
-function shortDay(v: unknown): string | null {
-	return longDate(v) ? dayText(v as string) : null;
-}
-
 /** A savings rate in basis points: 410 becomes "4.10%". */
 function apy(v: unknown): string | null {
 	return isInt(v) && v >= 0 && v <= 10000 ? formatApy(v) : null;
@@ -149,7 +144,7 @@ const fields: [string, Field][] = [
 		}
 	],
 	['payerId', (a, b, names) => `Paid by ${nameOf(names, a)} to ${nameOf(names, b)}`],
-	['date', (a, b) => line('Date', longDate(a), longDate(b))],
+	['date', (a, b) => line('Date', dateText(a), dateText(b))],
 	[
 		'month',
 		(a, b) =>
@@ -414,29 +409,6 @@ export function billLink(
 	return { billId: e.billId, month };
 }
 
-function formatter(timeZone: string, opts: Intl.DateTimeFormatOptions, locale: string) {
-	try {
-		return new Intl.DateTimeFormat(locale, { ...opts, timeZone });
-	} catch {
-		return new Intl.DateTimeFormat(locale, { ...opts, timeZone: 'UTC' });
-	}
-}
-
-/** A time as "12 December 2026" in the install time zone. */
-export function formatDay(iso: string, timeZone: string): string {
-	const t = new Date(iso);
-	if (Number.isNaN(t.getTime())) return iso;
-	return formatter(timeZone, { day: 'numeric', month: 'long', year: 'numeric' }, 'en-GB').format(t);
-}
-
-/** A time as "12 December 2026, 8:05 AM" in the install time zone. */
-export function formatDayTime(iso: string, timeZone: string): string {
-	const t = new Date(iso);
-	if (Number.isNaN(t.getTime())) return iso;
-	const time = formatter(timeZone, { hour: 'numeric', minute: '2-digit' }, 'en-US').format(t);
-	return `${formatDay(iso, timeZone)}, ${time}`;
-}
-
 const kinds = new Set<string>(['checking', 'savings', 'card', 'loan', 'promotion']);
 
 function kindText(v: unknown): string | null {
@@ -467,8 +439,8 @@ const detailFields: [string, string, (v: unknown) => string | null][] = [
 	['minPaymentFloorCents', 'Minimum payment at least', money],
 	['paymentCents', 'Payment', money],
 	['termMonths', 'Term in months', plain],
-	['payoffOn', 'Paid off by', longDate],
-	['promoEndOn', 'Promotion ends', longDate],
+	['payoffOn', 'Paid off by', dateText],
+	['promoEndOn', 'Promotion ends', dateText],
 	['postPromoRateBp', 'Rate after the promotion', rate],
 	// The record holds an account ID, which may name an account the reader
 	// cannot see, so the line never names it.
@@ -511,7 +483,7 @@ function payOf(r: Rec | null): {
 		!isInt(r.accountId) ||
 		typeof r.schedule !== 'string' ||
 		!schedules.has(r.schedule) ||
-		longDate(r.startOn) === null
+		dateText(r.startOn) === null
 	) {
 		return null;
 	}
@@ -523,7 +495,7 @@ function payOf(r: Rec | null): {
 		day1: isInt(r.day1) ? r.day1 : undefined,
 		day2: isInt(r.day2) ? r.day2 : undefined,
 		startOn: r.startOn as string,
-		stoppedOn: longDate(r.stoppedOn) !== null ? (r.stoppedOn as string) : undefined
+		stoppedOn: dateText(r.stoppedOn) !== null ? (r.stoppedOn as string) : undefined
 	};
 }
 
@@ -546,7 +518,7 @@ function budgetText(
 			const to = money(after?.amountCents);
 			if (!to) return null;
 			const changes = [line('Spending amount', money(before?.amountCents), to)];
-			const from = longDate(after?.fromOn);
+			const from = dateText(after?.fromOn);
 			if (from) changes.push(`From ${from}`);
 			return { title: `${who} changed the spending amount`, changes };
 		}
@@ -658,7 +630,7 @@ export function accountHistoryText(
 			const k = kindText(after?.kind);
 			if (k) changes.push(`Kind ${k}`);
 			const start = balance(after?.startingBalanceCents);
-			const on = longDate(after?.startingOn);
+			const on = dateText(after?.startingOn);
 			if (start) changes.push(`Starting balance ${start}${on ? ` at the end of ${on}` : ''}`);
 			return { title: `${who} added ${name}`, changes };
 		}
@@ -716,7 +688,7 @@ export function accountHistoryText(
 				? balanceText({ kind: 'promotion', balanceCents: after.balanceCents, currency })
 				: null;
 			if (owed) changes.push(owed);
-			const end = longDate(after.endOn);
+			const end = dateText(after.endOn);
 			if (end) changes.push(`Ends ${end}`);
 			const pay = money(after.paymentCents);
 			if (pay) changes.push(`Payment ${pay}`);
@@ -724,7 +696,7 @@ export function accountHistoryText(
 			return { title: `${who} added the promotion${name}`, changes };
 		}
 		case 'planned.set': {
-			const due = longDate(after?.dueOn);
+			const due = dateText(after?.dueOn);
 			if (!due) return generic;
 			return {
 				title: `${who} planned a payment due ${due}`,
@@ -732,12 +704,12 @@ export function accountHistoryText(
 			};
 		}
 		case 'planned.removed': {
-			const due = longDate(before?.dueOn);
+			const due = dateText(before?.dueOn);
 			if (!due) return generic;
 			return { title: `${who} removed the planned payment due ${due}`, changes: [] };
 		}
 		case 'due.handled': {
-			const due = longDate(after?.dueOn);
+			const due = dateText(after?.dueOn);
 			if (!due) return generic;
 			return {
 				title: `${who} marked the ${after?.payoff ? 'payoff' : 'payment'} due ${due} as handled`,
@@ -746,7 +718,7 @@ export function accountHistoryText(
 		}
 		case 'balance.confirmed': {
 			const b = balance(after?.balanceCents);
-			const on = longDate(after?.onDay);
+			const on = dateText(after?.onDay);
 			if (!b || !on) return generic;
 			const promo = after?.promotionId != null ? 'a promotion balance' : 'the balance';
 			return { title: `${who} confirmed ${promo}`, changes: [`${b} on ${on}`] };
@@ -758,7 +730,7 @@ export function accountHistoryText(
 			const changes: string[] = [];
 			const amount = money(after.amountCents);
 			if (amount) changes.push(`Amount ${amount}`);
-			const on = longDate(after.postedOn);
+			const on = dateText(after.postedOn);
 			if (on) changes.push(`Date ${on}`);
 			const every = repeatText(after.repeat);
 			if (every) changes.push(`Repeats ${every}`);
@@ -772,7 +744,7 @@ export function accountHistoryText(
 				changes.push(line('Amount', money(before.amountCents), money(after.amountCents)));
 			}
 			if (!same('postedOn', before.postedOn, after.postedOn)) {
-				changes.push(line('Date', longDate(before.postedOn), longDate(after.postedOn)));
+				changes.push(line('Date', dateText(before.postedOn), dateText(after.postedOn)));
 			}
 			if (!same('description', before.description, after.description)) {
 				changes.push(line('Description', desc(before), d));
@@ -828,7 +800,7 @@ export function accountHistoryText(
 		case 'expected.handled': {
 			const d = desc(before);
 			if (!d) return generic;
-			const next = longDate(after?.nextOn);
+			const next = dateText(after?.nextOn);
 			return {
 				title: `${who} marked the expected ${d} handled`,
 				changes: next ? [`Next date ${next}`] : []
@@ -888,7 +860,7 @@ export function accountHistoryText(
 		}
 		case 'rate.set': {
 			const to = apy(after?.rateBp);
-			const from = shortDay(after?.fromOn);
+			const from = dateText(after?.fromOn);
 			if (!to || !from) return generic;
 			const was = apy(before?.rateBp);
 			return {
@@ -898,7 +870,7 @@ export function accountHistoryText(
 		}
 		case 'rate.removed': {
 			const was = apy(before?.rateBp);
-			const from = shortDay(before?.fromOn);
+			const from = dateText(before?.fromOn);
 			if (!was || !from) return generic;
 			return { title: `${who} removed the rate of ${was} from ${from}`, changes: [] };
 		}
@@ -920,7 +892,7 @@ export function accountHistoryText(
 			const row = markedRow(after);
 			if (!row || typeof after?.interest !== 'boolean') return generic;
 			const d = desc(after);
-			const on = shortDay(after.postedOn);
+			const on = dateText(after.postedOn);
 			return {
 				title: `${who} marked ${row} as ${after.interest ? 'interest' : 'not interest'}`,
 				changes: d && on ? [`${d} on ${on}`] : []

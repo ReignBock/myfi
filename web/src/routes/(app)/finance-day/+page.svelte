@@ -7,8 +7,8 @@
 	import FinanceDayPanel from '#lib/components/FinanceDayPanel.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
-	import { shortDate } from '#lib/months.ts';
 	import { loadMe } from '#lib/session.ts';
+	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type FinanceDay = components['schemas']['FinanceDay'];
 
@@ -24,7 +24,6 @@
 	let failure = $state<unknown>(null);
 	let selfId = $state<number | undefined>(undefined);
 	let today = $state('');
-	let timeZone = $state('');
 	let accountNames = $state.raw<ReadonlyMap<number, string>>(new Map());
 
 	let seq = 0;
@@ -55,7 +54,6 @@
 			fd = got;
 			selfId = me.person?.id;
 			today = me.today;
-			timeZone = me.timeZone;
 			accountNames = new Map(list.map((a) => [a.id, a.shownName]));
 			status = 'ready';
 		} catch (e) {
@@ -74,7 +72,7 @@
 
 <header class="top">
 	<h1>
-		{fd && status === 'ready' && fd.on ? `Finance day, ${shortDate(fd.on)}` : 'Finance day'}
+		{fd && status === 'ready' && fd.on ? `Finance day, ${formatDate(fd.on)}` : 'Finance day'}
 	</h1>
 	{#if fd && status === 'ready' && fd.financeDaysSet}
 		<nav class="days" aria-label="Finance days">
@@ -151,7 +149,6 @@
 				current={fd.lookAheadShown}
 				{selfId}
 				{today}
-				{timeZone}
 				{accountNames}
 				onchanged={reload}
 			/>

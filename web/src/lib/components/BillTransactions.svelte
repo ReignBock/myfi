@@ -3,9 +3,9 @@
 	import type { components } from '#lib/api/schema.d.ts';
 	import { billLinkControl } from '#lib/links.ts';
 	import { formatCents } from '#lib/money.ts';
-	import { shortDate } from '#lib/months.ts';
 	import Button from './Button.svelte';
 	import Card from './Card.svelte';
+	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type BillLink = components['schemas']['BillLink'];
 
@@ -56,7 +56,7 @@
 					<div class="line">
 						<span class="name">
 							{l.description}
-							<span class="meta">{shortDate(l.postedOn)}, {l.accountName}</span>
+							<span class="meta">{formatDate(l.postedOn)}, {l.accountName}</span>
 						</span>
 						<span class="amount">{formatCents(l.amountCents)}</span>
 					</div>

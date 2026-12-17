@@ -85,26 +85,26 @@ describe('comparisonText', () => {
 				{ interestSavedCents: 6342015, baseMonths: 314, fastMonths: 244 },
 				'2047-03-01'
 			)
-		).toBe('Saves $63,420.15 in interest. Paid off Mar 2047, 5 years 10 months sooner.');
+		).toBe('Saves $63,420.15 in interest. Paid off Mar 1, 2047, 5 years 10 months sooner.');
 	});
 
 	it('says when the extra does not end the loan sooner', () => {
 		expect(
 			comparisonText({ interestSavedCents: 1250, baseMonths: 12, fastMonths: 12 }, '2027-12-10')
-		).toBe('Saves $12.50 in interest. Paid off Dec 2027, the same month.');
+		).toBe('Saves $12.50 in interest. Paid off Dec 10, 2027, the same month.');
 	});
 });
 
 describe('differenceText', () => {
 	it('names the side that leaves more in savings on the end date', () => {
 		expect(differenceText({ saveSideCents: 56000, fastSideCents: 57400 }, '2052-12-01')).toBe(
-			'Paying faster leaves $14.00 more in savings by Dec 2052.'
+			'Paying faster leaves $14.00 more in savings by Dec 1, 2052.'
 		);
 		expect(differenceText({ saveSideCents: 60000, fastSideCents: 57400 }, '2052-12-01')).toBe(
-			'Saving leaves $26.00 more in savings by Dec 2052.'
+			'Saving leaves $26.00 more in savings by Dec 1, 2052.'
 		);
 		expect(differenceText({ saveSideCents: 100, fastSideCents: 100 }, '2052-12-01')).toBe(
-			'Both leave the same in savings by Dec 2052.'
+			'Both leave the same in savings by Dec 1, 2052.'
 		);
 	});
 });
@@ -171,13 +171,15 @@ describe('scheduleColumns', () => {
 		expect(last[2]!.y).toBeCloseTo(100 - (9100 / 15000) * 100, 9);
 	});
 
-	it('reads each column as its month and split, marking estimates', () => {
+	it('reads each column as its date and split, marking estimates', () => {
 		const s = scheduleColumns(payments);
 		expect(s.columns[0]!.text).toBe(
-			'Sep 2026 (estimate): principal $88.00, interest $12.00, escrow $50.00'
+			'Sep 10, 2026 (estimate): principal $88.00, interest $12.00, escrow $50.00'
 		);
-		expect(s.columns[1]!.text).toBe('Oct 2026: principal $88.88, interest $11.12, escrow $50.00');
-		expect(s.columns[2]!.text).toBe('Nov 2026: no payment');
+		expect(s.columns[1]!.text).toBe(
+			'Oct 10, 2026: principal $88.88, interest $11.12, escrow $50.00'
+		);
+		expect(s.columns[2]!.text).toBe('Nov 10, 2026: no payment');
 	});
 
 	it('puts today after the last column when nothing is in the future', () => {

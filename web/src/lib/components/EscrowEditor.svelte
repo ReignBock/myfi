@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { longDate } from '#lib/account.ts';
 	import { exactDollars } from '#lib/expectedMatch.ts';
 	import { parseDollars } from '#lib/money.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
+	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type EscrowEntry = components['schemas']['EscrowEntry'];
 
@@ -89,7 +89,7 @@
 	<ul>
 		{#each entries as e (e.fromOn)}
 			<li>
-				<span>From {longDate(e.fromOn)}</span>
+				<span>From {formatDate(e.fromOn)}</span>
 				<span class="amount">
 					{exactDollars(e.amountCents)}
 					{#if editable}
@@ -100,7 +100,7 @@
 							onclick={() => remove(e.fromOn)}
 						>
 							{busy === e.fromOn ? 'Removing' : 'Remove'}
-							<span class="visually-hidden">escrow from {longDate(e.fromOn)}</span>
+							<span class="visually-hidden">escrow from {formatDate(e.fromOn)}</span>
 						</Button>
 					{/if}
 				</span>

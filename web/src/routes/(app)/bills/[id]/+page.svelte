@@ -26,6 +26,7 @@
 	import AutoConfirmSwitch from '#lib/components/AutoConfirmSwitch.svelte';
 	import BillTransactions from '#lib/components/BillTransactions.svelte';
 	import { formatBp, formatCents } from '#lib/money.ts';
+	import { formatDate } from '#lib/dates.svelte.ts';
 	import { isMonth, monthName } from '#lib/months.ts';
 	import { loadMe } from '#lib/session.ts';
 	import { online } from '#lib/offline.ts';
@@ -385,7 +386,7 @@
 			<dt>Paid by</dt>
 			<dd>{nameOf(b.payerId)}</dd>
 			<dt>Date</dt>
-			<dd>{b.date}</dd>
+			<dd>{formatDate(b.date)}</dd>
 			<dt>Split</dt>
 			<dd>{b.portions.map((p) => `${nameOf(p.personId)} ${formatBp(p.bp)}`).join(', ')}</dd>
 			{#if b.comment}

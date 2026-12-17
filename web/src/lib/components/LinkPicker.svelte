@@ -16,12 +16,12 @@
 		type LinkKind
 	} from '#lib/links.ts';
 	import { formatCents } from '#lib/money.ts';
-	import { shortDate } from '#lib/months.ts';
 	import { loadMe } from '#lib/session.ts';
 	import BillForm from './BillForm.svelte';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 	import Skeleton from './Skeleton.svelte';
+	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type Transaction = components['schemas']['Transaction'];
 	type Group = components['schemas']['Group'];
@@ -282,7 +282,7 @@
 	}
 
 	function matchText(m: { row: Transaction; account: Account }): string {
-		return `${m.account.shownName}: ${m.row.description}, ${shortDate(m.row.postedOn)}, ${formatCents(m.row.amountCents)}`;
+		return `${m.account.shownName}: ${m.row.description}, ${formatDate(m.row.postedOn)}, ${formatCents(m.row.amountCents)}`;
 	}
 </script>
 

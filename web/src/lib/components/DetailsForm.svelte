@@ -6,7 +6,6 @@
 		detailsFormOf,
 		detailsLines,
 		detailsToInput,
-		longDate,
 		paidFromChoices,
 		parsePayoffDays,
 		type DetailsForm
@@ -21,6 +20,7 @@
 	import Button from './Button.svelte';
 	import Card from './Card.svelte';
 	import Field from './Field.svelte';
+	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type Kind = components['schemas']['AccountKind'];
 	type Details = components['schemas']['AccountDetails'];
@@ -414,7 +414,7 @@
 							<span class="name">
 								{p.name}
 								<span class="meta">
-									Bought {longDate(p.purchaseOn)}, ends {longDate(p.endOn)}, then {formatBp(
+									Bought {formatDate(p.purchaseOn)}, ends {formatDate(p.endOn)}, then {formatBp(
 										p.postPromoRateBp
 									)}
 								</span>
@@ -422,7 +422,7 @@
 							<span class="amount">
 								Owes {formatCents(Math.max(0, -p.balanceCents))}
 								<span class="meta">
-									Confirmed {longDate(p.balanceOn)}, pays {formatCents(p.paymentCents)}
+									Confirmed {formatDate(p.balanceOn)}, pays {formatCents(p.paymentCents)}
 								</span>
 							</span>
 							<span class="meta full">{promoSettings(p)}</span>

@@ -14,8 +14,9 @@
 	import SettlementCard from '#lib/components/SettlementCard.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { formatCents, formatDifference, formatSplit } from '#lib/money.ts';
-	import { isMonth, monthLabel, monthName, nextMonth, shortDate } from '#lib/months.ts';
+	import { isMonth, monthLabel, monthName, nextMonth } from '#lib/months.ts';
 	import { saveLastGroup } from '#lib/lastGroup.ts';
+	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type MonthView = components['schemas']['MonthView'];
 	type MonthSummary = components['schemas']['MonthSummary'];
@@ -335,7 +336,7 @@
 											>
 												{b.payee}
 											</a>
-											<span class="meta">{b.billTypeName}, {shortDate(b.date)}</span>
+											<span class="meta">{b.billTypeName}, {formatDate(b.date)}</span>
 											{#if b.comment}
 												<span class="note">{b.comment}</span>
 											{/if}

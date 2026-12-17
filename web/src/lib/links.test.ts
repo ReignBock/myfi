@@ -105,11 +105,13 @@ describe('transferMatches', () => {
 describe('billChoiceText', () => {
 	it('names the payee, date, and amount or expected amount', () => {
 		const base = { payee: 'City Electric', date: '2026-12-01' };
-		expect(billChoiceText({ ...base, actualCents: 12450 })).toBe('City Electric, Dec 1, $124.50');
-		expect(billChoiceText({ ...base, expectedCents: 12000 })).toBe(
-			'City Electric, Dec 1, expected $120'
+		expect(billChoiceText({ ...base, actualCents: 12450 })).toBe(
+			'City Electric, Dec 1, 2026, $124.50'
 		);
-		expect(billChoiceText(base)).toBe('City Electric, Dec 1');
+		expect(billChoiceText({ ...base, expectedCents: 12000 })).toBe(
+			'City Electric, Dec 1, 2026, expected $120'
+		);
+		expect(billChoiceText(base)).toBe('City Electric, Dec 1, 2026');
 	});
 });
 

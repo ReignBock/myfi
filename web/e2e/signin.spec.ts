@@ -139,7 +139,7 @@ test('theme override persists after reload', async ({ page }, info) => {
 	const other = dark ? 'Light' : 'Dark';
 	await signIn(page, 'Jordan', '/profile');
 	await expect(page.locator('html')).toHaveAttribute('data-theme', dark ? 'dark' : 'light');
-	await expect(page.getByRole('radio', { name: 'System' })).toBeChecked();
+	await expect(page.getByRole('radio', { name: 'Auto' })).toBeChecked();
 
 	await page.getByRole('radio', { name: other }).check();
 	await expect(page.locator('html')).toHaveAttribute('data-theme', other.toLowerCase());

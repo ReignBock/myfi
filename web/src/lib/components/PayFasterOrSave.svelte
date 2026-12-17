@@ -6,10 +6,10 @@
 		comparisonChoices,
 		comparisonText,
 		differenceText,
-		monthYear,
 		whatIfQuery,
 		type WhatIfQuery
 	} from '#lib/loan.ts';
+	import { formatDate } from '#lib/dates.svelte.ts';
 	import Field from './Field.svelte';
 	import Skeleton from './Skeleton.svelte';
 
@@ -137,7 +137,7 @@
 					<span class="tag">Estimate</span>
 				</p>
 				<p>
-					In savings by {monthYear(baseEndOn)}:
+					In savings by {formatDate(baseEndOn)}:
 					<strong>{exactDollars(comparison.fastSideCents)}</strong>
 					<span class="tag">Estimate</span>
 				</p>
@@ -149,7 +149,7 @@
 					payment leaves over.
 				</p>
 				<p>
-					In savings by {monthYear(baseEndOn)}:
+					In savings by {formatDate(baseEndOn)}:
 					<strong>{exactDollars(comparison.saveSideCents)}</strong>
 					<span class="tag">Estimate</span>
 				</p>

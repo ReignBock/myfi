@@ -2,9 +2,10 @@
 	import { untrack } from 'svelte';
 	import { api, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { accountHistoryText, formatDayTime, historyNames } from '#lib/historyText.ts';
+	import { accountHistoryText, historyNames } from '#lib/historyText.ts';
 	import LoadFailed from './LoadFailed.svelte';
 	import Skeleton from './Skeleton.svelte';
+	import { formatDateTime } from '#lib/dates.svelte.ts';
 
 	type Entry = components['schemas']['AccountHistoryEntry'];
 	type Kind = components['schemas']['AccountKind'];
@@ -18,13 +19,11 @@
 		accountId,
 		kind,
 		currency,
-		timeZone,
 		version = 0
 	}: {
 		accountId: number;
 		kind: Kind;
 		currency: string;
-		timeZone: string;
 		version?: number;
 	} = $props();
 
@@ -85,7 +84,7 @@
 						{/each}
 					</ul>
 				{/if}
-				<p class="meta"><time datetime={e.at}>{formatDayTime(e.at, timeZone)}</time></p>
+				<p class="meta"><time datetime={e.at}>{formatDateTime(e.at)}</time></p>
 			</li>
 		{/each}
 	</ul>

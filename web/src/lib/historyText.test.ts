@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
 	accountHistoryText,
 	billLink,
-	formatDay,
-	formatDayTime,
 	historyNames,
 	historyText,
 	latestBillMonths,
@@ -108,7 +106,7 @@ describe('historyText', () => {
 			'Payee Electric to Power Co',
 			'Type Utilities to Household',
 			'Paid by Jordan to Casey',
-			'Date 5 November 2026 to 7 November 2026',
+			'Date Nov 5, 2026 to Nov 7, 2026',
 			'Comment set to "Rate went up"',
 			'Split Jordan 50%, Casey 50% to Jordan 60%, Casey 40%'
 		]);
@@ -129,7 +127,7 @@ describe('historyText', () => {
 	it('bill.updated names the month a bill moved to', () => {
 		const t = updated({ date: '2026-12-01', month: '2026-12' });
 		expect(t.changes).toEqual([
-			'Date 5 November 2026 to 1 December 2026',
+			'Date Nov 5, 2026 to Dec 1, 2026',
 			'Month November 2026 to December 2026'
 		]);
 	});
@@ -311,23 +309,6 @@ describe('billLink', () => {
 	});
 });
 
-describe('formatDay and formatDayTime', () => {
-	it('write the date in the install time zone', () => {
-		expect(formatDay('2026-12-12T03:00:00Z', 'America/Chicago')).toBe('11 December 2026');
-		expect(formatDay('2026-12-12T03:00:00Z', 'UTC')).toBe('12 December 2026');
-		expect(formatDayTime('2026-12-12T14:05:00Z', 'America/Chicago')).toBe(
-			'12 December 2026, 8:05 AM'
-		);
-	});
-	it('return the input when it is not a time', () => {
-		expect(formatDay('nope', 'UTC')).toBe('nope');
-		expect(formatDayTime('nope', 'UTC')).toBe('nope');
-	});
-	it('fall back to UTC for an unknown time zone', () => {
-		expect(formatDay('2026-12-12T03:00:00Z', 'Nowhere/Nothing')).toBe('12 December 2026');
-	});
-});
-
 describe('accountHistoryText', () => {
 	const at = '2026-12-01T10:00:00Z';
 	const entry = (over: Partial<AccountHistoryEntry>): AccountHistoryEntry => ({
@@ -355,10 +336,7 @@ describe('accountHistoryText', () => {
 			})
 		).toEqual({
 			title: 'Jordan added Store card',
-			changes: [
-				'Kind Credit card',
-				'Starting balance Owes $1,284.10 at the end of 30 November 2026'
-			]
+			changes: ['Kind Credit card', 'Starting balance Owes $1,284.10 at the end of Nov 30, 2026']
 		});
 	});
 	it('describes a synced account added by a sync', () => {
@@ -446,7 +424,7 @@ describe('accountHistoryText', () => {
 		};
 		expect(text({ action: 'transaction.added', after: e }, 'checking')).toEqual({
 			title: 'Jordan added "Lunch"',
-			changes: ['Amount -$12.50', 'Date 5 November 2026']
+			changes: ['Amount -$12.50', 'Date Nov 5, 2026']
 		});
 		expect(
 			text({ action: 'transaction.added', after: { ...e, source: 'expected' } }, 'checking').title
@@ -472,7 +450,7 @@ describe('accountHistoryText', () => {
 		};
 		expect(text({ action: 'transaction.added', after: e }, 'checking').changes).toEqual([
 			'Amount -$1,200',
-			'Date 2 August 2026',
+			'Date Aug 2, 2026',
 			'Repeats every year'
 		]);
 		expect(
@@ -489,7 +467,7 @@ describe('accountHistoryText', () => {
 			text({ action: 'expected.handled', before: e, after: { nextOn: '2027-08-02' } }, 'checking')
 		).toEqual({
 			title: 'Jordan marked the expected "Car insurance" handled',
-			changes: ['Next date 2 August 2027']
+			changes: ['Next date Aug 2, 2027']
 		});
 		expect(text({ action: 'expected.handled', before: once }, 'checking').changes).toEqual([]);
 	});
@@ -597,24 +575,24 @@ describe('accountHistoryText', () => {
 			text({ action: 'balance.confirmed', after: { onDay: '2026-12-10', balanceCents: -50000 } })
 		).toEqual({
 			title: 'Jordan confirmed the balance',
-			changes: ['Owes $500 on 10 December 2026']
+			changes: ['Owes $500 on Dec 10, 2026']
 		});
 		expect(
 			text({ action: 'planned.set', after: { dueOn: '2026-12-10', amountCents: 20000 } })
 		).toEqual({
-			title: 'Jordan planned a payment due 10 December 2026',
+			title: 'Jordan planned a payment due Dec 10, 2026',
 			changes: ['Amount set to $200']
 		});
 		expect(
 			text({ action: 'planned.removed', before: { dueOn: '2026-12-10', amountCents: 20000 } }).title
-		).toBe('Jordan removed the planned payment due 10 December 2026');
+		).toBe('Jordan removed the planned payment due Dec 10, 2026');
 		expect(text({ action: 'due.handled', after: { dueOn: '2026-11-10' } }).title).toBe(
-			'Jordan marked the payment due 10 November 2026 as handled'
+			'Jordan marked the payment due Nov 10, 2026 as handled'
 		);
 		expect(
 			text({ action: 'due.handled', after: { dueOn: '2026-11-10', payoff: true, promotionId: 3 } })
 				.title
-		).toBe('Jordan marked the payoff due 10 November 2026 as handled');
+		).toBe('Jordan marked the payoff due Nov 10, 2026 as handled');
 		expect(
 			text({
 				action: 'promotion.added',
@@ -630,7 +608,7 @@ describe('accountHistoryText', () => {
 			})
 		).toEqual({
 			title: 'Jordan added the promotion Sofa',
-			changes: ['Owes $600', 'Ends 1 October 2027', 'Payment $50']
+			changes: ['Owes $600', 'Ends Oct 1, 2027', 'Payment $50']
 		});
 	});
 	it('reads anything unexpected as a change and never throws', () => {
@@ -906,14 +884,14 @@ describe('accountHistoryText for budget panel records', () => {
 			before: undefined,
 			after: { amountCents: 50000, fromOn: '2026-11-01' },
 			title: 'Jordan changed the spending amount',
-			changes: ['Spending amount set to $500', 'From 1 November 2026']
+			changes: ['Spending amount set to $500', 'From Nov 1, 2026']
 		},
 		{
 			action: 'budget.amount',
 			before: { amountCents: 50000 },
 			after: { amountCents: 0, fromOn: '2026-12-01' },
 			title: 'Jordan changed the spending amount',
-			changes: ['Spending amount $500 to $0', 'From 1 December 2026']
+			changes: ['Spending amount $500 to $0', 'From Dec 1, 2026']
 		},
 		{
 			action: 'budget.default',
@@ -941,7 +919,11 @@ describe('accountHistoryText for budget panel records', () => {
 			before: undefined,
 			after: salary,
 			title: 'Jordan added pay "Salary"',
-			changes: ['Each payment $2,500', 'On the 1st and 15th from Nov 1', 'Arrives in Everyday']
+			changes: [
+				'Each payment $2,500',
+				'On the 1st and 15th from Nov 1, 2026',
+				'Arrives in Everyday'
+			]
 		},
 		{
 			action: 'pay.updated',
@@ -950,7 +932,7 @@ describe('accountHistoryText for budget panel records', () => {
 			title: 'Jordan changed pay "Salary"',
 			changes: [
 				'Each payment $2,500 to $2,600',
-				'Schedule On the 1st and 15th from Nov 1 to On the 1st and 15th from Nov 1, until Jan 1',
+				'Schedule On the 1st and 15th from Nov 1, 2026 to On the 1st and 15th from Nov 1, 2026, until Jan 1, 2027',
 				'Arrives in Everyday to Savings'
 			]
 		},

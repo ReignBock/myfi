@@ -3,11 +3,11 @@
 // works out every amount; the page only shows them.
 
 import type { components } from './api/schema';
-import { longDate, parsePayoffDays } from './account.ts';
+import { parsePayoffDays } from './account.ts';
 import { centsToInput } from './billForm.ts';
 import { exactDollars } from './expectedMatch.ts';
 import { formatCents, parseDollars } from './money.ts';
-import { shortDate } from './months.ts';
+import { formatDate } from './dates.svelte.ts';
 
 type Attention = components['schemas']['Attention'];
 type PromoPlan = components['schemas']['PromoPlan'];
@@ -55,7 +55,7 @@ function savingsNote(w: Warning, end: string): string {
  * Once the promotion has ended, that it ended with a balance left.
  */
 export function warningText(w: Warning, today?: string): string {
-	const end = w.endOn ? longDate(w.endOn) : '';
+	const end = w.endOn ? formatDate(w.endOn) : '';
 	const back = w.backInterestCents;
 	const note = savingsNote(w, end);
 	if (w.ended) {
@@ -66,7 +66,7 @@ export function warningText(w: Warning, today?: string): string {
 		return `${left} Back-interest ${backInterestWords(back, w.backInterestFromLender)}.`;
 	}
 	const passed = w.payoffOn != null && today != null && w.payoffOn < today;
-	const by = longDate((passed ? w.endOn : w.payoffOn) ?? w.endOn ?? '');
+	const by = formatDate((passed ? w.endOn : w.payoffOn) ?? w.endOn ?? '');
 	const what = w.amountUnknown ? 'the balance' : exactDollars(w.amountCents ?? 0);
 	const pay = `${passed ? 'The payoff date passed. ' : ''}Pay off ${what} by ${by}.${w.amountUnknown ? '' : note}`;
 	if (back == null) return pay;
@@ -111,8 +111,8 @@ function amountRow(label: string, cents: number, unknown: boolean, predicted: bo
 export function planRows(p: PromoPlan, today: string): PlanRow[] {
 	const by =
 		p.payoffOn != null
-			? `${longDate(p.payoffOn)}, ${p.payoffDays} days before the end`
-			: `${longDate(p.endOn)}, the end date`;
+			? `${formatDate(p.payoffOn)}, ${p.payoffDays} days before the end`
+			: `${formatDate(p.endOn)}, the end date`;
 	let payoff: PlanRow;
 	if (p.payoffOn == null) payoff = { label: 'Payoff amount', value: 'No payoff date set' };
 	else if (p.payoffPaid) payoff = { label: 'Payoff amount', value: 'Paid' };
@@ -130,7 +130,7 @@ export function planRows(p: PromoPlan, today: string): PlanRow[] {
 					tag: p.backInterestFromLender ? 'From the lender' : 'Estimate'
 				};
 	return [
-		{ label: 'Ends', value: longDate(p.endOn) },
+		{ label: 'Ends', value: formatDate(p.endOn) },
 		{ label: 'Days left', value: daysLeft(p, today) },
 		{ label: 'Pay off by', value: by },
 		payoff,
@@ -140,15 +140,15 @@ export function planRows(p: PromoPlan, today: string): PlanRow[] {
 }
 
 /**
- * When an amount due falls: "Due Nov 1", or "Payoff due Nov 1" for a
- * promotion's payoff, "Laptop payoff due Nov 1" for a promotion inside a
+ * When an amount due falls: "Due Nov 1, 2026", or "Payoff due Nov 1, 2026" for a
+ * promotion's payoff, "Laptop payoff due Nov 1, 2026" for a promotion inside a
  * card. A past one that is not paid "was due".
  */
 export function dueWhen(
 	d: { dueOn: string; payoff: boolean; promotionName?: string },
 	overdue = false
 ): string {
-	const when = `${overdue ? 'was due' : 'due'} ${shortDate(d.dueOn)}`;
+	const when = `${overdue ? 'was due' : 'due'} ${formatDate(d.dueOn)}`;
 	if (d.payoff) return d.promotionName ? `${d.promotionName} payoff ${when}` : `Payoff ${when}`;
 	return when.charAt(0).toUpperCase() + when.slice(1);
 }

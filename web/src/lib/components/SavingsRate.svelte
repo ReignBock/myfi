@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { longDate } from '#lib/account.ts';
 	import { parsePercent } from '#lib/money.ts';
 	import { formatApy, rateDateTaken, rateInput, rateLine } from '#lib/savings.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
+	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type SavingsRate = components['schemas']['SavingsRate'];
 
@@ -100,7 +100,7 @@
 				// The new row is saved; only the old one is left. Show both.
 				editing = undefined;
 				errors = {
-					top: `The rate from ${longDate(on)} is saved, but the rate from ${longDate(was ?? on)} could not be removed. Remove it from the rate history.`
+					top: `The rate from ${formatDate(on)} is saved, but the rate from ${formatDate(was ?? on)} could not be removed. Remove it from the rate history.`
 				};
 				await onsaved().catch(() => {});
 				return;
@@ -176,7 +176,7 @@
 	<div class="line">
 		<p>
 			{#if current}
-				Earning <strong>{formatApy(current.rateBp)}</strong> since {longDate(current.fromOn)}
+				Earning <strong>{formatApy(current.rateBp)}</strong> since {formatDate(current.fromOn)}
 			{:else}
 				{rateLine(current)}
 			{/if}
@@ -201,7 +201,7 @@
 					{:else}
 						<div class="row">
 							<span>{formatApy(r.rateBp)}</span>
-							<span class="muted">from {longDate(r.fromOn)}</span>
+							<span class="muted">from {formatDate(r.fromOn)}</span>
 						</div>
 						{#if editable}
 							<div class="buttons">
@@ -211,7 +211,7 @@
 									onclick={() => open(r.fromOn, rateInput(r.rateBp), r.fromOn)}
 								>
 									Correct
-									<span class="visually-hidden">the rate from {longDate(r.fromOn)}</span>
+									<span class="visually-hidden">the rate from {formatDate(r.fromOn)}</span>
 								</Button>
 								<Button
 									variant="secondary"
@@ -220,7 +220,7 @@
 									onclick={() => remove(r.fromOn)}
 								>
 									{busy === r.fromOn ? 'Removing' : 'Remove'}
-									<span class="visually-hidden">the rate from {longDate(r.fromOn)}</span>
+									<span class="visually-hidden">the rate from {formatDate(r.fromOn)}</span>
 								</Button>
 							</div>
 						{/if}

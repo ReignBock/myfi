@@ -14,10 +14,10 @@ test.afterEach(async () => {
 
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** "2026-12-04" as the page shows it: "Dec 4". */
-function shortDay(d: string): string {
-	const [, m, day] = d.split('-').map(Number) as [number, number, number];
-	return `${months[m - 1]} ${day}`;
+/** "2026-12-04" as the page shows it by default: "Dec 4, 2026". */
+function shownDay(d: string): string {
+	const [y, m, day] = d.split('-').map(Number) as [number, number, number];
+	return `${months[m - 1]} ${day}, ${y}`;
 }
 
 function addDays(d: string, n: number): string {
@@ -95,7 +95,7 @@ test('finance day shows the four steps', async ({ page }, info) => {
 	await page.getByRole('link', { name: 'Due by finance day' }).click();
 	await expect(page).toHaveURL(/\/finance-day$/);
 	await expect(
-		page.getByRole('heading', { level: 1, name: `Finance day, ${shortDay(today)}` })
+		page.getByRole('heading', { level: 1, name: `Finance day, ${shownDay(today)}` })
 	).toBeVisible();
 
 	const mine = page.getByRole('region', { name: 'Mine', exact: true });
@@ -109,12 +109,12 @@ test('finance day shows the four steps', async ({ page }, info) => {
 	]);
 	const review = mine.getByRole('region', { name: '2. Since the last finance day' });
 	await expect(
-		review.getByText(`${shortDay(addDays(today, -1))}`, { exact: false }).first()
+		review.getByText(`${shownDay(addDays(today, -1))}`, { exact: false }).first()
 	).toBeVisible();
 	await expect(
 		mine
 			.getByRole('region', { name: '4. Look-ahead' })
-			.getByText(`$1,000 on ${shortDay(today)}`, { exact: true })
+			.getByText(`$1,000 on ${shownDay(today)}`, { exact: true })
 	).toBeVisible();
 
 	// An earlier finance day is read-only and has no look-ahead.
@@ -334,7 +334,7 @@ test('adding a yearly expected bill moves the lowest point', async ({ page }, in
 	const step = page
 		.getByRole('region', { name: 'Mine', exact: true })
 		.getByRole('region', { name: '4. Look-ahead' });
-	await expect(step.getByText(`$1,000 on ${shortDay(today)}`, { exact: true })).toBeVisible();
+	await expect(step.getByText(`$1,000 on ${shownDay(today)}`, { exact: true })).toBeVisible();
 	await expect(step.getByLabel('Line').locator('option')).toHaveText([
 		'All accounts',
 		'Lowest checking'
@@ -348,7 +348,7 @@ test('adding a yearly expected bill moves the lowest point', async ({ page }, in
 		})
 	);
 	await page.reload();
-	const lowest = step.getByText(`-$200 on ${shortDay(due)}: Car insurance`, { exact: true });
+	const lowest = step.getByText(`-$200 on ${shownDay(due)}: Car insurance`, { exact: true });
 	await expect(lowest).toBeVisible();
 	await expect(step.locator('.lowest').getByText('Expected', { exact: true })).toBeVisible();
 
@@ -365,21 +365,6 @@ function nextYear(d: string): string {
 	const [y, m, day] = d.split('-').map(Number) as [number, number, number];
 	const dd = m === 2 && day === 29 ? 28 : day;
 	return `${y + 1}-${String(m).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
-}
-
-/** "2027-12-04" as history shows it: "4 December 2027". */
-function historyDay(d: string): string {
-	const [y, m, day] = d.split('-').map(Number) as [number, number, number];
-	const month = new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en-US', {
-		month: 'long',
-		timeZone: 'UTC'
-	});
-	return `${day} ${month} ${y}`;
-}
-
-/** "2027-12-04" as the account page shows it: "Dec 4, 2027". */
-function longDay(d: string): string {
-	return `${shortDay(d)}, ${d.slice(0, 4)}`;
 }
 
 test('a yearly expected transaction repeats after it is marked handled', async ({ page }, info) => {
@@ -403,19 +388,19 @@ test('a yearly expected transaction repeats after it is marked handled', async (
 
 	const list = page.getByRole('region', { name: 'Transactions' });
 	const row = list.getByRole('listitem').filter({ hasText: 'Car insurance' });
-	await expect(row.getByText(`${longDay(today)}, every year`, { exact: true })).toBeVisible();
+	await expect(row.getByText(`${shownDay(today)}, every year`, { exact: true })).toBeVisible();
 
 	// Mark handled moves it to the same day next year, and history says so.
 	await row.getByRole('button', { name: 'Mark handled Car insurance', exact: true }).click();
 	await expect(
-		row.getByText(`${longDay(nextYear(today))}, every year`, { exact: true })
+		row.getByText(`${shownDay(nextYear(today))}, every year`, { exact: true })
 	).toBeVisible();
 	const history = page.getByRole('region', { name: 'History' });
 	await expect(history.getByRole('heading', { level: 3 }).first()).toHaveText(
 		`${who} marked the expected "Car insurance" handled`
 	);
 	await expect(
-		history.getByText(`Next date ${historyDay(nextYear(today))}`, { exact: true })
+		history.getByText(`Next date ${shownDay(nextYear(today))}`, { exact: true })
 	).toBeVisible();
 
 	// Edit changes the repeat.
@@ -425,7 +410,7 @@ test('a yearly expected transaction repeats after it is marked handled', async (
 	await editing.getByLabel('Repeat').selectOption('monthly');
 	await editing.getByRole('button', { name: 'Save' }).click();
 	await expect(
-		row.getByText(`${longDay(nextYear(today))}, every month`, { exact: true })
+		row.getByText(`${shownDay(nextYear(today))}, every month`, { exact: true })
 	).toBeVisible();
 });
 

@@ -33,9 +33,9 @@ describe('sinceQuery', () => {
 describe('dueNote', () => {
 	it('joins its parts with commas', () => {
 		expect(dueNote({ financeDay: '2026-12-10', handled: true })).toBe(
-			'Finance day Dec 10, Marked handled'
+			'Finance day Dec 10, 2026, Marked handled'
 		);
-		expect(dueNote({ financeDay: '2026-12-10', handled: false })).toBe('Finance day Dec 10');
+		expect(dueNote({ financeDay: '2026-12-10', handled: false })).toBe('Finance day Dec 10, 2026');
 		expect(dueNote({ handled: true })).toBe('Marked handled');
 		expect(dueNote({ handled: false })).toBe('');
 	});
@@ -43,7 +43,7 @@ describe('dueNote', () => {
 	it('names a planned payment', () => {
 		expect(dueNote({ handled: false, plannedCents: 30000 })).toBe('Planned payment $300');
 		expect(dueNote({ financeDay: '2026-12-01', handled: false, plannedCents: 30000 })).toBe(
-			'Finance day Dec 1, Planned payment $300'
+			'Finance day Dec 1, 2026, Planned payment $300'
 		);
 	});
 });
@@ -475,8 +475,10 @@ describe('expected repeats', () => {
 
 	it('dates a row, with the year and the repeat for an expected one', () => {
 		const t = { pending: false, postedOn: '2027-08-02' };
-		expect(rowWhen({ ...t, source: 'synced', repeat: 'none' })).toBe('Aug 2');
-		expect(rowWhen({ ...t, source: 'manual', repeat: 'none' })).toBe('Aug 2, entered by hand');
+		expect(rowWhen({ ...t, source: 'synced', repeat: 'none' })).toBe('Aug 2, 2027');
+		expect(rowWhen({ ...t, source: 'manual', repeat: 'none' })).toBe(
+			'Aug 2, 2027, entered by hand'
+		);
 		expect(rowWhen({ ...t, source: 'synced', pending: true, repeat: 'none' })).toBe(
 			'Not posted yet'
 		);

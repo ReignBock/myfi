@@ -20,9 +20,9 @@ type Account = { id: number; name: string; shownName: string };
 
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** "2026-12-18" as the page shows it: "Dec 18". */
-function short(m: number, d: number): string {
-	return `${months[m - 1]} ${d}`;
+/** 2026, 12, 18 as the page shows it by default: "Dec 18, 2026". */
+function short(y: number, m: number, d: number): string {
+	return `${months[m - 1]} ${d}, ${y}`;
 }
 
 async function me(request: APIRequestContext): Promise<{ person: { id: number }; today: string }> {
@@ -61,6 +61,7 @@ test('overview totals', async ({ page, browser }, info) => {
 	const [y, m, d] = self.today.split('-').map(Number) as [number, number, number];
 	const dueDay = d === 18 ? 19 : 18;
 	const dueM = d < dueDay ? m : (m % 12) + 1;
+	const dueY = d < dueDay || m < 12 ? y : y + 1;
 	await ok(
 		await page.request.put('/api/v1/me/finance-days', { headers: origin, data: { days: [d] } })
 	);
@@ -136,10 +137,10 @@ test('overview totals', async ({ page, browser }, info) => {
 	// The card belongs to today's finance day, with its real due date.
 	const dueList = page
 		.getByRole('region', { name: 'Due by finance day' })
-		.getByRole('list', { name: `Finance day ${short(m, d)}` });
+		.getByRole('list', { name: `Finance day ${short(y, m, d)}` });
 	const cardRow = dueList.getByRole('listitem').filter({ hasText: 'Rewards Card' });
 	await expect(cardRow).toBeVisible();
-	await expect(cardRow.getByText(`Due ${short(dueM, dueDay)}`)).toBeVisible();
+	await expect(cardRow.getByText(`Due ${short(dueY, dueM, dueDay)}`)).toBeVisible();
 	await expect(cardRow.getByText('$1,284.10', { exact: true })).toBeVisible();
 	await expect(cardRow.getByText('Not paid yet')).toBeVisible();
 
@@ -251,10 +252,10 @@ function addDays(d: string, n: number): string {
 	return new Date(Date.UTC(y, m - 1, day + n)).toISOString().slice(0, 10);
 }
 
-/** "2026-12-04" as the page shows it: "Dec 4". */
+/** "2026-12-04" as the page shows it by default: "Dec 4, 2026". */
 function shortDay(d: string): string {
-	const [, m, day] = d.split('-').map(Number) as [number, number, number];
-	return short(m, day);
+	const [y, m, day] = d.split('-').map(Number) as [number, number, number];
+	return short(y, m, day);
 }
 
 /** Adds a manual account through the API. */
