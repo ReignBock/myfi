@@ -23,6 +23,7 @@
 		dueKey,
 		dueStatus,
 		hiddenAccounts,
+		showViews,
 		splitAttention,
 		type View
 	} from '#lib/overview.ts';
@@ -172,17 +173,19 @@
 
 <header class="top">
 	<h1>Overview</h1>
-	<nav class="views" aria-label="View">
-		<a href={resolve('/(app)/overview')} aria-current={data.view === 'ours' ? 'page' : undefined}>
-			Ours
-		</a>
-		<a
-			href={resolve('/(app)/overview?view=mine')}
-			aria-current={data.view === 'mine' ? 'page' : undefined}
-		>
-			Mine
-		</a>
-	</nav>
+	{#if showViews(data.view, overview?.accounts ?? null)}
+		<nav class="views" aria-label="View">
+			<a
+				href={resolve('/(app)/overview?view=mine')}
+				aria-current={data.view === 'mine' ? 'page' : undefined}
+			>
+				Personal
+			</a>
+			<a href={resolve('/(app)/overview')} aria-current={data.view === 'ours' ? 'page' : undefined}>
+				Shared
+			</a>
+		</nav>
+	{/if}
 </header>
 
 {#if suggestionsLoaded}

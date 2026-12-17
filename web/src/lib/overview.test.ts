@@ -17,6 +17,7 @@ import {
 	kindLabel,
 	landingPath,
 	parseView,
+	showViews,
 	shownCount
 } from './overview';
 
@@ -372,5 +373,20 @@ describe('attentionHref', () => {
 	it('opens Profile for an item about a connection', () => {
 		expect(attentionHref({ connectionId: 2 })).toEqual({ to: 'profile' });
 		expect(attentionHref({})).toEqual({ to: 'profile' });
+	});
+});
+
+describe('showViews', () => {
+	const own = { rights: 'owner' };
+	const shared = { rights: 'view' };
+	it('hides Personal and Shared until an account is shared with the person', () => {
+		expect(showViews('ours', null)).toBe(false);
+		expect(showViews('ours', [])).toBe(false);
+		expect(showViews('ours', [own, own])).toBe(false);
+		expect(showViews('ours', [own, shared])).toBe(true);
+		expect(showViews('ours', [{ rights: 'edit' }])).toBe(true);
+	});
+	it("shows them in Personal, which lists only the person's own accounts", () => {
+		expect(showViews('mine', [own])).toBe(true);
 	});
 });

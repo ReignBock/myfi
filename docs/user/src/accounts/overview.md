@@ -2,10 +2,12 @@
 
 Overview shows your money at a glance. Open it from the first tab on a phone, or from the sidebar on a computer.
 
-## Ours and Mine
+## Personal and Shared
 
-- Ours shows your accounts and every account shared with you.
-- Mine shows only your own accounts.
+Once an account is shared with you, Overview and Accounts have two views.
+
+- Personal shows only your own accounts.
+- Shared shows your accounts and every account shared with you.
 
 ## What Overview shows
 

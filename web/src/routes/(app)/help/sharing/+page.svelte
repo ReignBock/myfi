@@ -38,11 +38,11 @@
 	<h2>Joint bank accounts</h2>
 	<p>One person connects the joint account and shares it with the others.</p>
 
-	<h2>Ours and Mine</h2>
-	<p>Overview has two views.</p>
+	<h2>Personal and Shared</h2>
+	<p>Once an account is shared with you, Overview and Accounts have two views.</p>
 	<ul>
-		<li>Ours: your accounts and every account shared with you.</li>
-		<li>Mine: only your own accounts.</li>
+		<li>Personal: only your own accounts.</li>
+		<li>Shared: your accounts and every account shared with you.</li>
 	</ul>
 
 	<h2>Comments</h2>

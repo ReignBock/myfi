@@ -104,9 +104,9 @@ test('overview totals', async ({ page, browser }, info) => {
 	await page.waitForURL((u) => u.pathname === '/overview');
 	await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible();
 	const views = page.getByRole('navigation', { name: 'View' });
-	await expect(views.getByRole('link', { name: 'Ours' })).toHaveAttribute('aria-current', 'page');
+	await expect(views.getByRole('link', { name: 'Shared' })).toHaveAttribute('aria-current', 'page');
 
-	// Ours lists the shared loan under Long Term Debt, its balance marked
+	// Shared lists the shared loan under Long Term Debt, its balance marked
 	// predicted, and so the long term total too. The card is critical debt.
 	const cash = page.getByRole('region', { name: 'Current balance' });
 	const critical = page.getByRole('region', { name: 'Critical Debt' });
@@ -121,11 +121,14 @@ test('overview totals', async ({ page, browser }, info) => {
 	).toBeVisible();
 	await expect(cash.getByText('$6,420.18', { exact: true })).toBeVisible();
 
-	// Mine leaves it out: no long term debt, and the critical debt is the
+	// Personal leaves it out: no long term debt, and the critical debt is the
 	// card alone, not predicted.
-	await views.getByRole('link', { name: 'Mine' }).click();
+	await views.getByRole('link', { name: 'Personal' }).click();
 	await page.waitForURL((u) => u.searchParams.get('view') === 'mine');
-	await expect(views.getByRole('link', { name: 'Mine' })).toHaveAttribute('aria-current', 'page');
+	await expect(views.getByRole('link', { name: 'Personal' })).toHaveAttribute(
+		'aria-current',
+		'page'
+	);
 	await expect(longTerm).toHaveCount(0);
 	await expect(critical.getByRole('paragraph').first()).toHaveText('$1,284.10');
 	await expect(critical.getByRole('paragraph').first().getByText('Predicted')).toHaveCount(0);
@@ -169,8 +172,8 @@ test('overview totals', async ({ page, browser }, info) => {
 			.getByText('Sign in again at Example Credit Union.')
 	).toBeVisible();
 
-	// Back to Ours, the loan is listed again.
-	await views.getByRole('link', { name: 'Ours' }).click();
+	// Back to Shared, the loan is listed again.
+	await views.getByRole('link', { name: 'Shared' }).click();
 	await expect(loanRow).toBeVisible();
 });
 
@@ -693,9 +696,13 @@ test('the accounts screen groups accounts by kind', async ({ page }, info) => {
 	const cardRow = hidden.getByRole('listitem').filter({ hasText: 'Rewards Card' });
 	await expect(cardRow.getByText('Owes $1,284.10', { exact: true })).toBeVisible();
 
-	// Mine is the other view, in the address.
-	await page.getByRole('navigation', { name: 'View' }).getByRole('link', { name: 'Mine' }).click();
-	await page.waitForURL((u) => u.searchParams.get('view') === 'mine');
+	// Nothing is shared with this person, so Personal and Shared stay away.
+	// Personal is still in the address, with its switch back to Shared.
+	await expect(page.getByRole('navigation', { name: 'View' })).toHaveCount(0);
+	await page.goto('/accounts?view=mine');
+	await expect(
+		page.getByRole('navigation', { name: 'View' }).getByRole('link', { name: 'Personal' })
+	).toHaveAttribute('aria-current', 'page');
 	await expect(cash.getByRole('listitem')).toHaveCount(3);
 
 	// An account opens its screen, and the sidebar keeps Accounts current.

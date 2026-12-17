@@ -17,6 +17,18 @@ export function parseView(s: string | null): View {
 }
 
 /**
+ * Whether the page shows the Personal and Shared switch. Shared lists the
+ * person's accounts and those shared with them; Personal only their own.
+ * Until an account is shared with them the two are the same, so the switch
+ * stays away. Personal (mine) lists no shared account, so it always keeps
+ * the way back to Shared. accounts is null while loading.
+ */
+export function showViews(view: View, accounts: { rights: string }[] | null): boolean {
+	if (view === 'mine') return true;
+	return (accounts ?? []).some((a) => a.rights !== 'owner');
+}
+
+/**
  * Cents in an account's currency. US dollars read as formatCents does;
  * another currency reads like "1,234.56 EUR", so it never looks like dollars.
  */

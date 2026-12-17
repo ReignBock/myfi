@@ -10,7 +10,7 @@
 	import SyncNowControl from '#lib/components/SyncNowControl.svelte';
 	import { formatDateTime } from '#lib/dates.svelte.ts';
 	import { accountGroups } from '#lib/accountList.ts';
-	import { accountNote, balanceText, hiddenAccounts, type View } from '#lib/overview.ts';
+	import { accountNote, balanceText, hiddenAccounts, showViews, type View } from '#lib/overview.ts';
 
 	type Account = components['schemas']['Account'];
 	type Connection = components['schemas']['Connection'];
@@ -77,17 +77,19 @@
 
 <header class="top">
 	<h1>Accounts</h1>
-	<nav class="views" aria-label="View">
-		<a href={resolve('/(app)/accounts')} aria-current={data.view === 'ours' ? 'page' : undefined}>
-			Ours
-		</a>
-		<a
-			href={resolve('/(app)/accounts?view=mine')}
-			aria-current={data.view === 'mine' ? 'page' : undefined}
-		>
-			Mine
-		</a>
-	</nav>
+	{#if showViews(data.view, accounts)}
+		<nav class="views" aria-label="View">
+			<a
+				href={resolve('/(app)/accounts?view=mine')}
+				aria-current={data.view === 'mine' ? 'page' : undefined}
+			>
+				Personal
+			</a>
+			<a href={resolve('/(app)/accounts')} aria-current={data.view === 'ours' ? 'page' : undefined}>
+				Shared
+			</a>
+		</nav>
+	{/if}
 </header>
 
 <p class="add">
