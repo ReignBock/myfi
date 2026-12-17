@@ -123,16 +123,30 @@ export function autoConfirmShown(sw: { on: boolean; offered: boolean; streak?: n
  * to Rainy Day?", "Is this the expected Gym membership?".
  */
 export function questionText(s: Pick<Suggestion, 'targetKind' | 'targetName'>): string {
-	switch (s.targetKind) {
-		case 'bill':
-			return `Is this your ${s.targetName} bill?`;
-		case 'payment':
-			return `Is this a payment to ${s.targetName}?`;
-		case 'transfer':
-			return `Is this a transfer to ${s.targetName}?`;
-		case 'expected':
-			return `Is this the expected ${s.targetName}?`;
-	}
+	const q = questionParts(s);
+	return q.before + q.name + q.after;
+}
+
+/** The words around the target's name, so the page can set the name apart. */
+const questionAround: Record<Suggestion['targetKind'], [string, string]> = {
+	bill: ['Is this your ', ' bill?'],
+	payment: ['Is this a payment to ', '?'],
+	transfer: ['Is this a transfer to ', '?'],
+	expected: ['Is this the expected ', '?']
+};
+
+/**
+ * The question in three parts: the words before the target's name, the name,
+ * and the words after it. The page colors the name, so a name that reads like
+ * part of a sentence still stands out.
+ */
+export function questionParts(s: Pick<Suggestion, 'targetKind' | 'targetName'>): {
+	before: string;
+	name: string;
+	after: string;
+} {
+	const [before, after] = questionAround[s.targetKind];
+	return { before, name: s.targetName, after };
 }
 
 /** What the transaction's amount is compared with, by target kind. */

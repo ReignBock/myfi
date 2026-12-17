@@ -14,7 +14,7 @@
 		autoConfirmKey,
 		differenceText,
 		groupSuggestions,
-		questionText,
+		questionParts,
 		targetText,
 		type SuggestionGroup
 	} from '#lib/suggestions.ts';
@@ -303,7 +303,10 @@
 							{@const diff = differenceText(s)}
 							<article aria-labelledby="s{s.id}-title">
 								<Card>
-									<h2 id="s{s.id}-title">{questionText(s)}</h2>
+									{@const q = questionParts(s)}
+									<h2 id="s{s.id}-title">
+										{q.before}<span class="target">{q.name}</span>{q.after}
+									</h2>
 									<div class="sides">
 										<section class="side" aria-labelledby="s{s.id}-tx">
 											<h3 id="s{s.id}-tx">Bank transaction</h3>
@@ -402,6 +405,11 @@
 	}
 	h2:focus {
 		outline: none;
+	}
+	/* The bill's or account's name, so it never reads as part of the question. */
+	.target {
+		color: var(--accent);
+		font-weight: 600;
 	}
 	p {
 		margin: 0;

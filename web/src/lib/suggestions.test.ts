@@ -7,6 +7,7 @@ import {
 	countText,
 	differenceText,
 	groupSuggestions,
+	questionParts,
 	questionText,
 	reviewText,
 	targetText,
@@ -155,6 +156,28 @@ describe('questionText', () => {
 		expect(questionText(s(1, 1, 'expected', 1, 'Gym membership'))).toBe(
 			'Is this the expected Gym membership?'
 		);
+	});
+});
+
+describe('questionParts', () => {
+	it('sets the name apart from the words around it', () => {
+		expect(questionParts(s(1, 1, 'bill', 1, 'City Utilities'))).toEqual({
+			before: 'Is this your ',
+			name: 'City Utilities',
+			after: ' bill?'
+		});
+		expect(questionParts(s(1, 1, 'payment', 1, 'Is this a bill'))).toEqual({
+			before: 'Is this a payment to ',
+			name: 'Is this a bill',
+			after: '?'
+		});
+	});
+
+	it('joins back into the question', () => {
+		for (const kind of ['bill', 'payment', 'transfer', 'expected'] as const) {
+			const q = questionParts(s(1, 1, kind, 1, 'Rainy Day'));
+			expect(q.before + q.name + q.after).toBe(questionText(s(1, 1, kind, 1, 'Rainy Day')));
+		}
 	});
 });
 
