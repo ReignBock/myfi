@@ -50,12 +50,44 @@
 	<p>Tap Unlink next to the link, on the transaction or on the bill.</p>
 
 	<h2>Suggestions</h2>
-	<p>After each sync, myFi suggests links for new transactions.</p>
+	<p>
+		A suggestion is a bank transaction that myFi thinks is one of your shared bills or a payment to
+		one of your cards, loans, or promotions. It can also be a transfer between your accounts or an
+		expected transaction. myFi makes suggestions after each sync and after you add a transaction by
+		hand.
+	</p>
+	<p>To find them:</p>
+	<ul>
+		<li>
+			On Overview, tap Review suggestions, such as Review 2 suggestions. It shows when suggestions
+			wait.
+		</li>
+		<li>
+			On a wide screen, tap All Suggestions under Overview in the sidebar. The number beside it is
+			how many transactions wait.
+		</li>
+		<li>On an account, tap the suggestions link, such as 2 suggestions.</li>
+	</ul>
+	<p>
+		Each suggestion asks a question, such as Is this your City Utilities bill? The bank transaction
+		is on the left and what it would link to is on the right. On a phone, the transaction is on top.
+	</p>
+	<ul>
+		<li>A bill shows its group, date, total, and your share.</li>
+		<li>A payment shows the account, the due date it would count toward, and the amount due.</li>
+		<li>A transfer or an expected transaction shows its date and amount.</li>
+	</ul>
+	<p>
+		The line below says how far apart the two are, such as $35.80 less than the amount due, 9 days
+		apart. For a bill, myFi compares the transaction with the bill's total.
+	</p>
 	<ol>
-		<li>Tap the suggestions link, such as 2 suggestions, on Overview or on the account screen.</li>
-		<li>For each one, tap Accept to link it, or Reject.</li>
+		<li>
+			Tap Accept to link the transaction. The link is the same as one you make with Link: a bill
+			takes its amount from the transaction, and a payment counts toward the amount due.
+		</li>
+		<li>Tap Reject if it is wrong. A rejected suggestion does not come back.</li>
 	</ol>
-	<p>A rejected suggestion does not come back.</p>
 	<p>
 		A suggestion can also match an expected transaction. Accept it to link the charge. A one-off
 		expected transaction leaves the list, and a repeating one moves to its next date. A synced

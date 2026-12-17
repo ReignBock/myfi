@@ -3,6 +3,7 @@
 // server decides what is suggested; the page groups, names and drops them.
 
 import type { components } from './api/schema';
+import { formatCents } from './money.ts';
 
 type Suggestion = components['schemas']['Suggestion'];
 
@@ -49,6 +50,11 @@ export function transactionCount(list: { transactionId: number }[]): number {
 /** "1 suggestion", "3 suggestions". */
 export function countText(n: number): string {
 	return n === 1 ? '1 suggestion' : `${n} suggestions`;
+}
+
+/** The Overview button: "Review 1 suggestion", "Review 3 suggestions". */
+export function reviewText(n: number): string {
+	return `Review ${countText(n)}`;
 }
 
 /** What a suggestion links the transaction to. */
@@ -108,4 +114,58 @@ export function autoConfirmKey(
  */
 export function autoConfirmShown(sw: { on: boolean; offered: boolean; streak?: number }): boolean {
 	return sw.on || sw.offered;
+}
+
+/**
+ * The question a suggestion asks about its transaction: "Is this your City
+ * Electric bill?", "Is this a payment to Rewards Card?", "Is this a transfer
+ * to Rainy Day?", "Is this the expected Gym membership?".
+ */
+export function questionText(s: Pick<Suggestion, 'targetKind' | 'targetName'>): string {
+	switch (s.targetKind) {
+		case 'bill':
+			return `Is this your ${s.targetName} bill?`;
+		case 'payment':
+			return `Is this a payment to ${s.targetName}?`;
+		case 'transfer':
+			return `Is this a transfer to ${s.targetName}?`;
+		case 'expected':
+			return `Is this the expected ${s.targetName}?`;
+	}
+}
+
+/** What the transaction's amount is compared with, by target kind. */
+const comparedWith: Record<Suggestion['targetKind'], string> = {
+	bill: 'the bill',
+	payment: 'the amount due',
+	transfer: 'the money in',
+	expected: 'the expected amount'
+};
+
+/** Whole days between two dates written YYYY-MM-DD, never negative. */
+export function daysApart(a: string, b: string): number {
+	const ms = Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`));
+	return Math.round(ms / 86_400_000);
+}
+
+/**
+ * How far apart a transaction and its target are, in amount and in days:
+ * "Same amount, 1 day apart", "$35.80 less than the amount due, 9 days
+ * apart", "$12 more than the bill, same day". The transaction's amount,
+ * without its sign, is compared with the target's amount, as the match
+ * compares them; for a bill that is the bill's total. Null when the target
+ * has no date or amount, such as a payment with no amount due left.
+ */
+export function differenceText(
+	s: Pick<Suggestion, 'targetKind' | 'amountCents' | 'postedOn' | 'targetOn' | 'targetAmountCents'>
+): string | null {
+	if (s.targetOn == null || s.targetAmountCents == null) return null;
+	const diff = Math.abs(s.amountCents) - s.targetAmountCents;
+	const amount =
+		diff === 0
+			? 'Same amount'
+			: `${formatCents(Math.abs(diff))} ${diff < 0 ? 'less' : 'more'} than ${comparedWith[s.targetKind]}`;
+	const n = daysApart(s.postedOn, s.targetOn);
+	const days = n === 0 ? 'same day' : n === 1 ? '1 day apart' : `${n} days apart`;
+	return `${amount}, ${days}`;
 }

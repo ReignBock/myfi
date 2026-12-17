@@ -12,17 +12,21 @@
 		afterAccept,
 		afterReject,
 		autoConfirmKey,
+		differenceText,
 		groupSuggestions,
+		questionText,
 		targetText,
 		type SuggestionGroup
 	} from '#lib/suggestions.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
+	import { setWaiting } from '#lib/waiting.svelte.ts';
 
 	type Suggestion = components['schemas']['Suggestion'];
 	type Bill = components['schemas']['Bill'];
 
-	// Links waiting for the person: one entry per transaction, with each
-	// proposed target and Accept and Reject. Only transactions of accounts the
+	// Links waiting for the person: one entry per transaction, and in it one
+	// question per proposed target, with the transaction and the target side
+	// by side, how far apart they are, and Accept and Reject. Only transactions of accounts the
 	// person can edit get suggestions. After an Accept that makes auto-confirm
 	// available, the entry turns into the offer to switch it on.
 
@@ -40,7 +44,7 @@
 	let list = $state<Suggestion[] | null>(null);
 	let items = $state<Item[]>([]);
 	let failure = $state<unknown>(null);
-	// The bills suggested, for their dates and recurring bills, by ID.
+	// The bills accepted, for their recurring bills, by ID.
 	let bills = $state<Record<number, Bill>>({});
 	// The suggestion being accepted or rejected, and the last refusal.
 	let busy = $state<number | null>(null);
@@ -61,12 +65,12 @@
 			const got = await call(api.GET('/suggestions'));
 			if (s !== seq) return;
 			list = got;
+			setWaiting(got);
 			items = groupSuggestions(got).map((g) => ({
 				kind: 'transaction',
 				key: `t${g.transactionId}`,
 				group: g
 			}));
-			void loadBills(got, s);
 		} catch (e) {
 			if (s === seq) failure = e;
 		}
@@ -82,15 +86,6 @@
 		);
 		bills[b.id] = b;
 		return b;
-	}
-
-	// Bill dates tell apart two bills with the same payee. Without them the
-	// suggestion still shows.
-	async function loadBills(got: Suggestion[], s: number) {
-		const one = new Map(got.filter((x) => x.targetKind === 'bill').map((x) => [x.targetId, x]));
-		await Promise.all(
-			[...one.values()].map((x) => (s === seq ? getBill(x).catch(() => undefined) : undefined))
-		);
 	}
 
 	// The items after the list changed: each transaction keeps its place with
@@ -162,6 +157,7 @@
 		const next = afterAccept(list, s);
 		items = rebuild(next, s.transactionId, offer);
 		list = next;
+		setWaiting(next);
 		busy = null;
 		if (offer) {
 			await tick();
@@ -183,6 +179,7 @@
 			const next = afterReject(list, s);
 			items = rebuild(next, -1, null);
 			list = next;
+			setWaiting(next);
 		} catch (e) {
 			error = {
 				transactionId: s.transactionId,
@@ -216,9 +213,31 @@
 		items = items.filter((i) => i.key !== o.key);
 	}
 
-	function billDate(s: Suggestion): string {
-		const b = s.targetKind === 'bill' ? bills[s.targetId] : undefined;
-		return b ? `, ${formatDate(b.date)}` : '';
+	// The target side of a question: its title, what its amount is, and the
+	// line under its name.
+	const sideTitle: Record<Suggestion['targetKind'], string> = {
+		bill: 'Bill',
+		payment: 'Payment',
+		transfer: 'Transfer',
+		expected: 'Expected transaction'
+	};
+	const amountLabel: Record<Suggestion['targetKind'], string> = {
+		bill: 'Total',
+		payment: 'Amount due',
+		transfer: 'Money in',
+		expected: 'Amount'
+	};
+
+	function targetMeta(s: Suggestion): string {
+		const on = s.targetOn ? formatDate(s.targetOn) : '';
+		switch (s.targetKind) {
+			case 'bill':
+				return [s.groupName, on].filter(Boolean).join(', ');
+			case 'payment':
+				return on ? `Due ${on}` : 'No amount due left open';
+			default:
+				return on;
+		}
 	}
 </script>
 
@@ -279,49 +298,82 @@
 					</section>
 				{:else}
 					{@const g = item.group}
-					<article aria-labelledby="{item.key}-title">
-						<Card>
-							<div class="line">
-								<h2 id="{item.key}-title">{g.description}</h2>
-								<span class="amount">{formatCents(g.amountCents)}</span>
-							</div>
-							<p class="meta">
-								{formatDate(g.postedOn)},
-								<a href={resolve('/(app)/accounts/[id]', { id: String(g.accountId) })}>
-									{g.accountName}
-								</a>
-							</p>
-							<ul class="targets">
-								{#each g.targets as s (s.id)}
-									<li>
-										<span>{targetText(s)}{billDate(s)}</span>
-										<span class="buttons">
-											<Button
-												variant="secondary"
-												needsConnection
-												disabled={busy !== null}
-												onclick={() => reject(s)}
-											>
-												{#if busy === s.id && rejecting}Rejecting{:else}{@render named(
-														'Reject',
-														targetText(s)
-													)}{/if}
-											</Button>
-											<Button needsConnection disabled={busy !== null} onclick={() => accept(s)}>
-												{#if busy === s.id && !rejecting}Accepting{:else}{@render named(
-														'Accept',
-														targetText(s)
-													)}{/if}
-											</Button>
-										</span>
-									</li>
-								{/each}
-							</ul>
-							{#if error?.transactionId === g.transactionId}
-								<p class="error" role="alert">{error.text}</p>
-							{/if}
-						</Card>
-					</article>
+					<div class="stack">
+						{#each g.targets as s (s.id)}
+							{@const diff = differenceText(s)}
+							<article aria-labelledby="s{s.id}-title">
+								<Card>
+									<h2 id="s{s.id}-title">{questionText(s)}</h2>
+									<div class="sides">
+										<section class="side" aria-labelledby="s{s.id}-tx">
+											<h3 id="s{s.id}-tx">Bank transaction</h3>
+											<p class="name">{g.description}</p>
+											<p class="meta">
+												{formatDate(g.postedOn)},
+												<a href={resolve('/(app)/accounts/[id]', { id: String(g.accountId) })}>
+													{g.accountName}
+												</a>
+											</p>
+											<dl>
+												<div>
+													<dt>Amount</dt>
+													<dd>{formatCents(g.amountCents)}</dd>
+												</div>
+											</dl>
+										</section>
+										<section class="side" aria-labelledby="s{s.id}-target">
+											<h3 id="s{s.id}-target">{sideTitle[s.targetKind]}</h3>
+											<p class="name">{s.targetName}</p>
+											<p class="meta">{targetMeta(s)}</p>
+											{#if s.targetAmountCents != null}
+												<dl>
+													<div>
+														<dt>{amountLabel[s.targetKind]}</dt>
+														<dd>
+															{formatCents(
+																s.targetKind === 'expected' && g.amountCents < 0
+																	? -s.targetAmountCents
+																	: s.targetAmountCents
+															)}
+														</dd>
+													</div>
+													{#if s.targetKind === 'bill' && s.shareCents != null}
+														<div>
+															<dt>Your share</dt>
+															<dd>{formatCents(s.shareCents)}</dd>
+														</div>
+													{/if}
+												</dl>
+											{/if}
+										</section>
+									</div>
+									{#if diff}<p class="diff">{diff}</p>{/if}
+									<div class="buttons">
+										<Button
+											variant="secondary"
+											needsConnection
+											disabled={busy !== null}
+											onclick={() => reject(s)}
+										>
+											{#if busy === s.id && rejecting}Rejecting{:else}{@render named(
+													'Reject',
+													targetText(s)
+												)}{/if}
+										</Button>
+										<Button needsConnection disabled={busy !== null} onclick={() => accept(s)}>
+											{#if busy === s.id && !rejecting}Accepting{:else}{@render named(
+													'Accept',
+													targetText(s)
+												)}{/if}
+										</Button>
+									</div>
+								</Card>
+							</article>
+						{/each}
+						{#if error?.transactionId === g.transactionId}
+							<p class="error" role="alert">{error.text}</p>
+						{/if}
+					</div>
 				{/if}
 			</li>
 		{/each}
@@ -365,31 +417,58 @@
 	.stack :global(.sk) {
 		height: var(--space-5);
 	}
-	.line {
-		display: flex;
-		justify-content: space-between;
-		align-items: baseline;
+	.sides {
+		display: grid;
+		grid-template-columns: 1fr;
 		gap: var(--space-3);
+		margin-top: var(--space-3);
 	}
-	.amount {
+	.side {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-1);
+		padding: var(--space-3);
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+	}
+	h3 {
+		margin: 0;
+		color: var(--muted);
+		font-size: var(--text-xs);
 		font-weight: 600;
-		white-space: nowrap;
+	}
+	.name {
+		font-weight: 600;
+		overflow-wrap: anywhere;
 	}
 	.meta {
 		color: var(--muted);
 		font-size: var(--text-sm);
 	}
-	.targets {
-		margin-top: var(--space-3);
+	dl {
+		margin: 0;
 	}
-	.targets li {
+	dl div {
 		display: flex;
-		flex-wrap: wrap;
 		justify-content: space-between;
-		align-items: center;
 		gap: var(--space-2);
-		padding: var(--space-2) 0;
-		border-top: 1px solid var(--border);
+	}
+	dt {
+		color: var(--muted);
+		font-size: var(--text-sm);
+	}
+	dd {
+		margin: 0;
+		font-weight: 600;
+		white-space: nowrap;
+	}
+	.diff {
+		margin-top: var(--space-3);
+		font-weight: 600;
+	}
+	.sides + .buttons,
+	.diff + .buttons {
+		margin-top: var(--space-3);
 	}
 	.buttons {
 		display: flex;
@@ -405,6 +484,9 @@
 	@media (min-width: 768px) {
 		.stack {
 			max-width: 640px;
+		}
+		.sides {
+			grid-template-columns: 1fr 1fr;
 		}
 	}
 </style>

@@ -7,9 +7,13 @@ export type NavItem = {
 		| '/(app)/splits'
 		| '/(app)/add'
 		| '/(app)/history'
-		| '/(app)/profile';
-	path: '/overview' | '/finance-day' | '/splits' | '/add' | '/history' | '/profile';
+		| '/(app)/profile'
+		| '/(app)/suggestions';
+	path:
+		'/overview' | '/finance-day' | '/splits' | '/add' | '/history' | '/profile' | '/suggestions';
 	label: string;
+	/** Links shown indented under this one, in the sidebar only. */
+	children?: NavItem[];
 };
 
 // The phone tab bar. History opens from Profile there.
@@ -22,9 +26,15 @@ export const tabs: NavItem[] = [
 ];
 
 // The desktop sidebar's fixed links. Below them it lists the groups and New
-// group. On desktop, the Add bill link on Splits opens the form.
+// group. On desktop, the Add bill link on Splits opens the form. All
+// Suggestions sits under Overview, with the number waiting beside it.
 export const sidebarItems: NavItem[] = [
-	{ route: '/(app)/overview', path: '/overview', label: 'Overview' },
+	{
+		route: '/(app)/overview',
+		path: '/overview',
+		label: 'Overview',
+		children: [{ route: '/(app)/suggestions', path: '/suggestions', label: 'All Suggestions' }]
+	},
 	{ route: '/(app)/finance-day', path: '/finance-day', label: 'Finance day' },
 	{ route: '/(app)/splits', path: '/splits', label: 'Splits' },
 	{ route: '/(app)/history', path: '/history', label: 'History' },
