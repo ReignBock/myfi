@@ -5,7 +5,9 @@ import {
 	attentionKey,
 	balanceText,
 	cashAccounts,
-	splitByDebt,
+	balanceAccounts,
+	debtAmountText,
+	debtNote,
 	dueGroups,
 	dueKey,
 	dueStatus,
@@ -87,8 +89,8 @@ describe('kindLabel', () => {
 	});
 });
 
-describe('splitByDebt', () => {
-	it('puts checking and savings in cash, the rest in debt, in order', () => {
+describe('balanceAccounts', () => {
+	it('keeps checking and savings of every currency, in order', () => {
 		const list = [
 			{ id: 1, kind: 'checking' as Kind },
 			{ id: 2, kind: 'card' as Kind },
@@ -96,9 +98,55 @@ describe('splitByDebt', () => {
 			{ id: 4, kind: 'promotion' as Kind },
 			{ id: 5, kind: 'loan' as Kind }
 		];
-		const { cash, debt } = splitByDebt(list);
-		expect(cash.map((a) => a.id)).toEqual([1, 3]);
-		expect(debt.map((a) => a.id)).toEqual([2, 4, 5]);
+		expect(balanceAccounts(list).map((a) => a.id)).toEqual([1, 3]);
+	});
+});
+
+type DebtKind = 'card' | 'loan' | 'promotion' | 'cardPromotion';
+
+function debt(over: { kind: DebtKind; owedCents?: number; endOn?: string; currency?: string }) {
+	return { accountId: 7, rights: 'owner' as const, ownerName: 'Jordan', currency: 'USD', ...over };
+}
+
+describe('debtNote', () => {
+	it('names a card or loan as the account list does', () => {
+		expect(debtNote(debt({ kind: 'card' }))).toBe('Credit card');
+		expect(debtNote({ ...debt({ kind: 'loan' }), rights: 'view', ownerName: 'Casey' })).toBe(
+			'Loan, shared by Casey'
+		);
+	});
+	it('gives a promotion its end date', () => {
+		expect(debtNote(debt({ kind: 'cardPromotion', endOn: '2027-02-05' }))).toBe(
+			'0% promotion, ends Feb 5, 2027'
+		);
+		expect(debtNote(debt({ kind: 'promotion', endOn: '2027-02-05', currency: 'EUR' }))).toBe(
+			'0% promotion, ends Feb 5, 2027. In EUR, not counted in totals.'
+		);
+		expect(debtNote(debt({ kind: 'promotion' }))).toBe('0% promotion');
+	});
+});
+
+describe('debtAmountText', () => {
+	const accounts = [
+		{ id: 7, kind: 'card' as Kind, balanceCents: 1200, currency: 'USD' },
+		{ id: 8, kind: 'card' as Kind, balanceCents: -50000, currency: 'USD' }
+	];
+	it('shows what is owed, positive', () => {
+		expect(
+			debtAmountText({ ...debt({ kind: 'card', owedCents: 128410 }), accountId: 8 }, accounts)
+		).toBe('Owes $1,284.10');
+		expect(debtAmountText(debt({ kind: 'loan', owedCents: 9900, currency: 'EUR' }), [])).toBe(
+			'Owes 99 EUR'
+		);
+	});
+	it('shows a credit from the account balance', () => {
+		expect(debtAmountText(debt({ kind: 'card', owedCents: 0 }), accounts)).toBe('Credit $12');
+	});
+	it('says when a promotion amount is not known', () => {
+		expect(debtAmountText(debt({ kind: 'cardPromotion' }), accounts)).toBe('Not known');
+	});
+	it('shows a card promotion that owes nothing as owing 0, never the card credit', () => {
+		expect(debtAmountText(debt({ kind: 'cardPromotion', owedCents: 0 }), accounts)).toBe('Owes $0');
 	});
 });
 

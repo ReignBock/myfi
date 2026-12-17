@@ -15,12 +15,14 @@
 		accountNote,
 		attentionHref,
 		attentionKey,
+		balanceAccounts,
 		balanceText,
+		debtAmountText,
+		debtNote,
 		dueGroups,
 		dueKey,
 		dueStatus,
 		hiddenAccounts,
-		splitByDebt,
 		splitAttention,
 		type View
 	} from '#lib/overview.ts';
@@ -39,6 +41,7 @@
 	type Overview = components['schemas']['Overview'];
 	type Account = components['schemas']['Account'];
 	type Attention = components['schemas']['Attention'];
+	type DebtGroup = components['schemas']['DebtGroup'];
 
 	// The current balance with the accounts, what is due by finance day, what
 	// is left after it, and what needs attention, for one view: ours or mine. Every
@@ -54,9 +57,10 @@
 	let today = $state<string | undefined>(undefined);
 
 	const groups = $derived(overview ? dueGroups(overview.due, overview.financeDaysSet) : []);
+	// Checking and savings, under Current balance.
+	const cash = $derived(balanceAccounts(overview?.accounts ?? []));
 	// Promotion warnings and the shortfall warning show first, above the
 	// accounts; the other items stay at the end.
-	const split = $derived(splitByDebt(overview?.accounts ?? []));
 	const attn = $derived(splitAttention(overview?.attention ?? []));
 
 	// The viewer's own hidden accounts. They count in no total and show only
@@ -256,24 +260,14 @@
 			<Card>
 				<h2 id="balance-title">Current balance</h2>
 				<p class="big">{formatCents(overview.cashCents)}</p>
-				{@render accountList(split.cash)}
+				{@render accountList(cash)}
 				{#if hidden.length > 0}{@render hiddenList()}{/if}
 				<p class="add"><a href={resolve('/(app)/accounts/new')}>Add a manual account</a></p>
 			</Card>
 		</section>
 
-		{#if split.debt.length > 0}
-			<section aria-labelledby="debt-title">
-				<Card>
-					<h2 id="debt-title">Current debt</h2>
-					<p class="big">
-						<span>{formatCents(overview.debtCents)}</span>
-						{#if overview.debtPredicted}<span class="tag">Predicted</span>{/if}
-					</p>
-					{@render accountList(split.debt)}
-				</Card>
-			</section>
-		{/if}
+		{@render debt(overview.criticalDebt, 'critical-title', 'Critical Debt')}
+		{@render debt(overview.longTermDebt, 'longterm-title', 'Long Term Debt')}
 
 		<section aria-labelledby="due-title">
 			<Card>
@@ -345,6 +339,36 @@
 			</li>
 		{/each}
 	</ul>
+{/snippet}
+
+<!-- A debt card: its total, then each card, loan and 0% promotion. A
+     promotion inside a card opens the card. Not shown without rows. -->
+{#snippet debt(group: DebtGroup, id: string, title: string)}
+	{#if group.items.length > 0}
+		<section aria-labelledby={id}>
+			<Card>
+				<h2 {id}>{title}</h2>
+				<p class="big">
+					<span>{formatCents(group.totalCents)}</span>
+					{#if group.predicted}<span class="tag">Predicted</span>{/if}
+				</p>
+				<ul>
+					{#each group.items as d (`${d.accountId} ${d.promotionId ?? ''}`)}
+						<li>
+							<span class="name">
+								<a href={resolve('/(app)/accounts/[id]', { id: String(d.accountId) })}>{d.name}</a>
+								<span class="meta">{debtNote(d)}</span>
+							</span>
+							<span class="amount">
+								<span>{debtAmountText(d, overview?.accounts ?? [])}</span>
+								{#if d.predicted}<span class="tag">Predicted</span>{/if}
+							</span>
+						</li>
+					{/each}
+				</ul>
+			</Card>
+		</section>
+	{/if}
 {/snippet}
 
 <!-- The viewer's own hidden accounts, each opening the account, where

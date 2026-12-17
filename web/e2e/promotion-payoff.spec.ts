@@ -114,6 +114,23 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 	).toBeVisible();
 	// Before the end date the warning cannot be dismissed.
 	await expect(first.getByRole('button', { name: 'Dismiss' })).toHaveCount(0);
+
+	// The promotion ends within 3 months: its own row under Critical Debt,
+	// opening the card. The card's row owes what is left outside it.
+	const critical = page.getByRole('region', { name: 'Critical Debt' });
+	await expect(critical.getByRole('paragraph').first()).toHaveText('$1,300');
+	const sofaRow = critical.getByRole('listitem').filter({ hasText: 'Sofa on Store card' });
+	await expect(sofaRow.getByText('Owes $1,300', { exact: true })).toBeVisible();
+	await expect(sofaRow.getByText(`0% promotion, ends ${longDay(endOn)}`)).toBeVisible();
+	await expect(sofaRow.getByRole('link', { name: 'Sofa on Store card' })).toHaveAttribute(
+		'href',
+		`/accounts/${card.id}`
+	);
+	const cardRow = critical
+		.getByRole('listitem')
+		.filter({ has: page.getByRole('link', { name: 'Store card', exact: true }) });
+	await expect(cardRow.getByText('Owes $0', { exact: true })).toBeVisible();
+	await expect(page.getByRole('region', { name: 'Long Term Debt' })).toHaveCount(0);
 	await first.getByRole('link', { name: /Sofa/ }).click();
 	await expect(page).toHaveURL(new RegExp(`/accounts/${card.id}$`));
 

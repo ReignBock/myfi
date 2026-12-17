@@ -196,11 +196,17 @@ func TestAttentionPromotion(t *testing.T) {
 		t.Fatalf("warning fields = %+v", a)
 	}
 	var o struct {
-		Attention []promoAttentionBody `json:"attention"`
+		Attention    []promoAttentionBody `json:"attention"`
+		CriticalDebt debtGroupBody        `json:"criticalDebt"`
 	}
 	e.As(jordan).Do("GET", at("/overview"), nil).Decode(&o)
 	if len(o.Attention) == 0 || o.Attention[0].Kind != "promotion" || o.Attention[0].Amount == nil || *o.Attention[0].Amount != 80000 {
 		t.Fatalf("overview attention = %+v", o.Attention)
+	}
+	// The desk ends within 3 months: critical debt, with its end date.
+	if c := o.CriticalDebt.Items; len(c) != 1 || c[0].AccountID != d || c[0].Kind != "promotion" || c[0].EndOn == nil ||
+		*c[0].EndOn != "2026-12-10" || c[0].PromotionID != nil {
+		t.Fatalf("critical debt = %+v", o.CriticalDebt)
 	}
 }
 

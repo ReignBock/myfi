@@ -7291,8 +7291,8 @@ components:
         - due
         - leftAfterCents
         - leftAfterPredicted
-        - debtCents
-        - debtPredicted
+        - criticalDebt
+        - longTermDebt
         - accounts
         - attention
         - financeDaysSet
@@ -7315,17 +7315,18 @@ components:
         leftAfterPredicted:
           type: boolean
           description: True when a predicted amount is part of `leftAfterCents`.
-        debtCents:
-          type: integer
-          format: int64
-          minimum: 0
+        criticalDebt:
+          allOf:
+            - $ref: "#/components/schemas/DebtGroup"
           description: >-
-            What the US dollar cards, loans and 0% promotion accounts owe, as a
-            positive amount. One in credit adds nothing.
-          example: 3332784
-        debtPredicted:
-          type: boolean
-          description: True when a predicted balance is part of `debtCents`.
+            The cards, and every 0% promotion (an account or one inside a card)
+            that ends within 3 months or has ended.
+        longTermDebt:
+          allOf:
+            - $ref: "#/components/schemas/DebtGroup"
+          description: >-
+            The loans, and every 0% promotion that ends more than 3 months from
+            today. A promotion account without an end date is here too.
         accounts:
           type: array
           items:
@@ -7337,6 +7338,98 @@ components:
         financeDaysSet:
           type: boolean
           description: False until the caller sets finance days. Then `due` lists by due date.
+    DebtGroup:
+      type: object
+      description: One debt card on the overview, with what its accounts owe.
+      required:
+        - totalCents
+        - predicted
+        - items
+      properties:
+        totalCents:
+          type: integer
+          format: int64
+          minimum: 0
+          description: >-
+            What the US dollar items owe, as a positive amount. One in credit,
+            or with an amount not known, adds nothing.
+          example: 128410
+        predicted:
+          type: boolean
+          description: >-
+            True when a predicted amount is part of `totalCents`, or a US
+            dollar promotion's amount is not known.
+        items:
+          type: array
+          description: >-
+            In the order of the overview's accounts. A card's 0% promotions
+            follow the card in their own group, by end date.
+          items:
+            $ref: "#/components/schemas/DebtItem"
+    DebtItem:
+      type: object
+      description: A card, loan or 0% promotion in a debt group.
+      required:
+        - accountId
+        - name
+        - kind
+        - predicted
+        - currency
+        - rights
+        - ownerName
+      properties:
+        accountId:
+          type: integer
+          format: int64
+          description: The account; for a promotion inside a card, the card.
+          example: 4
+        name:
+          type: string
+          description: >-
+            The account's shown name, or for a promotion inside a card
+            "<promotion> on <card>".
+          example: Living room sofa on Rewards Card
+        kind:
+          type: string
+          enum:
+            - card
+            - loan
+            - promotion
+            - cardPromotion
+          description: >-
+            promotion is a 0% promotion account; cardPromotion is a 0%
+            promotion inside a card.
+        promotionId:
+          type: integer
+          format: int64
+          description: Kind cardPromotion only. The promotion inside the card.
+          example: 2
+        owedCents:
+          type: integer
+          format: int64
+          minimum: 0
+          description: >-
+            What it owes today, as a positive amount; 0 when in credit. A
+            card owes what it owes outside its promotions, never below 0. Left
+            out when a promotion's amount is not known.
+          example: 128410
+        predicted:
+          type: boolean
+          description: True when a predicted amount is part of `owedCents`.
+        endOn:
+          type: string
+          format: date
+          description: A promotion's end date. Left out for a card, a loan, or a promotion account without one.
+          example: "2027-02-05"
+        currency:
+          type: string
+          description: Only US dollar items count in `totalCents`.
+          example: USD
+        rights:
+          $ref: "#/components/schemas/Rights"
+        ownerName:
+          type: string
+          example: Jordan
     PaySource:
       type: object
       description: >-

@@ -161,10 +161,48 @@ type overviewOut struct {
 	Due                []dueOut        `json:"due" jsonschema:"what is due by the current finance day, and everything overdue"`
 	LeftAfterDue       string          `json:"left_after_due" jsonschema:"dollars of cash left after paying what is due and not covered"`
 	LeftAfterPredicted bool            `json:"left_after_due_predicted" jsonschema:"true when a predicted amount is part of left_after_due"`
+	CriticalDebt       debtGroupOut    `json:"critical_debt" jsonschema:"cards, and 0% promotions (accounts or inside a card) that end within 3 months or have ended"`
+	LongTermDebt       debtGroupOut    `json:"long_term_debt" jsonschema:"loans, and 0% promotions that end more than 3 months from today or have no end date"`
 	Accounts           []accountOut    `json:"accounts"`
 	FinanceDays        []int           `json:"finance_days" jsonschema:"days of the month the person sits down and does their finances, not paydays; empty when not set"`
 	Connections        []connectionOut `json:"connections" jsonschema:"your own bank connections"`
 	NeedsAttention     []attentionOut  `json:"needs_attention"`
+}
+
+type debtGroupOut struct {
+	Total     string        `json:"total" jsonschema:"dollars the US dollar items owe; one in credit or with an amount not known adds nothing"`
+	Predicted bool          `json:"predicted" jsonschema:"true when a predicted amount is part of total, or a US dollar promotion's amount is not known"`
+	Items     []debtItemOut `json:"items"`
+}
+
+type debtItemOut struct {
+	AccountID   int64  `json:"account_id" jsonschema:"the account; for a promotion inside a card, the card"`
+	PromotionID *int64 `json:"promotion_id,omitempty" jsonschema:"card_promotion only: the promotion inside the card"`
+	Name        string `json:"name" jsonschema:"the account's name, or for a promotion inside a card \"<promotion> on <card>\""`
+	Kind        string `json:"kind" jsonschema:"card, loan, promotion (a 0% promotion account) or card_promotion (a 0% promotion inside a card)"`
+	Owed        string `json:"owed,omitempty" jsonschema:"dollars owed today, positive; 0.00 when in credit; a card owes what it owes outside its promotions; left out when a promotion's amount is not known"`
+	Predicted   bool   `json:"predicted" jsonschema:"true when a predicted amount is part of owed"`
+	EndOn       string `json:"end_on,omitempty" jsonschema:"a promotion's end date, YYYY-MM-DD"`
+	Currency    string `json:"currency" jsonschema:"only US dollar items count in total"`
+	Rights      string `json:"rights"`
+	OwnerName   string `json:"owner_name"`
+}
+
+func toDebtGroupOut(g accounts.DebtGroup) debtGroupOut {
+	out := debtGroupOut{Total: money.FormatDollars(g.Total), Predicted: g.Predicted, Items: make([]debtItemOut, 0, len(g.Items))}
+	for _, d := range g.Items {
+		kind := d.Kind
+		if kind == accounts.DebtCardPromotion {
+			kind = "card_promotion"
+		}
+		item := debtItemOut{AccountID: d.AccountID, PromotionID: d.PromotionID, Name: d.Name, Kind: kind,
+			Predicted: d.Predicted, EndOn: dateOf(d.EndOn), Currency: d.Currency, Rights: string(d.Rights), OwnerName: d.OwnerName}
+		if d.Known {
+			item.Owed = money.FormatDollars(d.Owed)
+		}
+		out.Items = append(out.Items, item)
+	}
+	return out
 }
 
 var overviewTool = Tool{
@@ -177,7 +215,7 @@ func registerOverview(s *sdk.Server, e env, t Tool) {
 	readTool(s, e, t, &sdk.Tool{
 		Title: "Overview",
 		Description: "Start here. Shows who you are, today's date, the people in the family, cash on hand, " +
-			"what is due by the current finance day, every account you can see with its ID and balance, " +
+			"what is due by the current finance day, critical and long term debt, every account you can see with its ID and balance, " +
 			"your finance days, your bank connections, and what needs attention. " +
 			"Amounts are dollar strings such as \"1234.56\". Balances keep the bank's sign: " +
 			"positive is money in the account, negative is owed on a card or loan. Due amounts are positive.",
@@ -228,6 +266,8 @@ func (e env) overview(ctx context.Context, in overviewIn) (overviewOut, error) {
 		Due:                make([]dueOut, 0, len(o.Due)),
 		LeftAfterDue:       money.FormatDollars(o.LeftAfter),
 		LeftAfterPredicted: o.LeftAfterPredicted,
+		CriticalDebt:       toDebtGroupOut(o.CriticalDebt),
+		LongTermDebt:       toDebtGroupOut(o.LongTermDebt),
 		Accounts:           make([]accountOut, 0, len(accts)),
 		FinanceDays:        append([]int{}, days...),
 		Connections:        make([]connectionOut, 0, len(conns)),

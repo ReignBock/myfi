@@ -4015,18 +4015,74 @@ export interface components {
             leftAfterCents: number;
             /** @description True when a predicted amount is part of `leftAfterCents`. */
             leftAfterPredicted: boolean;
-            /**
-             * Format: int64
-             * @description What the US dollar cards, loans and 0% promotion accounts owe, as a positive amount. One in credit adds nothing.
-             * @example 3332784
-             */
-            debtCents: number;
-            /** @description True when a predicted balance is part of `debtCents`. */
-            debtPredicted: boolean;
+            /** @description The cards, and every 0% promotion (an account or one inside a card) that ends within 3 months or has ended. */
+            criticalDebt: components["schemas"]["DebtGroup"];
+            /** @description The loans, and every 0% promotion that ends more than 3 months from today. A promotion account without an end date is here too. */
+            longTermDebt: components["schemas"]["DebtGroup"];
             accounts: components["schemas"]["Account"][];
             attention: components["schemas"]["Attention"][];
             /** @description False until the caller sets finance days. Then `due` lists by due date. */
             financeDaysSet: boolean;
+        };
+        /** @description One debt card on the overview, with what its accounts owe. */
+        DebtGroup: {
+            /**
+             * Format: int64
+             * @description What the US dollar items owe, as a positive amount. One in credit, or with an amount not known, adds nothing.
+             * @example 128410
+             */
+            totalCents: number;
+            /** @description True when a predicted amount is part of `totalCents`, or a US dollar promotion's amount is not known. */
+            predicted: boolean;
+            /** @description In the order of the overview's accounts. A card's 0% promotions follow the card in their own group, by end date. */
+            items: components["schemas"]["DebtItem"][];
+        };
+        /** @description A card, loan or 0% promotion in a debt group. */
+        DebtItem: {
+            /**
+             * Format: int64
+             * @description The account; for a promotion inside a card, the card.
+             * @example 4
+             */
+            accountId: number;
+            /**
+             * @description The account's shown name, or for a promotion inside a card "<promotion> on <card>".
+             * @example Living room sofa on Rewards Card
+             */
+            name: string;
+            /**
+             * @description promotion is a 0% promotion account; cardPromotion is a 0% promotion inside a card.
+             * @enum {string}
+             */
+            kind: "card" | "loan" | "promotion" | "cardPromotion";
+            /**
+             * Format: int64
+             * @description Kind cardPromotion only. The promotion inside the card.
+             * @example 2
+             */
+            promotionId?: number;
+            /**
+             * Format: int64
+             * @description What it owes today, as a positive amount; 0 when in credit. A card owes what it owes outside its promotions, never below 0. Left out when a promotion's amount is not known.
+             * @example 128410
+             */
+            owedCents?: number;
+            /** @description True when a predicted amount is part of `owedCents`. */
+            predicted: boolean;
+            /**
+             * Format: date
+             * @description A promotion's end date. Left out for a card, a loan, or a promotion account without one.
+             * @example 2027-02-05
+             */
+            endOn?: string;
+            /**
+             * @description Only US dollar items count in `totalCents`.
+             * @example USD
+             */
+            currency: string;
+            rights: components["schemas"]["Rights"];
+            /** @example Jordan */
+            ownerName: string;
         };
         /** @description Pay that arrives in a checking or savings account on a schedule. It counts only in the look-ahead, as expected pay. */
         PaySource: {

@@ -106,24 +106,30 @@ test('overview totals', async ({ page, browser }, info) => {
 	const views = page.getByRole('navigation', { name: 'View' });
 	await expect(views.getByRole('link', { name: 'Ours' })).toHaveAttribute('aria-current', 'page');
 
-	// Ours lists the shared loan under Current debt, its balance marked
-	// predicted, and so the debt total too.
+	// Ours lists the shared loan under Long Term Debt, its balance marked
+	// predicted, and so the long term total too. The card is critical debt.
 	const cash = page.getByRole('region', { name: 'Current balance' });
-	const debt = page.getByRole('region', { name: 'Current debt' });
-	const loanRow = debt.getByRole('listitem').filter({ hasText: 'Family car loan' });
+	const critical = page.getByRole('region', { name: 'Critical Debt' });
+	const longTerm = page.getByRole('region', { name: 'Long Term Debt' });
+	const loanRow = longTerm.getByRole('listitem').filter({ hasText: 'Family car loan' });
 	await expect(loanRow).toBeVisible();
 	await expect(loanRow.getByText('Predicted', { exact: true })).toBeVisible();
-	await expect(debt.getByRole('paragraph').first().getByText('Predicted')).toBeVisible();
+	await expect(longTerm.getByRole('paragraph').first().getByText('Predicted')).toBeVisible();
+	await expect(critical.getByText('Family car loan')).toHaveCount(0);
+	await expect(
+		critical.getByRole('listitem').filter({ hasText: 'Rewards Card' }).getByText('Credit card')
+	).toBeVisible();
 	await expect(cash.getByText('$6,420.18', { exact: true })).toBeVisible();
 
-	// Mine leaves it out: the debt is the card alone, not predicted.
+	// Mine leaves it out: no long term debt, and the critical debt is the
+	// card alone, not predicted.
 	await views.getByRole('link', { name: 'Mine' }).click();
 	await page.waitForURL((u) => u.searchParams.get('view') === 'mine');
 	await expect(views.getByRole('link', { name: 'Mine' })).toHaveAttribute('aria-current', 'page');
-	await expect(debt.getByText('Family car loan')).toHaveCount(0);
-	await expect(debt.getByText('$1,284.10', { exact: true })).toBeVisible();
-	await expect(debt.getByRole('paragraph').first().getByText('Predicted')).toHaveCount(0);
-	const mineCard = debt.getByRole('listitem').filter({ hasText: 'Rewards Card' });
+	await expect(longTerm).toHaveCount(0);
+	await expect(critical.getByRole('paragraph').first()).toHaveText('$1,284.10');
+	await expect(critical.getByRole('paragraph').first().getByText('Predicted')).toHaveCount(0);
+	const mineCard = critical.getByRole('listitem').filter({ hasText: 'Rewards Card' });
 	await expect(mineCard.getByText('Owes $1,284.10', { exact: true })).toBeVisible();
 
 	// The current balance is the cash: 4102.55 + 1317.63 + 1000.00.
@@ -212,7 +218,7 @@ test('hidden accounts and needs attention links', async ({ page }, info) => {
 	await page.getByRole('button', { name: 'Show account' }).click();
 	await expect(page.getByRole('button', { name: 'Hide account' })).toBeVisible();
 	await page.goto('/overview');
-	const accounts = page.getByRole('region', { name: 'Current debt' });
+	const accounts = page.getByRole('region', { name: 'Critical Debt' });
 	await expect(
 		accounts.getByRole('listitem').filter({ hasText: 'Rewards Card' }).first()
 	).toBeVisible();

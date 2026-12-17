@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -173,6 +174,12 @@ func TestPlanPaymentDismissesPromotionWarning(t *testing.T) {
 		o.NeedsAttention[0].Amount != "300.00" || !o.NeedsAttention[0].Ended || o.NeedsAttention[0].EndOn != "2026-11-01" ||
 		o.NeedsAttention[0].BackInterest == "" {
 		t.Fatalf("needs attention = %+v", o.NeedsAttention)
+	}
+	// The rug has ended: critical debt, with its end date.
+	if i := slices.IndexFunc(o.CriticalDebt.Items, func(d debtItemOut) bool { return d.AccountID == rug }); i < 0 ||
+		o.CriticalDebt.Items[i].Kind != "promotion" || o.CriticalDebt.Items[i].Owed != "300.00" ||
+		o.CriticalDebt.Items[i].EndOn != "2026-11-01" {
+		t.Fatalf("critical debt = %+v", o.CriticalDebt)
 	}
 
 	var out struct {

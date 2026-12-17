@@ -815,12 +815,25 @@ func TestOverview(t *testing.T) {
 		Accounts           []accountBody `json:"accounts"`
 		Attention          []any         `json:"attention"`
 		FinanceDaysSet     *bool         `json:"financeDaysSet"`
+		CriticalDebt       debtGroupBody `json:"criticalDebt"`
+		LongTermDebt       debtGroupBody `json:"longTermDebt"`
 	}
 	res := e.As(jordan).Do("GET", at("/overview"), nil)
 	res.Decode(&o)
 	if res.Status != 200 || o.Cash != 150000 || len(o.Accounts) != 3 || o.FinanceDaysSet == nil || *o.FinanceDaysSet ||
 		o.Attention == nil || o.LeftAfterPredicted == nil || len(o.Due) != 1 || o.Due[0].Amount != 10000 || o.LeftAfter != 140000 {
 		t.Fatalf("ours: %d %s", res.Status, res.Body)
+	}
+	if o.CriticalDebt.Items == nil || len(o.CriticalDebt.Items) != 0 || o.CriticalDebt.Total == nil || *o.CriticalDebt.Total != 0 {
+		t.Fatalf("critical debt = %+v", o.CriticalDebt)
+	}
+	if l := o.LongTermDebt; l.Total == nil || *l.Total != 40000 || l.Predicted == nil || *l.Predicted || len(l.Items) != 1 {
+		t.Fatalf("long term debt = %+v", l)
+	}
+	if d := o.LongTermDebt.Items[0]; d.AccountID != loan.ID || d.Name != "Small loan" || d.Kind != "loan" || d.Owed == nil ||
+		*d.Owed != 40000 || d.Predicted == nil || *d.Predicted || d.PromotionID != nil || d.EndOn != nil ||
+		d.Currency != "USD" || d.Rights != "owner" || d.OwnerName != "Jordan" {
+		t.Fatalf("loan row = %+v", d)
 	}
 	e.As(jordan).Do("GET", at("/overview?view=mine"), nil).Decode(&o)
 	if o.Cash != 100000 || len(o.Accounts) != 2 {
@@ -829,6 +842,25 @@ func TestOverview(t *testing.T) {
 	wantProblem(t, e.As(jordan).Do("GET", at("/overview?view=all"), nil), 422)
 	wantStatus(t, e.AsToken(jordan, "read:accounts").Do("GET", at("/overview"), nil), 200)
 	wantProblem(t, e.AsToken(jordan, "read:splits").Do("GET", at("/overview"), nil), 403)
+}
+
+type debtGroupBody struct {
+	Total     *int64         `json:"totalCents"`
+	Predicted *bool          `json:"predicted"`
+	Items     []debtItemBody `json:"items"`
+}
+
+type debtItemBody struct {
+	AccountID   int64   `json:"accountId"`
+	PromotionID *int64  `json:"promotionId"`
+	Name        string  `json:"name"`
+	Kind        string  `json:"kind"`
+	Owed        *int64  `json:"owedCents"`
+	Predicted   *bool   `json:"predicted"`
+	EndOn       *string `json:"endOn"`
+	Currency    string  `json:"currency"`
+	Rights      string  `json:"rights"`
+	OwnerName   string  `json:"ownerName"`
 }
 
 type connectionBody struct {

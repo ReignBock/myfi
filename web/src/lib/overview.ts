@@ -76,15 +76,47 @@ export function cashAccounts<T extends { kind: Kind; currency: string }>(list: T
 }
 
 /**
- * The accounts split for the Overview's two cards: checking and savings under
- * Current balance, cards, loans and promotions under Current debt. Every
- * currency is listed; only the server's totals leave others out.
+ * The accounts under Current balance: checking and savings, every currency.
+ * Only the server's total leaves other currencies out.
  */
-export function splitByDebt<T extends { kind: Kind }>(list: T[]): { cash: T[]; debt: T[] } {
-	return {
-		cash: list.filter((a) => !owedKinds.has(a.kind)),
-		debt: list.filter((a) => owedKinds.has(a.kind))
-	};
+export function balanceAccounts<T extends { kind: Kind }>(list: T[]): T[] {
+	return list.filter((a) => !owedKinds.has(a.kind));
+}
+
+type DebtItem = Pick<
+	components['schemas']['DebtItem'],
+	'accountId' | 'kind' | 'owedCents' | 'endOn' | 'currency' | 'rights' | 'ownerName'
+>;
+
+/**
+ * What a debt row says under its name. A card or loan reads as in the
+ * account list; a 0% promotion, an account or inside a card, gives its end
+ * date: "0% promotion, ends Feb 5, 2027".
+ */
+export function debtNote(d: Omit<DebtItem, 'accountId' | 'owedCents'>): string {
+	if (d.kind === 'card' || d.kind === 'loan') return accountNote({ ...d, kind: d.kind });
+	let note = kindLabel('promotion');
+	if (d.endOn) note += `, ends ${formatDate(d.endOn)}`;
+	if (d.rights !== 'owner') note += `, shared by ${d.ownerName}`;
+	if (d.currency !== 'USD') note += `. In ${d.currency}, not counted in totals.`;
+	return note;
+}
+
+/**
+ * What a debt row owes: "Owes $1,284.10". An account in credit owes 0, so it
+ * reads from its balance in accounts as balanceText does: "Credit $12". A
+ * promotion whose amount is not known reads "Not known".
+ */
+export function debtAmountText(
+	d: Pick<DebtItem, 'accountId' | 'kind' | 'owedCents' | 'currency'>,
+	accounts: { id: number; kind: Kind; balanceCents: number; currency: string }[]
+): string {
+	if (d.owedCents == null) return 'Not known';
+	if (d.owedCents === 0 && d.kind !== 'cardPromotion') {
+		const a = accounts.find((x) => x.id === d.accountId);
+		if (a && a.balanceCents > 0) return balanceText(a);
+	}
+	return `Owes ${formatMoney(d.owedCents, d.currency)}`;
 }
 
 /** Where an amount due stands: covered, overdue, or how much is paid. */
