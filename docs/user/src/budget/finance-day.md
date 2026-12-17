@@ -4,7 +4,7 @@ The finance day screen is a checklist for each of your finance days. It reviews 
 
 ## Open the finance day
 
-Tap Finance day in the menu. Overview's Due by finance day heading and Profile also open it.
+Tap Finance day in the menu. Overview's Allocated on finance day heading and Profile also open it.
 
 Until you set finance days in Profile, the screen asks you to set them.
 

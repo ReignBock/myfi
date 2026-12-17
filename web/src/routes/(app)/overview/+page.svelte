@@ -43,7 +43,7 @@
 	type Attention = components['schemas']['Attention'];
 	type DebtGroup = components['schemas']['DebtGroup'];
 
-	// The current balance with the accounts, what is due by finance day, what
+	// The current balance with the accounts, what is allocated on finance day, what
 	// is left after it, and what needs attention, for one view: ours or mine. Every
 	// sum comes from the server. Offline, the saved answer shows under the
 	// offline banner.
@@ -273,7 +273,7 @@
 			<Card>
 				<h2 id="due-title">
 					{#if overview.financeDaysSet}
-						<a href={resolve('/(app)/finance-day')}>Due by finance day</a>
+						<a href={resolve('/(app)/finance-day')}>Allocated on finance day</a>
 					{:else}
 						Due by date
 					{/if}
@@ -311,7 +311,7 @@
 					</ul>
 				{/each}
 				<div class="left">
-					<h3 id="left-title">Left after those</h3>
+					<h3 id="left-title">Balance after allocation</h3>
 					<p class="big">
 						<span>{formatCents(overview.leftAfterCents)}</span>
 						{#if overview.leftAfterPredicted}<span class="tag">Predicted</span>{/if}
@@ -712,7 +712,7 @@
 		color: var(--attention);
 		font-size: var(--text-sm);
 	}
-	/* Left after those closes the due card, under a line. */
+	/* Balance after allocation closes the due card, under a line. */
 	.left {
 		margin-top: var(--space-3);
 		padding-top: var(--space-2);

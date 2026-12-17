@@ -10,7 +10,8 @@
 
 	<h2>Open the finance day</h2>
 	<p>
-		Tap Finance day in the menu. Overview's Due by finance day heading and Profile also open it.
+		Tap Finance day in the menu. Overview's Allocated on finance day heading and Profile also open
+		it.
 	</p>
 	<p>Until you set finance days in Profile, the screen asks you to set them.</p>
 	<p>

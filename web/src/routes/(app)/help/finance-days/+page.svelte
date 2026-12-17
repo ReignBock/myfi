@@ -30,10 +30,10 @@
 		<li>Due on the 16th belongs to the 15th.</li>
 	</ul>
 
-	<h2>Due by finance day</h2>
+	<h2>Allocated on finance day</h2>
 	<p>
-		Overview lists what belongs to your current finance day, under Due by finance day. The current
-		finance day is your latest one on or before today.
+		Overview lists what belongs to your current finance day, under Allocated on finance day. The
+		current finance day is your latest one on or before today.
 	</p>
 	<p>Each item shows its due date, its amount, and where it stands:</p>
 	<ul>
@@ -76,7 +76,7 @@
 		It leaves the list.
 	</p>
 
-	<h2>Left after those</h2>
-	<p>Left after those is Current balance minus what is due and not yet paid.</p>
+	<h2>Balance after allocation</h2>
+	<p>Balance after allocation is Current balance minus what is due and not yet paid.</p>
 	<p>Current balance is the total of your checking and savings balances.</p>
 </HelpTopic>

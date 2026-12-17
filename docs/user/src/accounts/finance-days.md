@@ -27,9 +27,9 @@ With finance days on the 1st and the 15th:
 - Due on the 15th belongs to the 1st.
 - Due on the 16th belongs to the 15th.
 
-## Due by finance day
+## Allocated on finance day
 
-Overview lists what belongs to your current finance day, under Due by finance day. The current finance day is your latest one on or before today.
+Overview lists what belongs to your current finance day, under Allocated on finance day. The current finance day is your latest one on or before today.
 
 Each item shows its due date, its amount, and where it stands:
 
@@ -62,8 +62,8 @@ The planned payment becomes the amount due. To go back to the whole balance, tap
 
 If you dealt with an overdue amount outside myFi, open the account and tap Mark handled on it. It leaves the list.
 
-## Left after those
+## Balance after allocation
 
-Left after those is Current balance minus what is due and not yet paid.
+Balance after allocation is Current balance minus what is due and not yet paid.
 
 Current balance is the total of your checking and savings balances.

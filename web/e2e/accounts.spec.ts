@@ -146,7 +146,7 @@ test('overview totals', async ({ page, browser }, info) => {
 
 	// The card belongs to today's finance day, with its real due date.
 	const dueList = page
-		.getByRole('region', { name: 'Due by finance day' })
+		.getByRole('region', { name: 'Allocated on finance day' })
 		.getByRole('list', { name: `Finance day ${short(y, m, d)}` });
 	const cardRow = dueList.getByRole('listitem').filter({ hasText: 'Rewards Card' });
 	await expect(cardRow).toBeVisible();
@@ -155,9 +155,11 @@ test('overview totals', async ({ page, browser }, info) => {
 	await expect(cardRow.getByText('Not paid yet')).toBeVisible();
 
 	// Left after is cash minus the uncovered card: 642018 - 128410.
-	// Left after those closes the due card.
+	// Balance after allocation closes the due card.
 	await expect(
-		page.getByRole('region', { name: 'Due by finance day' }).getByText('$5,136.08', { exact: true })
+		page
+			.getByRole('region', { name: 'Allocated on finance day' })
+			.getByText('$5,136.08', { exact: true })
 	).toBeVisible();
 
 	// The other bank's sign-in error needs attention.
