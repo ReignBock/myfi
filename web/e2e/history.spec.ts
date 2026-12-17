@@ -39,7 +39,9 @@ test('reopen latest month', async ({ page, browser }, info) => {
 	await page.goto(`/history?group=${s.groupId}`);
 	const settled = page.getByRole('region', { name: 'Settled months' });
 	await expect(settled.getByRole('heading', { name: label(last) })).toBeVisible();
-	await expect(settled.getByText(/^Settled by Jordan on \d{1,2} \w+ \d{4}$/)).toBeVisible();
+	await expect(
+		settled.getByText(/^Settled by Jordan on [A-Z][a-z]{2} \d{1,2}, \d{4}$/)
+	).toBeVisible();
 	await expect(settled.getByText('Casey paid Jordan $50')).toBeVisible();
 
 	const changes = page.getByRole('region', { name: 'Changes' });
