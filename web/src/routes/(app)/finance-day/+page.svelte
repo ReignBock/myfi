@@ -141,7 +141,7 @@
 	{#if !fd.lookAheadShown}
 		<p class="note">A past finance day, worked out from today's data. It is read-only.</p>
 	{/if}
-	<div class="stack">
+	<div class="stack panels">
 		{#each fd.panels as panel (panel.members.map((m) => m.id).join(' '))}
 			<FinanceDayPanel
 				{panel}
@@ -195,6 +195,14 @@
 	@media (min-width: 768px) {
 		.top h1 {
 			font-size: var(--text-lg);
+		}
+	}
+	/* Wide screens put the panels side by side. */
+	@media (min-width: 1600px) {
+		.panels {
+			display: grid;
+			grid-template-columns: 1fr 1fr;
+			align-items: start;
 		}
 	}
 </style>

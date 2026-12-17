@@ -716,4 +716,9 @@
 			grid-template-columns: 1fr 1fr;
 		}
 	}
+	@media (min-width: 1600px) {
+		.grid {
+			grid-template-columns: repeat(3, 1fr);
+		}
+	}
 </style>

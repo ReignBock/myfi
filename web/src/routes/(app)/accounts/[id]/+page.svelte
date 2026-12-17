@@ -1266,6 +1266,16 @@
 			grid-column: 1 / -1;
 		}
 	}
+	/* Wide screens: three columns; the long lists take two, never the whole
+	   width, so amounts stay near their names. */
+	@media (min-width: 1600px) {
+		.grid {
+			grid-template-columns: repeat(3, 1fr);
+		}
+		.wide {
+			grid-column: span 2;
+		}
+	}
 	h3 {
 		margin: var(--space-3) 0 var(--space-2);
 		font-size: var(--text-sm);

@@ -49,7 +49,7 @@
 		padding: var(--space-3);
 		/* Room for the fixed tab bar on phones. */
 		padding-bottom: calc(var(--space-5) * 3 + env(safe-area-inset-bottom));
-		max-width: 960px;
+		max-width: 1600px;
 	}
 	main:focus {
 		outline: none;

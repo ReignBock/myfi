@@ -304,4 +304,12 @@
 			width: calc((100% - var(--space-3)) / 2);
 		}
 	}
+	@media (min-width: 1600px) {
+		.grid {
+			grid-template-columns: repeat(3, 1fr);
+		}
+		.bank {
+			width: calc((100% - 2 * var(--space-3)) / 3);
+		}
+	}
 </style>
