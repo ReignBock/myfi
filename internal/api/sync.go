@@ -23,6 +23,8 @@ func toConnection(c accounts.ConnectionInfo) gen.Connection {
 	if !c.NextSyncNow.IsZero() {
 		next := c.NextSyncNow.UTC()
 		out.NextSyncNowAt = &next
+		left := c.SyncNowLeft
+		out.SyncNowLeft = &left
 	}
 	return out
 }

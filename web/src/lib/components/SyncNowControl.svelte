@@ -2,7 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { msUntil, syncNowReady, syncResultText } from '#lib/bankConnection.ts';
+	import { msUntil, syncLimitText, syncNowReady, syncResultText } from '#lib/bankConnection.ts';
 	import Button from './Button.svelte';
 	import { formatDateTime } from '#lib/dates.svelte.ts';
 
@@ -82,8 +82,17 @@
 		</Button>
 		{@render actions?.()}
 	</div>
-	{#if !ready && next}
-		<p class="muted">You can use Sync now again from {formatDateTime(next)}.</p>
+	{#if syncing}
+		<p class="progress" role="status">
+			<span class="spinner" aria-hidden="true"></span>
+			Syncing. This can take a minute.
+		</p>
+	{/if}
+	{#if syncLimitText(conn.syncNowLeft)}
+		<p class="muted">{syncLimitText(conn.syncNowLeft)}</p>
+	{/if}
+	{#if !ready && next && !syncing}
+		<p class="muted">Available again at {formatDateTime(next)}.</p>
 	{/if}
 	{#if message}
 		<p role="status">{message}</p>
@@ -107,6 +116,31 @@
 	}
 	.error {
 		color: var(--attention);
+	}
+	.progress {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+	}
+	.spinner {
+		flex: none;
+		width: var(--space-3);
+		height: var(--space-3);
+		border: 2px solid var(--border);
+		border-top-color: var(--accent);
+		border-radius: 50%;
+		animation: spin 0.8s linear infinite;
+	}
+	@keyframes spin {
+		to {
+			transform: rotate(360deg);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.spinner {
+			animation: none;
+			border-color: var(--accent);
+		}
 	}
 	.actions {
 		display: flex;

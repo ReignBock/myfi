@@ -230,8 +230,8 @@ test('overview offline', async ({ page, context }, info) => {
 	// The total and the one account it is made of.
 	const cash = page.getByRole('region', { name: 'Cash right now' });
 	await expect(cash.getByText('$250', { exact: true })).toHaveCount(2);
-	const syncNow = page.getByRole('button', { name: 'Sync now' });
-	await expect(syncNow).toBeEnabled();
+	// Sync now is on Accounts, not here.
+	await expect(page.getByRole('button', { name: 'Sync now' })).toHaveCount(0);
 
 	await context.setOffline(true);
 	await page.reload();
@@ -239,9 +239,17 @@ test('overview offline', async ({ page, context }, info) => {
 	await expect(page.getByRole('status').filter({ hasText: "You're offline" })).toHaveText(
 		/^You're offline\. Showing what was saved at \d{1,2}:\d{2} (AM|PM)\. It may be out of date\.$/
 	);
+	await context.setOffline(false);
+
+	// On Accounts, Sync now needs a connection.
+	await openControlled(page, '/accounts');
+	const bank = page.getByRole('region', { name: 'Bank sync' });
+	const syncNow = bank.getByRole('button', { name: 'Sync now' });
+	await expect(syncNow).toBeEnabled();
+	await context.setOffline(true);
+	await page.reload();
 	await expect(syncNow).toBeDisabled();
 	await expect(syncNow).toHaveAccessibleDescription('Needs a connection');
-
 	await context.setOffline(false);
 	await expect(syncNow).toBeEnabled();
 });
@@ -686,8 +694,14 @@ test('the accounts screen groups accounts by kind', async ({ page }, info) => {
 		);
 	}
 
-	// Add a manual account opens its form.
+	// Bank sync holds Sync now with the runs left and when it is available.
 	await page.goto('/accounts');
+	const bank = page.getByRole('region', { name: 'Bank sync' });
+	await expect(bank.getByText('9 of 10 left in 24 hours.')).toBeVisible();
+	await expect(bank.getByRole('button', { name: 'Sync now' })).toBeDisabled();
+	await expect(bank.getByText(/^Available again at /)).toBeVisible();
+
+	// Add a manual account opens its form.
 	await page.getByRole('link', { name: 'Add a manual account' }).click();
 	await page.waitForURL((u) => u.pathname === '/accounts/new');
 });

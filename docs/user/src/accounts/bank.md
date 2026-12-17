@@ -35,9 +35,9 @@ Each new account shows under Needs attention on Overview until you check its kin
 
 myFi syncs each connection once a day.
 
-To sync sooner, tap Sync now on Overview or in Profile. You can use it once every 15 minutes and 10 times a day.
+To sync sooner, tap Sync now at the bottom of Accounts, or in Profile. You can use it once every 15 minutes and 10 times in 24 hours.
 
-While it waits, myFi shows when you can use Sync now again.
+myFi shows how many are left and when it is available again.
 
 ## Needs attention
 

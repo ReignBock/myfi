@@ -8,7 +8,6 @@
 	import Card from '#lib/components/Card.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
-	import SyncNowControl from '#lib/components/SyncNowControl.svelte';
 	import { sinceQuery } from '#lib/account.ts';
 	import { exactDollars } from '#lib/expectedMatch.ts';
 	import { formatCents } from '#lib/money.ts';
@@ -38,14 +37,13 @@
 	import { formatDateTime } from '#lib/dates.svelte.ts';
 
 	type Overview = components['schemas']['Overview'];
-	type Connection = components['schemas']['Connection'];
 	type Account = components['schemas']['Account'];
 	type Attention = components['schemas']['Attention'];
 
 	// Cash right now, what is due by finance day, what is left after it, the
 	// accounts, and what needs attention, for one view: ours or mine. Every
 	// sum comes from the server. Offline, the saved answer shows under the
-	// offline banner and Sync now is disabled.
+	// offline banner.
 
 	let { data }: { data: { view: View } } = $props();
 
@@ -54,10 +52,6 @@
 	// Today in the person's zone, for the warning text once a payoff date has
 	// passed. Unknown until /me loads.
 	let today = $state<string | undefined>(undefined);
-
-	// The person's open SimpleFIN connection, for Sync now. None when they
-	// have not connected or it failed to load: Profile has the details.
-	let conn = $state<Connection | null>(null);
 
 	const groups = $derived(overview ? dueGroups(overview.due, overview.financeDaysSet) : []);
 	const cash = $derived(overview ? cashAccounts(overview.accounts) : []);
@@ -79,7 +73,6 @@
 
 	$effect(() => {
 		void zone();
-		void loadConnection();
 		void loadSuggestions();
 	});
 
@@ -112,15 +105,6 @@
 			}
 		} catch (err) {
 			if (s === seq && !quiet) failure = err ?? new Error('The overview could not be loaded');
-		}
-	}
-
-	async function loadConnection() {
-		try {
-			const list = await call(api.GET('/connections'));
-			conn = list.find((c) => c.status === 'connected') ?? null;
-		} catch {
-			// Sync now stays hidden; Profile shows the connection and its errors.
 		}
 	}
 
@@ -180,11 +164,6 @@
 			dismissBusy = null;
 		}
 	}
-
-	// After Sync now, the overview and the last synced time may have changed.
-	async function synced() {
-		await Promise.all([load(data.view, true), loadConnection(), loadSuggestions()]);
-	}
 </script>
 
 <header class="top">
@@ -202,29 +181,16 @@
 	</nav>
 </header>
 
-{#snippet review()}
-	{#if suggestions > 0}
-		<ButtonLink variant="secondary" href={resolve('/(app)/suggestions')}>
-			{reviewText(suggestions)}
-		</ButtonLink>
-	{:else}
-		<Button variant="secondary" disabled>{reviewText(0)}</Button>
-	{/if}
-{/snippet}
-
-{#if conn || suggestionsLoaded}
+{#if suggestionsLoaded}
 	<section class="actions-card" aria-labelledby="actions-title">
 		<Card>
 			<h2 id="actions-title">Actions</h2>
-			{#if conn}
-				<p class="muted">
-					{conn.lastSyncedAt
-						? `Last synced ${formatDateTime(conn.lastSyncedAt)}.`
-						: 'Not synced yet.'}
-				</p>
-				<SyncNowControl {conn} onsynced={synced} actions={suggestionsLoaded ? review : undefined} />
+			{#if suggestions > 0}
+				<ButtonLink variant="secondary" href={resolve('/(app)/suggestions')}>
+					{reviewText(suggestions)}
+				</ButtonLink>
 			{:else}
-				{@render review()}
+				<Button variant="secondary" disabled>{reviewText(0)}</Button>
 			{/if}
 		</Card>
 	</section>
@@ -622,9 +588,6 @@
 	}
 	.actions-card h2 {
 		margin: 0 0 var(--space-2);
-	}
-	.actions-card .muted {
-		margin: 0 0 var(--space-3);
 	}
 	.muted,
 	.meta {

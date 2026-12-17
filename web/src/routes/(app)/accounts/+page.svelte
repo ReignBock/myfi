@@ -7,19 +7,29 @@
 	import Card from '#lib/components/Card.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
+	import SyncNowControl from '#lib/components/SyncNowControl.svelte';
+	import { formatDateTime } from '#lib/dates.svelte.ts';
 	import { accountGroups } from '#lib/accountList.ts';
 	import { accountNote, balanceText, hiddenAccounts, type View } from '#lib/overview.ts';
 
 	type Account = components['schemas']['Account'];
+	type Connection = components['schemas']['Connection'];
 
 	// Every account the person can see in one view, ours or mine, grouped by
 	// kind, each opening its account screen. Their own hidden accounts come
-	// last, so they can open one and show it again.
+	// last, so they can open one and show it again. Bank sync, at the bottom,
+	// explains the daily sync and holds Sync now for the person's own
+	// connection.
 
 	let { data }: { data: { view: View } } = $props();
 
 	let accounts = $state<Account[] | null>(null);
 	let failure = $state<unknown>(null);
+
+	// The person's open SimpleFIN connection: undefined until read, null when
+	// there is none. When the read fails the card stays away; Profile shows
+	// the connection and its errors.
+	let conn = $state<Connection | null | undefined>(undefined);
 
 	const groups = $derived(accounts ? accountGroups(accounts) : []);
 	const hidden = $derived(accounts ? hiddenAccounts(accounts) : []);
@@ -32,15 +42,36 @@
 		untrack(() => void load(v));
 	});
 
-	async function load(v: View) {
+	$effect(() => {
+		void loadConnection();
+	});
+
+	async function loadConnection() {
+		try {
+			const list = await call(api.GET('/connections'));
+			conn = list.find((c) => c.status === 'connected') ?? null;
+		} catch {
+			// The card stays away.
+		}
+	}
+
+	// After Sync now, balances and the last synced time may have changed.
+	async function synced() {
+		await Promise.all([load(data.view, true), loadConnection()]);
+	}
+
+	// A quiet load keeps what the page shows while it runs and when it fails.
+	async function load(v: View, quiet = false) {
 		const s = ++seq;
-		accounts = null;
-		failure = null;
+		if (!quiet) {
+			accounts = null;
+			failure = null;
+		}
 		try {
 			const list = await call(api.GET('/accounts', { params: { query: { view: v } } }));
 			if (s === seq) accounts = list;
 		} catch (err) {
-			if (s === seq) failure = err ?? new Error('The accounts could not be loaded');
+			if (s === seq && !quiet) failure = err ?? new Error('The accounts could not be loaded');
 		}
 	}
 </script>
@@ -110,6 +141,30 @@
 	</div>
 {/if}
 
+{#if conn}
+	<section class="bank" aria-labelledby="bank-title">
+		<Card>
+			<h2 id="bank-title">Bank sync</h2>
+			<p>myFi syncs your bank once a day. Use Sync now only if you need the latest right away.</p>
+			<p class="muted">
+				{conn.lastSyncedAt
+					? `Last synced ${formatDateTime(conn.lastSyncedAt)}.`
+					: 'Not synced yet.'}
+			</p>
+			<SyncNowControl {conn} onsynced={synced} />
+		</Card>
+	</section>
+{:else if conn === null}
+	<section class="bank" aria-labelledby="bank-title">
+		<Card>
+			<h2 id="bank-title">Bank sync</h2>
+			<p>
+				No bank connected. <a href={resolve('/(app)/profile')}>Connect one on Profile</a>.
+			</p>
+		</Card>
+	</section>
+{/if}
+
 {#snippet list(items: Account[], isHidden = false)}
 	<ul>
 		{#each items as a (a.id)}
@@ -164,6 +219,13 @@
 		font-weight: 600;
 	}
 	.add {
+		margin-bottom: var(--space-3);
+	}
+	.bank {
+		display: block;
+		margin-top: var(--space-3);
+	}
+	.bank p:not(:last-child) {
 		margin-bottom: var(--space-3);
 	}
 	.grid {
@@ -238,6 +300,10 @@
 	@media (min-width: 1024px) {
 		.grid {
 			grid-template-columns: 1fr 1fr;
+		}
+		/* One column of the grid above, so it is no wider than its content. */
+		.bank {
+			width: calc((100% - var(--space-3)) / 2);
 		}
 	}
 </style>

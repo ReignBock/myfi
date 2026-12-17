@@ -3851,6 +3851,8 @@ export interface components {
              * @description When Sync now can next be used. Left out for a disconnected connection.
              */
             nextSyncNowAt?: string;
+            /** @description How many more times Sync now can be used in the next 24 hours. Sync now runs at most 10 times in any 24 hours, and at most once every 15 minutes. Left out for a disconnected connection. */
+            syncNowLeft?: number;
             /**
              * Format: date-time
              * @description Start of history a long break left unread, which myFi reads over the next days.

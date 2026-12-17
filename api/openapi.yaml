@@ -7059,6 +7059,14 @@ components:
           type: string
           format: date-time
           description: When Sync now can next be used. Left out for a disconnected connection.
+        syncNowLeft:
+          type: integer
+          minimum: 0
+          maximum: 10
+          description: >-
+            How many more times Sync now can be used in the next 24 hours. Sync
+            now runs at most 10 times in any 24 hours, and at most once every 15
+            minutes. Left out for a disconnected connection.
         gapFrom:
           type: string
           format: date-time

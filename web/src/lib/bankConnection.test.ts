@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { msUntil, syncNowReady, syncResultText } from './bankConnection';
+import { msUntil, syncLimitText, syncNowReady, syncResultText } from './bankConnection';
 
 const now = new Date('2026-12-14T15:00:00Z');
 
@@ -39,5 +39,16 @@ describe('syncResultText', () => {
 	});
 	it('says none', () => {
 		expect(syncResultText({ added: 0, updated: 0 })).toBe('Synced. 0 new transactions, 0 updated.');
+	});
+});
+
+describe('syncLimitText', () => {
+	it('gives the runs left', () => {
+		expect(syncLimitText(9)).toBe('9 of 10 left in 24 hours.');
+		expect(syncLimitText(0)).toBe('0 of 10 left in 24 hours.');
+	});
+
+	it('is empty when the count is unknown', () => {
+		expect(syncLimitText(undefined)).toBe('');
 	});
 });

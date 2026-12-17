@@ -251,7 +251,7 @@ func TestHistoryHidesOtherAccounts(t *testing.T) {
 }
 
 // TestConnectionsListsOwnWithNextSyncNow: a person sees only their own
-// connections, with when Sync now may next run.
+// connections, with when Sync now may next run and how many runs are left.
 func TestConnectionsListsOwnWithNextSyncNow(t *testing.T) {
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
@@ -261,7 +261,7 @@ func TestConnectionsListsOwnWithNextSyncNow(t *testing.T) {
 
 	list, err := f.svc.Connections(f.ctx, jordan)
 	f.check(err)
-	if len(list) != 1 || list[0].ID != conn.ID || !list[0].Connected || !list[0].NextSyncNow.Equal(now) || list[0].LastSyncedAt != nil {
+	if len(list) != 1 || list[0].ID != conn.ID || !list[0].Connected || !list[0].NextSyncNow.Equal(now) || list[0].SyncNowLeft != 10 || list[0].LastSyncedAt != nil {
 		t.Fatalf("before sync = %+v", list)
 	}
 	if _, err := f.svc.SyncNow(f.ctx, jordan, conn.ID); err != nil {
@@ -269,7 +269,7 @@ func TestConnectionsListsOwnWithNextSyncNow(t *testing.T) {
 	}
 	list, err = f.svc.Connections(f.ctx, jordan)
 	f.check(err)
-	if len(list) != 1 || !list[0].NextSyncNow.Equal(now.Add(15*time.Minute)) || list[0].LastSyncedAt == nil {
+	if len(list) != 1 || !list[0].NextSyncNow.Equal(now.Add(15*time.Minute)) || list[0].SyncNowLeft != 9 || list[0].LastSyncedAt == nil {
 		t.Fatalf("after sync = %+v", list)
 	}
 	other, err := f.svc.Connections(f.ctx, casey)

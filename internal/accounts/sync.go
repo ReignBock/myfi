@@ -475,6 +475,19 @@ func nextAllowed(reqs []request, kind string, now time.Time) time.Time {
 	return next
 }
 
+// syncNowLeft returns how many Sync now requests the ledger still allows in
+// the 24 hours reqs cover: the Sync now limit less those made, and never more
+// than the connection's whole limit leaves.
+func syncNowLeft(reqs []request) int {
+	manual := 0
+	for _, r := range reqs {
+		if r.kind == syncManual {
+			manual++
+		}
+	}
+	return max(0, min(manualLimit-manual, ledgerLimit-len(reqs)))
+}
+
 // window is one request's span. end is exclusive. pending asks for pending
 // transactions, which replace the stored ones.
 type window struct {

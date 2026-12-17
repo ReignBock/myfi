@@ -23,3 +23,8 @@ export function syncResultText(r: Pick<SyncResult, 'added' | 'updated'>): string
 	const noun = r.added === 1 ? 'transaction' : 'transactions';
 	return `Synced. ${r.added} new ${noun}, ${r.updated} updated.`;
 }
+
+/** How many Sync now runs are left, or nothing when unknown. */
+export function syncLimitText(left: number | undefined): string {
+	return left === undefined ? '' : `${left} of 10 left in 24 hours.`;
+}

@@ -444,13 +444,14 @@ func hideHistoryDetails(ctx context.Context, q querier, actor money.PersonID, en
 // ConnectionInfo is one of a person's SimpleFIN connections as its owner
 // sees it. It never carries the access URL or the setup token. NextSyncNow
 // is when Sync now may next run, not before now; zero for a disconnected
-// connection. GapFrom and GapUntil bound history a long break left for
+// connection. SyncNowLeft is how many Sync now runs the last 24 hours leave. GapFrom and GapUntil bound history a long break left for
 // backfill to read. BackfillDone is true once older history is read.
 type ConnectionInfo struct {
 	ID           int64
 	Connected    bool
 	LastSyncedAt *time.Time
 	NextSyncNow  time.Time
+	SyncNowLeft  int
 	GapFrom      *time.Time
 	GapUntil     *time.Time
 	BackfillDone bool
@@ -488,6 +489,7 @@ func (s *Service) Connections(ctx context.Context, actor money.PersonID) ([]Conn
 				return err
 			}
 			got[i].NextSyncNow = nextAllowed(reqs, syncManual, now)
+			got[i].SyncNowLeft = syncNowLeft(reqs)
 		}
 		out = append(out, got...)
 		return nil
