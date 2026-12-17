@@ -4,7 +4,8 @@ import {
 	nextTheme,
 	resolveTheme,
 	saveThemeChoice,
-	themeButtonLabel
+	themeButtonLabel,
+	themeName
 } from './theme';
 
 describe('resolveTheme', () => {
@@ -51,5 +52,12 @@ describe('the sidebar button', () => {
 		expect(themeButtonLabel('system')).toBe('Theme: Auto. Switch to Light.');
 		expect(themeButtonLabel('light')).toBe('Theme: Light. Switch to Dark.');
 		expect(themeButtonLabel('dark')).toBe('Theme: Dark. Switch to Auto.');
+	});
+	it('calls each choice by one name', () => {
+		expect(['system', 'light', 'dark'].map((c) => themeName(c as 'system'))).toEqual([
+			'Auto',
+			'Light',
+			'Dark'
+		]);
 	});
 });

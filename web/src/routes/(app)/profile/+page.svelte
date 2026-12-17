@@ -13,7 +13,7 @@
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { loadMe, signOut, type Me } from '#lib/session.ts';
-	import { setThemeChoice, themeChoice, type ThemeChoice } from '#lib/theme.ts';
+	import { setThemeChoice, themeChoice, themeName, type ThemeChoice } from '#lib/theme.ts';
 
 	let { data }: { data: { groups: { id: number; name: string }[]; groupsError: unknown } } =
 		$props();
@@ -33,9 +33,9 @@
 	});
 
 	const choices: { value: ThemeChoice; label: string }[] = [
-		{ value: 'system', label: 'System' },
-		{ value: 'dark', label: 'Dark' },
-		{ value: 'light', label: 'Light' }
+		{ value: 'system', label: themeName('system') },
+		{ value: 'dark', label: themeName('dark') },
+		{ value: 'light', label: themeName('light') }
 	];
 
 	async function leave() {

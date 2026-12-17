@@ -52,6 +52,11 @@ export function nextTheme(c: ThemeChoice): ThemeChoice {
 
 const names: Record<ThemeChoice, string> = { system: 'Auto', light: 'Light', dark: 'Dark' };
 
+/** What a choice is called on Profile and on the sidebar button. */
+export function themeName(c: ThemeChoice): string {
+	return names[c];
+}
+
 /** The sidebar button's label: "Theme: Auto. Switch to Light." */
 export function themeButtonLabel(c: ThemeChoice): string {
 	return `Theme: ${names[c]}. Switch to ${names[nextTheme(c)]}.`;

@@ -57,21 +57,24 @@ test('the sidebar theme button cycles Auto, Light and Dark', async ({ page }, in
 	const auto = info.project.name.endsWith('dark') ? 'dark' : 'light';
 	await signIn(page, 'Jordan', '/profile');
 	const html = page.locator('html');
-	const button = page.getByRole('navigation', { name: 'Main' }).getByRole('button', {
-		name: /^Theme: /
-	});
+	const nav = page.getByRole('navigation', { name: 'Main' });
+	const button = nav.getByRole('button', { name: /^Theme: / });
+	// Screen readers hear the new mode after each click; nothing before one.
+	const said = nav.getByRole('status');
+	await expect(said).toHaveText('');
 
 	// Profile stays open, so its radios must follow each click.
 	await expect(button).toHaveAccessibleName('Theme: Auto. Switch to Light.');
-	await expect(page.getByRole('radio', { name: 'System' })).toBeChecked();
+	await expect(page.getByRole('radio', { name: 'Auto' })).toBeChecked();
 	for (const [mode, radio, theme] of [
 		['Light', 'Light', 'light'],
 		['Dark', 'Dark', 'dark'],
-		['Auto', 'System', auto]
+		['Auto', 'Auto', auto]
 	] as const) {
 		await button.click();
 		await expect(button).toHaveAttribute('title', new RegExp(`^Theme: ${mode}\\.`));
 		await expect(html).toHaveAttribute('data-theme', theme);
+		await expect(said).toHaveText(`Theme: ${mode}.`);
 		await expect(page.getByRole('radio', { name: radio })).toBeChecked();
 	}
 

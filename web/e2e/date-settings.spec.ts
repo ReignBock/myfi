@@ -67,3 +67,57 @@ test('the date format and clock follow the person', async ({ page }, info) => {
 	await expect(iso).toBeChecked();
 	await expect(clock).toBeChecked();
 });
+
+test('arrow keys move through the choices and the last one is saved', async ({ page }, info) => {
+	await signInNew(page, info, 'Date keys');
+	const settings = page.getByRole('region', { name: 'Dates and times' });
+	// Each save takes a while, so later picks arrive while one is running.
+	await page.route('**/api/v1/profile/date-settings', async (route) => {
+		await new Promise((r) => setTimeout(r, 300));
+		await route.continue();
+	});
+
+	const first = settings.getByRole('radio', { name: 'Dec 17, 2026' });
+	await first.focus();
+	for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
+	const last = settings.getByRole('radio', { name: '17/12/2026' });
+	await expect(last).toBeFocused();
+	await expect(last).toBeChecked();
+
+	const clock = settings.getByRole('radio', { name: '12-hour (12:55 AM)' });
+	await clock.focus();
+	await page.keyboard.press('ArrowDown');
+	const h24 = settings.getByRole('radio', { name: '24-hour (00:55)' });
+	await expect(h24).toBeFocused();
+	await expect(h24).toBeChecked();
+
+	// The last pick of each group is what the server keeps.
+	await expect
+		.poll(async () => {
+			const me = await (await page.request.get('/api/v1/me')).json();
+			return `${me.dates.dateFormat} ${me.dates.clock}`;
+		})
+		.toBe('dmy-slash 24h');
+	await page.unroute('**/api/v1/profile/date-settings');
+	await page.reload();
+	await expect(last).toBeChecked();
+	await expect(h24).toBeChecked();
+});
+
+test('a failed save puts the saved choice back', async ({ page }, info) => {
+	await signInNew(page, info, 'Date fails');
+	const settings = page.getByRole('region', { name: 'Dates and times' });
+	await page.route('**/api/v1/profile/date-settings', (route) =>
+		route.fulfill({
+			status: 500,
+			contentType: 'application/problem+json',
+			body: JSON.stringify({ type: 'about:blank', title: 'Internal Server Error', status: 500 })
+		})
+	);
+	await settings.getByRole('radio', { name: '2026-12-17' }).click();
+	await expect(settings.getByRole('alert')).toHaveText(
+		'The date settings could not be saved. Try again.'
+	);
+	await expect(settings.getByRole('radio', { name: 'Dec 17, 2026' })).toBeChecked();
+	await expect(settings.getByRole('radio', { name: '2026-12-17' })).not.toBeChecked();
+});

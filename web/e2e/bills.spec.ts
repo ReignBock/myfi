@@ -167,6 +167,11 @@ test('settled bill is read-only', async ({ page, browser }, info) => {
 		page.getByText(`${monthName(last)} is settled. Reopen it in History to change this bill.`)
 	).toBeVisible();
 	await expect(page.getByText('$100', { exact: true })).toBeVisible();
+	// The date shows in Jordan's format, the default: never the raw ISO date.
+	const [y, m] = last.split('-').map(Number) as [number, number];
+	const shown = `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]} 15, ${y}`;
+	await expect(page.getByText(shown, { exact: true })).toBeVisible();
+	await expect(page.getByText(`${last}-15`, { exact: true })).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Delete' })).toHaveCount(0);
 	await expect(page.getByRole('textbox')).toHaveCount(0);

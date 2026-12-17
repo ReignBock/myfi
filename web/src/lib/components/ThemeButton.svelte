@@ -1,5 +1,11 @@
 <script lang="ts">
-	import { nextTheme, setThemeChoice, themeButtonLabel, themeChoice } from '#lib/theme.ts';
+	import {
+		nextTheme,
+		setThemeChoice,
+		themeButtonLabel,
+		themeChoice,
+		themeName
+	} from '#lib/theme.ts';
 
 	// The sidebar's theme button. The icon shows the current choice: a sun for
 	// Light, a moon for Dark, and for Auto half a sun and half a moon with an
@@ -8,18 +14,21 @@
 
 	const uid = $props.id();
 	const label = $derived(themeButtonLabel($themeChoice));
+	// Said after a click, for screen readers that do not read a changed
+	// label again. Empty until the first click.
+	let said = $state('');
+
+	function cycle() {
+		const next = nextTheme($themeChoice);
+		setThemeChoice(next);
+		said = `Theme: ${themeName(next)}.`;
+	}
 	// The A, drawn on top. A wider copy of it cuts the sun and moon away
 	// around the letter, so it reads on any background.
 	const letter = 'M9.25 16.5L12 8.5l2.75 8M10.2 13.8h3.6';
 </script>
 
-<button
-	type="button"
-	class="theme"
-	aria-label={label}
-	title={label}
-	onclick={() => setThemeChoice(nextTheme($themeChoice))}
->
+<button type="button" class="theme" aria-label={label} title={label} onclick={cycle}>
 	<svg
 		viewBox="0 0 24 24"
 		width="24"
@@ -53,6 +62,7 @@
 		{/if}
 	</svg>
 </button>
+<span class="visually-hidden" role="status">{said}</span>
 
 <style>
 	.theme {

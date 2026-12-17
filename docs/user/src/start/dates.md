@@ -24,4 +24,4 @@ Months on their own, such as November 2026 on Splits, show the month name and ye
 
 ## Theme
 
-To change how myFi looks, choose System, Light, or Dark under Theme on Profile. On a wider screen, the theme button next to myFi at the top of the sidebar does the same: each click moves from Auto (the System choice) to Light, then Dark, then back to Auto.
+To change how myFi looks, choose Auto, Light, or Dark under Theme on Profile. Auto follows your device's setting. On a wider screen, the theme button next to myFi at the top of the sidebar does the same: each click moves from Auto to Light, then Dark, then back to Auto.

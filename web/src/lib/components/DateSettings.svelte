@@ -5,49 +5,59 @@
 		clocks,
 		dateFormats,
 		dateSettings,
-		type Clock,
-		type DateFormat,
 		type DateSettings
 	} from '#lib/dates.svelte.ts';
 
 	// How the person sees dates and times. Each choice saves at once, on the
 	// server, so it follows the person to every device. Every date and time in
 	// the app changes with it.
+	//
+	// The radios stay enabled while a save runs, so arrow keys keep moving
+	// through a group. A pick made during a save waits, and the newest one is
+	// saved when the running save ends: the last pick wins.
 
 	const uid = $props.id();
 
-	const current = $derived(dateSettings());
+	const saved = $derived(dateSettings());
+	// The pick not saved yet, or null. The radios show it until it is saved.
+	let wanted = $state<DateSettings | null>(null);
+	const shown = $derived(wanted ?? saved);
 	let saving = $state(false);
 	let error = $state('');
 
-	async function save(next: DateSettings, input: HTMLInputElement) {
+	const same = (a: DateSettings, b: DateSettings) =>
+		a.dateFormat === b.dateFormat && a.clock === b.clock;
+
+	function pick(next: DateSettings) {
+		wanted = next;
+		error = '';
+		void flush();
+	}
+
+	async function flush() {
 		if (saving) return;
 		saving = true;
-		error = '';
-		const before = current;
 		try {
-			const saved = await call(api.PUT('/profile/date-settings', { body: next }));
-			applyDateSettings(saved);
-		} catch (err) {
-			error = problemText(err, 'The date settings could not be saved. Try again.');
-			// The input shows what the person did. Put it back to what is saved.
-			input.checked = false;
-			applyDateSettings(before);
+			while (wanted && !same(wanted, saved)) {
+				const body = wanted;
+				try {
+					applyDateSettings(await call(api.PUT('/profile/date-settings', { body })));
+				} catch (err) {
+					error = problemText(err, 'The date settings could not be saved. Try again.');
+					// Show what is saved again: its radios are checked once more.
+					wanted = null;
+					return;
+				}
+				if (wanted && same(wanted, body)) wanted = null;
+			}
+			wanted = null;
 		} finally {
 			saving = false;
 		}
 	}
-
-	function pickFormat(dateFormat: DateFormat, input: HTMLInputElement) {
-		void save({ dateFormat, clock: current.clock }, input);
-	}
-
-	function pickClock(clock: Clock, input: HTMLInputElement) {
-		void save({ dateFormat: current.dateFormat, clock }, input);
-	}
 </script>
 
-<section aria-labelledby="{uid}-title">
+<section aria-labelledby="{uid}-title" aria-busy={saving}>
 	<h2 id="{uid}-title">Dates and times</h2>
 	<p class="muted">How every screen shows dates and times, on each of your devices.</p>
 	<fieldset>
@@ -58,9 +68,8 @@
 					type="radio"
 					name="{uid}-format"
 					value={f.value}
-					checked={current.dateFormat === f.value}
-					disabled={saving}
-					onchange={(e) => pickFormat(f.value, e.currentTarget)}
+					checked={shown.dateFormat === f.value}
+					onchange={() => pick({ dateFormat: f.value, clock: shown.clock })}
 				/>
 				{f.label}
 			</label>
@@ -74,9 +83,8 @@
 					type="radio"
 					name="{uid}-clock"
 					value={c.value}
-					checked={current.clock === c.value}
-					disabled={saving}
-					onchange={(e) => pickClock(c.value, e.currentTarget)}
+					checked={shown.clock === c.value}
+					onchange={() => pick({ dateFormat: shown.dateFormat, clock: c.value })}
 				/>
 				{c.label}
 			</label>
