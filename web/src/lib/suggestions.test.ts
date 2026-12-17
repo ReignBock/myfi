@@ -139,6 +139,7 @@ describe('reviewText', () => {
 	it('reads as the Overview button', () => {
 		expect(reviewText(1)).toBe('Review 1 suggestion');
 		expect(reviewText(3)).toBe('Review 3 suggestions');
+		expect(reviewText(0)).toBe('Review 0 suggestions');
 	});
 });
 

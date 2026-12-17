@@ -125,13 +125,15 @@
 	}
 
 	// How many transactions wait in the suggestions. The Review button shows
-	// only when some do.
+	// once they are read; with none it is greyed out.
 	let suggestions = $state(0);
+	let suggestionsLoaded = $state(false);
 
 	async function loadSuggestions() {
 		try {
 			const list = await call(api.GET('/suggestions'));
 			suggestions = transactionCount(list);
+			suggestionsLoaded = true;
 			setWaiting(list);
 		} catch {
 			// The button stays hidden; the suggestions screen shows its own errors.
@@ -200,21 +202,32 @@
 	</nav>
 </header>
 
-{#if suggestions > 0}
-	<p class="suggest">
+{#snippet review()}
+	{#if suggestions > 0}
 		<ButtonLink variant="secondary" href={resolve('/(app)/suggestions')}>
 			{reviewText(suggestions)}
 		</ButtonLink>
-	</p>
-{/if}
+	{:else}
+		<Button variant="secondary" disabled>{reviewText(0)}</Button>
+	{/if}
+{/snippet}
 
-{#if conn}
-	<div class="sync">
-		<p class="muted">
-			{conn.lastSyncedAt ? `Last synced ${formatDateTime(conn.lastSyncedAt)}.` : 'Not synced yet.'}
-		</p>
-		<SyncNowControl {conn} onsynced={synced} />
-	</div>
+{#if conn || suggestionsLoaded}
+	<section class="actions-card" aria-labelledby="actions-title">
+		<Card>
+			<h2 id="actions-title">Actions</h2>
+			{#if conn}
+				<p class="muted">
+					{conn.lastSyncedAt
+						? `Last synced ${formatDateTime(conn.lastSyncedAt)}.`
+						: 'Not synced yet.'}
+				</p>
+				<SyncNowControl {conn} onsynced={synced} actions={suggestionsLoaded ? review : undefined} />
+			{:else}
+				{@render review()}
+			{/if}
+		</Card>
+	</section>
 {/if}
 
 {#if failure}
@@ -603,11 +616,15 @@
 		color: var(--on-accent);
 		font-weight: 600;
 	}
-	.sync {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-2);
+	.actions-card {
+		display: block;
 		margin-bottom: var(--space-3);
+	}
+	.actions-card h2 {
+		margin: 0 0 var(--space-2);
+	}
+	.actions-card .muted {
+		margin: 0 0 var(--space-3);
 	}
 	.muted,
 	.meta {
@@ -733,8 +750,5 @@
 		.grid {
 			grid-template-columns: 1fr 1fr;
 		}
-	}
-	.suggest {
-		margin: 0 0 var(--space-3);
 	}
 </style>
