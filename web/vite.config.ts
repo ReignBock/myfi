@@ -40,6 +40,9 @@ export default defineConfig({
 	server: {
 		port: 5173,
 		strictPort: true,
+		// IPv4, like the Go server and the fakes. Left to itself Node may listen
+		// on [::1] only, which editor port forwarding (to 127.0.0.1) cannot reach.
+		host: '127.0.0.1',
 		// The Host and Origin headers pass through unchanged. `just dev` sets
 		// MYFI_PUBLIC_URL to this dev server's origin, so the Go server's
 		// Origin check accepts unsafe requests from the dev page.
