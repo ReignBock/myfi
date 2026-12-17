@@ -598,29 +598,33 @@ func TestListSuggestionsTool(t *testing.T) {
 	h := newHarness(t)
 	jordan := h.person(oidctest.Jordan, true, false)
 	checking := h.manual(jordan, "Everyday checking", accounts.KindChecking, 100000)
-	card := h.manual(jordan, "Travel card", accounts.KindCard, -25005)
+	card := h.card(jordan)
 	tx, err := h.Accounts.AddEntry(context.Background(), jordan, checking, accounts.EntryInput{PostedOn: day("2026-11-12"),
 		Amount: -5000, Description: "Card payment"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.exec(`insert into suggestions (transaction_id, person_id, target_kind, target_id, score) values ($1, $2, 'payment', $3, 90)`,
+	h.exec(`insert into suggestions (transaction_id, person_id, target_kind, target_id, score) values ($1, $2, 'payment', $3, 90)
+		on conflict (transaction_id, person_id, target_kind, target_id) do update set score = 90`,
 		tx.ID, int64(jordan), card)
 	cs := h.connect(h.token(oidctest.Jordan, "read:splits", "read:accounts"))
 
 	var out struct {
 		Suggestions []struct {
-			ID            int64  `json:"id"`
-			TransactionID int64  `json:"transaction_id"`
-			AccountID     int64  `json:"account_id"`
-			AccountName   string `json:"account_name"`
-			PostedOn      string `json:"posted_on"`
-			Amount        string `json:"amount"`
-			Description   string `json:"description"`
-			TargetKind    string `json:"target_kind"`
-			TargetID      int64  `json:"target_id"`
-			TargetName    string `json:"target_name"`
-			Score         int    `json:"score"`
+			ID            int64   `json:"id"`
+			TransactionID int64   `json:"transaction_id"`
+			AccountID     int64   `json:"account_id"`
+			AccountName   string  `json:"account_name"`
+			PostedOn      string  `json:"posted_on"`
+			Amount        string  `json:"amount"`
+			Description   string  `json:"description"`
+			TargetKind    string  `json:"target_kind"`
+			TargetID      int64   `json:"target_id"`
+			TargetName    string  `json:"target_name"`
+			TargetOn      string  `json:"target_on"`
+			TargetAmount  string  `json:"target_amount"`
+			Share         *string `json:"share"`
+			Score         int     `json:"score"`
 		} `json:"suggestions"`
 	}
 	decode(t, callTool(t, cs, "list_suggestions", nil), &out)
@@ -629,7 +633,8 @@ func TestListSuggestionsTool(t *testing.T) {
 	}
 	s := out.Suggestions[0]
 	if s.TransactionID != tx.ID || s.AccountID != checking || s.AccountName != "Everyday checking" || s.Amount != "-50.00" ||
-		s.TargetKind != "payment" || s.TargetID != card || s.TargetName != "Travel card" || s.Score != 90 || s.PostedOn != "2026-11-12" {
+		s.TargetKind != "payment" || s.TargetID != card || s.TargetName != "Travel card" || s.Score != 90 || s.PostedOn != "2026-11-12" ||
+		s.TargetOn != "2027-01-10" || s.TargetAmount != "255.26" || s.Share != nil {
 		t.Errorf("suggestion = %+v", s)
 	}
 }

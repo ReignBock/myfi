@@ -105,6 +105,14 @@ const (
 // for an expected one. GroupID is the bill's group, nil for other kinds.
 // TargetName is the bill's payee, the account's shown name, or the expected
 // transaction's description.
+//
+// The rest describe the target for the person deciding, amounts as positive
+// sizes. TargetOn and TargetAmount are what the match compares the
+// transaction with: the bill's date and total, the due date and amount due
+// it would count toward, the money in's date and amount, or the expected
+// transaction's date and amount. A payment whose account has no open amount
+// due left has neither. GroupName and Share are a bill's group and the
+// actor's share of its total; nil for other kinds.
 type Suggestion struct {
 	ID            int64
 	TransactionID int64
@@ -118,6 +126,10 @@ type Suggestion struct {
 	TargetName    string
 	GroupID       *int64
 	Score         int
+	TargetOn      *time.Time
+	TargetAmount  *money.Cents
+	GroupName     *string
+	Share         *money.Cents
 }
 
 // AutoConfirm is one person's auto-confirm switch for a target. Streak is how
@@ -535,13 +547,7 @@ func (s *Service) paymentCandidates(ctx context.Context, q querier, p money.Pers
 		if pt.id == t.AccountID {
 			continue
 		}
-		var best *Due
-		for i := range pt.items {
-			d := &pt.items[i]
-			if best == nil || daysBetween(d.DueOn, t.PostedOn) < daysBetween(best.DueOn, t.PostedOn) {
-				best = d
-			}
-		}
+		best := nearestDue(pt.items, t.PostedOn)
 		if best == nil {
 			continue
 		}
@@ -594,12 +600,7 @@ func (s *Service) payTargets(ctx context.Context, q querier, p money.PersonID) (
 		if err != nil {
 			return nil, err
 		}
-		pt := payTarget{id: id, name: a.name}
-		for _, d := range items {
-			if !d.Covered && !d.Handled && d.Amount > 0 {
-				pt.items = append(pt.items, d)
-			}
-		}
+		pt := payTarget{id: id, name: a.name, items: openDue(items)}
 		if len(pt.items) == 0 {
 			continue
 		}
@@ -610,6 +611,31 @@ func (s *Service) payTargets(ctx context.Context, q querier, p money.PersonID) (
 		out = append(out, pt)
 	}
 	return out, nil
+}
+
+// openDue returns the amounts due a payment may still count toward: not
+// covered, not handled, and more than zero.
+func openDue(items []Due) []Due {
+	var out []Due
+	for _, d := range items {
+		if !d.Covered && !d.Handled && d.Amount > 0 {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// nearestDue returns the amount due nearest the date on, the earlier one on
+// a tie, or nil when there is none.
+func nearestDue(items []Due, on time.Time) *Due {
+	var best *Due
+	for i := range items {
+		d := &items[i]
+		if best == nil || daysBetween(d.DueOn, on) < daysBetween(best.DueOn, on) {
+			best = d
+		}
+	}
+	return best
 }
 
 // transferCandidates returns the money in, on other accounts p can edit,
@@ -812,7 +838,7 @@ func (s *Service) Suggestions(ctx context.Context, actor money.PersonID) ([]Sugg
 			if !ok {
 				continue
 			}
-			ok, err = describeTarget(ctx, tx, actor, &g)
+			ok, err = s.describeTarget(ctx, tx, actor, &g)
 			if err != nil {
 				return err
 			}
@@ -828,20 +854,28 @@ func (s *Service) Suggestions(ctx context.Context, actor money.PersonID) ([]Sugg
 	return out, nil
 }
 
-// describeTarget fills in g's target name, and group for a bill. It reports
-// false when the actor could no longer link to the target.
-func describeTarget(ctx context.Context, q querier, actor money.PersonID, g *Suggestion) (bool, error) {
+// describeTarget fills in what g links to: its name, date and amount, and
+// for a bill its group and the actor's share. It reports false when the
+// actor could no longer link to the target.
+func (s *Service) describeTarget(ctx context.Context, q querier, actor money.PersonID, g *Suggestion) (bool, error) {
 	var err error
+	var on time.Time
+	var amount int64
 	switch g.TargetKind {
 	case TargetBill:
 		var group int64
-		err = q.QueryRow(ctx, `select b.payee, b.group_id from bills b
+		var groupName string
+		err = q.QueryRow(ctx, `select b.payee, b.group_id, sg.name, b.bill_date, coalesce(b.expected_cents, b.actual_cents, 0)
+			from bills b join split_groups sg on sg.id = b.group_id
 			where b.id = $1 and b.deleted_at is null
 			  and exists (select 1 from group_members m where m.group_id = b.group_id and m.person_id = $2)
 			  and not exists (select 1 from bill_links l where l.bill_id = b.id)
 			  and not exists (select 1 from settled_months s where s.group_id = b.group_id and s.month = b.month)`,
-			g.TargetID, int64(actor)).Scan(&g.TargetName, &group)
-		g.GroupID = &group
+			g.TargetID, int64(actor)).Scan(&g.TargetName, &group, &groupName, &on, &amount)
+		if err == nil {
+			g.GroupID, g.GroupName = &group, &groupName
+			g.Share, err = shareOf(ctx, q, actor, g.TargetID, money.Cents(amount))
+		}
 	case TargetPayment:
 		var ok bool
 		if ok, err = canEdit(ctx, q, actor, g.TargetID); err != nil || !ok {
@@ -852,13 +886,18 @@ func describeTarget(ctx context.Context, q querier, actor money.PersonID, g *Sug
 		if err == nil && !paymentKind(kind) {
 			return false, nil
 		}
+		if err == nil {
+			err = s.describeDue(ctx, q, actor, g)
+		}
 	case TargetTransfer:
 		var acct int64
-		err = q.QueryRow(ctx, `select t.account_id, coalesce(a.display_name, a.name) from transactions t join accounts a on a.id = t.account_id
+		err = q.QueryRow(ctx, `select t.account_id, coalesce(a.display_name, a.name), t.posted_on, t.amount_cents
+			from transactions t join accounts a on a.id = t.account_id
 			where t.id = $1 and not t.pending and t.source <> 'expected'
 			  and not exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id or p.in_transaction_id = t.id)
 			  and not exists (select 1 from bill_links l where l.transaction_id = t.id)
-			  and not exists (select 1 from expected_matches m where m.transaction_id = t.id)`, g.TargetID).Scan(&acct, &g.TargetName)
+			  and not exists (select 1 from expected_matches m where m.transaction_id = t.id)`, g.TargetID).
+			Scan(&acct, &g.TargetName, &on, &amount)
 		if err == nil {
 			var ok bool
 			if ok, err = canEdit(ctx, q, actor, acct); err != nil || !ok {
@@ -866,8 +905,9 @@ func describeTarget(ctx context.Context, q querier, actor money.PersonID, g *Sug
 			}
 		}
 	case TargetExpected:
-		err = q.QueryRow(ctx, `select description from transactions where id = $1 and account_id = $2 and source = 'expected'`,
-			g.TargetID, g.AccountID).Scan(&g.TargetName)
+		err = q.QueryRow(ctx, `select description, posted_on, amount_cents from transactions
+			where id = $1 and account_id = $2 and source = 'expected'`,
+			g.TargetID, g.AccountID).Scan(&g.TargetName, &on, &amount)
 	default:
 		return false, nil
 	}
@@ -877,7 +917,64 @@ func describeTarget(ctx context.Context, q querier, actor money.PersonID, g *Sug
 	if err != nil {
 		return false, fmt.Errorf("read suggestion target: %w", err)
 	}
+	if g.TargetKind != TargetPayment {
+		size := abs(money.Cents(amount))
+		g.TargetOn, g.TargetAmount = &on, &size
+	}
 	return true, nil
+}
+
+// shareOf returns the actor's share of a bill's total, split by the bill's
+// portions, or nil when the total or the portions cannot be split.
+func shareOf(ctx context.Context, q querier, actor money.PersonID, billID int64, total money.Cents) (*money.Cents, error) {
+	rows, err := q.Query(ctx, `select person_id, bp from bill_portions where bill_id = $1 order by person_id`, billID)
+	if err != nil {
+		return nil, fmt.Errorf("read bill portions: %w", err)
+	}
+	portions, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (money.Portion, error) {
+		var person int64
+		var bp int32
+		err := r.Scan(&person, &bp)
+		return money.Portion{Person: money.PersonID(person), BP: money.BasisPoints(bp)}, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read bill portions: %w", err)
+	}
+	shares, err := money.Split(total, portions)
+	if err != nil {
+		// A bill that cannot be split shows no share.
+		return nil, nil //nolint:nilerr // the share is optional
+	}
+	var mine money.Cents
+	for _, sh := range shares {
+		if sh.Person == actor {
+			mine = sh.Amount
+		}
+	}
+	return &mine, nil
+}
+
+// describeDue fills in a payment suggestion's due date and amount due: the
+// open amount due nearest the transaction's date, as the actor sees it, the
+// one the match compared with. With none left open it leaves both nil.
+func (s *Service) describeDue(ctx context.Context, q querier, actor money.PersonID, g *Suggestion) error {
+	a, err := s.readDueAccount(ctx, q, g.TargetID)
+	if err != nil {
+		return err
+	}
+	days, err := financeDaysOf(ctx, q, actor)
+	if err != nil {
+		return err
+	}
+	items, err := dueItems(ctx, q, a, days, s.today())
+	if err != nil {
+		return err
+	}
+	if d := nearestDue(openDue(items), g.PostedOn); d != nil {
+		on, amount := d.DueOn, d.Amount
+		g.TargetOn, g.TargetAmount = &on, &amount
+	}
+	return nil
 }
 
 // Accept makes the link a suggestion proposes, through the same rules as
