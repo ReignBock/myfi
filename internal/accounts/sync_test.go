@@ -21,7 +21,7 @@ import (
 	"github.com/ReignBock/myfi/internal/simplefin"
 )
 
-// clock is a fake clock the tests move by hand.
+// clock is a fake clock the tests move manually.
 type clock struct {
 	mu sync.Mutex
 	t  time.Time

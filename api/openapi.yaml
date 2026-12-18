@@ -1069,7 +1069,7 @@ paths:
       operationId: createManualAccount
       summary: Add a manual account
       description: >-
-        Adds a US dollar account the caller keeps by hand, with a confirmed
+        Adds a manual US dollar account for the caller, with a confirmed
         starting balance on a date. `details` and
         `promotions` are optional and follow the rules of the details and
         promotions operations. The account and all its parts are created
@@ -1819,7 +1819,7 @@ paths:
       operationId: clearInterestPick
       summary: Clear a savings account's interest pick
       description: >-
-        Clears the interest pick. Transactions marked by hand keep their
+        Clears the interest pick. Transactions marked manually keep their
         marks. It needs edit rights. No pick answers 404. The change is
         recorded in the account's history.
       tags:
@@ -2150,7 +2150,7 @@ paths:
       - $ref: "#/components/parameters/AccountId"
     post:
       operationId: addEntry
-      summary: Enter a transaction by hand
+      summary: Add a transaction manually
       description: >-
         Adds a hand-entered transaction to a manual account. It needs edit
         rights. A synced account takes none: 422. The change is recorded in
@@ -5124,7 +5124,7 @@ components:
           example: USD
         manual:
           type: boolean
-          description: True for an account kept by hand, false for a synced one.
+          description: True for a manual account, false for a synced one.
         hidden:
           type: boolean
           description: Hidden accounts show only to their owner and count in no total.
@@ -6471,7 +6471,7 @@ components:
             - expected
           description: >-
             synced came from the bank and is never writable. manual was
-            entered by hand. expected changes no total, amount due, coverage
+            added manually. expected changes no total, amount due, coverage
             or prediction.
         pending:
           type: boolean

@@ -30,7 +30,7 @@
 	type Account = components['schemas']['Account'];
 	type LinkInput = components['schemas']['LinkInput'];
 
-	// Links one transaction by hand: to a bill of a group the person shares
+	// Links one transaction manually: to a bill of a group the person shares
 	// with the account's owner, to a card, loan or promotion the person can
 	// edit as a payment, as a transfer with the matching transaction on
 	// another account the person can edit, or to a new shared bill made from

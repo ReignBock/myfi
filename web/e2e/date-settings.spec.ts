@@ -53,11 +53,11 @@ test('the date format and clock follow the person', async ({ page }, info) => {
 	const isoSynced = /^Last synced \d{4}-\d{2}-\d{2}, \d{2}:\d{2}\.$/;
 	await expect(await syncedLine(page)).toHaveText(isoSynced);
 	await page.goto(`/accounts/${account.id}`);
-	await expect(page.getByText(`${today}, entered by hand`, { exact: true })).toBeVisible();
+	await expect(page.getByText(`${today} -- Added manually`, { exact: true })).toBeVisible();
 
 	// The settings are saved on the server: a fresh page load keeps them.
 	await page.reload();
-	await expect(page.getByText(`${today}, entered by hand`, { exact: true })).toBeVisible();
+	await expect(page.getByText(`${today} -- Added manually`, { exact: true })).toBeVisible();
 	await expect(await syncedLine(page)).toHaveText(isoSynced);
 	await page.goto('/profile');
 	await expect(iso).toBeChecked();

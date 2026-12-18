@@ -31,7 +31,7 @@ const maxDescription = 200
 
 // Transaction is one transaction of an account. Amount keeps the bank's sign:
 // positive is money into the account, so on a card or loan a charge is
-// negative and a payment positive. Source is synced, manual (entered by hand)
+// negative and a payment positive. Source is synced, manual (added manually)
 // or expected. An expected transaction changes no total, amount due, coverage
 // or prediction. Only a synced transaction can be pending. Links are its
 // links as the reader sees them; only the list readers fill them in.

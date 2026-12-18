@@ -4,7 +4,7 @@
 </script>
 
 <HelpTopic title="Manual accounts and predictions">
-	<p>Add an account by hand when SimpleFIN Bridge cannot reach it.</p>
+	<p>Add a manual account when SimpleFIN Bridge cannot reach it.</p>
 
 	<h2>Add a manual account</h2>
 	<ol>
@@ -66,7 +66,7 @@
 		<li>Tap Add transaction.</li>
 	</ol>
 	<p>
-		The transaction shows in Transactions, marked entered by hand. A date after today, or a Repeat
+		The transaction shows in Transactions, marked Added manually. A date after today, or a Repeat
 		other than Never, adds an expected transaction instead.
 	</p>
 	<p>To change it, tap Edit. To remove it, tap Delete and confirm.</p>

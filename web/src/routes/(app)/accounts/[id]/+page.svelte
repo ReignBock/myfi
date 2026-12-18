@@ -562,8 +562,8 @@
 		<div>
 			<h1>{account.shownName}</h1>
 			<p class="meta">
-				{kindLabel(account.kind)}, {account.manual
-					? 'kept by hand'
+				{kindLabel(account.kind)} -- {account.manual
+					? 'Manual'
 					: `${account.bankName}, ${account.name}`}
 				{#if whoShared(account)}<br />{whoShared(account)}{/if}
 				{#if account.hidden}<br />Hidden: only you see it, and it counts in no total.{/if}
@@ -752,7 +752,7 @@
 					{#if account.lastSyncedAt}
 						Synced {formatDateTime(account.lastSyncedAt)}.
 					{:else if account.balanceOn}
-						{account.manual ? 'Kept by hand' : 'Not synced yet'}, starting from {formatDate(
+						{account.manual ? 'Manual' : 'Not synced yet'}, starting from {formatDate(
 							account.balanceOn
 						)}.
 					{:else}

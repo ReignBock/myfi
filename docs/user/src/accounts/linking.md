@@ -44,7 +44,7 @@ Tap Unlink next to the link, on the transaction or on the bill.
 
 ## Suggestions
 
-A suggestion is a bank transaction that myFi thinks is one of your shared bills or a payment to one of your cards, loans, or promotions. It can also be a transfer between your accounts or an expected transaction. myFi makes suggestions after each sync and after you add a transaction by hand.
+A suggestion is a bank transaction that myFi thinks is one of your shared bills or a payment to one of your cards, loans, or promotions. It can also be a transfer between your accounts or an expected transaction. myFi makes suggestions after each sync and after you add a transaction manually.
 
 To find them:
 

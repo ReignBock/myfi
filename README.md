@@ -8,7 +8,7 @@ myFi is a self-hosted finance app for one family. It splits shared bills between
 - At month end, myFi shows the fewest transfers that settle the month. Mark the month settled once the money has moved.
 - Every change to a bill is in the group's history.
 - Connect your banks through SimpleFIN Bridge. myFi syncs balances and transactions once a day, and when you tap Sync now.
-- Add accounts by hand that SimpleFIN Bridge cannot reach. myFi predicts their balances, and you confirm or adjust each prediction.
+- Add manual accounts for banks SimpleFIN Bridge cannot reach. myFi predicts their balances, and you confirm or adjust each prediction.
 - Set your finance days. Overview shows what is due on each one and whether it is covered.
 - On each finance day, work through one checklist per group of accounts: confirm balances, compare spending with the amount you set, see what to pay before the next finance day, and look 12 months ahead to the lowest balance.
 - Enter pay as a schedule and yearly bills as expected transactions that repeat. The look-ahead counts both on their dates.

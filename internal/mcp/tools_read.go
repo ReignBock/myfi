@@ -38,7 +38,7 @@ type accountOut struct {
 	OwnerName    string     `json:"owner_name"`
 	BankName     string     `json:"bank_name,omitempty"`
 	Currency     string     `json:"currency"`
-	Manual       bool       `json:"manual" jsonschema:"true for an account the person keeps by hand, false for one synced from a bank"`
+	Manual       bool       `json:"manual" jsonschema:"true for a manual account, false for one synced from a bank"`
 	Hidden       bool       `json:"hidden"`
 	Balance      string     `json:"balance" jsonschema:"dollars, such as 1234.56; positive is money in the account, negative is owed"`
 	BalanceOn    string     `json:"balance_on,omitempty" jsonschema:"the date of the balance, YYYY-MM-DD"`
@@ -914,7 +914,7 @@ type transactionOut struct {
 	PostedOn    string       `json:"posted_on" jsonschema:"YYYY-MM-DD"`
 	Amount      string       `json:"amount" jsonschema:"dollars with the bank's sign: negative is money out, positive is money in"`
 	Description string       `json:"description"`
-	Source      string       `json:"source" jsonschema:"synced (from the bank), manual (entered by hand), or expected"`
+	Source      string       `json:"source" jsonschema:"synced (from the bank), manual (added manually), or expected"`
 	Pending     bool         `json:"pending"`
 	Repeat      string       `json:"repeat,omitempty" jsonschema:"an expected transaction that repeats: monthly or yearly"`
 	Links       []linkOut    `json:"links"`

@@ -24,7 +24,7 @@ updates:
     # The flake update workflow bumps it together with the lock.
     # @types/node follows the flake's Node major version.
     # TypeScript majors wait until svelte-check, SvelteKit, and
-    # typescript-eslint support them; upgrade those by hand.
+    # typescript-eslint support them; upgrade those manually.
     ignore:
       - dependency-name: "@playwright/test"
       - dependency-name: "@types/node"

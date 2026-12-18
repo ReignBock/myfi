@@ -1,6 +1,6 @@
 # Manual accounts and predictions
 
-Add an account by hand when SimpleFIN Bridge cannot reach it.
+Add a manual account when SimpleFIN Bridge cannot reach it.
 
 ## Add a manual account
 
@@ -44,7 +44,7 @@ myFi predicts each promotion's remaining balance after each due date. See [0% pr
 4. Leave Repeat on Never.
 5. Tap Add transaction.
 
-The transaction shows in Transactions, marked entered by hand. A date after today, or a Repeat other than Never, adds an expected transaction instead.
+The transaction shows in Transactions, marked Added manually. A date after today, or a Repeat other than Never, adds an expected transaction instead.
 
 To change it, tap Edit. To remove it, tap Delete and confirm.
 

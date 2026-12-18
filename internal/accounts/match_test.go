@@ -263,7 +263,7 @@ func TestUndoAutomaticYearlyMatch(t *testing.T) {
 		before.Kind != "expected" || before.TransactionID != tx || !before.Automatic {
 		t.Fatalf("undo history = %+v (%s)", undone, undone.Before)
 	}
-	// Accepting the suggestion matches it again, by hand.
+	// Accepting the suggestion matches it again, manually.
 	f.check(f.svc.Accept(f.ctx, f.jordan, f.only(f.jordan, tx).ID))
 	if m := f.matchOf(f.jordan, f.everyday, tx); m == nil || m.Automatic || m.ExpectedID == nil || *m.ExpectedID != exp.ID {
 		t.Fatalf("match after accepting = %+v", m)

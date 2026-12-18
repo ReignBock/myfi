@@ -1,4 +1,4 @@
-// Linking a transaction by hand: which rows may be linked and to what, the
+// Linking a transaction manually: which rows may be linked and to what, the
 // choices the picker offers, and the bill made from a transaction. The
 // server checks every rule again and its refusal is what the person reads.
 

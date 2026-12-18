@@ -12,7 +12,7 @@
 
 	type Kind = components['schemas']['AccountKind'];
 
-	// A US dollar account kept by hand: its name, kind, and a starting
+	// A manual US dollar account: its name, kind, and a starting
 	// balance at the end of a day. A card, loan or promotion starts from what
 	// it owes, or its credit; checking or savings from its balance, or what it
 	// is overdrawn. The day defaults to yesterday, so entries dated today, as
@@ -84,7 +84,7 @@
 <Card>
 	<form onsubmit={submit} novalidate>
 		<p class="muted">
-			You enter its transactions by hand, or link payments to it. Its balance starts from what you
+			You add its transactions manually, or link payments to it. Its balance starts from what you
 			enter here.
 		</p>
 		<Field label="Name" error={errors.name}>

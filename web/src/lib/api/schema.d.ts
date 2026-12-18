@@ -509,7 +509,7 @@ export interface paths {
         put?: never;
         /**
          * Add a manual account
-         * @description Adds a US dollar account the caller keeps by hand, with a confirmed starting balance on a date. `details` and `promotions` are optional and follow the rules of the details and promotions operations. The account and all its parts are created together or not at all. A part that fails answers 422 with a field prefixed by its part, such as `details.dueDay` or `promotions[1].endOn`. Promotions on an account that is not a card answer 409. Each part is recorded in the account's history.
+         * @description Adds a manual US dollar account for the caller, with a confirmed starting balance on a date. `details` and `promotions` are optional and follow the rules of the details and promotions operations. The account and all its parts are created together or not at all. A part that fails answers 422 with a field prefixed by its part, such as `details.dueDay` or `promotions[1].endOn`. Promotions on an account that is not a card answer 409. Each part is recorded in the account's history.
          */
         post: operations["createManualAccount"];
         delete?: never;
@@ -845,7 +845,7 @@ export interface paths {
         post?: never;
         /**
          * Clear a savings account's interest pick
-         * @description Clears the interest pick. Transactions marked by hand keep their marks. It needs edit rights. No pick answers 404. The change is recorded in the account's history.
+         * @description Clears the interest pick. Transactions marked manually keep their marks. It needs edit rights. No pick answers 404. The change is recorded in the account's history.
          */
         delete: operations["clearInterestPick"];
         options?: never;
@@ -1029,7 +1029,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Enter a transaction by hand
+         * Add a transaction manually
          * @description Adds a hand-entered transaction to a manual account. It needs edit rights. A synced account takes none: 422. The change is recorded in the account's history.
          */
         post: operations["addEntry"];
@@ -2545,7 +2545,7 @@ export interface components {
              * @example USD
              */
             currency: string;
-            /** @description True for an account kept by hand, false for a synced one. */
+            /** @description True for a manual account, false for a synced one. */
             manual: boolean;
             /** @description Hidden accounts show only to their owner and count in no total. */
             hidden: boolean;
@@ -3468,7 +3468,7 @@ export interface components {
             /** @example Coffee */
             description: string;
             /**
-             * @description synced came from the bank and is never writable. manual was entered by hand. expected changes no total, amount due, coverage or prediction.
+             * @description synced came from the bank and is never writable. manual was added manually. expected changes no total, amount due, coverage or prediction.
              * @enum {string}
              */
             source: "synced" | "manual" | "expected";

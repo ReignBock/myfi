@@ -51,7 +51,7 @@
 		ownerId: number;
 		since: string | null;
 		editable: boolean;
-		/** On a savings account: whether it is kept by hand. */
+		/** On a savings account: whether it is manual. */
 		savings?: { manual: boolean } | null;
 		onchanged: () => void;
 		/** Runs after a row is marked as interest. */

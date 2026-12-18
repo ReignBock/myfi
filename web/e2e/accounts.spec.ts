@@ -310,7 +310,7 @@ async function manualAccount(
 	);
 }
 
-/** Enters a transaction by hand through the API. */
+/** Adds a transaction manually through the API. */
 async function entry(
 	request: APIRequestContext,
 	accountId: number,

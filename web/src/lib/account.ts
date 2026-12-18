@@ -48,7 +48,7 @@ export function rowControls(t: Row, editable: boolean): { edit: boolean; remove:
  */
 export function rowWhen(t: Row & { postedOn: string; repeat: Repeat }): string {
 	if (t.pending) return 'Not posted yet';
-	if (t.source === 'manual') return `${formatDate(t.postedOn)}, entered by hand`;
+	if (t.source === 'manual') return `${formatDate(t.postedOn)} -- Added manually`;
 	if (t.source !== 'expected') return formatDate(t.postedOn);
 	const every = repeatText[t.repeat];
 	return every ? `${formatDate(t.postedOn)}, ${every}` : formatDate(t.postedOn);
@@ -139,7 +139,7 @@ export function dueNote(d: {
 }
 
 /**
- * A transaction typed by hand. repeat is there only for an expected one: a
+ * A transaction added manually. repeat is there only for an expected one: a
  * hand-entered transaction never repeats.
  */
 export type EntryForm = {

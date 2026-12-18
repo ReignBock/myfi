@@ -178,7 +178,7 @@ func registerCreateAccount(s *sdk.Server, e env, t Tool) {
 	writeTool(s, e, t, &sdk.Tool{
 		Title:       "Create a manual account",
 		InputSchema: createAccountSchema,
-		Description: "Creates an account you keep by hand, with everything a statement or loan document gives, in one call. " +
+		Description: "Creates a manual account, with everything a statement or loan document gives, in one call. " +
 			"Before calling, show the person every value you read from the document and ask them to confirm it. " +
 			"Fields: name (such as \"Car loan\"); kind: checking, savings, card, loan, or promotion (a 0% financing " +
 			"plan of its own); starting_balance: dollars on starting_on with the bank's sign, negative when owed " +
@@ -504,7 +504,7 @@ var saveEntryTool = Tool{Name: "save_entry",
 
 func registerSaveEntry(s *sdk.Server, e env, t Tool) {
 	writeTool(s, e, t, &sdk.Tool{
-		Title:       "Save a transaction by hand",
+		Title:       "Save a transaction manually",
 		InputSchema: saveEntrySchema,
 		Description: "action add enters a transaction in a manual account. action add_expected enters a transaction " +
 			"you expect, in any account; it changes no total. Both need account_id, posted_on, amount and " +

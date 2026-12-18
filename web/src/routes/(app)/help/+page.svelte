@@ -38,7 +38,7 @@
 		</li>
 		<li>
 			<a href={resolve('/(app)/help/manual')}>Manual accounts and predictions</a>
-			<span>Accounts you keep by hand, and confirming or adjusting predictions.</span>
+			<span>Manual accounts, and confirming or adjusting predictions.</span>
 		</li>
 		<li>
 			<a href={resolve('/(app)/help/promotions')}>0% promotions</a>

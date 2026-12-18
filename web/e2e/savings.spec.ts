@@ -49,7 +49,7 @@ test('a savings account keeps its rate and interest', async ({ page }, info) => 
 	const { today } = await ok<{ today: string }>(await page.request.get('/api/v1/me'));
 	const id = await addSavings(page, today);
 
-	// Two interest payments entered by hand: last month and today.
+	// Two interest payments added manually: last month and today.
 	const paid = [
 		{ on: firstOf(today, -1), cents: 6210, text: '$62.10' },
 		{ on: today, cents: 3105, text: '$31.05' }

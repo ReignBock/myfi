@@ -478,7 +478,7 @@ describe('expected repeats', () => {
 		const t = { pending: false, postedOn: '2027-08-02' };
 		expect(rowWhen({ ...t, source: 'synced', repeat: 'none' })).toBe('Aug 2, 2027');
 		expect(rowWhen({ ...t, source: 'manual', repeat: 'none' })).toBe(
-			'Aug 2, 2027, entered by hand'
+			'Aug 2, 2027 -- Added manually'
 		);
 		expect(rowWhen({ ...t, source: 'synced', pending: true, repeat: 'none' })).toBe(
 			'Not posted yet'

@@ -7,7 +7,7 @@
 
 	type EntryInput = components['schemas']['EntryInput'];
 
-	// A transaction typed by hand: what it was, how much, in or out, and when.
+	// A transaction added manually: what it was, how much, in or out, and when.
 	// An expected one, whose initial form has a repeat, also asks how it
 	// repeats.
 	// onsubmit sends it and returns nothing when it saved, or the message to
