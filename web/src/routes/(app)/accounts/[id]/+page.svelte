@@ -347,13 +347,29 @@
 
 	let removeDialog = $state<ConfirmDialog>();
 
-	// Account settings open in a menu from the button at the top right. The
-	// page is shaded behind it; Escape or a click on the shade closes it.
-	let settingsDialog = $state<HTMLDialogElement>();
-	let settingsOpen = $state(false);
-	function openSettings() {
-		settingsDialog?.showModal();
-		settingsOpen = true;
+	// The menu button at the top right opens a floating menu over a shade on
+	// the page: first a list (Settings, History), then the
+	// one chosen. Escape or a click on the shade closes it.
+	let menuDialog = $state<HTMLDialogElement>();
+	let menuButton = $state<HTMLButtonElement>();
+	let panel = $state<'list' | 'settings' | 'history' | null>(null);
+	// The menu drops down from under the button, its right edge on the
+	// button's. Set through the style object: the page allows no inline
+	// style attributes.
+	function openMenu() {
+		panel = 'list';
+		if (menuDialog && menuButton) {
+			const r = menuButton.getBoundingClientRect();
+			menuDialog.style.top = `${r.bottom + 4}px`;
+			menuDialog.style.right = `${document.documentElement.clientWidth - r.right}px`;
+		}
+		menuDialog?.showModal();
+	}
+	// The chosen item's button goes away with the list, so focus moves to
+	// the menu itself.
+	function show(p: 'settings' | 'history') {
+		panel = p;
+		menuDialog?.focus();
 	}
 
 	async function remove(): Promise<string | void> {
@@ -484,37 +500,51 @@
 				{#if account.hidden}<br />Hidden: only you see it, and it counts in no total.{/if}
 			</p>
 		</div>
-		{#if editable}
-			<button
-				type="button"
-				class="menu-button"
-				aria-label="Account settings"
-				aria-haspopup="dialog"
-				aria-expanded={settingsOpen}
-				onclick={openSettings}
-			>
-				<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-					<path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" />
-				</svg>
-			</button>
-		{/if}
+		<button
+			type="button"
+			class="menu-button"
+			bind:this={menuButton}
+			aria-label="Account menu"
+			aria-haspopup="dialog"
+			aria-expanded={panel !== null}
+			onclick={openMenu}
+		>
+			<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+				<path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" />
+			</svg>
+		</button>
 	</header>
 
-	{#if editable}
-		<!-- A click on the shade around the menu lands on the dialog itself and closes it. -->
-		<dialog
-			class="settings-menu"
-			aria-labelledby="settings-title"
-			bind:this={settingsDialog}
-			onclick={(e) => {
-				if (e.target === settingsDialog) settingsDialog?.close();
-			}}
-			onclose={() => (settingsOpen = false)}
-		>
+	<!-- A click on the shade around the menu lands on the dialog itself and closes it. -->
+	<dialog
+		class="menu"
+		class:wide-menu={panel === 'history'}
+		aria-label={panel === 'settings'
+			? 'Settings'
+			: panel === 'history'
+				? 'History'
+				: 'Account menu'}
+		tabindex="-1"
+		bind:this={menuDialog}
+		onclick={(e) => {
+			if (e.target === menuDialog) menuDialog?.close();
+		}}
+		onclose={() => (panel = null)}
+	>
+		{#if panel === 'list'}
+			<ul class="menu-list">
+				{#if editable}
+					<li>
+						<button type="button" onclick={() => show('settings')}>Settings</button>
+					</li>
+				{/if}
+				<li><button type="button" onclick={() => show('history')}>History</button></li>
+			</ul>
+		{:else if panel === 'settings' && editable}
 			<div class="menu-body">
 				<section aria-labelledby="settings-title">
 					<Card>
-						<h2 id="settings-title">Account settings</h2>
+						<h2 id="settings-title">Settings</h2>
 						<form class="stack" onsubmit={rename} novalidate>
 							<Field label="Name in myFi" error={nameError}>
 								{#snippet input({ id, describedby, invalid })}
@@ -569,8 +599,21 @@
 					<ShareForm accountId={account.id} {selfId} />
 				{/if}
 			</div>
-		</dialog>
-	{/if}
+		{:else if panel === 'history'}
+			<div class="menu-body">
+				<section aria-labelledby="history-title">
+					<Card>
+						<AccountHistory
+							accountId={account.id}
+							kind={account.kind}
+							currency={account.currency}
+							version={historyVersion}
+						/>
+					</Card>
+				</section>
+			</div>
+		{/if}
+	</dialog>
 
 	<div class="grid">
 		<section aria-labelledby="balance-title">
@@ -1140,17 +1183,6 @@
 				</Card>
 			</section>
 		{/if}
-
-		<section aria-labelledby="history-title" class="wide">
-			<Card>
-				<AccountHistory
-					accountId={account.id}
-					kind={account.kind}
-					currency={account.currency}
-					version={historyVersion}
-				/>
-			</Card>
-		</section>
 	</div>
 
 	<ConfirmDialog
@@ -1200,14 +1232,15 @@
 	.menu-button:hover {
 		background: var(--border);
 	}
-	/* The settings menu floats at the top right, over a shade on the page. */
-	.settings-menu {
+	/* The menu floats at the top right, over a shade on the page. */
+	.menu {
 		position: fixed;
 		inset: var(--space-4) var(--space-4) auto auto;
 		margin: 0;
 		padding: 0;
 		width: min(480px, calc(100vw - 2 * var(--space-4)));
-		max-height: calc(100vh - 2 * var(--space-4));
+		max-width: none;
+		max-height: calc(100vh - 2 * var(--space-4) - 72px);
 		overflow-y: auto;
 		border: 1px solid var(--border);
 		border-radius: var(--radius);
@@ -1215,8 +1248,34 @@
 		color: var(--text);
 		box-shadow: 0 8px 24px rgb(0 0 0 / 0.2);
 	}
-	.settings-menu::backdrop {
+	.menu.wide-menu {
+		width: min(720px, calc(100vw - 2 * var(--space-4)));
+	}
+	.menu:has(.menu-list) {
+		width: auto;
+	}
+	.menu::backdrop {
 		background: rgb(0 0 0 / 0.45);
+	}
+	.menu-list {
+		margin: 0;
+		padding: var(--space-2);
+		list-style: none;
+	}
+	.menu-list button {
+		display: block;
+		width: 100%;
+		padding: var(--space-2) var(--space-3);
+		border: none;
+		border-radius: var(--radius);
+		background: none;
+		color: var(--text);
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+	.menu-list button:hover {
+		background: var(--border);
 	}
 	.menu-body {
 		display: grid;

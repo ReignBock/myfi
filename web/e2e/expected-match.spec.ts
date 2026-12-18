@@ -128,7 +128,9 @@ test('a different amount waits for Got it', async ({ page }, info) => {
 	const expectedRow = list.getByRole('listitem').filter({ hasText: 'every year' });
 	await expect(expectedRow.getByText('-$1,200', { exact: true })).toBeVisible();
 
-	// History says who matched it and each answer, in words.
+	// History, from the account menu, says who matched it and each answer, in words.
+	await page.getByRole('button', { name: 'Account menu' }).click();
+	await page.getByRole('button', { name: 'History', exact: true }).click();
 	const history = page.getByRole('region', { name: 'History' });
 	await expect(
 		history.getByRole('heading', {
@@ -145,6 +147,8 @@ test('a different amount waits for Got it', async ({ page }, info) => {
 	await expect(
 		history.getByRole('heading', { name: `${who} added a note to a match` })
 	).toBeVisible();
+
+	await page.keyboard.press('Escape');
 
 	// Undo link brings the expected transaction back to its date.
 	await chargeRow

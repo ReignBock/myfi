@@ -395,6 +395,8 @@ test('a yearly expected transaction repeats after it is marked handled', async (
 	await expect(
 		row.getByText(`${shownDay(nextYear(today))}, every year`, { exact: true })
 	).toBeVisible();
+	await page.getByRole('button', { name: 'Account menu' }).click();
+	await page.getByRole('button', { name: 'History', exact: true }).click();
 	const history = page.getByRole('region', { name: 'History' });
 	await expect(history.getByRole('heading', { level: 3 }).first()).toHaveText(
 		`${who} marked the expected "Car insurance" handled`
@@ -402,6 +404,8 @@ test('a yearly expected transaction repeats after it is marked handled', async (
 	await expect(
 		history.getByText(`Next date ${shownDay(nextYear(today))}`, { exact: true })
 	).toBeVisible();
+
+	await page.keyboard.press('Escape');
 
 	// Edit changes the repeat.
 	await row.getByRole('button', { name: 'Edit Car insurance', exact: true }).click();

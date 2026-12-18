@@ -122,7 +122,10 @@
 	</ul>
 
 	<h2>History</h2>
-	<p>Open the account and find History. It lists each change to the account, newest first.</p>
+	<p>
+		Open the account, tap the menu button at the top right, then History. It lists each change to
+		the account, newest first.
+	</p>
 	<p>
 		It also lists auto-confirm switches, comments, and rejected suggestions. A change made through
 		an AI app shows the person's name with (AI) after it.
