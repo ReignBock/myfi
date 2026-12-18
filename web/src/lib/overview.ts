@@ -80,6 +80,18 @@ export function accountNote(a: {
 	return note;
 }
 
+/**
+ * What the Accounts screen says under an account: its kind, then whether it
+ * is synced from the bank or manual, then the rest of accountNote.
+ */
+export function accountListNote(
+	a: Parameters<typeof accountNote>[0] & { manual: boolean }
+): string {
+	const note = accountNote(a);
+	const kind = kindLabel(a.kind);
+	return `${kind}, ${a.manual ? 'manual' : 'synced'}${note.slice(kind.length)}`;
+}
+
 /** The accounts that make up cash right now: US dollar checking and savings. */
 export function cashAccounts<T extends { kind: Kind; currency: string }>(list: T[]): T[] {
 	return list.filter(

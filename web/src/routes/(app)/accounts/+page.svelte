@@ -10,7 +10,13 @@
 	import SyncNowControl from '#lib/components/SyncNowControl.svelte';
 	import { formatDateTime } from '#lib/dates.svelte.ts';
 	import { accountGroups } from '#lib/accountList.ts';
-	import { accountNote, balanceText, hiddenAccounts, showViews, type View } from '#lib/overview.ts';
+	import {
+		accountListNote,
+		balanceText,
+		hiddenAccounts,
+		showViews,
+		type View
+	} from '#lib/overview.ts';
 
 	type Account = components['schemas']['Account'];
 	type Connection = components['schemas']['Connection'];
@@ -171,7 +177,7 @@
 			<li>
 				<span class="name">
 					<a href={resolve('/(app)/accounts/[id]', { id: String(a.id) })}>{a.shownName}</a>
-					<span class="meta">{accountNote(a)}</span>
+					<span class="meta">{accountListNote(a)}</span>
 				</span>
 				<span class="amount">
 					<span>{balanceText(a)}</span>

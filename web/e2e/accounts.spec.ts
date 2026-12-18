@@ -683,8 +683,27 @@ test('the accounts screen groups accounts by kind', async ({ page }, info) => {
 		})
 	);
 
+	const { today } = await me(page.request);
+	await manualAccount(page.request, 'Family loan', 'loan', -50000, today);
+
 	await page.goto('/accounts');
 	await expect(page.getByRole('heading', { name: 'Accounts', level: 1 })).toBeVisible();
+
+	// Each account says whether it is synced or manual.
+	await expect(
+		page
+			.getByRole('region', { name: 'Loans' })
+			.getByRole('listitem')
+			.filter({ hasText: 'Family loan' })
+			.getByText('Loan, manual', { exact: true })
+	).toBeVisible();
+	await expect(
+		page
+			.getByRole('region', { name: 'Cash' })
+			.getByRole('listitem')
+			.filter({ hasText: 'Everyday Checking' })
+			.getByText('Checking, synced', { exact: true })
+	).toBeVisible();
 
 	// Checking and savings are the cash; the hidden card is under Hidden only.
 	const cash = page.getByRole('region', { name: 'Cash' });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	accountNote,
+	accountListNote,
 	attentionHref,
 	attentionKey,
 	balanceText,
@@ -246,6 +247,25 @@ describe('accountNote', () => {
 		expect(
 			accountNote({ kind: 'savings', rights: 'edit', ownerName: 'Riley', currency: 'EUR' })
 		).toBe('Savings, shared by Riley. In EUR, not counted in totals.');
+	});
+});
+
+describe('accountListNote', () => {
+	it('says whether an account is synced or manual', () => {
+		const a = { kind: 'checking', rights: 'owner', ownerName: 'Jordan', currency: 'USD' } as const;
+		expect(accountListNote({ ...a, manual: false })).toBe('Checking, synced');
+		expect(accountListNote({ ...a, kind: 'loan', manual: true })).toBe('Loan, manual');
+	});
+	it('keeps who shared it and the currency after', () => {
+		expect(
+			accountListNote({
+				kind: 'savings',
+				rights: 'view',
+				ownerName: 'Riley',
+				currency: 'EUR',
+				manual: true
+			})
+		).toBe('Savings, manual, shared by Riley. In EUR, not counted in totals.');
 	});
 });
 
