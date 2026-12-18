@@ -61,7 +61,7 @@
 	<ol>
 		<li>Open the account and find Add a transaction.</li>
 		<li>Enter the Description and the Amount.</li>
-		<li>Choose Money out or Money in, and the Date.</li>
+		<li>Choose Deposit or Withdraw, and the Date.</li>
 		<li>Tap Add transaction.</li>
 	</ol>
 	<p>The transaction shows in Transactions, marked entered by hand.</p>
@@ -97,7 +97,7 @@
 	<ol>
 		<li>Open the account and tap + at the top right.</li>
 		<li>Enter the Description and the Amount.</li>
-		<li>Choose Money out or Money in, and the Date.</li>
+		<li>Choose Deposit or Withdraw, and the Date.</li>
 		<li>In Repeat, choose Once, Every month, or Every year.</li>
 		<li>Tap Add expected transaction.</li>
 	</ol>

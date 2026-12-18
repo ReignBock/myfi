@@ -40,7 +40,7 @@ myFi predicts each promotion's remaining balance after each due date. See [0% pr
 
 1. Open the account and find Add a transaction.
 2. Enter the Description and the Amount.
-3. Choose Money out or Money in, and the Date.
+3. Choose Deposit or Withdraw, and the Date.
 4. Tap Add transaction.
 
 The transaction shows in Transactions, marked entered by hand.
@@ -78,7 +78,7 @@ Add a transaction you expect in the future, on any account you can edit.
 
 1. Open the account and tap + at the top right.
 2. Enter the Description and the Amount.
-3. Choose Money out or Money in, and the Date.
+3. Choose Deposit or Withdraw, and the Date.
 4. In Repeat, choose Once, Every month, or Every year.
 5. Tap Add expected transaction.
 

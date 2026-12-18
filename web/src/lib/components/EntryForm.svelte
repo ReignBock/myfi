@@ -85,8 +85,8 @@
 		<Field label="Direction">
 			{#snippet input({ id })}
 				<select {id} bind:value={form.direction}>
-					<option value="out">Money out</option>
-					<option value="in">Money in</option>
+					<option value="in">Deposit</option>
+					<option value="out">Withdraw</option>
 				</select>
 			{/snippet}
 		</Field>
