@@ -5,6 +5,9 @@
 	import { isActive, sidebarItems, type NavItem } from './nav';
 	import ThemeButton from './ThemeButton.svelte';
 	import { refreshWaiting, sidebarReadsWaiting, waitingCount } from '#lib/waiting.svelte.ts';
+	import { backgroundApi, call } from '#lib/api/client.ts';
+	import type { components } from '#lib/api/schema.d.ts';
+	import { accountGroups } from '#lib/accountList.ts';
 
 	let {
 		path,
@@ -35,11 +38,58 @@
 	});
 	const waiting = $derived(waitingCount());
 
+	// Accounts lists each shown account under it, in the Accounts screen's
+	// order. The list is read again on each page change while the sidebar
+	// shows, so a new name or a hidden account follows. A failed read keeps
+	// the last list.
+	let accounts = $state<components['schemas']['Account'][]>([]);
+	let accountsSeq = 0;
+	$effect(() => {
+		void path;
+		if (wide) void loadAccounts();
+	});
+	async function loadAccounts() {
+		const mine = ++accountsSeq;
+		try {
+			const list = await call(backgroundApi.GET('/accounts'));
+			if (mine === accountsSeq) accounts = accountGroups(list).flatMap((g) => g.accounts);
+		} catch {
+			// The Accounts screen shows its own errors.
+		}
+	}
+
+	type Child = {
+		key: string;
+		/** An account's ID, else the route of a fixed link. */
+		accountId?: number;
+		route?: NavItem['route'];
+		label: string;
+		current: boolean;
+		count: number;
+	};
+
+	/** The links under item: its fixed children, or the accounts under Accounts. */
+	function childrenOf(item: NavItem): Child[] {
+		if (item.path === '/accounts') {
+			return accounts.map((a) => {
+				const current = path === resolve('/(app)/accounts/[id]', { id: String(a.id) });
+				return { key: String(a.id), accountId: a.id, label: a.shownName, current, count: 0 };
+			});
+		}
+		return (item.children ?? []).map((c) => ({
+			key: c.path,
+			route: c.route,
+			label: c.label,
+			current: isActive(path, c.path),
+			count: c.path === '/suggestions' ? waiting : 0
+		}));
+	}
+
 	// A link with children shows them only when expanded. Until its arrow is
 	// used, it is expanded while one of its children is the current page.
 	let expanded = $state<Record<string, boolean>>({});
 	function isOpen(item: NavItem): boolean {
-		return expanded[item.path] ?? (item.children ?? []).some((c) => isActive(path, c.path));
+		return expanded[item.path] ?? childrenOf(item).some((c) => c.current);
 	}
 </script>
 
@@ -50,15 +100,18 @@
 	</div>
 	<ul>
 		{#each sidebarItems as item (item.path)}
+			{@const kids = childrenOf(item)}
 			<li>
 				<div class="row">
 					<a
 						href={resolve(item.route)}
-						aria-current={isActive(path, item.path) ? 'page' : undefined}
+						aria-current={isActive(path, item.path) && !kids.some((k) => k.current)
+							? 'page'
+							: undefined}
 					>
 						{item.label}
 					</a>
-					{#if item.children}
+					{#if kids.length > 0}
 						<button
 							type="button"
 							class="toggle"
@@ -73,20 +126,22 @@
 						</button>
 					{/if}
 				</div>
-				{#if item.children && isOpen(item)}
+				{#if kids.length > 0 && isOpen(item)}
 					<ul class="sub" id={`sub-${item.path.slice(1)}`}>
-						{#each item.children as child (child.path)}
+						{#each kids as child (child.key)}
 							<li>
 								<a
-									href={resolve(child.route)}
-									aria-current={isActive(path, child.path) ? 'page' : undefined}
-									aria-label={child.path === '/suggestions' && waiting > 0
-										? `${child.label}, ${waiting} waiting`
+									href={child.accountId !== undefined
+										? resolve('/(app)/accounts/[id]', { id: String(child.accountId) })
+										: resolve(child.route!)}
+									aria-current={child.current ? 'page' : undefined}
+									aria-label={child.count > 0
+										? `${child.label}, ${child.count} waiting`
 										: undefined}
 								>
-									<span>{child.label}</span>
-									{#if child.path === '/suggestions' && waiting > 0}
-										<span class="count" aria-hidden="true">{waiting}</span>
+									<span class="label">{child.label}</span>
+									{#if child.count > 0}
+										<span class="count" aria-hidden="true">{child.count}</span>
 									{/if}
 								</a>
 							</li>
@@ -227,6 +282,12 @@
 		padding-left: var(--space-4);
 		font-size: var(--text-sm);
 		white-space: nowrap;
+	}
+	/* A long account name ends in an ellipsis instead of widening the sidebar. */
+	.label {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.count {
 		min-width: var(--space-4);

@@ -82,14 +82,15 @@ export function accountNote(a: {
 
 /**
  * What the Accounts screen says under an account: its kind, then whether it
- * is synced from the bank or manual, then the rest of accountNote.
+ * is synced from the bank or manual, then who shared it, each after --.
  */
 export function accountListNote(
 	a: Parameters<typeof accountNote>[0] & { manual: boolean }
 ): string {
-	const note = accountNote(a);
-	const kind = kindLabel(a.kind);
-	return `${kind} -- ${a.manual ? 'Manual' : 'Synced'}${note.slice(kind.length)}`;
+	let note = `${kindLabel(a.kind)} -- ${a.manual ? 'Manual' : 'Synced'}`;
+	if (a.rights !== 'owner') note += ` -- shared by ${a.ownerName}`;
+	if (a.currency !== 'USD') note += `. In ${a.currency}, not counted in totals.`;
+	return note;
 }
 
 /** The accounts that make up cash right now: US dollar checking and savings. */

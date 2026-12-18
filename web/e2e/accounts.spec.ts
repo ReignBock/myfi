@@ -219,9 +219,18 @@ test('hidden accounts and needs attention links', async ({ page }, info) => {
 		.click();
 	await page.waitForURL((u) => u.pathname === `/accounts/${card.id}`);
 
-	// The owner shows the account again; the overview counts it.
-	await page.getByRole('button', { name: 'Show account' }).click();
-	await expect(page.getByRole('button', { name: 'Hide account' })).toBeVisible();
+	// The owner shows the account again from the settings menu; the overview
+	// counts it. A click on the shade around the menu closes it.
+	const menuButton = page.getByRole('button', { name: 'Account settings' });
+	await menuButton.click();
+	const menu = page.getByRole('dialog', { name: 'Account settings' });
+	await expect(menu).toBeVisible();
+	await expect(menuButton).toHaveAttribute('aria-expanded', 'true');
+	await menu.getByRole('button', { name: 'Show account' }).click();
+	await expect(menu.getByRole('button', { name: 'Hide account' })).toBeVisible();
+	await page.mouse.click(5, page.viewportSize()!.height - 5);
+	await expect(menu).toBeHidden();
+	await expect(menuButton).toHaveAttribute('aria-expanded', 'false');
 	await page.goto('/overview');
 	const accounts = page.getByRole('region', { name: 'Critical Debt' });
 	await expect(
@@ -464,6 +473,7 @@ test('share with view then edit', async ({ page, browser }, info) => {
 
 	// The owner shares with view rights.
 	await page.goto(`/accounts/${card.id}`);
+	await page.getByRole('button', { name: 'Account settings' }).click();
 	const sharing = page.getByRole('region', { name: 'Sharing' });
 	await sharing.getByLabel('Person').selectOption({ label: casey });
 	await sharing.getByLabel('Rights', { exact: true }).selectOption('view');
@@ -487,7 +497,7 @@ test('share with view then edit', async ({ page, browser }, info) => {
 	await expect(details).toBeVisible();
 	await expect(details.getByRole('button', { name: 'Edit details' })).toHaveCount(0);
 	await expect(other.getByRole('region', { name: 'Sharing' })).toHaveCount(0);
-	await expect(other.getByRole('button', { name: 'Remove account' })).toHaveCount(0);
+	await expect(other.getByRole('button', { name: 'Account settings' })).toHaveCount(0);
 	await expect(other.getByRole('button', { name: 'Add transaction' })).toHaveCount(0);
 
 	// A change the server refuses puts the select back.
@@ -518,8 +528,11 @@ test('share with view then edit', async ({ page, browser }, info) => {
 	await details.getByRole('button', { name: 'Save details' }).click();
 	await expect(details.getByText('Due on day 12 of each month.')).toBeVisible();
 	await expect(details.getByText('19.99%')).toBeVisible();
-	await expect(other.getByRole('region', { name: 'Sharing' })).toHaveCount(0);
-	await expect(other.getByRole('button', { name: 'Remove account' })).toHaveCount(0);
+	await other.getByRole('button', { name: 'Account settings' }).click();
+	const otherMenu = other.getByRole('dialog', { name: 'Account settings' });
+	await expect(otherMenu.getByLabel('Name in myFi')).toBeVisible();
+	await expect(otherMenu.getByRole('region', { name: 'Sharing' })).toHaveCount(0);
+	await expect(otherMenu.getByRole('button', { name: 'Remove account' })).toHaveCount(0);
 
 	// The owner stops sharing; the button names the person.
 	await sharing.getByRole('button', { name: `Stop sharing with ${casey}`, exact: true }).click();
@@ -626,8 +639,9 @@ test('add a manual account and an entry', async ({ page }, info) => {
 	await expect(history.getByText('Amount $40 to $45', { exact: true })).toBeVisible();
 
 	// Removing the account says what happens, then returns to the overview.
+	await page.getByRole('button', { name: 'Account settings' }).click();
 	await page.getByRole('button', { name: 'Remove account' }).click();
-	const dialog = page.getByRole('dialog');
+	const dialog = page.getByRole('dialog').filter({ hasText: 'linked to shared bills' });
 	await expect(dialog.getByText(/linked to shared bills stay on their bills/)).toBeVisible();
 	await dialog.getByRole('button', { name: 'Remove' }).click();
 	await page.waitForURL((u) => u.pathname === '/overview');
@@ -724,12 +738,12 @@ test('the accounts screen groups accounts by kind', async ({ page }, info) => {
 	).toHaveAttribute('aria-current', 'page');
 	await expect(cash.getByRole('listitem')).toHaveCount(3);
 
-	// An account opens its screen, and the sidebar keeps Accounts current.
+	// An account opens its screen, and the sidebar lists it under Accounts, current.
 	await savings.getByRole('link', { name: 'Rainy Day Savings' }).click();
 	await page.waitForURL((u) => /^\/accounts\/\d+$/.test(u.pathname));
 	if (info.project.name.startsWith('desktop')) {
 		const nav = page.getByRole('navigation', { name: 'Main' });
-		await expect(nav.getByRole('link', { name: 'Accounts', exact: true })).toHaveAttribute(
+		await expect(nav.getByRole('link', { name: 'Rainy Day Savings', exact: true })).toHaveAttribute(
 			'aria-current',
 			'page'
 		);

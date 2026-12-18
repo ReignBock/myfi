@@ -7,7 +7,7 @@
 
 	<h2>Share an account</h2>
 	<ol>
-		<li>Open the account and find Sharing.</li>
+		<li>Open the account, tap the menu button at the top right, and find Sharing.</li>
 		<li>Choose the Person.</li>
 		<li>Choose View or Edit in Rights.</li>
 		<li>Tap Share.</li>
@@ -60,7 +60,7 @@
 	</p>
 
 	<h2>Hide or remove an account</h2>
-	<p>Open the account and find Account settings.</p>
+	<p>Open the account and tap the menu button at the top right.</p>
 	<ul>
 		<li>
 			Hide account keeps it, but only you see it and it counts in no total. Tap Show account to undo

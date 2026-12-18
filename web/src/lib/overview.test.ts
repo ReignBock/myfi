@@ -265,7 +265,7 @@ describe('accountListNote', () => {
 				currency: 'EUR',
 				manual: true
 			})
-		).toBe('Savings -- Manual, shared by Riley. In EUR, not counted in totals.');
+		).toBe('Savings -- Manual -- shared by Riley. In EUR, not counted in totals.');
 	});
 });
 

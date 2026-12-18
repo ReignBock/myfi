@@ -347,6 +347,15 @@
 
 	let removeDialog = $state<ConfirmDialog>();
 
+	// Account settings open in a menu from the button at the top right. The
+	// page is shaded behind it; Escape or a click on the shade closes it.
+	let settingsDialog = $state<HTMLDialogElement>();
+	let settingsOpen = $state(false);
+	function openSettings() {
+		settingsDialog?.showModal();
+		settingsOpen = true;
+	}
+
 	async function remove(): Promise<string | void> {
 		try {
 			await call(api.DELETE('/accounts/{accountId}', { params: { path: { accountId: data.id } } }));
@@ -465,15 +474,103 @@
 	</div>
 {:else}
 	<header class="top">
-		<h1>{account.shownName}</h1>
-		<p class="meta">
-			{kindLabel(account.kind)}, {account.manual
-				? 'kept by hand'
-				: `${account.bankName}, ${account.name}`}
-			{#if whoShared(account)}<br />{whoShared(account)}{/if}
-			{#if account.hidden}<br />Hidden: only you see it, and it counts in no total.{/if}
-		</p>
+		<div>
+			<h1>{account.shownName}</h1>
+			<p class="meta">
+				{kindLabel(account.kind)}, {account.manual
+					? 'kept by hand'
+					: `${account.bankName}, ${account.name}`}
+				{#if whoShared(account)}<br />{whoShared(account)}{/if}
+				{#if account.hidden}<br />Hidden: only you see it, and it counts in no total.{/if}
+			</p>
+		</div>
+		{#if editable}
+			<button
+				type="button"
+				class="menu-button"
+				aria-label="Account settings"
+				aria-haspopup="dialog"
+				aria-expanded={settingsOpen}
+				onclick={openSettings}
+			>
+				<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+					<path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" />
+				</svg>
+			</button>
+		{/if}
 	</header>
+
+	{#if editable}
+		<!-- A click on the shade around the menu lands on the dialog itself and closes it. -->
+		<dialog
+			class="settings-menu"
+			aria-labelledby="settings-title"
+			bind:this={settingsDialog}
+			onclick={(e) => {
+				if (e.target === settingsDialog) settingsDialog?.close();
+			}}
+			onclose={() => (settingsOpen = false)}
+		>
+			<div class="menu-body">
+				<section aria-labelledby="settings-title">
+					<Card>
+						<h2 id="settings-title">Account settings</h2>
+						<form class="stack" onsubmit={rename} novalidate>
+							<Field label="Name in myFi" error={nameError}>
+								{#snippet input({ id, describedby, invalid })}
+									<input
+										{id}
+										type="text"
+										maxlength="60"
+										placeholder={account.name}
+										bind:value={nameText}
+										aria-describedby={describedby}
+										aria-invalid={invalid}
+									/>
+								{/snippet}
+							</Field>
+							<div class="buttons">
+								<Button type="submit" variant="secondary" needsConnection disabled={nameBusy}>
+									{nameBusy ? 'Saving' : 'Save name'}
+								</Button>
+							</div>
+							{#if nameMessage}<p role="status">{nameMessage}</p>{/if}
+						</form>
+						{#if owner}
+							<div class="owner">
+								<p class="muted">
+									{account.hidden
+										? 'This account is hidden. Show it to count it in totals and to the people it is shared with.'
+										: 'Hiding an account keeps it, but only you see it and it counts in no total.'}
+								</p>
+								<div class="buttons">
+									<Button
+										variant="secondary"
+										needsConnection
+										disabled={hideBusy}
+										onclick={toggleHidden}
+									>
+										{account.hidden ? 'Show account' : 'Hide account'}
+									</Button>
+									<Button
+										variant="secondary"
+										needsConnection
+										onclick={(e) => removeDialog?.show(e.currentTarget as HTMLElement)}
+									>
+										Remove account
+									</Button>
+								</div>
+								{#if hideError}<p class="error" role="alert">{hideError}</p>{/if}
+							</div>
+						{/if}
+					</Card>
+				</section>
+				{#if owner}
+					<ShareForm accountId={account.id} {selfId} />
+				{/if}
+			</div>
+		</dialog>
+	{/if}
 
 	<div class="grid">
 		<section aria-labelledby="balance-title">
@@ -1044,66 +1141,6 @@
 			</section>
 		{/if}
 
-		{#if owner}
-			<ShareForm accountId={account.id} {selfId} />
-		{/if}
-
-		{#if editable}
-			<section aria-labelledby="settings-title">
-				<Card>
-					<h2 id="settings-title">Account settings</h2>
-					<form class="stack" onsubmit={rename} novalidate>
-						<Field label="Name in myFi" error={nameError}>
-							{#snippet input({ id, describedby, invalid })}
-								<input
-									{id}
-									type="text"
-									maxlength="60"
-									placeholder={account.name}
-									bind:value={nameText}
-									aria-describedby={describedby}
-									aria-invalid={invalid}
-								/>
-							{/snippet}
-						</Field>
-						<div class="buttons">
-							<Button type="submit" variant="secondary" needsConnection disabled={nameBusy}>
-								{nameBusy ? 'Saving' : 'Save name'}
-							</Button>
-						</div>
-						{#if nameMessage}<p role="status">{nameMessage}</p>{/if}
-					</form>
-					{#if owner}
-						<div class="owner">
-							<p class="muted">
-								{account.hidden
-									? 'This account is hidden. Show it to count it in totals and to the people it is shared with.'
-									: 'Hiding an account keeps it, but only you see it and it counts in no total.'}
-							</p>
-							<div class="buttons">
-								<Button
-									variant="secondary"
-									needsConnection
-									disabled={hideBusy}
-									onclick={toggleHidden}
-								>
-									{account.hidden ? 'Show account' : 'Hide account'}
-								</Button>
-								<Button
-									variant="secondary"
-									needsConnection
-									onclick={(e) => removeDialog?.show(e.currentTarget as HTMLElement)}
-								>
-									Remove account
-								</Button>
-							</div>
-							{#if hideError}<p class="error" role="alert">{hideError}</p>{/if}
-						</div>
-					{/if}
-				</Card>
-			</section>
-		{/if}
-
 		<section aria-labelledby="history-title" class="wide">
 			<Card>
 				<AccountHistory
@@ -1141,7 +1178,50 @@
 		margin: 0;
 	}
 	.top {
+		display: flex;
+		justify-content: space-between;
+		align-items: flex-start;
+		gap: var(--space-3);
 		margin-bottom: var(--space-3);
+	}
+	.menu-button {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 44px;
+		height: 44px;
+		padding: 0;
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+		background: var(--surface);
+		color: var(--text);
+		cursor: pointer;
+	}
+	.menu-button:hover {
+		background: var(--border);
+	}
+	/* The settings menu floats at the top right, over a shade on the page. */
+	.settings-menu {
+		position: fixed;
+		inset: var(--space-4) var(--space-4) auto auto;
+		margin: 0;
+		padding: 0;
+		width: min(480px, calc(100vw - 2 * var(--space-4)));
+		max-height: calc(100vh - 2 * var(--space-4));
+		overflow-y: auto;
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+		background: var(--bg);
+		color: var(--text);
+		box-shadow: 0 8px 24px rgb(0 0 0 / 0.2);
+	}
+	.settings-menu::backdrop {
+		background: rgb(0 0 0 / 0.45);
+	}
+	.menu-body {
+		display: grid;
+		gap: var(--space-3);
+		padding: var(--space-3);
 	}
 	.top h1 {
 		font-size: var(--text-md);

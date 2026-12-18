@@ -4,7 +4,7 @@ Every account is private to you until you share it.
 
 ## Share an account
 
-1. Open the account and find Sharing.
+1. Open the account, tap the menu button at the top right, and find Sharing.
 2. Choose the Person.
 3. Choose View or Edit in Rights.
 4. Tap Share.
@@ -47,7 +47,7 @@ A transaction linked to a shared bill is visible to everyone in that bill's grou
 
 ## Hide or remove an account
 
-Open the account and find Account settings.
+Open the account and tap the menu button at the top right.
 
 - Hide account keeps it, but only you see it and it counts in no total. It shows under Hidden on Overview. Tap Show account to undo it.
 - Remove account deletes it and its transactions. Transactions linked to shared bills stay on their bills.
