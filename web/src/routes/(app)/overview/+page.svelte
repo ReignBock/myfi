@@ -491,7 +491,7 @@
 {/snippet}
 
 <!-- The shortfall warning: savings fall short of a 0% payoff. It opens the
-     savings account the server names, where the coverage list is, in every
+     savings account the server names, in every
      view. Each sentence is Predicted when it rests on an estimate. Dismiss
      hides it for the viewer only, until the total short grows, another payoff
      falls short, or savings cover every payoff again. -->

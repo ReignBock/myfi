@@ -7269,8 +7269,7 @@ components:
           format: int64
           description: >-
             Kind shortfall only. The first savings account the check counts,
-            the caller's own before shared ones. Its account screen shows the
-            coverage list.
+            the caller's own before shared ones. The warning links to it.
         savingsChecked:
           type: boolean
           description: >-

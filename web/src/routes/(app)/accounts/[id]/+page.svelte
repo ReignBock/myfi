@@ -22,7 +22,6 @@
 	import PaymentSplitBar from '#lib/components/PaymentSplitBar.svelte';
 	import PredictionCard from '#lib/components/PredictionCard.svelte';
 	import PromoPlanCard from '#lib/components/PromoPlanCard.svelte';
-	import SavingsCoverage from '#lib/components/SavingsCoverage.svelte';
 	import SavingsRate from '#lib/components/SavingsRate.svelte';
 	import ShareForm from '#lib/components/ShareForm.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
@@ -727,9 +726,6 @@
 		</section>
 
 		{#if account.kind === 'savings'}
-			<!-- Do savings cover the 0% payoffs? Between the rate and the interest
-			     earned, and only when there is a payoff to check. -->
-			<SavingsCoverage version={historyVersion} />
 			{#if savingsFailure}
 				<section aria-labelledby="savings-failed-title">
 					<Card>

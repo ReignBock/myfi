@@ -3986,7 +3986,7 @@ export interface components {
             totalShortPredicted?: boolean;
             /**
              * Format: int64
-             * @description Kind shortfall only. The first savings account the check counts, the caller's own before shared ones. Its account screen shows the coverage list.
+             * @description Kind shortfall only. The first savings account the check counts, the caller's own before shared ones. The warning links to it.
              */
             savingsAccountId?: number;
             /** @description Kind promotion only. True when the coverage check counts this payoff with a known amount: `savingsShortCents` then says whether the savings cover it. */

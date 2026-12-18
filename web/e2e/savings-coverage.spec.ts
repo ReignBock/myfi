@@ -62,18 +62,9 @@ test('savings that fall short warn on the Overview', async ({ page }, info) => {
 	await expect(item).toHaveClass(/\battention\b/);
 	await expect(item.getByText(/^Savings are \$[\d,.]+ short of the Desk payoff on /)).toBeVisible();
 
-	// It opens the savings account, which lists the payoff as short.
+	// It opens the savings account.
 	await item.getByRole('link', { name: /Savings are \$/ }).click();
 	await expect(page).toHaveURL(new RegExp(`/accounts/${savings.id}$`));
-	const coverage = page.getByRole('region', { name: 'Do savings cover the 0% payoffs?' });
-	await expect(
-		coverage.getByText(
-			"Payoffs in date order, each paid from what is left after the one before. Today's balance only."
-		)
-	).toBeVisible();
-	const row = coverage.getByRole('listitem').filter({ hasText: 'Desk' });
-	await expect(row.getByText(/^Short by \$[\d,.]+$/)).toBeVisible();
-	await expect(coverage.getByText('Savings $100.00')).toBeVisible();
 
 	// Dismiss hides the warning, with a loading state while it saves.
 	await page.goto('/overview');

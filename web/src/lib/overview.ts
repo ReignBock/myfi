@@ -248,8 +248,8 @@ export type AttentionTarget = { to: 'account'; id: number; query?: string } | { 
  * Where a Needs attention item leads: its account when it is about one (a
  * promotion warning opens the account with the promotion, a rate warning
  * opens Change rate filled in), else Profile, where the connection is. The
- * shortfall warning opens the savings account the server names, which shows
- * the coverage list, in every view; without one, the short payoff's account.
+ * shortfall warning opens the savings account the server names, in every
+ * view; without one, the short payoff's account.
  */
 export function attentionHref(a: {
 	kind?: string;

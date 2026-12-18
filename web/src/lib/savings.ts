@@ -156,8 +156,6 @@ export function pickText(p: InterestPick): string {
 	return `${start} "${l.description}" on ${formatDate(l.on)}, ${exactDollars(l.amountCents)}.`;
 }
 
-type SavingsCoverage = components['schemas']['SavingsCoverage'];
-
 type Shortfall = Pick<
 	Attention,
 	'message' | 'amountCents' | 'payoffOn' | 'totalShortCents' | 'shortCount'
@@ -174,63 +172,4 @@ export function shortfallText(a: Shortfall): { first: string; all?: string } {
 	const first = `Savings are ${exactDollars(a.amountCents ?? 0)} short of the ${a.message} payoff on ${formatDate(a.payoffOn ?? '')}.`;
 	if ((a.shortCount ?? 0) < 2) return { first };
 	return { first, all: `In all, savings are ${exactDollars(a.totalShortCents ?? 0)} short.` };
-}
-
-export type CoverageRow = {
-	/** "Couch promo (Store card)", or the name alone for a promotion account. */
-	title: string;
-	/** "$3,840.00", or "Amount not known". */
-	amountText: string;
-	/** "by Mar 12, 2027". */
-	byText: string;
-	/** "Covered, $14,610.12 left", "Short by $1,199.88", or "Not counted". */
-	result: string;
-	tone: 'ok' | 'short' | 'unknown';
-	/** The result depends on a predicted amount or on predicted savings. */
-	predicted: boolean;
-};
-
-/**
- * The coverage list's rows, in the server's order: each payoff with what the
- * savings hold after it, or what they lack for it. A payoff whose amount is
- * not known takes nothing and is neither.
- */
-export function coverageRows(c: SavingsCoverage): CoverageRow[] {
-	return c.payoffs.map((p) => {
-		const row: CoverageRow = {
-			title: p.name === p.accountName ? p.name : `${p.name} (${p.accountName})`,
-			amountText: p.amountUnknown ? 'Amount not known' : exactDollars(p.amountCents),
-			byText: `by ${formatDate(p.on)}`,
-			result: 'Not counted',
-			tone: 'unknown',
-			predicted: p.resultPredicted
-		};
-		if (p.amountUnknown) return row;
-		if (p.covered)
-			return { ...row, result: `Covered, ${exactDollars(p.leftCents)} left`, tone: 'ok' };
-		return { ...row, result: `Short by ${exactDollars(p.shortCents)}`, tone: 'short' };
-	});
-}
-
-/**
- * The line under the list: "All payoffs $19,650.00" next to "Savings
- * $18,450.12". The total adds the known amounts only, so it says how many are
- * not known: "All payoffs $19,650.00, not counting 1 amount not known".
- * payoffsPredicted is true when a predicted amount is part of it.
- */
-export function coverageTotals(c: SavingsCoverage): {
-	payoffs: string;
-	payoffsPredicted: boolean;
-	savings: string;
-} {
-	const unknown = c.payoffs.filter((p) => p.amountUnknown).length;
-	const all = `All payoffs ${exactDollars(c.totalCents)}`;
-	return {
-		payoffs:
-			unknown === 0
-				? all
-				: `${all}, not counting ${unknown} ${unknown === 1 ? 'amount' : 'amounts'} not known`,
-		payoffsPredicted: c.payoffs.some((p) => !p.amountUnknown && p.predicted),
-		savings: `Savings ${exactDollars(c.savingsCents)}`
-	};
 }
