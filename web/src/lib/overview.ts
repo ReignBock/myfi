@@ -89,7 +89,7 @@ export function accountListNote(
 ): string {
 	const note = accountNote(a);
 	const kind = kindLabel(a.kind);
-	return `${kind}, ${a.manual ? 'manual' : 'synced'}${note.slice(kind.length)}`;
+	return `${kind} -- ${a.manual ? 'Manual' : 'Synced'}${note.slice(kind.length)}`;
 }
 
 /** The accounts that make up cash right now: US dollar checking and savings. */

@@ -253,8 +253,8 @@ describe('accountNote', () => {
 describe('accountListNote', () => {
 	it('says whether an account is synced or manual', () => {
 		const a = { kind: 'checking', rights: 'owner', ownerName: 'Jordan', currency: 'USD' } as const;
-		expect(accountListNote({ ...a, manual: false })).toBe('Checking, synced');
-		expect(accountListNote({ ...a, kind: 'loan', manual: true })).toBe('Loan, manual');
+		expect(accountListNote({ ...a, manual: false })).toBe('Checking -- Synced');
+		expect(accountListNote({ ...a, kind: 'loan', manual: true })).toBe('Loan -- Manual');
 	});
 	it('keeps who shared it and the currency after', () => {
 		expect(
@@ -265,7 +265,7 @@ describe('accountListNote', () => {
 				currency: 'EUR',
 				manual: true
 			})
-		).toBe('Savings, manual, shared by Riley. In EUR, not counted in totals.');
+		).toBe('Savings -- Manual, shared by Riley. In EUR, not counted in totals.');
 	});
 });
 

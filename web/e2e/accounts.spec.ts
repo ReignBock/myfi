@@ -695,14 +695,14 @@ test('the accounts screen groups accounts by kind', async ({ page }, info) => {
 			.getByRole('region', { name: 'Loans' })
 			.getByRole('listitem')
 			.filter({ hasText: 'Family loan' })
-			.getByText('Loan, manual', { exact: true })
+			.getByText('Loan -- Manual', { exact: true })
 	).toBeVisible();
 	await expect(
 		page
 			.getByRole('region', { name: 'Cash' })
 			.getByRole('listitem')
 			.filter({ hasText: 'Everyday Checking' })
-			.getByText('Checking, synced', { exact: true })
+			.getByText('Checking -- Synced', { exact: true })
 	).toBeVisible();
 
 	// Checking and savings are the cash; the hidden card is under Hidden only.
