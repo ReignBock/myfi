@@ -32,20 +32,15 @@
 		If you move a rate onto a date that already has a rate, myFi refuses and tells you to correct
 		that one instead.
 	</p>
-	<h2>Pick the interest payment</h2>
-	<p>
-		myFi needs to know which transactions are interest. On a synced account, you pick the bank's
-		interest payment once.
-	</p>
+	<h2>Track the interest payment</h2>
+	<p>myFi needs to know which transactions are interest. On a synced account:</p>
 	<ol>
-		<li>Find Interest payment.</li>
-		<li>Tap Pick the payment.</li>
-		<li>Choose the bank's interest payment from the list of recent money in.</li>
-		<li>Tap Use this one.</li>
+		<li>In the transaction list, tap Mark as interest on the bank's interest payment.</li>
+		<li>myFi asks Track similar transactions as interest? Tap Track them.</li>
 	</ol>
 	<p>
-		myFi then marks the transactions like it as interest. Interest payment shows the words it
-		matches and the latest match. Tap Change to pick another payment. Tap Clear to remove the pick.
+		myFi then counts deposits with the same words as interest. To stop, tap the menu button at the
+		top right, then Settings, then Stop tracking interest.
 	</p>
 	<h2>Correct a match</h2>
 	<p>Find the transaction in the transaction list.</p>

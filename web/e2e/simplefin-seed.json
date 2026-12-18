@@ -42,7 +42,9 @@
 			"currency": "USD",
 			"balance": "1000.00",
 			"balance_days_ago": 0,
-			"transactions": []
+			"transactions": [
+				{ "id": "t7", "posted_days_ago": 5, "amount": "3.12", "description": "INTEREST PAID" }
+			]
 		},
 		{
 			"id": "a2",

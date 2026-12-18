@@ -44,7 +44,8 @@
 		since,
 		editable,
 		savings = null,
-		onchanged
+		onchanged,
+		onmarked
 	}: {
 		accountId: number;
 		ownerId: number;
@@ -53,6 +54,8 @@
 		/** On a savings account: whether it is kept by hand. */
 		savings?: { manual: boolean } | null;
 		onchanged: () => void;
+		/** Runs after a row is marked as interest. */
+		onmarked?: (t: Transaction) => void;
 	} = $props();
 
 	let rows = $state<Transaction[] | null>(null);
@@ -238,6 +241,7 @@
 			}
 			await reload();
 			onchanged();
+			if (interest) onmarked?.(t);
 		} catch (e) {
 			rowError = {
 				id: t.id,

@@ -1,4 +1,5 @@
 import type { APIRequestContext } from '@playwright/test';
+import { simplefinURL } from './constants';
 import { expect, test } from './fixtures';
 import { signInNew } from './helpers';
 import { ok, origin } from './seed';
@@ -181,4 +182,41 @@ test('the loan comparison starts with the savings rate', async ({ page }, info) 
 	await faster.getByLabel('Extra each month').fill('100');
 	await expect(faster.getByRole('region', { name: 'Pay faster', exact: true })).toBeVisible();
 	await expect(faster.getByRole('region', { name: 'Save instead', exact: true })).toBeVisible();
+});
+
+test('the first deposit marked as interest offers to track ones like it', async ({
+	page
+}, info) => {
+	await signInNew(page, info, 'Interest tracking');
+	const token = await (await page.request.get(`${simplefinURL}/setup-token`)).text();
+	const conn = await ok<{ id: number }>(
+		await page.request.post('/api/v1/connections', { headers: origin, data: { setupToken: token } })
+	);
+	await ok(await page.request.post(`/api/v1/connections/${conn.id}/sync`, { headers: origin }));
+	const accounts = await ok<{ id: number; name: string }[]>(
+		await page.request.get('/api/v1/accounts?view=mine')
+	);
+	const savings = accounts.find((a) => a.name === 'Rainy Day Savings')!;
+
+	await page.goto(`/accounts/${savings.id}`);
+	await page
+		.getByRole('region', { name: 'Transactions' })
+		.getByRole('button', { name: 'Mark as interest INTEREST PAID' })
+		.click();
+	const ask = page.getByRole('dialog', { name: 'Track similar transactions as interest?' });
+	await expect(
+		ask.getByText('myFi will count deposits described like "INTEREST PAID" as interest.')
+	).toBeVisible();
+	await ask.getByRole('button', { name: 'Track them' }).click();
+	await expect(ask).toBeHidden();
+
+	// Settings says what is tracked, and Stop tracking interest ends it.
+	await page.getByRole('button', { name: 'Account menu' }).click();
+	await page.getByRole('button', { name: 'Settings', exact: true }).click();
+	const settings = page.getByRole('dialog', { name: 'Settings' });
+	await expect(
+		settings.getByText(/^myFi counts transactions like this one as interest: "INTEREST PAID"/)
+	).toBeVisible();
+	await settings.getByRole('button', { name: 'Stop tracking interest' }).click();
+	await expect(settings.getByRole('button', { name: 'Stop tracking interest' })).toHaveCount(0);
 });

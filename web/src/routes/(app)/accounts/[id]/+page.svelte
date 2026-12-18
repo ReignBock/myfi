@@ -15,7 +15,6 @@
 	import EntryForm from '#lib/components/EntryForm.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import InterestChart from '#lib/components/InterestChart.svelte';
-	import InterestPick from '#lib/components/InterestPick.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import LoanSchedule from '#lib/components/LoanSchedule.svelte';
 	import PayFasterOrSave from '#lib/components/PayFasterOrSave.svelte';
@@ -34,7 +33,7 @@
 	import { monthName } from '#lib/months.ts';
 	import { balanceText, dueKey, dueStatus, formatMoney, kindLabel } from '#lib/overview.ts';
 	import { canMarkHandled, dueWhen } from '#lib/promoPlan.ts';
-	import { checkReasonText } from '#lib/savings.ts';
+	import { checkReasonText, pickText } from '#lib/savings.ts';
 	import { loadMe } from '#lib/session.ts';
 	import { formatDate, formatDateTime } from '#lib/dates.svelte.ts';
 
@@ -49,6 +48,7 @@
 	type PromoPlan = components['schemas']['PromoPlan'];
 	type Loan = components['schemas']['Loan'];
 	type Savings = components['schemas']['Savings'];
+	type Transaction = components['schemas']['Transaction'];
 
 	// One account: its balance, amounts due with their coverage, payments,
 	// predictions with Confirm and Adjust, details, transactions, and for the
@@ -219,6 +219,54 @@
 	async function savingsSaved() {
 		await Promise.all([loadSavings(data.id, savingsYear, true), list?.reload()]);
 		historyVersion++;
+	}
+
+	// The first deposit marked as interest on a synced savings account with
+	// no interest pick offers to pick it, so myFi counts deposits with the
+	// same words as interest from then on. Asked once per visit.
+	let trackDialog = $state<ConfirmDialog>();
+	let trackCandidate = $state<Transaction | null>(null);
+	let trackAsked = false;
+	function offerTracking(t: Transaction) {
+		if (trackAsked || !account || account.manual || !editable || !savings || savings.pick) return;
+		trackAsked = true;
+		trackCandidate = t;
+		void trackDialog?.show();
+	}
+	async function track(): Promise<string | void> {
+		if (!trackCandidate) return;
+		try {
+			await call(
+				api.PUT('/accounts/{accountId}/interest-pick', {
+					params: { path: { accountId: data.id } },
+					body: { transactionId: trackCandidate.id }
+				})
+			);
+		} catch (e) {
+			return problemText(e, 'Tracking could not be turned on. Try again.');
+		}
+		await savingsSaved();
+	}
+
+	// Stop tracking, in Settings, clears the pick. Marks stay.
+	let untrackBusy = $state(false);
+	let untrackError = $state('');
+	async function stopTracking() {
+		if (untrackBusy) return;
+		untrackBusy = true;
+		untrackError = '';
+		try {
+			await call(
+				api.DELETE('/accounts/{accountId}/interest-pick', {
+					params: { path: { accountId: data.id } }
+				})
+			);
+			await savingsSaved();
+		} catch (e) {
+			untrackError = problemText(e, 'Tracking could not be stopped. Try again.');
+		} finally {
+			untrackBusy = false;
+		}
 	}
 
 	// Pay faster or save: the loan loaded again with the typed extra amount
@@ -633,6 +681,22 @@
 								{#if hideError}<p class="error" role="alert">{hideError}</p>{/if}
 							</div>
 						{/if}
+						{#if savings?.pick && !account.manual}
+							<div class="owner">
+								<p class="muted">{pickText(savings.pick)}</p>
+								<div class="buttons">
+									<Button
+										variant="secondary"
+										needsConnection
+										disabled={untrackBusy}
+										onclick={stopTracking}
+									>
+										{untrackBusy ? 'Stopping' : 'Stop tracking interest'}
+									</Button>
+								</div>
+								{#if untrackError}<p class="error" role="alert">{untrackError}</p>{/if}
+							</div>
+						{/if}
 					</Card>
 				</section>
 				{#if owner}
@@ -796,19 +860,6 @@
 							current={savings.current}
 							{editable}
 							{today}
-							onsaved={savingsSaved}
-						/>
-					</Card>
-				</section>
-
-				<section aria-labelledby="interest-payment-title">
-					<Card>
-						<h2 id="interest-payment-title">Interest payment</h2>
-						<InterestPick
-							accountId={account.id}
-							manual={savings.manual}
-							pick={savings.pick}
-							{editable}
 							onsaved={savingsSaved}
 						/>
 					</Card>
@@ -1204,10 +1255,25 @@
 					{editable}
 					savings={account.kind === 'savings' ? { manual: account.manual } : null}
 					onchanged={() => void reload()}
+					onmarked={offerTracking}
 				/>
 			</Card>
 		</section>
 	</div>
+
+	<ConfirmDialog
+		bind:this={trackDialog}
+		title="Track similar transactions as interest?"
+		confirmLabel="Track them"
+		busyLabel="Saving"
+		onconfirm={track}
+	>
+		{#snippet body()}
+			<p>
+				myFi will count deposits described like "{trackCandidate?.description}" as interest.
+			</p>
+		{/snippet}
+	</ConfirmDialog>
 
 	<ConfirmDialog
 		bind:this={removeDialog}
