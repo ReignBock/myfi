@@ -95,7 +95,7 @@
 	<h2>Expected transactions</h2>
 	<p>Add a transaction you expect in the future, on any account you can edit.</p>
 	<ol>
-		<li>Open the account and find Add an expected transaction.</li>
+		<li>Open the account and tap + at the top right.</li>
 		<li>Enter the Description and the Amount.</li>
 		<li>Choose Money out or Money in, and the Date.</li>
 		<li>In Repeat, choose Once, Every month, or Every year.</li>

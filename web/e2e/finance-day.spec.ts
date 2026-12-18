@@ -379,6 +379,7 @@ test('a yearly expected transaction repeats after it is marked handled', async (
 	);
 
 	await page.goto(`/accounts/${checking.id}`);
+	await page.getByRole('button', { name: 'Add an expected transaction' }).click();
 	const add = page.getByRole('region', { name: 'Add an expected transaction' });
 	await add.getByLabel('Description').fill('Car insurance');
 	await add.getByLabel('Amount').fill('1200');

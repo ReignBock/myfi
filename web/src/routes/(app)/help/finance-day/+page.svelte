@@ -98,7 +98,7 @@
 	<h2>Expected transactions</h2>
 	<p>An expected transaction is a bill you know is coming, such as car insurance every August 2.</p>
 	<ol>
-		<li>Open the account it comes out of and find Add an expected transaction.</li>
+		<li>Open the account it comes out of and tap + at the top right.</li>
 		<li>Enter the Description, the Amount, and the Date.</li>
 		<li>In Repeat, choose Once, Every month, or Every year.</li>
 		<li>Tap Add expected transaction.</li>

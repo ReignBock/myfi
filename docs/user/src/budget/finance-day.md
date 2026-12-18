@@ -66,7 +66,7 @@ Step 2 also lists possible transfers and possible bill payments. They count as s
 
 An expected transaction is a bill you know is coming, such as car insurance every August 2.
 
-1. Open the account it comes out of and find Add an expected transaction.
+1. Open the account it comes out of and tap + at the top right.
 2. Enter the Description, the Amount, and the Date.
 3. In Repeat, choose Once, Every month, or Every year.
 4. Tap Add expected transaction.

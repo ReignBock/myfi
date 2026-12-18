@@ -574,12 +574,15 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 
 	// A synced account takes expected rows, not hand-entered ones.
 	await expect(page.getByRole('button', { name: 'Add transaction' })).toHaveCount(0);
+	await page.getByRole('button', { name: 'Add an expected transaction' }).click();
 	const add = page.getByRole('region', { name: 'Add an expected transaction' });
 	await add.getByLabel('Description').fill('Rent');
 	await add.getByLabel('Amount').fill('1200');
 	await add.getByLabel('Direction').selectOption('out');
 	await add.getByLabel('Date').fill(addDays(today, 3));
 	await add.getByRole('button', { name: 'Add expected transaction' }).click();
+	// Adding closes the + menu.
+	await expect(add).toBeHidden();
 	const expected = list.getByRole('listitem').filter({ hasText: 'Rent' });
 	await expect(expected.getByText('Expected', { exact: true })).toBeVisible();
 	await expect(expected.getByText('-$1,200', { exact: true })).toBeVisible();

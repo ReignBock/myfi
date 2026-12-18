@@ -352,19 +352,29 @@
 	// one chosen. Escape or a click on the shade closes it.
 	let menuDialog = $state<HTMLDialogElement>();
 	let menuButton = $state<HTMLButtonElement>();
-	let panel = $state<'list' | 'settings' | 'history' | null>(null);
+	let addButton = $state<HTMLButtonElement>();
+	let panel = $state<'list' | 'settings' | 'history' | 'expected' | null>(null);
 	// The menu drops down from under the button, its right edge on the
 	// button's. Set through the style object: the page allows no inline
 	// style attributes.
-	function openMenu() {
-		panel = 'list';
-		if (menuDialog && menuButton) {
-			const r = menuButton.getBoundingClientRect();
+	function openMenu(p: 'list' | 'expected' = 'list') {
+		panel = p;
+		const button = p === 'list' ? menuButton : addButton;
+		if (menuDialog && button) {
+			const r = button.getBoundingClientRect();
 			menuDialog.style.top = `${r.bottom + 4}px`;
 			menuDialog.style.right = `${document.documentElement.clientWidth - r.right}px`;
 		}
 		menuDialog?.showModal();
 	}
+	// An expected transaction added from the + menu closes it, so the new
+	// row shows in the list.
+	async function addExpected(input: EntryInput): Promise<string | void> {
+		const failed = await addTo('/accounts/{accountId}/expected', input);
+		if (!failed) menuDialog?.close();
+		return failed;
+	}
+
 	// The chosen item's button goes away with the list, so focus moves to
 	// the menu itself.
 	function show(p: 'settings' | 'history') {
@@ -500,30 +510,49 @@
 				{#if account.hidden}<br />Hidden: only you see it, and it counts in no total.{/if}
 			</p>
 		</div>
-		<button
-			type="button"
-			class="menu-button"
-			bind:this={menuButton}
-			aria-label="Account menu"
-			aria-haspopup="dialog"
-			aria-expanded={panel !== null}
-			onclick={openMenu}
-		>
-			<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-				<path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" />
-			</svg>
-		</button>
+		<div class="actions">
+			{#if editable && today}
+				<button
+					type="button"
+					class="menu-button"
+					bind:this={addButton}
+					aria-label="Add an expected transaction"
+					aria-haspopup="dialog"
+					aria-expanded={panel === 'expected'}
+					onclick={() => openMenu('expected')}
+				>
+					<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+						<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" />
+					</svg>
+				</button>
+			{/if}
+			<button
+				type="button"
+				class="menu-button"
+				bind:this={menuButton}
+				aria-label="Account menu"
+				aria-haspopup="dialog"
+				aria-expanded={panel !== null && panel !== 'expected'}
+				onclick={() => openMenu()}
+			>
+				<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+					<path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" />
+				</svg>
+			</button>
+		</div>
 	</header>
 
 	<!-- A click on the shade around the menu lands on the dialog itself and closes it. -->
 	<dialog
 		class="menu"
-		class:wide-menu={panel === 'history'}
-		aria-label={panel === 'settings'
-			? 'Settings'
-			: panel === 'history'
-				? 'History'
-				: 'Account menu'}
+		class:wide-menu={panel === 'history' || panel === 'expected'}
+		aria-label={panel === 'expected'
+			? 'Add an expected transaction'
+			: panel === 'settings'
+				? 'Settings'
+				: panel === 'history'
+					? 'History'
+					: 'Account menu'}
 		tabindex="-1"
 		bind:this={menuDialog}
 		onclick={(e) => {
@@ -598,6 +627,31 @@
 				{#if owner}
 					<ShareForm accountId={account.id} {selfId} />
 				{/if}
+			</div>
+		{:else if panel === 'expected' && editable && today}
+			<div class="menu-body">
+				<section aria-labelledby="add-expected-title">
+					<Card>
+						<h2 id="add-expected-title">Add an expected transaction</h2>
+						<p class="muted">
+							An expected transaction shows in the list and in the finance day look-ahead. It
+							changes no total or amount due.
+						</p>
+						<EntryForm
+							initial={{
+								description: '',
+								amount: '',
+								direction: 'out',
+								date: today,
+								repeat: 'none'
+							}}
+							submitLabel="Add expected transaction"
+							busyLabel="Adding"
+							clearOnSave
+							onsubmit={addExpected}
+						/>
+					</Card>
+				</section>
 			</div>
 		{:else if panel === 'history'}
 			<div class="menu-body">
@@ -1164,25 +1218,6 @@
 				</Card>
 			</section>
 		{/if}
-
-		{#if editable && today}
-			<section aria-labelledby="add-expected-title">
-				<Card>
-					<h2 id="add-expected-title">Add an expected transaction</h2>
-					<p class="muted">
-						An expected transaction shows in the list and in the finance day look-ahead. It changes
-						no total or amount due.
-					</p>
-					<EntryForm
-						initial={{ description: '', amount: '', direction: 'out', date: today, repeat: 'none' }}
-						submitLabel="Add expected transaction"
-						busyLabel="Adding"
-						clearOnSave
-						onsubmit={(input) => addTo('/accounts/{accountId}/expected', input)}
-					/>
-				</Card>
-			</section>
-		{/if}
 	</div>
 
 	<ConfirmDialog
@@ -1215,6 +1250,10 @@
 		align-items: flex-start;
 		gap: var(--space-3);
 		margin-bottom: var(--space-3);
+	}
+	.actions {
+		display: flex;
+		gap: var(--space-2);
 	}
 	.menu-button {
 		display: flex;
@@ -1279,6 +1318,7 @@
 	}
 	.menu-body {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--space-3);
 		padding: var(--space-3);
 	}

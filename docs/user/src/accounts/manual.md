@@ -76,7 +76,7 @@ A confirmed balance includes its own day. An entry dated that day does not chang
 
 Add a transaction you expect in the future, on any account you can edit.
 
-1. Open the account and find Add an expected transaction.
+1. Open the account and tap + at the top right.
 2. Enter the Description and the Amount.
 3. Choose Money out or Money in, and the Date.
 4. In Repeat, choose Once, Every month, or Every year.
