@@ -270,16 +270,19 @@
 	.toggle[aria-expanded='true'] svg {
 		transform: rotate(90deg);
 	}
-	/* A link under another: indented, smaller. */
+	/* Links under another: indented past a guide line that joins them to it,
+	   in smaller type. */
 	.sub {
-		margin-top: var(--space-1);
+		margin: var(--space-1) 0 0 var(--space-4);
+		padding-left: var(--space-2);
+		border-left: 2px solid var(--border);
 	}
 	.sub a {
 		display: flex;
 		justify-content: space-between;
 		align-items: center;
 		gap: var(--space-2);
-		padding-left: var(--space-4);
+		padding-left: var(--space-3);
 		font-size: var(--text-sm);
 		white-space: nowrap;
 	}
