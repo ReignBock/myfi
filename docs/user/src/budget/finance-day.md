@@ -68,8 +68,8 @@ An expected transaction is a bill you know is coming, such as car insurance ever
 
 1. Open the account it comes out of and tap + at the top right.
 2. Enter the Description, the Amount, and the Date.
-3. In Repeat, choose Once, Every month, or Every year.
-4. Tap Add expected transaction.
+3. In Repeat, choose Never, Every month, or Every year.
+4. Tap Add expected transaction. On a manual account, tap Add transaction, with a date after today or a Repeat other than Never.
 
 After each sync, a synced charge that fits an expected transaction links to it on its own. It fits when it is on the same account, is money out, is within 7 days of the date, and is within 20% of the amount. A one-off expected transaction leaves the list. A repeating one moves to its next date.
 

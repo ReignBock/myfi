@@ -379,13 +379,14 @@ test('a yearly expected transaction repeats after it is marked handled', async (
 	);
 
 	await page.goto(`/accounts/${checking.id}`);
-	await page.getByRole('button', { name: 'Add an expected transaction' }).click();
-	const add = page.getByRole('region', { name: 'Add an expected transaction' });
+	// On a manual account, a repeating one dated today goes in as expected.
+	await page.getByRole('button', { name: 'Add a transaction' }).click();
+	const add = page.getByRole('region', { name: 'Add a transaction' });
 	await add.getByLabel('Description').fill('Car insurance');
 	await add.getByLabel('Amount').fill('1200');
 	await add.getByLabel('Date').fill(today);
 	await add.getByLabel('Repeat').selectOption('yearly');
-	await add.getByRole('button', { name: 'Add expected transaction' }).click();
+	await add.getByRole('button', { name: 'Add transaction' }).click();
 
 	const list = page.getByRole('region', { name: 'Transactions' });
 	const row = list.getByRole('listitem').filter({ hasText: 'Car insurance' });

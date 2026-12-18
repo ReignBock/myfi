@@ -4,7 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { canEdit, dueNote, owedKinds, sinceQuery } from '#lib/account.ts';
+	import { canEdit, dueNote, entryTarget, owedKinds, sinceQuery } from '#lib/account.ts';
 	import AccountHistory from '#lib/components/AccountHistory.svelte';
 	import AutoConfirmSwitch from '#lib/components/AutoConfirmSwitch.svelte';
 	import Button from '#lib/components/Button.svelte';
@@ -353,6 +353,9 @@
 	let menuDialog = $state<HTMLDialogElement>();
 	let menuButton = $state<HTMLButtonElement>();
 	let addButton = $state<HTMLButtonElement>();
+	// A manual account takes transactions and expected ones from one form; a
+	// synced one only expected ones.
+	const addTitle = $derived(account?.manual ? 'Add a transaction' : 'Add an expected transaction');
 	let panel = $state<'list' | 'settings' | 'history' | 'expected' | null>(null);
 	// The menu drops down from under the button, its right edge on the
 	// button's. Set through the style object: the page allows no inline
@@ -367,10 +370,19 @@
 		}
 		menuDialog?.showModal();
 	}
-	// An expected transaction added from the + menu closes it, so the new
-	// row shows in the list.
-	async function addExpected(input: EntryInput): Promise<string | void> {
-		const failed = await addTo('/accounts/{accountId}/expected', input);
+	// A transaction added from the + menu goes in as typed or as expected
+	// (entryTarget), then closes the menu, so the new row shows in the list.
+	// A typed one never repeats.
+	async function addFromMenu(input: EntryInput): Promise<string | void> {
+		if (!account || !today) return;
+		const failed =
+			entryTarget(input, today, account.manual) === 'entries'
+				? await addTo('/accounts/{accountId}/entries', {
+						description: input.description,
+						amountCents: input.amountCents,
+						postedOn: input.postedOn
+					})
+				: await addTo('/accounts/{accountId}/expected', input);
 		if (!failed) menuDialog?.close();
 		return failed;
 	}
@@ -516,7 +528,7 @@
 					type="button"
 					class="menu-button"
 					bind:this={addButton}
-					aria-label="Add an expected transaction"
+					aria-label={addTitle}
 					aria-haspopup="dialog"
 					aria-expanded={panel === 'expected'}
 					onclick={() => openMenu('expected')}
@@ -547,7 +559,7 @@
 		class="menu"
 		class:wide-menu={panel === 'history' || panel === 'expected'}
 		aria-label={panel === 'expected'
-			? 'Add an expected transaction'
+			? addTitle
 			: panel === 'settings'
 				? 'Settings'
 				: panel === 'history'
@@ -632,7 +644,7 @@
 			<div class="menu-body">
 				<section aria-labelledby="add-expected-title">
 					<Card>
-						<h2 id="add-expected-title">Add an expected transaction</h2>
+						<h2 id="add-expected-title">{addTitle}</h2>
 						<EntryForm
 							initial={{
 								description: '',
@@ -641,10 +653,10 @@
 								date: today,
 								repeat: 'none'
 							}}
-							submitLabel="Add expected transaction"
+							submitLabel={account.manual ? 'Add transaction' : 'Add expected transaction'}
 							busyLabel="Adding"
 							clearOnSave
-							onsubmit={addExpected}
+							onsubmit={addFromMenu}
 						/>
 					</Card>
 				</section>
@@ -1199,21 +1211,6 @@
 				/>
 			</Card>
 		</section>
-
-		{#if editable && account.manual && today}
-			<section aria-labelledby="add-entry-title">
-				<Card>
-					<h2 id="add-entry-title">Add a transaction</h2>
-					<EntryForm
-						initial={{ description: '', amount: '', direction: 'out', date: today }}
-						submitLabel="Add transaction"
-						busyLabel="Adding"
-						clearOnSave
-						onsubmit={(input) => addTo('/accounts/{accountId}/entries', input)}
-					/>
-				</Card>
-			</section>
-		{/if}
 	</div>
 
 	<ConfirmDialog

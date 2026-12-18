@@ -8,6 +8,7 @@ import {
 	detailsToInput,
 	dueNote,
 	entryInput,
+	entryTarget,
 	linkText,
 	owedInput,
 	parseOwed,
@@ -550,5 +551,25 @@ describe('interestAction', () => {
 		expect(interestAction({ ...row, pending: true }, true, true)).toBeNull();
 		expect(interestAction({ ...row, amountCents: -6210 }, true, true)).toBeNull();
 		expect(interestAction({ ...row, source: 'expected' }, true, true)).toBeNull();
+	});
+});
+
+describe('entryTarget', () => {
+	const today = '2026-12-17';
+	const input = { description: 'Gift', amountCents: -2500, postedOn: today };
+	it("adds a manual account's transaction dated today or earlier as a transaction", () => {
+		expect(entryTarget({ ...input, repeat: 'none' }, today, true)).toBe('entries');
+		expect(entryTarget({ ...input, postedOn: '2026-12-01' }, today, true)).toBe('entries');
+	});
+	it('adds one dated after today as expected', () => {
+		expect(entryTarget({ ...input, postedOn: '2026-12-18', repeat: 'none' }, today, true)).toBe(
+			'expected'
+		);
+	});
+	it('adds one that repeats as expected, whatever its date', () => {
+		expect(entryTarget({ ...input, repeat: 'monthly' }, today, true)).toBe('expected');
+	});
+	it('adds every one on a synced account as expected', () => {
+		expect(entryTarget({ ...input, repeat: 'none' }, today, false)).toBe('expected');
 	});
 });

@@ -612,8 +612,11 @@ test('add a manual account and an entry', async ({ page }, info) => {
 	const balance = page.getByRole('region', { name: 'Balance' });
 	await expect(balance.getByText('$250', { exact: true })).toBeVisible();
 
-	// Money in raises the balance.
+	// Money in raises the balance. The + menu holds the form, Repeat on Never.
+	await page.getByRole('button', { name: 'Add a transaction' }).click();
 	const add = page.getByRole('region', { name: 'Add a transaction' });
+	await expect(add.getByLabel('Repeat')).toHaveValue('none');
+	await expect(add.getByLabel('Repeat').locator('option:checked')).toHaveText('Never');
 	await add.getByLabel('Description').fill('Bake sale');
 	await add.getByLabel('Amount').fill('40');
 	await add.getByLabel('Direction').selectOption('in');
@@ -623,6 +626,19 @@ test('add a manual account and an entry', async ({ page }, info) => {
 	const row = list.getByRole('listitem').filter({ hasText: 'Bake sale' });
 	await expect(row.getByText('$40', { exact: true })).toBeVisible();
 	await expect(balance.getByText('$290', { exact: true })).toBeVisible();
+
+	// The same form dated after today adds an expected transaction instead.
+	await page.getByRole('button', { name: 'Add a transaction' }).click();
+	await add.getByLabel('Description').fill('Book fair');
+	await add.getByLabel('Amount').fill('15');
+	await add.getByLabel('Date').fill(addDays(today, 5));
+	await add.getByRole('button', { name: 'Add transaction' }).click();
+	const later = list.getByRole('listitem').filter({ hasText: 'Book fair' });
+	await expect(later.getByText('Expected', { exact: true })).toBeVisible();
+	await expect(balance.getByText('$290', { exact: true })).toBeVisible();
+	await later.getByRole('button', { name: 'Delete' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+	await expect(list.getByText('Book fair')).toHaveCount(0);
 
 	// A hand-entered row can be changed and removed.
 	await row.getByRole('button', { name: 'Edit Bake sale', exact: true }).click();
@@ -644,6 +660,8 @@ test('add a manual account and an entry', async ({ page }, info) => {
 	await expect(history.getByRole('heading', { level: 3 })).toHaveText([
 		`${who} removed "Bake sale"`,
 		`${who} changed "Bake sale"`,
+		`${who} removed "Book fair"`,
+		`${who} added the expected "Book fair"`,
 		`${who} added "Bake sale"`,
 		`${who} added Cash box`
 	]);
@@ -677,6 +695,7 @@ test('start an overdrawn account and a card in credit', async ({ page }, info) =
 	await expect(balance.getByText('-$40.25', { exact: true })).toBeVisible();
 
 	// An entry on today's default date moves the balance at once.
+	await page.getByRole('button', { name: 'Add a transaction' }).click();
 	const add = page.getByRole('region', { name: 'Add a transaction' });
 	await expect(add.getByLabel('Date')).toHaveValue(today);
 	await add.getByLabel('Description').fill('Deposit');

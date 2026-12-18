@@ -105,7 +105,7 @@
 			<Field label="Repeat">
 				{#snippet input({ id })}
 					<select {id} bind:value={form.repeat}>
-						<option value="none">Once</option>
+						<option value="none">Never</option>
 						<option value="monthly">Every month</option>
 						<option value="yearly">Every year</option>
 					</select>

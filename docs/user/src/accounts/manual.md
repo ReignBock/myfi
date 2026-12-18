@@ -38,12 +38,13 @@ myFi predicts each promotion's remaining balance after each due date. See [0% pr
 
 ## Add a transaction
 
-1. Open the account and find Add a transaction.
+1. Open the account and tap + at the top right.
 2. Enter the Description and the Amount.
 3. Choose Deposit or Withdraw, and the Date.
-4. Tap Add transaction.
+4. Leave Repeat on Never.
+5. Tap Add transaction.
 
-The transaction shows in Transactions, marked entered by hand.
+The transaction shows in Transactions, marked entered by hand. A date after today, or a Repeat other than Never, adds an expected transaction instead.
 
 To change it, tap Edit. To remove it, tap Delete and confirm.
 
@@ -79,8 +80,8 @@ Add a transaction you expect in the future, on any account you can edit.
 1. Open the account and tap + at the top right.
 2. Enter the Description and the Amount.
 3. Choose Deposit or Withdraw, and the Date.
-4. In Repeat, choose Once, Every month, or Every year.
-5. Tap Add expected transaction.
+4. In Repeat, choose Never, Every month, or Every year.
+5. Tap Add expected transaction. On a manual account, tap Add transaction, with a date after today or a Repeat other than Never.
 
 It shows in Transactions, marked Expected, with its date and how it repeats. It changes no total or amount due. The finance day look-ahead counts it on its date.
 

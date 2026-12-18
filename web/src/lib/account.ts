@@ -167,6 +167,23 @@ export function entryInput(
 	return { input };
 }
 
+/**
+ * Where a transaction typed on an account goes: a manual account takes one
+ * dated today or earlier that does not repeat as a transaction (entries);
+ * a later or repeating one, and every one on a synced account, is expected.
+ * today is the viewer's, as YYYY-MM-DD.
+ */
+export function entryTarget(
+	input: EntryInput,
+	today: string,
+	manual: boolean
+): 'entries' | 'expected' {
+	if (!manual) return 'expected';
+	if (input.postedOn > today) return 'expected';
+	if (input.repeat && input.repeat !== 'none') return 'expected';
+	return 'entries';
+}
+
 /** The form for an existing entry, with the repeat of an expected one. */
 export function entryFormOf(t: {
 	description: string;

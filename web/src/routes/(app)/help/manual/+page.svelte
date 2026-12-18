@@ -59,12 +59,16 @@
 
 	<h2>Add a transaction</h2>
 	<ol>
-		<li>Open the account and find Add a transaction.</li>
+		<li>Open the account and tap + at the top right.</li>
 		<li>Enter the Description and the Amount.</li>
 		<li>Choose Deposit or Withdraw, and the Date.</li>
+		<li>Leave Repeat on Never.</li>
 		<li>Tap Add transaction.</li>
 	</ol>
-	<p>The transaction shows in Transactions, marked entered by hand.</p>
+	<p>
+		The transaction shows in Transactions, marked entered by hand. A date after today, or a Repeat
+		other than Never, adds an expected transaction instead.
+	</p>
 	<p>To change it, tap Edit. To remove it, tap Delete and confirm.</p>
 
 	<h2>Predictions</h2>
@@ -98,8 +102,11 @@
 		<li>Open the account and tap + at the top right.</li>
 		<li>Enter the Description and the Amount.</li>
 		<li>Choose Deposit or Withdraw, and the Date.</li>
-		<li>In Repeat, choose Once, Every month, or Every year.</li>
-		<li>Tap Add expected transaction.</li>
+		<li>In Repeat, choose Never, Every month, or Every year.</li>
+		<li>
+			Tap Add expected transaction. On a manual account, tap Add transaction, with a date after
+			today or a Repeat other than Never.
+		</li>
 	</ol>
 	<p>
 		It shows in Transactions, marked Expected, with its date and how it repeats. It changes no total

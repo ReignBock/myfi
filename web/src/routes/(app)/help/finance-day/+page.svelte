@@ -100,8 +100,11 @@
 	<ol>
 		<li>Open the account it comes out of and tap + at the top right.</li>
 		<li>Enter the Description, the Amount, and the Date.</li>
-		<li>In Repeat, choose Once, Every month, or Every year.</li>
-		<li>Tap Add expected transaction.</li>
+		<li>In Repeat, choose Never, Every month, or Every year.</li>
+		<li>
+			Tap Add expected transaction. On a manual account, tap Add transaction, with a date after
+			today or a Repeat other than Never.
+		</li>
 	</ol>
 	<p>
 		After each sync, a synced charge that fits an expected transaction links to it on its own. It
