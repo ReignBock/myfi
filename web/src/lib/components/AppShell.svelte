@@ -56,7 +56,7 @@
 	}
 	@media (min-width: 768px) {
 		main {
-			margin-left: 220px;
+			margin-left: var(--sidebar-width);
 			padding: var(--space-4);
 		}
 	}

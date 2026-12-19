@@ -190,7 +190,7 @@
 			display: block;
 			position: fixed;
 			inset: 0 auto 0 0;
-			width: 220px;
+			width: var(--sidebar-width);
 			padding: var(--space-3);
 			background: var(--surface);
 			border-right: 1px solid var(--border);

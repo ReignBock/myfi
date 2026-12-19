@@ -28,6 +28,9 @@
 	--text-lg: 20px;
 	--text-xl: 24px;
 	--font: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+	/* The desktop sidebar grows with the window, so its links keep their
+	   full names: 256px on smaller screens, up to 320px. */
+	--sidebar-width: clamp(256px, 16vw, 320px);
 }
 
 :root[data-theme='light'] {
