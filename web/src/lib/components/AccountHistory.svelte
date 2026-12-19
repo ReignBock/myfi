@@ -55,7 +55,7 @@
 	}
 </script>
 
-<h2 id="history-title">History</h2>
+<h2 id="history-title">Account History</h2>
 {#if failure != null}
 	<LoadFailed
 		text="The history could not be loaded."

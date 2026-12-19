@@ -120,7 +120,9 @@ test('a savings account keeps its rate and interest', async ({ page }, info) => 
 	await balance.getByLabel('From').fill(today);
 	await balance.getByRole('button', { name: 'Save rate' }).click();
 	await expect(balance.getByText(`Earning 3.85% since ${longDay(today)}`)).toBeVisible();
-	const history = page.getByRole('region', { name: 'Rate history' });
+	await page.getByRole('button', { name: 'Account menu' }).click();
+	await page.getByRole('button', { name: 'Rate History', exact: true }).click();
+	const history = page.getByRole('region', { name: 'Rate History' });
 	const rows = history.getByRole('listitem');
 	await expect(rows).toHaveCount(2);
 	await expect(rows.nth(0)).toContainText('3.85%');
@@ -212,8 +214,8 @@ test('the first deposit marked as interest offers to track ones like it', async 
 
 	// Settings says what is tracked, and Stop tracking interest ends it.
 	await page.getByRole('button', { name: 'Account menu' }).click();
-	await page.getByRole('button', { name: 'Settings', exact: true }).click();
-	const settings = page.getByRole('dialog', { name: 'Settings' });
+	await page.getByRole('button', { name: 'Account Settings', exact: true }).click();
+	const settings = page.getByRole('dialog', { name: 'Account Settings' });
 	await expect(
 		settings.getByText(/^myFi counts transactions like this one as interest: "INTEREST PAID"/)
 	).toBeVisible();

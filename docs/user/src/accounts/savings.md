@@ -16,7 +16,7 @@ A rate from a later date keeps the earlier ones. To replace the rate on a date, 
 
 ## Correct or remove a rate
 
-1. Find Rate history. It lists every rate, newest first.
+1. Tap the menu button at the top right, then Rate History. It lists every rate, newest first.
 2. Tap Correct next to a rate, change the rate or the date, and tap Save rate.
 3. To delete a rate, tap Remove next to it.
 
@@ -29,7 +29,7 @@ myFi needs to know which transactions are interest. On a synced account:
 1. In the transaction list, tap Mark as interest on the bank's interest payment.
 2. myFi asks Track similar transactions as interest? Tap Track them.
 
-myFi then counts deposits with the same words as interest. To stop, tap the menu button at the top right, then Settings, then Stop tracking interest.
+myFi then counts deposits with the same words as interest. To stop, tap the menu button at the top right, then Account Settings, then Stop tracking interest.
 
 ## Correct a match
 

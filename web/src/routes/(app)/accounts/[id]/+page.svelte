@@ -395,15 +395,15 @@
 	let removeDialog = $state<ConfirmDialog>();
 
 	// The menu button at the top right opens a floating menu over a shade on
-	// the page: first a list (Settings, History), then the
-	// one chosen. Escape or a click on the shade closes it.
+	// the page: first a list (Account Settings, Account History, and Rate
+	// History on a savings account), then the one chosen. Escape or a click on the shade closes it.
 	let menuDialog = $state<HTMLDialogElement>();
 	let menuButton = $state<HTMLButtonElement>();
 	let addButton = $state<HTMLButtonElement>();
 	// A manual account takes transactions and expected ones from one form; a
 	// synced one only expected ones.
 	const addTitle = $derived(account?.manual ? 'Add a transaction' : 'Add an expected transaction');
-	let panel = $state<'list' | 'settings' | 'history' | 'expected' | null>(null);
+	let panel = $state<'list' | 'settings' | 'history' | 'rates' | 'expected' | null>(null);
 	// The menu drops down from under the button, its right edge on the
 	// button's. Set through the style object: the page allows no inline
 	// style attributes.
@@ -436,7 +436,7 @@
 
 	// The chosen item's button goes away with the list, so focus moves to
 	// the menu itself.
-	function show(p: 'settings' | 'history') {
+	function show(p: 'settings' | 'history' | 'rates') {
 		panel = p;
 		menuDialog?.focus();
 	}
@@ -608,10 +608,12 @@
 		aria-label={panel === 'expected'
 			? addTitle
 			: panel === 'settings'
-				? 'Settings'
+				? 'Account Settings'
 				: panel === 'history'
-					? 'History'
-					: 'Account menu'}
+					? 'Account History'
+					: panel === 'rates'
+						? 'Rate History'
+						: 'Account menu'}
 		tabindex="-1"
 		bind:this={menuDialog}
 		onclick={(e) => {
@@ -623,16 +625,19 @@
 			<ul class="menu-list">
 				{#if editable}
 					<li>
-						<button type="button" onclick={() => show('settings')}>Settings</button>
+						<button type="button" onclick={() => show('settings')}>Account Settings</button>
 					</li>
 				{/if}
-				<li><button type="button" onclick={() => show('history')}>History</button></li>
+				<li><button type="button" onclick={() => show('history')}>Account History</button></li>
+				{#if savings}
+					<li><button type="button" onclick={() => show('rates')}>Rate History</button></li>
+				{/if}
 			</ul>
 		{:else if panel === 'settings' && editable}
 			<div class="menu-body">
 				<section aria-labelledby="settings-title">
 					<Card>
-						<h2 id="settings-title">Settings</h2>
+						<h2 id="settings-title">Account Settings</h2>
 						<form class="stack" onsubmit={rename} novalidate>
 							<Field label="Name in myFi" error={nameError}>
 								{#snippet input({ id, describedby, invalid })}
@@ -733,6 +738,23 @@
 							kind={account.kind}
 							currency={account.currency}
 							version={historyVersion}
+						/>
+					</Card>
+				</section>
+			</div>
+		{:else if panel === 'rates' && savings}
+			<div class="menu-body">
+				<section aria-labelledby="rate-history-title">
+					<Card>
+						<h2 id="rate-history-title">Rate History</h2>
+						<SavingsRate
+							view="history"
+							accountId={account.id}
+							rates={savings.rates}
+							current={savings.current}
+							{editable}
+							{today}
+							onsaved={savingsSaved}
 						/>
 					</Card>
 				</section>
@@ -847,21 +869,6 @@
 						{:else}
 							<InterestChart months={savings.months} year={savings.year} />
 						{/if}
-					</Card>
-				</section>
-
-				<section aria-labelledby="rate-history-title">
-					<Card>
-						<h2 id="rate-history-title">Rate history</h2>
-						<SavingsRate
-							view="history"
-							accountId={account.id}
-							rates={savings.rates}
-							current={savings.current}
-							{editable}
-							{today}
-							onsaved={savingsSaved}
-						/>
 					</Card>
 				</section>
 			{/if}

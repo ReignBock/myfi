@@ -33,7 +33,7 @@ One term, one meaning, everywhere: pages, help pages, `docs/user`, API descripti
 | Allocated on finance day | Due by finance day | What belongs to the current finance day. |
 | Balance after allocation | Left after those | Current balance less what is allocated and unpaid. |
 | SimpleFIN Bank Sync | | The card on Accounts with Sync now. |
-| Settings, History | Account settings, Account history | Items in an account's menu. The account is implied. |
+| Account Settings, Account History, Rate History | Settings, History, Rate history | Items in an account's menu. Rate History shows on savings accounts only. |
 
 The Finance day panel still says "Mine": renaming it is an open question for the owner.
 
@@ -49,7 +49,7 @@ The Finance day panel still says "Mine": renaming it is an open question for the
 - **Cards** are no wider than their content. Pages use wide screens: the app column is at most 1600px, and card grids go to 3 columns at 1600px and up.
 - **Account screen header:** the name and its note on the left; on the right, a `+` button, then a menu button (three lines).
   - `+` opens "Add a transaction" on a manual account or "Add an expected transaction" on a synced one. On a manual account one form does both: a date after today, or a Repeat other than Never, adds an expected transaction (`entryTarget` in `web/src/lib/account.ts`). Saving closes the popup.
-  - The menu lists Settings (edit rights) and History (everyone). Settings holds the name, Hide, Remove, Sharing, and Stop tracking interest.
+  - The menu lists Account Settings (edit rights), Account History (everyone), and on a savings account Rate History (everyone; correcting a rate needs edit rights). Account Settings holds the name, Hide, Remove, Sharing, and Stop tracking interest.
 - **Popups and menus** are one native `<dialog>` opened with `showModal()`. The page is shaded behind it (`::backdrop`). Escape or a click on the shade closes it (the click lands on the dialog element itself). It drops down from under the button that opened it, right edges lined up. Set its position through the element's `style` object in script, never a `style` attribute: the Content Security Policy blocks inline styles.
 - **Asking once:** an offer that follows an action (for example "Track similar transactions as interest?" after the first Mark as interest) uses `ConfirmDialog` and is asked at most once per visit.
 - **Sidebar:** a link with sub-links (Overview with All Suggestions, Accounts with each shown account) has an arrow button. Sub-links are hidden until it is opened, and open on their own when one of them is the current page. Sub-links sit past a 2px guide line, indented further, in smaller type. A long name ends in an ellipsis.

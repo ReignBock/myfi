@@ -24,7 +24,9 @@
 	</p>
 	<h2>Correct or remove a rate</h2>
 	<ol>
-		<li>Find Rate history. It lists every rate, newest first.</li>
+		<li>
+			Tap the menu button at the top right, then Rate History. It lists every rate, newest first.
+		</li>
 		<li>Tap Correct next to a rate, change the rate or the date, and tap Save rate.</li>
 		<li>To delete a rate, tap Remove next to it.</li>
 	</ol>
@@ -40,7 +42,7 @@
 	</ol>
 	<p>
 		myFi then counts deposits with the same words as interest. To stop, tap the menu button at the
-		top right, then Settings, then Stop tracking interest.
+		top right, then Account Settings, then Stop tracking interest.
 	</p>
 	<h2>Correct a match</h2>
 	<p>Find the transaction in the transaction list.</p>

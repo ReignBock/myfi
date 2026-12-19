@@ -223,8 +223,8 @@ test('hidden accounts and needs attention links', async ({ page }, info) => {
 	// counts it. A click on the shade around the menu closes it.
 	const menuButton = page.getByRole('button', { name: 'Account menu' });
 	await menuButton.click();
-	await page.getByRole('button', { name: 'Settings', exact: true }).click();
-	const menu = page.getByRole('dialog', { name: 'Settings' });
+	await page.getByRole('button', { name: 'Account Settings', exact: true }).click();
+	const menu = page.getByRole('dialog', { name: 'Account Settings' });
 	await expect(menu).toBeVisible();
 	await expect(menuButton).toHaveAttribute('aria-expanded', 'true');
 	await menu.getByRole('button', { name: 'Show account' }).click();
@@ -475,7 +475,7 @@ test('share with view then edit', async ({ page, browser }, info) => {
 	// The owner shares with view rights.
 	await page.goto(`/accounts/${card.id}`);
 	await page.getByRole('button', { name: 'Account menu' }).click();
-	await page.getByRole('button', { name: 'Settings', exact: true }).click();
+	await page.getByRole('button', { name: 'Account Settings', exact: true }).click();
 	const sharing = page.getByRole('region', { name: 'Sharing' });
 	await sharing.getByLabel('Person').selectOption({ label: casey });
 	await sharing.getByLabel('Rights', { exact: true }).selectOption('view');
@@ -500,8 +500,8 @@ test('share with view then edit', async ({ page, browser }, info) => {
 	await expect(details.getByRole('button', { name: 'Edit details' })).toHaveCount(0);
 	await expect(other.getByRole('region', { name: 'Sharing' })).toHaveCount(0);
 	await other.getByRole('button', { name: 'Account menu' }).click();
-	await expect(other.getByRole('button', { name: 'Settings', exact: true })).toHaveCount(0);
-	await expect(other.getByRole('button', { name: 'History', exact: true })).toBeVisible();
+	await expect(other.getByRole('button', { name: 'Account Settings', exact: true })).toHaveCount(0);
+	await expect(other.getByRole('button', { name: 'Account History', exact: true })).toBeVisible();
 	await other.keyboard.press('Escape');
 	await expect(other.getByRole('button', { name: 'Add transaction' })).toHaveCount(0);
 
@@ -534,8 +534,8 @@ test('share with view then edit', async ({ page, browser }, info) => {
 	await expect(details.getByText('Due on day 12 of each month.')).toBeVisible();
 	await expect(details.getByText('19.99%')).toBeVisible();
 	await other.getByRole('button', { name: 'Account menu' }).click();
-	await other.getByRole('button', { name: 'Settings', exact: true }).click();
-	const otherMenu = other.getByRole('dialog', { name: 'Settings' });
+	await other.getByRole('button', { name: 'Account Settings', exact: true }).click();
+	const otherMenu = other.getByRole('dialog', { name: 'Account Settings' });
 	await expect(otherMenu.getByLabel('Name in myFi')).toBeVisible();
 	await expect(otherMenu.getByRole('region', { name: 'Sharing' })).toHaveCount(0);
 	await expect(otherMenu.getByRole('button', { name: 'Remove account' })).toHaveCount(0);
@@ -655,8 +655,8 @@ test('add a manual account and an entry', async ({ page }, info) => {
 
 	// History, from the account menu, lists each change, newest first.
 	await page.getByRole('button', { name: 'Account menu' }).click();
-	await page.getByRole('button', { name: 'History', exact: true }).click();
-	const history = page.getByRole('region', { name: 'History' });
+	await page.getByRole('button', { name: 'Account History', exact: true }).click();
+	const history = page.getByRole('region', { name: 'Account History' });
 	await expect(history.getByRole('heading', { level: 3 })).toHaveText([
 		`${who} removed "Bake sale"`,
 		`${who} changed "Bake sale"`,
@@ -670,7 +670,7 @@ test('add a manual account and an entry', async ({ page }, info) => {
 	// Removing the account says what happens, then returns to the overview.
 	await page.keyboard.press('Escape');
 	await page.getByRole('button', { name: 'Account menu' }).click();
-	await page.getByRole('button', { name: 'Settings', exact: true }).click();
+	await page.getByRole('button', { name: 'Account Settings', exact: true }).click();
 	await page.getByRole('button', { name: 'Remove account' }).click();
 	const dialog = page.getByRole('dialog').filter({ hasText: 'linked to shared bills' });
 	await expect(dialog.getByText(/linked to shared bills stay on their bills/)).toBeVisible();

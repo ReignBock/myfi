@@ -130,8 +130,8 @@ test('a different amount waits for Got it', async ({ page }, info) => {
 
 	// History, from the account menu, says who matched it and each answer, in words.
 	await page.getByRole('button', { name: 'Account menu' }).click();
-	await page.getByRole('button', { name: 'History', exact: true }).click();
-	const history = page.getByRole('region', { name: 'History' });
+	await page.getByRole('button', { name: 'Account History', exact: true }).click();
+	const history = page.getByRole('region', { name: 'Account History' });
 	await expect(
 		history.getByRole('heading', {
 			name: 'myFi matched the expected "Car insurance" to a transaction'
