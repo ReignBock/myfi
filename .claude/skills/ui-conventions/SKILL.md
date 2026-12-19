@@ -1,0 +1,62 @@
+---
+name: ui-conventions
+description: Use when changing or adding anything a person sees in myFi's pages, help pages, or user guide - wording, labels, the small notes under names, cards, menus, popups, the sidebar, or page layout. Gives the owner's terms, the copy rules, the layout patterns already in use, and how to check a change in the running app.
+---
+
+# UI conventions
+
+The owner set these during the design review of the running app (December 2026). Follow them for new screens too. When the owner gives wording, use it exactly, punctuation and capital letters included. Do not swap in a "cleaner" form without asking.
+
+## Principles
+
+- One clear next action per screen. The important number comes first.
+- Keep text minimal. No sentence that explains what the screen already shows. A card is its title, its figures, and its controls.
+- Nothing has to be remembered between screens. Show amounts and dates where the decision is made.
+- Short pages over long ones. Rarely used controls go in a menu, not a card.
+- A control that does nothing in the current state is hidden, not shown disabled (for example Personal and Shared until something is shared). The exception is a count that reaches zero: "Review 0 suggestions" stays, greyed out.
+
+## Terms
+
+One term, one meaning, everywhere: pages, help pages, `docs/user`, API descriptions, and MCP tool text.
+
+| Use | Not | Meaning |
+| --- | --- | --- |
+| Manual | kept by hand, by hand | An account myFi does not sync. |
+| Synced | | An account from SimpleFIN Bridge. |
+| Added manually | entered by hand | A transaction someone typed. |
+| Deposit, Withdraw | Money in, Money out | A typed transaction's Direction, in that order. Withdraw is the default. |
+| Never | Once | Repeat for a transaction that does not repeat. The default. |
+| Personal, Shared | Mine, Ours | Overview and Accounts views: only your accounts, or yours plus those shared with you. |
+| Critical Debt | | Credit cards, plus 0% promotions ending within 3 months. |
+| Long Term Debt | | Loans (mortgages are loans), plus 0% promotions ending later. |
+| Current balance | Cash right now | Checking and savings total. |
+| Allocated on finance day | Due by finance day | What belongs to the current finance day. |
+| Balance after allocation | Left after those | Current balance less what is allocated and unpaid. |
+| SimpleFIN Bank Sync | | The card on Accounts with Sync now. |
+| Settings, History | Account settings, Account history | Items in an account's menu. The account is implied. |
+
+The Finance day panel still says "Mine": renaming it is an open question for the owner.
+
+## Copy rules
+
+- No em-dashes and no emoji. Short sentences, active voice.
+- A note under a name joins its parts with ` -- `: "Checking -- Synced", "Savings -- Manual -- shared by Casey", "Dec 2, 2026 -- Added manually". The account screen header reads "Savings -- Manual" or "Checking -- Example Bank, Everyday Checking".
+- Card titles in Title Case only where the owner wrote them that way ("Critical Debt", "Long Term Debt", "SimpleFIN Bank Sync"). Otherwise sentence case.
+- Owed amounts read "Owes $X" and credit "Credit $X" (see `money-rules`).
+
+## Layout patterns
+
+- **Cards** are no wider than their content. Pages use wide screens: the app column is at most 1600px, and card grids go to 3 columns at 1600px and up.
+- **Account screen header:** the name and its note on the left; on the right, a `+` button, then a menu button (three lines).
+  - `+` opens "Add a transaction" on a manual account or "Add an expected transaction" on a synced one. On a manual account one form does both: a date after today, or a Repeat other than Never, adds an expected transaction (`entryTarget` in `web/src/lib/account.ts`). Saving closes the popup.
+  - The menu lists Settings (edit rights) and History (everyone). Settings holds the name, Hide, Remove, Sharing, and Stop tracking interest.
+- **Popups and menus** are one native `<dialog>` opened with `showModal()`. The page is shaded behind it (`::backdrop`). Escape or a click on the shade closes it (the click lands on the dialog element itself). It drops down from under the button that opened it, right edges lined up. Set its position through the element's `style` object in script, never a `style` attribute: the Content Security Policy blocks inline styles.
+- **Asking once:** an offer that follows an action (for example "Track similar transactions as interest?" after the first Mark as interest) uses `ConfirmDialog` and is asked at most once per visit.
+- **Sidebar:** a link with sub-links (Overview with All Suggestions, Accounts with each shown account) has an arrow button. Sub-links are hidden until it is opened, and open on their own when one of them is the current page. Sub-links sit past a 2px guide line, indented further, in smaller type. A long name ends in an ellipsis.
+
+## Checking a change in the running app
+
+- Judge design from full-page screenshots at 1920x1080 (Playwright against `just dev`, signed in through the fake OIDC provider). Look at the whole page: widths, empty space, alignment, not only the changed card.
+- Restart `just dev` after a server, API, migration, or `web/e2e/simplefin-seed.json` change.
+- Vite's file watcher can stop picking up changes. Before saying a change is live, check what the dev server serves: `curl -s http://127.0.0.1:5173/src/lib/<file>.ts | grep <new text>`. If it is stale, restart `just dev`.
+- The phone view gets its own review pass later. Known gap: the phone tab bar has no Accounts tab.

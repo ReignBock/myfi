@@ -21,6 +21,7 @@ Written for this repository. MIT, like the rest of it.
 | `money-rules` | Integer cents, basis points, decisions D2 to D4, the money tests. |
 | `openapi-first` | Changing the API: spec, `just gen`, strict handler, route guard rules, `just gen-check`. |
 | `feature-end-to-end` | Migration, service, API, page, Vitest, and the Playwright harness. |
+| `ui-conventions` | The owner's terms, copy rules, layout patterns, and checking a change in the running app. |
 
 No other project skill was written. `CLAUDE.md` already covers the Nix flake (`path:./nix` because of SHA-256 object IDs) and the commands. The e2e harness is in `feature-end-to-end`.
 

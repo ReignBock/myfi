@@ -35,6 +35,8 @@ go.work.sum
 
 # Local development
 .direnv/
+# Notes about the owner's home setup; never committed.
+.private/
 .superpowers/
 
 # Web

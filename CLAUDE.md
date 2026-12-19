@@ -71,6 +71,10 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 
 Read `.claude/skills/money-rules/SKILL.md` before changing anything that handles amounts, percentages, splits, transfers, months, interest, finance days, or balance signs.
 
+## UI conventions
+
+Read `.claude/skills/ui-conventions/SKILL.md` before changing wording, labels, cards, menus, or layout in the pages, help pages, or `docs/user`.
+
 ## Rules
 
 - The design is the source of truth. Items marked "Claude's call" may be revisited; user decisions may not, without asking. Items marked "builder's call" are open: decide them in the plan and record the choice.
