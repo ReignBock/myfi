@@ -9,6 +9,7 @@
 	import AutoConfirmSwitch from '#lib/components/AutoConfirmSwitch.svelte';
 	import Button from '#lib/components/Button.svelte';
 	import Card from '#lib/components/Card.svelte';
+	import CloseButton from '#lib/components/CloseButton.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import DetailsForm from '#lib/components/DetailsForm.svelte';
 	import EscrowEditor from '#lib/components/EscrowEditor.svelte';
@@ -414,6 +415,8 @@
 			const r = button.getBoundingClientRect();
 			menuDialog.style.top = `${r.bottom + 4}px`;
 			menuDialog.style.right = `${document.documentElement.clientWidth - r.right}px`;
+			// On a narrow screen, the room left of the button caps its width.
+			menuDialog.style.maxWidth = `${r.right - 16}px`;
 		}
 		menuDialog?.showModal();
 	}
@@ -621,145 +624,150 @@
 		}}
 		onclose={() => (panel = null)}
 	>
-		{#if panel === 'list'}
-			<ul class="menu-list">
-				{#if editable}
-					<li>
-						<button type="button" onclick={() => show('settings')}>Account Settings</button>
-					</li>
-				{/if}
-				<li><button type="button" onclick={() => show('history')}>Account History</button></li>
-				{#if savings}
-					<li><button type="button" onclick={() => show('rates')}>Rate History</button></li>
-				{/if}
-			</ul>
-		{:else if panel === 'settings' && editable}
-			<div class="menu-body">
-				<section aria-labelledby="settings-title">
-					<Card>
-						<h2 id="settings-title">Account Settings</h2>
-						<form class="stack" onsubmit={rename} novalidate>
-							<Field label="Name in myFi" error={nameError}>
-								{#snippet input({ id, describedby, invalid })}
-									<input
-										{id}
-										type="text"
-										maxlength="60"
-										placeholder={account.name}
-										bind:value={nameText}
-										aria-describedby={describedby}
-										aria-invalid={invalid}
-									/>
-								{/snippet}
-							</Field>
-							<div class="buttons">
-								<Button type="submit" variant="secondary" needsConnection disabled={nameBusy}>
-									{nameBusy ? 'Saving' : 'Save name'}
-								</Button>
-							</div>
-							{#if nameMessage}<p role="status">{nameMessage}</p>{/if}
-						</form>
-						{#if owner}
-							<div class="owner">
-								<p class="muted">
-									{account.hidden
-										? 'This account is hidden. Show it to count it in totals and to the people it is shared with.'
-										: 'Hiding an account keeps it, but only you see it and it counts in no total.'}
-								</p>
+		<div class="menu-scroll">
+			{#if panel === 'list'}
+				<ul class="menu-list">
+					{#if editable}
+						<li>
+							<button type="button" onclick={() => show('settings')}>Account Settings</button>
+						</li>
+					{/if}
+					<li><button type="button" onclick={() => show('history')}>Account History</button></li>
+					{#if savings}
+						<li><button type="button" onclick={() => show('rates')}>Rate History</button></li>
+					{/if}
+				</ul>
+			{:else if panel === 'settings' && editable}
+				<div class="menu-body">
+					<section aria-labelledby="settings-title">
+						<Card>
+							<h2 id="settings-title">Account Settings</h2>
+							<form class="stack" onsubmit={rename} novalidate>
+								<Field label="Name in myFi" error={nameError}>
+									{#snippet input({ id, describedby, invalid })}
+										<input
+											{id}
+											type="text"
+											maxlength="60"
+											placeholder={account.name}
+											bind:value={nameText}
+											aria-describedby={describedby}
+											aria-invalid={invalid}
+										/>
+									{/snippet}
+								</Field>
 								<div class="buttons">
-									<Button
-										variant="secondary"
-										needsConnection
-										disabled={hideBusy}
-										onclick={toggleHidden}
-									>
-										{account.hidden ? 'Show account' : 'Hide account'}
-									</Button>
-									<Button
-										variant="secondary"
-										needsConnection
-										onclick={(e) => removeDialog?.show(e.currentTarget as HTMLElement)}
-									>
-										Remove account
+									<Button type="submit" variant="secondary" needsConnection disabled={nameBusy}>
+										{nameBusy ? 'Saving' : 'Save name'}
 									</Button>
 								</div>
-								{#if hideError}<p class="error" role="alert">{hideError}</p>{/if}
-							</div>
-						{/if}
-						{#if savings?.pick && !account.manual}
-							<div class="owner">
-								<p class="muted">{pickText(savings.pick)}</p>
-								<div class="buttons">
-									<Button
-										variant="secondary"
-										needsConnection
-										disabled={untrackBusy}
-										onclick={stopTracking}
-									>
-										{untrackBusy ? 'Stopping' : 'Stop tracking interest'}
-									</Button>
+								{#if nameMessage}<p role="status">{nameMessage}</p>{/if}
+							</form>
+							{#if owner}
+								<div class="owner">
+									<p class="muted">
+										{account.hidden
+											? 'This account is hidden. Show it to count it in totals and to the people it is shared with.'
+											: 'Hiding an account keeps it, but only you see it and it counts in no total.'}
+									</p>
+									<div class="buttons">
+										<Button
+											variant="secondary"
+											needsConnection
+											disabled={hideBusy}
+											onclick={toggleHidden}
+										>
+											{account.hidden ? 'Show account' : 'Hide account'}
+										</Button>
+										<Button
+											variant="secondary"
+											needsConnection
+											onclick={(e) => removeDialog?.show(e.currentTarget as HTMLElement)}
+										>
+											Remove account
+										</Button>
+									</div>
+									{#if hideError}<p class="error" role="alert">{hideError}</p>{/if}
 								</div>
-								{#if untrackError}<p class="error" role="alert">{untrackError}</p>{/if}
-							</div>
-						{/if}
-					</Card>
-				</section>
-				{#if owner}
-					<ShareForm accountId={account.id} {selfId} />
-				{/if}
-			</div>
-		{:else if panel === 'expected' && editable && today}
-			<div class="menu-body">
-				<section aria-labelledby="add-expected-title">
-					<Card>
-						<h2 id="add-expected-title">{addTitle}</h2>
-						<EntryForm
-							initial={{
-								description: '',
-								amount: '',
-								direction: 'out',
-								date: today,
-								repeat: 'none'
-							}}
-							submitLabel={account.manual ? 'Add transaction' : 'Add expected transaction'}
-							busyLabel="Adding"
-							clearOnSave
-							onsubmit={addFromMenu}
-						/>
-					</Card>
-				</section>
-			</div>
-		{:else if panel === 'history'}
-			<div class="menu-body">
-				<section aria-labelledby="history-title">
-					<Card>
-						<AccountHistory
-							accountId={account.id}
-							kind={account.kind}
-							currency={account.currency}
-							version={historyVersion}
-						/>
-					</Card>
-				</section>
-			</div>
-		{:else if panel === 'rates' && savings}
-			<div class="menu-body">
-				<section aria-labelledby="rate-history-title">
-					<Card>
-						<h2 id="rate-history-title">Rate History</h2>
-						<SavingsRate
-							view="history"
-							accountId={account.id}
-							rates={savings.rates}
-							current={savings.current}
-							{editable}
-							{today}
-							onsaved={savingsSaved}
-						/>
-					</Card>
-				</section>
-			</div>
-		{/if}
+							{/if}
+							{#if savings?.pick && !account.manual}
+								<div class="owner">
+									<p class="muted">{pickText(savings.pick)}</p>
+									<div class="buttons">
+										<Button
+											variant="secondary"
+											needsConnection
+											disabled={untrackBusy}
+											onclick={stopTracking}
+										>
+											{untrackBusy ? 'Stopping' : 'Stop tracking interest'}
+										</Button>
+									</div>
+									{#if untrackError}<p class="error" role="alert">{untrackError}</p>{/if}
+								</div>
+							{/if}
+						</Card>
+					</section>
+					{#if owner}
+						<ShareForm accountId={account.id} {selfId} />
+					{/if}
+				</div>
+			{:else if panel === 'expected' && editable && today}
+				<div class="menu-body">
+					<section aria-labelledby="add-expected-title">
+						<Card>
+							<h2 id="add-expected-title">{addTitle}</h2>
+							<EntryForm
+								initial={{
+									description: '',
+									amount: '',
+									direction: 'out',
+									date: today,
+									repeat: 'none'
+								}}
+								submitLabel={account.manual ? 'Add transaction' : 'Add expected transaction'}
+								busyLabel="Adding"
+								clearOnSave
+								onsubmit={addFromMenu}
+							/>
+						</Card>
+					</section>
+				</div>
+			{:else if panel === 'history'}
+				<div class="menu-body">
+					<section aria-labelledby="history-title">
+						<Card>
+							<AccountHistory
+								accountId={account.id}
+								kind={account.kind}
+								currency={account.currency}
+								version={historyVersion}
+							/>
+						</Card>
+					</section>
+				</div>
+			{:else if panel === 'rates' && savings}
+				<div class="menu-body">
+					<section aria-labelledby="rate-history-title">
+						<Card>
+							<h2 id="rate-history-title">Rate History</h2>
+							<SavingsRate
+								view="history"
+								accountId={account.id}
+								rates={savings.rates}
+								current={savings.current}
+								{editable}
+								{today}
+								onsaved={savingsSaved}
+							/>
+						</Card>
+					</section>
+				</div>
+			{/if}
+		</div>
+		<div class="menu-close">
+			<CloseButton onclick={() => menuDialog?.close()} />
+		</div>
 	</dialog>
 
 	<div class="grid">
@@ -1333,7 +1341,8 @@
 	.menu-button:hover {
 		background: var(--border);
 	}
-	/* The menu floats at the top right, over a shade on the page. */
+	/* The menu floats at the top right, over a shade on the page. Its
+	   content scrolls inside it, so the X at its top right stays in view. */
 	.menu {
 		position: fixed;
 		inset: var(--space-4) var(--space-4) auto auto;
@@ -1341,8 +1350,7 @@
 		padding: 0;
 		width: min(480px, calc(100vw - 2 * var(--space-4)));
 		max-width: none;
-		max-height: calc(100vh - 2 * var(--space-4) - 72px);
-		overflow-y: auto;
+		overflow: hidden;
 		border: 1px solid var(--border);
 		border-radius: var(--radius);
 		background: var(--bg);
@@ -1355,24 +1363,52 @@
 	.menu:has(.menu-list) {
 		width: auto;
 	}
+	.menu[open] {
+		display: flex;
+		flex-direction: column;
+	}
+	.menu-scroll {
+		max-height: calc(100vh - 2 * var(--space-4) - 72px);
+		overflow-y: auto;
+	}
+	/* A strip at the top of the content keeps the X clear of it. */
+	.menu-close {
+		position: absolute;
+		top: var(--space-1);
+		right: var(--space-1);
+	}
 	.menu::backdrop {
 		background: rgb(0 0 0 / 0.45);
 	}
+	/* The menu's items look like the app's secondary buttons, so they read
+	   as choices and the borderless X above them reads as the way out. */
 	.menu-list {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
 		margin: 0;
-		padding: var(--space-2);
+		padding: calc(var(--space-5) + var(--space-3)) var(--space-3) var(--space-3);
 		list-style: none;
 	}
-	.menu-list button {
-		display: block;
-		width: 100%;
-		padding: var(--space-2) var(--space-3);
+	.menu-list li {
+		margin: 0;
+		padding: 0;
 		border: none;
+	}
+	.menu-list button {
+		display: flex;
+		align-items: center;
+		width: 100%;
+		min-height: 44px;
+		padding: var(--space-2) var(--space-3);
+		border: 1px solid var(--border);
 		border-radius: var(--radius);
-		background: none;
+		background: var(--surface);
 		color: var(--text);
 		font: inherit;
-		text-align: left;
+		font-size: var(--text-sm);
+		font-weight: 600;
+		white-space: nowrap;
 		cursor: pointer;
 	}
 	.menu-list button:hover {
@@ -1382,7 +1418,7 @@
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--space-3);
-		padding: var(--space-3);
+		padding: calc(var(--space-5) + var(--space-3)) var(--space-3) var(--space-3);
 	}
 	.top h1 {
 		font-size: var(--text-md);

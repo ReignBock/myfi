@@ -232,6 +232,23 @@ test('hidden accounts and needs attention links', async ({ page }, info) => {
 	await page.mouse.click(5, page.viewportSize()!.height - 5);
 	await expect(menu).toBeHidden();
 	await expect(menuButton).toHaveAttribute('aria-expanded', 'false');
+
+	// The X at the top right closes the menu list, and a confirmation opened
+	// from Account Settings, without doing anything.
+	await menuButton.click();
+	const list = page.getByRole('dialog', { name: 'Account menu' });
+	await list.getByRole('button', { name: 'Close' }).click();
+	await expect(list).toBeHidden();
+	await menuButton.click();
+	await page.getByRole('button', { name: 'Account Settings', exact: true }).click();
+	await menu.getByRole('button', { name: 'Remove account' }).click();
+	const confirm = page.getByRole('dialog', { name: /^Remove/ });
+	await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused();
+	await confirm.getByRole('button', { name: 'Close' }).click();
+	await expect(confirm).toBeHidden();
+	await expect(menu).toBeVisible();
+	await menu.getByRole('button', { name: 'Close' }).click();
+	await expect(menu).toBeHidden();
 	await page.goto('/overview');
 	const accounts = page.getByRole('region', { name: 'Critical Debt' });
 	await expect(

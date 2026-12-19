@@ -1,11 +1,13 @@
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
 	import Button from './Button.svelte';
+	import CloseButton from './CloseButton.svelte';
 
 	// A modal that asks before an action. The parent sets what the dialog is
 	// about, then calls show with the button that opened it. onconfirm runs the
 	// action: it returns nothing to close the dialog, or a message to show in
-	// it. Escape and Cancel do nothing while the action runs.
+	// it. Escape, Cancel, and the X do nothing while the action runs. The X
+	// comes last, so showModal still focuses Cancel.
 	let {
 		title,
 		confirmLabel,
@@ -92,6 +94,9 @@
 				{busy ? busyLabel : confirmLabel}
 			</Button>
 		</div>
+		<div class="close">
+			<CloseButton disabled={busy} onclick={() => dialog?.close()} />
+		</div>
 	{/if}
 </dialog>
 
@@ -103,6 +108,15 @@
 		border-radius: var(--radius);
 		background: var(--surface);
 		color: var(--text);
+	}
+	/* The title stays clear of the X at the top right. */
+	h2 {
+		padding-right: var(--space-5);
+	}
+	.close {
+		position: absolute;
+		top: var(--space-1);
+		right: var(--space-1);
 	}
 	dialog::backdrop {
 		background: rgb(0 0 0 / 0.6);
