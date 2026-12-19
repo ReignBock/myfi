@@ -10,9 +10,9 @@
 	type SavingsRate = components['schemas']['SavingsRate'];
 
 	// A savings account's rate (an APY). view "line" is the rate line with
-	// Change rate, under the balance; view "history" lists every rate row,
-	// newest first, with Correct and Remove. Correct opens the same form
-	// filled with the row; a new date removes the old row after the new one
+	// Change rate, under the balance; view "history" is a table of every rate
+	// row, newest first, with Edit and Remove. Edit opens the same form
+	// filled with the row, in the row's place; a new date removes the old row after the new one
 	// is saved, and a date another row has is refused. initial opens Change
 	// rate on a date with myFi's estimate as a hint, as Update the rate on the
 	// Overview does. onsaved runs after a change, so the page loads again.
@@ -37,7 +37,7 @@
 	} = $props();
 
 	// The form is open on Change rate (null: a new row) or on the row being
-	// corrected (its date). Closed is undefined.
+	// edited (its date). Closed is undefined.
 	let editing = $state<string | null | undefined>(undefined);
 	let rate = $state('');
 	let fromOn = $state('');
@@ -193,41 +193,53 @@
 	{#if rates.length === 0}
 		<p class="muted">No rate yet.</p>
 	{:else}
-		<ul>
-			{#each rates as r (r.fromOn)}
-				<li>
+		<table>
+			<caption class="visually-hidden">Rate history</caption>
+			<thead>
+				<tr>
+					<th scope="col">From</th>
+					<th scope="col">Rate (APY)</th>
+					{#if editable}<th scope="col"><span class="visually-hidden">Actions</span></th>{/if}
+				</tr>
+			</thead>
+			<tbody>
+				{#each rates as r (r.fromOn)}
 					{#if editing === r.fromOn}
-						{@render form()}
+						<tr>
+							<td colspan={editable ? 3 : 2}>{@render form()}</td>
+						</tr>
 					{:else}
-						<div class="row">
-							<span>{formatApy(r.rateBp)}</span>
-							<span class="muted">from {formatDate(r.fromOn)}</span>
-						</div>
-						{#if editable}
-							<div class="buttons">
-								<Button
-									variant="secondary"
-									disabled={busy !== null}
-									onclick={() => open(r.fromOn, rateInput(r.rateBp), r.fromOn)}
-								>
-									Correct
-									<span class="visually-hidden">the rate from {formatDate(r.fromOn)}</span>
-								</Button>
-								<Button
-									variant="secondary"
-									needsConnection
-									disabled={busy !== null}
-									onclick={() => remove(r.fromOn)}
-								>
-									{busy === r.fromOn ? 'Removing' : 'Remove'}
-									<span class="visually-hidden">the rate from {formatDate(r.fromOn)}</span>
-								</Button>
-							</div>
-						{/if}
+						<tr>
+							<th scope="row">{formatDate(r.fromOn)}</th>
+							<td>{formatApy(r.rateBp)}</td>
+							{#if editable}
+								<td>
+									<div class="buttons">
+										<Button
+											variant="secondary"
+											disabled={busy !== null}
+											onclick={() => open(r.fromOn, rateInput(r.rateBp), r.fromOn)}
+										>
+											Edit
+											<span class="visually-hidden">the rate from {formatDate(r.fromOn)}</span>
+										</Button>
+										<Button
+											variant="secondary"
+											needsConnection
+											disabled={busy !== null}
+											onclick={() => remove(r.fromOn)}
+										>
+											{busy === r.fromOn ? 'Removing' : 'Remove'}
+											<span class="visually-hidden">the rate from {formatDate(r.fromOn)}</span>
+										</Button>
+									</div>
+								</td>
+							{/if}
+						</tr>
 					{/if}
-				</li>
-			{/each}
-		</ul>
+				{/each}
+			</tbody>
+		</table>
 	{/if}
 	{#if errors.top}<p class="error" role="alert">{errors.top}</p>{/if}
 {/if}
@@ -246,24 +258,34 @@
 		justify-content: space-between;
 		gap: var(--space-2);
 	}
-	ul {
-		margin: 0;
-		padding: 0;
-		list-style: none;
+	/* The same table as Interest earned's, with the buttons at the right. */
+	table {
+		width: 100%;
+		border-collapse: collapse;
+		font-size: var(--text-sm);
 	}
-	li {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-2);
-		padding: var(--space-2) 0;
+	th,
+	td {
+		padding: var(--space-2);
+		border-bottom: 1px solid var(--border);
+		text-align: left;
+		vertical-align: middle;
+		white-space: nowrap;
 	}
-	li + li {
-		border-top: 1px solid var(--border);
+	/* The form in an edited row wraps as usual. */
+	td[colspan] {
+		white-space: normal;
 	}
-	.row {
-		display: flex;
-		justify-content: space-between;
-		gap: var(--space-3);
+	th[scope='row'] {
+		font-weight: 400;
+	}
+	thead th {
+		color: var(--muted);
+		font-size: var(--text-xs);
+		font-weight: 600;
+	}
+	td:last-child .buttons {
+		justify-content: flex-end;
 	}
 	form {
 		display: flex;

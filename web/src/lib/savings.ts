@@ -81,7 +81,7 @@ export function rateFormFromQuery(
 }
 
 /**
- * Why correcting the row from was onto the day on is refused: another row
+ * Why editing the row from was onto the day on is refused: another row
  * already has that day, and saving would overwrite it. Null when the save
  * may go ahead. Change rate (was null) replaces a row on its day.
  */
@@ -91,7 +91,7 @@ export function rateDateTaken(
 	on: string
 ): string | null {
 	if (was === null || was === on || !rates.some((r) => r.fromOn === on)) return null;
-	return `There is already a rate from ${formatDate(on)}. Correct that one instead.`;
+	return `There is already a rate from ${formatDate(on)}. Edit that one instead.`;
 }
 
 const notChecked = ', so the rate was not checked.';

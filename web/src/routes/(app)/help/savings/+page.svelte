@@ -22,17 +22,17 @@
 		A rate from a later date keeps the earlier ones. To replace the rate on a date, save a new one
 		with the same date.
 	</p>
-	<h2>Correct or remove a rate</h2>
+	<h2>Edit or remove a rate</h2>
 	<ol>
 		<li>
 			Tap the menu button at the top right, then Rate History. It lists every rate, newest first.
 		</li>
-		<li>Tap Correct next to a rate, change the rate or the date, and tap Save rate.</li>
+		<li>Tap Edit next to a rate, change the rate or the date, and tap Save rate.</li>
 		<li>To delete a rate, tap Remove next to it.</li>
 	</ol>
 	<p>
-		If you move a rate onto a date that already has a rate, myFi refuses and tells you to correct
-		that one instead.
+		If you move a rate onto a date that already has a rate, myFi refuses and tells you to edit that
+		one instead.
 	</p>
 	<h2>Track the interest payment</h2>
 	<p>myFi needs to know which transactions are interest. On a synced account:</p>

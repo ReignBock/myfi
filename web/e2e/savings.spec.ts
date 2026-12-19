@@ -123,19 +123,19 @@ test('a savings account keeps its rate and interest', async ({ page }, info) => 
 	await page.getByRole('button', { name: 'Account menu' }).click();
 	await page.getByRole('button', { name: 'Rate History', exact: true }).click();
 	const history = page.getByRole('region', { name: 'Rate History' });
-	const rows = history.getByRole('listitem');
+	const rows = history.getByRole('row').filter({ has: page.getByRole('rowheader') });
 	await expect(rows).toHaveCount(2);
 	await expect(rows.nth(0)).toContainText('3.85%');
-	await expect(rows.nth(0)).toContainText(`from ${longDay(today)}`);
+	await expect(rows.nth(0).getByRole('rowheader')).toHaveText(longDay(today));
 	await expect(rows.nth(1)).toContainText('4.10%');
 
-	// Correcting a row onto another row's date is refused, and both stay.
-	await history.getByRole('button', { name: `Correct the rate from ${longDay(today)}` }).click();
+	// Editing a row onto another row's date is refused, and both stay.
+	await history.getByRole('button', { name: `Edit the rate from ${longDay(today)}` }).click();
 	await history.getByLabel('From').fill(firstOf(today, -1));
 	await history.getByRole('button', { name: 'Save rate' }).click();
 	await expect(
 		history.getByText(
-			`There is already a rate from ${longDay(firstOf(today, -1))}. Correct that one instead.`
+			`There is already a rate from ${longDay(firstOf(today, -1))}. Edit that one instead.`
 		)
 	).toBeVisible();
 	await history.getByRole('button', { name: 'Cancel' }).click();

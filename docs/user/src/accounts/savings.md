@@ -14,13 +14,13 @@ The rate is the APY the bank shows.
 
 A rate from a later date keeps the earlier ones. To replace the rate on a date, save a new one with the same date.
 
-## Correct or remove a rate
+## Edit or remove a rate
 
 1. Tap the menu button at the top right, then Rate History. It lists every rate, newest first.
-2. Tap Correct next to a rate, change the rate or the date, and tap Save rate.
+2. Tap Edit next to a rate, change the rate or the date, and tap Save rate.
 3. To delete a rate, tap Remove next to it.
 
-If you move a rate onto a date that already has a rate, myFi refuses and tells you to correct that one instead.
+If you move a rate onto a date that already has a rate, myFi refuses and tells you to edit that one instead.
 
 ## Track the interest payment
 

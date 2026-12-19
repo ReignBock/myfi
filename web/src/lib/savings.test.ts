@@ -100,7 +100,7 @@ describe('rateDateTaken', () => {
 	];
 	it('refuses moving a row onto a date another row has', () => {
 		expect(rateDateTaken(rates, '2026-12-01', '2026-09-01')).toBe(
-			'There is already a rate from Sep 1, 2026. Correct that one instead.'
+			'There is already a rate from Sep 1, 2026. Edit that one instead.'
 		);
 	});
 	it('lets a row keep its date or move to a free one', () => {
