@@ -3,17 +3,19 @@
 
 	// A page's one surface: centered, at most 1280px wide, lighter than the
 	// edge around it. Its header holds the title, one muted note line under
-	// it, and the page's actions on the right. On a phone the surface fills
+	// it (or meta, richer lines such as tags), and the page's actions on the right. On a phone the surface fills
 	// the screen. A narrow page, for a short message, is at most 560px wide.
 	let {
 		title,
 		note,
+		meta,
 		actions,
 		narrow = false,
 		children
 	}: {
 		title: string;
 		note?: string;
+		meta?: Snippet;
 		actions?: Snippet;
 		narrow?: boolean;
 		children: Snippet;
@@ -24,7 +26,8 @@
 	<header class="head">
 		<div class="name">
 			<h1>{title}</h1>
-			{#if note}<p class="note">{note}</p>{/if}
+			{#if meta}<div class="meta">{@render meta()}</div>
+			{:else if note}<p class="note">{note}</p>{/if}
 		</div>
 		{#if actions}<div class="actions">{@render actions()}</div>{/if}
 	</header>
@@ -62,6 +65,11 @@
 		color: var(--muted);
 		font-size: var(--text-sm);
 		overflow-wrap: anywhere;
+	}
+	.meta {
+		display: grid;
+		gap: var(--space-2);
+		margin-top: var(--space-2);
 	}
 	.actions {
 		display: flex;

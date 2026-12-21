@@ -29,13 +29,16 @@
 	import SavingsRate from '#lib/components/SavingsRate.svelte';
 	import ShareForm from '#lib/components/ShareForm.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
+	import SyncStatus from '#lib/components/SyncStatus.svelte';
+	import Tags from '#lib/components/Tags.svelte';
 	import TransactionList from '#lib/components/TransactionList.svelte';
 	import { countText, transactionCount } from '#lib/suggestions.ts';
-	import { dueKey, kindLabel } from '#lib/overview.ts';
+	import { accountHeaderTags, dueKey, kindLabel } from '#lib/overview.ts';
+	import { syncStatus } from '#lib/bankConnection.ts';
 	import { canMarkHandled } from '#lib/promoPlan.ts';
 	import { pickText } from '#lib/savings.ts';
 	import { loadMe } from '#lib/session.ts';
-	import { formatDate, formatDateTime } from '#lib/dates.svelte.ts';
+	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type Account = components['schemas']['Account'];
 	type Kind = components['schemas']['AccountKind'];
@@ -289,11 +292,6 @@
 		new Map((loaded?.promotions ?? []).map((p) => [p.id, p.name] as const))
 	);
 
-	function whoShared(a: Account): string {
-		if (a.rights === 'owner') return '';
-		return `Shared by ${a.ownerName}, ${a.rights === 'edit' ? 'you can edit' : 'view only'}`;
-	}
-
 	// The kind myFi guessed for a synced account, until the owner confirms it.
 	let kindChoice = $derived<Kind>(account?.kind ?? 'checking');
 	let kindBusy = $state(false);
@@ -406,26 +404,18 @@
 		void goto(`${here}?tab=${id}`);
 	}
 
+	// The clock for "Synced 12 min ago" under the name, a minute at a time.
+	let now = $state(new Date());
+	$effect(() => {
+		const timer = setInterval(() => (now = new Date()), 60_000);
+		return () => clearInterval(timer);
+	});
+
 	// Past amounts due that wait for Mark handled, each a prompt.
 	const handledDue = $derived(
 		editable && today && loaded ? loaded.due.filter((d) => canMarkHandled(d, today!)) : []
 	);
 
-	// The line under the account's name: its kind, manual or the bank's name
-	// for it, when it last synced, who shared it, another currency, and Hidden.
-	const headerNote = $derived.by(() => {
-		if (!account) return '';
-		const parts = [
-			kindLabel(account.kind, account.loanType),
-			account.manual ? 'Manual' : `${account.bankName}, ${account.name}`
-		];
-		if (account.lastSyncedAt) parts.push(`Synced ${formatDateTime(account.lastSyncedAt)}`);
-		const shared = whoShared(account);
-		if (shared) parts.push(shared);
-		if (account.currency !== 'USD') parts.push(`${account.currency}, not in totals`);
-		if (account.hidden) parts.push('Hidden');
-		return parts.join(' -- ');
-	});
 	// The menu drops down from under the button that opened it.
 	function openMenu(p: 'list' | 'expected' = 'list') {
 		panel = p;
@@ -711,7 +701,21 @@
 	{#snippet transactions()}
 		{@render transactionList(account)}
 	{/snippet}
-	<Page title={account.shownName} note={headerNote} actions={headerActions}>
+	<Page title={account.shownName} actions={headerActions}>
+		<!-- Under the name: tags, and for a synced account how long ago it
+		     synced and the bank's own name for it. -->
+		{#snippet meta()}
+			<Tags tags={accountHeaderTags(account!)} label="About this account" start />
+			{#if !account!.manual}
+				<p class="sync-line">
+					<SyncStatus
+						{...syncStatus({ status: 'connected', lastSyncedAt: account!.lastSyncedAt }, now)}
+						at={account!.lastSyncedAt}
+					/>
+					<span>{account!.bankName}, {account!.name}</span>
+				</p>
+			{/if}
+		{/snippet}
 		{#key account.id}
 			{#if account.kind === 'loan'}
 				<LoanView
@@ -1006,5 +1010,13 @@
 		display: grid;
 		gap: var(--space-2);
 		margin-top: var(--space-4);
+	}
+	.sync-line {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-1) var(--space-3);
+		margin: 0;
+		color: var(--muted);
+		font-size: var(--text-sm);
 	}
 </style>

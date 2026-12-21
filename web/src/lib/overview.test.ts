@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	accountNote,
+	accountHeaderTags,
 	accountTags,
 	attentionHref,
 	attentionKey,
@@ -461,6 +462,45 @@ describe('groupTotal', () => {
 			cents: 1200,
 			owes: false,
 			text: '$12'
+		});
+	});
+});
+
+describe('accountHeaderTags', () => {
+	const a = {
+		kind: 'checking' as const,
+		loanType: null,
+		manual: false,
+		rights: 'owner',
+		ownerName: 'Jordan',
+		currency: 'USD',
+		hidden: false
+	};
+	it('leaves Synced to the sync line', () => {
+		expect(accountHeaderTags(a)).toEqual([{ text: 'Checking', tone: 'kind' }]);
+	});
+	it('says Manual, the rights shared, another currency, and Hidden', () => {
+		expect(
+			accountHeaderTags({
+				...a,
+				kind: 'loan',
+				loanType: 'mortgage',
+				manual: true,
+				rights: 'view',
+				ownerName: 'Casey',
+				currency: 'EUR',
+				hidden: true
+			})
+		).toEqual([
+			{ text: 'Mortgage', tone: 'kind' },
+			{ text: 'Manual', tone: 'manual' },
+			{ text: 'Shared by Casey, view only', tone: 'shared' },
+			{ text: 'EUR, not in totals', tone: 'kind' },
+			{ text: 'Hidden', tone: 'hidden' }
+		]);
+		expect(accountHeaderTags({ ...a, rights: 'edit', ownerName: 'Casey' })[1]).toEqual({
+			text: 'Shared by Casey, you can edit',
+			tone: 'shared'
 		});
 	});
 });

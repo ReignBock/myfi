@@ -10,6 +10,7 @@
 		syncStatus
 	} from '#lib/bankConnection.ts';
 	import Button from './Button.svelte';
+	import SyncStatus from './SyncStatus.svelte';
 	import { formatDate, formatDateTime, formatTime } from '#lib/dates.svelte.ts';
 
 	type Connection = components['schemas']['Connection'];
@@ -106,16 +107,7 @@
 	{/if}
 	<div class="actions">
 		{#if !limit}
-			<p class="status {status.tone}">
-				<span class="dot" aria-hidden="true"></span>
-				{#if conn.lastSyncedAt && status.tone !== 'off'}
-					<time datetime={conn.lastSyncedAt} title={formatDateTime(conn.lastSyncedAt)}>
-						{status.text}
-					</time>
-				{:else}
-					{status.text}
-				{/if}
-			</p>
+			<p class="sync-status"><SyncStatus {...status} at={conn.lastSyncedAt} /></p>
 		{/if}
 		<Button needsConnection disabled={!ready || syncing} onclick={sync}>
 			{#if syncing}
@@ -204,29 +196,11 @@
 		align-items: center;
 		gap: var(--space-2);
 	}
-	.status {
-		display: inline-flex;
-		align-items: center;
-		gap: var(--space-2);
+	.sync-status {
 		margin-right: var(--space-2);
-		color: var(--muted);
-		font-size: var(--text-sm);
-	}
-	.dot {
-		width: var(--space-2);
-		height: var(--space-2);
-		border-radius: 50%;
-		background: var(--tag-manual);
-	}
-	.stale .dot,
-	.off .dot {
-		background: var(--attention);
-	}
-	.off {
-		color: var(--attention);
 	}
 	@media (max-width: 767px) {
-		.status {
+		.sync-status {
 			flex-basis: 100%;
 		}
 	}

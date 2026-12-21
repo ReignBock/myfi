@@ -61,7 +61,8 @@ test("the loan page shows each payment's split", async ({ page }, info) => {
 	await details.getByLabel('First payment date').fill(firstPaymentOn);
 	await details.getByRole('button', { name: 'Save details' }).click();
 	await expect(details).toBeHidden();
-	await expect(page.getByText('Mortgage -- Manual')).toBeVisible();
+	const about = page.getByRole('list', { name: 'About this account' }).getByRole('listitem');
+	await expect(about).toHaveText(['Mortgage', 'Manual']);
 
 	// The key figures, in order, each with its note.
 	const figures = page.getByRole('list', { name: 'Key figures' });

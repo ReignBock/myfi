@@ -2,16 +2,17 @@
 	import type { Tag } from '#lib/overview.ts';
 
 	// Small coloured bubbles after a name, one per fact about it (accountTags),
-	// or before an amount (before). Each tone has its own colour; Hidden is an
+	// before an amount (before), or on a line of their own (start). Each tone has its own colour; Hidden is an
 	// outline only.
 	let {
 		tags,
 		label = 'Tags',
-		before = false
-	}: { tags: Tag[]; label?: string; before?: boolean } = $props();
+		before = false,
+		start = false
+	}: { tags: Tag[]; label?: string; before?: boolean; start?: boolean } = $props();
 </script>
 
-<ul class="tags" class:before aria-label={label}>
+<ul class="tags" class:before class:start aria-label={label}>
 	{#each tags as t (t.text)}
 		<li class="tag {t.tone}">{t.text}</li>
 	{/each}
@@ -29,6 +30,10 @@
 	}
 	.tags.before {
 		margin: 0 var(--space-2) 0 0;
+	}
+	.tags.start {
+		display: flex;
+		margin: 0;
 	}
 	.tag {
 		--c: var(--muted);
@@ -60,7 +65,7 @@
 		background: transparent;
 	}
 	@media (max-width: 767px) {
-		.tags:not(.before) {
+		.tags:not(.before, .start) {
 			display: flex;
 			margin: var(--space-1) 0 0;
 		}

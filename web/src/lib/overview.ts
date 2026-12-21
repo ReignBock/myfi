@@ -323,3 +323,22 @@ export function splitAttention<T extends { kind: string }>(
 		others: items.filter((i) => !warningKinds.includes(i.kind))
 	};
 }
+
+/**
+ * The tags under an account's name on its screen: its kind, Manual, who
+ * shared it and with what rights, another currency, and Hidden. A synced
+ * account has no Synced tag: its sync line says so.
+ */
+export function accountHeaderTags(
+	a: Parameters<typeof accountNote>[0] & { manual: boolean; hidden: boolean }
+): Tag[] {
+	const tags: Tag[] = [{ text: kindLabel(a.kind, a.loanType), tone: 'kind' }];
+	if (a.manual) tags.push({ text: 'Manual', tone: 'manual' });
+	if (a.rights !== 'owner') {
+		const can = a.rights === 'edit' ? 'you can edit' : 'view only';
+		tags.push({ text: `Shared by ${a.ownerName}, ${can}`, tone: 'shared' });
+	}
+	if (a.currency !== 'USD') tags.push({ text: `${a.currency}, not in totals`, tone: 'kind' });
+	if (a.hidden) tags.push({ text: 'Hidden', tone: 'hidden' });
+	return tags;
+}
