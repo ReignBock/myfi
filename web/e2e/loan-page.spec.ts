@@ -1,20 +1,12 @@
 import type { APIRequestContext } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { signInNew } from './helpers';
+import { longDay, signInNew } from './helpers';
 import { ok, origin } from './seed';
 
 // The test signs in as a family member of its own, named for the test and
 // the project, so its loan never meets another project's. page.route does
 // not see requests the service worker answers, so the worker is kept out.
 test.use({ serviceWorkers: 'block' });
-
-const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-/** "2026-12-01" as the page shows it with its year: "Dec 1, 2026". */
-function longDay(d: string): string {
-	const [, m, day] = d.split('-').map(Number) as [number, number, number];
-	return `${months[m - 1]} ${day}, ${d.slice(0, 4)}`;
-}
 
 /** The first of the month n months from the month of d. */
 function firstOf(d: string, n: number): string {

@@ -7,7 +7,8 @@
 	// disabled offline.
 	type Item = {
 		label: string;
-		onclick: () => void;
+		/** Runs with the "..." button, for a confirmation that drops down from it. */
+		onclick: (from: HTMLElement) => void;
 		disabled?: boolean;
 		needsConnection?: boolean;
 	};
@@ -19,7 +20,7 @@
 
 	function choose(item: Item) {
 		popup?.close();
-		item.onclick();
+		if (button) item.onclick(button);
 	}
 </script>
 
@@ -42,7 +43,7 @@
 			<circle cx="19" cy="12" r="1.8" fill="currentColor" />
 		</svg>
 	</button>
-	<Popup {label} onclose={() => (open = false)}>
+	<Popup bind:this={popup} {label} onclose={() => (open = false)}>
 		<ul class="menu-list">
 			{#each items as item (item.label)}
 				<li>

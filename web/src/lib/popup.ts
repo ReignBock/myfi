@@ -13,3 +13,13 @@ export function popupPosition(
 		maxWidth: button.right - 16
 	};
 }
+
+/**
+ * The top of a popup height tall, moved up from top as far as needed to keep
+ * its bottom 8px inside a screen viewportHeight tall, but never above 8px.
+ * A fixed popup cannot scroll into view, so one opened near the bottom of
+ * the screen goes up instead.
+ */
+export function fitTop(top: number, height: number, viewportHeight: number): number {
+	return Math.max(8, Math.min(top, viewportHeight - height - 8));
+}

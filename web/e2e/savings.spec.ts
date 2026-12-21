@@ -1,7 +1,7 @@
 import type { APIRequestContext } from '@playwright/test';
 import { simplefinURL } from './constants';
 import { expect, test } from './fixtures';
-import { signInNew } from './helpers';
+import { longDay, openRowMenu, rowAction, signInNew, transactionRow } from './helpers';
 import { ok, origin } from './seed';
 
 // Each test signs in as a family member of its own, named for the test and
@@ -10,14 +10,6 @@ import { ok, origin } from './seed';
 // out. The rate warning needs synced daily balances, which the fake Bridge
 // does not give; Vitest and the Go tests cover it.
 test.use({ serviceWorkers: 'block' });
-
-const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-/** "2026-12-01" as the page shows it with its year: "Dec 1, 2026". */
-function longDay(d: string): string {
-	const [, m, day] = d.split('-').map(Number) as [number, number, number];
-	return `${months[m - 1]} ${day}, ${d.slice(0, 4)}`;
-}
 
 /** The first of the month n months from the month of d. */
 function firstOf(d: string, n: number): string {
@@ -87,16 +79,24 @@ test('a savings account keeps its rate and interest', async ({ page }, info) => 
 
 	// Each hand entry is marked as interest from the transaction list.
 	const transactions = page.getByRole('region', { name: 'Transactions' });
-	const mark = transactions.getByRole('button', { name: 'Mark as interest Interest paid' });
-	await expect(mark).toHaveCount(2);
-	await mark.first().click();
-	await expect(mark).toHaveCount(1);
-	await mark.click();
-	await expect(mark).toHaveCount(0);
+	await expect(transactions.getByText('Interest', { exact: true })).toHaveCount(0);
+	for (const p of paid) {
+		const name = `Interest paid, ${longDay(p.on)}`;
+		await rowAction(transactions, name, 'Mark as interest');
+		await expect(
+			transactionRow(transactions, name).getByText('Interest', { exact: true })
+		).toBeVisible();
+	}
 	await expect(transactions.getByText('Interest', { exact: true })).toHaveCount(2);
-	await expect(
-		transactions.getByRole('button', { name: 'Not interest Interest paid' })
-	).toHaveCount(2);
+	for (const p of paid) {
+		const menu = await openRowMenu(transactions, `Interest paid, ${longDay(p.on)}`);
+		await expect(menu.getByRole('button', { name: 'Not interest', exact: true })).toBeVisible();
+		await expect(menu.getByRole('button', { name: 'Mark as interest', exact: true })).toHaveCount(
+			0
+		);
+		await page.keyboard.press('Escape');
+		await expect(menu).toBeHidden();
+	}
 
 	// The chart has a bar for each month of this year with interest, and the
 	// year's total; the table lists the same amounts.
@@ -201,10 +201,9 @@ test('the first deposit marked as interest offers to track ones like it', async 
 	const savings = accounts.find((a) => a.name === 'Rainy Day Savings')!;
 
 	await page.goto(`/accounts/${savings.id}`);
-	await page
-		.getByRole('region', { name: 'Transactions' })
-		.getByRole('button', { name: 'Mark as interest INTEREST PAID' })
-		.click();
+	const transactions = page.getByRole('region', { name: 'Transactions' });
+	await expect(transactionRow(transactions, 'INTEREST PAID')).toHaveCount(1);
+	await rowAction(transactions, 'INTEREST PAID', 'Mark as interest');
 	const ask = page.getByRole('dialog', { name: 'Track similar transactions as interest?' });
 	await expect(
 		ask.getByText('myFi will count deposits described like "INTEREST PAID" as interest.')

@@ -1,4 +1,4 @@
-import type { Page, TestInfo } from '@playwright/test';
+import type { Locator, Page, TestInfo } from '@playwright/test';
 import { providerURL } from './constants';
 
 export type TestUser = 'Jordan' | 'Casey' | 'Riley' | 'Sam' | 'Admin Avery' | 'Outsider';
@@ -49,4 +49,69 @@ export async function openControlled(page: Page, path: string): Promise<void> {
 	if (!(await page.evaluate(() => navigator.serviceWorker.controller !== null))) {
 		throw new Error('The service worker does not control the page');
 	}
+}
+
+/** "Actions for <rowName>", the start of a row's "..." menu name, as a pattern. */
+function actionsFor(rowName: string): RegExp {
+	return new RegExp(`^Actions for ${rowName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`);
+}
+
+/**
+ * The table row whose "..." menu is named "Actions for <rowName>..." (a
+ * description, or a description and date). Only the row itself: not the
+ * full-width row after it, which holds what opens from it.
+ */
+export function transactionRow(scope: Locator, rowName: string): Locator {
+	return scope
+		.getByRole('row')
+		.filter({ has: scope.page().getByRole('button', { name: actionsFor(rowName) }) });
+}
+
+/**
+ * The full-width row after a table row: what opens from the row (a form, the
+ * link picker, comments), its match, and its link lines. Use it only while
+ * the row has one; otherwise it is the next row.
+ */
+export function rowBelow(row: Locator): Locator {
+	return row.locator('xpath=following-sibling::tr[1]');
+}
+
+/** Opens a table row's "..." menu (see transactionRow) and returns it. */
+export async function openRowMenu(scope: Locator, rowName: string): Promise<Locator> {
+	const label = actionsFor(rowName);
+	await scope.getByRole('button', { name: label }).first().click();
+	const menu = scope.page().getByRole('dialog', { name: label });
+	await menu.waitFor();
+	return menu;
+}
+
+/**
+ * Runs one of a table row's actions: opens the row's "..." menu, named
+ * "Actions for <rowName>..." (a description, or a description and date), and
+ * clicks action in it.
+ */
+export async function rowAction(scope: Locator, rowName: string, action: string): Promise<void> {
+	const menu = await openRowMenu(scope, rowName);
+	await menu.getByRole('button', { name: action, exact: true }).click();
+}
+
+const monthNames = [
+	'Jan',
+	'Feb',
+	'Mar',
+	'Apr',
+	'May',
+	'Jun',
+	'Jul',
+	'Aug',
+	'Sep',
+	'Oct',
+	'Nov',
+	'Dec'
+];
+
+/** "2026-12-01" as the page shows it with its year: "Dec 1, 2026". */
+export function longDay(d: string): string {
+	const [, m, day] = d.split('-').map(Number) as [number, number, number];
+	return `${monthNames[m - 1]} ${day}, ${d.slice(0, 4)}`;
 }

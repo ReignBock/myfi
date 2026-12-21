@@ -1,7 +1,15 @@
 import type { APIRequestContext, BrowserContext, Page } from '@playwright/test';
 import { simplefinURL } from './constants';
 import { expect, test } from './fixtures';
-import { openControlled, signInNew } from './helpers';
+import {
+	longDay,
+	openControlled,
+	openRowMenu,
+	rowAction,
+	rowBelow,
+	signInNew,
+	transactionRow
+} from './helpers';
 import { ok, origin } from './seed';
 
 // Each test signs in as people of its own, named for the test and the
@@ -391,7 +399,7 @@ test('card due opens to its transactions', async ({ page }, info) => {
 
 	const list = page.getByRole('region', { name: 'Transactions' });
 	await expect(list.getByText(`Since ${shortDay(paid)}.`)).toBeVisible();
-	await expect(list.getByRole('listitem').filter({ hasText: 'New charge' })).toBeVisible();
+	await expect(transactionRow(list, 'New charge')).toBeVisible();
 	await expect(list.getByText('Old charge')).toHaveCount(0);
 
 	// The payment shows under payments, from checking.
@@ -401,8 +409,8 @@ test('card due opens to its transactions', async ({ page }, info) => {
 
 	// Show all lists the older charge too.
 	await list.getByRole('link', { name: 'Show all' }).click();
-	await expect(list.getByRole('listitem').filter({ hasText: 'Old charge' })).toBeVisible();
-	await expect(list.getByRole('listitem').filter({ hasText: 'New charge' })).toBeVisible();
+	await expect(transactionRow(list, 'Old charge')).toBeVisible();
+	await expect(transactionRow(list, 'New charge')).toBeVisible();
 
 	// The account screen's own amount due opens at the same day.
 	const due = page.getByRole('region', { name: 'Amounts due' });
@@ -502,16 +510,18 @@ test('share with view then edit', async ({ page, browser }, info) => {
 	// With view, Casey reads and comments but edits nothing.
 	await other.goto(`/accounts/${card.id}`);
 	await expect(other.getByRole('heading', { name: 'Shared card', level: 1 })).toBeVisible();
-	const row = other
-		.getByRole('region', { name: 'Transactions' })
-		.getByRole('listitem')
-		.filter({ hasText: 'Dinner out' });
-	await row.getByRole('button', { name: 'Comments Dinner out', exact: true }).click();
-	await row.getByLabel('Comment').fill('Was this the birthday?');
-	await row.getByRole('button', { name: 'Add comment' }).click();
-	await expect(row.getByText('Was this the birthday?')).toBeVisible();
-	await expect(row.getByRole('button', { name: 'Edit' })).toHaveCount(0);
-	await expect(row.getByRole('button', { name: 'Delete' })).toHaveCount(0);
+	const transactions = other.getByRole('region', { name: 'Transactions' });
+	await rowAction(transactions, 'Dinner out', 'Comments');
+	const comments = rowBelow(transactionRow(transactions, 'Dinner out'));
+	await comments.getByLabel('Comment').fill('Was this the birthday?');
+	await comments.getByRole('button', { name: 'Add comment' }).click();
+	await expect(comments.getByText('Was this the birthday?')).toBeVisible();
+	const rowMenu = await openRowMenu(transactions, 'Dinner out');
+	await expect(rowMenu.getByRole('button', { name: 'Hide comments', exact: true })).toBeVisible();
+	await expect(rowMenu.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+	await expect(rowMenu.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0);
+	await other.keyboard.press('Escape');
+	await expect(rowMenu).toBeHidden();
 	const details = other.getByRole('region', { name: 'Details' });
 	await expect(details).toBeVisible();
 	await expect(details.getByRole('button', { name: 'Edit details' })).toHaveCount(0);
@@ -580,14 +590,21 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 	await expect(kind).toHaveCount(0);
 
 	const list = page.getByRole('region', { name: 'Transactions' });
-	const synced = list.getByRole('listitem').filter({ hasText: 'Grocery Store' });
+	const synced = transactionRow(list, 'Grocery Store');
 	await expect(synced.getByText('-$64.20', { exact: true })).toBeVisible();
-	await expect(synced.getByRole('button', { name: 'Comments' })).toBeVisible();
-	await expect(synced.getByRole('button', { name: 'Edit' })).toHaveCount(0);
-	await expect(synced.getByRole('button', { name: 'Delete' })).toHaveCount(0);
-	const pending = list.getByRole('listitem').filter({ hasText: 'Coffee Shop' });
+	const syncedMenu = await openRowMenu(list, 'Grocery Store');
+	await expect(syncedMenu.getByRole('button', { name: 'Comments', exact: true })).toBeVisible();
+	await expect(syncedMenu.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+	await expect(syncedMenu.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	await expect(syncedMenu).toBeHidden();
+	const pending = transactionRow(list, 'Coffee Shop');
 	await expect(pending.getByText('Pending', { exact: true })).toBeVisible();
-	await expect(pending.getByRole('button', { name: 'Edit' })).toHaveCount(0);
+	const pendingMenu = await openRowMenu(list, 'Coffee Shop');
+	await expect(pendingMenu.getByRole('button', { name: 'Comments', exact: true })).toBeVisible();
+	await expect(pendingMenu.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	await expect(pendingMenu).toBeHidden();
 
 	// A synced account takes expected rows, not hand-entered ones.
 	await expect(page.getByRole('button', { name: 'Add transaction' })).toHaveCount(0);
@@ -600,15 +617,55 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 	await add.getByRole('button', { name: 'Add expected transaction' }).click();
 	// Adding closes the + menu.
 	await expect(add).toBeHidden();
-	const expected = list.getByRole('listitem').filter({ hasText: 'Rent' });
+	const expected = transactionRow(list, 'Rent');
 	await expect(expected.getByText('Expected', { exact: true })).toBeVisible();
 	await expect(expected.getByText('-$1,200', { exact: true })).toBeVisible();
 	// An expected row can be changed, marked handled, and removed.
-	await expect(expected.getByRole('button', { name: 'Edit' })).toBeVisible();
-	await expect(expected.getByRole('button', { name: 'Mark handled' })).toBeVisible();
-	await expected.getByRole('button', { name: 'Delete' }).click();
+	const expectedMenu = await openRowMenu(list, 'Rent');
+	await expect(expectedMenu.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
+	await expect(
+		expectedMenu.getByRole('button', { name: 'Mark handled', exact: true })
+	).toBeVisible();
+	await expectedMenu.getByRole('button', { name: 'Delete', exact: true }).click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
 	await expect(list.getByText('Rent')).toHaveCount(0);
+});
+
+test('transactions are a table', async ({ page }, info) => {
+	await signInNew(page, info, 'Transaction table');
+	const { today } = await me(page.request);
+	const acct = await ok<{ id: number }>(
+		await page.request.post('/api/v1/accounts', {
+			headers: origin,
+			data: { name: 'Jar', kind: 'savings', startingBalanceCents: 1000, startingOn: today }
+		})
+	);
+	await ok(
+		await page.request.post(`/api/v1/accounts/${acct.id}/entries`, {
+			headers: origin,
+			data: { description: 'Lemonade', amountCents: 1250, postedOn: today }
+		})
+	);
+	await page.goto(`/accounts/${acct.id}`);
+	const table = page.getByRole('region', { name: 'Transactions' }).getByRole('table');
+	const row = table.getByRole('row').filter({ hasText: 'Lemonade' });
+	const cells = row.getByRole('cell');
+	await expect(cells.nth(0)).toHaveText(longDay(today));
+	await expect(cells.nth(1)).toContainText('Lemonade');
+	await expect(cells.nth(1)).toContainText('Added manually');
+	await expect(cells.nth(2)).toHaveText('$12.50');
+
+	const menuButton = row.getByRole('button', { name: `Actions for Lemonade, ${longDay(today)}` });
+	await menuButton.click();
+	const menu = page.getByRole('dialog', { name: `Actions for Lemonade, ${longDay(today)}` });
+	for (const name of ['Comments', 'Link', 'Edit', 'Delete']) {
+		await expect(menu.getByRole('button', { name, exact: true })).toBeVisible();
+	}
+	await page.keyboard.press('Escape');
+	await expect(menu).toBeHidden();
+
+	await rowAction(table, 'Lemonade', 'Edit');
+	await expect(table.getByLabel('Description')).toHaveValue('Lemonade');
 });
 
 test('add a manual account and an entry', async ({ page }, info) => {
@@ -640,7 +697,7 @@ test('add a manual account and an entry', async ({ page }, info) => {
 	await add.getByLabel('Date').fill(today);
 	await add.getByRole('button', { name: 'Add transaction' }).click();
 	const list = page.getByRole('region', { name: 'Transactions' });
-	const row = list.getByRole('listitem').filter({ hasText: 'Bake sale' });
+	const row = transactionRow(list, 'Bake sale');
 	await expect(row.getByText('$40', { exact: true })).toBeVisible();
 	await expect(balance.getByText('$290', { exact: true })).toBeVisible();
 
@@ -650,22 +707,22 @@ test('add a manual account and an entry', async ({ page }, info) => {
 	await add.getByLabel('Amount').fill('15');
 	await add.getByLabel('Date').fill(addDays(today, 5));
 	await add.getByRole('button', { name: 'Add transaction' }).click();
-	const later = list.getByRole('listitem').filter({ hasText: 'Book fair' });
+	const later = transactionRow(list, 'Book fair');
 	await expect(later.getByText('Expected', { exact: true })).toBeVisible();
 	await expect(balance.getByText('$290', { exact: true })).toBeVisible();
-	await later.getByRole('button', { name: 'Delete' }).click();
+	await rowAction(list, 'Book fair', 'Delete');
 	await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
 	await expect(list.getByText('Book fair')).toHaveCount(0);
 
 	// A hand-entered row can be changed and removed.
-	await row.getByRole('button', { name: 'Edit Bake sale', exact: true }).click();
-	const editing = list.getByRole('listitem').filter({ has: page.getByLabel('Description') });
+	await rowAction(list, 'Bake sale', 'Edit');
+	const editing = rowBelow(row);
 	await expect(editing.getByLabel('Description')).toHaveValue('Bake sale');
 	await editing.getByLabel('Amount').fill('45');
 	await editing.getByRole('button', { name: 'Save' }).click();
 	await expect(row.getByText('$45', { exact: true })).toBeVisible();
 	await expect(balance.getByText('$295', { exact: true })).toBeVisible();
-	await row.getByRole('button', { name: 'Delete Bake sale', exact: true }).click();
+	await rowAction(list, 'Bake sale', 'Delete');
 	await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
 	await expect(list.getByText('Bake sale')).toHaveCount(0);
 	await expect(balance.getByText('$250', { exact: true })).toBeVisible();

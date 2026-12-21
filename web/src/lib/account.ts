@@ -43,21 +43,21 @@ export function rowControls(t: Row, editable: boolean): { edit: boolean; remove:
 }
 
 /**
- * When a row happens, as its list shows it. An expected row also carries its
- * repeat, since a yearly one may be months away.
+ * What a transaction row notes beside its description: that it has not
+ * posted yet, that it was added manually, or how an expected one repeats.
+ * The date has its own column.
  */
-export function rowWhen(t: Row & { postedOn: string; repeat: Repeat }): string {
+export function rowNote(t: Row & { repeat: Repeat }): string {
 	if (t.pending) return 'Not posted yet';
-	if (t.source === 'manual') return `${formatDate(t.postedOn)} -- Added manually`;
-	if (t.source !== 'expected') return formatDate(t.postedOn);
-	const every = repeatText[t.repeat];
-	return every ? `${formatDate(t.postedOn)}, ${every}` : formatDate(t.postedOn);
+	if (t.source === 'manual') return 'Added manually';
+	if (t.source !== 'expected') return '';
+	return repeatText[t.repeat];
 }
 
 const repeatText: Record<Repeat, string> = {
 	none: '',
-	monthly: 'every month',
-	yearly: 'every year'
+	monthly: 'Every month',
+	yearly: 'Every year'
 };
 
 /** The label a row carries: Pending, Expected, Interest (on a savings account), or none. */

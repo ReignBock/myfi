@@ -20,7 +20,7 @@ import {
 	dayBefore,
 	entryFormOf,
 	paidFromChoices,
-	rowWhen,
+	rowNote,
 	startingBalance
 } from './account.ts';
 
@@ -500,20 +500,16 @@ describe('expected repeats', () => {
 		expect(entryFormOf({ ...t, source: 'manual', repeat: 'none' }).repeat).toBeUndefined();
 	});
 
-	it('dates a row, with the year and the repeat for an expected one', () => {
-		const t = { pending: false, postedOn: '2027-08-02' };
-		expect(rowWhen({ ...t, source: 'synced', repeat: 'none' })).toBe('Aug 2, 2027');
-		expect(rowWhen({ ...t, source: 'manual', repeat: 'none' })).toBe(
-			'Aug 2, 2027 -- Added manually'
-		);
-		expect(rowWhen({ ...t, source: 'synced', pending: true, repeat: 'none' })).toBe(
+	it('notes how a row came in, beside its description', () => {
+		const t = { pending: false };
+		expect(rowNote({ ...t, source: 'synced', repeat: 'none' })).toBe('');
+		expect(rowNote({ ...t, source: 'manual', repeat: 'none' })).toBe('Added manually');
+		expect(rowNote({ ...t, source: 'synced', pending: true, repeat: 'none' })).toBe(
 			'Not posted yet'
 		);
-		expect(rowWhen({ ...t, source: 'expected', repeat: 'none' })).toBe('Aug 2, 2027');
-		expect(rowWhen({ ...t, source: 'expected', repeat: 'monthly' })).toBe(
-			'Aug 2, 2027, every month'
-		);
-		expect(rowWhen({ ...t, source: 'expected', repeat: 'yearly' })).toBe('Aug 2, 2027, every year');
+		expect(rowNote({ ...t, source: 'expected', repeat: 'none' })).toBe('');
+		expect(rowNote({ ...t, source: 'expected', repeat: 'monthly' })).toBe('Every month');
+		expect(rowNote({ ...t, source: 'expected', repeat: 'yearly' })).toBe('Every year');
 	});
 });
 

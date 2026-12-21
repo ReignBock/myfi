@@ -10,12 +10,13 @@
 		interestAction,
 		linkText,
 		rowControls,
-		rowTag,
-		rowWhen
+		rowNote,
+		rowTag
 	} from '#lib/account.ts';
 	import { canLink } from '#lib/links.ts';
 	import { formatCents } from '#lib/money.ts';
 	import Button from './Button.svelte';
+	import RowMenu from './RowMenu.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import EntryForm from './EntryForm.svelte';
 	import LinkPicker from './LinkPicker.svelte';
@@ -155,9 +156,60 @@
 		onchanged();
 	}
 
-	function askRemove(t: Transaction, e: MouseEvent) {
+	function askRemove(t: Transaction, from: HTMLElement) {
 		removing = t;
-		void confirm?.show(e.currentTarget as HTMLElement);
+		void confirm?.show(from);
+	}
+
+	// A row's actions, in its "..." menu: the buttons a row had before the
+	// table, under the same conditions.
+	function actions(t: Transaction) {
+		const controls = rowControls(t, editable);
+		const interest = interestAction(t, savings != null, editable);
+		const items: {
+			label: string;
+			onclick: (from: HTMLElement) => void;
+			disabled?: boolean;
+			needsConnection?: boolean;
+		}[] = [
+			{
+				label: open === t.id ? 'Hide comments' : 'Comments',
+				onclick: () => (open = open === t.id ? null : t.id)
+			}
+		];
+		if (canLink(t, editable))
+			items.push({ label: 'Link', needsConnection: true, onclick: () => (linking = t.id) });
+		if (editable && t.source === 'expected')
+			items.push({
+				label: 'Mark handled',
+				needsConnection: true,
+				disabled: handling !== null,
+				onclick: () => void markHandled(t)
+			});
+		if (interest)
+			items.push({
+				label: interest === 'mark' ? 'Mark as interest' : 'Not interest',
+				needsConnection: true,
+				disabled: marking !== null,
+				onclick: () => void markInterest(t, interest === 'mark')
+			});
+		if (controls.edit) items.push({ label: 'Edit', onclick: () => (editing = t.id) });
+		if (controls.remove)
+			items.push({ label: 'Delete', needsConnection: true, onclick: (from) => askRemove(t, from) });
+		return items;
+	}
+
+	// The full-width row under a row holds what opens from it, and its link
+	// lines and match.
+	function hasBelow(t: Transaction): boolean {
+		return (
+			editing === t.id ||
+			linking === t.id ||
+			open === t.id ||
+			rowError?.id === t.id ||
+			t.match != null ||
+			t.links.length > 0
+		);
 	}
 
 	async function remove(): Promise<string | void> {
@@ -285,135 +337,96 @@
 {:else if rows.length === 0}
 	<p class="muted">{since ? 'No transactions since then.' : 'No transactions yet.'}</p>
 {:else}
-	<ul>
-		{#each rows as t (t.id)}
-			{@const controls = rowControls(t, editable)}
-			{@const tag = rowTag(t)}
-			{@const interest = interestAction(t, savings != null, editable)}
-			<li>
-				{#if editing === t.id}
-					<EntryForm
-						initial={entryFormOf(t)}
-						submitLabel="Save"
-						busyLabel="Saving"
-						onsubmit={(input) => save(t, input)}
-						oncancel={() => (editing = null)}
-					/>
-				{:else}
-					<div class="line">
-						<span class="name">
-							{t.description}
-							<span class="meta">
-								{rowWhen(t)}
-							</span>
-						</span>
-						<span class="amount">
-							<span>{formatCents(t.amountCents)}</span>
-							{#if tag}<span class="tag">{tag}</span>{/if}
-						</span>
-					</div>
-					{#if t.match}
-						<MatchRow
-							transactionId={t.id}
-							name={t.description}
-							match={t.match}
-							place="account"
-							{editable}
-							onchanged={matchChanged}
-						/>
-					{/if}
-					{#each t.match ? t.links.filter((l) => l.kind !== 'expected') : t.links as l, i (i)}
-						<p class="link">
-							{linkText(l)}
-							{#if l.automatic}<span class="tag">Automatic</span>{/if}
-							{#if canUndo(l, t.links, editable) || canUnlink(l, t.links, editable)}
-								<Button
-									variant="secondary"
-									needsConnection
-									disabled={undoing === t.id}
-									onclick={() => unlink(t, l.automatic)}
-								>
-									{#if undoing === t.id}
-										{l.automatic ? 'Undoing' : 'Unlinking'}
-									{:else}
-										{@render named(l.automatic ? 'Undo' : 'Unlink', t.description)}
-									{/if}
-								</Button>
-							{/if}
-						</p>
-					{/each}
-					{#if rowError?.id === t.id}<p class="error" role="alert">{rowError.text}</p>{/if}
-					{#if linking === t.id}
-						<LinkPicker
-							transaction={t}
-							{ownerId}
-							onlinked={linked}
-							oncancel={() => (linking = null)}
-						/>
-					{:else}
-						<div class="buttons">
-							<Button
-								variant="secondary"
-								onclick={() => (open = open === t.id ? null : t.id)}
-								expanded={open === t.id}
+	<table class="data">
+		<thead>
+			<tr>
+				<th scope="col">Date</th>
+				<th scope="col">Description</th>
+				<th scope="col" class="amt">Amount</th>
+				<th scope="col" class="act"><span class="visually-hidden">Actions</span></th>
+			</tr>
+		</thead>
+		<tbody>
+			{#each rows as t (t.id)}
+				{@const tag = rowTag(t)}
+				{@const note = rowNote(t)}
+				<tr>
+					<td class="date">{formatDate(t.postedOn)}</td>
+					<td class="desc">
+						{t.description}{#if note}<span class="note">{note}</span>{/if}{#if tag}<span
+								class="tag"
 							>
-								{@render named('Comments', t.description)}
-							</Button>
-							{#if canLink(t, editable)}
-								<Button variant="secondary" needsConnection onclick={() => (linking = t.id)}>
-									{@render named('Link', t.description)}
-								</Button>
+								{tag}
+							</span>{/if}
+					</td>
+					<td class="amt">{formatCents(t.amountCents)}</td>
+					<td class="act">
+						<RowMenu
+							label={`Actions for ${t.description}, ${formatDate(t.postedOn)}`}
+							items={actions(t)}
+						/>
+					</td>
+				</tr>
+				{#if hasBelow(t)}
+					<tr class="below">
+						<td colspan="4">
+							{#if editing === t.id}
+								<EntryForm
+									initial={entryFormOf(t)}
+									submitLabel="Save"
+									busyLabel="Saving"
+									onsubmit={(input) => save(t, input)}
+									oncancel={() => (editing = null)}
+								/>
 							{/if}
-							{#if editable && t.source === 'expected'}
-								<Button
-									variant="secondary"
-									needsConnection
-									disabled={handling === t.id}
-									onclick={() => markHandled(t)}
-								>
-									{#if handling === t.id}
-										Saving
-									{:else}
-										{@render named('Mark handled', t.description)}
+							{#if t.match}
+								<MatchRow
+									transactionId={t.id}
+									name={t.description}
+									match={t.match}
+									place="account"
+									{editable}
+									onchanged={matchChanged}
+								/>
+							{/if}
+							{#each t.match ? t.links.filter((l) => l.kind !== 'expected') : t.links as l, i (i)}
+								<p class="link">
+									{linkText(l)}
+									{#if l.automatic}<span class="tag">Automatic</span>{/if}
+									{#if canUndo(l, t.links, editable) || canUnlink(l, t.links, editable)}
+										<Button
+											variant="secondary"
+											needsConnection
+											disabled={undoing === t.id}
+											onclick={() => unlink(t, l.automatic)}
+										>
+											{#if undoing === t.id}
+												{l.automatic ? 'Undoing' : 'Unlinking'}
+											{:else}
+												{@render named(l.automatic ? 'Undo' : 'Unlink', t.description)}
+											{/if}
+										</Button>
 									{/if}
-								</Button>
+								</p>
+							{/each}
+							{#if rowError?.id === t.id}<p class="error" role="alert">{rowError.text}</p>{/if}
+							{#if linking === t.id}
+								<LinkPicker
+									transaction={t}
+									{ownerId}
+									onlinked={linked}
+									oncancel={() => (linking = null)}
+								/>
 							{/if}
-							{#if interest}
-								<Button
-									variant="secondary"
-									needsConnection
-									disabled={marking !== null}
-									onclick={() => markInterest(t, interest === 'mark')}
-								>
-									{#if marking === t.id}
-										Saving
-									{:else}
-										{@render named(
-											interest === 'mark' ? 'Mark as interest' : 'Not interest',
-											t.description
-										)}
-									{/if}
-								</Button>
+							{#if open === t.id}
+								<TransactionComments transactionId={t.id} />
 							{/if}
-							{#if controls.edit}
-								<Button variant="secondary" onclick={() => (editing = t.id)}>
-									{@render named('Edit', t.description)}
-								</Button>
-							{/if}
-							{#if controls.remove}
-								<Button variant="secondary" needsConnection onclick={(e) => askRemove(t, e)}>
-									{@render named('Delete', t.description)}
-								</Button>
-							{/if}
-						</div>
-					{/if}
-					{#if open === t.id}
-						<TransactionComments transactionId={t.id} />
-					{/if}
+						</td>
+					</tr>
 				{/if}
-			</li>
-		{/each}
-	</ul>
+			{/each}
+		</tbody>
+	</table>
 	{#if next}
 		<div class="more">
 			<Button variant="secondary" disabled={more} onclick={loadMore}>
@@ -457,14 +470,8 @@
 		margin-bottom: var(--space-2);
 		font-size: var(--text-sm);
 	}
-	.muted,
-	.meta {
+	.muted {
 		color: var(--muted);
-	}
-	.meta {
-		display: block;
-		font-size: var(--text-xs);
-		font-weight: 400;
 	}
 	.stack {
 		display: flex;
@@ -474,32 +481,19 @@
 	.stack :global(.line) {
 		height: var(--space-5);
 	}
-	ul {
-		margin: 0;
-		padding: 0;
-		list-style: none;
+	/* What opens under a row sits in its own full-width row, without the
+	   row's hover shade, and the row above keeps its divider off. */
+	tbody tr:has(+ tr.below) > td {
+		border-bottom: none;
 	}
-	li {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-2);
-		padding: var(--space-2) 0;
+	tr.below > td {
+		padding-top: 0;
 	}
-	li + li {
-		border-top: 1px solid var(--border);
+	tr.below > td > :global(* + *) {
+		margin-top: var(--space-2);
 	}
-	.line {
-		display: flex;
-		justify-content: space-between;
-		align-items: baseline;
-		gap: var(--space-3);
-	}
-	.name {
-		font-weight: 600;
-	}
-	.amount {
-		text-align: right;
-		white-space: nowrap;
+	tbody tr.below:hover > td {
+		background: none;
 	}
 	.link {
 		display: flex;
@@ -519,11 +513,6 @@
 	}
 	.link .tag {
 		margin-left: 0;
-	}
-	.buttons {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--space-2);
 	}
 	.more {
 		display: flex;

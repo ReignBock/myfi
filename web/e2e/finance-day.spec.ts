@@ -1,6 +1,6 @@
 import type { APIRequestContext, BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { signInNew } from './helpers';
+import { rowAction, rowBelow, signInNew, transactionRow } from './helpers';
 import { ok, origin } from './seed';
 
 // Each test signs in as people of its own, named for the test and the
@@ -389,14 +389,15 @@ test('a yearly expected transaction repeats after it is marked handled', async (
 	await add.getByRole('button', { name: 'Add transaction' }).click();
 
 	const list = page.getByRole('region', { name: 'Transactions' });
-	const row = list.getByRole('listitem').filter({ hasText: 'Car insurance' });
-	await expect(row.getByText(`${shownDay(today)}, every year`, { exact: true })).toBeVisible();
+	const row = transactionRow(list, 'Car insurance');
+	const date = row.getByRole('cell').first();
+	await expect(date).toHaveText(shownDay(today));
+	await expect(row.getByText('Every year', { exact: true })).toBeVisible();
 
 	// Mark handled moves it to the same day next year, and history says so.
-	await row.getByRole('button', { name: 'Mark handled Car insurance', exact: true }).click();
-	await expect(
-		row.getByText(`${shownDay(nextYear(today))}, every year`, { exact: true })
-	).toBeVisible();
+	await rowAction(list, 'Car insurance', 'Mark handled');
+	await expect(date).toHaveText(shownDay(nextYear(today)));
+	await expect(row.getByText('Every year', { exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Account menu' }).click();
 	await page.getByRole('button', { name: 'Account History', exact: true }).click();
 	const history = page.getByRole('region', { name: 'Account History' });
@@ -410,14 +411,13 @@ test('a yearly expected transaction repeats after it is marked handled', async (
 	await page.keyboard.press('Escape');
 
 	// Edit changes the repeat.
-	await row.getByRole('button', { name: 'Edit Car insurance', exact: true }).click();
-	const editing = list.getByRole('listitem').filter({ has: page.getByLabel('Description') });
+	await rowAction(list, 'Car insurance', 'Edit');
+	const editing = rowBelow(row);
 	await expect(editing.getByLabel('Repeat')).toHaveValue('yearly');
 	await editing.getByLabel('Repeat').selectOption('monthly');
 	await editing.getByRole('button', { name: 'Save' }).click();
-	await expect(
-		row.getByText(`${shownDay(nextYear(today))}, every month`, { exact: true })
-	).toBeVisible();
+	await expect(date).toHaveText(shownDay(nextYear(today)));
+	await expect(row.getByText('Every month', { exact: true })).toBeVisible();
 });
 
 test('paid-from appears on card details', async ({ page }, info) => {

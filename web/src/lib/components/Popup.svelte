@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { popupPosition } from '#lib/popup.ts';
+	import { fitTop, popupPosition } from '#lib/popup.ts';
 	import CloseButton from './CloseButton.svelte';
 
 	// A popup: one native dialog over a shade on the page. It drops down from
@@ -35,6 +35,7 @@
 		dialog.style.right = `${p.right}px`;
 		dialog.style.maxWidth = `${p.maxWidth}px`;
 		if (!dialog.open) dialog.showModal();
+		dialog.style.top = `${fitTop(p.top, dialog.offsetHeight, window.innerHeight)}px`;
 	}
 
 	export function close() {

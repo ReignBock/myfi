@@ -1,6 +1,6 @@
 import type { APIRequestContext, Browser, BrowserContext, Page, TestInfo } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { signIn, signInNew } from './helpers';
+import { rowAction, rowBelow, signIn, signInNew, transactionRow } from './helpers';
 import { ok, origin } from './seed';
 
 // Each test signs in as an owner of its own, named for the test, the project
@@ -343,16 +343,25 @@ test('undo an automatic link', async ({ page }, info) => {
 	const auto = await entry(page.request, checking.id, today, -1234, 'REWARDS CARD PAYMENT');
 
 	await page.goto(`/accounts/${checking.id}`);
-	const row = page
-		.getByRole('region', { name: 'Transactions' })
-		.getByRole('listitem')
-		.filter({ hasText: '-$12.34' });
-	await expect(row.getByText('Payment to Rewards Card')).toBeVisible();
-	await expect(row.getByText('Automatic')).toBeVisible();
-	await row.getByRole('button', { name: 'Undo REWARDS CARD PAYMENT', exact: true }).click();
-	await expect(row.getByText('Automatic')).toHaveCount(0);
-	await expect(row.getByText('Payment to Rewards Card')).toHaveCount(0);
-	await expect(row.getByRole('button', { name: 'Link' })).toBeVisible();
+	// Four payments share the description; the automatic one is -$12.34.
+	const transactions = page.getByRole('region', { name: 'Transactions' });
+	const row = transactionRow(transactions, 'REWARDS CARD PAYMENT').filter({ hasText: '-$12.34' });
+	const below = rowBelow(row);
+	await expect(below.getByText('Payment to Rewards Card')).toBeVisible();
+	await expect(below.getByText('Automatic')).toBeVisible();
+	await expect(transactions.getByText('Payment to Rewards Card')).toHaveCount(4);
+	await below.getByRole('button', { name: 'Undo REWARDS CARD PAYMENT', exact: true }).click();
+	// Its row has nothing under it now, so the checks look at the whole list.
+	await expect(transactions.getByText('Automatic')).toHaveCount(0);
+	await expect(transactions.getByText('Payment to Rewards Card')).toHaveCount(3);
+	await expect(
+		transactions.getByRole('button', { name: 'Undo REWARDS CARD PAYMENT', exact: true })
+	).toHaveCount(0);
+	await row.getByRole('button', { name: /^Actions for REWARDS CARD PAYMENT/ }).click();
+	const menu = page.getByRole('dialog', { name: /^Actions for REWARDS CARD PAYMENT/ });
+	await expect(menu.getByRole('button', { name: 'Link', exact: true })).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(menu).toBeHidden();
 
 	// Undoing returns it to the suggestions.
 	await page.goto('/suggestions');
@@ -389,15 +398,13 @@ test('link a card payment', async ({ page }, info) => {
 	await entry(page.request, checking.id, today, -owed, 'ONLINE TRANSFER OUT');
 
 	await page.goto(`/accounts/${checking.id}`);
-	const row = page
-		.getByRole('region', { name: 'Transactions' })
-		.getByRole('listitem')
-		.filter({ hasText: 'ONLINE TRANSFER OUT' });
-	await row.getByRole('button', { name: 'Link ONLINE TRANSFER OUT', exact: true }).click();
-	await row.getByLabel('A payment to a card, loan or promotion').check();
-	await row.getByLabel('Account').selectOption({ label: 'Paid card' });
-	await row.getByRole('button', { name: 'Link', exact: true }).click();
-	await expect(row.getByText('Payment to Paid card')).toBeVisible();
+	const transactions = page.getByRole('region', { name: 'Transactions' });
+	await rowAction(transactions, 'ONLINE TRANSFER OUT', 'Link');
+	const below = rowBelow(transactionRow(transactions, 'ONLINE TRANSFER OUT'));
+	await below.getByLabel('A payment to a card, loan or promotion').check();
+	await below.getByLabel('Account').selectOption({ label: 'Paid card' });
+	await below.getByRole('button', { name: 'Link', exact: true }).click();
+	await expect(below.getByText('Payment to Paid card')).toBeVisible();
 
 	await page.goto(`/accounts/${card.id}`);
 	const items = page.getByRole('region', { name: 'Amounts due' }).getByRole('listitem');
@@ -410,18 +417,16 @@ test('link a card payment', async ({ page }, info) => {
 	// removes the payment link too.
 	await entry(page.request, card.id, today, owed, 'PAYMENT THANK YOU');
 	await page.reload();
-	const paid = page
-		.getByRole('region', { name: 'Transactions' })
-		.getByRole('listitem')
-		.filter({ hasText: 'PAYMENT THANK YOU' });
+	const paid = rowBelow(transactionRow(transactions, 'PAYMENT THANK YOU'));
 	await expect(paid.getByText('Transfer with Paying checking')).toBeVisible();
 	await paid.getByRole('button', { name: 'Unlink PAYMENT THANK YOU', exact: true }).click();
-	await expect(paid.getByText('Transfer with Paying checking')).toHaveCount(0);
+	await expect(transactions.getByText('Transfer with Paying checking')).toHaveCount(0);
 	await expect(
 		page.getByRole('region', { name: 'Payments' }).getByText('No payments linked yet.')
 	).toBeVisible();
 	await page.goto(`/accounts/${checking.id}`);
-	await expect(row.getByText('Payment to Paid card')).toHaveCount(0);
+	await expect(transactionRow(transactions, 'ONLINE TRANSFER OUT')).toBeVisible();
+	await expect(transactions.getByText('Payment to Paid card')).toHaveCount(0);
 });
 
 test('create a bill from a transaction', async ({ page, browser }, info) => {
@@ -437,20 +442,18 @@ test('create a bill from a transaction', async ({ page, browser }, info) => {
 	await entry(page.request, checking.id, posted, -4567, 'HARDWARE STORE');
 
 	await page.goto(`/accounts/${checking.id}`);
-	const row = page
-		.getByRole('region', { name: 'Transactions' })
-		.getByRole('listitem')
-		.filter({ hasText: 'HARDWARE STORE' });
-	await row.getByRole('button', { name: 'Link HARDWARE STORE', exact: true }).click();
-	await row.getByLabel('A new shared bill').check();
-	await row.getByLabel('Group').selectOption({ label: f.groupName });
-	await expect(row.getByLabel('Amount')).toHaveValue('45.67');
-	await expect(row.getByLabel('Amount')).not.toBeEditable();
-	await expect(row.getByLabel('Payee')).toHaveValue('HARDWARE STORE');
-	await expect(row.getByLabel('Date')).toHaveValue(posted);
-	await row.getByLabel('Payee').fill('Hardware Store');
-	await row.getByRole('button', { name: 'Save' }).click();
-	await expect(row.getByText('Bill: Hardware Store')).toBeVisible();
+	const transactions = page.getByRole('region', { name: 'Transactions' });
+	await rowAction(transactions, 'HARDWARE STORE', 'Link');
+	const below = rowBelow(transactionRow(transactions, 'HARDWARE STORE'));
+	await below.getByLabel('A new shared bill').check();
+	await below.getByLabel('Group').selectOption({ label: f.groupName });
+	await expect(below.getByLabel('Amount')).toHaveValue('45.67');
+	await expect(below.getByLabel('Amount')).not.toBeEditable();
+	await expect(below.getByLabel('Payee')).toHaveValue('HARDWARE STORE');
+	await expect(below.getByLabel('Date')).toHaveValue(posted);
+	await below.getByLabel('Payee').fill('Hardware Store');
+	await below.getByRole('button', { name: 'Save' }).click();
+	await expect(below.getByText('Bill: Hardware Store')).toBeVisible();
 
 	// The bill holds the transaction, and Casey sees it.
 	const bill = await billIn(page.request, f, posted.slice(0, 7), 'Hardware Store');
