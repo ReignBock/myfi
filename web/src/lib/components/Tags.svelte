@@ -51,8 +51,8 @@
 	.shared {
 		--c: var(--tag-shared);
 	}
-	.predicted {
-		--c: var(--tag-predicted);
+	.estimate {
+		--c: var(--tag-estimate);
 		font-weight: 600;
 	}
 	.hidden {

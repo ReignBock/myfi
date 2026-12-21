@@ -154,7 +154,7 @@
 						</a>{#if note}<span class="note">{note}</span>{/if}
 					</td>
 					<td class="amt">
-						{formatCents(d.amountCents)}{#if d.predicted}<span class="tag">Predicted</span>{/if}
+						{formatCents(d.amountCents)}{#if d.predicted}<span class="tag">Estimate</span>{/if}
 					</td>
 					<td class:warn={d.overdue}>{dueStatus(d)}</td>
 					<td class="act"><RowMenu label={`Actions for ${dueWhen(d)}`} items={actions(d)} /></td>

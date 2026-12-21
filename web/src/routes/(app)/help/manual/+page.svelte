@@ -87,7 +87,7 @@
 		payment, rounded to the nearest cent. It is an estimate.
 	</p>
 	<p>A 0% promotion has no interest before its end date.</p>
-	<p>Every predicted value shows Predicted until you confirm it.</p>
+	<p>Every predicted value shows Estimate until you confirm it.</p>
 	<p>
 		Manual checking and savings accounts have no predictions. Their transactions set the balance.
 	</p>

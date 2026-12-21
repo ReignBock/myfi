@@ -150,7 +150,7 @@ describe('planRows', () => {
 			{ label: 'Ends', value: 'Jan 15, 2028' },
 			{ label: 'Days left', value: '92 days' },
 			{ label: 'Pay off by', value: 'Nov 1, 2027, 75 days before the end' },
-			{ label: 'Payoff amount', value: '$1,300.00', tag: 'Predicted' },
+			{ label: 'Payoff amount', value: '$1,300.00', tag: 'Estimate' },
 			{ label: 'Owed today', value: '$1,500.00' },
 			{ label: 'Back-interest', value: '$2,429.10', tag: 'Estimate' }
 		]);
@@ -162,7 +162,7 @@ describe('planRows', () => {
 			'2027-10-15'
 		);
 		expect(rows[3]).toEqual({ label: 'Payoff amount', value: '$1,300.00' });
-		expect(rows[4]).toEqual({ label: 'Owed today', value: '$1,500.00', tag: 'Predicted' });
+		expect(rows[4]).toEqual({ label: 'Owed today', value: '$1,500.00', tag: 'Estimate' });
 		expect(rows[5]).toEqual({
 			label: 'Back-interest',
 			value: '$2,429.10',

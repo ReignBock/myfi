@@ -117,4 +117,4 @@ Lowest point at the top of the panel shows the lowest balance, its date, and the
 
 In Line, choose All accounts or one account. Tap Balance at each finance day to see the balance at each of your finance days. Tap a finance day to see the items behind it.
 
-Values that come from pay or expected transactions show Expected. Values from predictions show Predicted.
+Values that come from pay or expected transactions show Expected. Values from predictions show Estimate.

@@ -29,10 +29,11 @@ One term, one meaning, everywhere: pages, help pages, `docs/user`, API descripti
 | Personal, Shared | Mine, Ours | Overview and Accounts views: only your accounts, or yours plus those shared with you. |
 | Critical Debt | | Credit cards, plus 0% promotions ending within 3 months. |
 | Long Term Debt | | Loans (mortgages are loans), plus 0% promotions ending later. |
+| Estimate | Predicted | The tag on a value that rests on a prediction or an estimate, until confirmed. The feature itself is still a prediction ("predicted balances to confirm"). |
 | Current balance | Cash right now | Checking and savings total. |
 | Allocated on finance day | Due by finance day | What belongs to the current finance day. |
 | Balance after allocation | Left after those | Current balance less what is allocated and unpaid. |
-| Bank sync | SimpleFIN Bank Sync | The note under Accounts' title: "Bank sync: <time> -- N of 10 left in 24 hours", or "No bank connected". Sync now sits in Accounts' header. |
+| Bank sync | SimpleFIN Bank Sync | The status in Accounts' header (owner, 2026-12-21): a dot (green within a day of the last sync, amber when older, never synced, or disconnected) with "Synced 12 min ago" (the exact time on hover), then Sync now with the runs left as a count, or "Next at <time>" while it waits. Without a connection the header has Connect bank (to Profile). |
 | Account Settings, Account History, Rate History | Settings, History, Rate history | Items in an account's menu. Rate History shows on savings accounts only. |
 
 The Finance day panel still says "Mine": renaming it is an open question for the owner.
@@ -50,7 +51,7 @@ The Finance day panel still says "Mine": renaming it is an open question for the
 The page system (design `docs/superpowers/specs/2026-12-20-myfi-page-system-design.md`) replaces cards. There is no Card component; `web/src/lib/noCard.test.ts` keeps it out.
 
 - **Page** (`Page.svelte`): one surface per screen on the darker edge, centered, at most 1280px (`narrow`: 560px, for a short message). Its header holds the h1 title, one muted note line under it, and the screen's actions on the right (buttons, the menu button). On a phone the surface fills the screen.
-- **Key figures** (`Figures`, `Figure`): the screen's important numbers first, in one bordered row with dividers. A figure is a label, a value with cents, an optional tag (Predicted, Estimate, Expected), an optional note, and an optional link or action.
+- **Key figures** (`Figures`, `Figure`): the screen's important numbers first, in one bordered row with dividers. A figure is a label, a value with cents, an optional tag (Estimate, Expected), an optional note, and an optional link or action.
 - **Prompt** (`Prompt.svelte`): one thing that needs the person, with its button(s), after the figures. A count at zero stays as a quiet prompt with its button greyed.
 - **Tabs** (`PageTabs`): a screen with several views has tabs that set `?tab=`; the first has none. Back returns to the previous tab. A single tab is not shown.
 - **Tables** (`table.data`): any list of similar rows. Names in the text colour (underlined on hover), a small note after the name joined with ` -- `, amounts right-aligned with tabular figures. A row with several actions has one "..." `RowMenu`, named "Actions for <row>". What opens from a row (a form, comments, links) sits in a full-width row below it. A row with one obvious action may keep a visible button.

@@ -19,9 +19,9 @@ import {
 
 describe('flags', () => {
 	it('labels predicted and expected values', () => {
-		expect(flags({ predicted: true, expected: false })).toEqual(['Predicted']);
+		expect(flags({ predicted: true, expected: false })).toEqual(['Estimate']);
 		expect(flags({ predicted: false, expected: true })).toEqual(['Expected']);
-		expect(flags({ predicted: true, expected: true })).toEqual(['Predicted', 'Expected']);
+		expect(flags({ predicted: true, expected: true })).toEqual(['Estimate', 'Expected']);
 		expect(flags({ predicted: false, expected: false })).toEqual([]);
 		expect(flags({})).toEqual([]);
 	});
@@ -408,7 +408,7 @@ describe('panelFigures', () => {
 				label: 'Lowest point',
 				value: '$1,200.00',
 				note: 'Jan 1, 2027: Rent',
-				tag: 'Predicted'
+				tag: 'Estimate'
 			}
 		]);
 	});

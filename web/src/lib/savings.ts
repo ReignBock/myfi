@@ -160,7 +160,7 @@ type Shortfall = Pick<
  * promo payoff on Jan 20, 2028.", names the first short payoff (its
  * promotion's name is the message). all, "In all, savings are $1,699.88
  * short.", gives the total short when more than one is short. Each takes its
- * own Predicted tag: `predicted` for first, `totalShortPredicted` for all.
+ * own Estimate tag: `predicted` for first, `totalShortPredicted` for all.
  */
 export function shortfallText(a: Shortfall): { first: string; all?: string } {
 	const first = `Savings are ${exactDollars(a.amountCents ?? 0)} short of the ${a.message} payoff on ${formatDate(a.payoffOn ?? '')}.`;

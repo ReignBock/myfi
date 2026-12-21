@@ -204,6 +204,6 @@
 	</p>
 	<p>
 		Values that come from pay or expected transactions show Expected. Values from predictions show
-		Predicted.
+		Estimate.
 	</p>
 </HelpTopic>

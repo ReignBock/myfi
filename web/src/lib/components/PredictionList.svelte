@@ -8,7 +8,7 @@
 
 	type Prediction = components['schemas']['Prediction'];
 
-	// Predicted balances, each labeled Predicted until someone confirms it.
+	// Predicted balances, each labeled Estimate until someone confirms it.
 	// Where editable allows, each has Confirm, which stores the predicted
 	// value as the confirmed balance, and Adjust, which stores the amount
 	// typed instead, owed or a credit. Both post a confirmation for the
@@ -91,7 +91,7 @@
 				</span>
 				<span class="amount">
 					<span>{predictionLabel(p)}</span>
-					<span class="tag">Predicted</span>
+					<span class="tag">Estimate</span>
 				</span>
 			</div>
 			{#if editable(p)}

@@ -13,7 +13,7 @@
 	}: {
 		label: string;
 		value: string;
-		tag?: 'Predicted' | 'Estimate' | 'Expected';
+		tag?: 'Estimate' | 'Expected';
 		note?: string;
 		action?: { label: string; onclick: (e: MouseEvent) => void };
 		/** The label links here: the figure's section or screen. Resolved by the caller. */

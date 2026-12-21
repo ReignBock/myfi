@@ -15,7 +15,7 @@ A loan account shows what you owe, the next payment, the rate, when the loan is 
 
 The top of a loan shows:
 
-- Owed, with the amount borrowed. It says Predicted when the balance is a prediction.
+- Owed, with the amount borrowed. It says Estimate when the balance is a prediction.
 - Next payment, with its due date.
 - Rate, with the term.
 - Paid off: the month the loan ends, worked out from the balance, the rate and the payment, with the payments left. It says Estimate. If the payment never covers the interest, it says Never.

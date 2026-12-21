@@ -57,7 +57,7 @@ The interest estimate is one month of the yearly rate on the amount still owed a
 
 A 0% promotion has no interest before its end date.
 
-Every predicted value shows Predicted until you confirm it.
+Every predicted value shows Estimate until you confirm it.
 
 Manual checking and savings accounts have no predictions. Their transactions set the balance.
 

@@ -86,7 +86,7 @@ describe('loanFigures', () => {
 
 	it('tags a predicted balance', () => {
 		const f = loanFigures({ ...carLoan(), balancePredicted: true }, details);
-		expect(f[0]?.tag).toBe('Predicted');
+		expect(f[0]?.tag).toBe('Estimate');
 	});
 
 	it('shows a stated end without a tag', () => {
@@ -197,7 +197,7 @@ describe('checkingFigures', () => {
 			account({ balanceCents: 250000, availableCents: 240000, predicted: true })
 		);
 		expect(f.map((x) => x.label)).toEqual(['Balance', 'Available']);
-		expect(f[0]?.tag).toBe('Predicted');
+		expect(f[0]?.tag).toBe('Estimate');
 		expect(f[1]?.value).toBe('$2,400.00');
 	});
 });
@@ -285,13 +285,7 @@ describe('overviewFigures', () => {
 			'-$1,789.05',
 			'-$17,240.40'
 		]);
-		expect(f.map((x) => x.tag)).toEqual([
-			undefined,
-			'Predicted',
-			'Predicted',
-			undefined,
-			'Predicted'
-		]);
+		expect(f.map((x) => x.tag)).toEqual([undefined, 'Estimate', 'Estimate', undefined, 'Estimate']);
 	});
 
 	it('says Due by date without finance days', () => {

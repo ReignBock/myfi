@@ -14,7 +14,7 @@ type Details = components['schemas']['AccountDetails'];
 export type FigureData = {
 	label: string;
 	value: string;
-	tag?: 'Predicted' | 'Estimate' | 'Expected';
+	tag?: 'Estimate' | 'Expected';
 	note?: string;
 };
 
@@ -44,7 +44,7 @@ export function loanFigures(loan: Loan, details: Details): FigureData[] {
 	const coming = loan.payments.filter((p) => p.future);
 	const next = coming[0];
 	const owed: FigureData = { label: 'Owed', value: money(-loan.balanceCents) };
-	if (loan.balancePredicted) owed.tag = 'Predicted';
+	if (loan.balancePredicted) owed.tag = 'Estimate';
 	if (details.originalCents != null)
 		owed.note = `of ${exactDollars(details.originalCents)} borrowed`;
 
@@ -88,7 +88,7 @@ type CoveragePayoff = components['schemas']['CoveragePayoff'];
 
 function balance(a: Account, label: string, cents: number): FigureData {
 	const f: FigureData = { label, value: money(cents, a.currency) };
-	if (a.predicted) f.tag = 'Predicted';
+	if (a.predicted) f.tag = 'Estimate';
 	return f;
 }
 
@@ -132,7 +132,7 @@ export function cardFigures(a: Account, due: Due[], paidFrom: string | undefined
 				note: `Due ${formatDate(next.dueOn)}`
 			}
 		: { label: 'Next due', value: 'Nothing due' };
-	if (next?.predicted) nextFig.tag = 'Predicted';
+	if (next?.predicted) nextFig.tag = 'Estimate';
 	return [
 		balance(a, 'Owed', -a.balanceCents),
 		nextFig,
@@ -197,7 +197,7 @@ type Overview = components['schemas']['Overview'];
  * totals, negative as owed. Without finance days the second reads Due by date.
  */
 export function overviewFigures(o: Overview): FigureData[] {
-	const tag = (p: boolean): Pick<FigureData, 'tag'> => (p ? { tag: 'Predicted' } : {});
+	const tag = (p: boolean): Pick<FigureData, 'tag'> => (p ? { tag: 'Estimate' } : {});
 	return [
 		{ label: 'Current balance', value: money(o.cashCents) },
 		{

@@ -41,10 +41,15 @@
 	<h2>Daily sync and Sync now</h2>
 	<p>myFi syncs each connection once a day.</p>
 	<p>
-		To sync sooner, tap Sync now at the bottom of Accounts, or in Profile. You can use it once every
-		15 minutes and 10 times in 24 hours.
+		To sync sooner, tap Sync now at the top of Accounts, or in Profile. You can use it once every 15
+		minutes and 10 times in 24 hours.
 	</p>
-	<p>myFi shows how many are left and when it is available again.</p>
+	<p>
+		On Accounts, the number on the button is how many syncs are left, and while you wait the button
+		says when it can run next. The dot beside it is green when the last sync was within a day, and
+		amber when it is older or the bank is disconnected. Point at the time to see the exact date and
+		time.
+	</p>
 
 	<h2>Needs attention</h2>
 	<p>

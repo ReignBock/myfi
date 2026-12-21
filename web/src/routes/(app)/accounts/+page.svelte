@@ -9,7 +9,6 @@
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import Tags from '#lib/components/Tags.svelte';
 	import SyncNowControl from '#lib/components/SyncNowControl.svelte';
-	import { formatDateTime } from '#lib/dates.svelte.ts';
 	import { accountGroups } from '#lib/accountList.ts';
 	import {
 		accountTags,
@@ -41,14 +40,6 @@
 
 	const groups = $derived(accounts ? accountGroups(accounts) : []);
 	const hidden = $derived(accounts ? hiddenAccounts(accounts) : []);
-
-	const note = $derived.by(() => {
-		if (conn === null) return 'No bank connected';
-		if (!conn) return undefined;
-		const when = conn.lastSyncedAt ? formatDateTime(conn.lastSyncedAt) : 'not yet';
-		const left = conn.syncNowLeft == null ? '' : ` -- ${conn.syncNowLeft} of 10 left in 24 hours`;
-		return `Bank sync: ${when}${left}`;
-	});
 
 	// Each load takes a number; an answer for an older load is dropped.
 	let seq = 0;
@@ -92,7 +83,7 @@
 	}
 </script>
 
-<Page title="Accounts" {note} {actions}>
+<Page title="Accounts" {actions}>
 	{#if failure}
 		<LoadFailed
 			text="The accounts could not be loaded."
@@ -135,6 +126,9 @@
 	{/if}
 	{#if conn}
 		<SyncNowControl {conn} onsynced={synced} limit={false} actions={add} />
+	{:else if conn === null}
+		<ButtonLink href={resolve('/(app)/profile')}>Connect bank</ButtonLink>
+		{@render add()}
 	{:else}
 		{@render add()}
 	{/if}
@@ -164,7 +158,7 @@
 						</td>
 						<td class="amt">
 							{#if a.predicted && !isHidden}<Tags
-									tags={[{ text: 'Estimate', tone: 'predicted' }]}
+									tags={[{ text: 'Estimate', tone: 'estimate' }]}
 									label="Balance"
 									before
 								/>{/if}{balanceText(a)}

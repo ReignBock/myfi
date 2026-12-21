@@ -25,7 +25,7 @@
 	<h2>Read the figures</h2>
 	<p>The top of a loan shows:</p>
 	<ul>
-		<li>Owed, with the amount borrowed. It says Predicted when the balance is a prediction.</li>
+		<li>Owed, with the amount borrowed. It says Estimate when the balance is a prediction.</li>
 		<li>Next payment, with its due date.</li>
 		<li>Rate, with the term.</li>
 		<li>

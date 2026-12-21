@@ -2,9 +2,15 @@
 	import type { Snippet } from 'svelte';
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { msUntil, syncLimitText, syncNowReady, syncResultText } from '#lib/bankConnection.ts';
+	import {
+		msUntil,
+		syncLimitText,
+		syncNowReady,
+		syncResultText,
+		syncStatus
+	} from '#lib/bankConnection.ts';
 	import Button from './Button.svelte';
-	import { formatDateTime } from '#lib/dates.svelte.ts';
+	import { formatDate, formatDateTime, formatTime } from '#lib/dates.svelte.ts';
 
 	type Connection = components['schemas']['Connection'];
 
@@ -13,7 +19,10 @@
 	// until the connection's next allowed time, and a timer turns it back on.
 	// onsynced runs after every attempt, so the page can reload what changed.
 	// actions are more buttons beside it; syncing is bindable so they can
-	// wait for the sync too.
+	// wait for the sync too. With limit off (a page header) it is compact: a
+	// status dot with how long ago it synced (the exact time on hover), the
+	// runs left as a count on the button, and "Next at" on the button while it
+	// waits.
 
 	let {
 		conn,
@@ -25,7 +34,7 @@
 		conn: Connection;
 		onsynced: () => Promise<void> | void;
 		actions?: Snippet;
-		/** Shows the runs left; off where the page says it already. */
+		/** The full layout, with the runs left as a sentence; off for the compact header one. */
 		limit?: boolean;
 		syncing?: boolean;
 	} = $props();
@@ -44,6 +53,19 @@
 		return Date.parse(got) > Date.parse(own) ? got : own;
 	});
 	const ready = $derived(syncNowReady(next, now));
+	const status = $derived(syncStatus(conn, now));
+	const nextText = $derived.by(() => {
+		if (!next) return '';
+		const sameDay = formatDate(next) === formatDate(now.toISOString());
+		return `Next at ${sameDay ? formatTime(next) : formatDateTime(next)}`;
+	});
+
+	// Keep "12 min ago" current in the compact layout.
+	$effect(() => {
+		if (limit) return;
+		const timer = setInterval(() => (now = new Date()), 60_000);
+		return () => clearInterval(timer);
+	});
 
 	// Enable Sync now again when its time comes.
 	$effect(() => {
@@ -83,8 +105,33 @@
 		<p class="muted">{syncLimitText(conn.syncNowLeft)}</p>
 	{/if}
 	<div class="actions">
+		{#if !limit}
+			<p class="status {status.tone}">
+				<span class="dot" aria-hidden="true"></span>
+				{#if conn.lastSyncedAt && status.tone !== 'off'}
+					<time datetime={conn.lastSyncedAt} title={formatDateTime(conn.lastSyncedAt)}>
+						{status.text}
+					</time>
+				{:else}
+					{status.text}
+				{/if}
+			</p>
+		{/if}
 		<Button needsConnection disabled={!ready || syncing} onclick={sync}>
-			{syncing ? 'Syncing' : 'Sync now'}
+			{#if syncing}
+				Syncing
+			{:else if !limit && !ready && next}
+				{nextText}
+			{:else}
+				Sync now{#if !limit && conn.syncNowLeft !== undefined}<span
+						class="count"
+						aria-hidden="true"
+					>
+						{conn.syncNowLeft}
+					</span><span class="visually-hidden">
+						, {conn.syncNowLeft} of 10 left in 24 hours
+					</span>{/if}
+			{/if}
 		</Button>
 		{@render actions?.()}
 	</div>
@@ -94,7 +141,7 @@
 			Syncing. This can take a minute.
 		</p>
 	{/if}
-	{#if !ready && next && !syncing}
+	{#if limit && !ready && next && !syncing}
 		<p class="muted">Available again at {formatDateTime(next)}.</p>
 	{/if}
 	{#if message}
@@ -154,6 +201,41 @@
 	.actions {
 		display: flex;
 		flex-wrap: wrap;
+		align-items: center;
 		gap: var(--space-2);
+	}
+	.status {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
+		margin-right: var(--space-2);
+		color: var(--muted);
+		font-size: var(--text-sm);
+	}
+	.dot {
+		width: var(--space-2);
+		height: var(--space-2);
+		border-radius: 50%;
+		background: var(--tag-manual);
+	}
+	.stale .dot,
+	.off .dot {
+		background: var(--attention);
+	}
+	.off {
+		color: var(--attention);
+	}
+	@media (max-width: 767px) {
+		.status {
+			flex-basis: 100%;
+		}
+	}
+	.count {
+		margin-left: var(--space-2);
+		padding: 0 var(--space-2);
+		border-radius: 999px;
+		background: color-mix(in srgb, currentColor 18%, transparent);
+		font-size: var(--text-xs);
+		font-variant-numeric: tabular-nums;
 	}
 </style>

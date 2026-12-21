@@ -19,12 +19,9 @@ export function periodText(start: string, end: string): string {
 }
 
 /** The words shown next to a value that is predicted or has not happened yet. */
-export function flags(v: {
-	predicted?: boolean;
-	expected?: boolean;
-}): ('Predicted' | 'Expected')[] {
-	const out: ('Predicted' | 'Expected')[] = [];
-	if (v.predicted) out.push('Predicted');
+export function flags(v: { predicted?: boolean; expected?: boolean }): ('Estimate' | 'Expected')[] {
+	const out: ('Estimate' | 'Expected')[] = [];
+	if (v.predicted) out.push('Estimate');
 	if (v.expected) out.push('Expected');
 	return out;
 }
@@ -281,7 +278,7 @@ export function panelTabs(
  * A panel's figures: the balance after this finance day's items (the first
  * point) and the look-ahead's lowest point, with its day and cause. None on
  * a past finance day, which has no look-ahead. A figure carries one tag:
- * Predicted, else Expected.
+ * Estimate, else Expected.
  */
 export function panelFigures(l: LookAhead | undefined): FigureData[] {
 	const first = l?.points[0];

@@ -20,7 +20,7 @@ Once an account is shared with you, Overview and Accounts have two views.
 - Long Term Debt: what your loans owe, plus every 0% promotion that ends more than 3 months from today.
 - Allocated on finance day: what belongs to your current finance day, plus anything overdue. See [Finance days](finance-days.md). Its last row is Balance after allocation: Current balance minus what is due and not yet paid.
 
-A value marked Predicted is an estimate. It stays marked until you confirm it. See [Manual accounts and predictions](manual.md).
+A value marked Estimate rests on a prediction. It stays marked until you confirm it. See [Manual accounts and predictions](manual.md).
 
 On a wide screen, the arrow beside Overview in the sidebar shows All Suggestions, which opens the suggestions too.
 

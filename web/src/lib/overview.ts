@@ -89,7 +89,7 @@ export function accountNote(a: {
 	return note;
 }
 
-export type TagTone = 'kind' | 'synced' | 'manual' | 'shared' | 'hidden' | 'predicted';
+export type TagTone = 'kind' | 'synced' | 'manual' | 'shared' | 'hidden' | 'estimate';
 export type Tag = { text: string; tone: TagTone };
 
 /**

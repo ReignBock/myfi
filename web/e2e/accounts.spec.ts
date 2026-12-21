@@ -121,8 +121,8 @@ test('overview totals', async ({ page, browser }, info) => {
 	const longTerm = page.getByRole('region', { name: 'Long Term Debt' });
 	const loanRow = longTerm.getByRole('row').filter({ hasText: 'Family car loan' });
 	await expect(loanRow).toBeVisible();
-	await expect(loanRow.getByText('Predicted', { exact: true })).toBeVisible();
-	await expect(longTerm.locator('thead').getByText('Predicted')).toBeVisible();
+	await expect(loanRow.getByText('Estimate', { exact: true })).toBeVisible();
+	await expect(longTerm.locator('thead').getByText('Estimate')).toBeVisible();
 	await expect(critical.getByText('Family car loan')).toHaveCount(0);
 	await expect(
 		critical.getByRole('row').filter({ hasText: 'Rewards Card' }).getByText('Credit card')
@@ -154,7 +154,7 @@ test('overview totals', async ({ page, browser }, info) => {
 	);
 	await expect(longTerm).toHaveCount(0);
 	await expect(critical.locator('thead th.amt')).toHaveText('-$1,284.10');
-	await expect(critical.locator('thead').getByText('Predicted')).toHaveCount(0);
+	await expect(critical.locator('thead').getByText('Estimate')).toHaveCount(0);
 	const mineCard = critical.getByRole('row').filter({ hasText: 'Rewards Card' });
 	await expect(mineCard.getByText('-$1,284.10', { exact: true })).toBeVisible();
 
@@ -518,9 +518,12 @@ test('confirm and adjust a prediction', async ({ page }, info) => {
 
 	// A prompt counts them; Review opens the list.
 	await page.goto(`/accounts/${loan.id}`);
-	await expect(
-		page.getByRole('list', { name: 'Key figures' }).getByText('Predicted', { exact: true })
-	).toBeVisible();
+	// The Owed figure is an estimate until confirmed (Interest always is one).
+	const owedFigure = page
+		.getByRole('list', { name: 'Key figures' })
+		.getByRole('listitem')
+		.filter({ has: page.getByRole('term').filter({ hasText: /^Owed$/ }) });
+	await expect(owedFigure.getByText('Estimate', { exact: true })).toBeVisible();
 	await page
 		.locator('.prompt')
 		.filter({ hasText: `${before.length} predicted balances to confirm` })
@@ -529,7 +532,7 @@ test('confirm and adjust a prediction', async ({ page }, info) => {
 	const region = page.getByRole('dialog', { name: 'Predictions' });
 	const rows = region.getByRole('listitem');
 	await expect(rows).toHaveCount(before.length);
-	await expect(rows.first().getByText('Predicted', { exact: true })).toBeVisible();
+	await expect(rows.first().getByText('Estimate', { exact: true })).toBeVisible();
 
 	// Confirm stores the predicted value as it is.
 	await rows.first().getByRole('button', { name: 'Confirm' }).click();
@@ -555,7 +558,7 @@ test('confirm and adjust a prediction', async ({ page }, info) => {
 	await page.keyboard.press('Escape');
 	const figures = page.getByRole('list', { name: 'Key figures' });
 	await expect(figures.getByText('$4,500.00', { exact: true })).toBeVisible();
-	await expect(figures.getByText('Predicted', { exact: true })).toHaveCount(0);
+	await expect(owedFigure.getByText('Estimate', { exact: true })).toHaveCount(0);
 	await expect(page.getByText(/predicted balances? to confirm/)).toHaveCount(0);
 });
 
@@ -763,6 +766,14 @@ test('add a manual account and an entry', async ({ page }, info) => {
 	const who = await signInNew(page, info, 'Manual account');
 	const { today } = await me(page.request);
 
+	// Without a bank, Accounts offers Connect bank, which opens Profile.
+	await page.goto('/accounts');
+	await expect(page.getByRole('main').locator('.dot')).toHaveCount(0);
+	await expect(page.getByRole('link', { name: 'Connect bank' })).toHaveAttribute(
+		'href',
+		'/profile'
+	);
+
 	await page.goto('/overview');
 	await page.getByRole('link', { name: 'Add a manual account' }).click();
 	await page.waitForURL((u) => u.pathname === '/accounts/new');
@@ -960,12 +971,12 @@ test('the accounts screen groups accounts by kind', async ({ page }, info) => {
 		);
 	}
 
-	// The header holds the bank sync: when it last ran and the runs left, with
-	// Sync now and when it is available again.
+	// The header holds the bank sync: a status with how long ago it ran, and
+	// the button, which says when it can run again.
 	await page.goto('/accounts');
-	await expect(page.getByText(/^Bank sync: .+ -- 9 of 10 left in 24 hours$/)).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Sync now' })).toBeDisabled();
-	await expect(page.getByText(/^Available again at /)).toBeVisible();
+	await expect(page.getByRole('main').locator('header .status')).toHaveText('Synced just now');
+	await expect(page.getByRole('button', { name: /^Next at \d{1,2}:\d{2} [AP]M$/ })).toBeDisabled();
+	await expect(page.getByText(/^Available again at /)).toHaveCount(0);
 
 	// Add account opens the form for a manual account.
 	await page.getByRole('link', { name: 'Add account' }).click();

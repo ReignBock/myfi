@@ -85,7 +85,7 @@ export function daysBetween(from: string, to: string): number {
 export type PlanRow = {
 	label: string;
 	value: string;
-	tag?: 'Predicted' | 'Estimate' | 'From the lender';
+	tag?: 'Estimate' | 'From the lender';
 };
 
 function daysLeft(p: PromoPlan, today: string): string {
@@ -98,7 +98,7 @@ function daysLeft(p: PromoPlan, today: string): string {
 function amountRow(label: string, cents: number, unknown: boolean, predicted: boolean): PlanRow {
 	if (unknown) return { label, value: 'Unknown' };
 	const row: PlanRow = { label, value: exactDollars(cents) };
-	if (predicted) row.tag = 'Predicted';
+	if (predicted) row.tag = 'Estimate';
 	return row;
 }
 

@@ -197,7 +197,7 @@ test('confirming a balance on the finance day updates it', async ({ page }, info
 	const rows = step.getByRole('listitem');
 	await expect(rows).toHaveCount(before.length);
 	await expect(rows.first().getByText('Confirm loan')).toBeVisible();
-	await expect(rows.first().getByText('Predicted', { exact: true })).toBeVisible();
+	await expect(rows.first().getByText('Estimate', { exact: true })).toBeVisible();
 
 	await rows.first().getByRole('button', { name: 'Confirm' }).click();
 	await expect(rows).toHaveCount(before.length - 1);

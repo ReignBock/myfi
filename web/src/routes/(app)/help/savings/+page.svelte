@@ -6,8 +6,7 @@
 <HelpTopic title="Savings">
 	<p>
 		A savings account shows its balance, the rate it earns, the interest it earned, and whether it
-		covers your 0% payoffs. Estimates are marked Estimate. Amounts that rest on a prediction are
-		marked Predicted.
+		covers your 0% payoffs. Estimates, and amounts that rest on a prediction, are marked Estimate.
 	</p>
 	<h2>Set the rate</h2>
 	<p>The rate is the APY the bank shows.</p>
@@ -91,7 +90,7 @@
 		When savings fall short of a payoff, a 0% promotion warning on Overview says, for example,
 		"Savings are $1,199.88 short of the Furnace promo payoff on Jan 20, 2028." When more than one
 		payoff is short, it adds the total, for example "In all, savings are $1,699.88 short." Each
-		sentence is marked Predicted when it rests on a predicted figure. Tap the warning to open a
+		sentence is marked Estimate when it rests on a predicted figure. Tap the warning to open a
 		savings account.
 	</p>
 	<p>The check counts:</p>

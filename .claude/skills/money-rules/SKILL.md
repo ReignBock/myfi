@@ -56,7 +56,7 @@ This gives `n - blocks` transfers, the true minimum. The fixed order keeps the r
 - Interest applies to the balance owed after the period's payment, once per due date.
 - A 0% promotion accrues nothing before its end date: the caller passes `accrues` false.
 - A manual card with promotions inside it accrues interest only on what it owes outside its promotions.
-- It is an estimate, and the pages show every predicted value as "Predicted" until the person confirms or adjusts it. An unconfirmed prediction is never used as a confirmed value.
+- It is an estimate, and the pages tag every predicted value "Estimate" (owner, 2026-12-21; it was "Predicted") until the person confirms or adjusts it. An unconfirmed prediction is never used as a confirmed value.
 - `money.BackInterest(purchase, rate, from, to)` is `round_half_up(purchase × rateBP × days / 3650000)`, days being the whole calendar days from the purchase date to the end date (`internal/money/loan_test.go`, `TestBackInterest`).
 - `money.Schedule(owed, rate, toLoan, maxMonths)` splits each month's payment into a `money.PaymentSplit`: interest is `MonthlyInterest(owed)`, principal is the rest of `toLoan`, at most what is owed. A payment that does not exceed the first month's interest returns `ErrNeverPaid` (`TestSchedule`, `TestScheduleNeverPaid`). Escrow is the caller's.
 - Phase 7 S4 (`internal/money/savings.go`): a savings rate is an APY. `money.APYPeriodRate(apy, periods)` is the largest `money.PeriodRate` r (units of 10^-12) with `(10^12 + r)^periods * 10000 <= (10000 + apy) * 10^12^periods`, in `math/big`; `money.PeriodInterest(balance, r)` is `round_half_up(balance × r / 10^12)` in 128 bits. No floats.

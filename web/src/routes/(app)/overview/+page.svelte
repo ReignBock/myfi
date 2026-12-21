@@ -299,7 +299,7 @@
 									</td>
 									<td class="amt">
 										<span>{balanceText(a)}</span>{#if a.predicted}<span class="tag">
-												Predicted
+												Estimate
 											</span>{/if}
 									</td>
 								</tr>
@@ -350,7 +350,7 @@
 										<td class:warn={d.overdue} class="status">{dueStatus(d)}</td>
 										<td class="amt">
 											<span>{formatCents(d.amountCents)}</span>{#if d.predicted}<span class="tag">
-													Predicted
+													Estimate
 												</span>{/if}
 										</td>
 									</tr>
@@ -363,7 +363,7 @@
 								<td class="amt">
 									<span>
 										{formatCents(overview.leftAfterCents)}
-									</span>{#if overview.leftAfterPredicted}<span class="tag">Predicted</span>{/if}
+									</span>{#if overview.leftAfterPredicted}<span class="tag">Estimate</span>{/if}
 								</td>
 							</tr>
 						</tfoot>
@@ -417,7 +417,7 @@
 						<th scope="col" id="{id}-title">{title}</th>
 						<th scope="col" class="amt">
 							{formatCents(-group.totalCents)}{#if group.predicted}<span class="tag">
-									Predicted
+									Estimate
 								</span>{/if}
 						</th>
 					</tr>
@@ -434,7 +434,7 @@
 								<span>{debtAmountText(d, overview?.accounts ?? [])}</span>{#if d.predicted}<span
 										class="tag"
 									>
-										Predicted
+										Estimate
 									</span>{/if}
 							</td>
 						</tr>
@@ -458,7 +458,7 @@
 					</strong>{#if item.accountName && item.accountName !== (item.promotionName ?? item.message)}{` on ${item.accountName}`}{/if}
 				</a>:
 				{warningText(item, today)}
-				{#if !item.amountUnknown && item.predicted}<span class="tag">Predicted</span>{/if}
+				{#if !item.amountUnknown && item.predicted}<span class="tag">Estimate</span>{/if}
 			</p>
 			{#if dismissError?.key === key}<p class="error" role="alert">{dismissError.text}</p>{/if}
 		{/snippet}
@@ -486,7 +486,7 @@
 
 <!-- The shortfall warning: savings fall short of a 0% payoff. It opens the
      savings account the server names, in every view. Each sentence is
-     Predicted when it rests on an estimate. Dismiss hides it for the viewer
+     Estimate when it rests on a prediction. Dismiss hides it for the viewer
      only, until the total short grows, another payoff falls short, or
      savings cover every payoff again. -->
 {#snippet shortfall(item: Attention)}
@@ -503,10 +503,10 @@
 				>
 					{text.first}
 				</a>
-				{#if item.predicted}<span class="tag">Predicted</span>{/if}
+				{#if item.predicted}<span class="tag">Estimate</span>{/if}
 				{#if text.all}
 					{text.all}
-					{#if item.totalShortPredicted}<span class="tag">Predicted</span>{/if}
+					{#if item.totalShortPredicted}<span class="tag">Estimate</span>{/if}
 				{/if}
 			</p>
 			{#if dismissError?.key === key}<p class="error" role="alert">{dismissError.text}</p>{/if}
