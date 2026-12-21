@@ -11,14 +11,19 @@
 	// markup, so the popup's first control still takes the focus.
 	//
 	// Inside, a list of choices is <ul class="menu-list"> of buttons, and
-	// anything else sits in <div class="menu-body">.
+	// anything else sits in <div class="menu-body">. A menu takes a heading,
+	// what it is about (the account, the row): it shows on the X's line, with
+	// a divider under it, and the choices are full-width rows below.
 	let {
 		label,
+		heading,
 		wide = false,
 		onclose,
 		children
 	}: {
 		label: string;
+		/** A menu's title, beside the X. */
+		heading?: string;
 		/** Wider, for a history or a form with several fields. */
 		wide?: boolean;
 		onclose?: () => void;
@@ -80,9 +85,16 @@
 	<div class="scroll">
 		{@render children()}
 	</div>
-	<div class="close">
-		<CloseButton onclick={() => dialog?.close()} />
-	</div>
+	{#if heading}
+		<div class="head">
+			<p class="heading">{heading}</p>
+			<CloseButton onclick={() => dialog?.close()} />
+		</div>
+	{:else}
+		<div class="close">
+			<CloseButton onclick={() => dialog?.close()} />
+		</div>
+	{/if}
 </dialog>
 
 <style>
@@ -122,14 +134,33 @@
 		top: var(--space-1);
 		right: var(--space-1);
 	}
-	/* A strip at the top of the content keeps the X clear of it. Choices
-	   look like secondary buttons, so the borderless X reads as the way out. */
+	/* A menu's heading and its X share the top line, shown first though it
+	   comes last in the markup. */
+	.head {
+		display: flex;
+		order: -1;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-3);
+		padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+		border-bottom: 1px solid var(--border);
+	}
+	.heading {
+		margin: 0;
+		overflow: hidden;
+		color: var(--muted);
+		font-size: var(--text-xs);
+		font-weight: 600;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	/* A menu's choices: one list of full-width rows, lit on hover and focus. */
 	.popup :global(.menu-list) {
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-2);
+		min-width: 240px;
 		margin: 0;
-		padding: calc(var(--space-5) + var(--space-3)) var(--space-3) var(--space-3);
+		padding: var(--space-1);
 		list-style: none;
 	}
 	.popup :global(.menu-list li) {
@@ -144,20 +175,23 @@
 		width: 100%;
 		min-height: 44px;
 		padding: var(--space-2) var(--space-3);
-		border: 1px solid var(--border);
+		border: none;
 		border-radius: var(--radius);
-		background: var(--surface2);
+		background: transparent;
 		color: var(--text);
 		font: inherit;
 		font-size: var(--text-sm);
-		font-weight: 600;
+		font-weight: 500;
+		text-align: left;
 		text-decoration: none;
 		white-space: nowrap;
 		cursor: pointer;
 	}
-	.popup :global(.menu-list button:hover),
-	.popup :global(.menu-list a:hover) {
-		background: var(--border);
+	.popup :global(.menu-list button:hover:not(:disabled)),
+	.popup :global(.menu-list a:hover),
+	.popup :global(.menu-list button:focus-visible),
+	.popup :global(.menu-list a:focus-visible) {
+		background: var(--surface2);
 	}
 	.popup :global(.menu-list button:disabled) {
 		opacity: 0.5;

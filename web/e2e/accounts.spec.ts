@@ -675,6 +675,18 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 	const about = page.locator('main header .about');
 	await expect(about.locator('.status')).toHaveText('Synced just now');
 	await expect(about.locator('.status time')).toHaveAttribute('title', /\d{1,2}:\d{2}/);
+
+	// The account menu: the account's name and the X on one line, then its
+	// choices as one list.
+	await page.getByRole('button', { name: 'Account menu' }).click();
+	const accountMenu = page.getByRole('dialog', { name: 'Account menu' });
+	const head = accountMenu.locator('.head');
+	await expect(head).toContainText('Everyday Checking');
+	await expect(head.getByRole('button', { name: 'Close' })).toBeVisible();
+	await expect(accountMenu.locator('.menu-list').getByRole('button').first()).toHaveText(
+		'Account Settings'
+	);
+	await page.keyboard.press('Escape');
 	await expect(
 		about.getByRole('list', { name: 'About this account' }).getByRole('listitem')
 	).toHaveText(['Checking', 'Example Bank']);

@@ -45,7 +45,12 @@
 			<circle cx="19" cy="12" r="1.8" fill="currentColor" />
 		</svg>
 	</button>
-	<Popup bind:this={popup} {label} onclose={() => (open = false)}>
+	<Popup
+		bind:this={popup}
+		{label}
+		heading={label.replace(/^Actions for /, '')}
+		onclose={() => (open = false)}
+	>
 		<ul class="menu-list">
 			{#each items as item (item.label)}
 				<li>

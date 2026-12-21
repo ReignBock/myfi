@@ -316,7 +316,7 @@ test('a viewer sees escrow only when the loan has it', async ({ page, browser },
 		// escrow no Escrow item. Details stays, read-only.
 		await viewer.goto(`/accounts/${loan.id}`);
 		const list = viewer.getByRole('region', { name: 'Transactions' });
-		await expect(list.getByText('Boat payment')).toBeVisible();
+		await expect(list.locator('td.desc').getByText('Boat payment')).toBeVisible();
 		await expect(viewer.getByText(/predicted balances? to confirm/)).toHaveCount(0);
 		const rowMenu = await openRowMenu(list, 'Boat payment');
 		await expect(rowMenu.getByRole('listitem').getByRole('button')).toHaveText(['Comments']);

@@ -30,9 +30,13 @@
 	</button>
 </header>
 
-<Popup bind:this={menu} label="Your menu" onclose={() => (open = false)}>
+<Popup
+	bind:this={menu}
+	label="Your menu"
+	heading={name ?? undefined}
+	onclose={() => (open = false)}
+>
 	<ul class="menu-list">
-		{#if name}<li class="who">{name}</li>{/if}
 		<li><a href={resolve('/(app)/profile')} onclick={() => menu?.close()}>Profile</a></li>
 		<li><a href={resolve('/(app)/history')} onclick={() => menu?.close()}>History</a></li>
 		<li><a href={resolve('/(app)/help')} onclick={() => menu?.close()}>Help</a></li>
@@ -63,10 +67,6 @@
 		font: inherit;
 		font-weight: 700;
 		cursor: pointer;
-	}
-	.who {
-		padding: 0 var(--space-1) var(--space-2);
-		font-weight: 600;
 	}
 	@media (min-width: 768px) {
 		.topbar {

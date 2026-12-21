@@ -352,7 +352,7 @@
 				<path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" />
 			</svg>
 		</button>
-		<Popup bind:this={menu} label="Group menu">
+		<Popup bind:this={menu} label="Group menu" heading={group.name}>
 			<ul class="menu-list">
 				<li>
 					<a href={resolve('/(app)/groups/[id]/settings', { id: String(group.id) })}>

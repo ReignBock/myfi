@@ -510,6 +510,7 @@
 	bind:this={popup}
 	wide={view !== null && view !== 'menu' && view !== 'settings'}
 	label={view ? viewLabel[view] : 'Panel menu'}
+	heading={view === 'menu' ? title : undefined}
 	onclose={() => {
 		view = null;
 		editing = null;

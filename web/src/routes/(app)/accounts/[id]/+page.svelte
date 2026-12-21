@@ -513,6 +513,7 @@
 									: panel === 'predictions'
 										? 'Predictions'
 										: 'Account menu'}
+		heading={panel === 'list' ? account.shownName : undefined}
 		onclose={() => (panel = null)}
 	>
 		{#if panel === 'list'}

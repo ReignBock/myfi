@@ -192,7 +192,7 @@ test('a row menu offline disables what needs a connection', async ({ page, conte
 	);
 	await openControlled(page, `/accounts/${account.id}`);
 	const list = page.getByRole('region', { name: 'Transactions' });
-	await expect(list.getByText('Corner shop')).toBeVisible();
+	await expect(list.locator('td.desc').getByText('Corner shop')).toBeVisible();
 
 	await context.setOffline(true);
 	await expect(page.getByRole('status').filter({ hasText: "You're offline" })).toBeVisible();
