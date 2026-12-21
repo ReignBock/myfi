@@ -285,7 +285,27 @@
 		font-weight: 600;
 	}
 	td:last-child .buttons {
+		flex-wrap: nowrap;
 		justify-content: flex-end;
+	}
+	/* On a phone the cells and the buttons take less room, so Edit and
+	   Remove stay on one line beside the date and the rate. */
+	@media (max-width: 767px) {
+		th,
+		td {
+			padding-right: var(--space-1);
+			padding-left: var(--space-1);
+		}
+		td:last-child .buttons :global(button) {
+			padding-right: var(--space-2);
+			padding-left: var(--space-2);
+		}
+	}
+	/* Narrower than any common phone, they stack instead of overflowing. */
+	@media (max-width: 359px) {
+		td:last-child .buttons {
+			flex-wrap: wrap;
+		}
 	}
 	form {
 		display: flex;

@@ -1420,6 +1420,17 @@
 		gap: var(--space-3);
 		padding: calc(var(--space-5) + var(--space-3)) var(--space-3) var(--space-3);
 	}
+	/* On a phone the popup takes the screen less a small margin, and its
+	   content sits closer to the edge, so a row of buttons fits. */
+	@media (max-width: 767px) {
+		.menu {
+			width: calc(100vw - 2 * var(--space-3));
+		}
+		.menu-body {
+			padding-right: var(--space-2);
+			padding-left: var(--space-2);
+		}
+	}
 	.top h1 {
 		font-size: var(--text-md);
 	}
