@@ -7,13 +7,13 @@
 	import {
 		entryFormOf,
 		interestAction,
-		linkText,
+		linkTarget,
 		needsAction,
+		removableLink,
 		rowControls,
 		rowNote,
 		rowTag,
 		shownDescription,
-		unlinkLabel,
 		undoLinkHelp,
 		type HelpPart
 	} from '#lib/account.ts';
@@ -207,16 +207,7 @@
 				disabled: marking !== null,
 				onclick: () => void markInterest(t, interest === 'mark')
 			});
-		// A match's Undo link sits on its Linked to line (MatchRow).
-		const remove = t.match ? null : unlinkLabel(t, editable);
-		if (remove)
-			items.push({
-				label: remove,
-				needsConnection: true,
-				disabled: undoing !== null,
-				onclick: () => void unlink(t, remove === 'Undo link'),
-				help: undoLinkHelp(t, editable) ?? undefined
-			});
+		// Undo link and Unlink sit on the Linked to line they remove.
 		if (controls.edit) items.push({ label: 'Edit', onclick: () => (editing = t.id) });
 		if (controls.remove)
 			items.push({ label: 'Delete', needsConnection: true, onclick: (from) => askRemove(t, from) });
@@ -505,12 +496,30 @@
 											<dd>{note}</dd>
 										</div>{/if}
 									{#each linkLines(t) as l, i (i)}
+										{@const target = linkTarget(l)}
+										{@const removes = t.match ? undefined : removableLink(t.links, editable)}
 										<div>
-											<dt>Link</dt>
+											<dt>Linked to</dt>
 											<dd>
-												{linkText(l)}{#if l.automatic}<TagTip tag="Automatic">
+												{target.name}{#if target.kind}<span class="muted">
+														({target.kind})
+													</span>{/if}{#if l.automatic}<TagTip tag="Automatic">
 														<span class="tag">Automatic</span>
-													</TagTip>{/if}
+													</TagTip>{/if}{#if l === removes}{@const label = l.automatic
+														? 'Undo link'
+														: 'Unlink'}{@const help = undoLinkHelp(t, editable)}<span class="undo">
+														<Button
+															variant="quiet"
+															needsConnection
+															disabled={undoing !== null}
+															onclick={() => void unlink(t, l.automatic)}
+														>
+															{#if undoing === t.id}{l.automatic
+																	? 'Undoing'
+																	: 'Unlinking'}{:else}{@render named(label, t.description)}{/if}
+														</Button>
+														{#if help}<HelpTip {label} parts={help} />{/if}
+													</span>{/if}
 											</dd>
 										</div>
 									{/each}
@@ -758,23 +767,35 @@
 	.facts {
 		margin: 0;
 	}
+	/* Terms in one column, values in the next, like a match's figures. */
+	.facts {
+		display: grid;
+		grid-template-columns: max-content 1fr;
+		gap: var(--space-1) var(--space-4);
+	}
 	.facts > div {
-		display: flex;
-		flex-wrap: wrap;
+		display: grid;
+		grid-column: 1 / -1;
+		grid-template-columns: subgrid;
 		align-items: center;
-		gap: var(--space-2);
 	}
 	.facts dt {
 		color: var(--muted);
 	}
-	.facts dt::after {
-		content: ':';
-	}
 	.facts dd {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		column-gap: var(--space-2);
+		margin: 0;
+	}
+	.facts .muted {
+		color: var(--muted);
+	}
+	.undo {
 		display: inline-flex;
 		align-items: center;
-		gap: var(--space-2);
-		margin: 0;
+		margin-left: var(--space-2);
 	}
 	.facts .tag {
 		margin-left: 0;

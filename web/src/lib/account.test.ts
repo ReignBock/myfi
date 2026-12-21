@@ -116,19 +116,19 @@ describe('rowTag', () => {
 describe('linkText', () => {
 	it('names what the row is linked to', () => {
 		expect(linkText({ kind: 'bill', targetName: 'Utility Co', automatic: false })).toBe(
-			'Bill: Utility Co'
+			'Utility Co (bill)'
 		);
-		expect(linkText({ kind: 'bill', automatic: false })).toBe('Shared bill');
+		expect(linkText({ kind: 'bill', automatic: false })).toBe('A shared bill');
 		expect(linkText({ kind: 'payment', targetName: 'Visa', automatic: false })).toBe(
-			'Payment to Visa'
+			'Visa (payment)'
 		);
-		expect(linkText({ kind: 'payment', automatic: false })).toBe('Payment');
+		expect(linkText({ kind: 'payment', automatic: false })).toBe('A payment');
 		expect(linkText({ kind: 'transfer', targetName: 'Savings', automatic: false })).toBe(
-			'Transfer with Savings'
+			'Savings (transfer)'
 		);
-		expect(linkText({ kind: 'transfer', automatic: false })).toBe('Transfer');
+		expect(linkText({ kind: 'transfer', automatic: false })).toBe('A transfer');
 		expect(linkText({ kind: 'expected', targetName: 'Water', automatic: true })).toBe(
-			'Expected transaction: Water'
+			'Water (expected)'
 		);
 	});
 });
@@ -652,7 +652,7 @@ describe('undoLinkHelp', () => {
 	it('says what undoing an automatic link does', () => {
 		const auto = { kind: 'payment' as const, automatic: true, targetName: 'Rewards Card' };
 		expect(text(undoLinkHelp({ description: 'REWARDS CARD PAYMENT', links: [auto] }, true))).toBe(
-			'Removes the automatic link [Payment to Rewards Card] from [REWARDS CARD PAYMENT]. ' +
+			'Removes the link between [REWARDS CARD PAYMENT] and [Rewards Card (payment)]. ' +
 				'It goes back to Suggestions, and myFi does not link it automatically again.'
 		);
 	});

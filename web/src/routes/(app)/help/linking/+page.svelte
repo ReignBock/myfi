@@ -14,7 +14,10 @@
 		<li>Choose the bill, account, or matching transaction.</li>
 		<li>Tap Link.</li>
 	</ol>
-	<p>The open transaction shows what it is linked to, such as Payment to the card's name.</p>
+	<p>
+		The open transaction shows Linked to, then the name and its kind: bill, payment, transfer or
+		expected.
+	</p>
 	<p>Money in can only be linked as A transfer.</p>
 	<p>Pending and expected transactions cannot be linked. Link a transaction after it posts.</p>
 
@@ -47,7 +50,10 @@
 	<p>The two are then one transfer.</p>
 
 	<h2>Unlink</h2>
-	<p>Tap the transaction to open it, then tap Unlink. On a bill, tap Unlink next to the link.</p>
+	<p>
+		Tap the transaction to open it, then tap Unlink on its Linked to line. On a bill, tap Unlink
+		next to the link.
+	</p>
 
 	<h2>Suggestions</h2>
 	<p>
@@ -130,7 +136,7 @@
 	<h2>Undo an automatic link</h2>
 	<p>Every automatic link shows Automatic.</p>
 	<p>
-		Tap the transaction to open it, then tap Undo link. The transaction goes back to Suggestions,
-		and myFi does not link it automatically again.
+		Tap the transaction to open it, then tap Undo link on its Linked to line. The transaction goes
+		back to Suggestions, and myFi does not link it automatically again.
 	</p>
 </HelpTopic>

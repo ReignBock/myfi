@@ -84,18 +84,37 @@ export function interestAction(
 	return 'mark';
 }
 
-/** What a row is linked to, as far as the caller may see. */
+/**
+ * What a row is linked to, as far as the caller may see: its name and, after
+ * it, its kind, the way a match reads "Car insurance (expected)". Without a
+ * name, the kind alone.
+ */
+export function linkTarget(l: LinkSummary): { name: string; kind: string | null } {
+	const kind = { bill: 'bill', payment: 'payment', transfer: 'transfer', expected: 'expected' }[
+		l.kind
+	];
+	if (l.targetName) return { name: l.targetName, kind };
+	const alone = {
+		bill: 'A shared bill',
+		payment: 'A payment',
+		transfer: 'A transfer',
+		expected: 'An expected transaction'
+	}[l.kind];
+	return { name: alone, kind: null };
+}
+
+/** linkTarget as one line of text. */
 export function linkText(l: LinkSummary): string {
-	switch (l.kind) {
-		case 'bill':
-			return l.targetName ? `Bill: ${l.targetName}` : 'Shared bill';
-		case 'payment':
-			return l.targetName ? `Payment to ${l.targetName}` : 'Payment';
-		case 'transfer':
-			return l.targetName ? `Transfer with ${l.targetName}` : 'Transfer';
-		case 'expected':
-			return l.targetName ? `Expected transaction: ${l.targetName}` : 'Expected transaction';
-	}
+	const { name, kind } = linkTarget(l);
+	return kind ? `${name} (${kind})` : name;
+}
+
+/**
+ * The link a row's Undo link or Unlink removes, shown with that button on
+ * its line, or undefined when the person may remove none.
+ */
+export function removableLink(links: LinkSummary[], editable: boolean): LinkSummary | undefined {
+	return links.find((l) => canUndo(l, links, editable) || canUnlink(l, links, editable));
 }
 
 /**
@@ -190,10 +209,10 @@ export function undoLinkHelp(
 	const l = t.links.find((x) => canUndo(x, t.links, editable));
 	if (!l) return null;
 	return [
-		p('Removes the automatic link '),
-		v(linkText(l)),
-		p(' from '),
+		p('Removes the link between '),
 		v(t.description),
+		p(' and '),
+		v(linkText(l)),
 		p('. It goes back to Suggestions, and myFi does not link it automatically again.')
 	];
 }
