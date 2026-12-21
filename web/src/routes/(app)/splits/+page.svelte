@@ -15,7 +15,7 @@
 	import Settlement from '#lib/components/Settlement.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { formatCents, formatDifference, formatSplit } from '#lib/money.ts';
-	import { isMonth, monthLabel, monthName, nextMonth } from '#lib/months.ts';
+	import { isMonth, monthName, nextMonth } from '#lib/months.ts';
 	import { saveLastGroup } from '#lib/lastGroup.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
 
