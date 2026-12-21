@@ -29,7 +29,7 @@ myFi is one container image: `ghcr.io/reignbock/myfi`. It needs:
 1. Set up the OIDC client and groups as [docs/deploy.md](docs/deploy.md#oidc-client-setup) describes.
 2. Set the `MYFI_*` environment variables from the settings table in [docs/deploy.md](docs/deploy.md).
 3. For bank sync, set the encryption key `MYFI_ENCRYPTION_KEY` as [Bank sync](docs/deploy.md#bank-sync) describes.
-4. Start the image with the [compose example](docs/deploy.md#compose-example), or with your own orchestrator.
+4. Start the image with the [compose example](docs/deploy.md#compose-example) (also as a file: [docs/compose.yaml](docs/compose.yaml)), or with your own orchestrator.
 5. Open the public URL and sign in.
 
 myFi creates its database tables when it starts.
