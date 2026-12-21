@@ -398,7 +398,7 @@
 {:else if rows.length === 0}
 	<p class="muted">{since ? 'No transactions since then.' : 'No transactions yet.'}</p>
 {:else}
-	<table class="data transactions" class:has-expected={rows.some((t) => rowTag(t) === 'Expected')}>
+	<table class="data transactions">
 		<thead>
 			<tr>
 				<th scope="col">Date</th>
@@ -682,17 +682,6 @@
 	}
 	.when .tag {
 		margin-left: 0;
-	}
-	/* With an Expected row in the list, every date leaves room for the tag,
-		so the dates line up. A phone keeps the tag above its date. */
-	@media (min-width: 768px) {
-		.has-expected .when {
-			display: inline-grid;
-			grid-template-columns: 4.75rem auto;
-		}
-		.has-expected .when .day {
-			grid-column: 2;
-		}
 	}
 	/* A name and its tag wrap apart on a narrow screen. */
 	.name {
