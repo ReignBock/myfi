@@ -9,7 +9,9 @@ import {
 	dueNote,
 	entryInput,
 	entryTarget,
+	kindTag,
 	linkText,
+	linkTags,
 	owedInput,
 	parseOwed,
 	predictionLabel,
@@ -110,6 +112,58 @@ describe('rowTag', () => {
 		expect(rowTag({ source: 'synced', pending: false, interest: true })).toBe('Interest');
 		expect(rowTag({ source: 'manual', pending: false, interest: true })).toBe('Interest');
 		expect(rowTag({ source: 'synced', pending: false, interest: false })).toBeNull();
+	});
+});
+
+describe('kindTag', () => {
+	it('names each kind; a charge linked to an expected one was Planned', () => {
+		expect(kindTag('bill')).toBe('Bill');
+		expect(kindTag('payment')).toBe('Payment');
+		expect(kindTag('transfer')).toBe('Transfer');
+		expect(kindTag('expected')).toBe('Planned');
+	});
+});
+
+describe('linkTags', () => {
+	const match = {
+		description: 'Car insurance',
+		expectedOn: '2026-12-15',
+		expectedCents: -120000,
+		differenceCents: -8400,
+		repeat: 'none' as const,
+		state: 'different' as const,
+		automatic: true,
+		undoable: true,
+		amountOffer: false
+	};
+	it('tags a row by what it is linked to, once per kind, then Automatic', () => {
+		expect(
+			linkTags({
+				links: [
+					{ kind: 'payment', automatic: true, targetName: 'Card' },
+					{ kind: 'transfer', automatic: false, targetName: 'Card' }
+				]
+			})
+		).toEqual({ kinds: ['payment', 'transfer'], automatic: true });
+		expect(linkTags({ links: [{ kind: 'bill', automatic: false }] })).toEqual({
+			kinds: ['bill'],
+			automatic: false
+		});
+	});
+	it('tags a matched charge Planned, automatic when its match was', () => {
+		expect(
+			linkTags({
+				match,
+				links: [{ kind: 'expected', automatic: true, targetName: 'Car insurance' }]
+			})
+		).toEqual({ kinds: ['expected'], automatic: true });
+		expect(linkTags({ match: { ...match, automatic: false }, links: [] })).toEqual({
+			kinds: ['expected'],
+			automatic: false
+		});
+	});
+	it('has no tags for a row with no links', () => {
+		expect(linkTags({ links: [] })).toEqual({ kinds: [], automatic: false });
 	});
 });
 

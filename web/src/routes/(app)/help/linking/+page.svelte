@@ -15,8 +15,8 @@
 		<li>Tap Link.</li>
 	</ol>
 	<p>
-		The open transaction shows Linked to, then the name and its kind: bill, payment, transfer or
-		expected.
+		A linked transaction shows a tag for what it is linked to: Bill, Payment, Transfer, or Planned
+		for one linked to an expected transaction. Open it to see Linked to and the name.
 	</p>
 	<p>Money in can only be linked as A transfer.</p>
 	<p>Pending and expected transactions cannot be linked. Link a transaction after it posts.</p>

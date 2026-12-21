@@ -89,11 +89,8 @@ export function interestAction(
  * it, its kind, the way a match reads "Car insurance (expected)". Without a
  * name, the kind alone.
  */
-export function linkTarget(l: LinkSummary): { name: string; kind: string | null } {
-	const kind = { bill: 'bill', payment: 'payment', transfer: 'transfer', expected: 'expected' }[
-		l.kind
-	];
-	if (l.targetName) return { name: l.targetName, kind };
+export function linkTarget(l: LinkSummary): { name: string; kind: LinkSummary['kind'] | null } {
+	if (l.targetName) return { name: l.targetName, kind: l.kind };
 	const alone = {
 		bill: 'A shared bill',
 		payment: 'A payment',
@@ -101,6 +98,30 @@ export function linkTarget(l: LinkSummary): { name: string; kind: string | null 
 		expected: 'An expected transaction'
 	}[l.kind];
 	return { name: alone, kind: null };
+}
+
+/**
+ * A link kind's tag word on the transaction's line. A charge linked to an
+ * expected transaction was Planned; Expected is the tag of an expected
+ * transaction itself, one that has not happened.
+ */
+export function kindTag(kind: LinkSummary['kind']): string {
+	return { bill: 'Bill', payment: 'Payment', transfer: 'Transfer', expected: 'Planned' }[kind];
+}
+
+/**
+ * The tags a transaction's line shows for its links: each kind once, in
+ * link order, then whether any link or its match was made automatically.
+ */
+export function linkTags(t: {
+	match?: components['schemas']['ExpectedMatch'];
+	links: LinkSummary[];
+}): { kinds: LinkSummary['kind'][]; automatic: boolean } {
+	const kinds: LinkSummary['kind'][] = [];
+	for (const l of t.links) if (!kinds.includes(l.kind)) kinds.push(l.kind);
+	if (t.match && !kinds.includes('expected')) kinds.push('expected');
+	const automatic = (t.match?.automatic ?? false) || t.links.some((l) => l.automatic);
+	return { kinds, automatic };
 }
 
 /** linkTarget as one line of text. */

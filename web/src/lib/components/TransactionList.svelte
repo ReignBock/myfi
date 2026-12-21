@@ -7,6 +7,8 @@
 	import {
 		entryFormOf,
 		interestAction,
+		kindTag,
+		linkTags,
 		linkTarget,
 		needsAction,
 		removableLink,
@@ -401,6 +403,7 @@
 		<tbody>
 			{#each rows as t (t.id)}
 				{@const tag = rowTag(t)}
+				{@const linkedAs = linkTags(t)}
 				{@const note = rowNote(t)}
 				{@const name = shownDescription(t)}
 				{@const waiting = suggestedFor(t)}
@@ -419,6 +422,13 @@
 						<span class="name">
 							{name}{#if tag && tag !== 'Expected'}<TagTip {tag}>
 									<span class="tag">{tag}</span>
+								</TagTip>{/if}<!-- What the transaction is linked as, in quiet tags. -->{#each linkedAs.kinds as k (k)}<TagTip
+									tag={kindTag(k)}
+									link={k}
+								>
+									<span class="tag kind">{kindTag(k)}</span>
+								</TagTip>{/each}{#if linkedAs.automatic}<TagTip tag="Automatic">
+									<span class="tag kind">Automatic</span>
 								</TagTip>{/if}
 						</span>
 					</td>
@@ -501,11 +511,7 @@
 										<div>
 											<dt>Linked to</dt>
 											<dd>
-												{target.name}{#if target.kind}<span class="muted">
-														({target.kind})
-													</span>{/if}{#if l.automatic}<TagTip tag="Automatic">
-														<span class="tag">Automatic</span>
-													</TagTip>{/if}{#if l === removes}{@const label = l.automatic
+												{target.name}{#if l === removes}{@const label = l.automatic
 														? 'Undo link'
 														: 'Unlink'}{@const help = undoLinkHelp(t, editable)}<span class="undo">
 														<Button
@@ -789,16 +795,15 @@
 		column-gap: var(--space-2);
 		margin: 0;
 	}
-	.facts .muted {
+	/* A link's kind is a plain fact: a quiet tag. */
+	.tag.kind {
+		border-color: var(--border);
 		color: var(--muted);
 	}
 	.undo {
 		display: inline-flex;
 		align-items: center;
 		margin-left: var(--space-2);
-	}
-	.facts .tag {
-		margin-left: 0;
 	}
 	.more {
 		display: flex;

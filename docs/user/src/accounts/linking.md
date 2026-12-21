@@ -10,7 +10,7 @@ Link a transaction to a shared bill, or to a card, loan, or 0% promotion as a pa
 4. Choose the bill, account, or matching transaction.
 5. Tap Link.
 
-The open transaction shows Linked to, then the name and its kind: bill, payment, transfer or expected.
+A linked transaction shows a tag for what it is linked to: Bill, Payment, Transfer, or Planned for one linked to an expected transaction. Open it to see Linked to and the name.
 
 Money in can only be linked as A transfer.
 

@@ -118,13 +118,14 @@
 			<dt>Linked to</dt>
 			<dd class="matched">
 				{#if place === 'account'}
-					{match.description} <span class="muted">(expected)</span>
+					<!-- The account screen tags the transaction's own line. -->
+					{match.description}
 				{:else}
 					{charge}
+					{#if match.automatic}<TagTip tag="Automatic">
+							<span class="tag">Automatic</span>
+						</TagTip>{/if}
 				{/if}
-				{#if match.automatic}<TagTip tag="Automatic">
-						<span class="tag">Automatic</span>
-					</TagTip>{/if}
 				{#if undo}
 					<span class="undo">
 						<Button variant="quiet" needsConnection disabled={busy !== null} onclick={unlink}>
@@ -234,9 +235,6 @@
 	.waiting dd {
 		color: var(--attention);
 		font-weight: 600;
-	}
-	.muted {
-		color: var(--muted);
 	}
 	.matched {
 		display: flex;

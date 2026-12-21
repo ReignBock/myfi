@@ -770,7 +770,7 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 	const tag = expected.getByRole('button', { name: 'Expected', exact: true });
 	const tip = page.getByRole('tooltip');
 	const means =
-		'An amount you expect on this date. It has not happened yet, so the balance does not include it. The finance day screen plans for it.';
+		'An amount you expect on this date. It has not happened yet, so the balance does not include it.';
 	if (info.project.name.startsWith('desktop')) {
 		await tag.hover();
 		await expect(tip).toHaveText(means);

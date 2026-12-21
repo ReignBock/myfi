@@ -4,6 +4,7 @@
 // their words come by tone.
 
 import type { HelpPart } from './account';
+import type { components } from './api/schema.d.ts';
 import type { TagTone } from './overview';
 
 const estimate = 'myFi worked out this amount. It is not final and can change.';
@@ -12,7 +13,7 @@ const byWord: Record<string, string> = {
 	Automatic:
 		'myFi made this link on its own, because the transaction fit. You can undo it from the transaction.',
 	Expected:
-		'An amount you expect on this date. It has not happened yet, so the balance does not include it. The finance day screen plans for it.',
+		'An amount you expect on this date. It has not happened yet, so the balance does not include it.',
 	Pending: 'The bank has not posted this transaction yet. Its amount can still change.',
 	Interest: 'This transaction counts as interest earned on the account.',
 	Estimate: estimate,
@@ -35,6 +36,21 @@ const byTone: Record<TagTone, string> = {
 export function tagHelp(tag: string): HelpPart[] | null {
 	const text = byWord[tag.trim()];
 	return text ? [{ text }] : null;
+}
+
+// A link's kind tag on the transaction's line: Bill, Payment, Transfer, or
+// Planned for a charge linked to an expected transaction.
+const byLink: Record<components['schemas']['LinkSummary']['kind'], string> = {
+	bill: 'This transaction pays a shared bill. The bill takes its amount.',
+	payment: 'This transaction pays a card, loan or promotion. It counts toward the amount due.',
+	transfer: 'This transaction and one on another account are the same money, moved between them.',
+	expected:
+		'This transaction was planned: it is linked to an expected transaction. myFi compares what was paid with what you expected.'
+};
+
+/** The tip for a link's kind tag. */
+export function linkHelp(kind: components['schemas']['LinkSummary']['kind']): HelpPart[] {
+	return [{ text: byLink[kind] }];
 }
 
 /** The tip for an account tag, by its tone. */

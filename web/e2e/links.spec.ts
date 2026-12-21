@@ -352,16 +352,16 @@ test('undo an automatic link', async ({ page }, info) => {
 	// Four payments share the description; the automatic one is -$12.34.
 	const transactions = page.getByRole('region', { name: 'Transactions' });
 	const row = transactionRow(transactions, 'REWARDS CARD PAYMENT').filter({ hasText: '-$12.34' });
-	// Link lines show when a row opens.
+	// Its own line says what it is linked as; the name shows when it opens.
+	await expect(row.getByText('Payment', { exact: true })).toBeVisible();
+	await expect(row.getByText('Automatic', { exact: true })).toBeVisible();
 	await expect(row.getByText('Rewards Card', { exact: true })).toHaveCount(0);
 	await row.getByRole('button', { name: /^Details for/ }).click();
 	const below = rowBelow(row);
-	// It reads like a match: Linked to, the name, then its kind.
 	const line = below.getByRole('term').filter({ hasText: 'Linked to' });
 	await expect(line).toBeVisible();
-	const link = below.getByRole('definition').filter({ hasText: /Rewards Card\s*\(payment\)/ });
+	const link = below.getByRole('definition').filter({ hasText: /^Rewards Card/ });
 	await expect(link).toBeVisible();
-	await expect(link.getByText('Automatic', { exact: true })).toBeVisible();
 	// Undo link sits on that line, and Link is not among the actions.
 	const actions = below.getByRole('group', { name: 'Actions' });
 	await expect(actions.getByRole('button', { name: 'Link', exact: true })).toHaveCount(0);
@@ -412,8 +412,9 @@ test('link a card payment', async ({ page }, info) => {
 	await below.getByLabel('A payment to a card, loan or promotion').check();
 	await below.getByLabel('Account').selectOption({ label: 'Paid card' });
 	await below.getByRole('button', { name: 'Link', exact: true }).click();
+	await expect(below.getByRole('definition').filter({ hasText: /^Paid card/ })).toBeVisible();
 	await expect(
-		below.getByRole('definition').filter({ hasText: /Paid card\s*\(payment\)/ })
+		transactionRow(transactions, 'ONLINE TRANSFER OUT').getByText('Payment', { exact: true })
 	).toBeVisible();
 
 	await page.goto(`/accounts/${card.id}?tab=due`);
@@ -431,7 +432,7 @@ test('link a card payment', async ({ page }, info) => {
 	await entry(page.request, card.id, today, owed, 'PAYMENT THANK YOU');
 	await page.goto(`/accounts/${card.id}`);
 	const paid = await openRow(transactions, 'PAYMENT THANK YOU');
-	const pair = paid.getByRole('definition').filter({ hasText: /Paying checking\s*\(transfer\)/ });
+	const pair = paid.getByRole('definition').filter({ hasText: /^Paying checking/ });
 	await expect(pair).toBeVisible();
 	await pair.getByRole('button', { name: /^Unlink/ }).click();
 	await expect(pair).toHaveCount(0);
@@ -471,9 +472,7 @@ test('create a bill from a transaction', async ({ page, browser }, info) => {
 	await expect(below.getByLabel('Date')).toHaveValue(posted);
 	await below.getByLabel('Payee').fill('Hardware Store');
 	await below.getByRole('button', { name: 'Save' }).click();
-	await expect(
-		below.getByRole('definition').filter({ hasText: /Hardware Store\s*\(bill\)/ })
-	).toBeVisible();
+	await expect(below.getByRole('definition').filter({ hasText: /^Hardware Store/ })).toBeVisible();
 
 	// The bill holds the transaction, and Casey sees it.
 	const bill = await billIn(page.request, f, posted.slice(0, 7), 'Hardware Store');

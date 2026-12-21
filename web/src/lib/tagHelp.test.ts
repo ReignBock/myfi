@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toneHelp, tagHelp } from './tagHelp';
+import { linkHelp, toneHelp, tagHelp } from './tagHelp';
 
 describe('tagHelp', () => {
 	it('says why a link is Automatic', () => {
@@ -13,7 +13,7 @@ describe('tagHelp', () => {
 	it('says what Expected means', () => {
 		expect(tagHelp('Expected')).toEqual([
 			{
-				text: 'An amount you expect on this date. It has not happened yet, so the balance does not include it. The finance day screen plans for it.'
+				text: 'An amount you expect on this date. It has not happened yet, so the balance does not include it.'
 			}
 		]);
 	});
@@ -51,5 +51,21 @@ describe('toneHelp', () => {
 		expect(said('currency')).toBe('This account is in another currency, so it counts in no total.');
 		expect(said('hidden')).toBe('Only you see this account, and it counts in no total.');
 		expect(said('estimate')).toBe('myFi worked out this amount. It is not final and can change.');
+	});
+});
+
+describe('linkHelp', () => {
+	it('says what each kind of link means', () => {
+		const said = (k: Parameters<typeof linkHelp>[0]) => linkHelp(k)[0]?.text;
+		expect(said('bill')).toBe('This transaction pays a shared bill. The bill takes its amount.');
+		expect(said('payment')).toBe(
+			'This transaction pays a card, loan or promotion. It counts toward the amount due.'
+		);
+		expect(said('transfer')).toBe(
+			'This transaction and one on another account are the same money, moved between them.'
+		);
+		expect(said('expected')).toBe(
+			'This transaction was planned: it is linked to an expected transaction. myFi compares what was paid with what you expected.'
+		);
 	});
 });

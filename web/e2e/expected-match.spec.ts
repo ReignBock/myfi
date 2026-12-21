@@ -127,13 +127,22 @@ test('a different amount waits for one answer', async ({ page }, info) => {
 		'Difference'
 	]);
 	await expect(match.getByRole('definition')).toContainText([
-		'Car insurance (expected)',
+		/^Car insurance/,
 		charge.description,
 		'$1,200.00',
 		'$1,284.00',
 		'$84.00 more than expected'
 	]);
-	await match.getByRole('button', { name: 'Automatic', exact: true }).click();
+	// The charge's own line says what it is linked as: Planned, then
+	// Automatic. The Linked to line holds only the name.
+	const line = transactionRow(list, paidOn);
+	await expect(match.getByRole('button', { name: 'Planned', exact: true })).toHaveCount(0);
+	await line.getByRole('button', { name: 'Planned', exact: true }).click();
+	await expect(page.getByRole('tooltip')).toHaveText(
+		'This transaction was planned: it is linked to an expected transaction. myFi compares what was paid with what you expected.'
+	);
+	await page.keyboard.press('Escape');
+	await line.getByRole('button', { name: 'Automatic', exact: true }).click();
 	await expect(page.getByRole('tooltip')).toHaveText(
 		'myFi made this link on its own, because the transaction fit. You can undo it from the transaction.'
 	);
