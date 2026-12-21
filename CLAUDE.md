@@ -21,6 +21,7 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 - Phase 6 (loans and 0% promotion payoff) is built: `docs/superpowers/plans/2026-12-15-myfi-loans.md`. Its decisions L1 to L12 settle the design's builder's calls.
 - The phase 7 design (savings) is approved: `docs/superpowers/specs/2026-12-16-myfi-savings-design.md`. Its section 9 lists what it changes in the earlier designs.
 - Phase 7 (savings) is built: `docs/superpowers/plans/2026-12-16-myfi-savings.md`. Its decisions S1 to S18 settle the design's builder's calls.
+- The page system design (one surface per screen, key figures, prompts, tabs, tables, sections; no cards; desktop first) is approved: `docs/superpowers/specs/2026-12-20-myfi-page-system-design.md`. It is built on branch `overview-actions` by `docs/superpowers/plans/2026-12-20-myfi-page-system.md`.
 - CI runs `just audit-web` (the pages' `npm audit`) and `just audit-image` (govulncheck on the server binary in the built image). The source scan, `just audit`, joins CI when the flake's Go reaches 1.27.5.
 
 ## Commands

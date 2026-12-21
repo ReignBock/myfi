@@ -162,6 +162,8 @@ The app uses the standards Pocket ID implements. A future provider must support 
 
 ## 7. Visual design and experience
 
+The page system design, `2026-12-20-myfi-page-system-design.md`, changes this section (its section 8): its section 5.2 replaces the colour table below, the card surface becomes the page surface, and design is checked desktop first, then iPhone (owner, 2026-12-20).
+
 - Modeled on the qualities of Seerr, the media request app the family uses, without copying its look.
 - Dark by default. Light mode follows the device setting, with an override in Profile.
 - Colors:

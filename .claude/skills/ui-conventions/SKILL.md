@@ -32,7 +32,7 @@ One term, one meaning, everywhere: pages, help pages, `docs/user`, API descripti
 | Current balance | Cash right now | Checking and savings total. |
 | Allocated on finance day | Due by finance day | What belongs to the current finance day. |
 | Balance after allocation | Left after those | Current balance less what is allocated and unpaid. |
-| SimpleFIN Bank Sync | | The card on Accounts with Sync now. |
+| Bank sync | SimpleFIN Bank Sync | The note under Accounts' title: "Bank sync: <time> -- N of 10 left in 24 hours", or "No bank connected". Sync now sits in Accounts' header. |
 | Account Settings, Account History, Rate History | Settings, History, Rate history | Items in an account's menu. Rate History shows on savings accounts only. |
 
 The Finance day panel still says "Mine": renaming it is an open question for the owner.
@@ -41,15 +41,24 @@ The Finance day panel still says "Mine": renaming it is an open question for the
 
 - No em-dashes and no emoji. Short sentences, active voice.
 - A note under a name joins its parts with ` -- `: "Checking -- Synced", "Savings -- Manual -- shared by Casey", "Dec 2, 2026 -- Added manually". The account screen header reads "Savings -- Manual" or "Checking -- Example Bank, Everyday Checking".
-- Card titles in Title Case only where the owner wrote them that way ("Critical Debt", "Long Term Debt", "SimpleFIN Bank Sync"). Otherwise sentence case.
+- Section and table titles in Title Case only where the owner wrote them that way ("Critical Debt", "Long Term Debt", "Account Settings"). Otherwise sentence case.
 - Owed amounts read "Owes $X" and credit "Credit $X" (see `money-rules`).
 
 ## Layout patterns
 
-- **Cards** are no wider than their content. Pages use wide screens: the app column is at most 1600px, and card grids go to 3 columns at 1600px and up.
+The page system (design `docs/superpowers/specs/2026-12-20-myfi-page-system-design.md`) replaces cards. There is no Card component; `web/src/lib/noCard.test.ts` keeps it out.
+
+- **Page** (`Page.svelte`): one surface per screen on the darker edge, centered, at most 1280px (`narrow`: 560px, for a short message). Its header holds the h1 title, one muted note line under it, and the screen's actions on the right (buttons, the menu button). On a phone the surface fills the screen.
+- **Key figures** (`Figures`, `Figure`): the screen's important numbers first, in one bordered row with dividers. A figure is a label, a value with cents, an optional tag (Predicted, Estimate, Expected), an optional note, and an optional link or action.
+- **Prompt** (`Prompt.svelte`): one thing that needs the person, with its button(s), after the figures. A count at zero stays as a quiet prompt with its button greyed.
+- **Tabs** (`PageTabs`): a screen with several views has tabs that set `?tab=`; the first has none. Back returns to the previous tab. A single tab is not shown.
+- **Tables** (`table.data`): any list of similar rows. Names in the text colour (underlined on hover), a small note after the name joined with ` -- `, amounts right-aligned with tabular figures. A row with several actions has one "..." `RowMenu`, named "Actions for <row>". What opens from a row (a form, comments, links) sits in a full-width row below it. A row with one obvious action may keep a visible button.
+- **Sections** (`Section.svelte`): a part of a page that is not a table: an h2 and its content, with a divider before the next. No boxes.
+- **Wide screens:** Overview's tables and Profile's sections go to two columns at 1600px and up. Help prose stops at 72 characters.
 - **Account screen header:** the name and its note on the left; on the right, a `+` button, then a menu button (three lines).
   - `+` opens "Add a transaction" on a manual account or "Add an expected transaction" on a synced one. On a manual account one form does both: a date after today, or a Repeat other than Never, adds an expected transaction (`entryTarget` in `web/src/lib/account.ts`). Saving closes the popup.
-  - The menu lists Account Settings (edit rights), Account History (everyone), and on a savings account Rate History (everyone; correcting a rate needs edit rights). Account Settings holds the name, Hide, Remove, Sharing, and Stop tracking interest.
+  - The menu lists Account Settings (edit rights), Account History (everyone), on a savings account Rate History (everyone; correcting a rate needs edit rights), Details on a card, loan or 0% promotion, and Escrow on a mortgage. Account Settings holds the name, Hide, Remove, Sharing, auto-confirm, and Stop tracking interest.
+- **Other screen menus:** Finance day's menu button opens Panel settings, Pay and History for the open panel; Splits' opens Group settings.
 - **Popups and menus** are one native `<dialog>` opened with `showModal()`. The page is shaded behind it (`::backdrop`). Escape or a click on the shade closes it (the click lands on the dialog element itself). It drops down from under the button that opened it, right edges lined up. On a phone (under 768px) it is the screen width less 16px a side, with 8px inner padding. Its width also stops at the room left of that button, so it never runs off the screen. Every popup has an X (`CloseButton`) at its top right that closes it like Escape, as a way out on any screen. The X comes last in the markup, so the popup's first control still gets the focus. A menu's items look like secondary buttons, set apart from the borderless X. Set its position through the element's `style` object in script, never a `style` attribute: the Content Security Policy blocks inline styles.
 - **Asking once:** an offer that follows an action (for example "Track similar transactions as interest?" after the first Mark as interest) uses `ConfirmDialog` and is asked at most once per visit.
 - **Sidebar:** a link with sub-links (Overview with All Suggestions, Accounts with each shown account) has an arrow button. Sub-links are hidden until it is opened, and open on their own when one of them is the current page. Sub-links sit past a 2px guide line, indented further, in smaller type. A long name ends in an ellipsis. The current page shows a raised row with a 3px accent edge, not a solid accent block. The Groups heading has a divider above it and small capitals.
@@ -57,7 +66,7 @@ The Finance day panel still says "Mine": renaming it is an open question for the
 
 ## Checking a change in the running app
 
-- Judge design from full-page screenshots at 1920x1080 (Playwright against `just dev`, signed in through the fake OIDC provider). Look at the whole page: widths, empty space, alignment, not only the changed card.
+- Judge design from full-page screenshots at 1920x1080 (Playwright against `just dev`, signed in through the fake OIDC provider). Look at the whole page: widths, empty space, alignment, not only the changed part.
 - Restart `just dev` after a server, API, migration, or `web/e2e/simplefin-seed.json` change.
 - Vite's file watcher can stop picking up changes. Before saying a change is live, check what the dev server serves: `curl -s http://127.0.0.1:5173/src/lib/<file>.ts | grep <new text>`. If it is stale, restart `just dev`.
 - Check every change at desktop first (1920x1080), then at iPhone size (390x844).
