@@ -22,7 +22,8 @@ import {
 	paidFromChoices,
 	rowNote,
 	startingBalance,
-	unlinkLabel
+	unlinkLabel,
+	undoLinkHelp
 } from './account.ts';
 
 describe('sinceQuery', () => {
@@ -621,5 +622,41 @@ describe('unlinkLabel', () => {
 		expect(unlinkLabel({ match, links: [auto] }, false)).toBeNull();
 		expect(unlinkLabel({ links: [] }, true)).toBeNull();
 		expect(unlinkLabel({ match: { ...match, undoable: false }, links: [] }, true)).toBeNull();
+	});
+});
+
+describe('undoLinkHelp', () => {
+	const match = {
+		description: 'Car insurance',
+		expectedOn: '2026-12-15',
+		expectedCents: -120000,
+		differenceCents: -8400,
+		repeat: 'yearly' as const,
+		automatic: true,
+		state: 'different' as const,
+		undoable: true
+	};
+	const text = (parts: { text: string; value?: boolean }[] | null) =>
+		parts?.map((p) => (p.value ? `[${p.text}]` : p.text)).join('');
+
+	it('says what undoing a match does, with its names and date marked', () => {
+		expect(text(undoLinkHelp({ description: 'STATE AUTO INS', match, links: [] }, true))).toBe(
+			'Removes the match between [STATE AUTO INS] and the expected [Car insurance]. ' +
+				'[Car insurance] comes back as expected on [Dec 15, 2026], and [STATE AUTO INS] goes back to Suggestions.'
+		);
+	});
+
+	it('says what undoing an automatic link does', () => {
+		const auto = { kind: 'payment' as const, automatic: true, targetName: 'Rewards Card' };
+		expect(text(undoLinkHelp({ description: 'REWARDS CARD PAYMENT', links: [auto] }, true))).toBe(
+			'Removes the automatic link [Payment to Rewards Card] from [REWARDS CARD PAYMENT]. ' +
+				'It goes back to Suggestions, and myFi does not link it automatically again.'
+		);
+	});
+
+	it('has nothing to say where the menu has no Undo link', () => {
+		const manual = { kind: 'payment' as const, automatic: false };
+		expect(undoLinkHelp({ description: 'X', links: [manual] }, true)).toBeNull();
+		expect(undoLinkHelp({ description: 'X', match, links: [] }, false)).toBeNull();
 	});
 });

@@ -355,7 +355,9 @@ test('undo an automatic link', async ({ page }, info) => {
 	const below = rowBelow(row);
 	await expect(below.getByText('Payment to Rewards Card')).toBeVisible();
 	await expect(below.getByText('Automatic')).toBeVisible();
-	await expect(transactions.getByText('Payment to Rewards Card')).toHaveCount(4);
+	await expect(
+		transactions.getByText('Payment to Rewards Card').filter({ visible: true })
+	).toHaveCount(4);
 	// Undo link is in the row's menu, not under the row.
 	await expect(below.getByRole('button')).toHaveCount(0);
 	await row.getByRole('button', { name: /^Actions for REWARDS CARD PAYMENT/ }).click();
@@ -364,7 +366,9 @@ test('undo an automatic link', async ({ page }, info) => {
 	await menu.getByRole('button', { name: 'Undo link', exact: true }).click();
 	// Its row has nothing under it now, so the checks look at the whole list.
 	await expect(transactions.getByText('Automatic')).toHaveCount(0);
-	await expect(transactions.getByText('Payment to Rewards Card')).toHaveCount(3);
+	await expect(
+		transactions.getByText('Payment to Rewards Card').filter({ visible: true })
+	).toHaveCount(3);
 	await row.getByRole('button', { name: /^Actions for REWARDS CARD PAYMENT/ }).click();
 	await expect(menu.getByRole('button', { name: 'Undo link', exact: true })).toHaveCount(0);
 	await expect(menu.getByRole('button', { name: 'Link', exact: true })).toBeVisible();

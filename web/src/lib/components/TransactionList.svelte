@@ -10,7 +10,9 @@
 		rowControls,
 		rowNote,
 		rowTag,
-		unlinkLabel
+		unlinkLabel,
+		undoLinkHelp,
+		type HelpPart
 	} from '#lib/account.ts';
 	import { canLink } from '#lib/links.ts';
 	import { formatCents } from '#lib/money.ts';
@@ -170,6 +172,7 @@
 			onclick: (from: HTMLElement) => void;
 			disabled?: boolean;
 			needsConnection?: boolean;
+			help?: HelpPart[];
 		}[] = [
 			{
 				label: open === t.id ? 'Hide comments' : 'Comments',
@@ -198,7 +201,8 @@
 				label: remove,
 				needsConnection: true,
 				disabled: undoing !== null,
-				onclick: () => void unlink(t, remove === 'Undo link')
+				onclick: () => void unlink(t, remove === 'Undo link'),
+				help: undoLinkHelp(t, editable) ?? undefined
 			});
 		if (controls.edit) items.push({ label: 'Edit', onclick: () => (editing = t.id) });
 		if (controls.remove)

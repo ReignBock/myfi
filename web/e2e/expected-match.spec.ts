@@ -1,4 +1,4 @@
-import type { APIRequestContext, Page } from '@playwright/test';
+import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { simplefinURL } from './constants';
 import { expect, test } from './fixtures';
 import { longDay, openRowMenu, rowAction, rowBelow, signInNew, transactionRow } from './helpers';
@@ -173,6 +173,31 @@ test('a paid match needs no tap', async ({ page }, info) => {
 	await expect(match.getByRole('button')).toHaveCount(0);
 	const menu = await openRowMenu(list, charge.description);
 	await expect(menu.getByRole('button', { name: 'Undo link', exact: true })).toBeVisible();
+
+	// Its ? tells what Undo link does, with the names and date in colour.
+	const about = menu.getByRole('button', { name: 'About Undo link' });
+	const tip = page.getByRole('tooltip');
+	const said =
+		`Removes the match between ${charge.description} and the expected Water. ` +
+		`Water comes back as expected on ${longDay(charge.postedOn)}, and ${charge.description} goes back to Suggestions.`;
+	if (info.project.name.startsWith('desktop')) {
+		await about.hover();
+		await expect(tip).toHaveText(said);
+		await page.mouse.move(0, 0);
+		await expect(tip).toBeHidden();
+	}
+	await about.click();
+	await expect(tip).toHaveText(said);
+	await expect(about).toHaveAttribute('aria-expanded', 'true');
+	expect((await tip.textContent())?.trim()).toBe(said);
+	const color = (l: Locator) => l.evaluate((e) => getComputedStyle(e).color);
+	const value = tip.locator('.value').first();
+	await expect(value).toHaveText(charge.description);
+	expect(await color(value)).not.toBe(await color(tip));
+	// Escape closes the tip and leaves the menu open.
+	await page.keyboard.press('Escape');
+	await expect(tip).toBeHidden();
+	await expect(menu).toBeVisible();
 });
 
 test('Got it on a one-off match keeps the focus on its row', async ({ page }, info) => {

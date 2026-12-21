@@ -1,16 +1,20 @@
 <script lang="ts">
+	import type { HelpPart } from '#lib/account.ts';
 	import { online } from '#lib/offline.ts';
+	import HelpTip from './HelpTip.svelte';
 	import Popup from './Popup.svelte';
 
 	// A table row's actions: one "..." button, named for its row, opening a
 	// popup of the row's actions. An action that needs the connection is
-	// disabled offline, described by a "Needs a connection" hint.
+	// disabled offline, described by a "Needs a connection" hint. An action
+	// with help has a "?" at the end of its row that says what it does.
 	type Item = {
 		label: string;
 		/** Runs with the "..." button, for a confirmation that drops down from it. */
 		onclick: (from: HTMLElement) => void;
 		disabled?: boolean;
 		needsConnection?: boolean;
+		help?: HelpPart[];
 	};
 	let { label, items }: { label: string; items: Item[] } = $props();
 
@@ -53,7 +57,7 @@
 	>
 		<ul class="menu-list">
 			{#each items as item (item.label)}
-				<li>
+				<li class:with-help={item.help}>
 					<button
 						type="button"
 						disabled={item.disabled || blocked(item)}
@@ -62,6 +66,7 @@
 					>
 						{item.label}
 					</button>
+					{#if item.help}<HelpTip label={item.label} parts={item.help} />{/if}
 				</li>
 			{/each}
 		</ul>
@@ -70,6 +75,11 @@
 {/if}
 
 <style>
+	.with-help {
+		display: flex;
+		align-items: center;
+		gap: var(--space-1);
+	}
 	.hint {
 		margin: 0;
 		padding: 0 var(--space-3) var(--space-3);

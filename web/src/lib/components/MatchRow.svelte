@@ -10,7 +10,9 @@
 		showsUndo,
 		type MatchPlace
 	} from '#lib/expectedMatch.ts';
+	import { undoLinkHelp } from '#lib/account.ts';
 	import Button from './Button.svelte';
+	import HelpTip from './HelpTip.svelte';
 
 	type ExpectedMatch = components['schemas']['ExpectedMatch'];
 	type MatchUpdate = components['schemas']['MatchUpdateInput'];
@@ -45,6 +47,7 @@
 
 	// The account screen has Undo link in the row's menu instead.
 	const undo = $derived(place === 'step' && showsUndo(match, place, editable));
+	const undoHelp = $derived(undoLinkHelp({ description: name, match, links: [] }, editable));
 	const offer = $derived(editable && match.state === 'offer');
 
 	async function save(kind: 'ack' | 'change' | 'keep', body: MatchUpdate) {
@@ -156,6 +159,7 @@
 				<Button variant="secondary" needsConnection disabled={busy !== null} onclick={unlink}>
 					{#if busy === 'undo'}Undoing{:else}{@render named('Undo link')}{/if}
 				</Button>
+				{#if undoHelp}<HelpTip label="Undo link" parts={undoHelp} />{/if}
 			{/if}
 		</div>
 	{/if}

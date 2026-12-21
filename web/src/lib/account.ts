@@ -133,6 +133,51 @@ export function unlinkLabel(
 	return null;
 }
 
+/** A part of a help tip's sentence; value marks a name, amount or date from the data. */
+export type HelpPart = { text: string; value?: boolean };
+
+/**
+ * What the row menu's Undo link does to this row, for its help tip, or null
+ * when the menu has no Undo link.
+ */
+export function undoLinkHelp(
+	t: {
+		description: string;
+		match?: components['schemas']['ExpectedMatch'];
+		links: LinkSummary[];
+	},
+	editable: boolean
+): HelpPart[] | null {
+	if (unlinkLabel(t, editable) !== 'Undo link') return null;
+	const v = (text: string): HelpPart => ({ text, value: true });
+	const p = (text: string): HelpPart => ({ text });
+	if (t.match) {
+		const m = t.match;
+		return [
+			p('Removes the match between '),
+			v(t.description),
+			p(' and the expected '),
+			v(m.description),
+			p('. '),
+			v(m.description),
+			p(' comes back as expected on '),
+			v(formatDate(m.expectedOn)),
+			p(', and '),
+			v(t.description),
+			p(' goes back to Suggestions.')
+		];
+	}
+	const l = t.links.find((x) => canUndo(x, t.links, editable));
+	if (!l) return null;
+	return [
+		p('Removes the automatic link '),
+		v(linkText(l)),
+		p(' from '),
+		v(t.description),
+		p('. It goes back to Suggestions, and myFi does not link it automatically again.')
+	];
+}
+
 function removable(l: LinkSummary, links: LinkSummary[], editable: boolean): boolean {
 	if (!editable) return false;
 	if (l.kind === 'bill') return l.groupId != null;

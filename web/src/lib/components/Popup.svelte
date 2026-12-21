@@ -168,8 +168,8 @@
 		padding: 0;
 		border: none;
 	}
-	.popup :global(.menu-list button),
-	.popup :global(.menu-list a) {
+	.popup :global(.menu-list > li > button),
+	.popup :global(.menu-list > li > a) {
 		display: flex;
 		align-items: center;
 		width: 100%;
@@ -187,13 +187,13 @@
 		white-space: nowrap;
 		cursor: pointer;
 	}
-	.popup :global(.menu-list button:hover:not(:disabled)),
-	.popup :global(.menu-list a:hover),
-	.popup :global(.menu-list button:focus-visible),
-	.popup :global(.menu-list a:focus-visible) {
+	.popup :global(.menu-list > li > button:hover:not(:disabled)),
+	.popup :global(.menu-list > li > a:hover),
+	.popup :global(.menu-list > li > button:focus-visible),
+	.popup :global(.menu-list > li > a:focus-visible) {
 		background: var(--surface2);
 	}
-	.popup :global(.menu-list button:disabled) {
+	.popup :global(.menu-list > li > button:disabled) {
 		opacity: 0.5;
 		cursor: not-allowed;
 	}
