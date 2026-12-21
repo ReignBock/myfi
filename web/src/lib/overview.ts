@@ -342,3 +342,12 @@ export function accountHeaderTags(
 	if (a.hidden) tags.push({ text: 'Hidden', tone: 'hidden' });
 	return tags;
 }
+
+/**
+ * The bank on a synced account's sync line: the bank's name, then the
+ * bank's own name for the account when someone renamed it in myFi (else it
+ * repeats the title).
+ */
+export function bankLine(a: { bankName: string; name: string; shownName: string }): string {
+	return a.shownName === a.name ? a.bankName : `${a.bankName}, ${a.name}`;
+}

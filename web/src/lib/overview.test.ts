@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	accountNote,
 	accountHeaderTags,
+	bankLine,
 	accountTags,
 	attentionHref,
 	attentionKey,
@@ -502,5 +503,13 @@ describe('accountHeaderTags', () => {
 			text: 'Shared by Casey, you can edit',
 			tone: 'shared'
 		});
+	});
+});
+
+describe('bankLine', () => {
+	it("names the bank, and the bank's name for the account only when renamed", () => {
+		const a = { bankName: 'Example Bank', name: 'Bills Checking', shownName: 'Bills Checking' };
+		expect(bankLine(a)).toBe('Example Bank');
+		expect(bankLine({ ...a, shownName: 'Bills' })).toBe('Example Bank, Bills Checking');
 	});
 });

@@ -33,7 +33,7 @@
 	import Tags from '#lib/components/Tags.svelte';
 	import TransactionList from '#lib/components/TransactionList.svelte';
 	import { countText, transactionCount } from '#lib/suggestions.ts';
-	import { accountHeaderTags, dueKey, kindLabel } from '#lib/overview.ts';
+	import { accountHeaderTags, bankLine, dueKey, kindLabel } from '#lib/overview.ts';
 	import { syncStatus } from '#lib/bankConnection.ts';
 	import { canMarkHandled } from '#lib/promoPlan.ts';
 	import { pickText } from '#lib/savings.ts';
@@ -702,19 +702,19 @@
 		{@render transactionList(account)}
 	{/snippet}
 	<Page title={account.shownName} actions={headerActions}>
-		<!-- Under the name: tags, and for a synced account how long ago it
-		     synced and the bank's own name for it. -->
+		<!-- Under the name, one line: for a synced account how long ago it
+		     synced, then the tags, then the bank. -->
 		{#snippet meta()}
-			<Tags tags={accountHeaderTags(account!)} label="About this account" start />
-			{#if !account!.manual}
-				<p class="sync-line">
+			<div class="about">
+				{#if !account!.manual}
 					<SyncStatus
 						{...syncStatus({ status: 'connected', lastSyncedAt: account!.lastSyncedAt }, now)}
 						at={account!.lastSyncedAt}
 					/>
-					<span>{account!.bankName}, {account!.name}</span>
-				</p>
-			{/if}
+				{/if}
+				<Tags tags={accountHeaderTags(account!)} label="About this account" start />
+				{#if !account!.manual}<span class="bank">{bankLine(account!)}</span>{/if}
+			</div>
 		{/snippet}
 		{#key account.id}
 			{#if account.kind === 'loan'}
@@ -1011,11 +1011,13 @@
 		gap: var(--space-2);
 		margin-top: var(--space-4);
 	}
-	.sync-line {
+	.about {
 		display: flex;
 		flex-wrap: wrap;
-		gap: var(--space-1) var(--space-3);
-		margin: 0;
+		align-items: center;
+		gap: var(--space-2) var(--space-3);
+	}
+	.bank {
 		color: var(--muted);
 		font-size: var(--text-sm);
 	}
