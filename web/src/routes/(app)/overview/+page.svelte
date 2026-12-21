@@ -416,7 +416,7 @@
 					<tr>
 						<th scope="col" id="{id}-title">{title}</th>
 						<th scope="col" class="amt">
-							{formatCents(group.totalCents)}{#if group.predicted}<span class="tag">
+							{formatCents(-group.totalCents)}{#if group.predicted}<span class="tag">
 									Predicted
 								</span>{/if}
 						</th>

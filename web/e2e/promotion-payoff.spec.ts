@@ -124,9 +124,9 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 	// The promotion ends within 3 months: its own row under Critical Debt,
 	// opening the card. The card's row owes what is left outside it.
 	const critical = page.getByRole('region', { name: 'Critical Debt' });
-	await expect(critical.locator('thead th.amt')).toHaveText('$1,300');
+	await expect(critical.locator('thead th.amt')).toHaveText('-$1,300');
 	const sofaRow = critical.getByRole('row').filter({ hasText: 'Sofa on Store card' });
-	await expect(sofaRow.getByText('Owes $1,300', { exact: true })).toBeVisible();
+	await expect(sofaRow.getByText('-$1,300', { exact: true })).toBeVisible();
 	await expect(sofaRow.getByText(`0% promotion, ends ${longDay(endOn)}`)).toBeVisible();
 	await expect(sofaRow.getByRole('link', { name: 'Sofa on Store card' })).toHaveAttribute(
 		'href',
@@ -135,7 +135,7 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 	const cardRow = critical
 		.getByRole('row')
 		.filter({ has: page.getByRole('link', { name: 'Store card', exact: true }) });
-	await expect(cardRow.getByText('Owes $0', { exact: true })).toBeVisible();
+	await expect(cardRow.getByText('$0', { exact: true })).toBeVisible();
 	await expect(page.getByRole('region', { name: 'Long Term Debt' })).toHaveCount(0);
 	await first.getByRole('link', { name: /Sofa/ }).click();
 	await expect(page).toHaveURL(new RegExp(`/accounts/${card.id}$`));

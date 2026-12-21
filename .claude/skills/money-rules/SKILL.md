@@ -42,7 +42,7 @@ This gives `n - blocks` transfers, the true minimum. The fixed order keeps the r
 
 - Balances and transactions keep the bank's sign, as SimpleFIN sends them: positive is money into the account. A card, loan or promotion that is owed has a negative balance.
 - The API and the account screen keep that sign for balances, transactions and predictions.
-- The pages show an owed balance as a positive amount owed, "Owes $1,284.10", and a positive one as "Credit $12". `balanceText` and `predictionLabel` do this.
+- The pages show a balance signed, as stored: an owed balance is negative, "-$1,284.10", and a credit positive, "$12" (owner, 2026-12-21). `balanceText`, `debtAmountText` and `predictionLabel` do this; Overview's debt totals are negated to match. A form that takes an owed amount still asks for it positive, with a Credit choice (`owedInput`).
 - Amounts due, payments, planned payments and details (payment amounts, minimums) are positive everywhere.
 - `PromotionInput.balanceCents` (and `accounts.PromotionInput.Balance`) is what a new promotion still owes, as a positive amount. `AddPromotion` stores it with the bank's sign, so `Promotion.balanceCents` and the `promotion.added` history record are negative when owed.
 - A bill link's amount is positive spending at the API edge and on the bill screen (`GetBill` in `internal/api/links.go`), like the bill's own amounts. `accounts.BillLink.Amount` keeps the bank's sign inside the service.

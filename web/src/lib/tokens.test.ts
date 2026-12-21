@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { contrast, themes } from './tokens';
+import { contrast, themes, tint } from './tokens';
 
 describe('contrast', () => {
 	it('is 21 for black on white and 1 for equal colors', () => {
@@ -17,6 +17,12 @@ describe.each(['dark', 'light'] as const)('%s theme', (name) => {
 				expect(contrast(t[fg], t[on])).toBeGreaterThanOrEqual(4.5);
 			});
 		}
+	}
+	// A tag is its colour on a bubble of 16% of that colour over the surface.
+	for (const fg of ['muted', 'tagSynced', 'tagManual', 'tagShared', 'tagPredicted'] as const) {
+		it(`${fg} tag on its bubble meets 4.5`, () => {
+			expect(contrast(t[fg], tint(t[fg], t.surface, 0.16))).toBeGreaterThanOrEqual(4.5);
+		});
 	}
 	it('onAccent on accent meets 4.5', () => {
 		expect(contrast(t.onAccent, t.accent)).toBeGreaterThanOrEqual(4.5);

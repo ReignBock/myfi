@@ -15,6 +15,10 @@
 	--split-principal: #338ced;
 	--split-interest: #e76624;
 	--split-escrow: #00a888;
+	--tag-synced: #5b9cf5;
+	--tag-manual: #2fbf9f;
+	--tag-shared: #b49af5;
+	--tag-predicted: #f0a33a;
 	color-scheme: dark;
 
 	--radius: 8px;
@@ -48,6 +52,10 @@
 	--split-principal: #257de0;
 	--split-interest: #f47230;
 	--split-escrow: #00b894;
+	--tag-synced: #1a58c4;
+	--tag-manual: #086b58;
+	--tag-shared: #6b46c1;
+	--tag-predicted: #9a4607;
 	color-scheme: light;
 }
 
@@ -106,6 +114,10 @@ a {
 		--split-principal: #257de0;
 		--split-interest: #f47230;
 		--split-escrow: #00b894;
+		--tag-synced: #1a58c4;
+		--tag-manual: #086b58;
+		--tag-shared: #6b46c1;
+		--tag-predicted: #9a4607;
 		color-scheme: light;
 	}
 }

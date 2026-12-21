@@ -226,10 +226,9 @@ export function owedInput(balanceCents: number): { amount: string; credit: boole
 	return { amount: centsToInput(Math.abs(balanceCents)), credit: balanceCents > 0 };
 }
 
-/** A predicted balance as people read it: what is owed, or a credit. */
+/** A predicted balance as people read it: negative when owed. */
 export function predictionLabel(p: { balanceCents: number }): string {
-	if (p.balanceCents > 0) return `Credit ${formatCents(p.balanceCents)}`;
-	return `Owes ${formatCents(-p.balanceCents)}`;
+	return formatCents(p.balanceCents);
 }
 
 /**

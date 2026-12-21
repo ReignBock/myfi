@@ -178,9 +178,9 @@ describe('owed amounts', () => {
 	});
 
 	it('labels a prediction as owed or a credit', () => {
-		expect(predictionLabel({ balanceCents: -811809 })).toBe('Owes $8,118.09');
-		expect(predictionLabel({ balanceCents: 0 })).toBe('Owes $0');
-		expect(predictionLabel({ balanceCents: 1200 })).toBe('Credit $12');
+		expect(predictionLabel({ balanceCents: -811809 })).toBe('-$8,118.09');
+		expect(predictionLabel({ balanceCents: 0 })).toBe('$0');
+		expect(predictionLabel({ balanceCents: 1200 })).toBe('$12');
 	});
 });
 

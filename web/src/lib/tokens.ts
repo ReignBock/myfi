@@ -13,6 +13,11 @@ export type Tokens = {
 	splitPrincipal: string;
 	splitInterest: string;
 	splitEscrow: string;
+	/** Tag colours: the text, on a bubble of 16% of it (see tint). */
+	tagSynced: string;
+	tagManual: string;
+	tagShared: string;
+	tagPredicted: string;
 };
 
 // The palette of the page system design (2026-12-20, section 5.2). app.css holds the same values as CSS custom properties, and a
@@ -31,7 +36,11 @@ export const themes: { dark: Tokens; light: Tokens } = {
 		attention: '#f0a33a',
 		splitPrincipal: '#338ced',
 		splitInterest: '#e76624',
-		splitEscrow: '#00a888'
+		splitEscrow: '#00a888',
+		tagSynced: '#5b9cf5',
+		tagManual: '#2fbf9f',
+		tagShared: '#b49af5',
+		tagPredicted: '#f0a33a'
 	},
 	light: {
 		bg: '#e9edf2',
@@ -46,7 +55,11 @@ export const themes: { dark: Tokens; light: Tokens } = {
 		attention: '#a74c08',
 		splitPrincipal: '#257de0',
 		splitInterest: '#f47230',
-		splitEscrow: '#00b894'
+		splitEscrow: '#00b894',
+		tagSynced: '#1a58c4',
+		tagManual: '#086b58',
+		tagShared: '#6b46c1',
+		tagPredicted: '#9a4607'
 	}
 };
 
@@ -67,4 +80,16 @@ export function contrast(a: string, b: string): number {
 	const la = luminance(a);
 	const lb = luminance(b);
 	return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/** The colour share of fg laid over bg, as CSS color-mix(in srgb) gives it. */
+export function tint(fg: string, bg: string, share: number): string {
+	const a = parseInt(fg.slice(1), 16);
+	const b = parseInt(bg.slice(1), 16);
+	let out = '#';
+	for (const shift of [16, 8, 0]) {
+		const v = Math.round(((a >> shift) & 255) * share + ((b >> shift) & 255) * (1 - share));
+		out += v.toString(16).padStart(2, '0');
+	}
+	return out;
 }

@@ -129,6 +129,21 @@ test('overview totals', async ({ page, browser }, info) => {
 	).toBeVisible();
 	await expect(cash.getByText('$6,420.18', { exact: true })).toBeVisible();
 
+	// On Accounts the shared loan's tags say who shared it; its amount is
+	// negative, with no Owes, and an Estimate tag before it.
+	await page.goto('/accounts');
+	const accountsLoan = page
+		.getByRole('region', { name: 'Loans' })
+		.getByRole('row')
+		.filter({ hasText: 'Family car loan' });
+	await expect(accountsLoan.getByRole('list', { name: 'Tags' }).getByRole('listitem')).toHaveText([
+		'Loan',
+		'Manual',
+		/^Shared by Overview sharer/
+	]);
+	await expect(accountsLoan.locator('td.amt')).toHaveText(/^Estimate\s*-\$/);
+	await page.goto('/overview');
+
 	// Personal leaves it out: no long term debt, and the critical debt is the
 	// card alone, not predicted.
 	await views.getByRole('link', { name: 'Personal' }).click();
@@ -138,10 +153,10 @@ test('overview totals', async ({ page, browser }, info) => {
 		'page'
 	);
 	await expect(longTerm).toHaveCount(0);
-	await expect(critical.locator('thead th.amt')).toHaveText('$1,284.10');
+	await expect(critical.locator('thead th.amt')).toHaveText('-$1,284.10');
 	await expect(critical.locator('thead').getByText('Predicted')).toHaveCount(0);
 	const mineCard = critical.getByRole('row').filter({ hasText: 'Rewards Card' });
-	await expect(mineCard.getByText('Owes $1,284.10', { exact: true })).toBeVisible();
+	await expect(mineCard.getByText('-$1,284.10', { exact: true })).toBeVisible();
 
 	// The current balance is the cash: 4102.55 + 1317.63 + 1000.00.
 	await expect(cash.getByText('$6,420.18', { exact: true })).toBeVisible();
@@ -237,7 +252,7 @@ test('hidden accounts and needs attention links', async ({ page }, info) => {
 	await expect(hidden).toHaveCount(mine.length);
 	const cardRow = hidden.filter({ hasText: 'Rewards Card' });
 	await expect(cardRow.getByText('Hidden', { exact: true })).toBeVisible();
-	await expect(cardRow.getByText('Owes $1,284.10', { exact: true })).toBeVisible();
+	await expect(cardRow.getByText('-$1,284.10', { exact: true })).toBeVisible();
 
 	// A connection item opens Profile.
 	const attention = page.getByRole('region', { name: 'Needs attention' });
@@ -900,18 +915,22 @@ test('the accounts screen groups accounts by kind', async ({ page }, info) => {
 	const rows = (name: string) =>
 		page.getByRole('region', { name }).locator('tbody').getByRole('row');
 
-	// Each account says whether it is synced or manual.
+	// Each account's tags give its kind and whether it is synced or manual.
 	await expect(
-		rows('Loans').filter({ hasText: 'Family loan' }).getByText('Loan -- Manual', { exact: true })
-	).toBeVisible();
+		rows('Loans')
+			.filter({ hasText: 'Family loan' })
+			.getByRole('list', { name: 'Tags' })
+			.getByRole('listitem')
+	).toHaveText(['Loan', 'Manual']);
 	await expect(
-		page.getByRole('region', { name: 'Loans' }).getByRole('columnheader', { name: 'Owes $500' })
+		page.getByRole('region', { name: 'Loans' }).getByRole('columnheader', { name: '-$500' })
 	).toBeVisible();
 	await expect(
 		rows('Cash')
 			.filter({ hasText: 'Everyday Checking' })
-			.getByText('Checking -- Synced', { exact: true })
-	).toBeVisible();
+			.getByRole('list', { name: 'Tags' })
+			.getByRole('listitem')
+	).toHaveText(['Checking', 'Synced']);
 
 	// Checking and savings are the cash; the hidden card is under Hidden only.
 	await expect(rows('Cash')).toHaveCount(3);
@@ -919,7 +938,7 @@ test('the accounts screen groups accounts by kind', async ({ page }, info) => {
 	await expect(savings.getByText('$1,000', { exact: true })).toBeVisible();
 	await expect(page.getByRole('region', { name: 'Credit cards' })).toHaveCount(0);
 	const cardRow = rows('Hidden').filter({ hasText: 'Rewards Card' });
-	await expect(cardRow.getByText('Owes $1,284.10', { exact: true })).toBeVisible();
+	await expect(cardRow.getByText('-$1,284.10', { exact: true })).toBeVisible();
 
 	// Nothing is shared with this person, so Personal and Shared stay away.
 	// Personal is still in the address, with its switch back to Shared.

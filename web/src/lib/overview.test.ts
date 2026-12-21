@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	accountNote,
-	accountListNote,
+	accountTags,
 	attentionHref,
 	attentionKey,
 	balanceText,
@@ -65,20 +65,16 @@ describe('balanceText', () => {
 	});
 	it('shows a card, loan or promotion as an amount owed', () => {
 		expect(balanceText({ kind: 'card', balanceCents: -128410, currency: 'USD' })).toBe(
-			'Owes $1,284.10'
+			'-$1,284.10'
 		);
-		expect(balanceText({ kind: 'loan', balanceCents: -500000, currency: 'USD' })).toBe(
-			'Owes $5,000'
-		);
-		expect(balanceText({ kind: 'promotion', balanceCents: 0, currency: 'USD' })).toBe('Owes $0');
+		expect(balanceText({ kind: 'loan', balanceCents: -500000, currency: 'USD' })).toBe('-$5,000');
+		expect(balanceText({ kind: 'promotion', balanceCents: 0, currency: 'USD' })).toBe('$0');
 	});
 	it('shows money the bank owes on a card as a credit', () => {
-		expect(balanceText({ kind: 'card', balanceCents: 2550, currency: 'USD' })).toBe(
-			'Credit $25.50'
-		);
+		expect(balanceText({ kind: 'card', balanceCents: 2550, currency: 'USD' })).toBe('$25.50');
 	});
 	it('keeps the currency of an account in another currency', () => {
-		expect(balanceText({ kind: 'card', balanceCents: -9900, currency: 'EUR' })).toBe('Owes 99 EUR');
+		expect(balanceText({ kind: 'card', balanceCents: -9900, currency: 'EUR' })).toBe('-99 EUR');
 	});
 });
 
@@ -147,19 +143,19 @@ describe('debtAmountText', () => {
 	it('shows what is owed, positive', () => {
 		expect(
 			debtAmountText({ ...debt({ kind: 'card', owedCents: 128410 }), accountId: 8 }, accounts)
-		).toBe('Owes $1,284.10');
+		).toBe('-$1,284.10');
 		expect(debtAmountText(debt({ kind: 'loan', owedCents: 9900, currency: 'EUR' }), [])).toBe(
-			'Owes 99 EUR'
+			'-99 EUR'
 		);
 	});
 	it('shows a credit from the account balance', () => {
-		expect(debtAmountText(debt({ kind: 'card', owedCents: 0 }), accounts)).toBe('Credit $12');
+		expect(debtAmountText(debt({ kind: 'card', owedCents: 0 }), accounts)).toBe('$12');
 	});
 	it('says when a promotion amount is not known', () => {
 		expect(debtAmountText(debt({ kind: 'cardPromotion' }), accounts)).toBe('Not known');
 	});
 	it('shows a card promotion that owes nothing as owing 0, never the card credit', () => {
-		expect(debtAmountText(debt({ kind: 'cardPromotion', owedCents: 0 }), accounts)).toBe('Owes $0');
+		expect(debtAmountText(debt({ kind: 'cardPromotion', owedCents: 0 }), accounts)).toBe('$0');
 	});
 });
 
@@ -261,35 +257,41 @@ describe('accountNote', () => {
 	});
 });
 
-describe('accountListNote', () => {
-	it('names a loan by its type', () => {
-		expect(
-			accountListNote({
-				kind: 'loan',
-				loanType: 'auto',
-				manual: true,
-				rights: 'owner',
-				ownerName: 'Jordan',
-				currency: 'USD'
-			})
-		).toBe('Auto loan -- Manual');
+describe('accountTags', () => {
+	const a = {
+		kind: 'checking' as const,
+		loanType: null,
+		manual: false,
+		rights: 'owner' as const,
+		ownerName: 'Jordan',
+		currency: 'USD'
+	};
+	it('gives the kind and how it is kept', () => {
+		expect(accountTags(a)).toEqual([
+			{ text: 'Checking', tone: 'kind' },
+			{ text: 'Synced', tone: 'synced' }
+		]);
 	});
-
-	it('says whether an account is synced or manual', () => {
-		const a = { kind: 'checking', rights: 'owner', ownerName: 'Jordan', currency: 'USD' } as const;
-		expect(accountListNote({ ...a, manual: false })).toBe('Checking -- Synced');
-		expect(accountListNote({ ...a, kind: 'loan', manual: true })).toBe('Loan -- Manual');
+	it('names a loan by its type and marks a manual account', () => {
+		expect(accountTags({ ...a, kind: 'loan', loanType: 'auto', manual: true })).toEqual([
+			{ text: 'Auto loan', tone: 'kind' },
+			{ text: 'Manual', tone: 'manual' }
+		]);
 	});
-	it('keeps who shared it and the currency after', () => {
-		expect(
-			accountListNote({
-				kind: 'savings',
-				rights: 'view',
-				ownerName: 'Riley',
-				currency: 'EUR',
-				manual: true
-			})
-		).toBe('Savings -- Manual -- shared by Riley. In EUR, not counted in totals.');
+	it('adds who shared it and another currency', () => {
+		expect(accountTags({ ...a, rights: 'view', ownerName: 'Casey', currency: 'EUR' })).toEqual([
+			{ text: 'Checking', tone: 'kind' },
+			{ text: 'Synced', tone: 'synced' },
+			{ text: 'Shared by Casey', tone: 'shared' },
+			{ text: 'EUR, not in totals', tone: 'kind' }
+		]);
+	});
+	it('marks a hidden account', () => {
+		expect(accountTags(a, true)).toEqual([
+			{ text: 'Checking', tone: 'kind' },
+			{ text: 'Synced', tone: 'synced' },
+			{ text: 'Hidden', tone: 'hidden' }
+		]);
 	});
 });
 
@@ -452,13 +454,13 @@ describe('groupTotal', () => {
 				{ kind: 'card', balanceCents: -52095, currency: 'USD' },
 				{ kind: 'card', balanceCents: 1600, currency: 'USD' }
 			])
-		).toEqual({ cents: 178905, owes: true, text: 'Owes $1,789.05' });
+		).toEqual({ cents: 178905, owes: true, text: '-$1,789.05' });
 	});
 	it('shows a net credit on owed kinds as a credit', () => {
 		expect(groupTotal([{ kind: 'card', balanceCents: 1200, currency: 'USD' }])).toEqual({
 			cents: 1200,
 			owes: false,
-			text: 'Credit $12'
+			text: '$12'
 		});
 	});
 });

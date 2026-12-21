@@ -452,7 +452,7 @@
 							</span>
 						</span>
 						<span class="amount">
-							Owes {formatCents(Math.max(0, -p.balanceCents))}
+							{formatCents(Math.min(0, p.balanceCents))}
 							<span class="meta">
 								Confirmed {formatDate(p.balanceOn)}, pays {formatCents(p.paymentCents)}
 							</span>

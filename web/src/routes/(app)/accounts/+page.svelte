@@ -7,11 +7,12 @@
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Page from '#lib/components/Page.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
+	import Tags from '#lib/components/Tags.svelte';
 	import SyncNowControl from '#lib/components/SyncNowControl.svelte';
 	import { formatDateTime } from '#lib/dates.svelte.ts';
 	import { accountGroups } from '#lib/accountList.ts';
 	import {
-		accountListNote,
+		accountTags,
 		balanceText,
 		groupTotal,
 		hiddenAccounts,
@@ -157,16 +158,16 @@
 				{#each items as a (a.id)}
 					<tr>
 						<td class="desc">
-							<a href={resolve('/(app)/accounts/[id]', { id: String(a.id) })}>{a.shownName}</a><span
-								class="note"
-							>
-								{accountListNote(a)}
-							</span>
+							<a href={resolve('/(app)/accounts/[id]', { id: String(a.id) })}>{a.shownName}</a><Tags
+								tags={accountTags(a, isHidden)}
+							/>
 						</td>
 						<td class="amt">
-							<span>{balanceText(a)}</span>{#if isHidden}<span class="tag quiet">
-									Hidden
-								</span>{:else if a.predicted}<span class="tag">Predicted</span>{/if}
+							{#if a.predicted && !isHidden}<Tags
+									tags={[{ text: 'Estimate', tone: 'predicted' }]}
+									label="Balance"
+									before
+								/>{/if}{balanceText(a)}
 						</td>
 					</tr>
 				{/each}
@@ -214,15 +215,6 @@
 	}
 	.muted {
 		margin: 0;
-		color: var(--muted);
-	}
-	.tag {
-		margin-left: var(--space-2);
-		color: var(--attention);
-		font-size: var(--text-xs);
-		font-weight: 600;
-	}
-	.tag.quiet {
 		color: var(--muted);
 	}
 </style>

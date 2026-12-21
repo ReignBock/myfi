@@ -336,7 +336,7 @@ describe('accountHistoryText', () => {
 			})
 		).toEqual({
 			title: 'Jordan added Store card',
-			changes: ['Kind Credit card', 'Starting balance Owes $1,284.10 at the end of Nov 30, 2026']
+			changes: ['Kind Credit card', 'Starting balance -$1,284.10 at the end of Nov 30, 2026']
 		});
 	});
 	it('describes a synced account added by a sync', () => {
@@ -575,7 +575,7 @@ describe('accountHistoryText', () => {
 			text({ action: 'balance.confirmed', after: { onDay: '2026-12-10', balanceCents: -50000 } })
 		).toEqual({
 			title: 'Jordan confirmed the balance',
-			changes: ['Owes $500 on Dec 10, 2026']
+			changes: ['-$500 on Dec 10, 2026']
 		});
 		expect(
 			text({ action: 'planned.set', after: { dueOn: '2026-12-10', amountCents: 20000 } })
@@ -608,7 +608,7 @@ describe('accountHistoryText', () => {
 			})
 		).toEqual({
 			title: 'Jordan added the promotion Sofa',
-			changes: ['Owes $600', 'Ends Oct 1, 2027', 'Payment $50']
+			changes: ['-$600', 'Ends Oct 1, 2027', 'Payment $50']
 		});
 	});
 	it('reads anything unexpected as a change and never throws', () => {

@@ -41,14 +41,11 @@ export function formatMoney(c: number, currency: string): string {
 const owedKinds = new Set<Kind>(['card', 'loan', 'promotion']);
 
 /**
- * An account's balance as people read it. Checking and savings show the
- * balance. A card, loan or promotion shows what is owed, from the bank's
- * negative balance; a positive one is a credit.
+ * An account's balance as people read it, signed: what a card, loan or
+ * promotion owes is negative ("-$1,284.10"), a credit positive.
  */
 export function balanceText(a: { kind: Kind; balanceCents: number; currency: string }): string {
-	if (!owedKinds.has(a.kind)) return formatMoney(a.balanceCents, a.currency);
-	if (a.balanceCents > 0) return `Credit ${formatMoney(a.balanceCents, a.currency)}`;
-	return `Owes ${formatMoney(-a.balanceCents, a.currency)}`;
+	return formatMoney(a.balanceCents, a.currency);
 }
 
 const kindLabels: Record<Kind, string> = {
@@ -92,17 +89,26 @@ export function accountNote(a: {
 	return note;
 }
 
+export type TagTone = 'kind' | 'synced' | 'manual' | 'shared' | 'hidden' | 'predicted';
+export type Tag = { text: string; tone: TagTone };
+
 /**
- * What the Accounts screen says under an account: its kind, then whether it
- * is synced from the bank or manual, then who shared it, each after --.
+ * The tags after an account's name on Accounts: its kind (a loan by its
+ * type), Synced or Manual, who shared it, another currency, and Hidden. A
+ * predicted balance is tagged Estimate beside the amount instead.
  */
-export function accountListNote(
-	a: Parameters<typeof accountNote>[0] & { manual: boolean }
-): string {
-	let note = `${kindLabel(a.kind, a.loanType)} -- ${a.manual ? 'Manual' : 'Synced'}`;
-	if (a.rights !== 'owner') note += ` -- shared by ${a.ownerName}`;
-	if (a.currency !== 'USD') note += `. In ${a.currency}, not counted in totals.`;
-	return note;
+export function accountTags(
+	a: Parameters<typeof accountNote>[0] & { manual: boolean },
+	hidden = false
+): Tag[] {
+	const tags: Tag[] = [
+		{ text: kindLabel(a.kind, a.loanType), tone: 'kind' },
+		a.manual ? { text: 'Manual', tone: 'manual' } : { text: 'Synced', tone: 'synced' }
+	];
+	if (a.rights !== 'owner') tags.push({ text: `Shared by ${a.ownerName}`, tone: 'shared' });
+	if (a.currency !== 'USD') tags.push({ text: `${a.currency}, not in totals`, tone: 'kind' });
+	if (hidden) tags.push({ text: 'Hidden', tone: 'hidden' });
+	return tags;
 }
 
 /**
@@ -162,8 +168,9 @@ export function debtNote(d: Omit<DebtItem, 'accountId' | 'owedCents'>): string {
 }
 
 /**
- * What a debt row owes: "Owes $1,284.10". An account in credit owes 0, so it
- * reads from its balance in accounts as balanceText does: "Credit $12". A
+ * What a debt row owes, as a negative amount: "-$1,284.10". An account in
+ * credit owes 0, so it reads from its balance in accounts as balanceText
+ * does: "$12". A
  * promotion whose amount is not known reads "Not known".
  */
 export function debtAmountText(
@@ -175,7 +182,7 @@ export function debtAmountText(
 		const a = accounts.find((x) => x.id === d.accountId);
 		if (a && a.balanceCents > 0) return balanceText(a);
 	}
-	return `Owes ${formatMoney(d.owedCents, d.currency)}`;
+	return formatMoney(-d.owedCents, d.currency);
 }
 
 /** Where an amount due stands: covered, overdue, or how much is paid. */
