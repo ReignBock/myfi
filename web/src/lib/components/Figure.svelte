@@ -1,8 +1,7 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
-
-	// One key figure: a small label, the value, and at most one short note.
-	// A predicted or estimated value carries the word after it.
+	// One key figure, an item of Figures: a small label (a term), the value,
+	// and at most one short note. A predicted or estimated value carries the
+	// word after it.
 	let {
 		label,
 		value,
@@ -12,17 +11,17 @@
 		label: string;
 		value: string;
 		tag?: 'Predicted' | 'Estimate';
-		note?: Snippet;
+		note?: string;
 	} = $props();
 </script>
 
-<div class="figure">
-	<p class="label">{label}</p>
+<li class="figure">
+	<dfn class="label">{label}</dfn>
 	<p class="value">
 		{value}{#if tag}<span class="tag">{tag}</span>{/if}
 	</p>
-	{#if note}<p class="note">{@render note()}</p>{/if}
-</div>
+	{#if note}<p class="note">{note}</p>{/if}
+</li>
 
 <style>
 	.figure {
@@ -33,6 +32,8 @@
 		margin: 0;
 	}
 	.label {
+		display: block;
+		font-style: normal;
 		color: var(--muted);
 		font-size: var(--text-xs);
 	}

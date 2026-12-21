@@ -127,7 +127,7 @@
 	</ol>
 	<h2>Compare with the loan page</h2>
 	<p>
-		On a loan, Pay faster or save? starts with Savings rate (APY), taken from your savings account.
+		On a loan, Pay faster or save starts with Savings rate (APY), taken from your savings account.
 		With two or more savings accounts, pick one in Savings account. You can change the rate. Nothing
 		you type is saved.
 	</p>

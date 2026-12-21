@@ -88,4 +88,4 @@ The shortfall can show until the payment posts. When you have moved the money ou
 
 ## Compare with the loan page
 
-On a loan, Pay faster or save? starts with Savings rate (APY), taken from your savings account. With two or more savings accounts, pick one in Savings account. You can change the rate. Nothing you type is saved.
+On a loan, Pay faster or save starts with Savings rate (APY), taken from your savings account. With two or more savings accounts, pick one in Savings account. You can change the rate. Nothing you type is saved.

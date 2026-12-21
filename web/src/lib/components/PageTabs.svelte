@@ -3,8 +3,8 @@
 	import { tabHref } from '#lib/tabs.ts';
 
 	// A screen's tabs: links that set ?tab=<id> on the address (tabs.ts), so
-	// Back, a reload and a shared link keep the open tab. On a phone the
-	// strip scrolls sideways.
+	// Back, a reload and a shared link keep the open tab, and each tab is a
+	// step in the history. On a phone the strip scrolls sideways.
 	let {
 		label,
 		tabs,
@@ -21,7 +21,6 @@
 			href={tabHref(page.url, t.id, ids)}
 			aria-current={t.id === current ? 'page' : undefined}
 			data-sveltekit-noscroll
-			data-sveltekit-replacestate
 		>
 			{t.label}
 		</a>

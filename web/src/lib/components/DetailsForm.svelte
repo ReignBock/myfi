@@ -42,7 +42,10 @@
 		editable,
 		owner,
 		today,
-		onsaved
+		onsaved,
+		bare = false,
+		startEditing = false,
+		ondone
 	}: {
 		accountId: number;
 		kind: Kind;
@@ -52,6 +55,12 @@
 		owner: boolean;
 		today: string;
 		onsaved: () => Promise<void>;
+		/** Without the card frame, inside a popup. */
+		bare?: boolean;
+		/** Opens with the form showing, for someone with edit rights. */
+		startEditing?: boolean;
+		/** Runs after a save or Cancel, in place of moving the focus to the heading. */
+		ondone?: () => void;
 	} = $props();
 
 	let editing = $state(false);
@@ -121,9 +130,12 @@
 
 	async function done() {
 		editing = false;
+		if (ondone) return ondone();
 		await tick();
 		heading?.focus();
 	}
+
+	if (untrack(() => startEditing && editable)) edit();
 
 	async function save(e: SubmitEvent) {
 		e.preventDefault();
@@ -311,249 +323,251 @@
 {/snippet}
 
 <section aria-labelledby="details-title">
-	<Card>
-		<h2 id="details-title" tabindex="-1" bind:this={heading}>Details</h2>
-		{#if editing}
-			<form onsubmit={save} novalidate>
-				{#if kind === 'loan'}
-					<!-- The type comes first: only a mortgage offers escrow. -->
-					<Field label="Type" error={errors.loanType}>
-						{#snippet input({ id, describedby, invalid })}
-							<select
-								{id}
-								bind:value={form.loanType}
-								aria-describedby={describedby}
-								aria-invalid={invalid}
-							>
-								<option value="" disabled>Choose a type</option>
-								<option value="mortgage">Mortgage</option>
-								<option value="auto">Auto</option>
-								<option value="student">Student</option>
-								<option value="personal">Personal</option>
-								<option value="other">Other</option>
-							</select>
-						{/snippet}
-					</Field>
-				{/if}
-				{@render text('Due day', 'dueDay', 'text', 'numeric')}
-				{#if kind === 'card' || kind === 'loan'}
-					{@render text('Interest rate', 'rate')}
-				{/if}
-				{#if kind === 'card'}
-					<Field label="Minimum set as">
-						{#snippet input({ id })}
-							<select {id} bind:value={form.minForm}>
-								<option value="amount">A fixed amount</option>
-								<option value="percent">A percentage of the balance</option>
-							</select>
-						{/snippet}
-					</Field>
-					{#if form.minForm === 'amount'}
-						{@render text('Minimum payment', 'minAmount')}
-					{:else}
-						{@render text('Minimum percentage', 'minPercent')}
-						{@render text('Never less than', 'minFloor')}
-					{/if}
-				{:else}
-					{@render text('Payment', 'payment')}
-				{/if}
-				{#if kind === 'loan'}
-					<Field label="Loan ends by">
-						{#snippet input({ id })}
-							<select {id} bind:value={form.endForm}>
-								<option value="term">A term in months</option>
-								<option value="payoff">A payoff date</option>
-							</select>
-						{/snippet}
-					</Field>
-					{#if form.endForm === 'term'}
-						{@render text('Term in months', 'term', 'text', 'numeric')}
-					{:else}
-						{@render text('Payoff date', 'payoffOn', 'date')}
-					{/if}
-					{@render text('Original amount', 'original')}
-					{@render text('First payment date', 'firstPaymentOn', 'date')}
-				{/if}
-				{#if kind === 'promotion'}
-					{@render text('Promotion end date', 'promoEndOn', 'date')}
-					{@render text('Rate after the promotion', 'postRate')}
-					{@render text('Purchase date', 'purchaseOn', 'date')}
-					{@render text('Purchase amount', 'purchase')}
-					{@render text('Pay off this many days before the end', 'payoffDays', 'text', 'numeric')}
-					{@render text("Lender's back-interest figure", 'lender')}
-				{/if}
-				<Field label="Paid from" error={errors.paidFrom}>
+	{#if bare}{@render body()}{:else}<Card>{@render body()}</Card>{/if}
+</section>
+
+{#snippet body()}
+	<h2 id="details-title" tabindex="-1" bind:this={heading}>Details</h2>
+	{#if editing}
+		<form onsubmit={save} novalidate>
+			{#if kind === 'loan'}
+				<!-- The type comes first: only a mortgage offers escrow. -->
+				<Field label="Type" error={errors.loanType}>
 					{#snippet input({ id, describedby, invalid })}
 						<select
 							{id}
-							bind:value={form.paidFrom}
+							bind:value={form.loanType}
 							aria-describedby={describedby}
 							aria-invalid={invalid}
 						>
-							<option value="">None</option>
-							{#each paidFromOptions as a (a.id)}
-								<option value={String(a.id)}>{a.name}</option>
-							{/each}
+							<option value="" disabled>Choose a type</option>
+							<option value="mortgage">Mortgage</option>
+							<option value="auto">Auto</option>
+							<option value="student">Student</option>
+							<option value="personal">Personal</option>
+							<option value="other">Other</option>
 						</select>
 					{/snippet}
 				</Field>
-				{#if owner && form.paidFrom === ''}
-					<label class="check">
-						<input type="checkbox" bind:checked={clearUnseen} />
-						Also clear a paying account that only someone you share with can see
-					</label>
+			{/if}
+			{@render text('Due day', 'dueDay', 'text', 'numeric')}
+			{#if kind === 'card' || kind === 'loan'}
+				{@render text('Interest rate', 'rate')}
+			{/if}
+			{#if kind === 'card'}
+				<Field label="Minimum set as">
+					{#snippet input({ id })}
+						<select {id} bind:value={form.minForm}>
+							<option value="amount">A fixed amount</option>
+							<option value="percent">A percentage of the balance</option>
+						</select>
+					{/snippet}
+				</Field>
+				{#if form.minForm === 'amount'}
+					{@render text('Minimum payment', 'minAmount')}
+				{:else}
+					{@render text('Minimum percentage', 'minPercent')}
+					{@render text('Never less than', 'minFloor')}
 				{/if}
-				{#if errors.top}<p class="error" role="alert">{errors.top}</p>{/if}
-				<div class="buttons">
-					<Button variant="secondary" disabled={busy} onclick={done}>Cancel</Button>
-					<Button type="submit" needsConnection disabled={busy}>
-						{busy ? 'Saving' : 'Save details'}
-					</Button>
-				</div>
-			</form>
+			{:else}
+				{@render text('Payment', 'payment')}
+			{/if}
+			{#if kind === 'loan'}
+				<Field label="Loan ends by">
+					{#snippet input({ id })}
+						<select {id} bind:value={form.endForm}>
+							<option value="term">A term in months</option>
+							<option value="payoff">A payoff date</option>
+						</select>
+					{/snippet}
+				</Field>
+				{#if form.endForm === 'term'}
+					{@render text('Term in months', 'term', 'text', 'numeric')}
+				{:else}
+					{@render text('Payoff date', 'payoffOn', 'date')}
+				{/if}
+				{@render text('Original amount', 'original')}
+				{@render text('First payment date', 'firstPaymentOn', 'date')}
+			{/if}
+			{#if kind === 'promotion'}
+				{@render text('Promotion end date', 'promoEndOn', 'date')}
+				{@render text('Rate after the promotion', 'postRate')}
+				{@render text('Purchase date', 'purchaseOn', 'date')}
+				{@render text('Purchase amount', 'purchase')}
+				{@render text('Pay off this many days before the end', 'payoffDays', 'text', 'numeric')}
+				{@render text("Lender's back-interest figure", 'lender')}
+			{/if}
+			<Field label="Paid from" error={errors.paidFrom}>
+				{#snippet input({ id, describedby, invalid })}
+					<select
+						{id}
+						bind:value={form.paidFrom}
+						aria-describedby={describedby}
+						aria-invalid={invalid}
+					>
+						<option value="">None</option>
+						{#each paidFromOptions as a (a.id)}
+							<option value={String(a.id)}>{a.name}</option>
+						{/each}
+					</select>
+				{/snippet}
+			</Field>
+			{#if owner && form.paidFrom === ''}
+				<label class="check">
+					<input type="checkbox" bind:checked={clearUnseen} />
+					Also clear a paying account that only someone you share with can see
+				</label>
+			{/if}
+			{#if errors.top}<p class="error" role="alert">{errors.top}</p>{/if}
+			<div class="buttons">
+				<Button variant="secondary" disabled={busy} onclick={done}>Cancel</Button>
+				<Button type="submit" needsConnection disabled={busy}>
+					{busy ? 'Saving' : 'Save details'}
+				</Button>
+			</div>
+		</form>
+	{:else}
+		{#if details}
+			{#each detailsLines(kind, details, nameOf) as line (line)}<p>{line}</p>{/each}
 		{:else}
-			{#if details}
-				{#each detailsLines(kind, details, nameOf) as line (line)}<p>{line}</p>{/each}
-			{:else}
-				<p class="muted">No details yet. Amounts due and predictions need them.</p>
-			{/if}
-			{#if editable}
-				<div class="buttons">
-					<Button variant="secondary" onclick={edit}>Edit details</Button>
-				</div>
-			{/if}
+			<p class="muted">No details yet. Amounts due and predictions need them.</p>
 		{/if}
+		{#if editable}
+			<div class="buttons">
+				<Button variant="secondary" onclick={edit}>Edit details</Button>
+			</div>
+		{/if}
+	{/if}
 
-		{#if kind === 'card'}
-			<h3>Promotions inside this card</h3>
-			{#if promotions.length === 0}
-				<p class="muted">None.</p>
-			{:else}
-				<ul>
-					{#each promotions as p (p.id)}
-						<li>
-							<span class="name">
-								{p.name}
-								<span class="meta">
-									Bought {formatDate(p.purchaseOn)}, ends {formatDate(p.endOn)}, then {formatBp(
-										p.postPromoRateBp
+	{#if kind === 'card'}
+		<h3>Promotions inside this card</h3>
+		{#if promotions.length === 0}
+			<p class="muted">None.</p>
+		{:else}
+			<ul>
+				{#each promotions as p (p.id)}
+					<li>
+						<span class="name">
+							{p.name}
+							<span class="meta">
+								Bought {formatDate(p.purchaseOn)}, ends {formatDate(p.endOn)}, then {formatBp(
+									p.postPromoRateBp
+								)}
+							</span>
+						</span>
+						<span class="amount">
+							Owes {formatCents(Math.max(0, -p.balanceCents))}
+							<span class="meta">
+								Confirmed {formatDate(p.balanceOn)}, pays {formatCents(p.paymentCents)}
+							</span>
+						</span>
+						<span class="meta full">{promoSettings(p)}</span>
+						{#if editable}
+							{#if editingPromo === p.id}
+								<form class="full" onsubmit={(e) => savePromoEdit(e, p.id)} novalidate>
+									{#snippet editField(label: string, key: keyof PromotionEdit, mode = 'decimal')}
+										<Field {label} error={promoEditErrors[key]}>
+											{#snippet input({ id, describedby, invalid })}
+												<input
+													{id}
+													type="text"
+													inputmode={mode as 'decimal' | 'numeric'}
+													bind:value={promoEdit[key]}
+													aria-describedby={describedby}
+													aria-invalid={invalid}
+												/>
+											{/snippet}
+										</Field>
+									{/snippet}
+									{@render editField('Purchase amount', 'purchase')}
+									{@render editField(
+										'Pay off this many days before the end',
+										'payoffDays',
+										'numeric'
 									)}
-								</span>
-							</span>
-							<span class="amount">
-								Owes {formatCents(Math.max(0, -p.balanceCents))}
-								<span class="meta">
-									Confirmed {formatDate(p.balanceOn)}, pays {formatCents(p.paymentCents)}
-								</span>
-							</span>
-							<span class="meta full">{promoSettings(p)}</span>
-							{#if editable}
-								{#if editingPromo === p.id}
-									<form class="full" onsubmit={(e) => savePromoEdit(e, p.id)} novalidate>
-										{#snippet editField(label: string, key: keyof PromotionEdit, mode = 'decimal')}
-											<Field {label} error={promoEditErrors[key]}>
-												{#snippet input({ id, describedby, invalid })}
-													<input
-														{id}
-														type="text"
-														inputmode={mode as 'decimal' | 'numeric'}
-														bind:value={promoEdit[key]}
-														aria-describedby={describedby}
-														aria-invalid={invalid}
-													/>
-												{/snippet}
-											</Field>
-										{/snippet}
-										{@render editField('Purchase amount', 'purchase')}
-										{@render editField(
-											'Pay off this many days before the end',
-											'payoffDays',
-											'numeric'
-										)}
-										{@render editField("Lender's back-interest figure", 'lender')}
-										{#if promoEditErrors.top}
-											<p class="error" role="alert">{promoEditErrors.top}</p>
-										{/if}
-										<div class="buttons">
-											<Button
-												variant="secondary"
-												disabled={promoEditBusy}
-												onclick={() => (editingPromo = null)}
-											>
-												Cancel
-											</Button>
-											<Button type="submit" needsConnection disabled={promoEditBusy}>
-												{promoEditBusy ? 'Saving' : 'Save payoff'}
-											</Button>
-										</div>
-									</form>
-								{:else}
-									<div class="buttons full">
-										<Button variant="secondary" onclick={() => startPromoEdit(p)}>
-											Edit payoff for {p.name}
+									{@render editField("Lender's back-interest figure", 'lender')}
+									{#if promoEditErrors.top}
+										<p class="error" role="alert">{promoEditErrors.top}</p>
+									{/if}
+									<div class="buttons">
+										<Button
+											variant="secondary"
+											disabled={promoEditBusy}
+											onclick={() => (editingPromo = null)}
+										>
+											Cancel
+										</Button>
+										<Button type="submit" needsConnection disabled={promoEditBusy}>
+											{promoEditBusy ? 'Saving' : 'Save payoff'}
 										</Button>
 									</div>
-								{/if}
+								</form>
+							{:else}
+								<div class="buttons full">
+									<Button variant="secondary" onclick={() => startPromoEdit(p)}>
+										Edit payoff for {p.name}
+									</Button>
+								</div>
 							{/if}
-						</li>
-					{/each}
-				</ul>
-			{/if}
-			{#if editable}
-				{#if adding}
-					<form onsubmit={addPromotion} novalidate>
-						{#snippet promoField(
-							label: string,
-							key: keyof typeof promo,
-							type = 'text',
-							mode?: 'decimal' | 'numeric'
-						)}
-							<Field {label} error={promoErrors[key]}>
-								{#snippet input({ id, describedby, invalid })}
-									<input
-										{id}
-										{type}
-										inputmode={mode}
-										bind:value={promo[key]}
-										aria-describedby={describedby}
-										aria-invalid={invalid}
-									/>
-								{/snippet}
-							</Field>
-						{/snippet}
-						{@render promoField('Promotion name', 'name')}
-						{@render promoField('Purchase date', 'purchaseOn', 'date')}
-						{@render promoField('End date', 'endOn', 'date')}
-						{@render promoField('Payment each due date', 'payment', 'text', 'decimal')}
-						{@render promoField('Rate after it ends', 'postRate', 'text', 'decimal')}
-						{@render promoField('Still owed today', 'owed', 'text', 'decimal')}
-						{@render promoField('Purchase amount', 'purchase', 'text', 'decimal')}
-						{@render promoField(
-							'Pay off this many days before the end',
-							'payoffDays',
-							'text',
-							'numeric'
-						)}
-						{@render promoField("Lender's back-interest figure", 'lender', 'text', 'decimal')}
-						{#if promoErrors.top}<p class="error" role="alert">{promoErrors.top}</p>{/if}
-						<div class="buttons">
-							<Button variant="secondary" disabled={promoBusy} onclick={() => (adding = false)}>
-								Cancel
-							</Button>
-							<Button type="submit" needsConnection disabled={promoBusy}>
-								{promoBusy ? 'Adding' : 'Add promotion'}
-							</Button>
-						</div>
-					</form>
-				{:else}
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		{/if}
+		{#if editable}
+			{#if adding}
+				<form onsubmit={addPromotion} novalidate>
+					{#snippet promoField(
+						label: string,
+						key: keyof typeof promo,
+						type = 'text',
+						mode?: 'decimal' | 'numeric'
+					)}
+						<Field {label} error={promoErrors[key]}>
+							{#snippet input({ id, describedby, invalid })}
+								<input
+									{id}
+									{type}
+									inputmode={mode}
+									bind:value={promo[key]}
+									aria-describedby={describedby}
+									aria-invalid={invalid}
+								/>
+							{/snippet}
+						</Field>
+					{/snippet}
+					{@render promoField('Promotion name', 'name')}
+					{@render promoField('Purchase date', 'purchaseOn', 'date')}
+					{@render promoField('End date', 'endOn', 'date')}
+					{@render promoField('Payment each due date', 'payment', 'text', 'decimal')}
+					{@render promoField('Rate after it ends', 'postRate', 'text', 'decimal')}
+					{@render promoField('Still owed today', 'owed', 'text', 'decimal')}
+					{@render promoField('Purchase amount', 'purchase', 'text', 'decimal')}
+					{@render promoField(
+						'Pay off this many days before the end',
+						'payoffDays',
+						'text',
+						'numeric'
+					)}
+					{@render promoField("Lender's back-interest figure", 'lender', 'text', 'decimal')}
+					{#if promoErrors.top}<p class="error" role="alert">{promoErrors.top}</p>{/if}
 					<div class="buttons">
-						<Button variant="secondary" onclick={startPromotion}>Add a promotion</Button>
+						<Button variant="secondary" disabled={promoBusy} onclick={() => (adding = false)}>
+							Cancel
+						</Button>
+						<Button type="submit" needsConnection disabled={promoBusy}>
+							{promoBusy ? 'Adding' : 'Add promotion'}
+						</Button>
 					</div>
-				{/if}
+				</form>
+			{:else}
+				<div class="buttons">
+					<Button variant="secondary" onclick={startPromotion}>Add a promotion</Button>
+				</div>
 			{/if}
 		{/if}
-	</Card>
-</section>
+	{/if}
+{/snippet}
 
 <style>
 	p {

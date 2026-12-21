@@ -1,6 +1,12 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { loanTabs } from '#lib/accountFigures.ts';
+	import Page from '#lib/components/Page.svelte';
+	import Prompt from '#lib/components/Prompt.svelte';
+	import { currentTab } from '#lib/tabs.ts';
+	import LoanView from './LoanView.svelte';
 	import { resolve } from '$app/paths';
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
@@ -17,9 +23,6 @@
 	import Field from '#lib/components/Field.svelte';
 	import InterestChart from '#lib/components/InterestChart.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
-	import LoanSchedule from '#lib/components/LoanSchedule.svelte';
-	import PayFasterOrSave from '#lib/components/PayFasterOrSave.svelte';
-	import PaymentSplitBar from '#lib/components/PaymentSplitBar.svelte';
 	import PredictionCard from '#lib/components/PredictionCard.svelte';
 	import PromoPlanCard from '#lib/components/PromoPlanCard.svelte';
 	import SavingsRate from '#lib/components/SavingsRate.svelte';
@@ -27,7 +30,6 @@
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import TransactionList from '#lib/components/TransactionList.svelte';
 	import { exactDollars } from '#lib/expectedMatch.ts';
-	import { type WhatIfQuery } from '#lib/loan.ts';
 	import { centsToInput } from '#lib/billForm.ts';
 	import { formatCents, parseDollars } from '#lib/money.ts';
 	import { countText, transactionCount } from '#lib/suggestions.ts';
@@ -121,7 +123,6 @@
 			savings = null;
 			savingsFailure = null;
 			savingsYear = undefined;
-			void loadWhatIf(id, {});
 		}
 		if (!Number.isInteger(id) || id < 1) {
 			status = 'missing';
@@ -169,7 +170,6 @@
 				loan,
 				loanError
 			};
-			if (whatIfQuery.extraCents != null) void loadWhatIf(id, whatIfQuery);
 			historyVersion++;
 			if (canEdit(account.rights)) void loadSuggestions(id, s);
 			else suggestions = 0;
@@ -270,48 +270,7 @@
 		}
 	}
 
-	// Pay faster or save: the loan loaded again with the typed extra amount
-	// and savings rate. Nothing is saved. The whole-loan chart draws this
-	// answer while there is one, and the loan as it is otherwise.
-	let whatIfQuery = $state<WhatIfQuery>({});
-	let whatIfLoan = $state<Loan | null>(null);
-	let whatIfBusy = $state(false);
-	let whatIfError = $state('');
-	let whatIfSeq = 0;
-
-	async function loadWhatIf(id: number, query: WhatIfQuery) {
-		const s = ++whatIfSeq;
-		whatIfQuery = query;
-		whatIfError = '';
-		if (query.extraCents == null) {
-			whatIfLoan = null;
-			whatIfBusy = false;
-			return;
-		}
-		whatIfBusy = true;
-		try {
-			const l = await call(
-				api.GET('/accounts/{accountId}/loan', { params: { path: { accountId: id }, query } })
-			);
-			if (s === whatIfSeq) whatIfLoan = l;
-		} catch (e) {
-			if (s !== whatIfSeq) return;
-			whatIfLoan = null;
-			whatIfError = problemText(e, 'The comparison could not be worked out. Try again.');
-		} finally {
-			if (s === whatIfSeq) whatIfBusy = false;
-		}
-	}
-
 	const loan = $derived(loaded?.loan);
-	const chartLoan = $derived(whatIfLoan ?? loan);
-	const pastPayments = $derived((loan?.payments ?? []).filter((p) => !p.future));
-	const latestIndex = $derived(pastPayments.findLastIndex((p) => p.paidCents > 0));
-	const latest = $derived(latestIndex >= 0 ? pastPayments[latestIndex] : undefined);
-	// Earlier payments, newest first: the ones before the latest.
-	const earlier = $derived(pastPayments.slice(0, Math.max(0, latestIndex)).reverse());
-	const earlierShown = 12;
-	let allEarlier = $state(false);
 
 	// How many of this account's transactions wait in the suggestions. Only
 	// people with edit rights get suggestions.
@@ -404,7 +363,55 @@
 	// A manual account takes transactions and expected ones from one form; a
 	// synced one only expected ones.
 	const addTitle = $derived(account?.manual ? 'Add a transaction' : 'Add an expected transaction');
-	let panel = $state<'list' | 'settings' | 'history' | 'rates' | 'expected' | null>(null);
+	let panel = $state<
+		| 'list'
+		| 'settings'
+		| 'history'
+		| 'rates'
+		| 'expected'
+		| 'details'
+		| 'escrow'
+		| 'kind'
+		| 'predictions'
+		| null
+	>(null);
+	// Details opens with its form showing when it is asked for by the prompt.
+	let detailsEdit = $state(false);
+
+	// A prompt's button opens its panel in the menu popup, under the button.
+	function openPanel(p: 'details' | 'kind' | 'predictions', e: MouseEvent) {
+		panel = p;
+		detailsEdit = false;
+		menu?.open(e.currentTarget as HTMLElement);
+	}
+
+	const loanIds = loanTabs.map((t) => t.id);
+
+	// Opens one of the account's tabs: the account's own address and ?tab=.
+	function openTab(id: string) {
+		const here = resolve('/(app)/accounts/[id]', { id: String(data.id) });
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- here is resolved; only the query is added
+		void goto(`${here}?tab=${id}`);
+	}
+
+	// Past amounts due that wait for Mark handled, each a prompt.
+	const handledDue = $derived(
+		editable && today && loaded ? loaded.due.filter((d) => canMarkHandled(d, today!)) : []
+	);
+
+	// The line under the account's name: its kind, then manual or the bank's
+	// name for it, then who shared it, and Hidden.
+	const headerNote = $derived.by(() => {
+		if (!account) return '';
+		const parts = [
+			kindLabel(account.kind, account.loanType),
+			account.manual ? 'Manual' : `${account.bankName}, ${account.name}`
+		];
+		const shared = whoShared(account);
+		if (shared) parts.push(shared);
+		if (account.hidden) parts.push('Hidden');
+		return parts.join(' -- ');
+	});
 	// The menu drops down from under the button that opened it.
 	function openMenu(p: 'list' | 'expected' = 'list') {
 		panel = p;
@@ -430,7 +437,8 @@
 
 	// The chosen item's button goes away with the list, so focus moves to
 	// the menu itself.
-	function show(p: 'settings' | 'history' | 'rates') {
+	function show(p: 'settings' | 'history' | 'rates' | 'details' | 'escrow') {
+		detailsEdit = false;
 		panel = p;
 		menu?.focus();
 	}
@@ -552,48 +560,21 @@
 		{/each}
 	</div>
 {:else}
-	<header class="top">
-		<div>
-			<h1>{account.shownName}</h1>
-			<p class="meta">
-				{kindLabel(account.kind, account.loanType)} -- {account.manual
-					? 'Manual'
-					: `${account.bankName}, ${account.name}`}
-				{#if whoShared(account)}<br />{whoShared(account)}{/if}
-				{#if account.hidden}<br />Hidden: only you see it, and it counts in no total.{/if}
-			</p>
-		</div>
-		<div class="actions">
-			{#if editable && today}
-				<button
-					type="button"
-					class="menu-button"
-					bind:this={addButton}
-					aria-label={addTitle}
-					aria-haspopup="dialog"
-					aria-expanded={panel === 'expected'}
-					onclick={() => openMenu('expected')}
-				>
-					<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-						<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" />
-					</svg>
-				</button>
-			{/if}
-			<button
-				type="button"
-				class="menu-button"
-				bind:this={menuButton}
-				aria-label="Account menu"
-				aria-haspopup="dialog"
-				aria-expanded={panel !== null && panel !== 'expected'}
-				onclick={() => openMenu()}
-			>
-				<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-					<path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" />
-				</svg>
-			</button>
-		</div>
-	</header>
+	{#if account.kind !== 'loan'}
+		<header class="top">
+			<div>
+				<h1>{account.shownName}</h1>
+				<p class="meta">
+					{kindLabel(account.kind, account.loanType)} -- {account.manual
+						? 'Manual'
+						: `${account.bankName}, ${account.name}`}
+					{#if whoShared(account)}<br />{whoShared(account)}{/if}
+					{#if account.hidden}<br />Hidden: only you see it, and it counts in no total.{/if}
+				</p>
+			</div>
+			<div class="actions">{@render headerActions()}</div>
+		</header>
+	{/if}
 
 	<Popup
 		bind:this={menu}
@@ -606,7 +587,15 @@
 					? 'Account History'
 					: panel === 'rates'
 						? 'Rate History'
-						: 'Account menu'}
+						: panel === 'details'
+							? 'Details'
+							: panel === 'escrow'
+								? 'Escrow'
+								: panel === 'kind'
+									? 'Account kind'
+									: panel === 'predictions'
+										? 'Predictions'
+										: 'Account menu'}
 		onclose={() => (panel = null)}
 	>
 		{#if panel === 'list'}
@@ -619,6 +608,12 @@
 				<li><button type="button" onclick={() => show('history')}>Account History</button></li>
 				{#if savings}
 					<li><button type="button" onclick={() => show('rates')}>Rate History</button></li>
+				{/if}
+				{#if account.kind === 'loan'}
+					<li><button type="button" onclick={() => show('details')}>Details</button></li>
+				{/if}
+				{#if account.loanType === 'mortgage' && loan && (editable || loan.escrow.length > 0)}
+					<li><button type="button" onclick={() => show('escrow')}>Escrow</button></li>
 				{/if}
 			</ul>
 		{:else if panel === 'settings' && editable}
@@ -747,515 +742,400 @@
 					</Card>
 				</section>
 			</div>
+		{:else if panel === 'details' && account.kind === 'loan'}
+			<div class="menu-body">
+				<DetailsForm
+					accountId={account.id}
+					kind={account.kind}
+					details={loaded.details}
+					promotions={loaded.promotions}
+					{editable}
+					{owner}
+					{today}
+					bare
+					startEditing={detailsEdit}
+					ondone={detailsEdit ? () => menu?.close() : undefined}
+					onsaved={reload}
+				/>
+			</div>
+		{:else if panel === 'escrow' && loan}
+			<div class="menu-body">
+				<h2 class="popup-title">Escrow</h2>
+				<EscrowEditor
+					accountId={account.id}
+					entries={loan.escrow}
+					{editable}
+					{today}
+					onsaved={reload}
+				/>
+			</div>
+		{:else if panel === 'kind' && owner}
+			<div class="menu-body">
+				<h2 class="popup-title">Account kind</h2>
+				{@render kindCheck(account)}
+			</div>
+		{:else if panel === 'predictions'}
+			<div class="menu-body">
+				<PredictionCard
+					predictions={loaded.predictions}
+					{promotionNames}
+					{editable}
+					onchanged={reload}
+				/>
+			</div>
 		{/if}
 	</Popup>
 
-	<div class="grid">
-		<section aria-labelledby="balance-title">
-			<Card>
-				<h2 id="balance-title">Balance</h2>
-				<p class="big">
-					<span>{balanceText(account)}</span>
-					{#if account.predicted}<span class="tag">Predicted</span>{/if}
-				</p>
-				<p class="muted">
-					{#if account.lastSyncedAt}
-						Synced {formatDateTime(account.lastSyncedAt)}.
-					{:else if account.balanceOn}
-						{account.manual ? 'Manual' : 'Not synced yet'}, starting from {formatDate(
-							account.balanceOn
-						)}.
-					{:else}
-						No balance yet.
-					{/if}
-					{#if account.availableCents != null}
-						Available {formatMoney(account.availableCents, account.currency)}.
-					{/if}
-					{#if account.currency !== 'USD'}
-						In {account.currency}, not counted in totals.
-					{/if}
-				</p>
-				{#if account.kind === 'savings'}
-					<div class="rate">
-						{#if savings}
-							<SavingsRate
-								view="line"
-								accountId={account.id}
-								rates={savings.rates}
-								current={savings.current}
-								{editable}
-								{today}
-								initial={data.rateForm}
-								onsaved={savingsSaved}
-							/>
-							<p class="muted check">{checkReasonText(savings.check)}</p>
-						{:else if !savingsFailure}
-							<div class="stack" role="status" aria-label="Loading the rate">
-								<Skeleton class="line" />
-							</div>
-						{/if}
-					</div>
+	{#if account.kind === 'loan'}
+		<Page title={account.shownName} note={headerNote} actions={headerActions}>
+			<div class="prompts">
+				{#if owner && !account.kindConfirmed}
+					<Prompt
+						text="Check this account's kind"
+						action="Check"
+						popup
+						onclick={(e) => openPanel('kind', e)}
+					/>
 				{/if}
-			</Card>
-		</section>
-
-		{#if account.kind === 'savings'}
-			{#if savingsFailure}
-				<section aria-labelledby="savings-failed-title">
-					<Card>
-						<h2 id="savings-failed-title">Interest earned</h2>
-						<LoadFailed
-							text="The rate and interest could not be loaded."
-							error={savingsFailure}
-							onretry={() => loadSavings(account.id, savingsYear)}
-						/>
-					</Card>
-				</section>
-			{:else if !savings}
-				<div class="stack" role="status" aria-label="Loading the interest">
-					<Card>
-						<div class="stack">
-							<Skeleton class="short" />
-							<Skeleton class="big" />
-						</div>
-					</Card>
-				</div>
-			{:else}
-				{@const pending = savings.months.find((m) => m.pending)}
-				<section aria-labelledby="interest-earned-title" class="wide">
-					<Card>
-						<h2 id="interest-earned-title">Interest earned</h2>
-						<p>
-							{savings.year}{today.startsWith(`${savings.year}-`) ? ' so far' : ''}:
-							<strong>{exactDollars(savings.yearTotalCents)}</strong>
-							{#if pending}
-								<span class="muted">
-									{monthName(`${savings.year}-${String(pending.month).padStart(2, '0')}`)}'s
-									interest has not posted yet.
-								</span>
-							{/if}
-						</p>
-						{#if savings.years.length > 1}
-							<div class="row">
-								<Field label="Year">
-									{#snippet input({ id })}
-										<select
-											{id}
-											value={savings!.year}
-											onchange={(e) => showYear(Number(e.currentTarget.value))}
-										>
-											{#each savings!.years as y (y)}
-												<option value={y}>{y}</option>
-											{/each}
-										</select>
-									{/snippet}
-								</Field>
-							</div>
-						{/if}
-						{#if savings.yearTotalCents === 0 && !pending}
-							<p class="muted">No interest in {savings.year}.</p>
-						{:else}
-							<InterestChart months={savings.months} year={savings.year} />
-						{/if}
-					</Card>
-				</section>
-			{/if}
-		{/if}
-
-		{#if today}
-			{#each loaded.plans as p (p.promotionId ?? 0)}
-				<PromoPlanCard plan={p} {today} />
-			{/each}
-		{/if}
-
-		{#if account.kind === 'loan'}
-			<section aria-labelledby="loan-title">
+				{#if loaded.predictions.length > 0}
+					<Prompt
+						text={loaded.predictions.length === 1
+							? '1 predicted balance to confirm'
+							: `${loaded.predictions.length} predicted balances to confirm`}
+						action="Review"
+						popup
+						onclick={(e) => openPanel('predictions', e)}
+					/>
+				{/if}
+				{#if editable && !loaded.details}
+					<Prompt
+						text="Add this loan's details"
+						action="Add details"
+						popup
+						onclick={(e) => {
+							openPanel('details', e);
+							detailsEdit = true;
+						}}
+					/>
+				{/if}
+				{#each handledDue as d (dueKey(d))}
+					<Prompt
+						text="Mark the {formatDate(d.dueOn)} payment handled"
+						action="Review"
+						onclick={() => openTab('due')}
+					/>
+				{/each}
+			</div>
+			{#key account.id}<LoanView
+					accountId={account.id}
+					{loan}
+					loanError={loaded.loanError}
+					details={loaded.details}
+					due={loaded.due}
+					payments={loaded.payments}
+					{editable}
+					today={today ?? ''}
+					tab={currentTab(page.url, loanIds)}
+					onchanged={reload}
+					onretry={reload}
+				>
+					{#snippet transactions()}
+						{@render transactionList(account)}
+					{/snippet}
+				</LoanView>{/key}
+		</Page>
+	{:else}
+		<div class="grid">
+			<section aria-labelledby="balance-title">
 				<Card>
-					<h2 id="loan-title">Loan</h2>
-					{#if !loaded.details}
-						<p class="muted">Add the details to see each payment's split and the whole loan.</p>
-					{:else if !loan}
-						<LoadFailed
-							text="The loan could not be loaded."
-							error={loaded.loanError}
-							onretry={reload}
-						/>
-					{:else}
-						<p class="big">
-							<span>{exactDollars(Math.max(0, -loan.balanceCents))} owed</span>
-							{#if loan.balancePredicted}<span class="tag">Predicted</span>{/if}
-						</p>
-						<p>
-							{#if loan.neverPaid}
-								The payment does not cover the interest, so at this payment the loan is never paid
-								off.
-							{:else if loan.endOn}
-								Paid off {formatDate(loan.endOn)}{loan.endOnEstimated ? ' at this payment' : ''}.
-								{#if loan.endOnEstimated}<span class="tag">Estimate</span>{/if}
-							{:else}
-								The end is not known until the loan has a balance.
-							{/if}
-						</p>
-						{#if loan.statedEndOn}
-							<p class="muted">The details say {formatDate(loan.statedEndOn)}.</p>
-						{/if}
-
-						<h3>
-							{#if latest}
-								Latest payment: {exactDollars(latest.paidCents)} on {formatDate(latest.on)}
-								{#if latest.estimated}<span class="tag">Estimate</span>{/if}
-							{:else}
-								Latest payment
-							{/if}
-						</h3>
-						{#if latest}
-							<PaymentSplitBar split={latest} legend />
-							{#if latest.extraCents > 0}
-								<p class="muted">
-									Included {exactDollars(latest.extraCents)} extra, all to principal.
-								</p>
-							{/if}
+					<h2 id="balance-title">Balance</h2>
+					<p class="big">
+						<span>{balanceText(account)}</span>
+						{#if account.predicted}<span class="tag">Predicted</span>{/if}
+					</p>
+					<p class="muted">
+						{#if account.lastSyncedAt}
+							Synced {formatDateTime(account.lastSyncedAt)}.
+						{:else if account.balanceOn}
+							{account.manual ? 'Manual' : 'Not synced yet'}, starting from {formatDate(
+								account.balanceOn
+							)}.
 						{:else}
-							<p class="muted">No payments yet.</p>
+							No balance yet.
 						{/if}
-
-						{#if earlier.length > 0}
-							<h3>Earlier payments</h3>
-							<ul class="earlier" aria-label="Earlier payments">
-								{#each allEarlier ? earlier : earlier.slice(0, earlierShown) as p (p.on)}
-									<li>
-										<span class="when">
-											{formatDate(p.on)}
-											{#if p.estimated && p.paidCents > 0}<span class="tag">Estimate</span>{/if}
-										</span>
-										<PaymentSplitBar split={p} thin />
-										{#if p.extraCents > 0}
-											<span class="meta">
-												Included {exactDollars(p.extraCents)} extra, all to principal.
-											</span>
-										{/if}
-									</li>
-								{/each}
-							</ul>
-							{#if earlier.length > earlierShown}
-								<div class="buttons">
-									<Button
-										variant="secondary"
-										expanded={allEarlier}
-										onclick={() => (allEarlier = !allEarlier)}
-									>
-										{allEarlier ? 'Show fewer' : `Show all ${earlier.length}`}
-									</Button>
+						{#if account.availableCents != null}
+							Available {formatMoney(account.availableCents, account.currency)}.
+						{/if}
+						{#if account.currency !== 'USD'}
+							In {account.currency}, not counted in totals.
+						{/if}
+					</p>
+					{#if account.kind === 'savings'}
+						<div class="rate">
+							{#if savings}
+								<SavingsRate
+									view="line"
+									accountId={account.id}
+									rates={savings.rates}
+									current={savings.current}
+									{editable}
+									{today}
+									initial={data.rateForm}
+									onsaved={savingsSaved}
+								/>
+								<p class="muted check">{checkReasonText(savings.check)}</p>
+							{:else if !savingsFailure}
+								<div class="stack" role="status" aria-label="Loading the rate">
+									<Skeleton class="line" />
 								</div>
 							{/if}
-						{/if}
+						</div>
 					{/if}
 				</Card>
 			</section>
 
-			{#if loan}
-				<section aria-labelledby="interest-title">
-					<Card>
-						<h2 id="interest-title">Interest</h2>
-						<p>
-							Paid so far: <strong>{exactDollars(loan.interestPaidCents)}</strong>
-							({loan.paidCount}
-							{loan.paidCount === 1 ? 'payment' : 'payments'})
-						</p>
-						{#if loan.estimatedCount > 0}
-							<p class="muted">
-								{loan.estimatedCount === loan.paidCount ? 'All' : loan.estimatedCount} of them worked
-								out from the rate.
-							</p>
-						{/if}
-						{#if !loan.startKnown}
-							<p class="muted">
-								Interest paid counts only the payments myFi has. Add the original amount and first
-								payment date in Details to count the whole loan.
-							</p>
-						{/if}
-						{#if !loan.neverPaid}
-							<p>
-								Still to come: <strong>{exactDollars(loan.interestToComeCents)}</strong>
-								<span class="tag">Estimate</span>
-							</p>
-						{/if}
-					</Card>
-				</section>
-
-				<section aria-labelledby="faster-title">
-					<Card>
-						<h2 id="faster-title">Pay faster or save?</h2>
-						{#if loan.neverPaid}
-							<p class="muted">
-								The payment does not cover the interest, so there is no end to compare with.
-							</p>
-						{:else}
-							<PayFasterOrSave
-								comparison={whatIfLoan?.comparison}
-								fastEndOn={whatIfLoan?.endOn}
-								baseEndOn={loan.endOn}
-								loading={whatIfBusy}
-								error={whatIfError}
-								choices={loan.savingsChoices}
-								onchange={(q) => loadWhatIf(account.id, q)}
-							/>
-						{/if}
-					</Card>
-				</section>
-
-				<!-- Only a mortgage shows escrow. A mortgage without escrow shows
-				     none to a person who cannot add it. -->
-				{#if account.loanType === 'mortgage' && (editable || loan.escrow.length > 0)}
-					<section aria-labelledby="escrow-title">
+			{#if account.kind === 'savings'}
+				{#if savingsFailure}
+					<section aria-labelledby="savings-failed-title">
 						<Card>
-							<h2 id="escrow-title">Escrow</h2>
-							<EscrowEditor
-								accountId={account.id}
-								entries={loan.escrow}
-								{editable}
-								{today}
-								onsaved={reload}
+							<h2 id="savings-failed-title">Interest earned</h2>
+							<LoadFailed
+								text="The rate and interest could not be loaded."
+								error={savingsFailure}
+								onretry={() => loadSavings(account.id, savingsYear)}
 							/>
 						</Card>
 					</section>
-				{/if}
-
-				<section aria-labelledby="schedule-title" class="wide">
-					<Card>
-						<h2 id="schedule-title">Whole loan</h2>
-						{#if loan.neverPaid}
-							<p class="muted">
-								The payment does not cover the interest, so the loan has no end to chart.
-							</p>
-						{:else if chartLoan}
-							{#if whatIfBusy}
-								<p class="muted" role="status">Updating the chart.</p>
-							{:else if whatIfLoan && whatIfQuery.extraCents != null}
-								<p class="muted">
-									With {exactDollars(whatIfQuery.extraCents)} extra each month.
-								</p>
-							{/if}
-							<div class:updating={whatIfBusy} aria-busy={whatIfBusy}>
-								<LoanSchedule payments={chartLoan.payments} />
+				{:else if !savings}
+					<div class="stack" role="status" aria-label="Loading the interest">
+						<Card>
+							<div class="stack">
+								<Skeleton class="short" />
+								<Skeleton class="big" />
 							</div>
-						{/if}
+						</Card>
+					</div>
+				{:else}
+					{@const pending = savings.months.find((m) => m.pending)}
+					<section aria-labelledby="interest-earned-title" class="wide">
+						<Card>
+							<h2 id="interest-earned-title">Interest earned</h2>
+							<p>
+								{savings.year}{today.startsWith(`${savings.year}-`) ? ' so far' : ''}:
+								<strong>{exactDollars(savings.yearTotalCents)}</strong>
+								{#if pending}
+									<span class="muted">
+										{monthName(`${savings.year}-${String(pending.month).padStart(2, '0')}`)}'s
+										interest has not posted yet.
+									</span>
+								{/if}
+							</p>
+							{#if savings.years.length > 1}
+								<div class="row">
+									<Field label="Year">
+										{#snippet input({ id })}
+											<select
+												{id}
+												value={savings!.year}
+												onchange={(e) => showYear(Number(e.currentTarget.value))}
+											>
+												{#each savings!.years as y (y)}
+													<option value={y}>{y}</option>
+												{/each}
+											</select>
+										{/snippet}
+									</Field>
+								</div>
+							{/if}
+							{#if savings.yearTotalCents === 0 && !pending}
+								<p class="muted">No interest in {savings.year}.</p>
+							{:else}
+								<InterestChart months={savings.months} year={savings.year} />
+							{/if}
+						</Card>
+					</section>
+				{/if}
+			{/if}
+
+			{#if today}
+				{#each loaded.plans as p (p.promotionId ?? 0)}
+					<PromoPlanCard plan={p} {today} />
+				{/each}
+			{/if}
+
+			{#if owner && !account.kindConfirmed}
+				<section aria-labelledby="kind-title">
+					<Card>
+						<h2 id="kind-title">Account kind</h2>
+						{@render kindCheck(account)}
 					</Card>
 				</section>
 			{/if}
-		{/if}
 
-		{#if owner && !account.kindConfirmed}
-			<section aria-labelledby="kind-title">
-				<Card>
-					<h2 id="kind-title">Account kind</h2>
-					<p>myFi guessed this is a {kindLabel(account.kind).toLowerCase()} account.</p>
-					<div class="buttons">
-						<Button needsConnection disabled={kindBusy} onclick={() => setKind(account.kind)}>
-							Confirm kind
-						</Button>
-					</div>
-					<div class="row">
-						<Field label="Kind">
-							{#snippet input({ id })}
-								<select {id} bind:value={kindChoice}>
-									{#each ['checking', 'savings', 'card', 'loan', 'promotion'] as const as k (k)}
-										<option value={k}>{kindLabel(k)}</option>
-									{/each}
-								</select>
-							{/snippet}
-						</Field>
-						<Button
-							variant="secondary"
-							needsConnection
-							disabled={kindBusy || kindChoice === account.kind}
-							onclick={() => setKind(kindChoice)}
-						>
-							Change kind
-						</Button>
-					</div>
-					{#if kindError}<p class="error" role="alert">{kindError}</p>{/if}
-				</Card>
-			</section>
-		{/if}
-
-		{#if owedKinds.has(account.kind)}
-			<section aria-labelledby="due-title">
-				<Card>
-					<h2 id="due-title">Amounts due</h2>
-					{#if loaded.due.length === 0}
-						<p class="muted">
-							{loaded.details ? 'Nothing is due.' : 'Add the details to see amounts due.'}
-						</p>
-					{:else}
-						<ul>
-							{#each loaded.due as d (dueKey(d))}
-								<li>
-									<div class="line">
-										<span class="name">
-											<a
-												href="{resolve('/(app)/accounts/[id]', {
-													id: String(account.id)
-												})}{sinceQuery(d.sinceOn)}"
-											>
-												{dueWhen(d)}
-											</a>
-											<span class="meta">
-												{dueNote(d)}
+			{#if owedKinds.has(account.kind)}
+				<section aria-labelledby="due-title">
+					<Card>
+						<h2 id="due-title">Amounts due</h2>
+						{#if loaded.due.length === 0}
+							<p class="muted">
+								{loaded.details ? 'Nothing is due.' : 'Add the details to see amounts due.'}
+							</p>
+						{:else}
+							<ul>
+								{#each loaded.due as d (dueKey(d))}
+									<li>
+										<div class="line">
+											<span class="name">
+												<a
+													href="{resolve('/(app)/accounts/[id]', {
+														id: String(account.id)
+													})}{sinceQuery(d.sinceOn)}"
+												>
+													{dueWhen(d)}
+												</a>
+												<span class="meta">
+													{dueNote(d)}
+												</span>
 											</span>
-										</span>
-										<span class="amount">
-											<span>{formatCents(d.amountCents)}</span>
-											{#if d.predicted}<span class="tag">Predicted</span>{/if}
-											<span class="meta" class:warn={d.overdue}>{dueStatus(d)}</span>
-										</span>
-									</div>
-									{#if editable}
-										{#if planning === d.dueOn && !d.payoff}
-											<form onsubmit={(e) => plan(e, d)} novalidate>
-												<Field label="Planned payment" error={planError}>
-													{#snippet input({ id, describedby, invalid })}
-														<input
-															{id}
-															type="text"
-															inputmode="decimal"
-															bind:value={planAmount}
-															aria-describedby={describedby}
-															aria-invalid={invalid}
-														/>
-													{/snippet}
-												</Field>
+											<span class="amount">
+												<span>{formatCents(d.amountCents)}</span>
+												{#if d.predicted}<span class="tag">Predicted</span>{/if}
+												<span class="meta" class:warn={d.overdue}>{dueStatus(d)}</span>
+											</span>
+										</div>
+										{#if editable}
+											{#if planning === d.dueOn && !d.payoff}
+												<form onsubmit={(e) => plan(e, d)} novalidate>
+													<Field label="Planned payment" error={planError}>
+														{#snippet input({ id, describedby, invalid })}
+															<input
+																{id}
+																type="text"
+																inputmode="decimal"
+																bind:value={planAmount}
+																aria-describedby={describedby}
+																aria-invalid={invalid}
+															/>
+														{/snippet}
+													</Field>
+													<div class="buttons">
+														<Button variant="secondary" onclick={() => (planning = null)}>
+															Cancel
+														</Button>
+														{#if d.plannedCents != null}
+															<Button
+																variant="secondary"
+																needsConnection
+																disabled={dueBusy !== null}
+																onclick={() => clearPlan(d)}
+															>
+																Pay the full amount
+															</Button>
+														{/if}
+														<Button type="submit" needsConnection disabled={dueBusy !== null}>
+															{dueBusy === dueKey(d) ? 'Saving' : 'Save plan'}
+														</Button>
+													</div>
+												</form>
+											{:else}
 												<div class="buttons">
-													<Button variant="secondary" onclick={() => (planning = null)}>
-														Cancel
-													</Button>
-													{#if d.plannedCents != null}
+													{#if account.kind === 'card' && !d.payoff && d.dueOn >= today}
+														<Button
+															variant="secondary"
+															onclick={() => {
+																planning = d.dueOn;
+																planAmount =
+																	d.plannedCents != null ? centsToInput(d.plannedCents) : '';
+																planError = '';
+															}}
+														>
+															Plan a payment
+														</Button>
+													{/if}
+													{#if canMarkHandled(d, today)}
 														<Button
 															variant="secondary"
 															needsConnection
 															disabled={dueBusy !== null}
-															onclick={() => clearPlan(d)}
+															onclick={() => handled(d)}
 														>
-															Pay the full amount
+															{dueBusy === dueKey(d) ? 'Saving' : 'Mark handled'}
 														</Button>
 													{/if}
-													<Button type="submit" needsConnection disabled={dueBusy !== null}>
-														{dueBusy === dueKey(d) ? 'Saving' : 'Save plan'}
-													</Button>
 												</div>
-											</form>
-										{:else}
-											<div class="buttons">
-												{#if account.kind === 'card' && !d.payoff && d.dueOn >= today}
-													<Button
-														variant="secondary"
-														onclick={() => {
-															planning = d.dueOn;
-															planAmount =
-																d.plannedCents != null ? centsToInput(d.plannedCents) : '';
-															planError = '';
-														}}
-													>
-														Plan a payment
-													</Button>
-												{/if}
-												{#if canMarkHandled(d, today)}
-													<Button
-														variant="secondary"
-														needsConnection
-														disabled={dueBusy !== null}
-														onclick={() => handled(d)}
-													>
-														{dueBusy === dueKey(d) ? 'Saving' : 'Mark handled'}
-													</Button>
-												{/if}
-											</div>
+											{/if}
 										{/if}
-									{/if}
-									{#if dueError?.key === dueKey(d)}
-										<p class="error" role="alert">{dueError.text}</p>
-									{/if}
-								</li>
-							{/each}
-						</ul>
-					{/if}
-				</Card>
-			</section>
+										{#if dueError?.key === dueKey(d)}
+											<p class="error" role="alert">{dueError.text}</p>
+										{/if}
+									</li>
+								{/each}
+							</ul>
+						{/if}
+					</Card>
+				</section>
 
-			<section aria-labelledby="payments-title">
-				<Card>
-					<h2 id="payments-title">Payments</h2>
-					{#if loaded.payments.length === 0}
-						<p class="muted">No payments linked yet.</p>
-					{:else}
-						<ul>
-							{#each loaded.payments as p, i (`${p.postedOn} ${p.transactionId ?? i}`)}
-								<li>
-									<div class="line">
-										<span class="name">
-											{p.accountName}
-											<span class="meta">{formatDate(p.postedOn)}, {p.description}</span>
-										</span>
-										<span class="amount">
-											<span>{formatCents(p.amountCents)}</span>
-											{#if p.automatic}<span class="tag">Automatic</span>{/if}
-										</span>
-									</div>
-								</li>
-							{/each}
-						</ul>
-					{/if}
-				</Card>
-			</section>
+				<section aria-labelledby="payments-title">
+					<Card>
+						<h2 id="payments-title">Payments</h2>
+						{#if loaded.payments.length === 0}
+							<p class="muted">No payments linked yet.</p>
+						{:else}
+							<ul>
+								{#each loaded.payments as p, i (`${p.postedOn} ${p.transactionId ?? i}`)}
+									<li>
+										<div class="line">
+											<span class="name">
+												{p.accountName}
+												<span class="meta">{formatDate(p.postedOn)}, {p.description}</span>
+											</span>
+											<span class="amount">
+												<span>{formatCents(p.amountCents)}</span>
+												{#if p.automatic}<span class="tag">Automatic</span>{/if}
+											</span>
+										</div>
+									</li>
+								{/each}
+							</ul>
+						{/if}
+					</Card>
+				</section>
 
-			{#if editable}
-				<AutoConfirmSwitch targetKind="account" targetId={account.id} noun="this account" />
-			{/if}
-		{/if}
-
-		{#if showPredictions}
-			<PredictionCard
-				predictions={loaded.predictions}
-				{promotionNames}
-				{editable}
-				onchanged={reload}
-			/>
-		{/if}
-
-		{#if owedKinds.has(account.kind)}
-			<DetailsForm
-				accountId={account.id}
-				kind={account.kind}
-				details={loaded.details}
-				promotions={loaded.promotions}
-				{editable}
-				{owner}
-				{today}
-				onsaved={reload}
-			/>
-		{/if}
-
-		<section aria-labelledby="transactions-title" class="wide">
-			<Card>
-				<h2 id="transactions-title">Transactions</h2>
-				{#if suggestions > 0}
-					<p class="suggest">
-						<a href={resolve('/(app)/suggestions')}>{countText(suggestions)}</a>
-					</p>
+				{#if editable}
+					<AutoConfirmSwitch targetKind="account" targetId={account.id} noun="this account" />
 				{/if}
-				<TransactionList
-					bind:this={list}
-					accountId={account.id}
-					ownerId={account.ownerId}
-					since={data.since}
+			{/if}
+
+			{#if showPredictions}
+				<PredictionCard
+					predictions={loaded.predictions}
+					{promotionNames}
 					{editable}
-					savings={account.kind === 'savings' ? { manual: account.manual } : null}
-					onchanged={() => void reload()}
-					onmarked={offerTracking}
+					onchanged={reload}
 				/>
-			</Card>
-		</section>
-	</div>
+			{/if}
+
+			{#if owedKinds.has(account.kind)}
+				<DetailsForm
+					accountId={account.id}
+					kind={account.kind}
+					details={loaded.details}
+					promotions={loaded.promotions}
+					{editable}
+					{owner}
+					{today}
+					onsaved={reload}
+				/>
+			{/if}
+
+			<section aria-labelledby="transactions-title" class="wide">
+				<Card>
+					<h2 id="transactions-title">Transactions</h2>
+					{@render transactionList(account)}
+				</Card>
+			</section>
+		</div>
+	{/if}
 
 	<ConfirmDialog
 		bind:this={trackDialog}
@@ -1290,6 +1170,84 @@
 		{/snippet}
 	</ConfirmDialog>
 {/if}
+
+{#snippet headerActions()}
+	{#if editable && today}
+		<button
+			type="button"
+			class="menu-button"
+			bind:this={addButton}
+			aria-label={addTitle}
+			aria-haspopup="dialog"
+			aria-expanded={panel === 'expected'}
+			onclick={() => openMenu('expected')}
+		>
+			<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+				<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" />
+			</svg>
+		</button>
+	{/if}
+	<button
+		type="button"
+		class="menu-button"
+		bind:this={menuButton}
+		aria-label="Account menu"
+		aria-haspopup="dialog"
+		aria-expanded={panel !== null && panel !== 'expected'}
+		onclick={() => openMenu()}
+	>
+		<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+			<path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" />
+		</svg>
+	</button>
+{/snippet}
+
+{#snippet kindCheck(a: Account)}
+	<p>myFi guessed this is a {kindLabel(a.kind).toLowerCase()} account.</p>
+	<div class="buttons">
+		<Button needsConnection disabled={kindBusy} onclick={() => setKind(a.kind)}>
+			Confirm kind
+		</Button>
+	</div>
+	<div class="row">
+		<Field label="Kind">
+			{#snippet input({ id })}
+				<select {id} bind:value={kindChoice}>
+					{#each ['checking', 'savings', 'card', 'loan', 'promotion'] as const as k (k)}
+						<option value={k}>{kindLabel(k)}</option>
+					{/each}
+				</select>
+			{/snippet}
+		</Field>
+		<Button
+			variant="secondary"
+			needsConnection
+			disabled={kindBusy || kindChoice === a.kind}
+			onclick={() => setKind(kindChoice)}
+		>
+			Change kind
+		</Button>
+	</div>
+	{#if kindError}<p class="error" role="alert">{kindError}</p>{/if}
+{/snippet}
+
+{#snippet transactionList(a: Account)}
+	{#if suggestions > 0}
+		<p class="suggest">
+			<a href={resolve('/(app)/suggestions')}>{countText(suggestions)}</a>
+		</p>
+	{/if}
+	<TransactionList
+		bind:this={list}
+		accountId={a.id}
+		ownerId={a.ownerId}
+		since={data.since}
+		{editable}
+		savings={a.kind === 'savings' ? { manual: a.manual } : null}
+		onchanged={() => void reload()}
+		onmarked={offerTracking}
+	/>
+{/snippet}
 
 <style>
 	p {
@@ -1330,9 +1288,6 @@
 		color: var(--muted);
 	}
 	/* The whole-loan chart while a what-if loads: the old drawing, dimmed. */
-	.updating {
-		opacity: 0.5;
-	}
 	.meta {
 		display: block;
 		font-size: var(--text-xs);
@@ -1454,16 +1409,6 @@
 		.wide {
 			grid-column: span 2;
 		}
-	}
-	h3 {
-		margin: var(--space-3) 0 var(--space-2);
-		font-size: var(--text-sm);
-	}
-	.earlier li {
-		gap: var(--space-1);
-	}
-	.when {
-		font-size: var(--text-xs);
 	}
 	.suggest {
 		margin: 0 0 var(--space-2);

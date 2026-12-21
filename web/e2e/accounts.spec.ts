@@ -453,12 +453,21 @@ test('confirm and adjust a prediction', async ({ page }, info) => {
 	const before = await predictions();
 	expect(before.length).toBeGreaterThanOrEqual(2);
 
+	// A prompt counts them; Review opens the list.
 	await page.goto(`/accounts/${loan.id}`);
-	const region = page.getByRole('region', { name: 'Predictions' });
+	await expect(
+		page.getByRole('list', { name: 'Key figures' }).getByText('Predicted', { exact: true })
+	).toBeVisible();
+	await page
+		.getByText(`${before.length} predicted balances to confirm`)
+		.locator('..')
+		.locator('..')
+		.getByRole('button', { name: 'Review' })
+		.click();
+	const region = page.getByRole('dialog', { name: 'Predictions' });
 	const rows = region.getByRole('listitem');
 	await expect(rows).toHaveCount(before.length);
 	await expect(rows.first().getByText('Predicted', { exact: true })).toBeVisible();
-	await expect(page.getByRole('region', { name: 'Balance' }).getByText('Predicted')).toBeVisible();
 
 	// Confirm stores the predicted value as it is.
 	await rows.first().getByRole('button', { name: 'Confirm' }).click();
@@ -481,9 +490,11 @@ test('confirm and adjust a prediction', async ({ page }, info) => {
 
 	// No prediction is left, and the balance is the adjusted one.
 	await expect(region.getByText('No predictions to confirm.')).toBeVisible();
-	const balance = page.getByRole('region', { name: 'Balance' });
-	await expect(balance.getByText('Owes $4,500', { exact: true })).toBeVisible();
-	await expect(balance.getByText('Predicted')).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	const figures = page.getByRole('list', { name: 'Key figures' });
+	await expect(figures.getByText('$4,500', { exact: true })).toBeVisible();
+	await expect(figures.getByText('Predicted', { exact: true })).toHaveCount(0);
+	await expect(page.getByText(/predicted balances? to confirm/)).toHaveCount(0);
 });
 
 test('share with view then edit', async ({ page, browser }, info) => {

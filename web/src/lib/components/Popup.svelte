@@ -27,15 +27,28 @@
 
 	let dialog = $state<HTMLDialogElement>();
 
+	// Where the popup drops from, and a watch on its size: content that grows
+	// after it opens (a form chosen from a menu) moves it up to stay in view.
+	let baseTop = 0;
+	let watch: ResizeObserver | null = null;
+
+	function fit() {
+		if (dialog) dialog.style.top = `${fitTop(baseTop, dialog.offsetHeight, window.innerHeight)}px`;
+	}
+
 	/** Opens the popup under from. */
 	export function open(from: HTMLElement) {
 		if (!dialog) return;
 		const p = popupPosition(from.getBoundingClientRect(), document.documentElement.clientWidth);
-		dialog.style.top = `${p.top}px`;
+		baseTop = p.top;
 		dialog.style.right = `${p.right}px`;
 		dialog.style.maxWidth = `${p.maxWidth}px`;
 		if (!dialog.open) dialog.showModal();
-		dialog.style.top = `${fitTop(p.top, dialog.offsetHeight, window.innerHeight)}px`;
+		fit();
+		if (!watch) {
+			watch = new ResizeObserver(fit);
+			watch.observe(dialog);
+		}
 	}
 
 	export function close() {
@@ -58,7 +71,11 @@
 	onclick={(e) => {
 		if (e.target === dialog) dialog?.close();
 	}}
-	onclose={() => onclose?.()}
+	onclose={() => {
+		watch?.disconnect();
+		watch = null;
+		onclose?.();
+	}}
 >
 	<div class="scroll">
 		{@render children()}

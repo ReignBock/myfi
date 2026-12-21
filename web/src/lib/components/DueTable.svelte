@@ -1,0 +1,241 @@
+<script lang="ts">
+	import { resolve } from '$app/paths';
+	import { api, call, problemText } from '#lib/api/client.ts';
+	import type { components } from '#lib/api/schema.d.ts';
+	import { dueNote, sinceQuery } from '#lib/account.ts';
+	import { centsToInput } from '#lib/billForm.ts';
+	import { formatCents, parseDollars } from '#lib/money.ts';
+	import { dueKey, dueStatus } from '#lib/overview.ts';
+	import { canMarkHandled, dueWhen } from '#lib/promoPlan.ts';
+	import Button from './Button.svelte';
+	import Field from './Field.svelte';
+	import RowMenu from './RowMenu.svelte';
+
+	type Due = components['schemas']['Due'];
+	type Kind = components['schemas']['AccountKind'];
+
+	// An account's amounts due as a table: when (a link to the transactions
+	// since the one before), its note, the amount, and its status. A card's
+	// coming payment can be planned; a past one marked handled. Both sit in
+	// the row's menu, and the plan form opens in a row under it. onchanged
+	// runs after a change, so the page loads again.
+	let {
+		accountId,
+		kind,
+		due,
+		hasDetails,
+		editable,
+		today,
+		onchanged
+	}: {
+		accountId: number;
+		kind: Kind;
+		due: Due[];
+		hasDetails: boolean;
+		editable: boolean;
+		today: string;
+		onchanged: () => Promise<void>;
+	} = $props();
+
+	let planning = $state<string | null>(null);
+	let planAmount = $state('');
+	let planError = $state('');
+	// busy and failed hold the item's dueKey: a card payment and a payoff can
+	// fall on one day.
+	let busy = $state<string | null>(null);
+	let failed = $state<{ key: string; text: string } | null>(null);
+
+	async function plan(e: SubmitEvent, d: Due) {
+		e.preventDefault();
+		if (busy) return;
+		const r = parseDollars(planAmount);
+		if ('error' in r) {
+			planError = r.error;
+			return;
+		}
+		planError = '';
+		await act(dueKey(d), () =>
+			call(
+				api.PUT('/accounts/{accountId}/planned-payments/{dueOn}', {
+					params: { path: { accountId, dueOn: d.dueOn } },
+					body: { amountCents: r.cents }
+				})
+			)
+		);
+	}
+
+	function clearPlan(d: Due) {
+		return act(dueKey(d), () =>
+			call(
+				api.DELETE('/accounts/{accountId}/planned-payments/{dueOn}', {
+					params: { path: { accountId, dueOn: d.dueOn } }
+				})
+			)
+		);
+	}
+
+	// A payoff is marked apart from the regular payment on the same day.
+	function handled(d: Due) {
+		const query = d.payoff ? { payoff: true, promotionId: d.promotionId } : {};
+		return act(dueKey(d), () =>
+			call(
+				api.POST('/accounts/{accountId}/handled/{dueOn}', {
+					params: { path: { accountId, dueOn: d.dueOn }, query }
+				})
+			)
+		);
+	}
+
+	async function act(key: string, fn: () => Promise<unknown>) {
+		busy = key;
+		failed = null;
+		try {
+			await fn();
+			planning = null;
+			await onchanged();
+		} catch (e) {
+			failed = { key, text: problemText(e, 'The amount due could not be changed. Try again.') };
+		} finally {
+			busy = null;
+		}
+	}
+
+	function actions(d: Due) {
+		if (!editable) return [];
+		const items: {
+			label: string;
+			onclick: () => void;
+			disabled?: boolean;
+			needsConnection?: boolean;
+		}[] = [];
+		if (kind === 'card' && !d.payoff && d.dueOn >= today)
+			items.push({
+				label: 'Plan a payment',
+				onclick: () => {
+					planning = dueKey(d);
+					planAmount = d.plannedCents != null ? centsToInput(d.plannedCents) : '';
+					planError = '';
+				}
+			});
+		if (canMarkHandled(d, today))
+			items.push({
+				label: 'Mark handled',
+				needsConnection: true,
+				disabled: busy !== null,
+				onclick: () => void handled(d)
+			});
+		return items;
+	}
+</script>
+
+{#if due.length === 0}
+	<p class="muted">{hasDetails ? 'Nothing is due.' : 'Add the details to see amounts due.'}</p>
+{:else}
+	<table class="data">
+		<thead>
+			<tr>
+				<th scope="col">Due</th>
+				<th scope="col" class="amt">Amount</th>
+				<th scope="col">Status</th>
+				<th scope="col" class="act"><span class="visually-hidden">Actions</span></th>
+			</tr>
+		</thead>
+		<tbody>
+			{#each due as d (dueKey(d))}
+				{@const note = dueNote(d)}
+				<tr>
+					<td class="desc">
+						<a
+							href="{resolve('/(app)/accounts/[id]', { id: String(accountId) })}{sinceQuery(
+								d.sinceOn
+							)}"
+						>
+							{dueWhen(d)}
+						</a>{#if note}<span class="note">{note}</span>{/if}
+					</td>
+					<td class="amt">
+						{formatCents(d.amountCents)}{#if d.predicted}<span class="tag">Predicted</span>{/if}
+					</td>
+					<td class:warn={d.overdue}>{dueStatus(d)}</td>
+					<td class="act"><RowMenu label={`Actions for ${dueWhen(d)}`} items={actions(d)} /></td>
+				</tr>
+				{#if planning === dueKey(d) || failed?.key === dueKey(d)}
+					<tr class="below">
+						<td colspan="4">
+							{#if planning === dueKey(d)}
+								<form onsubmit={(e) => plan(e, d)} novalidate>
+									<Field label="Planned payment" error={planError}>
+										{#snippet input({ id, describedby, invalid })}
+											<input
+												{id}
+												type="text"
+												inputmode="decimal"
+												bind:value={planAmount}
+												aria-describedby={describedby}
+												aria-invalid={invalid}
+											/>
+										{/snippet}
+									</Field>
+									<div class="buttons">
+										<Button variant="secondary" onclick={() => (planning = null)}>Cancel</Button>
+										{#if d.plannedCents != null}
+											<Button
+												variant="secondary"
+												needsConnection
+												disabled={busy !== null}
+												onclick={() => clearPlan(d)}
+											>
+												Pay the full amount
+											</Button>
+										{/if}
+										<Button type="submit" needsConnection disabled={busy !== null}>
+											{busy === dueKey(d) ? 'Saving' : 'Save plan'}
+										</Button>
+									</div>
+								</form>
+							{/if}
+							{#if failed?.key === dueKey(d)}<p class="error" role="alert">{failed.text}</p>{/if}
+						</td>
+					</tr>
+				{/if}
+			{/each}
+		</tbody>
+	</table>
+{/if}
+
+<style>
+	.muted {
+		margin: 0;
+		color: var(--muted);
+	}
+	.warn {
+		color: var(--attention);
+	}
+	.tag {
+		margin-left: var(--space-2);
+		color: var(--attention);
+		font-size: var(--text-xs);
+		font-weight: 600;
+	}
+	tr.below > td {
+		padding-top: 0;
+	}
+	tbody tr:has(+ tr.below) > td {
+		border-bottom: none;
+	}
+	form {
+		display: grid;
+		gap: var(--space-3);
+		max-width: 360px;
+	}
+	.buttons {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+	}
+	.error {
+		margin: var(--space-2) 0 0;
+		color: var(--attention);
+		font-size: var(--text-sm);
+	}
+</style>

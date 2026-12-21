@@ -1,15 +1,18 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
-	// A row of key figures in one outlined strip. On a phone they fold into
-	// two columns, the first across both.
+	// A row of key figures in one outlined strip, a list named Key figures.
+	// On a phone they fold into two columns, the first across both.
 	let { children }: { children: Snippet } = $props();
 </script>
 
-<div class="figures">{@render children()}</div>
+<ul class="figures" aria-label="Key figures">{@render children()}</ul>
 
 <style>
 	.figures {
+		margin: 0;
+		padding: 0;
+		list-style: none;
 		display: grid;
 		grid-auto-columns: minmax(0, 1fr);
 		grid-auto-flow: column;
