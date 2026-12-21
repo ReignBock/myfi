@@ -573,11 +573,22 @@ test('share with view then edit', async ({ page, browser }, info) => {
 	const other = await otherContext.newPage();
 	const casey = await signInNew(other, info, 'Share Casey');
 
-	// The owner shares with view rights.
+	// The owner shares with view rights. Sharing comes with the account, so
+	// opening Account Settings asks the server for nothing more.
 	await page.goto(`/accounts/${card.id}`);
+	await expect(page.getByRole('heading', { name: 'Shared card', level: 1 })).toBeVisible();
+	await page.waitForLoadState('networkidle');
+	const asked: string[] = [];
+	const onRequest = (r: { url(): string }) => {
+		if (r.url().includes('/api/')) asked.push(r.url());
+	};
+	page.on('request', onRequest);
 	await page.getByRole('button', { name: 'Account menu' }).click();
 	await page.getByRole('button', { name: 'Account Settings', exact: true }).click();
 	const sharing = page.getByRole('region', { name: 'Sharing' });
+	await expect(sharing.getByText('Only you can see this account.')).toBeVisible();
+	page.off('request', onRequest);
+	expect(asked).toEqual([]);
 	await sharing.getByLabel('Person').selectOption({ label: casey });
 	await sharing.getByLabel('Rights', { exact: true }).selectOption('view');
 	await sharing.getByRole('button', { name: 'Share' }).click();

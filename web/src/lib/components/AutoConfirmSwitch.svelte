@@ -13,11 +13,19 @@
 	// the person cannot read, such as on an account they cannot edit, does not
 	// show.
 
+	// preload is the switch fetched ahead, so it shows at once; without it,
+	// or when it failed, the switch asks itself.
 	let {
 		targetKind,
 		targetId,
-		noun
-	}: { targetKind: 'recurring' | 'account'; targetId: number; noun: string } = $props();
+		noun,
+		preload
+	}: {
+		targetKind: 'recurring' | 'account';
+		targetId: number;
+		noun: string;
+		preload?: Promise<AutoConfirm>;
+	} = $props();
 
 	const uid = $props.id();
 
@@ -28,10 +36,19 @@
 	$effect(() => {
 		const kind = targetKind;
 		const id = targetId;
-		untrack(() => void load(kind, id));
+		const early = preload;
+		untrack(() => void load(kind, id, early));
 	});
 
-	async function load(kind: 'recurring' | 'account', id: number) {
+	async function load(kind: 'recurring' | 'account', id: number, early?: Promise<AutoConfirm>) {
+		if (early) {
+			try {
+				sw = await early;
+				return;
+			} catch {
+				// Asked again below.
+			}
+		}
 		try {
 			sw = await call(
 				api.GET('/auto-confirm/{targetKind}/{targetId}', {

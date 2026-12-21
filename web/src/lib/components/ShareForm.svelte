@@ -14,8 +14,19 @@
 
 	// Who the account is shared with, for its owner only. View lets a person
 	// read the account and comment; edit also lets them change it. Changing a
-	// person's rights saves at once; Stop sharing removes them.
-	let { accountId, selfId }: { accountId: number; selfId: number | undefined } = $props();
+	// person's rights saves at once; Stop sharing removes them. preload is
+	// the shares and people fetched with the account, so the form opens
+	// filled; without it, or when it failed, the form asks itself.
+	type Loaded = { shares: Share[]; people: Person[] };
+	let {
+		accountId,
+		selfId,
+		preload
+	}: {
+		accountId: number;
+		selfId: number | undefined;
+		preload?: Promise<Loaded>;
+	} = $props();
 
 	let shares = $state<Share[] | null>(null);
 	let people = $state<Person[]>([]);
@@ -28,11 +39,20 @@
 
 	$effect(() => {
 		const id = accountId;
-		untrack(() => void load(id));
+		const early = preload;
+		untrack(() => void load(id, early));
 	});
 
-	async function load(id: number) {
+	async function load(id: number, early?: Promise<Loaded>) {
 		failure = null;
+		if (early) {
+			try {
+				({ shares, people } = await early);
+				return;
+			} catch {
+				// Asked again below.
+			}
+		}
 		try {
 			const [s, p] = await Promise.all([
 				call(api.GET('/accounts/{accountId}/shares', { params: { path: { accountId: id } } })),

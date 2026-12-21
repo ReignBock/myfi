@@ -288,6 +288,57 @@
 	const account = $derived(loaded?.account);
 	const editable = $derived(!!account && canEdit(account.rights));
 	const owner = $derived(account?.rights === 'owner');
+
+	// What Account Settings asks the server for (the auto-confirm switch,
+	// the shares and the people), fetched as soon as the account shows, so
+	// Settings opens filled. Fetched again each time Settings closes, so a
+	// reopen never shows what changed since. A failure is left for the form,
+	// which asks again.
+	type SettingsData = {
+		key: string;
+		auto?: Promise<components['schemas']['AutoConfirm']>;
+		share?: Promise<{
+			shares: components['schemas']['Share'][];
+			people: components['schemas']['Person'][];
+		}>;
+	};
+	let settingsData = $state<SettingsData | null>(null);
+	function quiet<T>(p: Promise<T>): Promise<T> {
+		p.catch(() => {});
+		return p;
+	}
+	function fetchSettings(id: number, canEdit: boolean, isOwner: boolean): SettingsData {
+		const path = { params: { path: { accountId: id } } };
+		return {
+			key: `${id}-${canEdit}-${isOwner}`,
+			auto: canEdit
+				? quiet(
+						call(
+							api.GET('/auto-confirm/{targetKind}/{targetId}', {
+								params: { path: { targetKind: 'account', targetId: id } }
+							})
+						)
+					)
+				: undefined,
+			share: isOwner
+				? quiet(
+						Promise.all([
+							call(api.GET('/accounts/{accountId}/shares', path)),
+							call(api.GET('/people'))
+						]).then(([shares, people]) => ({ shares, people }))
+					)
+				: undefined
+		};
+	}
+	$effect(() => {
+		const id = account?.id;
+		const e = editable;
+		const o = owner;
+		untrack(() => {
+			if (id === undefined) settingsData = null;
+			else if (settingsData?.key !== `${id}-${e}-${o}`) settingsData = fetchSettings(id, e, o);
+		});
+	});
 	const promotionNames = $derived(
 		new Map((loaded?.promotions ?? []).map((p) => [p.id, p.name] as const))
 	);
@@ -514,7 +565,12 @@
 										? 'Predictions'
 										: 'Account menu'}
 		heading={panel === 'list' ? account.shownName : undefined}
-		onclose={() => (panel = null)}
+		onclose={() => {
+			if (panel === 'settings' && account) {
+				settingsData = fetchSettings(account.id, editable, owner);
+			}
+			panel = null;
+		}}
 	>
 		{#if panel === 'list'}
 			<ul class="menu-list">
@@ -599,12 +655,17 @@
 					{/if}
 					{#if owedKinds.has(account.kind)}
 						<div class="owner">
-							<AutoConfirmSwitch targetKind="account" targetId={account.id} noun="this account" />
+							<AutoConfirmSwitch
+								targetKind="account"
+								targetId={account.id}
+								noun="this account"
+								preload={settingsData?.auto}
+							/>
 						</div>
 					{/if}
 					{#if owner}
 						<div class="owner">
-							<ShareForm accountId={account.id} {selfId} />
+							<ShareForm accountId={account.id} {selfId} preload={settingsData?.share} />
 						</div>
 					{/if}
 				</section>
