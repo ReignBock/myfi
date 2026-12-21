@@ -11,7 +11,7 @@ describe('contrast', () => {
 
 describe.each(['dark', 'light'] as const)('%s theme', (name) => {
 	const t = themes[name];
-	for (const on of ['bg', 'surface'] as const) {
+	for (const on of ['bg', 'surface', 'surface2', 'sidebar'] as const) {
 		for (const fg of ['text', 'muted', 'accent', 'attention'] as const) {
 			it(`${fg} on ${on} meets 4.5`, () => {
 				expect(contrast(t[fg], t[on])).toBeGreaterThanOrEqual(4.5);
@@ -23,8 +23,53 @@ describe.each(['dark', 'light'] as const)('%s theme', (name) => {
 	});
 });
 
+// The page system design (2026-12-20), section 5.2.
+describe('page system values', () => {
+	it.each([
+		[
+			'dark',
+			{
+				bg: '#0a0d14',
+				sidebar: '#0d111a',
+				surface: '#141a26',
+				surface2: '#1b2231',
+				border: '#263043',
+				text: '#e8ecf3',
+				muted: '#8b96ab',
+				accent: '#5b9cf5',
+				onAccent: '#0a0d14',
+				attention: '#f0a33a'
+			}
+		],
+		[
+			'light',
+			{
+				bg: '#e9edf2',
+				sidebar: '#f4f6f9',
+				surface: '#ffffff',
+				surface2: '#f1f4f8',
+				border: '#e1e6ed',
+				text: '#111827',
+				muted: '#5b6576',
+				accent: '#1d63d8',
+				onAccent: '#ffffff',
+				attention: '#a74c08'
+			}
+		]
+	] as const)('%s matches the design', (name, want) => {
+		expect(themes[name]).toMatchObject(want);
+	});
+});
+
 describe('app.css', () => {
 	const css = readFileSync(new URL('../app.css', import.meta.url), 'utf8');
+	it('declares every light token in the fallback for a device that prefers light', () => {
+		const fallback = css.slice(css.indexOf('@media (prefers-color-scheme: light)'));
+		for (const [key, value] of Object.entries(themes.light)) {
+			const prop = '--' + key.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
+			expect(fallback, `fallback ${prop}`).toContain(`${prop}: ${value};`);
+		}
+	});
 	it.each(['dark', 'light'] as const)('declares every %s token', (name) => {
 		for (const [key, value] of Object.entries(themes[name])) {
 			const prop = '--' + key.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());

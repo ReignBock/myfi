@@ -75,7 +75,7 @@ Token names stay where a role stays, so existing components keep working; values
 | `--muted` | labels, notes | `#8b96ab` | `#5b6576` |
 | `--accent` | links, the current tab, primary buttons | `#5b9cf5` | `#1d63d8` |
 | `--on-accent` | text on accent | `#0a0d14` | `#ffffff` |
-| `--attention` | Predicted, warnings, overdue | `#f0a33a` | `#b45309` |
+| `--attention` | Predicted, warnings, overdue | `#f0a33a` | `#a74c08` |
 
 - The loan split colours (`--split-*`) stay as they are.
 - No other colours. Deposits show a `+` sign in the text colour; the mockup's green is dropped to keep the palette to one accent and one attention colour (Claude's call).

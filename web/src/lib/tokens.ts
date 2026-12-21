@@ -1,5 +1,6 @@
 export type Tokens = {
 	bg: string;
+	sidebar: string;
 	surface: string;
 	surface2: string;
 	border: string;
@@ -14,34 +15,35 @@ export type Tokens = {
 	splitEscrow: string;
 };
 
-// The design's palette (section 7). The dark accent is adjusted for contrast
-// (decision D9). app.css holds the same values as CSS custom properties, and a
+// The palette of the page system design (2026-12-20, section 5.2). app.css holds the same values as CSS custom properties, and a
 // test keeps the two in step.
 export const themes: { dark: Tokens; light: Tokens } = {
 	dark: {
-		bg: '#111827',
-		surface: '#1f2937',
-		surface2: '#374151',
-		border: '#374151',
-		text: '#f3f4f6',
-		muted: '#9ca3af',
-		accent: '#818cf8',
-		onAccent: '#111827',
-		attention: '#f59e0b',
+		bg: '#0a0d14',
+		sidebar: '#0d111a',
+		surface: '#141a26',
+		surface2: '#1b2231',
+		border: '#263043',
+		text: '#e8ecf3',
+		muted: '#8b96ab',
+		accent: '#5b9cf5',
+		onAccent: '#0a0d14',
+		attention: '#f0a33a',
 		splitPrincipal: '#338ced',
 		splitInterest: '#e76624',
 		splitEscrow: '#00a888'
 	},
 	light: {
-		bg: '#f9fafb',
+		bg: '#e9edf2',
+		sidebar: '#f4f6f9',
 		surface: '#ffffff',
-		surface2: '#f3f4f6',
-		border: '#e5e7eb',
+		surface2: '#f1f4f8',
+		border: '#e1e6ed',
 		text: '#111827',
-		muted: '#6b7280',
-		accent: '#4f46e5',
+		muted: '#5b6576',
+		accent: '#1d63d8',
 		onAccent: '#ffffff',
-		attention: '#b45309',
+		attention: '#a74c08',
 		splitPrincipal: '#257de0',
 		splitInterest: '#f47230',
 		splitEscrow: '#00b894'
