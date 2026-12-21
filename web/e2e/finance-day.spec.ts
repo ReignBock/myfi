@@ -101,32 +101,63 @@ test('finance day shows the four steps', async ({ page }, info) => {
 		page.getByRole('heading', { level: 1, name: `Finance day, ${shownDay(today)}` })
 	).toBeVisible();
 
+	// One panel: no tabs. Its accounts are the note under the title.
 	const mine = page.getByRole('region', { name: 'Mine', exact: true });
-	await expect(mine.getByText('Steps checking').first()).toBeVisible();
-	await expect(mine.getByRole('heading', { level: 3 })).toHaveText([
-		'1. Confirm balances',
-		'2. Since the last finance day',
-		'3. Pay before the next finance day',
-		'4. Look-ahead',
-		'Panel settings'
+	await expect(page.getByRole('navigation', { name: 'Panels' })).toHaveCount(0);
+	await expect(page.locator('main header')).toContainText('Steps checking');
+	await expect(mine.getByRole('heading', { level: 2 })).toHaveText([
+		'Since the last finance day',
+		'Pay before the next finance day',
+		'Look-ahead'
 	]);
-	const review = mine.getByRole('region', { name: '2. Since the last finance day' });
+
+	// The figures: what is left after this finance day, and the lowest point.
+	const figures = mine.getByRole('list', { name: 'Key figures' });
+	await expect(figures.locator('dfn')).toHaveText(['After this finance day', 'Lowest point']);
+	const lowest = figures.getByRole('listitem').filter({ hasText: 'Lowest point' });
+	await expect(lowest.getByText('$1,000.00', { exact: true })).toBeVisible();
+	await expect(lowest.getByText(shownDay(today), { exact: true })).toBeVisible();
+
+	// Since the last finance day is a table: the period, then In, Out,
+	// Spending and Bills.
+	const review = mine.getByRole('region', { name: 'Since the last finance day' });
 	await expect(
 		review.getByText(`${shownDay(addDays(today, -1))}`, { exact: false }).first()
 	).toBeVisible();
+	await expect(review.getByRole('row')).toHaveCount(5);
+	await expect(review.getByRole('button', { name: 'In', exact: true })).toBeVisible();
 	await expect(
-		mine
-			.getByRole('region', { name: '4. Look-ahead' })
-			.getByText(`$1,000 on ${shownDay(today)}`, { exact: true })
-	).toBeVisible();
+		mine.getByRole('region', { name: 'Pay before the next finance day' }).getByRole('table')
+	).toHaveCount(0);
+
+	// Panel settings, Pay and History open from the panel's menu.
+	await page.getByRole('button', { name: 'Panel menu' }).click();
+	const menu = page.getByRole('dialog', { name: 'Panel menu' });
+	for (const item of ['Panel settings', 'Pay', 'History']) {
+		await expect(menu.getByRole('button', { name: item, exact: true })).toBeVisible();
+	}
+	await menu.getByRole('button', { name: 'Panel settings', exact: true }).click();
+	const settings = page.getByRole('dialog', { name: 'Panel settings' });
+	await expect(settings.getByText('Not set')).toBeVisible();
+	await expect(settings.getByRole('button', { name: 'Edit' })).toBeVisible();
+	await page.keyboard.press('Escape');
 
 	// An earlier finance day is read-only and has no look-ahead.
 	await page
 		.getByRole('navigation', { name: 'Finance days' })
 		.getByRole('link', { name: 'Earlier' })
 		.click();
-	await expect(page.getByText('The look-ahead is on the current finance day.')).toBeVisible();
-	await expect(mine.getByRole('button', { name: 'Edit' })).toHaveCount(0);
+	await expect(page.getByText(/Read-only/)).toBeVisible();
+	await expect(mine.getByRole('region', { name: 'Look-ahead' })).toHaveCount(0);
+	await expect(mine.getByRole('list', { name: 'Key figures' })).toHaveCount(0);
+	await page.getByRole('button', { name: 'Panel menu' }).click();
+	await page
+		.getByRole('dialog', { name: 'Panel menu' })
+		.getByRole('button', { name: 'Panel settings' })
+		.click();
+	await expect(
+		page.getByRole('dialog', { name: 'Panel settings' }).getByRole('button', { name: 'Edit' })
+	).toHaveCount(0);
 });
 
 test('confirming a balance on the finance day updates it', async ({ page }, info) => {
@@ -157,10 +188,12 @@ test('confirming a balance on the finance day updates it', async ({ page }, info
 	const before = await predictions();
 	expect(before.length).toBeGreaterThanOrEqual(2);
 
+	// A prompt counts the balances to confirm; Review opens them.
 	await page.goto('/finance-day');
-	const step = page
-		.getByRole('region', { name: 'Mine', exact: true })
-		.getByRole('region', { name: '1. Confirm balances' });
+	const mine = page.getByRole('region', { name: 'Mine', exact: true });
+	await expect(mine.getByText(`${before.length} balances to confirm`)).toBeVisible();
+	await mine.getByRole('button', { name: 'Review' }).click();
+	const step = page.getByRole('dialog', { name: 'Confirm balances' });
 	const rows = step.getByRole('listitem');
 	await expect(rows).toHaveCount(before.length);
 	await expect(rows.first().getByText('Confirm loan')).toBeVisible();
@@ -168,8 +201,9 @@ test('confirming a balance on the finance day updates it', async ({ page }, info
 
 	await rows.first().getByRole('button', { name: 'Confirm' }).click();
 	await expect(rows).toHaveCount(before.length - 1);
-	// Focus stays in step 1 when the row goes.
-	await expect(step.getByRole('heading', { name: '1. Confirm balances' })).toBeFocused();
+	// Focus stays in the popup when the row goes, and the count follows.
+	await expect(step).toBeFocused();
+	await expect(mine.getByText(`${before.length - 1} balance`)).toBeVisible();
 	const after = await predictions();
 	expect(after[0]!.lastConfirmedOn).toBe(before[0]!.onDay);
 	expect(after[0]!.lastConfirmedCents).toBe(before[0]!.balanceCents);
@@ -198,7 +232,12 @@ test('setting a spending amount shows spending against it', async ({ page }, inf
 
 	await page.goto('/finance-day');
 	const mine = page.getByRole('region', { name: 'Mine', exact: true });
-	const settings = mine.getByRole('region', { name: 'Panel settings' });
+	await page.getByRole('button', { name: 'Panel menu' }).click();
+	await page
+		.getByRole('dialog', { name: 'Panel menu' })
+		.getByRole('button', { name: 'Panel settings' })
+		.click();
+	const settings = page.getByRole('dialog', { name: 'Panel settings' });
 	await expect(settings.getByText('Not set')).toBeVisible();
 	await settings.getByRole('button', { name: 'Edit' }).click();
 	await settings.getByLabel('Spending amount per period').fill('700');
@@ -211,10 +250,12 @@ test('setting a spending amount shows spending against it', async ({ page }, inf
 	// today's finance day reviews it against the amount set for it.
 	await setFinanceDays(page.request, [dayOf(earlier), dayOf(today)]);
 	await page.reload();
-	const review = mine.getByRole('region', { name: '2. Since the last finance day' });
-	await expect(review.getByText('Spending $45 of $700')).toBeVisible();
-	await review.getByText('Spending $45 of $700').click();
-	await expect(review.locator('details[open]').getByText('Groceries')).toBeVisible();
+	const review = mine.getByRole('region', { name: 'Since the last finance day' });
+	const spending = review.getByRole('row').filter({ hasText: 'Spending' });
+	await expect(spending.getByText('of $700', { exact: true })).toBeVisible();
+	await expect(spending.getByRole('cell', { name: '$45', exact: true })).toBeVisible();
+	await spending.getByRole('button', { name: 'Spending' }).click();
+	await expect(page.getByRole('dialog', { name: 'Spending' }).getByText('Groceries')).toBeVisible();
 });
 
 test('a view-only person cannot edit a shared panel', async ({ page, browser }, info) => {
@@ -297,28 +338,57 @@ test('a view-only person cannot edit a shared panel', async ({ page, browser }, 
 	await entry(joint.id, -50000, 'To savings');
 	await entry(savings.id, 50000, 'From joint');
 
-	// The owner can change the shared panel and link both.
+	// One tab per panel, Mine first and open with no ?tab=. The owner can
+	// change the shared panel and link both.
 	await page.goto('/finance-day');
+	const panels = page.getByRole('navigation', { name: 'Panels' });
+	await expect(panels.getByRole('link')).toHaveText(['Mine', `Shared with ${viewer.name}`]);
+	await expect(panels.getByRole('link', { name: 'Mine' })).toHaveAttribute('aria-current', 'page');
+	await panels.getByRole('link', { name: `Shared with ${viewer.name}` }).click();
+	await expect(page).toHaveURL(/[?&]tab=/);
 	const ownersPanel = page.getByRole('region', { name: `Shared with ${viewer.name}`, exact: true });
-	await expect(ownersPanel.getByText('Joint checking').first()).toBeVisible();
-	await expect(ownersPanel.getByRole('button', { name: 'Edit' })).toBeVisible();
-	await expect(ownersPanel.getByRole('button', { name: 'Add pay' })).toBeVisible();
+	await expect(page.locator('main header')).toContainText('Joint checking');
 	await expect(ownersPanel.getByRole('button', { name: 'Link to the bill' })).toBeVisible();
 	await expect(ownersPanel.getByRole('button', { name: 'Link as a transfer' })).toBeVisible();
+	const menuItem = async (p: typeof page, item: string) => {
+		await p.getByRole('button', { name: 'Panel menu' }).click();
+		await p
+			.getByRole('dialog', { name: 'Panel menu' })
+			.getByRole('button', { name: item, exact: true })
+			.click();
+		return p.getByRole('dialog', { name: item });
+	};
+	await expect(
+		(await menuItem(page, 'Panel settings')).getByRole('button', { name: 'Edit' })
+	).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(
+		(await menuItem(page, 'Pay')).getByRole('button', { name: 'Add pay' })
+	).toBeVisible();
+	await page.keyboard.press('Escape');
 
 	// The viewer sees it, with no way to change it.
 	await viewer.page.goto('/finance-day');
+	await viewer.page
+		.getByRole('navigation', { name: 'Panels' })
+		.getByRole('link', { name: `Shared with ${owner}` })
+		.click();
 	const viewersPanel = viewer.page.getByRole('region', {
 		name: `Shared with ${owner}`,
 		exact: true
 	});
-	await expect(viewersPanel.getByText('Joint checking').first()).toBeVisible();
-	await expect(viewersPanel.getByRole('heading', { name: '4. Look-ahead' })).toBeVisible();
+	await expect(viewer.page.locator('main header')).toContainText('Joint checking');
+	await expect(viewersPanel.getByRole('heading', { name: 'Look-ahead' })).toBeVisible();
 	await expect(viewersPanel.getByLabel('Line')).toBeVisible();
-	await expect(viewersPanel.getByRole('button', { name: 'Edit' })).toHaveCount(0);
-	await expect(viewersPanel.getByRole('button', { name: 'Add pay' })).toHaveCount(0);
 	await expect(viewersPanel.getByRole('button', { name: 'Link to the bill' })).toHaveCount(0);
 	await expect(viewersPanel.getByRole('button', { name: 'Link as a transfer' })).toHaveCount(0);
+	await expect(
+		(await menuItem(viewer.page, 'Panel settings')).getByRole('button', { name: 'Edit' })
+	).toHaveCount(0);
+	await viewer.page.keyboard.press('Escape');
+	await expect(
+		(await menuItem(viewer.page, 'Pay')).getByRole('button', { name: 'Add pay' })
+	).toHaveCount(0);
 });
 
 test('adding a yearly expected bill moves the lowest point', async ({ page }, info) => {
@@ -334,10 +404,14 @@ test('adding a yearly expected bill moves the lowest point', async ({ page }, in
 	);
 
 	await page.goto('/finance-day');
-	const step = page
-		.getByRole('region', { name: 'Mine', exact: true })
-		.getByRole('region', { name: '4. Look-ahead' });
-	await expect(step.getByText(`$1,000 on ${shownDay(today)}`, { exact: true })).toBeVisible();
+	const mine = page.getByRole('region', { name: 'Mine', exact: true });
+	const step = mine.getByRole('region', { name: 'Look-ahead' });
+	const lowest = mine
+		.getByRole('list', { name: 'Key figures' })
+		.getByRole('listitem')
+		.filter({ hasText: 'Lowest point' });
+	await expect(lowest.getByText('$1,000.00', { exact: true })).toBeVisible();
+	await expect(lowest.getByText(shownDay(today), { exact: true })).toBeVisible();
 	await expect(step.getByLabel('Line').locator('option')).toHaveText([
 		'All accounts',
 		'Lowest checking'
@@ -351,9 +425,9 @@ test('adding a yearly expected bill moves the lowest point', async ({ page }, in
 		})
 	);
 	await page.reload();
-	const lowest = step.getByText(`-$200 on ${shownDay(due)}: Car insurance`, { exact: true });
-	await expect(lowest).toBeVisible();
-	await expect(step.locator('.lowest').getByText('Expected', { exact: true })).toBeVisible();
+	await expect(lowest.getByText('-$200.00', { exact: true })).toBeVisible();
+	await expect(lowest.getByText(`${shownDay(due)}: Car insurance`, { exact: true })).toBeVisible();
+	await expect(lowest.getByText('Expected', { exact: true })).toBeVisible();
 
 	// The finance day after the bill opens to it.
 	await step.getByText('Balance at each finance day', { exact: true }).click();
@@ -510,18 +584,26 @@ test('a panel shows its history, and Profile shows Mine changes', async ({ page 
 	await manualAccount(page.request, 'History checking', 'checking', 100000, addDays(today, -40));
 
 	await page.goto('/finance-day');
-	const mine = page.getByRole('region', { name: 'Mine', exact: true });
-	const settings = mine.getByRole('region', { name: 'Panel settings' });
+	const openMenu = async (item: string) => {
+		await page.getByRole('button', { name: 'Panel menu' }).click();
+		await page
+			.getByRole('dialog', { name: 'Panel menu' })
+			.getByRole('button', { name: item, exact: true })
+			.click();
+		return page.getByRole('dialog', { name: item });
+	};
+	const settings = await openMenu('Panel settings');
 	await settings.getByRole('button', { name: 'Edit' }).click();
 	await settings.getByLabel('Spending amount per period').fill('650');
 	await settings.getByLabel('Default paying account').selectOption({ label: 'History checking' });
 	await settings.getByRole('button', { name: 'Save' }).click();
 	await expect(settings.getByText('$650 per period')).toBeVisible();
 
-	await settings.getByText('History', { exact: true }).click();
-	await expect(settings.getByText(/ changed the spending amount$/)).toBeVisible();
-	await expect(settings.getByText('Spending amount set to $650')).toBeVisible();
-	await expect(settings.getByText('Default paying account set to History checking')).toBeVisible();
+	await page.keyboard.press('Escape');
+	const history = await openMenu('History');
+	await expect(history.getByText(/ changed the spending amount$/)).toBeVisible();
+	await expect(history.getByText('Spending amount set to $650')).toBeVisible();
+	await expect(history.getByText('Default paying account set to History checking')).toBeVisible();
 
 	await page.goto('/profile');
 	const changes = page.getByRole('region', { name: 'Changes' });

@@ -13,7 +13,7 @@
 	}: {
 		label: string;
 		value: string;
-		tag?: 'Predicted' | 'Estimate';
+		tag?: 'Predicted' | 'Estimate' | 'Expected';
 		note?: string;
 		action?: { label: string; onclick: (e: MouseEvent) => void };
 		/** The label links here: the figure's section or screen. Resolved by the caller. */
@@ -30,7 +30,7 @@
 			</a>{:else}{label}{/if}
 	</dfn>
 	<p class="value">
-		{value}{#if tag}<span class="tag">{tag}</span>{/if}
+		<span>{value}</span>{#if tag}<span class="tag">{tag}</span>{/if}
 	</p>
 	{#if note || action}
 		<p class="note">

@@ -6,43 +6,16 @@ import type { components } from './api/schema';
 import { formatCents, parseDollars } from './money.ts';
 import { ordinal } from './financeday.ts';
 import { formatDate } from './dates.svelte.ts';
+import { money, type FigureData } from './accountFigures.ts';
 
 type LookAhead = components['schemas']['LookAhead'];
 type LookAheadItem = components['schemas']['LookAheadItem'];
 type PaySchedule = components['schemas']['PaySchedule'];
 type PaySourceInput = components['schemas']['PaySourceInput'];
 
-export type Step = { n: 1 | 2 | 3 | 4; title: string; note?: string };
-
 /** "Dec 4 to Dec 17". */
 export function periodText(start: string, end: string): string {
 	return `${formatDate(start)} to ${formatDate(end)}`;
-}
-
-/**
- * The four steps of a panel, in the order they are worked. The review names
- * its period. A past finance day has no look-ahead and says where it is.
- */
-export function steps(
-	fd: { periodStartOn?: string; periodEndOn?: string },
-	current: boolean
-): Step[] {
-	return [
-		{ n: 1, title: 'Confirm balances' },
-		{
-			n: 2,
-			title: 'Since the last finance day',
-			...(fd.periodStartOn && fd.periodEndOn
-				? { note: periodText(fd.periodStartOn, fd.periodEndOn) }
-				: {})
-		},
-		{ n: 3, title: 'Pay before the next finance day' },
-		{
-			n: 4,
-			title: 'Look-ahead',
-			...(current ? {} : { note: 'The look-ahead is on the current finance day.' })
-		}
-	];
 }
 
 /** The words shown next to a value that is predicted or has not happened yet. */
@@ -71,14 +44,6 @@ export function panelTitle(
 	const names = p.members.filter((m) => m.id !== selfId).map((m) => m.name);
 	if (names.length <= 1) return `Shared with ${names[0] ?? 'others'}`;
 	return `Shared with ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-}
-
-/** Spending in the reviewed period against the spending amount in effect then. */
-export function spendingText(spentCents: number, amountCents: number | undefined): string {
-	const spent = `Spending ${formatCents(spentCents)}`;
-	return amountCents == null
-		? `${spent}, no spending amount set`
-		: `${spent} of ${formatCents(amountCents)}`;
 }
 
 /** A spending amount as typed: dollars, or 0 for none to spend. */
@@ -299,4 +264,37 @@ export function chart(
 		low: { x: x(lowest.on), y: y(lowest.balanceCents) },
 		zeroY: y(0)
 	};
+}
+
+/** Each panel as a tab: Mine, or its members' ids joined, named by panelTitle. */
+export function panelTabs(
+	panels: { mine: boolean; members: { id: number; name: string }[] }[],
+	selfId: number | undefined
+): { id: string; label: string }[] {
+	return panels.map((p) => ({
+		id: p.mine ? 'mine' : p.members.map((m) => m.id).join('-'),
+		label: panelTitle(p, selfId)
+	}));
+}
+
+/**
+ * A panel's figures: the balance after this finance day's items (the first
+ * point) and the look-ahead's lowest point, with its day and cause. None on
+ * a past finance day, which has no look-ahead. A figure carries one tag:
+ * Predicted, else Expected.
+ */
+export function panelFigures(l: LookAhead | undefined): FigureData[] {
+	const first = l?.points[0];
+	if (!l || !first) return [];
+	const lowest: FigureData = {
+		label: 'Lowest point',
+		value: money(l.lowest.balanceCents),
+		note: l.lowest.cause ? `${formatDate(l.lowest.on)}: ${l.lowest.cause}` : formatDate(l.lowest.on)
+	};
+	const lowTag = flags(l.lowest)[0];
+	if (lowTag) lowest.tag = lowTag;
+	const after: FigureData = { label: 'After this finance day', value: money(first.balanceCents) };
+	const afterTag = flags(first)[0];
+	if (afterTag) after.tag = afterTag;
+	return [after, lowest];
 }

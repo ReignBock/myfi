@@ -64,7 +64,7 @@ async function addExpected(
 function stepThree(page: Page) {
 	return page
 		.getByRole('region', { name: 'Mine', exact: true })
-		.getByRole('region', { name: '3. Pay before the next finance day' });
+		.getByRole('region', { name: 'Pay before the next finance day' });
 }
 
 test('a different amount waits for Got it', async ({ page }, info) => {
@@ -80,7 +80,7 @@ test('a different amount waits for Got it', async ({ page }, info) => {
 
 	// Step 3 shows both amounts, the difference, and that myFi matched it.
 	await page.goto('/finance-day');
-	const row = stepThree(page).getByRole('listitem').filter({ hasText: 'Car insurance' });
+	const row = stepThree(page).getByRole('row').filter({ hasText: 'Car insurance' });
 	await expect(
 		row.getByText('Paid $1,284.00, expected $1,200.00, $84.00 more', { exact: true })
 	).toBeVisible();
@@ -163,7 +163,7 @@ test('a paid match needs no tap', async ({ page }, info) => {
 
 	// Within 1%: paid, with both amounts and nothing to answer.
 	await page.goto('/finance-day');
-	const row = stepThree(page).getByRole('listitem').filter({ hasText: 'Water' });
+	const row = stepThree(page).getByRole('row').filter({ hasText: 'Water' });
 	await expect(row.getByText('Paid $45.30, expected $45.00', { exact: true })).toBeVisible();
 	await expect(row.getByText('Automatic', { exact: true })).toBeVisible();
 	await expect(row.getByRole('button')).toHaveCount(0);

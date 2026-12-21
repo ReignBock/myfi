@@ -3,17 +3,21 @@
 	import { resolve } from '$app/paths';
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import Card from '#lib/components/Card.svelte';
+	import { page } from '$app/state';
 	import FinanceDayPanel from '#lib/components/FinanceDayPanel.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
+	import Page from '#lib/components/Page.svelte';
+	import PageTabs from '#lib/components/PageTabs.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
+	import { panelTabs } from '#lib/financeDayScreen.ts';
+	import { currentTab } from '#lib/tabs.ts';
 	import { loadMe } from '#lib/session.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type FinanceDay = components['schemas']['FinanceDay'];
 
-	// One finance day: each budget panel the person can see, Mine first,
-	// worked through steps 1 to 4. ?on= opens a past finance day, read-only
+	// One finance day: a tab for each budget panel the person can see, Mine
+	// first. ?on= opens a past finance day, read-only
 	// and without the look-ahead. Until the person sets finance days, the
 	// page asks for them and shows nothing else.
 
@@ -68,13 +72,90 @@
 	}
 
 	const reload = () => load(data.on, true);
+
+	// The open panel: ?tab= names it, the first by default.
+	const tabs = $derived(fd ? panelTabs(fd.panels, selfId) : []);
+	const tab = $derived(
+		currentTab(
+			page.url,
+			tabs.map((t) => t.id)
+		)
+	);
+	const open = $derived(fd?.panels[tabs.findIndex((t) => t.id === tab)]);
+
+	// The line under the title: the open panel's accounts, and Read-only on
+	// a past finance day.
+	const note = $derived.by(() => {
+		if (!fd || status !== 'ready' || !open) return undefined;
+		const accounts =
+			open.accounts.length === 0 ? 'No accounts' : open.accounts.map((a) => a.shownName).join(', ');
+		return fd.lookAheadShown ? accounts : `Read-only -- ${accounts}`;
+	});
+
+	let panelView = $state<FinanceDayPanel>();
+	let menuButton = $state<HTMLButtonElement>();
 </script>
 
-<header class="top">
-	<h1>
-		{fd && status === 'ready' && fd.on ? `Finance day, ${formatDate(fd.on)}` : 'Finance day'}
-	</h1>
-	{#if fd && status === 'ready' && fd.financeDaysSet}
+<Page
+	title={fd && status === 'ready' && fd.on ? `Finance day, ${formatDate(fd.on)}` : 'Finance day'}
+	{note}
+	actions={fd && status === 'ready' && fd.financeDaysSet ? headActions : undefined}
+>
+	{#if status === 'failed'}
+		<LoadFailed
+			text="The finance day could not be loaded."
+			error={failure}
+			onretry={() => load(data.on)}
+		/>
+	{:else if status === 'later'}
+		<div class="stack">
+			<p>That day comes after your current finance day.</p>
+			<p><a href={resolve('/(app)/finance-day')}>Open the current finance day</a></p>
+		</div>
+	{:else if status === 'refused'}
+		<div class="stack">
+			<p>{problemText(failure, 'The finance day could not be shown.')}</p>
+			<p><a href={resolve('/(app)/finance-day')}>Open the current finance day</a></p>
+		</div>
+	{:else if status === 'loading' || !fd}
+		<div class="stack" role="status" aria-label="Loading">
+			<Skeleton class="fd-skeleton-short" />
+			<Skeleton class="fd-skeleton-line" />
+			<Skeleton class="fd-skeleton-line" />
+			<Skeleton class="fd-skeleton-line" />
+		</div>
+	{:else if !fd.financeDaysSet}
+		<div class="stack">
+			<p>Set your finance days first.</p>
+			<p><a href={resolve('/(app)/profile')}>Set your finance days in Profile</a></p>
+		</div>
+	{:else if fd.panels.length === 0 || !open}
+		<div class="stack">
+			<p>No accounts yet.</p>
+			<p><a href={resolve('/(app)/accounts/new')}>Add a manual account</a></p>
+			<p><a href={resolve('/(app)/profile')}>Connect your bank in Profile</a></p>
+		</div>
+	{:else}
+		{#if tabs.length > 1}
+			<PageTabs label="Panels" {tabs} current={tab} />
+		{/if}
+		{#key tab}
+			<FinanceDayPanel
+				bind:this={panelView}
+				panel={open}
+				period={fd}
+				current={fd.lookAheadShown}
+				{selfId}
+				{today}
+				{accountNames}
+				onchanged={reload}
+			/>
+		{/key}
+	{/if}
+</Page>
+
+{#snippet headActions()}
+	{#if fd}
 		<nav class="days" aria-label="Finance days">
 			{#if fd.periodStartOn}
 				<a href="{resolve('/(app)/finance-day')}?on={fd.periodStartOn}">Earlier</a>
@@ -84,102 +165,35 @@
 				<a href={resolve('/(app)/finance-day')}>Current</a>
 			{/if}
 		</nav>
+		{#if open}
+			<button
+				type="button"
+				class="menu-button"
+				bind:this={menuButton}
+				aria-label="Panel menu"
+				aria-haspopup="dialog"
+				onclick={() => menuButton && panelView?.openMenu(menuButton)}
+			>
+				<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+					<path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" />
+				</svg>
+			</button>
+		{/if}
 	{/if}
-</header>
-
-{#if status === 'failed'}
-	<Card>
-		<LoadFailed
-			text="The finance day could not be loaded."
-			error={failure}
-			onretry={() => load(data.on)}
-		/>
-	</Card>
-{:else if status === 'later'}
-	<Card>
-		<div class="stack">
-			<p>That day comes after your current finance day.</p>
-			<p><a href={resolve('/(app)/finance-day')}>Open the current finance day</a></p>
-		</div>
-	</Card>
-{:else if status === 'refused'}
-	<Card>
-		<div class="stack">
-			<p>{problemText(failure, 'The finance day could not be shown.')}</p>
-			<p><a href={resolve('/(app)/finance-day')}>Open the current finance day</a></p>
-		</div>
-	</Card>
-{:else if status === 'loading' || !fd}
-	<div class="stack" role="status" aria-label="Loading">
-		{#each [1, 2] as n (n)}
-			<Card>
-				<div class="stack">
-					<Skeleton class="fd-skeleton-short" />
-					<Skeleton class="fd-skeleton-line" />
-					<Skeleton class="fd-skeleton-line" />
-					<Skeleton class="fd-skeleton-line" />
-				</div>
-			</Card>
-		{/each}
-	</div>
-{:else if !fd.financeDaysSet}
-	<Card>
-		<div class="stack">
-			<p>Set your finance days first. Each finance day reviews what you spent and looks ahead.</p>
-			<p><a href={resolve('/(app)/profile')}>Set your finance days in Profile</a></p>
-		</div>
-	</Card>
-{:else if fd.panels.length === 0}
-	<Card>
-		<div class="stack">
-			<p>No accounts yet.</p>
-			<p><a href={resolve('/(app)/accounts/new')}>Add a manual account</a></p>
-			<p><a href={resolve('/(app)/profile')}>Connect your bank in Profile</a></p>
-		</div>
-	</Card>
-{:else}
-	{#if !fd.lookAheadShown}
-		<p class="note">A past finance day, worked out from today's data. It is read-only.</p>
-	{/if}
-	<div class="stack panels">
-		{#each fd.panels as panel (panel.members.map((m) => m.id).join(' '))}
-			<FinanceDayPanel
-				{panel}
-				period={fd}
-				current={fd.lookAheadShown}
-				{selfId}
-				{today}
-				{accountNames}
-				onchanged={reload}
-			/>
-		{/each}
-	</div>
-{/if}
+{/snippet}
 
 <style>
 	p {
 		margin: 0;
 	}
-	.top {
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: space-between;
-		align-items: center;
-		gap: var(--space-3);
-		margin-bottom: var(--space-3);
-	}
-	.top h1 {
-		font-size: var(--text-md);
-	}
 	.days {
 		display: flex;
+		align-items: center;
 		gap: var(--space-3);
 		font-size: var(--text-sm);
 	}
-	.note {
-		margin-bottom: var(--space-3);
-		color: var(--muted);
-		font-size: var(--text-sm);
+	.days:empty {
+		display: none;
 	}
 	.stack {
 		display: flex;
@@ -191,18 +205,5 @@
 	}
 	.stack :global(.fd-skeleton-line) {
 		height: var(--space-5);
-	}
-	@media (min-width: 768px) {
-		.top h1 {
-			font-size: var(--text-lg);
-		}
-	}
-	/* Wide screens put the panels side by side. */
-	@media (min-width: 1600px) {
-		.panels {
-			display: grid;
-			grid-template-columns: 1fr 1fr;
-			align-items: start;
-		}
 	}
 </style>

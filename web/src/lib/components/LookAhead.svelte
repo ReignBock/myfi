@@ -14,9 +14,9 @@
 
 	type LookAhead = components['schemas']['LookAhead'];
 
-	// Step 4: the panel's cash for the next year, one point per finance day.
-	// The lowest point comes first, then the line, then each point with the
-	// items behind it. The select switches from all the panel's cash to one
+	// The look-ahead: the panel's cash for the next year, one point per
+	// finance day, marking the lowest point, then each point with the items
+	// behind it. The panel's figures state the lowest point. The select switches from all the panel's cash to one
 	// account's line. The chart is SVG with classes only: the Content
 	// Security Policy blocks inline styles.
 	let {
@@ -53,12 +53,6 @@
 </script>
 
 <div class="lookahead">
-	<p class="lowest">
-		<span class="label">Lowest point</span>
-		<strong>{lowestText(line.lowest)}</strong>
-		{#each flags(line.lowest) as f (f)}<span class="tag">{f}</span>{/each}
-	</p>
-
 	<Field label="Line">
 		{#snippet input({ id })}
 			<select {id} bind:value={choice} onchange={() => (active = null)}>
@@ -101,8 +95,6 @@
 		{#if shown}
 			{formatDate(shown.on)}: {formatCents(shown.balanceCents)}
 			{#each flags(shown) as f (f)}<span class="tag">{f}</span>{/each}
-		{:else}
-			<span class="muted">Point at the line to read a finance day.</span>
 		{/if}
 	</p>
 
@@ -153,14 +145,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-2);
-	}
-	.lowest .label {
-		display: block;
-		color: var(--muted);
-		font-size: var(--text-xs);
-	}
-	.lowest strong {
-		font-size: var(--text-md);
+		max-width: 560px;
 	}
 	.chart {
 		width: 100%;

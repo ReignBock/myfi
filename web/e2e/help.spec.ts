@@ -56,7 +56,7 @@ test('the finance day help page opens from the help index', async ({ page }) => 
 		'Open the finance day',
 		'Budget panels',
 		'Set up a panel',
-		'Work through the steps',
+		'Work through a panel',
 		'Expected transactions',
 		'Paid from',
 		'The look-ahead'

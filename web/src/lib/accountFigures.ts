@@ -14,7 +14,7 @@ type Details = components['schemas']['AccountDetails'];
 export type FigureData = {
 	label: string;
 	value: string;
-	tag?: 'Predicted' | 'Estimate';
+	tag?: 'Predicted' | 'Estimate' | 'Expected';
 	note?: string;
 };
 
@@ -22,7 +22,7 @@ export type FigureData = {
  * A figure's amount, always with cents so figures side by side read alike:
  * "$45.00", "-$12.50", or "1,234.56 EUR" in another currency.
  */
-function money(c: number, currency = 'USD'): string {
+export function money(c: number, currency = 'USD'): string {
 	const s = (c < 0 ? '-' : '') + exactDollars(c);
 	return currency === 'USD' ? s : `${s.replace('$', '')} ${currency}`;
 }

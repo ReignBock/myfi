@@ -4,8 +4,8 @@
 
 <HelpTopic title="The finance day">
 	<p>
-		The finance day screen is a checklist for each of your finance days. It reviews the period that
-		just ended and looks ahead from today.
+		The finance day screen reviews the period that just ended and looks ahead from today, for each
+		of your finance days.
 	</p>
 
 	<h2>Open the finance day</h2>
@@ -16,19 +16,19 @@
 	<p>Until you set finance days in Profile, the screen asks you to set them.</p>
 	<p>
 		The screen opens on your current finance day. Tap Earlier to see the one before, and Later to
-		see the one after. A past finance day is worked out from today's data. It is read-only and has
-		no look-ahead. Tap Current to come back.
+		see the one after. A past finance day shows Read-only under its title and has no look-ahead. Tap
+		Current to come back.
 	</p>
 
 	<h2>Budget panels</h2>
-	<p>The screen has one panel for each group of accounts you can see:</p>
+	<p>The screen has one tab for each group of accounts you can see, called a panel:</p>
 	<ul>
 		<li>Mine: your accounts that are not shared with anyone.</li>
 		<li>Shared with: the accounts shared with exactly the people it names.</li>
 	</ul>
 	<p>
-		Everyone who can see a panel's accounts sees the same panel, with their own finance days. Hidden
-		accounts are left out.
+		The line under the title names the open panel's accounts. Everyone who can see a panel's
+		accounts sees the same panel, with their own finance days. Hidden accounts are left out.
 	</p>
 	<p>
 		You can change a panel when you own or can edit every account in it. Otherwise you can only view
@@ -36,7 +36,7 @@
 	</p>
 
 	<h2>Set up a panel</h2>
-	<p>Find Panel settings at the bottom of the panel.</p>
+	<p>Tap the menu button at the top right, then Panel settings.</p>
 	<ol>
 		<li>Tap Edit.</li>
 		<li>Enter the Spending amount per period. Enter 0 for none.</li>
@@ -44,10 +44,10 @@
 		<li>Tap Save.</li>
 	</ol>
 	<p>
-		A new spending amount counts from the current period on. Step 2 compares against it from your
-		next finance day.
+		A new spending amount counts from the current period on. Since the last finance day compares
+		against it from your next finance day.
 	</p>
-	<p>To add pay:</p>
+	<p>To add pay, tap the menu button, then Pay.</p>
 	<ol>
 		<li>Tap Add pay.</li>
 		<li>Choose the account it Arrives in, and enter a Name and Each payment.</li>
@@ -58,21 +58,28 @@
 		<li>Tap Add pay.</li>
 	</ol>
 	<p>
-		Pay shows Expected. myFi never marks it received. To change pay, tap Edit next to it. To stop
-		counting it, tap Remove.
+		Pay shows Expected. myFi never marks it received. To change pay, tap ... on its row, then Edit.
+		To stop counting it, tap ... and Remove.
 	</p>
 	<p>
-		Tap History at the bottom of a panel to see each change to its settings and pay, who made it,
-		and when. Changes to your Mine panel's settings also show in Profile under Changes.
+		Tap the menu button, then History, to see each change to its settings and pay, who made it, and
+		when. Changes to your Mine panel's settings also show in Profile under Changes.
 	</p>
 
-	<h2>Work through the steps</h2>
-	<p>Each panel has four steps.</p>
+	<h2>Work through a panel</h2>
+	<p>A panel shows, from the top:</p>
 	<ol>
-		<li>Confirm balances: each manual account with a prediction waiting. Tap Confirm or Adjust.</li>
+		<li>
+			After this finance day: the balance once today's items are taken off. Lowest point: the
+			look-ahead's lowest balance, its date, and the largest item that day.
+		</li>
+		<li>
+			Balances to confirm: tap Review, then Confirm or Adjust on each manual account with a
+			prediction waiting.
+		</li>
 		<li>
 			Since the last finance day: In, Out, Spending against the spending amount, and Bills, for the
-			period that just ended. Tap each to see what is behind it.
+			period that just ended. Tap one to see what is behind it.
 		</li>
 		<li>
 			Pay before the next finance day: amounts due, your shares of split bills, and expected
@@ -91,8 +98,8 @@
 		<li>A payment matched to an expected transaction.</li>
 	</ul>
 	<p>
-		Step 2 also lists possible transfers and possible bill payments. They count as spending until
-		you link them. Tap Link as a transfer or Link to the bill.
+		Possible transfers and possible bill payments show above Since the last finance day. They count
+		as spending until you link them. Tap Link as a transfer or Link to the bill.
 	</p>
 
 	<h2>Expected transactions</h2>
@@ -123,8 +130,8 @@
 		shows when myFi made the link.
 	</p>
 	<p>
-		A charge within 1% of the expected amount counts as paid. If it is more than 1% off, step 3
-		lists it with the difference.
+		A charge within 1% of the expected amount counts as paid. If it is more than 1% off, Pay before
+		the next finance day lists it with the difference.
 	</p>
 	<ol>
 		<li>When a charge is more than 1% off, tap Got it.</li>
@@ -151,8 +158,8 @@
 		one moves to its next date.
 	</p>
 	<p>
-		An expected transaction whose date passes shows Overdue in step 3 until it is matched or marked
-		handled. The look-ahead keeps counting it.
+		An expected transaction whose date passes shows Overdue in Pay before the next finance day until
+		it is matched or marked handled. The look-ahead keeps counting it.
 	</p>
 
 	<h2>Paid from</h2>
@@ -187,7 +194,10 @@
 		<li>Takes away amounts due, split bills, and expected transactions.</li>
 		<li>Takes away the spending amount on the first day of each period.</li>
 	</ul>
-	<p>Lowest point at the top shows the lowest balance, its date, and the largest item that day.</p>
+	<p>
+		Lowest point at the top of the panel shows the lowest balance, its date, and the largest item
+		that day. The chart marks it.
+	</p>
 	<p>
 		In Line, choose All accounts or one account. Tap Balance at each finance day to see the balance
 		at each of your finance days. Tap a finance day to see the items behind it.

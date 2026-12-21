@@ -959,22 +959,6 @@
 	p {
 		margin: 0;
 	}
-	.menu-button {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		width: 44px;
-		height: 44px;
-		padding: 0;
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		background: var(--surface);
-		color: var(--text);
-		cursor: pointer;
-	}
-	.menu-button:hover {
-		background: var(--border);
-	}
 	.muted {
 		color: var(--muted);
 	}
