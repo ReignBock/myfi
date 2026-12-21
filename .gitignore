@@ -47,5 +47,3 @@ web/.svelte-kit/
 web/test-results/
 web/playwright-report/
 _site/
-
-.notes
