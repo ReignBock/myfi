@@ -415,16 +415,15 @@
 				{@const waiting = suggestedFor(t)}
 				{@const isOpen = expanded.has(t.id)}
 				{@const buttons = isOpen ? actions(t) : []}
-				<tr class="line" class:open={isOpen} onclick={(e) => rowClick(e, t)}>
-					<!-- Expected is about the date, so its tag sits before the date;
-						other tags follow the name. -->
-					<td class="date">
-						<span class="when">
-							{#if tag === 'Expected'}<TagTip {tag}>
-									<span class="tag">{tag}</span>
-								</TagTip>{/if}<span class="day">{formatDate(t.postedOn)}</span>
-						</span>
-					</td>
+				<!-- An expected row is dimmed: it has not happened yet. Its tag sits
+					before the amount; other tags follow the name. -->
+				<tr
+					class="line"
+					class:open={isOpen}
+					class:expected={tag === 'Expected'}
+					onclick={(e) => rowClick(e, t)}
+				>
+					<td class="date">{formatDate(t.postedOn)}</td>
 					<td class="desc">
 						<span class="name">
 							{name}{#if tag && tag !== 'Expected'}<TagTip {tag}>
@@ -434,13 +433,15 @@
 					</td>
 					<td class="amt">
 						<span class="amount">
-							{#if needsAction(t, waiting.length > 0, editable)}<span
+							{#if tag === 'Expected'}<TagTip {tag}>
+									<span class="tag">{tag}</span>
+								</TagTip>{/if}{#if needsAction(t, waiting.length > 0, editable)}<span
 									class="needs"
 									role="img"
 									aria-label="Needs your answer"
 								>
 									!
-								</span>{/if}{formatCents(t.amountCents)}
+								</span>{/if}<span class="sum">{formatCents(t.amountCents)}</span>
 						</span>
 					</td>
 					<td class="act">
@@ -667,20 +668,11 @@
 		font-weight: 800;
 		line-height: 1;
 	}
-	/* A date and its Expected tag wrap apart on a narrow screen. */
-	.transactions td.date {
-		white-space: normal;
+	/* An expected row has not happened yet: its words are dimmed. */
+	tr.line.expected > td {
+		color: var(--muted);
 	}
-	.when {
-		display: inline-flex;
-		flex-wrap: wrap;
-		align-items: center;
-		column-gap: var(--space-2);
-	}
-	.when .day {
-		white-space: nowrap;
-	}
-	.when .tag {
+	.amount .tag {
 		margin-left: 0;
 	}
 	/* A name and its tag wrap apart on a narrow screen. */

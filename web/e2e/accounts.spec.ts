@@ -346,6 +346,18 @@ test('overview offline', async ({ page, context }, info) => {
 });
 
 /** The day n days after the ISO day d (n may be negative). */
+// The page's muted text colour, as the browser computes it.
+async function mutedColor(page: Page): Promise<string> {
+	return page.evaluate(() => {
+		const probe = document.createElement('span');
+		probe.style.color = 'var(--muted)';
+		document.body.append(probe);
+		const color = getComputedStyle(probe).color;
+		probe.remove();
+		return color;
+	});
+}
+
 function addDays(d: string, n: number): string {
 	const [y, m, day] = d.split('-').map(Number) as [number, number, number];
 	return new Date(Date.UTC(y, m - 1, day + n)).toISOString().slice(0, 10);
@@ -744,24 +756,21 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 	// Adding closes the + menu.
 	await expect(add).toBeHidden();
 	const expected = transactionRow(list, 'Rent');
-	// Expected is about the date, so its tag sits in the date column, before
-	// the date.
-	const dateCell = expected.getByRole('cell').first();
-	const tagBox = await dateCell.getByText('Expected', { exact: true }).boundingBox();
-	const dayBox = await dateCell
-		.getByText(longDay(addDays(today, 3)), { exact: true })
-		.boundingBox();
-	// Before it: to its left, or above it where a phone wraps them.
-	const left = tagBox!.x + tagBox!.width <= dayBox!.x;
-	const above = tagBox!.y + tagBox!.height <= dayBox!.y;
-	expect(left || above).toBe(true);
+	// An expected row is dimmed, and its tag sits before the amount.
+	await expect(expected.getByRole('cell').nth(1)).toHaveCSS('color', await mutedColor(page));
+	const amountCell = expected.getByRole('cell').nth(2);
+	const tagBox = await amountCell.getByText('Expected', { exact: true }).boundingBox();
+	const amountBox = await amountCell.getByText('-$1,200', { exact: true }).boundingBox();
+	expect(
+		tagBox!.x + tagBox!.width <= amountBox!.x || tagBox!.y + tagBox!.height <= amountBox!.y
+	).toBe(true);
 	await expect(expected.getByRole('cell').nth(1)).toHaveText('Rent');
 	// The tag says what it means: on hover with a mouse, on keyboard focus,
 	// and on a tap.
 	const tag = expected.getByRole('button', { name: 'Expected', exact: true });
 	const tip = page.getByRole('tooltip');
 	const means =
-		'An amount you expect on this date. It has not happened yet, and myFi counts it in your plans.';
+		'An amount you expect on this date. It has not happened yet, so the balance does not include it. The finance day screen plans for it.';
 	if (info.project.name.startsWith('desktop')) {
 		await tag.hover();
 		await expect(tip).toHaveText(means);

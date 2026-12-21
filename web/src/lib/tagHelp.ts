@@ -12,7 +12,7 @@ const byWord: Record<string, string> = {
 	Automatic:
 		'myFi made this link on its own, because the transaction fit. You can undo it from the transaction.',
 	Expected:
-		'An amount you expect on this date. It has not happened yet, and myFi counts it in your plans.',
+		'An amount you expect on this date. It has not happened yet, so the balance does not include it. The finance day screen plans for it.',
 	Pending: 'The bank has not posted this transaction yet. Its amount can still change.',
 	Interest: 'This transaction counts as interest earned on the account.',
 	Estimate: estimate,

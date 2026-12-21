@@ -169,6 +169,8 @@
 		font-weight: 400;
 		line-height: 1.45;
 		text-align: left;
+		/* A tip wraps its own words, even inside a cell that does not. */
+		white-space: normal;
 	}
 	.value {
 		color: var(--accent);

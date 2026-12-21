@@ -13,7 +13,7 @@ describe('tagHelp', () => {
 	it('says what Expected means', () => {
 		expect(tagHelp('Expected')).toEqual([
 			{
-				text: 'An amount you expect on this date. It has not happened yet, and myFi counts it in your plans.'
+				text: 'An amount you expect on this date. It has not happened yet, so the balance does not include it. The finance day screen plans for it.'
 			}
 		]);
 	});
