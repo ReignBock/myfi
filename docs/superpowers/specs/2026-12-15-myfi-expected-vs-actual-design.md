@@ -56,7 +56,7 @@ The owner treats the bank as the source of truth. A synced charge that fits an e
 - **More than 1% off:** the match needs the person's acknowledgement.
 - **Got it:** acknowledging the match. A person with edit rights on the account can do it; a person with view rights sees the match but has no button. It is one answer per match, not per person (Claude's call): one editor's Got it clears it for everyone who sees the account, as one person recording a bill's actual amount does for the group. The same holds for Change or Keep, which changes the shared expected transaction.
 - **After Got it, for a repeating expected transaction:** myFi offers to change the expected amount of the later dates to the actual amount ("Change next year's expected amount to $1,284.00?"), with Change and Keep. The person decides; it never changes on its own. A one-off one gets no offer (Claude's call).
-- **Note:** the person can add a note to a match on why the amounts differ, like a bill's comment (Claude's call, from the first design's comment field).
+- **Why it differs:** the person writes it as a comment on the charge. A match once had its own note; the owner removed it on 2026-12-21, because it duplicated Comments. Migration 12 copied each note into a comment by whoever last wrote it.
 - Within 1% gives no offer to change the amount (Claude's call).
 
 ## 6. The finance-day screen
@@ -68,11 +68,11 @@ Step 3, "Pay before the next finance day", lists matches next to the amounts due
 - **After Got it:** it shows as paid, and the offer to change a repeating expected amount appears in place until the person chooses Change or Keep.
 - An expected transaction nothing matched still shows as Overdue, and Mark handled still works (phase 4).
 
-The account screen shows each match on its charge: both amounts, the difference, the automatic mark, the note, and Undo link.
+The account screen shows each match on its charge: both amounts, the difference, the automatic mark, and Undo link.
 
 ## 7. History and AI access
 
-- History records each match (automatic or not), each undo, each Got it, each note, and each change to a repeating expected amount, readable by everyone who can see the account (phase 2).
+- History records each match (automatic or not), each undo, each Got it, and each change to a repeating expected amount, readable by everyone who can see the account (phase 2).
 - Every new API operation gets an MCP tool or a reason in `excluded.go` (project rule). The finance-day tool shows matches and their state. Acknowledging a match and changing the expected amount are changes, so they need Allow changes (phase 3).
 
 ## 8. Help

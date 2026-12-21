@@ -81,11 +81,11 @@ The charge shows what you paid, then the expected amount and the difference. An 
 A charge within 1% of the expected amount counts as paid. If it is more than 1% off, Pay before the next finance day lists it with the difference.
 
 1. When a charge is more than 1% off, tap Got it.
-2. For a repeating expected transaction, myFi then asks if you want to change its expected amount. Tap Change to, such as Change to $1,284.00, to use the amount you paid. Tap Keep, such as Keep $1,200.00, to leave it. You can add a Note (optional) first.
+2. For a repeating expected transaction, myFi then asks if you want to change its expected amount. Tap Change to, such as Change to $1,284.00, to use the amount you paid. Tap Keep, such as Keep $1,200.00, to leave it.
 
 Got it, Change, and Keep need edit rights on the account. They apply to everyone who sees the account.
 
-To add a note on why the amounts differ, open the account, find the charge, and tap Add a note. Tap Edit note to change it.
+To say why the amounts differ, open the account and tap Comments on the charge.
 
 To remove a link, tap Undo link. The expected transaction comes back as it was, and the charge returns to the suggestions.
 

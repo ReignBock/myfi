@@ -7,21 +7,19 @@
 		changeLabel,
 		keepLabel,
 		matchText,
-		noteBody,
 		showsUndo,
 		type MatchPlace
 	} from '#lib/expectedMatch.ts';
 	import Button from './Button.svelte';
-	import Field from './Field.svelte';
 
 	type ExpectedMatch = components['schemas']['ExpectedMatch'];
 	type MatchUpdate = components['schemas']['MatchUpdateInput'];
 
 	// A transaction's match to an expected transaction, on the account screen
-	// or in step 3: both amounts, the difference, the Automatic mark and the
-	// note. With edit rights: Got it while the difference waits, the offer to
-	// change a repeating expected amount after it, the note, and Undo link
-	// (step 3 shows it only beside Got it). name names the row for screen
+	// or in step 3: both amounts, the difference and the Automatic mark. With
+	// edit rights: Got it while the difference waits, the offer to change a
+	// repeating expected amount after it, and Undo link (step 3 shows it only
+	// beside Got it). Why an amount differs goes in the row's comments. name names the row for screen
 	// readers. onchanged runs after each change, to load the match again.
 	let {
 		transactionId,
@@ -39,20 +37,16 @@
 		onchanged: () => void | Promise<void>;
 	} = $props();
 
-	let busy = $state<'ack' | 'change' | 'keep' | 'note' | 'undo' | null>(null);
+	let busy = $state<'ack' | 'change' | 'keep' | 'undo' | null>(null);
 	let error = $state('');
-	let offerNote = $state('');
-	let noteOpen = $state(false);
-	let noteText = $state('');
 	let question = $state<HTMLElement>();
 	let amounts = $state<HTMLElement>();
 	const uid = $props.id();
 
 	const undo = $derived(showsUndo(match, place, editable));
 	const offer = $derived(editable && match.state === 'offer');
-	const canNote = $derived(editable && place === 'account' && match.state !== 'offer');
 
-	async function save(kind: 'ack' | 'change' | 'keep' | 'note', body: MatchUpdate) {
+	async function save(kind: 'ack' | 'change' | 'keep', body: MatchUpdate) {
 		if (busy) return;
 		busy = kind;
 		error = '';
@@ -69,8 +63,6 @@
 			return;
 		}
 		// Saved: a failed reload is the screen's to report, not a failed save.
-		noteOpen = false;
-		offerNote = '';
 		try {
 			await onchanged();
 		} finally {
@@ -84,25 +76,7 @@
 	}
 
 	function answer(amount: 'change' | 'keep') {
-		// An empty field keeps the note the match has.
-		const note = noteBody(offerNote, undefined);
-		void save(amount, note === undefined ? { amount } : { amount, note });
-	}
-
-	function saveNote(e: SubmitEvent) {
-		e.preventDefault();
-		const note = noteBody(noteText, match.note);
-		if (note === undefined) {
-			noteOpen = false;
-			return;
-		}
-		void save('note', { note });
-	}
-
-	function openNote() {
-		noteText = match.note ?? '';
-		noteOpen = true;
-		error = '';
+		void save(amount, { amount });
 	}
 
 	// Undo link removes the match: the expected transaction comes back.
@@ -138,25 +112,12 @@
 			{#if match.automatic}<span class="tag">Automatic</span>{/if}
 		</p>
 	{/if}
-	{#if match.note && !noteOpen}<p class="note">Note: {match.note}</p>{/if}
 
 	{#if offer}
 		<div class="offer" role="group" aria-labelledby="{uid}-question">
 			<p id="{uid}-question" tabindex="-1" bind:this={question}>
 				{amountQuestion(match)}
 			</p>
-			<Field label="Note (optional)">
-				{#snippet input({ id, describedby, invalid })}
-					<input
-						{id}
-						type="text"
-						maxlength="500"
-						bind:value={offerNote}
-						aria-describedby={describedby}
-						aria-invalid={invalid}
-					/>
-				{/snippet}
-			</Field>
 			<div class="buttons">
 				<Button
 					variant="secondary"
@@ -178,30 +139,7 @@
 		</div>
 	{/if}
 
-	{#if noteOpen}
-		<form onsubmit={saveNote} novalidate>
-			<Field label="Note">
-				{#snippet input({ id, describedby, invalid })}
-					<input
-						{id}
-						type="text"
-						maxlength="500"
-						bind:value={noteText}
-						aria-describedby={describedby}
-						aria-invalid={invalid}
-					/>
-				{/snippet}
-			</Field>
-			<div class="buttons">
-				<Button type="submit" variant="secondary" needsConnection disabled={busy !== null}>
-					{busy === 'note' ? 'Saving' : 'Save note'}
-				</Button>
-				<Button variant="secondary" onclick={() => (noteOpen = false)}>Cancel</Button>
-			</div>
-		</form>
-	{/if}
-
-	{#if (editable && match.state === 'different') || undo || (canNote && !noteOpen)}
+	{#if (editable && match.state === 'different') || undo}
 		<div class="buttons">
 			{#if editable && match.state === 'different'}
 				<Button
@@ -211,11 +149,6 @@
 					onclick={() => save('ack', { acknowledge: true })}
 				>
 					{#if busy === 'ack'}Saving{:else}{@render named('Got it')}{/if}
-				</Button>
-			{/if}
-			{#if canNote && !noteOpen}
-				<Button variant="secondary" onclick={openNote}>
-					{@render named(match.note ? 'Edit note' : 'Add a note')}
 				</Button>
 			{/if}
 			{#if undo}
@@ -236,8 +169,7 @@
 
 <style>
 	.match,
-	.offer,
-	form {
+	.offer {
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-2);
@@ -248,9 +180,6 @@
 	}
 	.amounts {
 		font-weight: 600;
-	}
-	.note {
-		color: var(--muted);
 	}
 	.tag {
 		margin-left: var(--space-2);

@@ -5,9 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -62,7 +60,9 @@ const laterMatchSQL = `exists (select 1 from expected_matches n where n.expected
 const (
 	ActionMatchAcknowledged = "match.acknowledged"
 	ActionMatchAmount       = "match.amount"
-	ActionMatchNote         = "match.note"
+	// ActionMatchNote is the note a match once had; only history from
+	// before notes became comments holds it.
+	ActionMatchNote = "match.note"
 )
 
 // matchToleranceBP is how far a charge may be from its expected amount and
@@ -92,7 +92,6 @@ type ExpectedMatch struct {
 	Repeat      string
 	Automatic   bool
 	State       string
-	Note        *string
 	ExpectedID  *int64
 	Undoable    bool
 }
@@ -123,7 +122,7 @@ func offerOpen(expected money.Cents, repeat string, expectedID *int64, later boo
 // readMatches reads the matches of the given transactions, by transaction.
 func readMatches(ctx context.Context, q querier, txIDs []int64) (map[int64]ExpectedMatch, error) {
 	rows, err := q.Query(ctx, `select m.transaction_id, t.amount_cents, m.expected_id, m.description, m.expected_on, m.expected_cents,
-			m.repeat, m.automatic, m.acknowledged_at is not null, m.amount_answer, m.note, `+laterMatchSQL+`
+			m.repeat, m.automatic, m.acknowledged_at is not null, m.amount_answer, `+laterMatchSQL+`
 		from expected_matches m join transactions t on t.id = m.transaction_id
 		where m.transaction_id = any($1)`, txIDs)
 	if err != nil {
@@ -140,7 +139,7 @@ func readMatches(ctx context.Context, q querier, txIDs []int64) (map[int64]Expec
 		var answer *string
 		m := &row.m
 		if err := r.Scan(&row.id, &actual, &m.ExpectedID, &m.Description, &m.ExpectedOn, &expected,
-			&m.Repeat, &m.Automatic, &acknowledged, &answer, &m.Note, &later); err != nil {
+			&m.Repeat, &m.Automatic, &acknowledged, &answer, &later); err != nil {
 			return row, err
 		}
 		m.Actual, m.Expected = money.Cents(actual), money.Cents(expected)
@@ -386,24 +385,20 @@ const (
 	AmountKeep   = "keep"
 )
 
-// maxMatchNote is the longest note on a match, in characters.
-const maxMatchNote = 500
-
 // MatchUpdate is one person's answer to a match (E8). Acknowledge is Got it.
 // Amount answers the offer for a repeating expected transaction:
-// AmountChange or AmountKeep. Note sets the note, trimmed; ClearNote
-// removes it, and wins over Note.
+// AmountChange or AmountKeep. A comment on the transaction says why it
+// differs.
 type MatchUpdate struct {
 	Acknowledge bool
 	Amount      *string
-	Note        *string
-	ClearNote   bool
 }
 
 // matchRecord is what the match.* history actions record. TransactionID is
 // the matched transaction; ExpectedID the repeating expected transaction an
 // amount answer is about. Answer is "changed" or "kept", Amount the
-// expected amount, Note the note.
+// expected amount, Note the note (only in history from before notes became
+// comments).
 type matchRecord struct {
 	TransactionID int64        `json:"transactionId"`
 	ExpectedID    *int64       `json:"expectedId,omitempty"`
@@ -413,7 +408,7 @@ type matchRecord struct {
 }
 
 // UpdateMatch records a person's answers to the match on txID, in this
-// order: Got it, the amount answer, the note. It needs edit rights on the
+// order: Got it, then the amount answer. It needs edit rights on the
 // account: view rights get ErrForbidden, none ErrNotFound. An answer counts
 // for everyone who sees the account (design section 5).
 //
@@ -422,7 +417,7 @@ type matchRecord struct {
 // match acknowledged, here or earlier, a repeating expected transaction
 // that still exists, the newest match of it, and no earlier answer:
 // otherwise a ConflictError. A money-in match has nothing to answer: Got it
-// or an amount answer on one is a ConflictError; a note is allowed.
+// or an amount answer on one is a ConflictError.
 // AmountChange sets that expected transaction's amount to the match's
 // actual amount; AmountKeep leaves it. A transaction with no match is a
 // ConflictError.
@@ -435,20 +430,19 @@ func (s *Service) UpdateMatch(ctx context.Context, actor money.PersonID, txID in
 	var expected Transaction
 	err = s.writeAccount(ctx, actor, acct, RightsEdit, func(tx pgx.Tx, _ Rights) error {
 		changed = false
-		note, err := in.validate()
-		if err != nil {
+		if err := in.validate(); err != nil {
 			return err
 		}
 		var actual, expectedCents int64
 		var expectedID *int64
 		var repeat string
 		var acknowledged, later bool
-		var answer, oldNote *string
+		var answer *string
 		err = tx.QueryRow(ctx, `select t.amount_cents, m.expected_cents, m.expected_id, m.repeat,
-				m.acknowledged_at is not null, m.amount_answer, m.note, `+laterMatchSQL+`
+				m.acknowledged_at is not null, m.amount_answer, `+laterMatchSQL+`
 			from expected_matches m join transactions t on t.id = m.transaction_id
 			where m.transaction_id = $1 and m.account_id = $2 for update of m`, txID, acct).
-			Scan(&actual, &expectedCents, &expectedID, &repeat, &acknowledged, &answer, &oldNote, &later)
+			Scan(&actual, &expectedCents, &expectedID, &repeat, &acknowledged, &answer, &later)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return &ConflictError{Reason: "This transaction is not matched to an expected transaction."}
 		}
@@ -476,13 +470,6 @@ func (s *Service) UpdateMatch(ctx context.Context, actor money.PersonID, txID in
 				return err
 			}
 			changed = *in.Amount == AmountChange
-		}
-		if (in.Note != nil || in.ClearNote) && !equalPtr(note, oldNote) {
-			if _, err := tx.Exec(ctx, `update expected_matches set note = $2 where transaction_id = $1`, txID, note); err != nil {
-				return fmt.Errorf("set match note: %w", err)
-			}
-			return record(ctx, tx, acct, &actor, ActionMatchNote,
-				matchRecord{TransactionID: txID, Note: oldNote}, matchRecord{TransactionID: txID, Note: note})
 		}
 		return nil
 	})
@@ -536,18 +523,10 @@ func answerAmount(ctx context.Context, tx pgx.Tx, actor money.PersonID, acct, tx
 		matchRecord{TransactionID: txID, ExpectedID: &e.ID, Answer: stored, Amount: &e.Amount})
 }
 
-// validate checks the answer's values and returns the note to store, nil
-// for none. ClearNote wins over Note.
-func (in MatchUpdate) validate() (*string, error) {
+// validate checks the answer's values.
+func (in MatchUpdate) validate() error {
 	if in.Amount != nil && *in.Amount != AmountChange && *in.Amount != AmountKeep {
-		return nil, &ValidationError{Field: "amount", Message: "Choose change or keep."}
+		return &ValidationError{Field: "amount", Message: "Choose change or keep."}
 	}
-	if in.Note == nil || in.ClearNote {
-		return nil, nil
-	}
-	n := strings.TrimSpace(*in.Note)
-	if c := utf8.RuneCountInString(n); c < 1 || c > maxMatchNote {
-		return nil, &ValidationError{Field: "note", Message: "A note is 1 to 500 characters."}
-	}
-	return &n, nil
+	return nil
 }

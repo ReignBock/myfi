@@ -643,7 +643,6 @@ type linkTransactionIn struct {
 	Portions        []portionIn `json:"portions,omitempty" jsonschema:"create_bill: each member's share in percent; leave out to use the bill type's"`
 	Acknowledge     bool        `json:"acknowledge,omitempty" jsonschema:"match: true for Got it: you saw that the amount is more than 1% off"`
 	Amount          string      `json:"amount,omitempty" jsonschema:"match: for a repeating expected transaction, after Got it: change sets its amount to this transaction's amount from now on, keep leaves it"`
-	Note            *string     `json:"note,omitempty" jsonschema:"match: a note on the match, 1 to 500 characters; empty removes it"`
 }
 
 type linkTransactionOut struct {
@@ -672,8 +671,8 @@ func registerLinkTransaction(s *sdk.Server, e env, t Tool) {
 			"action create_bill makes a shared bill from money out and links it: group_id, bill_type_id and payee; " +
 			"payer_id, date, comment and portions are optional. action match answers the transaction's match to an " +
 			"expected transaction (match in list_transactions), for everyone who sees the account: acknowledge true " +
-			"is Got it for a match in state different; amount change or keep answers a match in state offer; note " +
-			"sets a note, and an empty note removes it.",
+			"is Got it for a match in state different; amount change or keep answers a match in state offer. " +
+			"To say why an amount differs, use add_comment.",
 	}, func(ctx context.Context, in linkTransactionIn) (linkTransactionOut, error) {
 		me, tx := e.p.PersonID, in.TransactionID
 		out := linkTransactionOut{TransactionID: tx, Linked: true}
@@ -873,15 +872,12 @@ func registerSyncNow(s *sdk.Server, e env, t Tool) {
 	})
 }
 
-// matchUpdate is the match action's answers. An empty note removes it.
+// matchUpdate is the match action's answers.
 func (in linkTransactionIn) matchUpdate() accounts.MatchUpdate {
 	out := accounts.MatchUpdate{Acknowledge: in.Acknowledge}
 	if in.Amount != "" {
 		amount := in.Amount
 		out.Amount = &amount
-	}
-	if in.Note != nil {
-		out.Note, out.ClearNote = in.Note, *in.Note == ""
 	}
 	return out
 }

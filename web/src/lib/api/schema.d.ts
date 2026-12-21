@@ -1528,7 +1528,7 @@ export interface paths {
         head?: never;
         /**
          * Answer a match to an expected transaction
-         * @description Records answers to the transaction's match, in this order: Got it, the amount answer, the note. An answer counts for everyone who sees the account. It needs edit rights on the account. Got it on a match paid as expected answers 422; on one already acknowledged it does nothing. The amount answer needs the match acknowledged, here or earlier, and the newest match of a repeating expected transaction that still exists, with no earlier answer: otherwise 409. change sets that expected transaction's amount to this transaction's amount; keep leaves it. A money-in match takes only a note: Got it or an amount answer on one answers 409, as does a transaction with no match. Undo a match with `unlinkTransaction`. Each answer is recorded in the account's history.
+         * @description Records answers to the transaction's match, in this order: Got it, then the amount answer. An answer counts for everyone who sees the account. It needs edit rights on the account. Got it on a match paid as expected answers 422; on one already acknowledged it does nothing. The amount answer needs the match acknowledged, here or earlier, and the newest match of a repeating expected transaction that still exists, with no earlier answer: otherwise 409. change sets that expected transaction's amount to this transaction's amount; keep leaves it. A money-in match has nothing to answer: Got it or an amount answer on one answers 409, as does a transaction with no match. Undo a match with `unlinkTransaction`. Each answer is recorded in the account's history. To write about the transaction, add a comment with `addComment`.
          */
         patch: operations["updateMatch"];
         trace?: never;
@@ -3519,11 +3519,6 @@ export interface components {
             state: "paid" | "different" | "offer" | "done";
             /** @description True when unlinkTransaction can undo the match: every match of a one-off expected transaction, and the newest match of a repeating one. An older match answers 409 until the later ones are undone. */
             undoable: boolean;
-            /**
-             * @description The note on the match, 1 to 500 characters. Left out for none.
-             * @example The rate went up in November.
-             */
-            note?: string;
         };
         MatchUpdateInput: {
             /** @description True records Got it. False or left out changes nothing. */
@@ -3533,11 +3528,6 @@ export interface components {
              * @enum {string}
              */
             amount?: "change" | "keep";
-            /**
-             * @description The note, 1 to 500 characters once spaces around it are dropped. Null removes it. Left out keeps it.
-             * @example The rate went up in November.
-             */
-            note?: string | null;
         };
         TransactionPage: {
             transactions: components["schemas"]["Transaction"][];

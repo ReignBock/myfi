@@ -95,11 +95,10 @@ test('a different amount waits for Got it', async ({ page }, info) => {
 	await expect(row.getByRole('button', { name: 'Got it Car insurance' })).toHaveCount(0);
 	await expect(row.getByRole('button', { name: 'Change to $1,284.00' })).toBeVisible();
 
-	// Keep answers it, with a note, and the amount stays.
-	await row.getByLabel('Note (optional)').fill('The rate went up.');
+	// Keep answers it, and the amount stays. There is no note to write.
+	await expect(row.getByLabel(/Note/)).toHaveCount(0);
 	await row.getByRole('button', { name: 'Keep $1,200.00' }).click();
 	await expect(question).toHaveCount(0);
-	await expect(row.getByText('Note: The rate went up.')).toBeVisible();
 	await expect(row.getByRole('button')).toHaveCount(0);
 
 	// The account screen shows the match on its charge. The expected
@@ -112,7 +111,6 @@ test('a different amount waits for Got it', async ({ page }, info) => {
 		match.getByText('Paid $1,284.00, expected $1,200.00, $84.00 more', { exact: true })
 	).toBeVisible();
 	await expect(match.getByText('Automatic', { exact: true })).toBeVisible();
-	await expect(match.getByText('Note: The rate went up.')).toBeVisible();
 	const yearly = (on: string) =>
 		transactionRow(list, `Car insurance, ${longDay(on)}`).filter({
 			has: page.getByText('Every year', { exact: true })
@@ -137,9 +135,6 @@ test('a different amount waits for Got it', async ({ page }, info) => {
 		history.getByRole('heading', { name: `${who} kept the expected amount` })
 	).toBeVisible();
 	await expect(history.getByText('Expected amount -$1,200', { exact: true })).toBeVisible();
-	await expect(
-		history.getByRole('heading', { name: `${who} added a note to a match` })
-	).toBeVisible();
 
 	await page.keyboard.press('Escape');
 
@@ -168,7 +163,7 @@ test('a paid match needs no tap', async ({ page }, info) => {
 	await expect(row.getByText('Automatic', { exact: true })).toBeVisible();
 	await expect(row.getByRole('button')).toHaveCount(0);
 
-	// The account screen offers only Undo link and a note.
+	// The account screen offers only Undo link; why it differs goes in a comment.
 	await page.goto(`/accounts/${account.id}`);
 	const list = page.getByRole('region', { name: 'Transactions' });
 	const match = rowBelow(transactionRow(list, charge.description));
@@ -178,11 +173,7 @@ test('a paid match needs no tap', async ({ page }, info) => {
 	).toBeVisible();
 	await expect(list.getByRole('button', { name: /^Got it/ })).toHaveCount(0);
 
-	// A note saves.
-	await match.getByRole('button', { name: `Add a note ${charge.description}` }).click();
-	await match.getByLabel('Note', { exact: true }).fill('A little higher this month.');
-	await match.getByRole('button', { name: 'Save note' }).click();
-	await expect(match.getByText('Note: A little higher this month.')).toBeVisible();
+	await expect(match.getByRole('button', { name: /note/i })).toHaveCount(0);
 });
 
 test('Got it on a one-off match keeps the focus on its row', async ({ page }, info) => {

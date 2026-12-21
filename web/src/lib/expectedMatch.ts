@@ -63,16 +63,6 @@ export function keepLabel(m: ExpectedMatch): string {
 }
 
 /**
- * The note as the API takes it: the trimmed text, null to remove the note
- * there was, or undefined to leave it as it is.
- */
-export function noteBody(typed: string, current: string | undefined): string | null | undefined {
-	const t = typed.trim();
-	if (t === (current ?? '')) return undefined;
-	return t === '' ? null : t;
-}
-
-/**
  * Whether Undo link shows. It needs edit rights and a match the server can
  * undo (an older match of a repeating expected transaction cannot). The
  * account screen then always offers it; step 3 only while the difference

@@ -534,11 +534,11 @@ func TestLinkTransactionMatchAction(t *testing.T) {
 		Linked        bool  `json:"linked"`
 	}
 	wantError(t, link(map[string]any{"amount": "keep"}), "Choose Got it first.")
-	decode(t, link(map[string]any{"acknowledge": true, "note": "The premium went up."}), &out)
+	decode(t, link(map[string]any{"acknowledge": true}), &out)
 	if out.TransactionID != paid || !out.Linked {
 		t.Errorf("acknowledged = %+v", out)
 	}
-	if m := matchOf(); m.State != "offer" || m.Note != "The premium went up." {
+	if m := matchOf(); m.State != "offer" {
 		t.Fatalf("acknowledged = %+v", m)
 	}
 	wantEnum(t, link(map[string]any{"amount": "maybe"}), "amount", "maybe")
@@ -551,12 +551,10 @@ func TestLinkTransactionMatchAction(t *testing.T) {
 		t.Errorf("expected amount = %d, want -13000", n)
 	}
 	wantError(t, link(map[string]any{"amount": "keep"}), "This match is already answered.")
-	decode(t, link(map[string]any{"note": ""}), &out)
-	if m := matchOf(); m.State != "done" || m.Note != "" {
+	if m := matchOf(); m.State != "done" {
 		t.Fatalf("answered = %+v", m)
 	}
-	wantError(t, link(map[string]any{"note": " "}), "note: A note is 1 to 500 characters.")
-	h.wantAI("account_history", "match.acknowledged", "match.amount", "match.note")
+	h.wantAI("account_history", "match.acknowledged", "match.amount")
 }
 
 func TestAnswerSuggestionTool(t *testing.T) {

@@ -652,7 +652,6 @@ type matchResult struct {
 	Repeat      string `json:"repeat"`
 	Automatic   bool   `json:"automatic"`
 	State       string `json:"state"`
-	Note        string `json:"note"`
 	Undoable    *bool  `json:"undoable"`
 }
 

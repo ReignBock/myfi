@@ -6,7 +6,6 @@ import {
 	exactDollars,
 	keepLabel,
 	matchText,
-	noteBody,
 	showsUndo
 } from './expectedMatch';
 import type { components } from './api/schema';
@@ -98,24 +97,6 @@ describe('changeLabel and keepLabel', () => {
 		const x = m(-128400, -120000, { state: 'offer' });
 		expect(changeLabel(x)).toBe('Change to $1,284.00');
 		expect(keepLabel(x)).toBe('Keep $1,200.00');
-	});
-});
-
-describe('noteBody', () => {
-	it('sends a trimmed note', () => {
-		expect(noteBody('  The rate went up.  ', undefined)).toBe('The rate went up.');
-	});
-
-	it('removes a note emptied', () => {
-		expect(noteBody('   ', 'Old note')).toBeNull();
-	});
-
-	it('sends nothing when there was no note and none is written', () => {
-		expect(noteBody('', undefined)).toBeUndefined();
-	});
-
-	it('sends nothing when the note is unchanged', () => {
-		expect(noteBody(' Same ', 'Same')).toBeUndefined();
 	});
 });
 
