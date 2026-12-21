@@ -178,8 +178,8 @@ test('a paid match needs no tap', async ({ page }, info) => {
 	const about = menu.getByRole('button', { name: 'About Undo link' });
 	const tip = page.getByRole('tooltip');
 	const said =
-		`Removes the match between ${charge.description} and the expected Water. ` +
-		`Water comes back as expected on ${longDay(charge.postedOn)}, and ${charge.description} goes back to Suggestions.`;
+		`Removes the match between ${charge.description} and the expected transaction Water. ` +
+		`Water comes back on ${longDay(charge.postedOn)}, and ${charge.description} goes back to Suggestions.`;
 	if (info.project.name.startsWith('desktop')) {
 		await about.hover();
 		await expect(tip).toHaveText(said);

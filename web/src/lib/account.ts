@@ -156,11 +156,11 @@ export function undoLinkHelp(
 		return [
 			p('Removes the match between '),
 			v(t.description),
-			p(' and the expected '),
+			p(' and the expected transaction '),
 			v(m.description),
 			p('. '),
 			v(m.description),
-			p(' comes back as expected on '),
+			p(' comes back on '),
 			v(formatDate(m.expectedOn)),
 			p(', and '),
 			v(t.description),
