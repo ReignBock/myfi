@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TagTip from './TagTip.svelte';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
 	import { formatCents } from '#lib/money.ts';
@@ -28,7 +29,9 @@
 					<td class="date">{formatDate(p.postedOn)}</td>
 					<td class="desc">{p.accountName}<span class="note">{p.description}</span></td>
 					<td class="amt">
-						{formatCents(p.amountCents)}{#if p.automatic}<span class="tag">Automatic</span>{/if}
+						{formatCents(p.amountCents)}{#if p.automatic}<TagTip tag="Automatic">
+								<span class="tag">Automatic</span>
+							</TagTip>{/if}
 					</td>
 				</tr>
 			{/each}

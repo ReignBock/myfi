@@ -13,6 +13,7 @@
 	} from '#lib/expectedMatch.ts';
 	import { undoLinkHelp } from '#lib/account.ts';
 	import Button from './Button.svelte';
+	import TagTip from './TagTip.svelte';
 	import HelpTip from './HelpTip.svelte';
 
 	type ExpectedMatch = components['schemas']['ExpectedMatch'];
@@ -121,7 +122,9 @@
 				{:else}
 					{charge}
 				{/if}
-				{#if match.automatic}<span class="tag">Automatic</span>{/if}
+				{#if match.automatic}<TagTip tag="Automatic">
+						<span class="tag">Automatic</span>
+					</TagTip>{/if}
 				{#if undo}
 					<span class="undo">
 						<Button variant="quiet" needsConnection disabled={busy !== null} onclick={unlink}>

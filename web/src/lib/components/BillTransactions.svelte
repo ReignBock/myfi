@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TagTip from './TagTip.svelte';
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { billLinkControl } from '#lib/links.ts';
@@ -66,7 +67,9 @@
 					<td class="amt">{formatCents(l.amountCents)}</td>
 					<td class="act">
 						<span class="controls">
-							{#if l.automatic}<span class="tag">Automatic</span>{/if}
+							{#if l.automatic}<TagTip tag="Automatic">
+									<span class="tag">Automatic</span>
+								</TagTip>{/if}
 							{#if control && l.transactionId != null}
 								{@const id = l.transactionId}
 								<Button

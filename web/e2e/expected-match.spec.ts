@@ -105,7 +105,7 @@ test('a different amount waits for one answer', async ({ page }, info) => {
 	await expect(answer.getByRole('button', { name: 'Expect $1,284.00' })).toBeVisible();
 	await answer.getByRole('button', { name: 'Keep $1,200.00' }).click();
 	await expect(answer).toHaveCount(0);
-	await expect(row.getByRole('button')).toHaveCount(0);
+	await expect(row.getByRole('button', { name: /^(Expect|Keep|Got it|Undo link)/ })).toHaveCount(0);
 	await expect(figures.nth(3)).toBeFocused();
 
 	// The account screen shows the charge by its expected transaction's name,
@@ -133,7 +133,11 @@ test('a different amount waits for one answer', async ({ page }, info) => {
 		'$1,284.00',
 		'$84.00 more than expected'
 	]);
-	await expect(match.getByText('Automatic', { exact: true })).toBeVisible();
+	await match.getByRole('button', { name: 'Automatic', exact: true }).click();
+	await expect(page.getByRole('tooltip')).toHaveText(
+		'myFi made this link on its own, because the transaction fit. You can undo it from the transaction.'
+	);
+	await page.keyboard.press('Escape');
 	const yearly = (on: string) =>
 		transactionRow(list, `Car insurance, ${longDay(on)}`).filter({
 			has: page.getByText('Expected', { exact: true })
@@ -199,7 +203,7 @@ test('a paid match needs no tap', async ({ page }, info) => {
 		'Paid as expected'
 	]);
 	await expect(row.getByText('Automatic', { exact: true })).toBeVisible();
-	await expect(row.getByRole('button')).toHaveCount(0);
+	await expect(row.getByRole('button', { name: /^(Expect|Keep|Got it|Undo link)/ })).toHaveCount(0);
 
 	// The account screen has nothing waiting on it, and offers Undo link on
 	// the Linked to line; why it differs goes in a comment.

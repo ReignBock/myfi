@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import type { HelpPart } from '#lib/account.ts';
 
 	// A "?" beside a control that says what it does. Hovering with a mouse or
@@ -6,8 +7,11 @@
 	// open until the next click, a tap elsewhere, or Escape. Escape closes
 	// only the tip, not a popup around it. The tip is a popover, so a popup's
 	// scrolling never clips it. Parts marked value (names, amounts, dates
-	// from the data) show in the accent colour.
-	let { label, parts }: { label: string; parts: HelpPart[] } = $props();
+	// from the data) show in the accent colour. With children (a tag), the
+	// children are the trigger in place of the "?": the tag keeps its look and
+	// its name, and the tip is its description.
+	let { label, parts, children }: { label: string; parts: HelpPart[]; children?: Snippet } =
+		$props();
 
 	const id = $props.id();
 	let button = $state<HTMLButtonElement>();
@@ -79,10 +83,11 @@
 <span class="help-tip">
 	<button
 		type="button"
-		class="mark"
-		aria-label="About {label}"
-		aria-expanded={shown}
-		aria-controls="{id}-tip"
+		class={children ? 'trigger' : 'mark'}
+		aria-label={children ? undefined : `About ${label}`}
+		aria-describedby={children ? `${id}-tip` : undefined}
+		aria-expanded={children ? undefined : shown}
+		aria-controls={children ? undefined : `${id}-tip`}
 		bind:this={button}
 		onclick={toggle}
 		onkeydown={keydown}
@@ -91,7 +96,7 @@
 		onfocus={() => (focused = !!button?.matches(':focus-visible'))}
 		onblur={() => (focused = pinned = false)}
 	>
-		<span aria-hidden="true">?</span>
+		{#if children}{@render children()}{:else}<span aria-hidden="true">?</span>{/if}
 	</button>
 	<span
 		id="{id}-tip"
@@ -133,6 +138,17 @@
 		font-size: var(--text-xs);
 		font-weight: 700;
 		line-height: 1;
+	}
+	/* A tag as the trigger: no box of its own, so the tag keeps its look. */
+	.trigger {
+		display: inline-flex;
+		align-items: center;
+		padding: 0;
+		border: none;
+		background: none;
+		color: inherit;
+		font: inherit;
+		cursor: help;
 	}
 	.mark:hover,
 	.mark[aria-expanded='true'] {

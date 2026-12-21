@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TagTip from './TagTip.svelte';
 	import type { components } from '#lib/api/schema.d.ts';
 	import {
 		chart,
@@ -94,7 +95,7 @@
 	<p class="readout" aria-live="polite">
 		{#if shown}
 			{formatDate(shown.on)}: {formatCents(shown.balanceCents)}
-			{#each flags(shown) as f (f)}<span class="tag">{f}</span>{/each}
+			{#each flags(shown) as f (f)}<TagTip tag={f}><span class="tag">{f}</span></TagTip>{/each}
 		{/if}
 	</p>
 
@@ -109,7 +110,9 @@
 							<span>{formatDate(p.on)}</span>
 							<span class="amount">
 								{formatCents(p.balanceCents)}
-								{#each flags(p) as f (f)}<span class="tag">{f}</span>{/each}
+								{#each flags(p) as f (f)}<TagTip tag={f}>
+										<span class="tag">{f}</span>
+									</TagTip>{/each}
 							</span>
 						</summary>
 						{#if items.length === 0}
@@ -124,7 +127,9 @@
 										</span>
 										<span class="amount">
 											{formatCents(item.amountCents)}
-											{#each flags(item) as f (f)}<span class="tag">{f}</span>{/each}
+											{#each flags(item) as f (f)}<TagTip tag={f}>
+													<span class="tag">{f}</span>
+												</TagTip>{/each}
 										</span>
 									</li>
 								{/each}

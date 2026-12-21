@@ -20,6 +20,7 @@
 	import { canLink } from '#lib/links.ts';
 	import { formatCents } from '#lib/money.ts';
 	import Button from './Button.svelte';
+	import TagTip from './TagTip.svelte';
 	import HelpTip from './HelpTip.svelte';
 	import { online } from '#lib/offline.ts';
 	import ConfirmDialog from './ConfirmDialog.svelte';
@@ -418,7 +419,7 @@
 					<td class="date">{formatDate(t.postedOn)}</td>
 					<td class="desc">
 						<span class="name">
-							{name}{#if tag}<span class="tag">{tag}</span>{/if}
+							{name}{#if tag}<TagTip {tag}><span class="tag">{tag}</span></TagTip>{/if}
 						</span>
 					</td>
 					<td class="amt">
@@ -496,7 +497,9 @@
 										<div>
 											<dt>Link</dt>
 											<dd>
-												{linkText(l)}{#if l.automatic}<span class="tag">Automatic</span>{/if}
+												{linkText(l)}{#if l.automatic}<TagTip tag="Automatic">
+														<span class="tag">Automatic</span>
+													</TagTip>{/if}
 											</dd>
 										</div>
 									{/each}

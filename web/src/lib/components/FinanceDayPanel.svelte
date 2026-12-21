@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TagTip from './TagTip.svelte';
 	import { tick } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { api, call, problemText } from '#lib/api/client.ts';
@@ -408,7 +409,9 @@
 							<td class="desc">{b.bill.payee}<span class="note">{b.bill.billTypeName}</span></td>
 							<td class="amt">
 								{formatCents(b.shareCents)}
-								{#each flags(b.bill) as f (f)}<span class="tag">{f}</span>{/each}
+								{#each flags(b.bill) as f (f)}<TagTip tag={f}>
+										<span class="tag">{f}</span>
+									</TagTip>{/each}
 							</td>
 						</tr>
 					{/each}
@@ -495,9 +498,9 @@
 							</td>
 							<td class:warn={item.overdue}>{status ?? ''}</td>
 							<td class="amt">
-								{formatCents(item.amountCents)}{#each flags(item) as f (f)}<span class="tag">
-										{f}
-									</span>{/each}
+								{formatCents(item.amountCents)}{#each flags(item) as f (f)}<TagTip tag={f}>
+										<span class="tag">{f}</span>
+									</TagTip>{/each}
 							</td>
 						</tr>
 					{/if}
@@ -630,7 +633,11 @@
 									{scheduleText(ps)} -- into {accountName(ps.accountId)}
 								</span>
 							</td>
-							<td class="amt">{formatCents(ps.amountCents)}<span class="tag">Expected</span></td>
+							<td class="amt">
+								{formatCents(ps.amountCents)}<TagTip tag="Expected">
+									<span class="tag">Expected</span>
+								</TagTip>
+							</td>
 							{#if editable}
 								<td class="act">
 									<RowMenu label="Actions for {ps.name}" items={payActions(ps)} />

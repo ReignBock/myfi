@@ -744,6 +744,28 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 	await expect(add).toBeHidden();
 	const expected = transactionRow(list, 'Rent');
 	await expect(expected.getByText('Expected', { exact: true })).toBeVisible();
+	// The tag says what it means: on hover with a mouse, on keyboard focus,
+	// and on a tap.
+	const tag = expected.getByRole('button', { name: 'Expected', exact: true });
+	const tip = page.getByRole('tooltip');
+	const means =
+		'An amount you expect on this date. It has not happened yet, and myFi counts it in your plans.';
+	if (info.project.name.startsWith('desktop')) {
+		await tag.hover();
+		await expect(tip).toHaveText(means);
+		await page.mouse.move(0, 0);
+		await expect(tip).toBeHidden();
+	}
+	await tag.click();
+	await expect(tip).toHaveText(means);
+	await expect(tag).toHaveAccessibleDescription(means);
+	// A tap on the tag shows the tip without opening the row.
+	await expect(expected.getByRole('button', { name: /^Details for Rent/ })).toHaveAttribute(
+		'aria-expanded',
+		'false'
+	);
+	await page.keyboard.press('Escape');
+	await expect(tip).toBeHidden();
 	await expect(expected.getByText('-$1,200', { exact: true })).toBeVisible();
 	// An expected row can be changed, marked handled, and removed.
 	const expectedOpen = await openRow(list, 'Rent');
