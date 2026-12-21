@@ -19,6 +19,9 @@ export type Tokens = {
 	tagShared: string;
 	tagEstimate: string;
 	tagBank: string;
+	tagKind: string;
+	tagCurrency: string;
+	tagHidden: string;
 };
 
 // The palette of the page system design (2026-12-20, section 5.2). app.css holds the same values as CSS custom properties, and a
@@ -42,7 +45,10 @@ export const themes: { dark: Tokens; light: Tokens } = {
 		tagManual: '#2fbf9f',
 		tagShared: '#b49af5',
 		tagEstimate: '#f0a33a',
-		tagBank: '#f08aa8'
+		tagBank: '#f08aa8',
+		tagKind: '#a6d05d',
+		tagCurrency: '#f58b5c',
+		tagHidden: '#4fc3d9'
 	},
 	light: {
 		bg: '#e9edf2',
@@ -62,7 +68,10 @@ export const themes: { dark: Tokens; light: Tokens } = {
 		tagManual: '#086b58',
 		tagShared: '#6b46c1',
 		tagEstimate: '#9a4607',
-		tagBank: '#b4235a'
+		tagBank: '#b4235a',
+		tagKind: '#4a6b0f',
+		tagCurrency: '#a83c0c',
+		tagHidden: '#0b6577'
 	}
 };
 

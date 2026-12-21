@@ -89,7 +89,8 @@ export function accountNote(a: {
 	return note;
 }
 
-export type TagTone = 'kind' | 'bank' | 'synced' | 'manual' | 'shared' | 'hidden' | 'estimate';
+export type TagTone =
+	'kind' | 'bank' | 'synced' | 'manual' | 'shared' | 'currency' | 'hidden' | 'estimate';
 export type Tag = { text: string; tone: TagTone };
 
 /**
@@ -106,7 +107,7 @@ export function accountTags(
 		a.manual ? { text: 'Manual', tone: 'manual' } : { text: 'Synced', tone: 'synced' }
 	];
 	if (a.rights !== 'owner') tags.push({ text: `Shared by ${a.ownerName}`, tone: 'shared' });
-	if (a.currency !== 'USD') tags.push({ text: `${a.currency}, not in totals`, tone: 'kind' });
+	if (a.currency !== 'USD') tags.push({ text: `${a.currency}, not in totals`, tone: 'currency' });
 	if (hidden) tags.push({ text: 'Hidden', tone: 'hidden' });
 	return tags;
 }
@@ -341,7 +342,7 @@ export function accountHeaderTags(
 		const can = a.rights === 'edit' ? 'you can edit' : 'view only';
 		tags.push({ text: `Shared by ${a.ownerName}, ${can}`, tone: 'shared' });
 	}
-	if (a.currency !== 'USD') tags.push({ text: `${a.currency}, not in totals`, tone: 'kind' });
+	if (a.currency !== 'USD') tags.push({ text: `${a.currency}, not in totals`, tone: 'currency' });
 	if (a.hidden) tags.push({ text: 'Hidden', tone: 'hidden' });
 	return tags;
 }

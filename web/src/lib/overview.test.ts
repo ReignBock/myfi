@@ -285,7 +285,7 @@ describe('accountTags', () => {
 			{ text: 'Checking', tone: 'kind' },
 			{ text: 'Synced', tone: 'synced' },
 			{ text: 'Shared by Casey', tone: 'shared' },
-			{ text: 'EUR, not in totals', tone: 'kind' }
+			{ text: 'EUR, not in totals', tone: 'currency' }
 		]);
 	});
 	it('marks a hidden account', () => {
@@ -502,7 +502,7 @@ describe('accountHeaderTags', () => {
 			{ text: 'Mortgage', tone: 'kind' },
 			{ text: 'Manual', tone: 'manual' },
 			{ text: 'Shared by Casey, view only', tone: 'shared' },
-			{ text: 'EUR, not in totals', tone: 'kind' },
+			{ text: 'EUR, not in totals', tone: 'currency' },
 			{ text: 'Hidden', tone: 'hidden' }
 		]);
 		expect(accountHeaderTags({ ...a, rights: 'edit', ownerName: 'Casey' })[2]).toEqual({

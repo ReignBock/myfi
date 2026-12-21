@@ -20,12 +20,14 @@ describe.each(['dark', 'light'] as const)('%s theme', (name) => {
 	}
 	// A tag is its colour on a bubble of 16% of that colour over the surface.
 	for (const fg of [
-		'muted',
+		'tagKind',
+		'tagBank',
 		'tagSynced',
 		'tagManual',
 		'tagShared',
-		'tagEstimate',
-		'tagBank'
+		'tagCurrency',
+		'tagHidden',
+		'tagEstimate'
 	] as const) {
 		it(`${fg} tag on its bubble meets 4.5`, () => {
 			expect(contrast(t[fg], tint(t[fg], t.surface, 0.16))).toBeGreaterThanOrEqual(4.5);

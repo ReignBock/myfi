@@ -20,6 +20,9 @@
 	--tag-shared: #b49af5;
 	--tag-estimate: #f0a33a;
 	--tag-bank: #f08aa8;
+	--tag-kind: #a6d05d;
+	--tag-currency: #f58b5c;
+	--tag-hidden: #4fc3d9;
 	color-scheme: dark;
 
 	--radius: 8px;
@@ -58,6 +61,9 @@
 	--tag-shared: #6b46c1;
 	--tag-estimate: #9a4607;
 	--tag-bank: #b4235a;
+	--tag-kind: #4a6b0f;
+	--tag-currency: #a83c0c;
+	--tag-hidden: #0b6577;
 	color-scheme: light;
 }
 
@@ -121,6 +127,9 @@ a {
 		--tag-shared: #6b46c1;
 		--tag-estimate: #9a4607;
 		--tag-bank: #b4235a;
+		--tag-kind: #4a6b0f;
+		--tag-currency: #a83c0c;
+		--tag-hidden: #0b6577;
 		color-scheme: light;
 	}
 }

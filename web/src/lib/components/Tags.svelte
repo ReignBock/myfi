@@ -2,8 +2,8 @@
 	import type { Tag } from '#lib/overview.ts';
 
 	// Small coloured bubbles after a name, one per fact about it (accountTags),
-	// before an amount (before), or on a line of their own (start). Each tone has its own colour; Hidden is an
-	// outline only.
+	// before an amount (before), or on a line of their own (start). Each tone
+	// has its own colour; Hidden is an outline.
 	let {
 		tags,
 		label = 'Tags',
@@ -36,7 +36,7 @@
 		margin: 0;
 	}
 	.tag {
-		--c: var(--muted);
+		--c: var(--tag-kind);
 		padding: 0 var(--space-2);
 		border: 1px solid transparent;
 		border-radius: 999px;
@@ -63,8 +63,12 @@
 		--c: var(--tag-estimate);
 		font-weight: 600;
 	}
+	.currency {
+		--c: var(--tag-currency);
+	}
 	.hidden {
-		border-color: var(--border);
+		--c: var(--tag-hidden);
+		border-color: var(--c);
 		background: transparent;
 	}
 	@media (max-width: 767px) {
