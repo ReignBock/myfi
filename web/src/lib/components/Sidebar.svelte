@@ -4,7 +4,7 @@
 	import Button from './Button.svelte';
 	import { isActive, sidebarItems, type NavItem } from './nav';
 	import ThemeButton from './ThemeButton.svelte';
-	import { refreshWaiting, sidebarReadsWaiting, waitingCount } from '#lib/waiting.svelte.ts';
+	import { waitingCount } from '#lib/waiting.svelte.ts';
 	import { backgroundApi, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { accountGroups } from '#lib/accountList.ts';
@@ -31,11 +31,7 @@
 		return () => mq.removeEventListener('change', update);
 	});
 
-	// The number by All Suggestions is read again on each page change while
-	// the sidebar shows. Overview and Suggestions set it from their own read.
-	$effect(() => {
-		if (sidebarReadsWaiting(path, wide)) void refreshWaiting();
-	});
+	// The number by All Suggestions: the shell reads it on each page change.
 	const waiting = $derived(waitingCount());
 
 	// Accounts lists each shown account under it, in the Accounts screen's
@@ -192,7 +188,7 @@
 			inset: 0 auto 0 0;
 			width: var(--sidebar-width);
 			padding: var(--space-3);
-			background: var(--surface);
+			background: var(--sidebar);
 			border-right: 1px solid var(--border);
 			overflow-y: auto;
 		}
@@ -207,11 +203,16 @@
 		margin: 0;
 		font-weight: 700;
 	}
+	/* A heading, not a link: a divider above, small capitals. */
 	.heading {
-		margin: var(--space-4) 0 var(--space-2);
-		padding: 0 var(--space-3);
-		font-size: var(--text-xs);
+		margin: var(--space-4) var(--space-3) var(--space-2);
+		padding-top: var(--space-3);
+		border-top: 1px solid var(--border);
 		color: var(--muted);
+		font-size: var(--text-xs);
+		font-weight: 700;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
 	}
 	.note {
 		margin: 0;
@@ -237,10 +238,12 @@
 		color: var(--muted);
 		text-decoration: none;
 	}
+	/* The current page: a raised row with an accent edge, not a solid block. */
 	a[aria-current='page'] {
-		background: var(--accent);
-		color: var(--on-accent);
+		background: var(--surface2);
+		color: var(--text);
 		font-weight: 600;
+		box-shadow: inset 3px 0 0 var(--accent);
 	}
 	/* A link with an arrow that shows the links under it. */
 	.row {
@@ -303,8 +306,8 @@
 		text-align: center;
 	}
 	a[aria-current='page'] .count {
-		background: var(--on-accent);
-		color: var(--accent);
+		background: var(--accent);
+		color: var(--on-accent);
 	}
 	/* The group the Splits page shows. */
 	a[aria-current='true'] {

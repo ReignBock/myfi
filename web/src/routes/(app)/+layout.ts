@@ -32,5 +32,5 @@ export async function load() {
 	} catch (err) {
 		groupsError = err ?? new Error('The groups could not be loaded');
 	}
-	return { groups, groupsError };
+	return { groups, groupsError, name: me?.person?.name ?? null };
 }

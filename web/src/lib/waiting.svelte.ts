@@ -37,9 +37,10 @@ export async function refreshWaiting(): Promise<void> {
 }
 
 /**
- * Whether the sidebar reads the count itself: only when it shows (wide
- * screens), and not on the pages that read the suggestions anyway.
+ * Whether the shell reads the count itself on a page change: the sidebar
+ * (desktop) and the Overview tab (phones) both show it. Not on the pages that
+ * read the suggestions anyway.
  */
-export function sidebarReadsWaiting(path: string, wide: boolean): boolean {
-	return wide && path !== '/overview' && path !== '/suggestions';
+export function readsWaiting(path: string): boolean {
+	return path !== '/overview' && path !== '/suggestions';
 }

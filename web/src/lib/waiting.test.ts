@@ -61,12 +61,12 @@ describe('refreshWaiting', () => {
 	});
 });
 
-describe('sidebarReadsWaiting', () => {
-	it('reads only on wide screens, and not where the page reads the list', async () => {
-		const { sidebarReadsWaiting } = await import('./waiting.svelte.ts');
-		expect(sidebarReadsWaiting('/splits', true)).toBe(true);
-		expect(sidebarReadsWaiting('/splits', false)).toBe(false);
-		expect(sidebarReadsWaiting('/overview', true)).toBe(false);
-		expect(sidebarReadsWaiting('/suggestions', true)).toBe(false);
+describe('readsWaiting', () => {
+	it('reads on every page but the ones that read the list themselves', async () => {
+		const { readsWaiting } = await import('./waiting.svelte.ts');
+		expect(readsWaiting('/accounts')).toBe(true);
+		expect(readsWaiting('/splits')).toBe(true);
+		expect(readsWaiting('/overview')).toBe(false);
+		expect(readsWaiting('/suggestions')).toBe(false);
 	});
 });

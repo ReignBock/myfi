@@ -6,8 +6,10 @@
 	let {
 		data,
 		children
-	}: { data: { groups: { id: number; name: string }[]; groupsError: unknown }; children: Snippet } =
-		$props();
+	}: {
+		data: { groups: { id: number; name: string }[]; groupsError: unknown; name: string | null };
+		children: Snippet;
+	} = $props();
 
 	// The Splits page names its group in the address; the sidebar marks that group.
 	const groupId = $derived.by(() => {
@@ -22,6 +24,7 @@
 	groups={data.groups}
 	groupsError={data.groupsError != null}
 	{groupId}
+	name={data.name}
 >
 	{@render children()}
 </AppShell>

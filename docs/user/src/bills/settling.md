@@ -31,7 +31,7 @@ You cannot add, edit, or delete bills in a settled month.
 
 You can reopen only the latest settled month.
 
-1. Open History. On a phone, open Profile, then Group history.
+1. Open History. On a phone, tap your initial at the top right, then History.
 2. Find the month under Settled months.
 3. Tap Reopen and confirm.
 
