@@ -206,7 +206,8 @@
 				disabled: marking !== null,
 				onclick: () => void markInterest(t, interest === 'mark')
 			});
-		const remove = unlinkLabel(t, editable);
+		// A match's Undo link sits on its Matched to line (MatchRow).
+		const remove = t.match ? null : unlinkLabel(t, editable);
 		if (remove)
 			items.push({
 				label: remove,
@@ -219,6 +220,11 @@
 		if (controls.remove)
 			items.push({ label: 'Delete', needsConnection: true, onclick: (from) => askRemove(t, from) });
 		return items;
+	}
+
+	/** A row's link lines: a match shows in MatchRow, not as a link line. */
+	function linkLines(t: Transaction) {
+		return t.match ? t.links.filter((l) => l.kind !== 'expected') : t.links;
 	}
 
 	function toggle(t: Transaction) {
@@ -473,19 +479,20 @@
 								<MatchRow
 									transactionId={t.id}
 									name={t.description}
+									charge={t.description}
 									match={t.match}
 									place="account"
 									{editable}
 									onchanged={matchChanged}
 								/>
 							{/if}
-							{#if note || t.links.length > 0}
+							{#if note || linkLines(t).length > 0}
 								<dl class="facts">
 									{#if note}<div>
 											<dt>Status</dt>
 											<dd>{note}</dd>
 										</div>{/if}
-									{#each t.match ? t.links.filter((l) => l.kind !== 'expected') : t.links as l, i (i)}
+									{#each linkLines(t) as l, i (i)}
 										<div>
 											<dt>Link</dt>
 											<dd>

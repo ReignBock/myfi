@@ -19,7 +19,7 @@
 	type MatchUpdate = components['schemas']['MatchUpdateInput'];
 
 	// A transaction's match to an expected transaction, on the account screen
-	// or in step 3: what it matched (account screen), the expected and actual
+	// or in step 3: what it matched, the expected and actual
 	// amounts and the difference, and the Automatic mark. With edit rights, one
 	// answer while the difference waits: Expect or Keep for a repeating
 	// expected transaction (which records Got it too), or Got it alone; in
@@ -30,6 +30,7 @@
 	let {
 		transactionId,
 		name,
+		charge,
 		match,
 		place,
 		editable,
@@ -37,6 +38,8 @@
 	}: {
 		transactionId: number;
 		name: string;
+		/** The matched transaction's own description, from the bank. */
+		charge: string;
 		match: ExpectedMatch;
 		place: MatchPlace;
 		editable: boolean;
@@ -49,8 +52,8 @@
 	const uid = $props.id();
 
 	// The account screen has Undo link in the row's menu instead.
-	const undo = $derived(place === 'step' && showsUndo(match, place, editable));
-	const undoHelp = $derived(undoLinkHelp({ description: name, match, links: [] }, editable));
+	const undo = $derived(showsUndo(match, place, editable));
+	const undoHelp = $derived(undoLinkHelp({ description: charge, match, links: [] }, editable));
 	const answer = $derived(answerFor(match, editable));
 	const waiting = $derived(match.state === 'different');
 
@@ -108,17 +111,31 @@
 
 <div class="match">
 	<dl class="figures">
+		<!-- What it is matched to, with Undo link beside it: the account screen
+			names the expected transaction, step 3 the bank's charge. -->
+		<div>
+			<dt>Matched to</dt>
+			<dd class="matched">
+				{#if place === 'account'}
+					{match.description} <span class="muted">(expected)</span>
+				{:else}
+					{charge}
+				{/if}
+				{#if match.automatic}<span class="tag">Automatic</span>{/if}
+				{#if undo}
+					<span class="undo">
+						<Button variant="quiet" needsConnection disabled={busy !== null} onclick={unlink}>
+							{#if busy === 'undo'}Undoing{:else}{@render named('Undo link')}{/if}
+						</Button>
+						{#if undoHelp}<HelpTip label="Undo link" parts={undoHelp} />{/if}
+					</span>
+				{/if}
+			</dd>
+		</div>
 		{#if place === 'account'}
 			<div>
-				<dt>Matched to</dt>
-				<dd>
-					{match.description} <span class="muted">(expected)</span>
-					{#if match.automatic}<span class="tag">Automatic</span>{/if}
-				</dd>
-			</div>
-			<div>
 				<dt>Actual description</dt>
-				<dd>{name}</dd>
+				<dd>{charge}</dd>
 			</div>
 		{/if}
 		{#each matchFigures(match) as f (f.term)}
@@ -127,7 +144,6 @@
 				{#if f.term === 'Difference'}
 					<dd tabindex="-1" bind:this={amounts}>
 						{f.value}
-						{#if place === 'step' && match.automatic}<span class="tag">Automatic</span>{/if}
 					</dd>
 				{:else}
 					<dd>{f.value}</dd>
@@ -158,24 +174,16 @@
 			</div>
 		</div>
 	{/if}
-	{#if answer === 'gotIt' || undo}
+	{#if answer === 'gotIt'}
 		<div class="buttons">
-			{#if answer === 'gotIt'}
-				<Button
-					variant="secondary"
-					needsConnection
-					disabled={busy !== null}
-					onclick={() => save('ack', { acknowledge: true })}
-				>
-					{#if busy === 'ack'}Saving{:else}{@render named('Got it')}{/if}
-				</Button>
-			{/if}
-			{#if undo}
-				<Button variant="secondary" needsConnection disabled={busy !== null} onclick={unlink}>
-					{#if busy === 'undo'}Undoing{:else}{@render named('Undo link')}{/if}
-				</Button>
-				{#if undoHelp}<HelpTip label="Undo link" parts={undoHelp} />{/if}
-			{/if}
+			<Button
+				variant="secondary"
+				needsConnection
+				disabled={busy !== null}
+				onclick={() => save('ack', { acknowledge: true })}
+			>
+				{#if busy === 'ack'}Saving{:else}{@render named('Got it')}{/if}
+			</Button>
 		</div>
 	{/if}
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -226,6 +234,20 @@
 	}
 	.muted {
 		color: var(--muted);
+	}
+	.matched {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		column-gap: var(--space-2);
+	}
+	.matched .tag {
+		margin-left: 0;
+	}
+	.undo {
+		display: inline-flex;
+		align-items: center;
+		margin-left: var(--space-2);
 	}
 	.tag {
 		margin-left: var(--space-2);

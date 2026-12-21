@@ -16,7 +16,8 @@
 		onclick,
 		children
 	}: {
-		variant?: 'primary' | 'secondary';
+		/** quiet: text only, for a minor action beside what it acts on. */
+		variant?: 'primary' | 'secondary' | 'quiet';
 		type?: 'button' | 'submit' | 'reset';
 		disabled?: boolean;
 		needsConnection?: boolean;
@@ -72,6 +73,14 @@
 		background: var(--surface);
 		color: var(--text);
 		border-color: var(--border);
+	}
+	.quiet {
+		min-height: 32px;
+		padding: 0 var(--space-1);
+		background: none;
+		color: var(--accent);
+		text-decoration: underline;
+		text-underline-offset: 2px;
 	}
 	button:disabled {
 		opacity: 0.5;

@@ -450,6 +450,7 @@
 									<MatchRow
 										transactionId={t.id}
 										name={item.name}
+										charge={t.description}
 										match={item.match}
 										place="step"
 										editable={canChange(t.accountId)}
