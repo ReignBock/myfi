@@ -147,8 +147,8 @@
 	</p>
 	<p>To say why the amounts differ, open the account and tap Comments on the charge.</p>
 	<p>
-		To remove a link, tap Undo link. The expected transaction comes back as it was, and the charge
-		returns to the suggestions.
+		To remove a link, open the charge's ... menu on the account and tap Undo link. The expected
+		transaction comes back as it was, and the charge returns to the suggestions.
 	</p>
 	<p>
 		If you paid it another way, tap Mark handled on it. A one-off one leaves the list. A repeating

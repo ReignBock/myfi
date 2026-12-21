@@ -47,7 +47,7 @@
 	<p>The two are then one transfer.</p>
 
 	<h2>Unlink</h2>
-	<p>Tap Unlink next to the link, on the transaction or on the bill.</p>
+	<p>On a transaction, open its ... menu and tap Unlink. On a bill, tap Unlink next to the link.</p>
 
 	<h2>Suggestions</h2>
 	<p>
@@ -130,7 +130,7 @@
 	<h2>Undo an automatic link</h2>
 	<p>Every automatic link shows Automatic.</p>
 	<p>
-		Tap Undo next to it. The transaction goes back to Suggestions, and myFi does not link it
-		automatically again.
+		Open the transaction's ... menu and tap Undo link. The transaction goes back to Suggestions, and
+		myFi does not link it automatically again.
 	</p>
 </HelpTopic>

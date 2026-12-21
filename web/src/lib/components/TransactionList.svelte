@@ -4,14 +4,13 @@
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import {
-		canUndo,
-		canUnlink,
 		entryFormOf,
 		interestAction,
 		linkText,
 		rowControls,
 		rowNote,
-		rowTag
+		rowTag,
+		unlinkLabel
 	} from '#lib/account.ts';
 	import { canLink } from '#lib/links.ts';
 	import { formatCents } from '#lib/money.ts';
@@ -193,6 +192,14 @@
 				disabled: marking !== null,
 				onclick: () => void markInterest(t, interest === 'mark')
 			});
+		const remove = unlinkLabel(t, editable);
+		if (remove)
+			items.push({
+				label: remove,
+				needsConnection: true,
+				disabled: undoing !== null,
+				onclick: () => void unlink(t, remove === 'Undo link')
+			});
 		if (controls.edit) items.push({ label: 'Edit', onclick: () => (editing = t.id) });
 		if (controls.remove)
 			items.push({ label: 'Delete', needsConnection: true, onclick: (from) => askRemove(t, from) });
@@ -226,7 +233,8 @@
 		onchanged();
 	}
 
-	// Undo removes an automatic link, Unlink a hand-made one: the same request.
+	// Undo link removes a match or an automatic link, Unlink a hand-made one:
+	// the same request, from the row's menu.
 	async function unlink(t: Transaction, automatic: boolean) {
 		if (undoing !== null) return;
 		undoing = t.id;
@@ -393,20 +401,6 @@
 								<p class="link">
 									{linkText(l)}
 									{#if l.automatic}<span class="tag">Automatic</span>{/if}
-									{#if canUndo(l, t.links, editable) || canUnlink(l, t.links, editable)}
-										<Button
-											variant="secondary"
-											needsConnection
-											disabled={undoing === t.id}
-											onclick={() => unlink(t, l.automatic)}
-										>
-											{#if undoing === t.id}
-												{l.automatic ? 'Undoing' : 'Unlinking'}
-											{:else}
-												{@render named(l.automatic ? 'Undo' : 'Unlink', t.description)}
-											{/if}
-										</Button>
-									{/if}
 								</p>
 							{/each}
 							{#if rowError?.id === t.id}<p class="error" role="alert">{rowError.text}</p>{/if}
@@ -436,12 +430,6 @@
 		</div>
 	{/if}
 {/if}
-
-<!-- A row button's label, named for its row for screen readers. -->
-{#snippet named(text: string, row: string)}
-	<span aria-hidden="true">{text}</span>
-	<span class="visually-hidden">{text} {row}</span>
-{/snippet}
 
 <ConfirmDialog
 	bind:this={confirm}

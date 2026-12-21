@@ -5,7 +5,7 @@
 
 import type { components } from './api/schema';
 import { centsToInput } from './billForm.ts';
-import { exactDollars } from './expectedMatch.ts';
+import { exactDollars, showsUndo } from './expectedMatch.ts';
 import { formatBp, formatCents, parseDollars, parsePercent } from './money.ts';
 import { formatDate } from './dates.svelte.ts';
 
@@ -114,6 +114,23 @@ export function canUndo(l: LinkSummary, links: LinkSummary[], editable: boolean)
  */
 export function canUnlink(l: LinkSummary, links: LinkSummary[], editable: boolean): boolean {
 	return !l.automatic && removable(l, links, editable);
+}
+
+/**
+ * The row menu's item that removes a row's links and match, all in one
+ * request: Undo link for a match or an automatic link, Unlink for a
+ * hand-made one, or null when there is nothing the person may remove.
+ */
+export function unlinkLabel(
+	t: { match?: components['schemas']['ExpectedMatch']; links: LinkSummary[] },
+	editable: boolean
+): 'Undo link' | 'Unlink' | null {
+	if (t.match && showsUndo(t.match, 'account', editable)) return 'Undo link';
+	for (const l of t.links) {
+		if (canUndo(l, t.links, editable)) return 'Undo link';
+		if (canUnlink(l, t.links, editable)) return 'Unlink';
+	}
+	return null;
 }
 
 function removable(l: LinkSummary, links: LinkSummary[], editable: boolean): boolean {

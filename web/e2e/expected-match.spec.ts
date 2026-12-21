@@ -1,7 +1,7 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { simplefinURL } from './constants';
 import { expect, test } from './fixtures';
-import { longDay, rowBelow, signInNew, transactionRow } from './helpers';
+import { longDay, openRowMenu, rowAction, rowBelow, signInNew, transactionRow } from './helpers';
 import { ok, origin } from './seed';
 
 // Each test signs in as someone new, named for the test and the project, and
@@ -138,8 +138,9 @@ test('a different amount waits for Got it', async ({ page }, info) => {
 
 	await page.keyboard.press('Escape');
 
-	// Undo link brings the expected transaction back to its date.
-	await match.getByRole('button', { name: `Undo link ${charge.description}`, exact: true }).click();
+	// Undo link, in the row's menu, brings the expected transaction back to its date.
+	await expect(match.getByRole('button')).toHaveCount(0);
+	await rowAction(list, charge.description, 'Undo link');
 	await expect(yearly(charge.postedOn)).toBeVisible();
 	await expect(moved).toHaveCount(0);
 	await expect(list.getByText('Expected transaction: Car insurance')).toHaveCount(0);
@@ -163,17 +164,15 @@ test('a paid match needs no tap', async ({ page }, info) => {
 	await expect(row.getByText('Automatic', { exact: true })).toBeVisible();
 	await expect(row.getByRole('button')).toHaveCount(0);
 
-	// The account screen offers only Undo link; why it differs goes in a comment.
+	// The account screen offers only Undo link, in the row's menu; why it
+	// differs goes in a comment.
 	await page.goto(`/accounts/${account.id}`);
 	const list = page.getByRole('region', { name: 'Transactions' });
 	const match = rowBelow(transactionRow(list, charge.description));
 	await expect(match.getByText('Paid $45.30, expected $45.00', { exact: true })).toBeVisible();
-	await expect(
-		match.getByRole('button', { name: `Undo link ${charge.description}`, exact: true })
-	).toBeVisible();
-	await expect(list.getByRole('button', { name: /^Got it/ })).toHaveCount(0);
-
-	await expect(match.getByRole('button', { name: /note/i })).toHaveCount(0);
+	await expect(match.getByRole('button')).toHaveCount(0);
+	const menu = await openRowMenu(list, charge.description);
+	await expect(menu.getByRole('button', { name: 'Undo link', exact: true })).toBeVisible();
 });
 
 test('Got it on a one-off match keeps the focus on its row', async ({ page }, info) => {

@@ -40,7 +40,7 @@ When both accounts sync, one payment shows twice: out of one account and into th
 
 ## Unlink
 
-Tap Unlink next to the link, on the transaction or on the bill.
+On a transaction, open its ... menu and tap Unlink. On a bill, tap Unlink next to the link.
 
 ## Suggestions
 
@@ -88,4 +88,4 @@ You can always turn it off.
 
 Every automatic link shows Automatic.
 
-Tap Undo next to it. The transaction goes back to Suggestions, and myFi does not link it automatically again.
+Open the transaction's ... menu and tap Undo link. The transaction goes back to Suggestions, and myFi does not link it automatically again.

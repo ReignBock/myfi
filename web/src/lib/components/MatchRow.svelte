@@ -18,8 +18,8 @@
 	// A transaction's match to an expected transaction, on the account screen
 	// or in step 3: both amounts, the difference and the Automatic mark. With
 	// edit rights: Got it while the difference waits, the offer to change a
-	// repeating expected amount after it, and Undo link (step 3 shows it only
-	// beside Got it). Why an amount differs goes in the row's comments. name names the row for screen
+	// repeating expected amount after it, and in step 3 Undo link beside Got
+	// it. Why an amount differs goes in the row's comments. name names the row for screen
 	// readers. onchanged runs after each change, to load the match again.
 	let {
 		transactionId,
@@ -43,7 +43,8 @@
 	let amounts = $state<HTMLElement>();
 	const uid = $props.id();
 
-	const undo = $derived(showsUndo(match, place, editable));
+	// The account screen has Undo link in the row's menu instead.
+	const undo = $derived(place === 'step' && showsUndo(match, place, editable));
 	const offer = $derived(editable && match.state === 'offer');
 
 	async function save(kind: 'ack' | 'change' | 'keep', body: MatchUpdate) {

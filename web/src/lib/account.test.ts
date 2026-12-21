@@ -21,7 +21,8 @@ import {
 	entryFormOf,
 	paidFromChoices,
 	rowNote,
-	startingBalance
+	startingBalance,
+	unlinkLabel
 } from './account.ts';
 
 describe('sinceQuery', () => {
@@ -593,5 +594,32 @@ describe('entryTarget', () => {
 	});
 	it('adds every one on a synced account as expected', () => {
 		expect(entryTarget({ ...input, repeat: 'none' }, today, false)).toBe('expected');
+	});
+});
+
+describe('unlinkLabel', () => {
+	const match = {
+		description: 'Water',
+		expectedOn: '2026-12-01',
+		expectedCents: -4500,
+		differenceCents: -30,
+		repeat: 'none' as const,
+		automatic: true,
+		state: 'paid' as const,
+		undoable: true
+	};
+	const auto = { kind: 'payment' as const, automatic: true };
+	const manual = { kind: 'payment' as const, automatic: false };
+
+	it("names the menu item that removes the row's links", () => {
+		expect(unlinkLabel({ match, links: [] }, true)).toBe('Undo link');
+		expect(unlinkLabel({ links: [auto] }, true)).toBe('Undo link');
+		expect(unlinkLabel({ links: [manual] }, true)).toBe('Unlink');
+	});
+
+	it('offers nothing without edit rights, links, or an undoable match', () => {
+		expect(unlinkLabel({ match, links: [auto] }, false)).toBeNull();
+		expect(unlinkLabel({ links: [] }, true)).toBeNull();
+		expect(unlinkLabel({ match: { ...match, undoable: false }, links: [] }, true)).toBeNull();
 	});
 });
