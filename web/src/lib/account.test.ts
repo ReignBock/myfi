@@ -609,7 +609,8 @@ describe('unlinkLabel', () => {
 		repeat: 'none' as const,
 		automatic: true,
 		state: 'paid' as const,
-		undoable: true
+		undoable: true,
+		amountOffer: false
 	};
 	const auto = { kind: 'payment' as const, automatic: true };
 	const manual = { kind: 'payment' as const, automatic: false };
@@ -636,7 +637,8 @@ describe('undoLinkHelp', () => {
 		repeat: 'yearly' as const,
 		automatic: true,
 		state: 'different' as const,
-		undoable: true
+		undoable: true,
+		amountOffer: false
 	};
 	const text = (parts: { text: string; value?: boolean }[] | null) =>
 		parts?.map((p) => (p.value ? `[${p.text}]` : p.text)).join('');
@@ -671,7 +673,8 @@ describe('shownDescription', () => {
 		repeat: 'yearly' as const,
 		automatic: true,
 		state: 'different' as const,
-		undoable: true
+		undoable: true,
+		amountOffer: false
 	};
 
 	it('names a matched charge by its expected transaction', () => {
@@ -692,7 +695,8 @@ describe('needsAction', () => {
 		repeat: 'yearly' as const,
 		automatic: true,
 		state,
-		undoable: true
+		undoable: true,
+		amountOffer: false
 	});
 
 	it('marks a row with a waiting suggestion, Got it, or the amount question', () => {

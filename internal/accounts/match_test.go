@@ -76,7 +76,7 @@ func TestSyncedChargeMatchesOnItsOwn(t *testing.T) {
 	}
 	if !m.Automatic || m.State != accounts.MatchDifferent || m.Expected != -120000 || m.Actual != -128400 || m.Difference != -8400 ||
 		m.Description != "Car insurance" || !m.ExpectedOn.Equal(day("2027-08-02")) || m.Repeat != accounts.RepeatYearly ||
-		m.ExpectedID == nil || *m.ExpectedID != exp.ID {
+		m.ExpectedID == nil || *m.ExpectedID != exp.ID || !m.AmountOffer {
 		t.Fatalf("match = %+v", m)
 	}
 	if on := f.postedOn(exp.ID); on != "2028-08-02" {
@@ -348,7 +348,7 @@ func TestUndoAfterRepeatingExpectedDeleted(t *testing.T) {
 	f := newLinkFixture(t)
 	exp, tx := f.carInsurance()
 	f.check(f.svc.DeleteEntry(f.ctx, f.jordan, exp.ID))
-	if m := f.matchOf(f.jordan, f.everyday, tx); m == nil || m.ExpectedID != nil || m.State != accounts.MatchDifferent {
+	if m := f.matchOf(f.jordan, f.everyday, tx); m == nil || m.ExpectedID != nil || m.State != accounts.MatchDifferent || m.AmountOffer {
 		t.Fatalf("match after the delete = %+v", m)
 	}
 	f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
@@ -474,7 +474,7 @@ func TestChangeSetsTheRepeatingAmount(t *testing.T) {
 		t.Fatal("the 2028 expected transaction is not -$1,284.00")
 	}
 	m := f.matchOf(f.jordan, f.everyday, tx)
-	if m.State != accounts.MatchDone || m.Expected != -120000 {
+	if m.State != accounts.MatchDone || m.Expected != -120000 || m.AmountOffer {
 		t.Fatalf("match after Change = %+v", m)
 	}
 	h := f.history(f.everyday)
@@ -503,6 +503,9 @@ func TestChangeSetsTheRepeatingAmount(t *testing.T) {
 	f.expected(f.everyday, "2027-08-04", -5000, "Gym membership", accounts.RepeatNone)
 	gym := f.tx(f.everyday, "2027-08-04", -5200, "GYM CLUB")
 	f.suggestRun(f.jordan)
+	if m := f.matchOf(f.jordan, f.everyday, gym); m == nil || m.State != accounts.MatchDifferent || m.AmountOffer {
+		t.Fatalf("one-off match before Got it = %+v", m)
+	}
 	f.check(f.updateMatch(f.jordan, gym, accounts.MatchUpdate{Acknowledge: true}))
 	if m := f.matchOf(f.jordan, f.everyday, gym); m == nil || m.State != accounts.MatchDone {
 		t.Fatalf("one-off match after Got it = %+v", m)
@@ -608,8 +611,9 @@ func TestOnlyTheNewestMatchOffers(t *testing.T) {
 	f := newLinkFixture(t)
 	f.days(f.jordan, 1, 15)
 	_, october, november := f.gymTwice()
+	// Only the newest offers the amount, before Got it as after.
 	for _, tx := range []int64{october, november} {
-		if m := f.matchOf(f.jordan, f.everyday, tx); m.State != accounts.MatchDifferent {
+		if m := f.matchOf(f.jordan, f.everyday, tx); m.State != accounts.MatchDifferent || m.AmountOffer != (tx == november) {
 			t.Fatalf("match of %d before Got it = %+v", tx, m)
 		}
 		f.check(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{Acknowledge: true}))

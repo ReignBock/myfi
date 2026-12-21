@@ -76,16 +76,16 @@ After each sync, a synced charge that fits an expected transaction links to it o
 
 These stay suggestions: a charge that also fits a split bill, a payment, or another expected transaction; a charge when another unlinked transaction in the account fits the same expected transaction; a money-in expected transaction; and a transaction you typed into a manual account. Accept the suggestion to link it.
 
-On the account, a linked charge shows the expected transaction's name. Tap it to open it: it shows what you paid, then the expected amount and the difference, and the bank's own words under Actual description. An Automatic mark shows when myFi made the link.
+On the account, a linked charge shows the expected transaction's name. Tap it to open it. It shows Matched to, the bank's own words under Actual description, then Expected, Paid, and the Difference. An Automatic mark shows when myFi made the link.
 
-A red ! on a transaction means it waits for you: a suggestion to accept or reject, or a charge more than 1% off that needs Got it.
+A red ! on a transaction means it waits for you: a suggestion to accept or reject, or a charge more than 1% off that needs your answer.
 
 A charge within 1% of the expected amount counts as paid. If it is more than 1% off, Pay before the next finance day lists it with the difference.
 
-1. When a charge is more than 1% off, tap Got it.
-2. For a repeating expected transaction, myFi then asks if you want to change its expected amount. Tap Change to, such as Change to $1,284.00, to use the amount you paid. Tap Keep, such as Keep $1,200.00, to leave it.
+- For a repeating expected transaction, myFi asks what to expect next time. Tap Expect, such as Expect $1,284.00, to use the amount you paid. Tap Keep, such as Keep $1,200.00, to leave it.
+- For a one-off expected transaction, tap Got it.
 
-Got it, Change, and Keep need edit rights on the account. They apply to everyone who sees the account.
+Expect, Keep, and Got it need edit rights on the account. They apply to everyone who sees the account.
 
 To say why the amounts differ, open the account, tap the charge, and add a comment.
 

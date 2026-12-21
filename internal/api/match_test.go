@@ -16,6 +16,7 @@ type matchBody struct {
 	Automatic   bool   `json:"automatic"`
 	State       string `json:"state"`
 	Undoable    *bool  `json:"undoable"`
+	AmountOffer *bool  `json:"amountOffer"`
 }
 
 // matchSeed is Jordan's synced checking, shared with Casey (edit) and Riley
@@ -77,7 +78,8 @@ func TestTransactionShowsMatch(t *testing.T) {
 	tx := transactionOf(t, e, s.riley, s.checking, s.waterCharge)
 	m := tx.Match
 	if m == nil || m.Description != "Water" || m.ExpectedOn != "2026-11-16" || m.Expected != -4500 || m.Difference != -840 ||
-		m.Repeat != "monthly" || !m.Automatic || m.State != "different" || m.Undoable == nil || !*m.Undoable {
+		m.Repeat != "monthly" || !m.Automatic || m.State != "different" || m.Undoable == nil || !*m.Undoable ||
+		m.AmountOffer == nil || !*m.AmountOffer {
 		t.Fatalf("water match = %+v", m)
 	}
 	if tx.Amount != -5340 || len(tx.Links) != 1 || tx.Links[0].Kind != "expected" || tx.Links[0].TargetName != "Water" ||

@@ -55,7 +55,8 @@ The owner treats the bank as the source of truth. A synced charge that fits an e
 - **Within 1%:** a charge whose amount is within 1% of the expected amount, either way, is paid as expected. 1% is 100 basis points of the expected amount, and exactly 1% counts as within. Example: expected $120.00, charged $120.43.
 - **More than 1% off:** the match needs the person's acknowledgement.
 - **Got it:** acknowledging the match. A person with edit rights on the account can do it; a person with view rights sees the match but has no button. It is one answer per match, not per person (Claude's call): one editor's Got it clears it for everyone who sees the account, as one person recording a bill's actual amount does for the group. The same holds for Change or Keep, which changes the shared expected transaction.
-- **After Got it, for a repeating expected transaction:** myFi offers to change the expected amount of the later dates to the actual amount ("Change next year's expected amount to $1,284.00?"), with Change and Keep. The person decides; it never changes on its own. A one-off one gets no offer (Claude's call).
+- **For a repeating expected transaction, one answer:** myFi asks for the amount of the later dates in place of Got it: "Next year's Car insurance:" with Expect $1,284.00 (the actual amount) and Keep $1,200.00. Either one records Got it too. The person decides; it never changes on its own. A one-off one has no amount to choose and asks for Got it alone (Claude's call). The owner chose one answer on 2026-12-21, because Got it followed by a second question was confusing. A match acknowledged before then still shows Expect and Keep until answered.
+- **How the match shows:** Matched to (the expected transaction, on the account screen), Actual description (the bank's words), then Expected, Paid (Received for money in) and Difference as aligned figures. The difference reads "$84.00 more than expected" in the warning colour while it waits, or "Paid as expected" within 1%. Owner decision, 2026-12-21.
 - **Why it differs:** the person writes it as a comment on the charge. A match once had its own note; the owner removed it on 2026-12-21, because it duplicated Comments. Migration 12 copied each note into a comment by whoever last wrote it.
 - Within 1% gives no offer to change the amount (Claude's call).
 
@@ -64,8 +65,8 @@ The owner treats the bank as the source of truth. A synced charge that fits an e
 Step 3, "Pay before the next finance day", lists matches next to the amounts due, split bill shares and expected transactions it already lists.
 
 - **Paid as expected:** a match within 1% whose expected date falls in the step's period shows as paid, with both amounts. No action.
-- **Different:** a match more than 1% off shows with the difference, the automatic mark when myFi made it, Got it and Undo link. It stays in step 3 on every later finance day until someone acknowledges it, like an overdue amount (Claude's call).
-- **After Got it:** it shows as paid, and the offer to change a repeating expected amount appears in place until the person chooses Change or Keep.
+- **Different:** a match more than 1% off shows with the difference, the automatic mark when myFi made it, its answer (Expect and Keep, or Got it) and Undo link. It stays in step 3 on every later finance day until someone acknowledges it, like an overdue amount (Claude's call).
+- **After the answer:** it shows as answered, with no buttons but Undo link.
 - An expected transaction nothing matched still shows as Overdue, and Mark handled still works (phase 4).
 
 The account screen shows each match on its charge: both amounts, the difference, the automatic mark, and Undo link.

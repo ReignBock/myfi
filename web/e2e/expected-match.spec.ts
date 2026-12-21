@@ -67,7 +67,7 @@ function stepThree(page: Page) {
 		.getByRole('region', { name: 'Pay before the next finance day' });
 }
 
-test('a different amount waits for Got it', async ({ page }, info) => {
+test('a different amount waits for one answer', async ({ page }, info) => {
 	const who = await signInNew(page, info, 'Match different');
 	const { account, charge } = await billsCharge(page, -128400);
 	await financeDayOn(page.request, charge.postedOn);
@@ -78,28 +78,26 @@ test('a different amount waits for Got it', async ({ page }, info) => {
 		repeat: 'yearly'
 	});
 
-	// Step 3 shows both amounts, the difference, and that myFi matched it.
+	// Step 3 shows the expected and paid amounts, the difference, and that
+	// myFi matched it.
 	await page.goto('/finance-day');
 	const row = stepThree(page).getByRole('row').filter({ hasText: 'Car insurance' });
-	await expect(
-		row.getByText('Paid $1,284.00, expected $1,200.00, $84.00 more', { exact: true })
-	).toBeVisible();
+	await expect(row.getByRole('term')).toHaveText(['Expected', 'Paid', 'Difference']);
+	const figures = row.getByRole('definition');
+	await expect(figures).toHaveText(['$1,200.00', '$1,284.00', /^\$84\.00 more than expected/]);
 	await expect(row.getByText('Automatic', { exact: true })).toBeVisible();
 	await expect(row.getByRole('button', { name: 'Undo link Car insurance' })).toBeVisible();
 
-	// Got it turns to the offer to change next year's amount.
-	await row.getByRole('button', { name: 'Got it Car insurance' }).click();
-	const question = row.getByText("Change next year's expected amount to $1,284.00?");
-	await expect(question).toBeVisible();
-	await expect(question).toBeFocused();
-	await expect(row.getByRole('button', { name: 'Got it Car insurance' })).toHaveCount(0);
-	await expect(row.getByRole('button', { name: 'Change to $1,284.00' })).toBeVisible();
-
-	// Keep answers it, and the amount stays. There is no note to write.
+	// One answer settles it: Expect or Keep next year's amount. There is no
+	// separate Got it, and no note to write.
+	await expect(row.getByRole('button', { name: /^Got it/ })).toHaveCount(0);
 	await expect(row.getByLabel(/Note/)).toHaveCount(0);
-	await row.getByRole('button', { name: 'Keep $1,200.00' }).click();
-	await expect(question).toHaveCount(0);
+	const answer = row.getByRole('group', { name: "Next year's Car insurance:" });
+	await expect(answer.getByRole('button', { name: 'Expect $1,284.00' })).toBeVisible();
+	await answer.getByRole('button', { name: 'Keep $1,200.00' }).click();
+	await expect(answer).toHaveCount(0);
 	await expect(row.getByRole('button')).toHaveCount(0);
+	await expect(figures.nth(2)).toBeFocused();
 
 	// The account screen shows the charge by its expected transaction's name,
 	// answered, so with no "!". Opened, it shows the match and the bank's
@@ -112,11 +110,20 @@ test('a different amount waits for Got it', async ({ page }, info) => {
 		transactionRow(list, paidOn).getByRole('img', { name: 'Needs your answer' })
 	).toHaveCount(0);
 	const match = await openRow(list, paidOn);
-	await expect(match.getByRole('definition')).toContainText([charge.description]);
-	await expect(match.getByText('Expected transaction: Car insurance')).toBeVisible();
-	await expect(
-		match.getByText('Paid $1,284.00, expected $1,200.00, $84.00 more', { exact: true })
-	).toBeVisible();
+	await expect(match.getByRole('term')).toContainText([
+		'Matched to',
+		'Actual description',
+		'Expected',
+		'Paid',
+		'Difference'
+	]);
+	await expect(match.getByRole('definition')).toContainText([
+		'Car insurance (expected)',
+		charge.description,
+		'$1,200.00',
+		'$1,284.00',
+		'$84.00 more than expected'
+	]);
 	await expect(match.getByText('Automatic', { exact: true })).toBeVisible();
 	const yearly = (on: string) =>
 		transactionRow(list, `Car insurance, ${longDay(on)}`).filter({
@@ -151,9 +158,7 @@ test('a different amount waits for Got it', async ({ page }, info) => {
 	await rowAction(list, paidOn, 'Undo link');
 	await expect(yearly(charge.postedOn)).toBeVisible();
 	await expect(moved).toHaveCount(0);
-	await expect(list.getByText('Expected transaction: Car insurance', { exact: true })).toHaveCount(
-		0
-	);
+	await expect(list.getByText('Matched to', { exact: true })).toHaveCount(0);
 	// The charge, by its own description again, goes back to Suggestions:
 	// the "!" returns and its open row offers the suggestion.
 	const charged = transactionRow(list, charge.description);
@@ -177,7 +182,7 @@ test('a paid match needs no tap', async ({ page }, info) => {
 	// Within 1%: paid, with both amounts and nothing to answer.
 	await page.goto('/finance-day');
 	const row = stepThree(page).getByRole('row').filter({ hasText: 'Water' });
-	await expect(row.getByText('Paid $45.30, expected $45.00', { exact: true })).toBeVisible();
+	await expect(row.getByRole('definition')).toHaveText(['$45.00', '$45.30', /^Paid as expected/]);
 	await expect(row.getByText('Automatic', { exact: true })).toBeVisible();
 	await expect(row.getByRole('button')).toHaveCount(0);
 
@@ -189,7 +194,7 @@ test('a paid match needs no tap', async ({ page }, info) => {
 		transactionRow(list, 'Water').getByRole('img', { name: 'Needs your answer' })
 	).toHaveCount(0);
 	const menu = await openRow(list, 'Water');
-	await expect(menu.getByText('Paid $45.30, expected $45.00', { exact: true })).toBeVisible();
+	await expect(menu.getByText('Paid as expected', { exact: true })).toBeVisible();
 	await expect(menu.getByRole('button', { name: /^Got it/ })).toHaveCount(0);
 	await expect(
 		menu
@@ -231,16 +236,15 @@ test('Got it on a one-off match keeps the focus on its row', async ({ page }, in
 		repeat: 'none'
 	});
 
-	// A one-off match has no offer after Got it: the focus moves to its amounts.
+	// A one-off match has no amount to choose, so it asks for Got it; the
+	// focus then moves to the difference.
 	await page.goto(`/accounts/${account.id}`);
 	const list = page.getByRole('region', { name: 'Transactions' });
 	// More than 1% off: the row shows the red "!" until Got it.
 	const needs = transactionRow(list, 'Water').getByRole('img', { name: 'Needs your answer' });
 	await expect(needs).toBeVisible();
 	const match = await openRow(list, 'Water');
-	const amounts = match.getByText('Paid $45.30, expected $40.00, $5.30 more', {
-		exact: true
-	});
+	const amounts = match.getByText('$5.30 more than expected', { exact: true });
 	await expect(amounts).toBeVisible();
 	await match.getByRole('button', { name: `Got it ${charge.description}` }).click();
 	await expect(list.getByRole('button', { name: /^Got it/ })).toHaveCount(0);

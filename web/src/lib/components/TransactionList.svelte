@@ -479,14 +479,8 @@
 									onchanged={matchChanged}
 								/>
 							{/if}
-							{#if t.match || note || t.links.length > 0}
+							{#if note || t.links.length > 0}
 								<dl class="facts">
-									{#if t.match}
-										<div>
-											<dt>Actual description</dt>
-											<dd>{t.description}</dd>
-										</div>
-									{/if}
 									{#if note}<div>
 											<dt>Status</dt>
 											<dd>{note}</dd>

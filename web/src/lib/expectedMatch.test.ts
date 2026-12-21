@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-	amountQuestion,
-	changeLabel,
+	answerFor,
 	differenceText,
 	exactDollars,
+	expectLabel,
 	keepLabel,
-	matchText,
+	matchFigures,
+	offerLead,
 	showsUndo
 } from './expectedMatch';
 import type { components } from './api/schema';
@@ -23,6 +24,7 @@ function m(actual: number, expected: number, more: Partial<ExpectedMatch> = {}):
 		automatic: true,
 		state: 'different',
 		undoable: true,
+		amountOffer: false,
 		...more
 	};
 }
@@ -36,66 +38,71 @@ describe('exactDollars', () => {
 });
 
 describe('differenceText', () => {
-	it('says how much more a charge was', () => {
-		expect(differenceText(m(-128400, -120000))).toBe('$84.00 more');
+	it('says how much more a charge was than expected', () => {
+		expect(differenceText(m(-128400, -120000))).toBe('$84.00 more than expected');
 	});
 
 	it('says how much less a charge was', () => {
-		expect(differenceText(m(-10800, -12000))).toBe('$12.00 less');
+		expect(differenceText(m(-10800, -12000))).toBe('$12.00 less than expected');
 	});
 
-	it('is empty for a paid match', () => {
-		expect(differenceText(m(-12043, -12000, { state: 'paid' }))).toBe('');
+	it('says paid as expected within 1%', () => {
+		expect(differenceText(m(-12043, -12000, { state: 'paid' }))).toBe('Paid as expected');
 	});
 
 	it('reads money in by its size too', () => {
-		expect(differenceText(m(5500, 5000, { state: 'done' }))).toBe('$5.00 more');
-		expect(differenceText(m(4500, 5000, { state: 'done' }))).toBe('$5.00 less');
+		expect(differenceText(m(5500, 5000, { state: 'done' }))).toBe('$5.00 more than expected');
+		expect(differenceText(m(4500, 5000, { state: 'done' }))).toBe('$5.00 less than expected');
 	});
 
-	it('is empty when nothing differs', () => {
-		expect(differenceText(m(-5000, -5000, { state: 'done' }))).toBe('');
+	it('says as expected when nothing differs', () => {
+		expect(differenceText(m(-5000, -5000, { state: 'done' }))).toBe('Paid as expected');
+		expect(differenceText(m(5000, 5000, { state: 'done' }))).toBe('Received as expected');
 	});
 });
 
-describe('matchText', () => {
-	it('gives both amounts and the difference', () => {
-		expect(matchText(m(-128400, -120000))).toBe('Paid $1,284.00, expected $1,200.00, $84.00 more');
-	});
-
-	it('leaves the difference out of a paid match', () => {
-		expect(matchText(m(-4530, -4500, { state: 'paid' }))).toBe('Paid $45.30, expected $45.00');
+describe('matchFigures', () => {
+	it('lists expected, paid, and the difference', () => {
+		expect(matchFigures(m(-128400, -120000))).toEqual([
+			{ term: 'Expected', value: '$1,200.00' },
+			{ term: 'Paid', value: '$1,284.00' },
+			{ term: 'Difference', value: '$84.00 more than expected' }
+		]);
 	});
 
 	it('says received for money in', () => {
-		expect(matchText(m(5500, 5000, { state: 'done' }))).toBe(
-			'Received $55.00, expected $50.00, $5.00 more'
-		);
+		expect(matchFigures(m(5500, 5000, { state: 'done' }))[1]).toEqual({
+			term: 'Received',
+			value: '$55.00'
+		});
 	});
 });
 
-describe('amountQuestion', () => {
-	it('asks about next year for a yearly one', () => {
-		expect(amountQuestion(m(-128400, -120000, { repeat: 'yearly' }))).toBe(
-			"Change next year's expected amount to $1,284.00?"
+describe('answerFor', () => {
+	it('asks for the amount on a repeating one that waits, in one step', () => {
+		expect(answerFor(m(-128400, -120000, { amountOffer: true }), true)).toBe('amount');
+		expect(answerFor(m(-128400, -120000, { state: 'offer', amountOffer: true }), true)).toBe(
+			'amount'
 		);
 	});
 
-	it('asks about next month for a monthly one', () => {
-		expect(amountQuestion(m(-12150, -12000, { repeat: 'monthly' }))).toBe(
-			"Change next month's expected amount to $121.50?"
-		);
+	it('asks for Got it when there is no amount to choose', () => {
+		expect(answerFor(m(-5200, -5000, { repeat: 'none' }), true)).toBe('gotIt');
 	});
 
-	it('asks nothing for a one-off one', () => {
-		expect(amountQuestion(m(-12150, -12000, { repeat: 'none' }))).toBe('');
+	it('asks nothing when paid, done, or without edit rights', () => {
+		expect(answerFor(m(-4530, -4500, { state: 'paid' }), true)).toBeNull();
+		expect(answerFor(m(-128400, -120000, { state: 'done' }), true)).toBeNull();
+		expect(answerFor(m(-128400, -120000, { amountOffer: true }), false)).toBeNull();
 	});
 });
 
-describe('changeLabel and keepLabel', () => {
-	it('name the amount each answer leaves', () => {
-		const x = m(-128400, -120000, { state: 'offer' });
-		expect(changeLabel(x)).toBe('Change to $1,284.00');
+describe('the amount answer', () => {
+	it('names the next date and the amount each choice leaves', () => {
+		const x = m(-128400, -120000, { amountOffer: true });
+		expect(offerLead(x)).toBe("Next year's Car insurance");
+		expect(offerLead(m(-12150, -12000, { repeat: 'monthly' }))).toBe("Next month's Car insurance");
+		expect(expectLabel(x)).toBe('Expect $1,284.00');
 		expect(keepLabel(x)).toBe('Keep $1,200.00');
 	});
 });

@@ -671,7 +671,8 @@ func registerLinkTransaction(s *sdk.Server, e env, t Tool) {
 			"action create_bill makes a shared bill from money out and links it: group_id, bill_type_id and payee; " +
 			"payer_id, date, comment and portions are optional. action match answers the transaction's match to an " +
 			"expected transaction (match in list_transactions), for everyone who sees the account: acknowledge true " +
-			"is Got it for a match in state different; amount change or keep answers a match in state offer. " +
+			"is Got it for a match in state different; amount change or keep answers a match whose amount_offer is true, " +
+			"sent with acknowledge true while its state is different, as the app does. " +
 			"To say why an amount differs, use add_comment.",
 	}, func(ctx context.Context, in linkTransactionIn) (linkTransactionOut, error) {
 		me, tx := e.p.PersonID, in.TransactionID

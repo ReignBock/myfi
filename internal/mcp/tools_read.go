@@ -1031,6 +1031,7 @@ type matchOut struct {
 	Automatic   bool   `json:"automatic" jsonschema:"true when myFi made the match by itself"`
 	State       string `json:"state" jsonschema:"paid (within 1%), different (more than 1% off, not acknowledged), offer (acknowledged; answer change or keep with link_transaction action match), or done"`
 	Undoable    bool   `json:"undoable" jsonschema:"true when link_transaction action unlink can undo the match: a one-off match, or the newest match of a repeating expected transaction"`
+	AmountOffer bool   `json:"amount_offer" jsonschema:"true when the match offers change or keep for its repeating expected amount; while state is different, link_transaction action match may send acknowledge and the amount together"`
 }
 
 func toMatchOut(m *accounts.ExpectedMatch) *matchOut {
@@ -1039,7 +1040,7 @@ func toMatchOut(m *accounts.ExpectedMatch) *matchOut {
 	}
 	return &matchOut{Description: m.Description, ExpectedOn: m.ExpectedOn.Format(dateOnly),
 		Expected: money.FormatDollars(m.Expected), Difference: money.FormatDollars(m.Difference), Repeat: m.Repeat,
-		Automatic: m.Automatic, State: m.State, Undoable: m.Undoable}
+		Automatic: m.Automatic, State: m.State, Undoable: m.Undoable, AmountOffer: m.AmountOffer}
 }
 
 type suggestionOut struct {

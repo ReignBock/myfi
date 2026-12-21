@@ -6528,6 +6528,7 @@ components:
         - automatic
         - state
         - undoable
+        - amountOffer
       properties:
         description:
           type: string
@@ -6571,6 +6572,12 @@ components:
             True when unlinkTransaction can undo the match: every match of a
             one-off expected transaction, and the newest match of a repeating
             one. An older match answers 409 until the later ones are undone.
+        amountOffer:
+          type: boolean
+          description: >-
+            True when the match offers change or keep for its repeating
+            expected transaction: in state offer, and in state different,
+            where the answer may come with acknowledge in one update.
     MatchUpdateInput:
       type: object
       properties:

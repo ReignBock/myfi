@@ -3,10 +3,11 @@
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import {
-		amountQuestion,
-		changeLabel,
+		answerFor,
+		expectLabel,
 		keepLabel,
-		matchText,
+		matchFigures,
+		offerLead,
 		showsUndo,
 		type MatchPlace
 	} from '#lib/expectedMatch.ts';
@@ -18,11 +19,14 @@
 	type MatchUpdate = components['schemas']['MatchUpdateInput'];
 
 	// A transaction's match to an expected transaction, on the account screen
-	// or in step 3: both amounts, the difference and the Automatic mark. With
-	// edit rights: Got it while the difference waits, the offer to change a
-	// repeating expected amount after it, and in step 3 Undo link beside Got
-	// it. Why an amount differs goes in the row's comments. name names the row for screen
-	// readers. onchanged runs after each change, to load the match again.
+	// or in step 3: what it matched (account screen), the expected and actual
+	// amounts and the difference, and the Automatic mark. With edit rights, one
+	// answer while the difference waits: Expect or Keep for a repeating
+	// expected transaction (which records Got it too), or Got it alone; in
+	// step 3 Undo link beside it. Why an amount differs goes in the row's
+	// comments. name is the transaction's description on the account screen
+	// and the row's name in step 3, for screen readers. onchanged runs after
+	// each change, to load the match again.
 	let {
 		transactionId,
 		name,
@@ -41,14 +45,14 @@
 
 	let busy = $state<'ack' | 'change' | 'keep' | 'undo' | null>(null);
 	let error = $state('');
-	let question = $state<HTMLElement>();
 	let amounts = $state<HTMLElement>();
 	const uid = $props.id();
 
 	// The account screen has Undo link in the row's menu instead.
 	const undo = $derived(place === 'step' && showsUndo(match, place, editable));
 	const undoHelp = $derived(undoLinkHelp({ description: name, match, links: [] }, editable));
-	const offer = $derived(editable && match.state === 'offer');
+	const answer = $derived(answerFor(match, editable));
+	const waiting = $derived(match.state === 'different');
 
 	async function save(kind: 'ack' | 'change' | 'keep', body: MatchUpdate) {
 		if (busy) return;
@@ -72,15 +76,14 @@
 		} finally {
 			busy = null;
 		}
-		if (kind === 'ack') {
-			// After Got it, the offer if there is one, else the row's amounts.
-			await tick();
-			(question ?? amounts)?.focus();
-		}
+		// The answer's buttons go away: the focus moves to the difference.
+		await tick();
+		amounts?.focus();
 	}
 
-	function answer(amount: 'change' | 'keep') {
-		void save(amount, { amount });
+	// Expect or Keep records Got it too, so one answer settles the match.
+	function answerAmount(amount: 'change' | 'keep') {
+		void save(amount, { acknowledge: match.state === 'different', amount });
 	}
 
 	// Undo link removes the match: the expected transaction comes back.
@@ -104,48 +107,60 @@
 </script>
 
 <div class="match">
-	{#if place === 'account'}
-		<p>
-			Expected transaction: {match.description}
-			{#if match.automatic}<span class="tag">Automatic</span>{/if}
-		</p>
-		<p class="amounts" tabindex="-1" bind:this={amounts}>{matchText(match)}</p>
-	{:else}
-		<p class="amounts" tabindex="-1" bind:this={amounts}>
-			<span>{matchText(match)}</span>
-			{#if match.automatic}<span class="tag">Automatic</span>{/if}
-		</p>
-	{/if}
-
-	{#if offer}
-		<div class="offer" role="group" aria-labelledby="{uid}-question">
-			<p id="{uid}-question" tabindex="-1" bind:this={question}>
-				{amountQuestion(match)}
-			</p>
+	<dl class="figures">
+		{#if place === 'account'}
+			<div>
+				<dt>Matched to</dt>
+				<dd>
+					{match.description} <span class="muted">(expected)</span>
+					{#if match.automatic}<span class="tag">Automatic</span>{/if}
+				</dd>
+			</div>
+			<div>
+				<dt>Actual description</dt>
+				<dd>{name}</dd>
+			</div>
+		{/if}
+		{#each matchFigures(match) as f (f.term)}
+			<div class:waiting={f.term === 'Difference' && waiting}>
+				<dt>{f.term}</dt>
+				{#if f.term === 'Difference'}
+					<dd tabindex="-1" bind:this={amounts}>
+						{f.value}
+						{#if place === 'step' && match.automatic}<span class="tag">Automatic</span>{/if}
+					</dd>
+				{:else}
+					<dd>{f.value}</dd>
+				{/if}
+			</div>
+		{/each}
+	</dl>
+	{#if answer === 'amount'}
+		<div class="offer" role="group" aria-labelledby="{uid}-lead">
+			<p id="{uid}-lead">{offerLead(match)}:</p>
 			<div class="buttons">
 				<Button
 					variant="secondary"
 					needsConnection
 					disabled={busy !== null}
-					onclick={() => answer('change')}
+					onclick={() => answerAmount('change')}
 				>
-					{busy === 'change' ? 'Saving' : changeLabel(match)}
+					{busy === 'change' ? 'Saving' : expectLabel(match)}
 				</Button>
 				<Button
 					variant="secondary"
 					needsConnection
 					disabled={busy !== null}
-					onclick={() => answer('keep')}
+					onclick={() => answerAmount('keep')}
 				>
 					{busy === 'keep' ? 'Saving' : keepLabel(match)}
 				</Button>
 			</div>
 		</div>
 	{/if}
-
-	{#if (editable && match.state === 'different') || undo}
+	{#if answer === 'gotIt' || undo}
 		<div class="buttons">
-			{#if editable && match.state === 'different'}
+			{#if answer === 'gotIt'}
 				<Button
 					variant="secondary"
 					needsConnection
@@ -183,8 +198,34 @@
 		margin: 0;
 		font-size: var(--text-sm);
 	}
-	.amounts {
+	/* Terms in one column, values in the next, lined up row to row. */
+	.figures {
+		display: grid;
+		grid-template-columns: max-content 1fr;
+		gap: var(--space-1) var(--space-4);
+		margin: 0;
+		font-size: var(--text-sm);
+	}
+	.figures > div {
+		display: grid;
+		grid-column: 1 / -1;
+		grid-template-columns: subgrid;
+		align-items: center;
+	}
+	.figures dt {
+		color: var(--muted);
+	}
+	.figures dd {
+		margin: 0;
+		font-variant-numeric: tabular-nums;
+	}
+	/* A difference that waits for an answer. */
+	.waiting dd {
+		color: var(--attention);
 		font-weight: 600;
+	}
+	.muted {
+		color: var(--muted);
 	}
 	.tag {
 		margin-left: var(--space-2);

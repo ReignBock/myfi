@@ -3519,6 +3519,8 @@ export interface components {
             state: "paid" | "different" | "offer" | "done";
             /** @description True when unlinkTransaction can undo the match: every match of a one-off expected transaction, and the newest match of a repeating one. An older match answers 409 until the later ones are undone. */
             undoable: boolean;
+            /** @description True when the match offers change or keep for its repeating expected transaction: in state offer, and in state different, where the answer may come with acknowledge in one update. */
+            amountOffer: boolean;
         };
         MatchUpdateInput: {
             /** @description True records Got it. False or left out changes nothing. */

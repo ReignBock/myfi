@@ -27,37 +27,55 @@ function actualCents(m: ExpectedMatch): number {
 
 /**
  * How far the actual amount is from the expected one, by size: "$84.00
- * more" or "$12.00 less". Empty for a paid match and for no difference.
+ * more than expected" or "$12.00 less than expected". A paid match, or one
+ * with no difference, reads "Paid as expected" ("Received" for money in).
  */
 export function differenceText(m: ExpectedMatch): string {
-	if (m.state === 'paid' || m.differenceCents === 0) return '';
+	if (m.state === 'paid' || m.differenceCents === 0) return `${actualTerm(m)} as expected`;
 	const more = Math.abs(actualCents(m)) > Math.abs(m.expectedCents);
-	return `${exactDollars(m.differenceCents)} ${more ? 'more' : 'less'}`;
+	return `${exactDollars(m.differenceCents)} ${more ? 'more' : 'less'} than expected`;
 }
 
-/** Both amounts and the difference: "Paid $1,284.00, expected $1,200.00, $84.00 more". */
-export function matchText(m: ExpectedMatch): string {
-	const actual = actualCents(m);
-	const verb = actual > 0 ? 'Received' : 'Paid';
-	const parts = [`${verb} ${exactDollars(actual)}`, `expected ${exactDollars(m.expectedCents)}`];
-	const diff = differenceText(m);
-	if (diff) parts.push(diff);
-	return parts.join(', ');
+/** "Paid" for money out, "Received" for money in. */
+function actualTerm(m: ExpectedMatch): 'Paid' | 'Received' {
+	return actualCents(m) > 0 ? 'Received' : 'Paid';
 }
 
-/** The offer to change a repeating expected amount. Empty for a one-off one. */
-export function amountQuestion(m: ExpectedMatch): string {
-	if (m.repeat === 'none') return '';
-	const next = m.repeat === 'monthly' ? "next month's" : "next year's";
-	return `Change ${next} expected amount to ${exactDollars(actualCents(m))}?`;
+/** One line of a match's figures: a term and its value. */
+export type MatchFigure = { term: string; value: string };
+
+/** The expected amount, the actual amount, and the difference, in that order. */
+export function matchFigures(m: ExpectedMatch): MatchFigure[] {
+	return [
+		{ term: 'Expected', value: exactDollars(m.expectedCents) },
+		{ term: actualTerm(m), value: exactDollars(actualCents(m)) },
+		{ term: 'Difference', value: differenceText(m) }
+	];
 }
 
-/** The Change button: "Change to $1,284.00". */
-export function changeLabel(m: ExpectedMatch): string {
-	return `Change to ${exactDollars(actualCents(m))}`;
+/**
+ * What a match asks of a person with edit rights: the amount for its
+ * repeating expected transaction (which also records Got it), Got it alone
+ * when there is no amount to choose, or nothing.
+ */
+export function answerFor(m: ExpectedMatch, editable: boolean): 'amount' | 'gotIt' | null {
+	if (!editable) return null;
+	if (m.amountOffer && (m.state === 'different' || m.state === 'offer')) return 'amount';
+	if (m.state === 'different') return 'gotIt';
+	return null;
 }
 
-/** The Keep button: "Keep $1,200.00". */
+/** Whose amount the answer sets: "Next year's Car insurance". */
+export function offerLead(m: ExpectedMatch): string {
+	return `${m.repeat === 'monthly' ? 'Next month' : 'Next year'}'s ${m.description}`;
+}
+
+/** The answer that uses the actual amount: "Expect $1,284.00". */
+export function expectLabel(m: ExpectedMatch): string {
+	return `Expect ${exactDollars(actualCents(m))}`;
+}
+
+/** The answer that leaves the amount: "Keep $1,200.00". */
 export function keepLabel(m: ExpectedMatch): string {
 	return `Keep ${exactDollars(m.expectedCents)}`;
 }
