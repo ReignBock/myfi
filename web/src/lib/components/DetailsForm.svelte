@@ -78,6 +78,7 @@
 		lenderBackInterestCents: 'lender',
 		originalCents: 'original',
 		firstPaymentOn: 'firstPaymentOn',
+		loanType: 'loanType',
 		paidFromAccountId: 'paidFrom'
 	};
 
@@ -314,6 +315,26 @@
 		<h2 id="details-title" tabindex="-1" bind:this={heading}>Details</h2>
 		{#if editing}
 			<form onsubmit={save} novalidate>
+				{#if kind === 'loan'}
+					<!-- The type comes first: only a mortgage offers escrow. -->
+					<Field label="Type" error={errors.loanType}>
+						{#snippet input({ id, describedby, invalid })}
+							<select
+								{id}
+								bind:value={form.loanType}
+								aria-describedby={describedby}
+								aria-invalid={invalid}
+							>
+								<option value="" disabled>Choose a type</option>
+								<option value="mortgage">Mortgage</option>
+								<option value="auto">Auto</option>
+								<option value="student">Student</option>
+								<option value="personal">Personal</option>
+								<option value="other">Other</option>
+							</select>
+						{/snippet}
+					</Field>
+				{/if}
 				{@render text('Due day', 'dueDay', 'text', 'numeric')}
 				{#if kind === 'card' || kind === 'loan'}
 					{@render text('Interest rate', 'rate')}

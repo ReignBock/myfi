@@ -89,6 +89,16 @@ describe('kindLabel', () => {
 		expect(kindLabel('loan')).toBe('Loan');
 		expect(kindLabel('promotion')).toBe('0% promotion');
 	});
+
+	it('names a loan by its type, and a loan with none or other as Loan', () => {
+		expect(kindLabel('loan', 'mortgage')).toBe('Mortgage');
+		expect(kindLabel('loan', 'auto')).toBe('Auto loan');
+		expect(kindLabel('loan', 'student')).toBe('Student loan');
+		expect(kindLabel('loan', 'personal')).toBe('Personal loan');
+		expect(kindLabel('loan', 'other')).toBe('Loan');
+		expect(kindLabel('loan', null)).toBe('Loan');
+		expect(kindLabel('card', null)).toBe('Credit card');
+	});
 });
 
 describe('balanceAccounts', () => {
@@ -251,6 +261,19 @@ describe('accountNote', () => {
 });
 
 describe('accountListNote', () => {
+	it('names a loan by its type', () => {
+		expect(
+			accountListNote({
+				kind: 'loan',
+				loanType: 'auto',
+				manual: true,
+				rights: 'owner',
+				ownerName: 'Jordan',
+				currency: 'USD'
+			})
+		).toBe('Auto loan -- Manual');
+	});
+
 	it('says whether an account is synced or manual', () => {
 		const a = { kind: 'checking', rights: 'owner', ownerName: 'Jordan', currency: 'USD' } as const;
 		expect(accountListNote({ ...a, manual: false })).toBe('Checking -- Synced');

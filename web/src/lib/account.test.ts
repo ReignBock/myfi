@@ -231,14 +231,37 @@ describe('details', () => {
 	});
 
 	it('builds a loan with a term or a payoff date', () => {
-		const f = { ...detailsFormOf('loan'), dueDay: '1', rate: '6', payment: '200', term: '36' };
+		const f = {
+			...detailsFormOf('loan'),
+			loanType: 'auto' as const,
+			dueDay: '1',
+			rate: '6',
+			payment: '200',
+			term: '36'
+		};
 		expect(detailsToInput('loan', f)).toEqual({
-			details: { dueDay: 1, rateBp: 600, paymentCents: 20000, termMonths: 36 }
+			details: { loanType: 'auto', dueDay: 1, rateBp: 600, paymentCents: 20000, termMonths: 36 }
 		});
 		const g = { ...f, endForm: 'payoff' as const, payoffOn: '2029-12-01' };
 		expect(detailsToInput('loan', g)).toEqual({
-			details: { dueDay: 1, rateBp: 600, paymentCents: 20000, payoffOn: '2029-12-01' }
+			details: {
+				loanType: 'auto',
+				dueDay: 1,
+				rateBp: 600,
+				paymentCents: 20000,
+				payoffOn: '2029-12-01'
+			}
 		});
+	});
+
+	it("asks for a loan's type, and fills it from saved details", () => {
+		const f = { ...detailsFormOf('loan'), dueDay: '1', rate: '6', payment: '200', term: '36' };
+		expect(detailsToInput('loan', f)).toEqual({ errors: { loanType: "Choose the loan's type." } });
+		expect(
+			detailsFormOf('loan', { dueDay: 1, rateBp: 600, paymentCents: 20000, loanType: 'mortgage' })
+				.loanType
+		).toBe('mortgage');
+		expect(detailsFormOf('card').loanType).toBe('');
 	});
 
 	it("adds a loan's original amount and first payment date when given", () => {
@@ -249,9 +272,11 @@ describe('details', () => {
 			payment: '150',
 			term: '360',
 			original: '1200',
-			firstPaymentOn: '2026-09-10'
+			firstPaymentOn: '2026-09-10',
+			loanType: 'other' as const
 		};
 		const d = {
+			loanType: 'other' as const,
 			dueDay: 10,
 			rateBp: 1200,
 			paymentCents: 15000,
@@ -296,6 +321,7 @@ describe('details', () => {
 				dueDay: 'Choose a due day from 1 to 31.',
 				rate: 'Enter a percentage from 0 to 100, like 33.33.',
 				payment: 'Enter an amount like 12.50.',
+				loanType: "Choose the loan's type.",
 				term: 'Enter a term from 1 to 1200 months.'
 			}
 		});

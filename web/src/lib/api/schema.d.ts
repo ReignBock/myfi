@@ -2557,6 +2557,7 @@ export interface components {
             balanceCents: number;
             /** @description True when a predicted balance is part of `balanceCents`. */
             predicted: boolean;
+            loanType?: components["schemas"]["LoanType"];
             /**
              * Format: int64
              * @description The available balance the bank reported, with the bank's sign.
@@ -2581,6 +2582,11 @@ export interface components {
          * @enum {string}
          */
         AccountKind: "checking" | "savings" | "card" | "loan" | "promotion";
+        /**
+         * @description A loan's type. Only a mortgage offers escrow in the app; escrow set on any loan still counts in its payments.
+         * @enum {string}
+         */
+        LoanType: "mortgage" | "auto" | "student" | "personal" | "other";
         /**
          * @description What the caller may do with the account.
          * @enum {string}
@@ -2638,7 +2644,7 @@ export interface components {
              */
             rights: "view" | "edit" | "none";
         };
-        /** @description What SimpleFIN never supplies. A card takes `dueDay`, `rateBp`, and either `minPaymentCents` or `minPaymentBp` (with an optional `minPaymentFloorCents`). A loan takes `dueDay`, `rateBp`, `paymentCents`, and either `termMonths` or `payoffOn`, and optionally `originalCents` and `firstPaymentOn`. A promotion account takes `dueDay`, `rateBp`, `paymentCents`, `promoEndOn` and `postPromoRateBp`, and optionally `purchaseOn`, `purchaseCents`, `payoffDays` and `lenderBackInterestCents`. Amounts are positive cents. Rates are basis points a year: 2499 is 24.99%. */
+        /** @description What SimpleFIN never supplies. A card takes `dueDay`, `rateBp`, and either `minPaymentCents` or `minPaymentBp` (with an optional `minPaymentFloorCents`). A loan takes `dueDay`, `rateBp`, `paymentCents`, and either `termMonths` or `payoffOn`, and optionally `originalCents`, `firstPaymentOn` and `loanType`. A promotion account takes `dueDay`, `rateBp`, `paymentCents`, `promoEndOn` and `postPromoRateBp`, and optionally `purchaseOn`, `purchaseCents`, `payoffDays` and `lenderBackInterestCents`. Amounts are positive cents. Rates are basis points a year: 2499 is 24.99%. */
         AccountDetails: {
             /**
              * @description The day of the month a payment is due. A day past the end of a month falls on its last day.
@@ -2707,6 +2713,7 @@ export interface components {
              * @example 2023-01-01
              */
             firstPaymentOn?: string;
+            loanType?: components["schemas"]["LoanType"];
             /**
              * Format: int64
              * @description The checking or savings account a card, loan or promotion is paid from, so the look-ahead takes its payments off that account. The caller must be able to edit it when picking it, and it must be in US dollars and not hidden. Left out when none is chosen, or for someone who cannot see that account. Leaving it out keeps an account the caller cannot see.

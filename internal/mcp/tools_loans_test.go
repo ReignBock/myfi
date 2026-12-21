@@ -191,6 +191,24 @@ func TestUpdateAccountSetsEscrow(t *testing.T) {
 	}
 	h.wantAI("account_history", "escrow.set", "escrow.removed", "details.set")
 
+	// A loan's type saves with its details and reads back on the account.
+	decode(t, callTool(t, cs, "update_account", map[string]any{"account_id": loan, "action": "set_details", "details": map[string]any{
+		"due_day": 10, "rate": "12", "payment": "150", "term_months": 360, "loan_type": "auto"}}), &out)
+	var acct struct {
+		Account struct {
+			LoanType string `json:"loan_type"`
+		} `json:"account"`
+		Details struct {
+			LoanType string `json:"loan_type"`
+		} `json:"details"`
+	}
+	decode(t, callTool(t, cs, "get_account", map[string]any{"account_id": loan}), &acct)
+	if acct.Account.LoanType != "auto" || acct.Details.LoanType != "auto" {
+		t.Fatalf("get_account loan type = %q, details %q, want auto", acct.Account.LoanType, acct.Details.LoanType)
+	}
+	wantError(t, callTool(t, cs, "update_account", map[string]any{"account_id": card, "action": "set_details", "details": map[string]any{
+		"due_day": 10, "rate": "12", "min_payment": "35", "loan_type": "auto"}}), "details.loan_type: Only a loan has a type.")
+
 	wantError(t, callTool(t, cs, "update_account", map[string]any{"account_id": card, "action": "set_escrow",
 		"escrow": map[string]any{"from_on": "2027-01-01", "amount": "10"}}), "escrow.from_on: Only a loan has escrow.")
 	wantError(t, callTool(t, cs, "update_account", map[string]any{"account_id": loan, "action": "set_escrow",

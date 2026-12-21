@@ -60,6 +60,9 @@ type Account struct {
 	CreatedAt     time.Time
 	Rights        Rights
 	Predicted     bool
+	// LoanType is a loan's type from its details, nil for other kinds and
+	// for a loan whose type is not chosen.
+	LoanType *string
 }
 
 // ShownName is the name people see: the display name when set, else the
@@ -98,7 +101,8 @@ type AccountUpdate struct {
 const accountColumns = `a.id, a.owner_id, o.display_name, a.connection_id, a.bank_name, a.name, a.display_name,
 	a.kind, a.kind_confirmed, a.currency, a.manual, a.hidden,
 	coalesce(b.bal, 0), b.avail, b.day, a.last_synced_at, a.created_at,
-	case when a.owner_id = $1 then 'owner' else s.rights end`
+	case when a.owner_id = $1 then 'owner' else s.rights end,
+	(select loan_type from account_details where account_id = a.id)`
 
 const accountFrom = `from accounts a
 	join people o on o.id = a.owner_id
@@ -122,7 +126,7 @@ func scanAccount(row pgx.Row) (Account, error) {
 	var rights string
 	err := row.Scan(&a.ID, &owner, &a.OwnerName, &a.ConnectionID, &a.BankName, &a.Name, &a.DisplayName,
 		&a.Kind, &a.KindConfirmed, &a.Currency, &a.Manual, &a.Hidden,
-		&balance, &avail, &day, &a.LastSyncedAt, &a.CreatedAt, &rights)
+		&balance, &avail, &day, &a.LastSyncedAt, &a.CreatedAt, &rights, &a.LoanType)
 	if err != nil {
 		return Account{}, err
 	}

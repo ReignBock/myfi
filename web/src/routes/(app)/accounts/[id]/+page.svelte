@@ -556,7 +556,7 @@
 		<div>
 			<h1>{account.shownName}</h1>
 			<p class="meta">
-				{kindLabel(account.kind)} -- {account.manual
+				{kindLabel(account.kind, account.loanType)} -- {account.manual
 					? 'Manual'
 					: `${account.bankName}, ${account.name}`}
 				{#if whoShared(account)}<br />{whoShared(account)}{/if}
@@ -1004,8 +1004,9 @@
 					</Card>
 				</section>
 
-				<!-- A loan without escrow shows no escrow to a person who cannot add it. -->
-				{#if editable || loan.escrow.length > 0}
+				<!-- Only a mortgage shows escrow. A mortgage without escrow shows
+				     none to a person who cannot add it. -->
+				{#if account.loanType === 'mortgage' && (editable || loan.escrow.length > 0)}
 					<section aria-labelledby="escrow-title">
 						<Card>
 							<h2 id="escrow-title">Escrow</h2>

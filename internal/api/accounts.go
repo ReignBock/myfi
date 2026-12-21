@@ -74,12 +74,22 @@ func toAccount(a accounts.Account) gen.Account {
 	out := gen.Account{Id: a.ID, OwnerId: int64(a.OwnerID), OwnerName: a.OwnerName, BankName: a.BankName, Name: a.Name,
 		DisplayName: a.DisplayName, ShownName: a.ShownName(), Kind: gen.AccountKind(a.Kind), KindConfirmed: a.KindConfirmed,
 		Currency: a.Currency, Manual: a.Manual, Hidden: a.Hidden, BalanceCents: int64(a.Balance), Predicted: a.Predicted,
-		AvailableCents: centsPtr(a.Available), LastSyncedAt: a.LastSyncedAt, Rights: gen.Rights(a.Rights)}
+		AvailableCents: centsPtr(a.Available), LastSyncedAt: a.LastSyncedAt, Rights: gen.Rights(a.Rights),
+		LoanType: loanTypePtr(a.LoanType)}
 	if !a.BalanceOn.IsZero() {
 		d := date(a.BalanceOn)
 		out.BalanceOn = &d
 	}
 	return out
+}
+
+// loanTypePtr is a loan's type as the API gives it, nil when not chosen.
+func loanTypePtr(t *string) *gen.LoanType {
+	if t == nil {
+		return nil
+	}
+	v := gen.LoanType(*t)
+	return &v
 }
 
 func toAccounts(as []accounts.Account) []gen.Account {
@@ -302,7 +312,8 @@ func toDetails(d accounts.Details) gen.AccountDetails {
 		TermMonths: d.TermMonths, PayoffOn: datePtr(d.PayoffOn), PromoEndOn: datePtr(d.PromoEndOn),
 		PurchaseOn: datePtr(d.PurchaseOn), PurchaseCents: centsPtr(d.PurchaseCents), PayoffDays: d.PayoffDays,
 		LenderBackInterestCents: centsPtr(d.LenderBackInterestCents), OriginalCents: centsPtr(d.OriginalCents),
-		FirstPaymentOn: datePtr(d.FirstPaymentOn), PaidFromAccountId: d.PaidFromAccountID}
+		FirstPaymentOn: datePtr(d.FirstPaymentOn), PaidFromAccountId: d.PaidFromAccountID,
+		LoanType: loanTypePtr(d.LoanType)}
 	if d.MinPaymentBP != nil {
 		v := int(*d.MinPaymentBP)
 		out.MinPaymentBp = &v
@@ -322,6 +333,10 @@ func fromDetails(in *gen.AccountDetails) accounts.Details {
 		LenderBackInterestCents: toCentsPtr(in.LenderBackInterestCents), OriginalCents: toCentsPtr(in.OriginalCents),
 		FirstPaymentOn:    timePtr(in.FirstPaymentOn),
 		PaidFromAccountID: in.PaidFromAccountId, PaidFromClear: in.PaidFromClear != nil && *in.PaidFromClear}
+	if in.LoanType != nil {
+		v := string(*in.LoanType)
+		out.LoanType = &v
+	}
 	if in.MinPaymentBp != nil {
 		// Outside 0 to 100% becomes 0, which the service refuses.
 		v := money.BasisPoints(0)

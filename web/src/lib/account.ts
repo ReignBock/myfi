@@ -273,7 +273,8 @@ export type DetailsForm = {
 	purchase: string;
 	payoffDays: string;
 	lender: string;
-	/** A loan's original amount and first payment date. */
+	/** A loan's type ('' until chosen), original amount and first payment date. */
+	loanType: components['schemas']['LoanType'] | '';
 	original: string;
 	firstPaymentOn: string;
 	/** The paying account's ID, or '' for none. */
@@ -307,6 +308,7 @@ export function detailsFormOf(_kind: Kind, d?: Details): DetailsForm {
 		purchase: centsField(d?.purchaseCents),
 		payoffDays: d?.payoffDays != null ? String(d.payoffDays) : '',
 		lender: centsField(d?.lenderBackInterestCents),
+		loanType: d?.loanType ?? '',
 		original: centsField(d?.originalCents),
 		firstPaymentOn: d?.firstPaymentOn ?? '',
 		paidFrom: d?.paidFromAccountId != null ? String(d.paidFromAccountId) : ''
@@ -359,6 +361,8 @@ export function detailsToInput(
 	}
 
 	if (kind === 'loan') {
+		if (f.loanType === '') errors.loanType = "Choose the loan's type.";
+		else details.loanType = f.loanType;
 		if (f.endForm === 'term') {
 			const t = /^\d{1,4}$/.test(f.term.trim()) ? parseInt(f.term, 10) : 0;
 			if (t < 1 || t > 1200) errors.term = 'Enter a term from 1 to 1200 months.';

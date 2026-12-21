@@ -83,6 +83,7 @@ This gives `n - blocks` transfers, the true minimum. The fixed order keeps the r
 - A payoff has its own handled mark, apart from a regular due date on the same day. A card promotion's payoff item marked handled pays the promotion off (coverage by linked payments does not: a routine card payment can cover it): its payoff amount is 0 and, from the payoff date, it owes 0 (predicted) until a balance confirmed on or after that date says otherwise (`TestCoveringCardPaymentKeepsThePromotionWarning`, `TestHandledCardPayoffPaysThePromotionOff`).
 - Back-interest is `round_half_up(purchase * rate * days / 3650000)`, days from purchase to end (`money.BackInterest`).
 - Escrow (phase 6 decisions L3 and L7, `internal/accounts/escrow.go`): a payment's escrow is the latest entry from on or before its day, else the earliest entry, else 0. Only the payment less escrow, never below 0, lowers a loan's balance, in manual predictions and the look-ahead; a loan's amount due is its payment, never more than it owes plus escrow, and 0 once it owes nothing (`escrow_test.go`: `TestEscrowOn`, `TestManualLoanPredictionTakesEscrowOff`, `TestLoanDueCapIncludesEscrow`, `TestLookAheadLoanPaymentsTakeEscrowOff`).
+- Escrow shows only on a mortgage (a loan whose type is `mortgage`), but escrow already set on any loan still counts in all of the above. Changing a loan's type keeps its escrow (`TestLoanTypeChangeKeepsEscrow`).
 
 ## Phase 7: savings coverage (plan S14 to S16, `internal/accounts/coverage.go`)
 

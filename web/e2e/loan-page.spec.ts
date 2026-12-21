@@ -62,6 +62,7 @@ test("the loan page shows each payment's split", async ({ page }, info) => {
 	await expect(section.getByText("Add the details to see each payment's split")).toBeVisible();
 	const details = page.getByRole('region', { name: 'Details' });
 	await details.getByRole('button', { name: 'Edit details' }).click();
+	await details.getByLabel('Type').selectOption('Mortgage');
 	await details.getByLabel('Due day').fill('1');
 	await details.getByLabel('Interest rate').fill('12');
 	await details.getByLabel('Payment', { exact: true }).fill('150');
@@ -193,7 +194,7 @@ test('a viewer sees escrow only when the loan has it', async ({ page, browser },
 		await done(
 			await page.request.put(`/api/v1/accounts/${loan.id}/details`, {
 				headers: origin,
-				data: { dueDay: 1, rateBp: 1200, paymentCents: 15000, termMonths: 12 }
+				data: { loanType: 'mortgage', dueDay: 1, rateBp: 1200, paymentCents: 15000, termMonths: 12 }
 			})
 		);
 		await done(

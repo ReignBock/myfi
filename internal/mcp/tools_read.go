@@ -34,6 +34,7 @@ type accountOut struct {
 	ID           int64      `json:"id"`
 	Name         string     `json:"name" jsonschema:"the name people see"`
 	Kind         string     `json:"kind" jsonschema:"checking, savings, card, loan, or promotion"`
+	LoanType     string     `json:"loan_type,omitempty" jsonschema:"a loan's type: mortgage, auto, student, personal or other; missing until chosen"`
 	OwnerID      int64      `json:"owner_id"`
 	OwnerName    string     `json:"owner_name"`
 	BankName     string     `json:"bank_name,omitempty"`
@@ -297,6 +298,9 @@ func toAccountOut(a accounts.Account) accountOut {
 		BankName: a.BankName, Currency: a.Currency, Manual: a.Manual, Hidden: a.Hidden,
 		Balance: money.FormatDollars(a.Balance), Predicted: a.Predicted, LastSyncedAt: a.LastSyncedAt,
 		Rights: string(a.Rights)}
+	if a.LoanType != nil {
+		out.LoanType = *a.LoanType
+	}
 	if !a.BalanceOn.IsZero() {
 		out.BalanceOn = a.BalanceOn.Format(dateOnly)
 	}
@@ -678,6 +682,7 @@ type detailsOut struct {
 	LenderBackInterest string `json:"lender_back_interest,omitempty" jsonschema:"the back-interest in dollars the lender states for a promotion; missing when myFi estimates it"`
 	Original           string `json:"original,omitempty" jsonschema:"the amount a loan borrowed in dollars"`
 	FirstPaymentOn     string `json:"first_payment_on,omitempty" jsonschema:"a loan's first payment date, YYYY-MM-DD"`
+	LoanType           string `json:"loan_type,omitempty" jsonschema:"a loan's type: mortgage, auto, student, personal or other; missing until chosen"`
 	PaidFromAccountID  *int64 `json:"paid_from_account_id,omitempty" jsonschema:"the checking or savings account the payments come from; missing when none is chosen or you cannot see it"`
 }
 
@@ -687,6 +692,9 @@ func toDetailsOut(d accounts.Details) *detailsOut {
 		PayoffOn: dateOf(d.PayoffOn), PromoEndOn: dateOf(d.PromoEndOn), PurchaseOn: dateOf(d.PurchaseOn),
 		Purchase: dollarsOf(d.PurchaseCents), PayoffDays: d.PayoffDays, LenderBackInterest: dollarsOf(d.LenderBackInterestCents),
 		Original: dollarsOf(d.OriginalCents), FirstPaymentOn: dateOf(d.FirstPaymentOn), PaidFromAccountID: d.PaidFromAccountID}
+	if d.LoanType != nil {
+		out.LoanType = *d.LoanType
+	}
 	if d.MinPaymentBP != nil {
 		out.MinPaymentPercent = money.FormatPercent(money.RateBP(*d.MinPaymentBP))
 	}

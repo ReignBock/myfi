@@ -5141,6 +5141,8 @@ components:
         predicted:
           type: boolean
           description: True when a predicted balance is part of `balanceCents`.
+        loanType:
+          $ref: "#/components/schemas/LoanType"
         availableCents:
           type: integer
           format: int64
@@ -5169,6 +5171,17 @@ components:
         - loan
         - promotion
       description: The account's kind. promotion is a 0% deferred-interest promotion account.
+    LoanType:
+      type: string
+      enum:
+        - mortgage
+        - auto
+        - student
+        - personal
+        - other
+      description: >-
+        A loan's type. Only a mortgage offers escrow in the app; escrow set on
+        any loan still counts in its payments.
     Rights:
       type: string
       enum:
@@ -5261,7 +5274,7 @@ components:
         either `minPaymentCents` or `minPaymentBp` (with an optional
         `minPaymentFloorCents`). A loan takes `dueDay`, `rateBp`,
         `paymentCents`, and either `termMonths` or `payoffOn`, and
-        optionally `originalCents` and `firstPaymentOn`. A promotion
+        optionally `originalCents`, `firstPaymentOn` and `loanType`. A promotion
         account takes `dueDay`, `rateBp`, `paymentCents`, `promoEndOn` and
         `postPromoRateBp`, and optionally `purchaseOn`, `purchaseCents`,
         `payoffDays` and `lenderBackInterestCents`. Amounts are positive
@@ -5354,6 +5367,8 @@ components:
             A loan's first payment date. The loan's payments are listed from
             it, and a term in `termMonths` counts from it.
           example: "2023-01-01"
+        loanType:
+          $ref: "#/components/schemas/LoanType"
         paidFromAccountId:
           type: integer
           format: int64

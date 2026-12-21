@@ -133,6 +133,7 @@ func TestAccountConstraintsRejectBadRows(t *testing.T) {
 			values (1, 1, repeat('x', 501))`, "23514"},
 		{"details with due day 0", `insert into account_details (account_id, due_day, rate_bp) values (1, 0, 0)`, "23514"},
 		{"details with rate above 100 percent", `insert into account_details (account_id, due_day, rate_bp) values (1, 5, 10001)`, "23514"},
+		{"details with an unknown loan type", `insert into account_details (account_id, due_day, rate_bp, loan_type) values (1, 5, 0, 'boat')`, "23514"},
 		{"suggestion with an unknown state", `insert into suggestions (transaction_id, person_id, target_kind, target_id, score, state)
 			values (1, 1, 'bill', 1, 5, 'accepted')`, "23514"},
 		{"account with a connection and no simplefin id", `insert into accounts (owner_id, connection_id, bank_name, name, kind, manual)

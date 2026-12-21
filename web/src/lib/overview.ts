@@ -59,8 +59,19 @@ const kindLabels: Record<Kind, string> = {
 	promotion: '0% promotion'
 };
 
-/** The name of an account kind. */
-export function kindLabel(k: Kind): string {
+type LoanType = components['schemas']['LoanType'];
+
+const loanLabels: Record<LoanType, string> = {
+	mortgage: 'Mortgage',
+	auto: 'Auto loan',
+	student: 'Student loan',
+	personal: 'Personal loan',
+	other: 'Loan'
+};
+
+/** The name of an account kind. A loan is named by its type when it has one. */
+export function kindLabel(k: Kind, loanType?: LoanType | null): string {
+	if (k === 'loan' && loanType) return loanLabels[loanType];
 	return kindLabels[k];
 }
 
@@ -70,11 +81,12 @@ export function kindLabel(k: Kind): string {
  */
 export function accountNote(a: {
 	kind: Kind;
+	loanType?: LoanType | null;
 	rights: string;
 	ownerName: string;
 	currency: string;
 }): string {
-	let note = kindLabel(a.kind);
+	let note = kindLabel(a.kind, a.loanType);
 	if (a.rights !== 'owner') note += `, shared by ${a.ownerName}`;
 	if (a.currency !== 'USD') note += `. In ${a.currency}, not counted in totals.`;
 	return note;
@@ -87,7 +99,7 @@ export function accountNote(a: {
 export function accountListNote(
 	a: Parameters<typeof accountNote>[0] & { manual: boolean }
 ): string {
-	let note = `${kindLabel(a.kind)} -- ${a.manual ? 'Manual' : 'Synced'}`;
+	let note = `${kindLabel(a.kind, a.loanType)} -- ${a.manual ? 'Manual' : 'Synced'}`;
 	if (a.rights !== 'owner') note += ` -- shared by ${a.ownerName}`;
 	if (a.currency !== 'USD') note += `. In ${a.currency}, not counted in totals.`;
 	return note;
