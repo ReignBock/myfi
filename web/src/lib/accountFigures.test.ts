@@ -4,6 +4,7 @@ import {
 	cardFigures,
 	checkingFigures,
 	loanFigures,
+	overviewFigures,
 	promotionFigures,
 	savingsFigures
 } from './accountFigures';
@@ -251,5 +252,49 @@ describe('promotionFigures', () => {
 			label: 'Savings cover',
 			value: 'Short $120.00'
 		});
+	});
+});
+
+describe('overviewFigures', () => {
+	type Overview = components['schemas']['Overview'];
+	const o = {
+		cashCents: 668479,
+		leftAfterCents: 500000,
+		leftAfterPredicted: true,
+		financeDaysSet: true,
+		due: [],
+		accounts: [],
+		attention: [],
+		criticalDebt: { totalCents: 178905, predicted: false, items: [] },
+		longTermDebt: { totalCents: 1724040, predicted: true, items: [] }
+	} as unknown as Overview;
+
+	it('shows the balance, what is allocated, what is left, and both debts', () => {
+		const f = overviewFigures(o);
+		expect(f.map((x) => x.label)).toEqual([
+			'Current balance',
+			'Allocated on finance day',
+			'Balance after allocation',
+			'Critical Debt',
+			'Long Term Debt'
+		]);
+		expect(f.map((x) => x.value)).toEqual([
+			'$6,684.79',
+			'$1,684.79',
+			'$5,000.00',
+			'$1,789.05',
+			'$17,240.40'
+		]);
+		expect(f.map((x) => x.tag)).toEqual([
+			undefined,
+			'Predicted',
+			'Predicted',
+			undefined,
+			'Predicted'
+		]);
+	});
+
+	it('says Due by date without finance days', () => {
+		expect(overviewFigures({ ...o, financeDaysSet: false })[1]?.label).toBe('Due by date');
 	});
 });

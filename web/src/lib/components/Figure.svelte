@@ -8,18 +8,27 @@
 		value,
 		tag,
 		note,
-		action
+		action,
+		href
 	}: {
 		label: string;
 		value: string;
 		tag?: 'Predicted' | 'Estimate';
 		note?: string;
 		action?: { label: string; onclick: (e: MouseEvent) => void };
+		/** The label links here: the figure's section or screen. Resolved by the caller. */
+		href?: string;
 	} = $props();
 </script>
 
 <li class="figure">
-	<dfn class="label">{label}</dfn>
+	<dfn class="label">
+		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller resolves href -->{#if href}<a
+				{href}
+			>
+				{label}
+			</a>{:else}{label}{/if}
+	</dfn>
 	<p class="value">
 		{value}{#if tag}<span class="tag">{tag}</span>{/if}
 	</p>
@@ -52,6 +61,14 @@
 		color: var(--muted);
 		font-size: var(--text-xs);
 	}
+	.label a {
+		color: inherit;
+		text-decoration: none;
+	}
+	.label a:hover {
+		color: var(--text);
+		text-decoration: underline;
+	}
 	.value {
 		margin-top: var(--space-1);
 		font-size: var(--text-xl);
@@ -60,6 +77,8 @@
 		overflow-wrap: anywhere;
 	}
 	.tag {
+		display: inline-block;
+		white-space: nowrap;
 		margin-left: var(--space-2);
 		color: var(--attention);
 		font-size: var(--text-xs);

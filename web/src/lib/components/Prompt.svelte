@@ -1,46 +1,90 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
+
 	// One line for something waiting on the person: a dot, a short statement,
-	// and one button. The button opens a popup or a tab with the full list.
+	// and its button. The button opens a popup, a tab or a screen with the
+	// full list. body replaces the statement when it needs links or tags;
+	// actions replaces the one button when there are more (Update the rate
+	// and Dismiss). quiet is a prompt with nothing waiting, its button
+	// greyed out ("Review 0 suggestions").
 	let {
-		text,
-		action,
+		text = '',
+		action = '',
 		popup = false,
-		onclick
+		quiet = false,
+		onclick,
+		body,
+		actions
 	}: {
-		text: string;
-		action: string;
+		text?: string;
+		action?: string;
 		/** The button opens a popup. */
 		popup?: boolean;
-		onclick: (e: MouseEvent) => void;
+		quiet?: boolean;
+		onclick?: (e: MouseEvent) => void;
+		body?: Snippet;
+		actions?: Snippet;
 	} = $props();
 </script>
 
-<div class="prompt">
-	<p><span class="dot" aria-hidden="true"></span>{text}</p>
-	<button type="button" aria-haspopup={popup ? 'dialog' : undefined} {onclick}>{action}</button>
+<div class="prompt" class:quiet>
+	<div class="text">
+		{#if !quiet}<span class="dot" aria-hidden="true"></span>{/if}
+		<div>
+			{#if body}{@render body()}{:else}<p>{text}</p>{/if}
+		</div>
+	</div>
+	<div class="buttons">
+		{#if actions}
+			{@render actions()}
+		{:else if action}
+			<button type="button" aria-haspopup={popup ? 'dialog' : undefined} disabled={quiet} {onclick}>
+				{action}
+			</button>
+		{/if}
+	</div>
 </div>
 
 <style>
 	.prompt {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
-		gap: var(--space-3);
+		gap: var(--space-2) var(--space-3);
 		padding: var(--space-2) var(--space-3);
 		border: 1px solid color-mix(in srgb, var(--attention) 40%, var(--border));
 		border-radius: var(--radius);
 		background: color-mix(in srgb, var(--attention) 8%, var(--surface));
 	}
-	p {
+	.prompt.quiet {
+		border-color: var(--border);
+		background: var(--surface);
+		color: var(--muted);
+	}
+	.text {
+		display: flex;
+		align-items: baseline;
+		min-width: 0;
+		flex: 1 1 16rem;
+	}
+	.text :global(p) {
 		margin: 0;
 	}
 	.dot {
+		flex: none;
 		display: inline-block;
 		width: 8px;
 		height: 8px;
 		margin-right: var(--space-2);
 		border-radius: 50%;
 		background: var(--attention);
+	}
+	.buttons {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+		margin-left: auto;
 	}
 	button {
 		flex-shrink: 0;
@@ -55,7 +99,11 @@
 		font-weight: 600;
 		cursor: pointer;
 	}
-	button:hover {
+	button:hover:not(:disabled) {
 		background: var(--border);
+	}
+	button:disabled {
+		color: var(--muted);
+		cursor: default;
 	}
 </style>

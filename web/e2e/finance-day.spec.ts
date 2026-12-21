@@ -92,7 +92,10 @@ test('finance day shows the four steps', async ({ page }, info) => {
 
 	// The overview's heading opens the current finance day.
 	await page.goto('/overview');
-	await page.getByRole('link', { name: 'Allocated on finance day' }).click();
+	await page
+		.getByRole('region', { name: 'Allocated on finance day' })
+		.getByRole('link', { name: 'Allocated on finance day' })
+		.click();
 	await expect(page).toHaveURL(/\/finance-day$/);
 	await expect(
 		page.getByRole('heading', { level: 1, name: `Finance day, ${shownDay(today)}` })

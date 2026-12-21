@@ -186,3 +186,16 @@ table.data .desc .note {
 	font-size: var(--text-md);
 	font-weight: 650;
 }
+
+/* A name in a table that opens its screen: the text colour, underlined on
+   hover, so a column of names reads as a list, not a run of links. */
+table.data td.desc a,
+table.data thead th a {
+	color: var(--text);
+	font-weight: 500;
+	text-decoration: none;
+}
+table.data td.desc a:hover,
+table.data thead th a:hover {
+	text-decoration: underline;
+}

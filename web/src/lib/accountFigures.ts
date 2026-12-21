@@ -188,3 +188,37 @@ export const promotionTabs = [
 	{ id: 'payments', label: 'Payments' },
 	{ id: 'plan', label: 'Payoff plan' }
 ];
+
+type Overview = components['schemas']['Overview'];
+
+/**
+ * Overview's figures: the current balance, what is allocated on finance day
+ * (the balance less what is left after it), what is left, and both debt
+ * totals. Without finance days the second reads Due by date.
+ */
+export function overviewFigures(o: Overview): FigureData[] {
+	const tag = (p: boolean): Pick<FigureData, 'tag'> => (p ? { tag: 'Predicted' } : {});
+	return [
+		{ label: 'Current balance', value: money(o.cashCents) },
+		{
+			label: o.financeDaysSet ? 'Allocated on finance day' : 'Due by date',
+			value: money(o.cashCents - o.leftAfterCents),
+			...tag(o.leftAfterPredicted)
+		},
+		{
+			label: 'Balance after allocation',
+			value: money(o.leftAfterCents),
+			...tag(o.leftAfterPredicted)
+		},
+		{
+			label: 'Critical Debt',
+			value: money(o.criticalDebt.totalCents),
+			...tag(o.criticalDebt.predicted)
+		},
+		{
+			label: 'Long Term Debt',
+			value: money(o.longTermDebt.totalCents),
+			...tag(o.longTermDebt.predicted)
+		}
+	];
+}

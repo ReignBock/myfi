@@ -119,13 +119,13 @@ test('overview totals', async ({ page, browser }, info) => {
 	const cash = page.getByRole('region', { name: 'Current balance' });
 	const critical = page.getByRole('region', { name: 'Critical Debt' });
 	const longTerm = page.getByRole('region', { name: 'Long Term Debt' });
-	const loanRow = longTerm.getByRole('listitem').filter({ hasText: 'Family car loan' });
+	const loanRow = longTerm.getByRole('row').filter({ hasText: 'Family car loan' });
 	await expect(loanRow).toBeVisible();
 	await expect(loanRow.getByText('Predicted', { exact: true })).toBeVisible();
-	await expect(longTerm.getByRole('paragraph').first().getByText('Predicted')).toBeVisible();
+	await expect(longTerm.locator('thead').getByText('Predicted')).toBeVisible();
 	await expect(critical.getByText('Family car loan')).toHaveCount(0);
 	await expect(
-		critical.getByRole('listitem').filter({ hasText: 'Rewards Card' }).getByText('Credit card')
+		critical.getByRole('row').filter({ hasText: 'Rewards Card' }).getByText('Credit card')
 	).toBeVisible();
 	await expect(cash.getByText('$6,420.18', { exact: true })).toBeVisible();
 
@@ -138,9 +138,9 @@ test('overview totals', async ({ page, browser }, info) => {
 		'page'
 	);
 	await expect(longTerm).toHaveCount(0);
-	await expect(critical.getByRole('paragraph').first()).toHaveText('$1,284.10');
-	await expect(critical.getByRole('paragraph').first().getByText('Predicted')).toHaveCount(0);
-	const mineCard = critical.getByRole('listitem').filter({ hasText: 'Rewards Card' });
+	await expect(critical.locator('thead th.amt')).toHaveText('$1,284.10');
+	await expect(critical.locator('thead').getByText('Predicted')).toHaveCount(0);
+	const mineCard = critical.getByRole('row').filter({ hasText: 'Rewards Card' });
 	await expect(mineCard.getByText('Owes $1,284.10', { exact: true })).toBeVisible();
 
 	// The current balance is the cash: 4102.55 + 1317.63 + 1000.00.
@@ -150,7 +150,7 @@ test('overview totals', async ({ page, browser }, info) => {
 		['Bills Checking', '$1,317.63'],
 		['Rainy Day Savings', '$1,000']
 	]) {
-		const row = cash.getByRole('listitem').filter({ hasText: name! });
+		const row = cash.getByRole('row').filter({ hasText: name! });
 		await expect(row.getByText(amount!, { exact: true })).toBeVisible();
 	}
 	await expect(cash.getByText('Rewards Card')).toHaveCount(0);
@@ -158,19 +158,36 @@ test('overview totals', async ({ page, browser }, info) => {
 	// The card belongs to today's finance day, with its real due date.
 	const dueList = page
 		.getByRole('region', { name: 'Allocated on finance day' })
-		.getByRole('list', { name: `Finance day ${short(y, m, d)}` });
-	const cardRow = dueList.getByRole('listitem').filter({ hasText: 'Rewards Card' });
+		.getByRole('rowgroup', { name: `Finance day ${short(y, m, d)}` });
+	const cardRow = dueList.getByRole('row').filter({ hasText: 'Rewards Card' });
 	await expect(cardRow).toBeVisible();
 	await expect(cardRow.getByText(`Due ${short(dueY, dueM, dueDay)}`)).toBeVisible();
 	await expect(cardRow.getByText('$1,284.10', { exact: true })).toBeVisible();
 	await expect(cardRow.getByText('Not paid yet')).toBeVisible();
 
 	// Left after is cash minus the uncovered card: 642018 - 128410.
-	// Balance after allocation closes the due card.
+	// Balance after allocation closes the due table.
 	await expect(
 		page
 			.getByRole('region', { name: 'Allocated on finance day' })
+			.locator('tfoot')
 			.getByText('$5,136.08', { exact: true })
+	).toBeVisible();
+
+	// The figures at the top: the balance, what is allocated, what is left, and the debts.
+	const figures = page.getByRole('list', { name: 'Key figures' });
+	await expect(figures.locator('dfn')).toHaveText([
+		'Current balance',
+		'Allocated on finance day',
+		'Balance after allocation',
+		'Critical Debt',
+		'Long Term Debt'
+	]);
+	await expect(
+		figures
+			.getByRole('listitem')
+			.filter({ hasText: 'Balance after allocation' })
+			.getByText('$5,136.08')
 	).toBeVisible();
 
 	// The other bank's sign-in error needs attention.
@@ -208,9 +225,17 @@ test('hidden accounts and needs attention links', async ({ page }, info) => {
 	// attention.
 	await page.goto('/overview');
 	await expect(page.getByText('Every account you can see is hidden.')).toBeVisible();
-	const hidden = page.getByRole('list', { name: 'Hidden' });
-	await expect(hidden.getByRole('listitem')).toHaveCount(mine.length);
-	const cardRow = hidden.getByRole('listitem').filter({ hasText: 'Rewards Card' });
+	// Hidden rows carry a Hidden tag, in the Accounts table here and under
+	// Current balance once an account shows.
+	const hidden = page
+		.getByRole('main')
+		.locator('tbody tr')
+		.filter({ has: page.getByText('Hidden', { exact: true }) });
+	await expect(
+		page.getByRole('region', { name: 'Accounts' }).locator('tbody').getByRole('row')
+	).toHaveCount(mine.length);
+	await expect(hidden).toHaveCount(mine.length);
+	const cardRow = hidden.filter({ hasText: 'Rewards Card' });
 	await expect(cardRow.getByText('Hidden', { exact: true })).toBeVisible();
 	await expect(cardRow.getByText('Owes $1,284.10', { exact: true })).toBeVisible();
 
@@ -259,10 +284,8 @@ test('hidden accounts and needs attention links', async ({ page }, info) => {
 	await expect(menu).toBeHidden();
 	await page.goto('/overview');
 	const accounts = page.getByRole('region', { name: 'Critical Debt' });
-	await expect(
-		accounts.getByRole('listitem').filter({ hasText: 'Rewards Card' }).first()
-	).toBeVisible();
-	await expect(hidden.getByRole('listitem')).toHaveCount(mine.length - 1);
+	await expect(accounts.getByRole('row').filter({ hasText: 'Rewards Card' }).first()).toBeVisible();
+	await expect(hidden).toHaveCount(mine.length - 1);
 	await expect(hidden.getByText('Rewards Card')).toHaveCount(0);
 	await page.goto('/');
 	await page.waitForURL((u) => u.pathname === '/overview');
@@ -296,8 +319,7 @@ test('overview offline', async ({ page, context }, info) => {
 
 	// On Accounts, Sync now needs a connection.
 	await openControlled(page, '/accounts');
-	const bank = page.getByRole('region', { name: 'SimpleFIN Bank Sync' });
-	const syncNow = bank.getByRole('button', { name: 'Sync now' });
+	const syncNow = page.getByRole('button', { name: 'Sync now' });
 	await expect(syncNow).toBeEnabled();
 	await context.setOffline(true);
 	await page.reload();
@@ -485,9 +507,8 @@ test('confirm and adjust a prediction', async ({ page }, info) => {
 		page.getByRole('list', { name: 'Key figures' }).getByText('Predicted', { exact: true })
 	).toBeVisible();
 	await page
-		.getByText(`${before.length} predicted balances to confirm`)
-		.locator('..')
-		.locator('..')
+		.locator('.prompt')
+		.filter({ hasText: `${before.length} predicted balances to confirm` })
 		.getByRole('button', { name: 'Review' })
 		.click();
 	const region = page.getByRole('dialog', { name: 'Predictions' });
@@ -632,7 +653,11 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 
 	// The kind is a guess until the owner confirms it.
 	const check = page.getByText("Check this account's kind");
-	await check.locator('..').getByRole('button', { name: 'Check', exact: true }).click();
+	await page
+		.locator('.prompt')
+		.filter({ has: check })
+		.getByRole('button', { name: 'Check', exact: true })
+		.click();
 	const kind = page.getByRole('dialog', { name: 'Account kind' });
 	await expect(kind.getByText('myFi guessed this is a checking account.')).toBeVisible();
 	await kind.getByRole('button', { name: 'Confirm kind' }).click();
@@ -869,30 +894,31 @@ test('the accounts screen groups accounts by kind', async ({ page }, info) => {
 	await page.goto('/accounts');
 	await expect(page.getByRole('heading', { name: 'Accounts', level: 1 })).toBeVisible();
 
+	// One table per kind present, in order, each heading with its total.
+	const tables = page.getByRole('main').getByRole('table');
+	await expect(tables.locator('thead th:first-child')).toHaveText(['Cash', 'Loans', 'Hidden']);
+	const rows = (name: string) =>
+		page.getByRole('region', { name }).locator('tbody').getByRole('row');
+
 	// Each account says whether it is synced or manual.
 	await expect(
-		page
-			.getByRole('region', { name: 'Loans' })
-			.getByRole('listitem')
-			.filter({ hasText: 'Family loan' })
-			.getByText('Loan -- Manual', { exact: true })
+		rows('Loans').filter({ hasText: 'Family loan' }).getByText('Loan -- Manual', { exact: true })
 	).toBeVisible();
 	await expect(
-		page
-			.getByRole('region', { name: 'Cash' })
-			.getByRole('listitem')
+		page.getByRole('region', { name: 'Loans' }).getByRole('columnheader', { name: 'Owes $500' })
+	).toBeVisible();
+	await expect(
+		rows('Cash')
 			.filter({ hasText: 'Everyday Checking' })
 			.getByText('Checking -- Synced', { exact: true })
 	).toBeVisible();
 
 	// Checking and savings are the cash; the hidden card is under Hidden only.
-	const cash = page.getByRole('region', { name: 'Cash' });
-	await expect(cash.getByRole('listitem')).toHaveCount(3);
-	const savings = cash.getByRole('listitem').filter({ hasText: 'Rainy Day Savings' });
+	await expect(rows('Cash')).toHaveCount(3);
+	const savings = rows('Cash').filter({ hasText: 'Rainy Day Savings' });
 	await expect(savings.getByText('$1,000', { exact: true })).toBeVisible();
 	await expect(page.getByRole('region', { name: 'Credit cards' })).toHaveCount(0);
-	const hidden = page.getByRole('region', { name: 'Hidden' });
-	const cardRow = hidden.getByRole('listitem').filter({ hasText: 'Rewards Card' });
+	const cardRow = rows('Hidden').filter({ hasText: 'Rewards Card' });
 	await expect(cardRow.getByText('Owes $1,284.10', { exact: true })).toBeVisible();
 
 	// Nothing is shared with this person, so Personal and Shared stay away.
@@ -902,7 +928,7 @@ test('the accounts screen groups accounts by kind', async ({ page }, info) => {
 	await expect(
 		page.getByRole('navigation', { name: 'View' }).getByRole('link', { name: 'Personal' })
 	).toHaveAttribute('aria-current', 'page');
-	await expect(cash.getByRole('listitem')).toHaveCount(3);
+	await expect(rows('Cash')).toHaveCount(3);
 
 	// An account opens its screen, and the sidebar lists it under Accounts, current.
 	await savings.getByRole('link', { name: 'Rainy Day Savings' }).click();
@@ -915,14 +941,14 @@ test('the accounts screen groups accounts by kind', async ({ page }, info) => {
 		);
 	}
 
-	// SimpleFIN Bank Sync holds Sync now with the runs left and when it is available.
+	// The header holds the bank sync: when it last ran and the runs left, with
+	// Sync now and when it is available again.
 	await page.goto('/accounts');
-	const bank = page.getByRole('region', { name: 'SimpleFIN Bank Sync' });
-	await expect(bank.getByText('9 of 10 left in 24 hours.')).toBeVisible();
-	await expect(bank.getByRole('button', { name: 'Sync now' })).toBeDisabled();
-	await expect(bank.getByText(/^Available again at /)).toBeVisible();
+	await expect(page.getByText(/^Bank sync: .+ -- 9 of 10 left in 24 hours$/)).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Sync now' })).toBeDisabled();
+	await expect(page.getByText(/^Available again at /)).toBeVisible();
 
-	// Add a manual account opens its form.
-	await page.getByRole('link', { name: 'Add a manual account' }).click();
+	// Add account opens the form for a manual account.
+	await page.getByRole('link', { name: 'Add account' }).click();
 	await page.waitForURL((u) => u.pathname === '/accounts/new');
 });

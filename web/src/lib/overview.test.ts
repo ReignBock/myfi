@@ -13,6 +13,7 @@ import {
 	dueKey,
 	dueStatus,
 	formatMoney,
+	groupTotal,
 	splitAttention,
 	hiddenAccounts,
 	kindLabel,
@@ -431,5 +432,33 @@ describe('showViews', () => {
 	});
 	it("shows them in Personal, which lists only the person's own accounts", () => {
 		expect(showViews('mine', [own])).toBe(true);
+	});
+});
+
+describe('groupTotal', () => {
+	it('adds the cash in US dollars and leaves other currencies out', () => {
+		expect(
+			groupTotal([
+				{ kind: 'checking', balanceCents: 410255, currency: 'USD' },
+				{ kind: 'savings', balanceCents: 258224, currency: 'USD' },
+				{ kind: 'savings', balanceCents: 99999, currency: 'EUR' }
+			])
+		).toEqual({ cents: 668479, owes: false, text: '$6,684.79' });
+	});
+	it('shows owed kinds as the amount owed, net of a card in credit', () => {
+		expect(
+			groupTotal([
+				{ kind: 'card', balanceCents: -128410, currency: 'USD' },
+				{ kind: 'card', balanceCents: -52095, currency: 'USD' },
+				{ kind: 'card', balanceCents: 1600, currency: 'USD' }
+			])
+		).toEqual({ cents: 178905, owes: true, text: 'Owes $1,789.05' });
+	});
+	it('shows a net credit on owed kinds as a credit', () => {
+		expect(groupTotal([{ kind: 'card', balanceCents: 1200, currency: 'USD' }])).toEqual({
+			cents: 1200,
+			owes: false,
+			text: 'Credit $12'
+		});
 	});
 });

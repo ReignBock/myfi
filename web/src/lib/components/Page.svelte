@@ -31,12 +31,15 @@
 	}
 	.head {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: flex-start;
 		justify-content: space-between;
 		gap: var(--space-3);
 		margin-bottom: var(--space-4);
 	}
+	/* The actions move under the name when they do not fit beside it. */
 	.name {
+		flex: 1 1 12rem;
 		min-width: 0;
 	}
 	h1 {
@@ -52,7 +55,8 @@
 	}
 	.actions {
 		display: flex;
-		flex-shrink: 0;
+		flex-wrap: wrap;
+		margin-left: auto;
 		justify-content: flex-end;
 		align-items: center;
 		gap: var(--space-2);

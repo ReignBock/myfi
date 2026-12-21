@@ -111,12 +111,8 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 		warningsBox!.y < accountsBox!.y ||
 		(warningsBox!.y === accountsBox!.y && warningsBox!.x < accountsBox!.x);
 	expect(before).toBe(true);
-	await expect(page.locator('.grid > section').first()).toHaveAttribute(
-		'aria-labelledby',
-		'warnings-title'
-	);
-	const first = warnings.getByRole('listitem').first();
-	await expect(first).toHaveClass(/\battention\b/);
+	const first = warnings.locator('.prompt').first();
+	await expect(first).not.toHaveClass(/\bquiet\b/);
 	await expect(
 		first.getByText(
 			`Pay off $1,300.00 by ${longDay(payoffOn)}. If a balance is left on ${longDay(endOn)}, back-interest from the lender: $2,429.10.`
@@ -128,8 +124,8 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 	// The promotion ends within 3 months: its own row under Critical Debt,
 	// opening the card. The card's row owes what is left outside it.
 	const critical = page.getByRole('region', { name: 'Critical Debt' });
-	await expect(critical.getByRole('paragraph').first()).toHaveText('$1,300');
-	const sofaRow = critical.getByRole('listitem').filter({ hasText: 'Sofa on Store card' });
+	await expect(critical.locator('thead th.amt')).toHaveText('$1,300');
+	const sofaRow = critical.getByRole('row').filter({ hasText: 'Sofa on Store card' });
 	await expect(sofaRow.getByText('Owes $1,300', { exact: true })).toBeVisible();
 	await expect(sofaRow.getByText(`0% promotion, ends ${longDay(endOn)}`)).toBeVisible();
 	await expect(sofaRow.getByRole('link', { name: 'Sofa on Store card' })).toHaveAttribute(
@@ -137,7 +133,7 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 		`/accounts/${card.id}`
 	);
 	const cardRow = critical
-		.getByRole('listitem')
+		.getByRole('row')
 		.filter({ has: page.getByRole('link', { name: 'Store card', exact: true }) });
 	await expect(cardRow.getByText('Owes $0', { exact: true })).toBeVisible();
 	await expect(page.getByRole('region', { name: 'Long Term Debt' })).toHaveCount(0);

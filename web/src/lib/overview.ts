@@ -105,6 +105,28 @@ export function accountListNote(
 	return note;
 }
 
+/**
+ * A group of one kind's accounts in total, for its heading on Accounts: the
+ * US dollar balances added up, read as balanceText reads one account. Other
+ * currencies count in no total. cents is the amount shown, never negative
+ * for an amount owed.
+ */
+export function groupTotal(list: { kind: Kind; balanceCents: number; currency: string }[]): {
+	cents: number;
+	owes: boolean;
+	text: string;
+} {
+	const usd = list.filter((a) => a.currency === 'USD');
+	const sum = usd.reduce((t, a) => t + a.balanceCents, 0);
+	const kind = list[0]?.kind ?? 'checking';
+	const owes = owedKinds.has(kind) && sum <= 0;
+	return {
+		cents: owes ? -sum : sum,
+		owes,
+		text: balanceText({ kind, balanceCents: sum, currency: 'USD' })
+	};
+}
+
 /** The accounts that make up cash right now: US dollar checking and savings. */
 export function cashAccounts<T extends { kind: Kind; currency: string }>(list: T[]): T[] {
 	return list.filter(

@@ -9,7 +9,7 @@ import { ok, origin } from './seed';
 
 async function syncedLine(page: Page) {
 	await page.goto('/accounts');
-	return page.getByRole('region', { name: 'SimpleFIN Bank Sync' }).getByText(/^Last synced /);
+	return page.getByText(/^Bank sync: /);
 }
 
 test('the date format and clock follow the person', async ({ page }, info) => {
@@ -35,7 +35,7 @@ test('the date format and clock follow the person', async ({ page }, info) => {
 
 	// The defaults: Dec 17, 2026 and a 12-hour clock.
 	await expect(await syncedLine(page)).toHaveText(
-		/^Last synced [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2} [AP]M\.$/
+		/^Bank sync: [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2} [AP]M( -- \d+ of 10 left in 24 hours)?$/
 	);
 
 	await page.goto('/profile');
@@ -50,7 +50,7 @@ test('the date format and clock follow the person', async ({ page }, info) => {
 	await expect(iso).toBeChecked();
 	await expect(clock).toBeChecked();
 
-	const isoSynced = /^Last synced \d{4}-\d{2}-\d{2}, \d{2}:\d{2}\.$/;
+	const isoSynced = /^Bank sync: \d{4}-\d{2}-\d{2}, \d{2}:\d{2}( -- \d+ of 10 left in 24 hours)?$/;
 	await expect(await syncedLine(page)).toHaveText(isoSynced);
 	await page.goto(`/accounts/${account.id}`);
 	const bakery = transactionRow(

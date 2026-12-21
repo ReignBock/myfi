@@ -57,9 +57,9 @@ test('savings that fall short warn on the Overview', async ({ page }, info) => {
 	// The Overview lists the shortfall in the warnings card, highlighted.
 	await page.goto('/overview');
 	const warnings = page.getByRole('region', { name: '0% promotion warnings' });
-	const item = warnings.getByRole('listitem').filter({ hasText: 'Savings are $' });
+	const item = warnings.locator('.prompt').filter({ hasText: 'Savings are $' });
 	await expect(item).toHaveCount(1);
-	await expect(item).toHaveClass(/\battention\b/);
+	await expect(item).not.toHaveClass(/\bquiet\b/);
 	await expect(item.getByText(/^Savings are \$[\d,.]+ short of the Desk payoff on /)).toBeVisible();
 
 	// It opens the savings account.

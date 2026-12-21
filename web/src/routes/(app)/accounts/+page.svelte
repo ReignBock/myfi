@@ -4,8 +4,8 @@
 	import { api, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import ButtonLink from '#lib/components/ButtonLink.svelte';
-	import Card from '#lib/components/Card.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
+	import Page from '#lib/components/Page.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import SyncNowControl from '#lib/components/SyncNowControl.svelte';
 	import { formatDateTime } from '#lib/dates.svelte.ts';
@@ -13,6 +13,7 @@
 	import {
 		accountListNote,
 		balanceText,
+		groupTotal,
 		hiddenAccounts,
 		showViews,
 		type View
@@ -21,10 +22,11 @@
 	type Account = components['schemas']['Account'];
 	type Connection = components['schemas']['Connection'];
 
-	// Every account the person can see in one view, ours or mine, grouped by
-	// kind, each opening its account screen. Their own hidden accounts come
-	// last, so they can open one and show it again. SimpleFIN Bank Sync, at
-	// the bottom, holds Sync now for the person's own connection.
+	// Every account the person can see in one view, ours or mine: one table
+	// per kind with the kind's total in its heading, each row opening its
+	// account screen. Their own hidden accounts come last, so they can open
+	// one and show it again. The header holds the bank sync, with Sync now
+	// for the person's own connection, and Add account.
 
 	let { data }: { data: { view: View } } = $props();
 
@@ -32,12 +34,20 @@
 	let failure = $state<unknown>(null);
 
 	// The person's open SimpleFIN connection: undefined until read, null when
-	// there is none. When the read fails the card stays away; Profile shows
+	// there is none. When the read fails the sync stays away; Profile shows
 	// the connection and its errors.
 	let conn = $state<Connection | null | undefined>(undefined);
 
 	const groups = $derived(accounts ? accountGroups(accounts) : []);
 	const hidden = $derived(accounts ? hiddenAccounts(accounts) : []);
+
+	const note = $derived.by(() => {
+		if (conn === null) return 'No bank connected';
+		if (!conn) return undefined;
+		const when = conn.lastSyncedAt ? formatDateTime(conn.lastSyncedAt) : 'not yet';
+		const left = conn.syncNowLeft == null ? '' : ` -- ${conn.syncNowLeft} of 10 left in 24 hours`;
+		return `Bank sync: ${when}${left}`;
+	});
 
 	// Each load takes a number; an answer for an older load is dropped.
 	let seq = 0;
@@ -56,7 +66,7 @@
 			const list = await call(api.GET('/connections'));
 			conn = list.find((c) => c.status === 'connected') ?? null;
 		} catch {
-			// The card stays away.
+			// The sync stays away.
 		}
 	}
 
@@ -81,8 +91,34 @@
 	}
 </script>
 
-<header class="top">
-	<h1>Accounts</h1>
+<Page title="Accounts" {note} {actions}>
+	{#if failure}
+		<LoadFailed
+			text="The accounts could not be loaded."
+			error={failure}
+			onretry={() => load(data.view)}
+		/>
+	{:else if !accounts}
+		<div class="stack" role="status" aria-label="Loading">
+			{#each [1, 2, 3, 4] as n (n)}
+				<Skeleton class="line" />
+			{/each}
+		</div>
+	{:else if groups.length === 0 && hidden.length === 0}
+		<p class="muted">No accounts yet.</p>
+	{:else}
+		<div class="tables">
+			{#each groups as g (g.title)}
+				{@render table(g.title, g.accounts)}
+			{/each}
+			{#if hidden.length > 0}
+				{@render table('Hidden', hidden, true)}
+			{/if}
+		</div>
+	{/if}
+</Page>
+
+{#snippet actions()}
 	{#if showViews(data.view, accounts)}
 		<nav class="views" aria-label="View">
 			<a
@@ -96,120 +132,65 @@
 			</a>
 		</nav>
 	{/if}
-</header>
+	{#if conn}
+		<SyncNowControl {conn} onsynced={synced} limit={false} actions={add} />
+	{:else}
+		{@render add()}
+	{/if}
+{/snippet}
 
-<p class="add">
-	<ButtonLink href={resolve('/(app)/accounts/new')}>Add a manual account</ButtonLink>
-</p>
+{#snippet add()}
+	<ButtonLink variant="secondary" href={resolve('/(app)/accounts/new')}>Add account</ButtonLink>
+{/snippet}
 
-{#if failure}
-	<Card>
-		<LoadFailed
-			text="The accounts could not be loaded."
-			error={failure}
-			onretry={() => load(data.view)}
-		/>
-	</Card>
-{:else if !accounts}
-	<div class="grid" role="status" aria-label="Loading">
-		{#each [1, 2] as n (n)}
-			<Card>
-				<div class="stack">
-					<Skeleton class="short" />
-					<Skeleton class="line" />
-					<Skeleton class="line" />
-				</div>
-			</Card>
-		{/each}
-	</div>
-{:else if groups.length === 0 && hidden.length === 0}
-	<Card>
-		<p class="muted">No accounts yet. Connect your bank on Profile, or add a manual account.</p>
-	</Card>
-{:else}
-	<div class="grid">
-		{#each groups as g (g.title)}
-			{@const id = `group-${g.title.replace(/\W+/g, '-').toLowerCase()}`}
-			<section aria-labelledby={id}>
-				<Card>
-					<h2 {id}>{g.title}</h2>
-					{@render list(g.accounts)}
-				</Card>
-			</section>
-		{/each}
-		{#if hidden.length > 0}
-			<section aria-labelledby="hidden-title">
-				<Card>
-					<h2 id="hidden-title">Hidden</h2>
-					{@render list(hidden, true)}
-				</Card>
-			</section>
-		{/if}
-	</div>
-{/if}
-
-{#if conn}
-	<section class="bank" aria-labelledby="bank-title">
-		<Card>
-			<h2 id="bank-title">SimpleFIN Bank Sync</h2>
-			<p class="muted">
-				{conn.lastSyncedAt
-					? `Last synced ${formatDateTime(conn.lastSyncedAt)}.`
-					: 'Not synced yet.'}
-			</p>
-			<SyncNowControl {conn} onsynced={synced} />
-		</Card>
+{#snippet table(title: string, items: Account[], isHidden = false)}
+	{@const id = `group-${title.replace(/\W+/g, '-').toLowerCase()}`}
+	<section aria-labelledby={id}>
+		<table class="data">
+			<thead>
+				<tr>
+					<th scope="col" {id}>{title}</th>
+					<th scope="col" class="amt">{isHidden ? '' : groupTotal(items).text}</th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each items as a (a.id)}
+					<tr>
+						<td class="desc">
+							<a href={resolve('/(app)/accounts/[id]', { id: String(a.id) })}>{a.shownName}</a><span
+								class="note"
+							>
+								{accountListNote(a)}
+							</span>
+						</td>
+						<td class="amt">
+							<span>{balanceText(a)}</span>{#if isHidden}<span class="tag quiet">
+									Hidden
+								</span>{:else if a.predicted}<span class="tag">Predicted</span>{/if}
+						</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
 	</section>
-{:else if conn === null}
-	<section class="bank" aria-labelledby="bank-title">
-		<Card>
-			<h2 id="bank-title">SimpleFIN Bank Sync</h2>
-			<p>
-				No bank connected. <a href={resolve('/(app)/profile')}>Connect one on Profile</a>.
-			</p>
-		</Card>
-	</section>
-{/if}
-
-{#snippet list(items: Account[], isHidden = false)}
-	<ul>
-		{#each items as a (a.id)}
-			<li>
-				<span class="name">
-					<a href={resolve('/(app)/accounts/[id]', { id: String(a.id) })}>{a.shownName}</a>
-					<span class="meta">{accountListNote(a)}</span>
-				</span>
-				<span class="amount">
-					<span>{balanceText(a)}</span>
-					{#if isHidden}
-						<span class="tag quiet">Hidden</span>
-					{:else if a.predicted}
-						<span class="tag">Predicted</span>
-					{/if}
-				</span>
-			</li>
-		{/each}
-	</ul>
 {/snippet}
 
 <style>
-	h1,
-	h2,
-	p {
-		margin: 0;
+	.tables {
+		display: grid;
+		gap: var(--space-5);
 	}
-	.top {
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		gap: var(--space-3);
-		margin-bottom: var(--space-3);
-	}
-	.top h1 {
+	thead th {
+		color: var(--text);
 		font-size: var(--text-md);
+		font-weight: 650;
+	}
+	thead th.amt {
+		font-variant-numeric: tabular-nums;
 	}
 	.views {
 		display: flex;
+		align-self: flex-start;
 		gap: var(--space-1);
 	}
 	.views a {
@@ -220,104 +201,28 @@
 		font-size: var(--text-sm);
 	}
 	.views a[aria-current='page'] {
-		background: var(--accent);
-		color: var(--on-accent);
+		background: var(--surface2);
+		color: var(--text);
 		font-weight: 600;
 	}
-	.add {
-		margin-bottom: var(--space-3);
-	}
-	.bank {
-		display: block;
-		margin-top: var(--space-3);
-	}
-	.bank p:not(:last-child) {
-		margin-bottom: var(--space-2);
-	}
-	.grid {
+	.stack {
 		display: grid;
 		gap: var(--space-3);
-		align-items: start;
-	}
-	.stack {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-2);
-	}
-	.stack :global(.short) {
-		width: 40%;
 	}
 	.stack :global(.line) {
 		height: var(--space-5);
 	}
-	h2 {
-		margin-bottom: var(--space-2);
-		font-size: var(--text-sm);
-	}
-	ul {
+	.muted {
 		margin: 0;
-		padding: 0;
-		list-style: none;
-	}
-	li {
-		display: flex;
-		justify-content: space-between;
-		align-items: baseline;
-		gap: var(--space-3);
-		padding: var(--space-2) 0;
-	}
-	li + li {
-		border-top: 1px solid var(--border);
-	}
-	.name {
-		font-weight: 600;
-	}
-	.muted,
-	.meta {
 		color: var(--muted);
-	}
-	.meta {
-		display: block;
-		font-size: var(--text-xs);
-		font-weight: 400;
-	}
-	.amount {
-		text-align: right;
-		white-space: nowrap;
 	}
 	.tag {
 		margin-left: var(--space-2);
-		padding: 0 var(--space-2);
-		border: 1px solid var(--attention);
-		border-radius: var(--radius);
 		color: var(--attention);
 		font-size: var(--text-xs);
 		font-weight: 600;
 	}
 	.tag.quiet {
-		border-color: var(--border);
 		color: var(--muted);
-	}
-	@media (min-width: 768px) {
-		.top h1 {
-			font-size: var(--text-lg);
-		}
-	}
-	@media (min-width: 1024px) {
-		.grid {
-			grid-template-columns: 1fr 1fr;
-		}
-		/* One column of the grid above, so it is no wider than its content. */
-		.bank {
-			width: calc((100% - var(--space-3)) / 2);
-		}
-	}
-	@media (min-width: 1600px) {
-		.grid {
-			grid-template-columns: repeat(3, 1fr);
-		}
-		.bank {
-			width: calc((100% - 2 * var(--space-3)) / 3);
-		}
 	}
 </style>

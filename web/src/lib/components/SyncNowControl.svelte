@@ -19,11 +19,14 @@
 		conn,
 		onsynced,
 		actions,
+		limit = true,
 		syncing = $bindable(false)
 	}: {
 		conn: Connection;
 		onsynced: () => Promise<void> | void;
 		actions?: Snippet;
+		/** Shows the runs left; off where the page says it already. */
+		limit?: boolean;
 		syncing?: boolean;
 	} = $props();
 
@@ -75,8 +78,8 @@
 	}
 </script>
 
-<div class="sync">
-	{#if syncLimitText(conn.syncNowLeft)}
+<div class="sync" class:end={!limit}>
+	{#if limit && syncLimitText(conn.syncNowLeft)}
 		<p class="muted">{syncLimitText(conn.syncNowLeft)}</p>
 	{/if}
 	<div class="actions">
@@ -107,6 +110,12 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-3);
+	}
+	/* In a page header: lined up at the right. */
+	.end {
+		align-items: flex-end;
+		gap: var(--space-2);
+		text-align: right;
 	}
 	p {
 		margin: 0;
