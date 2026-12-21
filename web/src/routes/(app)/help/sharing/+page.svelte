@@ -49,7 +49,7 @@
 
 	<h2>Comments</h2>
 	<ol>
-		<li>On a transaction, tap Comments.</li>
+		<li>Tap a transaction to open it. Its comments show under it.</li>
 		<li>Type in Comment and tap Add comment.</li>
 	</ol>
 	<p>Everyone who can see the account reads the comments.</p>

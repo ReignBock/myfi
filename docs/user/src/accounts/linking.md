@@ -4,13 +4,13 @@ Link a transaction to a shared bill, or to a card, loan, or 0% promotion as a pa
 
 ## Link a transaction
 
-1. Open the account and find the transaction.
+1. Open the account and tap the transaction to open it.
 2. Tap Link.
 3. Under Link to, choose what it is.
 4. Choose the bill, account, or matching transaction.
 5. Tap Link.
 
-The transaction shows what it is linked to, such as Payment to the card's name.
+The open transaction shows what it is linked to, such as Payment to the card's name.
 
 Money in can only be linked as A transfer.
 
@@ -40,7 +40,7 @@ When both accounts sync, one payment shows twice: out of one account and into th
 
 ## Unlink
 
-On a transaction, open its ... menu and tap Unlink. On a bill, tap Unlink next to the link.
+Tap the transaction to open it, then tap Unlink. On a bill, tap Unlink next to the link.
 
 ## Suggestions
 
@@ -88,4 +88,4 @@ You can always turn it off.
 
 Every automatic link shows Automatic.
 
-Open the transaction's ... menu and tap Undo link. The transaction goes back to Suggestions, and myFi does not link it automatically again.
+Tap the transaction to open it, then tap Undo link. The transaction goes back to Suggestions, and myFi does not link it automatically again.

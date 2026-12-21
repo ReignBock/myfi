@@ -9,6 +9,9 @@ export type Tokens = {
 	accent: string;
 	onAccent: string;
 	attention: string;
+	/** The red "!" on a row that needs the person, and its mark. */
+	needs: string;
+	onNeeds: string;
 	/** A loan payment's split. Series colors only: text never uses them. */
 	splitPrincipal: string;
 	splitInterest: string;
@@ -38,6 +41,8 @@ export const themes: { dark: Tokens; light: Tokens } = {
 		accent: '#5b9cf5',
 		onAccent: '#0a0d14',
 		attention: '#f0a33a',
+		needs: '#f26b6b',
+		onNeeds: '#0a0d14',
 		splitPrincipal: '#338ced',
 		splitInterest: '#e76624',
 		splitEscrow: '#00a888',
@@ -61,6 +66,8 @@ export const themes: { dark: Tokens; light: Tokens } = {
 		accent: '#1d63d8',
 		onAccent: '#ffffff',
 		attention: '#a74c08',
+		needs: '#c42b2b',
+		onNeeds: '#ffffff',
 		splitPrincipal: '#257de0',
 		splitInterest: '#f47230',
 		splitEscrow: '#00b894',

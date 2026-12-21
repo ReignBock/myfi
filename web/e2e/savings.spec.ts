@@ -1,7 +1,7 @@
 import type { APIRequestContext } from '@playwright/test';
 import { simplefinURL } from './constants';
 import { expect, test } from './fixtures';
-import { longDay, openRowMenu, rowAction, signInNew, transactionRow } from './helpers';
+import { longDay, openRow, rowAction, signInNew, transactionRow } from './helpers';
 import { ok, origin } from './seed';
 
 // Each test signs in as a family member of its own, named for the test and
@@ -95,13 +95,11 @@ test('a savings account keeps its rate and interest', async ({ page }, info) => 
 	}
 	await expect(transactions.getByText('Interest', { exact: true })).toHaveCount(2);
 	for (const p of paid) {
-		const menu = await openRowMenu(transactions, `Interest paid, ${longDay(p.on)}`);
+		const menu = await openRow(transactions, `Interest paid, ${longDay(p.on)}`);
 		await expect(menu.getByRole('button', { name: 'Not interest', exact: true })).toBeVisible();
 		await expect(menu.getByRole('button', { name: 'Mark as interest', exact: true })).toHaveCount(
 			0
 		);
-		await page.keyboard.press('Escape');
-		await expect(menu).toBeHidden();
 	}
 
 	// The year's interest is a figure; By month opens the chart, with a bar

@@ -33,6 +33,7 @@
 	import Tags from '#lib/components/Tags.svelte';
 	import TransactionList from '#lib/components/TransactionList.svelte';
 	import { countText, transactionCount } from '#lib/suggestions.ts';
+	import { setWaiting } from '#lib/waiting.svelte.ts';
 	import { accountHeaderTags, dueKey, kindLabel } from '#lib/overview.ts';
 	import { syncStatus } from '#lib/bankConnection.ts';
 	import { canMarkHandled } from '#lib/promoPlan.ts';
@@ -172,7 +173,7 @@
 			};
 			historyVersion++;
 			if (canEdit(account.rights)) void loadSuggestions(id, s);
-			else suggestions = 0;
+			else suggestions = [];
 			status = 'ready';
 		} catch (e) {
 			if (s !== seq || quiet) return;
@@ -272,14 +273,18 @@
 
 	const loan = $derived(loaded?.loan);
 
-	// How many of this account's transactions wait in the suggestions. Only
-	// people with edit rights get suggestions.
-	let suggestions = $state(0);
+	// This account's suggestions, answered in their rows, and a count of the
+	// transactions they are for. Only people with edit rights get suggestions.
+	// Each read also sets the waiting count the sidebar shows.
+	let suggestions = $state<components['schemas']['Suggestion'][]>([]);
+	const suggested = $derived(transactionCount(suggestions));
 
 	async function loadSuggestions(id: number, s: number) {
 		try {
 			const list = await call(api.GET('/suggestions'));
-			if (s === seq) suggestions = transactionCount(list.filter((x) => x.accountId === id));
+			if (s !== seq) return;
+			suggestions = list.filter((x) => x.accountId === id);
+			setWaiting(list);
 		} catch {
 			// The link stays hidden; the suggestions screen shows its own errors.
 		}
@@ -937,9 +942,9 @@
 {/snippet}
 
 {#snippet transactionList(a: Account)}
-	{#if suggestions > 0}
+	{#if suggested > 0}
 		<p class="suggest">
-			<a href={resolve('/(app)/suggestions')}>{countText(suggestions)}</a>
+			<a href={resolve('/(app)/suggestions')}>{countText(suggested)}</a>
 		</p>
 	{/if}
 	<TransactionList
@@ -948,6 +953,7 @@
 		ownerId={a.ownerId}
 		since={data.since}
 		{editable}
+		{suggestions}
 		savings={a.kind === 'savings' ? { manual: a.manual } : null}
 		onchanged={() => void reload()}
 		onmarked={offerTracking}

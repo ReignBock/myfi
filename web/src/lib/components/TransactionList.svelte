@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { resolve } from '$app/paths';
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
@@ -7,9 +8,11 @@
 		entryFormOf,
 		interestAction,
 		linkText,
+		needsAction,
 		rowControls,
 		rowNote,
 		rowTag,
+		shownDescription,
 		unlinkLabel,
 		undoLinkHelp,
 		type HelpPart
@@ -17,7 +20,8 @@
 	import { canLink } from '#lib/links.ts';
 	import { formatCents } from '#lib/money.ts';
 	import Button from './Button.svelte';
-	import RowMenu from './RowMenu.svelte';
+	import HelpTip from './HelpTip.svelte';
+	import { online } from '#lib/offline.ts';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import EntryForm from './EntryForm.svelte';
 	import LinkPicker from './LinkPicker.svelte';
@@ -26,8 +30,10 @@
 	import Skeleton from './Skeleton.svelte';
 	import TransactionComments from './TransactionComments.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
+	import { questionParts, targetText } from '#lib/suggestions.ts';
 
 	type Transaction = components['schemas']['Transaction'];
+	type Suggestion = components['schemas']['Suggestion'];
 	type EntryInput = components['schemas']['EntryInput'];
 
 	// An account's transactions, newest first, 100 at a time: synced,
@@ -40,12 +46,20 @@
 	// MatchRow. On a savings account, edit rights mark posted money in as
 	// interest or not. onchanged runs after each change, so the page
 	// can reload the balance.
+	//
+	// Each row is one line: the date, its name (a matched charge goes by its
+	// expected transaction's name), its tag, a red "!" when something waits
+	// on the person (needsAction), the amount, and an arrow that opens it.
+	// Open, a row shows what waits first (its suggestions to accept or
+	// reject, the match's Got it), then all it holds (Actual description,
+	// its note, links), its comments, and its actions as buttons.
 	let {
 		accountId,
 		ownerId,
 		since,
 		editable,
 		savings = null,
+		suggestions = [],
 		onchanged,
 		onmarked
 	}: {
@@ -55,6 +69,8 @@
 		editable: boolean;
 		/** On a savings account: whether it is manual. */
 		savings?: { manual: boolean } | null;
+		/** This account's suggestions, answered in their rows. */
+		suggestions?: Suggestion[];
 		onchanged: () => void;
 		/** Runs after a row is marked as interest. */
 		onmarked?: (t: Transaction) => void;
@@ -65,9 +81,10 @@
 	let failure = $state<unknown>(null);
 	let more = $state(false);
 	let moreError = $state('');
+	const uid = $props.id();
 	let editing = $state<number | null>(null);
 	let linking = $state<number | null>(null);
-	let open = $state<number | null>(null);
+	const expanded = new SvelteSet<number>();
 	let rowError = $state<{ id: number; text: string } | null>(null);
 	let undoing = $state<number | null>(null);
 
@@ -162,8 +179,7 @@
 		void confirm?.show(from);
 	}
 
-	// A row's actions, in its "..." menu: the buttons a row had before the
-	// table, under the same conditions.
+	// An open row's action buttons, each under its own conditions.
 	function actions(t: Transaction) {
 		const controls = rowControls(t, editable);
 		const interest = interestAction(t, savings != null, editable);
@@ -173,12 +189,7 @@
 			disabled?: boolean;
 			needsConnection?: boolean;
 			help?: HelpPart[];
-		}[] = [
-			{
-				label: open === t.id ? 'Hide comments' : 'Comments',
-				onclick: () => (open = open === t.id ? null : t.id)
-			}
-		];
+		}[] = [];
 		if (canLink(t, editable))
 			items.push({ label: 'Link', needsConnection: true, onclick: () => (linking = t.id) });
 		if (editable && t.source === 'expected')
@@ -210,17 +221,48 @@
 		return items;
 	}
 
-	// The full-width row under a row holds what opens from it, and its link
-	// lines and match.
-	function hasBelow(t: Transaction): boolean {
-		return (
-			editing === t.id ||
-			linking === t.id ||
-			open === t.id ||
-			rowError?.id === t.id ||
-			t.match != null ||
-			t.links.length > 0
-		);
+	function toggle(t: Transaction) {
+		if (expanded.has(t.id)) expanded.delete(t.id);
+		else expanded.add(t.id);
+	}
+
+	// A click anywhere on a row opens or closes it, except on a control in it.
+	function rowClick(e: MouseEvent, t: Transaction) {
+		if ((e.target as Element).closest('button, a, input, select, textarea')) return;
+		toggle(t);
+	}
+
+	const suggestedFor = (t: Transaction) => suggestions.filter((x) => x.transactionId === t.id);
+
+	// Accept or Reject a suggestion in its row, as on the Suggestions screen.
+	let answering = $state<number | null>(null);
+
+	async function answer(t: Transaction, x: Suggestion, accept: boolean) {
+		if (answering !== null) return;
+		answering = x.id;
+		rowError = null;
+		const path = { params: { path: { suggestionId: x.id } } };
+		try {
+			await call(
+				accept
+					? api.POST('/suggestions/{suggestionId}/accept', path)
+					: api.POST('/suggestions/{suggestionId}/reject', path)
+			);
+			await reload();
+			onchanged();
+		} catch (e) {
+			rowError = {
+				id: t.id,
+				text: problemText(
+					e,
+					accept
+						? 'The suggestion could not be accepted. Try again.'
+						: 'The suggestion could not be rejected. Try again.'
+				)
+			};
+		} finally {
+			answering = null;
+		}
 	}
 
 	async function remove(): Promise<string | void> {
@@ -349,47 +391,83 @@
 {:else if rows.length === 0}
 	<p class="muted">{since ? 'No transactions since then.' : 'No transactions yet.'}</p>
 {:else}
-	<table class="data">
+	<table class="data transactions">
 		<thead>
 			<tr>
 				<th scope="col">Date</th>
 				<th scope="col">Description</th>
 				<th scope="col" class="amt">Amount</th>
-				<th scope="col" class="act"><span class="visually-hidden">Actions</span></th>
+				<th scope="col" class="act"><span class="visually-hidden">Details</span></th>
 			</tr>
 		</thead>
 		<tbody>
 			{#each rows as t (t.id)}
 				{@const tag = rowTag(t)}
 				{@const note = rowNote(t)}
-				<tr>
+				{@const name = shownDescription(t)}
+				{@const waiting = suggestedFor(t)}
+				{@const isOpen = expanded.has(t.id)}
+				{@const buttons = isOpen ? actions(t) : []}
+				<tr class="line" class:open={isOpen} onclick={(e) => rowClick(e, t)}>
 					<td class="date">{formatDate(t.postedOn)}</td>
 					<td class="desc">
-						{t.description}{#if note}<span class="note">{note}</span>{/if}{#if tag}<span
-								class="tag"
-							>
-								{tag}
-							</span>{/if}
+						<span class="name">
+							{name}{#if tag}<span class="tag">{tag}</span>{/if}
+						</span>
 					</td>
-					<td class="amt">{formatCents(t.amountCents)}</td>
+					<td class="amt">
+						<span class="amount">
+							{#if needsAction(t, waiting.length > 0, editable)}<span
+									class="needs"
+									role="img"
+									aria-label="Needs your answer"
+								>
+									!
+								</span>{/if}{formatCents(t.amountCents)}
+						</span>
+					</td>
 					<td class="act">
-						<RowMenu
-							label={`Actions for ${t.description}, ${formatDate(t.postedOn)}`}
-							items={actions(t)}
-						/>
+						<button
+							type="button"
+							class="open-button"
+							aria-expanded={isOpen}
+							aria-controls="tx-{t.id}"
+							aria-label={`Details for ${name}, ${formatDate(t.postedOn)}`}
+							onclick={() => toggle(t)}
+						>
+							<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+								<path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" />
+							</svg>
+						</button>
 					</td>
 				</tr>
-				{#if hasBelow(t)}
-					<tr class="below">
+				{#if isOpen}
+					<tr class="below" id="tx-{t.id}">
 						<td colspan="4">
-							{#if editing === t.id}
-								<EntryForm
-									initial={entryFormOf(t)}
-									submitLabel="Save"
-									busyLabel="Saving"
-									onsubmit={(input) => save(t, input)}
-									oncancel={() => (editing = null)}
-								/>
+							{#if editable}
+								{#each waiting as x (x.id)}
+									{@const q = questionParts(x)}
+									<div class="suggestion">
+										<p>{q.before}<strong>{q.name}</strong>{q.after}</p>
+										<div class="buttons">
+											<Button
+												variant="secondary"
+												needsConnection
+												disabled={answering !== null}
+												onclick={() => answer(t, x, false)}
+											>
+												{@render named('Reject', targetText(x))}
+											</Button>
+											<Button
+												needsConnection
+												disabled={answering !== null}
+												onclick={() => answer(t, x, true)}
+											>
+												{@render named('Accept', targetText(x))}
+											</Button>
+										</div>
+									</div>
+								{/each}
 							{/if}
 							{#if t.match}
 								<MatchRow
@@ -401,13 +479,38 @@
 									onchanged={matchChanged}
 								/>
 							{/if}
-							{#each t.match ? t.links.filter((l) => l.kind !== 'expected') : t.links as l, i (i)}
-								<p class="link">
-									{linkText(l)}
-									{#if l.automatic}<span class="tag">Automatic</span>{/if}
-								</p>
-							{/each}
+							{#if t.match || note || t.links.length > 0}
+								<dl class="facts">
+									{#if t.match}
+										<div>
+											<dt>Actual description</dt>
+											<dd>{t.description}</dd>
+										</div>
+									{/if}
+									{#if note}<div>
+											<dt>Status</dt>
+											<dd>{note}</dd>
+										</div>{/if}
+									{#each t.match ? t.links.filter((l) => l.kind !== 'expected') : t.links as l, i (i)}
+										<div>
+											<dt>Link</dt>
+											<dd>
+												{linkText(l)}{#if l.automatic}<span class="tag">Automatic</span>{/if}
+											</dd>
+										</div>
+									{/each}
+								</dl>
+							{/if}
 							{#if rowError?.id === t.id}<p class="error" role="alert">{rowError.text}</p>{/if}
+							{#if editing === t.id}
+								<EntryForm
+									initial={entryFormOf(t)}
+									submitLabel="Save"
+									busyLabel="Saving"
+									onsubmit={(input) => save(t, input)}
+									oncancel={() => (editing = null)}
+								/>
+							{/if}
 							{#if linking === t.id}
 								<LinkPicker
 									transaction={t}
@@ -416,9 +519,32 @@
 									oncancel={() => (linking = null)}
 								/>
 							{/if}
-							{#if open === t.id}
-								<TransactionComments transactionId={t.id} />
+							<!-- An open form has its own buttons; the actions wait for it. -->
+							{#if buttons.length > 0 && editing !== t.id && linking !== t.id}
+								<div class="actions" role="group" aria-label="Actions">
+									{#each buttons as b (b.label)}
+										<span class="action">
+											<Button
+												variant="secondary"
+												needsConnection={b.needsConnection}
+												hint="{uid}-offline-{t.id}"
+												disabled={b.disabled}
+												onclick={(e) => b.onclick(e.currentTarget as HTMLElement)}
+											>
+												{b.label}
+											</Button>
+											{#if b.help}<HelpTip label={b.label} parts={b.help} />{/if}
+										</span>
+									{/each}
+									{#if !$online && buttons.some((b) => b.needsConnection)}
+										<p id="{uid}-offline-{t.id}" class="offline-hint">Needs a connection</p>
+									{/if}
+								</div>
 							{/if}
+							<section class="comments" aria-label="Comments">
+								<p class="label" aria-hidden="true">Comments</p>
+								<TransactionComments transactionId={t.id} />
+							</section>
 						</td>
 					</tr>
 				{/if}
@@ -434,6 +560,12 @@
 		</div>
 	{/if}
 {/if}
+
+<!-- A button's label, named for what it acts on for screen readers. -->
+{#snippet named(text: string, what: string)}
+	<span aria-hidden="true">{text}</span>
+	<span class="visually-hidden">{text} {what}</span>
+{/snippet}
 
 <ConfirmDialog
 	bind:this={confirm}
@@ -481,19 +613,6 @@
 	tr.below > td {
 		padding-top: 0;
 	}
-	tr.below > td > :global(* + *) {
-		margin-top: var(--space-2);
-	}
-	tbody tr.below:hover > td {
-		background: none;
-	}
-	.link {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: var(--space-2);
-		font-size: var(--text-sm);
-	}
 	.tag {
 		margin-left: var(--space-2);
 		padding: 0 var(--space-2);
@@ -503,7 +622,139 @@
 		font-size: var(--text-xs);
 		font-weight: 600;
 	}
-	.link .tag {
+	/* One line per transaction; the whole line opens it. */
+	tr.line {
+		cursor: pointer;
+	}
+	/* An open row and what shows under it share a shade, as one block. */
+	tr.line.open > td,
+	tr.below > td,
+	tbody tr.below:hover > td {
+		background: var(--surface2);
+	}
+	tr.line.open > td {
+		border-bottom: none;
+	}
+	.amount {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
+	}
+	/* Something waits on the person: a red circle with a "!". */
+	.needs {
+		display: inline-grid;
+		place-items: center;
+		width: 18px;
+		height: 18px;
+		border-radius: 50%;
+		background: var(--needs);
+		color: var(--on-needs);
+		font-size: var(--text-xs);
+		font-weight: 800;
+		line-height: 1;
+	}
+	/* A name and its tag wrap apart on a narrow screen. */
+	.name {
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		column-gap: var(--space-2);
+	}
+	.name .tag {
+		margin-left: 0;
+	}
+	/* The arrow's column is only as wide as the arrow. */
+	.transactions .act {
+		width: 1%;
+		padding-inline: 0 var(--space-1);
+		text-align: right;
+	}
+	.open-button {
+		display: inline-grid;
+		place-items: center;
+		width: 36px;
+		height: 36px;
+		padding: 0;
+		border: none;
+		border-radius: var(--radius);
+		background: none;
+		color: var(--muted);
+		cursor: pointer;
+	}
+	.open-button:hover {
+		background: var(--surface2);
+		color: var(--text);
+	}
+	.open-button svg {
+		transition: transform 150ms ease-out;
+	}
+	.open-button[aria-expanded='true'] svg {
+		transform: rotate(180deg);
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.open-button svg {
+			transition: none;
+		}
+	}
+	tr.below > td {
+		padding-bottom: var(--space-4);
+	}
+	tr.below > td > :global(* + *) {
+		margin-top: var(--space-3);
+	}
+	.offline-hint {
+		flex-basis: 100%;
+		color: var(--muted);
+		font-size: var(--text-xs);
+	}
+	.label {
+		margin-bottom: var(--space-1);
+		color: var(--muted);
+		font-size: var(--text-xs);
+		font-weight: 600;
+	}
+	.suggestion,
+	.facts {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
+		font-size: var(--text-sm);
+	}
+	.suggestion strong {
+		color: var(--accent);
+	}
+	.buttons,
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+	}
+	.action {
+		display: inline-flex;
+		align-items: center;
+	}
+	.facts {
+		margin: 0;
+	}
+	.facts > div {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-2);
+	}
+	.facts dt {
+		color: var(--muted);
+	}
+	.facts dt::after {
+		content: ':';
+	}
+	.facts dd {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
+		margin: 0;
+	}
+	.facts .tag {
 		margin-left: 0;
 	}
 	.more {

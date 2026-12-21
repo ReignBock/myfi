@@ -36,7 +36,7 @@ One person connects the joint account and shares it with the others.
 
 ## Comments
 
-1. On a transaction, tap Comments.
+1. Tap a transaction to open it. Its comments show under it.
 2. Type in Comment and tap Add comment.
 
 Everyone who can see the account reads the comments.

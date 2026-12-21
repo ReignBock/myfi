@@ -36,6 +36,13 @@ describe.each(['dark', 'light'] as const)('%s theme', (name) => {
 	it('onAccent on accent meets 4.5', () => {
 		expect(contrast(t.onAccent, t.accent)).toBeGreaterThanOrEqual(4.5);
 	});
+	// The red "!" on a row that needs the person: a filled circle, an icon
+	// that meets 3 on the surface, with its mark meeting 4.5 on the red.
+	it('needs meets 3 on surface and surface2, onNeeds 4.5 on needs', () => {
+		expect(contrast(t.needs, t.surface)).toBeGreaterThanOrEqual(3);
+		expect(contrast(t.needs, t.surface2)).toBeGreaterThanOrEqual(3);
+		expect(contrast(t.onNeeds, t.needs)).toBeGreaterThanOrEqual(4.5);
+	});
 });
 
 // The page system design (2026-12-20), section 5.2.

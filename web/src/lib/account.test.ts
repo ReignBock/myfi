@@ -23,7 +23,9 @@ import {
 	rowNote,
 	startingBalance,
 	unlinkLabel,
-	undoLinkHelp
+	undoLinkHelp,
+	needsAction,
+	shownDescription
 } from './account.ts';
 
 describe('sinceQuery', () => {
@@ -658,5 +660,55 @@ describe('undoLinkHelp', () => {
 		const manual = { kind: 'payment' as const, automatic: false };
 		expect(undoLinkHelp({ description: 'X', links: [manual] }, true)).toBeNull();
 		expect(undoLinkHelp({ description: 'X', match, links: [] }, false)).toBeNull();
+	});
+});
+
+describe('shownDescription', () => {
+	const match = {
+		description: 'Car insurance',
+		expectedOn: '2026-12-15',
+		expectedCents: -120000,
+		differenceCents: -8400,
+		repeat: 'yearly' as const,
+		automatic: true,
+		state: 'different' as const,
+		undoable: true
+	};
+
+	it('names a matched charge by its expected transaction', () => {
+		expect(shownDescription({ description: 'STATE AUTO INS', match })).toBe('Car insurance');
+	});
+
+	it('names any other row by its own description', () => {
+		expect(shownDescription({ description: 'CITY UTILITIES' })).toBe('CITY UTILITIES');
+	});
+});
+
+describe('needsAction', () => {
+	const match = (state: 'paid' | 'different' | 'offer' | 'done') => ({
+		description: 'Car insurance',
+		expectedOn: '2026-12-15',
+		expectedCents: -120000,
+		differenceCents: -8400,
+		repeat: 'yearly' as const,
+		automatic: true,
+		state,
+		undoable: true
+	});
+
+	it('marks a row with a waiting suggestion, Got it, or the amount question', () => {
+		expect(needsAction({}, true, true)).toBe(true);
+		expect(needsAction({ match: match('different') }, false, true)).toBe(true);
+		expect(needsAction({ match: match('offer') }, false, true)).toBe(true);
+	});
+
+	it('leaves a row with nothing to answer unmarked', () => {
+		expect(needsAction({}, false, true)).toBe(false);
+		expect(needsAction({ match: match('paid') }, false, true)).toBe(false);
+		expect(needsAction({ match: match('done') }, false, true)).toBe(false);
+	});
+
+	it('marks nothing for someone who cannot edit the account', () => {
+		expect(needsAction({ match: match('different') }, true, false)).toBe(false);
 	});
 });

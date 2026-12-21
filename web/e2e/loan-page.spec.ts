@@ -1,6 +1,6 @@
 import type { APIRequestContext } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { longDay, openRowMenu, signInNew } from './helpers';
+import { longDay, openRow, signInNew } from './helpers';
 import { ok, origin } from './seed';
 
 // The test signs in as a family member of its own, named for the test and
@@ -312,17 +312,17 @@ test('a viewer sees escrow only when the loan has it', async ({ page, browser },
 		expect(predicted.length).toBeGreaterThan(0);
 
 		// A viewer gets no edits: no +, no Account Settings, no prompt to
-		// confirm balances, only Comments in a row's menu, and without
+		// confirm balances, only comments in an open row, and without
 		// escrow no Escrow item. Details stays, read-only.
 		await viewer.goto(`/accounts/${loan.id}`);
 		const list = viewer.getByRole('region', { name: 'Transactions' });
 		await expect(list.locator('td.desc').getByText('Boat payment')).toBeVisible();
 		await expect(viewer.getByText(/predicted balances? to confirm/)).toHaveCount(0);
-		const rowMenu = await openRowMenu(list, 'Boat payment');
-		await expect(rowMenu.getByRole('listitem').getByRole('button')).toHaveText(['Comments']);
-		await viewer.keyboard.press('Escape');
+		const opened = await openRow(list, 'Boat payment');
+		await expect(opened.getByRole('region', { name: 'Comments' })).toBeVisible();
+		await expect(opened.getByRole('group', { name: 'Actions' })).toHaveCount(0);
 		await expect(viewer.getByRole('list', { name: 'Key figures' })).toBeVisible();
-		await expect(viewer.getByRole('button', { name: /^Add / })).toHaveCount(0);
+		await expect(viewer.getByRole('button', { name: /^Add an? / })).toHaveCount(0);
 		await viewer.getByRole('button', { name: 'Account menu' }).click();
 		await expect(viewer.getByRole('button', { name: 'Account Settings' })).toHaveCount(0);
 		await expect(viewer.getByRole('button', { name: 'Escrow', exact: true })).toHaveCount(0);

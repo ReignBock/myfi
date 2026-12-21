@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { openControlled, openRowMenu, signIn, signInNew } from './helpers';
+import { openControlled, openRow, signIn, signInNew } from './helpers';
 import { addBill, closeSeeds, monthName, ok, origin, seedGroup } from './seed';
 
 test.afterEach(closeSeeds);
@@ -170,7 +170,7 @@ test('the landing page offline with nothing saved says myFi is unreachable', asy
 	await context.setOffline(false);
 });
 
-test('a row menu offline disables what needs a connection', async ({ page, context }, info) => {
+test('an open row offline disables what needs a connection', async ({ page, context }, info) => {
 	await signInNew(page, info, 'Offline row menu');
 	const account = await ok<{ id: number }>(
 		await page.request.post('/api/v1/accounts', {
@@ -196,10 +196,15 @@ test('a row menu offline disables what needs a connection', async ({ page, conte
 
 	await context.setOffline(true);
 	await expect(page.getByRole('status').filter({ hasText: "You're offline" })).toBeVisible();
-	const menu = await openRowMenu(list, 'Corner shop');
-	const del = menu.getByRole('button', { name: 'Delete', exact: true });
-	await expect(del).toBeDisabled();
-	await expect(del).toHaveAccessibleDescription('Needs a connection');
-	await expect(menu.getByText('Needs a connection')).toBeVisible();
+	// The actions that change the server share one note saying why they are
+	// off. Edit stays on: only its Save needs the connection.
+	const actions = (await openRow(list, 'Corner shop')).getByRole('group', { name: 'Actions' });
+	for (const name of ['Link', 'Delete']) {
+		const button = actions.getByRole('button', { name, exact: true });
+		await expect(button).toBeDisabled();
+		await expect(button).toHaveAccessibleDescription('Needs a connection');
+	}
+	await expect(actions.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
+	await expect(actions.getByText('Needs a connection')).toHaveCount(1);
 	await context.setOffline(false);
 });

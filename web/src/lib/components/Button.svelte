@@ -4,13 +4,15 @@
 
 	// needsConnection marks a button that changes data on the server. Without
 	// a connection it is disabled, and a visible hint, tied to it by
-	// aria-describedby, says why.
+	// aria-describedby, says why. Buttons side by side can share one hint:
+	// hint names its id, and the button shows none of its own.
 	let {
 		variant = 'primary',
 		type = 'button',
 		disabled = false,
 		needsConnection = false,
 		expanded,
+		hint,
 		onclick,
 		children
 	}: {
@@ -20,6 +22,8 @@
 		needsConnection?: boolean;
 		/** For a button that shows and hides a part of the page. */
 		expanded?: boolean;
+		/** The id of a shared "Needs a connection" hint shown elsewhere. */
+		hint?: string;
 		onclick?: (e: MouseEvent) => void;
 		children: Snippet;
 	} = $props();
@@ -35,13 +39,13 @@
 		class={variant}
 		{type}
 		disabled={disabled || blocked}
-		aria-describedby={blocked ? `${uid}-hint` : undefined}
+		aria-describedby={blocked ? (hint ?? `${uid}-hint`) : undefined}
 		aria-expanded={expanded}
 		{onclick}
 	>
 		{@render children()}
 	</button>
-	{#if blocked}
+	{#if blocked && !hint}
 		<span id="{uid}-hint" class="hint">Needs a connection</span>
 	{/if}
 </span>

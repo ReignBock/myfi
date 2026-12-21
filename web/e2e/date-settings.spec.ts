@@ -61,7 +61,8 @@ test('the date format and clock follow the person', async ({ page }, info) => {
 	);
 	const bakeryDate = bakery.getByRole('cell').first();
 	await expect(bakeryDate).toHaveText(today);
-	await expect(bakery.getByText('Added manually', { exact: true })).toBeVisible();
+	// The date's row is one line: who added it shows when it opens.
+	await expect(bakery.getByText('Added manually', { exact: true })).toHaveCount(0);
 
 	// The settings are saved on the server: a fresh page load keeps them.
 	await page.reload();

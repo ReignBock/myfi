@@ -133,6 +133,32 @@ export function unlinkLabel(
 	return null;
 }
 
+/**
+ * The name a transaction row shows: a charge matched to an expected
+ * transaction goes by that expected transaction's name; its own description
+ * shows when the row opens, as Actual description.
+ */
+export function shownDescription(t: {
+	description: string;
+	match?: components['schemas']['ExpectedMatch'];
+}): string {
+	return t.match?.description ?? t.description;
+}
+
+/**
+ * Whether a row shows the red "!": something waits on the person. That is
+ * a suggestion for it, a match more than 1% off waiting for Got it, or the
+ * question about a repeating expected amount. Only edit rights can answer.
+ */
+export function needsAction(
+	t: { match?: components['schemas']['ExpectedMatch'] },
+	suggested: boolean,
+	editable: boolean
+): boolean {
+	if (!editable) return false;
+	return suggested || t.match?.state === 'different' || t.match?.state === 'offer';
+}
+
 /** A part of a help tip's sentence; value marks a name, amount or date from the data. */
 export type HelpPart = { text: string; value?: boolean };
 

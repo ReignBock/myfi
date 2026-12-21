@@ -4,7 +4,7 @@ import { expect, test } from './fixtures';
 import {
 	longDay,
 	openControlled,
-	openRowMenu,
+	openRow,
 	rowAction,
 	rowBelow,
 	signInNew,
@@ -604,17 +604,12 @@ test('share with view then edit', async ({ page, browser }, info) => {
 	await other.goto(`/accounts/${card.id}`);
 	await expect(other.getByRole('heading', { name: 'Shared card', level: 1 })).toBeVisible();
 	const transactions = other.getByRole('region', { name: 'Transactions' });
-	await rowAction(transactions, 'Dinner out', 'Comments');
-	const comments = rowBelow(transactionRow(transactions, 'Dinner out'));
+	const dinner = await openRow(transactions, 'Dinner out');
+	const comments = dinner.getByRole('region', { name: 'Comments' });
 	await comments.getByLabel('Comment').fill('Was this the birthday?');
 	await comments.getByRole('button', { name: 'Add comment' }).click();
 	await expect(comments.getByText('Was this the birthday?')).toBeVisible();
-	const rowMenu = await openRowMenu(transactions, 'Dinner out');
-	await expect(rowMenu.getByRole('button', { name: 'Hide comments', exact: true })).toBeVisible();
-	await expect(rowMenu.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
-	await expect(rowMenu.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0);
-	await other.keyboard.press('Escape');
-	await expect(rowMenu).toBeHidden();
+	await expect(dinner.getByRole('group', { name: 'Actions' })).toHaveCount(0);
 	// Details, from the account menu, are read-only.
 	await other.getByRole('button', { name: 'Account menu' }).click();
 	await other.getByRole('button', { name: 'Details', exact: true }).click();
@@ -725,19 +720,16 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 	const list = page.getByRole('region', { name: 'Transactions' });
 	const synced = transactionRow(list, 'Grocery Store');
 	await expect(synced.getByText('-$64.20', { exact: true })).toBeVisible();
-	const syncedMenu = await openRowMenu(list, 'Grocery Store');
-	await expect(syncedMenu.getByRole('button', { name: 'Comments', exact: true })).toBeVisible();
-	await expect(syncedMenu.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
-	await expect(syncedMenu.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0);
-	await page.keyboard.press('Escape');
-	await expect(syncedMenu).toBeHidden();
+	const syncedOpen = await openRow(list, 'Grocery Store');
+	await expect(syncedOpen.getByRole('region', { name: 'Comments' })).toBeVisible();
+	await expect(syncedOpen.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+	await expect(syncedOpen.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0);
 	const pending = transactionRow(list, 'Coffee Shop');
 	await expect(pending.getByText('Pending', { exact: true })).toBeVisible();
-	const pendingMenu = await openRowMenu(list, 'Coffee Shop');
-	await expect(pendingMenu.getByRole('button', { name: 'Comments', exact: true })).toBeVisible();
-	await expect(pendingMenu.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
-	await page.keyboard.press('Escape');
-	await expect(pendingMenu).toBeHidden();
+	const pendingOpen = await openRow(list, 'Coffee Shop');
+	await expect(pendingOpen.getByRole('region', { name: 'Comments' })).toBeVisible();
+	await expect(pendingOpen.getByText('Not posted yet')).toBeVisible();
+	await expect(pendingOpen.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
 
 	// A synced account takes expected rows, not hand-entered ones.
 	await expect(page.getByRole('button', { name: 'Add transaction' })).toHaveCount(0);
@@ -754,12 +746,12 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 	await expect(expected.getByText('Expected', { exact: true })).toBeVisible();
 	await expect(expected.getByText('-$1,200', { exact: true })).toBeVisible();
 	// An expected row can be changed, marked handled, and removed.
-	const expectedMenu = await openRowMenu(list, 'Rent');
-	await expect(expectedMenu.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
+	const expectedOpen = await openRow(list, 'Rent');
+	await expect(expectedOpen.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
 	await expect(
-		expectedMenu.getByRole('button', { name: 'Mark handled', exact: true })
+		expectedOpen.getByRole('button', { name: 'Mark handled', exact: true })
 	).toBeVisible();
-	await expectedMenu.getByRole('button', { name: 'Delete', exact: true }).click();
+	await expectedOpen.getByRole('button', { name: 'Delete', exact: true }).click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
 	await expect(list.getByText('Rent')).toHaveCount(0);
 });
@@ -782,20 +774,33 @@ test('transactions are a table', async ({ page }, info) => {
 	await page.goto(`/accounts/${acct.id}`);
 	const table = page.getByRole('region', { name: 'Transactions' }).getByRole('table');
 	const row = table.getByRole('row').filter({ hasText: 'Lemonade' });
+	// One line: the date, the name, the amount, and the arrow that opens it.
 	const cells = row.getByRole('cell');
 	await expect(cells.nth(0)).toHaveText(longDay(today));
-	await expect(cells.nth(1)).toContainText('Lemonade');
-	await expect(cells.nth(1)).toContainText('Added manually');
+	await expect(cells.nth(1)).toHaveText('Lemonade');
 	await expect(cells.nth(2)).toHaveText('$12.50');
+	await expect(row.getByRole('img', { name: 'Needs your answer' })).toHaveCount(0);
+	await expect(row.getByRole('button', { name: /^Actions for/ })).toHaveCount(0);
+	const arrow = row.getByRole('button', { name: `Details for Lemonade, ${longDay(today)}` });
+	await expect(arrow).toHaveAttribute('aria-expanded', 'false');
 
-	const menuButton = row.getByRole('button', { name: `Actions for Lemonade, ${longDay(today)}` });
-	await menuButton.click();
-	const menu = page.getByRole('dialog', { name: `Actions for Lemonade, ${longDay(today)}` });
-	for (const name of ['Comments', 'Link', 'Edit', 'Delete']) {
-		await expect(menu.getByRole('button', { name, exact: true })).toBeVisible();
-	}
-	await page.keyboard.press('Escape');
-	await expect(menu).toBeHidden();
+	// A click anywhere on the line opens it: all it holds, its actions, and
+	// its comments. Another click closes it.
+	await cells.nth(1).click();
+	await expect(arrow).toHaveAttribute('aria-expanded', 'true');
+	const below = rowBelow(row);
+	await expect(below.getByRole('term')).toHaveText(['Status']);
+	await expect(below.getByRole('definition')).toHaveText(['Added manually']);
+	await expect(below.getByRole('group', { name: 'Actions' }).getByRole('button')).toHaveText([
+		'Link',
+		'Mark as interest',
+		'Edit',
+		'Delete'
+	]);
+	await expect(below.getByRole('region', { name: 'Comments' })).toBeVisible();
+	await cells.nth(1).click();
+	await expect(arrow).toHaveAttribute('aria-expanded', 'false');
+	await expect(table.getByRole('region', { name: 'Comments' })).toHaveCount(0);
 
 	await rowAction(table, 'Lemonade', 'Edit');
 	await expect(table.getByLabel('Description')).toHaveValue('Lemonade');

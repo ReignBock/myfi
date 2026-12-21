@@ -1,6 +1,6 @@
 import type { APIRequestContext, Browser, BrowserContext, Page, TestInfo } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { rowAction, rowBelow, signIn, signInNew, transactionRow } from './helpers';
+import { openRow, rowAction, rowBelow, signIn, signInNew, transactionRow } from './helpers';
 import { ok, origin } from './seed';
 
 // Each test signs in as an owner of its own, named for the test, the project
@@ -352,28 +352,21 @@ test('undo an automatic link', async ({ page }, info) => {
 	// Four payments share the description; the automatic one is -$12.34.
 	const transactions = page.getByRole('region', { name: 'Transactions' });
 	const row = transactionRow(transactions, 'REWARDS CARD PAYMENT').filter({ hasText: '-$12.34' });
+	// Link lines show when a row opens.
+	await expect(row.getByText('Payment to Rewards Card')).toHaveCount(0);
+	await row.getByRole('button', { name: /^Details for/ }).click();
 	const below = rowBelow(row);
-	await expect(below.getByText('Payment to Rewards Card')).toBeVisible();
-	await expect(below.getByText('Automatic')).toBeVisible();
-	await expect(
-		transactions.getByText('Payment to Rewards Card').filter({ visible: true })
-	).toHaveCount(4);
-	// Undo link is in the row's menu, not under the row.
-	await expect(below.getByRole('button')).toHaveCount(0);
-	await row.getByRole('button', { name: /^Actions for REWARDS CARD PAYMENT/ }).click();
-	const menu = page.getByRole('dialog', { name: /^Actions for REWARDS CARD PAYMENT/ });
-	await expect(menu.getByRole('button', { name: 'Link', exact: true })).toHaveCount(0);
-	await menu.getByRole('button', { name: 'Undo link', exact: true }).click();
-	// Its row has nothing under it now, so the checks look at the whole list.
+	const link = below.getByRole('definition').filter({ hasText: 'Payment to Rewards Card' });
+	await expect(link).toBeVisible();
+	await expect(link.getByText('Automatic')).toBeVisible();
+	// Undo link is among its actions, and Link is not.
+	const actions = below.getByRole('group', { name: 'Actions' });
+	await expect(actions.getByRole('button', { name: 'Link', exact: true })).toHaveCount(0);
+	await actions.getByRole('button', { name: 'Undo link', exact: true }).click();
 	await expect(transactions.getByText('Automatic')).toHaveCount(0);
-	await expect(
-		transactions.getByText('Payment to Rewards Card').filter({ visible: true })
-	).toHaveCount(3);
-	await row.getByRole('button', { name: /^Actions for REWARDS CARD PAYMENT/ }).click();
-	await expect(menu.getByRole('button', { name: 'Undo link', exact: true })).toHaveCount(0);
-	await expect(menu.getByRole('button', { name: 'Link', exact: true })).toBeVisible();
-	await page.keyboard.press('Escape');
-	await expect(menu).toBeHidden();
+	await expect(link).toHaveCount(0);
+	await expect(actions.getByRole('button', { name: 'Undo link', exact: true })).toHaveCount(0);
+	await expect(actions.getByRole('button', { name: 'Link', exact: true })).toBeVisible();
 
 	// Undoing returns it to the suggestions.
 	await page.goto('/suggestions');
@@ -432,9 +425,10 @@ test('link a card payment', async ({ page }, info) => {
 	// removes the payment link too.
 	await entry(page.request, card.id, today, owed, 'PAYMENT THANK YOU');
 	await page.goto(`/accounts/${card.id}`);
-	const paid = rowBelow(transactionRow(transactions, 'PAYMENT THANK YOU'));
-	await expect(paid.getByText('Transfer with Paying checking')).toBeVisible();
-	await expect(paid.getByRole('button')).toHaveCount(0);
+	const paid = await openRow(transactions, 'PAYMENT THANK YOU');
+	await expect(
+		paid.getByRole('definition').filter({ hasText: 'Transfer with Paying checking' })
+	).toBeVisible();
 	await rowAction(transactions, 'PAYMENT THANK YOU', 'Unlink');
 	await expect(transactions.getByText('Transfer with Paying checking')).toHaveCount(0);
 	await page

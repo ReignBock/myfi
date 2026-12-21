@@ -1,6 +1,6 @@
 import type { APIRequestContext, BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { rowAction, rowBelow, signInNew, transactionRow } from './helpers';
+import { openRow, rowAction, rowBelow, signInNew, transactionRow } from './helpers';
 import { ok, origin } from './seed';
 
 // Each test signs in as people of its own, named for the test and the
@@ -469,12 +469,14 @@ test('a yearly expected transaction repeats after it is marked handled', async (
 	const row = transactionRow(list, 'Car insurance');
 	const date = row.getByRole('cell').first();
 	await expect(date).toHaveText(shownDay(today));
-	await expect(row.getByText('Every year', { exact: true })).toBeVisible();
+	// How often it repeats shows when the row opens.
+	const opened = await openRow(list, 'Car insurance');
+	await expect(opened.getByText('Every year', { exact: true })).toBeVisible();
 
 	// Mark handled moves it to the same day next year, and history says so.
 	await rowAction(list, 'Car insurance', 'Mark handled');
 	await expect(date).toHaveText(shownDay(nextYear(today)));
-	await expect(row.getByText('Every year', { exact: true })).toBeVisible();
+	await expect(opened.getByText('Every year', { exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Account menu' }).click();
 	await page.getByRole('button', { name: 'Account History', exact: true }).click();
 	const history = page.getByRole('region', { name: 'Account History' });
@@ -494,7 +496,7 @@ test('a yearly expected transaction repeats after it is marked handled', async (
 	await editing.getByLabel('Repeat').selectOption('monthly');
 	await editing.getByRole('button', { name: 'Save' }).click();
 	await expect(date).toHaveText(shownDay(nextYear(today)));
-	await expect(row.getByText('Every month', { exact: true })).toBeVisible();
+	await expect(opened.getByText('Every month', { exact: true })).toBeVisible();
 });
 
 test('paid-from appears on card details', async ({ page }, info) => {
