@@ -55,7 +55,7 @@
 	}
 </script>
 
-<h2 id="history-title">Account History</h2>
+<h2 id="history-title" class="popup-title">Account History</h2>
 {#if failure != null}
 	<LoadFailed
 		text="The history could not be loaded."
@@ -91,10 +91,6 @@
 {/if}
 
 <style>
-	h2 {
-		margin-bottom: var(--space-2);
-		font-size: var(--text-sm);
-	}
 	h3 {
 		margin: 0;
 		font-size: var(--text-sm);

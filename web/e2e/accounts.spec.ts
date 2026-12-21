@@ -589,6 +589,12 @@ test('share with view then edit', async ({ page, browser }, info) => {
 	await expect(sharing.getByText('Only you can see this account.')).toBeVisible();
 	page.off('request', onRequest);
 	expect(asked).toEqual([]);
+
+	// Its title sits on the X's line.
+	const settings = page.getByRole('dialog', { name: 'Account Settings' });
+	const title = await settings.getByRole('heading', { name: 'Account Settings' }).boundingBox();
+	const x = await settings.getByRole('button', { name: 'Close' }).boundingBox();
+	expect(Math.abs(title!.y + title!.height / 2 - (x!.y + x!.height / 2))).toBeLessThanOrEqual(2);
 	await sharing.getByLabel('Person').selectOption({ label: casey });
 	await sharing.getByLabel('Rights', { exact: true }).selectOption('view');
 	await sharing.getByRole('button', { name: 'Share' }).click();

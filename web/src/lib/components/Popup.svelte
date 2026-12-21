@@ -201,7 +201,7 @@
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--space-3);
-		padding: calc(var(--space-5) + var(--space-3)) var(--space-4) var(--space-4);
+		padding: calc(var(--space-2) + var(--space-1)) var(--space-4) var(--space-4);
 	}
 	/* On a phone the popup takes the screen less a small margin, and its
 	   content sits closer to the edge, so a row of buttons fits. */

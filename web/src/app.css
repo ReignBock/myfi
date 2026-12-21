@@ -204,11 +204,14 @@ table.data .desc .note {
 }
 
 /* A popup's heading, clear of its close button. */
+/* A popup view's title, first in it, on the X's line: 24px tall, 12px
+   down, so its middle meets the X's (4px down, 40px tall). */
 .popup-title {
 	margin: 0 0 var(--space-3);
-	padding-right: 40px;
+	padding-right: calc(40px + var(--space-2));
 	font-size: var(--text-md);
 	font-weight: 650;
+	line-height: 24px;
 }
 
 /* A name in a table that opens its screen: the text colour, underlined on
