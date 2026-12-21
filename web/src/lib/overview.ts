@@ -89,7 +89,7 @@ export function accountNote(a: {
 	return note;
 }
 
-export type TagTone = 'kind' | 'synced' | 'manual' | 'shared' | 'hidden' | 'estimate';
+export type TagTone = 'kind' | 'bank' | 'synced' | 'manual' | 'shared' | 'hidden' | 'estimate';
 export type Tag = { text: string; tone: TagTone };
 
 /**
@@ -325,15 +325,18 @@ export function splitAttention<T extends { kind: string }>(
 }
 
 /**
- * The tags under an account's name on its screen: its kind, Manual, who
- * shared it and with what rights, another currency, and Hidden. A synced
- * account has no Synced tag: its sync line says so.
+ * The tags under an account's name on its screen: its kind, its bank
+ * (bankLine) or Manual, who shared it and with what rights, another
+ * currency, and Hidden. A synced account has no Synced tag: its sync status
+ * says so.
  */
 export function accountHeaderTags(
-	a: Parameters<typeof accountNote>[0] & { manual: boolean; hidden: boolean }
+	a: Parameters<typeof accountNote>[0] &
+		Parameters<typeof bankLine>[0] & { manual: boolean; hidden: boolean }
 ): Tag[] {
 	const tags: Tag[] = [{ text: kindLabel(a.kind, a.loanType), tone: 'kind' }];
 	if (a.manual) tags.push({ text: 'Manual', tone: 'manual' });
+	else tags.push({ text: bankLine(a), tone: 'bank' });
 	if (a.rights !== 'owner') {
 		const can = a.rights === 'edit' ? 'you can edit' : 'view only';
 		tags.push({ text: `Shared by ${a.ownerName}, ${can}`, tone: 'shared' });

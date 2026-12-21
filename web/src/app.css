@@ -19,6 +19,7 @@
 	--tag-manual: #2fbf9f;
 	--tag-shared: #b49af5;
 	--tag-estimate: #f0a33a;
+	--tag-bank: #f08aa8;
 	color-scheme: dark;
 
 	--radius: 8px;
@@ -56,6 +57,7 @@
 	--tag-manual: #086b58;
 	--tag-shared: #6b46c1;
 	--tag-estimate: #9a4607;
+	--tag-bank: #b4235a;
 	color-scheme: light;
 }
 
@@ -118,6 +120,7 @@ a {
 		--tag-manual: #086b58;
 		--tag-shared: #6b46c1;
 		--tag-estimate: #9a4607;
+		--tag-bank: #b4235a;
 		color-scheme: light;
 	}
 }

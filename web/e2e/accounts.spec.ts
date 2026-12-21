@@ -670,15 +670,14 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 	await expect(page.getByRole('heading', { name: 'Everyday Checking', level: 1 })).toBeVisible();
 
 	// Under the name, one line: how long ago it synced (the exact time on
-	// hover), its tags, and the bank. The bank's name for the account would
-	// repeat the title, so it is left out.
+	// hover), then its tags, the bank among them. The bank's name for the
+	// account would repeat the title, so it is left out.
 	const about = page.locator('main header .about');
 	await expect(about.locator('.status')).toHaveText('Synced just now');
 	await expect(about.locator('.status time')).toHaveAttribute('title', /\d{1,2}:\d{2}/);
 	await expect(
 		about.getByRole('list', { name: 'About this account' }).getByRole('listitem')
-	).toHaveText(['Checking']);
-	await expect(about.locator('.bank')).not.toContainText('Everyday Checking');
+	).toHaveText(['Checking', 'Example Bank']);
 
 	// The kind is a guess until the owner confirms it.
 	const check = page.getByText("Check this account's kind");

@@ -47,6 +47,9 @@
 		line-height: 1.5;
 		white-space: nowrap;
 	}
+	.bank {
+		--c: var(--tag-bank);
+	}
 	.synced {
 		--c: var(--tag-synced);
 	}

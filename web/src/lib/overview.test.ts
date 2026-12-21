@@ -475,10 +475,16 @@ describe('accountHeaderTags', () => {
 		rights: 'owner',
 		ownerName: 'Jordan',
 		currency: 'USD',
-		hidden: false
+		hidden: false,
+		bankName: 'Example Bank',
+		name: 'Bills Checking',
+		shownName: 'Bills Checking'
 	};
-	it('leaves Synced to the sync line', () => {
-		expect(accountHeaderTags(a)).toEqual([{ text: 'Checking', tone: 'kind' }]);
+	it('gives a synced account its bank, and leaves Synced to the sync status', () => {
+		expect(accountHeaderTags(a)).toEqual([
+			{ text: 'Checking', tone: 'kind' },
+			{ text: 'Example Bank', tone: 'bank' }
+		]);
 	});
 	it('says Manual, the rights shared, another currency, and Hidden', () => {
 		expect(
@@ -499,7 +505,7 @@ describe('accountHeaderTags', () => {
 			{ text: 'EUR, not in totals', tone: 'kind' },
 			{ text: 'Hidden', tone: 'hidden' }
 		]);
-		expect(accountHeaderTags({ ...a, rights: 'edit', ownerName: 'Casey' })[1]).toEqual({
+		expect(accountHeaderTags({ ...a, rights: 'edit', ownerName: 'Casey' })[2]).toEqual({
 			text: 'Shared by Casey, you can edit',
 			tone: 'shared'
 		});

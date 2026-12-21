@@ -33,7 +33,7 @@
 	import Tags from '#lib/components/Tags.svelte';
 	import TransactionList from '#lib/components/TransactionList.svelte';
 	import { countText, transactionCount } from '#lib/suggestions.ts';
-	import { accountHeaderTags, bankLine, dueKey, kindLabel } from '#lib/overview.ts';
+	import { accountHeaderTags, dueKey, kindLabel } from '#lib/overview.ts';
 	import { syncStatus } from '#lib/bankConnection.ts';
 	import { canMarkHandled } from '#lib/promoPlan.ts';
 	import { pickText } from '#lib/savings.ts';
@@ -703,7 +703,7 @@
 	{/snippet}
 	<Page title={account.shownName} actions={headerActions}>
 		<!-- Under the name, one line: for a synced account how long ago it
-		     synced, then the tags, then the bank. -->
+		     synced, then the tags, the bank among them. -->
 		{#snippet meta()}
 			<div class="about">
 				{#if !account!.manual}
@@ -713,7 +713,6 @@
 					/>
 				{/if}
 				<Tags tags={accountHeaderTags(account!)} label="About this account" start />
-				{#if !account!.manual}<span class="bank">{bankLine(account!)}</span>{/if}
 			</div>
 		{/snippet}
 		{#key account.id}
@@ -1016,9 +1015,5 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--space-2) var(--space-3);
-	}
-	.bank {
-		color: var(--muted);
-		font-size: var(--text-sm);
 	}
 </style>
