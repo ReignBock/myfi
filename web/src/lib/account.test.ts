@@ -641,10 +641,9 @@ describe('undoLinkHelp', () => {
 	const text = (parts: { text: string; value?: boolean }[] | null) =>
 		parts?.map((p) => (p.value ? `[${p.text}]` : p.text)).join('');
 
-	it('says what undoing a match does, with its names and date marked', () => {
+	it('says what undoing a match does, with its names marked', () => {
 		expect(text(undoLinkHelp({ description: 'STATE AUTO INS', match, links: [] }, true))).toBe(
-			'Removes the match between [STATE AUTO INS] and the expected transaction [Car insurance]. ' +
-				'[Car insurance] comes back on [Dec 15, 2026], and [STATE AUTO INS] goes back to Suggestions.'
+			'Removes the match between [STATE AUTO INS] and the expected transaction [Car insurance].'
 		);
 	});
 

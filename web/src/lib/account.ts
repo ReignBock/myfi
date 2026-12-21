@@ -184,13 +184,7 @@ export function undoLinkHelp(
 			v(t.description),
 			p(' and the expected transaction '),
 			v(m.description),
-			p('. '),
-			v(m.description),
-			p(' comes back on '),
-			v(formatDate(m.expectedOn)),
-			p(', and '),
-			v(t.description),
-			p(' goes back to Suggestions.')
+			p('.')
 		];
 	}
 	const l = t.links.find((x) => canUndo(x, t.links, editable));
