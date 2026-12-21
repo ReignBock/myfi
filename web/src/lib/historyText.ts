@@ -589,7 +589,7 @@ const linkTitles: Record<string, [string, string]> = {
 	transfer: ['linked a transfer', 'unlinked a transfer'],
 	expected: [
 		'matched a transaction to an expected transaction',
-		'undid a match to an expected transaction'
+		'undid a link to an expected transaction'
 	]
 };
 
@@ -764,7 +764,7 @@ export function accountHistoryText(
 			if (!d) return generic;
 			// A match no person made is one myFi made by itself.
 			const by = e.actor == null ? 'myFi' : who;
-			return { title: `${by} matched the expected ${d} to a transaction`, changes: [] };
+			return { title: `${by} linked the expected ${d} to a transaction`, changes: [] };
 		}
 		case 'match.acknowledged':
 			return { title: `${who} acknowledged a different amount`, changes: [] };
@@ -787,13 +787,13 @@ export function accountHistoryText(
 			const from = quoted(before.note);
 			const to = quoted(after.note);
 			if (from === null && to !== null) {
-				return { title: `${who} added a note to a match`, changes: [`Note ${to}`] };
+				return { title: `${who} added a note to a link`, changes: [`Note ${to}`] };
 			}
 			if (from !== null && to === null) {
-				return { title: `${who} removed the note on a match`, changes: [] };
+				return { title: `${who} removed the note on a link`, changes: [] };
 			}
 			if (from !== null && to !== null) {
-				return { title: `${who} changed the note on a match`, changes: [line('Note', from, to)] };
+				return { title: `${who} changed the note on a link`, changes: [line('Note', from, to)] };
 			}
 			return generic;
 		}

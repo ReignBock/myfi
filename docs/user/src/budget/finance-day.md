@@ -59,7 +59,7 @@ Spending is money out of the panel's accounts and charges on its cards, on the d
 - A transfer between two accounts in the panel.
 - A card, loan, or 0% promotion payment.
 - A transaction linked to a split bill. Your share counts under Bills instead.
-- A payment matched to an expected transaction.
+- A payment linked to an expected transaction.
 
 Possible transfers and possible bill payments show above Since the last finance day. They count as spending until you link them. Tap Link as a transfer or Link to the bill.
 
@@ -76,7 +76,7 @@ After each sync, a synced charge that fits an expected transaction links to it o
 
 These stay suggestions: a charge that also fits a split bill, a payment, or another expected transaction; a charge when another unlinked transaction in the account fits the same expected transaction; a money-in expected transaction; and a transaction you typed into a manual account. Accept the suggestion to link it.
 
-On the account, a linked charge shows the expected transaction's name. Tap it to open it. It shows Matched to, the bank's own words under Actual description, then Expected, Paid, and the Difference. An Automatic mark shows when myFi made the link.
+On the account, a linked charge shows the expected transaction's name. Tap it to open it. It shows Linked to, the bank's own words under Actual description, then Expected, Paid, and the Difference. An Automatic mark shows when myFi made the link.
 
 A red ! on a transaction means it waits for you: a suggestion to accept or reject, or a charge more than 1% off that needs your answer.
 
@@ -93,7 +93,7 @@ To remove a link, tap the charge on the account to open it, then tap Undo link. 
 
 If you paid it another way, tap Mark handled on it. A one-off one leaves the list. A repeating one moves to its next date.
 
-An expected transaction whose date passes shows Overdue in Pay before the next finance day until it is matched or marked handled. The look-ahead keeps counting it.
+An expected transaction whose date passes shows Overdue in Pay before the next finance day until it is linked or marked handled. The look-ahead keeps counting it.
 
 ## Paid from
 

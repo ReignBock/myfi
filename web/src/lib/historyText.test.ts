@@ -504,13 +504,13 @@ describe('accountHistoryText', () => {
 		expect(
 			text({ action: 'expected.matched', actor: undefined, before: insurance, after: matched })
 				.title
-		).toBe('myFi matched the expected "Car insurance" to a transaction');
+		).toBe('myFi linked the expected "Car insurance" to a transaction');
 		expect(text({ action: 'expected.matched', before: insurance, after: matched }).title).toBe(
-			'Jordan matched the expected "Car insurance" to a transaction'
+			'Jordan linked the expected "Car insurance" to a transaction'
 		);
 		expect(
 			text({ action: 'unlink', before: { kind: 'expected', transactionId: 4, automatic: true } })
-		).toEqual({ title: 'Jordan undid a match to an expected transaction', changes: ['Automatic'] });
+		).toEqual({ title: 'Jordan undid a link to an expected transaction', changes: ['Automatic'] });
 		expect(text({ action: 'match.acknowledged', after: { transactionId: 4 } }, 'checking')).toEqual(
 			{ title: 'Jordan acknowledged a different amount', changes: [] }
 		);
@@ -543,7 +543,7 @@ describe('accountHistoryText', () => {
 				before: { transactionId: 4 },
 				after: { transactionId: 4, note: 'The rate went up.' }
 			})
-		).toEqual({ title: 'Jordan added a note to a match', changes: ['Note "The rate went up."'] });
+		).toEqual({ title: 'Jordan added a note to a link', changes: ['Note "The rate went up."'] });
 		expect(
 			text({
 				action: 'match.note',
@@ -551,7 +551,7 @@ describe('accountHistoryText', () => {
 				after: { transactionId: 4, note: 'New driver.' }
 			})
 		).toEqual({
-			title: 'Jordan changed the note on a match',
+			title: 'Jordan changed the note on a link',
 			changes: ['Note "The rate went up." to "New driver."']
 		});
 		expect(
@@ -560,7 +560,7 @@ describe('accountHistoryText', () => {
 				before: { transactionId: 4, note: 'New driver.' },
 				after: { transactionId: 4 }
 			})
-		).toEqual({ title: 'Jordan removed the note on a match', changes: [] });
+		).toEqual({ title: 'Jordan removed the note on a link', changes: [] });
 	});
 	it('reads a match answer of an unknown shape as a change', () => {
 		expect(text({ action: 'match.amount', after: { answer: 'maybe' } }).title).toBe(

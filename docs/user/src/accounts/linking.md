@@ -63,7 +63,7 @@ Difference says how far apart the two are, such as $35.80 less than the amount d
 1. Tap Accept to link the transaction. The link is the same as one you make with Link: a bill takes its amount from the transaction, and a payment counts toward the amount due.
 2. Tap Reject if it is wrong. A rejected suggestion does not come back.
 
-A suggestion can also match an expected transaction. Accept it to link the charge. A one-off expected transaction leaves the list, and a repeating one moves to its next date. A synced money-out charge usually links on its own. See Expected transactions on the finance day page.
+A suggestion can also link to an expected transaction. Accept it to link the charge. A one-off expected transaction leaves the list, and a repeating one moves to its next date. A synced money-out charge usually links on its own. See Expected transactions on the finance day page.
 
 ## Auto-confirm
 

@@ -206,7 +206,7 @@
 				disabled: marking !== null,
 				onclick: () => void markInterest(t, interest === 'mark')
 			});
-		// A match's Undo link sits on its Matched to line (MatchRow).
+		// A match's Undo link sits on its Linked to line (MatchRow).
 		const remove = t.match ? null : unlinkLabel(t, editable);
 		if (remove)
 			items.push({

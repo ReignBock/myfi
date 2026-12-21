@@ -69,7 +69,7 @@
 				})
 			);
 		} catch (e) {
-			error = problemText(e, 'The match could not be saved. Try again.');
+			error = problemText(e, 'The link could not be saved. Try again.');
 			busy = null;
 			return;
 		}
@@ -102,7 +102,7 @@
 			);
 			await onchanged();
 		} catch (e) {
-			error = problemText(e, 'The match could not be undone. Try again.');
+			error = problemText(e, 'The link could not be undone. Try again.');
 		} finally {
 			busy = null;
 		}
@@ -114,7 +114,7 @@
 		<!-- What it is matched to, with Undo link beside it: the account screen
 			names the expected transaction, step 3 the bank's charge. -->
 		<div>
-			<dt>Matched to</dt>
+			<dt>Linked to</dt>
 			<dd class="matched">
 				{#if place === 'account'}
 					{match.description} <span class="muted">(expected)</span>

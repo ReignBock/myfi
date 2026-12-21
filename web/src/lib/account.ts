@@ -180,7 +180,7 @@ export function undoLinkHelp(
 	if (t.match) {
 		const m = t.match;
 		return [
-			p('Removes the match between '),
+			p('Removes the link between '),
 			v(t.description),
 			p(' and the expected transaction '),
 			v(m.description),

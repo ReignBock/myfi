@@ -95,7 +95,7 @@
 		<li>A transfer between two accounts in the panel.</li>
 		<li>A card, loan, or 0% promotion payment.</li>
 		<li>A transaction linked to a split bill. Your share counts under Bills instead.</li>
-		<li>A payment matched to an expected transaction.</li>
+		<li>A payment linked to an expected transaction.</li>
 	</ul>
 	<p>
 		Possible transfers and possible bill payments show above Since the last finance day. They count
@@ -127,7 +127,7 @@
 	</p>
 	<p>
 		On the account, a linked charge shows the expected transaction's name. Tap it to open it. It
-		shows Matched to, the bank's own words under Actual description, then Expected, Paid, and the
+		shows Linked to, the bank's own words under Actual description, then Expected, Paid, and the
 		Difference. An Automatic mark shows when myFi made the link.
 	</p>
 	<p>
@@ -160,7 +160,7 @@
 	</p>
 	<p>
 		An expected transaction whose date passes shows Overdue in Pay before the next finance day until
-		it is matched or marked handled. The look-ahead keeps counting it.
+		it is linked or marked handled. The look-ahead keeps counting it.
 	</p>
 
 	<h2>Paid from</h2>

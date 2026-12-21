@@ -645,7 +645,7 @@ describe('undoLinkHelp', () => {
 
 	it('says what undoing a match does, with its names marked', () => {
 		expect(text(undoLinkHelp({ description: 'STATE AUTO INS', match, links: [] }, true))).toBe(
-			'Removes the match between [STATE AUTO INS] and the expected transaction [Car insurance].'
+			'Removes the link between [STATE AUTO INS] and the expected transaction [Car insurance].'
 		);
 	});
 
