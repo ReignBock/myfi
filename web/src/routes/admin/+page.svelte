@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TagTip from '#lib/components/TagTip.svelte';
 	import { onMount } from 'svelte';
 	import { api, ApiError, call, isSignedOut } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
@@ -142,7 +143,9 @@
 				{#each people as p (p.id)}
 					<tr>
 						<th scope="row" class="desc">
-							{p.name}{#if p.accessRemoved}<span class="tag">Access removed</span>{/if}
+							{p.name}{#if p.accessRemoved}<TagTip tag="Access removed">
+									<span class="tag">Access removed</span>
+								</TagTip>{/if}
 							<span class="note id">{p.sub}</span>
 						</th>
 						<td class="date">{lastSignIn(p)}</td>

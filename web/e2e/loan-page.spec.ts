@@ -62,7 +62,7 @@ test("the loan page shows each payment's split", async ({ page }, info) => {
 	await details.getByRole('button', { name: 'Save details' }).click();
 	await expect(details).toBeHidden();
 	const about = page.getByRole('list', { name: 'About this account' }).getByRole('listitem');
-	await expect(about).toHaveText(['Mortgage', 'Manual']);
+	await expect(about).toHaveText(['Mortgage', 'Manual'], { useInnerText: true });
 
 	// The key figures, in order, each with its note.
 	const figures = page.getByRole('list', { name: 'Key figures' });
@@ -149,7 +149,7 @@ test("the loan page shows each payment's split", async ({ page }, info) => {
 	const fast = faster.getByRole('region', { name: 'Pay faster', exact: true });
 	const save = faster.getByRole('region', { name: 'Save instead', exact: true });
 	await expect(
-		fast.getByText(/^Saves \$[\d,]+\.\d{2} in interest\. Paid off .*Estimate$/)
+		fast.getByText(/^Saves \$[\d,]+\.\d{2} in interest\. Paid off .*Estimate/)
 	).toBeVisible();
 	await expect(fast.getByText(/In savings by .*: \$[\d,]+\.\d{2}/)).toBeVisible();
 	await expect(save.getByText(/In savings by .*: \$[\d,]+\.\d{2}/)).toBeVisible();

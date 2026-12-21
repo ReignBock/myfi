@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TagTip from './TagTip.svelte';
 	import { resolve } from '$app/paths';
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
@@ -154,7 +155,9 @@
 						</a>{#if note}<span class="note">{note}</span>{/if}
 					</td>
 					<td class="amt">
-						{formatCents(d.amountCents)}{#if d.predicted}<span class="tag">Estimate</span>{/if}
+						{formatCents(d.amountCents)}{#if d.predicted}<TagTip tag="Estimate">
+								<span class="tag">Estimate</span>
+							</TagTip>{/if}
 					</td>
 					<td class:warn={d.overdue}>{dueStatus(d)}</td>
 					<td class="act"><RowMenu label={`Actions for ${dueWhen(d)}`} items={actions(d)} /></td>

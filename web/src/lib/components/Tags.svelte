@@ -1,9 +1,11 @@
 <script lang="ts">
 	import type { Tag } from '#lib/overview.ts';
+	import TagTip from './TagTip.svelte';
 
 	// Small coloured bubbles after a name, one per fact about it (accountTags),
 	// before an amount (before), or on a line of their own (start). Each tone
-	// has its own colour; Hidden is an outline.
+	// has its own colour; Hidden is an outline. Each says what it means on
+	// hover, focus or tap (TagTip).
 	let {
 		tags,
 		label = 'Tags',
@@ -14,7 +16,7 @@
 
 <ul class="tags" class:before class:start aria-label={label}>
 	{#each tags as t (t.text)}
-		<li class="tag {t.tone}">{t.text}</li>
+		<li class="tag {t.tone}"><TagTip tag={t.text} tone={t.tone}>{t.text}</TagTip></li>
 	{/each}
 </ul>
 

@@ -468,14 +468,14 @@ test('a yearly expected transaction repeats after it is marked handled', async (
 	const list = page.getByRole('region', { name: 'Transactions' });
 	const row = transactionRow(list, 'Car insurance');
 	const date = row.getByRole('cell').first();
-	await expect(date).toHaveText(shownDay(today));
+	await expect(date).toContainText(shownDay(today));
 	// How often it repeats shows when the row opens.
 	const opened = await openRow(list, 'Car insurance');
 	await expect(opened.getByText('Every year', { exact: true })).toBeVisible();
 
 	// Mark handled moves it to the same day next year, and history says so.
 	await rowAction(list, 'Car insurance', 'Mark handled');
-	await expect(date).toHaveText(shownDay(nextYear(today)));
+	await expect(date).toContainText(shownDay(nextYear(today)));
 	await expect(opened.getByText('Every year', { exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Account menu' }).click();
 	await page.getByRole('button', { name: 'Account History', exact: true }).click();
@@ -495,7 +495,7 @@ test('a yearly expected transaction repeats after it is marked handled', async (
 	await expect(editing.getByLabel('Repeat')).toHaveValue('yearly');
 	await editing.getByLabel('Repeat').selectOption('monthly');
 	await editing.getByRole('button', { name: 'Save' }).click();
-	await expect(date).toHaveText(shownDay(nextYear(today)));
+	await expect(date).toContainText(shownDay(nextYear(today)));
 	await expect(opened.getByText('Every month', { exact: true })).toBeVisible();
 });
 

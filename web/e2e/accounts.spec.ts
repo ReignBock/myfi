@@ -136,12 +136,13 @@ test('overview totals', async ({ page, browser }, info) => {
 		.getByRole('region', { name: 'Loans' })
 		.getByRole('row')
 		.filter({ hasText: 'Family car loan' });
-	await expect(accountsLoan.getByRole('list', { name: 'Tags' }).getByRole('listitem')).toHaveText([
-		'Loan',
-		'Manual',
-		/^Shared by Overview sharer/
-	]);
-	await expect(accountsLoan.locator('td.amt')).toHaveText(/^Estimate\s*-\$/);
+	await expect(accountsLoan.getByRole('list', { name: 'Tags' }).getByRole('listitem')).toHaveText(
+		['Loan', 'Manual', /^Shared by Overview sharer/],
+		{ useInnerText: true }
+	);
+	await expect(accountsLoan.locator('td.amt')).toHaveText(/^Estimate\s*-\$/, {
+		useInnerText: true
+	});
 	await page.goto('/overview');
 
 	// Personal leaves it out: no long term debt, and the critical debt is the
@@ -701,7 +702,7 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 	await page.keyboard.press('Escape');
 	await expect(
 		about.getByRole('list', { name: 'About this account' }).getByRole('listitem')
-	).toHaveText(['Checking', 'Example Bank']);
+	).toHaveText(['Checking', 'Example Bank'], { useInnerText: true });
 
 	// The kind is a guess until the owner confirms it.
 	const check = page.getByText("Check this account's kind");
@@ -743,7 +744,18 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 	// Adding closes the + menu.
 	await expect(add).toBeHidden();
 	const expected = transactionRow(list, 'Rent');
-	await expect(expected.getByText('Expected', { exact: true })).toBeVisible();
+	// Expected is about the date, so its tag sits in the date column, before
+	// the date.
+	const dateCell = expected.getByRole('cell').first();
+	const tagBox = await dateCell.getByText('Expected', { exact: true }).boundingBox();
+	const dayBox = await dateCell
+		.getByText(longDay(addDays(today, 3)), { exact: true })
+		.boundingBox();
+	// Before it: to its left, or above it where a phone wraps them.
+	const left = tagBox!.x + tagBox!.width <= dayBox!.x;
+	const above = tagBox!.y + tagBox!.height <= dayBox!.y;
+	expect(left || above).toBe(true);
+	await expect(expected.getByRole('cell').nth(1)).toHaveText('Rent');
 	// The tag says what it means: on hover with a mouse, on keyboard focus,
 	// and on a tap.
 	const tag = expected.getByRole('button', { name: 'Expected', exact: true });
@@ -998,7 +1010,7 @@ test('the accounts screen groups accounts by kind', async ({ page }, info) => {
 			.filter({ hasText: 'Family loan' })
 			.getByRole('list', { name: 'Tags' })
 			.getByRole('listitem')
-	).toHaveText(['Loan', 'Manual']);
+	).toHaveText(['Loan', 'Manual'], { useInnerText: true });
 	await expect(
 		page.getByRole('region', { name: 'Loans' }).getByRole('columnheader', { name: '-$500' })
 	).toBeVisible();
@@ -1007,7 +1019,7 @@ test('the accounts screen groups accounts by kind', async ({ page }, info) => {
 			.filter({ hasText: 'Everyday Checking' })
 			.getByRole('list', { name: 'Tags' })
 			.getByRole('listitem')
-	).toHaveText(['Checking', 'Synced']);
+	).toHaveText(['Checking', 'Synced'], { useInnerText: true });
 
 	// Checking and savings are the cash; the hidden card is under Hidden only.
 	await expect(rows('Cash')).toHaveCount(3);

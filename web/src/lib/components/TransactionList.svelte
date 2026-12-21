@@ -398,7 +398,7 @@
 {:else if rows.length === 0}
 	<p class="muted">{since ? 'No transactions since then.' : 'No transactions yet.'}</p>
 {:else}
-	<table class="data transactions">
+	<table class="data transactions" class:has-expected={rows.some((t) => rowTag(t) === 'Expected')}>
 		<thead>
 			<tr>
 				<th scope="col">Date</th>
@@ -416,10 +416,20 @@
 				{@const isOpen = expanded.has(t.id)}
 				{@const buttons = isOpen ? actions(t) : []}
 				<tr class="line" class:open={isOpen} onclick={(e) => rowClick(e, t)}>
-					<td class="date">{formatDate(t.postedOn)}</td>
+					<!-- Expected is about the date, so its tag sits before the date;
+						other tags follow the name. -->
+					<td class="date">
+						<span class="when">
+							{#if tag === 'Expected'}<TagTip {tag}>
+									<span class="tag">{tag}</span>
+								</TagTip>{/if}<span class="day">{formatDate(t.postedOn)}</span>
+						</span>
+					</td>
 					<td class="desc">
 						<span class="name">
-							{name}{#if tag}<TagTip {tag}><span class="tag">{tag}</span></TagTip>{/if}
+							{name}{#if tag && tag !== 'Expected'}<TagTip {tag}>
+									<span class="tag">{tag}</span>
+								</TagTip>{/if}
 						</span>
 					</td>
 					<td class="amt">
@@ -656,6 +666,33 @@
 		font-size: var(--text-xs);
 		font-weight: 800;
 		line-height: 1;
+	}
+	/* A date and its Expected tag wrap apart on a narrow screen. */
+	.transactions td.date {
+		white-space: normal;
+	}
+	.when {
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		column-gap: var(--space-2);
+	}
+	.when .day {
+		white-space: nowrap;
+	}
+	.when .tag {
+		margin-left: 0;
+	}
+	/* With an Expected row in the list, every date leaves room for the tag,
+		so the dates line up. A phone keeps the tag above its date. */
+	@media (min-width: 768px) {
+		.has-expected .when {
+			display: inline-grid;
+			grid-template-columns: 4.75rem auto;
+		}
+		.has-expected .when .day {
+			grid-column: 2;
+		}
 	}
 	/* A name and its tag wrap apart on a narrow screen. */
 	.name {

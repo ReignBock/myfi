@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TagTip from './TagTip.svelte';
 	import { onDestroy, untrack } from 'svelte';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { exactDollars } from '#lib/expectedMatch.ts';
@@ -134,12 +135,12 @@
 				<h3 id="fast-title">Pay faster</h3>
 				<p>
 					{comparisonText(comparison, fastEndOn)}
-					<span class="tag">Estimate</span>
+					<TagTip tag="Estimate"><span class="tag">Estimate</span></TagTip>
 				</p>
 				<p>
 					In savings by {formatDate(baseEndOn)}:
 					<strong>{exactDollars(comparison.fastSideCents)}</strong>
-					<span class="tag">Estimate</span>
+					<TagTip tag="Estimate"><span class="tag">Estimate</span></TagTip>
 				</p>
 			</section>
 			<section aria-labelledby="save-title">
@@ -151,13 +152,13 @@
 				<p>
 					In savings by {formatDate(baseEndOn)}:
 					<strong>{exactDollars(comparison.saveSideCents)}</strong>
-					<span class="tag">Estimate</span>
+					<TagTip tag="Estimate"><span class="tag">Estimate</span></TagTip>
 				</p>
 			</section>
 		</div>
 		<p>
 			<strong>{differenceText(comparison, baseEndOn)}</strong>
-			<span class="tag">Estimate</span>
+			<TagTip tag="Estimate"><span class="tag">Estimate</span></TagTip>
 		</p>
 		<p class="muted">
 			Pay faster saves the whole freed payment once the loan is paid off. Taxes are not counted.

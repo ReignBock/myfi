@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TagTip from './TagTip.svelte';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { exactDollars } from '#lib/expectedMatch.ts';
 	import { monthYear, scheduleColumns } from '#lib/loan.ts';
@@ -115,7 +116,9 @@
 						<tr>
 							<th scope="row">
 								{formatDate(p.on)}
-								{#if p.estimated}<span class="tag">Estimate</span>{/if}
+								{#if p.estimated}<TagTip tag="Estimate">
+										<span class="tag">Estimate</span>
+									</TagTip>{/if}
 							</th>
 							<td class="amt">{exactDollars(p.paidCents)}</td>
 							<td class="amt">{exactDollars(p.principalCents)}</td>

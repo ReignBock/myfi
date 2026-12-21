@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TagTip from './TagTip.svelte';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { planRows } from '#lib/promoPlan.ts';
 
@@ -26,7 +27,7 @@
 				<dt>{r.label}</dt>
 				<dd>
 					<span>{r.value}</span>
-					{#if r.tag}<span class="tag">{r.tag}</span>{/if}
+					{#if r.tag}<TagTip tag={r.tag}><span class="tag">{r.tag}</span></TagTip>{/if}
 				</dd>
 			</div>
 		{/each}

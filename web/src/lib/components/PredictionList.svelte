@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TagTip from './TagTip.svelte';
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { owedInput, parseOwed, predictionLabel } from '#lib/account.ts';
@@ -91,7 +92,7 @@
 				</span>
 				<span class="amount">
 					<span>{predictionLabel(p)}</span>
-					<span class="tag">Estimate</span>
+					<TagTip tag="Estimate"><span class="tag">Estimate</span></TagTip>
 				</span>
 			</div>
 			{#if editable(p)}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { tagHelp } from './tagHelp';
+import { toneHelp, tagHelp } from './tagHelp';
 
 describe('tagHelp', () => {
 	it('says why a link is Automatic', () => {
@@ -18,7 +18,38 @@ describe('tagHelp', () => {
 		]);
 	});
 
-	it('has nothing for other tags', () => {
-		expect(tagHelp('Pending')).toBeNull();
+	it('says what every other tag word means', () => {
+		const said = (t: string) => tagHelp(t)?.[0]?.text;
+		expect(said('Pending')).toBe(
+			'The bank has not posted this transaction yet. Its amount can still change.'
+		);
+		expect(said('Interest')).toBe('This transaction counts as interest earned on the account.');
+		expect(said('Estimate')).toBe('myFi worked out this amount. It is not final and can change.');
+		expect(said('From the lender')).toBe('Your lender gave this amount. myFi did not work it out.');
+		expect(said('Access removed')).toBe(
+			'This person is signed out and cannot sign in. Their bills and history stay.'
+		);
+	});
+
+	it('has nothing for an unknown word', () => {
+		expect(tagHelp('Something else')).toBeNull();
+	});
+});
+
+describe('toneHelp', () => {
+	it('says what each kind of account tag means', () => {
+		const said = (t: Parameters<typeof toneHelp>[0]) => toneHelp(t)?.[0]?.text;
+		expect(said('kind')).toBe('The kind of account. myFi shows the figures that fit it.');
+		expect(said('bank')).toBe('The bank myFi syncs this account from.');
+		expect(said('synced')).toBe(
+			"myFi reads this account's balance and transactions from the bank."
+		);
+		expect(said('manual')).toBe(
+			'myFi does not sync this account. Its transactions are added manually.'
+		);
+		expect(said('shared')).toBe('Another person owns this account and shared it with you.');
+		expect(said('currency')).toBe('This account is in another currency, so it counts in no total.');
+		expect(said('hidden')).toBe('Only you see this account, and it counts in no total.');
+		expect(said('estimate')).toBe('myFi worked out this amount. It is not final and can change.');
 	});
 });

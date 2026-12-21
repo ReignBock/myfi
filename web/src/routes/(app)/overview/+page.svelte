@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TagTip from '#lib/components/TagTip.svelte';
 	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { api, call, problemText } from '#lib/api/client.ts';
@@ -298,9 +299,9 @@
 										</a><span class="note">{accountNote(a)}</span>
 									</td>
 									<td class="amt">
-										<span>{balanceText(a)}</span>{#if a.predicted}<span class="tag">
-												Estimate
-											</span>{/if}
+										<span>{balanceText(a)}</span>{#if a.predicted}<TagTip tag="Estimate">
+												<span class="tag">Estimate</span>
+											</TagTip>{/if}
 									</td>
 								</tr>
 							{/each}
@@ -349,9 +350,11 @@
 										</td>
 										<td class:warn={d.overdue} class="status">{dueStatus(d)}</td>
 										<td class="amt">
-											<span>{formatCents(d.amountCents)}</span>{#if d.predicted}<span class="tag">
-													Estimate
-												</span>{/if}
+											<span>{formatCents(d.amountCents)}</span>{#if d.predicted}<TagTip
+													tag="Estimate"
+												>
+													<span class="tag">Estimate</span>
+												</TagTip>{/if}
 										</td>
 									</tr>
 								{/each}
@@ -363,7 +366,9 @@
 								<td class="amt">
 									<span>
 										{formatCents(overview.leftAfterCents)}
-									</span>{#if overview.leftAfterPredicted}<span class="tag">Estimate</span>{/if}
+									</span>{#if overview.leftAfterPredicted}<TagTip tag="Estimate">
+											<span class="tag">Estimate</span>
+										</TagTip>{/if}
 								</td>
 							</tr>
 						</tfoot>
@@ -416,9 +421,9 @@
 					<tr>
 						<th scope="col" id="{id}-title">{title}</th>
 						<th scope="col" class="amt">
-							{formatCents(-group.totalCents)}{#if group.predicted}<span class="tag">
-									Estimate
-								</span>{/if}
+							{formatCents(-group.totalCents)}{#if group.predicted}<TagTip tag="Estimate">
+									<span class="tag">Estimate</span>
+								</TagTip>{/if}
 						</th>
 					</tr>
 				</thead>
@@ -431,11 +436,11 @@
 								</a><span class="note">{debtNote(d)}</span>
 							</td>
 							<td class="amt">
-								<span>{debtAmountText(d, overview?.accounts ?? [])}</span>{#if d.predicted}<span
-										class="tag"
+								<span>{debtAmountText(d, overview?.accounts ?? [])}</span>{#if d.predicted}<TagTip
+										tag="Estimate"
 									>
-										Estimate
-									</span>{/if}
+										<span class="tag">Estimate</span>
+									</TagTip>{/if}
 							</td>
 						</tr>
 					{/each}
@@ -458,7 +463,9 @@
 					</strong>{#if item.accountName && item.accountName !== (item.promotionName ?? item.message)}{` on ${item.accountName}`}{/if}
 				</a>:
 				{warningText(item, today)}
-				{#if !item.amountUnknown && item.predicted}<span class="tag">Estimate</span>{/if}
+				{#if !item.amountUnknown && item.predicted}<TagTip tag="Estimate">
+						<span class="tag">Estimate</span>
+					</TagTip>{/if}
 			</p>
 			{#if dismissError?.key === key}<p class="error" role="alert">{dismissError.text}</p>{/if}
 		{/snippet}
@@ -503,10 +510,12 @@
 				>
 					{text.first}
 				</a>
-				{#if item.predicted}<span class="tag">Estimate</span>{/if}
+				{#if item.predicted}<TagTip tag="Estimate"><span class="tag">Estimate</span></TagTip>{/if}
 				{#if text.all}
 					{text.all}
-					{#if item.totalShortPredicted}<span class="tag">Estimate</span>{/if}
+					{#if item.totalShortPredicted}<TagTip tag="Estimate">
+							<span class="tag">Estimate</span>
+						</TagTip>{/if}
 				{/if}
 			</p>
 			{#if dismissError?.key === key}<p class="error" role="alert">{dismissError.text}</p>{/if}
@@ -543,7 +552,7 @@
 					<strong>{item.accountName}</strong>
 				</a>:
 				{rateWarningText(item)}
-				<span class="tag">Estimate</span>
+				<TagTip tag="Estimate"><span class="tag">Estimate</span></TagTip>
 				<span class="muted">{rateWarningDate(item)}</span>
 			</p>
 			{#if dismissError?.key === key}<p class="error" role="alert">{dismissError.text}</p>{/if}

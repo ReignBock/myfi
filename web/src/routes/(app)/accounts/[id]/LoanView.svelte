@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TagTip from '#lib/components/TagTip.svelte';
 	import { untrack, type Snippet } from 'svelte';
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
@@ -108,7 +109,7 @@
 			<p>
 				<span class="muted">Latest payment, {formatDate(latest.on)}</span>
 				<strong>{exactDollars(latest.paidCents)}</strong>
-				{#if latest.estimated}<span class="tag">Estimate</span>{/if}
+				{#if latest.estimated}<TagTip tag="Estimate"><span class="tag">Estimate</span></TagTip>{/if}
 			</p>
 			<PaymentSplitBar split={latest} legend />
 		</section>

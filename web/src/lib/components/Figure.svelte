@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TagTip from './TagTip.svelte';
 	// One key figure, an item of Figures: a small label (a term), the value,
 	// and at most one short note. A predicted or estimated value carries the
 	// word after it. action is a link-styled button after the note, such as
@@ -30,7 +31,7 @@
 			</a>{:else}{label}{/if}
 	</dfn>
 	<p class="value">
-		<span>{value}</span>{#if tag}<span class="tag">{tag}</span>{/if}
+		<span>{value}</span>{#if tag}<TagTip {tag}><span class="tag">{tag}</span></TagTip>{/if}
 	</p>
 	{#if note || action}
 		<p class="note">
