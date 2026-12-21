@@ -77,10 +77,12 @@ test('shows the spec example settlement', async ({ page, browser }, info) => {
 		page.getByRole('link', { name: 'Mortgage' }).filter({ visible: true })
 	).toHaveAttribute('href', new RegExp(`^/bills/\\d+\\?group=${s.groupId}&month=${month}$`));
 
+	// The person is in other groups too, so Splits lists each one under it,
+	// open, with this one marked.
 	if (!info.project.name.startsWith('phone')) {
 		await expect(
 			page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: s.name })
-		).toHaveAttribute('aria-current', 'true');
+		).toHaveAttribute('aria-current', 'page');
 	}
 });
 

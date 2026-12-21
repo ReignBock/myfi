@@ -1,7 +1,5 @@
 <script lang="ts">
-	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import Button from './Button.svelte';
 	import { isActive, sidebarItems, type NavItem } from './nav';
 	import ThemeButton from './ThemeButton.svelte';
 	import { waitingCount } from '#lib/waiting.svelte.ts';
@@ -12,12 +10,10 @@
 	let {
 		path,
 		groups,
-		groupsError = false,
 		groupId = null
 	}: {
 		path: string;
 		groups: { id: number; name: string }[];
-		groupsError?: boolean;
 		groupId?: number | null;
 	} = $props();
 
@@ -56,25 +52,37 @@
 
 	type Child = {
 		key: string;
-		/** An account's ID, else the route of a fixed link. */
-		accountId?: number;
-		route?: NavItem['route'];
+		href: string;
 		label: string;
 		current: boolean;
 		count: number;
 	};
 
-	/** The links under item: its fixed children, or the accounts under Accounts. */
+	/**
+	 * The links under item: its fixed children, the accounts under Accounts,
+	 * or the groups under Splits when there are two or more to switch between
+	 * (groups are kept on Profile).
+	 */
 	function childrenOf(item: NavItem): Child[] {
 		if (item.path === '/accounts') {
 			return accounts.map((a) => {
-				const current = path === resolve('/(app)/accounts/[id]', { id: String(a.id) });
-				return { key: String(a.id), accountId: a.id, label: a.shownName, current, count: 0 };
+				const href = resolve('/(app)/accounts/[id]', { id: String(a.id) });
+				return { key: String(a.id), href, label: a.shownName, current: path === href, count: 0 };
 			});
+		}
+		if (item.path === '/splits') {
+			if (groups.length < 2) return [];
+			return groups.map((g) => ({
+				key: String(g.id),
+				href: resolve(`/(app)/splits?group=${g.id}`),
+				label: g.name,
+				current: isActive(path, '/splits') && g.id === groupId,
+				count: 0
+			}));
 		}
 		return (item.children ?? []).map((c) => ({
 			key: c.path,
-			route: c.route,
+			href: resolve(c.route),
 			label: c.label,
 			current: isActive(path, c.path),
 			count: c.path === '/suggestions' ? waiting : 0
@@ -126,10 +134,9 @@
 					<ul class="sub" id={`sub-${item.path.slice(1)}`}>
 						{#each kids as child (child.key)}
 							<li>
+								<!-- eslint-disable svelte/no-navigation-without-resolve -- childrenOf resolves every href -->
 								<a
-									href={child.accountId !== undefined
-										? resolve('/(app)/accounts/[id]', { id: String(child.accountId) })
-										: resolve(child.route!)}
+									href={child.href}
 									aria-current={child.current ? 'page' : undefined}
 									aria-label={child.count > 0
 										? `${child.label}, ${child.count} waiting`
@@ -140,6 +147,7 @@
 										<span class="count" aria-hidden="true">{child.count}</span>
 									{/if}
 								</a>
+								<!-- eslint-enable svelte/no-navigation-without-resolve -->
 							</li>
 						{/each}
 					</ul>
@@ -147,34 +155,6 @@
 			</li>
 		{/each}
 	</ul>
-	<h2 class="heading">Groups</h2>
-	{#if groupsError}
-		<p class="note">Groups could not be loaded.</p>
-		<div class="retry">
-			<Button variant="secondary" onclick={() => refreshAll()}>Try again</Button>
-		</div>
-	{:else}
-		<ul>
-			{#each groups as g (g.id)}
-				<li>
-					<a
-						href={resolve(`/(app)/splits?group=${g.id}`)}
-						aria-current={g.id === groupId ? 'true' : undefined}
-					>
-						{g.name}
-					</a>
-				</li>
-			{/each}
-			<li>
-				<a
-					href={resolve('/(app)/groups/new')}
-					aria-current={path === '/groups/new' ? 'page' : undefined}
-				>
-					New group
-				</a>
-			</li>
-		</ul>
-	{/if}
 </nav>
 
 <style>
@@ -202,26 +182,6 @@
 	.brand {
 		margin: 0;
 		font-weight: 700;
-	}
-	/* A heading, not a link: a divider above, small capitals. */
-	.heading {
-		margin: var(--space-4) var(--space-3) var(--space-2);
-		padding-top: var(--space-3);
-		border-top: 1px solid var(--border);
-		color: var(--muted);
-		font-size: var(--text-xs);
-		font-weight: 700;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-	}
-	.note {
-		margin: 0;
-		padding: 0 var(--space-3);
-		color: var(--muted);
-	}
-	.retry {
-		margin-top: var(--space-2);
-		padding: 0 var(--space-3);
 	}
 	ul {
 		margin: 0;

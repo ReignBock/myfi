@@ -88,7 +88,11 @@
 								{/each}
 							</ul>
 						{/if}
-						<a class="new" href={resolve('/(app)/groups/new')}>New group</a>
+						<div class="new-group">
+							<ButtonLink variant="secondary" href={resolve('/(app)/groups/new')}>
+								New group
+							</ButtonLink>
+						</div>
 						{#if data.groups.length > 0}
 							<a class="new" href={resolve('/(app)/history')}>Group history</a>
 						{/if}
@@ -206,6 +210,9 @@
 	}
 	.new {
 		font-weight: 600;
+	}
+	.new-group {
+		margin: var(--space-2) 0;
 	}
 	fieldset {
 		display: flex;

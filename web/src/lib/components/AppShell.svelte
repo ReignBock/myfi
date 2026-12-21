@@ -7,18 +7,17 @@
 	import { readsWaiting, refreshWaiting } from '#lib/waiting.svelte.ts';
 
 	// path is the current URL path. groups is the person's split groups.
-	// groupId is the group the Splits page shows, marked in the sidebar.
+	// groupId is the group the Splits page shows, marked in the sidebar when
+	// there are two or more.
 	let {
 		path,
 		groups = [],
-		groupsError = false,
 		groupId = null,
 		name = null,
 		children
 	}: {
 		path: string;
 		groups?: { id: number; name: string }[];
-		groupsError?: boolean;
 		groupId?: number | null;
 		/** The signed-in person's name, for the phone top bar. */
 		name?: string | null;
@@ -35,7 +34,7 @@
 
 <a class="skip" href="#main">Skip to content</a>
 <TopBar {name} />
-<Sidebar {path} {groups} {groupsError} {groupId} />
+<Sidebar {path} {groups} {groupId} />
 <main id="main" tabindex="-1">
 	<OfflineBanner />
 	{@render children()}

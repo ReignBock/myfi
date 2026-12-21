@@ -25,14 +25,24 @@ test('the shell shows a tab bar on phones and a sidebar on desktop', async ({ pa
 			await expect(links.nth(i)).toHaveAccessibleName(name);
 		}
 	} else {
-		// The sidebar also lists the person's groups and New group; only the
-		// fixed links are checked here.
-		await expect(
-			nav.locator('a:not([href*="/splits?group="]):not([href="/groups/new"])')
-		).toHaveText(['Overview', 'Accounts', 'Finance day', 'Splits', 'History', 'Profile']);
-		await expect(nav.getByRole('heading', { name: 'Groups', level: 2 })).toBeVisible();
+		// Groups live on Profile, not in the sidebar.
+		await expect(nav.locator('a:not([href*="/splits?group="])')).toHaveText([
+			'Overview',
+			'Accounts',
+			'Finance day',
+			'Splits',
+			'History',
+			'Profile'
+		]);
+		await expect(nav.getByRole('heading', { name: 'Groups' })).toHaveCount(0);
+		await expect(nav.getByRole('link', { name: 'New group' })).toHaveCount(0);
 	}
-	await expect(nav.getByRole('link', { name: 'Splits' })).toHaveAttribute('aria-current', 'page');
+	// On the phone Splits is current. On desktop Jordan is in several groups,
+	// so the group shown under Splits is current instead, as an account is
+	// under Accounts.
+	if (phone)
+		await expect(nav.getByRole('link', { name: 'Splits' })).toHaveAttribute('aria-current', 'page');
+	else await expect(nav.locator('a[href*="/splits?group="][aria-current="page"]')).toHaveCount(1);
 	if (!phone) {
 		// All Suggestions hides under Overview's arrow until it is opened.
 		const toggle = nav.getByRole('button', { name: 'Overview links' });

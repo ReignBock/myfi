@@ -59,11 +59,6 @@ test('profile shows the person and their groups', async ({ page }, info) => {
 		'href',
 		`/groups/${id}/settings`
 	);
-	if (!info.project.name.startsWith('phone')) {
-		await expect(
-			page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name })
-		).toHaveAttribute('href', `/splits?group=${id}`);
-	}
 });
 
 // page.route does not see requests the service worker answers, so tests that

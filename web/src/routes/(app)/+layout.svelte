@@ -7,7 +7,7 @@
 		data,
 		children
 	}: {
-		data: { groups: { id: number; name: string }[]; groupsError: unknown; name: string | null };
+		data: { groups: { id: number; name: string }[]; name: string | null };
 		children: Snippet;
 	} = $props();
 
@@ -19,12 +19,6 @@
 	});
 </script>
 
-<AppShell
-	path={page.url.pathname}
-	groups={data.groups}
-	groupsError={data.groupsError != null}
-	{groupId}
-	name={data.name}
->
+<AppShell path={page.url.pathname} groups={data.groups} {groupId} name={data.name}>
 	{@render children()}
 </AppShell>
