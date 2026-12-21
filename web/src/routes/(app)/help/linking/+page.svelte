@@ -107,7 +107,10 @@
 		<li>Tap Turn on to link matching transactions without asking.</li>
 		<li>Or tap Not now.</li>
 	</ol>
-	<p>After Not now, the switch stays offered under Auto-confirm on the account or the bill.</p>
+	<p>
+		After Not now, the switch stays offered under Auto-confirm: in the account's Account Settings,
+		or on the bill.
+	</p>
 	<p>
 		Auto-confirm is yours alone. It links only transactions from accounts you can edit. Others turn
 		it on for themselves.
@@ -115,7 +118,10 @@
 
 	<h2>Turn auto-confirm on or off later</h2>
 	<ol>
-		<li>Open the card, loan, or 0% promotion, or a bill from the recurring bill.</li>
+		<li>
+			Open the card, loan, or 0% promotion and tap the menu button at the top right, then Account
+			Settings. For a bill, open a bill from the recurring bill.
+		</li>
 		<li>Find Auto-confirm.</li>
 		<li>Tap Turn off. To turn it on again, tap Turn on.</li>
 	</ol>

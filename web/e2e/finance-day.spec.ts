@@ -427,7 +427,11 @@ test('paid-from appears on card details', async ({ page }, info) => {
 	const card = await manualAccount(page.request, 'Store card', 'card', -30000, addDays(today, -10));
 
 	await page.goto(`/accounts/${card.id}`);
-	const details = page.getByRole('region', { name: 'Details' });
+	await page.getByRole('button', { name: 'Account menu' }).click();
+	await page.getByRole('button', { name: 'Details', exact: true }).click();
+	const details = page.getByRole('dialog', { name: 'Details' }).getByRole('region', {
+		name: 'Details'
+	});
 	await details.getByRole('button', { name: 'Edit details' }).click();
 	await details.getByLabel('Due day').fill('20');
 	await details.getByLabel('Interest rate').fill('24.99');

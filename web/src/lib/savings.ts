@@ -25,12 +25,6 @@ export function rateInput(bp: number): string {
 	return `${Math.floor(bp / 100)}.${String(bp % 100).padStart(2, '0')}`;
 }
 
-/** "Earning 4.10% since Sep 1, 2026", or "No rate set". */
-export function rateLine(current?: SavingsRate): string {
-	if (!current) return 'No rate set';
-	return `Earning ${formatApy(current.rateBp)} since ${formatDate(current.fromOn)}`;
-}
-
 type Warning = Pick<Attention, 'interestOn' | 'impliedBp' | 'typedBp'>;
 
 /** "The rate may have changed. November's interest suggests about 3.85%, not 4.10%." */

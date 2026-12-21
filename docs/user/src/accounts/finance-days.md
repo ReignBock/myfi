@@ -52,15 +52,15 @@ Tap an item to see the account's transactions since the last payment.
 
 ## Plan a smaller card payment
 
-1. Open the card and find Amounts due.
-2. Tap Plan a payment.
+1. Open the card and tap Amounts due.
+2. Tap the menu button on the amount's row, then Plan a payment.
 3. Enter the Planned payment and tap Save plan.
 
 The planned payment becomes the amount due. To go back to the whole balance, tap Pay the full amount.
 
 ## Mark an overdue item handled
 
-If you dealt with an overdue amount outside myFi, open the account and tap Mark handled on it. It leaves the list.
+If you dealt with an overdue amount outside myFi, open the account and tap Amounts due. Tap the menu button on its row, then Mark handled. It leaves the list.
 
 ## Balance after allocation
 

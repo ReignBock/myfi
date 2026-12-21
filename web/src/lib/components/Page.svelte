@@ -52,7 +52,7 @@
 	}
 	.actions {
 		display: flex;
-		flex-wrap: wrap;
+		flex-shrink: 0;
 		justify-content: flex-end;
 		align-items: center;
 		gap: var(--space-2);

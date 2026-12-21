@@ -28,7 +28,7 @@ myFi guesses the kind of each synced account, such as checking or credit card.
 Each new account shows under Needs attention on Overview until you check its kind.
 
 1. Open the account from Overview.
-2. Under Account kind, tap Confirm kind if the guess is right.
+2. Next to Check this account's kind, tap Check. Tap Confirm kind if the guess is right.
 3. If it is wrong, choose the kind in Kind and tap Change kind.
 
 ## Daily sync and Sync now

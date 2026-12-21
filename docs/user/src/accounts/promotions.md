@@ -4,16 +4,15 @@ A 0% promotion is a promotion account, or a promotion inside a card. myFi plans 
 
 ## Set up a promotion account
 
-1. Open the account and find Details.
-2. Tap Edit details.
-3. Enter the Purchase date and the Purchase amount.
-4. In Pay off this many days before the end, enter the days. Leave it blank to pay it off by the end date.
-5. If the lender states the back-interest, enter it in Lender's back-interest figure.
-6. Tap Save details.
+1. Open the account and tap Add details. Once the account has details, tap the menu button at the top right, then Details and Edit details.
+2. Enter the Purchase date and the Purchase amount.
+3. In Pay off this many days before the end, enter the days. Leave it blank to pay it off by the end date.
+4. If the lender states the back-interest, enter it in Lender's back-interest figure.
+5. Tap Save details.
 
 ## Set up a promotion inside a card
 
-1. Open the card and find Promotions inside this card.
+1. Open the card, tap the menu button at the top right, then Details. Find Promotions inside this card.
 2. Tap Edit payoff for the promotion.
 3. Enter the Purchase amount.
 4. In Pay off this many days before the end, enter the days. Leave it blank to pay it off by the end date.
@@ -22,7 +21,7 @@ A 0% promotion is a promotion account, or a promotion inside a card. myFi plans 
 
 ## Read the payoff plan
 
-Open the account and find Payoff plan. It shows:
+Open the account and tap Payoff plan. On a card, tap Promotions. It shows:
 
 - Ends: the day the 0% rate ends.
 - Days left: the days until then.
@@ -35,13 +34,13 @@ Back-interest marked Estimate is interest on the purchase amount at the rate aft
 
 ## Pay it off
 
-On the payoff date, the payoff amount is due in place of that month's payment. It shows as Payoff due under Amounts due, on Overview, and on the finance day.
+On the payoff date, the payoff amount is due in place of that month's payment. It shows as Payoff due in Amounts due, on Overview, and on the finance day.
 
 When the payments clear the promotion before the payoff date, no payoff is due.
 
-To mark a past payoff handled, tap Mark handled on its payoff item. The card's own payment due that day stays as it is.
+To mark a past payoff handled, tap Amounts due, tap the menu button on its payoff row, then Mark handled. The card's own payment due that day stays as it is.
 
-For a promotion inside a card, myFi cannot tell which card payments paid the promotion. After you pay it off and the payoff date passes, tap Mark handled on its payoff item.
+For a promotion inside a card, myFi cannot tell which card payments paid the promotion. After you pay it off and the payoff date passes, mark its payoff row handled.
 
 ## The warning
 

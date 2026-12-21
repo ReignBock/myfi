@@ -73,7 +73,7 @@ test("the loan page shows each payment's split", async ({ page }, info) => {
 		'Interest'
 	]);
 	await expect(figures.getByText('of $1,200.00 borrowed')).toBeVisible();
-	await expect(figures.getByText('$150', { exact: true })).toBeVisible();
+	await expect(figures.getByText('$150.00', { exact: true })).toBeVisible();
 	await expect(figures.getByText('12%', { exact: true })).toBeVisible();
 	await expect(figures.getByText('360 months')).toBeVisible();
 

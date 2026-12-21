@@ -65,7 +65,11 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 	const endOn = addDays(today, 78);
 	const payoffOn = addDays(today, 3);
 	await page.goto(`/accounts/${card.id}`);
-	const details = page.getByRole('region', { name: 'Details' });
+	await page.getByRole('button', { name: 'Account menu' }).click();
+	await page.getByRole('button', { name: 'Details', exact: true }).click();
+	const details = page.getByRole('dialog', { name: 'Details' }).getByRole('region', {
+		name: 'Details'
+	});
 	await details.getByRole('button', { name: 'Add a promotion' }).click();
 	await details.getByLabel('Promotion name').fill('Sofa');
 	await details.getByLabel('Purchase date').fill(addDays(today, -300));
@@ -81,7 +85,13 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 		details.getByText('Purchase $3,000. Pay off 75 days before the end.', { exact: false })
 	).toBeVisible();
 
-	// The account screen shows the plan card.
+	// The card's Promotions tab shows the plan card.
+	await page.keyboard.press('Escape');
+	await expect(details).toBeHidden();
+	await page
+		.getByRole('navigation', { name: 'Account views' })
+		.getByRole('link', { name: 'Promotions' })
+		.click();
 	const plan = page.getByRole('region', { name: 'Payoff plan: Sofa' });
 	await expect(plan.getByText(longDay(endOn), { exact: true })).toBeVisible();
 	await expect(plan.getByText(`${longDay(payoffOn)}, 75 days before the end`)).toBeVisible();

@@ -402,35 +402,61 @@ test('card due opens to its transactions', async ({ page }, info) => {
 	await expect(transactionRow(list, 'New charge')).toBeVisible();
 	await expect(list.getByText('Old charge')).toHaveCount(0);
 
-	// The payment shows under payments, from checking.
-	const payments = page.getByRole('region', { name: 'Payments' });
-	await expect(payments.getByText('Card due checking')).toBeVisible();
-	await expect(payments.getByText('$200', { exact: true })).toBeVisible();
-
 	// Show all lists the older charge too.
 	await list.getByRole('link', { name: 'Show all' }).click();
 	await expect(transactionRow(list, 'Old charge')).toBeVisible();
 	await expect(transactionRow(list, 'New charge')).toBeVisible();
 
+	// A card has three tabs; Promotions waits for a 0% promotion.
+	const views = page.getByRole('navigation', { name: 'Account views' });
+	await expect(views.getByRole('link')).toHaveText(['Transactions', 'Amounts due', 'Payments']);
+
+	// The payment shows under Payments, from checking.
+	await views.getByRole('link', { name: 'Payments' }).click();
+	const payments = page.getByRole('region', { name: 'Payments' });
+	await expect(payments.getByText('Card due checking')).toBeVisible();
+	await expect(payments.getByText('$200', { exact: true })).toBeVisible();
+
 	// The account screen's own amount due opens at the same day.
+	await views.getByRole('link', { name: 'Amounts due' }).click();
 	const due = page.getByRole('region', { name: 'Amounts due' });
-	const item = due.getByRole('listitem').first();
+	const item = due
+		.getByRole('row')
+		.filter({ has: page.getByRole('link', { name: /^Due / }) })
+		.first();
+	const when = await item.getByRole('link', { name: /^Due / }).textContent();
 	await expect(item.getByRole('link', { name: /^Due / })).toHaveAttribute(
 		'href',
 		`/accounts/${card.id}?since=${paid}`
 	);
 
-	// A planned payment shows on its item and fills the field when changed.
-	await item.getByRole('button', { name: 'Plan a payment' }).click();
-	await expect(item.getByRole('button', { name: 'Pay the full amount' })).toHaveCount(0);
-	await item.getByLabel('Planned payment').fill('300');
-	await item.getByRole('button', { name: 'Save plan' }).click();
+	// A planned payment shows on its row and fills the field when changed.
+	const actions = `Actions for ${when!.trim()}`;
+	await due.getByRole('button', { name: actions }).click();
+	await page
+		.getByRole('dialog', { name: actions })
+		.getByRole('button', { name: 'Plan a payment' })
+		.click();
+	const below = item.locator('xpath=following-sibling::tr[1]');
+	await expect(below.getByRole('button', { name: 'Pay the full amount' })).toHaveCount(0);
+	await below.getByLabel('Planned payment').fill('300');
+	await below.getByRole('button', { name: 'Save plan' }).click();
 	await expect(item.getByText('Planned payment $300')).toBeVisible();
 	await expect(item.getByText('$300', { exact: true })).toBeVisible();
-	await item.getByRole('button', { name: 'Plan a payment' }).click();
-	await expect(item.getByLabel('Planned payment')).toHaveValue('300');
-	await item.getByRole('button', { name: 'Pay the full amount' }).click();
+	await due.getByRole('button', { name: actions }).click();
+	await page
+		.getByRole('dialog', { name: actions })
+		.getByRole('button', { name: 'Plan a payment' })
+		.click();
+	await expect(below.getByLabel('Planned payment')).toHaveValue('300');
+	await below.getByRole('button', { name: 'Pay the full amount' }).click();
 	await expect(item.getByText('Planned payment $300')).toHaveCount(0);
+
+	// A checking account has no tabs.
+	await page.goto(`/accounts/${checking.id}`);
+	await expect(page.getByRole('heading', { name: 'Card due checking', level: 1 })).toBeVisible();
+	await expect(page.getByRole('navigation', { name: 'Account views' })).toHaveCount(0);
+	await expect(page.getByRole('heading', { name: 'Transactions', level: 2 })).toBeVisible();
 });
 
 test('confirm and adjust a prediction', async ({ page }, info) => {
@@ -492,7 +518,7 @@ test('confirm and adjust a prediction', async ({ page }, info) => {
 	await expect(region.getByText('No predictions to confirm.')).toBeVisible();
 	await page.keyboard.press('Escape');
 	const figures = page.getByRole('list', { name: 'Key figures' });
-	await expect(figures.getByText('$4,500', { exact: true })).toBeVisible();
+	await expect(figures.getByText('$4,500.00', { exact: true })).toBeVisible();
 	await expect(figures.getByText('Predicted', { exact: true })).toHaveCount(0);
 	await expect(page.getByText(/predicted balances? to confirm/)).toHaveCount(0);
 });
@@ -533,9 +559,16 @@ test('share with view then edit', async ({ page, browser }, info) => {
 	await expect(rowMenu.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0);
 	await other.keyboard.press('Escape');
 	await expect(rowMenu).toBeHidden();
-	const details = other.getByRole('region', { name: 'Details' });
+	// Details, from the account menu, are read-only.
+	await other.getByRole('button', { name: 'Account menu' }).click();
+	await other.getByRole('button', { name: 'Details', exact: true }).click();
+	const details = other.getByRole('dialog', { name: 'Details' }).getByRole('region', {
+		name: 'Details'
+	});
 	await expect(details).toBeVisible();
 	await expect(details.getByRole('button', { name: 'Edit details' })).toHaveCount(0);
+	await other.keyboard.press('Escape');
+	await expect(details).toBeHidden();
 	await expect(other.getByRole('region', { name: 'Sharing' })).toHaveCount(0);
 	await other.getByRole('button', { name: 'Account menu' }).click();
 	await expect(other.getByRole('button', { name: 'Account Settings', exact: true })).toHaveCount(0);
@@ -564,6 +597,8 @@ test('share with view then edit', async ({ page, browser }, info) => {
 
 	// With edit, Casey sets the details, but still cannot share or remove.
 	await other.reload();
+	await other.getByRole('button', { name: 'Account menu' }).click();
+	await other.getByRole('button', { name: 'Details', exact: true }).click();
 	await details.getByRole('button', { name: 'Edit details' }).click();
 	await details.getByLabel('Due day').fill('12');
 	await details.getByLabel('Interest rate').fill('19.99');
@@ -571,6 +606,7 @@ test('share with view then edit', async ({ page, browser }, info) => {
 	await details.getByRole('button', { name: 'Save details' }).click();
 	await expect(details.getByText('Due on day 12 of each month.')).toBeVisible();
 	await expect(details.getByText('19.99%')).toBeVisible();
+	await other.keyboard.press('Escape');
 	await other.getByRole('button', { name: 'Account menu' }).click();
 	await other.getByRole('button', { name: 'Account Settings', exact: true }).click();
 	const otherMenu = other.getByRole('dialog', { name: 'Account Settings' });
@@ -595,10 +631,14 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 	await expect(page.getByRole('heading', { name: 'Everyday Checking', level: 1 })).toBeVisible();
 
 	// The kind is a guess until the owner confirms it.
-	const kind = page.getByRole('region', { name: 'Account kind' });
+	const check = page.getByText("Check this account's kind");
+	await check.locator('..').getByRole('button', { name: 'Check', exact: true }).click();
+	const kind = page.getByRole('dialog', { name: 'Account kind' });
 	await expect(kind.getByText('myFi guessed this is a checking account.')).toBeVisible();
 	await kind.getByRole('button', { name: 'Confirm kind' }).click();
-	await expect(kind).toHaveCount(0);
+	// Confirming closes the popup and takes the prompt away.
+	await expect(kind).toBeHidden();
+	await expect(check).toHaveCount(0);
 
 	const list = page.getByRole('region', { name: 'Transactions' });
 	const synced = transactionRow(list, 'Grocery Store');
@@ -694,8 +734,11 @@ test('add a manual account and an entry', async ({ page }, info) => {
 	await page.getByRole('button', { name: 'Add account' }).click();
 	await page.waitForURL((u) => /^\/accounts\/\d+$/.test(u.pathname));
 	await expect(page.getByRole('heading', { name: 'Cash box', level: 1 })).toBeVisible();
-	const balance = page.getByRole('region', { name: 'Balance' });
-	await expect(balance.getByText('$250', { exact: true })).toBeVisible();
+	const balance = page
+		.getByRole('list', { name: 'Key figures' })
+		.getByRole('listitem')
+		.filter({ has: page.getByRole('term').filter({ hasText: /^Balance$/ }) });
+	await expect(balance.getByText('$250.00', { exact: true })).toBeVisible();
 
 	// Money in raises the balance. The + menu holds the form, Repeat on Never.
 	await page.getByRole('button', { name: 'Add a transaction' }).click();
@@ -710,7 +753,7 @@ test('add a manual account and an entry', async ({ page }, info) => {
 	const list = page.getByRole('region', { name: 'Transactions' });
 	const row = transactionRow(list, 'Bake sale');
 	await expect(row.getByText('$40', { exact: true })).toBeVisible();
-	await expect(balance.getByText('$290', { exact: true })).toBeVisible();
+	await expect(balance.getByText('$290.00', { exact: true })).toBeVisible();
 
 	// The same form dated after today adds an expected transaction instead.
 	await page.getByRole('button', { name: 'Add a transaction' }).click();
@@ -720,7 +763,7 @@ test('add a manual account and an entry', async ({ page }, info) => {
 	await add.getByRole('button', { name: 'Add transaction' }).click();
 	const later = transactionRow(list, 'Book fair');
 	await expect(later.getByText('Expected', { exact: true })).toBeVisible();
-	await expect(balance.getByText('$290', { exact: true })).toBeVisible();
+	await expect(balance.getByText('$290.00', { exact: true })).toBeVisible();
 	await rowAction(list, 'Book fair', 'Delete');
 	await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
 	await expect(list.getByText('Book fair')).toHaveCount(0);
@@ -732,11 +775,11 @@ test('add a manual account and an entry', async ({ page }, info) => {
 	await editing.getByLabel('Amount').fill('45');
 	await editing.getByRole('button', { name: 'Save' }).click();
 	await expect(row.getByText('$45', { exact: true })).toBeVisible();
-	await expect(balance.getByText('$295', { exact: true })).toBeVisible();
+	await expect(balance.getByText('$295.00', { exact: true })).toBeVisible();
 	await rowAction(list, 'Bake sale', 'Delete');
 	await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
 	await expect(list.getByText('Bake sale')).toHaveCount(0);
-	await expect(balance.getByText('$250', { exact: true })).toBeVisible();
+	await expect(balance.getByText('$250.00', { exact: true })).toBeVisible();
 
 	// History, from the account menu, lists each change, newest first.
 	await page.getByRole('button', { name: 'Account menu' }).click();
@@ -776,7 +819,10 @@ test('start an overdrawn account and a card in credit', async ({ page }, info) =
 	await page.getByLabel('Balance is').selectOption({ label: 'Overdrawn' });
 	await page.getByRole('button', { name: 'Add account' }).click();
 	await page.waitForURL((u) => /^\/accounts\/\d+$/.test(u.pathname));
-	const balance = page.getByRole('region', { name: 'Balance' });
+	const figures = page.getByRole('list', { name: 'Key figures' });
+	const balance = figures
+		.getByRole('listitem')
+		.filter({ has: page.getByRole('term').filter({ hasText: /^Balance$/ }) });
 	await expect(balance.getByText('-$40.25', { exact: true })).toBeVisible();
 
 	// An entry on today's default date moves the balance at once.
@@ -796,9 +842,12 @@ test('start an overdrawn account and a card in credit', async ({ page }, info) =
 	await page.getByLabel('Balance is').selectOption({ label: 'A credit' });
 	await page.getByRole('button', { name: 'Add account' }).click();
 	await page.waitForURL((u) => /^\/accounts\/\d+$/.test(u.pathname));
-	await expect(
-		page.getByRole('region', { name: 'Balance' }).getByText('Credit $12', { exact: true })
-	).toBeVisible();
+	// A card in credit owes a negative amount.
+	await expect(page.getByRole('heading', { name: 'Card in credit', level: 1 })).toBeVisible();
+	const owed = figures
+		.getByRole('listitem')
+		.filter({ has: page.getByRole('term').filter({ hasText: /^Owed$/ }) });
+	await expect(owed.getByText('-$12.00', { exact: true })).toBeVisible();
 });
 
 test('the accounts screen groups accounts by kind', async ({ page }, info) => {

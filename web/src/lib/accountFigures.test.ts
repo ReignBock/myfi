@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { components } from './api/schema';
-import { loanFigures } from './accountFigures';
+import {
+	cardFigures,
+	checkingFigures,
+	loanFigures,
+	promotionFigures,
+	savingsFigures
+} from './accountFigures';
 
 type Loan = components['schemas']['Loan'];
 type LoanPayment = components['schemas']['LoanPayment'];
@@ -91,5 +97,159 @@ describe('loanFigures', () => {
 		const loan = { ...carLoan(), neverPaid: true, endOn: undefined, payments: [] };
 		const f = loanFigures(loan, details);
 		expect(f[3]).toEqual({ label: 'Paid off', value: 'Never', note: 'at this payment' });
+	});
+});
+
+type Account = components['schemas']['Account'];
+type Savings = components['schemas']['Savings'];
+type Due = components['schemas']['Due'];
+type CoveragePayoff = components['schemas']['CoveragePayoff'];
+
+function account(over: Partial<Account>): Account {
+	return {
+		id: 3,
+		ownerId: 1,
+		ownerName: 'Jordan',
+		bankName: 'Example Bank',
+		name: 'Account',
+		shownName: 'Account',
+		kind: 'checking',
+		kindConfirmed: true,
+		currency: 'USD',
+		manual: true,
+		hidden: false,
+		balanceCents: 0,
+		predicted: false,
+		rights: 'owner',
+		...over
+	} as Account;
+}
+
+function due(over: Partial<Due>): Due {
+	return {
+		accountId: 3,
+		accountName: 'Account',
+		kind: 'card',
+		dueOn: '2027-01-15',
+		amountCents: 4500,
+		paidCents: 0,
+		covered: false,
+		overdue: false,
+		handled: false,
+		predicted: false,
+		sinceOn: '2026-12-16',
+		payoff: false,
+		...over
+	};
+}
+
+const notes = (fs: { note?: string }[]) => fs.map((f) => f.note ?? '');
+
+describe('savingsFigures', () => {
+	it('shows Rainy Day Savings: balance, rate since, interest this year', () => {
+		const a = account({
+			kind: 'savings',
+			name: 'Rainy Day Savings',
+			balanceCents: 100000,
+			availableCents: 100000
+		});
+		const s = {
+			accountId: 3,
+			manual: true,
+			rates: [{ fromOn: '2026-11-01', rateBp: 390 }],
+			current: { fromOn: '2026-11-01', rateBp: 390 },
+			year: 2026,
+			months: [],
+			yearTotalCents: 1461,
+			years: [2026],
+			check: { ran: false, estimated: false }
+		} as unknown as Savings;
+		const f = savingsFigures(a, s);
+		expect(f.map((x) => x.label)).toEqual(['Balance', 'Rate', 'Interest in 2026']);
+		expect(f.map((x) => x.value)).toEqual(['$1,000.00', '3.90% APY', '$14.61']);
+		expect(notes(f)).toEqual(['Available $1,000.00', 'Since Nov 1, 2026', '']);
+	});
+
+	it('shows No rate before one is set', () => {
+		const a = account({ kind: 'savings', balanceCents: 5000 });
+		const s = {
+			rates: [],
+			year: 2026,
+			months: [],
+			yearTotalCents: 0,
+			years: [2026],
+			check: { ran: false }
+		} as unknown as Savings;
+		const f = savingsFigures(a, s);
+		expect(f[1]).toEqual({ label: 'Rate', value: 'None' });
+	});
+});
+
+describe('checkingFigures', () => {
+	it('shows Balance alone without Available', () => {
+		const f = checkingFigures(account({ balanceCents: 250000 }));
+		expect(f).toEqual([{ label: 'Balance', value: '$2,500.00' }]);
+	});
+
+	it('adds Available when the bank gives it, and tags a prediction', () => {
+		const f = checkingFigures(
+			account({ balanceCents: 250000, availableCents: 240000, predicted: true })
+		);
+		expect(f.map((x) => x.label)).toEqual(['Balance', 'Available']);
+		expect(f[0]?.tag).toBe('Predicted');
+		expect(f[1]?.value).toBe('$2,400.00');
+	});
+});
+
+describe('cardFigures', () => {
+	it('shows Owed, Next due with its date, and Paid from', () => {
+		const a = account({ kind: 'card', balanceCents: -32010 });
+		const f = cardFigures(a, [due({ handled: true, dueOn: '2026-12-15' }), due({})], 'Everyday');
+		expect(f.map((x) => x.label)).toEqual(['Owed', 'Next due', 'Paid from']);
+		expect(f.map((x) => x.value)).toEqual(['$320.10', '$45.00', 'Everyday']);
+		expect(notes(f)).toEqual(['', 'Due Jan 15, 2027', '']);
+	});
+
+	it('shows Nothing due and Not set when unknown', () => {
+		const f = cardFigures(account({ kind: 'card', balanceCents: 0 }), [], undefined);
+		expect(f.map((x) => x.value)).toEqual(['$0.00', 'Nothing due', 'Not set']);
+	});
+});
+
+describe('promotionFigures', () => {
+	const plan = {
+		accountId: 3,
+		name: 'Appliance store 0%',
+		endOn: '2027-06-30',
+		remainingCents: 90000,
+		payoffCents: 60000,
+		amountUnknown: false,
+		remainingPredicted: false,
+		payoffPredicted: false,
+		needsPayoff: true,
+		payoffPaid: false,
+		ended: false,
+		backInterestFromLender: false,
+		warnFrom: '2027-03-30'
+	} as components['schemas']['PromoPlan'];
+	const a = account({ kind: 'promotion', balanceCents: -90000 });
+
+	it('shows Owed, Ends, Pay each month, without Savings cover when not tracked', () => {
+		const f = promotionFigures(a, plan, [due({ kind: 'promotion', amountCents: 5000 })], undefined);
+		expect(f.map((x) => x.label)).toEqual(['Owed', 'Ends', 'Pay each month']);
+		expect(f.map((x) => x.value)).toEqual(['$900.00', 'Jun 30, 2027', '$50.00']);
+	});
+
+	it('adds Savings cover: Covered, or Short by the rest', () => {
+		const p = { covered: true, shortCents: 0, amountUnknown: false } as CoveragePayoff;
+		expect(promotionFigures(a, plan, [], p)[3]).toEqual({
+			label: 'Savings cover',
+			value: 'Covered'
+		});
+		const short = { covered: false, shortCents: 12000, amountUnknown: false } as CoveragePayoff;
+		expect(promotionFigures(a, plan, [], short)[3]).toEqual({
+			label: 'Savings cover',
+			value: 'Short $120.00'
+		});
 	});
 });

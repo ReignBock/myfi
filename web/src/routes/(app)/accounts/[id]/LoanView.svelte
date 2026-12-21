@@ -37,6 +37,7 @@
 		tab,
 		onchanged,
 		onretry,
+		prompts,
 		transactions
 	}: {
 		accountId: number;
@@ -50,6 +51,7 @@
 		tab: string;
 		onchanged: () => Promise<void>;
 		onretry: () => void;
+		prompts: Snippet;
 		transactions: Snippet;
 	} = $props();
 
@@ -114,6 +116,8 @@
 {:else if details && loanError}
 	<LoadFailed text="The loan could not be loaded." error={loanError} {onretry} />
 {/if}
+
+{@render prompts()}
 
 <PageTabs label="Account views" {tabs} current={tab} />
 

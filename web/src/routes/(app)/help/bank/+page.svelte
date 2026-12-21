@@ -34,7 +34,7 @@
 	<p>Each new account shows under Needs attention on Overview until you check its kind.</p>
 	<ol>
 		<li>Open the account from Overview.</li>
-		<li>Under Account kind, tap Confirm kind if the guess is right.</li>
+		<li>Next to Check this account's kind, tap Check. Tap Confirm kind if the guess is right.</li>
 		<li>If it is wrong, choose the kind in Kind and tap Change kind.</li>
 	</ol>
 

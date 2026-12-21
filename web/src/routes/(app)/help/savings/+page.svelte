@@ -12,8 +12,7 @@
 	<h2>Set the rate</h2>
 	<p>The rate is the APY the bank shows.</p>
 	<ol>
-		<li>Open the savings account. Under the balance, find Earning, or No rate set.</li>
-		<li>Tap Change rate.</li>
+		<li>Open the savings account. Under Rate, tap Change.</li>
 		<li>In Rate (APY), enter the rate the bank shows, like 4.10.</li>
 		<li>In From, pick the date the rate took effect.</li>
 		<li>Tap Save rate.</li>
@@ -57,7 +56,7 @@
 		list. Tap Not interest to undo one.
 	</p>
 	<h2>Read the interest earned</h2>
-	<p>Find Interest earned. It shows the interest for one year and the year's total.</p>
+	<p>Interest in shows the year's total. Under it, tap By month to see each month.</p>
 	<ol>
 		<li>Point at a bar, or tap it, to read its month and amount.</li>
 		<li>A dashed bar is a month whose interest has not posted yet.</li>
@@ -75,7 +74,7 @@
 			If the bank's rate changed, tap Update the rate. Only people who can edit the account see it.
 		</li>
 		<li>
-			Change rate opens with the date filled in. myFi's estimate shows as a hint, not as the rate.
+			The rate form opens with the date filled in. myFi's estimate shows as a hint, not as the rate.
 		</li>
 		<li>Enter the APY the bank shows and tap Save rate.</li>
 	</ol>
@@ -119,7 +118,7 @@
 	</p>
 	<ol>
 		<li>
-			On the payoff item, tap Mark handled. See <a href={resolve('/(app)/help/promotions')}>
+			Mark the payoff item handled. See <a href={resolve('/(app)/help/promotions')}>
 				0% promotions
 			</a>.
 		</li>

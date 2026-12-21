@@ -25,8 +25,10 @@
 
 	<h2>Add details to a card, loan, or 0% promotion</h2>
 	<ol>
-		<li>Open the account and find Details.</li>
-		<li>Tap Edit details.</li>
+		<li>
+			Open the account and tap Add details. Once the account has details, tap the menu button at the
+			top right, then Details and Edit details.
+		</li>
 		<li>Enter the Due day and the other fields for its kind.</li>
 		<li>In Paid from, choose the checking or savings account you pay it from.</li>
 		<li>Tap Save details.</li>
@@ -88,7 +90,7 @@
 	</p>
 
 	<h2>Confirm or adjust a prediction</h2>
-	<p>Open the account and find Predictions.</p>
+	<p>Open the account. When predictions wait, a line says how many. Tap Review next to it.</p>
 	<ul>
 		<li>If the lender shows the same balance, tap Confirm.</li>
 		<li>If it differs, tap Adjust. Enter the Amount, choose Owed or A credit, and tap Save.</li>

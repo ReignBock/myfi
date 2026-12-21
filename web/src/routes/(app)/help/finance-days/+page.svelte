@@ -61,8 +61,8 @@
 
 	<h2>Plan a smaller card payment</h2>
 	<ol>
-		<li>Open the card and find Amounts due.</li>
-		<li>Tap Plan a payment.</li>
+		<li>Open the card and tap Amounts due.</li>
+		<li>Tap the menu button on the amount's row, then Plan a payment.</li>
 		<li>Enter the Planned payment and tap Save plan.</li>
 	</ol>
 	<p>
@@ -72,8 +72,8 @@
 
 	<h2>Mark an overdue item handled</h2>
 	<p>
-		If you dealt with an overdue amount outside myFi, open the account and tap Mark handled on it.
-		It leaves the list.
+		If you dealt with an overdue amount outside myFi, open the account and tap Amounts due. Tap the
+		menu button on its row, then Mark handled. It leaves the list.
 	</p>
 
 	<h2>Balance after allocation</h2>

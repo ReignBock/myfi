@@ -96,7 +96,7 @@ An expected transaction whose date passes shows Overdue in step 3 until it is ma
 
 Every payment in the look-ahead comes out of one account. Choose which:
 
-- A card, loan, or 0% promotion: open it, tap Edit details, choose Paid from, and tap Save details.
+- A card, loan, or 0% promotion: open it, tap the menu button at the top right, then Details and Edit details. Choose Paid from, and tap Save details.
 - A recurring bill you pay: open the group's settings, find Recurring bills, choose Paid from under the bill, and tap Save.
 - Everything else, such as your share of a split bill: the panel's Default paying account.
 

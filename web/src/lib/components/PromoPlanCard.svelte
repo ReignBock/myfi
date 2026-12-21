@@ -1,47 +1,44 @@
 <script lang="ts">
 	import type { components } from '#lib/api/schema.d.ts';
 	import { planRows } from '#lib/promoPlan.ts';
-	import Card from './Card.svelte';
 
 	type PromoPlan = components['schemas']['PromoPlan'];
 
-	// One 0% promotion's payoff plan, shown all the time: the end date, the
-	// days left, the payoff date, the amount to pay off then, what is owed
-	// today, and the back-interest if a balance is left at the end. Every
-	// estimate carries its tag.
-	let { plan, today }: { plan: PromoPlan; today: string } = $props();
+	// One 0% promotion's payoff plan: the end date, the days left, the
+	// payoff date, the amount to pay off then, what is owed today, and the
+	// back-interest if a balance is left at the end. Every estimate carries
+	// its tag. named shows the promotion's name as a heading, for a card
+	// with several.
+	let {
+		plan,
+		today,
+		named = false
+	}: { plan: PromoPlan; today: string; named?: boolean } = $props();
 
-	const uid = $props.id();
 	const rows = $derived(planRows(plan, today));
-	const estimated = $derived(plan.backInterestCents != null && !plan.backInterestFromLender);
 </script>
 
-<section aria-labelledby="{uid}-title">
-	<Card>
-		<h2 id="{uid}-title">Payoff plan: {plan.name}</h2>
-		<dl>
-			{#each rows as r (r.label)}
-				<div class="row">
-					<dt>{r.label}</dt>
-					<dd>
-						<span>{r.value}</span>
-						{#if r.tag}<span class="tag">{r.tag}</span>{/if}
-					</dd>
-				</div>
-			{/each}
-		</dl>
-		{#if estimated}
-			<p class="muted">
-				The estimate is interest on the purchase amount at the rate after the promotion, from the
-				purchase date to the end date.
-			</p>
-		{/if}
-	</Card>
+<section aria-label="Payoff plan: {plan.name}">
+	{#if named}<h3>{plan.name}</h3>{/if}
+	<dl>
+		{#each rows as r (r.label)}
+			<div class="row">
+				<dt>{r.label}</dt>
+				<dd>
+					<span>{r.value}</span>
+					{#if r.tag}<span class="tag">{r.tag}</span>{/if}
+				</dd>
+			</div>
+		{/each}
+	</dl>
 </section>
 
 <style>
-	h2 {
-		margin-bottom: var(--space-2);
+	section {
+		max-width: 560px;
+	}
+	h3 {
+		margin: 0 0 var(--space-2);
 		font-size: var(--text-sm);
 	}
 	dl {
@@ -73,12 +70,5 @@
 		color: var(--attention);
 		font-size: var(--text-xs);
 		font-weight: 600;
-	}
-	p {
-		margin: var(--space-2) 0 0;
-	}
-	.muted {
-		color: var(--muted);
-		font-size: var(--text-xs);
 	}
 </style>

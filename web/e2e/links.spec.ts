@@ -291,7 +291,11 @@ test('auto-confirm offered after three', async ({ page }, info) => {
 
 	// After Not now, the card's screen still offers the switch.
 	await page.goto(`/accounts/${card.id}`);
-	const auto = page.getByRole('region', { name: 'Auto-confirm' });
+	await page.getByRole('button', { name: 'Account menu' }).click();
+	await page.getByRole('button', { name: 'Account Settings', exact: true }).click();
+	const auto = page
+		.getByRole('dialog', { name: 'Account Settings' })
+		.getByRole('region', { name: 'Auto-confirm' });
 	await expect(auto.getByText(/^Off\./)).toBeVisible();
 	await auto.getByRole('button', { name: 'Turn on' }).click();
 	await expect(auto.getByText(/^On\./)).toBeVisible();
@@ -312,6 +316,10 @@ test('auto-confirm offered after three', async ({ page }, info) => {
 	// The checking account takes no payments, so it has no switch.
 	await page.goto(`/accounts/${checking.id}`);
 	await expect(page.getByRole('heading', { name: 'Transactions' })).toBeVisible();
+	await page.getByRole('button', { name: 'Account menu' }).click();
+	await page.getByRole('button', { name: 'Account Settings', exact: true }).click();
+	const settings = page.getByRole('dialog', { name: 'Account Settings' });
+	await expect(settings.getByLabel('Name in myFi')).toBeVisible();
 	await expect(page.getByRole('region', { name: 'Auto-confirm' })).toHaveCount(0);
 });
 
@@ -406,8 +414,11 @@ test('link a card payment', async ({ page }, info) => {
 	await below.getByRole('button', { name: 'Link', exact: true }).click();
 	await expect(below.getByText('Payment to Paid card')).toBeVisible();
 
-	await page.goto(`/accounts/${card.id}`);
-	const items = page.getByRole('region', { name: 'Amounts due' }).getByRole('listitem');
+	await page.goto(`/accounts/${card.id}?tab=due`);
+	const items = page
+		.getByRole('region', { name: 'Amounts due' })
+		.getByRole('row')
+		.filter({ has: page.getByRole('link', { name: /^Due / }) });
 	await expect(items.first()).toBeVisible();
 	for (const item of await items.all()) {
 		await expect(item.getByText('Covered')).toBeVisible();
@@ -416,11 +427,15 @@ test('link a card payment', async ({ page }, info) => {
 	// The same payment entered on the card pairs with it. Unlinking it there
 	// removes the payment link too.
 	await entry(page.request, card.id, today, owed, 'PAYMENT THANK YOU');
-	await page.reload();
+	await page.goto(`/accounts/${card.id}`);
 	const paid = rowBelow(transactionRow(transactions, 'PAYMENT THANK YOU'));
 	await expect(paid.getByText('Transfer with Paying checking')).toBeVisible();
 	await paid.getByRole('button', { name: 'Unlink PAYMENT THANK YOU', exact: true }).click();
 	await expect(transactions.getByText('Transfer with Paying checking')).toHaveCount(0);
+	await page
+		.getByRole('navigation', { name: 'Account views' })
+		.getByRole('link', { name: 'Payments' })
+		.click();
 	await expect(
 		page.getByRole('region', { name: 'Payments' }).getByText('No payments linked yet.')
 	).toBeVisible();

@@ -6,11 +6,10 @@ A savings account shows its balance, the rate it earns, the interest it earned, 
 
 The rate is the APY the bank shows.
 
-1. Open the savings account. Under the balance, find Earning, or No rate set.
-2. Tap Change rate.
-3. In Rate (APY), enter the rate the bank shows, like 4.10.
-4. In From, pick the date the rate took effect.
-5. Tap Save rate.
+1. Open the savings account. Under Rate, tap Change.
+2. In Rate (APY), enter the rate the bank shows, like 4.10.
+3. In From, pick the date the rate took effect.
+4. Tap Save rate.
 
 A rate from a later date keeps the earlier ones. To replace the rate on a date, save a new one with the same date.
 
@@ -46,7 +45,7 @@ A manual account has no pick. Tap Mark as interest on each interest payment in t
 
 ## Read the interest earned
 
-Find Interest earned. It shows the interest for one year and the year's total.
+Interest in shows the year's total. Under it, tap By month to see each month.
 
 1. Point at a bar, or tap it, to read its month and amount.
 2. A dashed bar is a month whose interest has not posted yet.
@@ -58,7 +57,7 @@ Find Interest earned. It shows the interest for one year and the year's total.
 When a synced account's interest payment does not fit the rate you entered, a warning shows on Overview. It reads, for example, "The rate may have changed. November's interest suggests about 3.85%, not 4.10%." The figure is marked Estimate.
 
 1. If the bank's rate changed, tap Update the rate. Only people who can edit the account see it.
-2. Change rate opens with the date filled in. myFi's estimate shows as a hint, not as the rate.
+2. The rate form opens with the date filled in. myFi's estimate shows as a hint, not as the rate.
 3. Enter the APY the bank shows and tap Save rate.
 
 If the rate has not changed, tap Dismiss. It hides the warning for that interest payment only, for you.
@@ -83,7 +82,7 @@ The 30-day warning for a payoff says "Savings cover it." or, for example, "Savin
 
 The shortfall can show until the payment posts. When you have moved the money out of savings for a payoff, do one of these:
 
-1. On the payoff item, tap Mark handled. See [0% promotions](promotions.md).
+1. Mark the payoff item handled. See [0% promotions](promotions.md).
 2. Or tap Dismiss on the shortfall warning.
 
 ## Compare with the loan page

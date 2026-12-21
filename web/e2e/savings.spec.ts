@@ -56,25 +56,31 @@ test('a savings account keeps its rate and interest', async ({ page }, info) => 
 	}
 
 	await page.goto(`/accounts/${id}`);
-	const balance = page.getByRole('region', { name: 'Balance' });
-	await expect(balance.getByText('No rate set')).toBeVisible();
+	// No tabs on a savings account: its transactions under their heading.
+	await expect(page.getByRole('navigation', { name: 'Account views' })).toHaveCount(0);
+	await expect(page.getByRole('heading', { name: 'Transactions', level: 2 })).toBeVisible();
+	await expect(page.getByText('The rate is checked only on a synced account.')).toHaveCount(0);
+	const figures = page.getByRole('list', { name: 'Key figures' });
+	const rate = figures.getByRole('listitem').filter({ hasText: 'Rate' });
+	await expect(rate.getByText('None', { exact: true })).toBeVisible();
 
-	// Change rate saves with a loading state.
+	// Change opens the rate form in a popup; saving shows a loading state.
 	let release = () => {};
 	const held = new Promise<void>((r) => (release = r));
 	await page.route('**/api/v1/accounts/*/savings-rates/*', async (route) => {
 		await held;
 		await route.continue();
 	});
-	await balance.getByRole('button', { name: 'Change rate' }).click();
-	await balance.getByLabel('Rate (APY)').fill('4.10');
-	await balance.getByLabel('From').fill(firstOf(today, -1));
-	await balance.getByRole('button', { name: 'Save rate' }).click();
-	await expect(balance.getByRole('button', { name: 'Saving' })).toBeDisabled();
+	await rate.getByRole('button', { name: 'Change' }).click();
+	const form = page.getByRole('dialog', { name: 'Rate' });
+	await form.getByLabel('Rate (APY)').fill('4.10');
+	await form.getByLabel('From').fill(firstOf(today, -1));
+	await form.getByRole('button', { name: 'Save rate' }).click();
+	await expect(form.getByRole('button', { name: 'Saving' })).toBeDisabled();
 	release();
-	await expect(
-		balance.getByText(`Earning 4.10% since ${longDay(firstOf(today, -1))}`)
-	).toBeVisible();
+	await expect(form).toBeHidden();
+	await expect(rate.getByText('4.10% APY', { exact: true })).toBeVisible();
+	await expect(rate.getByText(`Since ${longDay(firstOf(today, -1))}`)).toBeVisible();
 	await page.unroute('**/api/v1/accounts/*/savings-rates/*');
 
 	// Each hand entry is marked as interest from the transaction list.
@@ -98,28 +104,33 @@ test('a savings account keeps its rate and interest', async ({ page }, info) => 
 		await expect(menu).toBeHidden();
 	}
 
-	// The chart has a bar for each month of this year with interest, and the
-	// year's total; the table lists the same amounts.
+	// The year's interest is a figure; By month opens the chart, with a bar
+	// for each month of this year with interest, and its table.
 	const year = today.slice(0, 4);
 	const shown = paid.filter((p) => p.on.startsWith(year));
 	const total = shown.reduce((s, p) => s + p.cents, 0);
-	const earned = page.getByRole('region', { name: 'Interest earned' });
-	await expect(earned.getByText(`${year} so far:`)).toBeVisible();
 	const totalText = `$${Math.floor(total / 100)}.${String(total % 100).padStart(2, '0')}`;
-	await expect(earned.getByText(totalText, { exact: true })).toBeVisible();
+	const interest = figures.getByRole('listitem').filter({ hasText: `Interest in ${year}` });
+	await expect(interest.getByText(totalText, { exact: true })).toBeVisible();
+	await interest.getByRole('button', { name: 'By month' }).click();
+	const earned = page.getByRole('dialog', { name: 'Interest by month' });
+	await expect(earned.getByText(`${year} so far:`)).toBeVisible();
 	await expect(earned.locator('rect.bar')).toHaveCount(shown.length);
 	await earned.getByRole('button', { name: 'Show as table' }).click();
 	const table = earned.getByRole('table');
 	for (const p of shown) {
 		await expect(table.getByRole('cell', { name: p.text, exact: true })).toBeVisible();
 	}
+	await page.keyboard.press('Escape');
+	await expect(earned).toBeHidden();
 
 	// A second rate from today; the history lists the newest first.
-	await balance.getByRole('button', { name: 'Change rate' }).click();
-	await balance.getByLabel('Rate (APY)').fill('3.85');
-	await balance.getByLabel('From').fill(today);
-	await balance.getByRole('button', { name: 'Save rate' }).click();
-	await expect(balance.getByText(`Earning 3.85% since ${longDay(today)}`)).toBeVisible();
+	await rate.getByRole('button', { name: 'Change' }).click();
+	await form.getByLabel('Rate (APY)').fill('3.85');
+	await form.getByLabel('From').fill(today);
+	await form.getByRole('button', { name: 'Save rate' }).click();
+	await expect(form).toBeHidden();
+	await expect(rate.getByText('3.85% APY', { exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Account menu' }).click();
 	await page.getByRole('button', { name: 'Rate History', exact: true }).click();
 	const history = page.getByRole('region', { name: 'Rate History' });
@@ -146,9 +157,8 @@ test('a savings account keeps its rate and interest', async ({ page }, info) => 
 	await history.getByRole('button', { name: `Remove the rate from ${longDay(today)}` }).click();
 	await expect(rows).toHaveCount(1);
 	await expect(rows.first()).toContainText('4.10%');
-	await expect(
-		balance.getByText(`Earning 4.10% since ${longDay(firstOf(today, -1))}`)
-	).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(rate.getByText('4.10% APY', { exact: true })).toBeVisible();
 });
 
 test('the loan comparison starts with the savings rate', async ({ page }, info) => {
@@ -176,8 +186,8 @@ test('the loan comparison starts with the savings rate', async ({ page }, info) 
 		})
 	);
 
-	await page.goto(`/accounts/${loan.id}`);
-	const faster = page.getByRole('region', { name: 'Pay faster or save?' });
+	await page.goto(`/accounts/${loan.id}?tab=compare`);
+	const faster = page.getByRole('region', { name: 'Pay faster or save', exact: true });
 	await expect(faster.getByLabel('Savings rate (APY)')).toHaveValue('4.10');
 	// One savings account: no choice of account.
 	await expect(faster.getByLabel('Savings account')).toHaveCount(0);

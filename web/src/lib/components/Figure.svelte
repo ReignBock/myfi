@@ -1,17 +1,20 @@
 <script lang="ts">
 	// One key figure, an item of Figures: a small label (a term), the value,
 	// and at most one short note. A predicted or estimated value carries the
-	// word after it.
+	// word after it. action is a link-styled button after the note, such as
+	// Change on a savings rate; it opens a popup.
 	let {
 		label,
 		value,
 		tag,
-		note
+		note,
+		action
 	}: {
 		label: string;
 		value: string;
 		tag?: 'Predicted' | 'Estimate';
 		note?: string;
+		action?: { label: string; onclick: (e: MouseEvent) => void };
 	} = $props();
 </script>
 
@@ -20,7 +23,19 @@
 	<p class="value">
 		{value}{#if tag}<span class="tag">{tag}</span>{/if}
 	</p>
-	{#if note}<p class="note">{note}</p>{/if}
+	{#if note || action}
+		<p class="note">
+			{note ?? ''}{#if action}<button
+					type="button"
+					class="link"
+					class:spaced={!!note}
+					aria-haspopup="dialog"
+					onclick={action.onclick}
+				>
+					{action.label}
+				</button>{/if}
+		</p>
+	{/if}
 </li>
 
 <style>
@@ -55,6 +70,21 @@
 		margin-top: var(--space-1);
 		color: var(--muted);
 		font-size: var(--text-xs);
+	}
+	.link {
+		padding: 0;
+		border: 0;
+		background: none;
+		color: var(--accent);
+		font: inherit;
+		font-weight: 600;
+		cursor: pointer;
+	}
+	.link.spaced {
+		margin-left: var(--space-2);
+	}
+	.link:hover {
+		text-decoration: underline;
 	}
 	@media (max-width: 767px) {
 		.value {

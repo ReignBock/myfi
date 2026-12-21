@@ -11,8 +11,10 @@
 
 	<h2>Set up a promotion account</h2>
 	<ol>
-		<li>Open the account and find Details.</li>
-		<li>Tap Edit details.</li>
+		<li>
+			Open the account and tap Add details. Once the account has details, tap the menu button at the
+			top right, then Details and Edit details.
+		</li>
 		<li>Enter the Purchase date and the Purchase amount.</li>
 		<li>
 			In Pay off this many days before the end, enter the days. Leave it blank to pay it off by the
@@ -24,7 +26,10 @@
 
 	<h2>Set up a promotion inside a card</h2>
 	<ol>
-		<li>Open the card and find Promotions inside this card.</li>
+		<li>
+			Open the card, tap the menu button at the top right, then Details. Find Promotions inside this
+			card.
+		</li>
 		<li>Tap Edit payoff for the promotion.</li>
 		<li>Enter the Purchase amount.</li>
 		<li>
@@ -39,7 +44,7 @@
 	</ol>
 
 	<h2>Read the payoff plan</h2>
-	<p>Open the account and find Payoff plan. It shows:</p>
+	<p>Open the account and tap Payoff plan. On a card, tap Promotions. It shows:</p>
 	<ul>
 		<li>Ends: the day the 0% rate ends.</li>
 		<li>Days left: the days until then.</li>
@@ -63,16 +68,16 @@
 	<h2>Pay it off</h2>
 	<p>
 		On the payoff date, the payoff amount is due in place of that month's payment. It shows as
-		Payoff due under Amounts due, on Overview, and on the finance day.
+		Payoff due in Amounts due, on Overview, and on the finance day.
 	</p>
 	<p>When the payments clear the promotion before the payoff date, no payoff is due.</p>
 	<p>
-		To mark a past payoff handled, tap Mark handled on its payoff item. The card's own payment due
-		that day stays as it is.
+		To mark a past payoff handled, tap Amounts due, tap the menu button on its payoff row, then Mark
+		handled. The card's own payment due that day stays as it is.
 	</p>
 	<p>
 		For a promotion inside a card, myFi cannot tell which card payments paid the promotion. After
-		you pay it off and the payoff date passes, tap Mark handled on its payoff item.
+		you pay it off and the payoff date passes, mark its payoff row handled.
 	</p>
 
 	<h2>The warning</h2>

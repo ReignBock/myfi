@@ -178,3 +178,11 @@ table.data .desc .note {
 	white-space: nowrap;
 	border: 0;
 }
+
+/* A popup's heading, clear of its close button. */
+.popup-title {
+	margin: 0 0 var(--space-3);
+	padding-right: 40px;
+	font-size: var(--text-md);
+	font-weight: 650;
+}

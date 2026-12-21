@@ -9,6 +9,7 @@
 <ul class="figures" aria-label="Key figures">{@render children()}</ul>
 
 <style>
+	/* The 1px gaps over the border colour draw the lines between figures. */
 	.figures {
 		margin: 0;
 		padding: 0;
@@ -16,28 +17,23 @@
 		display: grid;
 		grid-auto-columns: minmax(0, 1fr);
 		grid-auto-flow: column;
+		gap: 1px;
+		overflow: hidden;
 		border: 1px solid var(--border);
 		border-radius: var(--radius);
+		background: var(--border);
 	}
-	.figures > :global(* + *) {
-		border-left: 1px solid var(--border);
+	.figures > :global(*) {
+		background: var(--surface);
 	}
+	/* A phone: two columns; with an odd count the first figure takes a row. */
 	@media (max-width: 767px) {
 		.figures {
 			grid-template-columns: 1fr 1fr;
 			grid-auto-flow: row;
 		}
-		.figures > :global(*) {
-			border-left: none;
-		}
-		.figures > :global(:first-child) {
+		.figures > :global(:first-child:nth-last-child(odd)) {
 			grid-column: 1 / -1;
-		}
-		.figures > :global(:nth-child(n + 2)) {
-			border-top: 1px solid var(--border);
-		}
-		.figures > :global(:nth-child(odd):not(:first-child)) {
-			border-left: 1px solid var(--border);
 		}
 	}
 </style>

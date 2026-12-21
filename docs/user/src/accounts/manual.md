@@ -15,11 +15,10 @@ The starting balance includes its own day. An entry dated that day does not chan
 
 ## Add details to a card, loan, or 0% promotion
 
-1. Open the account and find Details.
-2. Tap Edit details.
-3. Enter the Due day and the other fields for its kind.
-4. In Paid from, choose the checking or savings account you pay it from.
-5. Tap Save details.
+1. Open the account and tap Add details. Once the account has details, tap the menu button at the top right, then Details and Edit details.
+2. Enter the Due day and the other fields for its kind.
+3. In Paid from, choose the checking or savings account you pay it from.
+4. Tap Save details.
 
 Amounts due and predictions need these details. Synced cards and loans need them too. The finance day look-ahead takes the payments out of the Paid from account.
 
@@ -64,7 +63,7 @@ Manual checking and savings accounts have no predictions. Their transactions set
 
 ## Confirm or adjust a prediction
 
-Open the account and find Predictions.
+Open the account. When predictions wait, a line says how many. Tap Review next to it.
 
 - If the lender shows the same balance, tap Confirm.
 - If it differs, tap Adjust. Enter the Amount, choose Owed or A credit, and tap Save.

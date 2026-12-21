@@ -159,8 +159,8 @@
 	<p>Every payment in the look-ahead comes out of one account. Choose which:</p>
 	<ul>
 		<li>
-			A card, loan, or 0% promotion: open it, tap Edit details, choose Paid from, and tap Save
-			details.
+			A card, loan, or 0% promotion: open it, tap the menu button at the top right, then Details and
+			Edit details. Choose Paid from, and tap Save details.
 		</li>
 		<li>
 			A recurring bill you pay: open the group's settings, find Recurring bills, choose Paid from

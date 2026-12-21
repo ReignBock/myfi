@@ -1,39 +1,41 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { parsePercent } from '#lib/money.ts';
-	import { formatApy, rateDateTaken, rateInput, rateLine } from '#lib/savings.ts';
+	import { formatApy, rateDateTaken, rateInput } from '#lib/savings.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type SavingsRate = components['schemas']['SavingsRate'];
 
-	// A savings account's rate (an APY). view "line" is the rate line with
-	// Change rate, under the balance; view "history" is a table of every rate
-	// row, newest first, with Edit and Remove. Edit opens the same form
-	// filled with the row, in the row's place; a new date removes the old row after the new one
-	// is saved, and a date another row has is refused. initial opens Change
-	// rate on a date with myFi's estimate as a hint, as Update the rate on the
-	// Overview does. onsaved runs after a change, so the page loads again.
+	// A savings account's rate (an APY). view "form" is the form for a new
+	// rate, in the Rate popup; initial fills it with the date and myFi's
+	// estimate as a hint, as Update the rate on Overview does. view "history"
+	// is a table of every rate row, newest first, with Edit and Remove. Edit
+	// opens the same form in the row's place; a new date removes the old row
+	// after the new one is saved, and a date another row has is refused.
+	// onsaved runs after a change, so the page loads again.
 	let {
 		view,
 		accountId,
 		rates,
-		current,
 		editable,
 		today,
 		initial = null,
-		onsaved
+		onsaved,
+		ondone
 	}: {
-		view: 'line' | 'history';
+		view: 'form' | 'history';
 		accountId: number;
 		rates: SavingsRate[];
-		current: SavingsRate | undefined;
 		editable: boolean;
 		today: string;
 		initial?: { rate: string; from: string; hint: string } | null;
 		onsaved: () => Promise<void>;
+		/** The form view's Cancel, and its save once done: the popup closes. */
+		ondone?: () => void;
 	} = $props();
 
 	// The form is open on Change rate (null: a new row) or on the row being
@@ -45,13 +47,10 @@
 	let errors = $state<Record<string, string>>({});
 	let busy = $state<string | null>(null);
 
-	// Update the rate opens the form once, filled from the address.
-	let opened = false;
-	$effect(() => {
-		if (opened || !initial || !editable || view !== 'line') return;
-		opened = true;
-		open(null, initial.rate, initial.from, initial.hint);
-	});
+	// The form view opens on a new row, filled from the address when Update
+	// the rate on Overview led here.
+	if (untrack(() => view === 'form' && editable))
+		untrack(() => open(null, initial?.rate ?? '', initial?.from ?? today, initial?.hint ?? ''));
 
 	function open(row: string | null, r: string, on: string, h = '') {
 		editing = row;
@@ -95,6 +94,7 @@
 			}
 			editing = undefined;
 			await onsaved();
+			if (view === 'form') ondone?.();
 		} catch (err) {
 			if (saved) {
 				// The new row is saved; only the old one is left. Show both.
@@ -158,11 +158,15 @@
 				/>
 			{/snippet}
 		</Field>
-		<p class="muted">
-			Enter the APY the bank shows. A rate from a later date keeps the earlier ones.
-		</p>
 		<div class="buttons">
-			<Button variant="secondary" disabled={busy !== null} onclick={() => (editing = undefined)}>
+			<Button
+				variant="secondary"
+				disabled={busy !== null}
+				onclick={() => {
+					editing = undefined;
+					if (view === 'form') ondone?.();
+				}}
+			>
 				Cancel
 			</Button>
 			<Button type="submit" needsConnection disabled={busy !== null}>
@@ -172,19 +176,7 @@
 	</form>
 {/snippet}
 
-{#if view === 'line'}
-	<div class="line">
-		<p>
-			{#if current}
-				Earning <strong>{formatApy(current.rateBp)}</strong> since {formatDate(current.fromOn)}
-			{:else}
-				{rateLine(current)}
-			{/if}
-		</p>
-		{#if editable && editing === undefined}
-			<Button variant="secondary" onclick={() => open(null, '', today)}>Change rate</Button>
-		{/if}
-	</div>
+{#if view === 'form'}
 	{#if editable && editing === null}
 		{@render form()}
 	{/if}
@@ -250,13 +242,6 @@
 	}
 	.muted {
 		color: var(--muted);
-	}
-	.line {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: var(--space-2);
 	}
 	/* The same table as Interest earned's, with the buttons at the right. */
 	table {

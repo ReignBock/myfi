@@ -7,7 +7,6 @@ import {
 	rateDateTaken,
 	rateFormFromQuery,
 	rateInput,
-	rateLine,
 	rateWarningDate,
 	rateWarningHref,
 	rateWarningShowsUpdate,
@@ -26,15 +25,6 @@ describe('formatApy', () => {
 	it('gives the rate as a person types it', () => {
 		expect(rateInput(410)).toBe('4.10');
 		expect(rateInput(0)).toBe('0.00');
-	});
-});
-
-describe('rateLine', () => {
-	it('names the current rate and its date', () => {
-		expect(rateLine({ fromOn: '2026-09-01', rateBp: 410 })).toBe('Earning 4.10% since Sep 1, 2026');
-	});
-	it('says when no rate is set', () => {
-		expect(rateLine(undefined)).toBe('No rate set');
 	});
 });
 
