@@ -26,7 +26,7 @@ Amounts due and predictions need these details. Synced cards and loans need them
 
 A card can carry 0% promotional balances inside it.
 
-1. Open the card and find Promotions inside this card.
+1. Open the card, tap the menu button at the top right, then Details. They are under Promotions inside this card.
 2. Tap Add a promotion.
 3. Enter the Promotion name, Purchase date, End date, Payment each due date, Rate after it ends, Still owed today, and Purchase amount.
 4. In Pay off this many days before the end, enter the days. Leave it blank to pay it off by the end date.

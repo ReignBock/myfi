@@ -12,7 +12,7 @@ A 0% promotion is a promotion account, or a promotion inside a card. myFi plans 
 
 ## Set up a promotion inside a card
 
-1. Open the card, tap the menu button at the top right, then Details. Find Promotions inside this card.
+1. Open the card, tap the menu button at the top right, then Details. They are under Promotions inside this card.
 2. Tap Edit payoff for the promotion.
 3. Enter the Purchase amount.
 4. In Pay off this many days before the end, enter the days. Leave it blank to pay it off by the end date.

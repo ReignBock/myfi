@@ -892,7 +892,7 @@
 {#snippet promptsFor(a: Account, l: Loaded)}
 	{@const waiting =
 		(owner && !a.kindConfirmed) ||
-		l.predictions.length > 0 ||
+		(editable && l.predictions.length > 0) ||
 		(editable && owedKinds.has(a.kind) && !l.details) ||
 		handledDue.length > 0}
 	{#if waiting}
@@ -905,7 +905,7 @@
 					onclick={(e) => openPanel('kind', e)}
 				/>
 			{/if}
-			{#if l.predictions.length > 0}
+			{#if editable && l.predictions.length > 0}
 				<Prompt
 					text={l.predictions.length === 1
 						? '1 predicted balance to confirm'

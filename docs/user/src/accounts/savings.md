@@ -66,7 +66,7 @@ Under the rate on the account, a line says whether the newest interest payment w
 
 ## The shortfall warning
 
-When savings fall short of a payoff, the yellow warnings card on Overview says, for example, "Savings are $1,199.88 short of the Furnace promo payoff on Jan 20, 2028." When more than one payoff is short, it adds the total, for example "In all, savings are $1,699.88 short." Each sentence is marked Predicted when it rests on a predicted figure. Tap the warning to open a savings account.
+When savings fall short of a payoff, a 0% promotion warning on Overview says, for example, "Savings are $1,199.88 short of the Furnace promo payoff on Jan 20, 2028." When more than one payoff is short, it adds the total, for example "In all, savings are $1,699.88 short." Each sentence is marked Predicted when it rests on a predicted figure. Tap the warning to open a savings account.
 
 The check counts:
 

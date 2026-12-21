@@ -206,6 +206,14 @@ func TestUpdateAccountSetsEscrow(t *testing.T) {
 	if acct.Account.LoanType != "auto" || acct.Details.LoanType != "auto" {
 		t.Fatalf("get_account loan type = %q, details %q, want auto", acct.Account.LoanType, acct.Details.LoanType)
 	}
+	// Details saved without loan_type keep the loan's type: an AI changing
+	// only the rate does not drop it.
+	decode(t, callTool(t, cs, "update_account", map[string]any{"account_id": loan, "action": "set_details", "details": map[string]any{
+		"due_day": 10, "rate": "11", "payment": "150", "term_months": 360}}), &out)
+	decode(t, callTool(t, cs, "get_account", map[string]any{"account_id": loan}), &acct)
+	if acct.Account.LoanType != "auto" {
+		t.Fatalf("after details without loan_type, loan type = %q, want auto", acct.Account.LoanType)
+	}
 	wantError(t, callTool(t, cs, "update_account", map[string]any{"account_id": card, "action": "set_details", "details": map[string]any{
 		"due_day": 10, "rate": "12", "min_payment": "35", "loan_type": "auto"}}), "details.loan_type: Only a loan has a type.")
 

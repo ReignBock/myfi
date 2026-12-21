@@ -32,7 +32,7 @@ type detailsIn struct {
 	LenderBackInterest string `json:"lender_back_interest,omitempty" jsonschema:"promotion: the back-interest in dollars the lender states; leave it out for myFi's estimate"`
 	Original           string `json:"original,omitempty" jsonschema:"loan: the amount borrowed in dollars, such as 250000.00"`
 	FirstPaymentOn     string `json:"first_payment_on,omitempty" jsonschema:"loan: the first payment date, YYYY-MM-DD; the term counts from it"`
-	LoanType           string `json:"loan_type,omitempty" jsonschema:"loan: mortgage, auto, student, personal or other; only a mortgage offers escrow in the app"`
+	LoanType           string `json:"loan_type,omitempty" jsonschema:"loan: mortgage, auto, student, personal or other; only a mortgage offers escrow in the app. Left out, the loan keeps its type"`
 	PaidFromAccountID  *int64 `json:"paid_from_account_id,omitempty" jsonschema:"the checking or savings account the payments come from, one you can edit; leaving it out clears it, except one you cannot see"`
 	PaidFromClear      bool   `json:"paid_from_clear,omitempty" jsonschema:"the account's owner, with paid_from_account_id left out: true also clears a paying account you cannot see"`
 }
@@ -296,6 +296,13 @@ func registerUpdateAccount(s *sdk.Server, e env, t Tool) {
 			d, err := in.Details.details("details.")
 			if err != nil {
 				return updateAccountOut{}, err
+			}
+			if d.LoanType == nil {
+				// Left out, a loan keeps its type, so changing only the rate
+				// does not take away a mortgage's escrow.
+				if old, err := e.d.Accounts.Details(ctx, me, id); err == nil && old != nil && old.LoanType != nil {
+					d.LoanType = old.LoanType
+				}
 			}
 			if err := e.d.Accounts.SetDetails(ctx, me, id, d); err != nil {
 				return updateAccountOut{}, fieldAs(err, under("details."))

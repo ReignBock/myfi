@@ -1,6 +1,6 @@
 import type { APIRequestContext } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { longDay, signInNew } from './helpers';
+import { longDay, openRowMenu, signInNew } from './helpers';
 import { ok, origin } from './seed';
 
 // The test signs in as a family member of its own, named for the test and
@@ -278,7 +278,12 @@ test('a viewer sees escrow only when the loan has it', async ({ page, browser },
 		const loan = await ok<{ id: number }>(
 			await page.request.post('/api/v1/accounts', {
 				headers: origin,
-				data: { name: 'Boat loan', kind: 'loan', startingBalanceCents: -100000, startingOn: today }
+				data: {
+					name: 'Boat loan',
+					kind: 'loan',
+					startingBalanceCents: -100000,
+					startingOn: shiftDays(today, -70)
+				}
 			})
 		);
 		await done(
@@ -294,14 +299,36 @@ test('a viewer sees escrow only when the loan has it', async ({ page, browser },
 			})
 		);
 
-		// A viewer gets no edits: no +, no Account Settings, and without
-		// escrow no Escrow item.
+		await ok(
+			await page.request.post(`/api/v1/accounts/${loan.id}/entries`, {
+				headers: origin,
+				data: { postedOn: shiftDays(today, -3), amountCents: 15000, description: 'Boat payment' }
+			})
+		);
+		const predicted = await ok<unknown[]>(
+			await page.request.get(`/api/v1/accounts/${loan.id}/predictions`)
+		);
+		expect(predicted.length).toBeGreaterThan(0);
+
+		// A viewer gets no edits: no +, no Account Settings, no prompt to
+		// confirm balances, only Comments in a row's menu, and without
+		// escrow no Escrow item. Details stays, read-only.
 		await viewer.goto(`/accounts/${loan.id}`);
+		const list = viewer.getByRole('region', { name: 'Transactions' });
+		await expect(list.getByText('Boat payment')).toBeVisible();
+		await expect(viewer.getByText(/predicted balances? to confirm/)).toHaveCount(0);
+		const rowMenu = await openRowMenu(list, 'Boat payment');
+		await expect(rowMenu.getByRole('listitem').getByRole('button')).toHaveText(['Comments']);
+		await viewer.keyboard.press('Escape');
 		await expect(viewer.getByRole('list', { name: 'Key figures' })).toBeVisible();
 		await expect(viewer.getByRole('button', { name: /^Add / })).toHaveCount(0);
 		await viewer.getByRole('button', { name: 'Account menu' }).click();
 		await expect(viewer.getByRole('button', { name: 'Account Settings' })).toHaveCount(0);
 		await expect(viewer.getByRole('button', { name: 'Escrow', exact: true })).toHaveCount(0);
+		await viewer.getByRole('button', { name: 'Details', exact: true }).click();
+		const details = viewer.getByRole('dialog', { name: 'Details' });
+		await expect(details.getByText('Due on day 1 of each month.')).toBeVisible();
+		await expect(details.getByRole('button', { name: /^Edit/ })).toHaveCount(0);
 		await viewer.keyboard.press('Escape');
 
 		// With escrow the viewer reads it, with no controls to change it.
@@ -322,3 +349,10 @@ test('a viewer sees escrow only when the loan has it', async ({ page, browser },
 		await viewerContext.close();
 	}
 });
+
+/** The ISO date n days after d (n may be negative). */
+function shiftDays(d: string, n: number): string {
+	const t = new Date(`${d}T00:00:00Z`);
+	t.setUTCDate(t.getUTCDate() + n);
+	return t.toISOString().slice(0, 10);
+}

@@ -41,7 +41,10 @@
 	<h2>Promotions inside a card</h2>
 	<p>A card can carry 0% promotional balances inside it.</p>
 	<ol>
-		<li>Open the card and find Promotions inside this card.</li>
+		<li>
+			Open the card, tap the menu button at the top right, then Details. They are under Promotions
+			inside this card.
+		</li>
 		<li>Tap Add a promotion.</li>
 		<li>
 			Enter the Promotion name, Purchase date, End date, Payment each due date, Rate after it ends,
