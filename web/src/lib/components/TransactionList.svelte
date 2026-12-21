@@ -216,6 +216,11 @@
 		return items;
 	}
 
+	/** A tag's colour class, by its word: Expected keeps the base colour. */
+	function tagTone(word: string): string {
+		return word.toLowerCase();
+	}
+
 	/** A row's link lines: a match shows in MatchRow, not as a link line. */
 	function linkLines(t: Transaction) {
 		return t.match ? t.links.filter((l) => l.kind !== 'expected') : t.links;
@@ -421,21 +426,21 @@
 					<td class="desc">
 						<span class="name">
 							{name}{#if tag && tag !== 'Expected'}<TagTip {tag}>
-									<span class="tag">{tag}</span>
+									<span class="tag {tagTone(tag)}">{tag}</span>
 								</TagTip>{/if}<!-- What the transaction is linked as, in quiet tags. -->{#each linkedAs.kinds as k (k)}<TagTip
 									tag={kindTag(k)}
 									link={k}
 								>
-									<span class="tag kind">{kindTag(k)}</span>
+									<span class="tag {tagTone(kindTag(k))}">{kindTag(k)}</span>
 								</TagTip>{/each}{#if linkedAs.automatic}<TagTip tag="Automatic">
-									<span class="tag kind">Automatic</span>
+									<span class="tag automatic">Automatic</span>
 								</TagTip>{/if}
 						</span>
 					</td>
 					<td class="amt">
 						<span class="amount">
 							{#if tag === 'Expected'}<TagTip {tag}>
-									<span class="tag">{tag}</span>
+									<span class="tag {tagTone(tag)}">{tag}</span>
 								</TagTip>{/if}{#if needsAction(t, waiting.length > 0, editable)}<span
 									class="needs"
 									role="img"
@@ -643,14 +648,39 @@
 	tr.below > td {
 		padding-top: 0;
 	}
+	/* Tags are coloured pills, like an account's tags: one colour per word. */
 	.tag {
+		--c: var(--attention);
 		margin-left: var(--space-2);
 		padding: 0 var(--space-2);
-		border: 1px solid var(--attention);
-		border-radius: var(--radius);
-		color: var(--attention);
+		border-radius: 999px;
+		background: color-mix(in srgb, var(--c) 16%, var(--surface));
+		color: var(--c);
 		font-size: var(--text-xs);
-		font-weight: 600;
+		font-weight: 500;
+		line-height: 1.5;
+		white-space: nowrap;
+	}
+	.tag.pending {
+		--c: var(--tag-currency);
+	}
+	.tag.interest {
+		--c: var(--tag-kind);
+	}
+	.tag.bill {
+		--c: var(--tag-shared);
+	}
+	.tag.payment {
+		--c: var(--tag-synced);
+	}
+	.tag.transfer {
+		--c: var(--tag-bank);
+	}
+	.tag.planned {
+		--c: var(--tag-manual);
+	}
+	.tag.automatic {
+		--c: var(--tag-hidden);
 	}
 	/* One line per transaction; the whole line opens it. */
 	tr.line {
@@ -794,11 +824,6 @@
 		align-items: center;
 		column-gap: var(--space-2);
 		margin: 0;
-	}
-	/* A link's kind is a plain fact: a quiet tag. */
-	.tag.kind {
-		border-color: var(--border);
-		color: var(--muted);
 	}
 	.undo {
 		display: inline-flex;
