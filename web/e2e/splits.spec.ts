@@ -64,8 +64,9 @@ test('shows the spec example settlement', async ({ page, browser }, info) => {
 	await expect(page).toHaveURL(new RegExp(`/splits\\?group=${s.groupId}&month=${month}$`));
 	await expect(page.getByText(`To settle ${monthName(month)}`)).toBeVisible();
 	await expect(page.getByText('Jordan pays Casey $2,394')).toBeVisible();
-	await expect(page.getByText('$5,212 / $7,606')).toBeVisible();
-	await expect(page.getByText('$10,000 / $7,606')).toBeVisible();
+	const shares = page.getByRole('region', { name: `To settle ${monthName(month)}` });
+	await expect(shares.getByRole('row', { name: 'Jordan $5,212 $7,606' })).toBeVisible();
+	await expect(shares.getByRole('row', { name: 'Casey $10,000 $7,606' })).toBeVisible();
 	await expect(
 		page.getByRole('button', { name: `Mark ${monthName(month)} settled` })
 	).toBeEnabled();
@@ -174,7 +175,8 @@ test('an unknown group falls back to the first group with a notice', async ({ pa
 	await expect(page).toHaveURL(/\/splits\?group=\d+&month=\d{4}-\d{2}$/);
 	expect(new URL(page.url()).searchParams.get('group')).not.toBe('999999999');
 	await expect(page.getByText(/^That group is not available\. This shows .+\.$/)).toBeVisible();
-	await expect(page.getByRole('heading', { name: 'Splits' })).toBeVisible();
+	// The header names the group shown.
+	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 });
 
 // page.route does not see requests the service worker answers, so tests that
@@ -206,7 +208,7 @@ test.describe('with a faked network', () => {
 		await page.goto('/splits');
 		const main = page.getByRole('main');
 		await expect(main.getByText('Groups could not be loaded.')).toBeVisible();
-		await expect(main.getByText('Create a group to start splitting bills')).toHaveCount(0);
+		await expect(main.getByText('No groups yet.')).toHaveCount(0);
 
 		await page.unroute('**/api/v1/groups');
 		await main.getByRole('button', { name: 'Try again' }).click();

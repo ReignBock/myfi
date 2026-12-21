@@ -2,8 +2,8 @@
 	import { onMount } from 'svelte';
 	import { api, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import Card from '#lib/components/Card.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
+	import Page from '#lib/components/Page.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 
 	type Health = components['schemas']['AdminHealth'];
@@ -25,44 +25,42 @@
 	onMount(load);
 </script>
 
-<h2>Health</h2>
-{#if failure != null}
-	<LoadFailed text="The health check could not be loaded." error={failure} onretry={load} />
-{:else if !health}
-	<Card>
+<Page title="Health">
+	{#if failure != null}
+		<LoadFailed text="The health check could not be loaded." error={failure} onretry={load} />
+	{:else if !health}
 		<div class="stack" role="status" aria-label="Loading"><Skeleton /><Skeleton /><Skeleton /></div>
-	</Card>
-{:else}
-	<Card>
-		<dl>
-			<dt>Version</dt>
-			<dd>{health.version}</dd>
-			<dt>Database</dt>
-			<dd>{health.databaseOk ? 'Database is answering' : 'Database is not answering'}</dd>
-			{#if health.databaseOk}
-				<dt>Schema version</dt>
-				<dd>{health.schemaVersion}</dd>
-			{/if}
-		</dl>
-	</Card>
-{/if}
+	{:else}
+		<table class="data">
+			<tbody>
+				<tr>
+					<th scope="row">Version</th>
+					<td>{health.version}</td>
+				</tr>
+				<tr>
+					<th scope="row">Database</th>
+					<td>{health.databaseOk ? 'Database is answering' : 'Database is not answering'}</td>
+				</tr>
+				{#if health.databaseOk}
+					<tr>
+						<th scope="row">Schema version</th>
+						<td>{health.schemaVersion}</td>
+					</tr>
+				{/if}
+			</tbody>
+		</table>
+	{/if}
+</Page>
 
 <style>
-	h2 {
-		margin: 0 0 var(--space-3);
-		font-size: var(--text-lg);
+	table.data {
+		max-width: 560px;
 	}
-	dl {
-		display: grid;
-		grid-template-columns: max-content 1fr;
-		gap: var(--space-2) var(--space-3);
-		margin: 0;
-	}
-	dt {
+	th[scope='row'] {
+		width: 40%;
 		color: var(--muted);
-	}
-	dd {
-		margin: 0;
+		font-size: var(--text-sm);
+		font-weight: 400;
 	}
 	.stack {
 		display: flex;

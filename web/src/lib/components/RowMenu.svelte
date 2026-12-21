@@ -4,7 +4,7 @@
 
 	// A table row's actions: one "..." button, named for its row, opening a
 	// popup of the row's actions. An action that needs the connection is
-	// disabled offline.
+	// disabled offline, described by a "Needs a connection" hint.
 	type Item = {
 		label: string;
 		/** Runs with the "..." button, for a confirmation that drops down from it. */
@@ -14,6 +14,8 @@
 	};
 	let { label, items }: { label: string; items: Item[] } = $props();
 
+	const uid = $props.id();
+	const blocked = (item: Item) => !!item.needsConnection && !$online;
 	let popup = $state<Popup>();
 	let button = $state<HTMLButtonElement>();
 	let open = $state(false);
@@ -49,7 +51,8 @@
 				<li>
 					<button
 						type="button"
-						disabled={item.disabled || (item.needsConnection && !$online)}
+						disabled={item.disabled || blocked(item)}
+						aria-describedby={blocked(item) ? `${uid}-hint` : undefined}
 						onclick={() => choose(item)}
 					>
 						{item.label}
@@ -57,10 +60,17 @@
 				</li>
 			{/each}
 		</ul>
+		{#if items.some(blocked)}<p id="{uid}-hint" class="hint">Needs a connection</p>{/if}
 	</Popup>
 {/if}
 
 <style>
+	.hint {
+		margin: 0;
+		padding: 0 var(--space-3) var(--space-3);
+		color: var(--muted);
+		font-size: var(--text-xs);
+	}
 	.more {
 		display: inline-grid;
 		place-items: center;

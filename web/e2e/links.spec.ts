@@ -176,17 +176,15 @@ test('accept a bill suggestion', async ({ page, browser }, info) => {
 		);
 	}
 
-	// The question shows the transaction and the bill side by side.
-	const item = page.getByRole('article', { name: 'Is this your City Electric bill?' });
-	const tx = item.getByRole('region', { name: 'Bank transaction' });
+	// The row shows the transaction on the left and the bill on the right.
+	const item = page.getByRole('row', { name: 'Is this your City Electric bill?' });
+	const tx = item.getByRole('cell').first();
 	await expect(tx.getByText('CITY ELECTRIC')).toBeVisible();
 	await expect(tx.getByText('Links checking')).toBeVisible();
-	await expect(tx.getByText('-$120', { exact: true })).toBeVisible();
-	const side = item.getByRole('region', { name: 'Bill' });
-	await expect(side.getByText('City Electric', { exact: true })).toBeVisible();
-	await expect(side.getByText(f.groupName, { exact: false })).toBeVisible();
-	await expect(side.getByRole('definition').first()).toHaveText('$120');
-	await expect(side.getByRole('definition').nth(1)).toHaveText('$60');
+	await expect(item.getByText('-$120', { exact: true })).toBeVisible();
+	await expect(item.getByText('City Electric', { exact: true })).toBeVisible();
+	await expect(item.getByText(f.groupName, { exact: false })).toBeVisible();
+	await expect(item.getByText(/ -- Total \$120 -- Your share \$60$/)).toBeVisible();
 	await expect(item.getByText('Same amount, same day', { exact: true })).toBeVisible();
 	await item.getByRole('button', { name: 'Accept Bill: City Electric', exact: true }).click();
 	await expect(item).toHaveCount(0);
@@ -267,7 +265,7 @@ test('auto-confirm offered after three', async ({ page }, info) => {
 	await page.goto('/suggestions');
 	for (let i = 0; i < 3; i++) {
 		const item = page
-			.getByRole('article', { name: 'Is this a payment to Rewards Card?' })
+			.getByRole('row', { name: 'Is this a payment to Rewards Card?' })
 			.filter({ hasText: names[i] });
 		// The card is due in three days.
 		await expect(item.getByText(/, 3 days apart$/)).toBeVisible();
@@ -374,7 +372,7 @@ test('undo an automatic link', async ({ page }, info) => {
 	// Undoing returns it to the suggestions.
 	await page.goto('/suggestions');
 	const back = page
-		.getByRole('article', { name: 'Is this a payment to Rewards Card?' })
+		.getByRole('row', { name: 'Is this a payment to Rewards Card?' })
 		.filter({ hasText: '-$12.34' });
 	await expect(back).toBeVisible();
 	const list = await ok<{ transactionId: number }[]>(await page.request.get('/api/v1/suggestions'));

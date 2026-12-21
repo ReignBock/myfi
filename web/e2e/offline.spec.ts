@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { openControlled, signIn } from './helpers';
+import { openControlled, openRowMenu, signIn, signInNew } from './helpers';
 import { addBill, closeSeeds, monthName, ok, origin, seedGroup } from './seed';
 
 test.afterEach(closeSeeds);
@@ -167,5 +167,39 @@ test('the landing page offline with nothing saved says myFi is unreachable', asy
 	await expect(page.getByText('myFi is not reachable right now.')).toBeVisible();
 	await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toHaveCount(0);
 
+	await context.setOffline(false);
+});
+
+test('a row menu offline disables what needs a connection', async ({ page, context }, info) => {
+	await signInNew(page, info, 'Offline row menu');
+	const account = await ok<{ id: number }>(
+		await page.request.post('/api/v1/accounts', {
+			headers: origin,
+			data: {
+				name: 'Offline checking',
+				kind: 'checking',
+				startingBalanceCents: 10000,
+				startingOn: '2026-01-01'
+			}
+		})
+	);
+	const { today } = await ok<{ today: string }>(await page.request.get('/api/v1/me'));
+	await ok(
+		await page.request.post(`/api/v1/accounts/${account.id}/entries`, {
+			headers: origin,
+			data: { postedOn: today, amountCents: -1200, description: 'Corner shop' }
+		})
+	);
+	await openControlled(page, `/accounts/${account.id}`);
+	const list = page.getByRole('region', { name: 'Transactions' });
+	await expect(list.getByText('Corner shop')).toBeVisible();
+
+	await context.setOffline(true);
+	await expect(page.getByRole('status').filter({ hasText: "You're offline" })).toBeVisible();
+	const menu = await openRowMenu(list, 'Corner shop');
+	const del = menu.getByRole('button', { name: 'Delete', exact: true });
+	await expect(del).toBeDisabled();
+	await expect(del).toHaveAccessibleDescription('Needs a connection');
+	await expect(menu.getByText('Needs a connection')).toBeVisible();
 	await context.setOffline(false);
 });

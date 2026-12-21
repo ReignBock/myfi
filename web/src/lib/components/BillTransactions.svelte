@@ -4,15 +4,16 @@
 	import { billLinkControl } from '#lib/links.ts';
 	import { formatCents } from '#lib/money.ts';
 	import Button from './Button.svelte';
-	import Card from './Card.svelte';
+	import Section from './Section.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type BillLink = components['schemas']['BillLink'];
 
-	// A bill's linked bank transactions, as every member of its group sees
-	// them: date, amount, description and the account's name, nothing else of
-	// the account. People who can edit the account get Undo on an automatic
-	// link and Unlink on another; the server gives only them the transaction.
+	// A bill's linked bank transactions, a section of the bill holding a
+	// table, as every member of its group sees them: date, description, the
+	// account's name and amount, nothing else of the account. People who can
+	// edit the account get Undo on an automatic link and Unlink on another;
+	// the server gives only them the transaction.
 	// A settled month keeps its links, so it shows no control.
 	let {
 		links,
@@ -46,22 +47,25 @@
 	}
 </script>
 
-<section aria-labelledby="bill-transactions-title">
-	<Card>
-		<h2 id="bill-transactions-title">Transactions</h2>
-		<ul>
+<Section title="Transactions" id="bill-transactions-title">
+	<table class="data">
+		<thead>
+			<tr>
+				<th scope="col">Date</th>
+				<th scope="col">Description</th>
+				<th scope="col" class="amt">Amount</th>
+				<th scope="col" class="act"><span class="visually-hidden">Actions</span></th>
+			</tr>
+		</thead>
+		<tbody>
 			{#each links as l, i (l.transactionId ?? `snap-${i}`)}
 				{@const control = settled ? null : billLinkControl(l)}
-				<li>
-					<div class="line">
-						<span class="name">
-							{l.description}
-							<span class="meta">{formatDate(l.postedOn)}, {l.accountName}</span>
-						</span>
-						<span class="amount">{formatCents(l.amountCents)}</span>
-					</div>
-					{#if l.automatic || control}
-						<p class="controls">
+				<tr>
+					<td class="date">{formatDate(l.postedOn)}</td>
+					<td class="desc">{l.description}<span class="note">{l.accountName}</span></td>
+					<td class="amt">{formatCents(l.amountCents)}</td>
+					<td class="act">
+						<span class="controls">
 							{#if l.automatic}<span class="tag">Automatic</span>{/if}
 							{#if control && l.transactionId != null}
 								{@const id = l.transactionId}
@@ -74,80 +78,43 @@
 									{busy === id ? (control === 'Undo' ? 'Undoing' : 'Unlinking') : control}
 								</Button>
 							{/if}
-						</p>
-					{/if}
-					{#if error && error.id === l.transactionId}
-						<p class="error" role="alert">{error.text}</p>
-					{/if}
-				</li>
+						</span>
+					</td>
+				</tr>
+				{#if error && error.id === l.transactionId}
+					<tr class="below">
+						<td colspan="4"><p class="error" role="alert">{error.text}</p></td>
+					</tr>
+				{/if}
 			{/each}
-		</ul>
-	</Card>
-</section>
+		</tbody>
+	</table>
+</Section>
 
 <style>
-	section {
-		margin-top: var(--space-3);
-	}
-	h2 {
-		margin-bottom: var(--space-2);
-	}
 	p {
 		margin: 0;
 	}
-	ul {
-		margin: 0;
-		padding: 0;
-		list-style: none;
-	}
-	li {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-2);
-		padding: var(--space-2) 0;
-	}
-	li + li {
-		border-top: 1px solid var(--border);
-	}
-	.line {
-		display: flex;
-		justify-content: space-between;
-		align-items: baseline;
-		gap: var(--space-3);
-	}
-	.name {
-		font-weight: 600;
-	}
-	.meta {
-		display: block;
-		color: var(--muted);
-		font-size: var(--text-xs);
-		font-weight: 400;
-	}
-	.amount {
-		white-space: nowrap;
-	}
 	.controls {
-		display: flex;
+		display: inline-flex;
 		flex-wrap: wrap;
+		justify-content: flex-end;
 		align-items: center;
 		gap: var(--space-2);
 	}
 	.tag {
-		padding: 0 var(--space-2);
-		border: 1px solid var(--attention);
-		border-radius: var(--radius);
 		color: var(--attention);
 		font-size: var(--text-xs);
 		font-weight: 600;
 	}
+	tr.below > td {
+		padding-top: 0;
+	}
+	tbody tr:has(+ tr.below) > td {
+		border-bottom: none;
+	}
 	.error {
 		color: var(--attention);
 		font-size: var(--text-sm);
-	}
-	@media (min-width: 768px) {
-		section {
-			max-width: 480px;
-		}
 	}
 </style>

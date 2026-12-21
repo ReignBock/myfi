@@ -84,9 +84,13 @@ test('create group, add Casey, add Mortgage 50/50, add recurring mortgage', asyn
 test('new member shows 0% and a prompt to update bill types', async ({ page, browser }, info) => {
 	const s = await seedGroup(page, browser, info, 'Newcomer');
 	await signInOther(browser, 'Riley');
-	// The group name in the Splits header opens its settings.
+	// The group menu in the Splits header opens its settings.
 	await page.goto(`/splits?group=${s.groupId}`);
-	await page.getByRole('heading', { level: 1 }).getByRole('link').click();
+	await page.getByRole('button', { name: 'Group menu' }).click();
+	await page
+		.getByRole('dialog', { name: 'Group menu' })
+		.getByRole('link', { name: 'Group settings' })
+		.click();
 	await expect(page).toHaveURL(new RegExp(`/groups/${s.groupId}/settings$`));
 
 	const members = page.getByRole('region', { name: 'Members' });

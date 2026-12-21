@@ -20,6 +20,19 @@ test('every help link opens a page with a heading, no em-dash, no emoji', async 
 			await expect(
 				page.getByRole('main').getByRole('link', { name: 'Back to Help' })
 			).toBeVisible();
+			// The prose sits on the page's surface, no wider than 80 characters.
+			const prose = page.locator('main .surface .prose');
+			await expect(prose).toHaveCount(1);
+			const fits = await prose.evaluate((el) => {
+				const probe = document.createElement('span');
+				probe.textContent = '0'.repeat(80);
+				probe.setAttribute('aria-hidden', 'true');
+				el.appendChild(probe);
+				const limit = probe.getBoundingClientRect().width;
+				probe.remove();
+				return el.getBoundingClientRect().width <= limit + 1;
+			});
+			expect(fits, href).toBe(true);
 		}
 		const text = await page.evaluate(() => document.body.innerText);
 		expect(text, href).not.toContain('—');

@@ -5,13 +5,14 @@
 	import { page } from '$app/state';
 	import { api, ApiError, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import BillRow from '#lib/components/BillRow.svelte';
 	import ButtonLink from '#lib/components/ButtonLink.svelte';
-	import Card from '#lib/components/Card.svelte';
 	import GroupPicker from '#lib/components/GroupPicker.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import MonthPicker from '#lib/components/MonthPicker.svelte';
-	import SettlementCard from '#lib/components/SettlementCard.svelte';
+	import Page from '#lib/components/Page.svelte';
+	import Popup from '#lib/components/Popup.svelte';
+	import Section from '#lib/components/Section.svelte';
+	import Settlement from '#lib/components/Settlement.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { formatCents, formatDifference, formatSplit } from '#lib/money.ts';
 	import { isMonth, monthLabel, monthName, nextMonth } from '#lib/months.ts';
@@ -219,156 +220,149 @@
 		const all = new Set([month, ...months.map((x) => x.month)]);
 		return [...all].sort().reverse();
 	});
+
+	// The group's menu: its settings, used rarely.
+	let menu = $state<Popup>();
+	let menuButton = $state<HTMLButtonElement>();
 </script>
 
-{#if data.groupsError}
-	<h1>Splits</h1>
-	<Card>
+<Page title={group?.name ?? 'Splits'} actions={group && month ? headActions : undefined}>
+	{#if data.groupsError}
 		<LoadFailed
 			text="Groups could not be loaded."
 			error={data.groupsError}
 			onretry={() => refreshAll()}
 		/>
-	</Card>
-{:else if groups.length === 0}
-	<h1>Splits</h1>
-	<Card>
-		<p class="lead">Create a group to start splitting bills</p>
+	{:else if groups.length === 0}
+		<p class="muted lead">No groups yet.</p>
 		<ButtonLink href={resolve('/(app)/groups/new')}>Create a group</ButtonLink>
-	</Card>
-{:else}
-	<header class="top">
-		<div>
-			<h1>
-				<span class="visually-hidden">Splits: </span>{#if group}<a
-						class="settings"
-						href={resolve('/(app)/groups/[id]/settings', { id: String(group.id) })}
-					>
-						{group.name}<span class="visually-hidden">, group settings</span>
-					</a>{/if}
-			</h1>
-			{#if month}
-				<p class="sub">{monthLabel(month)}</p>
-			{/if}
-		</div>
-		{#if group && month}
-			<MonthPicker
-				{month}
-				months={monthChoices}
-				failed={monthsFailed}
-				onpick={pickMonth}
-				onretry={() => loadMonths(group.id, seq)}
-			/>
-		{/if}
-	</header>
-	{#if group}
-		<GroupPicker {groups} current={group.id} onpick={pickGroup} />
-	{/if}
-
-	{#if notice && group?.id === notice.groupId}
-		<p class="notice" role="status">{notice.text}</p>
-	{/if}
-
-	{#if failure != null}
-		<Card>
-			<LoadFailed text="This month could not be loaded." error={failure} onretry={retry} />
-		</Card>
-	{:else if !view || !group}
-		<div class="grid" role="status" aria-label="Loading">
-			<Card>
-				<div class="stack">
-					<Skeleton class="short" />
-					<Skeleton class="big" />
-					<Skeleton class="line" />
-					<Skeleton class="button" />
-				</div>
-			</Card>
-			<Card>
-				<div class="stack">
-					<Skeleton class="short" />
-					<Skeleton class="line" />
-					<Skeleton class="line" />
-					<Skeleton class="line" />
-				</div>
-			</Card>
-		</div>
 	{:else}
-		{#if changed}
-			<p class="notice" role="status">Something changed. Check the new amounts.</p>
+		{#if group}
+			<GroupPicker {groups} current={group.id} onpick={pickGroup} />
 		{/if}
-		<div class="grid">
-			<SettlementCard {view} {people} {moveTo} onsettle={settle} />
-			<section class="bills" aria-labelledby="bills-title">
-				<Card>
-					<div class="sect">
-						<h2 id="bills-title">Shared bills</h2>
-						{#if !view.settled}
-							<a href="{resolve('/(app)/add')}?group={group.id}">Add bill</a>
-						{/if}
-					</div>
-					{#if view.bills.length === 0}
-						<p class="muted">No bills in {monthName(view.month)}.</p>
-					{:else}
-						<ul class="phone-only">
+
+		{#if notice && group?.id === notice.groupId}
+			<p class="notice" role="status">{notice.text}</p>
+		{/if}
+
+		{#if failure != null}
+			<LoadFailed text="This month could not be loaded." error={failure} onretry={retry} />
+		{:else if !view || !group}
+			<div class="stack" role="status" aria-label="Loading">
+				<Skeleton class="short" />
+				<Skeleton class="big" />
+				{#each [1, 2, 3, 4] as n (n)}
+					<Skeleton class="line" />
+				{/each}
+			</div>
+		{:else}
+			{#if changed}
+				<p class="notice" role="status">Something changed. Check the new amounts.</p>
+			{/if}
+			<Settlement {view} {people} {moveTo} onsettle={settle} />
+			<Section title="Shared bills" id="bills-title">
+				{#if view.bills.length === 0}
+					<p class="muted">No bills in {monthName(view.month)}.</p>
+				{:else}
+					<table class="data">
+						<thead>
+							<tr>
+								<th scope="col">Bill</th>
+								<th scope="col" class="wide">Paid by</th>
+								<th scope="col" class="wide">Split</th>
+								<th scope="col" class="amt wide">Expected</th>
+								<th scope="col" class="amt">Actual</th>
+							</tr>
+						</thead>
+						<tbody>
 							{#each view.bills as b (b.id)}
-								<li><BillRow bill={b} payer={people.get(b.payerId)} /></li>
-							{/each}
-						</ul>
-						<table class="desktop-only">
-							<thead>
+								{@const difference = formatDifference(b.actualCents, b.expectedCents)}
+								{@const payer = people.get(b.payerId)?.name ?? 'Unknown'}
 								<tr>
-									<th>Bill</th>
-									<th>Paid by</th>
-									<th>Split</th>
-									<th class="r">Expected</th>
-									<th class="r">Actual</th>
+									<td class="desc">
+										<a
+											href="{resolve('/(app)/bills/[id]', {
+												id: String(b.id)
+											})}?group={b.groupId}&month={b.month}"
+										>
+											{b.payee}
+										</a><span class="note">{b.billTypeName} -- {formatDate(b.date)}</span><span
+											class="note phone"
+										>
+											{payer} -- {formatSplit(b.portions)}
+										</span>
+										{#if b.comment}
+											<span class="comment">{b.comment}</span>
+										{/if}
+									</td>
+									<td class="wide">{payer}</td>
+									<td class="wide">{formatSplit(b.portions)}</td>
+									<td class="amt wide muted">
+										{b.expectedCents != null ? formatCents(b.expectedCents) : 'n/a'}
+									</td>
+									<td class="amt">
+										{#if b.actualCents != null}
+											{formatCents(b.actualCents)}
+										{/if}
+										{#if b.expectedCents != null}
+											<span class="sub phone">expected {formatCents(b.expectedCents)}</span>
+										{/if}
+										{#if difference}
+											<span class="sub diff">{difference}</span>
+										{/if}
+										{#if b.overdue}
+											<span class="sub diff">Overdue</span>
+										{:else if b.actualCents == null}
+											<span class="sub muted">Not entered</span>
+										{/if}
+									</td>
 								</tr>
-							</thead>
-							<tbody>
-								{#each view.bills as b (b.id)}
-									{@const difference = formatDifference(b.actualCents, b.expectedCents)}
-									<tr>
-										<td>
-											<a
-												href="{resolve('/(app)/bills/[id]', {
-													id: String(b.id)
-												})}?group={b.groupId}&month={b.month}"
-											>
-												{b.payee}
-											</a>
-											<span class="meta">{b.billTypeName}, {formatDate(b.date)}</span>
-											{#if b.comment}
-												<span class="note">{b.comment}</span>
-											{/if}
-										</td>
-										<td>{people.get(b.payerId)?.name ?? 'Unknown'}</td>
-										<td>{formatSplit(b.portions)}</td>
-										<td class="r muted">
-											{b.expectedCents != null ? formatCents(b.expectedCents) : 'n/a'}
-										</td>
-										<td class="r">
-											{#if b.actualCents != null}
-												{formatCents(b.actualCents)}
-											{/if}
-											{#if difference}
-												<span class="diff">{difference}</span>
-											{/if}
-											{#if b.overdue}
-												<span class="diff">Overdue</span>
-											{:else if b.actualCents == null}
-												<span class="muted">Not entered</span>
-											{/if}
-										</td>
-									</tr>
-								{/each}
-							</tbody>
-						</table>
-					{/if}
-				</Card>
-			</section>
-		</div>
+							{/each}
+						</tbody>
+					</table>
+				{/if}
+			</Section>
+		{/if}
 	{/if}
-{/if}
+</Page>
+
+{#snippet headActions()}
+	{#if group && month}
+		<MonthPicker
+			{month}
+			months={monthChoices}
+			failed={monthsFailed}
+			onpick={pickMonth}
+			onretry={() => loadMonths(group.id, seq)}
+		/>
+		{#if view && !view.settled}
+			<ButtonLink variant="secondary" href="{resolve('/(app)/add')}?group={group.id}">
+				Add bill
+			</ButtonLink>
+		{/if}
+		<button
+			type="button"
+			class="menu-button"
+			bind:this={menuButton}
+			aria-label="Group menu"
+			aria-haspopup="dialog"
+			onclick={() => menuButton && menu?.open(menuButton)}
+		>
+			<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+				<path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" />
+			</svg>
+		</button>
+		<Popup bind:this={menu} label="Group menu">
+			<ul class="menu-list">
+				<li>
+					<a href={resolve('/(app)/groups/[id]/settings', { id: String(group.id) })}>
+						Group settings
+					</a>
+				</li>
+			</ul>
+		</Popup>
+	{/if}
+{/snippet}
 
 <style>
 	p {
@@ -377,43 +371,18 @@
 	.lead {
 		margin-bottom: var(--space-3);
 	}
-	.top {
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		gap: var(--space-3);
-		margin-bottom: var(--space-3);
-	}
-	.top h1 {
-		font-size: var(--text-md);
-	}
-	.settings {
-		color: inherit;
-		text-underline-offset: 4px;
-	}
-	.sub,
-	.muted,
-	.meta {
+	.muted {
 		color: var(--muted);
-	}
-	.sub,
-	.meta {
-		font-size: var(--text-xs);
 	}
 	.notice {
 		margin-bottom: var(--space-3);
 		padding-left: var(--space-2);
 		border-left: 2px solid var(--attention);
 	}
-	.grid {
-		display: grid;
-		gap: var(--space-3);
-		align-items: start;
-	}
 	.stack {
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-2);
+		gap: var(--space-3);
 	}
 	.stack :global(.short) {
 		width: 40%;
@@ -424,88 +393,36 @@
 	.stack :global(.line) {
 		height: var(--space-5);
 	}
-	.stack :global(.button) {
-		height: 44px;
-	}
-	.sect {
-		display: flex;
-		justify-content: space-between;
-		align-items: baseline;
-		margin-bottom: var(--space-2);
-	}
-	.sect h2 {
-		font-size: var(--text-sm);
-	}
-	.sect a {
-		font-weight: 600;
-		text-decoration: none;
-	}
-	ul {
-		margin: 0;
-		padding: 0;
-		list-style: none;
-	}
-	li + li {
-		border-top: 1px solid var(--border);
-	}
-	table {
-		width: 100%;
-		border-collapse: collapse;
-	}
-	th {
-		padding: var(--space-2);
-		border-bottom: 1px solid var(--border);
-		color: var(--muted);
-		font-size: var(--text-xs);
-		font-weight: 600;
-		text-align: left;
-	}
-	td {
-		padding: var(--space-2);
-		border-bottom: 1px solid var(--border);
+	tbody td {
 		vertical-align: top;
 	}
-	td a {
-		color: var(--text);
-		font-weight: 600;
-	}
-	td .meta,
-	td .note,
-	td .diff {
+	.sub,
+	.comment {
 		display: block;
+		font-size: var(--text-xs);
 	}
-	.r {
-		text-align: right;
-	}
-	.note {
+	.comment {
 		margin-top: var(--space-2);
 		padding-left: var(--space-2);
 		border-left: 2px solid var(--attention);
 		color: var(--muted);
-		font-size: var(--text-xs);
 	}
 	.diff {
 		color: var(--attention);
-		font-size: var(--text-xs);
 		font-weight: 600;
 	}
-	.desktop-only {
+	.phone {
 		display: none;
 	}
-	@media (min-width: 768px) {
-		.phone-only {
+	@media (max-width: 767px) {
+		.wide {
 			display: none;
 		}
-		.desktop-only {
-			display: table;
+		.phone {
+			display: block;
 		}
-		.top h1 {
-			font-size: var(--text-lg);
-		}
-	}
-	@media (min-width: 1024px) {
-		.grid {
-			grid-template-columns: 320px 1fr;
+		.sub.phone {
+			color: var(--muted);
 		}
 	}
 </style>

@@ -4,8 +4,9 @@
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import Button from '#lib/components/Button.svelte';
-	import Card from '#lib/components/Card.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
+	import Page from '#lib/components/Page.svelte';
+	import Prompt from '#lib/components/Prompt.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { formatCents } from '#lib/money.ts';
 	import {
@@ -24,11 +25,12 @@
 	type Suggestion = components['schemas']['Suggestion'];
 	type Bill = components['schemas']['Bill'];
 
-	// Links waiting for the person: one entry per transaction, and in it one
-	// question per proposed target, with the transaction and the target side
-	// by side, how far apart they are, and Accept and Reject. Only transactions of accounts the
-	// person can edit get suggestions. After an Accept that makes auto-confirm
-	// available, the entry turns into the offer to switch it on.
+	// Links waiting for the person: one table row per proposed target, with
+	// the transaction on the left, the question and the target on the right,
+	// how far apart they are, and Reject and Accept. Only transactions of
+	// accounts the person can edit get suggestions. After an Accept that makes
+	// auto-confirm available, the transaction's rows give way to the offer to
+	// switch it on, a prompt above the table.
 
 	type Offer = {
 		kind: 'offer';
@@ -213,14 +215,7 @@
 		items = items.filter((i) => i.key !== o.key);
 	}
 
-	// The target side of a question: its title, what its amount is, and the
-	// line under its name.
-	const sideTitle: Record<Suggestion['targetKind'], string> = {
-		bill: 'Bill',
-		payment: 'Payment',
-		transfer: 'Transfer',
-		expected: 'Expected transaction'
-	};
+	// What a target's amount is, in the line under its question.
 	const amountLabel: Record<Suggestion['targetKind'], string> = {
 		bill: 'Total',
 		payment: 'Amount due',
@@ -239,125 +234,112 @@
 				return on;
 		}
 	}
+
+	// The line under a question: where and when the target is, its amount,
+	// what is paid of a payment, and the person's share of a bill.
+	function targetNote(s: Suggestion, g: SuggestionGroup): string {
+		const parts = [targetMeta(s)];
+		if (s.targetAmountCents != null) {
+			const cents =
+				s.targetKind === 'expected' && g.amountCents < 0
+					? -s.targetAmountCents
+					: s.targetAmountCents;
+			parts.push(`${amountLabel[s.targetKind]} ${formatCents(cents)}`);
+			if (s.targetKind === 'payment' && (s.paidCents ?? 0) > 0) {
+				parts.push(`Paid so far ${formatCents(s.paidCents ?? 0)}`);
+			}
+			if (s.targetKind === 'bill' && s.shareCents != null) {
+				parts.push(`Your share ${formatCents(s.shareCents)}`);
+			}
+		}
+		return parts.filter(Boolean).join(' -- ');
+	}
+
+	const offers = $derived(items.filter((i): i is Offer => i.kind === 'offer'));
+	const groups = $derived(items.flatMap((i) => (i.kind === 'transaction' ? [i.group] : [])));
 </script>
 
-<h1>Suggestions</h1>
-<p class="lead">
-	Links myFi found for your transactions. Accept one to link it, or reject it so it never comes
-	back.
-</p>
-
-{#if failure}
-	<Card>
+<Page title="Suggestions">
+	{#if failure}
 		<LoadFailed text="The suggestions could not be loaded." error={failure} onretry={load} />
-	</Card>
-{:else if !list}
-	<div class="stack" role="status" aria-label="Loading">
-		{#each [1, 2, 3] as n (n)}
-			<Card>
-				<div class="stack">
-					<Skeleton class="sk" />
-					<Skeleton class="sk" />
-				</div>
-			</Card>
-		{/each}
-	</div>
-{:else if items.length === 0}
-	<Card><p>No suggestions waiting.</p></Card>
-{:else}
-	<ul class="stack">
-		{#each items as item (item.key)}
-			<li>
-				{#if item.kind === 'offer'}
-					<section aria-labelledby="{item.key}-title">
-						<Card>
-							<div class="stack">
-								<h2 id="{item.key}-title" tabindex="-1">Link {item.name} automatically?</h2>
-								{#if item.on}
-									<p role="status">Auto-confirm is on for {item.name}.</p>
-									<div class="buttons">
-										<Button variant="secondary" onclick={() => dismiss(item)}>Done</Button>
-									</div>
+	{:else if !list}
+		<div class="stack" role="status" aria-label="Loading">
+			{#each [1, 2, 3] as n (n)}
+				<Skeleton class="sk" />
+			{/each}
+		</div>
+	{:else}
+		{#if offers.length > 0}
+			<div class="prompts">
+				{#each offers as o (o.key)}
+					<section aria-labelledby="{o.key}-title">
+						<Prompt>
+							{#snippet body()}
+								<p>
+									<strong id="{o.key}-title" tabindex="-1">Link {o.name} automatically?</strong>
+									{#if o.on}
+										<span role="status">Auto-confirm is on for {o.name}.</span>
+									{:else}
+										<span>
+											From now on, a matching transaction from an account you can edit links to {o.name}
+											without asking.
+										</span>
+									{/if}
+								</p>
+								{#if o.error}<p class="error" role="alert">{o.error}</p>{/if}
+							{/snippet}
+							{#snippet actions()}
+								{#if o.on}
+									<Button variant="secondary" onclick={() => dismiss(o)}>Done</Button>
 								{:else}
-									<p>
-										From now on, a matching transaction from an account you can edit links to {item.name}
-										without asking.
-									</p>
-									{#if item.error}<p class="error" role="alert">{item.error}</p>{/if}
-									<div class="buttons">
-										<Button variant="secondary" disabled={item.busy} onclick={() => dismiss(item)}>
-											Not now
-										</Button>
-										<Button needsConnection disabled={item.busy} onclick={() => turnOn(item)}>
-											{item.busy ? 'Turning on' : 'Turn on'}
-										</Button>
-									</div>
+									<Button variant="secondary" disabled={o.busy} onclick={() => dismiss(o)}>
+										Not now
+									</Button>
+									<Button needsConnection disabled={o.busy} onclick={() => turnOn(o)}>
+										{o.busy ? 'Turning on' : 'Turn on'}
+									</Button>
 								{/if}
-							</div>
-						</Card>
+							{/snippet}
+						</Prompt>
 					</section>
-				{:else}
-					{@const g = item.group}
-					<div class="stack">
+				{/each}
+			</div>
+		{/if}
+		{#if groups.length === 0}
+			<p class="muted">No suggestions waiting.</p>
+		{:else}
+			<table class="data">
+				<thead>
+					<tr>
+						<th scope="col">Transaction</th>
+						<th scope="col" class="amt">Amount</th>
+						<th scope="col">Suggested link</th>
+						<th scope="col">Difference</th>
+						<th scope="col"><span class="visually-hidden">Actions</span></th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each groups as g (g.transactionId)}
 						{#each g.targets as s (s.id)}
-							{@const diff = differenceText(s)}
-							<article aria-labelledby="s{s.id}-title">
-								<Card>
-									{@const q = questionParts(s)}
-									<h2 id="s{s.id}-title">
+							{@const q = questionParts(s)}
+							<tr aria-labelledby="s{s.id}-title">
+								<td class="desc tx">
+									<span class="name">{g.description}</span><span class="note">
+										{formatDate(g.postedOn)} --
+										<a href={resolve('/(app)/accounts/[id]', { id: String(g.accountId) })}>
+											{g.accountName}
+										</a>
+									</span>
+								</td>
+								<td class="amt">{formatCents(g.amountCents)}</td>
+								<td class="desc question">
+									<span id="s{s.id}-title" class="name">
 										{q.before}<span class="target">{q.name}</span>{q.after}
-									</h2>
-									<div class="sides">
-										<section class="side" aria-labelledby="s{s.id}-tx">
-											<h3 id="s{s.id}-tx">Bank transaction</h3>
-											<p class="name">{g.description}</p>
-											<p class="meta">
-												{formatDate(g.postedOn)},
-												<a href={resolve('/(app)/accounts/[id]', { id: String(g.accountId) })}>
-													{g.accountName}
-												</a>
-											</p>
-											<dl>
-												<div>
-													<dt>Amount</dt>
-													<dd>{formatCents(g.amountCents)}</dd>
-												</div>
-											</dl>
-										</section>
-										<section class="side" aria-labelledby="s{s.id}-target">
-											<h3 id="s{s.id}-target">{sideTitle[s.targetKind]}</h3>
-											<p class="name">{s.targetName}</p>
-											<p class="meta">{targetMeta(s)}</p>
-											{#if s.targetAmountCents != null}
-												<dl>
-													<div>
-														<dt>{amountLabel[s.targetKind]}</dt>
-														<dd>
-															{formatCents(
-																s.targetKind === 'expected' && g.amountCents < 0
-																	? -s.targetAmountCents
-																	: s.targetAmountCents
-															)}
-														</dd>
-													</div>
-													{#if s.targetKind === 'payment' && (s.paidCents ?? 0) > 0}
-														<div>
-															<dt>Paid so far</dt>
-															<dd>{formatCents(s.paidCents ?? 0)}</dd>
-														</div>
-													{/if}
-													{#if s.targetKind === 'bill' && s.shareCents != null}
-														<div>
-															<dt>Your share</dt>
-															<dd>{formatCents(s.shareCents)}</dd>
-														</div>
-													{/if}
-												</dl>
-											{/if}
-										</section>
-									</div>
-									{#if diff}<p class="diff">{diff}</p>{/if}
-									<div class="buttons">
+									</span><span class="note">{targetNote(s, g)}</span>
+								</td>
+								<td class="diff">{differenceText(s)}</td>
+								<td class="buttons">
+									<div>
 										<Button
 											variant="secondary"
 											needsConnection
@@ -376,18 +358,20 @@
 												)}{/if}
 										</Button>
 									</div>
-								</Card>
-							</article>
+								</td>
+							</tr>
 						{/each}
 						{#if error?.transactionId === g.transactionId}
-							<p class="error" role="alert">{error.text}</p>
+							<tr class="below">
+								<td colspan="5"><p class="error" role="alert">{error.text}</p></td>
+							</tr>
 						{/if}
-					</div>
-				{/if}
-			</li>
-		{/each}
-	</ul>
-{/if}
+					{/each}
+				</tbody>
+			</table>
+		{/if}
+	{/if}
+</Page>
 
 <!-- A row button's label, named for its suggestion for screen readers. -->
 {#snippet named(text: string, row: string)}
@@ -396,14 +380,10 @@
 {/snippet}
 
 <style>
-	h1 {
-		margin-bottom: var(--space-2);
-	}
-	h2 {
+	p {
 		margin: 0;
-		font-size: var(--text-md);
 	}
-	h2:focus {
+	strong:focus {
 		outline: none;
 	}
 	/* The bill's or account's name, so it never reads as part of the question. */
@@ -411,96 +391,71 @@
 		color: var(--accent);
 		font-weight: 600;
 	}
-	p {
-		margin: 0;
+	.name {
+		font-weight: 500;
+		overflow-wrap: anywhere;
 	}
-	ul {
-		margin: 0;
-		padding: 0;
-		list-style: none;
-	}
-	.lead {
-		margin-bottom: var(--space-3);
+	.muted {
 		color: var(--muted);
 	}
-	.stack {
-		display: flex;
-		flex-direction: column;
+	.stack,
+	.prompts {
+		display: grid;
 		gap: var(--space-3);
+	}
+	.prompts {
+		margin-bottom: var(--space-4);
 	}
 	.stack :global(.sk) {
 		height: var(--space-5);
 	}
-	.sides {
-		display: grid;
-		grid-template-columns: 1fr;
-		gap: var(--space-3);
-		margin-top: var(--space-3);
-	}
-	.side {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-1);
-		padding: var(--space-3);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-	}
-	h3 {
-		margin: 0;
+	td.diff {
 		color: var(--muted);
-		font-size: var(--text-xs);
-		font-weight: 600;
 	}
-	.name {
-		font-weight: 600;
-		overflow-wrap: anywhere;
-	}
-	.meta {
-		color: var(--muted);
-		font-size: var(--text-sm);
-	}
-	dl {
-		margin: 0;
-	}
-	dl div {
-		display: flex;
-		justify-content: space-between;
-		gap: var(--space-2);
-	}
-	dt {
-		color: var(--muted);
-		font-size: var(--text-sm);
-	}
-	dd {
-		margin: 0;
-		font-weight: 600;
-		white-space: nowrap;
-	}
-	.diff {
-		margin-top: var(--space-3);
-		font-weight: 600;
-	}
-	.sides + .buttons,
-	.diff + .buttons {
-		margin-top: var(--space-3);
-	}
-	.buttons {
+	td.buttons > div {
 		display: flex;
 		flex-wrap: wrap;
 		justify-content: flex-end;
 		gap: var(--space-2);
+	}
+	tr.below > td {
+		padding-top: 0;
+	}
+	tbody tr:has(+ tr.below) > td {
+		border-bottom: none;
 	}
 	.error {
 		margin-top: var(--space-2);
 		color: var(--attention);
 		font-size: var(--text-sm);
 	}
-	@media (min-width: 768px) {
-		.stack {
-			max-width: 640px;
+	/* On a phone a row stacks: the transaction and its amount on top, then
+	   the question, how far apart they are, and the buttons. */
+	@media (max-width: 767px) {
+		thead {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
 		}
-		.sides {
-			grid-template-columns: 1fr 1fr;
+		tbody tr {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) auto;
+			border-bottom: 1px solid var(--border);
+		}
+		tbody td {
+			border-bottom: none;
+		}
+		td.question,
+		td.diff,
+		td.buttons,
+		tr.below > td {
+			grid-column: 1 / -1;
+		}
+		td.question,
+		td.diff {
+			padding-top: 0;
 		}
 	}
 </style>

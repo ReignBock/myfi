@@ -6,7 +6,8 @@ test('person lands on splits', async ({ page }) => {
 	await signIn(page, 'Jordan');
 	// With a group, the page adds the group and month to the address.
 	await expect(page).toHaveURL(/\/splits(\?group=\d+&month=\d{4}-\d{2})?$/);
-	await expect(page.getByRole('heading', { name: 'Splits' })).toBeVisible();
+	// The header names the group, or reads Splits with no group yet.
+	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 });
 
 test('outsider sees no access', async ({ page }) => {
@@ -25,7 +26,7 @@ test('outsider sees no access', async ({ page }) => {
 test('admin lands on admin', async ({ page }) => {
 	await signIn(page, 'Admin Avery');
 	await expect(page).toHaveURL(/\/admin$/);
-	await expect(page.getByRole('heading', { name: 'Admin' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'People', level: 1 })).toBeVisible();
 	await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
 });
 

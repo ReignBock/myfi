@@ -6,13 +6,15 @@ Every bill has a bill type, such as Mortgage or Repairs.
 
 A bill type sets a default percentage for each person in the group. The percentages add up to 100.
 
-Set them in group settings, under Bill types. Open group settings from the group name on Splits.
+Set them in group settings, under Bill types. On Splits, tap the menu button at the top right, then Group settings.
 
 ## Changes to a bill type
 
 A new bill copies the percentages of its bill type.
 
 Later changes to the bill type do not change bills you already added.
+
+To stop using a bill type, tap Archive next to it. Bills that use it keep it, but it cannot change, and new bills cannot use it. Archived bill types are listed under Archived bill types.
 
 ## Cents that do not divide evenly
 

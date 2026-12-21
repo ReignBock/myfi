@@ -18,7 +18,6 @@
 		type PromotionEdit
 	} from '#lib/promoPlan.ts';
 	import Button from './Button.svelte';
-	import Card from './Card.svelte';
 	import Field from './Field.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
 
@@ -43,7 +42,6 @@
 		owner,
 		today,
 		onsaved,
-		bare = false,
 		startEditing = false,
 		ondone
 	}: {
@@ -55,8 +53,6 @@
 		owner: boolean;
 		today: string;
 		onsaved: () => Promise<void>;
-		/** Without the card frame, inside a popup. */
-		bare?: boolean;
 		/** Opens with the form showing, for someone with edit rights. */
 		startEditing?: boolean;
 		/** Runs after a save or Cancel, in place of moving the focus to the heading. */
@@ -323,11 +319,11 @@
 {/snippet}
 
 <section aria-labelledby="details-title">
-	{#if bare}{@render body()}{:else}<Card>{@render body()}</Card>{/if}
+	{@render body()}
 </section>
 
 {#snippet body()}
-	<h2 id="details-title" tabindex="-1" bind:this={heading}>Details</h2>
+	<h2 id="details-title" class="popup-title" tabindex="-1" bind:this={heading}>Details</h2>
 	{#if editing}
 		<form onsubmit={save} novalidate>
 			{#if kind === 'loan'}
@@ -430,7 +426,7 @@
 		{#if details}
 			{#each detailsLines(kind, details, nameOf) as line (line)}<p>{line}</p>{/each}
 		{:else}
-			<p class="muted">No details yet. Amounts due and predictions need them.</p>
+			<p class="muted">No details yet.</p>
 		{/if}
 		{#if editable}
 			<div class="buttons">
@@ -572,10 +568,6 @@
 <style>
 	p {
 		margin: 0;
-	}
-	h2 {
-		margin-bottom: var(--space-2);
-		font-size: var(--text-sm);
 	}
 	h3 {
 		margin: var(--space-3) 0 var(--space-1);

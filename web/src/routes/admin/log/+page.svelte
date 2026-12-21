@@ -3,8 +3,8 @@
 	import { api, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import Button from '#lib/components/Button.svelte';
-	import Card from '#lib/components/Card.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
+	import Page from '#lib/components/Page.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { loadMe } from '#lib/session.ts';
 	import { formatDateTime } from '#lib/dates.svelte.ts';
@@ -70,48 +70,50 @@
 	onMount(first);
 </script>
 
-<h2>Log</h2>
-{#if failure != null}
-	<LoadFailed text="The log could not be loaded." error={failure} onretry={first} />
-{:else if !entries}
-	<div class="stack" role="status" aria-label="Loading">
-		<Skeleton class="row" /><Skeleton class="row" /><Skeleton class="row" />
-	</div>
-{:else if entries.length === 0}
-	<p>No administrator actions are recorded yet.</p>
-{:else}
-	<ul class="stack">
-		{#each entries as e (e.id)}
-			<li>
-				<Card>
-					<p class="what">{what[e.action]} for {target(e)}</p>
-					<p class="meta">By {e.adminName}</p>
-					<p class="meta">{formatDateTime(e.at)}</p>
-				</Card>
-			</li>
-		{/each}
-	</ul>
-	{#if moreFailed}
-		<p class="error" role="alert">More entries could not be loaded.</p>
-	{/if}
-	{#if nextBefore !== null}
-		<div class="more">
-			<Button variant="secondary" disabled={loadingMore} onclick={more}>
-				{loadingMore ? 'Loading' : moreFailed ? 'Try again' : 'Load more'}
-			</Button>
+<Page title="Log">
+	{#if failure != null}
+		<LoadFailed text="The log could not be loaded." error={failure} onretry={first} />
+	{:else if !entries}
+		<div class="stack" role="status" aria-label="Loading">
+			<Skeleton class="row" /><Skeleton class="row" /><Skeleton class="row" />
 		</div>
+	{:else if entries.length === 0}
+		<p>No administrator actions yet.</p>
+	{:else}
+		<table class="data">
+			<thead>
+				<tr>
+					<th scope="col">When</th>
+					<th scope="col">What</th>
+					<th scope="col">By</th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each entries as e (e.id)}
+					<tr>
+						<td class="date">{formatDateTime(e.at)}</td>
+						<td>{what[e.action]} for {target(e)}</td>
+						<td>{e.adminName}</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+		{#if moreFailed}
+			<p class="error" role="alert">More entries could not be loaded.</p>
+		{/if}
+		{#if nextBefore !== null}
+			<div class="more">
+				<Button variant="secondary" disabled={loadingMore} onclick={more}>
+					{loadingMore ? 'Loading' : moreFailed ? 'Try again' : 'Load more'}
+				</Button>
+			</div>
+		{/if}
 	{/if}
-{/if}
+</Page>
 
 <style>
-	h2 {
-		margin: 0 0 var(--space-3);
-		font-size: var(--text-lg);
-	}
-	ul {
+	p {
 		margin: 0;
-		padding: 0;
-		list-style: none;
 	}
 	.stack {
 		display: flex;
@@ -120,16 +122,6 @@
 	}
 	.stack :global(.row) {
 		height: 72px;
-	}
-	p {
-		margin: 0;
-	}
-	.what {
-		font-weight: 600;
-	}
-	.meta {
-		color: var(--muted);
-		font-size: var(--text-sm);
 	}
 	.more {
 		margin-top: var(--space-3);

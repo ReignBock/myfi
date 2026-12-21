@@ -13,7 +13,7 @@ You are the first member. Add the others, the bill types, and recurring bills ne
 
 ## Add members
 
-1. Open Splits and tap the group name to open Group settings.
+1. Open Splits, tap the menu button at the top right, then Group settings.
 2. Under Members, choose the Person to add.
 3. Tap Add member.
 

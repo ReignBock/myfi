@@ -4,16 +4,23 @@
 	// A page's one surface: centered, at most 1280px wide, lighter than the
 	// edge around it. Its header holds the title, one muted note line under
 	// it, and the page's actions on the right. On a phone the surface fills
-	// the screen.
+	// the screen. A narrow page, for a short message, is at most 560px wide.
 	let {
 		title,
 		note,
 		actions,
+		narrow = false,
 		children
-	}: { title: string; note?: string; actions?: Snippet; children: Snippet } = $props();
+	}: {
+		title: string;
+		note?: string;
+		actions?: Snippet;
+		narrow?: boolean;
+		children: Snippet;
+	} = $props();
 </script>
 
-<div class="surface">
+<div class="surface" class:narrow>
 	<header class="head">
 		<div class="name">
 			<h1>{title}</h1>
@@ -28,6 +35,9 @@
 	.surface {
 		max-width: 1280px;
 		margin: 0 auto;
+	}
+	.surface.narrow {
+		max-width: 560px;
 	}
 	.head {
 		display: flex;

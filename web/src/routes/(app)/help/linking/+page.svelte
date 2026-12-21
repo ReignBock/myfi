@@ -81,7 +81,7 @@
 		<li>A transfer or an expected transaction shows its date and amount.</li>
 	</ul>
 	<p>
-		The line below says how far apart the two are, such as $35.80 less than the amount due, 9 days
+		Difference says how far apart the two are, such as $35.80 less than the amount due, 9 days
 		apart. For a bill, myFi compares the transaction with the bill's total. For a partly paid amount
 		due, it compares with what is left to pay.
 	</p>

@@ -230,9 +230,6 @@
 
 <section aria-labelledby="{uid}-title">
 	<h2 id="{uid}-title">Recurring bills</h2>
-	<p class="muted">
-		Each month a recurring bill adds an expected bill. Whoever pays records the actual amount.
-	</p>
 
 	{#if failed}
 		<p class="error" role="alert">Recurring bills could not be loaded.</p>
@@ -391,7 +388,6 @@
 		{#if stopped.length > 0}
 			<details>
 				<summary>Stopped recurring bills ({stopped.length})</summary>
-				<p class="muted">These make no more expected bills. The bills they made stay.</p>
 				<ul class="list">
 					{#each stopped as r (r.id)}
 						<li>{@render details(r)}</li>
@@ -494,9 +490,6 @@
 	summary {
 		padding: var(--space-2) 0;
 		cursor: pointer;
-	}
-	details[open] > p {
-		margin-bottom: var(--space-2);
 	}
 	.stack :global(.sk-row) {
 		height: 44px;

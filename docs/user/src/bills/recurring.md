@@ -15,6 +15,8 @@ Add one in group settings, under Recurring bills. Choose Add recurring bill. The
 
 Each month myFi adds a bill with the expected amount.
 
+To end a recurring bill, tap Stop next to it. It makes no more expected bills. The bills it already made stay.
+
 ## Expected and actual amounts
 
 The expected amount is what you plan to pay. The actual amount is what the bill cost.

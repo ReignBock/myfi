@@ -4,17 +4,18 @@
 	import { monthName } from '#lib/months.ts';
 	import Avatar from './Avatar.svelte';
 	import Button from './Button.svelte';
-	import Card from './Card.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
+	import Section from './Section.svelte';
 
 	type MonthView = components['schemas']['MonthView'];
 	type Person = components['schemas']['Person'];
 	type Blocker = MonthView['settleBlocker'];
 
-	// Who pays whom for the month, what each person paid and owes, and the
-	// action that marks the month settled. moveTo is the month that overdue
-	// bills move to. onsettle posts the settlement: it resolves 'done' or
-	// 'stale' (the page has reloaded the view), and throws on any other failure.
+	// The month's settlement, a section of Splits: who pays whom, what each
+	// person paid and owes as a table, and the action that marks the month
+	// settled. moveTo is the month that overdue bills move to. onsettle posts
+	// the settlement: it resolves 'done' or 'stale' (the page has reloaded the
+	// view), and throws on any other failure.
 	let {
 		view,
 		people,
@@ -33,11 +34,11 @@
 		'already settled': 'This month is already settled.'
 	};
 
+	const headingId = 'settle-title';
 	const name = $derived(monthName(view.month));
 	const overdue = $derived(view.bills.filter((b) => b.overdue));
 
 	let confirmDialog = $state<ConfirmDialog>();
-	let settledHeading = $state<HTMLElement>();
 
 	function nameOf(id: number): string {
 		return people.get(id)?.name ?? 'Someone';
@@ -49,6 +50,15 @@
 		} catch {
 			return `${name} could not be settled. Try again.`;
 		}
+	}
+
+	// After a settlement the button is gone: the section's heading takes the
+	// focus, so it reads "<Month> is settled".
+	function focusHeading() {
+		const h = document.getElementById(headingId);
+		if (!h) return;
+		h.tabIndex = -1;
+		h.focus();
 	}
 </script>
 
@@ -63,34 +73,42 @@
 	</div>
 {/snippet}
 
-<Card>
+<Section title={view.settled ? `${name} is settled` : `To settle ${name}`} id={headingId}>
 	{#if view.settled}
-		<h2 class="k" tabindex="-1" bind:this={settledHeading}>{name} is settled</h2>
 		{#each view.settled.transfers as t, i (i)}
 			{@render transfer(t.fromPersonId, t.toPersonId, t.cents, 'paid')}
 		{:else}
-			<p class="none">Nobody owed anything.</p>
+			<p class="muted">Nobody owed anything.</p>
 		{/each}
-		<p class="by">Marked settled by {view.settled.by.name}.</p>
+		<p class="muted by">Marked settled by {view.settled.by.name}.</p>
 	{:else}
-		<h2 class="k">To settle {name}</h2>
 		{#each view.transfers as t, i (i)}
 			{@render transfer(t.fromPersonId, t.toPersonId, t.cents, 'pays')}
 		{:else}
-			<p class="none">Nobody owes anything for {name}.</p>
+			<p class="muted">Nobody owes anything for {name}.</p>
 		{/each}
 		{#if view.balances.length > 0}
-			<div class="shares">
-				{#each view.balances as b (b.personId)}
-					<p>
-						<span>{nameOf(b.personId)} paid / share</span>
-						{formatCents(b.paidCents)} / {formatCents(b.shareCents)}
-					</p>
-				{/each}
-			</div>
+			<table class="data shares">
+				<thead>
+					<tr>
+						<th scope="col">Person</th>
+						<th scope="col" class="amt">Paid</th>
+						<th scope="col" class="amt">Share</th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each view.balances as b (b.personId)}
+						<tr>
+							<td class="desc">{nameOf(b.personId)}</td>
+							<td class="amt">{formatCents(b.paidCents)}</td>
+							<td class="amt">{formatCents(b.shareCents)}</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
 		{/if}
 		{#if view.settleBlocker !== ''}
-			<p class="blocker">{blockers[view.settleBlocker]}</p>
+			<p class="muted by">{blockers[view.settleBlocker]}</p>
 		{:else}
 			<div class="action">
 				<Button
@@ -102,7 +120,7 @@
 			</div>
 		{/if}
 	{/if}
-</Card>
+</Section>
 
 <ConfirmDialog
 	bind:this={confirmDialog}
@@ -111,8 +129,7 @@
 	busyLabel="Settling"
 	onconfirm={settle}
 	onclose={(returned) => {
-		// After a settlement the button is gone: focus the settled heading.
-		if (!returned) settledHeading?.focus();
+		if (!returned) focusHeading();
 	}}
 >
 	{#snippet body()}
@@ -147,17 +164,13 @@
 	p {
 		margin: 0;
 	}
-	.k {
-		color: var(--muted);
-		font-size: var(--text-xs);
-		font-weight: 400;
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
-	}
-	.k:focus {
+	:global(#settle-title:focus) {
 		outline: none;
 	}
 	.transfer {
+		max-width: 480px;
+	}
+	.transfer + .transfer {
 		margin-top: var(--space-2);
 	}
 	.big {
@@ -185,26 +198,17 @@
 		border-top: 5px solid transparent;
 		border-bottom: 5px solid transparent;
 	}
-	.none,
-	.blocker,
-	.by {
-		margin-top: var(--space-2);
+	.muted {
 		color: var(--muted);
+	}
+	.by {
+		margin-top: var(--space-3);
 	}
 	.shares {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: var(--space-2);
-		margin-top: var(--space-2);
-	}
-	.shares span {
-		display: block;
-		color: var(--muted);
-		font-size: var(--text-xs);
+		max-width: 480px;
 	}
 	.action {
-		display: grid;
-		margin-top: var(--space-3);
+		margin-top: var(--space-4);
 	}
 	/* The confirm dialog's body. */
 	h3 {
@@ -221,8 +225,5 @@
 		justify-content: space-between;
 		gap: var(--space-2);
 		padding: var(--space-1) 0;
-	}
-	.muted {
-		color: var(--muted);
 	}
 </style>

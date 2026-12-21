@@ -2,15 +2,15 @@
 	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import AIAccess from '#lib/components/AIAccess.svelte';
-	import Avatar from '#lib/components/Avatar.svelte';
 	import Button from '#lib/components/Button.svelte';
 	import ButtonLink from '#lib/components/ButtonLink.svelte';
-	import Card from '#lib/components/Card.svelte';
 	import ConnectBank from '#lib/components/ConnectBank.svelte';
 	import DateSettings from '#lib/components/DateSettings.svelte';
 	import FinanceDays from '#lib/components/FinanceDays.svelte';
 	import ProfileHistory from '#lib/components/ProfileHistory.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
+	import Page from '#lib/components/Page.svelte';
+	import Section from '#lib/components/Section.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { loadMe, signOut, type Me } from '#lib/session.ts';
 	import { setThemeChoice, themeChoice, themeName, type ThemeChoice } from '#lib/theme.ts';
@@ -51,9 +51,12 @@
 </script>
 
 {#if failed}
-	<h1>Profile</h1>
-	<p>Your profile could not be loaded. Your sign-in may have ended.</p>
-	<ButtonLink href="/auth/login">Sign in again</ButtonLink>
+	<Page title="Profile">
+		<div class="ended">
+			<p>Your profile could not be loaded. Your sign-in may have ended.</p>
+			<div><ButtonLink href="/auth/login">Sign in again</ButtonLink></div>
+		</div>
+	</Page>
 {:else if !me}
 	<div class="loading" role="status" aria-label="Loading">
 		<Skeleton class="avatar-line" />
@@ -61,127 +64,135 @@
 		<Skeleton class="line" />
 	</div>
 {:else}
-	<div class="stack">
-		<div class="who">
-			<Avatar name={me.person?.name ?? ''} picture={me.person?.pictureUrl} />
-			<h1>{me.person?.name}</h1>
-		</div>
-
-		<Card>
-			<h2>Groups</h2>
-			{#if data.groupsError}
-				<LoadFailed
-					text="Groups could not be loaded."
-					error={data.groupsError}
-					onretry={() => refreshAll()}
-				/>
-			{:else}
-				{#if data.groups.length === 0}
-					<p class="muted">You are not in a group yet.</p>
-				{:else}
-					<ul>
-						{#each data.groups as g (g.id)}
-							<li>
-								<a href={resolve('/(app)/groups/[id]/settings', { id: String(g.id) })}>{g.name}</a>
-							</li>
-						{/each}
-					</ul>
-				{/if}
-				<a class="new" href={resolve('/(app)/groups/new')}>New group</a>
-				{#if data.groups.length > 0}
-					<a class="new" href={resolve('/(app)/history')}>Group history</a>
-				{/if}
-			{/if}
-		</Card>
-
-		<Card>
-			<FinanceDays onsaved={() => historyVersion++} />
-			<p class="panels">
-				<a href={resolve('/(app)/finance-day')}>Open the finance day</a> to set each budget panel's spending
-				amount, pay, and default paying account.
-			</p>
-		</Card>
-
-		<Card>
-			<ConnectBank />
-		</Card>
-
-		<Card>
-			<fieldset>
-				<legend>Theme</legend>
-				{#each choices as c (c.value)}
-					<label>
-						<input
-							type="radio"
-							name="theme"
-							value={c.value}
-							checked={$themeChoice === c.value}
-							onchange={() => setThemeChoice(c.value)}
+	<Page title={me.person?.name ?? 'Profile'} {actions}>
+		<div class="sections">
+			<div class="part">
+				<Section title="Groups" id="groups-title">
+					{#if data.groupsError}
+						<LoadFailed
+							text="Groups could not be loaded."
+							error={data.groupsError}
+							onretry={() => refreshAll()}
 						/>
-						{c.label}
-					</label>
-				{/each}
-			</fieldset>
-		</Card>
+					{:else}
+						{#if data.groups.length === 0}
+							<p class="muted">You are not in a group yet.</p>
+						{:else}
+							<ul>
+								{#each data.groups as g (g.id)}
+									<li>
+										<a href={resolve('/(app)/groups/[id]/settings', { id: String(g.id) })}>
+											{g.name}
+										</a>
+									</li>
+								{/each}
+							</ul>
+						{/if}
+						<a class="new" href={resolve('/(app)/groups/new')}>New group</a>
+						{#if data.groups.length > 0}
+							<a class="new" href={resolve('/(app)/history')}>Group history</a>
+						{/if}
+					{/if}
+				</Section>
+			</div>
 
-		<Card>
-			<DateSettings />
-		</Card>
+			<div class="part"><FinanceDays onsaved={() => historyVersion++} /></div>
 
-		<Card>
-			<AIAccess onsaved={() => historyVersion++} />
-		</Card>
+			<div class="part"><ConnectBank /></div>
 
-		<Card>
-			<ProfileHistory version={historyVersion} />
-		</Card>
+			<div class="part">
+				<fieldset>
+					<legend>Theme</legend>
+					{#each choices as c (c.value)}
+						<label>
+							<input
+								type="radio"
+								name="theme"
+								value={c.value}
+								checked={$themeChoice === c.value}
+								onchange={() => setThemeChoice(c.value)}
+							/>
+							{c.label}
+						</label>
+					{/each}
+				</fieldset>
+			</div>
 
-		<p><a href={resolve('/(app)/help')}>Help</a></p>
+			<div class="part"><DateSettings /></div>
 
-		<div>
-			<Button variant="secondary" needsConnection onclick={leave} disabled={signingOut}>
-				{signingOut ? 'Signing out' : 'Sign out'}
-			</Button>
-			{#if signOutFailed}
-				<p class="error" role="alert">Sign-out failed. Try again.</p>
-			{/if}
+			<div class="part"><AIAccess onsaved={() => historyVersion++} /></div>
+
+			<div class="part"><ProfileHistory version={historyVersion} /></div>
 		</div>
-	</div>
+	</Page>
 {/if}
 
+{#snippet actions()}
+	<ButtonLink variant="secondary" href={resolve('/(app)/help')}>Help</ButtonLink>
+	<div class="leave">
+		<Button variant="secondary" needsConnection onclick={leave} disabled={signingOut}>
+			{signingOut ? 'Signing out' : 'Sign out'}
+		</Button>
+		{#if signOutFailed}
+			<p class="error" role="alert">Sign-out failed. Try again.</p>
+		{/if}
+	</div>
+{/snippet}
+
 <style>
-	.stack {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-3);
-		align-items: flex-start;
-	}
-	.stack > :global(*) {
-		align-self: stretch;
-	}
-	.stack > div:last-child {
-		align-self: flex-start;
-	}
-	.who {
-		display: flex;
-		align-items: center;
-		gap: var(--space-3);
-	}
 	p {
 		margin: 0;
 	}
 	.muted {
 		color: var(--muted);
 	}
-	.panels {
-		margin-top: var(--space-3);
-	}
 	.error {
 		margin-top: var(--space-2);
 		color: var(--attention);
+		font-size: var(--text-sm);
 	}
-	h2 {
-		margin-bottom: var(--space-2);
+	.ended {
+		display: grid;
+		gap: var(--space-3);
+	}
+	.leave {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+	}
+	/* Each part is a section: its heading, its content, and a divider
+	   before the next. Short and independent, they sit in two columns at
+	   1600px and up. */
+	.sections {
+		display: grid;
+		column-gap: var(--space-5);
+	}
+	.part {
+		padding: var(--space-4) 0;
+		border-top: 1px solid var(--border);
+	}
+	.part:first-child {
+		padding-top: 0;
+		border-top: none;
+	}
+	.sections .part > :global(.section) {
+		padding: 0;
+	}
+	.part :global(h2),
+	legend {
+		margin: 0 0 var(--space-3);
+		padding: 0;
+		font-size: var(--text-md);
+		font-weight: 600;
+	}
+	@media (min-width: 1600px) {
+		.sections {
+			grid-template-columns: 1fr 1fr;
+		}
+		.part:nth-child(2) {
+			padding-top: 0;
+			border-top: none;
+		}
 	}
 	ul {
 		margin: 0;
@@ -203,12 +214,6 @@
 		margin: 0;
 		padding: 0;
 		border: 0;
-	}
-	legend {
-		margin-bottom: var(--space-2);
-		padding: 0;
-		font-size: var(--text-md);
-		font-weight: 600;
 	}
 	label {
 		display: flex;

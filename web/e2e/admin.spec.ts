@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { signIn } from './helpers';
+import { rowAction, signIn } from './helpers';
 import type { APIRequestContext } from '@playwright/test';
 import { closeSeeds, ok, origin, signInOther } from './seed';
 
@@ -32,7 +32,7 @@ test('admin removes and restores access', async ({ page, browser }, info) => {
 	await signInOther(browser, 'Sam');
 	await page.reload();
 	try {
-		await expect(page.getByRole('heading', { name: 'Admin' })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'People', level: 1 })).toBeVisible();
 		await expect(
 			page.getByText(
 				'This is an administrator login. To use your own finances, sign in with your family account.'
@@ -40,14 +40,14 @@ test('admin removes and restores access', async ({ page, browser }, info) => {
 		).toBeVisible();
 
 		// The new sign-in ID is required.
-		await page.getByRole('button', { name: 'Relink Sam' }).click();
+		await rowAction(page.getByRole('main'), 'Sam', 'Relink');
 		const relink = page.getByRole('dialog', { name: 'Relink Sam?' });
 		await relink.getByRole('button', { name: 'Relink', exact: true }).click();
 		await expect(relink.getByText('Enter the new sign-in ID.')).toBeVisible();
 		await expect(relink.getByLabel('New sign-in ID')).toHaveAttribute('aria-invalid', 'true');
 		await relink.getByRole('button', { name: 'Cancel' }).click();
 
-		await page.getByRole('button', { name: 'Remove access for Sam' }).click();
+		await rowAction(page.getByRole('main'), 'Sam', 'Remove access');
 		const dialog = page.getByRole('dialog', { name: 'Remove access for Sam?' });
 		await dialog.getByRole('button', { name: 'Remove access' }).click();
 		await expect(dialog).toBeHidden();
@@ -58,12 +58,14 @@ test('admin removes and restores access', async ({ page, browser }, info) => {
 		await expect(samPage).toHaveURL(/\/no-access$/);
 		await other.close();
 
-		await page.getByRole('button', { name: 'Restore access for Sam' }).click();
+		await rowAction(page.getByRole('main'), 'Sam', 'Restore access');
 		await page
 			.getByRole('dialog', { name: 'Restore access for Sam?' })
 			.getByRole('button', { name: 'Restore access' })
 			.click();
-		await expect(page.getByRole('button', { name: 'Remove access for Sam' })).toBeVisible();
+		await expect(
+			page.getByRole('row').filter({ hasText: 'Sam' }).getByText('Access removed')
+		).toHaveCount(0);
 
 		const again = await browser.newContext();
 		const samAgain = await again.newPage();
@@ -82,7 +84,7 @@ test('admin pages show no amounts', async ({ page }) => {
 	await signIn(page, 'Admin Avery');
 	for (const name of ['People', 'Health', 'Log']) {
 		await page.getByRole('link', { name, exact: true }).click();
-		await expect(page.getByRole('heading', { name, exact: true, level: 2 })).toBeVisible();
+		await expect(page.getByRole('heading', { name, exact: true, level: 1 })).toBeVisible();
 		await page.waitForLoadState('networkidle');
 		const text = await page.locator('body').innerText();
 		expect(text).not.toContain('$');
@@ -108,7 +110,7 @@ test('admin opening a person page goes to the admin pages', async ({ page }) => 
 	for (const path of ['/splits', '/profile']) {
 		await page.goto(path);
 		await expect(page).toHaveURL(/\/admin$/);
-		await expect(page.getByRole('heading', { name: 'Admin', level: 1 })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'People', level: 1 })).toBeVisible();
 		await expect(page.getByText('Groups could not be loaded.')).toHaveCount(0);
 	}
 	await expect(

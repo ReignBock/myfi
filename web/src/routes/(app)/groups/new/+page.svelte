@@ -4,8 +4,8 @@
 	import { resolve } from '$app/paths';
 	import { api, ApiError, call } from '#lib/api/client.ts';
 	import Button from '#lib/components/Button.svelte';
-	import Card from '#lib/components/Card.svelte';
 	import Field from '#lib/components/Field.svelte';
+	import Page from '#lib/components/Page.svelte';
 	import { maxName, nameError } from '#lib/groupSettings.ts';
 
 	let name = $state('');
@@ -41,12 +41,8 @@
 	}
 </script>
 
-<h1>New group</h1>
-<Card>
+<Page title="New group">
 	<form novalidate onsubmit={create} aria-busy={saving} bind:this={formEl}>
-		<p class="muted">
-			You are the first member. Add the others, the bill types, and recurring bills next.
-		</p>
 		<Field label="Group name" {error}>
 			{#snippet input({ id, describedby, invalid })}
 				<input
@@ -66,22 +62,13 @@
 			</Button>
 		</div>
 	</form>
-</Card>
+</Page>
 
 <style>
-	h1 {
-		margin-bottom: var(--space-3);
-	}
 	form {
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-3);
-	}
-	p {
-		margin: 0;
-	}
-	.muted {
-		color: var(--muted);
 	}
 	.actions {
 		display: flex;

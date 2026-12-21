@@ -15,9 +15,9 @@
 	} from '#lib/billForm.ts';
 	import BillForm from '#lib/components/BillForm.svelte';
 	import ButtonLink from '#lib/components/ButtonLink.svelte';
-	import Card from '#lib/components/Card.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
+	import Page from '#lib/components/Page.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { loadMe } from '#lib/session.ts';
 
@@ -144,23 +144,17 @@
 	);
 </script>
 
-<h1>Add bill</h1>
-
-{#if data.groupsError}
-	<Card>
+<Page title="Add bill">
+	{#if data.groupsError}
 		<LoadFailed
 			text="Groups could not be loaded."
 			error={data.groupsError}
 			onretry={() => refreshAll()}
 		/>
-	</Card>
-{:else if data.groups.length === 0}
-	<Card>
-		<p class="lead">Create a group to start splitting bills</p>
+	{:else if data.groups.length === 0}
+		<p class="lead">No groups yet.</p>
 		<ButtonLink href={resolve('/(app)/groups/new')}>Create a group</ButtonLink>
-	</Card>
-{:else}
-	<Card>
+	{:else}
 		<div class="stack" bind:this={formEl}>
 			{#if pickable}
 				<Field label="Group">
@@ -184,7 +178,7 @@
 					<Skeleton class="sk-button" />
 				</div>
 			{:else if typeChoices.length === 0}
-				<p class="lead">{loaded.group.name} has no bill types yet. Add one in group settings.</p>
+				<p class="lead">{loaded.group.name} has no bill types yet.</p>
 				<div>
 					<ButtonLink
 						href={resolve('/(app)/groups/[id]/settings', { id: String(loaded.group.id) })}
@@ -206,13 +200,10 @@
 				/>
 			{/if}
 		</div>
-	</Card>
-{/if}
+	{/if}
+</Page>
 
 <style>
-	h1 {
-		margin-bottom: var(--space-3);
-	}
 	p {
 		margin: 0;
 	}

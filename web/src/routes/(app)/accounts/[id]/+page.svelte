@@ -18,7 +18,6 @@
 	import AccountHistory from '#lib/components/AccountHistory.svelte';
 	import AutoConfirmSwitch from '#lib/components/AutoConfirmSwitch.svelte';
 	import Button from '#lib/components/Button.svelte';
-	import Card from '#lib/components/Card.svelte';
 	import Popup from '#lib/components/Popup.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import DetailsForm from '#lib/components/DetailsForm.svelte';
@@ -26,7 +25,7 @@
 	import EntryForm from '#lib/components/EntryForm.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
-	import PredictionCard from '#lib/components/PredictionCard.svelte';
+	import PredictionsPanel from '#lib/components/PredictionsPanel.svelte';
 	import SavingsRate from '#lib/components/SavingsRate.svelte';
 	import ShareForm from '#lib/components/ShareForm.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
@@ -482,31 +481,26 @@
 </script>
 
 {#if status === 'failed'}
-	<Card>
+	<Page title="Account">
 		<LoadFailed
 			text="The account could not be loaded."
 			error={failure}
 			onretry={() => load(data.id)}
 		/>
-	</Card>
+	</Page>
 {:else if status === 'missing'}
-	<Card>
+	<Page title="Account">
 		<div class="stack">
 			<p>This account is not here. It may have been removed, or it is not shared with you.</p>
 			<p><a href={resolve('/(app)/overview')}>Back to Overview</a></p>
 		</div>
-	</Card>
+	</Page>
 {:else if !loaded || !account}
-	<div class="grid" role="status" aria-label="Loading">
-		{#each [1, 2, 3] as n (n)}
-			<Card>
-				<div class="stack">
-					<Skeleton class="short" />
-					<Skeleton class="big" />
-					<Skeleton class="line" />
-				</div>
-			</Card>
-		{/each}
+	<div class="stack" role="status" aria-label="Loading">
+		<Skeleton class="short" />
+		<Skeleton class="big" />
+		<Skeleton class="line" />
+		<Skeleton class="line" />
 	</div>
 {:else}
 	<Popup
@@ -552,131 +546,120 @@
 		{:else if panel === 'settings' && editable}
 			<div class="menu-body">
 				<section aria-labelledby="settings-title">
-					<Card>
-						<h2 id="settings-title">Account Settings</h2>
-						<form class="stack" onsubmit={rename} novalidate>
-							<Field label="Name in myFi" error={nameError}>
-								{#snippet input({ id, describedby, invalid })}
-									<input
-										{id}
-										type="text"
-										maxlength="60"
-										placeholder={account.name}
-										bind:value={nameText}
-										aria-describedby={describedby}
-										aria-invalid={invalid}
-									/>
-								{/snippet}
-							</Field>
+					<h2 id="settings-title" class="popup-title">Account Settings</h2>
+					<form class="stack" onsubmit={rename} novalidate>
+						<Field label="Name in myFi" error={nameError}>
+							{#snippet input({ id, describedby, invalid })}
+								<input
+									{id}
+									type="text"
+									maxlength="60"
+									placeholder={account.name}
+									bind:value={nameText}
+									aria-describedby={describedby}
+									aria-invalid={invalid}
+								/>
+							{/snippet}
+						</Field>
+						<div class="buttons">
+							<Button type="submit" variant="secondary" needsConnection disabled={nameBusy}>
+								{nameBusy ? 'Saving' : 'Save name'}
+							</Button>
+						</div>
+						{#if nameMessage}<p role="status">{nameMessage}</p>{/if}
+					</form>
+					{#if owner}
+						<div class="owner">
 							<div class="buttons">
-								<Button type="submit" variant="secondary" needsConnection disabled={nameBusy}>
-									{nameBusy ? 'Saving' : 'Save name'}
+								<Button
+									variant="secondary"
+									needsConnection
+									disabled={hideBusy}
+									onclick={toggleHidden}
+								>
+									{account.hidden ? 'Show account' : 'Hide account'}
+								</Button>
+								<Button
+									variant="secondary"
+									needsConnection
+									onclick={(e) => removeDialog?.show(e.currentTarget as HTMLElement)}
+								>
+									Remove account
 								</Button>
 							</div>
-							{#if nameMessage}<p role="status">{nameMessage}</p>{/if}
-						</form>
-						{#if owner}
-							<div class="owner">
-								<p class="muted">
-									{account.hidden
-										? 'This account is hidden. Show it to count it in totals and to the people it is shared with.'
-										: 'Hiding an account keeps it, but only you see it and it counts in no total.'}
-								</p>
-								<div class="buttons">
-									<Button
-										variant="secondary"
-										needsConnection
-										disabled={hideBusy}
-										onclick={toggleHidden}
-									>
-										{account.hidden ? 'Show account' : 'Hide account'}
-									</Button>
-									<Button
-										variant="secondary"
-										needsConnection
-										onclick={(e) => removeDialog?.show(e.currentTarget as HTMLElement)}
-									>
-										Remove account
-									</Button>
-								</div>
-								{#if hideError}<p class="error" role="alert">{hideError}</p>{/if}
+							{#if hideError}<p class="error" role="alert">{hideError}</p>{/if}
+						</div>
+					{/if}
+					{#if savings?.pick && !account.manual}
+						<div class="owner">
+							<p class="muted">{pickText(savings.pick)}</p>
+							<div class="buttons">
+								<Button
+									variant="secondary"
+									needsConnection
+									disabled={untrackBusy}
+									onclick={stopTracking}
+								>
+									{untrackBusy ? 'Stopping' : 'Stop tracking interest'}
+								</Button>
 							</div>
-						{/if}
-						{#if savings?.pick && !account.manual}
-							<div class="owner">
-								<p class="muted">{pickText(savings.pick)}</p>
-								<div class="buttons">
-									<Button
-										variant="secondary"
-										needsConnection
-										disabled={untrackBusy}
-										onclick={stopTracking}
-									>
-										{untrackBusy ? 'Stopping' : 'Stop tracking interest'}
-									</Button>
-								</div>
-								{#if untrackError}<p class="error" role="alert">{untrackError}</p>{/if}
-							</div>
-						{/if}
-						{#if owedKinds.has(account.kind)}
-							<div class="owner">
-								<AutoConfirmSwitch targetKind="account" targetId={account.id} noun="this account" />
-							</div>
-						{/if}
-					</Card>
+							{#if untrackError}<p class="error" role="alert">{untrackError}</p>{/if}
+						</div>
+					{/if}
+					{#if owedKinds.has(account.kind)}
+						<div class="owner">
+							<AutoConfirmSwitch targetKind="account" targetId={account.id} noun="this account" />
+						</div>
+					{/if}
+					{#if owner}
+						<div class="owner">
+							<ShareForm accountId={account.id} {selfId} />
+						</div>
+					{/if}
 				</section>
-				{#if owner}
-					<ShareForm accountId={account.id} {selfId} />
-				{/if}
 			</div>
 		{:else if panel === 'expected' && editable && today}
 			<div class="menu-body">
 				<section aria-labelledby="add-expected-title">
-					<Card>
-						<h2 id="add-expected-title">{addTitle}</h2>
-						<EntryForm
-							initial={{
-								description: '',
-								amount: '',
-								direction: 'out',
-								date: today,
-								repeat: 'none'
-							}}
-							submitLabel={account.manual ? 'Add transaction' : 'Add expected transaction'}
-							busyLabel="Adding"
-							clearOnSave
-							onsubmit={addFromMenu}
-						/>
-					</Card>
+					<h2 id="add-expected-title" class="popup-title">{addTitle}</h2>
+					<EntryForm
+						initial={{
+							description: '',
+							amount: '',
+							direction: 'out',
+							date: today,
+							repeat: 'none'
+						}}
+						submitLabel={account.manual ? 'Add transaction' : 'Add expected transaction'}
+						busyLabel="Adding"
+						clearOnSave
+						onsubmit={addFromMenu}
+					/>
 				</section>
 			</div>
 		{:else if panel === 'history'}
 			<div class="menu-body">
 				<section aria-labelledby="history-title">
-					<Card>
-						<AccountHistory
-							accountId={account.id}
-							kind={account.kind}
-							currency={account.currency}
-							version={historyVersion}
-						/>
-					</Card>
+					<AccountHistory
+						accountId={account.id}
+						kind={account.kind}
+						currency={account.currency}
+						version={historyVersion}
+					/>
 				</section>
 			</div>
 		{:else if panel === 'rates' && savings}
 			<div class="menu-body">
 				<section aria-labelledby="rate-history-title">
-					<Card>
-						<h2 id="rate-history-title">Rate History</h2>
-						<SavingsRate
-							view="history"
-							accountId={account.id}
-							rates={savings.rates}
-							{editable}
-							{today}
-							onsaved={savingsSaved}
-						/>
-					</Card>
+					<h2 id="rate-history-title" class="popup-title">Rate History</h2>
+					<SavingsRate
+						view="history"
+						accountId={account.id}
+						rates={savings.rates}
+						{editable}
+						{today}
+						onsaved={savingsSaved}
+					/>
 				</section>
 			</div>
 		{:else if panel === 'details' && owedKinds.has(account.kind)}
@@ -689,7 +672,6 @@
 					{editable}
 					{owner}
 					{today}
-					bare
 					startEditing={detailsEdit}
 					ondone={detailsEdit ? () => menu?.close() : undefined}
 					onsaved={reload}
@@ -713,7 +695,7 @@
 			</div>
 		{:else if panel === 'predictions'}
 			<div class="menu-body">
-				<PredictionCard
+				<PredictionsPanel
 					predictions={loaded.predictions}
 					{promotionNames}
 					{editable}
@@ -962,11 +944,6 @@
 	.muted {
 		color: var(--muted);
 	}
-	.grid {
-		display: grid;
-		gap: var(--space-3);
-		align-items: start;
-	}
 	.stack {
 		display: flex;
 		flex-direction: column;
@@ -978,10 +955,6 @@
 	.stack :global(.big),
 	.stack :global(.line) {
 		height: var(--space-5);
-	}
-	h2 {
-		margin-bottom: var(--space-2);
-		font-size: var(--text-sm);
 	}
 	ul {
 		margin: 0;

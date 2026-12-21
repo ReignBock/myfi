@@ -38,7 +38,9 @@ test('reopen latest month', async ({ page, browser }, info) => {
 
 	await page.goto(`/history?group=${s.groupId}`);
 	const settled = page.getByRole('region', { name: 'Settled months' });
-	await expect(settled.getByRole('heading', { name: label(last) })).toBeVisible();
+	await expect(
+		settled.getByRole('cell', { name: new RegExp(`^${label(last)}\\s*Settled by`) })
+	).toBeVisible();
 	await expect(
 		settled.getByText(/^Settled by Jordan on [A-Z][a-z]{2} \d{1,2}, \d{4}$/)
 	).toBeVisible();
@@ -96,7 +98,9 @@ test('older months have no reopen button', async ({ page, browser }, info) => {
 
 	await page.goto(`/history?group=${s.groupId}`);
 	const settled = page.getByRole('region', { name: 'Settled months' });
-	await expect(settled.getByRole('heading', { name: label(older) })).toBeVisible();
+	await expect(
+		settled.getByRole('cell', { name: new RegExp(`^${label(older)}\\s*Settled by`) })
+	).toBeVisible();
 	await expect(settled.getByText('Jordan paid Casey $100')).toBeVisible();
 	await expect(settled.getByRole('button', { name: `Reopen ${label(last)}` })).toBeVisible();
 	await expect(settled.getByRole('button', { name: `Reopen ${label(older)}` })).toHaveCount(0);

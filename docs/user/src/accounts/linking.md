@@ -58,7 +58,7 @@ Each suggestion asks a question, such as Is this your City Utilities bill? The b
 - A payment shows the account, the due date it would count toward, the amount due, and what is paid of it so far.
 - A transfer or an expected transaction shows its date and amount.
 
-The line below says how far apart the two are, such as $35.80 less than the amount due, 9 days apart. For a bill, myFi compares the transaction with the bill's total. For a partly paid amount due, it compares with what is left to pay.
+Difference says how far apart the two are, such as $35.80 less than the amount due, 9 days apart. For a bill, myFi compares the transaction with the bill's total. For a partly paid amount due, it compares with what is left to pay.
 
 1. Tap Accept to link the transaction. The link is the same as one you make with Link: a bill takes its amount from the transaction, and a payment counts toward the amount due.
 2. Tap Reject if it is wrong. A rejected suggestion does not come back.

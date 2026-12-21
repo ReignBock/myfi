@@ -49,5 +49,5 @@ A transaction linked to a shared bill is visible to everyone in that bill's grou
 
 Open the account, tap the menu button at the top right, then Account Settings.
 
-- Hide account keeps it, but only you see it and it counts in no total. It shows under Hidden on Overview. Tap Show account to undo it.
+- Hide account keeps it, but only you see it and it counts in no total. It shows with a Hidden tag on Overview and under Hidden on Accounts. Tap Show account to undo it.
 - Remove account deletes it and its transactions. Transactions linked to shared bills stay on their bills.

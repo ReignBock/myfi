@@ -10,14 +10,14 @@ People lists everyone who has signed in, with their groups and their last sign-i
 
 ### Remove access
 
-1. Tap Remove access for the person.
+1. On People, tap ... on the person's row, then Remove access.
 2. Tap Remove access to confirm.
 
 They are signed out and cannot sign in. Their bills and history stay.
 
 ### Restore access
 
-1. Tap Restore access for the person.
+1. On People, tap ... on the person's row, then Restore access.
 2. Tap Restore access to confirm.
 
 They can sign in again.
@@ -26,7 +26,7 @@ They can sign in again.
 
 Relink a person when their sign-in ID changes, for example after a move to a new sign-in service.
 
-1. Tap Relink for the person.
+1. On People, tap ... on the person's row, then Relink.
 2. Enter the New sign-in ID.
 3. Tap Relink.
 

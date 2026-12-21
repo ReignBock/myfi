@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { monthLabel, monthShort } from '#lib/months.ts';
+	import { monthLabel } from '#lib/months.ts';
 	import Button from './Button.svelte';
 	import Skeleton from './Skeleton.svelte';
 
@@ -53,7 +53,10 @@
 		aria-label="Choose a month. Showing {monthLabel(month)}"
 		onclick={() => (open = !open)}
 	>
-		{monthShort(month)}
+		{monthLabel(month)}
+		<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+			<path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" />
+		</svg>
 	</button>
 	{#if open}
 		<div class="panel" id="month-list">
@@ -95,9 +98,13 @@
 		border: 1px solid var(--border);
 		border-radius: var(--radius);
 		background: var(--surface);
-		color: var(--muted);
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-1);
+		color: var(--text);
 		font: inherit;
-		font-size: var(--text-xs);
+		font-size: var(--text-sm);
+		font-weight: 600;
 		cursor: pointer;
 	}
 	.panel {

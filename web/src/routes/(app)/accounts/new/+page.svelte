@@ -5,8 +5,8 @@
 	import type { components } from '#lib/api/schema.d.ts';
 	import { dayBefore, owedKinds, startingBalance } from '#lib/account.ts';
 	import Button from '#lib/components/Button.svelte';
-	import Card from '#lib/components/Card.svelte';
 	import Field from '#lib/components/Field.svelte';
+	import Page from '#lib/components/Page.svelte';
 	import { kindLabel } from '#lib/overview.ts';
 	import { loadMe } from '#lib/session.ts';
 
@@ -79,14 +79,8 @@
 	}
 </script>
 
-<h1>Add a manual account</h1>
-
-<Card>
+<Page title="Add a manual account">
 	<form onsubmit={submit} novalidate>
-		<p class="muted">
-			You add its transactions manually, or link payments to it. Its balance starts from what you
-			enter here.
-		</p>
 		<Field label="Name" error={errors.name}>
 			{#snippet input({ id, describedby, invalid })}
 				<input
@@ -151,23 +145,17 @@
 			</Button>
 		</div>
 	</form>
-</Card>
+</Page>
 
 <style>
-	h1 {
-		margin-bottom: var(--space-3);
-		font-size: var(--text-md);
-	}
 	p {
 		margin: 0;
-	}
-	.muted {
-		color: var(--muted);
 	}
 	form {
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-3);
+		max-width: 480px;
 	}
 	.buttons {
 		display: flex;
@@ -176,10 +164,5 @@
 	}
 	.error {
 		color: var(--attention);
-	}
-	@media (min-width: 768px) {
-		h1 {
-			font-size: var(--text-lg);
-		}
 	}
 </style>

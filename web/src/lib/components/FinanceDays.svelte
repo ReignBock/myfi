@@ -81,10 +81,6 @@
 
 <section aria-labelledby="{uid}-title">
 	<h2 id="{uid}-title">Finance days</h2>
-	<p class="muted">
-		The days of the month when you do your finances. Each card or loan payment belongs to your last
-		finance day before its due date.
-	</p>
 	{#if loadError}
 		<LoadFailed text="Finance days could not be loaded." error={loadError} onretry={load} />
 	{:else if !days}
