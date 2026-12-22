@@ -13,6 +13,8 @@ import {
 	linkText,
 	linkTags,
 	owedInput,
+	emptyListText,
+	showsStart,
 	paidAnotherWayHelp,
 	parseOwed,
 	predictionLabel,
@@ -680,6 +682,33 @@ describe('unlinkLabel', () => {
 		expect(unlinkLabel({ match, links: [auto] }, false)).toBeNull();
 		expect(unlinkLabel({ links: [] }, true)).toBeNull();
 		expect(unlinkLabel({ match: { ...match, undoable: false }, links: [] }, true)).toBeNull();
+	});
+});
+
+describe('showsStart', () => {
+	const start = { startingBalanceCents: -48219, startingOn: '2026-11-01' };
+
+	it("shows a manual account's starting balance once the list reaches it", () => {
+		expect(showsStart(start, null, false)).toBe(true);
+		expect(showsStart(start, '2026-11-01', false)).toBe(true);
+	});
+
+	it('waits for the last page, and hides it before the since day', () => {
+		expect(showsStart(start, null, true)).toBe(false);
+		expect(showsStart(start, '2026-11-02', false)).toBe(false);
+	});
+
+	it('has nothing to show on a synced account', () => {
+		expect(showsStart({}, null, false)).toBe(false);
+	});
+});
+
+describe('emptyListText', () => {
+	it('says what an empty list means', () => {
+		expect(emptyListText(true, null)).toBe('No transactions yet.');
+		expect(emptyListText(false, null)).toBe('The bank has sent no transactions for this account.');
+		expect(emptyListText(false, '2026-11-01')).toBe('No transactions since then.');
+		expect(emptyListText(true, '2026-11-01')).toBe('No transactions since then.');
 	});
 });
 

@@ -80,6 +80,12 @@ func toAccount(a accounts.Account) gen.Account {
 		d := date(a.BalanceOn)
 		out.BalanceOn = &d
 	}
+	if !a.StartingOn.IsZero() {
+		d := date(a.StartingOn)
+		out.StartingOn = &d
+		s := int64(a.StartingBalance)
+		out.StartingBalanceCents = &s
+	}
 	return out
 }
 

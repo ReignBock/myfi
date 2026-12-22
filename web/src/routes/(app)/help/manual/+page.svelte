@@ -22,6 +22,10 @@
 		The starting balance includes its own day. An entry dated that day does not change it. Date
 		entries from the next day on.
 	</p>
+	<p>
+		The account's Transactions list ends with its Starting balance, so the balance always shows
+		where it starts.
+	</p>
 
 	<h2>Add details to a card, loan, or 0% promotion</h2>
 	<ol>

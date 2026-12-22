@@ -55,6 +55,8 @@ type accountResult struct {
 	Kind      string `json:"kind"`
 	Balance   string `json:"balance"`
 	BalanceOn string `json:"balance_on"`
+	Starting  string `json:"starting_balance"`
+	StartOn   string `json:"starting_on"`
 	Manual    bool   `json:"manual"`
 	Hidden    bool   `json:"hidden"`
 	Rights    string `json:"rights"`
@@ -74,7 +76,8 @@ func TestCreateAccountFromLoanTerms(t *testing.T) {
 			"post_promo_rate": "26.99%"},
 	}), &a)
 	if a.ID == 0 || a.Name != "Sofa financing" || a.Kind != "promotion" || a.Balance != "-2400.00" ||
-		a.BalanceOn != "2026-11-01" || !a.Manual || a.Rights != "owner" {
+		a.BalanceOn != "2026-11-01" || !a.Manual || a.Rights != "owner" || a.Starting != "-2400.00" ||
+		a.StartOn != "2026-11-01" {
 		t.Fatalf("account = %+v", a)
 	}
 	d, err := h.Accounts.Details(context.Background(), jordan, a.ID)

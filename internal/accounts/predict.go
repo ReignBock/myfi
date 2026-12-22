@@ -464,11 +464,20 @@ func (s *Service) Confirm(ctx context.Context, actor money.PersonID, accountID i
 
 // fillManual sets a manual account's Balance, BalanceOn and Predicted from
 // its confirmed balance, hand-entered transactions, linked payments and
-// predictions, as of today. A synced account is left as it is.
+// predictions, as of today, and its starting balance. A synced account is
+// left as it is.
 func fillManual(ctx context.Context, q querier, a *Account, today time.Time) error {
 	if !a.Manual {
 		return nil
 	}
+	var start int64
+	err := q.QueryRow(ctx, `select balance_cents, on_day from confirmed_balances
+		where account_id = $1 and promotion_id is null
+		order by on_day, id limit 1`, a.ID).Scan(&start, &a.StartingOn)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("read starting balance of account %d: %w", a.ID, err)
+	}
+	a.StartingBalance = money.Cents(start)
 	det, err := readDetails(ctx, q, a.ID)
 	if err != nil {
 		return err

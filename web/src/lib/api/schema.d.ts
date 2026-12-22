@@ -2571,6 +2571,18 @@ export interface components {
              */
             balanceOn?: string;
             /**
+             * Format: int64
+             * @description A manual account's starting balance in cents, with the bank's sign: its earliest confirmed balance outside any promotion. Left out on a synced account.
+             * @example -48219
+             */
+            startingBalanceCents?: number;
+            /**
+             * Format: date
+             * @description The day of `startingBalanceCents`. Left out with it.
+             * @example 2026-11-01
+             */
+            startingOn?: string;
+            /**
              * Format: date-time
              * @description When a sync last read this account without an error. Left out for a manual account.
              */

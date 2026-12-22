@@ -203,6 +203,25 @@ export function needsAction(
 export type HelpPart = { text: string; value?: boolean };
 
 /**
+ * Whether the transaction list ends with the account's starting balance: a
+ * manual account's, once the last page is loaded, unless since starts after it.
+ */
+export function showsStart(
+	a: { startingBalanceCents?: number; startingOn?: string },
+	since: string | null,
+	more: boolean
+): boolean {
+	if (a.startingBalanceCents == null || !a.startingOn || more) return false;
+	return !since || a.startingOn >= since;
+}
+
+/** What an empty transaction list says. */
+export function emptyListText(manual: boolean, since: string | null): string {
+	if (since) return 'No transactions since then.';
+	return manual ? 'No transactions yet.' : 'The bank has sent no transactions for this account.';
+}
+
+/**
  * The tip beside Paid another way: when to use it, and what it does to an
  * expected transaction, an amount due, or a promotion's payoff.
  */

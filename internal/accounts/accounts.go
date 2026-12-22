@@ -40,26 +40,31 @@ const maxName = 60
 // BalanceOn is then the day of that confirmed balance or prediction, and
 // Predicted is true when a prediction is part of it. Expected transactions
 // never count. Balance is 0 with a zero BalanceOn when there is none.
+// StartingBalance and StartingOn are a manual account's earliest confirmed
+// balance outside any promotion, the one it was added with unless an earlier
+// one was confirmed; StartingOn is zero on a synced account.
 type Account struct {
-	ID            int64
-	OwnerID       money.PersonID
-	OwnerName     string
-	ConnectionID  *int64
-	BankName      string
-	Name          string
-	DisplayName   *string
-	Kind          string
-	KindConfirmed bool
-	Currency      string
-	Manual        bool
-	Hidden        bool
-	Balance       money.Cents
-	Available     *money.Cents
-	BalanceOn     time.Time
-	LastSyncedAt  *time.Time
-	CreatedAt     time.Time
-	Rights        Rights
-	Predicted     bool
+	ID              int64
+	OwnerID         money.PersonID
+	OwnerName       string
+	ConnectionID    *int64
+	BankName        string
+	Name            string
+	DisplayName     *string
+	Kind            string
+	KindConfirmed   bool
+	Currency        string
+	Manual          bool
+	Hidden          bool
+	Balance         money.Cents
+	Available       *money.Cents
+	BalanceOn       time.Time
+	StartingBalance money.Cents
+	StartingOn      time.Time
+	LastSyncedAt    *time.Time
+	CreatedAt       time.Time
+	Rights          Rights
+	Predicted       bool
 	// LoanType is a loan's type from its details, nil for other kinds and
 	// for a loan whose type is not chosen.
 	LoanType *string

@@ -5159,6 +5159,19 @@ components:
             confirmed balance or prediction it starts from. Left out when there
             is no balance.
           example: "2026-11-14"
+        startingBalanceCents:
+          type: integer
+          format: int64
+          description: >-
+            A manual account's starting balance in cents, with the bank's sign:
+            its earliest confirmed balance outside any promotion. Left out on a
+            synced account.
+          example: -48219
+        startingOn:
+          type: string
+          format: date
+          description: The day of `startingBalanceCents`. Left out with it.
+          example: "2026-11-01"
         lastSyncedAt:
           type: string
           format: date-time

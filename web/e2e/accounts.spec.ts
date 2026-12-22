@@ -805,6 +805,37 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 	await expect(list.getByText('Rent')).toHaveCount(0);
 });
 
+test('a manual account lists its starting balance last', async ({ page }, info) => {
+	await signInNew(page, info, 'Starting balance');
+	const { today } = await me(page.request);
+	const acct = await ok<{ id: number }>(
+		await page.request.post('/api/v1/accounts', {
+			headers: origin,
+			data: { name: 'Fuel card', kind: 'card', startingBalanceCents: -48219, startingOn: today }
+		})
+	);
+	await page.goto(`/accounts/${acct.id}`);
+	const table = page.getByRole('region', { name: 'Transactions' }).getByRole('table');
+	// With no transactions, the list still shows where the balance starts.
+	const start = table.getByRole('row').filter({ hasText: 'Starting balance' });
+	const cells = start.getByRole('cell');
+	await expect(cells.nth(0)).toHaveText(longDay(today));
+	await expect(cells.nth(1)).toHaveText('Starting balance');
+	await expect(cells.nth(2)).toHaveText('-$482.19');
+	// It is a balance, not a transaction: nothing opens it.
+	await expect(start.getByRole('button')).toHaveCount(0);
+	await ok(
+		await page.request.post(`/api/v1/accounts/${acct.id}/entries`, {
+			headers: origin,
+			data: { description: 'Fuel', amountCents: -4000, postedOn: today }
+		})
+	);
+	await page.reload();
+	// A transaction comes before it.
+	await expect(table.getByRole('row').last()).toContainText('Starting balance');
+	await expect(table.getByRole('row').filter({ hasText: 'Fuel' }).first()).toBeVisible();
+});
+
 test('transactions are a table', async ({ page }, info) => {
 	await signInNew(page, info, 'Transaction table');
 	const { today } = await me(page.request);

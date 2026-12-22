@@ -13,6 +13,8 @@ Add a manual account when SimpleFIN Bridge cannot reach it.
 
 The starting balance includes its own day. An entry dated that day does not change it. Date entries from the next day on.
 
+The account's Transactions list ends with its Starting balance, so the balance always shows where it starts.
+
 ## Add details to a card, loan, or 0% promotion
 
 1. Open the account and tap Add details. Once the account has details, tap the menu button at the top right, then Details and Edit details.

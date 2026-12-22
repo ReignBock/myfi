@@ -31,6 +31,8 @@ type accountBody struct {
 	Predicted     *bool   `json:"predicted"`
 	Available     *int64  `json:"availableCents"`
 	BalanceOn     string  `json:"balanceOn"`
+	Starting      *int64  `json:"startingBalanceCents"`
+	StartingOn    string  `json:"startingOn"`
 	LastSyncedAt  *string `json:"lastSyncedAt"`
 	Rights        string  `json:"rights"`
 }
@@ -135,7 +137,8 @@ func TestManualAccountFlow(t *testing.T) {
 	if a.Name != "Cash box" || a.ShownName != "Cash box" || a.BankName != "Manual" || !a.Manual || a.Kind != "checking" ||
 		!a.KindConfirmed || a.Currency != "USD" || a.Balance != 12345 || a.Predicted == nil || *a.Predicted ||
 		a.BalanceOn != "2026-11-01" || a.Rights != "owner" || a.OwnerID != int64(jordan) || a.OwnerName != "Jordan" ||
-		a.LastSyncedAt != nil || a.DisplayName != nil {
+		a.LastSyncedAt != nil || a.DisplayName != nil || a.Starting == nil || *a.Starting != 12345 ||
+		a.StartingOn != "2026-11-01" {
 		t.Fatalf("created = %+v", a)
 	}
 	one := at("/accounts/%d", a.ID)

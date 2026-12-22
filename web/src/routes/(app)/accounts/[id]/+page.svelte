@@ -954,6 +954,8 @@
 		since={data.since}
 		{editable}
 		{today}
+		manual={a.manual}
+		start={a}
 		{suggestions}
 		savings={a.kind === 'savings' ? { manual: a.manual } : null}
 		onchanged={() => void reload()}

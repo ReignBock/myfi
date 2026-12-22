@@ -17,6 +17,8 @@
 		rowTag,
 		shownDescription,
 		paidAnotherWayHelp,
+		emptyListText,
+		showsStart,
 		undoLinkHelp,
 		type HelpPart
 	} from '#lib/account.ts';
@@ -65,6 +67,8 @@
 		savings = null,
 		suggestions = [],
 		today = '',
+		manual = true,
+		start = {},
 		onchanged,
 		onmarked
 	}: {
@@ -78,6 +82,10 @@
 		suggestions?: Suggestion[];
 		/** Today's date; an expected row after it asks before Paid another way. */
 		today?: string;
+		/** Whether the account is manual; an empty synced list says the bank sent none. */
+		manual?: boolean;
+		/** A manual account's starting balance, the list's last row. */
+		start?: { startingBalanceCents?: number; startingOn?: string };
 		onchanged: () => void;
 		/** Runs after a row is marked as interest. */
 		onmarked?: (t: Transaction) => void;
@@ -412,8 +420,8 @@
 	<div class="stack" role="status" aria-label="Loading">
 		{#each [1, 2, 3, 4] as n (n)}<Skeleton class="line" />{/each}
 	</div>
-{:else if rows.length === 0}
-	<p class="muted">{since ? 'No transactions since then.' : 'No transactions yet.'}</p>
+{:else if rows.length === 0 && !showsStart(start, since, !!next)}
+	<p class="muted">{emptyListText(manual, since)}</p>
 {:else}
 	<table class="data transactions">
 		<thead>
@@ -603,6 +611,19 @@
 					</tr>
 				{/if}
 			{/each}
+			<!-- The balance the account was added with: where its balance starts. -->
+			{#if showsStart(start, since, !!next)}
+				<tr class="start">
+					<td class="date">{formatDate(start.startingOn!)}</td>
+					<td class="desc"><span class="name">Starting balance</span></td>
+					<td class="amt">
+						<span class="amount">
+							<span class="sum">{formatCents(start.startingBalanceCents!)}</span>
+						</span>
+					</td>
+					<td class="act"></td>
+				</tr>
+			{/if}
 		</tbody>
 	</table>
 	{#if next}
@@ -751,6 +772,14 @@
 		font-size: var(--text-xs);
 		font-weight: 800;
 		line-height: 1;
+	}
+	/* The starting balance is a balance, not a transaction: it does not open,
+	   and its label is quiet. */
+	table.data tbody tr.start:hover > td {
+		background: none;
+	}
+	tr.start .name {
+		color: var(--muted);
 	}
 	/* An expected row has not happened yet: its words are dimmed. */
 	tr.line.expected > td {
