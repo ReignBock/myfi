@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	canMarkHandled,
+	duePromptText,
 	daysBetween,
 	dueWhen,
 	planRows,
@@ -250,6 +251,21 @@ describe('dueWhen', () => {
 		);
 		expect(dueWhen({ dueOn: '2027-11-01', payoff: true, promotionName: 'Laptop' }, true)).toBe(
 			'Laptop payoff was due Nov 1, 2027'
+		);
+	});
+});
+
+describe('duePromptText', () => {
+	const d = { dueOn: '2026-12-20', overdue: true, payoff: false };
+
+	it('says an overdue payment or payoff is overdue', () => {
+		expect(duePromptText(d)).toBe('The Dec 20, 2026 payment is overdue');
+		expect(duePromptText({ ...d, payoff: true })).toBe('The Dec 20, 2026 payoff is overdue');
+	});
+
+	it("says a covered payoff's date has passed", () => {
+		expect(duePromptText({ ...d, overdue: false, payoff: true })).toBe(
+			'The Dec 20, 2026 payoff date has passed'
 		);
 	});
 });

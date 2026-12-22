@@ -24,6 +24,13 @@
 	let button = $state<HTMLButtonElement>();
 	let open = $state(false);
 
+	/** Opens the menu, as a press on its button does. */
+	export function show() {
+		if (!button) return;
+		open = true;
+		popup?.open(button);
+	}
+
 	function choose(item: Item) {
 		popup?.close();
 		if (button) item.onclick(button);
@@ -38,10 +45,7 @@
 		aria-haspopup="dialog"
 		aria-expanded={open}
 		bind:this={button}
-		onclick={() => {
-			open = true;
-			if (button) popup?.open(button);
-		}}
+		onclick={show}
 	>
 		<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
 			<circle cx="5" cy="12" r="1.8" fill="currentColor" />

@@ -36,10 +36,10 @@
 	import { setWaiting } from '#lib/waiting.svelte.ts';
 	import { accountHeaderTags, dueKey, kindLabel } from '#lib/overview.ts';
 	import { syncStatus } from '#lib/bankConnection.ts';
-	import { canMarkHandled } from '#lib/promoPlan.ts';
+	import { canMarkHandled, duePromptText } from '#lib/promoPlan.ts';
+	import { dueToOpen } from '#lib/openDue.svelte.ts';
 	import { pickText } from '#lib/savings.ts';
 	import { loadMe } from '#lib/session.ts';
-	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type Account = components['schemas']['Account'];
 	type Kind = components['schemas']['AccountKind'];
@@ -1002,9 +1002,13 @@
 			{/if}
 			{#each handledDue as d (dueKey(d))}
 				<Prompt
-					text="Check the {formatDate(d.dueOn)} payment"
+					text={duePromptText(d)}
 					action="Review"
-					onclick={() => openTab('due')}
+					disabled={currentTab(page.url, tabIds) === 'due'}
+					onclick={() => {
+						dueToOpen.key = dueKey(d);
+						openTab('due');
+					}}
 				/>
 			{/each}
 		</div>

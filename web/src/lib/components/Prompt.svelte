@@ -12,6 +12,7 @@
 		action = '',
 		popup = false,
 		quiet = false,
+		disabled = false,
 		onclick,
 		body,
 		actions
@@ -21,6 +22,8 @@
 		/** The button opens a popup. */
 		popup?: boolean;
 		quiet?: boolean;
+		/** Greys out the button alone: it would bring the person where they already are. */
+		disabled?: boolean;
 		onclick?: (e: MouseEvent) => void;
 		body?: Snippet;
 		actions?: Snippet;
@@ -38,7 +41,12 @@
 		{#if actions}
 			{@render actions()}
 		{:else if action}
-			<button type="button" aria-haspopup={popup ? 'dialog' : undefined} disabled={quiet} {onclick}>
+			<button
+				type="button"
+				aria-haspopup={popup ? 'dialog' : undefined}
+				disabled={quiet || disabled}
+				{onclick}
+			>
 				{action}
 			</button>
 		{/if}

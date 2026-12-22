@@ -212,9 +212,19 @@ export function promotionUpdateInput(
 }
 
 /**
- * Whether an amount due offers Mark handled: when it is overdue, and for a
+ * The prompt for a past amount due that waits on the person: an overdue
+ * payment or payoff, or a payoff whose date passed with a card payment
+ * covering it.
+ */
+export function duePromptText(d: { dueOn: string; overdue: boolean; payoff: boolean }): string {
+	const what = `The ${formatDate(d.dueOn)} ${d.payoff ? 'payoff' : 'payment'}`;
+	return d.overdue ? `${what} is overdue` : `${what} date has passed`;
+}
+
+/**
+ * Whether an amount due offers Paid another way: when it is overdue, and for a
  * promotion inside a card also a past payoff that a card payment covered.
- * Only a handled mark pays a card promotion off, since card payments go to
+ * Only Paid another way pays a card promotion off, since card payments go to
  * the oldest item first and may have been meant for the card.
  */
 export function canMarkHandled(

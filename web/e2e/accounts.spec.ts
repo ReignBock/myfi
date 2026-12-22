@@ -408,6 +408,73 @@ type Prediction = {
 	lastConfirmedOn: string;
 };
 
+test.describe(() => {
+	// The service worker answers GET requests, out of page.route's reach.
+	test.use({ serviceWorkers: 'block' });
+
+	test("an overdue payment's prompt opens its row", async ({ page }, info) => {
+		await signInNew(page, info, 'Overdue prompt');
+		const { today } = await me(page.request);
+		const card = await manualAccount(page.request, 'Late card', 'card', -50000, today);
+		const details = await page.request.put(`/api/v1/accounts/${card.id}/details`, {
+			headers: origin,
+			data: { dueDay: 15, rateBp: 0, minPaymentCents: 3500 }
+		});
+		expect(details.ok(), await details.text()).toBe(true);
+		// A new account has no past due dates, so the page is given an overdue
+		// one.
+		const due = addDays(today, -3);
+		await page.route(new RegExp(`/api/v1/accounts/${card.id}/due(\\?|$)`), (route) =>
+			route.fulfill({
+				json: [
+					{
+						accountId: card.id,
+						accountName: 'Late card',
+						kind: 'card',
+						dueOn: due,
+						amountCents: 3500,
+						paidCents: 0,
+						covered: false,
+						overdue: true,
+						handled: false,
+						predicted: false,
+						sinceOn: addDays(due, -30),
+						payoff: false
+					}
+				]
+			})
+		);
+
+		await page.goto(`/accounts/${card.id}`);
+		const prompt = page.locator('.prompt', {
+			hasText: `The ${longDay(due)} payment is overdue`
+		});
+		await expect(prompt).toBeVisible();
+		const review = prompt.getByRole('button', { name: 'Review', exact: true });
+		await review.click();
+		// Review opens Amounts due with the row's menu open.
+		await page.waitForURL((u) => u.searchParams.get('tab') === 'due');
+		const menu = page.getByRole('dialog', { name: `Actions for Due ${longDay(due)}` });
+		await expect(menu.getByRole('button', { name: 'Paid another way', exact: true })).toBeVisible();
+		await page.keyboard.press('Escape');
+		// Already there, Review is greyed out.
+		await expect(review).toBeDisabled();
+		// The overdue amount has a red "!" before it.
+		const row = page
+			.getByRole('region', { name: 'Amounts due' })
+			.getByRole('row')
+			.filter({ hasText: `Due ${longDay(due)}` });
+		await expect(row.locator('.needs')).toHaveText('!');
+		await expect(row.getByRole('cell').nth(2)).toHaveText('Overdue');
+		// From another tab it works again.
+		await page
+			.getByRole('navigation', { name: 'Account views' })
+			.getByRole('link', { name: 'Transactions' })
+			.click();
+		await expect(review).toBeEnabled();
+	});
+});
+
 test('card due opens to its transactions', async ({ page }, info) => {
 	await signInNew(page, info, 'Card due');
 	const { today } = await me(page.request);

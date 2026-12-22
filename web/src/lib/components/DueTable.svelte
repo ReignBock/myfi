@@ -11,6 +11,8 @@
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 	import RowMenu from './RowMenu.svelte';
+	import { dueToOpen } from '#lib/openDue.svelte.ts';
+	import { tick } from 'svelte';
 
 	type Due = components['schemas']['Due'];
 	type Kind = components['schemas']['AccountKind'];
@@ -101,6 +103,19 @@
 		}
 	}
 
+	// A prompt's Review opens its row's menu: scrolled into view, then open.
+	const menus: Record<string, RowMenu | undefined> = $state({});
+	$effect(() => {
+		const key = dueToOpen.key;
+		const menu = key ? menus[key] : undefined;
+		if (!key || !menu) return;
+		dueToOpen.key = null;
+		void tick().then(() => {
+			document.getElementById(`due-${key}`)?.scrollIntoView({ block: 'center' });
+			menu.show();
+		});
+	});
+
 	function actions(d: Due) {
 		if (!editable) return [];
 		const items: {
@@ -146,7 +161,7 @@
 		<tbody>
 			{#each due as d (dueKey(d))}
 				{@const note = dueNote(d)}
-				<tr>
+				<tr id="due-{dueKey(d)}">
 					<td class="desc">
 						<a
 							href="{resolve('/(app)/accounts/[id]', { id: String(accountId) })}{sinceQuery(
@@ -157,12 +172,20 @@
 						</a>{#if note}<span class="note">{note}</span>{/if}
 					</td>
 					<td class="amt">
-						{formatCents(d.amountCents)}{#if d.predicted}<TagTip tag="Estimate">
+						{#if d.overdue}<span class="needs" aria-hidden="true">!</span>{/if}{formatCents(
+							d.amountCents
+						)}{#if d.predicted}<TagTip tag="Estimate">
 								<span class="tag">Estimate</span>
 							</TagTip>{/if}
 					</td>
 					<td class:warn={d.overdue}>{dueStatus(d)}</td>
-					<td class="act"><RowMenu label={`Actions for ${dueWhen(d)}`} items={actions(d)} /></td>
+					<td class="act">
+						<RowMenu
+							bind:this={menus[dueKey(d)]}
+							label={`Actions for ${dueWhen(d)}`}
+							items={actions(d)}
+						/>
+					</td>
 				</tr>
 				{#if planning === dueKey(d) || failed?.key === dueKey(d)}
 					<tr class="below">
@@ -215,6 +238,21 @@
 	}
 	.warn {
 		color: var(--attention);
+	}
+	/* An overdue amount waits on the person: a red circle with a "!" before it. */
+	.needs {
+		display: inline-grid;
+		place-items: center;
+		width: 18px;
+		height: 18px;
+		margin-right: var(--space-2);
+		border-radius: 50%;
+		background: var(--needs);
+		color: var(--on-needs);
+		font-size: var(--text-xs);
+		font-weight: 800;
+		line-height: 1;
+		vertical-align: middle;
 	}
 	.tag {
 		margin-left: var(--space-2);
