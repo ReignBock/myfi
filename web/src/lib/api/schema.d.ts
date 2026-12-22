@@ -928,7 +928,7 @@ export interface paths {
         };
         /**
          * List an account's amounts due
-         * @description Returns the account's amounts due as the caller sees them, oldest first: each due date from when the account was added, at most 12 months back, through the next one on or after today and any later one that belongs to the current finance day. The caller's own finance days apply. Handled items stay in this list.
+         * @description Returns the account's amounts due as the caller sees them, oldest first: each due date from when the account was added, at most 12 months back, through the next one on or after today and any later one that belongs to the current finance day. The caller's own finance days apply. Items marked paid another way stay in this list.
          */
         get: operations["listAccountDue"];
         put?: never;
@@ -983,8 +983,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Mark a past amount due handled
-         * @description Marks a past amount due of a card, loan or promotion handled, so it is no longer overdue for anyone: the regular payment due on `dueOn`, or with `payoff` a promotion's payoff. A payoff's mark is apart from the regular payment's on the same day. It needs edit rights. Marking it again changes nothing.
+         * Mark a past amount due paid another way
+         * @description Marks a past amount due of a card, loan or promotion paid another way (Paid another way in the app: paid without a payment myFi can link), so it is no longer overdue for anyone: the regular payment due on `dueOn`, or with `payoff` a promotion's payoff. A payoff's mark is apart from the regular payment's on the same day. It needs edit rights. Marking it again changes nothing.
          */
         post: operations["markDueHandled"];
         delete?: never;
@@ -1500,8 +1500,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Mark an expected transaction handled
-         * @description Closes an expected transaction that will not be matched to a real one. A one-off one is removed; a repeating one moves to its next date. It needs edit rights on the account. Any other transaction answers 422. The change is recorded in the account's history.
+         * Mark an expected transaction paid another way
+         * @description Closes an expected transaction that will not be matched to a real one: Paid another way in the app, for one paid in cash or from an account myFi does not track. A one-off one is removed; a repeating one moves to its next date. It needs edit rights on the account. Any other transaction answers 422. The change is recorded in the account's history.
          */
         post: operations["markExpectedHandled"];
         delete?: never;
@@ -3296,7 +3296,7 @@ export interface components {
             payoffPredicted: boolean;
             /** @description True when `payoffOn` is set and a payoff is left after the regular payments, or the amount is not known. */
             needsPayoff: boolean;
-            /** @description True when a promotion inside a card has its payoff item marked handled. Linked payments that cover the item do not count. `payoffCents` is then 0, and from the payoff date `remainingCents` is 0, predicted, until a balance confirmed on or after the payoff date says otherwise. */
+            /** @description True when a promotion inside a card has its payoff item marked paid another way. Linked payments that cover the item do not count. `payoffCents` is then 0, and from the payoff date `remainingCents` is 0, predicted, until a balance confirmed on or after the payoff date says otherwise. */
             payoffPaid: boolean;
             /** @description True when the end date has passed. */
             ended: boolean;
@@ -3393,9 +3393,9 @@ export interface components {
             paidCents: number;
             /** @description True when `paidCents` is at least `amountCents`. */
             covered: boolean;
-            /** @description The due date has passed and the item is neither covered nor handled. */
+            /** @description The due date has passed and the item is neither covered nor marked paid another way. */
             overdue: boolean;
-            /** @description Someone marked this past item handled. A payoff's mark is apart from the regular payment's on the same day. */
+            /** @description Someone marked this past item paid another way. A payoff's mark is apart from the regular payment's on the same day. */
             handled: boolean;
             /** @description True when a predicted balance set `amountCents`. */
             predicted: boolean;
@@ -4386,7 +4386,7 @@ export interface components {
             match?: components["schemas"]["ExpectedMatch"];
             /** @description Paid in full, a transaction is linked to the bill, or matched. */
             covered: boolean;
-            /** @description The date passed and it is neither covered nor handled. */
+            /** @description The date passed and it is neither covered nor marked paid another way. */
             overdue: boolean;
             /** @description True when a predicted balance set the amount. */
             predicted: boolean;
@@ -6179,7 +6179,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The due date is handled. */
+            /** @description The due date is marked paid another way. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -7018,7 +7018,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The expected transaction is handled. */
+            /** @description The expected transaction is marked paid another way. */
             204: {
                 headers: {
                     [name: string]: unknown;

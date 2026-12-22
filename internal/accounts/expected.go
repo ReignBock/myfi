@@ -52,7 +52,7 @@ type expectedHandledRecord struct {
 func (s *Service) MarkExpectedHandled(ctx context.Context, actor money.PersonID, txID int64) error {
 	return s.writeEntry(ctx, actor, txID, func(tx pgx.Tx, cur Transaction) error {
 		if cur.Source != SourceExpected {
-			return &ValidationError{Field: "transactionId", Message: "Only an expected transaction is marked handled."}
+			return &ValidationError{Field: "transactionId", Message: "Only an expected transaction can be marked paid another way."}
 		}
 		next, err := closeExpected(ctx, tx, cur)
 		if err != nil {

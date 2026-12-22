@@ -712,7 +712,7 @@ export function accountHistoryText(
 			const due = dateText(after?.dueOn);
 			if (!due) return generic;
 			return {
-				title: `${who} marked the ${after?.payoff ? 'payoff' : 'payment'} due ${due} as handled`,
+				title: `${who} marked the ${after?.payoff ? 'payoff' : 'payment'} due ${due} paid another way`,
 				changes: []
 			};
 		}
@@ -802,7 +802,7 @@ export function accountHistoryText(
 			if (!d) return generic;
 			const next = dateText(after?.nextOn);
 			return {
-				title: `${who} marked the expected ${d} handled`,
+				title: `${who} marked the expected ${d} paid another way`,
 				changes: next ? [`Next date ${next}`] : []
 			};
 		}

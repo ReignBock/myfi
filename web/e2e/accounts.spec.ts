@@ -788,12 +788,18 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 	await page.keyboard.press('Escape');
 	await expect(tip).toBeHidden();
 	await expect(expected.getByText('-$1,200', { exact: true })).toBeVisible();
-	// An expected row can be changed, marked handled, and removed.
+	// An expected row can be changed, marked paid another way, and removed.
 	const expectedOpen = await openRow(list, 'Rent');
 	await expect(expectedOpen.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
 	await expect(
-		expectedOpen.getByRole('button', { name: 'Mark handled', exact: true })
+		expectedOpen.getByRole('button', { name: 'Paid another way', exact: true })
 	).toBeVisible();
+	// Its tip says when to use it.
+	await expectedOpen.getByRole('button', { name: 'About Paid another way' }).click();
+	await expect(tip).toHaveText(
+		'Use this when you paid it without a charge myFi can link: cash, or an account myFi does not track. A repeating one moves to its next date. A one-off one is removed.'
+	);
+	await page.keyboard.press('Escape');
 	await expectedOpen.getByRole('button', { name: 'Delete', exact: true }).click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
 	await expect(list.getByText('Rent')).toHaveCount(0);

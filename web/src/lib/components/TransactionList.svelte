@@ -16,6 +16,7 @@
 		rowNote,
 		rowTag,
 		shownDescription,
+		paidAnotherWayHelp,
 		undoLinkHelp,
 		type HelpPart
 	} from '#lib/account.ts';
@@ -43,7 +44,7 @@
 	// pending, hand-entered and expected. With since, only those posted on or
 	// after it, and a link to show all. Synced rows have no edit or delete
 	// control; with edit rights, hand-entered and expected rows can be changed
-	// and removed, an expected row marked handled, a posted row with no link
+	// and removed, an expected row marked paid another way, a posted row with no link
 	// linked, an automatic link undone and another unlinked. Anyone who can see
 	// the account can comment. A match to an expected transaction shows in
 	// MatchRow. On a savings account, edit rights mark posted money in as
@@ -63,6 +64,7 @@
 		editable,
 		savings = null,
 		suggestions = [],
+		today = '',
 		onchanged,
 		onmarked
 	}: {
@@ -74,6 +76,8 @@
 		savings?: { manual: boolean } | null;
 		/** This account's suggestions, answered in their rows. */
 		suggestions?: Suggestion[];
+		/** Today's date; an expected row after it asks before Paid another way. */
+		today?: string;
 		onchanged: () => void;
 		/** Runs after a row is marked as interest. */
 		onmarked?: (t: Transaction) => void;
@@ -197,10 +201,11 @@
 			items.push({ label: 'Link', needsConnection: true, onclick: () => (linking = t.id) });
 		if (editable && t.source === 'expected')
 			items.push({
-				label: 'Mark handled',
+				label: 'Paid another way',
 				needsConnection: true,
 				disabled: handling !== null,
-				onclick: () => void markHandled(t)
+				help: paidAnotherWayHelp('expected'),
+				onclick: (from) => askPaidAnotherWay(t, from)
 			});
 		if (interest)
 			items.push({
@@ -308,11 +313,25 @@
 		}
 	}
 
-	// Mark handled closes an expected row that will not be matched: a one-off
-	// one leaves the list, a repeating one moves to its next date.
+	// Paid another way closes an expected row that will not be matched: a
+	// one-off one leaves the list, a repeating one moves to its next date. A
+	// row still to come asks first, since nothing undoes it.
 	let handling = $state<number | null>(null);
+	let paying = $state<Transaction | null>(null);
+	let payConfirm = $state<ConfirmDialog>();
 
-	async function markHandled(t: Transaction) {
+	function askPaidAnotherWay(t: Transaction, from: HTMLElement) {
+		if (today && t.postedOn <= today) {
+			void paidAnotherWay(t).then((text) => {
+				if (text) rowError = { id: t.id, text };
+			});
+			return;
+		}
+		paying = t;
+		void payConfirm?.show(from);
+	}
+
+	async function paidAnotherWay(t: Transaction): Promise<string | void> {
 		if (handling !== null) return;
 		handling = t.id;
 		rowError = null;
@@ -325,7 +344,7 @@
 			await reload();
 			onchanged();
 		} catch (e) {
-			rowError = { id: t.id, text: problemText(e, 'It could not be marked handled. Try again.') };
+			return problemText(e, 'It could not be saved. Try again.');
 		} finally {
 			handling = null;
 		}
@@ -616,6 +635,26 @@
 				{removing.description}, {formatCents(removing.amountCents)} on {formatDate(
 					removing.postedOn
 				)}, leaves the account and its history keeps a record.
+			</p>
+		{/if}
+	{/snippet}
+</ConfirmDialog>
+
+<ConfirmDialog
+	bind:this={payConfirm}
+	title="Paid another way?"
+	confirmLabel="Paid another way"
+	busyLabel="Saving"
+	onconfirm={() => (paying ? paidAnotherWay(paying) : Promise.resolve())}
+	onclose={() => (paying = null)}
+>
+	{#snippet body()}
+		{#if paying}
+			<p>
+				{paying.description}, {formatCents(paying.amountCents)} on {formatDate(paying.postedOn)},
+				has not happened yet. {paying.repeat === 'none'
+					? 'It leaves the account.'
+					: 'It moves to its next date.'} This cannot be undone.
 			</p>
 		{/if}
 	{/snippet}

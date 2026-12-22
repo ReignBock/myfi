@@ -13,6 +13,7 @@ import {
 	linkText,
 	linkTags,
 	owedInput,
+	paidAnotherWayHelp,
 	parseOwed,
 	predictionLabel,
 	rowControls,
@@ -40,10 +41,10 @@ describe('sinceQuery', () => {
 describe('dueNote', () => {
 	it('joins its parts with commas', () => {
 		expect(dueNote({ financeDay: '2026-12-10', handled: true })).toBe(
-			'Finance day Dec 10, 2026, Marked handled'
+			'Finance day Dec 10, 2026, Paid another way'
 		);
 		expect(dueNote({ financeDay: '2026-12-10', handled: false })).toBe('Finance day Dec 10, 2026');
-		expect(dueNote({ handled: true })).toBe('Marked handled');
+		expect(dueNote({ handled: true })).toBe('Paid another way');
 		expect(dueNote({ handled: false })).toBe('');
 	});
 
@@ -679,6 +680,28 @@ describe('unlinkLabel', () => {
 		expect(unlinkLabel({ match, links: [auto] }, false)).toBeNull();
 		expect(unlinkLabel({ links: [] }, true)).toBeNull();
 		expect(unlinkLabel({ match: { ...match, undoable: false }, links: [] }, true)).toBeNull();
+	});
+});
+
+describe('paidAnotherWayHelp', () => {
+	const text = (parts: { text: string }[]) => parts.map((p) => p.text).join('');
+
+	it('says when to use it on an expected transaction, and what it does', () => {
+		expect(text(paidAnotherWayHelp('expected'))).toBe(
+			'Use this when you paid it without a charge myFi can link: cash, or an account myFi does not track. A repeating one moves to its next date. A one-off one is removed.'
+		);
+	});
+
+	it('says an amount due stops showing as overdue', () => {
+		expect(text(paidAnotherWayHelp('due'))).toBe(
+			'Use this when you paid it without a payment myFi can link: cash, or an account myFi does not track. It no longer shows as overdue.'
+		);
+	});
+
+	it('says a payoff pays the promotion off', () => {
+		expect(text(paidAnotherWayHelp('payoff'))).toBe(
+			'Use this when you paid it without a payment myFi can link: cash, or an account myFi does not track. The promotion counts as paid off.'
+		);
 	});
 });
 

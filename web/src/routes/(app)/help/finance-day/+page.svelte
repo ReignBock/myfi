@@ -155,12 +155,12 @@
 		transaction comes back as it was, and the charge returns to the suggestions.
 	</p>
 	<p>
-		If you paid it another way, tap Mark handled on it. A one-off one leaves the list. A repeating
-		one moves to its next date.
+		If you paid it without a charge myFi can link, tap Paid another way on it. A one-off one leaves
+		the list. A repeating one moves to its next date.
 	</p>
 	<p>
 		An expected transaction whose date passes shows Overdue in Pay before the next finance day until
-		it is linked or marked handled. The look-ahead keeps counting it.
+		it is linked or marked paid another way. The look-ahead keeps counting it.
 	</p>
 
 	<h2>Paid from</h2>

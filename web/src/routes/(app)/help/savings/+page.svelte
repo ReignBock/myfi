@@ -117,7 +117,7 @@
 	</p>
 	<ol>
 		<li>
-			Mark the payoff item handled. See <a href={resolve('/(app)/help/promotions')}>
+			Mark the payoff item paid another way. See <a href={resolve('/(app)/help/promotions')}>
 				0% promotions
 			</a>.
 		</li>

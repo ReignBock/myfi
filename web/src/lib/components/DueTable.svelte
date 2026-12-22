@@ -3,7 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { dueNote, sinceQuery } from '#lib/account.ts';
+	import { dueNote, paidAnotherWayHelp, sinceQuery, type HelpPart } from '#lib/account.ts';
 	import { centsToInput } from '#lib/billForm.ts';
 	import { formatCents, parseDollars } from '#lib/money.ts';
 	import { dueKey, dueStatus } from '#lib/overview.ts';
@@ -17,7 +17,7 @@
 
 	// An account's amounts due as a table: when (a link to the transactions
 	// since the one before), its note, the amount, and its status. A card's
-	// coming payment can be planned; a past one marked handled. Both sit in
+	// coming payment can be planned; a past one marked paid another way. Both sit in
 	// the row's menu, and the plan form opens in a row under it. onchanged
 	// runs after a change, so the page loads again.
 	let {
@@ -108,6 +108,7 @@
 			onclick: () => void;
 			disabled?: boolean;
 			needsConnection?: boolean;
+			help?: HelpPart[];
 		}[] = [];
 		if (kind === 'card' && !d.payoff && d.dueOn >= today)
 			items.push({
@@ -120,9 +121,10 @@
 			});
 		if (canMarkHandled(d, today))
 			items.push({
-				label: 'Mark handled',
+				label: 'Paid another way',
 				needsConnection: true,
 				disabled: busy !== null,
+				help: paidAnotherWayHelp(d.payoff ? 'payoff' : 'due'),
 				onclick: () => void handled(d)
 			});
 		return items;

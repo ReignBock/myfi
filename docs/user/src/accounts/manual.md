@@ -88,11 +88,11 @@ A monthly one on the 29th, 30th, or 31st falls on the last day of a shorter mont
 
 To change it, tap Edit. To remove it, tap Delete and confirm.
 
-## Mark an expected transaction handled
+## Paid another way
 
-If you paid an expected transaction without a matching transaction in myFi, tap Mark handled on it.
+If you paid an expected transaction without a charge myFi can link, for example in cash or from an account myFi does not track, open it and tap Paid another way. If its date is still to come, myFi asks first, because this cannot be undone.
 
-- Once: it leaves the list.
+- Never: it leaves the list.
 - Every month or Every year: it moves to its next date.
 
 ## History

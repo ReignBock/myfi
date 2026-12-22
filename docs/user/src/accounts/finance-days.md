@@ -38,7 +38,7 @@ Each item shows its due date, its amount, and where it stands:
 - Not paid yet.
 - Overdue: its due date passed and it is not covered.
 
-Covered items stay in the list. Overdue items stay at the top until they are covered or marked handled.
+Covered items stay in the list. Overdue items stay at the top until they are covered or marked paid another way.
 
 Until you set finance days, Overview lists amounts due by due date, under Due by date.
 
@@ -58,9 +58,9 @@ Tap an item to see the account's transactions since the last payment.
 
 The planned payment becomes the amount due. To go back to the whole balance, tap Pay the full amount.
 
-## Mark an overdue item handled
+## Paid another way
 
-If you dealt with an overdue amount outside myFi, open the account and tap Amounts due. Tap the menu button on its row, then Mark handled. It leaves the list.
+If you paid an overdue amount without a payment myFi can link, open the account and tap Amounts due. Tap the menu button on its row, then Paid another way. It leaves the list.
 
 ## Balance after allocation
 

@@ -1950,7 +1950,7 @@ paths:
         first: each due date from when the account was added, at most 12
         months back, through the next one on or after today and any later one
         that belongs to the current finance day. The caller's own finance
-        days apply. Handled items stay in this list.
+        days apply. Items marked paid another way stay in this list.
       tags:
         - accounts
       security:
@@ -2049,10 +2049,11 @@ paths:
       - $ref: "#/components/parameters/DueOn"
     post:
       operationId: markDueHandled
-      summary: Mark a past amount due handled
+      summary: Mark a past amount due paid another way
       description: >-
-        Marks a past amount due of a card, loan or promotion handled, so it
-        is no longer overdue for anyone: the regular payment due on `dueOn`,
+        Marks a past amount due of a card, loan or promotion paid another
+        way (Paid another way in the app: paid without a payment myFi can
+        link), so it is no longer overdue for anyone: the regular payment due on `dueOn`,
         or with `payoff` a promotion's payoff. A payoff's mark is apart from
         the regular payment's on the same day. It needs edit rights. Marking
         it again changes nothing.
@@ -2080,7 +2081,7 @@ paths:
             format: int64
       responses:
         "204":
-          description: The due date is handled.
+          description: The due date is marked paid another way.
         "400":
           $ref: "#/components/responses/Problem"
         "401":
@@ -3160,10 +3161,11 @@ paths:
       - $ref: "#/components/parameters/TransactionId"
     post:
       operationId: markExpectedHandled
-      summary: Mark an expected transaction handled
+      summary: Mark an expected transaction paid another way
       description: >-
         Closes an expected transaction that will not be matched to a real
-        one. A one-off one is removed; a repeating one moves to its next
+        one: Paid another way in the app, for one paid in cash or from an
+        account myFi does not track. A one-off one is removed; a repeating one moves to its next
         date. It needs edit rights on the account. Any other transaction
         answers 422. The change is recorded in the account's history.
       tags:
@@ -3174,7 +3176,7 @@ paths:
             - write:accounts
       responses:
         "204":
-          description: The expected transaction is handled.
+          description: The expected transaction is marked paid another way.
         "400":
           $ref: "#/components/responses/Problem"
         "401":
@@ -6218,7 +6220,7 @@ components:
           type: boolean
           description: >-
             True when a promotion inside a card has its payoff item marked
-            handled. Linked payments that cover the item do not count. `payoffCents` is then 0, and
+            paid another way. Linked payments that cover the item do not count. `payoffCents` is then 0, and
             from the payoff date `remainingCents` is 0, predicted, until a
             balance confirmed on or after the payoff date says otherwise.
         ended:
@@ -6357,11 +6359,11 @@ components:
           description: True when `paidCents` is at least `amountCents`.
         overdue:
           type: boolean
-          description: The due date has passed and the item is neither covered nor handled.
+          description: The due date has passed and the item is neither covered nor marked paid another way.
         handled:
           type: boolean
           description: >-
-            Someone marked this past item handled. A payoff's mark is apart
+            Someone marked this past item paid another way. A payoff's mark is apart
             from the regular payment's on the same day.
         predicted:
           type: boolean
@@ -7946,7 +7948,7 @@ components:
           description: Paid in full, a transaction is linked to the bill, or matched.
         overdue:
           type: boolean
-          description: The date passed and it is neither covered nor handled.
+          description: The date passed and it is neither covered nor marked paid another way.
         predicted:
           type: boolean
           description: True when a predicted balance set the amount.

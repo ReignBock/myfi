@@ -55,4 +55,4 @@ The chart under them shows the loan with the extra amount. Nothing you type is s
 
 ## Amounts due and payments
 
-Tap Amounts due to see each payment due. To mark a past one handled, tap the row's menu, then Mark handled. Tap Payments to see the payments linked from your other accounts.
+Tap Amounts due to see each payment due. If you paid a past one without a payment myFi can link, tap the row's menu, then Paid another way. Tap Payments to see the payments linked from your other accounts.

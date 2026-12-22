@@ -444,7 +444,7 @@ func registerPlanPayment(s *sdk.Server, e env, t Tool) {
 		Description: "Works on one due date of an account (account_id from overview, due_on from get_account). " +
 			"action plan sets the amount you plan to pay on a card's due date: amount is a positive dollar string " +
 			"such as \"150.00\". action remove_plan removes that plan. action mark_handled marks a past due date " +
-			"of a card, loan or promotion handled, so it no longer shows as overdue; with payoff true it marks the payoff due that day " +
+			"of a card, loan or promotion paid another way (paid without a payment myFi can link), so it no longer shows as overdue; with payoff true it marks the payoff due that day " +
 			"(give promotion_id for a promotion inside a card), apart from the regular payment. action dismiss_warning hides " +
 			"a 0% promotion's warning from overview's needs_attention, for you only, once the promotion has ended " +
 			"(give promotion_id for a promotion inside a card); before then the warning stays.",
@@ -521,8 +521,8 @@ func registerSaveEntry(s *sdk.Server, e env, t Tool) {
 			"you expect, in any account; it changes no total. Both need account_id, posted_on, amount and " +
 			"description. An expected transaction can repeat: repeat monthly or yearly. action update changes a " +
 			"hand-entered or expected transaction: transaction_id and all of posted_on, amount and description; " +
-			"repeat left out keeps it. action delete removes one: transaction_id. action handled closes an " +
-			"expected transaction that no real one will match: transaction_id; a one-off one is removed and a " +
+			"repeat left out keeps it. action delete removes one: transaction_id. action handled marks an " +
+			"expected transaction paid another way (in cash, or from an account myFi does not track), so no real one will match it: transaction_id; a one-off one is removed and a " +
 			"repeating one moves to its next date. amount is a dollar string with the bank's sign: negative is " +
 			"money out (\"-45.99\"), positive is money in (\"2000.00\"). Transactions synced from a bank cannot be changed.",
 	}, func(ctx context.Context, in saveEntryIn) (saveEntryOut, error) {

@@ -444,7 +444,9 @@ function nextYear(d: string): string {
 	return `${y + 1}-${String(m).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
 }
 
-test('a yearly expected transaction repeats after it is marked handled', async ({ page }, info) => {
+test('a yearly expected transaction repeats after it is marked paid another way', async ({
+	page
+}, info) => {
 	const who = await signInNew(page, info, 'Expected repeat');
 	const { today } = await me(page.request);
 	const checking = await manualAccount(
@@ -473,21 +475,32 @@ test('a yearly expected transaction repeats after it is marked handled', async (
 	const opened = await openRow(list, 'Car insurance');
 	await expect(opened.getByText('Every year', { exact: true })).toBeVisible();
 
-	// Mark handled moves it to the same day next year, and history says so.
-	await rowAction(list, 'Car insurance', 'Mark handled');
+	// Paid another way on today's row moves it to the same day next year at
+	// once, and history says so.
+	await rowAction(list, 'Car insurance', 'Paid another way');
 	await expect(date).toContainText(shownDay(nextYear(today)));
 	await expect(opened.getByText('Every year', { exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Account menu' }).click();
 	await page.getByRole('button', { name: 'Account History', exact: true }).click();
 	const history = page.getByRole('region', { name: 'Account History' });
 	await expect(history.getByRole('heading', { level: 3 }).first()).toHaveText(
-		`${who} marked the expected "Car insurance" handled`
+		`${who} marked the expected "Car insurance" paid another way`
 	);
 	await expect(
 		history.getByText(`Next date ${shownDay(nextYear(today))}`, { exact: true })
 	).toBeVisible();
 
 	await page.keyboard.press('Escape');
+
+	// Next year's row has not happened yet, so it asks first. Cancel keeps it.
+	await rowAction(list, 'Car insurance', 'Paid another way');
+	const ask = page.getByRole('dialog', { name: 'Paid another way?' });
+	await expect(ask).toContainText(
+		`Car insurance, -$1,200 on ${shownDay(nextYear(today))}, has not happened yet. It moves to its next date. This cannot be undone.`
+	);
+	await ask.getByRole('button', { name: 'Cancel' }).click();
+	await expect(ask).toBeHidden();
+	await expect(date).toContainText(shownDay(nextYear(today)));
 
 	// Edit changes the repeat.
 	await rowAction(list, 'Car insurance', 'Edit');

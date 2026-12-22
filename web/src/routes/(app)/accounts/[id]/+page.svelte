@@ -467,7 +467,7 @@
 		return () => clearInterval(timer);
 	});
 
-	// Past amounts due that wait for Mark handled, each a prompt.
+	// Past amounts due that may wait for Paid another way, each a prompt.
 	const handledDue = $derived(
 		editable && today && loaded ? loaded.due.filter((d) => canMarkHandled(d, today!)) : []
 	);
@@ -953,6 +953,7 @@
 		ownerId={a.ownerId}
 		since={data.since}
 		{editable}
+		{today}
 		{suggestions}
 		savings={a.kind === 'savings' ? { manual: a.manual } : null}
 		onchanged={() => void reload()}
@@ -999,7 +1000,7 @@
 			{/if}
 			{#each handledDue as d (dueKey(d))}
 				<Prompt
-					text="Mark the {formatDate(d.dueOn)} payment handled"
+					text="Check the {formatDate(d.dueOn)} payment"
 					action="Review"
 					onclick={() => openTab('due')}
 				/>

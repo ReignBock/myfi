@@ -38,9 +38,9 @@ On the payoff date, the payoff amount is due in place of that month's payment. I
 
 When the payments clear the promotion before the payoff date, no payoff is due.
 
-To mark a past payoff handled, tap Amounts due, tap the menu button on its payoff row, then Mark handled. The card's own payment due that day stays as it is.
+If you paid a past payoff without a payment myFi can link, tap Amounts due, tap the menu button on its payoff row, then Paid another way. The card's own payment due that day stays as it is.
 
-For a promotion inside a card, myFi cannot tell which card payments paid the promotion. After you pay it off and the payoff date passes, mark its payoff row handled.
+For a promotion inside a card, myFi cannot tell which card payments paid the promotion. After you pay it off and the payoff date passes, tap Paid another way on its payoff row.
 
 ## The warning
 
@@ -48,6 +48,6 @@ Thirty days before the payoff date, a warning shows at the top of Overview, abov
 
 The warning names the amount to pay, the payoff date, and the back-interest. It also says whether savings cover it: "Savings cover it." or, for example, "Savings are $1,199.88 short of it." See [Savings](savings.md). Tap it to open the account.
 
-It goes away when the promotion's balance reaches zero. For a promotion inside a card, it goes away when you mark its payoff handled. If the lender still shows a balance on or after the payoff date, confirm that balance to bring the warning back.
+It goes away when the promotion's balance reaches zero. For a promotion inside a card, it goes away when you mark its payoff paid another way. If the lender still shows a balance on or after the payoff date, confirm that balance to bring the warning back.
 
 If the promotion ends with a balance left, the warning says so. Tap Dismiss to hide it for you. Everyone who can see the account still sees it until they dismiss it.

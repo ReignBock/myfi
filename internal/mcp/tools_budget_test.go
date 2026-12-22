@@ -557,7 +557,7 @@ func TestSaveEntryRepeatAndHandled(t *testing.T) {
 	h.wantAI("account_history", "transaction.added", "transaction.changed", "expected.handled")
 
 	wantError(t, callTool(t, cs, "save_entry", map[string]any{"action": "handled", "transaction_id": manualTx}),
-		"transaction_id: Only an expected transaction is marked handled.")
+		"transaction_id: Only an expected transaction can be marked paid another way.")
 	wantError(t, callTool(t, cs, "save_entry", map[string]any{"action": "add", "account_id": checking,
 		"posted_on": "2026-11-12", "amount": "-1", "description": "Gum", "repeat": "yearly"}),
 		"repeat: Only expected transactions repeat.")

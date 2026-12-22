@@ -44,7 +44,7 @@
 	</ul>
 	<p>
 		Covered items stay in the list. Overdue items stay at the top until they are covered or marked
-		handled.
+		paid another way.
 	</p>
 	<p>Until you set finance days, Overview lists amounts due by due date, under Due by date.</p>
 
@@ -70,10 +70,10 @@
 		amount.
 	</p>
 
-	<h2>Mark an overdue item handled</h2>
+	<h2>Paid another way</h2>
 	<p>
-		If you dealt with an overdue amount outside myFi, open the account and tap Amounts due. Tap the
-		menu button on its row, then Mark handled. It leaves the list.
+		If you paid an overdue amount without a payment myFi can link, open the account and tap Amounts
+		due. Tap the menu button on its row, then Paid another way. It leaves the list.
 	</p>
 
 	<h2>Balance after allocation</h2>

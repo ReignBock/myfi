@@ -91,9 +91,9 @@ To say why the amounts differ, open the account, tap the charge, and add a comme
 
 To remove a link, tap the charge on the account to open it, then tap Undo link. The expected transaction comes back as it was, and the charge returns to the suggestions.
 
-If you paid it another way, tap Mark handled on it. A one-off one leaves the list. A repeating one moves to its next date.
+If you paid it without a charge myFi can link, tap Paid another way on it. A one-off one leaves the list. A repeating one moves to its next date.
 
-An expected transaction whose date passes shows Overdue in Pay before the next finance day until it is linked or marked handled. The look-ahead keeps counting it.
+An expected transaction whose date passes shows Overdue in Pay before the next finance day until it is linked or marked paid another way. The look-ahead keeps counting it.
 
 ## Paid from
 

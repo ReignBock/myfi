@@ -466,7 +466,7 @@ describe('accountHistoryText', () => {
 		expect(
 			text({ action: 'expected.handled', before: e, after: { nextOn: '2027-08-02' } }, 'checking')
 		).toEqual({
-			title: 'Jordan marked the expected "Car insurance" handled',
+			title: 'Jordan marked the expected "Car insurance" paid another way',
 			changes: ['Next date Aug 2, 2027']
 		});
 		expect(text({ action: 'expected.handled', before: once }, 'checking').changes).toEqual([]);
@@ -587,12 +587,12 @@ describe('accountHistoryText', () => {
 			text({ action: 'planned.removed', before: { dueOn: '2026-12-10', amountCents: 20000 } }).title
 		).toBe('Jordan removed the planned payment due Dec 10, 2026');
 		expect(text({ action: 'due.handled', after: { dueOn: '2026-11-10' } }).title).toBe(
-			'Jordan marked the payment due Nov 10, 2026 as handled'
+			'Jordan marked the payment due Nov 10, 2026 paid another way'
 		);
 		expect(
 			text({ action: 'due.handled', after: { dueOn: '2026-11-10', payoff: true, promotionId: 3 } })
 				.title
-		).toBe('Jordan marked the payoff due Nov 10, 2026 as handled');
+		).toBe('Jordan marked the payoff due Nov 10, 2026 paid another way');
 		expect(
 			text({
 				action: 'promotion.added',

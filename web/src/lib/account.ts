@@ -203,8 +203,25 @@ export function needsAction(
 export type HelpPart = { text: string; value?: boolean };
 
 /**
- * What the row menu's Undo link does to this row, for its help tip, or null
- * when the menu has no Undo link.
+ * The tip beside Paid another way: when to use it, and what it does to an
+ * expected transaction, an amount due, or a promotion's payoff.
+ */
+export function paidAnotherWayHelp(what: 'expected' | 'due' | 'payoff'): HelpPart[] {
+	const use =
+		what === 'expected'
+			? 'Use this when you paid it without a charge myFi can link: cash, or an account myFi does not track.'
+			: 'Use this when you paid it without a payment myFi can link: cash, or an account myFi does not track.';
+	const effect = {
+		expected: ' A repeating one moves to its next date. A one-off one is removed.',
+		due: ' It no longer shows as overdue.',
+		payoff: ' The promotion counts as paid off.'
+	}[what];
+	return [{ text: use + effect }];
+}
+
+/**
+ * What Undo link does to this row, for its help tip, or null
+ * when the row has no Undo link.
  */
 export function undoLinkHelp(
 	t: {
@@ -246,7 +263,7 @@ function removable(l: LinkSummary, links: LinkSummary[], editable: boolean): boo
 
 /**
  * The note under an amount due: its finance day, its planned payment, and
- * whether it was marked handled, joined with commas.
+ * whether it was marked paid another way, joined with commas.
  */
 export function dueNote(d: {
 	financeDay?: string;
@@ -256,7 +273,7 @@ export function dueNote(d: {
 	const parts: string[] = [];
 	if (d.financeDay) parts.push(`Finance day ${formatDate(d.financeDay)}`);
 	if (d.plannedCents != null) parts.push(`Planned payment ${formatCents(d.plannedCents)}`);
-	if (d.handled) parts.push('Marked handled');
+	if (d.handled) parts.push('Paid another way');
 	return parts.join(', ');
 }
 

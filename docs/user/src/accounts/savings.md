@@ -82,7 +82,7 @@ The 30-day warning for a payoff says "Savings cover it." or, for example, "Savin
 
 The shortfall can show until the payment posts. When you have moved the money out of savings for a payoff, do one of these:
 
-1. Mark the payoff item handled. See [0% promotions](promotions.md).
+1. Mark the payoff item paid another way. See [0% promotions](promotions.md).
 2. Or tap Dismiss on the shortfall warning.
 
 ## Compare with the loan page
