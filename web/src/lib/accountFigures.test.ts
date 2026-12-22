@@ -203,17 +203,33 @@ describe('checkingFigures', () => {
 });
 
 describe('cardFigures', () => {
-	it('shows Owed, Next due with its date, and Paid from', () => {
+	const pay = (postedOn: string, amountCents: number, accountName: string) => ({
+		postedOn,
+		amountCents,
+		description: 'CARD PAYMENT',
+		accountName,
+		automatic: false
+	});
+
+	it('shows Owed, Next due with its date, and the last payment', () => {
 		const a = account({ kind: 'card', balanceCents: -32010 });
-		const f = cardFigures(a, [due({ handled: true, dueOn: '2026-12-15' }), due({})], 'Everyday');
-		expect(f.map((x) => x.label)).toEqual(['Owed', 'Next due', 'Paid from']);
-		expect(f.map((x) => x.value)).toEqual(['$320.10', '$45.00', 'Everyday']);
-		expect(notes(f)).toEqual(['', 'Due Jan 15, 2027', '']);
+		const f = cardFigures(
+			a,
+			[due({ handled: true, dueOn: '2026-12-15' }), due({})],
+			[
+				pay('2026-11-10', 15000, 'Bills Checking'),
+				pay('2026-12-10', 20000, 'Everyday'),
+				pay('2026-10-10', 9000, 'Everyday')
+			]
+		);
+		expect(f.map((x) => x.label)).toEqual(['Owed', 'Next due', 'Last payment']);
+		expect(f.map((x) => x.value)).toEqual(['$320.10', '$45.00', '$200.00']);
+		expect(notes(f)).toEqual(['', 'Due Jan 15, 2027', 'Dec 10, 2026, from Everyday']);
 	});
 
 	it('says when the next amount due is overdue', () => {
 		const a = account({ kind: 'card', balanceCents: -32010 });
-		const f = cardFigures(a, [due({ dueOn: '2026-12-20', overdue: true })], 'Everyday');
+		const f = cardFigures(a, [due({ dueOn: '2026-12-20', overdue: true })], []);
 		expect(f[1]).toMatchObject({
 			value: '$45.00',
 			note: 'Overdue since Dec 20, 2026',
@@ -221,9 +237,10 @@ describe('cardFigures', () => {
 		});
 	});
 
-	it('shows Nothing due and Not set when unknown', () => {
-		const f = cardFigures(account({ kind: 'card', balanceCents: 0 }), [], undefined);
-		expect(f.map((x) => x.value)).toEqual(['$0.00', 'Nothing due', 'Not set']);
+	it('shows Nothing due and None yet when there is nothing', () => {
+		const f = cardFigures(account({ kind: 'card', balanceCents: 0 }), [], []);
+		expect(f.map((x) => x.value)).toEqual(['$0.00', 'Nothing due', 'None yet']);
+		expect(f[2]?.note).toBeUndefined();
 	});
 });
 

@@ -162,7 +162,7 @@ The car loan and the savings account are specified as the owner saw them. Other 
 
 ### 6.4 Credit card
 
-- Figures: Owed, Next due (amount, note "Due <date>"), Paid from.
+- Figures: Owed, Next due (amount, note "Due <date>", or "Overdue since <date>" with the red "!"), Last payment (amount, note "<date>, from <account>", or "None yet"). Owner decision 2026-12-22: Last payment replaces Paid from, which stays in the details.
 - Tabs: Transactions, Amounts due (today's list as a table, with Plan payment and Mark handled in the row menu), Payments, Promotions when the card has 0% promotions (each plan as rows).
 
 ### 6.5 0% promotion

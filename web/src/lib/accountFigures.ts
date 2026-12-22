@@ -10,6 +10,7 @@ import { monthShort } from './months.ts';
 
 type Loan = components['schemas']['Loan'];
 type Details = components['schemas']['AccountDetails'];
+type PaymentLink = components['schemas']['PaymentLink'];
 
 export type FigureData = {
 	label: string;
@@ -126,9 +127,9 @@ export function savingsFigures(a: Account, s: Savings): FigureData[] {
 
 /**
  * A card: Owed, the next amount due with its date (or since when it is
- * overdue), and the account it is paid from.
+ * overdue), and the last payment linked to it, with its day and account.
  */
-export function cardFigures(a: Account, due: Due[], paidFrom: string | undefined): FigureData[] {
+export function cardFigures(a: Account, due: Due[], payments: PaymentLink[]): FigureData[] {
 	const next = nextDue(due);
 	const nextFig: FigureData = next
 		? {
@@ -141,11 +142,18 @@ export function cardFigures(a: Account, due: Due[], paidFrom: string | undefined
 			}
 		: { label: 'Next due', value: 'Nothing due' };
 	if (next?.predicted) nextFig.tag = 'Estimate';
-	return [
-		balance(a, 'Owed', -a.balanceCents),
-		nextFig,
-		{ label: 'Paid from', value: paidFrom ?? 'Not set' }
-	];
+	const last = payments.reduce<PaymentLink | undefined>(
+		(l, p) => (!l || p.postedOn > l.postedOn ? p : l),
+		undefined
+	);
+	const lastFig: FigureData = last
+		? {
+				label: 'Last payment',
+				value: money(last.amountCents),
+				note: `${formatDate(last.postedOn)}, from ${last.accountName}`
+			}
+		: { label: 'Last payment', value: 'None yet' };
+	return [balance(a, 'Owed', -a.balanceCents), nextFig, lastFig];
 }
 
 /**

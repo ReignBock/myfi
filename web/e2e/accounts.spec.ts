@@ -517,6 +517,11 @@ test('card due opens to its transactions', async ({ page }, info) => {
 	await page.waitForURL((u) => u.pathname === `/accounts/${card.id}`);
 	expect(new URL(page.url()).searchParams.get('since')).toBe(paid);
 	await expect(page.getByRole('heading', { name: 'Due card', level: 1 })).toBeVisible();
+	// The last payment is a key figure, with its day and account.
+	const lastPaid = page.getByRole('list', { name: 'Key figures' }).getByRole('listitem').nth(2);
+	await expect(lastPaid).toContainText('Last payment');
+	await expect(lastPaid).toContainText('$200.00');
+	await expect(lastPaid).toContainText(`${longDay(paid)}, from Card due checking`);
 
 	const list = page.getByRole('region', { name: 'Transactions' });
 	await expect(list.getByText(`Since ${shortDay(paid)}.`)).toBeVisible();

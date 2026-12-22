@@ -1,6 +1,5 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { api, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { cardFigures, cardTabs } from '#lib/accountFigures.ts';
 	import DueTable from '#lib/components/DueTable.svelte';
@@ -48,22 +47,10 @@
 	const promos = $derived(plans.filter((p) => p.promotionId != null));
 	const tabs = $derived(cardTabs(promos.length > 0));
 	const tabLabel = $derived(tabs.find((t) => t.id === tab)?.label ?? 'Transactions');
-
-	// The name of the account it is paid from; one the person cannot see
-	// reads as not set.
-	let paidFrom = $state<string | undefined>();
-	$effect(() => {
-		const id = details?.paidFromAccountId;
-		paidFrom = undefined;
-		if (id == null) return;
-		call(api.GET('/accounts'))
-			.then((list) => (paidFrom = list.find((a) => a.id === id)?.shownName))
-			.catch(() => {});
-	});
 </script>
 
 <Figures>
-	{#each cardFigures(account, due, paidFrom) as f (f.label)}
+	{#each cardFigures(account, due, payments) as f (f.label)}
 		<Figure {...f} />
 	{/each}
 </Figures>
