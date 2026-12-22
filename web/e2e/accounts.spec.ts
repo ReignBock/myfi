@@ -450,6 +450,10 @@ test.describe(() => {
 			hasText: `The ${longDay(due)} payment is overdue`
 		});
 		await expect(prompt).toBeVisible();
+		// Next due says since when it is overdue, with the red "!".
+		const next = page.getByRole('list', { name: 'Key figures' }).getByRole('listitem').nth(1);
+		await expect(next.getByRole('img', { name: 'Overdue' })).toHaveText('!');
+		await expect(next).toContainText(`Overdue since ${longDay(due)}`);
 		const review = prompt.getByRole('button', { name: 'Review', exact: true });
 		await review.click();
 		// Review opens Amounts due with the row's menu open.

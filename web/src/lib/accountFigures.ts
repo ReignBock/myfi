@@ -16,6 +16,8 @@ export type FigureData = {
 	value: string;
 	tag?: 'Estimate' | 'Expected';
 	note?: string;
+	/** The value is overdue: it gets the red "!" before it. */
+	overdue?: boolean;
 };
 
 /**
@@ -122,14 +124,20 @@ export function savingsFigures(a: Account, s: Savings): FigureData[] {
 	return [bal, rate, { label: `Interest in ${s.year}`, value: money(s.yearTotalCents) }];
 }
 
-/** A card: Owed, the next amount due with its date, and the account it is paid from. */
+/**
+ * A card: Owed, the next amount due with its date (or since when it is
+ * overdue), and the account it is paid from.
+ */
 export function cardFigures(a: Account, due: Due[], paidFrom: string | undefined): FigureData[] {
 	const next = nextDue(due);
 	const nextFig: FigureData = next
 		? {
 				label: 'Next due',
 				value: money(next.amountCents),
-				note: `Due ${formatDate(next.dueOn)}`
+				note: next.overdue
+					? `Overdue since ${formatDate(next.dueOn)}`
+					: `Due ${formatDate(next.dueOn)}`,
+				overdue: next.overdue || undefined
 			}
 		: { label: 'Next due', value: 'Nothing due' };
 	if (next?.predicted) nextFig.tag = 'Estimate';

@@ -211,6 +211,16 @@ describe('cardFigures', () => {
 		expect(notes(f)).toEqual(['', 'Due Jan 15, 2027', '']);
 	});
 
+	it('says when the next amount due is overdue', () => {
+		const a = account({ kind: 'card', balanceCents: -32010 });
+		const f = cardFigures(a, [due({ dueOn: '2026-12-20', overdue: true })], 'Everyday');
+		expect(f[1]).toMatchObject({
+			value: '$45.00',
+			note: 'Overdue since Dec 20, 2026',
+			overdue: true
+		});
+	});
+
 	it('shows Nothing due and Not set when unknown', () => {
 		const f = cardFigures(account({ kind: 'card', balanceCents: 0 }), [], undefined);
 		expect(f.map((x) => x.value)).toEqual(['$0.00', 'Nothing due', 'Not set']);

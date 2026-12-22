@@ -10,7 +10,8 @@
 		tag,
 		note,
 		action,
-		href
+		href,
+		overdue = false
 	}: {
 		label: string;
 		value: string;
@@ -19,6 +20,8 @@
 		action?: { label: string; onclick: (e: MouseEvent) => void };
 		/** The label links here: the figure's section or screen. Resolved by the caller. */
 		href?: string;
+		/** The value is overdue: a red "!" goes before it. */
+		overdue?: boolean;
 	} = $props();
 </script>
 
@@ -31,7 +34,9 @@
 			</a>{:else}{label}{/if}
 	</dfn>
 	<p class="value">
-		<span>{value}</span>{#if tag}<TagTip {tag}><span class="tag">{tag}</span></TagTip>{/if}
+		{#if overdue}<span class="needs" role="img" aria-label="Overdue">!</span>{/if}<span>
+			{value}
+		</span>{#if tag}<TagTip {tag}><span class="tag">{tag}</span></TagTip>{/if}
 	</p>
 	{#if note || action}
 		<p class="note">
@@ -49,6 +54,21 @@
 </li>
 
 <style>
+	/* Overdue: the red "!" circle the overdue amounts due have. */
+	.needs {
+		display: inline-grid;
+		place-items: center;
+		width: 18px;
+		height: 18px;
+		margin-right: var(--space-2);
+		border-radius: 50%;
+		background: var(--needs);
+		color: var(--on-needs);
+		font-size: var(--text-xs);
+		font-weight: 800;
+		line-height: 1;
+		vertical-align: middle;
+	}
 	.figure {
 		min-width: 0;
 		padding: var(--space-3);
