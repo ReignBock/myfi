@@ -84,7 +84,7 @@
 		today?: string;
 		/** Whether the account is manual; an empty synced list says the bank sent none. */
 		manual?: boolean;
-		/** A manual account's starting balance, the list's last row. */
+		/** The balance a manual account was added with, the list's last row. */
 		start?: { startingBalanceCents?: number; startingOn?: string };
 		onchanged: () => void;
 		/** Runs after a row is marked as interest. */
@@ -615,7 +615,7 @@
 			{#if showsStart(start, since, !!next)}
 				<tr class="start">
 					<td class="date">{formatDate(start.startingOn!)}</td>
-					<td class="desc"><span class="name">Starting balance</span></td>
+					<td class="desc"><span class="name">Account added to myFi</span></td>
 					<td class="amt">
 						<span class="amount">
 							<span class="sum">{formatCents(start.startingBalanceCents!)}</span>

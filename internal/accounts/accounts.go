@@ -40,9 +40,9 @@ const maxName = 60
 // BalanceOn is then the day of that confirmed balance or prediction, and
 // Predicted is true when a prediction is part of it. Expected transactions
 // never count. Balance is 0 with a zero BalanceOn when there is none.
-// StartingBalance and StartingOn are a manual account's earliest confirmed
-// balance outside any promotion, the one it was added with unless an earlier
-// one was confirmed; StartingOn is zero on a synced account.
+// StartingBalance and StartingOn are the balance a manual account was added
+// with: its first confirmed balance outside any promotion. StartingOn is zero
+// on a synced account.
 type Account struct {
 	ID              int64
 	OwnerID         money.PersonID

@@ -2572,7 +2572,7 @@ export interface components {
             balanceOn?: string;
             /**
              * Format: int64
-             * @description A manual account's starting balance in cents, with the bank's sign: its earliest confirmed balance outside any promotion. Left out on a synced account.
+             * @description The balance a manual account was added with, in cents, with the bank's sign. A balance confirmed later does not change it. Left out on a synced account.
              * @example -48219
              */
             startingBalanceCents?: number;

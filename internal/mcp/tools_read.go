@@ -44,7 +44,7 @@ type accountOut struct {
 	Balance      string     `json:"balance" jsonschema:"dollars, such as 1234.56; positive is money in the account, negative is owed"`
 	BalanceOn    string     `json:"balance_on,omitempty" jsonschema:"the date of the balance, YYYY-MM-DD"`
 	Predicted    bool       `json:"predicted" jsonschema:"true when the balance is a prediction, not a bank figure"`
-	Starting     string     `json:"starting_balance,omitempty" jsonschema:"a manual account's starting balance in dollars: its earliest confirmed balance; missing on a synced account"`
+	Starting     string     `json:"starting_balance,omitempty" jsonschema:"the balance a manual account was added with, in dollars; missing on a synced account"`
 	StartingOn   string     `json:"starting_on,omitempty" jsonschema:"the date of starting_balance, YYYY-MM-DD"`
 	Available    string     `json:"available,omitempty" jsonschema:"dollars the bank says are available"`
 	LastSyncedAt *time.Time `json:"last_synced_at,omitempty"`

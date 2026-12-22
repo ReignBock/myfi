@@ -13,7 +13,7 @@ Add a manual account when SimpleFIN Bridge cannot reach it.
 
 The starting balance includes its own day. An entry dated that day does not change it. Date entries from the next day on.
 
-The account's Transactions list ends with its Starting balance, so the balance always shows where it starts.
+The account's Transactions list ends with Account added to myFi, dated with the Starting balance's day and showing its amount, so the balance always shows where it starts.
 
 ## Add details to a card, loan, or 0% promotion
 

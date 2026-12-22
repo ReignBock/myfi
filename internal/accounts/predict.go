@@ -473,7 +473,7 @@ func fillManual(ctx context.Context, q querier, a *Account, today time.Time) err
 	var start int64
 	err := q.QueryRow(ctx, `select balance_cents, on_day from confirmed_balances
 		where account_id = $1 and promotion_id is null
-		order by on_day, id limit 1`, a.ID).Scan(&start, &a.StartingOn)
+		order by id limit 1`, a.ID).Scan(&start, &a.StartingOn)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("read starting balance of account %d: %w", a.ID, err)
 	}

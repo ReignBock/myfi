@@ -23,8 +23,8 @@
 		entries from the next day on.
 	</p>
 	<p>
-		The account's Transactions list ends with its Starting balance, so the balance always shows
-		where it starts.
+		The account's Transactions list ends with Account added to myFi, dated with the Starting
+		balance's day and showing its amount, so the balance always shows where it starts.
 	</p>
 
 	<h2>Add details to a card, loan, or 0% promotion</h2>

@@ -544,14 +544,15 @@ func TestManualAccount(t *testing.T) {
 	}
 }
 
-// A manual account's starting balance is its earliest confirmed balance
-// outside any promotion: a later confirmed balance does not replace it. A
-// synced account has none.
+// A manual account's starting balance is the balance it was added with:
+// a balance confirmed later, even one dated before it, does not replace it.
+// A synced account has none.
 func TestManualAccountStartingBalance(t *testing.T) {
 	f := newFixture(t)
 	jordan := f.person("Jordan")
 	a := f.manual(jordan, "Cash")
 	f.check(f.svc.Confirm(f.ctx, jordan, a.ID, nil, day("2026-11-10"), 999))
+	f.check(f.svc.Confirm(f.ctx, jordan, a.ID, nil, day("2026-10-20"), 555))
 	got, err := f.svc.GetAccount(f.ctx, jordan, a.ID)
 	f.check(err)
 	if got.StartingBalance != 12345 || got.StartingOn.Format("2006-01-02") != "2026-11-01" {
