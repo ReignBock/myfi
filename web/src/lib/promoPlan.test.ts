@@ -21,7 +21,6 @@ const warning = {
 	payoffOn: '2027-11-01',
 	endOn: '2028-01-15',
 	backInterestCents: 242910,
-	backInterestFromLender: false,
 	ended: false
 };
 
@@ -35,16 +34,6 @@ describe('warningText', () => {
 	it('says the promotion ended with a balance left', () => {
 		expect(warningText({ ...warning, ended: true })).toBe(
 			'Ended Jan 15, 2028 with $1,300.00 left. Back-interest is about $2,429.10.'
-		);
-	});
-
-	it("gives the lender's figure in place of the estimate", () => {
-		const lender = { ...warning, backInterestFromLender: true };
-		expect(warningText(lender)).toBe(
-			'Pay off $1,300.00 by Nov 1, 2027. If a balance is left on Jan 15, 2028, back-interest from the lender: $2,429.10.'
-		);
-		expect(warningText({ ...lender, ended: true })).toBe(
-			'Ended Jan 15, 2028 with $1,300.00 left. Back-interest from the lender: $2,429.10.'
 		);
 	});
 
@@ -143,7 +132,6 @@ const plan = {
 	payoffPaid: false,
 	ended: false,
 	backInterestCents: 242910,
-	backInterestFromLender: false,
 	warnFrom: '2027-10-02'
 };
 
@@ -159,18 +147,14 @@ describe('planRows', () => {
 		]);
 	});
 
-	it("marks the lender's figure and a predicted remaining balance", () => {
+	it('marks a predicted remaining balance', () => {
 		const rows = planRows(
-			{ ...plan, remainingPredicted: true, payoffPredicted: false, backInterestFromLender: true },
+			{ ...plan, remainingPredicted: true, payoffPredicted: false },
 			'2027-10-15'
 		);
 		expect(rows[3]).toEqual({ label: 'Payoff amount', value: '$1,300.00' });
 		expect(rows[4]).toEqual({ label: 'Owed today', value: '$1,500.00', tag: 'Estimate' });
-		expect(rows[5]).toEqual({
-			label: 'Back-interest',
-			value: '$2,429.10',
-			tag: 'From the lender'
-		});
+		expect(rows[5]).toEqual({ label: 'Back-interest', value: '$2,429.10', tag: 'Estimate' });
 	});
 
 	it('pays off by the end date without payoff days', () => {
@@ -308,11 +292,11 @@ describe('promotion payoff settings', () => {
 	};
 
 	it('fills the form from the saved promotion', () => {
-		expect(promotionEditOf(saved)).toEqual({ purchase: '3000', payoffDays: '75', lender: '' });
+		expect(promotionEditOf(saved)).toEqual({ purchase: '3000', payoffDays: '75' });
+		// A saved promotion without payoff days keeps none: no 30 is filled in.
 		expect(promotionEditOf({ ...saved, purchaseCents: undefined, payoffDays: undefined })).toEqual({
 			purchase: '',
-			payoffDays: '',
-			lender: ''
+			payoffDays: ''
 		});
 	});
 
@@ -329,25 +313,22 @@ describe('promotion payoff settings', () => {
 	});
 
 	it('sends values, and clears what was left blank', () => {
-		expect(
-			promotionUpdateInput({ purchase: '3,000', payoffDays: '75', lender: '2429.10' })
-		).toEqual({
-			update: { purchaseCents: 300000, payoffDays: 75, lenderBackInterestCents: 242910 }
+		expect(promotionUpdateInput({ purchase: '3,000', payoffDays: '75' })).toEqual({
+			update: { purchaseCents: 300000, payoffDays: 75 }
 		});
-		expect(promotionUpdateInput({ purchase: '3000', payoffDays: ' ', lender: '' })).toEqual({
-			update: { purchaseCents: 300000, clearPayoffDays: true, clearLenderBackInterest: true }
+		expect(promotionUpdateInput({ purchase: '3000', payoffDays: ' ' })).toEqual({
+			update: { purchaseCents: 300000, clearPayoffDays: true }
 		});
 	});
 
 	it('names fields that do not parse', () => {
-		expect(promotionUpdateInput({ purchase: '', payoffDays: '0', lender: 'x' })).toEqual({
+		expect(promotionUpdateInput({ purchase: '', payoffDays: '0' })).toEqual({
 			errors: {
 				purchase: 'Enter an amount like 12.50.',
-				payoffDays: 'Enter 1 to 1095 days.',
-				lender: 'Enter an amount like 12.50.'
+				payoffDays: 'Enter 1 to 1095 days.'
 			}
 		});
-		expect(promotionUpdateInput({ purchase: '1', payoffDays: '1096', lender: '' })).toEqual({
+		expect(promotionUpdateInput({ purchase: '1', payoffDays: '1096' })).toEqual({
 			errors: { payoffDays: 'Enter 1 to 1095 days.' }
 		});
 	});
@@ -355,15 +336,14 @@ describe('promotion payoff settings', () => {
 
 describe('promotionFromCharge', () => {
 	const charge = { id: 45, description: 'ELECTRONICS DEPOT', amountCents: -129999 };
-	it('fills the name and what is owed from the charge', () => {
+	it('fills the name and what is owed from the charge, and pays off 30 days before the end', () => {
 		expect(chargePromotionForm(charge)).toEqual({
 			name: 'ELECTRONICS DEPOT',
 			endOn: '',
 			payment: '',
 			postRate: '',
 			owed: '1299.99',
-			payoffDays: '',
-			lender: ''
+			payoffDays: '30'
 		});
 	});
 	it('sends the charge and only what it does not hold', () => {
@@ -371,7 +351,8 @@ describe('promotionFromCharge', () => {
 			...chargePromotionForm(charge),
 			endOn: '2028-06-05',
 			payment: '72.23',
-			postRate: '29.99'
+			postRate: '29.99',
+			payoffDays: ''
 		};
 		expect(promotionFromCharge(charge, f)).toEqual({
 			body: {
@@ -383,9 +364,7 @@ describe('promotionFromCharge', () => {
 				balanceCents: 129999
 			}
 		});
-		expect(
-			promotionFromCharge(charge, { ...f, name: ' TV ', payoffDays: '30', lender: '400' })
-		).toEqual({
+		expect(promotionFromCharge(charge, { ...f, name: ' TV ', payoffDays: '30' })).toEqual({
 			body: {
 				transactionId: 45,
 				name: 'TV',
@@ -393,10 +372,20 @@ describe('promotionFromCharge', () => {
 				paymentCents: 7223,
 				postPromoRateBp: 2999,
 				balanceCents: 129999,
-				payoffDays: 30,
-				lenderBackInterestCents: 40000
+				payoffDays: 30
 			}
 		});
+	});
+	it('takes a $0 payment', () => {
+		const f = {
+			...chargePromotionForm(charge),
+			endOn: '2028-06-05',
+			payment: '0',
+			postRate: '29.99'
+		};
+		const r = promotionFromCharge(charge, f);
+		expect(r).toHaveProperty('body.paymentCents', 0);
+		expect(r).toHaveProperty('body.payoffDays', 30);
 	});
 	it('names each field that does not parse', () => {
 		expect(promotionFromCharge(charge, { ...chargePromotionForm(charge), name: ' ' })).toEqual({

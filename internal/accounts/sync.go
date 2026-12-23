@@ -108,8 +108,7 @@ func (e *SyncLimitError) Error() string { return "Sync now is not available yet.
 // or without one. AmountUnknown means the promotion has neither a balance
 // nor a purchase amount, so Amount is 0 and not known. Predicted means
 // Amount is an estimate. BackInterest is the
-// lender's figure when FromLender, else the estimate, nil without a purchase
-// amount. Ended means EndOn has passed. At is the day the warning started.
+// estimate, nil without a purchase amount. Ended means EndOn has passed. At is the day the warning started.
 // SavingsChecked is true when the coverage check (plan decision S16) ran
 // and knows the payoff's amount; SavingsShort is then what the savings lack
 // for it, 0 when they cover it.
@@ -141,7 +140,6 @@ type Attention struct {
 	Predicted       bool
 	PayoffOn, EndOn *time.Time
 	BackInterest    *money.Cents
-	FromLender      bool
 	Ended           bool
 
 	TransactionID        *int64

@@ -220,12 +220,16 @@ Link lines with Undo and Unlink, the comment thread, the edit form, and expected
 - First design, section 7: the colour table is replaced by 5.2; "Card surface" becomes the page surface; "Phone layout is designed and tested first" becomes desktop first, then iPhone (owner, 2026-12-20).
 - `.claude/skills/ui-conventions/SKILL.md`: the Cards layout pattern is replaced by this system (surface, figures, prompt, tabs, tables, sections); its other rules stand.
 - `web/src/lib/components/Card.svelte` is deleted once nothing uses it.
+- Loans design, section 3: the lender's back-interest figure is removed. Lenders do not state it, so myFi always estimates it (owner, 2026-12-22).
+- Loans design: a 0% promotion's payment may be $0, for lenders that take none until the end. A loan's payment stays above $0 (owner, 2026-12-22).
+- Loans design: payoff days start at 30 for a new promotion. A saved promotion keeps what it has (owner, 2026-12-22).
 
 ## 9. Owner decisions
 
 - 2026-12-20: approach 1 (section 4).
 - 2026-12-20: loan types, so only a mortgage gets escrow (6.11).
 - 2026-12-20: Claude redesigns the phone navigation (5.10).
+- 2026-12-22: no lender's back-interest figure; a promotion's payment may be $0; payoff days default to 30 (section 8).
 
 ## 10. Left to the builder
 

@@ -441,7 +441,7 @@ func TestPayoffDaysRange(t *testing.T) {
 			t.Errorf("details payoff_days %s rejected: %v", days, err)
 		}
 	}
-	for _, col := range []string{"purchase_cents", "lender_back_interest_cents"} {
+	for _, col := range []string{"purchase_cents"} {
 		_, err := pool.Exec(ctx, `update promotions set `+col+` = 0`)
 		wantCode(t, "promotions "+col, err, "23514")
 		_, err = pool.Exec(ctx, `update account_details set `+col+` = 0 where account_id = 1`)

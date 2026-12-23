@@ -17,10 +17,9 @@
 		</li>
 		<li>Enter the Purchase date and the Purchase amount.</li>
 		<li>
-			In Pay off this many days before the end, enter the days. Leave it blank to pay it off by the
-			end date.
+			In Pay off before it ends, enter how many days before the end date to pay it off. It starts at
+			30. Leave it blank to pay it off by the end date.
 		</li>
-		<li>If the lender states the back-interest, enter it in Lender's back-interest figure.</li>
 		<li>Tap Save details.</li>
 	</ol>
 
@@ -36,16 +35,13 @@
 			shows the charge, its date and its amount.
 		</li>
 		<li>
-			Enter the End date, Payment each due date, and Rate after it ends. The Name starts as the
-			charge's description, and Still owed today as its amount. Change them if needed.
+			Enter the End date, Payment each due date, and Rate after it ends. Enter 0 for the payment if
+			the lender takes none until the end. The Name starts as the charge's description, and Still
+			owed today as its amount. Change them if needed.
 		</li>
 		<li>
-			In Pay off this many days before the end, enter the days. Leave it blank to pay it off by the
-			end date.
-		</li>
-		<li>
-			If the lender states the back-interest, enter it in Lender's back-interest figure. Leave it
-			blank for myFi's estimate.
+			In Pay off before it ends, enter how many days before the end date to pay it off. It starts at
+			30. Leave it blank to pay it off by the end date.
 		</li>
 		<li>Tap Save promotion. The charge shows a Promotion tag.</li>
 	</ol>
@@ -54,10 +50,7 @@
 	<ol>
 		<li>Open the card and tap Promotions.</li>
 		<li>Tap Edit payoff on the promotion.</li>
-		<li>
-			Change the Purchase amount, Pay off this many days before the end, or Lender's back-interest
-			figure.
-		</li>
+		<li>Change the Purchase amount or Pay off before it ends.</li>
 		<li>Tap Save payoff.</li>
 	</ol>
 
@@ -78,9 +71,8 @@
 		</li>
 	</ul>
 	<p>
-		Back-interest marked Estimate is interest on the purchase amount at the rate after the
-		promotion, from the purchase date to the end date. Marked From the lender, it is the figure you
-		entered.
+		myFi estimates the back-interest: interest on the purchase amount at the rate after the
+		promotion, from the purchase date to the end date.
 	</p>
 
 	<h2>Pay it off</h2>

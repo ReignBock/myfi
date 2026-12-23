@@ -323,7 +323,7 @@ func toDetails(d accounts.Details) gen.AccountDetails {
 		MinPaymentFloorCents: centsPtr(d.MinPaymentFloorCents), PaymentCents: centsPtr(d.PaymentCents),
 		TermMonths: d.TermMonths, PayoffOn: datePtr(d.PayoffOn), PromoEndOn: datePtr(d.PromoEndOn),
 		PurchaseOn: datePtr(d.PurchaseOn), PurchaseCents: centsPtr(d.PurchaseCents), PayoffDays: d.PayoffDays,
-		LenderBackInterestCents: centsPtr(d.LenderBackInterestCents), OriginalCents: centsPtr(d.OriginalCents),
+		OriginalCents:  centsPtr(d.OriginalCents),
 		FirstPaymentOn: datePtr(d.FirstPaymentOn), PaidFromAccountId: d.PaidFromAccountID,
 		LoanType: loanTypePtr(d.LoanType)}
 	if d.MinPaymentBP != nil {
@@ -342,7 +342,7 @@ func fromDetails(in *gen.AccountDetails) accounts.Details {
 		MinPaymentFloorCents: toCentsPtr(in.MinPaymentFloorCents), PaymentCents: toCentsPtr(in.PaymentCents),
 		TermMonths: in.TermMonths, PayoffOn: timePtr(in.PayoffOn), PromoEndOn: timePtr(in.PromoEndOn),
 		PurchaseOn: timePtr(in.PurchaseOn), PurchaseCents: toCentsPtr(in.PurchaseCents), PayoffDays: in.PayoffDays,
-		LenderBackInterestCents: toCentsPtr(in.LenderBackInterestCents), OriginalCents: toCentsPtr(in.OriginalCents),
+		OriginalCents:     toCentsPtr(in.OriginalCents),
 		FirstPaymentOn:    timePtr(in.FirstPaymentOn),
 		PaidFromAccountID: in.PaidFromAccountId, PaidFromClear: in.PaidFromClear != nil && *in.PaidFromClear}
 	if in.LoanType != nil {
@@ -397,7 +397,7 @@ func (s *Server) SetAccountDetails(ctx context.Context, req gen.SetAccountDetail
 func toPromotion(p accounts.Promotion) gen.Promotion {
 	out := gen.Promotion{Id: p.ID, AccountId: p.AccountID, Name: p.Name, PurchaseOn: date(p.PurchaseOn), EndOn: date(p.EndOn),
 		PaymentCents: int64(p.PaymentCents), PostPromoRateBp: int(p.PostPromoRateBP), BalanceCents: int64(p.Balance),
-		BalanceOn: date(p.BalanceOn), PayoffDays: p.PayoffDays, LenderBackInterestCents: centsPtr(p.LenderBackInterestCents),
+		BalanceOn: date(p.BalanceOn), PayoffDays: p.PayoffDays,
 		TransactionId: p.TransactionID}
 	// 0 means the promotion was added before purchase amounts were asked for.
 	if p.PurchaseCents > 0 {
@@ -427,7 +427,7 @@ func (s *Server) ListPromotions(ctx context.Context, req gen.ListPromotionsReque
 func fromPromotionInput(b gen.PromotionInput) accounts.PromotionInput {
 	out := accounts.PromotionInput{EndOn: b.EndOn.Time,
 		PaymentCents: money.Cents(b.PaymentCents), PostPromoRateBP: rateOf(b.PostPromoRateBp), Balance: money.Cents(b.BalanceCents),
-		PayoffDays: b.PayoffDays, LenderBackInterestCents: toCentsPtr(b.LenderBackInterestCents), TransactionID: b.TransactionId}
+		PayoffDays: b.PayoffDays, TransactionID: b.TransactionId}
 	if b.Name != nil {
 		out.Name = *b.Name
 	}

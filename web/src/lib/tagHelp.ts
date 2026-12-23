@@ -18,7 +18,6 @@ const byWord: Record<string, string> = {
 	Interest: 'This transaction counts as interest earned on the account.',
 	Promotion: 'This charge is a 0% promotional purchase. Its payoff plan is on the Promotions tab.',
 	Estimate: estimate,
-	'From the lender': 'Your lender gave this amount. myFi did not work it out.',
 	'Access removed': 'This person is signed out and cannot sign in. Their bills and history stay.'
 };
 

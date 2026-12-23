@@ -5,6 +5,7 @@ import {
 	formatDifference,
 	formatSplit,
 	parseDollars,
+	parseDollarsOrZero,
 	parsePercent
 } from './money';
 
@@ -37,6 +38,20 @@ describe('parseDollars', () => {
 		const r = parseDollars(s);
 		expect(r).toHaveProperty('error');
 		expect((r as { error: string }).error).toMatch(/\.$/);
+	});
+});
+
+describe('parseDollarsOrZero', () => {
+	it.each([
+		['0', 0],
+		['0.00', 0],
+		['$0', 0],
+		['12.50', 1250]
+	])('%j is %i cents', (s, cents) => {
+		expect(parseDollarsOrZero(s)).toEqual({ cents });
+	});
+	it.each(['', '-1', 'abc', '1000000000'])('%j is an error', (s) => {
+		expect(parseDollarsOrZero(s)).toHaveProperty('error');
 	});
 });
 

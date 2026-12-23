@@ -376,8 +376,44 @@ describe('details', () => {
 				rateBp: 0,
 				paymentCents: 5000,
 				promoEndOn: '2027-06-01',
-				postPromoRateBp: 2999
+				postPromoRateBp: 2999,
+				payoffDays: 30
 			}
+		});
+	});
+
+	it('starts a new promotion account at 30 days before the end, but keeps saved details as they are', () => {
+		expect(detailsFormOf('promotion').payoffDays).toBe('30');
+		expect(detailsFormOf('card').payoffDays).toBe('');
+		const saved = {
+			dueDay: 5,
+			rateBp: 0,
+			paymentCents: 5000,
+			promoEndOn: '2027-06-01',
+			postPromoRateBp: 0
+		};
+		expect(detailsFormOf('promotion', saved).payoffDays).toBe('');
+	});
+
+	it("takes a promotion account's $0 payment, but not a loan's", () => {
+		const promo = {
+			...detailsFormOf('promotion'),
+			dueDay: '5',
+			payment: '0',
+			promoEndOn: '2027-06-01',
+			postRate: '29.99'
+		};
+		expect(detailsToInput('promotion', promo)).toHaveProperty('details.paymentCents', 0);
+		const loan = {
+			...detailsFormOf('loan'),
+			dueDay: '1',
+			rate: '6',
+			payment: '0',
+			term: '36',
+			loanType: 'auto' as const
+		};
+		expect(detailsToInput('loan', loan)).toEqual({
+			errors: { payment: 'The amount must be more than $0.' }
 		});
 	});
 
@@ -471,15 +507,12 @@ describe('details', () => {
 			},
 			{
 				title: 'Payoff',
-				rows: [
-					{ label: 'Pay off', value: 'By the end date' },
-					{ label: 'Back-interest', value: 'Estimated by myFi', unset: true }
-				]
+				rows: [{ label: 'Pay off', value: 'By the end date' }]
 			}
 		]);
 	});
 
-	it("takes a promotion account's purchase, payoff days and lender's figure", () => {
+	it("takes a promotion account's purchase and payoff days", () => {
 		const f = {
 			...detailsFormOf('promotion'),
 			dueDay: '5',
@@ -488,8 +521,7 @@ describe('details', () => {
 			postRate: '26.99',
 			purchaseOn: '2025-01-15',
 			purchase: '3,000',
-			payoffDays: '75',
-			lender: '2429.10'
+			payoffDays: '75'
 		};
 		const details = {
 			dueDay: 5,
@@ -499,8 +531,7 @@ describe('details', () => {
 			postPromoRateBp: 2699,
 			purchaseOn: '2025-01-15',
 			purchaseCents: 300000,
-			payoffDays: 75,
-			lenderBackInterestCents: 242910
+			payoffDays: 75
 		};
 		expect(detailsToInput('promotion', f)).toEqual({ details });
 		expect(detailsToInput('promotion', detailsFormOf('promotion', details))).toEqual({ details });
@@ -516,10 +547,7 @@ describe('details', () => {
 			},
 			{
 				title: 'Payoff',
-				rows: [
-					{ label: 'Pay off', value: '75 days before the end' },
-					{ label: 'Back-interest', value: '$2,429.10 from the lender' }
-				]
+				rows: [{ label: 'Pay off', value: '75 days before the end' }]
 			}
 		]);
 	});
@@ -532,14 +560,12 @@ describe('details', () => {
 			promoEndOn: '2028-01-15',
 			postRate: '26.99',
 			purchase: 'x',
-			payoffDays: '2000',
-			lender: '0'
+			payoffDays: '2000'
 		};
 		expect(detailsToInput('promotion', f)).toEqual({
 			errors: {
 				purchase: 'Enter an amount like 12.50.',
-				payoffDays: 'Enter 1 to 1095 days.',
-				lender: 'The amount must be more than $0.'
+				payoffDays: 'Enter 1 to 1095 days.'
 			}
 		});
 	});

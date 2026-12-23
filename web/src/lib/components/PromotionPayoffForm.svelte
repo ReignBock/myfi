@@ -9,8 +9,8 @@
 	type Promotion = components['schemas']['Promotion'];
 
 	// The payoff settings of one promotion inside a card: its purchase
-	// amount, how many days before the end to pay it off, and the lender's
-	// back-interest figure. onsaved reloads what they decide; oncancel closes
+	// amount and how many days before the end to pay it off. myFi estimates
+	// the back-interest. onsaved reloads what they decide; oncancel closes
 	// the form.
 	let {
 		accountId,
@@ -30,8 +30,7 @@
 
 	const fields: Record<string, keyof PromotionEdit> = {
 		purchaseCents: 'purchase',
-		payoffDays: 'payoffDays',
-		lenderBackInterestCents: 'lender'
+		payoffDays: 'payoffDays'
 	};
 
 	async function save(e: SubmitEvent) {
@@ -66,7 +65,7 @@
 	label: string,
 	key: keyof PromotionEdit,
 	mode: 'decimal' | 'numeric' = 'decimal',
-	unit?: '$' | '%'
+	unit?: '$' | '%' | 'days'
 )}
 	<Field {label} inline {unit} error={errors[key]}>
 		{#snippet input({ id, describedby, invalid })}
@@ -84,8 +83,7 @@
 
 <form onsubmit={save} novalidate aria-label="Payoff settings: {promotion.name}">
 	{@render text('Purchase amount', 'purchase', 'decimal', '$')}
-	{@render text('Pay off this many days before the end', 'payoffDays', 'numeric')}
-	{@render text("Lender's back-interest figure", 'lender', 'decimal', '$')}
+	{@render text('Pay off before it ends', 'payoffDays', 'numeric', 'days')}
 	{#if errors.top}<p class="error" role="alert">{errors.top}</p>{/if}
 	<div class="buttons">
 		<Button variant="secondary" disabled={busy} onclick={oncancel}>Cancel</Button>

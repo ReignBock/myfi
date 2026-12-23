@@ -25,7 +25,6 @@ describe('tagHelp', () => {
 		);
 		expect(said('Interest')).toBe('This transaction counts as interest earned on the account.');
 		expect(said('Estimate')).toBe('myFi worked out this amount. It is not final and can change.');
-		expect(said('From the lender')).toBe('Your lender gave this amount. myFi did not work it out.');
 		expect(said('Access removed')).toBe(
 			'This person is signed out and cannot sign in. Their bills and history stay.'
 		);

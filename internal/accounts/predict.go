@@ -235,7 +235,6 @@ type promoInfo struct {
 	payment       money.Cents
 	purchaseCents money.Cents
 	payoffDays    *int
-	lender        *money.Cents
 	rate          money.RateBP
 	balances      []promotionBalance // oldest first
 }
@@ -249,18 +248,17 @@ func readPromoInfos(ctx context.Context, q querier, accountID int64) ([]promoInf
 	var out []promoInfo
 	byID := map[int64]int{}
 	err := collect(ctx, q, `select p.id, p.name, p.purchase_on, p.end_on, p.payment_cents, coalesce(p.purchase_cents, 0),
-			p.payoff_days, p.lender_back_interest_cents, p.post_promo_rate_bp, b.on_day, b.balance_cents
+			p.payoff_days, p.post_promo_rate_bp, b.on_day, b.balance_cents
 		from promotions p left join confirmed_balances b on b.promotion_id = p.id
 		where p.account_id = $1 order by p.purchase_on, p.id, b.on_day, b.id`, accountID, func(r pgx.Rows) error {
 		var id, payment, purchaseCents int64
 		var name string
 		var purchase, end time.Time
 		var payoffDays *int
-		var lender *int64
 		var rate int32
 		var on *time.Time
 		var balance *int64
-		if err := r.Scan(&id, &name, &purchase, &end, &payment, &purchaseCents, &payoffDays, &lender, &rate, &on, &balance); err != nil {
+		if err := r.Scan(&id, &name, &purchase, &end, &payment, &purchaseCents, &payoffDays, &rate, &on, &balance); err != nil {
 			return err
 		}
 		i, ok := byID[id]
@@ -269,7 +267,7 @@ func readPromoInfos(ctx context.Context, q querier, accountID int64) ([]promoInf
 			byID[id] = i
 			out = append(out, promoInfo{id: id, accountID: accountID, name: name, purchase: purchase, end: end,
 				payment: money.Cents(payment), purchaseCents: money.Cents(purchaseCents), payoffDays: payoffDays,
-				lender: toCents(lender), rate: money.RateBP(rate)})
+				rate: money.RateBP(rate)})
 		}
 		if on != nil {
 			out[i].balances = append(out[i].balances, promotionBalance{*on, money.Cents(*balance)})

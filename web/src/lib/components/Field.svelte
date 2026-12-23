@@ -15,8 +15,8 @@
 		label: string;
 		error?: string;
 		inline?: boolean;
-		/** The unit the value is in: "$" shows before it, "%" after it. */
-		unit?: '$' | '%';
+		/** The unit the value is in: "$" shows before it, "%" and "days" after it. */
+		unit?: '$' | '%' | 'days';
 		input: Snippet<[{ id: string; describedby: string | undefined; invalid: boolean }]>;
 	} = $props();
 
@@ -28,7 +28,12 @@
 <div class="field" class:inline>
 	<label for={id}>{label}</label>
 	{#if unit}
-		<span class="unit" class:dollar={unit === '$'} class:percent={unit === '%'}>
+		<span
+			class="unit"
+			class:dollar={unit === '$'}
+			class:percent={unit === '%'}
+			class:days={unit === 'days'}
+		>
 			{@render input({ id, describedby: error ? errorId : undefined, invalid: !!error })}
 			<span class="mark" aria-hidden="true">{unit}</span>
 		</span>
@@ -114,6 +119,12 @@
 	}
 	.percent :global(input) {
 		padding-right: calc(var(--space-3) + 1.5ch + var(--space-1));
+	}
+	.days .mark {
+		right: var(--space-3);
+	}
+	.days :global(input) {
+		padding-right: calc(var(--space-3) + 4ch + var(--space-1));
 	}
 	.field :global([aria-invalid='true']) {
 		border-color: var(--attention);

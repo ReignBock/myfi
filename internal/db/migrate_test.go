@@ -16,14 +16,14 @@ func TestMigrateFromEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Migrate: %v", err)
 	}
-	if v != 13 {
-		t.Fatalf("first Migrate version = %d, want 13", v)
+	if v != 14 {
+		t.Fatalf("first Migrate version = %d, want 14", v)
 	}
 	v, err = db.Migrate(ctx, pool)
 	if err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	if v != 13 {
+	if v != 14 {
 		t.Fatalf("second Migrate version = %d, want 12", v)
 	}
 

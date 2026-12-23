@@ -6,7 +6,7 @@
 import type { components } from './api/schema';
 import { centsToInput } from './billForm.ts';
 import { exactDollars, showsUndo } from './expectedMatch.ts';
-import { formatBp, formatCents, parseDollars, parsePercent } from './money.ts';
+import { formatBp, formatCents, parseDollars, parseDollarsOrZero, parsePercent } from './money.ts';
 import { formatDate } from './dates.svelte.ts';
 import { ordinal } from './financeday.ts';
 
@@ -458,11 +458,10 @@ export type DetailsForm = {
 	payoffOn: string;
 	promoEndOn: string;
 	postRate: string;
-	/** A promotion account's purchase date, amount, payoff days and lender's back-interest. */
+	/** A promotion account's purchase date, amount and payoff days. */
 	purchaseOn: string;
 	purchase: string;
 	payoffDays: string;
-	lender: string;
 	/** A loan's type ('' until chosen), original amount and first payment date. */
 	loanType: components['schemas']['LoanType'] | '';
 	original: string;
@@ -479,8 +478,14 @@ function centsField(c: number | undefined): string {
 	return c == null ? '' : centsToInput(c);
 }
 
-/** The details form for a kind, filled from saved details when there are some. */
-export function detailsFormOf(_kind: Kind, d?: Details): DetailsForm {
+/** Payoff days a new promotion starts with. */
+export const defaultPayoffDays = '30';
+
+/**
+ * The details form for a kind, filled from saved details when there are
+ * some. A promotion account without details starts at 30 payoff days.
+ */
+export function detailsFormOf(kind: Kind, d?: Details): DetailsForm {
 	return {
 		dueDay: d ? String(d.dueDay) : '',
 		rate: d ? bpInput(d.rateBp) : '',
@@ -496,8 +501,12 @@ export function detailsFormOf(_kind: Kind, d?: Details): DetailsForm {
 		postRate: bpInput(d?.postPromoRateBp),
 		purchaseOn: d?.purchaseOn ?? '',
 		purchase: centsField(d?.purchaseCents),
-		payoffDays: d?.payoffDays != null ? String(d.payoffDays) : '',
-		lender: centsField(d?.lenderBackInterestCents),
+		payoffDays:
+			d?.payoffDays != null
+				? String(d.payoffDays)
+				: !d && kind === 'promotion'
+					? defaultPayoffDays
+					: '',
 		loanType: d?.loanType ?? '',
 		original: centsField(d?.originalCents),
 		firstPaymentOn: d?.firstPaymentOn ?? '',
@@ -546,8 +555,13 @@ export function detailsToInput(
 			details.minPaymentBp = bp;
 			if (f.minFloor.trim()) details.minPaymentFloorCents = dollars('minFloor', f.minFloor);
 		}
-	} else if (kind === 'loan' || kind === 'promotion') {
+	} else if (kind === 'loan') {
 		details.paymentCents = dollars('payment', f.payment);
+	} else if (kind === 'promotion') {
+		// Some lenders take no payment until the end.
+		const r = parseDollarsOrZero(f.payment);
+		if ('error' in r) errors.payment = r.error;
+		else details.paymentCents = r.cents;
 	}
 
 	if (kind === 'loan') {
@@ -578,7 +592,6 @@ export function detailsToInput(
 			if ('error' in r) errors.payoffDays = r.error;
 			else details.payoffDays = r.days;
 		}
-		if (f.lender.trim()) details.lenderBackInterestCents = dollars('lender', f.lender);
 	}
 	if (f.paidFrom !== '') details.paidFromAccountId = Number(f.paidFrom);
 
@@ -682,10 +695,7 @@ export function detailGroups(
 					row(
 						'Pay off',
 						d.payoffDays != null ? `${d.payoffDays} days before the end` : 'By the end date'
-					),
-					d.lenderBackInterestCents != null
-						? row('Back-interest', `${exactDollars(d.lenderBackInterestCents)} from the lender`)
-						: { label: 'Back-interest', value: 'Estimated by myFi', unset: true }
+					)
 				]
 			}
 		);

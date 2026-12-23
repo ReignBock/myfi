@@ -79,15 +79,14 @@ func TestUpdatePromotion(t *testing.T) {
 	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/shares/%d", card, casey), map[string]any{"rights": "view"}), 204)
 	path := at("/accounts/%d/promotions/%d", card, promo.ID)
 
-	wantStatus(t, e.As(jordan).Do("PATCH", path, map[string]any{"payoffDays": 30, "lenderBackInterestCents": 25000,
-		"purchaseCents": 125000}), 204)
+	wantStatus(t, e.As(jordan).Do("PATCH", path, map[string]any{"payoffDays": 30, "purchaseCents": 125000}), 204)
 	var promos []promotionBody
 	e.As(jordan).Do("GET", at("/accounts/%d/promotions", card), nil).Decode(&promos)
 	if len(promos) != 1 || *promos[0].PurchaseCents != 125000 || promos[0].PayoffDays == nil || *promos[0].PayoffDays != 30 ||
-		promos[0].Lender == nil || *promos[0].Lender != 25000 {
+		promos[0].Lender != nil {
 		t.Fatalf("promotions = %+v", promos)
 	}
-	wantStatus(t, e.As(jordan).Do("PATCH", path, map[string]any{"clearPayoffDays": true, "clearLenderBackInterest": true}), 204)
+	wantStatus(t, e.As(jordan).Do("PATCH", path, map[string]any{"clearPayoffDays": true}), 204)
 	promos = nil
 	e.As(jordan).Do("GET", at("/accounts/%d/promotions", card), nil).Decode(&promos)
 	if promos[0].PayoffDays != nil || promos[0].Lender != nil || *promos[0].PurchaseCents != 125000 {
@@ -139,7 +138,8 @@ func TestListPromotionPlans(t *testing.T) {
 		p.NeedsPayoff == nil || !*p.NeedsPayoff || p.PayoffPaid == nil || *p.PayoffPaid || p.Ended == nil || *p.Ended || p.WarnFrom != "2027-04-01" {
 		t.Fatalf("plan amounts = %+v", p)
 	}
-	if p.BackInterest == nil || *p.BackInterest != 242910 || p.FromLender == nil || *p.FromLender {
+	// myFi always estimates it: there is no lender's figure.
+	if p.BackInterest == nil || *p.BackInterest != 242910 || p.FromLender != nil {
 		t.Fatalf("back-interest = %v, from lender %v, want 242910 estimated", p.BackInterest, p.FromLender)
 	}
 
@@ -192,7 +192,7 @@ func TestAttentionPromotion(t *testing.T) {
 	// 100000 * 24.99% * 365 days / 365 = 24990.
 	if a.Amount == nil || *a.Amount != 80000 || a.AmountUnknown == nil || *a.AmountUnknown || a.Predicted == nil || *a.Predicted ||
 		a.PayoffOn != nil || a.EndOn == nil || *a.EndOn != "2026-12-10" || a.BackInterest == nil || *a.BackInterest != 24990 ||
-		a.FromLender == nil || *a.FromLender || a.Ended == nil || *a.Ended {
+		a.FromLender != nil || a.Ended == nil || *a.Ended {
 		t.Fatalf("warning fields = %+v", a)
 	}
 	var o struct {

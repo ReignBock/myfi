@@ -51,7 +51,6 @@ func TestGetLoanListsPromotionPlans(t *testing.T) {
 			NeedsPayoff   bool   `json:"needs_payoff"`
 			Ended         bool   `json:"ended"`
 			BackInterest  string `json:"back_interest"`
-			FromLender    bool   `json:"back_interest_from_lender"`
 			WarnFrom      string `json:"warn_from"`
 		} `json:"promotion_plans"`
 	}
@@ -67,7 +66,7 @@ func TestGetLoanListsPromotionPlans(t *testing.T) {
 		t.Errorf("plan dates = %+v", p)
 	}
 	if p.Remaining != "1500.00" || p.PayoffAmount != "1250.00" || p.AmountUnknown || !p.RemainingPred || !p.PayoffPred || !p.NeedsPayoff || p.Ended ||
-		p.BackInterest != "2429.10" || p.FromLender {
+		p.BackInterest != "2429.10" {
 		t.Errorf("plan amounts = %+v", p)
 	}
 
@@ -101,7 +100,6 @@ func TestUpdateAccountUpdatesPromotion(t *testing.T) {
 			ID           int64  `json:"id"`
 			Purchase     string `json:"purchase"`
 			PayoffDays   *int   `json:"payoff_days"`
-			LenderInt    string `json:"lender_back_interest"`
 			Balance      string `json:"balance"`
 			PostPromoRte string `json:"post_promo_rate"`
 		} `json:"promotion"`
@@ -111,32 +109,31 @@ func TestUpdateAccountUpdatesPromotion(t *testing.T) {
 	decode(t, call(cs, map[string]any{"action": "add_promotion", "promotion": map[string]any{"name": "Tires",
 		"purchase_on": "2026-10-01", "end_on": "2027-04-01", "payment": "83.34", "post_promo_rate": "24.99",
 		"balance": "500", "purchase": "600", "payoff_days": 30}}), &out)
-	if out.Promotion == nil || out.Promotion.Purchase != "600.00" || out.Promotion.PayoffDays == nil || *out.Promotion.PayoffDays != 30 ||
-		out.Promotion.LenderInt != "" {
+	if out.Promotion == nil || out.Promotion.Purchase != "600.00" || out.Promotion.PayoffDays == nil || *out.Promotion.PayoffDays != 30 {
 		t.Fatalf("added = %+v", out.Promotion)
 	}
 	promo := out.Promotion.ID
 
 	decode(t, call(cs, map[string]any{"action": "update_promotion", "promotion_id": promo, "promotion_update": map[string]any{
-		"purchase": "650", "payoff_days": 45, "lender_back_interest": "120.50"}}), &out)
+		"purchase": "650", "payoff_days": 45}}), &out)
 	ps, err := h.Accounts.Promotions(ctx, jordan, card)
 	if err != nil || !out.PromotionUpdated || len(ps) != 1 || ps[0].PurchaseCents != 65000 || ps[0].PayoffDays == nil ||
-		*ps[0].PayoffDays != 45 || ps[0].LenderBackInterestCents == nil || *ps[0].LenderBackInterestCents != 12050 {
+		*ps[0].PayoffDays != 45 {
 		t.Fatalf("updated = %+v %+v %v", out, ps, err)
 	}
 	decode(t, call(cs, map[string]any{"action": "update_promotion", "promotion_id": promo, "promotion_update": map[string]any{
-		"clear_payoff_days": true, "clear_lender_back_interest": true}}), &out)
+		"clear_payoff_days": true}}), &out)
 	ps, err = h.Accounts.Promotions(ctx, jordan, card)
-	if err != nil || ps[0].PayoffDays != nil || ps[0].LenderBackInterestCents != nil || ps[0].PurchaseCents != 65000 {
+	if err != nil || ps[0].PayoffDays != nil || ps[0].PurchaseCents != 65000 {
 		t.Fatalf("cleared = %+v %v", ps, err)
 	}
 
 	decode(t, call(cs, map[string]any{"account_id": sofa, "action": "set_details", "details": map[string]any{"due_day": 15,
 		"rate": "0", "payment": "50", "promo_end_on": "2027-07-15", "post_promo_rate": "26.99", "purchase_on": "2024-07-15",
-		"purchase": "3000", "payoff_days": 60, "lender_back_interest": "2500"}}), &out)
+		"purchase": "3000", "payoff_days": 60}}), &out)
 	d, err := h.Accounts.Details(ctx, jordan, sofa)
 	if err != nil || !out.DetailsSet || d.PurchaseOn == nil || !d.PurchaseOn.Equal(day("2024-07-15")) || *d.PurchaseCents != 300000 ||
-		*d.PayoffDays != 60 || *d.LenderBackInterestCents != 250000 {
+		*d.PayoffDays != 60 {
 		t.Fatalf("details = %+v %v", d, err)
 	}
 	h.wantAI("account_history", "promotion.added", "promotion.changed", "details.set")

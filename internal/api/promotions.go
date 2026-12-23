@@ -15,9 +15,7 @@ func (s *Server) UpdatePromotion(ctx context.Context, req gen.UpdatePromotionReq
 	}
 	b := req.Body
 	in := accounts.PromotionUpdate{PurchaseCents: toCentsPtr(b.PurchaseCents), PayoffDays: b.PayoffDays,
-		LenderBackInterestCents: toCentsPtr(b.LenderBackInterestCents),
-		ClearPayoffDays:         b.ClearPayoffDays != nil && *b.ClearPayoffDays,
-		ClearLender:             b.ClearLenderBackInterest != nil && *b.ClearLenderBackInterest}
+		ClearPayoffDays: b.ClearPayoffDays != nil && *b.ClearPayoffDays}
 	if err := s.Accounts.UpdatePromotion(ctx, me, req.AccountId, req.PromotionId, in); err != nil {
 		return nil, err
 	}
@@ -29,7 +27,7 @@ func toPromoPlan(p accounts.PromoPlan) gen.PromoPlan {
 		PayoffOn: datePtr(p.PayoffOn), PayoffDays: p.PayoffDays, RemainingCents: int64(p.Remaining),
 		PayoffCents: int64(p.PayoffAmount), AmountUnknown: p.AmountUnknown, RemainingPredicted: p.RemainingPredicted, PayoffPredicted: p.PayoffPredicted,
 		NeedsPayoff: p.NeedsPayoff, PayoffPaid: p.PayoffPaid, Ended: p.Ended, BackInterestCents: centsPtr(p.BackInterest),
-		BackInterestFromLender: p.FromLender, WarnFrom: date(p.WarnFrom)}
+		WarnFrom: date(p.WarnFrom)}
 	// A promotion account may have no purchase date.
 	if !p.PurchaseOn.IsZero() {
 		d := date(p.PurchaseOn)

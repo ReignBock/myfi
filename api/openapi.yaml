@@ -1424,8 +1424,8 @@ paths:
       operationId: updatePromotion
       summary: Change a promotion's payoff settings
       description: >-
-        Changes the purchase amount, payoff days or lender's back-interest
-        figure of a promotion inside a card. It needs edit rights. A field
+        Changes the purchase amount or payoff days of a promotion inside a
+        card. It needs edit rights. A field
         left out stays as it is. A payoff date before the purchase date
         answers 422 on `payoffDays`. The change is recorded in the account's
         history.
@@ -5306,9 +5306,10 @@ components:
         `paymentCents`, and either `termMonths` or `payoffOn`, and
         optionally `originalCents`, `firstPaymentOn` and `loanType`. A promotion
         account takes `dueDay`, `rateBp`, `paymentCents`, `promoEndOn` and
-        `postPromoRateBp`, and optionally `purchaseOn`, `purchaseCents`,
-        `payoffDays` and `lenderBackInterestCents`. Amounts are positive
-        cents. Rates are basis points a year: 2499 is 24.99%.
+        `postPromoRateBp`, and optionally `purchaseOn`, `purchaseCents` and
+        `payoffDays`. Amounts are positive cents, but a promotion account's
+        `paymentCents` may be 0. Rates are basis points a year: 2499 is
+        24.99%. myFi estimates back-interest; there is no lender's figure.
       required:
         - dueDay
         - rateBp
@@ -5376,13 +5377,6 @@ components:
             Left out to pay it off by the end date. The payoff date may not
             come before `purchaseOn`.
           example: 75
-        lenderBackInterestCents:
-          type: integer
-          format: int64
-          description: >-
-            The back-interest the lender states for a promotion account,
-            positive cents. Left out when myFi estimates it.
-          example: 242910
         originalCents:
           type: integer
           format: int64
@@ -5454,7 +5448,7 @@ components:
         paymentCents:
           type: integer
           format: int64
-          description: The payment each due date, positive cents.
+          description: The payment each due date, 0 or more cents. Some lenders take none until the end.
           example: 5000
         postPromoRateBp:
           type: integer
@@ -5481,13 +5475,6 @@ components:
             off by the end date. The payoff date may not come before
             `purchaseOn`.
           example: 30
-        lenderBackInterestCents:
-          type: integer
-          format: int64
-          description: >-
-            The back-interest the lender states, positive cents. Left out
-            when myFi estimates it.
-          example: 30000
     PromotionUpdate:
       type: object
       description: >-
@@ -5507,19 +5494,9 @@ components:
           maximum: 1095
           description: How many days before the end date to pay it off.
           example: 30
-        lenderBackInterestCents:
-          type: integer
-          format: int64
-          minimum: 1
-          maximum: 99999999999
-          description: The back-interest the lender states, 1 to 99999999999 cents.
-          example: 30000
         clearPayoffDays:
           type: boolean
           description: True pays it off by the end date again.
-        clearLenderBackInterest:
-          type: boolean
-          description: True removes the lender's figure, so myFi estimates it.
     PromotionWarningDismissal:
       type: object
       properties:
@@ -6184,7 +6161,6 @@ components:
         - needsPayoff
         - payoffPaid
         - ended
-        - backInterestFromLender
         - warnFrom
       properties:
         accountId:
@@ -6271,11 +6247,6 @@ components:
             left at the end, positive cents. Left out without a purchase
             amount.
           example: 242910
-        backInterestFromLender:
-          type: boolean
-          description: >-
-            True when `backInterestCents` is the lender's figure; false when
-            it is myFi's estimate.
         warnFrom:
           type: string
           format: date
@@ -6312,7 +6283,7 @@ components:
         paymentCents:
           type: integer
           format: int64
-          description: Positive cents.
+          description: 0 or more cents.
           example: 5000
         postPromoRateBp:
           type: integer
@@ -6339,11 +6310,6 @@ components:
           type: integer
           description: How many days before `endOn` to pay it off. Left out to pay it off by the end date.
           example: 30
-        lenderBackInterestCents:
-          type: integer
-          format: int64
-          description: The back-interest the lender states, positive cents. Left out when myFi estimates it.
-          example: 30000
         transactionId:
           type: integer
           format: int64
@@ -7261,11 +7227,6 @@ components:
             date if a balance is left at the end, positive cents. Left out
             without a purchase amount.
           example: 242910
-        backInterestFromLender:
-          type: boolean
-          description: >-
-            Kind promotion only. True when `backInterestCents` is the
-            lender's figure; false when it is myFi's estimate.
         ended:
           type: boolean
           description: Kind promotion only. True when the end date has passed.

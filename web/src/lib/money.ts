@@ -38,6 +38,12 @@ export function parseDollars(s: string): { cents: number } | { error: string } {
 	return { cents };
 }
 
+/** As parseDollars, but $0 is an amount too: a payment some lenders allow. */
+export function parseDollarsOrZero(s: string): { cents: number } | { error: string } {
+	if (/^\$?0*(?:\.0{0,2})?$/.test(s.trim()) && /\d/.test(s)) return { cents: 0 };
+	return parseDollars(s);
+}
+
 /** 5000 becomes "50%" and 3333 becomes "33.33%". */
 export function formatBp(bp: number): string {
 	const whole = Math.floor(bp / 100);

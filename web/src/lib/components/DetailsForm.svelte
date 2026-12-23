@@ -67,7 +67,6 @@
 		purchaseOn: 'purchaseOn',
 		purchaseCents: 'purchase',
 		payoffDays: 'payoffDays',
-		lenderBackInterestCents: 'lender',
 		originalCents: 'original',
 		firstPaymentOn: 'firstPaymentOn',
 		loanType: 'loanType',
@@ -158,7 +157,7 @@
 	key: keyof DetailsForm,
 	type = 'text',
 	mode = 'decimal',
-	unit?: '$' | '%'
+	unit?: '$' | '%' | 'days'
 )}
 	<Field {label} inline {unit} error={errors[key]}>
 		{#snippet input({ id, describedby, invalid })}
@@ -269,8 +268,7 @@
 				</fieldset>
 				<fieldset>
 					<legend>Payoff</legend>
-					{@render text('Pay off this many days before the end', 'payoffDays', 'text', 'numeric')}
-					{@render text("Lender's back-interest figure", 'lender', 'text', 'decimal', '$')}
+					{@render text('Pay off before it ends', 'payoffDays', 'text', 'numeric', 'days')}
 				</fieldset>
 			{/if}
 			{#if errors.top}<p class="error" role="alert">{errors.top}</p>{/if}

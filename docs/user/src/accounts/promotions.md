@@ -6,9 +6,8 @@ A 0% promotion is a promotion account, or a promotion inside a card. myFi plans 
 
 1. Open the account and tap Add details. Once the account has details, tap the menu button at the top right, then Details and Edit details.
 2. Enter the Purchase date and the Purchase amount.
-3. In Pay off this many days before the end, enter the days. Leave it blank to pay it off by the end date.
-4. If the lender states the back-interest, enter it in Lender's back-interest figure.
-5. Tap Save details.
+3. In Pay off before it ends, enter how many days before the end date to pay it off. It starts at 30. Leave it blank to pay it off by the end date.
+4. Tap Save details.
 
 ## Set up a promotion inside a card
 
@@ -16,16 +15,15 @@ A promotion inside a card starts from its purchase, a charge on the card. On a m
 
 1. Open the card. In Transactions, find the purchase.
 2. Tap the gift button beside its amount: Mark transaction as a promotional purchase. The popup shows the charge, its date and its amount.
-3. Enter the End date, Payment each due date, and Rate after it ends. The Name starts as the charge's description, and Still owed today as its amount. Change them if needed.
-4. In Pay off this many days before the end, enter the days. Leave it blank to pay it off by the end date.
-5. If the lender states the back-interest, enter it in Lender's back-interest figure. Leave it blank for myFi's estimate.
-6. Tap Save promotion. The charge shows a Promotion tag.
+3. Enter the End date, Payment each due date, and Rate after it ends. Enter 0 for the payment if the lender takes none until the end. The Name starts as the charge's description, and Still owed today as its amount. Change them if needed.
+4. In Pay off before it ends, enter how many days before the end date to pay it off. It starts at 30. Leave it blank to pay it off by the end date.
+5. Tap Save promotion. The charge shows a Promotion tag.
 
 ## Change a promotion's payoff
 
 1. Open the card and tap Promotions.
 2. Tap Edit payoff on the promotion.
-3. Change the Purchase amount, Pay off this many days before the end, or Lender's back-interest figure.
+3. Change the Purchase amount or Pay off before it ends.
 4. Tap Save payoff.
 
 ## Read the payoff plan
@@ -39,7 +37,7 @@ Open the account and tap Payoff plan. On a card, tap Promotions. It shows:
 - Owed today: what the promotion owes now.
 - Back-interest: the interest the lender charges back to the purchase date if a balance is left at the end.
 
-Back-interest marked Estimate is interest on the purchase amount at the rate after the promotion, from the purchase date to the end date. Marked From the lender, it is the figure you entered.
+myFi estimates the back-interest: interest on the purchase amount at the rate after the promotion, from the purchase date to the end date.
 
 ## Pay it off
 

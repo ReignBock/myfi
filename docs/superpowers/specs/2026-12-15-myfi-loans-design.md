@@ -56,7 +56,7 @@ This applies to every 0% promotion: a promotion account and a promotion inside a
 
 - **The estimate:** interest on the purchase amount at the post-promotion rate, from the purchase date to the end date (first design, section 8). It is labeled an estimate, with the method in one line.
 - **Purchase amount and date:** a promotion needs its original purchase amount, and a promotion account needs a purchase date too (phase 2 stores the date only for promotions inside a card). The person enters them in the details (Claude's call: lenders charge on the original amount, not the current balance).
-- **The lender's figure:** the person can enter the lender's own back-interest figure. When it is set, myFi shows it instead of the estimate, marked "from the lender".
+- **The lender's figure:** removed 2026-12-22 (owner): lenders do not state it, so myFi always estimates it. See the page system design, section 8.
 - The promotion's screen shows the back-interest figure, the end date, the days left, the payoff date and the predicted balance on it, all the time, not only during the warning (Claude's call, accepted by the owner).
 
 ## 6. Fixed-rate loans: the loan page

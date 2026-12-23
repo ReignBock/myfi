@@ -54,8 +54,8 @@ func payoffBeforePurchase(end time.Time, days *int, purchase time.Time) bool {
 // predicted. Both are true when the amount is not known. NeedsPayoff is true when
 // PayoffOn is set and PayoffAmount is above 0, also after PayoffOn while a
 // balance is left. WarnFrom is promoWarnDays before PayoffOn, or before EndOn
-// without one. BackInterest is the lender's figure when set (FromLender),
-// else the estimate on the purchase amount, nil without one. Ended means
+// without one. BackInterest is the estimate on the purchase amount, nil
+// without one. Ended means
 // EndOn is before today. PayoffPaid is true when a card promotion's payoff
 // item is marked handled (plansOf). PurchaseOn is zero when a promotion account has
 // none.
@@ -75,7 +75,6 @@ type PromoPlan struct {
 	NeedsPayoff        bool
 	PayoffPaid         bool
 	Ended              bool
-	FromLender         bool
 	BackInterest       *money.Cents
 	WarnFrom           time.Time
 }
@@ -90,7 +89,6 @@ type promoTerms struct {
 	endOn         time.Time
 	purchaseCents *money.Cents
 	payoffDays    *int
-	lender        *money.Cents
 	rate          money.RateBP
 	payment       money.Cents
 	dueDay        int
@@ -144,11 +142,7 @@ func (t promoTerms) plan(remaining money.Cents, predicted, unknown bool, paidAhe
 	p.PayoffPredicted = p.RemainingPredicted || taken
 	p.NeedsPayoff = p.PayoffOn != nil && (p.PayoffAmount > 0 || unknown)
 	p.WarnFrom = until.AddDate(0, 0, -promoWarnDays)
-	switch {
-	case t.lender != nil:
-		v := *t.lender
-		p.BackInterest, p.FromLender = &v, true
-	case t.purchaseCents != nil && t.purchaseOn != nil:
+	if t.purchaseCents != nil && t.purchaseOn != nil {
 		v, err := money.BackInterest(*t.purchaseCents, t.rate, *t.purchaseOn, t.endOn)
 		if err != nil {
 			return PromoPlan{}, fmt.Errorf("back-interest of %s: %w", t.name, err)
@@ -165,7 +159,7 @@ func accountTerms(a dueAccount, det *Details) (promoTerms, bool) {
 		return promoTerms{}, false
 	}
 	t := promoTerms{accountID: a.id, name: a.name, purchaseOn: det.PurchaseOn, endOn: *det.PromoEndOn,
-		purchaseCents: det.PurchaseCents, payoffDays: det.PayoffDays, lender: det.LenderBackInterestCents,
+		purchaseCents: det.PurchaseCents, payoffDays: det.PayoffDays,
 		payment: *det.PaymentCents, dueDay: det.DueDay}
 	if det.PostPromoRateBP != nil {
 		t.rate = *det.PostPromoRateBP
@@ -177,7 +171,7 @@ func accountTerms(a dueAccount, det *Details) (promoTerms, bool) {
 func (p promoInfo) terms(dueDay int) promoTerms {
 	id, purchaseOn := p.id, p.purchase
 	t := promoTerms{accountID: p.accountID, promotionID: &id, name: p.name, purchaseOn: &purchaseOn, endOn: p.end,
-		payoffDays: p.payoffDays, lender: p.lender, rate: p.rate, payment: p.payment, dueDay: dueDay}
+		payoffDays: p.payoffDays, rate: p.rate, payment: p.payment, dueDay: dueDay}
 	if p.purchaseCents > 0 {
 		c := p.purchaseCents
 		t.purchaseCents = &c
@@ -468,7 +462,7 @@ func (p PromoPlan) warning(accountName string, today time.Time) (Attention, bool
 	id := p.AccountID
 	w := Attention{Kind: KindAttentionPromotion, AccountID: &id, AccountName: accountName, Message: p.Name,
 		At: p.WarnFrom, PromotionID: p.PromotionID, Amount: owed, AmountUnknown: p.AmountUnknown, Predicted: predicted,
-		PayoffOn: p.PayoffOn, BackInterest: p.BackInterest, FromLender: p.FromLender, Ended: p.Ended}
+		PayoffOn: p.PayoffOn, BackInterest: p.BackInterest, Ended: p.Ended}
 	end := p.EndOn
 	w.EndOn = &end
 	return w, true

@@ -257,7 +257,6 @@ describe('promotionFigures', () => {
 		needsPayoff: true,
 		payoffPaid: false,
 		ended: false,
-		backInterestFromLender: false,
 		warnFrom: '2027-03-30'
 	} as components['schemas']['PromoPlan'];
 	const a = account({ kind: 'promotion', balanceCents: -90000 });

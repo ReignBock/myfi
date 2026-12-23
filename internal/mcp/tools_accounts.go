@@ -16,25 +16,24 @@ import (
 // detailsIn is a card, loan or promotion's terms. Each kind takes only its
 // own fields.
 type detailsIn struct {
-	DueDay             int    `json:"due_day" jsonschema:"the day of the month a payment is due, 1 to 31, such as 25"`
-	Rate               string `json:"rate" jsonschema:"yearly interest rate (APR) in percent, such as 6.49; 0 for a 0% loan"`
-	MinPayment         string `json:"min_payment,omitempty" jsonschema:"card: the minimum payment in dollars, such as 35.00; or give min_payment_percent"`
-	MinPaymentPercent  string `json:"min_payment_percent,omitempty" jsonschema:"card: the minimum payment as a percent of the balance, such as 2"`
-	MinPaymentFloor    string `json:"min_payment_floor,omitempty" jsonschema:"card with min_payment_percent: dollars the minimum never goes below, such as 35.00"`
-	Payment            string `json:"payment,omitempty" jsonschema:"loan or promotion: the monthly payment in dollars, such as 334.30"`
-	TermMonths         *int   `json:"term_months,omitempty" jsonschema:"loan: the term in months, such as 60; or give payoff_on"`
-	PayoffOn           string `json:"payoff_on,omitempty" jsonschema:"loan: the payoff date, YYYY-MM-DD; or give term_months"`
-	PromoEndOn         string `json:"promo_end_on,omitempty" jsonschema:"promotion: the date the promotional rate ends, YYYY-MM-DD"`
-	PostPromoRate      string `json:"post_promo_rate,omitempty" jsonschema:"promotion: the yearly rate in percent after the promotion ends, such as 26.99"`
-	PurchaseOn         string `json:"purchase_on,omitempty" jsonschema:"promotion: the purchase date, YYYY-MM-DD"`
-	Purchase           string `json:"purchase,omitempty" jsonschema:"promotion: the purchase amount in dollars, such as 3000.00"`
-	PayoffDays         *int   `json:"payoff_days,omitempty" jsonschema:"promotion: how many days before promo_end_on to pay it off, 1 to 1095; leave it out to pay it off by the end date"`
-	LenderBackInterest string `json:"lender_back_interest,omitempty" jsonschema:"promotion: the back-interest in dollars the lender states; leave it out for myFi's estimate"`
-	Original           string `json:"original,omitempty" jsonschema:"loan: the amount borrowed in dollars, such as 250000.00"`
-	FirstPaymentOn     string `json:"first_payment_on,omitempty" jsonschema:"loan: the first payment date, YYYY-MM-DD; the term counts from it"`
-	LoanType           string `json:"loan_type,omitempty" jsonschema:"loan: mortgage, auto, student, personal or other; only a mortgage offers escrow in the app. Left out, the loan keeps its type"`
-	PaidFromAccountID  *int64 `json:"paid_from_account_id,omitempty" jsonschema:"the checking or savings account the payments come from, one you can edit; leaving it out clears it, except one you cannot see"`
-	PaidFromClear      bool   `json:"paid_from_clear,omitempty" jsonschema:"the account's owner, with paid_from_account_id left out: true also clears a paying account you cannot see"`
+	DueDay            int    `json:"due_day" jsonschema:"the day of the month a payment is due, 1 to 31, such as 25"`
+	Rate              string `json:"rate" jsonschema:"yearly interest rate (APR) in percent, such as 6.49; 0 for a 0% loan"`
+	MinPayment        string `json:"min_payment,omitempty" jsonschema:"card: the minimum payment in dollars, such as 35.00; or give min_payment_percent"`
+	MinPaymentPercent string `json:"min_payment_percent,omitempty" jsonschema:"card: the minimum payment as a percent of the balance, such as 2"`
+	MinPaymentFloor   string `json:"min_payment_floor,omitempty" jsonschema:"card with min_payment_percent: dollars the minimum never goes below, such as 35.00"`
+	Payment           string `json:"payment,omitempty" jsonschema:"loan or promotion: the monthly payment in dollars, such as 334.30"`
+	TermMonths        *int   `json:"term_months,omitempty" jsonschema:"loan: the term in months, such as 60; or give payoff_on"`
+	PayoffOn          string `json:"payoff_on,omitempty" jsonschema:"loan: the payoff date, YYYY-MM-DD; or give term_months"`
+	PromoEndOn        string `json:"promo_end_on,omitempty" jsonschema:"promotion: the date the promotional rate ends, YYYY-MM-DD"`
+	PostPromoRate     string `json:"post_promo_rate,omitempty" jsonschema:"promotion: the yearly rate in percent after the promotion ends, such as 26.99"`
+	PurchaseOn        string `json:"purchase_on,omitempty" jsonschema:"promotion: the purchase date, YYYY-MM-DD"`
+	Purchase          string `json:"purchase,omitempty" jsonschema:"promotion: the purchase amount in dollars, such as 3000.00"`
+	PayoffDays        *int   `json:"payoff_days,omitempty" jsonschema:"promotion: how many days before promo_end_on to pay it off, 1 to 1095; leave it out to pay it off by the end date"`
+	Original          string `json:"original,omitempty" jsonschema:"loan: the amount borrowed in dollars, such as 250000.00"`
+	FirstPaymentOn    string `json:"first_payment_on,omitempty" jsonschema:"loan: the first payment date, YYYY-MM-DD; the term counts from it"`
+	LoanType          string `json:"loan_type,omitempty" jsonschema:"loan: mortgage, auto, student, personal or other; only a mortgage offers escrow in the app. Left out, the loan keeps its type"`
+	PaidFromAccountID *int64 `json:"paid_from_account_id,omitempty" jsonschema:"the checking or savings account the payments come from, one you can edit; leaving it out clears it, except one you cannot see"`
+	PaidFromClear     bool   `json:"paid_from_clear,omitempty" jsonschema:"the account's owner, with paid_from_account_id left out: true also clears a paying account you cannot see"`
 }
 
 // details reads d. A refused value names its argument under prefix.
@@ -78,9 +77,6 @@ func (d detailsIn) details(prefix string) (accounts.Details, error) {
 		return accounts.Details{}, err
 	}
 	out.PayoffDays = d.PayoffDays
-	if out.LenderBackInterestCents, err = optDollarsArg(prefix+"lender_back_interest", d.LenderBackInterest); err != nil {
-		return accounts.Details{}, err
-	}
 	if out.OriginalCents, err = optDollarsArg(prefix+"original", d.Original); err != nil {
 		return accounts.Details{}, err
 	}
@@ -101,16 +97,15 @@ type escrowIn struct {
 
 // promotionIn is a 0% promotion inside a card.
 type promotionIn struct {
-	TransactionID      *int64 `json:"transaction_id,omitempty" jsonschema:"a posted charge on the card to make the promotion from; its date, amount and description fill purchase_on, purchase and name, which are then left out"`
-	Name               string `json:"name,omitempty" jsonschema:"what was bought, such as Laptop"`
-	PurchaseOn         string `json:"purchase_on,omitempty" jsonschema:"the purchase date, YYYY-MM-DD"`
-	EndOn              string `json:"end_on" jsonschema:"the date the promotion ends, YYYY-MM-DD"`
-	Payment            string `json:"payment" jsonschema:"the monthly payment in dollars, such as 100.00"`
-	PostPromoRate      string `json:"post_promo_rate" jsonschema:"the yearly rate in percent after the promotion ends, such as 29.99"`
-	Balance            string `json:"balance" jsonschema:"dollars the promotion still owes, positive, such as 1200.00"`
-	Purchase           string `json:"purchase,omitempty" jsonschema:"the purchase amount in dollars, positive, such as 1500.00"`
-	PayoffDays         *int   `json:"payoff_days,omitempty" jsonschema:"how many days before end_on to pay it off, 1 to 1095; leave it out to pay it off by the end date"`
-	LenderBackInterest string `json:"lender_back_interest,omitempty" jsonschema:"the back-interest in dollars the lender states; leave it out for myFi's estimate"`
+	TransactionID *int64 `json:"transaction_id,omitempty" jsonschema:"a posted charge on the card to make the promotion from; its date, amount and description fill purchase_on, purchase and name, which are then left out"`
+	Name          string `json:"name,omitempty" jsonschema:"what was bought, such as Laptop"`
+	PurchaseOn    string `json:"purchase_on,omitempty" jsonschema:"the purchase date, YYYY-MM-DD"`
+	EndOn         string `json:"end_on" jsonschema:"the date the promotion ends, YYYY-MM-DD"`
+	Payment       string `json:"payment" jsonschema:"the monthly payment in dollars, such as 100.00; 0 when the lender takes none until the end"`
+	PostPromoRate string `json:"post_promo_rate" jsonschema:"the yearly rate in percent after the promotion ends, such as 29.99"`
+	Balance       string `json:"balance" jsonschema:"dollars the promotion still owes, positive, such as 1200.00"`
+	Purchase      string `json:"purchase,omitempty" jsonschema:"the purchase amount in dollars, positive, such as 1500.00"`
+	PayoffDays    *int   `json:"payoff_days,omitempty" jsonschema:"how many days before end_on to pay it off, 1 to 1095; leave it out to pay it off by the end date"`
 }
 
 // input reads p. A refused value names its argument under prefix.
@@ -140,30 +135,21 @@ func (p promotionIn) input(prefix string) (accounts.PromotionInput, error) {
 		}
 	}
 	out.PayoffDays = p.PayoffDays
-	if out.LenderBackInterestCents, err = optDollarsArg(prefix+"lender_back_interest", p.LenderBackInterest); err != nil {
-		return accounts.PromotionInput{}, err
-	}
 	return out, nil
 }
 
 // promotionUpdateIn changes a promotion's payoff settings.
 type promotionUpdateIn struct {
-	Purchase                string `json:"purchase,omitempty" jsonschema:"the purchase amount in dollars, such as 1500.00"`
-	PayoffDays              *int   `json:"payoff_days,omitempty" jsonschema:"how many days before the end date to pay it off, 1 to 1095"`
-	LenderBackInterest      string `json:"lender_back_interest,omitempty" jsonschema:"the back-interest in dollars the lender states"`
-	ClearPayoffDays         bool   `json:"clear_payoff_days,omitempty" jsonschema:"true pays it off by the end date again"`
-	ClearLenderBackInterest bool   `json:"clear_lender_back_interest,omitempty" jsonschema:"true removes the lender's figure, so myFi estimates it"`
+	Purchase        string `json:"purchase,omitempty" jsonschema:"the purchase amount in dollars, such as 1500.00"`
+	PayoffDays      *int   `json:"payoff_days,omitempty" jsonschema:"how many days before the end date to pay it off, 1 to 1095"`
+	ClearPayoffDays bool   `json:"clear_payoff_days,omitempty" jsonschema:"true pays it off by the end date again"`
 }
 
 // update reads u. A refused value names its argument under prefix.
 func (u promotionUpdateIn) update(prefix string) (accounts.PromotionUpdate, error) {
-	out := accounts.PromotionUpdate{PayoffDays: u.PayoffDays, ClearPayoffDays: u.ClearPayoffDays,
-		ClearLender: u.ClearLenderBackInterest}
+	out := accounts.PromotionUpdate{PayoffDays: u.PayoffDays, ClearPayoffDays: u.ClearPayoffDays}
 	var err error
 	if out.PurchaseCents, err = optDollarsArg(prefix+"purchase", u.Purchase); err != nil {
-		return accounts.PromotionUpdate{}, err
-	}
-	if out.LenderBackInterestCents, err = optDollarsArg(prefix+"lender_back_interest", u.LenderBackInterest); err != nil {
 		return accounts.PromotionUpdate{}, err
 	}
 	return out, nil
@@ -197,10 +183,10 @@ func registerCreateAccount(s *sdk.Server, e env, t Tool) {
 			"optional min_payment_floor (dollars). A loan adds payment (monthly dollars, \"334.30\") and term_months " +
 			"(60) or payoff_on (YYYY-MM-DD). A promotion adds payment, promo_end_on (YYYY-MM-DD) and post_promo_rate " +
 			"(percent after it ends, \"26.99\"), and optionally purchase_on, purchase (dollars), payoff_days (days " +
-			"before promo_end_on to pay it off) and lender_back_interest (dollars). " +
+			"before promo_end_on to pay it off). myFi estimates back-interest. " +
 			"promotions, for a card only: each with name, purchase_on and end_on (YYYY-MM-DD), payment (monthly " +
 			"dollars), post_promo_rate (percent), balance (dollars still owed, positive, \"1200.00\") and purchase " +
-			"(dollars of the purchase, \"1500.00\"), and optionally payoff_days and lender_back_interest. " +
+			"(dollars of the purchase, \"1500.00\"), and optionally payoff_days. " +
 			"Amounts are dollar strings, never cents; rates are percent strings. If any part is refused, nothing " +
 			"is created and the error names the part, such as promotions[1].end_on.",
 		Annotations: adds(),
@@ -277,8 +263,7 @@ func registerUpdateAccount(s *sdk.Server, e env, t Tool) {
 			"from. action add_promotion adds a 0% promotion to a card, as in create_account; its balance " +
 			"is the positive amount still owed and purchase the amount of the purchase. action update_promotion " +
 			"changes a promotion inside a card (promotion_id) with promotion_update: any of purchase (dollars), " +
-			"payoff_days (days before the end date to pay it off) and lender_back_interest (dollars), or " +
-			"clear_payoff_days and clear_lender_back_interest. action set_escrow sets the part of each loan " +
+			"payoff_days (days before the end date to pay it off), or clear_payoff_days. action set_escrow sets the part of each loan " +
 			"payment that goes to escrow, with escrow: from_on (the first payment date it applies to) and amount " +
 			"(dollars); an entry on the same date is replaced. action remove_escrow removes the entry from " +
 			"escrow.from_on. action remove removes the account and all its data " +

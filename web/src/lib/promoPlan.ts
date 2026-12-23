@@ -3,10 +3,10 @@
 // works out every amount; the page only shows them.
 
 import type { components } from './api/schema';
-import { parsePayoffDays } from './account.ts';
+import { defaultPayoffDays, parsePayoffDays } from './account.ts';
 import { centsToInput } from './billForm.ts';
 import { exactDollars } from './expectedMatch.ts';
-import { formatBp, formatCents, parseDollars, parsePercent } from './money.ts';
+import { formatBp, formatCents, parseDollars, parseDollarsOrZero, parsePercent } from './money.ts';
 import { formatDate } from './dates.svelte.ts';
 
 type Attention = components['schemas']['Attention'];
@@ -22,14 +22,13 @@ type Warning = Pick<
 	| 'payoffOn'
 	| 'endOn'
 	| 'backInterestCents'
-	| 'backInterestFromLender'
 	| 'ended'
 	| 'savingsChecked'
 	| 'savingsShortCents'
 >;
 
-function backInterestWords(cents: number, fromLender: boolean | undefined): string {
-	return fromLender ? `from the lender: ${exactDollars(cents)}` : `is about ${exactDollars(cents)}`;
+function backInterestWords(cents: number): string {
+	return `is about ${exactDollars(cents)}`;
 }
 
 /**
@@ -64,14 +63,14 @@ export function warningText(w: Warning, today?: string): string {
 			? `Ended ${end} with a balance left.`
 			: `Ended ${end} with ${exactDollars(w.amountCents ?? 0)} left.${note}`;
 		if (back == null) return left;
-		return `${left} Back-interest ${backInterestWords(back, w.backInterestFromLender)}.`;
+		return `${left} Back-interest ${backInterestWords(back)}.`;
 	}
 	const passed = w.payoffOn != null && today != null && w.payoffOn < today;
 	const by = formatDate((passed ? w.endOn : w.payoffOn) ?? w.endOn ?? '');
 	const what = w.amountUnknown ? 'the balance' : exactDollars(w.amountCents ?? 0);
 	const pay = `${passed ? 'The payoff date passed. ' : ''}Pay off ${what} by ${by}.${w.amountUnknown ? '' : note}`;
 	if (back == null) return pay;
-	return `${pay} If a balance is left on ${end}, back-interest ${backInterestWords(back, w.backInterestFromLender)}.`;
+	return `${pay} If a balance is left on ${end}, back-interest ${backInterestWords(back)}.`;
 }
 
 /** Calendar days from one ISO day to another. */
@@ -86,7 +85,7 @@ export function daysBetween(from: string, to: string): number {
 export type PlanRow = {
 	label: string;
 	value: string;
-	tag?: 'Estimate' | 'From the lender';
+	tag?: 'Estimate';
 };
 
 function daysLeft(p: PromoPlan, today: string): string {
@@ -128,7 +127,7 @@ export function planRows(p: PromoPlan, today: string): PlanRow[] {
 			: {
 					label: 'Back-interest',
 					value: exactDollars(p.backInterestCents),
-					tag: p.backInterestFromLender ? 'From the lender' : 'Estimate'
+					tag: 'Estimate'
 				};
 	return [
 		{ label: 'Ends', value: formatDate(p.endOn) },
@@ -171,21 +170,19 @@ export function promotionRows(p: Promotion): PlanRow[] {
 	];
 }
 
-export type PromotionEdit = { purchase: string; payoffDays: string; lender: string };
+export type PromotionEdit = { purchase: string; payoffDays: string };
 
 /** The payoff settings form, filled from the saved promotion. */
 export function promotionEditOf(p: Promotion): PromotionEdit {
 	return {
 		purchase: p.purchaseCents != null ? centsToInput(p.purchaseCents) : '',
-		payoffDays: p.payoffDays != null ? String(p.payoffDays) : '',
-		lender: p.lenderBackInterestCents != null ? centsToInput(p.lenderBackInterestCents) : ''
+		payoffDays: p.payoffDays != null ? String(p.payoffDays) : ''
 	};
 }
 
 /**
  * The payoff settings form as the API takes it. The purchase amount is
- * needed; blank payoff days pay it off by the end date, and a blank
- * lender's figure lets myFi estimate the back-interest.
+ * needed; blank payoff days pay it off by the end date.
  */
 export function promotionUpdateInput(
 	f: PromotionEdit
@@ -201,12 +198,6 @@ export function promotionUpdateInput(
 		if ('error' in r) errors.payoffDays = r.error;
 		else update.payoffDays = r.days;
 	}
-	if (f.lender.trim() === '') update.clearLenderBackInterest = true;
-	else {
-		const r = parseDollars(f.lender);
-		if ('error' in r) errors.lender = r.error;
-		else update.lenderBackInterestCents = r.cents;
-	}
 	if (Object.keys(errors).length > 0) return { errors };
 	return { update };
 }
@@ -219,12 +210,14 @@ export type ChargePromotionForm = {
 	postRate: string;
 	owed: string;
 	payoffDays: string;
-	lender: string;
 };
 
 type Charge = { id: number; description: string; amountCents: number };
 
-/** The form for making a promotion from a charge: named after it, owing all of it. */
+/**
+ * The form for making a promotion from a charge: named after it, owing all
+ * of it, and paid off 30 days before the end.
+ */
 export function chargePromotionForm(t: Charge): ChargePromotionForm {
 	return {
 		name: t.description,
@@ -232,15 +225,14 @@ export function chargePromotionForm(t: Charge): ChargePromotionForm {
 		payment: '',
 		postRate: '',
 		owed: centsToInput(-t.amountCents),
-		payoffDays: '',
-		lender: ''
+		payoffDays: defaultPayoffDays
 	};
 }
 
 /**
  * The form as the API takes it: the charge gives the purchase date and
- * amount. Blank payoff days pay it off by the end date; a blank lender's
- * figure lets myFi estimate the back-interest.
+ * amount. Blank payoff days pay it off by the end date. The payment may
+ * be $0: some lenders take none until the end.
  */
 export function promotionFromCharge(
 	t: Charge,
@@ -250,7 +242,7 @@ export function promotionFromCharge(
 	const name = f.name.trim();
 	if (!name) errors.name = 'Enter a name.';
 	if (!f.endOn) errors.endOn = 'Enter the end date.';
-	const payment = parseDollars(f.payment);
+	const payment = parseDollarsOrZero(f.payment);
 	if ('error' in payment) errors.payment = payment.error;
 	const rate = parsePercent(f.postRate);
 	if ('error' in rate) errors.postRate = rate.error;
@@ -258,8 +250,6 @@ export function promotionFromCharge(
 	if ('error' in owed) errors.owed = owed.error;
 	const days = f.payoffDays.trim() ? parsePayoffDays(f.payoffDays) : null;
 	if (days && 'error' in days) errors.payoffDays = days.error;
-	const lender = f.lender.trim() ? parseDollars(f.lender) : null;
-	if (lender && 'error' in lender) errors.lender = lender.error;
 	if ('error' in payment || 'error' in rate || 'error' in owed || Object.keys(errors).length > 0)
 		return { errors };
 	return {
@@ -270,8 +260,7 @@ export function promotionFromCharge(
 			paymentCents: payment.cents,
 			postPromoRateBp: rate.bp,
 			balanceCents: owed.cents,
-			...(days && 'days' in days ? { payoffDays: days.days } : {}),
-			...(lender && 'cents' in lender ? { lenderBackInterestCents: lender.cents } : {})
+			...(days && 'days' in days ? { payoffDays: days.days } : {})
 		}
 	};
 }

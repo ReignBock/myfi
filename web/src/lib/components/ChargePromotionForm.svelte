@@ -41,8 +41,7 @@
 		paymentCents: 'payment',
 		postPromoRateBp: 'postRate',
 		balanceCents: 'owed',
-		payoffDays: 'payoffDays',
-		lenderBackInterestCents: 'lender'
+		payoffDays: 'payoffDays'
 	};
 
 	async function save(e: SubmitEvent) {
@@ -78,8 +77,7 @@
 	key: keyof ChargePromotionForm,
 	type = 'text',
 	mode?: 'decimal' | 'numeric',
-	placeholder = '',
-	unit?: '$' | '%'
+	unit?: '$' | '%' | 'days'
 )}
 	<Field {label} inline {unit} error={errors[key]}>
 		{#snippet input({ id, describedby, invalid })}
@@ -87,7 +85,6 @@
 				{id}
 				{type}
 				inputmode={mode}
-				placeholder={placeholder || undefined}
 				bind:value={form[key]}
 				aria-describedby={describedby}
 				aria-invalid={invalid}
@@ -117,24 +114,11 @@
 		<h3>Promotion</h3>
 		{@render text('Name', 'name')}
 		{@render text('End date', 'endOn', 'date')}
-		{@render text('Payment each due date', 'payment', 'text', 'decimal', '', '$')}
-		{@render text('Rate after it ends', 'postRate', 'text', 'decimal', '', '%')}
-		{@render text('Still owed today', 'owed', 'text', 'decimal', '', '$')}
+		{@render text('Payment each due date', 'payment', 'text', 'decimal', '$')}
+		{@render text('Rate after it ends', 'postRate', 'text', 'decimal', '%')}
+		{@render text('Still owed today', 'owed', 'text', 'decimal', '$')}
 		<h3>Payoff</h3>
-		{@render text(
-			'Pay off this many days before the end',
-			'payoffDays',
-			'text',
-			'numeric',
-			'By the end date'
-		)}
-		{@render text(
-			"Lender's back-interest figure",
-			'lender',
-			'text',
-			'decimal',
-			'myFi estimates it'
-		)}
+		{@render text('Pay off before it ends', 'payoffDays', 'text', 'numeric', 'days')}
 		{#if errors.top}<p class="error" role="alert">{errors.top}</p>{/if}
 		<div class="buttons">
 			<Button variant="secondary" disabled={busy} onclick={oncancel}>Cancel</Button>

@@ -94,12 +94,15 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 	await expect(unit('Payment each due date')).toHaveText('$');
 	await expect(unit('Still owed today')).toHaveText('$');
 	await expect(unit('Rate after it ends')).toHaveText('%');
+	// Payoff starts 30 days before the end; myFi estimates the back-interest.
+	await expect(popup.getByLabel('Pay off before it ends')).toHaveValue('30');
+	await expect(unit('Pay off before it ends')).toHaveText('days');
+	await expect(popup.getByLabel(/back-interest/i)).toHaveCount(0);
 	await popup.getByLabel('End date').fill(endOn);
 	await popup.getByLabel('Payment each due date').fill('50');
 	await popup.getByLabel('Rate after it ends').fill('26.99');
 	await popup.getByLabel('Still owed today').fill('1300');
-	await popup.getByLabel('Pay off this many days before the end').fill('75');
-	await popup.getByLabel("Lender's back-interest figure").fill('2429.10');
+	await popup.getByLabel('Pay off before it ends').fill('75');
 	await popup.getByRole('button', { name: 'Save promotion' }).click();
 	await expect(popup).toBeHidden();
 	// The charge is tagged and offers the gift no more.
@@ -115,15 +118,17 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 	await expect(plan.getByText(longDay(endOn), { exact: true })).toBeVisible();
 	await expect(plan.getByText(`${longDay(payoffOn)}, 75 days before the end`)).toBeVisible();
 	await expect(plan.getByText('$1,300.00', { exact: true }).first()).toBeVisible();
-	await expect(plan.getByText('From the lender', { exact: true })).toBeVisible();
+	await expect(
+		plan.locator('.row').filter({ hasText: 'Back-interest' }).getByText('Estimate', { exact: true })
+	).toBeVisible();
 	await expect(
 		plan.getByText(`${longDay(addDays(today, -300))} for $3,000`, { exact: true })
 	).toBeVisible();
 	// Edit payoff sits on the plan, not in Details.
 	await plan.getByRole('button', { name: 'Edit payoff for Sofa' }).click();
-	await expect(plan.getByLabel('Pay off this many days before the end')).toHaveValue('75');
+	await expect(plan.getByLabel('Pay off before it ends')).toHaveValue('75');
 	await plan.getByRole('button', { name: 'Cancel' }).click();
-	await expect(plan.getByLabel('Pay off this many days before the end')).toHaveCount(0);
+	await expect(plan.getByLabel('Pay off before it ends')).toHaveCount(0);
 
 	// The Overview shows the warning first, highlighted: above the balance and
 	// its accounts, or beside them on its left on a wide screen.
@@ -142,7 +147,9 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 	await expect(first).not.toHaveClass(/\bquiet\b/);
 	await expect(
 		first.getByText(
-			`Pay off $1,300.00 by ${longDay(payoffOn)}. If a balance is left on ${longDay(endOn)}, back-interest from the lender: $2,429.10.`
+			new RegExp(
+				`Pay off \\$1,300\\.00 by ${longDay(payoffOn)}\\. If a balance is left on ${longDay(endOn)}, back-interest is about \\$[\\d,]+\\.\\d{2}\\.`
+			)
 		)
 	).toBeVisible();
 	// Before the end date the warning cannot be dismissed.

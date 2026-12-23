@@ -671,7 +671,7 @@ export interface paths {
         head?: never;
         /**
          * Change a promotion's payoff settings
-         * @description Changes the purchase amount, payoff days or lender's back-interest figure of a promotion inside a card. It needs edit rights. A field left out stays as it is. A payoff date before the purchase date answers 422 on `payoffDays`. The change is recorded in the account's history.
+         * @description Changes the purchase amount or payoff days of a promotion inside a card. It needs edit rights. A field left out stays as it is. A payoff date before the purchase date answers 422 on `payoffDays`. The change is recorded in the account's history.
          */
         patch: operations["updatePromotion"];
         trace?: never;
@@ -2668,7 +2668,7 @@ export interface components {
              */
             rights: "view" | "edit" | "none";
         };
-        /** @description What SimpleFIN never supplies. A card takes `dueDay`, `rateBp`, and either `minPaymentCents` or `minPaymentBp` (with an optional `minPaymentFloorCents`). A loan takes `dueDay`, `rateBp`, `paymentCents`, and either `termMonths` or `payoffOn`, and optionally `originalCents`, `firstPaymentOn` and `loanType`. A promotion account takes `dueDay`, `rateBp`, `paymentCents`, `promoEndOn` and `postPromoRateBp`, and optionally `purchaseOn`, `purchaseCents`, `payoffDays` and `lenderBackInterestCents`. Amounts are positive cents. Rates are basis points a year: 2499 is 24.99%. */
+        /** @description What SimpleFIN never supplies. A card takes `dueDay`, `rateBp`, and either `minPaymentCents` or `minPaymentBp` (with an optional `minPaymentFloorCents`). A loan takes `dueDay`, `rateBp`, `paymentCents`, and either `termMonths` or `payoffOn`, and optionally `originalCents`, `firstPaymentOn` and `loanType`. A promotion account takes `dueDay`, `rateBp`, `paymentCents`, `promoEndOn` and `postPromoRateBp`, and optionally `purchaseOn`, `purchaseCents` and `payoffDays`. Amounts are positive cents, but a promotion account's `paymentCents` may be 0. Rates are basis points a year: 2499 is 24.99%. myFi estimates back-interest; there is no lender's figure. */
         AccountDetails: {
             /**
              * @description The day of the month a payment is due. A day past the end of a month falls on its last day.
@@ -2721,12 +2721,6 @@ export interface components {
             payoffDays?: number;
             /**
              * Format: int64
-             * @description The back-interest the lender states for a promotion account, positive cents. Left out when myFi estimates it.
-             * @example 242910
-             */
-            lenderBackInterestCents?: number;
-            /**
-             * Format: int64
              * @description The amount a loan borrowed, positive cents. With `firstPaymentOn`, the payments before myFi had the account are estimated from it.
              * @example 25000000
              */
@@ -2770,7 +2764,7 @@ export interface components {
             endOn: string;
             /**
              * Format: int64
-             * @description The payment each due date, positive cents.
+             * @description The payment each due date, 0 or more cents. Some lenders take none until the end.
              * @example 5000
              */
             paymentCents: number;
@@ -2796,12 +2790,6 @@ export interface components {
              * @example 30
              */
             payoffDays?: number;
-            /**
-             * Format: int64
-             * @description The back-interest the lender states, positive cents. Left out when myFi estimates it.
-             * @example 30000
-             */
-            lenderBackInterestCents?: number;
         };
         /** @description Changes to a promotion's payoff settings. A field left out stays as it is. A clear flag wins over a value given with it. */
         PromotionUpdate: {
@@ -2816,16 +2804,8 @@ export interface components {
              * @example 30
              */
             payoffDays?: number;
-            /**
-             * Format: int64
-             * @description The back-interest the lender states, 1 to 99999999999 cents.
-             * @example 30000
-             */
-            lenderBackInterestCents?: number;
             /** @description True pays it off by the end date again. */
             clearPayoffDays?: boolean;
-            /** @description True removes the lender's figure, so myFi estimates it. */
-            clearLenderBackInterest?: boolean;
         };
         PromotionWarningDismissal: {
             /**
@@ -3336,8 +3316,6 @@ export interface components {
              * @example 242910
              */
             backInterestCents?: number;
-            /** @description True when `backInterestCents` is the lender's figure; false when it is myFi's estimate. */
-            backInterestFromLender: boolean;
             /**
              * Format: date
              * @description The day the warning starts, 30 days before the payoff date or the end date.
@@ -3358,7 +3336,7 @@ export interface components {
             endOn: string;
             /**
              * Format: int64
-             * @description Positive cents.
+             * @description 0 or more cents.
              * @example 5000
              */
             paymentCents: number;
@@ -3383,12 +3361,6 @@ export interface components {
              * @example 30
              */
             payoffDays?: number;
-            /**
-             * Format: int64
-             * @description The back-interest the lender states, positive cents. Left out when myFi estimates it.
-             * @example 30000
-             */
-            lenderBackInterestCents?: number;
             /**
              * Format: int64
              * @description The card charge the promotion was made from. Left out when it was typed in, or the transaction was removed.
@@ -3973,8 +3945,6 @@ export interface components {
              * @example 242910
              */
             backInterestCents?: number;
-            /** @description Kind promotion only. True when `backInterestCents` is the lender's figure; false when it is myFi's estimate. */
-            backInterestFromLender?: boolean;
             /** @description Kind promotion only. True when the end date has passed. */
             ended?: boolean;
             /**
