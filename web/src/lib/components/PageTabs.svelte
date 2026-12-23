@@ -33,13 +33,14 @@
 		display: flex;
 		gap: var(--space-1);
 		margin: var(--space-4) 0 0;
-		border-bottom: 1px solid var(--border);
+		/* A shadow, not a border: the strip scrolls, so it would clip a tab's
+		   underline that sat on its border. */
+		box-shadow: inset 0 -1px 0 var(--border);
 		overflow-x: auto;
 		scrollbar-width: none;
 	}
 	a {
 		flex-shrink: 0;
-		margin-bottom: -1px;
 		padding: var(--space-2) var(--space-3);
 		border-bottom: 2px solid transparent;
 		color: var(--muted);

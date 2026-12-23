@@ -113,10 +113,16 @@
 	}
 	@media (min-width: 1600px) {
 		.promos {
-			grid-template-columns: repeat(2, minmax(0, 560px));
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			column-gap: calc(2 * var(--space-5));
 		}
-		/* A rule between the columns, as between stacked promotions. */
+		/* The two columns fill the page's width evenly. */
+		.promos > :global(section) {
+			max-width: none;
+		}
+		/* A rule midway between the columns, as between stacked promotions. */
 		.promos > :global(section:nth-child(even)) {
+			margin-left: calc(-1 * var(--space-5));
 			padding-left: var(--space-5);
 			border-left: 1px solid var(--border);
 		}
