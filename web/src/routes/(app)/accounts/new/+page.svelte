@@ -102,7 +102,7 @@
 				</select>
 			{/snippet}
 		</Field>
-		<Field label="Starting balance" error={errors.amount}>
+		<Field label="Starting balance" unit="$" error={errors.amount}>
 			{#snippet input({ id, describedby, invalid })}
 				<input
 					{id}

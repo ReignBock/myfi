@@ -126,7 +126,7 @@
 				/>
 			{/snippet}
 		</Field>
-		<Field label="Escrow each payment" error={errors.amount}>
+		<Field label="Escrow each payment" unit="$" error={errors.amount}>
 			{#snippet input({ id, describedby, invalid })}
 				<input
 					{id}

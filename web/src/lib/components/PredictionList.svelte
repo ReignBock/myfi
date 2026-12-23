@@ -98,7 +98,7 @@
 			{#if editable(p)}
 				{#if adjusting === key}
 					<form onsubmit={(e) => saveAdjust(e, p)} novalidate>
-						<Field label="Amount" error={fieldError}>
+						<Field label="Amount" unit="$" error={fieldError}>
 							{#snippet input({ id, describedby, invalid })}
 								<input
 									{id}

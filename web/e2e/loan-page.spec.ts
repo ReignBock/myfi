@@ -56,7 +56,7 @@ test("the loan page shows each payment's split", async ({ page }, info) => {
 	await details.getByLabel('Due day').fill('1');
 	await details.getByLabel('Interest rate').fill('12');
 	await details.getByLabel('Payment', { exact: true }).fill('150');
-	await details.getByLabel('Term in months').fill('360');
+	await details.getByLabel('Term', { exact: true }).fill('360');
 	await details.getByLabel('Original amount').fill('1200');
 	await details.getByLabel('First payment date').fill(firstPaymentOn);
 	await details.getByRole('button', { name: 'Save details' }).click();

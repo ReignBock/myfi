@@ -65,7 +65,7 @@
 </script>
 
 <form onsubmit={save} novalidate>
-	<Field label="Spending amount per period" error={amountError}>
+	<Field label="Spending amount per period" unit="$" error={amountError}>
 		{#snippet input({ id, describedby, invalid })}
 			<input
 				{id}

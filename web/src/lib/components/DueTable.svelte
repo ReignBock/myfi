@@ -192,7 +192,7 @@
 						<td colspan="4">
 							{#if planning === dueKey(d)}
 								<form onsubmit={(e) => plan(e, d)} novalidate>
-									<Field label="Planned payment" error={planError}>
+									<Field label="Planned payment" unit="$" error={planError}>
 										{#snippet input({ id, describedby, invalid })}
 											<input
 												{id}

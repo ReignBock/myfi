@@ -6,7 +6,8 @@ import {
 	formatSplit,
 	parseDollars,
 	parseDollarsOrZero,
-	parsePercent
+	parsePercent,
+	withCents
 } from './money';
 
 describe('parseDollars', () => {
@@ -52,6 +53,24 @@ describe('parseDollarsOrZero', () => {
 	});
 	it.each(['', '-1', 'abc', '1000000000'])('%j is an error', (s) => {
 		expect(parseDollarsOrZero(s)).toHaveProperty('error');
+	});
+});
+
+describe('withCents', () => {
+	it.each([
+		['12', '12.00'],
+		['12.5', '12.50'],
+		['12.', '12.00'],
+		['.5', '0.50'],
+		['12.34', '12.34'],
+		['$1,500', '1,500.00'],
+		[' 7 ', '7.00'],
+		['0', '0.00']
+	])('%j becomes %j', (s, out) => {
+		expect(withCents(s)).toBe(out);
+	});
+	it.each(['', '  ', 'abc', '1.234', '12,34', '-3', '.'])('%j stays as typed', (s) => {
+		expect(withCents(s)).toBe(s);
 	});
 });
 

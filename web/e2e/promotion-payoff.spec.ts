@@ -84,7 +84,7 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 	await expect(popup.getByRole('definition').filter({ hasText: '$3,000' })).toBeVisible();
 	await expect(popup.getByLabel('Purchase date')).toHaveCount(0);
 	await expect(popup.getByLabel('Name')).toHaveValue('Sofa');
-	await expect(popup.getByLabel('Still owed today')).toHaveValue('3000');
+	await expect(popup.getByLabel('Still owed today')).toHaveValue('3000.00');
 	// Each amount shows its unit in the field.
 	const unit = (label: string) =>
 		popup
@@ -100,6 +100,9 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 	await expect(popup.getByLabel(/back-interest/i)).toHaveCount(0);
 	await popup.getByLabel('End date').fill(endOn);
 	await popup.getByLabel('Payment each due date').fill('50');
+	// A dollar field fills in the cents when it loses focus.
+	await popup.getByLabel('Payment each due date').blur();
+	await expect(popup.getByLabel('Payment each due date')).toHaveValue('50.00');
 	await popup.getByLabel('Rate after it ends').fill('26.99');
 	await popup.getByLabel('Still owed today').fill('1300');
 	await popup.getByLabel('Pay off before it ends').fill('75');

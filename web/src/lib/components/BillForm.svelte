@@ -85,7 +85,7 @@
 	{#if expected != null}
 		<p class="expected">Expected {formatCents(expected)}</p>
 	{/if}
-	<Field label={amountLabel} error={errors.amount}>
+	<Field label={amountLabel} unit="$" error={errors.amount}>
 		{#snippet input({ id, describedby, invalid })}
 			<input
 				{id}

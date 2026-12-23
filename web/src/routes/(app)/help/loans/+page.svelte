@@ -16,7 +16,7 @@
 		3. Enter the Interest rate and the Payment. The payment is the full amount on your statement,
 		escrow included.
 	</p>
-	<p>4. Choose Loan ends by, then enter the Term in months or the Payoff date.</p>
+	<p>4. Choose Loan ends by, then enter the Term or the Payoff date.</p>
 	<p>
 		5. Enter the Original amount and the First payment date. With both, the schedule and the
 		interest paid cover the whole loan, including the months before myFi saw it.

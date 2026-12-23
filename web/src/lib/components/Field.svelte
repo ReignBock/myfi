@@ -1,10 +1,12 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { withCents } from '#lib/money.ts';
 
 	// The input goes in the snippet. It receives the ids to put on the input:
 	// `id` for the label and `describedby` for the error text. `inline` puts
 	// the label on the left of the input, in a fixed column, so a list of
-	// fields reads like the label and value rows of a details list.
+	// fields reads like the label and value rows of a details list. A "$"
+	// field fills in the cents when it loses focus: "12" becomes "12.00".
 	let {
 		label,
 		error = '',
@@ -15,14 +17,24 @@
 		label: string;
 		error?: string;
 		inline?: boolean;
-		/** The unit the value is in: "$" shows before it, "%" and "days" after it. */
-		unit?: '$' | '%' | 'days';
+		/** The unit the value is in: "$" shows before it, "%", "days" and "months" after it. */
+		unit?: '$' | '%' | 'days' | 'months';
 		input: Snippet<[{ id: string; describedby: string | undefined; invalid: boolean }]>;
 	} = $props();
 
 	const uid = $props.id();
 	const id = `${uid}-input`;
 	const errorId = `${uid}-error`;
+
+	// The input's own input event carries the new value to its bind:value.
+	function fillCents(e: FocusEvent) {
+		const el = e.target;
+		if (!(el instanceof HTMLInputElement)) return;
+		const v = withCents(el.value);
+		if (v === el.value) return;
+		el.value = v;
+		el.dispatchEvent(new Event('input', { bubbles: true }));
+	}
 </script>
 
 <div class="field" class:inline>
@@ -33,6 +45,8 @@
 			class:dollar={unit === '$'}
 			class:percent={unit === '%'}
 			class:days={unit === 'days'}
+			class:months={unit === 'months'}
+			onfocusout={unit === '$' ? fillCents : undefined}
 		>
 			{@render input({ id, describedby: error ? errorId : undefined, invalid: !!error })}
 			<span class="mark" aria-hidden="true">{unit}</span>
@@ -120,11 +134,15 @@
 	.percent :global(input) {
 		padding-right: calc(var(--space-3) + 1.5ch + var(--space-1));
 	}
-	.days .mark {
+	.days .mark,
+	.months .mark {
 		right: var(--space-3);
 	}
 	.days :global(input) {
 		padding-right: calc(var(--space-3) + 4ch + var(--space-1));
+	}
+	.months :global(input) {
+		padding-right: calc(var(--space-3) + 6ch + var(--space-1));
 	}
 	.field :global([aria-invalid='true']) {
 		border-color: var(--attention);

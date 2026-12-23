@@ -157,7 +157,7 @@
 	key: keyof DetailsForm,
 	type = 'text',
 	mode = 'decimal',
-	unit?: '$' | '%' | 'days'
+	unit?: '$' | '%' | 'days' | 'months'
 )}
 	<Field {label} inline {unit} error={errors[key]}>
 		{#snippet input({ id, describedby, invalid })}
@@ -252,7 +252,7 @@
 						['payoff', 'A payoff date']
 					])}
 					{#if form.endForm === 'term'}
-						{@render text('Term in months', 'term', 'text', 'numeric')}
+						{@render text('Term', 'term', 'text', 'numeric', 'months')}
 					{:else}
 						{@render text('Payoff date', 'payoffOn', 'date')}
 					{/if}

@@ -228,9 +228,9 @@ describe('owed amounts', () => {
 
 	it('fills the field with what is owed or the credit', () => {
 		expect(owedInput(-811809)).toEqual({ amount: '8118.09', credit: false });
-		expect(owedInput(-450000)).toEqual({ amount: '4500', credit: false });
-		expect(owedInput(0)).toEqual({ amount: '0', credit: false });
-		expect(owedInput(1200)).toEqual({ amount: '12', credit: true });
+		expect(owedInput(-450000)).toEqual({ amount: '4500.00', credit: false });
+		expect(owedInput(0)).toEqual({ amount: '0.00', credit: false });
+		expect(owedInput(1200)).toEqual({ amount: '12.00', credit: true });
 	});
 
 	it('stores an unchanged field as the same balance', () => {

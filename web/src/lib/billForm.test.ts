@@ -202,7 +202,8 @@ describe('toInput', () => {
 describe('centsToInput', () => {
 	it('writes cents as the field shows them', () => {
 		expect(centsToInput(21250)).toBe('212.50');
-		expect(centsToInput(21200)).toBe('212');
+		expect(centsToInput(21200)).toBe('212.00');
+		expect(centsToInput(0)).toBe('0.00');
 		expect(centsToInput(5)).toBe('0.05');
 	});
 });

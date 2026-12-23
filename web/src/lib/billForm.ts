@@ -248,10 +248,9 @@ export function formField(serverField: string | undefined): string | null {
 	}
 }
 
-/** Cents as the amount field shows them: 21250 is "212.50" and 21200 is "212". */
+/** Cents as the amount field shows them: 21250 is "212.50" and 21200 is "212.00". */
 export function centsToInput(c: number): string {
-	const cents = c % 100;
-	return `${Math.floor(c / 100)}${cents ? '.' + String(cents).padStart(2, '0') : ''}`;
+	return `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
 }
 
 /**

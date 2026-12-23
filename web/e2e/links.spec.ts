@@ -209,7 +209,7 @@ test('accept a bill suggestion', async ({ page, browser }, info) => {
 	await expect(links.getByText('CITY ELECTRIC')).toBeVisible();
 	await expect(links.getByText('Links checking')).toBeVisible();
 	await expect(links.getByRole('button', { name: 'Unlink' })).toBeVisible();
-	await expect(page.getByLabel('Actual amount')).toHaveValue('120');
+	await expect(page.getByLabel('Actual amount')).toHaveValue('120.00');
 	await expect(page.getByLabel('Actual amount')).not.toBeEditable();
 	await expect(
 		page.getByText("This bill's amount comes from its linked transactions.")

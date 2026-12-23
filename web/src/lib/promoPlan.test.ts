@@ -292,7 +292,7 @@ describe('promotion payoff settings', () => {
 	};
 
 	it('fills the form from the saved promotion', () => {
-		expect(promotionEditOf(saved)).toEqual({ name: 'Sofa', purchase: '3000', payoffDays: '75' });
+		expect(promotionEditOf(saved)).toEqual({ name: 'Sofa', purchase: '3000.00', payoffDays: '75' });
 		// A saved promotion without payoff days keeps none: no 30 is filled in.
 		expect(promotionEditOf({ ...saved, purchaseCents: undefined, payoffDays: undefined })).toEqual({
 			name: 'Sofa',

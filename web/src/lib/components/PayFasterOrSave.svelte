@@ -75,7 +75,7 @@
 
 <div class="stack">
 	<div class="inputs">
-		<Field label="Extra each month" error={errors.extra}>
+		<Field label="Extra each month" unit="$" error={errors.extra}>
 			{#snippet input({ id, describedby, invalid })}
 				<input
 					{id}
@@ -106,7 +106,7 @@
 				{/snippet}
 			</Field>
 		{/if}
-		<Field label="Savings rate (APY)" error={errors.rate}>
+		<Field label="Savings rate (APY)" unit="%" error={errors.rate}>
 			{#snippet input({ id, describedby, invalid })}
 				<input
 					{id}

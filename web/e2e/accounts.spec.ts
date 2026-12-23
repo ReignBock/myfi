@@ -573,7 +573,7 @@ test('card due opens to its transactions', async ({ page }, info) => {
 		.getByRole('dialog', { name: actions })
 		.getByRole('button', { name: 'Plan a payment' })
 		.click();
-	await expect(below.getByLabel('Planned payment')).toHaveValue('300');
+	await expect(below.getByLabel('Planned payment')).toHaveValue('300.00');
 	await below.getByRole('button', { name: 'Pay the full amount' }).click();
 	await expect(item.getByText('Planned payment $300')).toHaveCount(0);
 

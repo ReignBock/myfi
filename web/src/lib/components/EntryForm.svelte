@@ -70,7 +70,7 @@
 		{/snippet}
 	</Field>
 	<div class="row">
-		<Field label="Amount" error={errors.amount}>
+		<Field label="Amount" unit="$" error={errors.amount}>
 			{#snippet input({ id, describedby, invalid })}
 				<input
 					{id}

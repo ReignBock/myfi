@@ -134,7 +134,7 @@
 
 {#snippet form()}
 	<form onsubmit={save} novalidate>
-		<Field label="Rate (APY)" error={errors.rate}>
+		<Field label="Rate (APY)" unit="%" error={errors.rate}>
 			{#snippet input({ id, describedby, invalid })}
 				<input
 					{id}

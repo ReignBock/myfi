@@ -7,7 +7,7 @@ A loan account shows what you owe, the next payment, the rate, when the loan is 
 1. Open the account and tap Add details. Or open the menu and tap Details, then Edit details.
 2. In Type, choose Mortgage, Auto, Student, Personal or Other. Only a mortgage has escrow.
 3. Enter the Interest rate and the Payment. The payment is the full amount on your statement, escrow included.
-4. Choose Loan ends by, then enter the Term in months or the Payoff date.
+4. Choose Loan ends by, then enter the Term or the Payoff date.
 5. Enter the Original amount and the First payment date. With both, the schedule and the interest paid cover the whole loan, including the months before myFi saw it.
 6. Tap Save details.
 

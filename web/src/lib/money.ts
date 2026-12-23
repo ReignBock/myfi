@@ -38,6 +38,17 @@ export function parseDollars(s: string): { cents: number } | { error: string } {
 	return { cents };
 }
 
+/**
+ * A dollar amount as typed, with its cents filled in: "12" becomes "12.00"
+ * and "12.5" becomes "12.50". A leading $ goes, since the field shows it.
+ * Text that is not an amount stays as typed, for the form to name.
+ */
+export function withCents(s: string): string {
+	const m = /^\$?(\d{1,3}(?:,\d{3})+|\d*)(?:\.(\d{0,2}))?$/.exec(s.trim());
+	if (!m || !/\d/.test(s)) return s;
+	return `${m[1] || '0'}.${(m[2] ?? '').padEnd(2, '0')}`;
+}
+
 /** As parseDollars, but $0 is an amount too: a payment some lenders allow. */
 export function parseDollarsOrZero(s: string): { cents: number } | { error: string } {
 	if (/^\$?0*(?:\.0{0,2})?$/.test(s.trim()) && /\d/.test(s)) return { cents: 0 };

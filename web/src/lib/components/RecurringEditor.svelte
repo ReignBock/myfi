@@ -326,7 +326,7 @@
 						</select>
 					{/snippet}
 				</Field>
-				<Field label="Expected amount" error={errors.amount}>
+				<Field label="Expected amount" unit="$" error={errors.amount}>
 					{#snippet input({ id, describedby, invalid })}
 						<input
 							{id}
