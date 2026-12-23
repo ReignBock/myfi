@@ -72,15 +72,16 @@ export function rowTag(t: Row): 'Pending' | 'Expected' | 'Interest' | null {
  * What a row offers about 0% promotions on a card: 'promotion' tags a
  * charge a promotion was made from, for everyone; 'mark' offers the gift
  * button on another posted charge, with edit rights. Money in, pending and
- * expected rows get nothing.
+ * expected rows, and a charge that pays another account, get nothing.
  */
 export function promoAction(
-	t: Row & { id: number; amountCents: number },
+	t: Row & { id: number; amountCents: number; links?: { kind: string }[] },
 	promotable: boolean,
 	promoted: ReadonlySet<number>
 ): 'mark' | 'promotion' | null {
 	if (promoted.has(t.id)) return 'promotion';
 	if (!promotable || t.source === 'expected' || t.pending || t.amountCents >= 0) return null;
+	if (t.links?.some((l) => l.kind === 'payment')) return null;
 	return 'mark';
 }
 
@@ -139,6 +140,17 @@ export function linkTags(t: {
 	if (t.match && !kinds.includes('expected')) kinds.push('expected');
 	const automatic = (t.match?.automatic ?? false) || t.links.some((l) => l.automatic);
 	return { kinds, automatic };
+}
+
+/**
+ * The quiet note on a payment's line: the account it paid, as the
+ * receiving account's row says where the money came from. Empty without a
+ * payment link.
+ */
+export function paidToNote(t: { links: LinkSummary[] }): string {
+	const pay = t.links.find((l) => l.kind === 'payment');
+	if (!pay) return '';
+	return `To ${pay.targetName ?? 'an account not shared with you'}`;
 }
 
 /** linkTarget as one line of text. */

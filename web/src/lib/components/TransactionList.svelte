@@ -20,6 +20,7 @@
 		paidAnotherWayHelp,
 		emptyListText,
 		listItems,
+		paidToNote,
 		listStart,
 		undoLinkHelp,
 		type HelpPart
@@ -492,6 +493,7 @@
 					{@const t = item.t}
 					{@const tag = rowTag(t)}
 					{@const linkedAs = linkTags(t)}
+					{@const paidTo = paidToNote(t)}
 					{@const note = rowNote(t)}
 					{@const name = shownDescription(t)}
 					{@const waiting = suggestedFor(t)}
@@ -521,7 +523,7 @@
 									</TagTip>{/if}{#if promo === 'promotion'}<TagTip tag="Promotion">
 										<span class="tag {tagTone('Promotion')}">Promotion</span>
 									</TagTip>{/if}
-							</span>
+							</span>{#if paidTo}<span class="note">{paidTo}</span>{/if}
 						</td>
 						<td class="amt">
 							<span class="amount">

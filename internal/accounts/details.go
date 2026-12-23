@@ -585,11 +585,15 @@ func fromTransaction(ctx context.Context, tx pgx.Tx, accountID int64, in *Promot
 	var on time.Time
 	var amount int64
 	var desc string
-	var pending, taken bool
+	var pending, taken, paying bool
 	err := tx.QueryRow(ctx, `select t.posted_on, t.amount_cents, t.description, t.pending,
-			exists (select 1 from promotions p where p.transaction_id = t.id)
+			exists (select 1 from promotions p where p.transaction_id = t.id),
+			exists (select 1 from payment_links l where l.transaction_id = t.id)
 		from transactions t where t.id = $1 and t.account_id = $2 and t.source <> 'expected'`,
-		*in.TransactionID, accountID).Scan(&on, &amount, &desc, &pending, &taken)
+		*in.TransactionID, accountID).Scan(&on, &amount, &desc, &pending, &taken, &paying)
+	if err == nil && paying {
+		return &ValidationError{Field: "transactionId", Message: "A payment to another account cannot be a promotion."}
+	}
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && (amount >= 0 || pending) {
 		return &ValidationError{Field: "transactionId", Message: "Choose a posted charge on this card."}
 	}

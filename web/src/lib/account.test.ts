@@ -16,6 +16,7 @@ import {
 	emptyListText,
 	listStart,
 	listItems,
+	paidToNote,
 	paidAnotherWayHelp,
 	parseOwed,
 	predictionLabel,
@@ -732,6 +733,12 @@ describe('promoAction', () => {
 		expect(promoAction({ ...charge, source: 'expected' }, true, new Set())).toBeNull();
 		expect(promoAction(charge, false, new Set())).toBeNull();
 	});
+	it('offers nothing on a charge that pays another account', () => {
+		const paid = { ...charge, links: [{ kind: 'payment' as const, automatic: false }] };
+		expect(promoAction(paid, true, new Set())).toBeNull();
+		const billed = { ...charge, links: [{ kind: 'bill' as const, automatic: false }] };
+		expect(promoAction(billed, true, new Set())).toBe('mark');
+	});
 });
 
 describe('interestAction', () => {
@@ -797,6 +804,22 @@ describe('unlinkLabel', () => {
 		expect(unlinkLabel({ match, links: [auto] }, false)).toBeNull();
 		expect(unlinkLabel({ links: [] }, true)).toBeNull();
 		expect(unlinkLabel({ match: { ...match, undoable: false }, links: [] }, true)).toBeNull();
+	});
+});
+
+describe('paidToNote', () => {
+	const pay = (targetName?: string) => ({ kind: 'payment' as const, automatic: false, targetName });
+	it('names the account a payment went to', () => {
+		expect(paidToNote({ links: [pay('Appliance store 0%')] })).toBe('To Appliance store 0%');
+	});
+	it('says so when that account is not shared with you', () => {
+		expect(paidToNote({ links: [pay()] })).toBe('To an account not shared with you');
+	});
+	it('is empty without a payment link', () => {
+		expect(paidToNote({ links: [] })).toBe('');
+		expect(
+			paidToNote({ links: [{ kind: 'transfer', automatic: false, targetName: 'Savings' }] })
+		).toBe('');
 	});
 });
 

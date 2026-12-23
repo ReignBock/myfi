@@ -680,3 +680,27 @@ func TestRenamePromotion(t *testing.T) {
 		}
 	}
 }
+
+// TestPromotionOrPaymentNotBoth: a charge that pays another account is not
+// a purchase, so it cannot become a promotion, and a charge a promotion
+// was made from cannot become a payment.
+func TestPromotionOrPaymentNotBoth(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan := f.person("Jordan")
+	card := f.card(jordan, "Card", 10)
+	store := f.card(jordan, "Store card", 15)
+	paying := f.syncedTxDesc(card, "2026-11-23", -8999, "STORE CARD PAYMENT")
+	f.check(f.svc.LinkPayment(f.ctx, jordan, paying, store))
+	in := accounts.PromotionInput{TransactionID: &paying, EndOn: day("2027-06-15"), PaymentCents: 1000,
+		PostPromoRateBP: 2699, Balance: 8999}
+	if _, err := f.svc.AddPromotion(f.ctx, jordan, card, in); validationField(err) != "transactionId" {
+		t.Fatalf("a payment made a promotion: %v", err)
+	}
+	sofa := f.syncedTxDesc(card, "2026-06-15", -120000, "FURNITURE BARN")
+	in.TransactionID, in.Balance = &sofa, 100000
+	_, err := f.svc.AddPromotion(f.ctx, jordan, card, in)
+	f.check(err)
+	if err := f.svc.LinkPayment(f.ctx, jordan, sofa, store); validationField(err) != "transactionId" {
+		t.Fatalf("a promotion linked as a payment: %v", err)
+	}
+}

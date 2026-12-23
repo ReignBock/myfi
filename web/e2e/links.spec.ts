@@ -416,6 +416,10 @@ test('link a card payment', async ({ page }, info) => {
 	await expect(
 		transactionRow(transactions, 'ONLINE TRANSFER OUT').getByText('Payment', { exact: true })
 	).toBeVisible();
+	// The paying row names the account it paid.
+	await expect(
+		transactionRow(transactions, 'ONLINE TRANSFER OUT').getByText('To Paid card', { exact: true })
+	).toBeVisible();
 
 	await page.goto(`/accounts/${card.id}?tab=due`);
 	const items = page

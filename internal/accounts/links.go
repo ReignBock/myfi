@@ -376,6 +376,14 @@ func linkPaymentTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, a
 	if t.Amount >= 0 {
 		return &ValidationError{Field: "transactionId", Message: "Only money out of an account can be a payment."}
 	}
+	// A purchase made a promotion is not a payment.
+	var promoted bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from promotions where transaction_id = $1)`, txID).Scan(&promoted); err != nil {
+		return fmt.Errorf("read promotions of transaction %d: %w", txID, err)
+	}
+	if promoted {
+		return &ValidationError{Field: "transactionId", Message: "A promotional purchase cannot be a payment."}
+	}
 	l, err := linksOf(ctx, tx, txID)
 	if err != nil {
 		return err
