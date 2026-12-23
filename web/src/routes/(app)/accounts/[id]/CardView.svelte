@@ -75,17 +75,19 @@
 	{:else if tab === 'payments'}
 		<PaymentsTable {payments} />
 	{:else if tab === 'promotions' && promos.length > 0}
-		{#each promos as p (p.promotionId)}
-			<PromoPlanCard
-				plan={p}
-				{today}
-				named
-				promotion={promotions.find((x) => x.id === p.promotionId)}
-				accountId={account.id}
-				{editable}
-				onsaved={onchanged}
-			/>
-		{/each}
+		<div class="promos">
+			{#each promos as p (p.promotionId)}
+				<PromoPlanCard
+					plan={p}
+					{today}
+					named
+					promotion={promotions.find((x) => x.id === p.promotionId)}
+					accountId={account.id}
+					{editable}
+					onsaved={onchanged}
+				/>
+			{/each}
+		</div>
 	{:else}
 		{@render transactions()}
 	{/if}
@@ -98,5 +100,32 @@
 		padding-top: var(--space-4);
 		min-width: 0;
 		overflow-x: auto;
+	}
+	/* Each promotion is a section with a divider before the next (page
+	   system 5.8); two columns at 1600px and up. */
+	.promos {
+		display: grid;
+		grid-template-columns: minmax(0, 560px);
+		column-gap: var(--space-5);
+	}
+	.promos > :global(section + section) {
+		margin-top: var(--space-4);
+		padding-top: var(--space-4);
+		border-top: 1px solid var(--border);
+	}
+	@media (min-width: 1600px) {
+		.promos {
+			grid-template-columns: repeat(2, minmax(0, 560px));
+		}
+		/* A rule between the columns, as between stacked promotions. */
+		.promos > :global(section:nth-child(even)) {
+			padding-left: var(--space-5);
+			border-left: 1px solid var(--border);
+		}
+		.promos > :global(section:nth-child(2)) {
+			margin-top: 0;
+			padding-top: 0;
+			border-top: 0;
+		}
 	}
 </style>

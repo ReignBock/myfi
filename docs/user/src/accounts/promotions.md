@@ -19,12 +19,12 @@ A promotion inside a card starts from its purchase, a charge on the card. On a m
 4. In Pay off before it ends, enter how many days before the end date to pay it off. It starts at 30. Leave it blank to pay it off by the end date.
 5. Tap Save promotion. The charge shows a Promotion tag.
 
-## Change a promotion's payoff
+## Change a promotion
 
 1. Open the card and tap Promotions.
-2. Tap Edit payoff on the promotion.
-3. Change the Purchase amount or Pay off before it ends.
-4. Tap Save payoff.
+2. Tap Edit promotion on the promotion.
+3. Change the Name, the Purchase amount, or Pay off before it ends.
+4. Tap Save promotion.
 
 ## Read the payoff plan
 

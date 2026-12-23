@@ -1,7 +1,7 @@
 <script lang="ts">
 	import TagTip from './TagTip.svelte';
 	import Button from './Button.svelte';
-	import PromotionPayoffForm from './PromotionPayoffForm.svelte';
+	import PromotionEditForm from './PromotionEditForm.svelte';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { planRows, promotionRows } from '#lib/promoPlan.ts';
 
@@ -11,9 +11,10 @@
 	// One 0% promotion's payoff plan: the end date, the days left, the
 	// payoff date, the amount to pay off then, what is owed today, and the
 	// back-interest if a balance is left at the end. Every estimate carries
-	// its tag. named shows the promotion's name as a heading, for a card
-	// with several. A promotion inside a card also shows its purchase,
-	// payment and later rate first, and offers Edit payoff with edit rights.
+	// its tag. named shows the promotion's name as a section heading, for a
+	// card's Promotions tab. A promotion inside a card also shows its
+	// purchase, payment and later rate first, and offers Edit promotion
+	// (its name and payoff) with edit rights.
 	let {
 		plan,
 		today,
@@ -41,13 +42,13 @@
 	}
 </script>
 
-<section aria-label="Payoff plan: {plan.name}">
+<section aria-label="Payoff plan: {plan.name}" class:named>
 	{#if named || (promotion && editable)}
 		<div class="head">
 			{#if named}<h3>{plan.name}</h3>{/if}
 			{#if promotion && editable && !editing}
 				<Button variant="secondary" onclick={() => (editing = true)}>
-					Edit payoff<span class="visually-hidden"> for {plan.name}</span>
+					Edit promotion<span class="visually-hidden"> {plan.name}</span>
 				</Button>
 			{/if}
 		</div>
@@ -64,12 +65,7 @@
 		{/each}
 	</dl>
 	{#if promotion && editing}
-		<PromotionPayoffForm
-			{accountId}
-			{promotion}
-			onsaved={saved}
-			oncancel={() => (editing = false)}
-		/>
+		<PromotionEditForm {accountId} {promotion} onsaved={saved} oncancel={() => (editing = false)} />
 	{/if}
 </section>
 
@@ -87,6 +83,16 @@
 	h3 {
 		margin: 0;
 		font-size: var(--text-sm);
+	}
+	/* A section on the card's Promotions tab: a 16px heading (page system 5.8). */
+	.named h3 {
+		font-size: var(--text-md);
+		overflow-wrap: anywhere;
+	}
+	/* The row keeps the button's height while the form is open. */
+	.named .head {
+		min-height: 44px;
+		margin-bottom: var(--space-3);
 	}
 	dl {
 		margin: 0;

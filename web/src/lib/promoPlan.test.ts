@@ -292,9 +292,10 @@ describe('promotion payoff settings', () => {
 	};
 
 	it('fills the form from the saved promotion', () => {
-		expect(promotionEditOf(saved)).toEqual({ purchase: '3000', payoffDays: '75' });
+		expect(promotionEditOf(saved)).toEqual({ name: 'Sofa', purchase: '3000', payoffDays: '75' });
 		// A saved promotion without payoff days keeps none: no 30 is filled in.
 		expect(promotionEditOf({ ...saved, purchaseCents: undefined, payoffDays: undefined })).toEqual({
+			name: 'Sofa',
 			purchase: '',
 			payoffDays: ''
 		});
@@ -313,22 +314,25 @@ describe('promotion payoff settings', () => {
 	});
 
 	it('sends values, and clears what was left blank', () => {
-		expect(promotionUpdateInput({ purchase: '3,000', payoffDays: '75' })).toEqual({
-			update: { purchaseCents: 300000, payoffDays: 75 }
+		expect(
+			promotionUpdateInput({ name: ' Living room sofa ', purchase: '3,000', payoffDays: '75' })
+		).toEqual({
+			update: { name: 'Living room sofa', purchaseCents: 300000, payoffDays: 75 }
 		});
-		expect(promotionUpdateInput({ purchase: '3000', payoffDays: ' ' })).toEqual({
-			update: { purchaseCents: 300000, clearPayoffDays: true }
+		expect(promotionUpdateInput({ name: 'Sofa', purchase: '3000', payoffDays: ' ' })).toEqual({
+			update: { name: 'Sofa', purchaseCents: 300000, clearPayoffDays: true }
 		});
 	});
 
 	it('names fields that do not parse', () => {
-		expect(promotionUpdateInput({ purchase: '', payoffDays: '0' })).toEqual({
+		expect(promotionUpdateInput({ name: ' ', purchase: '', payoffDays: '0' })).toEqual({
 			errors: {
+				name: 'Enter a name.',
 				purchase: 'Enter an amount like 12.50.',
 				payoffDays: 'Enter 1 to 1095 days.'
 			}
 		});
-		expect(promotionUpdateInput({ purchase: '1', payoffDays: '1096' })).toEqual({
+		expect(promotionUpdateInput({ name: 'Sofa', purchase: '1', payoffDays: '1096' })).toEqual({
 			errors: { payoffDays: 'Enter 1 to 1095 days.' }
 		});
 	});

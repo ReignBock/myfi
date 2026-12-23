@@ -8,8 +8,8 @@
 
 	type Promotion = components['schemas']['Promotion'];
 
-	// The payoff settings of one promotion inside a card: its purchase
-	// amount and how many days before the end to pay it off. myFi estimates
+	// One promotion inside a card: its name, its purchase amount and how
+	// many days before the end to pay it off. myFi estimates
 	// the back-interest. onsaved reloads what they decide; oncancel closes
 	// the form.
 	let {
@@ -29,6 +29,7 @@
 	let busy = $state(false);
 
 	const fields: Record<string, keyof PromotionEdit> = {
+		name: 'name',
 		purchaseCents: 'purchase',
 		payoffDays: 'payoffDays'
 	};
@@ -53,7 +54,7 @@
 			await onsaved();
 		} catch (err) {
 			const field = err instanceof ApiError ? fields[err.problem.field ?? ''] : undefined;
-			const text = problemText(err, 'The payoff settings could not be saved. Try again.');
+			const text = problemText(err, 'The promotion could not be saved. Try again.');
 			errors = field ? { [field]: text } : { top: text };
 		} finally {
 			busy = false;
@@ -64,7 +65,7 @@
 {#snippet text(
 	label: string,
 	key: keyof PromotionEdit,
-	mode: 'decimal' | 'numeric' = 'decimal',
+	mode: 'decimal' | 'numeric' | 'text' = 'decimal',
 	unit?: '$' | '%' | 'days'
 )}
 	<Field {label} inline {unit} error={errors[key]}>
@@ -73,6 +74,7 @@
 				{id}
 				type="text"
 				inputmode={mode}
+				maxlength={key === 'name' ? 60 : undefined}
 				bind:value={form[key]}
 				aria-describedby={describedby}
 				aria-invalid={invalid}
@@ -81,14 +83,15 @@
 	</Field>
 {/snippet}
 
-<form onsubmit={save} novalidate aria-label="Payoff settings: {promotion.name}">
+<form onsubmit={save} novalidate aria-label="Edit promotion: {promotion.name}">
+	{@render text('Name', 'name', 'text')}
 	{@render text('Purchase amount', 'purchase', 'decimal', '$')}
 	{@render text('Pay off before it ends', 'payoffDays', 'numeric', 'days')}
 	{#if errors.top}<p class="error" role="alert">{errors.top}</p>{/if}
 	<div class="buttons">
 		<Button variant="secondary" disabled={busy} onclick={oncancel}>Cancel</Button>
 		<Button type="submit" needsConnection disabled={busy}>
-			{busy ? 'Saving' : 'Save payoff'}
+			{busy ? 'Saving' : 'Save promotion'}
 		</Button>
 	</div>
 </form>

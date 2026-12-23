@@ -170,25 +170,29 @@ export function promotionRows(p: Promotion): PlanRow[] {
 	];
 }
 
-export type PromotionEdit = { purchase: string; payoffDays: string };
+export type PromotionEdit = { name: string; purchase: string; payoffDays: string };
 
-/** The payoff settings form, filled from the saved promotion. */
+/** The promotion's edit form, filled from the saved promotion. */
 export function promotionEditOf(p: Promotion): PromotionEdit {
 	return {
+		name: p.name,
 		purchase: p.purchaseCents != null ? centsToInput(p.purchaseCents) : '',
 		payoffDays: p.payoffDays != null ? String(p.payoffDays) : ''
 	};
 }
 
 /**
- * The payoff settings form as the API takes it. The purchase amount is
- * needed; blank payoff days pay it off by the end date.
+ * The promotion's edit form as the API takes it. The name and the purchase
+ * amount are needed; blank payoff days pay it off by the end date.
  */
 export function promotionUpdateInput(
 	f: PromotionEdit
 ): { update: PromotionUpdate } | { errors: Record<string, string> } {
 	const errors: Record<string, string> = {};
 	const update: PromotionUpdate = {};
+	const name = f.name.trim();
+	if (!name) errors.name = 'Enter a name.';
+	else update.name = name;
 	const purchase = parseDollars(f.purchase);
 	if ('error' in purchase) errors.purchase = purchase.error;
 	else update.purchaseCents = purchase.cents;

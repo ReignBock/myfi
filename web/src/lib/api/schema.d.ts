@@ -670,8 +670,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Change a promotion's payoff settings
-         * @description Changes the purchase amount or payoff days of a promotion inside a card. It needs edit rights. A field left out stays as it is. A payoff date before the purchase date answers 422 on `payoffDays`. The change is recorded in the account's history.
+         * Change a promotion's name or payoff settings
+         * @description Changes the name, purchase amount or payoff days of a promotion inside a card. It needs edit rights. A field left out stays as it is. A payoff date before the purchase date answers 422 on `payoffDays`. The change is recorded in the account's history.
          */
         patch: operations["updatePromotion"];
         trace?: never;
@@ -2791,8 +2791,13 @@ export interface components {
              */
             payoffDays?: number;
         };
-        /** @description Changes to a promotion's payoff settings. A field left out stays as it is. A clear flag wins over a value given with it. */
+        /** @description Changes to a promotion's name and payoff settings. A field left out stays as it is. A clear flag wins over a value given with it. */
         PromotionUpdate: {
+            /**
+             * @description The promotion's name, 1 to 60 characters after trimming.
+             * @example Living room sofa
+             */
+            name?: string;
             /**
              * Format: int64
              * @description The amount of the purchase, 1 to 99999999999 cents.

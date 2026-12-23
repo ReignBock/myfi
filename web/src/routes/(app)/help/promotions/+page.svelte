@@ -46,12 +46,12 @@
 		<li>Tap Save promotion. The charge shows a Promotion tag.</li>
 	</ol>
 
-	<h2>Change a promotion's payoff</h2>
+	<h2>Change a promotion</h2>
 	<ol>
 		<li>Open the card and tap Promotions.</li>
-		<li>Tap Edit payoff on the promotion.</li>
-		<li>Change the Purchase amount or Pay off before it ends.</li>
-		<li>Tap Save payoff.</li>
+		<li>Tap Edit promotion on the promotion.</li>
+		<li>Change the Name, the Purchase amount, or Pay off before it ends.</li>
+		<li>Tap Save promotion.</li>
 	</ol>
 
 	<h2>Read the payoff plan</h2>

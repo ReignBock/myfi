@@ -14,7 +14,7 @@ func (s *Server) UpdatePromotion(ctx context.Context, req gen.UpdatePromotionReq
 		return nil, err
 	}
 	b := req.Body
-	in := accounts.PromotionUpdate{PurchaseCents: toCentsPtr(b.PurchaseCents), PayoffDays: b.PayoffDays,
+	in := accounts.PromotionUpdate{Name: b.Name, PurchaseCents: toCentsPtr(b.PurchaseCents), PayoffDays: b.PayoffDays,
 		ClearPayoffDays: b.ClearPayoffDays != nil && *b.ClearPayoffDays}
 	if err := s.Accounts.UpdatePromotion(ctx, me, req.AccountId, req.PromotionId, in); err != nil {
 		return nil, err

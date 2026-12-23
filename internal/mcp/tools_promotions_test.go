@@ -115,10 +115,10 @@ func TestUpdateAccountUpdatesPromotion(t *testing.T) {
 	promo := out.Promotion.ID
 
 	decode(t, call(cs, map[string]any{"action": "update_promotion", "promotion_id": promo, "promotion_update": map[string]any{
-		"purchase": "650", "payoff_days": 45}}), &out)
+		"name": "Snow tires", "purchase": "650", "payoff_days": 45}}), &out)
 	ps, err := h.Accounts.Promotions(ctx, jordan, card)
 	if err != nil || !out.PromotionUpdated || len(ps) != 1 || ps[0].PurchaseCents != 65000 || ps[0].PayoffDays == nil ||
-		*ps[0].PayoffDays != 45 {
+		*ps[0].PayoffDays != 45 || ps[0].Name != "Snow tires" {
 		t.Fatalf("updated = %+v %+v %v", out, ps, err)
 	}
 	decode(t, call(cs, map[string]any{"action": "update_promotion", "promotion_id": promo, "promotion_update": map[string]any{

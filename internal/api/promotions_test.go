@@ -86,6 +86,13 @@ func TestUpdatePromotion(t *testing.T) {
 		promos[0].Lender != nil {
 		t.Fatalf("promotions = %+v", promos)
 	}
+	wantStatus(t, e.As(jordan).Do("PATCH", path, map[string]any{"name": "Living room sofa"}), 204)
+	promos = nil
+	e.As(jordan).Do("GET", at("/accounts/%d/promotions", card), nil).Decode(&promos)
+	if promos[0].Name != "Living room sofa" {
+		t.Fatalf("renamed = %+v", promos)
+	}
+	wantStatus(t, e.As(jordan).Do("PATCH", path, map[string]any{"name": " "}), 422)
 	wantStatus(t, e.As(jordan).Do("PATCH", path, map[string]any{"clearPayoffDays": true}), 204)
 	promos = nil
 	e.As(jordan).Do("GET", at("/accounts/%d/promotions", card), nil).Decode(&promos)

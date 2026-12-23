@@ -124,8 +124,9 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 	await expect(
 		plan.getByText(`${longDay(addDays(today, -300))} for $3,000`, { exact: true })
 	).toBeVisible();
-	// Edit payoff sits on the plan, not in Details.
-	await plan.getByRole('button', { name: 'Edit payoff for Sofa' }).click();
+	// Edit promotion sits on the plan, not in Details.
+	await plan.getByRole('button', { name: 'Edit promotion Sofa' }).click();
+	await expect(plan.getByLabel('Name')).toHaveValue('Sofa');
 	await expect(plan.getByLabel('Pay off before it ends')).toHaveValue('75');
 	await plan.getByRole('button', { name: 'Cancel' }).click();
 	await expect(plan.getByLabel('Pay off before it ends')).toHaveCount(0);
@@ -182,4 +183,15 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 	await expect(
 		step.getByText(`Sofa payoff due ${longDay(payoffOn)}`, { exact: false })
 	).toBeVisible();
+
+	// Renaming the promotion names it everywhere.
+	await page.goto(`/accounts/${card.id}?tab=promotions`);
+	await page
+		.getByRole('region', { name: 'Payoff plan: Sofa' })
+		.getByRole('button', { name: 'Edit promotion Sofa' })
+		.click();
+	await page.getByLabel('Name').fill('Living room sofa');
+	await page.getByRole('button', { name: 'Save promotion' }).click();
+	await expect(page.getByRole('region', { name: 'Payoff plan: Living room sofa' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Living room sofa' })).toBeVisible();
 });

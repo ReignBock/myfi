@@ -140,6 +140,7 @@ func (p promotionIn) input(prefix string) (accounts.PromotionInput, error) {
 
 // promotionUpdateIn changes a promotion's payoff settings.
 type promotionUpdateIn struct {
+	Name            string `json:"name,omitempty" jsonschema:"a new name for the promotion, 1 to 60 characters"`
 	Purchase        string `json:"purchase,omitempty" jsonschema:"the purchase amount in dollars, such as 1500.00"`
 	PayoffDays      *int   `json:"payoff_days,omitempty" jsonschema:"how many days before the end date to pay it off, 1 to 1095"`
 	ClearPayoffDays bool   `json:"clear_payoff_days,omitempty" jsonschema:"true pays it off by the end date again"`
@@ -148,6 +149,9 @@ type promotionUpdateIn struct {
 // update reads u. A refused value names its argument under prefix.
 func (u promotionUpdateIn) update(prefix string) (accounts.PromotionUpdate, error) {
 	out := accounts.PromotionUpdate{PayoffDays: u.PayoffDays, ClearPayoffDays: u.ClearPayoffDays}
+	if u.Name != "" {
+		out.Name = &u.Name
+	}
 	var err error
 	if out.PurchaseCents, err = optDollarsArg(prefix+"purchase", u.Purchase); err != nil {
 		return accounts.PromotionUpdate{}, err
@@ -262,7 +266,7 @@ func registerUpdateAccount(s *sdk.Server, e env, t Tool) {
 			"create_account; details.paid_from_account_id names the checking or savings account its payments come " +
 			"from. action add_promotion adds a 0% promotion to a card, as in create_account; its balance " +
 			"is the positive amount still owed and purchase the amount of the purchase. action update_promotion " +
-			"changes a promotion inside a card (promotion_id) with promotion_update: any of purchase (dollars), " +
+			"changes a promotion inside a card (promotion_id) with promotion_update: any of name, purchase (dollars), " +
 			"payoff_days (days before the end date to pay it off), or clear_payoff_days. action set_escrow sets the part of each loan " +
 			"payment that goes to escrow, with escrow: from_on (the first payment date it applies to) and amount " +
 			"(dollars); an entry on the same date is replaced. action remove_escrow removes the entry from " +

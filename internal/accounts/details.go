@@ -618,13 +618,14 @@ func cutRunes(s string, n int) string {
 // is. ClearPayoffDays removes the payoff days; it wins over a value given
 // with it.
 type PromotionUpdate struct {
+	Name            *string
 	PurchaseCents   *money.Cents
 	PayoffDays      *int
 	ClearPayoffDays bool
 }
 
-// UpdatePromotion changes the purchase amount or payoff days of a promotion
-// inside the account. It needs edit
+// UpdatePromotion changes the name, purchase amount or payoff days of a
+// promotion inside the account. It needs edit
 // rights. A change writes a history row; the same values write nothing.
 func (s *Service) UpdatePromotion(ctx context.Context, actor money.PersonID, accountID, promotionID int64, in PromotionUpdate) error {
 	return s.writeAccount(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
@@ -638,6 +639,12 @@ func (s *Service) UpdatePromotion(ctx context.Context, actor money.PersonID, acc
 		}
 		cur := promos[i]
 		next := cur
+		if in.Name != nil {
+			next.Name = strings.TrimSpace(*in.Name)
+			if n := utf8.RuneCountInString(next.Name); n < 1 || n > maxName {
+				return &ValidationError{Field: "name", Message: "A name is 1 to 60 characters."}
+			}
+		}
 		if in.PurchaseCents != nil {
 			next.PurchaseCents = *in.PurchaseCents
 		}
@@ -655,8 +662,8 @@ func (s *Service) UpdatePromotion(ctx context.Context, actor money.PersonID, acc
 		if reflect.DeepEqual(before, after) {
 			return nil
 		}
-		if _, err := tx.Exec(ctx, `update promotions set purchase_cents = $2, payoff_days = $3
-			where id = $1`, promotionID, int64(next.PurchaseCents), next.PayoffDays); err != nil {
+		if _, err := tx.Exec(ctx, `update promotions set name = $2, purchase_cents = $3, payoff_days = $4
+			where id = $1`, promotionID, next.Name, int64(next.PurchaseCents), next.PayoffDays); err != nil {
 			return fmt.Errorf("update promotion: %w", err)
 		}
 		return record(ctx, tx, accountID, &actor, ActionPromotionChanged, before, after)

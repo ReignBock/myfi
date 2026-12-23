@@ -2,6 +2,7 @@ package accounts_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/ReignBock/myfi/internal/accounts"
@@ -651,5 +652,31 @@ func TestPromotionPaymentMayBeZero(t *testing.T) {
 	ld.PaymentCents = &zero
 	if err := f.svc.SetDetails(f.ctx, jordan, loan, *ld); validationField(err) != "paymentCents" {
 		t.Fatalf("a loan's payment is more than 0: %v", err)
+	}
+}
+
+func TestRenamePromotion(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan := f.person("Jordan")
+	card := f.card(jordan, "Card", 10)
+	promo, err := f.svc.AddPromotion(f.ctx, jordan, card, accounts.PromotionInput{Name: "FURNITURE BARN #212",
+		PurchaseOn: day("2026-06-15"), EndOn: day("2027-06-15"), PaymentCents: 10000, PostPromoRateBP: 2699,
+		Balance: 100000, PurchaseCents: 120000})
+	f.check(err)
+	f.check(f.svc.UpdatePromotion(f.ctx, jordan, card, promo.ID, accounts.PromotionUpdate{Name: ptr("  Living room sofa ")}))
+	ps, err := f.svc.Promotions(f.ctx, jordan, card)
+	f.check(err)
+	if ps[0].Name != "Living room sofa" || ps[0].PurchaseCents != 120000 {
+		t.Fatalf("renamed = %+v", ps[0])
+	}
+	if n := f.scalar(`select count(*) from account_history where account_id = $1 and action = $2
+		and before->>'name' = 'FURNITURE BARN #212' and after->>'name' = 'Living room sofa'`,
+		card, accounts.ActionPromotionChanged); n != 1 {
+		t.Fatalf("history rows = %d, want one rename", n)
+	}
+	for _, bad := range []string{" ", strings.Repeat("x", 61)} {
+		if err := f.svc.UpdatePromotion(f.ctx, jordan, card, promo.ID, accounts.PromotionUpdate{Name: ptr(bad)}); validationField(err) != "name" {
+			t.Fatalf("name %q: %v", bad, err)
+		}
 	}
 }
