@@ -133,16 +133,12 @@
 				comparison={whatIfLoan?.comparison}
 				fastEndOn={whatIfLoan?.endOn}
 				baseEndOn={loan.endOn}
+				paymentCents={details?.paymentCents}
 				loading={whatIfBusy}
 				error={whatIfError}
 				choices={loan.savingsChoices}
 				onchange={loadWhatIf}
 			/>
-			{#if whatIfBusy}
-				<p class="muted" role="status">Updating the chart.</p>
-			{:else if whatIfLoan && whatIfQuery.extraCents != null}
-				<p class="muted">With {exactDollars(whatIfQuery.extraCents)} extra each month.</p>
-			{/if}
 			<div class:updating={whatIfBusy} aria-busy={whatIfBusy}>
 				<LoanSchedule payments={(whatIfLoan ?? loan).payments} />
 			</div>

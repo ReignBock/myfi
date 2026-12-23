@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
 	comparisonChoices,
-	comparisonText,
-	differenceText,
+	comparisonWinner,
+	rateChoice,
+	sliderDollars,
+	sliderMaxDollars,
+	soonerText,
 	monthsText,
 	monthYear,
 	scheduleColumns,
@@ -78,34 +81,65 @@ describe('monthYear', () => {
 	});
 });
 
-describe('comparisonText', () => {
-	it('gives the interest saved, the new end and how much sooner', () => {
-		expect(
-			comparisonText(
-				{ interestSavedCents: 6342015, baseMonths: 314, fastMonths: 244 },
-				'2047-03-01'
-			)
-		).toBe('Saves $63,420.15 in interest. Paid off Mar 1, 2047, 5 years 10 months sooner.');
-	});
-
-	it('says when the extra does not end the loan sooner', () => {
-		expect(
-			comparisonText({ interestSavedCents: 1250, baseMonths: 12, fastMonths: 12 }, '2027-12-10')
-		).toBe('Saves $12.50 in interest. Paid off Dec 10, 2027, the same month.');
+describe('comparisonWinner', () => {
+	it('names the side that leaves more in savings, and by how much', () => {
+		expect(comparisonWinner({ saveSideCents: 56000, fastSideCents: 57400 })).toEqual({
+			side: 'fast',
+			byCents: 1400
+		});
+		expect(comparisonWinner({ saveSideCents: 60000, fastSideCents: 57400 })).toEqual({
+			side: 'save',
+			byCents: 2600
+		});
+		expect(comparisonWinner({ saveSideCents: 100, fastSideCents: 100 })).toEqual({
+			side: null,
+			byCents: 0
+		});
 	});
 });
 
-describe('differenceText', () => {
-	it('names the side that leaves more in savings on the end date', () => {
-		expect(differenceText({ saveSideCents: 56000, fastSideCents: 57400 }, '2052-12-01')).toBe(
-			'Paying faster leaves $14.00 more in savings by Dec 1, 2052.'
-		);
-		expect(differenceText({ saveSideCents: 60000, fastSideCents: 57400 }, '2052-12-01')).toBe(
-			'Saving leaves $26.00 more in savings by Dec 1, 2052.'
-		);
-		expect(differenceText({ saveSideCents: 100, fastSideCents: 100 }, '2052-12-01')).toBe(
-			'Both leave the same in savings by Dec 1, 2052.'
-		);
+describe('soonerText', () => {
+	it('gives how much sooner the loan ends, or nothing when it does not', () => {
+		expect(soonerText({ baseMonths: 314, fastMonths: 244 })).toBe('5 years 10 months');
+		expect(soonerText({ baseMonths: 12, fastMonths: 12 })).toBeNull();
+	});
+});
+
+describe('sliderMaxDollars', () => {
+	it('is the regular payment rounded up to $5, at least $100', () => {
+		expect(sliderMaxDollars(43033)).toBe(435);
+		expect(sliderMaxDollars(43000)).toBe(430);
+		expect(sliderMaxDollars(5000)).toBe(100);
+		expect(sliderMaxDollars(undefined)).toBe(100);
+	});
+});
+
+describe('sliderDollars', () => {
+	it('places a typed amount on the slider, kept in range', () => {
+		expect(sliderDollars('150.00', 435)).toBe(150);
+		expect(sliderDollars('12.40', 435)).toBe(12.4);
+		expect(sliderDollars('900', 435)).toBe(435);
+		expect(sliderDollars('', 435)).toBe(0);
+		expect(sliderDollars('abc', 435)).toBe(0);
+	});
+});
+
+describe('rateChoice', () => {
+	const options = [
+		{ accountId: 3, label: 'Rainy Day Savings, 4.10%', rate: '4.10' },
+		{ accountId: 9, label: 'Holiday Fund, 0.50%', rate: '0.50' }
+	];
+	it('picks the account whose rate the field holds', () => {
+		expect(rateChoice('4.10', options, 3)).toBe(3);
+		expect(rateChoice('0.5', options, 3)).toBe(9);
+	});
+	it('keeps the chosen account when two share the rate', () => {
+		const same = [options[0]!, { ...options[1]!, rate: '4.10' }];
+		expect(rateChoice('4.10', same, 9)).toBe(9);
+	});
+	it('is custom for any other rate', () => {
+		expect(rateChoice('5', options, 3)).toBe('custom');
+		expect(rateChoice('', options, 3)).toBe('custom');
 	});
 });
 

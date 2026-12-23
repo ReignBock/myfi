@@ -80,29 +80,51 @@ export function monthYear(d: string): string {
 	return `${monthShort(d.slice(0, 7))} ${d.slice(0, 4)}`;
 }
 
-/**
- * The pay-faster side: "Saves $63,420.15 in interest. Paid off Mar 1, 2047,
- * 5 years 10 months sooner." endOn is the loan's end with the extra amount.
- */
-export function comparisonText(
-	c: Pick<LoanComparison, 'interestSavedCents' | 'baseMonths' | 'fastMonths'>,
-	endOn: string
-): string {
-	const sooner = c.baseMonths - c.fastMonths;
-	const when = sooner > 0 ? `${monthsText(sooner)} sooner` : 'the same month';
-	return `Saves ${exactDollars(c.interestSavedCents)} in interest. Paid off ${formatDate(endOn)}, ${when}.`;
+/** Which side leaves more in savings on the loan's current end date, and by how much. */
+export function comparisonWinner(c: Pick<LoanComparison, 'saveSideCents' | 'fastSideCents'>): {
+	side: 'fast' | 'save' | null;
+	byCents: number;
+} {
+	const d = c.fastSideCents - c.saveSideCents;
+	return { side: d > 0 ? 'fast' : d < 0 ? 'save' : null, byCents: Math.abs(d) };
 }
 
-/** Which side leaves more in savings on the loan's current end date, and by how much. */
-export function differenceText(
-	c: Pick<LoanComparison, 'saveSideCents' | 'fastSideCents'>,
-	endOn: string
-): string {
-	const by = formatDate(endOn);
-	const d = c.fastSideCents - c.saveSideCents;
-	if (d === 0) return `Both leave the same in savings by ${by}.`;
-	const side = d > 0 ? 'Paying faster' : 'Saving';
-	return `${side} leaves ${exactDollars(Math.abs(d))} more in savings by ${by}.`;
+/** How much sooner paying faster ends the loan: "5 years 10 months", or null. */
+export function soonerText(c: Pick<LoanComparison, 'baseMonths' | 'fastMonths'>): string | null {
+	const sooner = c.baseMonths - c.fastMonths;
+	return sooner > 0 ? monthsText(sooner) : null;
+}
+
+/** The extra amount slider's top, in dollars: the regular payment rounded up to $5, at least $100. */
+export function sliderMaxDollars(paymentCents: number | undefined): number {
+	return Math.max(100, Math.ceil((paymentCents ?? 0) / 500) * 5);
+}
+
+/** A typed extra amount as the slider's position in dollars, kept between 0 and max. */
+export function sliderDollars(extra: string, max: number): number {
+	const e = parseDollars(extra);
+	if ('error' in e) return 0;
+	return Math.min(max, e.cents / 100);
+}
+
+/**
+ * Which choice the savings account list shows for the rate field: the
+ * chosen account while its rate is in the field, else another account with
+ * that rate, else "custom".
+ */
+export function rateChoice(
+	rate: string,
+	options: ComparisonChoices['options'],
+	chosen: number | 'custom' | null
+): number | 'custom' {
+	const r = parsePercent(rate);
+	if ('error' in r) return 'custom';
+	const same = options.filter((o) => {
+		const p = parsePercent(o.rate);
+		return !('error' in p) && p.bp === r.bp;
+	});
+	if (same.some((o) => o.accountId === chosen)) return chosen as number;
+	return same[0]?.accountId ?? 'custom';
 }
 
 export type WhatIfQuery = { extraCents?: number; savingsRateBp?: number };

@@ -122,8 +122,8 @@ test("the loan page shows each payment's split", async ({ page }, info) => {
 	await expect(table.getByRole('rowheader', { name: longDay(lastMonth) })).toBeVisible();
 	await expect(table.locator('tbody tr')).toHaveCount(before);
 
-	// Pay faster or save: an extra amount and a savings rate show both sides,
-	// and its chart redraws for the shorter loan.
+	// Pay faster or save: an extra amount and a savings rate set both sides
+	// against each other, and its chart redraws for the shorter loan.
 	await tabs.getByRole('link', { name: 'Pay faster or save' }).click();
 	const faster = page.getByRole('region', { name: 'Pay faster or save' });
 	const fasterColumns = faster.locator('g.col');
@@ -140,20 +140,26 @@ test("the loan page shows each payment's split", async ({ page }, info) => {
 		await whatIfHeld;
 		await route.continue();
 	});
-	await faster.getByLabel('Extra each month').fill('100');
+	// No savings account here: the rate is typed, with no account list.
+	await expect(faster.getByRole('combobox', { name: 'Savings account' })).toHaveCount(0);
+	// The slider moves in $5 steps and fills the amount.
+	const slider = faster.getByLabel('Slide the extra amount');
+	await expect(slider).toHaveAttribute('step', '5');
+	await slider.fill('100');
+	await expect(faster.getByLabel('Extra each month')).toHaveValue('100.00');
 	await faster.getByLabel('Savings rate').fill('4');
-	const updating = faster.getByRole('status').filter({ hasText: 'Updating the chart.' });
-	await expect(updating).toBeVisible();
+	const loading = faster.getByRole('status', { name: 'Loading' });
+	await expect(loading).toBeVisible();
 	releaseWhatIf();
-	await expect(updating).toHaveCount(0);
+	await expect(loading).toHaveCount(0);
 	const fast = faster.getByRole('region', { name: 'Pay faster', exact: true });
 	const save = faster.getByRole('region', { name: 'Save instead', exact: true });
-	await expect(
-		fast.getByText(/^Saves \$[\d,]+\.\d{2} in interest\. Paid off .*Estimate/)
-	).toBeVisible();
-	await expect(fast.getByText(/In savings by .*: \$[\d,]+\.\d{2}/)).toBeVisible();
-	await expect(save.getByText(/In savings by .*: \$[\d,]+\.\d{2}/)).toBeVisible();
-	await expect(faster.getByText('With $100.00 extra each month.')).toBeVisible();
+	await expect(fast.getByText(/^In savings by /)).toBeVisible();
+	await expect(fast.getByRole('definition').first()).toHaveText(/^\$[\d,]+\.\d{2}$/);
+	await expect(save.getByText('$100.00', { exact: true })).toBeVisible();
+	// The side that leaves more says by how much, and the panel has no Estimate tags.
+	await expect(faster.getByText(/^\$[\d,]+\.\d{2} more$/)).toHaveCount(1);
+	await expect(faster.getByText('Estimate', { exact: true })).toHaveCount(0);
 	await expect.poll(() => fasterColumns.count()).toBeLessThan(before);
 
 	// An amount that does not parse clears the old answer and the chart.

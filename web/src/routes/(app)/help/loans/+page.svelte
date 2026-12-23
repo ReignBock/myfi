@@ -66,18 +66,18 @@
 	</p>
 	<h2>Pay faster or save</h2>
 	<p>1. Tap Pay faster or save.</p>
-	<p>2. In Extra each month, enter an amount.</p>
+	<p>2. Move the Extra each month slider, in $5 steps, or type an amount.</p>
 	<p>
-		3. Savings rate (APY) starts with the rate of your savings account. With two or more savings
-		accounts, pick one in Savings account. Change the rate if you like, or enter one if you have no
-		savings account with a rate.
+		3. Savings rate (APY) starts with the rate of your largest savings account. Pick another account
+		in Savings account to use its rate, or pick Custom rate and type one. The account is used only
+		for this comparison: no money moves.
 	</p>
 	<p>4. Read the two sides.</p>
 	<p>
-		Pay faster shows the interest you save, and how much sooner the loan ends. Save instead shows
-		saving the same amount each month, plus what the smaller last regular payment leaves over. Both
-		sides show the money in savings on the date the loan ends at its regular payment, and the line
-		below them says which side leaves more. Both are estimates. Taxes are not counted.
+		Pay faster shows the interest you save, when the loan is paid off, and how much sooner. Save
+		instead shows saving the same amount each month, plus what the smaller last regular payment
+		leaves over. Both sides show the money in savings on the date the loan ends at its regular
+		payment. The side that leaves more is outlined and says by how much. Taxes are not counted.
 	</p>
 	<p>The chart under them shows the loan with the extra amount. Nothing you type is saved.</p>
 	<h2>Amounts due and payments</h2>

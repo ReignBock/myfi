@@ -1,6 +1,8 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { withCents } from '#lib/money.ts';
+	import type { HelpPart } from '#lib/account.ts';
+	import HelpTip from './HelpTip.svelte';
 
 	// The input goes in the snippet. It receives the ids to put on the input:
 	// `id` for the label and `describedby` for the error text. `inline` puts
@@ -12,6 +14,7 @@
 		error = '',
 		inline = false,
 		unit,
+		help,
 		input
 	}: {
 		label: string;
@@ -19,6 +22,8 @@
 		inline?: boolean;
 		/** The unit the value is in: "$" shows before it, "%", "days" and "months" after it. */
 		unit?: '$' | '%' | 'days' | 'months';
+		/** What the field is for, in a "?" beside its label. */
+		help?: HelpPart[];
 		input: Snippet<[{ id: string; describedby: string | undefined; invalid: boolean }]>;
 	} = $props();
 
@@ -38,7 +43,11 @@
 </script>
 
 <div class="field" class:inline>
-	<label for={id}>{label}</label>
+	{#if help}
+		<span class="label-row"><label for={id}>{label}</label><HelpTip {label} parts={help} /></span>
+	{:else}
+		<label for={id}>{label}</label>
+	{/if}
 	{#if unit}
 		<span
 			class="unit"
@@ -68,6 +77,14 @@
 	label {
 		font-size: var(--text-xs);
 		color: var(--muted);
+	}
+	/* As tall as a bare label, so the "?" does not push this field's box
+	   below its neighbours'. */
+	.label-row {
+		display: flex;
+		align-items: center;
+		gap: var(--space-1);
+		height: calc(var(--text-xs) * 1.5);
 	}
 	.inline {
 		display: grid;

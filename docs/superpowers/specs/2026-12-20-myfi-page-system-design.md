@@ -224,6 +224,11 @@ Link lines with Undo and Unlink, the comment thread, the edit form, and expected
 - Loans design: a 0% promotion's payment may be $0, for lenders that take none until the end. A loan's payment stays above $0 (owner, 2026-12-22).
 - No Payments tab on a loan, card or 0% promotion (owner, 2026-12-22). Payments linked to a manual account show in its Transactions as read-only rows: the paying transaction's description, a Payment tag (and Automatic), "From" the paying account, and the amount. Only payments in its balance show; one paired with a hand-entered payment on the account counts as that entry. A synced account's bank sends its own payment rows. The Last payment figure still reads the links.
 - Loans design: payoff days start at 30 for a new promotion. A saved promotion keeps what it has (owner, 2026-12-22).
+- Loans design, Pay faster or save (owner, 2026-12-22; layout Claude's call):
+  - Extra each month has a slider in $5 steps, from $0 to the regular payment rounded up to $5 (at least $100), beside the amount field. Moving it redraws the chart.
+  - Savings account lists every savings account with a rate, then Custom rate. An account fills in its rate; a typed rate reads as Custom rate. A "?" says the account is used only for this comparison.
+  - The two sides sit side by side with "vs" between them. Each shows the money in savings by the loan's current end date as its large figure. The side that leaves more is outlined in the accent colour and says "$X more".
+  - Pay faster lists Interest saved, Paid off and Sooner by; Save instead lists Saved each month and Savings rate. What each side counts, and that taxes are not counted, sits in a "?" beside its heading. No sentences explain the results, and no Estimate tags show in the panel: the whole tab is an estimate.
 
 ## 9. Owner decisions
 
@@ -232,6 +237,7 @@ Link lines with Undo and Unlink, the comment thread, the edit form, and expected
 - 2026-12-20: Claude redesigns the phone navigation (5.10).
 - 2026-12-22: no Payments tab; linked payments show in Transactions (section 8).
 - 2026-12-22: no lender's back-interest figure; a promotion's payment may be $0; payoff days default to 30 (section 8).
+- 2026-12-22: Pay faster or save gets a $5 slider, Custom rate, "?" help, no result sentences or Estimate tags, and a vs layout that marks the side leaving more (section 8).
 
 ## 10. Left to the builder
 

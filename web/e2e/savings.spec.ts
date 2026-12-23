@@ -187,8 +187,13 @@ test('the loan comparison starts with the savings rate', async ({ page }, info) 
 	await page.goto(`/accounts/${loan.id}?tab=compare`);
 	const faster = page.getByRole('region', { name: 'Pay faster or save', exact: true });
 	await expect(faster.getByLabel('Savings rate (APY)')).toHaveValue('4.10');
-	// One savings account: no choice of account.
-	await expect(faster.getByLabel('Savings account')).toHaveCount(0);
+	// The account fills in its rate; a typed rate reads as Custom rate.
+	const account = faster.getByRole('combobox', { name: 'Savings account' });
+	await expect(account.locator('option:checked')).toHaveText(/, 4\.10%$/);
+	await faster.getByLabel('Savings rate (APY)').fill('5');
+	await expect(account.locator('option:checked')).toHaveText('Custom rate');
+	await account.selectOption({ index: 0 });
+	await expect(faster.getByLabel('Savings rate (APY)')).toHaveValue('4.10');
 	await faster.getByLabel('Extra each month').fill('100');
 	await expect(faster.getByRole('region', { name: 'Pay faster', exact: true })).toBeVisible();
 	await expect(faster.getByRole('region', { name: 'Save instead', exact: true })).toBeVisible();

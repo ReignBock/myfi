@@ -45,11 +45,11 @@ A split marked Estimate is worked out from the rate, because myFi has no balance
 ## Pay faster or save
 
 1. Tap Pay faster or save.
-2. In Extra each month, enter an amount.
-3. Savings rate (APY) starts with the rate of your savings account. With two or more savings accounts, pick one in Savings account. Change the rate if you like, or enter one if you have no savings account with a rate.
+2. Move the Extra each month slider, in $5 steps, or type an amount.
+3. Savings rate (APY) starts with the rate of your largest savings account. Pick another account in Savings account to use its rate, or pick Custom rate and type one. The account is used only for this comparison: no money moves.
 4. Read the two sides.
 
-Pay faster shows the interest you save, and how much sooner the loan ends. Save instead shows saving the same amount each month, plus what the smaller last regular payment leaves over. Both sides show the money in savings on the date the loan ends at its regular payment, and the line below them says which side leaves more. Both are estimates. Taxes are not counted.
+Pay faster shows the interest you save, when the loan is paid off, and how much sooner. Save instead shows saving the same amount each month, plus what the smaller last regular payment leaves over. Both sides show the money in savings on the date the loan ends at its regular payment. The side that leaves more is outlined and says by how much. Taxes are not counted.
 
 The chart under them shows the loan with the extra amount. Nothing you type is saved.
 
