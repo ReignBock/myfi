@@ -119,7 +119,7 @@ test('finance day shows the four steps', async ({ page }, info) => {
 	await expect(lowest.getByText(shownDay(today), { exact: true })).toBeVisible();
 
 	// Since the last finance day is a table: the period, then In, Out,
-	// Spending and Bills.
+	// Spending Budget and Bills.
 	const review = mine.getByRole('region', { name: 'Since the last finance day' });
 	await expect(
 		review.getByText(`${shownDay(addDays(today, -1))}`, { exact: false }).first()
@@ -209,10 +209,10 @@ test('confirming a balance on the finance day updates it', async ({ page }, info
 	expect(after[0]!.lastConfirmedCents).toBe(before[0]!.balanceCents);
 });
 
-test('setting a spending amount shows spending against it', async ({ page }, info) => {
+test('setting a Spending Budget shows spending against it', async ({ page }, info) => {
 	await signInNew(page, info, 'Finance day spending');
 	const { today } = await me(page.request);
-	// The last finance day was 20 days ago, so a spending amount set now
+	// The last finance day was 20 days ago, so a budget set now
 	// applies from it.
 	const earlier = addDays(today, -20);
 	await setFinanceDays(page.request, [dayOf(earlier)]);
@@ -240,7 +240,7 @@ test('setting a spending amount shows spending against it', async ({ page }, inf
 	const settings = page.getByRole('dialog', { name: 'Panel settings' });
 	await expect(settings.getByText('Not set')).toBeVisible();
 	await settings.getByRole('button', { name: 'Edit' }).click();
-	await settings.getByLabel('Spending amount per period').fill('700');
+	await settings.getByLabel('Spending Budget per period').fill('700');
 	await settings.getByLabel('Default paying account').selectOption({ label: 'Spending checking' });
 	await settings.getByRole('button', { name: 'Save' }).click();
 	await expect(settings.getByText('$700 per period')).toBeVisible();
@@ -252,10 +252,12 @@ test('setting a spending amount shows spending against it', async ({ page }, inf
 	await page.reload();
 	const review = mine.getByRole('region', { name: 'Since the last finance day' });
 	const spending = review.getByRole('row').filter({ hasText: 'Spending' });
-	await expect(spending.getByText('of $700', { exact: true })).toBeVisible();
+	await expect(spending.getByText('of $700, $655 left', { exact: true })).toBeVisible();
 	await expect(spending.getByRole('cell', { name: '$45', exact: true })).toBeVisible();
-	await spending.getByRole('button', { name: 'Spending' }).click();
-	await expect(page.getByRole('dialog', { name: 'Spending' }).getByText('Groceries')).toBeVisible();
+	await spending.getByRole('button', { name: 'Spending Budget' }).click();
+	await expect(
+		page.getByRole('dialog', { name: 'Spending Budget' }).getByText('Groceries')
+	).toBeVisible();
 });
 
 test('a view-only person cannot edit a shared panel', async ({ page, browser }, info) => {
@@ -612,15 +614,15 @@ test('a panel shows its history, and Profile shows Personal changes', async ({ p
 	};
 	const settings = await openMenu('Panel settings');
 	await settings.getByRole('button', { name: 'Edit' }).click();
-	await settings.getByLabel('Spending amount per period').fill('650');
+	await settings.getByLabel('Spending Budget per period').fill('650');
 	await settings.getByLabel('Default paying account').selectOption({ label: 'History checking' });
 	await settings.getByRole('button', { name: 'Save' }).click();
 	await expect(settings.getByText('$650 per period')).toBeVisible();
 
 	await page.keyboard.press('Escape');
 	const history = await openMenu('History');
-	await expect(history.getByText(/ changed the spending amount$/)).toBeVisible();
-	await expect(history.getByText('Spending amount set to $650')).toBeVisible();
+	await expect(history.getByText(/ changed the Spending Budget$/)).toBeVisible();
+	await expect(history.getByText('Spending Budget set to $650')).toBeVisible();
 	await expect(history.getByText('Default paying account set to History checking')).toBeVisible();
 
 	await page.goto('/profile');

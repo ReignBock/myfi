@@ -6,6 +6,7 @@ import {
 	lineOf,
 	lowestText,
 	panelTabs,
+	budgetNote,
 	panelFigures,
 	panelTitle,
 	payStatus,
@@ -87,6 +88,16 @@ describe('periodText', () => {
 	});
 });
 
+describe('budgetNote', () => {
+	it('says what is left of the budget, or how far over it is', () => {
+		expect(budgetNote(61449, 70000)).toBe('of $700, $85.51 left');
+		expect(budgetNote(74000, 70000)).toBe('of $700, $40 over');
+		expect(budgetNote(70000, 70000)).toBe('of $700, $0 left');
+		expect(budgetNote(100, 0)).toBe('of $0, $1 over');
+		expect(budgetNote(4500, undefined)).toBe('Not set');
+	});
+});
+
 describe('spendingInput', () => {
 	it('reads dollars and allows 0', () => {
 		expect(spendingInput('700')).toEqual({ cents: 70000 });
@@ -95,7 +106,7 @@ describe('spendingInput', () => {
 		expect(spendingInput(' 0.00 ')).toEqual({ cents: 0 });
 	});
 	it('refuses a blank or a bad amount', () => {
-		expect(spendingInput('')).toEqual({ error: 'Enter a spending amount, or 0.' });
+		expect(spendingInput('')).toEqual({ error: 'Enter a Spending Budget, or 0.' });
 		expect(spendingInput('abc')).toEqual({ error: 'Enter an amount like 12.50.' });
 		for (const s of ['$', '.', '$.']) expect(spendingInput(s)).toHaveProperty('error');
 		expect(spendingInput('$0')).toEqual({ cents: 0 });
@@ -222,7 +233,7 @@ const points = [
 				on: '2026-12-15',
 				accountId: 7,
 				amountCents: -5000,
-				label: 'Spending amount',
+				label: 'Spending Budget',
 				kind: 'spending' as const,
 				expected: true,
 				predicted: false

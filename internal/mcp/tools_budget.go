@@ -287,8 +287,8 @@ type panelOut struct {
 	Mine                 bool              `json:"mine" jsonschema:"true for your own panel"`
 	CanEdit              bool              `json:"can_edit" jsonschema:"true when you may change the panel's settings"`
 	Accounts             []panelAccountOut `json:"accounts"`
-	SpendingAmount       string            `json:"spending_amount,omitempty" jsonschema:"dollars planned for spending each period, from now on; missing when never set"`
-	PeriodSpendingAmount string            `json:"period_spending_amount,omitempty" jsonschema:"the spending amount in effect for the period reviewed"`
+	SpendingAmount       string            `json:"spending_amount,omitempty" jsonschema:"the Spending Budget: dollars planned for spending each period, from now on; missing when never set"`
+	PeriodSpendingAmount string            `json:"period_spending_amount,omitempty" jsonschema:"the Spending Budget in effect for the period reviewed"`
 	DefaultAccountID     *int64            `json:"default_account_id,omitempty" jsonschema:"the checking or savings account bills come from by default"`
 	PaySources           []paySourceOut    `json:"pay_sources"`
 	Confirm              []confirmOut      `json:"confirm" jsonschema:"step 1: predicted balances to confirm"`
@@ -465,7 +465,7 @@ func personIDs(ids []int64) []money.PersonID {
 type saveBudgetIn struct {
 	Action           string  `json:"action" jsonschema:"set, add_pay, update_pay, remove_pay, or recurring_paid_from"`
 	Members          []int64 `json:"members,omitempty" jsonschema:"set: the panel's member IDs, from get_finance_day panels[].members"`
-	SpendingAmount   string  `json:"spending_amount,omitempty" jsonschema:"set: dollars planned for spending each period, such as 1200.00; leave out to keep it"`
+	SpendingAmount   string  `json:"spending_amount,omitempty" jsonschema:"set: the Spending Budget: dollars planned for spending each period, such as 1200.00; leave out to keep it"`
 	DefaultAccountID *int64  `json:"default_account_id,omitempty" jsonschema:"set: the panel's checking or savings account bills come from by default; 0 for none; leave out to keep it"`
 	AccountID        *int64  `json:"account_id,omitempty" jsonschema:"add_pay: the checking or savings account pay arrives in; recurring_paid_from: the checking or savings account you pay the bill from, 0 for none"`
 	PaySourceID      int64   `json:"pay_source_id,omitempty" jsonschema:"update_pay and remove_pay: the pay source, from get_finance_day"`
@@ -509,7 +509,7 @@ func registerSaveBudget(s *sdk.Server, e env, t Tool) {
 		InputSchema: saveBudgetSchema,
 		Description: "Changes what the finance day's look-ahead plans with. A field left out never changes or " +
 			"clears anything. action set changes a panel (members: its member IDs from get_finance_day): " +
-			"spending_amount, the dollars planned for spending each period from the current one on, and " +
+			"spending_amount, the the Spending Budget: dollars planned for spending each period from the current one on, and " +
 			"default_account_id, the checking or savings account bills come from (0 for none). " +
 			"action add_pay adds pay to a checking or savings account (account_id): name, amount (dollars each " +
 			"time), schedule (weekly, biweekly, semimonthly or monthly), day1 for monthly, day1 and day2 for " +

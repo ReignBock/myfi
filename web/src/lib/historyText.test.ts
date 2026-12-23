@@ -883,15 +883,15 @@ describe('accountHistoryText for budget panel records', () => {
 			action: 'budget.amount',
 			before: undefined,
 			after: { amountCents: 50000, fromOn: '2026-11-01' },
-			title: 'Jordan changed the spending amount',
-			changes: ['Spending amount set to $500', 'From Nov 1, 2026']
+			title: 'Jordan changed the Spending Budget',
+			changes: ['Spending Budget set to $500', 'From Nov 1, 2026']
 		},
 		{
 			action: 'budget.amount',
 			before: { amountCents: 50000 },
 			after: { amountCents: 0, fromOn: '2026-12-01' },
-			title: 'Jordan changed the spending amount',
-			changes: ['Spending amount $500 to $0', 'From Dec 1, 2026']
+			title: 'Jordan changed the Spending Budget',
+			changes: ['Spending Budget $500 to $0', 'From Dec 1, 2026']
 		},
 		{
 			action: 'budget.default',
@@ -979,7 +979,7 @@ describe('accountHistoryText for budget panel records', () => {
 		expect(
 			text({ viaAi: true, before: undefined, after: { amountCents: 100, fromOn: '2026-11-01' } })
 				.title
-		).toBe('Jordan (AI) changed the spending amount');
+		).toBe('Jordan (AI) changed the Spending Budget');
 		expect(
 			accountHistoryText(
 				entry({ action: 'budget.default', after: { defaultAccountId: 10 } }),

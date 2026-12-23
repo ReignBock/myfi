@@ -44,7 +44,7 @@
 		</li>
 		<li>
 			With Allow changes on, add and change bills and accounts, link transactions, settle months,
-			and set spending amounts, pay, and expected transactions.
+			and set Spending Budgets, pay, and expected transactions.
 		</li>
 		<li>Add a loan or card in one step from a document you give it.</li>
 	</ul>

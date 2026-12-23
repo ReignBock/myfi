@@ -6,8 +6,8 @@
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 
-	// A panel's spending amount and default paying account. Saving replaces
-	// both at once, so both are always sent. A new spending amount applies
+	// A panel's Spending Budget and default paying account. Saving replaces
+	// both at once, so both are always sent. A new Spending Budget applies
 	// from the start of the current finance-day period.
 	let {
 		members,
@@ -65,7 +65,7 @@
 </script>
 
 <form onsubmit={save} novalidate>
-	<Field label="Spending amount per period" unit="$" error={amountError}>
+	<Field label="Spending Budget per period" unit="$" error={amountError}>
 		{#snippet input({ id, describedby, invalid })}
 			<input
 				{id}

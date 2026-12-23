@@ -6,6 +6,7 @@
 	import type { components } from '#lib/api/schema.d.ts';
 	import { canEdit, sinceQuery } from '#lib/account.ts';
 	import {
+		budgetNote,
 		flags,
 		panelFigures,
 		panelTitle,
@@ -107,7 +108,7 @@
 		confirm: 'Confirm balances',
 		in: 'In',
 		out: 'Out',
-		spending: 'Spending',
+		spending: 'Spending Budget',
 		bills: 'Bills'
 	};
 
@@ -323,11 +324,9 @@
 				{@render reviewRow('out', 'Out', s.outCents)}
 				{@render reviewRow(
 					'spending',
-					'Spending',
+					'Spending Budget',
 					s.spendingCents,
-					panel.periodSpendingAmountCents != null
-						? `of ${formatCents(panel.periodSpendingAmountCents)}`
-						: 'No spending amount'
+					budgetNote(s.spendingCents, panel.periodSpendingAmountCents)
 				)}
 				{@render reviewRow('bills', 'Bills', s.billsCents)}
 			</tbody>
@@ -580,7 +579,7 @@
 		<table class="data">
 			<tbody>
 				<tr>
-					<th scope="row">Spending amount</th>
+					<th scope="row">Spending Budget</th>
 					<td class="amt">
 						{panel.spendingAmountCents != null
 							? `${formatCents(panel.spendingAmountCents)} per period`

@@ -26,11 +26,11 @@ You can change a panel when you own or can edit every account in it. Otherwise y
 Tap the menu button at the top right, then Panel settings.
 
 1. Tap Edit.
-2. Enter the Spending amount per period. Enter 0 for none.
+2. Enter the Spending Budget per period. Enter 0 for none.
 3. Choose the Default paying account.
 4. Tap Save.
 
-A new spending amount counts from the current period on. Since the last finance day compares against it from your next finance day.
+A new Spending Budget counts from the current period on. Since the last finance day compares against it from your next finance day.
 
 To add pay, tap the menu button, then Pay.
 
@@ -50,11 +50,11 @@ A panel shows, from the top:
 
 1. After this finance day: the balance once today's items are taken off. Lowest point: the look-ahead's lowest balance, its date, and the largest item that day.
 2. Balances to confirm: tap Review, then Confirm or Adjust on each manual account with a prediction waiting.
-3. Since the last finance day: In, Out, Spending against the spending amount, and Bills, for the period that just ended. Tap one to see what is behind it.
+3. Since the last finance day: In, Out, Spending Budget, and Bills, for the period that just ended. Tap one to see what is behind it.
 4. Pay before the next finance day: amounts due, your shares of split bills, and expected transactions. Each shows Covered, Not covered, or Overdue.
 5. Look-ahead: below.
 
-Spending is money out of the panel's accounts and charges on its cards, on the day of the purchase. These are not spending:
+The Spending Budget counts money out of the panel's accounts and charges on its cards, on the day of the purchase. These do not count:
 
 - A transfer between two accounts in the panel.
 - A card, loan, or 0% promotion payment.
@@ -113,7 +113,7 @@ The look-ahead shows where the panel's cash goes over the next 12 months. It sta
 
 - Adds pay.
 - Takes away amounts due, split bills, and expected transactions.
-- Takes away the spending amount on the first day of each period.
+- Takes away the Spending Budget on the first day of each period.
 
 Lowest point at the top of the panel shows the lowest balance, its date, and the largest item that day. The chart marks it.
 

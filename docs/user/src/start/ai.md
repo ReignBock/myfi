@@ -25,7 +25,7 @@ To connect again, or to approve a different set of rights, run the same steps.
 ## What the AI app can do
 
 - Read bills, groups, accounts, transactions, amounts due, and the finance day with its look-ahead.
-- With Allow changes on, add and change bills and accounts, link transactions, settle months, and set spending amounts, pay, and expected transactions.
+- With Allow changes on, add and change bills and accounts, link transactions, settle months, and set Spending Budgets, pay, and expected transactions.
 - Add a loan or card in one step from a document you give it.
 
 An AI app cannot connect or disconnect a bank, and it cannot change these switches. Do those in myFi.

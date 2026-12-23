@@ -1386,7 +1386,7 @@ export interface paths {
         };
         /**
          * Show a finance day
-         * @description Returns the caller's finance day: every budget panel they can see, Personal first, worked through steps 1 to 4. `on` picks another finance day: the latest finance day on or before it. Without `on` it is the current finance day. The last one to pick is the upcoming one, the finance day after the current one; a later day answers 422 with the field `on`. The upcoming finance day reviews the current period through today, lists what falls due after it, and has no look-ahead. A past finance day is worked out from today's data with the spending amounts in effect then, and has no look-ahead. Until the caller sets finance days, `financeDaysSet` is false and nothing else is filled in. Amounts are cents. Every predicted value carries `predicted: true` and every value that has not happened yet `expected: true`.
+         * @description Returns the caller's finance day: every budget panel they can see, Personal first, worked through steps 1 to 4. `on` picks another finance day: the latest finance day on or before it. Without `on` it is the current finance day. The last one to pick is the upcoming one, the finance day after the current one; a later day answers 422 with the field `on`. The upcoming finance day reviews the current period through today, lists what falls due after it, and has no look-ahead. A past finance day is worked out from today's data with the Spending Budgets in effect then, and has no look-ahead. Until the caller sets finance days, `financeDaysSet` is false and nothing else is filled in. Amounts are cents. Every predicted value carries `predicted: true` and every value that has not happened yet `expected: true`.
          */
         get: operations["getFinanceDay"];
         put?: never;
@@ -1406,8 +1406,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Set a panel's spending amount and default paying account
-         * @description Replaces a budget panel's spending amount and default paying account. The panel is named by its members. A panel the caller does not see answers 404. Changing it needs edit rights on every account in it, else 403. A new spending amount applies from the start of the caller's current finance-day period. The default paying account is a checking or savings account in the panel, or null for none. Each change is recorded in the panel's history; the same values record nothing.
+         * Set a panel's Spending Budget and default paying account
+         * @description Replaces a budget panel's Spending Budget and default paying account. The panel is named by its members. A panel the caller does not see answers 404. Changing it needs edit rights on every account in it, else 403. A new Spending Budget applies from the start of the caller's current finance-day period. The default paying account is a checking or savings account in the panel, or null for none. Each change is recorded in the panel's history; the same values record nothing.
          */
         put: operations["setBudget"];
         post?: never;
@@ -1426,7 +1426,7 @@ export interface paths {
         };
         /**
          * List a panel's history
-         * @description Returns a budget panel's recorded changes, newest first: spending amount, default paying account, pay sources, and recurring bills' paying accounts. The panel is named by its members. The caller reads their own Personal panel and any panel they see now; any other answers 404. Paging works as in `GET /profile/history`.
+         * @description Returns a budget panel's recorded changes, newest first: Spending Budget, default paying account, pay sources, and recurring bills' paying accounts. The panel is named by its members. The caller reads their own Personal panel and any panel they see now; any other answers 404. Paging works as in `GET /profile/history`.
          */
         get: operations["listBudgetHistory"];
         put?: never;
@@ -4208,7 +4208,7 @@ export interface components {
             members: number[];
             /**
              * Format: int64
-             * @description The spending amount for each finance-day period, 0 to 99999999999 cents.
+             * @description The Spending Budget for each finance-day period, 0 to 99999999999 cents.
              * @example 120000
              */
             spendingAmountCents: number;
@@ -4284,13 +4284,13 @@ export interface components {
             accounts: components["schemas"]["Account"][];
             /**
              * Format: int64
-             * @description The spending amount in effect today. Left out when none was ever set.
+             * @description The Spending Budget in effect today. Left out when none was ever set.
              * @example 120000
              */
             spendingAmountCents?: number;
             /**
              * Format: int64
-             * @description The spending amount in effect for the period step 2 reviews. Left out when none was.
+             * @description The Spending Budget in effect for the period step 2 reviews. Left out when none was.
              * @example 120000
              */
             periodSpendingAmountCents?: number;
@@ -4460,11 +4460,11 @@ export interface components {
             recurringBillId?: number;
         };
         /**
-         * @description due: an amount due or loan payment. bill: a whole split bill the panel pays. share: the caller's share of a bill paid elsewhere. expected: an expected transaction. pay: pay. spending: the spending amount.
+         * @description due: an amount due or loan payment. bill: a whole split bill the panel pays. share: the caller's share of a bill paid elsewhere. expected: an expected transaction. pay: pay. spending: the Spending Budget.
          * @enum {string}
          */
         LookAheadItemKind: "due" | "bill" | "share" | "expected" | "pay" | "spending";
-        /** @description Step 4: the panel's cash from today for a year. The balance starts at today's checking and savings balances, adds pay, and takes off what is due, split bills, expected transactions, and the spending amount on each finance day. `points` holds today and each of the caller's later finance days. `accounts` holds the same for each account. */
+        /** @description Step 4: the panel's cash from today for a year. The balance starts at today's checking and savings balances, adds pay, and takes off what is due, split bills, expected transactions, and the Spending Budget on each finance day. `points` holds today and each of the caller's later finance days. `accounts` holds the same for each account. */
         LookAhead: {
             points: components["schemas"]["LookAheadPoint"][];
             lowest: components["schemas"]["LookAheadPoint"];
@@ -4516,7 +4516,7 @@ export interface components {
             kind: components["schemas"]["LookAheadItemKind"];
             /**
              * Format: int64
-             * @description The account of an amount due, the bill, the expected transaction, or the pay source. Left out for the spending amount, a bill not made yet, and a Split bill.
+             * @description The account of an amount due, the bill, the expected transaction, or the pay source. Left out for the Spending Budget, a bill not made yet, and a Split bill.
              */
             refId?: number;
             /**

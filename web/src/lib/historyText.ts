@@ -517,10 +517,10 @@ function budgetText(
 		case 'budget.amount': {
 			const to = money(after?.amountCents);
 			if (!to) return null;
-			const changes = [line('Spending amount', money(before?.amountCents), to)];
+			const changes = [line('Spending Budget', money(before?.amountCents), to)];
 			const from = dateText(after?.fromOn);
 			if (from) changes.push(`From ${from}`);
-			return { title: `${who} changed the spending amount`, changes };
+			return { title: `${who} changed the Spending Budget`, changes };
 		}
 		case 'budget.default': {
 			if (!after || !('defaultAccountId' in after)) return null;

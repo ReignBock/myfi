@@ -23,8 +23,9 @@ const (
 	PayMatched  = "matched"
 )
 
-// LabelSpending is the look-ahead label of the spending amount.
-const LabelSpending = "Spending amount"
+// LabelSpending is the look-ahead label of the spending amount, which the
+// pages call the Spending Budget (owner, 2026-12-23).
+const LabelSpending = "Spending Budget"
 
 // LabelSplitBill names a split bill the viewer is not in, paid from an
 // account they see (ruling R12). Such a bill shows no payee, group or

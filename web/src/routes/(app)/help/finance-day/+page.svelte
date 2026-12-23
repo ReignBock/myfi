@@ -39,12 +39,12 @@
 	<p>Tap the menu button at the top right, then Panel settings.</p>
 	<ol>
 		<li>Tap Edit.</li>
-		<li>Enter the Spending amount per period. Enter 0 for none.</li>
+		<li>Enter the Spending Budget per period. Enter 0 for none.</li>
 		<li>Choose the Default paying account.</li>
 		<li>Tap Save.</li>
 	</ol>
 	<p>
-		A new spending amount counts from the current period on. Since the last finance day compares
+		A new Spending Budget counts from the current period on. Since the last finance day compares
 		against it from your next finance day.
 	</p>
 	<p>To add pay, tap the menu button, then Pay.</p>
@@ -78,8 +78,8 @@
 			prediction waiting.
 		</li>
 		<li>
-			Since the last finance day: In, Out, Spending against the spending amount, and Bills, for the
-			period that just ended. Tap one to see what is behind it.
+			Since the last finance day: In, Out, Spending Budget, and Bills, for the period that just
+			ended. Tap one to see what is behind it.
 		</li>
 		<li>
 			Pay before the next finance day: amounts due, your shares of split bills, and expected
@@ -88,8 +88,8 @@
 		<li>Look-ahead: below.</li>
 	</ol>
 	<p>
-		Spending is money out of the panel's accounts and charges on its cards, on the day of the
-		purchase. These are not spending:
+		The Spending Budget counts money out of the panel's accounts and charges on its cards, on the
+		day of the purchase. These do not count:
 	</p>
 	<ul>
 		<li>A transfer between two accounts in the panel.</li>
@@ -193,7 +193,7 @@
 	<ul>
 		<li>Adds pay.</li>
 		<li>Takes away amounts due, split bills, and expected transactions.</li>
-		<li>Takes away the spending amount on the first day of each period.</li>
+		<li>Takes away the Spending Budget on the first day of each period.</li>
 	</ul>
 	<p>
 		Lowest point at the top of the panel shows the lowest balance, its date, and the largest item

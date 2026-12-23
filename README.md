@@ -1,6 +1,6 @@
 # myFi
 
-myFi is a self-hosted finance app for one family. It splits shared bills between 2 to 4 people and settles them each month. It shows how much money you have, what is due on cards and loans, and where your balances go if you keep to your spending amount.
+myFi is a self-hosted finance app for one family. It splits shared bills between 2 to 4 people and settles them each month. It shows how much money you have, what is due on cards and loans, and where your balances go if you keep to your Spending Budget.
 
 - Put people in split groups, for example "House".
 - Give each bill type a percentage per person, for example 50/50 for the mortgage.

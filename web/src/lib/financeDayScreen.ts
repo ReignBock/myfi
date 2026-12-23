@@ -43,10 +43,10 @@ export function panelTitle(
 	return `Shared with ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
-/** A spending amount as typed: dollars, or 0 for none to spend. */
+/** A Spending Budget as typed: dollars, or 0 for none to spend. */
 export function spendingInput(s: string): { cents: number } | { error: string } {
 	const t = s.trim();
-	if (t === '') return { error: 'Enter a spending amount, or 0.' };
+	if (t === '') return { error: 'Enter a Spending Budget, or 0.' };
 	if (/^\$?(0+(\.0{0,2})?|\.0{1,2})$/.test(t)) return { cents: 0 };
 	return parseDollars(t);
 }
@@ -65,6 +65,16 @@ export function payStatus(item: {
 	if (item.covered) return 'Covered';
 	if (item.overdue) return 'Overdue';
 	return 'Not covered';
+}
+
+/**
+ * The note on the Spending Budget row: what the budget is and what is left of
+ * it, or how far over it the spending went.
+ */
+export function budgetNote(spentCents: number, budgetCents: number | null | undefined): string {
+	if (budgetCents == null) return 'Not set';
+	const left = budgetCents - spentCents;
+	return `of ${formatCents(budgetCents)}, ${left < 0 ? `${formatCents(-left)} over` : `${formatCents(left)} left`}`;
 }
 
 /** A pay source's schedule in words. */

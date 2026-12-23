@@ -241,7 +241,7 @@ func TestFinanceDayEndpoint(t *testing.T) {
 		t.Fatalf("look-ahead = %+v", la)
 	}
 	first, second := la.Points[0], la.Points[1]
-	if first.On != "2026-11-15" || first.Balance != 300000-50000 || first.Cause == nil || *first.Cause != "Spending amount" ||
+	if first.On != "2026-11-15" || first.Balance != 300000-50000 || first.Cause == nil || *first.Cause != "Spending Budget" ||
 		!isTrue(first.Expected) || !isFalse(first.Predicted) || len(first.Items) != 1 {
 		t.Fatalf("first point = %+v", first)
 	}

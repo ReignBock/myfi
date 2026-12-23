@@ -203,7 +203,7 @@ func TestGetFinanceDayTool(t *testing.T) {
 		t.Fatalf("look-ahead = %+v", la)
 	}
 	first, second := la.Points[0], la.Points[1]
-	if first.On != "2026-11-15" || first.Balance != "3475.00" || first.Cause != "Spending amount" || !first.Expected ||
+	if first.On != "2026-11-15" || first.Balance != "3475.00" || first.Cause != "Spending Budget" || !first.Expected ||
 		len(first.Changes) != 1 || first.Changes[0].Kind != "spending" || first.Changes[0].Amount != "-500.00" {
 		t.Fatalf("first point = %+v", first)
 	}
