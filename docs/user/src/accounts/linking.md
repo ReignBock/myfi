@@ -49,7 +49,7 @@ A suggestion is a bank transaction that myFi thinks is one of your shared bills 
 To find them:
 
 - On Overview, tap Review suggestions, such as Review 2 suggestions. It shows when suggestions wait.
-- On a wide screen, tap the arrow beside Overview in the sidebar, then All Suggestions. The number beside it is how many transactions wait.
+- On a wide screen, tap the arrow beside Overview in the sidebar, then All Suggestions. The number beside it is how many transactions wait. Until you open the arrow, the number shows beside Overview.
 - On an account, tap the suggestions link, such as 2 suggestions.
 
 Each suggestion asks a question, such as Is this your City Utilities bill? The bank transaction is on the left and what it would link to is on the right. On a phone, the transaction is on top.

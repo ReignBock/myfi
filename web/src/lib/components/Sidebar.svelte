@@ -27,7 +27,7 @@
 		return () => mq.removeEventListener('change', update);
 	});
 
-	// The number by All Suggestions: the shell reads it on each page change.
+	// The number by All Suggestions, or by Overview while it is closed: the shell reads it on each page change.
 	const waiting = $derived(waitingCount());
 
 	// Accounts lists each shown account under it, in the Accounts screen's
@@ -105,6 +105,7 @@
 	<ul>
 		{#each sidebarItems as item (item.path)}
 			{@const kids = childrenOf(item)}
+			{@const hidden = isOpen(item) ? 0 : kids.reduce((n, k) => n + k.count, 0)}
 			<li>
 				<div class="row">
 					<a
@@ -112,8 +113,12 @@
 						aria-current={isActive(path, item.path) && !kids.some((k) => k.current)
 							? 'page'
 							: undefined}
+						aria-label={hidden > 0 ? `${item.label}, ${hidden} waiting` : undefined}
 					>
-						{item.label}
+						<span class="label">{item.label}</span>
+						{#if hidden > 0}
+							<span class="count" aria-hidden="true">{hidden}</span>
+						{/if}
 					</a>
 					{#if kids.length > 0}
 						<button
@@ -212,7 +217,12 @@
 		gap: var(--space-1);
 	}
 	.row a {
+		display: flex;
 		flex: 1;
+		justify-content: space-between;
+		align-items: center;
+		gap: var(--space-2);
+		min-width: 0;
 	}
 	.toggle {
 		display: flex;
