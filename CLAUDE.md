@@ -21,6 +21,7 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 - `just e2e` runs Playwright, all four projects. `just audit` runs govulncheck and `just audit-web` (`npm audit`). `just audit-image <image>` runs govulncheck on the binary in an image (default `myfi:ci`).
 - `just dev` runs the app at `http://localhost:5173` with the fake OIDC provider.
 - `just dev` also starts `cmd/fake-simplefin` on `localhost:9997` with `web/e2e/simplefin-seed.json`, and sets a development encryption key kept in `.direnv/dev/encryption-key`. `curl http://localhost:9997/setup-token` prints a setup token to paste into Connect on Profile.
+- `just demo` runs the app on made-up demo data in its own database, `myfi_demo`. The first run imports it (`web/demo/import.mjs`) with every date counted from that day. The demo bank (`web/demo/bank.json`) posts new transactions up to today. `just demo-reset` replaces it with a new import; stop `just demo` first.
 - One Go test: `go test -race ./internal/money -run 'TestSplit/odd_cent'`.
 - One page test: `cd web && npm exec --no -- vitest run src/lib/money.test.ts -t parseDollars`.
 - Database tests read `MYFI_TEST_DATABASE_URL`, which the dev shell sets.

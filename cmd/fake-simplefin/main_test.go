@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -21,7 +22,7 @@ func TestRelativeTimes(t *testing.T) {
 	if err := os.WriteFile(path, []byte(seed), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f, err := readSeed(path)
+	f, err := readSeed(path, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,10 +56,57 @@ func TestRelativeTimes(t *testing.T) {
 	}
 }
 
+// TestDaysOfMonthReachToday: a repeating transaction posts on each of its
+// days up to today with an ID of its own, and -since holds the others still.
+func TestDaysOfMonthReachToday(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "seed.json")
+	seed := `{"accounts": [{"id": "a1", "conn_id": "c1", "name": "Checking", "currency": "USD", "balance": "10.00", "balance_days_ago": 0,
+		"transactions": [
+			{"id": "pay", "days_of_month": [5, 20], "amount": "100.00", "description": "Pay"},
+			{"id": "t1", "posted_days_ago": 3, "amount": "-1.00", "description": "Coffee"}
+		]}]}`
+	if err := os.WriteFile(path, []byte(seed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := readSeed(path, time.Date(2027, 3, 2, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for now, want := range map[time.Time][]string{
+		time.Date(2027, 3, 2, 9, 0, 0, 0, time.UTC): {"pay-2026-12-05", "pay-2026-12-20", "pay-2027-01-05", "pay-2027-01-20",
+			"pay-2027-02-05", "pay-2027-02-20", "t1"},
+		time.Date(2027, 3, 20, 9, 0, 0, 0, time.UTC): {"pay-2026-12-20", "pay-2027-01-05", "pay-2027-01-20", "pay-2027-02-05",
+			"pay-2027-02-20", "pay-2027-03-05", "pay-2027-03-20", "t1"},
+	} {
+		as, err := f.accountsAt(now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, tx := range as[0].Transactions {
+			got = append(got, tx.ID)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("at %v: %v, want %v", now, got, want)
+		}
+		last := as[0].Transactions[len(got)-1].Posted
+		if !last.Equal(time.Date(2027, 2, 27, 12, 0, 0, 0, time.UTC)) {
+			t.Errorf("at %v: the one-off posted %v", now, last)
+		}
+	}
+}
+
+// TestDemoSeedReads: the demo's bank data is valid and has pay up to today.
+func TestDemoSeedReads(t *testing.T) {
+	if _, err := readSeed(filepath.Join("..", "..", "web", "demo", "bank.json"), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestShippedSeedIsRelative: the e2e seed has no fixed time, so it never
 // ages out of the sync window.
 func TestShippedSeedIsRelative(t *testing.T) {
-	f, err := readSeed(filepath.Join("..", "..", "web", "e2e", "simplefin-seed.json"))
+	f, err := readSeed(filepath.Join("..", "..", "web", "e2e", "simplefin-seed.json"), time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}

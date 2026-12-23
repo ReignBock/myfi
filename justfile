@@ -96,12 +96,24 @@ site:
 # made on the first run and kept, so connections in myfi_dev stay readable.
 # Get a setup token with `curl http://localhost:9997/setup-token`. Open
 # http://localhost:5173; Ctrl-C stops everything.
-dev: db web-deps
+#
+# `just dev myfi_demo` (or `just demo`) uses the demo database and its own bank
+# data instead; see `just demo`.
+dev database="myfi_dev": db web-deps
     #!/usr/bin/env bash
     set -euo pipefail
-    psql -tAc "SELECT 1 FROM pg_database WHERE datname = 'myfi_dev'" | grep -q 1 || createdb myfi_dev
     bin=.direnv/dev
     mkdir -p "$bin"
+    bank=(-seed web/e2e/simplefin-seed.json)
+    fresh=
+    if ! psql -tAc "SELECT 1 FROM pg_database WHERE datname = '{{ database }}'" | grep -q 1; then
+        createdb "{{ database }}"
+        fresh=1
+    fi
+    if [ "{{ database }}" = myfi_demo ]; then
+        [ -z "$fresh" ] || date +%F > "$bin/demo-date"
+        bank=(-seed web/demo/bank.json -since "$(cat "$bin/demo-date")")
+    fi
     if [ ! -s "$bin/encryption-key" ]; then
         (umask 077 && head -c 32 /dev/urandom | base64 > "$bin/encryption-key")
     fi
@@ -110,7 +122,7 @@ dev: db web-deps
     go build -o "$bin/myfi" ./cmd/myfi
     trap 'kill $(jobs -p) 2>/dev/null' EXIT
     "$bin/fake-oidc" -addr localhost:9998 -issuer http://localhost:9998 &
-    "$bin/fake-simplefin" -addr localhost:9997 -seed web/e2e/simplefin-seed.json &
+    "$bin/fake-simplefin" -addr localhost:9997 "${bank[@]}" &
     # myFi reads the provider's discovery document at start, so wait for it.
     for _ in $(seq 100); do
         (exec 3<>/dev/tcp/127.0.0.1/9998) 2>/dev/null && break
@@ -118,7 +130,7 @@ dev: db web-deps
     done
     MYFI_LISTEN_ADDR=localhost:8081 \
         MYFI_PUBLIC_URL=http://localhost:5173 \
-        MYFI_DATABASE_URL="postgres:///myfi_dev?host=$PGHOST" \
+        MYFI_DATABASE_URL="postgres:///{{ database }}?host=$PGHOST" \
         MYFI_OIDC_ISSUER=http://localhost:9998 \
         MYFI_OIDC_CLIENT_ID=myfi \
         MYFI_OIDC_CLIENT_SECRET=test-secret \
@@ -128,7 +140,26 @@ dev: db web-deps
         MYFI_ENCRYPTION_KEY_FILE="$bin/encryption-key" \
         MYFI_LOG_LEVEL=debug \
         "$bin/myfi" &
+    if [ -n "$fresh" ] && [ "{{ database }}" = myfi_demo ]; then
+        # Amounts due start on the day an account was added. Ten days earlier
+        # leaves the student loan's payment overdue.
+        ( (cd web && node demo/import.mjs) &&
+            psql -qd myfi_demo -c "update accounts set created_at = created_at - interval '10 days'" ||
+            echo "The demo import failed. Fix the cause, then run just demo-reset.") &
+    fi
     cd web && npm exec --no -- vite dev
+
+# The app with demo data, in its own database, myfi_demo. The first run
+# imports it (web/demo/import.mjs), with every date counted from that day. The
+# demo bank goes on from there: pay, payments and shopping post on their days
+# of the month, up to today. Sign in as Jordan or Casey.
+demo: (dev "myfi_demo")
+
+# Replace the demo data with a new import dated from today. It deletes what
+# was changed in myfi_demo. Stop `just demo` first.
+demo-reset: db
+    dropdb --if-exists myfi_demo
+    just demo
 
 # Regenerate the app icons in web/static from the sources in web/icons. usvg
 # turns the letters into paths with the Inter font from the flake, so the SVG
