@@ -6,6 +6,7 @@
 	import {
 		comparisonChoices,
 		comparisonWinner,
+		monthsText,
 		rateChoice,
 		sliderDollars,
 		sliderMaxDollars,
@@ -21,12 +22,13 @@
 	type LoanComparison = components['schemas']['LoanComparison'];
 	type SavingsChoice = components['schemas']['SavingsChoice'];
 
-	// Pay faster or save: an extra amount each month and a savings rate, set
-	// against each other. The values are a what-if and are not saved.
+	// Pay faster or save: the loan interest an extra amount each month
+	// avoids, set against the savings interest the same extra earns instead.
+	// The values are a what-if and are not saved.
 	// onchange runs once the slider or typing settles, with the query the
 	// loan is loaded again with (empty when a value does not parse, so no old
 	// answer stays on screen); the page redraws the whole-loan chart from that
-	// answer. Both sides are money in savings on the loan's current end date
+	// answer. Saving counts interest to the loan's current end date
 	// (baseEndOn). The rate starts at the first savings account's rate; the
 	// account list fills in an account's rate, and a typed rate reads as
 	// Custom rate. While a new answer loads, the old one stays, dimmed.
@@ -184,22 +186,22 @@
 						label="Pay faster"
 						parts={[
 							{
-								text: 'The extra goes to the loan each month. Once it is paid off, the whole payment goes to savings until the loan would have ended. Taxes are not counted.'
+								text: 'The extra goes to the loan each month until it is paid off. This is the loan interest that avoids. Taxes are not counted.'
 							}
 						]}
 					/>
 				</div>
-				<p class="by">In savings by {formatDate(baseEndOn)}</p>
+				<p class="by">Loan interest saved</p>
 				<p class="total">
-					<strong>{exactDollars(shown.fastSideCents)}</strong>
+					<strong>{exactDollars(shown.interestSavedCents)}</strong>
 					{#if winner.side === 'fast'}<span class="more">
 							{exactDollars(winner.byCents)} more
 						</span>{/if}
 				</p>
 				<dl>
 					<div>
-						<dt>Interest saved</dt>
-						<dd>{exactDollars(shown.interestSavedCents)}</dd>
+						<dt>Extra each month</dt>
+						<dd>{extraCents != null ? exactDollars(extraCents) : ''}</dd>
 					</div>
 					<div>
 						<dt>Paid off</dt>
@@ -219,14 +221,14 @@
 						label="Save instead"
 						parts={[
 							{
-								text: 'The extra goes to savings each month at the savings rate, plus what the smaller last loan payment leaves over. Taxes are not counted.'
+								text: 'The extra goes to savings each month for as long as paying faster would take, and earns interest at the savings rate until the loan would end at its regular payment. Taxes are not counted.'
 							}
 						]}
 					/>
 				</div>
-				<p class="by">In savings by {formatDate(baseEndOn)}</p>
+				<p class="by">Savings interest earned by {formatDate(baseEndOn)}</p>
 				<p class="total">
-					<strong>{exactDollars(shown.saveSideCents)}</strong>
+					<strong>{exactDollars(shown.interestEarnedCents)}</strong>
 					{#if winner.side === 'save'}<span class="more">
 							{exactDollars(winner.byCents)} more
 						</span>{/if}
@@ -235,6 +237,10 @@
 					<div>
 						<dt>Saved each month</dt>
 						<dd>{extraCents != null ? exactDollars(extraCents) : ''}</dd>
+					</div>
+					<div>
+						<dt>Saved for</dt>
+						<dd>{monthsText(shown.fastMonths)}</dd>
 					</div>
 					<div>
 						<dt>Savings rate</dt>

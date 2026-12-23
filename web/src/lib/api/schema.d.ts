@@ -2884,7 +2884,7 @@ export interface components {
             /** @description True for a payment from the schedule, after today. */
             future: boolean;
         };
-        /** @description Paying the extra amount on the loan set against saving it, over the months the regular payment takes. Every figure is an estimate. */
+        /** @description Paying the extra amount on the loan set against saving it: the loan interest paying faster avoids, and the savings interest the same extra earns instead. Every figure is an estimate. */
         LoanComparison: {
             /**
              * @description Months to pay off at the regular payment.
@@ -2904,16 +2904,10 @@ export interface components {
             interestSavedCents: number;
             /**
              * Format: int64
-             * @description The savings after `baseMonths` months when the extra amount is saved each month instead.
-             * @example 56000
+             * @description The savings interest earned by `baseMonths` months when the extra amount is saved each month for `fastMonths` months instead.
+             * @example 1430
              */
-            saveSideCents: number;
-            /**
-             * Format: int64
-             * @description The savings after `baseMonths` months when the loan is paid faster, then the whole payment is saved each month.
-             * @example 57400
-             */
-            fastSideCents: number;
+            interestEarnedCents: number;
         };
         /** @description A loan's summary. Payments are oldest first, past then future. A payment made before its due date is listed on that due date, and the future starts after it. */
         Loan: {

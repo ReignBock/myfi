@@ -74,10 +74,10 @@
 	</p>
 	<p>4. Read the two sides.</p>
 	<p>
-		Pay faster shows the interest you save, when the loan is paid off, and how much sooner. Save
-		instead shows saving the same amount each month, plus what the smaller last regular payment
-		leaves over. Both sides show the money in savings on the date the loan ends at its regular
-		payment. The side that leaves more is outlined and says by how much. Taxes are not counted.
+		Pay faster shows the loan interest you save, when the loan is paid off, and how much sooner.
+		Save instead shows the interest your savings earn if you save the same extra each month for as
+		long as paying faster would take, counted to the date the loan ends at its regular payment. The
+		side with more interest is outlined and says by how much. Taxes are not counted.
 	</p>
 	<p>The chart under them shows the loan with the extra amount. Nothing you type is saved.</p>
 	<h2>Amounts due and payments</h2>

@@ -227,8 +227,8 @@ Link lines with Undo and Unlink, the comment thread, the edit form, and expected
 - Loans design, Pay faster or save (owner, 2026-12-22; layout Claude's call):
   - Extra each month has a slider in $5 steps, from $0 to 10 times the regular payment rounded up to $5 (at least $100; owner, 2026-12-22), beside the amount field. Moving it redraws the chart.
   - Savings account lists every savings account with a rate, then Custom rate. An account fills in its rate; a typed rate reads as Custom rate. A "?" says the account is used only for this comparison.
-  - The two sides sit side by side with "vs" between them. Each shows the money in savings by the loan's current end date as its large figure. The side that leaves more is outlined in the accent colour and says "$X more".
-  - Pay faster lists Interest saved, Paid off and Sooner by; Save instead lists Saved each month and Savings rate. What each side counts, and that taxes are not counted, sits in a "?" beside its heading. No sentences explain the results, and no Estimate tags show in the panel: the whole tab is an estimate.
+  - The two sides sit side by side with "vs" between them, and compare interest only (owner, 2026-12-22: nobody keeps paying a whole loan payment into savings after payoff). Pay faster's large figure is the loan interest saved. Save instead's is the savings interest the same extra earns, saved each month for as many months as paying faster takes, counted to the loan's current end date (Claude's call: the same money over the same time). The side with more interest is outlined in the accent colour and says "$X more".
+  - Pay faster lists Extra each month, Paid off and Sooner by; Save instead lists Saved each month, Saved for and Savings rate. What each side counts, and that taxes are not counted, sits in a "?" beside its heading. No sentences explain the results, and no Estimate tags show in the panel: the whole tab is an estimate.
 
 ## 9. Owner decisions
 

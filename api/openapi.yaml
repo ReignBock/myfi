@@ -5595,14 +5595,14 @@ components:
     LoanComparison:
       type: object
       description: >-
-        Paying the extra amount on the loan set against saving it, over the
-        months the regular payment takes. Every figure is an estimate.
+        Paying the extra amount on the loan set against saving it: the loan
+        interest paying faster avoids, and the savings interest the same
+        extra earns instead. Every figure is an estimate.
       required:
         - baseMonths
         - fastMonths
         - interestSavedCents
-        - saveSideCents
-        - fastSideCents
+        - interestEarnedCents
       properties:
         baseMonths:
           type: integer
@@ -5617,20 +5617,13 @@ components:
           format: int64
           description: The loan interest the extra amount avoids.
           example: 2210
-        saveSideCents:
+        interestEarnedCents:
           type: integer
           format: int64
           description: >-
-            The savings after `baseMonths` months when the extra amount is
-            saved each month instead.
-          example: 56000
-        fastSideCents:
-          type: integer
-          format: int64
-          description: >-
-            The savings after `baseMonths` months when the loan is paid
-            faster, then the whole payment is saved each month.
-          example: 57400
+            The savings interest earned by `baseMonths` months when the extra
+            amount is saved each month for `fastMonths` months instead.
+          example: 1430
     Loan:
       type: object
       description: >-

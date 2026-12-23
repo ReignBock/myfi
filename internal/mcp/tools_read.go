@@ -1397,11 +1397,10 @@ type loanPaymentOut struct {
 
 // loanComparisonOut sets paying a loan faster against saving the extra.
 type loanComparisonOut struct {
-	BaseMonths    int    `json:"base_months" jsonschema:"months to pay off at the regular payment"`
-	FastMonths    int    `json:"fast_months" jsonschema:"months to pay off with the extra amount"`
-	InterestSaved string `json:"interest_saved" jsonschema:"dollars of loan interest the extra amount avoids"`
-	SaveSide      string `json:"save_side" jsonschema:"dollars saved after base_months months when the extra amount is saved each month instead"`
-	FastSide      string `json:"fast_side" jsonschema:"dollars saved after base_months months when the loan is paid faster, then the whole payment is saved each month"`
+	BaseMonths     int    `json:"base_months" jsonschema:"months to pay off at the regular payment"`
+	FastMonths     int    `json:"fast_months" jsonschema:"months to pay off with the extra amount"`
+	InterestSaved  string `json:"interest_saved" jsonschema:"dollars of loan interest the extra amount avoids"`
+	InterestEarned string `json:"interest_earned" jsonschema:"dollars of savings interest earned by base_months months when the extra amount is saved each month for fast_months months instead"`
 }
 
 // escrowEntryOut is one escrow entry of a loan.
@@ -1464,8 +1463,7 @@ func toLoanOut(l accounts.LoanSummary) *loanOut {
 	}
 	if c := l.Comparison; c != nil {
 		out.Comparison = &loanComparisonOut{BaseMonths: c.BaseMonths, FastMonths: c.FastMonths,
-			InterestSaved: money.FormatDollars(c.InterestSaved), SaveSide: money.FormatDollars(c.SaveSide),
-			FastSide: money.FormatDollars(c.FastSide)}
+			InterestSaved: money.FormatDollars(c.InterestSaved), InterestEarned: money.FormatDollars(c.InterestEarned)}
 	}
 	return out
 }

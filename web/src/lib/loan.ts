@@ -80,12 +80,14 @@ export function monthYear(d: string): string {
 	return `${monthShort(d.slice(0, 7))} ${d.slice(0, 4)}`;
 }
 
-/** Which side leaves more in savings on the loan's current end date, and by how much. */
-export function comparisonWinner(c: Pick<LoanComparison, 'saveSideCents' | 'fastSideCents'>): {
+/** Which side comes out ahead in interest, and by how much: loan interest saved against savings interest earned. */
+export function comparisonWinner(
+	c: Pick<LoanComparison, 'interestSavedCents' | 'interestEarnedCents'>
+): {
 	side: 'fast' | 'save' | null;
 	byCents: number;
 } {
-	const d = c.fastSideCents - c.saveSideCents;
+	const d = c.interestSavedCents - c.interestEarnedCents;
 	return { side: d > 0 ? 'fast' : d < 0 ? 'save' : null, byCents: Math.abs(d) };
 }
 

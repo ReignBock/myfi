@@ -173,51 +173,37 @@ func TestCompare(t *testing.T) {
 		t.Errorf("InterestSaved = %d, want %d", c.InterestSaved, baseInterest-fastInterest)
 	}
 
-	// Each schedule's last payment, from its totals: what was owed plus all
-	// the interest, less the full payments before it.
-	baseLast := owed + baseInterest - toLoan*money.Cents(c.BaseMonths-1)
-	fastLast := owed + fastInterest - (toLoan+extra)*money.Cents(c.FastMonths-1)
-	if baseLast >= toLoan {
-		t.Fatalf("base last payment %d is not short of %d; the case needs a short one", baseLast, toLoan)
+	// The save side deposits the extra each month for as many months as
+	// paying faster takes, and counts the interest that money earns by the
+	// regular schedule's end: the balance less what went in.
+	deposits := make([]money.Cents, c.BaseMonths)
+	for i := range c.FastMonths {
+		deposits[i] = extra
 	}
-
-	// Both sides spend toLoan plus extra every month to BaseMonths. The save
-	// side deposits extra, plus, in the base schedule's last month, what that
-	// short payment leaves of toLoan.
-	saveDeposits := make([]money.Cents, c.BaseMonths)
-	for i := range saveDeposits {
-		saveDeposits[i] = extra
-	}
-	saveDeposits[c.BaseMonths-1] = toLoan + extra - baseLast
-	wantSave, err := money.SavingsGrowth(saveDeposits, savings)
+	balance, err := money.SavingsGrowth(deposits, savings)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.SaveSide != wantSave {
-		t.Errorf("SaveSide = %d, want %d", c.SaveSide, wantSave)
+	if want := balance - extra*money.Cents(c.FastMonths); c.InterestEarned != want || want <= 0 {
+		t.Errorf("InterestEarned = %d, want %d (above 0)", c.InterestEarned, want)
 	}
 
-	fastDeposits := make([]money.Cents, c.BaseMonths)
-	fastDeposits[c.FastMonths-1] = toLoan + extra - fastLast
-	for i := c.FastMonths; i < c.BaseMonths; i++ {
-		fastDeposits[i] = toLoan + extra
-	}
-	wantFast, err := money.SavingsGrowth(fastDeposits, savings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.FastSide != wantFast {
-		t.Errorf("FastSide = %d, want %d", c.FastSide, wantFast)
-	}
-
-	// With no savings interest, each side holds what it did not pay the
-	// lender, so the difference is the interest saved.
+	// With no savings interest, saving earns nothing.
 	z, err := money.Compare(owed, rate, toLoan, extra, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if z.FastSide-z.SaveSide != z.InterestSaved {
-		t.Errorf("at 0%%, FastSide-SaveSide = %d, want InterestSaved %d", z.FastSide-z.SaveSide, z.InterestSaved)
+	if z.InterestEarned != 0 || z.InterestSaved != c.InterestSaved {
+		t.Errorf("at 0%%: earned %d, saved %d; want 0 and %d", z.InterestEarned, z.InterestSaved, c.InterestSaved)
+	}
+
+	// No extra: nothing saved and nothing earned.
+	n, err := money.Compare(owed, rate, toLoan, 0, savings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.InterestSaved != 0 || n.InterestEarned != 0 {
+		t.Errorf("no extra: saved %d, earned %d, want 0 and 0", n.InterestSaved, n.InterestEarned)
 	}
 
 	if _, err := money.Compare(owed, rate, toLoan, -1, savings); !errors.Is(err, money.ErrCompare) {
