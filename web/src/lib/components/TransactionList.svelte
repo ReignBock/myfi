@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { resolve } from '$app/paths';
 	import { api, call, problemText } from '#lib/api/client.ts';
@@ -15,6 +15,7 @@
 		rowControls,
 		rowNote,
 		rowTag,
+		promoAction,
 		shownDescription,
 		paidAnotherWayHelp,
 		emptyListText,
@@ -26,6 +27,9 @@
 	import { formatCents } from '#lib/money.ts';
 	import Button from './Button.svelte';
 	import TagTip from './TagTip.svelte';
+	import TipButton from './TipButton.svelte';
+	import Popup from './Popup.svelte';
+	import ChargePromotionForm from './ChargePromotionForm.svelte';
 	import HelpTip from './HelpTip.svelte';
 	import { online } from '#lib/offline.ts';
 	import ConfirmDialog from './ConfirmDialog.svelte';
@@ -69,6 +73,8 @@
 		today = '',
 		manual = true,
 		start = {},
+		promotable = false,
+		promotions = [],
 		onchanged,
 		onmarked
 	}: {
@@ -86,6 +92,10 @@
 		manual?: boolean;
 		/** The balance a manual account was added with, the list's last row. */
 		start?: { startingBalanceCents?: number; startingOn?: string };
+		/** On a card with edit rights: charges offer the gift button that makes a promotion. */
+		promotable?: boolean;
+		/** The card's promotions; a charge one was made from shows a Promotion tag. */
+		promotions?: { transactionId?: number }[];
 		onchanged: () => void;
 		/** Runs after a row is marked as interest. */
 		onmarked?: (t: Transaction) => void;
@@ -97,6 +107,17 @@
 	let more = $state(false);
 	let moreError = $state('');
 	const uid = $props.id();
+	const promoted = $derived(
+		new Set(promotions.flatMap((p) => (p.transactionId != null ? [p.transactionId] : [])))
+	);
+	let promoPopup = $state<Popup>();
+	let promoCharge = $state<Transaction | null>(null);
+
+	async function openPromotion(e: MouseEvent, t: Transaction) {
+		promoCharge = t;
+		await tick();
+		promoPopup?.open(e.currentTarget as HTMLElement);
+	}
 	let editing = $state<number | null>(null);
 	let linking = $state<number | null>(null);
 	const expanded = new SvelteSet<number>();
@@ -441,6 +462,7 @@
 				{@const waiting = suggestedFor(t)}
 				{@const isOpen = expanded.has(t.id)}
 				{@const buttons = isOpen ? actions(t) : []}
+				{@const promo = promoAction(t, promotable, promoted)}
 				<!-- An expected row is dimmed: it has not happened yet. Its tag sits
 					before the amount; other tags follow the name. -->
 				<tr
@@ -461,6 +483,8 @@
 									<span class="tag {tagTone(kindTag(k))}">{kindTag(k)}</span>
 								</TagTip>{/each}{#if linkedAs.automatic}<TagTip tag="Automatic">
 									<span class="tag automatic">Automatic</span>
+								</TagTip>{/if}{#if promo === 'promotion'}<TagTip tag="Promotion">
+									<span class="tag {tagTone('Promotion')}">Promotion</span>
 								</TagTip>{/if}
 						</span>
 					</td>
@@ -478,7 +502,20 @@
 						</span>
 					</td>
 					<td class="act">
-						<button
+						{#if promo === 'mark'}<TipButton
+								label="Mark transaction as a promotional purchase"
+								onclick={(e) => openPromotion(e, t)}
+							>
+								<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+									<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+										<rect x="2.5" y="7.5" width="11" height="6.5" />
+										<rect x="1.75" y="5" width="12.5" height="2.5" />
+										<path d="M8 5v9" />
+										<path d="M8 5C6.8 2.6 4.2 2.4 4.4 3.9 4.6 5 7 5 8 5z" />
+										<path d="M8 5c1.2-2.4 3.8-2.6 3.6-1.1C11.4 5 9 5 8 5z" />
+									</g>
+								</svg>
+							</TipButton>{/if}<button
 							type="button"
 							class="open-button"
 							aria-expanded={isOpen}
@@ -681,6 +718,27 @@
 	{/snippet}
 </ConfirmDialog>
 
+<Popup
+	bind:this={promoPopup}
+	label="Promotional purchase"
+	wide
+	onclose={() => (promoCharge = null)}
+>
+	{#if promoCharge}
+		<div class="menu-body">
+			<ChargePromotionForm
+				{accountId}
+				charge={promoCharge}
+				onsaved={() => {
+					promoPopup?.close();
+					onchanged();
+				}}
+				oncancel={() => promoPopup?.close()}
+			/>
+		</div>
+	{/if}
+</Popup>
+
 <style>
 	p {
 		margin: 0;
@@ -741,6 +799,9 @@
 	}
 	.tag.automatic {
 		--c: var(--tag-hidden);
+	}
+	.tag.promotion {
+		--c: var(--tag-kind);
 	}
 	/* One line per transaction; the whole line opens it. */
 	tr.line {
@@ -803,6 +864,7 @@
 		width: 1%;
 		padding-inline: 0 var(--space-1);
 		text-align: right;
+		white-space: nowrap;
 	}
 	.open-button {
 		display: inline-grid;

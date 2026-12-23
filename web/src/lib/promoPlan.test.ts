@@ -6,7 +6,9 @@ import {
 	dueWhen,
 	planRows,
 	promotionEditOf,
-	promotionSettingsText,
+	promotionRows,
+	promotionFromCharge,
+	chargePromotionForm,
 	promotionUpdateInput,
 	warningText
 } from './promoPlan';
@@ -314,20 +316,16 @@ describe('promotion payoff settings', () => {
 		});
 	});
 
-	it('reads the saved payoff settings as one line', () => {
-		expect(promotionSettingsText(saved)).toBe(
-			'Purchase $3,000. Pay off 75 days before the end. Back-interest estimated.'
-		);
-		expect(
-			promotionSettingsText({
-				...saved,
-				purchaseCents: undefined,
-				payoffDays: undefined,
-				lenderBackInterestCents: 242910
-			})
-		).toBe(
-			'Purchase amount not set. Pay off by the end date. Back-interest from the lender $2,429.10.'
-		);
+	it("reads a promotion's purchase, payment and later rate as rows", () => {
+		expect(promotionRows(saved)).toEqual([
+			{ label: 'Bought', value: 'Jan 15, 2025 for $3,000' },
+			{ label: 'Payment', value: '$50 each due date' },
+			{ label: 'Rate after', value: '26.99%' }
+		]);
+		expect(promotionRows({ ...saved, purchaseCents: undefined })[0]).toEqual({
+			label: 'Bought',
+			value: 'Jan 15, 2025'
+		});
 	});
 
 	it('sends values, and clears what was left blank', () => {
@@ -351,6 +349,63 @@ describe('promotion payoff settings', () => {
 		});
 		expect(promotionUpdateInput({ purchase: '1', payoffDays: '1096', lender: '' })).toEqual({
 			errors: { payoffDays: 'Enter 1 to 1095 days.' }
+		});
+	});
+});
+
+describe('promotionFromCharge', () => {
+	const charge = { id: 45, description: 'ELECTRONICS DEPOT', amountCents: -129999 };
+	it('fills the name and what is owed from the charge', () => {
+		expect(chargePromotionForm(charge)).toEqual({
+			name: 'ELECTRONICS DEPOT',
+			endOn: '',
+			payment: '',
+			postRate: '',
+			owed: '1299.99',
+			payoffDays: '',
+			lender: ''
+		});
+	});
+	it('sends the charge and only what it does not hold', () => {
+		const f = {
+			...chargePromotionForm(charge),
+			endOn: '2028-06-05',
+			payment: '72.23',
+			postRate: '29.99'
+		};
+		expect(promotionFromCharge(charge, f)).toEqual({
+			body: {
+				transactionId: 45,
+				name: 'ELECTRONICS DEPOT',
+				endOn: '2028-06-05',
+				paymentCents: 7223,
+				postPromoRateBp: 2999,
+				balanceCents: 129999
+			}
+		});
+		expect(
+			promotionFromCharge(charge, { ...f, name: ' TV ', payoffDays: '30', lender: '400' })
+		).toEqual({
+			body: {
+				transactionId: 45,
+				name: 'TV',
+				endOn: '2028-06-05',
+				paymentCents: 7223,
+				postPromoRateBp: 2999,
+				balanceCents: 129999,
+				payoffDays: 30,
+				lenderBackInterestCents: 40000
+			}
+		});
+	});
+	it('names each field that does not parse', () => {
+		expect(promotionFromCharge(charge, { ...chargePromotionForm(charge), name: ' ' })).toEqual({
+			errors: {
+				name: 'Enter a name.',
+				endOn: 'Enter the end date.',
+				payment: 'Enter an amount like 12.50.',
+				postRate: 'Enter a percentage from 0 to 100, like 33.33.'
+			}
 		});
 	});
 });

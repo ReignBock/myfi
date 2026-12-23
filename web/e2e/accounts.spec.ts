@@ -744,7 +744,7 @@ test('share with view then edit', async ({ page, browser }, info) => {
 	await details.getByLabel('Interest rate').fill('19.99');
 	await details.getByLabel('Minimum payment').fill('35');
 	await details.getByRole('button', { name: 'Save details' }).click();
-	await expect(details.getByText('Due on day 12 of each month.')).toBeVisible();
+	await expect(details.getByText('12th of each month', { exact: true })).toBeVisible();
 	await expect(details.getByText('19.99%')).toBeVisible();
 	await other.keyboard.press('Escape');
 	await other.getByRole('button', { name: 'Account menu' }).click();

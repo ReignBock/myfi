@@ -1,26 +1,57 @@
 <script lang="ts">
 	import TagTip from './TagTip.svelte';
+	import Button from './Button.svelte';
+	import PromotionPayoffForm from './PromotionPayoffForm.svelte';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { planRows } from '#lib/promoPlan.ts';
+	import { planRows, promotionRows } from '#lib/promoPlan.ts';
 
 	type PromoPlan = components['schemas']['PromoPlan'];
+	type Promotion = components['schemas']['Promotion'];
 
 	// One 0% promotion's payoff plan: the end date, the days left, the
 	// payoff date, the amount to pay off then, what is owed today, and the
 	// back-interest if a balance is left at the end. Every estimate carries
 	// its tag. named shows the promotion's name as a heading, for a card
-	// with several.
+	// with several. A promotion inside a card also shows its purchase,
+	// payment and later rate first, and offers Edit payoff with edit rights.
 	let {
 		plan,
 		today,
-		named = false
-	}: { plan: PromoPlan; today: string; named?: boolean } = $props();
+		named = false,
+		promotion,
+		accountId = 0,
+		editable = false,
+		onsaved = async () => {}
+	}: {
+		plan: PromoPlan;
+		today: string;
+		named?: boolean;
+		promotion?: Promotion;
+		accountId?: number;
+		editable?: boolean;
+		onsaved?: () => Promise<void>;
+	} = $props();
 
-	const rows = $derived(planRows(plan, today));
+	const rows = $derived([...(promotion ? promotionRows(promotion) : []), ...planRows(plan, today)]);
+	let editing = $state(false);
+
+	async function saved() {
+		editing = false;
+		await onsaved();
+	}
 </script>
 
 <section aria-label="Payoff plan: {plan.name}">
-	{#if named}<h3>{plan.name}</h3>{/if}
+	{#if named || (promotion && editable)}
+		<div class="head">
+			{#if named}<h3>{plan.name}</h3>{/if}
+			{#if promotion && editable && !editing}
+				<Button variant="secondary" onclick={() => (editing = true)}>
+					Edit payoff<span class="visually-hidden"> for {plan.name}</span>
+				</Button>
+			{/if}
+		</div>
+	{/if}
 	<dl>
 		{#each rows as r (r.label)}
 			<div class="row">
@@ -32,14 +63,29 @@
 			</div>
 		{/each}
 	</dl>
+	{#if promotion && editing}
+		<PromotionPayoffForm
+			{accountId}
+			{promotion}
+			onsaved={saved}
+			oncancel={() => (editing = false)}
+		/>
+	{/if}
 </section>
 
 <style>
 	section {
 		max-width: 560px;
 	}
+	.head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-3);
+		margin-bottom: var(--space-2);
+	}
 	h3 {
-		margin: 0 0 var(--space-2);
+		margin: 0;
 		font-size: var(--text-sm);
 	}
 	dl {

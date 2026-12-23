@@ -101,23 +101,26 @@ type escrowIn struct {
 
 // promotionIn is a 0% promotion inside a card.
 type promotionIn struct {
-	Name               string `json:"name" jsonschema:"what was bought, such as Laptop"`
-	PurchaseOn         string `json:"purchase_on" jsonschema:"the purchase date, YYYY-MM-DD"`
+	TransactionID      *int64 `json:"transaction_id,omitempty" jsonschema:"a posted charge on the card to make the promotion from; its date, amount and description fill purchase_on, purchase and name, which are then left out"`
+	Name               string `json:"name,omitempty" jsonschema:"what was bought, such as Laptop"`
+	PurchaseOn         string `json:"purchase_on,omitempty" jsonschema:"the purchase date, YYYY-MM-DD"`
 	EndOn              string `json:"end_on" jsonschema:"the date the promotion ends, YYYY-MM-DD"`
 	Payment            string `json:"payment" jsonschema:"the monthly payment in dollars, such as 100.00"`
 	PostPromoRate      string `json:"post_promo_rate" jsonschema:"the yearly rate in percent after the promotion ends, such as 29.99"`
 	Balance            string `json:"balance" jsonschema:"dollars the promotion still owes, positive, such as 1200.00"`
-	Purchase           string `json:"purchase" jsonschema:"the purchase amount in dollars, positive, such as 1500.00"`
+	Purchase           string `json:"purchase,omitempty" jsonschema:"the purchase amount in dollars, positive, such as 1500.00"`
 	PayoffDays         *int   `json:"payoff_days,omitempty" jsonschema:"how many days before end_on to pay it off, 1 to 1095; leave it out to pay it off by the end date"`
 	LenderBackInterest string `json:"lender_back_interest,omitempty" jsonschema:"the back-interest in dollars the lender states; leave it out for myFi's estimate"`
 }
 
 // input reads p. A refused value names its argument under prefix.
 func (p promotionIn) input(prefix string) (accounts.PromotionInput, error) {
-	out := accounts.PromotionInput{Name: p.Name}
+	out := accounts.PromotionInput{Name: p.Name, TransactionID: p.TransactionID}
 	var err error
-	if out.PurchaseOn, err = dateArg(prefix+"purchase_on", p.PurchaseOn); err != nil {
-		return accounts.PromotionInput{}, err
+	if p.TransactionID == nil || p.PurchaseOn != "" {
+		if out.PurchaseOn, err = dateArg(prefix+"purchase_on", p.PurchaseOn); err != nil {
+			return accounts.PromotionInput{}, err
+		}
 	}
 	if out.EndOn, err = dateArg(prefix+"end_on", p.EndOn); err != nil {
 		return accounts.PromotionInput{}, err
@@ -131,8 +134,10 @@ func (p promotionIn) input(prefix string) (accounts.PromotionInput, error) {
 	if out.Balance, err = dollarsArg(prefix+"balance", p.Balance); err != nil {
 		return accounts.PromotionInput{}, err
 	}
-	if out.PurchaseCents, err = dollarsArg(prefix+"purchase", p.Purchase); err != nil {
-		return accounts.PromotionInput{}, err
+	if p.TransactionID == nil || p.Purchase != "" {
+		if out.PurchaseCents, err = dollarsArg(prefix+"purchase", p.Purchase); err != nil {
+			return accounts.PromotionInput{}, err
+		}
 	}
 	out.PayoffDays = p.PayoffDays
 	if out.LenderBackInterestCents, err = optDollarsArg(prefix+"lender_back_interest", p.LenderBackInterest); err != nil {

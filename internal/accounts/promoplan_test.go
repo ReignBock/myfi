@@ -592,3 +592,43 @@ func TestRemoveAccountDeletesDismissals(t *testing.T) {
 		t.Fatalf("dismissals left = %d, want 0", n)
 	}
 }
+
+func TestAddPromotionFromTransaction(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan := f.person("Jordan")
+	card := f.card(jordan, "Card", 10)
+	other := f.card(jordan, "Other card", 10)
+	sofa := f.syncedTxDesc(card, "2026-06-15", -120000, "  FURNITURE BARN #12  ")
+	refund := f.syncedTxDesc(card, "2026-06-20", 5000, "Refund")
+	elsewhere := f.syncedTxDesc(other, "2026-06-15", -120000, "Elsewhere")
+	in := accounts.PromotionInput{TransactionID: &sofa, EndOn: day("2027-06-15"), PaymentCents: 10000,
+		PostPromoRateBP: 2699, Balance: 100000}
+	p, err := f.svc.AddPromotion(f.ctx, jordan, card, in)
+	f.check(err)
+	if p.Name != "FURNITURE BARN #12" || !p.PurchaseOn.Equal(day("2026-06-15")) || p.PurchaseCents != 120000 ||
+		p.TransactionID == nil || *p.TransactionID != sofa {
+		t.Fatalf("from the transaction: %+v", p)
+	}
+	ps, err := f.svc.Promotions(f.ctx, jordan, card)
+	if err != nil || len(ps) != 1 || ps[0].TransactionID == nil || *ps[0].TransactionID != sofa {
+		t.Fatalf("listed = %+v, %v", ps, err)
+	}
+	if _, err := f.svc.AddPromotion(f.ctx, jordan, card, in); conflictReason(err) == "" {
+		t.Fatalf("already a promotion: %v", err)
+	}
+	in.TransactionID = &refund
+	if _, err := f.svc.AddPromotion(f.ctx, jordan, card, in); validationField(err) != "transactionId" {
+		t.Fatalf("not a charge: %v", err)
+	}
+	in.TransactionID = &elsewhere
+	if _, err := f.svc.AddPromotion(f.ctx, jordan, card, in); validationField(err) != "transactionId" {
+		t.Fatalf("another account's transaction: %v", err)
+	}
+	named := f.syncedTxDesc(card, "2026-07-01", -30000, "TV STORE")
+	in.TransactionID, in.Name = &named, "Television"
+	p, err = f.svc.AddPromotion(f.ctx, jordan, card, in)
+	f.check(err)
+	if p.Name != "Television" || p.PurchaseCents != 30000 {
+		t.Fatalf("a given name wins: %+v", p)
+	}
+}

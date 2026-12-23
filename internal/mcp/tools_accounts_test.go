@@ -167,6 +167,7 @@ func TestUpdateAccountTool(t *testing.T) {
 	jordan := h.person(oidctest.Jordan, true, true)
 	casey := h.person(oidctest.Casey, true, true)
 	card := h.card(jordan)
+	charge := h.entry(jordan, card, "2026-10-05", -45000, "BIKE SHOP")
 	h.share(jordan, card, casey, accounts.RightsView)
 	cs := h.writer(oidctest.Jordan)
 	call := func(args map[string]any) *sdk.CallToolResult {
@@ -176,10 +177,12 @@ func TestUpdateAccountTool(t *testing.T) {
 	type result struct {
 		Account   *accountResult `json:"account"`
 		Promotion *struct {
-			ID      int64  `json:"id"`
-			Name    string `json:"name"`
-			Payment string `json:"payment"`
-			Balance string `json:"balance"`
+			ID            int64  `json:"id"`
+			Name          string `json:"name"`
+			Payment       string `json:"payment"`
+			Balance       string `json:"balance"`
+			Purchase      string `json:"purchase"`
+			TransactionID *int64 `json:"transaction_id"`
 		} `json:"promotion"`
 		DetailsSet bool `json:"details_set"`
 		Removed    bool `json:"removed"`
@@ -209,7 +212,13 @@ func TestUpdateAccountTool(t *testing.T) {
 	if out.Promotion == nil || out.Promotion.Name != "Tires" || out.Promotion.Payment != "83.34" || out.Promotion.Balance != "-500.00" {
 		t.Errorf("promotion = %+v", out.Promotion)
 	}
-	h.wantAI("account_history", "account.renamed", "account.hidden", "details.set", "promotion.added")
+	decode(t, call(map[string]any{"action": "add_promotion", "promotion": map[string]any{"transaction_id": charge,
+		"end_on": "2027-04-05", "payment": "75", "post_promo_rate": "24.99", "balance": "450"}}), &out)
+	if out.Promotion == nil || out.Promotion.Name != "BIKE SHOP" || out.Promotion.Purchase != "450.00" ||
+		out.Promotion.TransactionID == nil || *out.Promotion.TransactionID != charge {
+		t.Errorf("promotion from a charge = %+v", out.Promotion)
+	}
+	h.wantAI("account_history", "account.renamed", "account.hidden", "details.set", "promotion.added", "promotion.added")
 
 	wantError(t, call(map[string]any{"action": "set_details", "details": map[string]any{"due_day": 40, "rate": "1",
 		"min_payment": "40"}}), "details.due_day: Choose a due day from 1 to 31.")

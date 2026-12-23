@@ -535,15 +535,15 @@ test('paid-from appears on card details', async ({ page }, info) => {
 	]);
 	await details.getByLabel('Paid from').selectOption({ label: 'Bills checking' });
 	await details.getByRole('button', { name: 'Save details' }).click();
-	await expect(details.getByText('Paid from Bills checking.', { exact: true })).toBeVisible();
+	await expect(details.getByRole('definition').filter({ hasText: 'Bills checking' })).toBeVisible();
 
 	// Choosing None clears it.
 	await details.getByRole('button', { name: 'Edit details' }).click();
 	await expect(details.getByLabel('Paid from')).toHaveValue(/\d+/);
 	await details.getByLabel('Paid from').selectOption({ label: 'None' });
 	await details.getByRole('button', { name: 'Save details' }).click();
-	await expect(details.getByText('Due on day 20 of each month.')).toBeVisible();
-	await expect(details.getByText(/^Paid from/)).toHaveCount(0);
+	await expect(details.getByText('20th of each month', { exact: true })).toBeVisible();
+	await expect(details.getByRole('definition').filter({ hasText: 'Not set' })).toBeVisible();
 });
 
 test('the payer picks the account a recurring bill is paid from', async ({ page }, info) => {

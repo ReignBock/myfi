@@ -8,6 +8,7 @@ import { centsToInput } from './billForm.ts';
 import { exactDollars, showsUndo } from './expectedMatch.ts';
 import { formatBp, formatCents, parseDollars, parsePercent } from './money.ts';
 import { formatDate } from './dates.svelte.ts';
+import { ordinal } from './financeday.ts';
 
 type Kind = components['schemas']['AccountKind'];
 type Rights = components['schemas']['Rights'];
@@ -65,6 +66,22 @@ export function rowTag(t: Row): 'Pending' | 'Expected' | 'Interest' | null {
 	if (t.source === 'expected') return 'Expected';
 	if (t.pending) return 'Pending';
 	return t.interest ? 'Interest' : null;
+}
+
+/**
+ * What a row offers about 0% promotions on a card: 'promotion' tags a
+ * charge a promotion was made from, for everyone; 'mark' offers the gift
+ * button on another posted charge, with edit rights. Money in, pending and
+ * expected rows get nothing.
+ */
+export function promoAction(
+	t: Row & { id: number; amountCents: number },
+	promotable: boolean,
+	promoted: ReadonlySet<number>
+): 'mark' | 'promotion' | null {
+	if (promoted.has(t.id)) return 'promotion';
+	if (!promotable || t.source === 'expected' || t.pending || t.amountCents >= 0) return null;
+	return 'mark';
 }
 
 /**
@@ -568,47 +585,96 @@ export function parsePayoffDays(s: string): { days: number } | { error: string }
 	return { days: n };
 }
 
+/** One label and value of an account's details. `unset` marks a value that stands for nothing set. */
+export type DetailRow = { label: string; value: string; unset?: boolean };
+/** A titled group of details rows. */
+export type DetailGroup = { title: string; rows: DetailRow[] };
+
+const loanTypeNames: Record<NonNullable<Details['loanType']>, string> = {
+	mortgage: 'Mortgage',
+	auto: 'Auto',
+	student: 'Student',
+	personal: 'Personal',
+	other: 'Other'
+};
+
+const notSet: DetailRow = { label: '', value: 'Not set', unset: true };
+
+function row(label: string, value: string | null | undefined): DetailRow {
+	return value ? { label, value } : { ...notSet, label };
+}
+
 /**
- * Saved details as short sentences, in the order the form asks for them.
- * nameOf names the paying account; without a name the line is left out.
+ * The saved details of a card, loan or promotion account, as groups of
+ * labels and values: Payment first, then Interest, Loan, or Promotion and
+ * Payoff. A value that is not set reads "Not set". nameOf names the paying
+ * account; when it cannot, the account is not shared with the reader.
  */
-export function detailsLines(
+export function detailGroups(
 	kind: Kind,
 	d: Details,
 	nameOf: (id: number) => string | undefined = () => undefined
-): string[] {
-	const lines = [`Due on day ${d.dueDay} of each month.`];
-	if (kind !== 'promotion') lines.push(`Interest rate ${formatBp(d.rateBp)}.`);
-	if (d.minPaymentCents != null) lines.push(`Minimum payment ${formatCents(d.minPaymentCents)}.`);
+): DetailGroup[] {
+	const payment: DetailRow[] = [{ label: 'Due', value: `${ordinal(d.dueDay)} of each month` }];
+	if (d.minPaymentCents != null) payment.push(row('Minimum', formatCents(d.minPaymentCents)));
 	if (d.minPaymentBp != null) {
 		const floor =
 			d.minPaymentFloorCents != null ? `, at least ${formatCents(d.minPaymentFloorCents)}` : '';
-		lines.push(`Minimum payment ${formatBp(d.minPaymentBp)} of the balance${floor}.`);
+		payment.push(row('Minimum', `${formatBp(d.minPaymentBp)} of the balance${floor}`));
 	}
-	if (d.paymentCents != null) lines.push(`Payment ${formatCents(d.paymentCents)}.`);
-	if (d.termMonths != null) lines.push(`Term ${d.termMonths} months.`);
-	if (d.payoffOn) lines.push(`Paid off by ${formatDate(d.payoffOn)}.`);
-	if (d.originalCents != null || d.firstPaymentOn) {
-		const parts = [];
-		if (d.originalCents != null) parts.push(`Borrowed ${exactDollars(d.originalCents)}`);
-		if (d.firstPaymentOn) parts.push(`first payment ${formatDate(d.firstPaymentOn)}`);
-		const text = parts.join(', ');
-		lines.push(`${text.charAt(0).toUpperCase()}${text.slice(1)}.`);
+	if (kind !== 'card')
+		payment.push(row('Payment', d.paymentCents != null ? formatCents(d.paymentCents) : null));
+	if (d.paidFromAccountId == null) payment.push(row('Paid from', null));
+	else {
+		const name = nameOf(d.paidFromAccountId);
+		payment.push(
+			name
+				? { label: 'Paid from', value: name }
+				: { label: 'Paid from', value: 'An account not shared with you', unset: true }
+		);
 	}
-	if (d.promoEndOn) lines.push(`Promotion ends ${formatDate(d.promoEndOn)}.`);
-	if (d.postPromoRateBp != null)
-		lines.push(`Rate after the promotion ${formatBp(d.postPromoRateBp)}.`);
-	if (d.purchaseOn || d.purchaseCents != null) {
-		const on = d.purchaseOn ? ` ${formatDate(d.purchaseOn)}` : '';
-		const amount = d.purchaseCents != null ? ` for ${formatCents(d.purchaseCents)}` : '';
-		lines.push(`Bought${on}${amount}.`);
+	const groups: DetailGroup[] = [{ title: 'Payment', rows: payment }];
+	if (kind !== 'promotion')
+		groups.push({ title: 'Interest', rows: [row('Rate', formatBp(d.rateBp))] });
+	if (kind === 'loan') {
+		groups.push({
+			title: 'Loan',
+			rows: [
+				row('Type', d.loanType ? loanTypeNames[d.loanType] : null),
+				row('Borrowed', d.originalCents != null ? exactDollars(d.originalCents) : null),
+				row('First payment', d.firstPaymentOn ? formatDate(d.firstPaymentOn) : null),
+				d.payoffOn
+					? row('Paid off by', formatDate(d.payoffOn))
+					: row('Term', d.termMonths != null ? `${d.termMonths} months` : null)
+			]
+		});
 	}
-	if (d.payoffDays != null) lines.push(`Pay off ${d.payoffDays} days before the end.`);
-	if (d.lenderBackInterestCents != null)
-		lines.push(`Back-interest from the lender ${exactDollars(d.lenderBackInterestCents)}.`);
-	const from = d.paidFromAccountId != null ? nameOf(d.paidFromAccountId) : undefined;
-	if (from) lines.push(`Paid from ${from}.`);
-	return lines;
+	if (kind === 'promotion') {
+		groups.push(
+			{
+				title: 'Promotion',
+				rows: [
+					row('Bought', d.purchaseOn ? formatDate(d.purchaseOn) : null),
+					row('Purchase amount', d.purchaseCents != null ? formatCents(d.purchaseCents) : null),
+					row('Ends', d.promoEndOn ? formatDate(d.promoEndOn) : null),
+					row('Rate after', d.postPromoRateBp != null ? formatBp(d.postPromoRateBp) : null)
+				]
+			},
+			{
+				title: 'Payoff',
+				rows: [
+					row(
+						'Pay off',
+						d.payoffDays != null ? `${d.payoffDays} days before the end` : 'By the end date'
+					),
+					d.lenderBackInterestCents != null
+						? row('Back-interest', `${exactDollars(d.lenderBackInterestCents)} from the lender`)
+						: { label: 'Back-interest', value: 'Estimated by myFi', unset: true }
+				]
+			}
+		);
+	}
+	return groups;
 }
 
 type PaidFromCandidate = {

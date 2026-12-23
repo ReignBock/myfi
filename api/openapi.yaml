@@ -5407,15 +5407,25 @@ components:
           $ref: "#/components/schemas/AccountDetails"
     PromotionInput:
       type: object
+      description: >-
+        A 0% promotion inside a card. Without `transactionId`, `name`,
+        `purchaseOn` and `purchaseCents` are needed. With it they come from
+        that charge: its date and amount, and its description when `name`
+        is left out.
       required:
-        - name
-        - purchaseOn
         - endOn
         - paymentCents
         - postPromoRateBp
         - balanceCents
-        - purchaseCents
       properties:
+        transactionId:
+          type: integer
+          format: int64
+          description: >-
+            A posted charge on the card to make the promotion from. A
+            charge is at most one promotion's: another answers 409. A
+            transaction that is not a posted charge on the card answers
+            422.
         name:
           type: string
           description: 1 to 60 characters.
@@ -6320,6 +6330,12 @@ components:
           format: int64
           description: The back-interest the lender states, positive cents. Left out when myFi estimates it.
           example: 30000
+        transactionId:
+          type: integer
+          format: int64
+          description: >-
+            The card charge the promotion was made from. Left out when it
+            was typed in, or the transaction was removed.
     Due:
       type: object
       description: One amount due on a card, loan or promotion, as the caller sees it.

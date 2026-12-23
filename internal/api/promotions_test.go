@@ -373,3 +373,35 @@ func TestMarkPayoffHandled(t *testing.T) {
 	}
 	wantProblem(t, e.As(jordan).Do("POST", at("/accounts/%d/handled/2026-11-10?payoff=true", card.ID), nil), 422)
 }
+
+func TestAddPromotionFromTransaction(t *testing.T) {
+	e := apitest.New(t)
+	jordan := e.Person("Jordan")
+	card, _ := storeCard(t, e, jordan)
+	var entry struct {
+		ID int64 `json:"id"`
+	}
+	res := e.As(jordan).Do("POST", at("/accounts/%d/entries", card),
+		map[string]any{"postedOn": "2026-11-05", "amountCents": -89900, "description": "Laptop"})
+	wantStatus(t, res, 201)
+	res.Decode(&entry)
+	body := map[string]any{"transactionId": entry.ID, "endOn": "2027-11-05", "paymentCents": 7500,
+		"postPromoRateBp": 2999, "balanceCents": 89900}
+	var promo struct {
+		promotionBody
+		PurchaseOn    string `json:"purchaseOn"`
+		TransactionID *int64 `json:"transactionId"`
+	}
+	res = e.As(jordan).Do("POST", at("/accounts/%d/promotions", card), body)
+	wantStatus(t, res, 201)
+	res.Decode(&promo)
+	if promo.Name != "Laptop" || promo.PurchaseOn != "2026-11-05" || promo.PurchaseCents == nil ||
+		*promo.PurchaseCents != 89900 || promo.TransactionID == nil || *promo.TransactionID != entry.ID {
+		t.Fatalf("added = %+v", promo)
+	}
+	wantProblem(t, e.As(jordan).Do("POST", at("/accounts/%d/promotions", card), body), 409)
+	delete(body, "transactionId")
+	if p := wantProblem(t, e.As(jordan).Do("POST", at("/accounts/%d/promotions", card), body), 422); p.Field != "name" {
+		t.Fatalf("typed in without a name: %+v", p)
+	}
+}

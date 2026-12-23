@@ -14,6 +14,7 @@
 	type Due = components['schemas']['Due'];
 	type PaymentLink = components['schemas']['PaymentLink'];
 	type PromoPlan = components['schemas']['PromoPlan'];
+	type Promotion = components['schemas']['Promotion'];
 
 	// A credit card (the page system design, 6.4): Owed, Next due and Paid
 	// from, the prompts, then tabs: Transactions, Amounts due, Payments, and
@@ -24,6 +25,7 @@
 		due,
 		payments,
 		plans,
+		promotions,
 		editable,
 		today,
 		tab,
@@ -36,6 +38,7 @@
 		due: Due[];
 		payments: PaymentLink[];
 		plans: PromoPlan[];
+		promotions: Promotion[];
 		editable: boolean;
 		today: string;
 		tab: string;
@@ -73,7 +76,15 @@
 		<PaymentsTable {payments} />
 	{:else if tab === 'promotions' && promos.length > 0}
 		{#each promos as p (p.promotionId)}
-			<PromoPlanCard plan={p} {today} named />
+			<PromoPlanCard
+				plan={p}
+				{today}
+				named
+				promotion={promotions.find((x) => x.id === p.promotionId)}
+				accountId={account.id}
+				{editable}
+				onsaved={onchanged}
+			/>
 		{/each}
 	{:else}
 		{@render transactions()}

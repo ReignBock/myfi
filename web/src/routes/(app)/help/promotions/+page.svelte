@@ -25,13 +25,20 @@
 	</ol>
 
 	<h2>Set up a promotion inside a card</h2>
+	<p>
+		A promotion inside a card starts from its purchase, a charge on the card. On a manual card, add
+		the charge first with +.
+	</p>
 	<ol>
+		<li>Open the card. In Transactions, find the purchase.</li>
 		<li>
-			Open the card, tap the menu button at the top right, then Details. Find Promotions inside this
-			card.
+			Tap the gift button beside its amount: Mark transaction as a promotional purchase. The popup
+			shows the charge, its date and its amount.
 		</li>
-		<li>Tap Edit payoff for the promotion.</li>
-		<li>Enter the Purchase amount.</li>
+		<li>
+			Enter the End date, Payment each due date, and Rate after it ends. The Name starts as the
+			charge's description, and Still owed today as its amount. Change them if needed.
+		</li>
 		<li>
 			In Pay off this many days before the end, enter the days. Leave it blank to pay it off by the
 			end date.
@@ -39,6 +46,17 @@
 		<li>
 			If the lender states the back-interest, enter it in Lender's back-interest figure. Leave it
 			blank for myFi's estimate.
+		</li>
+		<li>Tap Save promotion. The charge shows a Promotion tag.</li>
+	</ol>
+
+	<h2>Change a promotion's payoff</h2>
+	<ol>
+		<li>Open the card and tap Promotions.</li>
+		<li>Tap Edit payoff on the promotion.</li>
+		<li>
+			Change the Purchase amount, Pay off this many days before the end, or Lender's back-interest
+			figure.
 		</li>
 		<li>Tap Save payoff.</li>
 	</ol>

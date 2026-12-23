@@ -440,6 +440,10 @@ type PromotionInput struct {
 	PurchaseCents           money.Cents
 	PayoffDays              *int
 	LenderBackInterestCents *money.Cents
+	// TransactionID is a charge on the card the promotion comes from. Its
+	// date and amount are the purchase date and amount, and its description
+	// is the name when Name is empty.
+	TransactionID *int64
 }
 
 // Promotion is a 0% promotion inside a card. Balance is its latest confirmed
@@ -459,6 +463,9 @@ type Promotion struct {
 	PurchaseCents           money.Cents
 	PayoffDays              *int
 	LenderBackInterestCents *money.Cents
+	// TransactionID is the charge the promotion was made from, nil when it
+	// was typed in.
+	TransactionID *int64
 }
 
 type promotionRecord struct {
@@ -472,11 +479,13 @@ type promotionRecord struct {
 	PurchaseCents           money.Cents  `json:"purchaseCents,omitempty"`
 	PayoffDays              *int         `json:"payoffDays,omitempty"`
 	LenderBackInterestCents *money.Cents `json:"lenderBackInterestCents,omitempty"`
+	TransactionID           *int64       `json:"transactionId,omitempty"`
 }
 
 func (p Promotion) record() promotionRecord {
 	return promotionRecord{p.ID, p.Name, p.PurchaseOn.Format("2006-01-02"), p.EndOn.Format("2006-01-02"),
-		p.PaymentCents, p.PostPromoRateBP, p.Balance, p.PurchaseCents, p.PayoffDays, p.LenderBackInterestCents}
+		p.PaymentCents, p.PostPromoRateBP, p.Balance, p.PurchaseCents, p.PayoffDays, p.LenderBackInterestCents,
+		p.TransactionID}
 }
 
 // promotionChangeRecord is what UpdatePromotion changes, as account history
@@ -528,6 +537,11 @@ func (s *Service) addPromotionTx(ctx context.Context, tx pgx.Tx, actor money.Per
 	if err := tx.QueryRow(ctx, `select kind from accounts where id = $1`, accountID).Scan(&kind); err != nil {
 		return Promotion{}, fmt.Errorf("read account %d: %w", accountID, err)
 	}
+	if in.TransactionID != nil {
+		if err := fromTransaction(ctx, tx, accountID, &in); err != nil {
+			return Promotion{}, err
+		}
+	}
 	// The fields are checked before the kind, so a request with a bad field
 	// answers 422 whatever the kind.
 	name := strings.TrimSpace(in.Name)
@@ -559,9 +573,10 @@ func (s *Service) addPromotionTx(ctx context.Context, tx pgx.Tx, actor money.Per
 	today := s.today()
 	var id int64
 	if err := tx.QueryRow(ctx, `insert into promotions (account_id, name, purchase_on, end_on, payment_cents, post_promo_rate_bp,
-			purchase_cents, payoff_days, lender_back_interest_cents)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`, accountID, name, purchase, end, int64(in.PaymentCents),
-		int32(in.PostPromoRateBP), int64(in.PurchaseCents), in.PayoffDays, in.LenderBackInterestCents).Scan(&id); err != nil {
+			purchase_cents, payoff_days, lender_back_interest_cents, transaction_id)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`, accountID, name, purchase, end, int64(in.PaymentCents),
+		int32(in.PostPromoRateBP), int64(in.PurchaseCents), in.PayoffDays, in.LenderBackInterestCents,
+		in.TransactionID).Scan(&id); err != nil {
 		return Promotion{}, fmt.Errorf("add promotion: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `insert into confirmed_balances (account_id, promotion_id, on_day, balance_cents, confirmed_by)
@@ -570,9 +585,46 @@ func (s *Service) addPromotionTx(ctx context.Context, tx pgx.Tx, actor money.Per
 	}
 	out := Promotion{ID: id, AccountID: accountID, Name: name, PurchaseOn: purchase, EndOn: end,
 		PaymentCents: in.PaymentCents, PostPromoRateBP: in.PostPromoRateBP, Balance: -in.Balance, BalanceOn: today,
-		PurchaseCents: in.PurchaseCents, PayoffDays: in.PayoffDays, LenderBackInterestCents: in.LenderBackInterestCents}
+		PurchaseCents: in.PurchaseCents, PayoffDays: in.PayoffDays, LenderBackInterestCents: in.LenderBackInterestCents,
+		TransactionID: in.TransactionID}
 	err := record(ctx, tx, accountID, &actor, ActionPromotionAdded, nil, out.record())
 	return out, err
+}
+
+// fromTransaction fills in's purchase date, purchase amount and, when empty,
+// name from the charge in.TransactionID. The charge must be a posted charge
+// on the account that is not already a promotion's.
+func fromTransaction(ctx context.Context, tx pgx.Tx, accountID int64, in *PromotionInput) error {
+	var on time.Time
+	var amount int64
+	var desc string
+	var pending, taken bool
+	err := tx.QueryRow(ctx, `select t.posted_on, t.amount_cents, t.description, t.pending,
+			exists (select 1 from promotions p where p.transaction_id = t.id)
+		from transactions t where t.id = $1 and t.account_id = $2 and t.source <> 'expected'`,
+		*in.TransactionID, accountID).Scan(&on, &amount, &desc, &pending, &taken)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && (amount >= 0 || pending) {
+		return &ValidationError{Field: "transactionId", Message: "Choose a posted charge on this card."}
+	}
+	if err != nil {
+		return fmt.Errorf("read transaction %d: %w", *in.TransactionID, err)
+	}
+	if taken {
+		return &ConflictError{Reason: "This transaction is already a promotion."}
+	}
+	in.PurchaseOn, in.PurchaseCents = on, money.Cents(-amount)
+	if strings.TrimSpace(in.Name) == "" {
+		in.Name = cutRunes(strings.TrimSpace(desc), maxName)
+	}
+	return nil
+}
+
+// cutRunes returns s cut to at most n runes.
+func cutRunes(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return strings.TrimSpace(string(r[:n]))
+	}
+	return s
 }
 
 // PromotionUpdate changes a promotion's settings. A nil field stays as it
@@ -646,7 +698,7 @@ func (s *Service) Promotions(ctx context.Context, actor money.PersonID, accountI
 func readPromotions(ctx context.Context, q querier, accountID int64) ([]Promotion, error) {
 	rows, err := q.Query(ctx, `select p.id, p.account_id, p.name, p.purchase_on, p.end_on, p.payment_cents, p.post_promo_rate_bp,
 			coalesce(b.balance_cents, 0), coalesce(b.on_day, p.purchase_on), coalesce(p.purchase_cents, 0), p.payoff_days,
-			p.lender_back_interest_cents
+			p.lender_back_interest_cents, p.transaction_id
 		from promotions p
 		left join lateral (
 			select balance_cents, on_day from confirmed_balances
@@ -662,7 +714,7 @@ func readPromotions(ctx context.Context, q querier, accountID int64) ([]Promotio
 		var lender *int64
 		var rate int32
 		err := r.Scan(&p.ID, &p.AccountID, &p.Name, &p.PurchaseOn, &p.EndOn, &payment, &rate, &balance, &p.BalanceOn,
-			&purchase, &p.PayoffDays, &lender)
+			&purchase, &p.PayoffDays, &lender, &p.TransactionID)
 		p.PaymentCents, p.PostPromoRateBP, p.Balance = money.Cents(payment), money.RateBP(rate), money.Cents(balance)
 		p.PurchaseCents, p.LenderBackInterestCents = money.Cents(purchase), toCents(lender)
 		return p, err

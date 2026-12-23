@@ -328,7 +328,7 @@ test('a viewer sees escrow only when the loan has it', async ({ page, browser },
 		await expect(viewer.getByRole('button', { name: 'Escrow', exact: true })).toHaveCount(0);
 		await viewer.getByRole('button', { name: 'Details', exact: true }).click();
 		const details = viewer.getByRole('dialog', { name: 'Details' });
-		await expect(details.getByText('Due on day 1 of each month.')).toBeVisible();
+		await expect(details.getByText('1st of each month', { exact: true })).toBeVisible();
 		await expect(details.getByRole('button', { name: /^Edit/ })).toHaveCount(0);
 		await viewer.keyboard.press('Escape');
 

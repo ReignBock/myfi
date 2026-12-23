@@ -4,7 +4,7 @@ import {
 	canUndo,
 	canUnlink,
 	detailsFormOf,
-	detailsLines,
+	detailGroups,
 	detailsToInput,
 	dueNote,
 	entryInput,
@@ -20,6 +20,7 @@ import {
 	predictionLabel,
 	rowControls,
 	interestAction,
+	promoAction,
 	rowTag,
 	sinceQuery,
 	dayBefore,
@@ -350,10 +351,15 @@ describe('details', () => {
 			errors: { original: 'Enter an amount like 12.50.' }
 		});
 		expect(detailsToInput('loan', detailsFormOf('loan', d))).toEqual({ details: d });
-		expect(detailsLines('loan', d).slice(-2)).toEqual([
-			'Term 360 months.',
-			'Borrowed $1,200.00, first payment Sep 10, 2026.'
-		]);
+		expect(detailGroups('loan', d)[2]).toEqual({
+			title: 'Loan',
+			rows: [
+				{ label: 'Type', value: 'Other' },
+				{ label: 'Borrowed', value: '$1,200.00' },
+				{ label: 'First payment', value: 'Sep 10, 2026' },
+				{ label: 'Term', value: '360 months' }
+			]
+		});
 	});
 
 	it('builds a promotion account at 0%', () => {
@@ -395,33 +401,81 @@ describe('details', () => {
 		expect(detailsToInput('card', f)).toEqual({ details: d });
 	});
 
-	it('reads saved details as lines', () => {
-		expect(detailsLines('card', { dueDay: 12, rateBp: 1999, minPaymentCents: 3500 })).toEqual([
-			'Due on day 12 of each month.',
-			'Interest rate 19.99%.',
-			'Minimum payment $35.'
+	it('reads saved details as groups of labels and values', () => {
+		expect(detailGroups('card', { dueDay: 12, rateBp: 1999, minPaymentCents: 3500 })).toEqual([
+			{
+				title: 'Payment',
+				rows: [
+					{ label: 'Due', value: '12th of each month' },
+					{ label: 'Minimum', value: '$35' },
+					{ label: 'Paid from', value: 'Not set', unset: true }
+				]
+			},
+			{ title: 'Interest', rows: [{ label: 'Rate', value: '19.99%' }] }
 		]);
 		expect(
-			detailsLines('loan', { dueDay: 1, rateBp: 600, paymentCents: 20000, termMonths: 36 })
+			detailGroups('card', {
+				dueDay: 1,
+				rateBp: 0,
+				minPaymentBp: 200,
+				minPaymentFloorCents: 2500
+			})[0]?.rows[1]
+		).toEqual({ label: 'Minimum', value: '2% of the balance, at least $25' });
+		expect(
+			detailGroups('loan', { dueDay: 1, rateBp: 600, paymentCents: 20000, payoffOn: '2030-01-01' })
 		).toEqual([
-			'Due on day 1 of each month.',
-			'Interest rate 6%.',
-			'Payment $200.',
-			'Term 36 months.'
+			{
+				title: 'Payment',
+				rows: [
+					{ label: 'Due', value: '1st of each month' },
+					{ label: 'Payment', value: '$200' },
+					{ label: 'Paid from', value: 'Not set', unset: true }
+				]
+			},
+			{ title: 'Interest', rows: [{ label: 'Rate', value: '6%' }] },
+			{
+				title: 'Loan',
+				rows: [
+					{ label: 'Type', value: 'Not set', unset: true },
+					{ label: 'Borrowed', value: 'Not set', unset: true },
+					{ label: 'First payment', value: 'Not set', unset: true },
+					{ label: 'Paid off by', value: 'Jan 1, 2030' }
+				]
+			}
 		]);
 		expect(
-			detailsLines('promotion', {
-				dueDay: 5,
+			detailGroups('promotion', {
+				dueDay: 23,
 				rateBp: 0,
 				paymentCents: 5000,
 				promoEndOn: '2027-06-01',
 				postPromoRateBp: 2999
 			})
 		).toEqual([
-			'Due on day 5 of each month.',
-			'Payment $50.',
-			'Promotion ends Jun 1, 2027.',
-			'Rate after the promotion 29.99%.'
+			{
+				title: 'Payment',
+				rows: [
+					{ label: 'Due', value: '23rd of each month' },
+					{ label: 'Payment', value: '$50' },
+					{ label: 'Paid from', value: 'Not set', unset: true }
+				]
+			},
+			{
+				title: 'Promotion',
+				rows: [
+					{ label: 'Bought', value: 'Not set', unset: true },
+					{ label: 'Purchase amount', value: 'Not set', unset: true },
+					{ label: 'Ends', value: 'Jun 1, 2027' },
+					{ label: 'Rate after', value: '29.99%' }
+				]
+			},
+			{
+				title: 'Payoff',
+				rows: [
+					{ label: 'Pay off', value: 'By the end date' },
+					{ label: 'Back-interest', value: 'Estimated by myFi', unset: true }
+				]
+			}
 		]);
 	});
 
@@ -450,14 +504,23 @@ describe('details', () => {
 		};
 		expect(detailsToInput('promotion', f)).toEqual({ details });
 		expect(detailsToInput('promotion', detailsFormOf('promotion', details))).toEqual({ details });
-		expect(detailsLines('promotion', details)).toEqual([
-			'Due on day 5 of each month.',
-			'Payment $50.',
-			'Promotion ends Jan 15, 2028.',
-			'Rate after the promotion 26.99%.',
-			'Bought Jan 15, 2025 for $3,000.',
-			'Pay off 75 days before the end.',
-			'Back-interest from the lender $2,429.10.'
+		expect(detailGroups('promotion', details).slice(1)).toEqual([
+			{
+				title: 'Promotion',
+				rows: [
+					{ label: 'Bought', value: 'Jan 15, 2025' },
+					{ label: 'Purchase amount', value: '$3,000' },
+					{ label: 'Ends', value: 'Jan 15, 2028' },
+					{ label: 'Rate after', value: '26.99%' }
+				]
+			},
+			{
+				title: 'Payoff',
+				rows: [
+					{ label: 'Pay off', value: '75 days before the end' },
+					{ label: 'Back-interest', value: '$2,429.10 from the lender' }
+				]
+			}
 		]);
 	});
 
@@ -611,11 +674,36 @@ describe('paid from', () => {
 		});
 	});
 
-	it('names the paying account in the details lines', () => {
+	it('names the paying account in the details', () => {
 		const d = { dueDay: 12, rateBp: 0, paymentCents: 5000, paidFromAccountId: 7 };
 		const names = (id: number) => (id === 7 ? 'Bills checking' : undefined);
-		expect(detailsLines('loan', d, names).at(-1)).toBe('Paid from Bills checking.');
-		expect(detailsLines('loan', d)).not.toContain('Paid from Bills checking.');
+		expect(detailGroups('loan', d, names)[0]?.rows.at(-1)).toEqual({
+			label: 'Paid from',
+			value: 'Bills checking'
+		});
+		expect(detailGroups('loan', d)[0]?.rows.at(-1)).toEqual({
+			label: 'Paid from',
+			value: 'An account not shared with you',
+			unset: true
+		});
+	});
+});
+
+describe('promoAction', () => {
+	const charge = { id: 5, source: 'synced' as const, pending: false, amountCents: -129999 };
+	it('offers the gift on a posted charge of a card the person can edit', () => {
+		expect(promoAction(charge, true, new Set())).toBe('mark');
+		expect(promoAction({ ...charge, source: 'manual' }, true, new Set())).toBe('mark');
+	});
+	it('tags a charge that is already a promotion, with or without edit rights', () => {
+		expect(promoAction(charge, true, new Set([5]))).toBe('promotion');
+		expect(promoAction(charge, false, new Set([5]))).toBe('promotion');
+	});
+	it('offers nothing on money in, a pending or expected row, or without edit rights', () => {
+		expect(promoAction({ ...charge, amountCents: 2500 }, true, new Set())).toBeNull();
+		expect(promoAction({ ...charge, pending: true }, true, new Set())).toBeNull();
+		expect(promoAction({ ...charge, source: 'expected' }, true, new Set())).toBeNull();
+		expect(promoAction(charge, false, new Set())).toBeNull();
 	});
 });
 

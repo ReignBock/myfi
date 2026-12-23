@@ -64,30 +64,40 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 	// three days. The warning starts 30 days before that, so it shows today.
 	const endOn = addDays(today, 78);
 	const payoffOn = addDays(today, 3);
+	// The sofa is a charge on the card, from before it was added to myFi.
+	await ok(
+		await page.request.post(`/api/v1/accounts/${card.id}/entries`, {
+			headers: origin,
+			data: { postedOn: addDays(today, -300), amountCents: -300000, description: 'Sofa' }
+		})
+	);
 	await page.goto(`/accounts/${card.id}`);
-	await page.getByRole('button', { name: 'Account menu' }).click();
-	await page.getByRole('button', { name: 'Details', exact: true }).click();
-	const details = page.getByRole('dialog', { name: 'Details' }).getByRole('region', {
-		name: 'Details'
-	});
-	await details.getByRole('button', { name: 'Add a promotion' }).click();
-	await details.getByLabel('Promotion name').fill('Sofa');
-	await details.getByLabel('Purchase date').fill(addDays(today, -300));
-	await details.getByLabel('End date').fill(endOn);
-	await details.getByLabel('Payment each due date').fill('50');
-	await details.getByLabel('Rate after it ends').fill('26.99');
-	await details.getByLabel('Still owed today').fill('1300');
-	await details.getByLabel('Purchase amount').fill('3000');
-	await details.getByLabel('Pay off this many days before the end').fill('75');
-	await details.getByLabel("Lender's back-interest figure").fill('2429.10');
-	await details.getByRole('button', { name: 'Add promotion' }).click();
+	const row = page.getByRole('row').filter({ hasText: 'Sofa' });
+	const gift = row.getByRole('button', { name: 'Mark transaction as a promotional purchase' });
+	await gift.hover();
 	await expect(
-		details.getByText('Purchase $3,000. Pay off 75 days before the end.', { exact: false })
+		page.getByRole('tooltip', { name: 'Mark transaction as a promotional purchase' })
 	).toBeVisible();
+	await gift.click();
+	const popup = page.getByRole('dialog', { name: 'Promotional purchase' });
+	// The charge gives the purchase: it is shown, not asked for.
+	await expect(popup.getByRole('definition').filter({ hasText: '$3,000' })).toBeVisible();
+	await expect(popup.getByLabel('Purchase date')).toHaveCount(0);
+	await expect(popup.getByLabel('Name')).toHaveValue('Sofa');
+	await expect(popup.getByLabel('Still owed today')).toHaveValue('3000');
+	await popup.getByLabel('End date').fill(endOn);
+	await popup.getByLabel('Payment each due date').fill('50');
+	await popup.getByLabel('Rate after it ends').fill('26.99');
+	await popup.getByLabel('Still owed today').fill('1300');
+	await popup.getByLabel('Pay off this many days before the end').fill('75');
+	await popup.getByLabel("Lender's back-interest figure").fill('2429.10');
+	await popup.getByRole('button', { name: 'Save promotion' }).click();
+	await expect(popup).toBeHidden();
+	// The charge is tagged and offers the gift no more.
+	await expect(row.getByText('Promotion', { exact: true })).toBeVisible();
+	await expect(gift).toHaveCount(0);
 
 	// The card's Promotions tab shows the plan card.
-	await page.keyboard.press('Escape');
-	await expect(details).toBeHidden();
 	await page
 		.getByRole('navigation', { name: 'Account views' })
 		.getByRole('link', { name: 'Promotions' })
@@ -97,6 +107,14 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 	await expect(plan.getByText(`${longDay(payoffOn)}, 75 days before the end`)).toBeVisible();
 	await expect(plan.getByText('$1,300.00', { exact: true }).first()).toBeVisible();
 	await expect(plan.getByText('From the lender', { exact: true })).toBeVisible();
+	await expect(
+		plan.getByText(`${longDay(addDays(today, -300))} for $3,000`, { exact: true })
+	).toBeVisible();
+	// Edit payoff sits on the plan, not in Details.
+	await plan.getByRole('button', { name: 'Edit payoff for Sofa' }).click();
+	await expect(plan.getByLabel('Pay off this many days before the end')).toHaveValue('75');
+	await plan.getByRole('button', { name: 'Cancel' }).click();
+	await expect(plan.getByLabel('Pay off this many days before the end')).toHaveCount(0);
 
 	// The Overview shows the warning first, highlighted: above the balance and
 	// its accounts, or beside them on its left on a wide screen.

@@ -12,12 +12,21 @@ A 0% promotion is a promotion account, or a promotion inside a card. myFi plans 
 
 ## Set up a promotion inside a card
 
-1. Open the card, tap the menu button at the top right, then Details. They are under Promotions inside this card.
-2. Tap Edit payoff for the promotion.
-3. Enter the Purchase amount.
+A promotion inside a card starts from its purchase, a charge on the card. On a manual card, add the charge first with +.
+
+1. Open the card. In Transactions, find the purchase.
+2. Tap the gift button beside its amount: Mark transaction as a promotional purchase. The popup shows the charge, its date and its amount.
+3. Enter the End date, Payment each due date, and Rate after it ends. The Name starts as the charge's description, and Still owed today as its amount. Change them if needed.
 4. In Pay off this many days before the end, enter the days. Leave it blank to pay it off by the end date.
 5. If the lender states the back-interest, enter it in Lender's back-interest figure. Leave it blank for myFi's estimate.
-6. Tap Save payoff.
+6. Tap Save promotion. The charge shows a Promotion tag.
+
+## Change a promotion's payoff
+
+1. Open the card and tap Promotions.
+2. Tap Edit payoff on the promotion.
+3. Change the Purchase amount, Pay off this many days before the end, or Lender's back-interest figure.
+4. Tap Save payoff.
 
 ## Read the payoff plan
 

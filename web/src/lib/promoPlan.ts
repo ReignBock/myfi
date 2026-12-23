@@ -6,13 +6,14 @@ import type { components } from './api/schema';
 import { parsePayoffDays } from './account.ts';
 import { centsToInput } from './billForm.ts';
 import { exactDollars } from './expectedMatch.ts';
-import { formatCents, parseDollars } from './money.ts';
+import { formatBp, formatCents, parseDollars, parsePercent } from './money.ts';
 import { formatDate } from './dates.svelte.ts';
 
 type Attention = components['schemas']['Attention'];
 type PromoPlan = components['schemas']['PromoPlan'];
 type Promotion = components['schemas']['Promotion'];
 type PromotionUpdate = components['schemas']['PromotionUpdate'];
+type PromotionInput = components['schemas']['PromotionInput'];
 
 type Warning = Pick<
 	Attention,
@@ -153,24 +154,23 @@ export function dueWhen(
 	return when.charAt(0).toUpperCase() + when.slice(1);
 }
 
-/** A promotion's saved payoff settings in one line, under it in the card's list. */
-export function promotionSettingsText(p: Promotion): string {
-	const purchase =
-		p.purchaseCents != null
-			? `Purchase ${formatCents(p.purchaseCents)}.`
-			: 'Purchase amount not set.';
-	const payoff =
-		p.payoffDays != null
-			? `Pay off ${p.payoffDays} days before the end.`
-			: 'Pay off by the end date.';
-	const back =
-		p.lenderBackInterestCents != null
-			? `Back-interest from the lender ${exactDollars(p.lenderBackInterestCents)}.`
-			: 'Back-interest estimated.';
-	return `${purchase} ${payoff} ${back}`;
+/**
+ * A promotion inside a card as rows over its payoff plan: when it was
+ * bought and for how much, the payment each due date, and the rate after
+ * it ends.
+ */
+export function promotionRows(p: Promotion): PlanRow[] {
+	const bought = formatDate(p.purchaseOn);
+	return [
+		{
+			label: 'Bought',
+			value: p.purchaseCents != null ? `${bought} for ${formatCents(p.purchaseCents)}` : bought
+		},
+		{ label: 'Payment', value: `${formatCents(p.paymentCents)} each due date` },
+		{ label: 'Rate after', value: formatBp(p.postPromoRateBp) }
+	];
 }
 
-/** The payoff settings of a promotion inside a card, as a form. */
 export type PromotionEdit = { purchase: string; payoffDays: string; lender: string };
 
 /** The payoff settings form, filled from the saved promotion. */
@@ -209,6 +209,71 @@ export function promotionUpdateInput(
 	}
 	if (Object.keys(errors).length > 0) return { errors };
 	return { update };
+}
+
+/** The promotion form for a charge: what the charge does not already hold. */
+export type ChargePromotionForm = {
+	name: string;
+	endOn: string;
+	payment: string;
+	postRate: string;
+	owed: string;
+	payoffDays: string;
+	lender: string;
+};
+
+type Charge = { id: number; description: string; amountCents: number };
+
+/** The form for making a promotion from a charge: named after it, owing all of it. */
+export function chargePromotionForm(t: Charge): ChargePromotionForm {
+	return {
+		name: t.description,
+		endOn: '',
+		payment: '',
+		postRate: '',
+		owed: centsToInput(-t.amountCents),
+		payoffDays: '',
+		lender: ''
+	};
+}
+
+/**
+ * The form as the API takes it: the charge gives the purchase date and
+ * amount. Blank payoff days pay it off by the end date; a blank lender's
+ * figure lets myFi estimate the back-interest.
+ */
+export function promotionFromCharge(
+	t: Charge,
+	f: ChargePromotionForm
+): { body: PromotionInput } | { errors: Record<string, string> } {
+	const errors: Record<string, string> = {};
+	const name = f.name.trim();
+	if (!name) errors.name = 'Enter a name.';
+	if (!f.endOn) errors.endOn = 'Enter the end date.';
+	const payment = parseDollars(f.payment);
+	if ('error' in payment) errors.payment = payment.error;
+	const rate = parsePercent(f.postRate);
+	if ('error' in rate) errors.postRate = rate.error;
+	const owed = parseDollars(f.owed);
+	if ('error' in owed) errors.owed = owed.error;
+	const days = f.payoffDays.trim() ? parsePayoffDays(f.payoffDays) : null;
+	if (days && 'error' in days) errors.payoffDays = days.error;
+	const lender = f.lender.trim() ? parseDollars(f.lender) : null;
+	if (lender && 'error' in lender) errors.lender = lender.error;
+	if ('error' in payment || 'error' in rate || 'error' in owed || Object.keys(errors).length > 0)
+		return { errors };
+	return {
+		body: {
+			transactionId: t.id,
+			name,
+			endOn: f.endOn,
+			paymentCents: payment.cents,
+			postPromoRateBp: rate.bp,
+			balanceCents: owed.cents,
+			...(days && 'days' in days ? { payoffDays: days.days } : {}),
+			...(lender && 'cents' in lender ? { lenderBackInterestCents: lender.cents } : {})
+		}
+	};
 }
 
 /**

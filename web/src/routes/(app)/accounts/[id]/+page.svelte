@@ -725,10 +725,8 @@
 					accountId={account.id}
 					kind={account.kind}
 					details={loaded.details}
-					promotions={loaded.promotions}
 					{editable}
 					{owner}
-					{today}
 					startEditing={detailsEdit}
 					ondone={detailsEdit ? () => menu?.close() : undefined}
 					onsaved={reload}
@@ -806,6 +804,7 @@
 					due={loaded.due}
 					payments={loaded.payments}
 					plans={loaded.plans}
+					promotions={loaded.promotions}
 					{editable}
 					today={today ?? ''}
 					tab={currentTab(page.url, tabIds)}
@@ -958,6 +957,8 @@
 		start={a}
 		{suggestions}
 		savings={a.kind === 'savings' ? { manual: a.manual } : null}
+		promotable={a.kind === 'card' && editable}
+		promotions={loaded?.promotions ?? []}
 		onchanged={() => void reload()}
 		onmarked={offerTracking}
 	/>

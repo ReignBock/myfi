@@ -2737,14 +2737,20 @@ export interface components {
         DetailsView: {
             details?: components["schemas"]["AccountDetails"];
         };
+        /** @description A 0% promotion inside a card. Without `transactionId`, `name`, `purchaseOn` and `purchaseCents` are needed. With it they come from that charge: its date and amount, and its description when `name` is left out. */
         PromotionInput: {
+            /**
+             * Format: int64
+             * @description A posted charge on the card to make the promotion from. A charge is at most one promotion's: another answers 409. A transaction that is not a posted charge on the card answers 422.
+             */
+            transactionId?: number;
             /**
              * @description 1 to 60 characters.
              * @example Sofa
              */
-            name: string;
+            name?: string;
             /** Format: date */
-            purchaseOn: string;
+            purchaseOn?: string;
             /**
              * Format: date
              * @description After `purchaseOn`.
@@ -2772,7 +2778,7 @@ export interface components {
              * @description The amount of the purchase, positive cents.
              * @example 120000
              */
-            purchaseCents: number;
+            purchaseCents?: number;
             /**
              * @description How many days before `endOn` to pay it off. Left out to pay it off by the end date. The payoff date may not come before `purchaseOn`.
              * @example 30
@@ -3371,6 +3377,11 @@ export interface components {
              * @example 30000
              */
             lenderBackInterestCents?: number;
+            /**
+             * Format: int64
+             * @description The card charge the promotion was made from. Left out when it was typed in, or the transaction was removed.
+             */
+            transactionId?: number;
         };
         /** @description One amount due on a card, loan or promotion, as the caller sees it. */
         Due: {

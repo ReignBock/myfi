@@ -737,13 +737,15 @@ type promotionOut struct {
 	Purchase           string `json:"purchase,omitempty" jsonschema:"the purchase amount in dollars; missing for a promotion added before purchase amounts were asked for"`
 	PayoffDays         *int   `json:"payoff_days,omitempty" jsonschema:"how many days before end_on to pay it off; missing to pay it off by the end date"`
 	LenderBackInterest string `json:"lender_back_interest,omitempty" jsonschema:"the back-interest in dollars the lender states; missing when myFi estimates it"`
+	TransactionID      *int64 `json:"transaction_id,omitempty" jsonschema:"the card charge the promotion was made from; missing when it was typed in"`
 }
 
 func toPromotionOut(p accounts.Promotion) promotionOut {
 	out := promotionOut{ID: p.ID, Name: p.Name, PurchaseOn: p.PurchaseOn.Format(dateOnly),
 		EndOn: p.EndOn.Format(dateOnly), Payment: money.FormatDollars(p.PaymentCents),
 		PostPromoRate: money.FormatPercent(p.PostPromoRateBP), Balance: money.FormatDollars(p.Balance),
-		BalanceOn: p.BalanceOn.Format(dateOnly), PayoffDays: p.PayoffDays, LenderBackInterest: dollarsOf(p.LenderBackInterestCents)}
+		BalanceOn: p.BalanceOn.Format(dateOnly), PayoffDays: p.PayoffDays, LenderBackInterest: dollarsOf(p.LenderBackInterestCents),
+		TransactionID: p.TransactionID}
 	// 0 means the promotion was added before purchase amounts were asked for.
 	if p.PurchaseCents > 0 {
 		out.Purchase = money.FormatDollars(p.PurchaseCents)

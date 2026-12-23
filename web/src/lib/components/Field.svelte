@@ -2,14 +2,18 @@
 	import type { Snippet } from 'svelte';
 
 	// The input goes in the snippet. It receives the ids to put on the input:
-	// `id` for the label and `describedby` for the error text.
+	// `id` for the label and `describedby` for the error text. `inline` puts
+	// the label on the left of the input, in a fixed column, so a list of
+	// fields reads like the label and value rows of a details list.
 	let {
 		label,
 		error = '',
+		inline = false,
 		input
 	}: {
 		label: string;
 		error?: string;
+		inline?: boolean;
 		input: Snippet<[{ id: string; describedby: string | undefined; invalid: boolean }]>;
 	} = $props();
 
@@ -18,7 +22,7 @@
 	const errorId = `${uid}-error`;
 </script>
 
-<div class="field">
+<div class="field" class:inline>
 	<label for={id}>{label}</label>
 	{@render input({ id, describedby: error ? errorId : undefined, invalid: !!error })}
 	{#if error}
@@ -35,6 +39,27 @@
 	label {
 		font-size: var(--text-xs);
 		color: var(--muted);
+	}
+	.inline {
+		display: grid;
+		grid-template-columns: 12rem minmax(0, 1fr);
+		align-items: center;
+		column-gap: var(--space-3);
+		row-gap: var(--space-1);
+	}
+	.inline label {
+		font-size: var(--text-sm);
+	}
+	.inline .error {
+		grid-column: 2;
+	}
+	@media (max-width: 480px) {
+		.inline {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.inline .error {
+			grid-column: 1;
+		}
 	}
 	.error {
 		margin: 0;
