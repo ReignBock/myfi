@@ -374,6 +374,10 @@ type coverageToolOut struct {
 		Total      string `json:"total"`
 		TotalShort string `json:"total_short"`
 		ShortCount int    `json:"short_count"`
+		Savings2   []struct {
+			ID   int64  `json:"account_id"`
+			Name string `json:"name"`
+		} `json:"savings_accounts"`
 	} `json:"coverage"`
 }
 
@@ -407,7 +411,7 @@ func TestGetSavingsCoverage(t *testing.T) {
 	}
 	c := out.Coverage
 	if c == nil || !c.Ran || c.Savings != "200.00" || c.SavingsPredicted || c.Total != "300.00" || c.TotalShort != "100.00" ||
-		c.ShortCount != 1 || len(c.Payoffs) != 1 {
+		c.ShortCount != 1 || len(c.Payoffs) != 1 || len(c.Savings2) != 1 || c.Savings2[0].Name != "Rainy day" {
 		t.Fatalf("coverage = %+v", c)
 	}
 	p := c.Payoffs[0]

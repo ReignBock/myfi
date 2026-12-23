@@ -45,6 +45,7 @@ type CoveragePayoff struct {
 // else is set. Savings is their current balances added; SavingsPredicted is
 // true when any is predicted. Payoffs are in date order. Total adds the
 // known amounts, TotalShort the shorts, and ShortCount counts them.
+// SavingsAccounts names the savings accounts counted, in Accounts order.
 // TotalShortPredicted is true when TotalShort rests on a predicted figure:
 // the last short payoff's result is predicted, so a predicted or unknown
 // amount up to it, or the savings, is predicted.
@@ -52,6 +53,7 @@ type Coverage struct {
 	Ran                 bool
 	Savings             money.Cents
 	SavingsPredicted    bool
+	SavingsAccounts     []CoverageSaving
 	Payoffs             []CoveragePayoff
 	Total               money.Cents
 	TotalShort          money.Cents
@@ -61,6 +63,12 @@ type Coverage struct {
 	// savingsID is the first savings account counted, which shows the
 	// coverage list.
 	savingsID int64
+}
+
+// CoverageSaving is one savings account the coverage check counts.
+type CoverageSaving struct {
+	ID   int64
+	Name string
 }
 
 // coverageOf runs the check over payoffs already in order. What is left
@@ -158,35 +166,34 @@ func promotionOrder(id *int64) int64 {
 // savingsOf adds the current balances of every US dollar savings account the
 // actor can see that is not hidden, as on the Overview. ok is false when
 // there is none; predicted is true when any balance is predicted. first is
-// the first of them, the actor's own before shared ones.
-func savingsOf(ctx context.Context, q querier, actor money.PersonID, today time.Time) (total money.Cents, predicted, ok bool, first int64, err error) {
+// the first of them, the actor's own before shared ones; names lists them
+// all in that order.
+func savingsOf(ctx context.Context, q querier, actor money.PersonID, today time.Time) (total money.Cents, predicted, ok bool, names []CoverageSaving, err error) {
 	accts, err := listAccounts(ctx, q, actor, ViewOurs, false, today)
 	if err != nil {
-		return 0, false, false, 0, err
+		return 0, false, false, nil, err
 	}
 	for _, a := range accts {
 		if a.Kind != KindSavings || a.Currency != usd {
 			continue
 		}
-		if !ok {
-			first = a.ID
-		}
 		ok = true
+		names = append(names, CoverageSaving{ID: a.ID, Name: a.Name})
 		total += a.Balance
 		predicted = predicted || a.Predicted
 	}
-	return total, predicted, ok, first, nil
+	return total, predicted, ok, names, nil
 }
 
 // coverageFrom runs the check on the actor's savings and the visible plans
 // already read. Without a savings account it does not run.
 func coverageFrom(ctx context.Context, q querier, actor money.PersonID, plans []visiblePlan, today time.Time) (Coverage, error) {
-	savings, predicted, ok, first, err := savingsOf(ctx, q, actor, today)
+	savings, predicted, ok, names, err := savingsOf(ctx, q, actor, today)
 	if err != nil || !ok {
-		return Coverage{Payoffs: []CoveragePayoff{}}, err
+		return Coverage{Payoffs: []CoveragePayoff{}, SavingsAccounts: []CoverageSaving{}}, err
 	}
 	c := coverageOf(savings, predicted, coveragePayoffs(plans))
-	c.savingsID = first
+	c.SavingsAccounts, c.savingsID = names, names[0].ID
 	return c, nil
 }
 

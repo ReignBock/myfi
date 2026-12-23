@@ -5911,6 +5911,19 @@ components:
         future:
           type: boolean
           description: True for a month after the current one.
+    CoverageSaving:
+      type: object
+      description: A savings account the coverage check counts.
+      required:
+        - accountId
+        - name
+      properties:
+        accountId:
+          type: integer
+          format: int64
+        name:
+          type: string
+          example: Rainy Day Savings
     CoveragePayoff:
       type: object
       description: One 0% promotion payoff in the coverage check.
@@ -5991,7 +6004,16 @@ components:
         - totalShortCents
         - shortCount
         - totalShortPredicted
+        - savingsAccounts
       properties:
+        savingsAccounts:
+          type: array
+          description: >-
+            The savings accounts `savingsCents` adds, in Accounts order. Empty
+            when `ran` is false.
+          items:
+            $ref: "#/components/schemas/CoverageSaving"
+
         ran:
           type: boolean
           description: False when the caller sees no US dollar savings account that is not hidden.

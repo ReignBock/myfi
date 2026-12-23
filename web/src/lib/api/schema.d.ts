@@ -3103,6 +3103,13 @@ export interface components {
             /** @description True for a month after the current one. */
             future: boolean;
         };
+        /** @description A savings account the coverage check counts. */
+        CoverageSaving: {
+            /** Format: int64 */
+            accountId: number;
+            /** @example Rainy Day Savings */
+            name: string;
+        };
         /** @description One 0% promotion payoff in the coverage check. */
         CoveragePayoff: {
             /**
@@ -3153,6 +3160,8 @@ export interface components {
         };
         /** @description Whether savings cover the 0% payoffs. When `ran` is false nothing else is set. */
         SavingsCoverage: {
+            /** @description The savings accounts `savingsCents` adds, in Accounts order. Empty when `ran` is false. */
+            savingsAccounts: components["schemas"]["CoverageSaving"][];
             /** @description False when the caller sees no US dollar savings account that is not hidden. */
             ran: boolean;
             /**

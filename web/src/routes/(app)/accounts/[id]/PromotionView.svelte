@@ -48,6 +48,7 @@
 	// Whether savings cover this promotion's payoff; nothing while savings
 	// are not tracked.
 	let cover = $state<CoveragePayoff | undefined>();
+	let savings = $state<string[]>([]);
 	$effect(() => {
 		const id = account.id;
 		void due;
@@ -56,13 +57,17 @@
 				cover = c.ran
 					? c.payoffs.find((p) => p.accountId === id && p.promotionId == null)
 					: undefined;
+				savings = c.savingsAccounts.map((s) => s.name);
 			})
-			.catch(() => (cover = undefined));
+			.catch(() => {
+				cover = undefined;
+				savings = [];
+			});
 	});
 </script>
 
 <Figures>
-	{#each promotionFigures(account, plan, due, cover) as f (f.label)}
+	{#each promotionFigures(account, plan, due, cover, savings) as f (f.label)}
 		<Figure {...f} />
 	{/each}
 </Figures>

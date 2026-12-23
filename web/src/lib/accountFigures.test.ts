@@ -271,17 +271,40 @@ describe('promotionFigures', () => {
 		expect(f.map((x) => x.value)).toEqual(['$900.00', 'Jun 30, 2027', '$50.00']);
 	});
 
-	it('adds Savings cover: Covered, or Short by the rest', () => {
-		const p = { covered: true, shortCents: 0, amountUnknown: false } as CoveragePayoff;
-		expect(promotionFigures(a, plan, [], p)[3]).toEqual({
+	it('adds Savings cover: Covered, or Short by the rest, with the payoff date and the savings', () => {
+		const p = {
+			covered: true,
+			shortCents: 0,
+			amountUnknown: false,
+			on: '2027-06-01'
+		} as CoveragePayoff;
+		const one = promotionFigures(a, plan, [], p, ['Rainy Day Savings'])[3];
+		expect(one).toMatchObject({
 			label: 'Savings cover',
-			value: 'Covered'
+			value: 'Covered',
+			note: 'Jun 1, 2027, from Rainy Day Savings'
 		});
-		const short = { covered: false, shortCents: 12000, amountUnknown: false } as CoveragePayoff;
-		expect(promotionFigures(a, plan, [], short)[3]).toEqual({
-			label: 'Savings cover',
-			value: 'Short $120.00'
+		expect(one?.help?.length).toBeGreaterThan(0);
+		const short = { ...p, covered: false, shortCents: 12000 };
+		expect(
+			promotionFigures(a, plan, [], short, ['Rainy Day Savings', 'Holiday Fund'])[3]
+		).toMatchObject({
+			value: 'Short $120.00',
+			note: 'Jun 1, 2027, from Rainy Day Savings and Holiday Fund'
 		});
+		expect(promotionFigures(a, plan, [], short, ['A', 'B', 'C'])[3]?.note).toBe(
+			'Jun 1, 2027, from A, B and C'
+		);
+	});
+
+	it('gives no note when the payoff amount is not known', () => {
+		const p = {
+			covered: false,
+			shortCents: 0,
+			amountUnknown: true,
+			on: '2027-06-01'
+		} as CoveragePayoff;
+		expect(promotionFigures(a, plan, [], p, ['Rainy Day Savings'])[3]?.note).toBeUndefined();
 	});
 });
 

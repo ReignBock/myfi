@@ -54,6 +54,14 @@ test('savings that fall short warn on the Overview', async ({ page }, info) => {
 		})
 	);
 
+	// The promotion's Savings cover figure says short, on its payoff date,
+	// from the savings counted, with a "?" saying how the check works.
+	await page.goto(`/accounts/${desk.id}`);
+	const cover = page.locator('.figure').filter({ hasText: 'Savings cover' });
+	await expect(cover.getByText(/^Short \$[\d,]+\.\d{2}$/)).toBeVisible();
+	await expect(cover.getByText(/, from Rainy day$/)).toBeVisible();
+	await expect(cover.getByRole('button', { name: 'About Savings cover' })).toBeVisible();
+
 	// The Overview lists the shortfall in the warnings card, highlighted.
 	await page.goto('/overview');
 	const warnings = page.getByRole('region', { name: '0% promotion warnings' });

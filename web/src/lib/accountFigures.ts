@@ -1,6 +1,7 @@
 // The key figures at the top of an account screen (the page system design,
 // 5.4): a label, one value, at most one short note, and a tag when the value
 // is predicted or estimated.
+import type { HelpPart } from './account.ts';
 import type { components } from './api/schema';
 import { formatDate } from './dates.svelte.ts';
 import { exactDollars } from './expectedMatch.ts';
@@ -19,6 +20,8 @@ export type FigureData = {
 	note?: string;
 	/** The value is overdue: it gets the red "!" before it. */
 	overdue?: boolean;
+	/** What the figure means, in a "?" beside its label. */
+	help?: HelpPart[];
 };
 
 /**
@@ -163,7 +166,8 @@ export function promotionFigures(
 	a: Account,
 	plan: PromoPlan | undefined,
 	due: Due[],
-	cover: CoveragePayoff | undefined
+	cover: CoveragePayoff | undefined,
+	savings: string[] = []
 ): FigureData[] {
 	const next = nextDue(due);
 	const f: FigureData[] = [
@@ -180,9 +184,23 @@ export function promotionFigures(
 				? 'Unknown'
 				: cover.covered
 					? 'Covered'
-					: `Short ${money(cover.shortCents)}`
+					: `Short ${money(cover.shortCents)}`,
+			...(cover.amountUnknown || savings.length === 0
+				? {}
+				: { note: `${formatDate(cover.on)}, from ${namesText(savings)}` }),
+			help: [
+				{
+					text: 'Your savings accounts added together, set against each 0% payoff in date order. An earlier payoff takes from the savings first, so a later one can be short.'
+				}
+			]
 		});
 	return f;
+}
+
+/** Names joined for a sentence: "A", "A and B", "A, B and C". */
+function namesText(names: string[]): string {
+	if (names.length <= 1) return names[0] ?? '';
+	return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
 /** A card's tabs; Promotions shows only when it carries 0% promotions. */

@@ -201,8 +201,13 @@ func TestSavingsCoverage(t *testing.T) {
 	euro := f.manualOf(jordan, accounts.KindSavings, "Euro savings", 500000, "2027-01-01")
 	f.exec(`update accounts set currency = 'EUR' where id = $1`, euro)
 
+	rainy := f.manualOf(jordan, accounts.KindSavings, "Rainy day", 0, "2027-01-01")
 	c := f.coverage(jordan)
 	wantMockup(t, c, true)
+	// The savings counted, by name: not the hidden one or the euro one.
+	if got := c.SavingsAccounts; len(got) != 2 || got[0].Name != "Rainy day" || got[0].ID != rainy || got[1].Name != "Savings" {
+		t.Errorf("savings accounts = %+v, want Rainy day then Savings", got)
+	}
 	for i, p := range c.Payoffs {
 		if p.AccountID != card || p.AccountName != "Store card" || p.PromotionID == nil ||
 			p.Key != fmt.Sprintf("p%d", *p.PromotionID) || p.AmountUnknown || !p.Predicted {

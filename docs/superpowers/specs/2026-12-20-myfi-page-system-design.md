@@ -237,6 +237,7 @@ Link lines with Undo and Unlink, the comment thread, the edit form, and expected
 - 2026-12-20: Claude redesigns the phone navigation (5.10).
 - 2026-12-22: no Payments tab; linked payments show in Transactions (section 8).
 - 2026-12-22: no lender's back-interest figure; a promotion's payment may be $0; payoff days default to 30 (section 8).
+- 2026-12-23: a 0% promotion's Savings cover figure notes "<payoff date>, from <savings accounts>", as Last payment names its account, and has a "?" saying the savings are added together and taken by earlier payoffs first. The check pools every counted savings account, so no single account is short; the note names them all (Claude's call).
 - 2026-12-22: Pay faster or save gets a $5 slider, Custom rate, "?" help, no result sentences or Estimate tags, and a vs layout that marks the side leaving more (section 8).
 
 ## 10. Left to the builder

@@ -78,6 +78,8 @@ Tap Dismiss to hide it for you. It comes back when the total short grows, when a
 
 The 30-day warning for a payoff says "Savings cover it." or, for example, "Savings are $1,199.88 short of it." Without payoff days it says "Savings cover the balance predicted for" the end date, or that savings are an amount short of that balance.
 
+A 0% promotion account's Savings cover figure says Covered or Short and the amount. Under it are the payoff date and the savings accounts the check counts.
+
 ## After you move money for a payoff
 
 The shortfall can show until the payment posts. When you have moved the money out of savings for a payoff, do one of these:

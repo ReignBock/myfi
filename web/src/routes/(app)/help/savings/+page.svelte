@@ -110,6 +110,10 @@
 		short of it." Without payoff days it says "Savings cover the balance predicted for" the end
 		date, or that savings are an amount short of that balance.
 	</p>
+	<p>
+		A 0% promotion account's Savings cover figure says Covered or Short and the amount. Under it are
+		the payoff date and the savings accounts the check counts.
+	</p>
 	<h2>After you move money for a payoff</h2>
 	<p>
 		The shortfall can show until the payment posts. When you have moved the money out of savings for

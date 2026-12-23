@@ -1,9 +1,12 @@
 <script lang="ts">
 	import TagTip from './TagTip.svelte';
+	import HelpTip from './HelpTip.svelte';
+	import type { HelpPart } from '#lib/account.ts';
 	// One key figure, an item of Figures: a small label (a term), the value,
 	// and at most one short note. A predicted or estimated value carries the
 	// word after it. action is a link-styled button after the note, such as
-	// Change on a savings rate; it opens a popup.
+	// Change on a savings rate; it opens a popup. help puts a "?" after the
+	// label that says what the figure means.
 	let {
 		label,
 		value,
@@ -11,7 +14,8 @@
 		note,
 		action,
 		href,
-		overdue = false
+		overdue = false,
+		help
 	}: {
 		label: string;
 		value: string;
@@ -22,6 +26,7 @@
 		href?: string;
 		/** The value is overdue: a red "!" goes before it. */
 		overdue?: boolean;
+		help?: HelpPart[];
 	} = $props();
 </script>
 
@@ -31,7 +36,9 @@
 				{href}
 			>
 				{label}
-			</a>{:else}{label}{/if}
+			</a>{:else}{label}{/if}{#if help}<span class="help">
+				<HelpTip {label} parts={help} />
+			</span>{/if}
 	</dfn>
 	<p class="value">
 		{#if overdue}<span class="needs" role="img" aria-label="Overdue">!</span>{/if}<span>
@@ -81,6 +88,14 @@
 		font-style: normal;
 		color: var(--muted);
 		font-size: var(--text-xs);
+	}
+	/* The "?" keeps the label line its own height. */
+	.help {
+		display: inline-flex;
+		height: 0;
+		align-items: center;
+		margin-left: var(--space-1);
+		vertical-align: middle;
 	}
 	.label a {
 		color: inherit;
