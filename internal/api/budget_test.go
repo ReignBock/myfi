@@ -104,6 +104,11 @@ type panelBody struct {
 	BillPayments   []struct{}      `json:"possibleBillPayments"`
 	ToPay          []payItemBody   `json:"toPay"`
 	LookAhead      *lookAheadBody  `json:"lookAhead"`
+	Upcoming       *struct {
+		Balance pointBody `json:"balance"`
+		ToPay   int64     `json:"toPayCents"`
+		Unknown *int      `json:"unknownCount"`
+	} `json:"upcoming"`
 }
 
 type summaryBody struct {
@@ -128,6 +133,7 @@ type financeDayBody struct {
 	PeriodEndOn    string      `json:"periodEndOn"`
 	NextOn         string      `json:"nextOn"`
 	LookAheadShown bool        `json:"lookAheadShown"`
+	Upcoming       *bool       `json:"upcoming"`
 	Panels         []panelBody `json:"panels"`
 }
 
@@ -266,7 +272,16 @@ func TestFinanceDayEndpoint(t *testing.T) {
 		t.Fatalf("past finance day = %+v", past)
 	}
 	// A finance day after the current one is refused.
-	if p := wantProblem(t, e.As(jordan).Do("GET", at("/finance-day?on=2026-12-01"), nil), 422); p.Field != "on" {
+	// The upcoming finance day has the look-ahead's balance and no look-ahead.
+	next := financeDay(t, e, jordan, "?on=2026-12-01")
+	if next.On != "2026-12-01" || next.LookAheadShown || !isTrue(next.Upcoming) || !isFalse(past.Upcoming) {
+		t.Fatalf("upcoming finance day = %+v", next)
+	}
+	if u := next.Panels[0].Upcoming; u == nil || u.Balance.On != second.On || u.Balance.Balance != second.Balance ||
+		u.ToPay != 0 || u.Unknown == nil || *u.Unknown != 0 || next.Panels[0].LookAhead != nil || past.Panels[0].Upcoming != nil {
+		t.Fatalf("upcoming = %+v", u)
+	}
+	if p := wantProblem(t, e.As(jordan).Do("GET", at("/finance-day?on=2026-12-15"), nil), 422); p.Field != "on" {
 		t.Fatalf("later day = %+v", p)
 	}
 	wantProblem(t, e.As(jordan).Do("GET", at("/finance-day?on=someday"), nil), 400)

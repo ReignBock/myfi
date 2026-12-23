@@ -161,7 +161,7 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 		}
 	}
 	fdays := []time.Time{b.today}
-	spend(b.today, b.fd.On)
+	spend(b.today, b.current)
 	for d := financeday.Next(b.today, b.days); !d.After(b.end); d = financeday.Next(d, b.days) {
 		fdays = append(fdays, d)
 		spend(d, d)

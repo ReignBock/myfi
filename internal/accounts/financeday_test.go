@@ -637,8 +637,8 @@ func TestFinanceDayRefusesALaterDayAndCountsPayAfterToday(t *testing.T) {
 	_, err := f.svc.AddPaySource(f.ctx, f.jordan, f.everyday, in)
 	f.check(err)
 
-	if _, err := f.svc.FinanceDay(f.ctx, f.jordan, ptr(day("2027-01-01"))); validationField(err) != "on" {
-		t.Fatalf("a later finance day = %v, want a validation error on on", err)
+	if _, err := f.svc.FinanceDay(f.ctx, f.jordan, ptr(day("2027-01-15"))); validationField(err) != "on" {
+		t.Fatalf("a day past the upcoming finance day = %v, want a validation error on on", err)
 	}
 	// A date before the next finance day opens the current one.
 	if fd := f.financeDay(f.jordan, "2026-12-31"); !fd.On.Equal(day("2026-12-15")) {
@@ -1072,5 +1072,78 @@ func TestStep3ListsMatches(t *testing.T) {
 	got = matchedItems(f.panelDay(f.financeDay(f.jordan, "2027-08-01"), f.jordan).ToPay)
 	if len(got) != 2 || got[0].Match.State != accounts.MatchDone {
 		t.Fatalf("matched items on Aug 1 after the answer = %+v", got)
+	}
+}
+
+// TestUpcomingFinanceDay: the finance day after the current one shows the
+// look-ahead's balance that day, what falls due from it on, and the current
+// period through today. What is overdue or due before it stays off its list
+// and out of its balance.
+func TestUpcomingFinanceDay(t *testing.T) {
+	f := newLinkFixture(t)
+	f.today("2026-12-16")
+	f.days(f.jordan, 1, 15)
+	f.balance(f.everyday, "2026-12-16", 300000)
+	f.tx(f.everyday, "2026-12-14", -900, "Before the period")
+	f.tx(f.everyday, "2026-12-15", -4500, "Grocer")
+
+	// Two cards due on the 10th: one owes what it owes that day, one has a
+	// planned payment.
+	card := f.manualOf(f.jordan, accounts.KindCard, "Visa", -20000, "2026-12-10")
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, card, accounts.Details{DueDay: 10, MinPaymentCents: ptr[money.Cents](2500)}))
+	planned := f.manualOf(f.jordan, accounts.KindCard, "Store card", -30000, "2026-12-10")
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, planned, accounts.Details{DueDay: 10, MinPaymentCents: ptr[money.Cents](2500)}))
+	f.check(f.svc.SetPlannedPayment(f.ctx, f.jordan, planned, day("2027-01-10"), ptr[money.Cents](12000)))
+	// A loan due on the 5th.
+	loan := f.manualOf(f.jordan, accounts.KindLoan, "Car loan", -500000, "2026-12-10")
+	f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, accounts.Details{DueDay: 5, PaymentCents: ptr[money.Cents](25000), TermMonths: ptr(36)}))
+
+	f.expected(f.everyday, "2026-11-20", -1000, "Overdue gym", accounts.RepeatNone)
+	f.expected(f.everyday, "2026-12-28", -2000, "This period", accounts.RepeatNone)
+	f.expected(f.everyday, "2027-01-04", -6000, "Phone", accounts.RepeatNone)
+	f.expected(f.everyday, "2027-01-15", -7000, "Next period", accounts.RepeatNone)
+	// Casey's bill later this period already has its amount: Jordan's share
+	// still comes off, and has not happened yet.
+	f.bill(f.casey, "2026-12-22", 12000)
+
+	now := f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
+	fd := f.financeDay(f.jordan, "2027-01-01")
+	if !fd.Upcoming || fd.LookAheadShown || !fd.On.Equal(day("2027-01-01")) || !fd.Next.Equal(day("2027-01-15")) ||
+		fd.Period != (budget.Period{Start: day("2026-12-15"), End: day("2026-12-31")}) {
+		t.Fatalf("finance day = %+v", fd)
+	}
+	p := f.panelDay(fd, f.jordan)
+	want := []payRow{
+		{Kind: accounts.PayExpected, On: "2027-01-04", Name: "Phone", Amount: 6000, Expected: true},
+		{Kind: accounts.PayDue, On: "2027-01-05", Name: "Car loan", Amount: 25000},
+		{Kind: accounts.PayDue, On: "2027-01-10", Name: "Store card", Amount: 12000},
+		{Kind: accounts.PayDue, On: "2027-01-10", Name: "Visa"},
+	}
+	if got := payRows(p.ToPay); !slices.Equal(got, want) {
+		t.Fatalf("to pay = %+v, want %+v", got, want)
+	}
+	if !p.ToPay[3].AmountUnknown || p.ToPay[2].AmountUnknown {
+		t.Fatalf("unknown amounts = %+v", p.ToPay)
+	}
+	u := p.Upcoming
+	if u == nil || u.ToPay != 43000 || u.Unknown != 1 || !u.Expected || u.Predicted {
+		t.Fatalf("upcoming = %+v", u)
+	}
+	// 3000 less the overdue 10, this period's 20 and 72 of the 120 bill.
+	if u.Balance != pointAt(t, now.LookAhead.Points, "2027-01-01") || u.Balance.Balance != 300000-1000-2000-7200 {
+		t.Fatalf("balance = %+v", u.Balance)
+	}
+	if p.Summary.Spending != 4500 || p.Summary.Bills != 0 {
+		t.Fatalf("the period so far = %+v", p.Summary)
+	}
+	if now.Upcoming != nil || len(p.LookAhead.Points) != 0 {
+		t.Fatal("the upcoming values and the look-ahead are on the wrong day")
+	}
+	// A day inside the upcoming period opens it too.
+	if fd := f.financeDay(f.jordan, "2027-01-14"); !fd.Upcoming {
+		t.Fatalf("Jan 14 opens %v", fd.On)
+	}
+	if past := f.financeDay(f.jordan, "2026-12-01"); past.Upcoming || past.LookAheadShown {
+		t.Fatalf("past = %+v", past)
 	}
 }

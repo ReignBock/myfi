@@ -74,7 +74,7 @@ func toBudgetBill(b splits.Bill) gen.BudgetBill {
 }
 
 func toPayItem(it accounts.PayItem) gen.PayItem {
-	out := gen.PayItem{Kind: gen.PayItemKind(it.Kind), On: date(it.On), Name: it.Name, AmountCents: int64(it.Amount),
+	out := gen.PayItem{Kind: gen.PayItemKind(it.Kind), On: date(it.On), Name: it.Name, AmountCents: int64(it.Amount), AmountUnknown: it.AmountUnknown,
 		Covered: it.Covered, Overdue: it.Overdue, Predicted: it.Predicted, Expected: it.Expected,
 		RefKind: refKindOrNil(it.RefKind), RefId: idOrNil(it.RefID), RecurringBillId: idOrNil(it.RecurringBillID),
 		Match: toExpectedMatch(it.Match)}
@@ -199,6 +199,10 @@ func toBudgetPanel(me money.PersonID, p accounts.PanelDay, lookAhead bool) gen.B
 	if lookAhead {
 		out.LookAhead = toLookAhead(p)
 	}
+	if u := p.Upcoming; u != nil {
+		out.Upcoming = &gen.UpcomingDay{Balance: toPoint(u.Balance), ToPayCents: int64(u.ToPay), UnknownCount: u.Unknown,
+			Expected: u.Expected, Predicted: u.Predicted}
+	}
 	return out
 }
 
@@ -216,7 +220,7 @@ func (s *Server) GetFinanceDay(ctx context.Context, req gen.GetFinanceDayRequest
 	if err != nil {
 		return nil, err
 	}
-	out := gen.FinanceDay{FinanceDaysSet: fd.FinanceDaysSet, LookAheadShown: fd.LookAheadShown,
+	out := gen.FinanceDay{FinanceDaysSet: fd.FinanceDaysSet, LookAheadShown: fd.LookAheadShown, Upcoming: fd.Upcoming,
 		Panels: make([]gen.BudgetPanel, 0, len(fd.Panels))}
 	if fd.FinanceDaysSet {
 		out.On, out.NextOn = datePtr(&fd.On), datePtr(&fd.Next)

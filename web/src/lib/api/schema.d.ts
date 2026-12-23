@@ -1386,7 +1386,7 @@ export interface paths {
         };
         /**
          * Show a finance day
-         * @description Returns the caller's finance day: every budget panel they can see, Personal first, worked through steps 1 to 4. `on` picks a past finance day: the latest finance day on or before it. Without `on` it is the current finance day. A day after the current finance day answers 422 with the field `on`. A past finance day is worked out from today's data with the spending amounts in effect then, and has no look-ahead. Until the caller sets finance days, `financeDaysSet` is false and nothing else is filled in. Amounts are cents. Every predicted value carries `predicted: true` and every value that has not happened yet `expected: true`.
+         * @description Returns the caller's finance day: every budget panel they can see, Personal first, worked through steps 1 to 4. `on` picks another finance day: the latest finance day on or before it. Without `on` it is the current finance day. The last one to pick is the upcoming one, the finance day after the current one; a later day answers 422 with the field `on`. The upcoming finance day reviews the current period through today, lists what falls due after it, and has no look-ahead. A past finance day is worked out from today's data with the spending amounts in effect then, and has no look-ahead. Until the caller sets finance days, `financeDaysSet` is false and nothing else is filled in. Amounts are cents. Every predicted value carries `predicted: true` and every value that has not happened yet `expected: true`.
          */
         get: operations["getFinanceDay"];
         put?: never;
@@ -4266,8 +4266,10 @@ export interface components {
              * @example 2027-01-01
              */
             nextOn?: string;
-            /** @description True on the current finance day only. A past finance day has no look-ahead: its panels leave out `lookAhead`. */
+            /** @description True on the current finance day only. Any other finance day has no look-ahead: its panels leave out `lookAhead`. */
             lookAheadShown: boolean;
+            /** @description True on the finance day after the current one. Its panels have `upcoming`. */
+            upcoming: boolean;
             /** @description Personal first, then shared panels by member count, then by member names. */
             panels: components["schemas"]["BudgetPanel"][];
         };
@@ -4308,6 +4310,24 @@ export interface components {
             /** @description Step 3, overdue items first, then by date. */
             toPay: components["schemas"]["PayItem"][];
             lookAhead?: components["schemas"]["LookAhead"];
+            upcoming?: components["schemas"]["UpcomingDay"];
+        };
+        /** @description What the panel expects on the upcoming finance day. Left out on any other day. `expected` and `predicted` mark a total that includes an expected or predicted amount. */
+        UpcomingDay: {
+            balance: components["schemas"]["LookAheadPoint"];
+            /**
+             * Format: int64
+             * @description What is left to pay of the `toPay` items whose amounts are known, positive cents.
+             * @example 71500
+             */
+            toPayCents: number;
+            /**
+             * @description How many `toPay` items have no amount yet.
+             * @example 1
+             */
+            unknownCount: number;
+            expected: boolean;
+            predicted: boolean;
         };
         /** @description Step 2: the panel's posted transactions in the period. A transfer between two of the panel's accounts counts nowhere. Spending leaves out payments, bill payments, money matched to expected transactions, and the out side of transfers. Each total lists what it counts. */
         BudgetSummary: {
@@ -4404,10 +4424,12 @@ export interface components {
             name: string;
             /**
              * Format: int64
-             * @description Positive cents.
+             * @description Positive cents. 0 when `amountUnknown` is true.
              * @example 50000
              */
             amountCents: number;
+            /** @description True on the upcoming finance day for a card without a planned payment: its amount comes from its balance that day. */
+            amountUnknown: boolean;
             /**
              * Format: int64
              * @description The panel members' share of a bill, positive cents. Only for a bill with `bill`.

@@ -55,8 +55,14 @@ func (pl placedBill) recurring() int64 {
 // is linked to it, and it is dated on or after the finance day, or it has no
 // actual amount yet. A bill with an actual amount dated before the finance
 // day is taken to be in today's cash; the finance day before it listed it.
+// On the upcoming finance day the current one decides: what is dated after
+// it is not in today's cash yet.
 func (b *dayBuilder) owing(pl placedBill) bool {
-	return !pl.linked && (!pl.Date.Before(b.fd.On) || pl.Actual == nil)
+	from := b.fd.On
+	if from.After(b.current) {
+		from = b.current
+	}
+	return !pl.linked && (!pl.Date.Before(from) || pl.Actual == nil)
 }
 
 // pickedRecurring returns the recurring bills whose payer picked an account

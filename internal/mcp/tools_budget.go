@@ -136,7 +136,8 @@ type payItemOut struct {
 	Kind            string         `json:"kind" jsonschema:"due (a card, loan or promotion), bill (a split bill), expected (an expected transaction), or matched (a real transaction matched to an expected transaction; on is the expected date, amount the actual)"`
 	On              string         `json:"on" jsonschema:"YYYY-MM-DD"`
 	Name            string         `json:"name"`
-	Amount          string         `json:"amount" jsonschema:"dollars this panel pays, positive"`
+	Amount          string         `json:"amount" jsonschema:"dollars this panel pays, positive; 0.00 when amount_unknown"`
+	AmountUnknown   bool           `json:"amount_unknown,omitempty" jsonschema:"the upcoming finance day: a card's amount comes from its balance that day, so it is not known yet"`
 	Share           string         `json:"share,omitempty" jsonschema:"bill: the panel members' share in dollars"`
 	AccountID       int64          `json:"account_id,omitempty" jsonschema:"due: the card, loan or promotion"`
 	TransactionID   int64          `json:"transaction_id,omitempty" jsonschema:"expected: the expected transaction; matched: the real transaction"`
@@ -153,7 +154,7 @@ type payItemOut struct {
 
 func toPayItemOut(it accounts.PayItem) payItemOut {
 	out := payItemOut{Kind: it.Kind, On: it.On.Format(dateOnly), Name: it.Name, Amount: money.FormatDollars(it.Amount),
-		Covered: it.Covered, Overdue: it.Overdue, Predicted: it.Predicted, Expected: it.Expected, RefKind: it.RefKind,
+		AmountUnknown: it.AmountUnknown, Covered: it.Covered, Overdue: it.Overdue, Predicted: it.Predicted, Expected: it.Expected, RefKind: it.RefKind,
 		RefID: it.RefID, RecurringBillID: it.RecurringBillID, Match: toMatchOut(it.Match)}
 	if it.Due != nil {
 		out.AccountID = it.Due.AccountID
@@ -272,6 +273,15 @@ func toLookAheadOut(p accounts.PanelDay) *lookAheadOut {
 	return out
 }
 
+// upcomingOut is what a panel expects on the upcoming finance day.
+type upcomingOut struct {
+	Balance      pointOut `json:"balance" jsonschema:"the expected balance that day, with everything due before it taken off"`
+	ToPay        string   `json:"to_pay" jsonschema:"dollars left to pay of the to_pay items with known amounts, positive"`
+	UnknownCount int      `json:"unknown_count" jsonschema:"to_pay items with no amount yet, not in to_pay"`
+	Expected     bool     `json:"expected"`
+	Predicted    bool     `json:"predicted"`
+}
+
 type panelOut struct {
 	Members              []personOut       `json:"members" jsonschema:"the people who see the panel; save_budget names a panel by their IDs"`
 	Mine                 bool              `json:"mine" jsonschema:"true for your own panel"`
@@ -287,6 +297,7 @@ type panelOut struct {
 	PossibleBillPayments []billPaymentOut  `json:"possible_bill_payments" jsonschema:"step 2: money out that may pay a split bill; link with link_transaction"`
 	ToPay                []payItemOut      `json:"to_pay" jsonschema:"step 3: what falls due from this finance day to the next, overdue first"`
 	LookAhead            *lookAheadOut     `json:"look_ahead,omitempty" jsonschema:"step 4, on the current finance day only"`
+	Upcoming             *upcomingOut      `json:"upcoming,omitempty" jsonschema:"on the upcoming finance day only: its expected balance and total to pay"`
 }
 
 func toPanelOut(me money.PersonID, p accounts.PanelDay, lookAhead bool) panelOut {
@@ -335,11 +346,15 @@ func toPanelOut(me money.PersonID, p accounts.PanelDay, lookAhead bool) panelOut
 	if lookAhead {
 		out.LookAhead = toLookAheadOut(p)
 	}
+	if u := p.Upcoming; u != nil {
+		out.Upcoming = &upcomingOut{Balance: toPointOut(u.Balance), ToPay: money.FormatDollars(u.ToPay), UnknownCount: u.Unknown,
+			Expected: u.Expected, Predicted: u.Predicted}
+	}
 	return out
 }
 
 type getFinanceDayIn struct {
-	On             string  `json:"on,omitempty" jsonschema:"a past date, YYYY-MM-DD: show the finance day on or before it; leave out for the current one"`
+	On             string  `json:"on,omitempty" jsonschema:"YYYY-MM-DD: show the finance day on or before it, up to the upcoming one, which is next_on of the current one; leave out for the current one"`
 	HistoryMembers []int64 `json:"history_members,omitempty" jsonschema:"instead: a panel's member IDs, from panels[].members, to list its recorded changes"`
 	Before         *int64  `json:"before,omitempty" jsonschema:"history: only entries with a smaller ID; pass next_before for the next page"`
 	Limit          *int    `json:"limit,omitempty" jsonschema:"history: entries per page, 1 to 100, default 50"`
@@ -352,6 +367,7 @@ type getFinanceDayOut struct {
 	PeriodEndOn    string            `json:"period_end_on,omitempty" jsonschema:"the last day of the period reviewed, the day before on"`
 	NextOn         string            `json:"next_on,omitempty" jsonschema:"the next finance day"`
 	LookAheadShown bool              `json:"look_ahead_shown" jsonschema:"true on the current finance day only"`
+	Upcoming       bool              `json:"upcoming,omitempty" jsonschema:"true on the finance day after the current one"`
 	Panels         []panelOut        `json:"panels" jsonschema:"your own panel first, then shared panels"`
 	History        []historyEntryOut `json:"history,omitzero" jsonschema:"with history_members: the panel's changes, newest first"`
 	NextBefore     *int64            `json:"next_before,omitempty" jsonschema:"history: pass as before for the next page; missing on the last page"`
@@ -372,7 +388,7 @@ func registerGetFinanceDay(s *sdk.Server, e env, t Tool) {
 			"total; step 3, what to pay before the next finance day, with charges matched to expected transactions; " +
 			"and step 4, on the current finance day only, " +
 			"the look-ahead: the panel's expected cash today and on each finance day for a year, what changes it " +
-			"between them, and its lowest point with the cause. Give on (YYYY-MM-DD) for a past finance day. " +
+			"between them, and its lowest point with the cause. Give on (YYYY-MM-DD) for a past finance day or the upcoming one, which reviews the current period so far. " +
 			"Give history_members (a panel's member IDs) instead to list the panel's recorded changes. " +
 			"Amounts are dollar strings. Balances and changes keep the bank's sign: negative is money out. " +
 			"Totals and amounts to pay are positive. A value marked expected has not happened yet, and one marked " +
@@ -397,7 +413,7 @@ func (e env) getFinanceDay(ctx context.Context, in getFinanceDayIn) (getFinanceD
 	if err != nil {
 		return getFinanceDayOut{}, err
 	}
-	out := getFinanceDayOut{FinanceDaysSet: &fd.FinanceDaysSet, LookAheadShown: fd.LookAheadShown,
+	out := getFinanceDayOut{FinanceDaysSet: &fd.FinanceDaysSet, LookAheadShown: fd.LookAheadShown, Upcoming: fd.Upcoming,
 		Panels: make([]panelOut, 0, len(fd.Panels))}
 	if fd.FinanceDaysSet {
 		out.On, out.NextOn = fd.On.Format(dateOnly), fd.Next.Format(dateOnly)

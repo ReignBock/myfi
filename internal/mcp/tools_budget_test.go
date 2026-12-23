@@ -90,6 +90,11 @@ type fdPanel struct {
 			Lowest    fdPoint `json:"lowest"`
 		} `json:"accounts"`
 	} `json:"look_ahead"`
+	Upcoming *struct {
+		Balance      fdPoint `json:"balance"`
+		ToPay        string  `json:"to_pay"`
+		UnknownCount int     `json:"unknown_count"`
+	} `json:"upcoming"`
 }
 
 type fdResult struct {
@@ -235,8 +240,14 @@ func TestGetFinanceDayTool(t *testing.T) {
 	if fd.On != "2026-11-01" || fd.LookAheadShown || fd.panel(t, s.jordan).LookAhead != nil {
 		t.Errorf("past finance day = %+v", fd)
 	}
-	wantError(t, callTool(t, cs, "get_finance_day", map[string]any{"on": "2026-12-01"}),
-		"on: Choose a finance day on or before today.")
+	var next fdResult
+	decode(t, callTool(t, cs, "get_finance_day", map[string]any{"on": "2026-12-01"}), &next)
+	if u := next.panel(t, s.jordan).Upcoming; next.On != "2026-12-01" || next.LookAheadShown || u == nil ||
+		u.Balance.Balance != second.Balance || u.ToPay != "0.00" || u.UnknownCount != 0 {
+		t.Errorf("upcoming = %+v", next)
+	}
+	wantError(t, callTool(t, cs, "get_finance_day", map[string]any{"on": "2026-12-15"}),
+		"on: Choose your next finance day or an earlier day.")
 	wantError(t, callTool(t, cs, "get_finance_day", map[string]any{"on": "someday"}), "on: Enter a date as YYYY-MM-DD.")
 
 	// A panel's change history, newest first, with amounts as dollars.
