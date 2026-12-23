@@ -4,6 +4,8 @@ Date: 2026-12-23. Builds on every earlier design, most of all `2026-12-15-myfi-b
 
 Items marked **(Claude's call)** or **(builder's call)** were not decided by the owner. Everything else is an owner decision.
 
+**Status:** approved by the owner 2026-12-23.
+
 **When:** built on its own branch after the page-system design review (branch `overview-actions`) merges. Not part of that review.
 
 ## 1. Intent
