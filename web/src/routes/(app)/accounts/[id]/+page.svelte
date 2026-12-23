@@ -33,7 +33,7 @@
 	import SyncStatus from '#lib/components/SyncStatus.svelte';
 	import Tags from '#lib/components/Tags.svelte';
 	import TransactionList from '#lib/components/TransactionList.svelte';
-	import { countText, transactionCount } from '#lib/suggestions.ts';
+	import { transactionCount, waitingText } from '#lib/suggestions.ts';
 	import { setWaiting } from '#lib/waiting.svelte.ts';
 	import { accountHeaderTags, bankLink, dueKey, kindLabel } from '#lib/overview.ts';
 	import { syncStatus } from '#lib/bankConnection.ts';
@@ -288,7 +288,7 @@
 			suggestions = list.filter((x) => x.accountId === id);
 			setWaiting(list);
 		} catch {
-			// The link stays hidden; the suggestions screen shows its own errors.
+			// The prompt stays hidden; the suggestions screen shows its own errors.
 		}
 	}
 
@@ -995,11 +995,6 @@
 {/snippet}
 
 {#snippet transactionList(a: Account)}
-	{#if suggested > 0}
-		<p class="suggest">
-			<a href={resolve('/(app)/suggestions')}>{countText(suggested)}</a>
-		</p>
-	{/if}
 	<TransactionList
 		bind:this={list}
 		accountId={a.id}
@@ -1025,7 +1020,8 @@
 		(owner && !a.kindConfirmed) ||
 		(editable && l.predictions.length > 0) ||
 		(editable && owedKinds.has(a.kind) && !l.details) ||
-		handledDue.length > 0}
+		handledDue.length > 0 ||
+		suggested > 0}
 	{#if waiting}
 		<div class="prompts">
 			{#if owner && !a.kindConfirmed}
@@ -1068,6 +1064,13 @@
 					}}
 				/>
 			{/each}
+			{#if suggested > 0}
+				<Prompt
+					text={waitingText(suggested)}
+					action="Review"
+					onclick={() => void goto(resolve('/(app)/suggestions'))}
+				/>
+			{/if}
 		</div>
 	{/if}
 {/snippet}
@@ -1131,10 +1134,6 @@
 	.error {
 		margin-top: var(--space-2);
 		color: var(--attention);
-		font-size: var(--text-sm);
-	}
-	.suggest {
-		margin: 0 0 var(--space-2);
 		font-size: var(--text-sm);
 	}
 	.prompts {

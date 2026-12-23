@@ -53,6 +53,11 @@ export function countText(n: number): string {
 	return n === 1 ? '1 suggestion' : `${n} suggestions`;
 }
 
+/** A prompt's words: "1 suggestion waiting", "No suggestions waiting". */
+export function waitingText(n: number): string {
+	return `${n === 0 ? 'No suggestions' : countText(n)} waiting`;
+}
+
 /** The Overview button: "Review 1 suggestion", "Review 3 suggestions". */
 export function reviewText(n: number): string {
 	return `Review ${countText(n)}`;

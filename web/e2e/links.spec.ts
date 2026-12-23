@@ -154,6 +154,12 @@ test('accept a bill suggestion', async ({ page, browser }, info) => {
 	);
 	await entry(page.request, checking.id, `${month}-01`, -12000, 'CITY ELECTRIC');
 
+	// The account says so after its figures; Review opens the suggestions.
+	await page.goto(`/accounts/${checking.id}`);
+	await expect(page.getByText('1 suggestion waiting', { exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Review', exact: true }).click();
+	await page.waitForURL((u) => u.pathname === '/suggestions');
+
 	// The overview counts it and opens the suggestions, from the Suggestions card.
 	await page.goto('/overview');
 	const card = page.getByRole('region', { name: 'Suggestions' });

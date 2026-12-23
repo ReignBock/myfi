@@ -91,7 +91,7 @@
 			number beside it is how many transactions wait. Until you open the arrow, the number shows
 			beside Overview.
 		</li>
-		<li>On an account, tap the suggestions link, such as 2 suggestions.</li>
+		<li>On an account, tap Review next to the count, such as 2 suggestions waiting.</li>
 	</ul>
 	<p>
 		Each suggestion asks a question, such as Is this your City Utilities bill? The bank transaction

@@ -39,7 +39,7 @@
 		shortfallText
 	} from '#lib/savings.ts';
 	import { loadMe } from '#lib/session.ts';
-	import { reviewText, transactionCount } from '#lib/suggestions.ts';
+	import { reviewText, transactionCount, waitingText } from '#lib/suggestions.ts';
 	import { setWaiting } from '#lib/waiting.svelte.ts';
 	import { formatDateTime } from '#lib/dates.svelte.ts';
 
@@ -215,9 +215,7 @@
 					<Prompt quiet={suggestions === 0}>
 						{#snippet body()}
 							<p>
-								{suggestions === 1
-									? '1 suggestion waiting'
-									: `${suggestions === 0 ? 'No' : suggestions} suggestions waiting`}
+								{waitingText(suggestions)}
 							</p>
 						{/snippet}
 						{#snippet actions()}

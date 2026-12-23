@@ -10,6 +10,7 @@ import {
 	questionParts,
 	questionText,
 	reviewText,
+	waitingText,
 	targetText,
 	transactionCount
 } from './suggestions.ts';
@@ -137,6 +138,14 @@ describe('autoConfirmShown', () => {
 	});
 	it('hides a switch that was never offered', () => {
 		expect(autoConfirmShown({ on: false, offered: false, streak: 2 })).toBe(false);
+	});
+});
+
+describe('waitingText', () => {
+	it('counts what waits', () => {
+		expect(waitingText(0)).toBe('No suggestions waiting');
+		expect(waitingText(1)).toBe('1 suggestion waiting');
+		expect(waitingText(3)).toBe('3 suggestions waiting');
 	});
 });
 
