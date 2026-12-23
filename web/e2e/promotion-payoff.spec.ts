@@ -85,6 +85,15 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 	await expect(popup.getByLabel('Purchase date')).toHaveCount(0);
 	await expect(popup.getByLabel('Name')).toHaveValue('Sofa');
 	await expect(popup.getByLabel('Still owed today')).toHaveValue('3000');
+	// Each amount shows its unit in the field.
+	const unit = (label: string) =>
+		popup
+			.locator('.field')
+			.filter({ has: page.getByLabel(label) })
+			.locator('.mark');
+	await expect(unit('Payment each due date')).toHaveText('$');
+	await expect(unit('Still owed today')).toHaveText('$');
+	await expect(unit('Rate after it ends')).toHaveText('%');
 	await popup.getByLabel('End date').fill(endOn);
 	await popup.getByLabel('Payment each due date').fill('50');
 	await popup.getByLabel('Rate after it ends').fill('26.99');

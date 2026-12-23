@@ -153,8 +153,14 @@
 	}
 </script>
 
-{#snippet text(label: string, key: keyof DetailsForm, type = 'text', mode = 'decimal')}
-	<Field {label} inline error={errors[key]}>
+{#snippet text(
+	label: string,
+	key: keyof DetailsForm,
+	type = 'text',
+	mode = 'decimal',
+	unit?: '$' | '%'
+)}
+	<Field {label} inline {unit} error={errors[key]}>
 		{#snippet input({ id, describedby, invalid })}
 			<input
 				{id}
@@ -212,20 +218,20 @@
 						['percent', 'A percentage of the balance']
 					])}
 					{#if form.minForm === 'amount'}
-						{@render text('Minimum payment', 'minAmount')}
+						{@render text('Minimum payment', 'minAmount', 'text', 'decimal', '$')}
 					{:else}
-						{@render text('Minimum percentage', 'minPercent')}
-						{@render text('Never less than', 'minFloor')}
+						{@render text('Minimum percentage', 'minPercent', 'text', 'decimal', '%')}
+						{@render text('Never less than', 'minFloor', 'text', 'decimal', '$')}
 					{/if}
 				{:else}
-					{@render text('Payment', 'payment')}
+					{@render text('Payment', 'payment', 'text', 'decimal', '$')}
 				{/if}
 				{@render paidFrom()}
 			</fieldset>
 			{#if kind !== 'promotion'}
 				<fieldset>
 					<legend>Interest</legend>
-					{@render text('Interest rate', 'rate')}
+					{@render text('Interest rate', 'rate', 'text', 'decimal', '%')}
 				</fieldset>
 			{/if}
 			{#if kind === 'loan'}
@@ -240,7 +246,7 @@
 						['personal', 'Personal'],
 						['other', 'Other']
 					])}
-					{@render text('Original amount', 'original')}
+					{@render text('Original amount', 'original', 'text', 'decimal', '$')}
 					{@render text('First payment date', 'firstPaymentOn', 'date')}
 					{@render choice('Loan ends by', 'endForm', [
 						['term', 'A term in months'],
@@ -257,14 +263,14 @@
 				<fieldset>
 					<legend>Promotion</legend>
 					{@render text('Purchase date', 'purchaseOn', 'date')}
-					{@render text('Purchase amount', 'purchase')}
+					{@render text('Purchase amount', 'purchase', 'text', 'decimal', '$')}
 					{@render text('Promotion end date', 'promoEndOn', 'date')}
-					{@render text('Rate after the promotion', 'postRate')}
+					{@render text('Rate after the promotion', 'postRate', 'text', 'decimal', '%')}
 				</fieldset>
 				<fieldset>
 					<legend>Payoff</legend>
 					{@render text('Pay off this many days before the end', 'payoffDays', 'text', 'numeric')}
-					{@render text("Lender's back-interest figure", 'lender')}
+					{@render text("Lender's back-interest figure", 'lender', 'text', 'decimal', '$')}
 				</fieldset>
 			{/if}
 			{#if errors.top}<p class="error" role="alert">{errors.top}</p>{/if}

@@ -78,9 +78,10 @@
 	key: keyof ChargePromotionForm,
 	type = 'text',
 	mode?: 'decimal' | 'numeric',
-	placeholder = ''
+	placeholder = '',
+	unit?: '$' | '%'
 )}
-	<Field {label} inline error={errors[key]}>
+	<Field {label} inline {unit} error={errors[key]}>
 		{#snippet input({ id, describedby, invalid })}
 			<input
 				{id}
@@ -116,9 +117,9 @@
 		<h3>Promotion</h3>
 		{@render text('Name', 'name')}
 		{@render text('End date', 'endOn', 'date')}
-		{@render text('Payment each due date', 'payment', 'text', 'decimal')}
-		{@render text('Rate after it ends', 'postRate', 'text', 'decimal')}
-		{@render text('Still owed today', 'owed', 'text', 'decimal')}
+		{@render text('Payment each due date', 'payment', 'text', 'decimal', '', '$')}
+		{@render text('Rate after it ends', 'postRate', 'text', 'decimal', '', '%')}
+		{@render text('Still owed today', 'owed', 'text', 'decimal', '', '$')}
 		<h3>Payoff</h3>
 		{@render text(
 			'Pay off this many days before the end',

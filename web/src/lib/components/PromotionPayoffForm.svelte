@@ -62,8 +62,13 @@
 	}
 </script>
 
-{#snippet text(label: string, key: keyof PromotionEdit, mode: 'decimal' | 'numeric' = 'decimal')}
-	<Field {label} inline error={errors[key]}>
+{#snippet text(
+	label: string,
+	key: keyof PromotionEdit,
+	mode: 'decimal' | 'numeric' = 'decimal',
+	unit?: '$' | '%'
+)}
+	<Field {label} inline {unit} error={errors[key]}>
 		{#snippet input({ id, describedby, invalid })}
 			<input
 				{id}
@@ -78,9 +83,9 @@
 {/snippet}
 
 <form onsubmit={save} novalidate aria-label="Payoff settings: {promotion.name}">
-	{@render text('Purchase amount', 'purchase')}
+	{@render text('Purchase amount', 'purchase', 'decimal', '$')}
 	{@render text('Pay off this many days before the end', 'payoffDays', 'numeric')}
-	{@render text("Lender's back-interest figure", 'lender')}
+	{@render text("Lender's back-interest figure", 'lender', 'decimal', '$')}
 	{#if errors.top}<p class="error" role="alert">{errors.top}</p>{/if}
 	<div class="buttons">
 		<Button variant="secondary" disabled={busy} onclick={oncancel}>Cancel</Button>
