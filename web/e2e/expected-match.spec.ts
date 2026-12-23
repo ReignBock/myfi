@@ -63,7 +63,7 @@ async function addExpected(
 
 function stepThree(page: Page) {
 	return page
-		.getByRole('region', { name: 'Mine', exact: true })
+		.getByRole('region', { name: 'Personal', exact: true })
 		.getByRole('region', { name: 'Pay before the next finance day' });
 }
 

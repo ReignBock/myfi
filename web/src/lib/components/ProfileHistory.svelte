@@ -3,7 +3,7 @@
 	import PagedHistory from './PagedHistory.svelte';
 
 	// The signed-in person's own changes, newest first, a page at a time:
-	// finance days, the AI switches, and their Mine panel's settings. Only
+	// finance days, the AI switches, and their Personal panel's settings. Only
 	// this person's rows come back.
 
 	let { version = 0 }: { version?: number } = $props();

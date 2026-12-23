@@ -16,7 +16,7 @@
 
 	type FinanceDay = components['schemas']['FinanceDay'];
 
-	// One finance day: a tab for each budget panel the person can see, Mine
+	// One finance day: a tab for each budget panel the person can see, Personal
 	// first. ?on= opens a past finance day, read-only
 	// and without the look-ahead. Until the person sets finance days, the
 	// page asks for them and shows nothing else.

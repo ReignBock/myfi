@@ -2900,7 +2900,7 @@ paths:
       summary: Show a finance day
       description: >-
         Returns the caller's finance day: every budget panel they can see,
-        Mine first, worked through steps 1 to 4. `on` picks a past finance
+        Personal first, worked through steps 1 to 4. `on` picks a past finance
         day: the latest finance day on or before it. Without `on` it is the
         current finance day. A day after the current finance day answers 422
         with the field `on`. A past finance day is worked out from today's
@@ -2989,7 +2989,7 @@ paths:
         Returns a budget panel's recorded changes, newest first: spending
         amount, default paying account, pay sources, and recurring bills'
         paying accounts. The panel is named by its members. The caller reads
-        their own Mine panel and any panel they see now; any other answers
+        their own Personal panel and any panel they see now; any other answers
         404. Paging works as in `GET /profile/history`.
       tags:
         - accounts
@@ -3382,7 +3382,7 @@ paths:
       summary: List my profile history
       description: >-
         Returns the caller's own recorded changes, newest first: finance days,
-        AI access switches, and changes to their Mine budget panel. It never
+        AI access switches, and changes to their Personal budget panel. It never
         holds another person's changes. A
         page holds at most `limit` entries. To read the next page, send the
         `nextBefore` of the last page as `before`. `nextBefore` is null when
@@ -7719,14 +7719,14 @@ components:
             look-ahead: its panels leave out `lookAhead`.
         panels:
           type: array
-          description: Mine first, then shared panels by member count, then by member names.
+          description: Personal first, then shared panels by member count, then by member names.
           items:
             $ref: "#/components/schemas/BudgetPanel"
     BudgetPanel:
       type: object
       description: >-
         The accounts that exactly the same people can see, worked through
-        one finance day. Mine is the panel whose only member is the caller.
+        one finance day. Personal is the panel whose only member is the caller.
         Accounts are US dollar and not hidden, as in the overview.
       required:
         - members
@@ -7747,7 +7747,7 @@ components:
             $ref: "#/components/schemas/Person"
         mine:
           type: boolean
-          description: True for the caller's Mine panel.
+          description: True for the caller's Personal panel.
         canEdit:
           type: boolean
           description: True when the caller owns or can edit every account in the panel.

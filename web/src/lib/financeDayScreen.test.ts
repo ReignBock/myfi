@@ -50,8 +50,8 @@ describe('lowestText', () => {
 
 describe('panelTitle', () => {
 	const self = { id: 1, name: 'Jordan' };
-	it('names Mine and the other people of a shared panel', () => {
-		expect(panelTitle({ mine: true, members: [self] }, 1)).toBe('Mine');
+	it('names Personal and the other people of a shared panel', () => {
+		expect(panelTitle({ mine: true, members: [self] }, 1)).toBe('Personal');
 		expect(panelTitle({ mine: false, members: [self, { id: 2, name: 'Casey' }] }, 1)).toBe(
 			'Shared with Casey'
 		);
@@ -369,7 +369,7 @@ describe('chart', () => {
 });
 
 describe('panelTabs', () => {
-	it('names each panel and keys it by its members, Mine first as given', () => {
+	it('names each panel and keys it by its members, Personal first as given', () => {
 		const panels = [
 			{ mine: true, members: [{ id: 1, name: 'Jordan' }] },
 			{
@@ -381,7 +381,7 @@ describe('panelTabs', () => {
 			}
 		];
 		expect(panelTabs(panels, 1)).toEqual([
-			{ id: 'mine', label: 'Mine' },
+			{ id: 'mine', label: 'Personal' },
 			{ id: '1-4', label: 'Shared with Casey' }
 		]);
 	});

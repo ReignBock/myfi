@@ -32,7 +32,7 @@ An AI app cannot connect or disconnect a bank, and it cannot change these switch
 
 ## See what the AI app changed
 
-Profile lists your own changes under Changes. These are your finance days, your AI access switches, and changes to your Mine budget panel.
+Profile lists your own changes under Changes. These are your finance days, your AI access switches, and changes to your Personal budget panel.
 
 Group History and an account's History list the rest: groups, members, bill types, bills, recurring bills, auto-confirm, comments, and rejected suggestions.
 

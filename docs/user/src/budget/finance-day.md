@@ -14,7 +14,7 @@ The screen opens on your current finance day. Tap Earlier to see the one before,
 
 The screen has one tab for each group of accounts you can see, called a panel:
 
-- Mine: your accounts that are not shared with anyone.
+- Personal: your accounts that are not shared with anyone.
 - Shared with: the accounts shared with exactly the people it names.
 
 The line under the title names the open panel's accounts. Everyone who can see a panel's accounts sees the same panel, with their own finance days. Hidden accounts are left out.
@@ -42,7 +42,7 @@ To add pay, tap the menu button, then Pay.
 
 Pay shows Expected. myFi never marks it received. To change pay, tap ... on its row, then Edit. To stop counting it, tap ... and Remove.
 
-Tap the menu button, then History, to see each change to its settings and pay, who made it, and when. Changes to your Mine panel's settings also show in Profile under Changes.
+Tap the menu button, then History, to see each change to its settings and pay, who made it, and when. Changes to your Personal panel's settings also show in Profile under Changes.
 
 ## Work through a panel
 

@@ -56,7 +56,7 @@
 	<h2>See what the AI app changed</h2>
 	<p>
 		Profile lists your own changes under Changes. These are your finance days, your AI access
-		switches, and changes to your Mine budget panel.
+		switches, and changes to your Personal budget panel.
 	</p>
 	<p>
 		Group History and an account's History list the rest: groups, members, bill types, bills,

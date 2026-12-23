@@ -32,12 +32,12 @@ export function lowestText(p: { on: string; balanceCents: number; cause?: string
 	return p.cause ? `${base}: ${p.cause}` : base;
 }
 
-/** Mine, or the other people who see a shared panel. */
+/** Personal, or the other people who see a shared panel. */
 export function panelTitle(
 	p: { mine: boolean; members: { id: number; name: string }[] },
 	selfId: number | undefined
 ): string {
-	if (p.mine) return 'Mine';
+	if (p.mine) return 'Personal';
 	const names = p.members.filter((m) => m.id !== selfId).map((m) => m.name);
 	if (names.length <= 1) return `Shared with ${names[0] ?? 'others'}`;
 	return `Shared with ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
@@ -263,7 +263,7 @@ export function chart(
 	};
 }
 
-/** Each panel as a tab: Mine, or its members' ids joined, named by panelTitle. */
+/** Each panel as a tab: Personal, or its members' ids joined, named by panelTitle. */
 export function panelTabs(
 	panels: { mine: boolean; members: { id: number; name: string }[] }[],
 	selfId: number | undefined

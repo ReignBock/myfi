@@ -1386,7 +1386,7 @@ export interface paths {
         };
         /**
          * Show a finance day
-         * @description Returns the caller's finance day: every budget panel they can see, Mine first, worked through steps 1 to 4. `on` picks a past finance day: the latest finance day on or before it. Without `on` it is the current finance day. A day after the current finance day answers 422 with the field `on`. A past finance day is worked out from today's data with the spending amounts in effect then, and has no look-ahead. Until the caller sets finance days, `financeDaysSet` is false and nothing else is filled in. Amounts are cents. Every predicted value carries `predicted: true` and every value that has not happened yet `expected: true`.
+         * @description Returns the caller's finance day: every budget panel they can see, Personal first, worked through steps 1 to 4. `on` picks a past finance day: the latest finance day on or before it. Without `on` it is the current finance day. A day after the current finance day answers 422 with the field `on`. A past finance day is worked out from today's data with the spending amounts in effect then, and has no look-ahead. Until the caller sets finance days, `financeDaysSet` is false and nothing else is filled in. Amounts are cents. Every predicted value carries `predicted: true` and every value that has not happened yet `expected: true`.
          */
         get: operations["getFinanceDay"];
         put?: never;
@@ -1426,7 +1426,7 @@ export interface paths {
         };
         /**
          * List a panel's history
-         * @description Returns a budget panel's recorded changes, newest first: spending amount, default paying account, pay sources, and recurring bills' paying accounts. The panel is named by its members. The caller reads their own Mine panel and any panel they see now; any other answers 404. Paging works as in `GET /profile/history`.
+         * @description Returns a budget panel's recorded changes, newest first: spending amount, default paying account, pay sources, and recurring bills' paying accounts. The panel is named by its members. The caller reads their own Personal panel and any panel they see now; any other answers 404. Paging works as in `GET /profile/history`.
          */
         get: operations["listBudgetHistory"];
         put?: never;
@@ -1596,7 +1596,7 @@ export interface paths {
         };
         /**
          * List my profile history
-         * @description Returns the caller's own recorded changes, newest first: finance days, AI access switches, and changes to their Mine budget panel. It never holds another person's changes. A page holds at most `limit` entries. To read the next page, send the `nextBefore` of the last page as `before`. `nextBefore` is null when the page holds fewer than `limit` entries. A `limit` outside 1 to 100 (default 50), or a negative `before`, answers 422 with the field `limit` or `before`. A bearer token never sees `aiaccess.set` records: only a signed-in session reads the AI access switch history.
+         * @description Returns the caller's own recorded changes, newest first: finance days, AI access switches, and changes to their Personal budget panel. It never holds another person's changes. A page holds at most `limit` entries. To read the next page, send the `nextBefore` of the last page as `before`. `nextBefore` is null when the page holds fewer than `limit` entries. A `limit` outside 1 to 100 (default 50), or a negative `before`, answers 422 with the field `limit` or `before`. A bearer token never sees `aiaccess.set` records: only a signed-in session reads the AI access switch history.
          */
         get: operations["listProfileHistory"];
         put?: never;
@@ -4268,14 +4268,14 @@ export interface components {
             nextOn?: string;
             /** @description True on the current finance day only. A past finance day has no look-ahead: its panels leave out `lookAhead`. */
             lookAheadShown: boolean;
-            /** @description Mine first, then shared panels by member count, then by member names. */
+            /** @description Personal first, then shared panels by member count, then by member names. */
             panels: components["schemas"]["BudgetPanel"][];
         };
-        /** @description The accounts that exactly the same people can see, worked through one finance day. Mine is the panel whose only member is the caller. Accounts are US dollar and not hidden, as in the overview. */
+        /** @description The accounts that exactly the same people can see, worked through one finance day. Personal is the panel whose only member is the caller. Accounts are US dollar and not hidden, as in the overview. */
         BudgetPanel: {
             /** @description Everyone who can see the panel's accounts, by person ID. */
             members: components["schemas"]["Person"][];
-            /** @description True for the caller's Mine panel. */
+            /** @description True for the caller's Personal panel. */
             mine: boolean;
             /** @description True when the caller owns or can edit every account in the panel. */
             canEdit: boolean;

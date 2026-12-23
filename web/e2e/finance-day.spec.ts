@@ -75,7 +75,7 @@ test('finance day shows the four steps', async ({ page }, info) => {
 	await page.goto('/finance-day');
 	await expect(page.getByText('Set your finance days first.', { exact: false })).toBeVisible();
 	await expect(page.getByRole('link', { name: 'Set your finance days in Profile' })).toBeVisible();
-	await expect(page.getByRole('region', { name: 'Mine' })).toHaveCount(0);
+	await expect(page.getByRole('region', { name: 'Personal' })).toHaveCount(0);
 
 	await setFinanceDays(page.request, [dayOf(today)]);
 
@@ -102,7 +102,7 @@ test('finance day shows the four steps', async ({ page }, info) => {
 	).toBeVisible();
 
 	// One panel: no tabs. Its accounts are the note under the title.
-	const mine = page.getByRole('region', { name: 'Mine', exact: true });
+	const mine = page.getByRole('region', { name: 'Personal', exact: true });
 	await expect(page.getByRole('navigation', { name: 'Panels' })).toHaveCount(0);
 	await expect(page.locator('main header')).toContainText('Steps checking');
 	await expect(mine.getByRole('heading', { level: 2 })).toHaveText([
@@ -190,7 +190,7 @@ test('confirming a balance on the finance day updates it', async ({ page }, info
 
 	// A prompt counts the balances to confirm; Review opens them.
 	await page.goto('/finance-day');
-	const mine = page.getByRole('region', { name: 'Mine', exact: true });
+	const mine = page.getByRole('region', { name: 'Personal', exact: true });
 	await expect(mine.getByText(`${before.length} balances to confirm`)).toBeVisible();
 	await mine.getByRole('button', { name: 'Review' }).click();
 	const step = page.getByRole('dialog', { name: 'Confirm balances' });
@@ -231,7 +231,7 @@ test('setting a spending amount shows spending against it', async ({ page }, inf
 	);
 
 	await page.goto('/finance-day');
-	const mine = page.getByRole('region', { name: 'Mine', exact: true });
+	const mine = page.getByRole('region', { name: 'Personal', exact: true });
 	await page.getByRole('button', { name: 'Panel menu' }).click();
 	await page
 		.getByRole('dialog', { name: 'Panel menu' })
@@ -338,12 +338,15 @@ test('a view-only person cannot edit a shared panel', async ({ page, browser }, 
 	await entry(joint.id, -50000, 'To savings');
 	await entry(savings.id, 50000, 'From joint');
 
-	// One tab per panel, Mine first and open with no ?tab=. The owner can
+	// One tab per panel, Personal first and open with no ?tab=. The owner can
 	// change the shared panel and link both.
 	await page.goto('/finance-day');
 	const panels = page.getByRole('navigation', { name: 'Panels' });
-	await expect(panels.getByRole('link')).toHaveText(['Mine', `Shared with ${viewer.name}`]);
-	await expect(panels.getByRole('link', { name: 'Mine' })).toHaveAttribute('aria-current', 'page');
+	await expect(panels.getByRole('link')).toHaveText(['Personal', `Shared with ${viewer.name}`]);
+	await expect(panels.getByRole('link', { name: 'Personal' })).toHaveAttribute(
+		'aria-current',
+		'page'
+	);
 	await panels.getByRole('link', { name: `Shared with ${viewer.name}` }).click();
 	await expect(page).toHaveURL(/[?&]tab=/);
 	const ownersPanel = page.getByRole('region', { name: `Shared with ${viewer.name}`, exact: true });
@@ -404,7 +407,7 @@ test('adding a yearly expected bill moves the lowest point', async ({ page }, in
 	);
 
 	await page.goto('/finance-day');
-	const mine = page.getByRole('region', { name: 'Mine', exact: true });
+	const mine = page.getByRole('region', { name: 'Personal', exact: true });
 	const step = mine.getByRole('region', { name: 'Look-ahead' });
 	const lowest = mine
 		.getByRole('list', { name: 'Key figures' })
@@ -592,7 +595,7 @@ test('the payer picks the account a recurring bill is paid from', async ({ page 
 	await expect(bill.getByLabel('Paid from').locator('option:checked')).toHaveText('Rent checking');
 });
 
-test('a panel shows its history, and Profile shows Mine changes', async ({ page }, info) => {
+test('a panel shows its history, and Profile shows Personal changes', async ({ page }, info) => {
 	await signInNew(page, info, 'Finance day history');
 	const { today } = await me(page.request);
 	await setFinanceDays(page.request, [dayOf(today)]);

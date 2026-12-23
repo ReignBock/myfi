@@ -181,7 +181,7 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 	// The finance day lists the payoff to pay before the next finance day.
 	await page.goto('/finance-day');
 	const step = page
-		.getByRole('region', { name: 'Mine', exact: true })
+		.getByRole('region', { name: 'Personal', exact: true })
 		.getByRole('region', { name: 'Pay before the next finance day' });
 	await expect(
 		step.getByText(`Sofa payoff due ${longDay(payoffOn)}`, { exact: false })

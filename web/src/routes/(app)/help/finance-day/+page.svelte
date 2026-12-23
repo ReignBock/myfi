@@ -23,7 +23,7 @@
 	<h2>Budget panels</h2>
 	<p>The screen has one tab for each group of accounts you can see, called a panel:</p>
 	<ul>
-		<li>Mine: your accounts that are not shared with anyone.</li>
+		<li>Personal: your accounts that are not shared with anyone.</li>
 		<li>Shared with: the accounts shared with exactly the people it names.</li>
 	</ul>
 	<p>
@@ -63,7 +63,7 @@
 	</p>
 	<p>
 		Tap the menu button, then History, to see each change to its settings and pay, who made it, and
-		when. Changes to your Mine panel's settings also show in Profile under Changes.
+		when. Changes to your Personal panel's settings also show in Profile under Changes.
 	</p>
 
 	<h2>Work through a panel</h2>
