@@ -310,3 +310,36 @@ func TestSharesOwnerOnly(t *testing.T) {
 		t.Fatalf("stranger: %v", err)
 	}
 }
+
+// TestPaymentLinksInBalance: a payment linked to a manual account is in its
+// balance as its own row, unless it is paired with a hand-entered payment on
+// the account, which counts in its place. A synced account's bank sends its
+// own payment rows, so none of its links are.
+func TestPaymentLinksInBalance(t *testing.T) {
+	f := newLinkFixture(t)
+	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
+	entry, err := f.svc.AddEntry(f.ctx, f.jordan, card, accounts.EntryInput{PostedOn: day("2026-11-05"), Amount: 30000, Description: "Payment"})
+	f.check(err)
+	paired := f.tx(f.everyday, "2026-11-04", -30000, "STORE CARD PAYMENT")
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, paired, card))
+	if n := f.count(`transfer_pairs where in_transaction_id = $1`, entry.ID); n != 1 {
+		t.Fatal("the hand-entered payment was not paired")
+	}
+	alone := f.tx(f.everyday, "2026-11-12", -4500, "STORE CARD ONLINE")
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, alone, card))
+
+	got, err := f.svc.PaymentLinks(f.ctx, f.jordan, card)
+	f.check(err)
+	if len(got) != 2 || got[0].Amount != 4500 || !got[0].InBalance || got[1].Amount != 30000 || got[1].InBalance {
+		t.Fatalf("manual card payments = %+v", got)
+	}
+
+	visa := f.visa()
+	pay := f.tx(f.everyday, "2026-11-11", -5000, "VISA PAYMENT")
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, visa))
+	got, err = f.svc.PaymentLinks(f.ctx, f.jordan, visa)
+	f.check(err)
+	if len(got) != 1 || got[0].InBalance {
+		t.Fatalf("synced card payments = %+v", got)
+	}
+}

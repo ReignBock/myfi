@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { components } from './api/schema';
 import {
 	cardFigures,
+	cardTabs,
+	loanTabs,
+	promotionTabs,
 	checkingFigures,
 	loanFigures,
 	overviewFigures,
@@ -208,7 +211,8 @@ describe('cardFigures', () => {
 		amountCents,
 		description: 'CARD PAYMENT',
 		accountName,
-		automatic: false
+		automatic: false,
+		inBalance: false
 	});
 
 	it('shows Owed, Next due with its date, and the last payment', () => {
@@ -316,5 +320,16 @@ describe('overviewFigures', () => {
 
 	it('says Due by date without finance days', () => {
 		expect(overviewFigures({ ...o, financeDaysSet: false })[1]?.label).toBe('Due by date');
+	});
+});
+
+describe('account tabs', () => {
+	// Linked payments show in Transactions, so no screen has a Payments tab.
+	it('have no Payments tab', () => {
+		const ids = (t: { id: string }[]) => t.map((x) => x.id);
+		expect(ids(cardTabs(false))).toEqual(['transactions', 'due']);
+		expect(ids(cardTabs(true))).toEqual(['transactions', 'due', 'promotions']);
+		expect(ids(loanTabs)).toEqual(['transactions', 'due', 'schedule', 'compare']);
+		expect(ids(promotionTabs)).toEqual(['transactions', 'due', 'plan']);
 	});
 });

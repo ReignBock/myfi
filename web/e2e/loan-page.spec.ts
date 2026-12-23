@@ -206,13 +206,7 @@ test('the loan tabs keep the account loaded and fall back to Transactions', asyn
 	page.on('request', (r) => {
 		if (new URL(r.url()).pathname === `/api/v1/accounts/${loan.id}`) reads.push(r.url());
 	});
-	for (const name of [
-		'Amounts due',
-		'Payments',
-		'Schedule',
-		'Pay faster or save',
-		'Transactions'
-	]) {
+	for (const name of ['Amounts due', 'Schedule', 'Pay faster or save', 'Transactions']) {
 		await tabs.getByRole('link', { name }).click();
 		await expect(page.getByRole('region', { name })).toBeVisible();
 	}

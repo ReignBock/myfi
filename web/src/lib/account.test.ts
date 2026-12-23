@@ -15,6 +15,7 @@ import {
 	owedInput,
 	emptyListText,
 	listStart,
+	listItems,
 	paidAnotherWayHelp,
 	parseOwed,
 	predictionLabel,
@@ -796,6 +797,42 @@ describe('unlinkLabel', () => {
 		expect(unlinkLabel({ match, links: [auto] }, false)).toBeNull();
 		expect(unlinkLabel({ links: [] }, true)).toBeNull();
 		expect(unlinkLabel({ match: { ...match, undoable: false }, links: [] }, true)).toBeNull();
+	});
+});
+
+describe('listItems', () => {
+	const tx = (id: number, postedOn: string) => ({ id, postedOn });
+	const pay = (postedOn: string, inBalance = true) => ({
+		postedOn,
+		amountCents: 4500,
+		description: 'STORE CARD ONLINE',
+		accountName: 'Everyday',
+		automatic: false,
+		inBalance
+	});
+	const rows = [tx(3, '2026-11-20'), tx(2, '2026-11-10'), tx(1, '2026-11-01')];
+
+	it('puts each linked payment among the rows by date, newest first, after rows of its day', () => {
+		const items = listItems(rows, [pay('2026-11-12'), pay('2026-11-10')], false, null);
+		expect(items.map((i) => ('t' in i ? `t${i.t.id}` : `p${i.p.postedOn}`))).toEqual([
+			't3',
+			'p2026-11-12',
+			't2',
+			'p2026-11-10',
+			't1'
+		]);
+	});
+
+	it('leaves out payments not in the balance, before since, or past the rows loaded so far', () => {
+		expect(listItems(rows, [pay('2026-11-12', false)], false, null)).toHaveLength(3);
+		expect(listItems(rows, [pay('2026-10-01')], false, '2026-11-01')).toHaveLength(3);
+		// More rows are still to load: an older payment waits for them.
+		expect(listItems(rows, [pay('2026-10-01')], true, null)).toHaveLength(3);
+		expect(listItems(rows, [pay('2026-10-01')], false, null)).toHaveLength(4);
+	});
+
+	it('lists payments on an account with no rows of its own', () => {
+		expect(listItems([], [pay('2026-11-12')], false, null)).toEqual([{ p: pay('2026-11-12') }]);
 	});
 });
 

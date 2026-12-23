@@ -154,7 +154,7 @@ The car loan and the savings account are specified as the owner saw them. Other 
 
 - Figures: Owed (note "of <borrowed> borrowed"), Next payment (note "Due <date>"), Rate (note "<term> months"), Paid off (month and year, note "<n> payments left", "Estimate" when estimated, or "Never at this payment"), Interest (to come, note "<paid> paid").
 - Under the figures, one line: "Latest payment, <date>", a principal and interest bar, and the two amounts (escrow as a third part when present).
-- Tabs: Transactions, Amounts due, Payments, Schedule, Pay faster or save.
+- Tabs: Transactions, Amounts due, Schedule, Pay faster or save. (Payments removed, owner 2026-12-22: see section 8.)
   - Amounts due: today's Amounts due list as a table, with Plan payment and Mark handled in the row menu, as on a card. A past amount that needs Mark handled also shows as a prompt.
   - Payments: today's linked payments (from paid-from accounts, with the Automatic tag) as a table.
   - Schedule: the whole-loan chart, then one table of every payment, past and to come: date, paid, principal, interest, escrow when any, extra, and Estimate where estimated. It absorbs today's Earlier payments list (Claude's call: the past payments are the first part of the schedule).
@@ -163,12 +163,12 @@ The car loan and the savings account are specified as the owner saw them. Other 
 ### 6.4 Credit card
 
 - Figures: Owed, Next due (amount, note "Due <date>", or "Overdue since <date>" with the red "!"), Last payment (amount, note "<date>, from <account>", or "None yet"). Owner decision 2026-12-22: Last payment replaces Paid from, which stays in the details.
-- Tabs: Transactions, Amounts due (today's list as a table, with Plan payment and Mark handled in the row menu), Payments, Promotions when the card has 0% promotions (each plan as rows).
+- Tabs: Transactions, Amounts due (today's list as a table, with Plan payment and Mark handled in the row menu), Promotions when the card has 0% promotions (each plan as rows).
 
 ### 6.5 0% promotion
 
 - Figures: Owed, Ends (date), Pay each month (the plan's amount), Savings cover (when tracked).
-- Tabs: Transactions, Amounts due, Payments, Payoff plan (Amounts due and Payments as on a loan).
+- Tabs: Transactions, Amounts due, Payoff plan (Amounts due as on a loan).
 
 ### 6.6 Checking
 
@@ -222,6 +222,7 @@ Link lines with Undo and Unlink, the comment thread, the edit form, and expected
 - `web/src/lib/components/Card.svelte` is deleted once nothing uses it.
 - Loans design, section 3: the lender's back-interest figure is removed. Lenders do not state it, so myFi always estimates it (owner, 2026-12-22).
 - Loans design: a 0% promotion's payment may be $0, for lenders that take none until the end. A loan's payment stays above $0 (owner, 2026-12-22).
+- No Payments tab on a loan, card or 0% promotion (owner, 2026-12-22). Payments linked to a manual account show in its Transactions as read-only rows: the paying transaction's description, a Payment tag (and Automatic), "From" the paying account, and the amount. Only payments in its balance show; one paired with a hand-entered payment on the account counts as that entry. A synced account's bank sends its own payment rows. The Last payment figure still reads the links.
 - Loans design: payoff days start at 30 for a new promotion. A saved promotion keeps what it has (owner, 2026-12-22).
 
 ## 9. Owner decisions
@@ -229,6 +230,7 @@ Link lines with Undo and Unlink, the comment thread, the edit form, and expected
 - 2026-12-20: approach 1 (section 4).
 - 2026-12-20: loan types, so only a mortgage gets escrow (6.11).
 - 2026-12-20: Claude redesigns the phone navigation (5.10).
+- 2026-12-22: no Payments tab; linked payments show in Transactions (section 8).
 - 2026-12-22: no lender's back-interest figure; a promotion's payment may be $0; payoff days default to 30 (section 8).
 
 ## 10. Left to the builder

@@ -32,7 +32,7 @@ A bill in a settled month cannot gain or lose links.
 
 Choose A payment to a card, loan or promotion, then the Account. You need edit rights on both accounts.
 
-The payment shows under Payments on that account. It counts toward covering the amount due.
+On a manual account, the payment shows in that account's Transactions, with a Payment tag and the account it came from. On a synced account, the bank sends its own payment row. Either way, it counts toward covering the amount due.
 
 ## Link a transfer
 

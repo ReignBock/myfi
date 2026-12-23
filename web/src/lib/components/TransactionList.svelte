@@ -19,6 +19,7 @@
 		shownDescription,
 		paidAnotherWayHelp,
 		emptyListText,
+		listItems,
 		listStart,
 		undoLinkHelp,
 		type HelpPart
@@ -45,6 +46,7 @@
 	type Transaction = components['schemas']['Transaction'];
 	type Suggestion = components['schemas']['Suggestion'];
 	type EntryInput = components['schemas']['EntryInput'];
+	type PaymentLink = components['schemas']['PaymentLink'];
 
 	// An account's transactions, newest first, 100 at a time: synced,
 	// pending, hand-entered and expected. With since, only those posted on or
@@ -75,6 +77,7 @@
 		start = {},
 		promotable = false,
 		promotions = [],
+		payments = [],
 		onchanged,
 		onmarked
 	}: {
@@ -101,6 +104,8 @@
 		promotable?: boolean;
 		/** The card's promotions; a charge one was made from shows a Promotion tag. */
 		promotions?: { transactionId?: number }[];
+		/** Payments linked to the account; on a manual account they show among its rows. */
+		payments?: PaymentLink[];
 		onchanged: () => void;
 		/** Runs after a row is marked as interest. */
 		onmarked?: (t: Transaction) => void;
@@ -114,6 +119,8 @@
 	const uid = $props.id();
 	// The list's last row: where the balance starts.
 	const first = $derived(listStart(start, since, !!next));
+	// The rows with the linked payments that are in the balance among them.
+	const items = $derived(listItems(rows ?? [], payments, !!next, since));
 	const promoted = $derived(
 		new Set(promotions.flatMap((p) => (p.transactionId != null ? [p.transactionId] : [])))
 	);
@@ -448,7 +455,7 @@
 	<div class="stack" role="status" aria-label="Loading">
 		{#each [1, 2, 3, 4] as n (n)}<Skeleton class="line" />{/each}
 	</div>
-{:else if rows.length === 0 && !first}
+{:else if items.length === 0 && !first}
 	<p class="muted">{emptyListText(manual, since)}</p>
 {:else}
 	<table class="data transactions">
@@ -461,198 +468,222 @@
 			</tr>
 		</thead>
 		<tbody>
-			{#each rows as t (t.id)}
-				{@const tag = rowTag(t)}
-				{@const linkedAs = linkTags(t)}
-				{@const note = rowNote(t)}
-				{@const name = shownDescription(t)}
-				{@const waiting = suggestedFor(t)}
-				{@const isOpen = expanded.has(t.id)}
-				{@const buttons = isOpen ? actions(t) : []}
-				{@const promo = promoAction(t, promotable, promoted)}
-				<!-- An expected row is dimmed: it has not happened yet. Its tag sits
+			{#each items as item, idx ('t' in item ? item.t.id : `p${idx}`)}
+				{#if 'p' in item}
+					{@const p = item.p}
+					<!-- A payment linked from another account: read only, as it lives there. -->
+					<tr class="line linked">
+						<td class="date">{formatDate(p.postedOn)}</td>
+						<td class="desc">
+							<span class="name">
+								{p.description}<TagTip tag={kindTag('payment')} link="payment">
+									<span class="tag {tagTone(kindTag('payment'))}">{kindTag('payment')}</span>
+								</TagTip>{#if p.automatic}<TagTip tag="Automatic">
+										<span class="tag automatic">Automatic</span>
+									</TagTip>{/if}
+							</span><span class="note">From {p.accountName}</span>
+						</td>
+						<td class="amt">
+							<span class="amount"><span class="sum">{formatCents(p.amountCents)}</span></span>
+						</td>
+						<td class="act"></td>
+					</tr>
+				{:else}
+					{@const t = item.t}
+					{@const tag = rowTag(t)}
+					{@const linkedAs = linkTags(t)}
+					{@const note = rowNote(t)}
+					{@const name = shownDescription(t)}
+					{@const waiting = suggestedFor(t)}
+					{@const isOpen = expanded.has(t.id)}
+					{@const buttons = isOpen ? actions(t) : []}
+					{@const promo = promoAction(t, promotable, promoted)}
+					<!-- An expected row is dimmed: it has not happened yet. Its tag sits
 					before the amount; other tags follow the name. -->
-				<tr
-					class="line"
-					class:open={isOpen}
-					class:expected={tag === 'Expected'}
-					onclick={(e) => rowClick(e, t)}
-				>
-					<td class="date">{formatDate(t.postedOn)}</td>
-					<td class="desc">
-						<span class="name">
-							{name}{#if tag && tag !== 'Expected'}<TagTip {tag}>
-									<span class="tag {tagTone(tag)}">{tag}</span>
-								</TagTip>{/if}<!-- What the transaction is linked as, in quiet tags. -->{#each linkedAs.kinds as k (k)}<TagTip
-									tag={kindTag(k)}
-									link={k}
+					<tr
+						class="line"
+						class:open={isOpen}
+						class:expected={tag === 'Expected'}
+						onclick={(e) => rowClick(e, t)}
+					>
+						<td class="date">{formatDate(t.postedOn)}</td>
+						<td class="desc">
+							<span class="name">
+								{name}{#if tag && tag !== 'Expected'}<TagTip {tag}>
+										<span class="tag {tagTone(tag)}">{tag}</span>
+									</TagTip>{/if}<!-- What the transaction is linked as, in quiet tags. -->{#each linkedAs.kinds as k (k)}<TagTip
+										tag={kindTag(k)}
+										link={k}
+									>
+										<span class="tag {tagTone(kindTag(k))}">{kindTag(k)}</span>
+									</TagTip>{/each}{#if linkedAs.automatic}<TagTip tag="Automatic">
+										<span class="tag automatic">Automatic</span>
+									</TagTip>{/if}{#if promo === 'promotion'}<TagTip tag="Promotion">
+										<span class="tag {tagTone('Promotion')}">Promotion</span>
+									</TagTip>{/if}
+							</span>
+						</td>
+						<td class="amt">
+							<span class="amount">
+								{#if tag === 'Expected'}<TagTip {tag}>
+										<span class="tag {tagTone(tag)}">{tag}</span>
+									</TagTip>{/if}{#if needsAction(t, waiting.length > 0, editable)}<span
+										class="needs"
+										role="img"
+										aria-label="Needs your answer"
+									>
+										!
+									</span>{/if}<span class="sum">{formatCents(t.amountCents)}</span>
+							</span>
+						</td>
+						<td class="act">
+							{#if promo === 'mark'}<TipButton
+									label="Mark transaction as a promotional purchase"
+									onclick={(e) => openPromotion(e, t)}
 								>
-									<span class="tag {tagTone(kindTag(k))}">{kindTag(k)}</span>
-								</TagTip>{/each}{#if linkedAs.automatic}<TagTip tag="Automatic">
-									<span class="tag automatic">Automatic</span>
-								</TagTip>{/if}{#if promo === 'promotion'}<TagTip tag="Promotion">
-									<span class="tag {tagTone('Promotion')}">Promotion</span>
-								</TagTip>{/if}
-						</span>
-					</td>
-					<td class="amt">
-						<span class="amount">
-							{#if tag === 'Expected'}<TagTip {tag}>
-									<span class="tag {tagTone(tag)}">{tag}</span>
-								</TagTip>{/if}{#if needsAction(t, waiting.length > 0, editable)}<span
-									class="needs"
-									role="img"
-									aria-label="Needs your answer"
-								>
-									!
-								</span>{/if}<span class="sum">{formatCents(t.amountCents)}</span>
-						</span>
-					</td>
-					<td class="act">
-						{#if promo === 'mark'}<TipButton
-								label="Mark transaction as a promotional purchase"
-								onclick={(e) => openPromotion(e, t)}
+									<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+										<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+											<rect x="2.5" y="7.5" width="11" height="6.5" />
+											<rect x="1.75" y="5" width="12.5" height="2.5" />
+											<path d="M8 5v9" />
+											<path d="M8 5C6.8 2.6 4.2 2.4 4.4 3.9 4.6 5 7 5 8 5z" />
+											<path d="M8 5c1.2-2.4 3.8-2.6 3.6-1.1C11.4 5 9 5 8 5z" />
+										</g>
+									</svg>
+								</TipButton>{/if}<button
+								type="button"
+								class="open-button"
+								aria-expanded={isOpen}
+								aria-controls="tx-{t.id}"
+								aria-label={`Details for ${name}, ${formatDate(t.postedOn)}`}
+								onclick={() => toggle(t)}
 							>
 								<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-									<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
-										<rect x="2.5" y="7.5" width="11" height="6.5" />
-										<rect x="1.75" y="5" width="12.5" height="2.5" />
-										<path d="M8 5v9" />
-										<path d="M8 5C6.8 2.6 4.2 2.4 4.4 3.9 4.6 5 7 5 8 5z" />
-										<path d="M8 5c1.2-2.4 3.8-2.6 3.6-1.1C11.4 5 9 5 8 5z" />
-									</g>
+									<path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" />
 								</svg>
-							</TipButton>{/if}<button
-							type="button"
-							class="open-button"
-							aria-expanded={isOpen}
-							aria-controls="tx-{t.id}"
-							aria-label={`Details for ${name}, ${formatDate(t.postedOn)}`}
-							onclick={() => toggle(t)}
-						>
-							<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-								<path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" />
-							</svg>
-						</button>
-					</td>
-				</tr>
-				{#if isOpen}
-					<tr class="below" id="tx-{t.id}">
-						<td colspan="4">
-							{#if editable}
-								{#each waiting as x (x.id)}
-									{@const q = questionParts(x)}
-									<div class="suggestion">
-										<p>{q.before}<strong>{q.name}</strong>{q.after}</p>
-										<div class="buttons">
-											<Button
-												variant="secondary"
-												needsConnection
-												disabled={answering !== null}
-												onclick={() => answer(t, x, false)}
-											>
-												{@render named('Reject', targetText(x))}
-											</Button>
-											<Button
-												needsConnection
-												disabled={answering !== null}
-												onclick={() => answer(t, x, true)}
-											>
-												{@render named('Accept', targetText(x))}
-											</Button>
-										</div>
-									</div>
-								{/each}
-							{/if}
-							{#if t.match}
-								<MatchRow
-									transactionId={t.id}
-									name={t.description}
-									charge={t.description}
-									match={t.match}
-									place="account"
-									{editable}
-									onchanged={matchChanged}
-								/>
-							{/if}
-							{#if note || linkLines(t).length > 0}
-								<dl class="facts">
-									{#if note}<div>
-											<dt>Status</dt>
-											<dd>{note}</dd>
-										</div>{/if}
-									{#each linkLines(t) as l, i (i)}
-										{@const target = linkTarget(l)}
-										{@const removes = t.match ? undefined : removableLink(t.links, editable)}
-										<div>
-											<dt>Linked to</dt>
-											<dd>
-												{target.name}{#if l === removes}{@const label = l.automatic
-														? 'Undo link'
-														: 'Unlink'}{@const help = undoLinkHelp(t, editable)}<span class="undo">
-														<Button
-															variant="quiet"
-															needsConnection
-															disabled={undoing !== null}
-															onclick={() => void unlink(t, l.automatic)}
-														>
-															{#if undoing === t.id}{l.automatic
-																	? 'Undoing'
-																	: 'Unlinking'}{:else}{@render named(label, t.description)}{/if}
-														</Button>
-														{#if help}<HelpTip {label} parts={help} />{/if}
-													</span>{/if}
-											</dd>
-										</div>
-									{/each}
-								</dl>
-							{/if}
-							{#if rowError?.id === t.id}<p class="error" role="alert">{rowError.text}</p>{/if}
-							{#if editing === t.id}
-								<EntryForm
-									initial={entryFormOf(t)}
-									submitLabel="Save"
-									busyLabel="Saving"
-									onsubmit={(input) => save(t, input)}
-									oncancel={() => (editing = null)}
-								/>
-							{/if}
-							{#if linking === t.id}
-								<LinkPicker
-									transaction={t}
-									{ownerId}
-									onlinked={linked}
-									oncancel={() => (linking = null)}
-								/>
-							{/if}
-							<!-- An open form has its own buttons; the actions wait for it. -->
-							{#if buttons.length > 0 && editing !== t.id && linking !== t.id}
-								<div class="actions" role="group" aria-label="Actions">
-									{#each buttons as b (b.label)}
-										<span class="action">
-											<Button
-												variant="secondary"
-												needsConnection={b.needsConnection}
-												hint="{uid}-offline-{t.id}"
-												disabled={b.disabled}
-												onclick={(e) => b.onclick(e.currentTarget as HTMLElement)}
-											>
-												{b.label}
-											</Button>
-											{#if b.help}<HelpTip label={b.label} parts={b.help} />{/if}
-										</span>
-									{/each}
-									{#if !$online && buttons.some((b) => b.needsConnection)}
-										<p id="{uid}-offline-{t.id}" class="offline-hint">Needs a connection</p>
-									{/if}
-								</div>
-							{/if}
-							<section class="comments" aria-label="Comments">
-								<p class="label" aria-hidden="true">Comments</p>
-								<TransactionComments transactionId={t.id} />
-							</section>
+							</button>
 						</td>
 					</tr>
+					{#if isOpen}
+						<tr class="below" id="tx-{t.id}">
+							<td colspan="4">
+								{#if editable}
+									{#each waiting as x (x.id)}
+										{@const q = questionParts(x)}
+										<div class="suggestion">
+											<p>{q.before}<strong>{q.name}</strong>{q.after}</p>
+											<div class="buttons">
+												<Button
+													variant="secondary"
+													needsConnection
+													disabled={answering !== null}
+													onclick={() => answer(t, x, false)}
+												>
+													{@render named('Reject', targetText(x))}
+												</Button>
+												<Button
+													needsConnection
+													disabled={answering !== null}
+													onclick={() => answer(t, x, true)}
+												>
+													{@render named('Accept', targetText(x))}
+												</Button>
+											</div>
+										</div>
+									{/each}
+								{/if}
+								{#if t.match}
+									<MatchRow
+										transactionId={t.id}
+										name={t.description}
+										charge={t.description}
+										match={t.match}
+										place="account"
+										{editable}
+										onchanged={matchChanged}
+									/>
+								{/if}
+								{#if note || linkLines(t).length > 0}
+									<dl class="facts">
+										{#if note}<div>
+												<dt>Status</dt>
+												<dd>{note}</dd>
+											</div>{/if}
+										{#each linkLines(t) as l, i (i)}
+											{@const target = linkTarget(l)}
+											{@const removes = t.match ? undefined : removableLink(t.links, editable)}
+											<div>
+												<dt>Linked to</dt>
+												<dd>
+													{target.name}{#if l === removes}{@const label = l.automatic
+															? 'Undo link'
+															: 'Unlink'}{@const help = undoLinkHelp(t, editable)}<span
+															class="undo"
+														>
+															<Button
+																variant="quiet"
+																needsConnection
+																disabled={undoing !== null}
+																onclick={() => void unlink(t, l.automatic)}
+															>
+																{#if undoing === t.id}{l.automatic
+																		? 'Undoing'
+																		: 'Unlinking'}{:else}{@render named(label, t.description)}{/if}
+															</Button>
+															{#if help}<HelpTip {label} parts={help} />{/if}
+														</span>{/if}
+												</dd>
+											</div>
+										{/each}
+									</dl>
+								{/if}
+								{#if rowError?.id === t.id}<p class="error" role="alert">{rowError.text}</p>{/if}
+								{#if editing === t.id}
+									<EntryForm
+										initial={entryFormOf(t)}
+										submitLabel="Save"
+										busyLabel="Saving"
+										onsubmit={(input) => save(t, input)}
+										oncancel={() => (editing = null)}
+									/>
+								{/if}
+								{#if linking === t.id}
+									<LinkPicker
+										transaction={t}
+										{ownerId}
+										onlinked={linked}
+										oncancel={() => (linking = null)}
+									/>
+								{/if}
+								<!-- An open form has its own buttons; the actions wait for it. -->
+								{#if buttons.length > 0 && editing !== t.id && linking !== t.id}
+									<div class="actions" role="group" aria-label="Actions">
+										{#each buttons as b (b.label)}
+											<span class="action">
+												<Button
+													variant="secondary"
+													needsConnection={b.needsConnection}
+													hint="{uid}-offline-{t.id}"
+													disabled={b.disabled}
+													onclick={(e) => b.onclick(e.currentTarget as HTMLElement)}
+												>
+													{b.label}
+												</Button>
+												{#if b.help}<HelpTip label={b.label} parts={b.help} />{/if}
+											</span>
+										{/each}
+										{#if !$online && buttons.some((b) => b.needsConnection)}
+											<p id="{uid}-offline-{t.id}" class="offline-hint">Needs a connection</p>
+										{/if}
+									</div>
+								{/if}
+								<section class="comments" aria-label="Comments">
+									<p class="label" aria-hidden="true">Comments</p>
+									<TransactionComments transactionId={t.id} />
+								</section>
+							</td>
+						</tr>
+					{/if}
 				{/if}
 			{/each}
 			<!-- Where the balance starts, so the amounts add up to it. -->

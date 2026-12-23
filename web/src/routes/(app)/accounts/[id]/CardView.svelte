@@ -6,7 +6,6 @@
 	import Figure from '#lib/components/Figure.svelte';
 	import Figures from '#lib/components/Figures.svelte';
 	import PageTabs from '#lib/components/PageTabs.svelte';
-	import PaymentsTable from '#lib/components/PaymentsTable.svelte';
 	import PromoPlanCard from '#lib/components/PromoPlanCard.svelte';
 
 	type Account = components['schemas']['Account'];
@@ -17,8 +16,9 @@
 	type Promotion = components['schemas']['Promotion'];
 
 	// A credit card (the page system design, 6.4): Owed, Next due and Paid
-	// from, the prompts, then tabs: Transactions, Amounts due, Payments, and
-	// Promotions when the card carries 0% promotions.
+	// from, the prompts, then tabs: Transactions, Amounts due, and
+	// Promotions when the card carries 0% promotions. Linked payments show
+	// in Transactions.
 	let {
 		account,
 		details,
@@ -72,8 +72,6 @@
 			{today}
 			{onchanged}
 		/>
-	{:else if tab === 'payments'}
-		<PaymentsTable {payments} />
 	{:else if tab === 'promotions' && promos.length > 0}
 		<div class="promos">
 			{#each promos as p (p.promotionId)}

@@ -788,7 +788,6 @@
 					loanError={loaded.loanError}
 					details={loaded.details}
 					due={loaded.due}
-					payments={loaded.payments}
 					{editable}
 					today={today ?? ''}
 					tab={currentTab(page.url, tabIds)}
@@ -817,7 +816,6 @@
 					{account}
 					details={loaded.details}
 					due={loaded.due}
-					payments={loaded.payments}
 					plans={loaded.plans}
 					{editable}
 					today={today ?? ''}
@@ -959,6 +957,7 @@
 		savings={a.kind === 'savings' ? { manual: a.manual } : null}
 		promotable={a.kind === 'card' && editable}
 		promotions={loaded?.promotions ?? []}
+		payments={a.manual ? (loaded?.payments ?? []) : []}
 		onchanged={() => void reload()}
 		onmarked={offerTracking}
 	/>

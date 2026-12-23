@@ -12,7 +12,6 @@
 	import PageTabs from '#lib/components/PageTabs.svelte';
 	import PayFasterOrSave from '#lib/components/PayFasterOrSave.svelte';
 	import PaymentSplitBar from '#lib/components/PaymentSplitBar.svelte';
-	import PaymentsTable from '#lib/components/PaymentsTable.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
 	import { exactDollars } from '#lib/expectedMatch.ts';
 	import type { WhatIfQuery } from '#lib/loan.ts';
@@ -20,7 +19,6 @@
 	type Loan = components['schemas']['Loan'];
 	type Details = components['schemas']['AccountDetails'];
 	type Due = components['schemas']['Due'];
-	type PaymentLink = components['schemas']['PaymentLink'];
 
 	// A loan's screen under its header (the page system design, 6.3): the
 	// key figures, the latest payment's split, then the tabs. Transactions is
@@ -32,7 +30,6 @@
 		loanError,
 		details,
 		due,
-		payments,
 		editable,
 		today,
 		tab,
@@ -46,7 +43,6 @@
 		loanError: unknown;
 		details: Details | undefined;
 		due: Due[];
-		payments: PaymentLink[];
 		editable: boolean;
 		today: string;
 		tab: string;
@@ -125,8 +121,6 @@
 <section class="panel" aria-label={tabLabel}>
 	{#if tab === 'due'}
 		<DueTable {accountId} kind="loan" {due} hasDetails={!!details} {editable} {today} {onchanged} />
-	{:else if tab === 'payments'}
-		<PaymentsTable {payments} />
 	{:else if tab === 'schedule' || tab === 'compare'}
 		{#if !loan}
 			<p class="muted">Add the details to see the whole loan.</p>

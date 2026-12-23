@@ -83,7 +83,7 @@
 	<h2>Amounts due and payments</h2>
 	<p>
 		Tap Amounts due to see each payment due. If you paid a past one without a payment myFi can link,
-		tap the row's menu, then Paid another way. Tap Payments to see the payments linked from your
-		other accounts.
+		tap the row's menu, then Paid another way. Payments linked from your other accounts show in
+		Transactions.
 	</p>
 </HelpTopic>

@@ -429,20 +429,25 @@ test('link a card payment', async ({ page }, info) => {
 
 	// The same payment entered on the card pairs with it. Unlinking it there
 	// removes the payment link too.
+	await page.goto(`/accounts/${card.id}`);
+	// Linked, the payment shows on the manual card as a row from checking.
+	await expect(
+		transactions
+			.getByRole('row')
+			.filter({ hasText: 'ONLINE TRANSFER OUT' })
+			.getByText('From Paying checking')
+	).toBeVisible();
 	await entry(page.request, card.id, today, owed, 'PAYMENT THANK YOU');
 	await page.goto(`/accounts/${card.id}`);
+	// Paired with the card's own entry, it counts once: only that entry shows.
+	await expect(transactionRow(transactions, 'PAYMENT THANK YOU')).toBeVisible();
+	await expect(transactions.getByText('ONLINE TRANSFER OUT')).toHaveCount(0);
 	const paid = await openRow(transactions, 'PAYMENT THANK YOU');
 	const pair = paid.getByRole('definition').filter({ hasText: /^Paying checking/ });
 	await expect(pair).toBeVisible();
 	await pair.getByRole('button', { name: /^Unlink/ }).click();
 	await expect(pair).toHaveCount(0);
-	await page
-		.getByRole('navigation', { name: 'Account views' })
-		.getByRole('link', { name: 'Payments' })
-		.click();
-	await expect(
-		page.getByRole('region', { name: 'Payments' }).getByText('No payments linked yet.')
-	).toBeVisible();
+	await expect(transactions.getByText('ONLINE TRANSFER OUT')).toHaveCount(0);
 	await page.goto(`/accounts/${checking.id}`);
 	await expect(transactionRow(transactions, 'ONLINE TRANSFER OUT')).toBeVisible();
 	await expect(transactions.getByText('Payment to Paid card')).toHaveCount(0);

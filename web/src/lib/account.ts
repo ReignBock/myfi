@@ -248,6 +248,36 @@ export function listStart(
 	return start;
 }
 
+/** A row of the transaction list: a transaction, or a payment linked from another account. */
+export type ListItem<T, P> = { t: T } | { p: P };
+
+/**
+ * The transaction list's rows with the payments linked to a manual account
+ * among them, newest first; a payment follows the rows of its own day. Only
+ * payments in the balance as rows of their own show (inBalance): on a
+ * synced account the bank sends its own payment rows. With since, none
+ * before it; while more rows are to load, none older than the last loaded.
+ */
+export function listItems<
+	T extends { postedOn: string },
+	P extends { postedOn: string; inBalance: boolean }
+>(rows: T[], payments: P[], more: boolean, since: string | null): ListItem<T, P>[] {
+	const oldest = more && rows.length > 0 ? rows[rows.length - 1]!.postedOn : null;
+	const pays = payments
+		.filter(
+			(p) => p.inBalance && (!since || p.postedOn >= since) && (!oldest || p.postedOn >= oldest)
+		)
+		.sort((a, b) => (a.postedOn < b.postedOn ? 1 : a.postedOn > b.postedOn ? -1 : 0));
+	const out: ListItem<T, P>[] = [];
+	let i = 0;
+	for (const t of rows) {
+		while (i < pays.length && pays[i]!.postedOn > t.postedOn) out.push({ p: pays[i++]! });
+		out.push({ t });
+	}
+	while (i < pays.length) out.push({ p: pays[i++]! });
+	return out;
+}
+
 /** What an empty transaction list says. */
 export function emptyListText(manual: boolean, since: string | null): string {
 	if (since) return 'No transactions since then.';

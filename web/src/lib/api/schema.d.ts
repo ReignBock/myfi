@@ -3640,6 +3640,8 @@ export interface components {
              * @description The paying transaction. Only for people who can edit the paying account.
              */
             transactionId?: number;
+            /** @description True when the payment changes a manual account's balance as a row of its own: it is not from an expected transaction, and not paired with a hand-entered payment on the account, which counts in its place. Always false on a synced account, whose bank sends its own payment rows. The account's transaction list shows these payments. */
+            inBalance: boolean;
         };
         AccountHistoryEntry: {
             /** Format: int64 */

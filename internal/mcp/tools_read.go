@@ -771,6 +771,7 @@ type paymentOut struct {
 	Description   string `json:"description"`
 	AccountName   string `json:"account_name" jsonschema:"the account the payment came from"`
 	Automatic     bool   `json:"automatic" jsonschema:"true when auto-confirm made the link"`
+	InBalance     bool   `json:"in_balance" jsonschema:"true when the payment changes this manual account's balance as a row of its own; it is not in get_transactions. False on a synced account, whose bank sends its own payment row, and when a hand-entered payment on this account counts in its place"`
 }
 
 type shareOut struct {
@@ -883,7 +884,7 @@ func (e env) getAccount(ctx context.Context, in getAccountIn) (getAccountOut, er
 	for _, p := range pays {
 		out.Payments = append(out.Payments, paymentOut{TransactionID: p.TransactionID, PostedOn: p.PostedOn.Format(dateOnly),
 			Amount: money.FormatDollars(p.Amount), Description: p.Description, AccountName: p.AccountName,
-			Automatic: p.Automatic})
+			Automatic: p.Automatic, InBalance: p.InBalance})
 	}
 	// Only the owner may read the shares; anyone else would get a refusal.
 	if a.Rights == accounts.RightsOwner {

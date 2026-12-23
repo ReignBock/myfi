@@ -633,7 +633,7 @@ func (s *Server) ListAccountPayments(ctx context.Context, req gen.ListAccountPay
 	out := make(gen.ListAccountPayments200JSONResponse, 0, len(ps))
 	for _, p := range ps {
 		out = append(out, gen.PaymentLink{PostedOn: date(p.PostedOn), AmountCents: int64(p.Amount), Description: p.Description,
-			AccountName: p.AccountName, Automatic: p.Automatic, TransactionId: p.TransactionID})
+			AccountName: p.AccountName, Automatic: p.Automatic, TransactionId: p.TransactionID, InBalance: p.InBalance})
 	}
 	return out, nil
 }

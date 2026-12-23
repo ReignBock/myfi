@@ -207,6 +207,11 @@ func (s *Service) TransactionPage(ctx context.Context, actor money.PersonID, acc
 // paying account's shown name, or its name when it was removed.
 // TransactionID is the paying transaction, only for people who can edit
 // the paying account; nil otherwise and once that account is removed.
+// InBalance is true when the payment changes a manual account's balance as
+// a row of its own, as readMoves counts it: not from an expected
+// transaction, and not paired as a transfer with a hand-entered transaction
+// on the account, which counts in its place. A synced account's bank sends
+// its own payment rows, so it is false there.
 type PaymentLink struct {
 	PostedOn      time.Time
 	Amount        money.Cents
@@ -214,6 +219,7 @@ type PaymentLink struct {
 	AccountName   string
 	Automatic     bool
 	TransactionID *int64
+	InBalance     bool
 }
 
 // PaymentLinks lists the payments linked to an account, newest first.
@@ -227,8 +233,12 @@ func (s *Service) PaymentLinks(ctx context.Context, actor money.PersonID, accoun
 			acct *int64
 		}
 		rows, err := tx.Query(ctx, `select l.snap_posted_on, abs(l.snap_amount_cents), l.snap_description,
-				coalesce(a.display_name, a.name, l.snap_account_name), l.automatic, l.transaction_id, t.account_id
+				coalesce(a.display_name, a.name, l.snap_account_name), l.automatic, l.transaction_id, t.account_id,
+				target.connection_id is null and (t.id is null or t.source <> 'expected')
+				  and not exists (select 1 from transfer_pairs p join transactions e on e.id = p.in_transaction_id
+					where p.out_transaction_id = l.transaction_id and e.account_id = $1 and e.source = 'manual')
 			from payment_links l
+			join accounts target on target.id = l.target_account_id
 			left join transactions t on t.id = l.transaction_id
 			left join accounts a on a.id = t.account_id
 			where l.target_account_id = $1
@@ -240,7 +250,7 @@ func (s *Service) PaymentLinks(ctx context.Context, actor money.PersonID, accoun
 			var x row
 			var amount int64
 			err := r.Scan(&x.link.PostedOn, &amount, &x.link.Description, &x.link.AccountName, &x.link.Automatic,
-				&x.link.TransactionID, &x.acct)
+				&x.link.TransactionID, &x.acct, &x.link.InBalance)
 			x.link.Amount = money.Cents(amount)
 			return x, err
 		})

@@ -78,7 +78,6 @@ export function loanFigures(loan: Loan, details: Details): FigureData[] {
 export const loanTabs = [
 	{ id: 'transactions', label: 'Transactions' },
 	{ id: 'due', label: 'Amounts due' },
-	{ id: 'payments', label: 'Payments' },
 	{ id: 'schedule', label: 'Schedule' },
 	{ id: 'compare', label: 'Pay faster or save' }
 ];
@@ -190,8 +189,7 @@ export function promotionFigures(
 export function cardTabs(promotions: boolean) {
 	const t = [
 		{ id: 'transactions', label: 'Transactions' },
-		{ id: 'due', label: 'Amounts due' },
-		{ id: 'payments', label: 'Payments' }
+		{ id: 'due', label: 'Amounts due' }
 	];
 	if (promotions) t.push({ id: 'promotions', label: 'Promotions' });
 	return t;
@@ -201,7 +199,6 @@ export function cardTabs(promotions: boolean) {
 export const promotionTabs = [
 	{ id: 'transactions', label: 'Transactions' },
 	{ id: 'due', label: 'Amounts due' },
-	{ id: 'payments', label: 'Payments' },
 	{ id: 'plan', label: 'Payoff plan' }
 ];
 

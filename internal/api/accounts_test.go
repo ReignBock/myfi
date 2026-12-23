@@ -631,9 +631,12 @@ func TestPaymentTransferAndBillFromTransaction(t *testing.T) {
 		Amount        int64  `json:"amountCents"`
 		AccountName   string `json:"accountName"`
 		TransactionID *int64 `json:"transactionId"`
+		InBalance     *bool  `json:"inBalance"`
 	}
 	e.As(s.jordan).Do("GET", at("/accounts/%d/payments", s.visa), nil).Decode(&payments)
-	if len(payments) != 1 || payments[0].Amount != 5000 || payments[0].AccountName != "Everyday" || payments[0].TransactionID == nil {
+	// The synced Visa's bank sends its own payment row, so the link is not in its balance.
+	if len(payments) != 1 || payments[0].Amount != 5000 || payments[0].AccountName != "Everyday" || payments[0].TransactionID == nil ||
+		payments[0].InBalance == nil || *payments[0].InBalance {
 		t.Fatalf("payments = %+v", payments)
 	}
 	wantStatus(t, e.As(s.jordan).Do("PUT", at("/accounts/%d/shares/%d", s.visa, s.casey), map[string]any{"rights": "view"}), 204)

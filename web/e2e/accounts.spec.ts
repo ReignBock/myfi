@@ -527,21 +527,20 @@ test('card due opens to its transactions', async ({ page }, info) => {
 	await expect(list.getByText(`Since ${shortDay(paid)}.`)).toBeVisible();
 	await expect(transactionRow(list, 'New charge')).toBeVisible();
 	await expect(list.getByText('Old charge')).toHaveCount(0);
+	// The payment from checking shows among the card's transactions.
+	const paymentRow = list.getByRole('row').filter({ hasText: 'Card payment' });
+	await expect(paymentRow.getByText('From Card due checking')).toBeVisible();
+	await expect(paymentRow.getByText('$200', { exact: true })).toBeVisible();
+	await expect(paymentRow.getByText('Payment', { exact: true })).toBeVisible();
 
 	// Show all lists the older charge too.
 	await list.getByRole('link', { name: 'Show all' }).click();
 	await expect(transactionRow(list, 'Old charge')).toBeVisible();
 	await expect(transactionRow(list, 'New charge')).toBeVisible();
 
-	// A card has three tabs; Promotions waits for a 0% promotion.
+	// A card has two tabs; Promotions waits for a 0% promotion.
 	const views = page.getByRole('navigation', { name: 'Account views' });
-	await expect(views.getByRole('link')).toHaveText(['Transactions', 'Amounts due', 'Payments']);
-
-	// The payment shows under Payments, from checking.
-	await views.getByRole('link', { name: 'Payments' }).click();
-	const payments = page.getByRole('region', { name: 'Payments' });
-	await expect(payments.getByText('Card due checking')).toBeVisible();
-	await expect(payments.getByText('$200', { exact: true })).toBeVisible();
+	await expect(views.getByRole('link')).toHaveText(['Transactions', 'Amounts due']);
 
 	// The account screen's own amount due opens at the same day.
 	await views.getByRole('link', { name: 'Amounts due' }).click();

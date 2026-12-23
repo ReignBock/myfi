@@ -39,7 +39,11 @@
 		Choose A payment to a card, loan or promotion, then the Account. You need edit rights on both
 		accounts.
 	</p>
-	<p>The payment shows under Payments on that account. It counts toward covering the amount due.</p>
+	<p>
+		On a manual account, the payment shows in that account's Transactions, with a Payment tag and
+		the account it came from. On a synced account, the bank sends its own payment row. Either way,
+		it counts toward covering the amount due.
+	</p>
 
 	<h2>Link a transfer</h2>
 	<p>
