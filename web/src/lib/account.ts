@@ -219,17 +219,33 @@ export function needsAction(
 /** A part of a help tip's sentence; value marks a name, amount or date from the data. */
 export type HelpPart = { text: string; value?: boolean };
 
+/** Where an account's list starts, for its last row. */
+export type ListStart = { label: string; on: string; cents: number };
+
 /**
- * Whether the transaction list ends with the account's starting balance: a
- * manual account's, once the last page is loaded, unless since starts after it.
+ * The last row of an account's list, so the amounts add up to its balance:
+ * a manual account's balance when it was added to myFi, or a synced
+ * account's balance before the transactions the bank sent. Shown once the
+ * last page is loaded, and not before the since day. Null when there is
+ * none: a synced account whose transactions make the whole balance.
  */
-export function showsStart(
-	a: { startingBalanceCents?: number; startingOn?: string },
+export function listStart(
+	a: {
+		startingBalanceCents?: number;
+		startingOn?: string;
+		earlierBalanceCents?: number;
+		earlierOn?: string;
+	},
 	since: string | null,
 	more: boolean
-): boolean {
-	if (a.startingBalanceCents == null || !a.startingOn || more) return false;
-	return !since || a.startingOn >= since;
+): ListStart | null {
+	let start: ListStart | null = null;
+	if (a.startingBalanceCents != null && a.startingOn)
+		start = { label: 'Account added to myFi', on: a.startingOn, cents: a.startingBalanceCents };
+	else if (a.earlierBalanceCents != null && a.earlierOn)
+		start = { label: 'Balance before these', on: a.earlierOn, cents: a.earlierBalanceCents };
+	if (!start || more || (since && start.on < since)) return null;
+	return start;
 }
 
 /** What an empty transaction list says. */

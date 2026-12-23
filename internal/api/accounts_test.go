@@ -33,6 +33,8 @@ type accountBody struct {
 	BalanceOn     string  `json:"balanceOn"`
 	Starting      *int64  `json:"startingBalanceCents"`
 	StartingOn    string  `json:"startingOn"`
+	Earlier       *int64  `json:"earlierBalanceCents"`
+	EarlierOn     string  `json:"earlierOn"`
 	LastSyncedAt  *string `json:"lastSyncedAt"`
 	Rights        string  `json:"rights"`
 }
@@ -1054,5 +1056,17 @@ func TestLinkedEntryIsNotChanged(t *testing.T) {
 	res.Decode(&changed)
 	if changed.Description != "Card payment" || changed.Links == nil || len(changed.Links) != 0 {
 		t.Fatalf("after unlink: %s", res.Body)
+	}
+}
+
+func TestSyncedAccountEarlierBalance(t *testing.T) {
+	e := apitest.New(t)
+	jordan := e.Person("Jordan")
+	card := syncedAccount(t, e, jordan, "Card", "card", -50000)
+	syncedTx(t, e, card, "2026-11-01", -30000, "Laptop")
+	var a accountBody
+	e.As(jordan).Do("GET", at("/accounts/%d", card), nil).Decode(&a)
+	if a.Earlier == nil || *a.Earlier != -20000 || a.EarlierOn != "2026-11-01" || a.Starting != nil {
+		t.Fatalf("account = %+v", a)
 	}
 }

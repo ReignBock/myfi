@@ -19,7 +19,7 @@
 		shownDescription,
 		paidAnotherWayHelp,
 		emptyListText,
-		showsStart,
+		listStart,
 		undoLinkHelp,
 		type HelpPart
 	} from '#lib/account.ts';
@@ -90,8 +90,13 @@
 		today?: string;
 		/** Whether the account is manual; an empty synced list says the bank sent none. */
 		manual?: boolean;
-		/** The balance a manual account was added with, the list's last row. */
-		start?: { startingBalanceCents?: number; startingOn?: string };
+		/** Where the list starts, its last row: see listStart. */
+		start?: {
+			startingBalanceCents?: number;
+			startingOn?: string;
+			earlierBalanceCents?: number;
+			earlierOn?: string;
+		};
 		/** On a card with edit rights: charges offer the gift button that makes a promotion. */
 		promotable?: boolean;
 		/** The card's promotions; a charge one was made from shows a Promotion tag. */
@@ -107,6 +112,8 @@
 	let more = $state(false);
 	let moreError = $state('');
 	const uid = $props.id();
+	// The list's last row: where the balance starts.
+	const first = $derived(listStart(start, since, !!next));
 	const promoted = $derived(
 		new Set(promotions.flatMap((p) => (p.transactionId != null ? [p.transactionId] : [])))
 	);
@@ -441,7 +448,7 @@
 	<div class="stack" role="status" aria-label="Loading">
 		{#each [1, 2, 3, 4] as n (n)}<Skeleton class="line" />{/each}
 	</div>
-{:else if rows.length === 0 && !showsStart(start, since, !!next)}
+{:else if rows.length === 0 && !first}
 	<p class="muted">{emptyListText(manual, since)}</p>
 {:else}
 	<table class="data transactions">
@@ -648,14 +655,14 @@
 					</tr>
 				{/if}
 			{/each}
-			<!-- The balance the account was added with: where its balance starts. -->
-			{#if showsStart(start, since, !!next)}
+			<!-- Where the balance starts, so the amounts add up to it. -->
+			{#if first}
 				<tr class="start">
-					<td class="date">{formatDate(start.startingOn!)}</td>
-					<td class="desc"><span class="name">Account added to myFi</span></td>
+					<td class="date">{formatDate(first.on)}</td>
+					<td class="desc"><span class="name">{first.label}</span></td>
 					<td class="amt">
 						<span class="amount">
-							<span class="sum">{formatCents(start.startingBalanceCents!)}</span>
+							<span class="sum">{formatCents(first.cents)}</span>
 						</span>
 					</td>
 					<td class="act"></td>

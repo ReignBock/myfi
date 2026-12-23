@@ -46,6 +46,8 @@ type accountOut struct {
 	Predicted    bool       `json:"predicted" jsonschema:"true when the balance is a prediction, not a bank figure"`
 	Starting     string     `json:"starting_balance,omitempty" jsonschema:"the balance a manual account was added with, in dollars; missing on a synced account"`
 	StartingOn   string     `json:"starting_on,omitempty" jsonschema:"the date of starting_balance, YYYY-MM-DD"`
+	Earlier      string     `json:"earlier_balance,omitempty" jsonschema:"a synced account's balance in dollars before the transactions myFi holds; missing when they make the whole balance"`
+	EarlierOn    string     `json:"earlier_on,omitempty" jsonschema:"the date of the earliest transaction, YYYY-MM-DD"`
 	Available    string     `json:"available,omitempty" jsonschema:"dollars the bank says are available"`
 	LastSyncedAt *time.Time `json:"last_synced_at,omitempty"`
 	Rights       string     `json:"rights" jsonschema:"your rights on the account: owner, edit, or view"`
@@ -308,6 +310,9 @@ func toAccountOut(a accounts.Account) accountOut {
 	}
 	if !a.StartingOn.IsZero() {
 		out.Starting, out.StartingOn = money.FormatDollars(a.StartingBalance), a.StartingOn.Format(dateOnly)
+	}
+	if !a.EarlierOn.IsZero() {
+		out.Earlier, out.EarlierOn = money.FormatDollars(a.EarlierBalance), a.EarlierOn.Format(dateOnly)
 	}
 	if a.Available != nil {
 		out.Available = money.FormatDollars(*a.Available)

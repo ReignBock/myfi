@@ -462,13 +462,33 @@ func (s *Service) Confirm(ctx context.Context, actor money.PersonID, accountID i
 	})
 }
 
+// fillEarlier sets a synced account's EarlierBalance and EarlierOn: the
+// bank's balance less its posted transactions, as of the earliest one. The
+// bank may send only recent history, so the list need not start from zero.
+func fillEarlier(ctx context.Context, q querier, a *Account) error {
+	if a.BalanceOn.IsZero() {
+		return nil
+	}
+	var sum int64
+	var first *time.Time
+	if err := q.QueryRow(ctx, `select coalesce(sum(amount_cents), 0), min(posted_on) from transactions
+		where account_id = $1 and source = 'synced' and not pending`, a.ID).Scan(&sum, &first); err != nil {
+		return fmt.Errorf("read transaction total of account %d: %w", a.ID, err)
+	}
+	if first == nil || money.Cents(sum) == a.Balance {
+		return nil
+	}
+	a.EarlierBalance, a.EarlierOn = a.Balance-money.Cents(sum), *first
+	return nil
+}
+
 // fillManual sets a manual account's Balance, BalanceOn and Predicted from
 // its confirmed balance, hand-entered transactions, linked payments and
-// predictions, as of today, and its starting balance. A synced account is
-// left as it is.
+// predictions, as of today, and its starting balance. A synced account gets
+// only its earlier balance (fillEarlier).
 func fillManual(ctx context.Context, q querier, a *Account, today time.Time) error {
 	if !a.Manual {
-		return nil
+		return fillEarlier(ctx, q, a)
 	}
 	var start int64
 	err := q.QueryRow(ctx, `select balance_cents, on_day from confirmed_balances

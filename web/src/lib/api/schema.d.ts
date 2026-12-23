@@ -2583,6 +2583,18 @@ export interface components {
              */
             startingOn?: string;
             /**
+             * Format: int64
+             * @description A synced account's balance before the posted transactions myFi holds: the bank's balance less their sum, with the bank's sign. The bank may send only recent history. Left out on a manual account, and when the transactions make the whole balance.
+             * @example -120000
+             */
+            earlierBalanceCents?: number;
+            /**
+             * Format: date
+             * @description The day of the earliest posted transaction. Left out with `earlierBalanceCents`.
+             * @example 2026-03-02
+             */
+            earlierOn?: string;
+            /**
              * Format: date-time
              * @description When a sync last read this account without an error. Left out for a manual account.
              */

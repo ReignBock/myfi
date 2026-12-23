@@ -481,3 +481,20 @@ type saveSavingsOutBody struct {
 	Action string `json:"action"`
 	Done   bool   `json:"done"`
 }
+
+func TestGetAccountEarlierBalance(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	jordan := h.person(oidctest.Jordan, true, false)
+	s := h.savings(jordan, false)
+	var out struct {
+		Account struct {
+			Earlier   string `json:"earlier_balance"`
+			EarlierOn string `json:"earlier_on"`
+		} `json:"account"`
+	}
+	decode(t, callTool(t, h.connect(h.token(oidctest.Jordan, "read:accounts")), "get_account", map[string]any{"account_id": s.acct}), &out)
+	if out.Account.Earlier != "19376.90" || out.Account.EarlierOn != "2026-09-30" {
+		t.Fatalf("account = %+v", out.Account)
+	}
+}

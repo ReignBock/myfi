@@ -787,3 +787,25 @@ func TestListAccountsEmptyIsNotNil(t *testing.T) {
 		t.Fatalf("list = %#v, %v", l, err)
 	}
 }
+
+func TestSyncedAccountEarlierBalance(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan := f.person("Jordan")
+	card := f.syncedAccount(jordan, accounts.KindCard, "Card")
+	f.balance(card, "2026-12-07", -50000)
+	if a := f.account(jordan, card); !a.EarlierOn.IsZero() {
+		t.Fatalf("no transactions: %+v", a)
+	}
+	f.syncedTxDesc(card, "2026-11-20", -30000, "Laptop")
+	f.syncedTxDesc(card, "2026-12-01", 5000, "Payment")
+	f.exec(`insert into transactions (account_id, simplefin_id, posted_on, amount_cents, description, source, pending)
+		values ($1, 'pending-1', '2026-12-07', -999, 'Pending', 'synced', true)`, card)
+	a := f.account(jordan, card)
+	if a.EarlierBalance != -25000 || !a.EarlierOn.Equal(day("2026-11-20")) {
+		t.Fatalf("earlier = %d on %v", a.EarlierBalance, a.EarlierOn)
+	}
+	f.syncedTxDesc(card, "2026-10-01", -25000, "Old charge")
+	if a := f.account(jordan, card); !a.EarlierOn.IsZero() {
+		t.Fatalf("the transactions make the whole balance: %+v", a)
+	}
+}

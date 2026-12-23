@@ -28,6 +28,11 @@
 		myFi reads older history a little each day. Until it is done, Profile shows Older history is
 		still being read.
 	</p>
+	<p>
+		A bank sends only so much history. When the transactions do not make the whole balance, the
+		account's Transactions list ends with Balance before these: the balance before its earliest
+		transaction. The amounts then add up to the balance.
+	</p>
 
 	<h2>Check each account's kind</h2>
 	<p>myFi guesses the kind of each synced account, such as checking or credit card.</p>

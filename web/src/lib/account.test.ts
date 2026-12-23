@@ -14,7 +14,7 @@ import {
 	linkTags,
 	owedInput,
 	emptyListText,
-	showsStart,
+	listStart,
 	paidAnotherWayHelp,
 	parseOwed,
 	predictionLabel,
@@ -773,21 +773,35 @@ describe('unlinkLabel', () => {
 	});
 });
 
-describe('showsStart', () => {
-	const start = { startingBalanceCents: -48219, startingOn: '2026-11-01' };
+describe('listStart', () => {
+	const manual = { startingBalanceCents: -48219, startingOn: '2026-11-01' };
+	const synced = { earlierBalanceCents: -120000, earlierOn: '2026-03-02' };
 
-	it("shows a manual account's starting balance once the list reaches it", () => {
-		expect(showsStart(start, null, false)).toBe(true);
-		expect(showsStart(start, '2026-11-01', false)).toBe(true);
+	it("ends a manual account's list with the balance it was added with", () => {
+		expect(listStart(manual, null, false)).toEqual({
+			label: 'Account added to myFi',
+			on: '2026-11-01',
+			cents: -48219
+		});
+		expect(listStart(manual, '2026-11-01', false)?.label).toBe('Account added to myFi');
+	});
+
+	it("ends a synced account's list with the balance before its transactions", () => {
+		expect(listStart(synced, null, false)).toEqual({
+			label: 'Balance before these',
+			on: '2026-03-02',
+			cents: -120000
+		});
 	});
 
 	it('waits for the last page, and hides it before the since day', () => {
-		expect(showsStart(start, null, true)).toBe(false);
-		expect(showsStart(start, '2026-11-02', false)).toBe(false);
+		expect(listStart(manual, null, true)).toBeNull();
+		expect(listStart(manual, '2026-11-02', false)).toBeNull();
+		expect(listStart(synced, '2026-03-03', false)).toBeNull();
 	});
 
-	it('has nothing to show on a synced account', () => {
-		expect(showsStart({}, null, false)).toBe(false);
+	it('has nothing to show when the transactions make the whole balance', () => {
+		expect(listStart({}, null, false)).toBeNull();
 	});
 });
 

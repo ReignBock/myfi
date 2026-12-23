@@ -770,6 +770,12 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 	await page.goto(`/accounts/${checking.id}`);
 	await expect(page.getByRole('heading', { name: 'Everyday Checking', level: 1 })).toBeVisible();
 
+	// The bank sent only recent history, so the list ends with the balance
+	// before it: $4,102.55 less the $1,800.00 and -$64.20 posted.
+	const before = page.locator('tr.start');
+	await expect(before.getByText('Balance before these', { exact: true })).toBeVisible();
+	await expect(before.getByText('$2,366.75', { exact: true })).toBeVisible();
+
 	// Under the name, one line: how long ago it synced (the exact time on
 	// hover), then its tags, the bank among them. The bank's name for the
 	// account would repeat the title, so it is left out.

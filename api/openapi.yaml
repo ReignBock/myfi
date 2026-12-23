@@ -5172,6 +5172,20 @@ components:
           format: date
           description: The day of `startingBalanceCents`. Left out with it.
           example: "2026-11-01"
+        earlierBalanceCents:
+          type: integer
+          format: int64
+          description: >-
+            A synced account's balance before the posted transactions myFi
+            holds: the bank's balance less their sum, with the bank's sign.
+            The bank may send only recent history. Left out on a manual
+            account, and when the transactions make the whole balance.
+          example: -120000
+        earlierOn:
+          type: string
+          format: date
+          description: The day of the earliest posted transaction. Left out with `earlierBalanceCents`.
+          example: "2026-03-02"
         lastSyncedAt:
           type: string
           format: date-time

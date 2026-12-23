@@ -42,7 +42,10 @@ const maxName = 60
 // never count. Balance is 0 with a zero BalanceOn when there is none.
 // StartingBalance and StartingOn are the balance a manual account was added
 // with: its first confirmed balance outside any promotion. StartingOn is zero
-// on a synced account.
+// on a synced account. EarlierBalance is a synced account's balance before
+// the posted transactions myFi holds: the bank's balance less their sum, as
+// of EarlierOn, the day of the earliest. EarlierOn is zero on a manual
+// account, and when the transactions make the whole balance.
 type Account struct {
 	ID              int64
 	OwnerID         money.PersonID
@@ -61,6 +64,8 @@ type Account struct {
 	BalanceOn       time.Time
 	StartingBalance money.Cents
 	StartingOn      time.Time
+	EarlierBalance  money.Cents
+	EarlierOn       time.Time
 	LastSyncedAt    *time.Time
 	CreatedAt       time.Time
 	Rights          Rights
