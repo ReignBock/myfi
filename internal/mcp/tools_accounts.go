@@ -230,6 +230,7 @@ type updateAccountIn struct {
 	Action          string             `json:"action" jsonschema:"update, set_details, add_promotion, update_promotion, set_escrow, remove_escrow, or remove"`
 	DisplayName     *string            `json:"display_name,omitempty" jsonschema:"update: the name people see; empty clears it"`
 	Kind            *string            `json:"kind,omitempty" jsonschema:"update: checking, savings, card, loan, or promotion"`
+	LoginLink       *string            `json:"login_link,omitempty" jsonschema:"update: the https address of the bank's login page; empty clears it"`
 	Hidden          *bool              `json:"hidden,omitempty" jsonschema:"update: true hides the account from totals"`
 	Details         *detailsIn         `json:"details,omitempty" jsonschema:"set_details: the terms, as in create_account"`
 	Promotion       *promotionIn       `json:"promotion,omitempty" jsonschema:"add_promotion: the promotion, as in create_account"`
@@ -261,8 +262,8 @@ func registerUpdateAccount(s *sdk.Server, e env, t Tool) {
 	writeTool(s, e, t, &sdk.Tool{
 		Title:       "Change an account",
 		InputSchema: updateAccountSchema,
-		Description: "Changes an account (account_id from overview). action update sets any of display_name, kind " +
-			"and hidden. action set_details replaces a card, loan or promotion's terms with details, as in " +
+		Description: "Changes an account (account_id from overview). action update sets any of display_name, login_link, " +
+			"kind and hidden. action set_details replaces a card, loan or promotion's terms with details, as in " +
 			"create_account; details.paid_from_account_id names the checking or savings account its payments come " +
 			"from. action add_promotion adds a 0% promotion to a card, as in create_account; its balance " +
 			"is the positive amount still owed and purchase the amount of the purchase. action update_promotion " +
@@ -277,7 +278,7 @@ func registerUpdateAccount(s *sdk.Server, e env, t Tool) {
 		switch in.Action {
 		case "update":
 			a, err := e.d.Accounts.UpdateAccount(ctx, me, id, accounts.AccountUpdate{DisplayName: in.DisplayName,
-				Kind: in.Kind, Hidden: in.Hidden})
+				Kind: in.Kind, Hidden: in.Hidden, LoginLink: in.LoginLink})
 			if err != nil {
 				return updateAccountOut{}, err
 			}

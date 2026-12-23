@@ -358,6 +358,20 @@ export function accountHeaderTags(
 }
 
 /**
+ * The link to an account's bank in its header: the login page someone saved,
+ * else the bank's website from SimpleFIN, which may not be where people sign
+ * in, so its text says so. Null without either.
+ */
+export function bankLink(a: {
+	loginLink?: string;
+	bankSite?: string;
+}): { href: string; text: string } | null {
+	if (a.loginLink) return { href: a.loginLink, text: 'Log in' };
+	if (a.bankSite) return { href: a.bankSite, text: 'Bank website' };
+	return null;
+}
+
+/**
  * The bank on a synced account's sync line: the bank's name, then the
  * bank's own name for the account when someone renamed it in myFi (else it
  * repeats the title).

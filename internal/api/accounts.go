@@ -75,7 +75,7 @@ func toAccount(a accounts.Account) gen.Account {
 		DisplayName: a.DisplayName, ShownName: a.ShownName(), Kind: gen.AccountKind(a.Kind), KindConfirmed: a.KindConfirmed,
 		Currency: a.Currency, Manual: a.Manual, Hidden: a.Hidden, BalanceCents: int64(a.Balance), Predicted: a.Predicted,
 		AvailableCents: centsPtr(a.Available), LastSyncedAt: a.LastSyncedAt, Rights: gen.Rights(a.Rights),
-		LoanType: loanTypePtr(a.LoanType)}
+		LoanType: loanTypePtr(a.LoanType), BankSite: a.BankSite, LoginLink: a.LoginLink}
 	if !a.BalanceOn.IsZero() {
 		d := date(a.BalanceOn)
 		out.BalanceOn = &d
@@ -259,14 +259,14 @@ func (s *Server) GetAccount(ctx context.Context, req gen.GetAccountRequestObject
 	return gen.GetAccount200JSONResponse(toAccount(a)), nil
 }
 
-// UpdateAccount changes an account's display name, kind or hidden flag.
+// UpdateAccount changes an account's display name, login page, kind or hidden flag.
 func (s *Server) UpdateAccount(ctx context.Context, req gen.UpdateAccountRequestObject) (gen.UpdateAccountResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {
 		return nil, err
 	}
 	a, err := s.Accounts.UpdateAccount(ctx, me, req.AccountId, accounts.AccountUpdate{DisplayName: req.Body.DisplayName,
-		Kind: (*string)(req.Body.Kind), Hidden: req.Body.Hidden})
+		Kind: (*string)(req.Body.Kind), Hidden: req.Body.Hidden, LoginLink: req.Body.LoginLink})
 	if err != nil {
 		return nil, err
 	}

@@ -38,6 +38,8 @@ type accountOut struct {
 	OwnerID      int64      `json:"owner_id"`
 	OwnerName    string     `json:"owner_name"`
 	BankName     string     `json:"bank_name,omitempty"`
+	BankSite     string     `json:"bank_site,omitempty" jsonschema:"the bank's website from SimpleFIN"`
+	LoginLink    string     `json:"login_link,omitempty" jsonschema:"the login page someone saved for the account"`
 	Currency     string     `json:"currency"`
 	Manual       bool       `json:"manual" jsonschema:"true for a manual account, false for one synced from a bank"`
 	Hidden       bool       `json:"hidden"`
@@ -303,6 +305,12 @@ func toAccountOut(a accounts.Account) accountOut {
 		Rights: string(a.Rights)}
 	if a.LoanType != nil {
 		out.LoanType = *a.LoanType
+	}
+	if a.BankSite != nil {
+		out.BankSite = *a.BankSite
+	}
+	if a.LoginLink != nil {
+		out.LoginLink = *a.LoginLink
 	}
 	if !a.BalanceOn.IsZero() {
 		out.BalanceOn = a.BalanceOn.Format(dateOnly)

@@ -3,12 +3,14 @@
 		{
 			"id": "c1",
 			"name": "Example Bank",
-			"org_id": "o1"
+			"org_id": "o1",
+			"org_url": "https://example.com"
 		},
 		{
 			"id": "c2",
 			"name": "Example Credit Union",
-			"org_id": "o2"
+			"org_id": "o2",
+			"org_url": "https://example.org"
 		}
 	],
 	"accounts": [

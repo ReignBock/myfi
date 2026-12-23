@@ -56,6 +56,20 @@
 		time.
 	</p>
 
+	<h2>Open your bank's site</h2>
+	<p>
+		Next to the bank's name, an account shows Bank website when SimpleFIN Bridge sends the address.
+		To go straight to the login page, save it:
+	</p>
+	<ol>
+		<li>Open the account, tap the menu button at the top right, then Account Settings.</li>
+		<li>Paste the address into Login page and tap Save login page.</li>
+	</ol>
+	<p>
+		The link then says Log in. A manual account can have one too. To remove it, clear Login page and
+		save.
+	</p>
+
 	<h2>Needs attention</h2>
 	<p>
 		Bank errors show under Needs attention on Overview, with the message from SimpleFIN Bridge. 0%

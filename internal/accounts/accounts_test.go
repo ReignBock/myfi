@@ -809,3 +809,28 @@ func TestSyncedAccountEarlierBalance(t *testing.T) {
 		t.Fatalf("the transactions make the whole balance: %+v", a)
 	}
 }
+
+func TestLoginLinkRightsAndHistory(t *testing.T) {
+	f := newFixture(t)
+	jordan, casey := f.person("Jordan"), f.person("Casey")
+	a := f.manual(jordan, "Checking")
+	link := accounts.AccountUpdate{LoginLink: ptr("bank.example/login")}
+	f.check(f.svc.Share(f.ctx, jordan, a.ID, casey, "view"))
+	if _, err := f.svc.UpdateAccount(f.ctx, casey, a.ID, link); !errors.Is(err, accounts.ErrForbidden) {
+		t.Fatalf("view rights = %v", err)
+	}
+	f.check(f.svc.Share(f.ctx, jordan, a.ID, casey, "edit"))
+	got, err := f.svc.UpdateAccount(f.ctx, casey, a.ID, link)
+	if err != nil || got.LoginLink == nil || *got.LoginLink != "https://bank.example/login" {
+		t.Fatalf("set = %+v, %v", got, err)
+	}
+	// The same link again writes nothing.
+	f.must(f.svc.UpdateAccount(f.ctx, casey, a.ID, link))
+	if n := f.scalar(`select count(*) from account_history where account_id = $1 and action = 'account.loginlink'`, a.ID); n != 1 {
+		t.Fatalf("history rows = %d", n)
+	}
+	f.check(f.svc.RemoveAccount(f.ctx, jordan, a.ID))
+	if n := f.scalar(`select count(*) from accounts where id = $1 and login_link is not null`, a.ID); n != 0 {
+		t.Fatal("login page kept after remove")
+	}
+}

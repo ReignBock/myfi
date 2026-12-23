@@ -3,6 +3,7 @@ import {
 	accountNote,
 	accountHeaderTags,
 	bankLine,
+	bankLink,
 	accountTags,
 	attentionHref,
 	attentionKey,
@@ -509,6 +510,16 @@ describe('accountHeaderTags', () => {
 			text: 'Shared by Casey, you can edit',
 			tone: 'shared'
 		});
+	});
+});
+
+describe('bankLink', () => {
+	it('prefers the saved login page, then the website, then nothing', () => {
+		const bankSite = 'https://bank.example';
+		const loginLink = 'https://bank.example/login';
+		expect(bankLink({ bankSite, loginLink })).toEqual({ href: loginLink, text: 'Log in' });
+		expect(bankLink({ bankSite })).toEqual({ href: bankSite, text: 'Bank website' });
+		expect(bankLink({})).toBeNull();
 	});
 });
 

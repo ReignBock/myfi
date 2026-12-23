@@ -35,7 +35,7 @@
 	import TransactionList from '#lib/components/TransactionList.svelte';
 	import { countText, transactionCount } from '#lib/suggestions.ts';
 	import { setWaiting } from '#lib/waiting.svelte.ts';
-	import { accountHeaderTags, dueKey, kindLabel } from '#lib/overview.ts';
+	import { accountHeaderTags, bankLink, dueKey, kindLabel } from '#lib/overview.ts';
 	import { syncStatus } from '#lib/bankConnection.ts';
 	import { canMarkHandled, duePromptText } from '#lib/promoPlan.ts';
 	import { dueToOpen } from '#lib/openDue.svelte.ts';
@@ -392,6 +392,22 @@
 		nameBusy = false;
 	}
 
+	// The bank's login page for this account, linked from the header.
+	let loginText = $derived(account?.loginLink ?? '');
+	let loginBusy = $state(false);
+	let loginMessage = $state('');
+	let loginError = $state('');
+
+	async function saveLogin(e: SubmitEvent) {
+		e.preventDefault();
+		if (loginBusy) return;
+		loginBusy = true;
+		loginMessage = '';
+		loginError = (await patch({ loginLink: loginText })) ?? '';
+		if (!loginError) loginMessage = 'Login page saved.';
+		loginBusy = false;
+	}
+
 	let hideBusy = $state(false);
 	let hideError = $state('');
 
@@ -622,6 +638,29 @@
 						</div>
 						{#if nameMessage}<p role="status">{nameMessage}</p>{/if}
 					</form>
+					<form class="stack owner" onsubmit={saveLogin} novalidate>
+						<Field label="Login page" error={loginError}>
+							{#snippet input({ id, describedby, invalid })}
+								<input
+									{id}
+									type="url"
+									maxlength="2000"
+									autocapitalize="none"
+									spellcheck="false"
+									placeholder={account.bankSite ?? 'https://'}
+									bind:value={loginText}
+									aria-describedby={describedby}
+									aria-invalid={invalid}
+								/>
+							{/snippet}
+						</Field>
+						<div class="buttons">
+							<Button type="submit" variant="secondary" needsConnection disabled={loginBusy}>
+								{loginBusy ? 'Saving' : 'Save login page'}
+							</Button>
+						</div>
+						{#if loginMessage}<p role="status">{loginMessage}</p>{/if}
+					</form>
 					{#if owner}
 						<div class="owner">
 							<div class="buttons">
@@ -772,6 +811,7 @@
 		<!-- Under the name, one line: for a synced account how long ago it
 		     synced, then the tags, the bank among them. -->
 		{#snippet meta()}
+			{@const bank = bankLink(account!)}
 			<div class="about">
 				{#if !account!.manual}
 					<SyncStatus
@@ -780,6 +820,20 @@
 					/>
 				{/if}
 				<Tags tags={accountHeaderTags(account!)} label="About this account" start />
+				{#if bank}
+					<!-- eslint-disable svelte/no-navigation-without-resolve -- the bank's site, not an app route -->
+					<a class="bank-link" href={bank.href} target="_blank" rel="noopener noreferrer">
+						{bank.text}
+						<svg viewBox="0 0 24 24" width="14" height="14" fill="none" aria-hidden="true">
+							<path
+								d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"
+								stroke="currentColor"
+								stroke-width="2"
+							/>
+						</svg>
+					</a>
+					<!-- eslint-enable svelte/no-navigation-without-resolve -->
+				{/if}
 			</div>
 		{/snippet}
 		{#key account.id}
@@ -1087,6 +1141,16 @@
 		display: grid;
 		gap: var(--space-2);
 		margin-top: var(--space-4);
+	}
+	.bank-link {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-1);
+		min-height: 32px;
+		color: var(--accent);
+		font-size: var(--text-sm);
+		font-weight: 600;
+		text-underline-offset: 2px;
 	}
 	.about {
 		display: flex;

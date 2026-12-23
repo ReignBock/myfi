@@ -309,6 +309,7 @@ func (s *Server) listAccounts(w http.ResponseWriter, r *http.Request) {
 		ConnID string `json:"conn_id"`
 		Name   string `json:"name"`
 		OrgID  string `json:"org_id"`
+		OrgURL string `json:"org_url,omitempty"`
 	}
 	out := struct {
 		ErrList     []errEntry `json:"errlist"`
@@ -323,7 +324,7 @@ func (s *Server) listAccounts(w http.ResponseWriter, r *http.Request) {
 		out.ErrList = append(out.ErrList, errEntry{e.Code, e.Message, e.ConnID, e.AccountID})
 	}
 	for _, c := range s.conns {
-		out.Connections = append(out.Connections, conn{c.ID, c.Name, c.OrgID})
+		out.Connections = append(out.Connections, conn{c.ID, c.Name, c.OrgID, c.OrgURL})
 	}
 	for _, a := range s.accounts {
 		if len(wantIDs) > 0 && !wantIDs[a.ID] {

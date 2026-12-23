@@ -363,6 +363,16 @@ describe('accountHistoryText', () => {
 		).toEqual({ title: 'Jordan renamed the account', changes: ['Name set to "Bills"'] });
 		expect(
 			text({
+				action: 'account.loginlink',
+				before: { loginLink: null },
+				after: { loginLink: 'https://bank.example/login' }
+			})
+		).toEqual({
+			title: 'Jordan changed the login page',
+			changes: ['Login page set to https://bank.example/login']
+		});
+		expect(
+			text({
 				action: 'account.kind',
 				before: { kind: 'checking', confirmed: false },
 				after: { kind: 'card', confirmed: true }

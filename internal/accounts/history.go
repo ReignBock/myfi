@@ -19,6 +19,7 @@ const (
 	ActionRenamed            = "account.renamed"
 	ActionKind               = "account.kind"
 	ActionHidden             = "account.hidden"
+	ActionLoginLink          = "account.loginlink"
 	ActionShareSet           = "share.set"
 	ActionShareRemoved       = "share.removed"
 	ActionAutoConfirmSet     = "autoconfirm.set"

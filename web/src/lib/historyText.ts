@@ -664,6 +664,12 @@ export function accountHistoryText(
 			}
 			return { title: `${who} changed the kind`, changes };
 		}
+		case 'account.loginlink':
+			if (!before && !after) return generic;
+			return {
+				title: `${who} changed the login page`,
+				changes: [line('Login page', nonEmpty(before?.loginLink), nonEmpty(after?.loginLink))]
+			};
 		case 'account.hidden':
 			if (typeof after?.hidden !== 'boolean') return generic;
 			return { title: `${who} ${after.hidden ? 'hid' : 'showed'} the account`, changes: [] };

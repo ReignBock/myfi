@@ -20,7 +20,7 @@
 	<p>View lets a person see the account, its transactions and details, and add comments.</p>
 	<p>Edit also lets them:</p>
 	<ul>
-		<li>Rename the account.</li>
+		<li>Rename the account and save its login page.</li>
 		<li>Edit card, loan, and promotion details, and plan payments.</li>
 		<li>Add, change, and remove expected transactions.</li>
 		<li>Link transactions and accept suggestions.</li>

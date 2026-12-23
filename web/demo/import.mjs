@@ -150,7 +150,10 @@ async function fill(api, jordan, casey, today) {
 	await api.patch(`/accounts/${everyday}`, { kind: 'checking', displayName: 'Everyday' });
 	await api.patch(`/accounts/${shared}`, { kind: 'checking' });
 	await api.patch(`/accounts/${rainy}`, { kind: 'savings' });
-	await api.patch(`/accounts/${card}`, { kind: 'card' });
+	await api.patch(`/accounts/${card}`, {
+		kind: 'card',
+		loginLink: 'https://example.com/login'
+	});
 	await api.put(`/accounts/${shared}/shares/${casey}`, { rights: 'edit' });
 
 	// ---------- Manual accounts ----------

@@ -25,7 +25,8 @@
 // their dates from one sync to the next. "days_of_month" ignores it.
 //
 //	{
-//	  "connections": [{"id": "c1", "name": "Example Bank", "org_id": "o1"}],
+//	  "connections": [{"id": "c1", "name": "Example Bank", "org_id": "o1",
+//	    "org_url": "https://bank.example"}],
 //	  "accounts": [{
 //	    "id": "a1", "conn_id": "c1", "name": "Checking", "currency": "USD",
 //	    "balance": "1234.56", "available": "1200.00", "balance_days_ago": 1,
@@ -65,9 +66,10 @@ type seedError struct {
 
 type seedFile struct {
 	Connections []struct {
-		ID    string `json:"id"`
-		Name  string `json:"name"`
-		OrgID string `json:"org_id"`
+		ID     string `json:"id"`
+		Name   string `json:"name"`
+		OrgID  string `json:"org_id"`
+		OrgURL string `json:"org_url"`
 	} `json:"connections"`
 	Accounts []struct {
 		ID             string  `json:"id"`
@@ -173,7 +175,7 @@ func (f *seedFile) accountsAt(now time.Time) ([]simplefin.Account, error) {
 // every accounts request, so their relative times are always current.
 func (f *seedFile) load(srv *simplefintest.Server) {
 	for _, c := range f.Connections {
-		srv.AddConnection(simplefin.Connection{ID: c.ID, Name: c.Name, OrgID: c.OrgID})
+		srv.AddConnection(simplefin.Connection{ID: c.ID, Name: c.Name, OrgID: c.OrgID, OrgURL: c.OrgURL})
 	}
 	for _, e := range f.Errors {
 		srv.AddError(simplefin.Error{Code: e.Code, Message: e.Message, ConnID: e.ConnID, AccountID: e.AccountID})

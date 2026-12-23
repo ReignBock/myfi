@@ -1187,3 +1187,36 @@ test('the accounts screen groups accounts by kind', async ({ page }, info) => {
 	await page.getByRole('link', { name: 'Add account' }).click();
 	await page.waitForURL((u) => u.pathname === '/accounts/new');
 });
+
+test('a link to the bank, and a saved login page', async ({ page }, info) => {
+	await signInNew(page, info, 'Bank link');
+	const conn = await connect(page);
+	await ok(await page.request.post(`/api/v1/connections/${conn}/sync`, { headers: origin }));
+	const mine = await ok<Account[]>(await page.request.get('/api/v1/accounts?view=mine'));
+	const everyday = mine.find((a) => a.name === 'Everyday Checking')!;
+
+	// Without a saved login page, the link is the website SimpleFIN sent.
+	await page.goto(`/accounts/${everyday.id}`);
+	const site = page.getByRole('link', { name: 'Bank website' });
+	await expect(site).toHaveAttribute('href', 'https://bank.example');
+	await expect(site).toHaveAttribute('target', '_blank');
+
+	await page.getByRole('button', { name: 'Account menu' }).click();
+	await page.getByRole('button', { name: 'Account Settings', exact: true }).click();
+	const settings = page.getByRole('dialog', { name: 'Account Settings' });
+	const field = settings.getByLabel('Login page');
+	const save = settings.getByRole('button', { name: 'Save login page' });
+	await field.fill('http://bank.example/login');
+	await save.click();
+	await expect(settings.getByRole('alert')).toContainText('starts with https://');
+	await field.fill('bank.example/login');
+	await save.click();
+	await expect(settings.getByText('Login page saved.')).toBeVisible();
+	await expect(field).toHaveValue('https://bank.example/login');
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('link', { name: 'Log in' })).toHaveAttribute(
+		'href',
+		'https://bank.example/login'
+	);
+	await expect(site).toHaveCount(0);
+});

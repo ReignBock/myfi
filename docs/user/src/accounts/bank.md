@@ -39,6 +39,15 @@ myFi syncs each connection once a day.
 
 To sync sooner, tap Sync now at the top of Accounts, or in Profile. You can use it once every 15 minutes and 10 times in 24 hours. On Accounts, the number on the button is how many syncs are left, and while you wait the button says when it can run next. The dot beside it is green when the last sync was within a day, and amber when it is older or the bank is disconnected. Point at the time to see the exact date and time.
 
+## Open your bank's site
+
+Next to the bank's name, an account shows Bank website when SimpleFIN Bridge sends the address. To go straight to the login page, save it:
+
+1. Open the account, tap the menu button at the top right, then Account Settings.
+2. Paste the address into Login page and tap Save login page.
+
+The link then says Log in. A manual account can have one too. To remove it, clear Login page and save.
+
 ## Needs attention
 
 Bank errors show under Needs attention on Overview, with the message from SimpleFIN Bridge. 0% promotion warnings show at the top of Overview.

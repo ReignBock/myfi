@@ -217,3 +217,10 @@ A rough sketch of the overview exists from the design conversation. It is not an
 - How a pending transaction is matched to its posted version.
 - The encryption method for access URLs, and the setting's name.
 - Permission key names for accounts and sync.
+
+## 14. Links to the bank (owner, 2026-12-23)
+
+- Each account can hold the address of the bank's login page. Anyone with edit rights sets it in Account Settings, on synced and manual accounts. The account's header links to it as Log in.
+- SimpleFIN has no field for a login page. It may send the bank's website (`org_url`). Without a saved login page, the header links to that as Bank website. Every sync refreshes it.
+- Only https addresses are kept, without a user name or password in them.
+- A saved login page applies to one account, not to every account at the bank, so edit rights on a shared account change nothing on the owner's others (Claude's call).

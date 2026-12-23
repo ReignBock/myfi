@@ -17,7 +17,7 @@ View lets a person see the account, its transactions and details, and add commen
 
 Edit also lets them:
 
-- Rename the account.
+- Rename the account and save its login page.
 - Edit card, loan, and promotion details, and plan payments.
 - Add, change, and remove expected transactions.
 - Link transactions and accept suggestions.

@@ -59,6 +59,7 @@ type accountResult struct {
 	StartOn   string `json:"starting_on"`
 	Manual    bool   `json:"manual"`
 	Hidden    bool   `json:"hidden"`
+	LoginLink string `json:"login_link"`
 	Rights    string `json:"rights"`
 }
 
@@ -189,8 +190,8 @@ func TestUpdateAccountTool(t *testing.T) {
 	}
 
 	var out result
-	decode(t, call(map[string]any{"action": "update", "display_name": "Travel"}), &out)
-	if out.Account == nil || out.Account.Name != "Travel" {
+	decode(t, call(map[string]any{"action": "update", "display_name": "Travel", "login_link": "bank.example/login"}), &out)
+	if out.Account == nil || out.Account.Name != "Travel" || out.Account.LoginLink != "https://bank.example/login" {
 		t.Errorf("renamed = %+v", out.Account)
 	}
 	// A hidden account shows only to its owner, so Casey's view rights are
@@ -218,7 +219,7 @@ func TestUpdateAccountTool(t *testing.T) {
 		out.Promotion.TransactionID == nil || *out.Promotion.TransactionID != charge {
 		t.Errorf("promotion from a charge = %+v", out.Promotion)
 	}
-	h.wantAI("account_history", "account.renamed", "account.hidden", "details.set", "promotion.added", "promotion.added")
+	h.wantAI("account_history", "account.renamed", "account.loginlink", "account.hidden", "details.set", "promotion.added", "promotion.added")
 
 	wantError(t, call(map[string]any{"action": "set_details", "details": map[string]any{"due_day": 40, "rate": "1",
 		"min_payment": "40"}}), "details.due_day: Choose a due day from 1 to 31.")

@@ -544,7 +544,7 @@ export interface paths {
         head?: never;
         /**
          * Change an account
-         * @description Changes the fields sent. A display name needs edit rights; a kind or the hidden flag needs the owner. Setting a kind, even the same one, confirms it. A new kind removes the details, promotions and planned payments it does not take. Too few rights answer 403. Each change is recorded in the account's history. Synced amounts, dates, descriptions and balances are never writable.
+         * @description Changes the fields sent. A display name or a login page needs edit rights; a kind or the hidden flag needs the owner. Setting a kind, even the same one, confirms it. A new kind removes the details, promotions and planned payments it does not take. Too few rights answer 403. Each change is recorded in the account's history. Synced amounts, dates, descriptions and balances are never writable.
          */
         patch: operations["updateAccount"];
         trace?: never;
@@ -2564,6 +2564,16 @@ export interface components {
             /** @description False while myFi's guess of a synced account's kind is not confirmed. */
             kindConfirmed: boolean;
             /**
+             * @description The bank's website, as SimpleFIN sends it. It is not always the login page. Left out when it sent none, and on a manual account.
+             * @example https://bank.example
+             */
+            bankSite?: string;
+            /**
+             * @description The login page someone saved for the account. Left out when none.
+             * @example https://bank.example/login
+             */
+            loginLink?: string;
+            /**
              * @description The account's currency. Only US dollar accounts count in totals and amounts due.
              * @example USD
              */
@@ -2669,6 +2679,11 @@ export interface components {
              * @example Everyday
              */
             displayName?: string;
+            /**
+             * @description The bank's login page: an https address of up to 2000 characters, without a user name or password in it. An address without a scheme gets https. An empty string clears it. Needs edit rights.
+             * @example https://bank.example/login
+             */
+            loginLink?: string;
             kind?: components["schemas"]["AccountKind"];
             /** @description Owner only. */
             hidden?: boolean;
@@ -3698,7 +3713,7 @@ export interface components {
             viaAi: boolean;
             actor?: components["schemas"]["Person"];
             /**
-             * @description What changed, for example account.renamed, details.set, transaction.added, link, unlink, balance.confirmed, share.set, autoconfirm.set, comment.added, suggestion.rejected, financedays.set or aiaccess.set; for a budget panel budget.amount, budget.default, pay.added, pay.updated, pay.removed or recurring.paidfrom; and expected.handled. A comment record has `transactionId` and `description`, never the comment text. An `autoconfirm.set` record has `on`. A `financedays.set` record has `days`. An `aiaccess.set` record has `access` and `changes`.
+             * @description What changed, for example account.renamed, account.loginlink, details.set, transaction.added, link, unlink, balance.confirmed, share.set, autoconfirm.set, comment.added, suggestion.rejected, financedays.set or aiaccess.set; for a budget panel budget.amount, budget.default, pay.added, pay.updated, pay.removed or recurring.paidfrom; and expected.handled. A comment record has `transactionId` and `description`, never the comment text. An `autoconfirm.set` record has `on`. A `financedays.set` record has `days`. An `aiaccess.set` record has `access` and `changes`.
              * @example details.set
              */
             action: string;

@@ -766,9 +766,10 @@ func (s *Service) apply(ctx context.Context, db *pgxpool.Conn, c connState, w wi
 			return fmt.Errorf("lock accounts: %w", err)
 		}
 
-		banks := map[string]string{}
+		banks, sites := map[string]string{}, map[string]*string{}
 		for _, b := range set.Connections {
 			banks[b.ID] = b.Name
+			sites[b.ID] = bankSite(b.OrgURL)
 		}
 		for _, a := range set.Accounts {
 			for _, t := range a.Transactions {
@@ -793,17 +794,18 @@ func (s *Service) apply(ctx context.Context, db *pgxpool.Conn, c connState, w wi
 				if k.removed {
 					continue
 				}
-				if _, err := tx.Exec(ctx, `update accounts set name = $2, bank_name = $3, currency = $4
-					where id = $1 and (name, bank_name, currency) is distinct from ($2, $3, $4)`,
-					k.id, a.Name, bank, currency); err != nil {
+				if _, err := tx.Exec(ctx, `update accounts set name = $2, bank_name = $3, currency = $4,
+						bank_site = coalesce($5, bank_site)
+					where id = $1 and (name, bank_name, currency, bank_site) is distinct from ($2, $3, $4, coalesce($5, bank_site))`,
+					k.id, a.Name, bank, currency, sites[a.ConnID]); err != nil {
 					return fmt.Errorf("update account %d: %w", k.id, err)
 				}
 				continue
 			}
 			kind := guessKind(a.Name, a.Balance)
 			var id int64
-			if err := tx.QueryRow(ctx, `insert into accounts (owner_id, connection_id, simplefin_id, bank_name, name, kind, kind_confirmed, currency)
-				values ($1, $2, $3, $4, $5, $6, false, $7) returning id`, owner, c.id, a.ID, bank, a.Name, kind, currency).Scan(&id); err != nil {
+			if err := tx.QueryRow(ctx, `insert into accounts (owner_id, connection_id, simplefin_id, bank_name, name, kind, kind_confirmed, currency, bank_site)
+				values ($1, $2, $3, $4, $5, $6, false, $7, $8) returning id`, owner, c.id, a.ID, bank, a.Name, kind, currency, sites[a.ConnID]).Scan(&id); err != nil {
 				return fmt.Errorf("create synced account: %w", err)
 			}
 			if err := record(ctx, tx, id, nil, ActionCreated, nil, syncedRecord{a.Name, kind, bank}); err != nil {

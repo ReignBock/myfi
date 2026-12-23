@@ -37,6 +37,8 @@ type accountBody struct {
 	EarlierOn     string  `json:"earlierOn"`
 	LastSyncedAt  *string `json:"lastSyncedAt"`
 	Rights        string  `json:"rights"`
+	BankSite      string  `json:"bankSite"`
+	LoginLink     string  `json:"loginLink"`
 }
 
 type linkSummaryBody struct {
@@ -884,7 +886,7 @@ type connectionBody struct {
 // and one transaction, then runs Sync now once.
 func connectAndSync(t *testing.T, e *apitest.Env, who money.PersonID) (connectionBody, string) {
 	t.Helper()
-	e.Bank.AddConnection(simplefin.Connection{ID: "c1", Name: "Test Bank", OrgID: "org1"})
+	e.Bank.AddConnection(simplefin.Connection{ID: "c1", Name: "Test Bank", OrgID: "org1", OrgURL: "bank.example"})
 	e.Bank.AddAccount(simplefin.Account{ID: "a1", ConnID: "c1", Name: "Everyday Checking", Currency: "USD", Balance: 523400,
 		BalanceDate: time.Date(2026, 11, 15, 11, 0, 0, 0, time.UTC)})
 	e.Bank.AddTransaction("a1", simplefin.Transaction{ID: "t1", Posted: time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC),
@@ -1071,5 +1073,33 @@ func TestSyncedAccountEarlierBalance(t *testing.T) {
 	e.As(jordan).Do("GET", at("/accounts/%d", card), nil).Decode(&a)
 	if a.Earlier == nil || *a.Earlier != -20000 || a.EarlierOn != "2026-11-01" || a.Starting != nil {
 		t.Fatalf("account = %+v", a)
+	}
+}
+
+// TestLoginLink: a synced account has the bank's website; a saved login page
+// is checked, kept beside it, and cleared by an empty string.
+func TestLoginLink(t *testing.T) {
+	e := apitest.New(t)
+	jordan := e.Person("Jordan")
+	connectAndSync(t, e, jordan)
+	var list []accountBody
+	e.As(jordan).Do("GET", at("/accounts"), nil).Decode(&list)
+	if list[0].BankSite != "https://bank.example" || list[0].LoginLink != "" {
+		t.Fatalf("synced = %+v", list[0])
+	}
+	path := at("/accounts/%d", list[0].ID)
+	for _, bad := range []string{"javascript:alert(1)", "http://bank.example"} {
+		if p := wantProblem(t, e.As(jordan).Do("PATCH", path, map[string]any{"loginLink": bad}), 422); p.Field != "loginLink" {
+			t.Fatalf("%s: %+v", bad, p)
+		}
+	}
+	for _, link := range []string{"https://bank.example/login", ""} {
+		var a accountBody
+		res := e.As(jordan).Do("PATCH", path, map[string]any{"loginLink": link})
+		wantStatus(t, res, 200)
+		res.Decode(&a)
+		if a.LoginLink != link || a.BankSite != "https://bank.example" {
+			t.Fatalf("saved %q = %+v", link, a)
+		}
 	}
 }
