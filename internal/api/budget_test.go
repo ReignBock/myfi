@@ -108,6 +108,11 @@ type panelBody struct {
 		Balance pointBody `json:"balance"`
 		ToPay   int64     `json:"toPayCents"`
 		Unknown *int      `json:"unknownCount"`
+		Pay     int64     `json:"payCents"`
+		PayList []struct {
+			Label string `json:"label"`
+			On    string `json:"on"`
+		} `json:"pay"`
 	} `json:"upcoming"`
 }
 
@@ -278,7 +283,7 @@ func TestFinanceDayEndpoint(t *testing.T) {
 		t.Fatalf("upcoming finance day = %+v", next)
 	}
 	if u := next.Panels[0].Upcoming; u == nil || u.Balance.On != second.On || u.Balance.Balance != second.Balance ||
-		u.ToPay != 0 || u.Unknown == nil || *u.Unknown != 0 || next.Panels[0].LookAhead != nil || past.Panels[0].Upcoming != nil {
+		u.ToPay != 0 || u.Pay != 250000 || len(u.PayList) != 1 || u.PayList[0].On != "2026-12-01" || u.Unknown == nil || *u.Unknown != 0 || next.Panels[0].LookAhead != nil || past.Panels[0].Upcoming != nil {
 		t.Fatalf("upcoming = %+v", u)
 	}
 	if p := wantProblem(t, e.As(jordan).Do("GET", at("/finance-day?on=2026-12-15"), nil), 422); p.Field != "on" {

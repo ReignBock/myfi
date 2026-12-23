@@ -296,6 +296,12 @@ export function upcomingFigures(u: components['schemas']['UpcomingDay']): Figure
 	return [balance, toPay];
 }
 
+/** The note on the Expected pay row: the one pay and its date, or how many. */
+export function expectedPayNote(pay: { label: string; on: string }[]): string {
+	const only = pay.length === 1 ? pay[0] : undefined;
+	return only ? `${only.label}, ${formatDate(only.on)}` : `${pay.length} pay dates`;
+}
+
 /** Each panel as a tab: Personal, or its members' ids joined, named by panelTitle. */
 export function panelTabs(
 	panels: { mine: boolean; members: { id: number; name: string }[] }[],

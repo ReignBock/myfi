@@ -201,7 +201,10 @@ func toBudgetPanel(me money.PersonID, p accounts.PanelDay, lookAhead bool) gen.B
 	}
 	if u := p.Upcoming; u != nil {
 		out.Upcoming = &gen.UpcomingDay{Balance: toPoint(u.Balance), ToPayCents: int64(u.ToPay), UnknownCount: u.Unknown,
-			Expected: u.Expected, Predicted: u.Predicted}
+			Expected: u.Expected, Predicted: u.Predicted, PayCents: int64(u.PayTotal), Pay: make([]gen.LookAheadItem, 0, len(u.Pay))}
+		for _, it := range u.Pay {
+			out.Upcoming.Pay = append(out.Upcoming.Pay, toLookAheadItem(it))
+		}
 	}
 	return out
 }

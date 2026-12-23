@@ -4326,6 +4326,14 @@ export interface components {
              * @example 1
              */
             unknownCount: number;
+            /**
+             * Format: int64
+             * @description The total of `pay`, positive cents.
+             * @example 250000
+             */
+            payCents: number;
+            /** @description The scheduled pay that counts toward this finance day, by date. Pay counts toward the first finance day on or after its date. Deposits are not matched to pay, so `summary.inCents` may already hold some of it. */
+            pay: components["schemas"]["LookAheadItem"][];
             expected: boolean;
             predicted: boolean;
         };

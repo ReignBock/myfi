@@ -69,6 +69,7 @@ This gives `n - blocks` transfers, the true minimum. The fixed order keeps the r
 - A finance day is a day of the month, 1 to 31. `financeday.Parse` rejects anything else and repeated days.
 - A finance day on the 29th to 31st falls on the last day of a shorter month (`financeday.OnDate`).
 - A due date belongs to the last finance day strictly before it (`financeday.For`). A payment due on a finance day belongs to the one before. With finance days on the 1st and 15th: due on the 10th belongs to the 1st, due on the 15th to the 1st, due on the 16th to the 15th.
+- Pay goes the other way (owner, 2026-12-23): it counts toward the first finance day on or after its date. With finance days on the 1st and 15th, pay on the 21st and on the 1st both count toward the 1st. The upcoming finance day shows it as Expected pay, apart from In, because deposits are not matched to pay (`TestUpcomingFinanceDay`).
 - The current finance day is the latest finance day on or before today (`financeday.Current`). The overview lists the items that belong to it, plus anything overdue.
 - A viewer's own finance days decide, also on accounts shared with them.
 - Without finance days, amounts due are listed by due date (`internal/accounts/due.go`).
@@ -103,20 +104,20 @@ This gives `n - blocks` transfers, the true minimum. The fixed order keeps the r
 
 Write the money math test before the screen that shows it.
 
-| Rule | Tests |
-| --- | --- |
-| D2 | `internal/money/split_test.go` (`TestSplit`, `TestSplitProperties`) |
-| D3 | `internal/money/settle_test.go` (`TestFewestTransfersTable`, `TestFewestTransfersProperties`, `TestSpecExample`) |
-| D4 | `internal/months/months_test.go` (`TestAssign`), `internal/splits/settle_test.go` (`TestSettleMovesOverdueToNextMonth`), `internal/splits/bills_test.go` (`TestCreateBillInSettledMonthGoesToNextUnsettled`) |
-| Signs | `internal/api/accounts_test.go` (`TestLinkToBillAndBillLinks`), `web/src/lib/overview.test.ts` (`balanceText`), `web/src/lib/account.test.ts` (`owed amounts`, `startingBalance`) |
-| Within 1% match | `internal/money/within_test.go` (`TestWithin`) |
-| Interest | `internal/money/interest_test.go` (`TestMonthlyInterest`, `TestPredictBalance`, `TestPredictBalanceProperties`), `internal/accounts/predict_test.go` |
-| Loans | `internal/money/loan_test.go` (`TestBackInterest`, `TestSchedule`, `TestScheduleNeverPaid`, `TestSavingsGrowth`, `TestCompare`, `TestSavingsGrowthOverflow`, `TestCompareOverflow`), `internal/accounts/loan_test.go` (`TestLoanRealSplit`, `TestLoanEstimatedSplitWhenBalanceMissing`, `TestLoanNeverPaid`) |
-| Savings | `internal/money/savings_test.go` (`TestAPYPeriodRate`, `TestPeriodInterest`, `TestImpliedAPY`, `TestMeanRate`), `internal/match/match_test.go` (`TestSameWords`) |
-| Finance days | `internal/financeday/financeday_test.go` (`TestFor`, `TestCurrent`, `TestOnDate`), `web/src/lib/financeday.test.ts` |
-| Amounts due | `internal/accounts/due_test.go` (`TestDueOnFinanceDayBelongsToPrevious`, `TestCoveredBySumOfPayments`, `TestPaymentsCoverOldestFirst`) |
-| Savings coverage | `internal/accounts/coverage_test.go` (`TestCoverageOf`, `TestCoverageOrder`, `TestShortfallDismiss`, `TestShortfallDismissClearsOnceCovered`) |
-| Pages | `web/src/lib/money.test.ts` |
+| Rule             | Tests                                                                                                                                                                                                                                                                                                        |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| D2               | `internal/money/split_test.go` (`TestSplit`, `TestSplitProperties`)                                                                                                                                                                                                                                          |
+| D3               | `internal/money/settle_test.go` (`TestFewestTransfersTable`, `TestFewestTransfersProperties`, `TestSpecExample`)                                                                                                                                                                                             |
+| D4               | `internal/months/months_test.go` (`TestAssign`), `internal/splits/settle_test.go` (`TestSettleMovesOverdueToNextMonth`), `internal/splits/bills_test.go` (`TestCreateBillInSettledMonthGoesToNextUnsettled`)                                                                                                 |
+| Signs            | `internal/api/accounts_test.go` (`TestLinkToBillAndBillLinks`), `web/src/lib/overview.test.ts` (`balanceText`), `web/src/lib/account.test.ts` (`owed amounts`, `startingBalance`)                                                                                                                            |
+| Within 1% match  | `internal/money/within_test.go` (`TestWithin`)                                                                                                                                                                                                                                                               |
+| Interest         | `internal/money/interest_test.go` (`TestMonthlyInterest`, `TestPredictBalance`, `TestPredictBalanceProperties`), `internal/accounts/predict_test.go`                                                                                                                                                         |
+| Loans            | `internal/money/loan_test.go` (`TestBackInterest`, `TestSchedule`, `TestScheduleNeverPaid`, `TestSavingsGrowth`, `TestCompare`, `TestSavingsGrowthOverflow`, `TestCompareOverflow`), `internal/accounts/loan_test.go` (`TestLoanRealSplit`, `TestLoanEstimatedSplitWhenBalanceMissing`, `TestLoanNeverPaid`) |
+| Savings          | `internal/money/savings_test.go` (`TestAPYPeriodRate`, `TestPeriodInterest`, `TestImpliedAPY`, `TestMeanRate`), `internal/match/match_test.go` (`TestSameWords`)                                                                                                                                             |
+| Finance days     | `internal/financeday/financeday_test.go` (`TestFor`, `TestCurrent`, `TestOnDate`), `web/src/lib/financeday.test.ts`                                                                                                                                                                                          |
+| Amounts due      | `internal/accounts/due_test.go` (`TestDueOnFinanceDayBelongsToPrevious`, `TestCoveredBySumOfPayments`, `TestPaymentsCoverOldestFirst`)                                                                                                                                                                       |
+| Savings coverage | `internal/accounts/coverage_test.go` (`TestCoverageOf`, `TestCoverageOrder`, `TestShortfallDismiss`, `TestShortfallDismissClearsOnceCovered`)                                                                                                                                                                |
+| Pages            | `web/src/lib/money.test.ts`                                                                                                                                                                                                                                                                                  |
 
 Run them:
 

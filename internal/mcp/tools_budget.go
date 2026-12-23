@@ -275,11 +275,13 @@ func toLookAheadOut(p accounts.PanelDay) *lookAheadOut {
 
 // upcomingOut is what a panel expects on the upcoming finance day.
 type upcomingOut struct {
-	Balance      pointOut `json:"balance" jsonschema:"the expected balance that day, with everything due before it taken off"`
-	ToPay        string   `json:"to_pay" jsonschema:"dollars left to pay of the to_pay items with known amounts, positive"`
-	UnknownCount int      `json:"unknown_count" jsonschema:"to_pay items with no amount yet, not in to_pay"`
-	Expected     bool     `json:"expected"`
-	Predicted    bool     `json:"predicted"`
+	Balance      pointOut    `json:"balance" jsonschema:"the expected balance that day, with everything due before it taken off"`
+	ToPay        string      `json:"to_pay" jsonschema:"dollars left to pay of the to_pay items with known amounts, positive"`
+	UnknownCount int         `json:"unknown_count" jsonschema:"to_pay items with no amount yet, not in to_pay"`
+	Pay          string      `json:"pay" jsonschema:"dollars of scheduled pay dated after the current finance day, up to and including this one; summary.in may already hold some of it"`
+	PayItems     []changeOut `json:"pay_items" jsonschema:"the scheduled pay behind pay"`
+	Expected     bool        `json:"expected"`
+	Predicted    bool        `json:"predicted"`
 }
 
 type panelOut struct {
@@ -348,7 +350,7 @@ func toPanelOut(me money.PersonID, p accounts.PanelDay, lookAhead bool) panelOut
 	}
 	if u := p.Upcoming; u != nil {
 		out.Upcoming = &upcomingOut{Balance: toPointOut(u.Balance), ToPay: money.FormatDollars(u.ToPay), UnknownCount: u.Unknown,
-			Expected: u.Expected, Predicted: u.Predicted}
+			Pay: money.FormatDollars(u.PayTotal), PayItems: changesOf(u.Pay), Expected: u.Expected, Predicted: u.Predicted}
 	}
 	return out
 }

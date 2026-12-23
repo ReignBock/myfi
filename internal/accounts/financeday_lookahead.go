@@ -65,13 +65,7 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 		return 0
 	}
 
-	var items []budget.Item
-	for _, ps := range p.PaySources {
-		for _, d := range ps.PayDates().Dates(b.today.AddDate(0, 0, 1), b.end) {
-			items = append(items, budget.Item{AccountID: ps.AccountID, On: d, Amount: ps.Amount, Label: ps.Name, Expected: true,
-				Kind: budget.ItemPay, RefID: ps.ID})
-		}
-	}
+	items := payItems(p.PaySources, b.today.AddDate(0, 0, 1), b.end)
 	for _, e := range b.expected {
 		if b.panelOf[e.AccountID] != i {
 			continue

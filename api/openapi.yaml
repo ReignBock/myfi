@@ -7823,6 +7823,8 @@ components:
         - balance
         - toPayCents
         - unknownCount
+        - payCents
+        - pay
         - expected
         - predicted
       properties:
@@ -7839,6 +7841,20 @@ components:
           type: integer
           description: How many `toPay` items have no amount yet.
           example: 1
+        payCents:
+          type: integer
+          format: int64
+          description: The total of `pay`, positive cents.
+          example: 250000
+        pay:
+          type: array
+          description: >-
+            The scheduled pay that counts toward this finance day, by date.
+            Pay counts toward the first finance day on or after its date.
+            Deposits are not matched to pay, so `summary.inCents` may already
+            hold some of it.
+          items:
+            $ref: "#/components/schemas/LookAheadItem"
         expected:
           type: boolean
         predicted:

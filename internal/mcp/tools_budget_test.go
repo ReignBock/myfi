@@ -94,6 +94,7 @@ type fdPanel struct {
 		Balance      fdPoint `json:"balance"`
 		ToPay        string  `json:"to_pay"`
 		UnknownCount int     `json:"unknown_count"`
+		Pay          string  `json:"pay"`
 	} `json:"upcoming"`
 }
 
@@ -243,7 +244,7 @@ func TestGetFinanceDayTool(t *testing.T) {
 	var next fdResult
 	decode(t, callTool(t, cs, "get_finance_day", map[string]any{"on": "2026-12-01"}), &next)
 	if u := next.panel(t, s.jordan).Upcoming; next.On != "2026-12-01" || next.LookAheadShown || u == nil ||
-		u.Balance.Balance != second.Balance || u.ToPay != "0.00" || u.UnknownCount != 0 {
+		u.Balance.Balance != second.Balance || u.ToPay != "0.00" || u.Pay != "2500.00" || u.UnknownCount != 0 {
 		t.Errorf("upcoming = %+v", next)
 	}
 	wantError(t, callTool(t, cs, "get_finance_day", map[string]any{"on": "2026-12-15"}),

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1098,6 +1099,16 @@ func TestUpcomingFinanceDay(t *testing.T) {
 	loan := f.manualOf(f.jordan, accounts.KindLoan, "Car loan", -500000, "2026-12-10")
 	f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, accounts.Details{DueDay: 5, PaymentCents: ptr[money.Cents](25000), TermMonths: ptr(36)}))
 
+	// Pay counts toward the first finance day on or after it: the 15th's is
+	// the current day's, the 21st's and the 1st's this one's, the 7th's the
+	// next one's. The 16th's, today, counts though the balance takes it as in.
+	for _, d := range []int{15, 16, 21, 1, 7} {
+		in := pay("Pay " + strconv.Itoa(d))
+		in.Day1, in.Amount = d, money.Cents(100*d)
+		_, err := f.svc.AddPaySource(f.ctx, f.jordan, f.everyday, in)
+		f.check(err)
+	}
+
 	f.expected(f.everyday, "2026-11-20", -1000, "Overdue gym", accounts.RepeatNone)
 	f.expected(f.everyday, "2026-12-28", -2000, "This period", accounts.RepeatNone)
 	f.expected(f.everyday, "2027-01-04", -6000, "Phone", accounts.RepeatNone)
@@ -1129,9 +1140,17 @@ func TestUpcomingFinanceDay(t *testing.T) {
 	if u == nil || u.ToPay != 43000 || u.Unknown != 1 || !u.Expected || u.Predicted {
 		t.Fatalf("upcoming = %+v", u)
 	}
-	// 3000 less the overdue 10, this period's 20 and 72 of the 120 bill.
-	if u.Balance != pointAt(t, now.LookAhead.Points, "2027-01-01") || u.Balance.Balance != 300000-1000-2000-7200 {
+	// 3000 less the overdue 10, this period's 20 and 72 of the 120 bill, and
+	// the 22 of pay still to come.
+	if u.Balance != pointAt(t, now.LookAhead.Points, "2027-01-01") || u.Balance.Balance != 300000-1000-2000-7200+2200 {
 		t.Fatalf("balance = %+v", u.Balance)
+	}
+	var names []string
+	for _, it := range u.Pay {
+		names = append(names, it.Label)
+	}
+	if !slices.Equal(names, []string{"Pay 16", "Pay 21", "Pay 1"}) || u.PayTotal != 3800 || p.Summary.In != 0 {
+		t.Fatalf("pay = %v, %d, in %d", names, u.PayTotal, p.Summary.In)
 	}
 	if p.Summary.Spending != 4500 || p.Summary.Bills != 0 {
 		t.Fatalf("the period so far = %+v", p.Summary)

@@ -109,11 +109,19 @@ type PanelDay struct {
 // overdue items included. ToPay is what is left to pay of the ToPay items
 // whose amounts are known, and Unknown counts the others. Predicted and
 // Expected tell whether an amount in ToPay is.
+//
+// Pay is the panel's pay that counts toward this finance day, in date order,
+// and PayTotal its sum. Pay counts toward the first finance day on or after
+// its date (owner, 2026-12-23), the other way around from an amount due. It is
+// the schedule's, received or not: deposits are not matched to pay, so it is
+// never added to Summary.In.
 type UpcomingDay struct {
 	Balance             budget.Point
 	ToPay               money.Cents
 	Unknown             int
 	Predicted, Expected bool
+	Pay                 []budget.Item
+	PayTotal            money.Cents
 }
 
 // SummaryItems are the transactions and bills behind each Summary total.
@@ -487,8 +495,26 @@ func (b *dayBuilder) panelDay(ctx context.Context, q querier, i int) (PanelDay, 
 	if b.fd.Upcoming {
 		la, _ := b.lookAhead(p, i, amounts)
 		pd.Upcoming = upcomingDay(la.Points, b.fd.On, pd.ToPay)
+		pd.Upcoming.Pay = payItems(p.PaySources, b.current.AddDate(0, 0, 1), b.fd.On)
+		for _, it := range pd.Upcoming.Pay {
+			pd.Upcoming.PayTotal += it.Amount
+		}
 	}
 	return pd, nil
+}
+
+// payItems lists the pay dated from one day to another, both included, in
+// date order.
+func payItems(sources []PaySource, from, to time.Time) []budget.Item {
+	out := []budget.Item{}
+	for _, ps := range sources {
+		for _, d := range ps.PayDates().Dates(from, to) {
+			out = append(out, budget.Item{AccountID: ps.AccountID, On: d, Amount: ps.Amount, Label: ps.Name, Expected: true,
+				Kind: budget.ItemPay, RefID: ps.ID})
+		}
+	}
+	slices.SortStableFunc(out, func(a, b budget.Item) int { return a.On.Compare(b.On) })
+	return out
 }
 
 // upcomingDay sums up the upcoming finance day on from the look-ahead's

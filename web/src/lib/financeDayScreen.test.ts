@@ -7,6 +7,7 @@ import {
 	lowestText,
 	panelTabs,
 	budgetNote,
+	expectedPayNote,
 	panelFigures,
 	panelTitle,
 	payStatus,
@@ -407,6 +408,8 @@ describe('upcomingFigures', () => {
 		balance: { on: '2027-01-01', balanceCents: -5000, expected: true, predicted: false },
 		toPayCents: 43000,
 		unknownCount: 0,
+		payCents: 0,
+		pay: [],
 		expected: true,
 		predicted: true
 	};
@@ -430,6 +433,14 @@ describe('upcomingFigures', () => {
 		expect(upcomingFigures({ ...day, unknownCount: 2 })[1]?.note).toBe(
 			'Plus 2 amounts not known yet'
 		);
+	});
+});
+
+describe('expectedPayNote', () => {
+	it('names one pay, and counts more', () => {
+		const salary = { label: 'Salary', on: '2026-12-21' };
+		expect(expectedPayNote([salary])).toBe('Salary, Dec 21, 2026');
+		expect(expectedPayNote([salary, { ...salary, on: '2027-01-01' }])).toBe('2 pay dates');
 	});
 });
 

@@ -7,6 +7,7 @@
 	import { canEdit, sinceQuery } from '#lib/account.ts';
 	import {
 		budgetNote,
+		expectedPayNote,
 		flags,
 		panelFigures,
 		panelTitle,
@@ -103,7 +104,16 @@
 
 	// One popup holds the menu and whatever it, a prompt or a review row opens.
 	type View =
-		'menu' | 'settings' | 'pay' | 'history' | 'confirm' | 'in' | 'out' | 'spending' | 'bills';
+		| 'menu'
+		| 'settings'
+		| 'pay'
+		| 'history'
+		| 'confirm'
+		| 'expectedPay'
+		| 'in'
+		| 'out'
+		| 'spending'
+		| 'bills';
 	let popup = $state<Popup>();
 	let view = $state<View | null>(null);
 	const viewLabel: Record<View, string> = {
@@ -112,6 +122,7 @@
 		pay: 'Pay',
 		history: 'History',
 		confirm: 'Confirm balances',
+		expectedPay: 'Expected pay',
 		in: 'In',
 		out: 'Out',
 		spending: 'Spending Budget',
@@ -327,6 +338,14 @@
 				</tr>
 			</thead>
 			<tbody>
+				{#if panel.upcoming && panel.upcoming.pay.length > 0}
+					{@render reviewRow(
+						'expectedPay',
+						'Expected pay',
+						panel.upcoming.payCents,
+						expectedPayNote(panel.upcoming.pay)
+					)}
+				{/if}
 				{@render reviewRow('in', 'In', s.inCents)}
 				{@render reviewRow('out', 'Out', s.outCents)}
 				{@render reviewRow(
@@ -566,6 +585,25 @@
 						onchanged={confirmed}
 					/>
 				{/if}
+			{:else if view === 'expectedPay'}
+				<table class="data">
+					<thead>
+						<tr>
+							<th scope="col">Date</th>
+							<th scope="col">Pay</th>
+							<th scope="col" class="amt">Amount</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each panel.upcoming?.pay ?? [] as p, i (i)}
+							<tr>
+								<td class="date">{formatDate(p.on)}</td>
+								<td class="desc">{p.label}<span class="note">{accountName(p.accountId)}</span></td>
+								<td class="amt">{formatCents(p.amountCents)}</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
 			{:else if view === 'in'}
 				{@render txTable(panel.summary.in)}
 			{:else if view === 'out'}

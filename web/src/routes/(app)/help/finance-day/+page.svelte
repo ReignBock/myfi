@@ -24,6 +24,10 @@
 		current period so far. A card without a planned payment shows Not known yet, because its amount
 		depends on its balance that day.
 	</p>
+	<p>
+		Expected pay is the pay that counts toward the upcoming finance day. Pay counts toward the first
+		finance day on or after it. In counts only money that has arrived.
+	</p>
 
 	<h2>Budget panels</h2>
 	<p>The screen has one tab for each group of accounts you can see, called a panel:</p>

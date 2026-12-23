@@ -14,6 +14,8 @@ You can make changes on the current finance day only. The others have no look-ah
 
 The upcoming finance day shows the balance expected that day, what is due after it, and the current period so far. A card without a planned payment shows Not known yet, because its amount depends on its balance that day.
 
+Expected pay is the pay that counts toward the upcoming finance day. Pay counts toward the first finance day on or after it. In counts only money that has arrived.
+
 ## Budget panels
 
 The screen has one tab for each group of accounts you can see, called a panel:
