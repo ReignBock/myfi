@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ButtonLink from '#lib/components/ButtonLink.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
@@ -139,7 +140,7 @@
 		</Field>
 		{#if errors.top}<p class="error" role="alert">{errors.top}</p>{/if}
 		<div class="buttons">
-			<a href={resolve('/(app)/overview')}>Cancel</a>
+			<ButtonLink variant="secondary" href={resolve('/(app)/overview')}>Cancel</ButtonLink>
 			<Button type="submit" needsConnection disabled={busy}>
 				{busy ? 'Adding' : 'Add account'}
 			</Button>

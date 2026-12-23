@@ -92,10 +92,12 @@
 							<ButtonLink variant="secondary" href={resolve('/(app)/groups/new')}>
 								New group
 							</ButtonLink>
+							{#if data.groups.length > 0}
+								<ButtonLink variant="secondary" href={resolve('/(app)/history')}>
+									Group history
+								</ButtonLink>
+							{/if}
 						</div>
-						{#if data.groups.length > 0}
-							<a class="new" href={resolve('/(app)/history')}>Group history</a>
-						{/if}
 					{/if}
 				</Section>
 			</div>
@@ -203,15 +205,14 @@
 		padding: 0;
 		list-style: none;
 	}
-	li a,
-	.new {
+	li a {
 		display: block;
 		padding: var(--space-2) 0;
 	}
-	.new {
-		font-weight: 600;
-	}
 	.new-group {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
 		margin: var(--space-2) 0;
 	}
 	fieldset {

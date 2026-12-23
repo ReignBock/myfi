@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ButtonLink from './ButtonLink.svelte';
 	import { tick, untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { resolve } from '$app/paths';
@@ -458,8 +459,13 @@
 
 {#if since}
 	<p class="since">
-		Since {formatDate(since)}.
-		<a href={resolve('/(app)/accounts/[id]', { id: String(accountId) })}>Show all</a>
+		<span>Since {formatDate(since)}</span>
+		<ButtonLink
+			variant="secondary"
+			href={resolve('/(app)/accounts/[id]', { id: String(accountId) })}
+		>
+			Show all
+		</ButtonLink>
 	</p>
 {/if}
 
@@ -838,6 +844,10 @@
 		margin: 0;
 	}
 	.since {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-2) var(--space-3);
 		margin-bottom: var(--space-2);
 		font-size: var(--text-sm);
 	}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ButtonLink from './ButtonLink.svelte';
 	import { resolve } from '$app/paths';
 	import type { Snippet } from 'svelte';
 	import Page from './Page.svelte';
@@ -13,7 +14,9 @@
 <Page {title}>
 	<div class="prose">
 		{@render children()}
-		<p class="back"><a href={resolve('/(app)/help')}>Back to Help</a></p>
+		<p class="back">
+			<ButtonLink variant="secondary" href={resolve('/(app)/help')}>Back to Help</ButtonLink>
+		</p>
 	</div>
 </Page>
 

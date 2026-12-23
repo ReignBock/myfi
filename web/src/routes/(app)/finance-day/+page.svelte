@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ButtonLink from '#lib/components/ButtonLink.svelte';
 	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
@@ -121,12 +122,20 @@
 	{:else if status === 'later'}
 		<div class="stack">
 			<p>That day comes after your next finance day.</p>
-			<p><a href={resolve('/(app)/finance-day')}>Open the current finance day</a></p>
+			<p>
+				<ButtonLink variant="secondary" href={resolve('/(app)/finance-day')}>
+					Open the current finance day
+				</ButtonLink>
+			</p>
 		</div>
 	{:else if status === 'refused'}
 		<div class="stack">
 			<p>{problemText(failure, 'The finance day could not be shown.')}</p>
-			<p><a href={resolve('/(app)/finance-day')}>Open the current finance day</a></p>
+			<p>
+				<ButtonLink variant="secondary" href={resolve('/(app)/finance-day')}>
+					Open the current finance day
+				</ButtonLink>
+			</p>
 		</div>
 	{:else if status === 'loading' || !fd}
 		<div class="stack" role="status" aria-label="Loading">
@@ -138,13 +147,19 @@
 	{:else if !fd.financeDaysSet}
 		<div class="stack">
 			<p>Set your finance days first.</p>
-			<p><a href={resolve('/(app)/profile')}>Set your finance days in Profile</a></p>
+			<p>
+				<ButtonLink href={resolve('/(app)/profile')}>Set your finance days in Profile</ButtonLink>
+			</p>
 		</div>
 	{:else if fd.panels.length === 0 || !open}
 		<div class="stack">
 			<p>No accounts yet.</p>
-			<p><a href={resolve('/(app)/accounts/new')}>Add a manual account</a></p>
-			<p><a href={resolve('/(app)/profile')}>Connect your bank in Profile</a></p>
+			<div class="starts">
+				<ButtonLink href={resolve('/(app)/profile')}>Connect your bank in Profile</ButtonLink>
+				<ButtonLink variant="secondary" href={resolve('/(app)/accounts/new')}>
+					Add a manual account
+				</ButtonLink>
+			</div>
 		</div>
 	{:else}
 		{#if tabs.length > 1}
@@ -195,6 +210,11 @@
 {/snippet}
 
 <style>
+	.starts {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+	}
 	p {
 		margin: 0;
 	}

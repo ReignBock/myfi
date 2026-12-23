@@ -265,8 +265,12 @@
 							: 'You have no accounts yet, and none are shared with you.'}
 					{/if}
 				</p>
-				<p><a href={resolve('/(app)/profile')}>Connect your bank in Profile.</a></p>
-				<p><a href={resolve('/(app)/accounts/new')}>Add a manual account</a></p>
+				<div class="starts">
+					<ButtonLink href={resolve('/(app)/profile')}>Connect your bank in Profile</ButtonLink>
+					<ButtonLink variant="secondary" href={resolve('/(app)/accounts/new')}>
+						Add a manual account
+					</ButtonLink>
+				</div>
 			</div>
 			{#if hidden.length > 0}
 				<div class="tables">
@@ -596,6 +600,11 @@
 {/snippet}
 
 <style>
+	.starts {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+	}
 	.prompts {
 		display: grid;
 		gap: var(--space-2);

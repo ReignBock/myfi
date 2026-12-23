@@ -524,7 +524,7 @@ test('card due opens to its transactions', async ({ page }, info) => {
 	await expect(lastPaid).toContainText(`${longDay(paid)}, from Card due checking`);
 
 	const list = page.getByRole('region', { name: 'Transactions' });
-	await expect(list.getByText(`Since ${shortDay(paid)}.`)).toBeVisible();
+	await expect(list.getByText(`Since ${shortDay(paid)}`, { exact: true })).toBeVisible();
 	await expect(transactionRow(list, 'New charge')).toBeVisible();
 	await expect(list.getByText('Old charge')).toHaveCount(0);
 	// The payment from checking shows among the card's transactions.
@@ -1180,7 +1180,10 @@ test('the accounts screen groups accounts by kind', async ({ page }, info) => {
 	// the button, which says when it can run again.
 	await page.goto('/accounts');
 	await expect(page.getByRole('main').locator('header .status')).toHaveText('Synced just now');
-	await expect(page.getByRole('button', { name: /^Next at \d{1,2}:\d{2} [AP]M$/ })).toBeDisabled();
+	// The button has the date too when the next run is after midnight.
+	await expect(
+		page.getByRole('button', { name: /^Next at .*\d{1,2}:\d{2} [AP]M$/ })
+	).toBeDisabled();
 	await expect(page.getByText(/^Available again at /)).toHaveCount(0);
 
 	// Add account opens the form for a manual account.

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ButtonLink from '#lib/components/ButtonLink.svelte';
 	import { onMount, type Snippet } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -62,7 +63,7 @@
 	<main class="narrow">
 		<h1>Page not found</h1>
 		<p>This page does not exist.</p>
-		<p><a href={resolve('/(app)/splits')}>Go to Splits</a></p>
+		<p><ButtonLink variant="secondary" href={resolve('/(app)/splits')}>Go to Splits</ButtonLink></p>
 	</main>
 {:else if view === 'failed'}
 	<main class="narrow">

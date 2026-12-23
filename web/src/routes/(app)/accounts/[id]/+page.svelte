@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ButtonLink from '#lib/components/ButtonLink.svelte';
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -556,7 +557,11 @@
 	<Page title="Account">
 		<div class="stack">
 			<p>This account is not here. It may have been removed, or it is not shared with you.</p>
-			<p><a href={resolve('/(app)/overview')}>Back to Overview</a></p>
+			<p>
+				<ButtonLink variant="secondary" href={resolve('/(app)/overview')}>
+					Back to Overview
+				</ButtonLink>
+			</p>
 		</div>
 	</Page>
 {:else if !loaded || !account}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ButtonLink from '#lib/components/ButtonLink.svelte';
 	import { tick, untrack } from 'svelte';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -127,7 +128,7 @@
 		/>
 	{:else if status === 'missing' || !group}
 		<p class="lead">This group could not be found, or you are not a member.</p>
-		<a href={resolve('/(app)/splits')}>Go to Splits</a>
+		<p><ButtonLink variant="secondary" href={resolve('/(app)/splits')}>Go to Splits</ButtonLink></p>
 	{:else}
 		<div class="parts">
 			<Section title="Name" id="name-title">
@@ -181,7 +182,9 @@
 
 {#snippet toSplits()}
 	{#if group}
-		<a href={resolve(`/(app)/splits?group=${group.id}`)}>Go to Splits</a>
+		<ButtonLink variant="secondary" href={resolve(`/(app)/splits?group=${group.id}`)}>
+			Go to Splits
+		</ButtonLink>
 	{/if}
 {/snippet}
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ButtonLink from '#lib/components/ButtonLink.svelte';
 	import { tick, untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import { goto } from '$app/navigation';
@@ -364,7 +365,7 @@
 		/>
 	{:else if status === 'missing' || !loaded || !form}
 		<p class="lead">This bill could not be found.</p>
-		<a href={splitsHref}>Go to Splits</a>
+		<p><ButtonLink variant="secondary" href={splitsHref}>Go to Splits</ButtonLink></p>
 	{:else if loaded.view.settled}
 		{@const b = loaded.bill}
 		<p class="notice">
@@ -482,7 +483,9 @@
 
 {#snippet back()}
 	{#if loaded}
-		<a href={splitsHref}>Back to {monthName(loaded.view.month)}</a>
+		<ButtonLink variant="secondary" href={splitsHref}>
+			Back to {monthName(loaded.view.month)}
+		</ButtonLink>
 	{/if}
 {/snippet}
 
