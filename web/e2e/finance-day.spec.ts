@@ -84,9 +84,11 @@ test('finance day shows the four steps', async ({ page }, info) => {
 	await expect(page.getByText('No accounts yet.')).toBeVisible();
 	await expect(page.getByRole('link', { name: 'Add a manual account' })).toBeVisible();
 
-	// A day after the current finance day has no screen yet.
-	await page.goto(`/finance-day?on=${addDays(today, 40)}`);
-	await expect(page.getByText('That day comes after your current finance day.')).toBeVisible();
+	// A day past the upcoming finance day has no screen yet, and offers the
+	// way back.
+	await page.goto(`/finance-day?on=${addDays(today, 100)}`);
+	await expect(page.getByText('That day comes after your next finance day.')).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Open the current finance day' })).toBeVisible();
 
 	await manualAccount(page.request, 'Steps checking', 'checking', 100000, addDays(today, -40));
 
@@ -142,12 +144,24 @@ test('finance day shows the four steps', async ({ page }, info) => {
 	await expect(settings.getByRole('button', { name: 'Edit' })).toBeVisible();
 	await page.keyboard.press('Escape');
 
+	// The arrows open the upcoming finance day, with figures of its own, and
+	// Back to current returns.
+	const days = page.getByRole('navigation', { name: 'Finance days' });
+	const dayTag = page.getByRole('list', { name: 'Finance day', exact: true });
+	await expect(dayTag).toHaveText('Current', { useInnerText: true });
+	await expect(days.getByRole('link', { name: 'Back to current' })).toHaveCount(0);
+	await days.getByRole('link', { name: /^Later finance day, / }).click();
+	await expect(dayTag).toHaveText('Upcoming', { useInnerText: true });
+	await expect(figures.locator('dfn')).toHaveText([/^Balance on /, 'To pay']);
+	await expect(review.getByText(/, so far$/)).toBeVisible();
+	await expect(mine.getByRole('region', { name: 'Look-ahead' })).toHaveCount(0);
+	await expect(days.getByRole('link', { name: /^Later/ })).toHaveCount(0);
+	await days.getByRole('link', { name: 'Back to current' }).click();
+	await expect(dayTag).toHaveText('Current', { useInnerText: true });
+
 	// An earlier finance day is read-only and has no look-ahead.
-	await page
-		.getByRole('navigation', { name: 'Finance days' })
-		.getByRole('link', { name: 'Earlier' })
-		.click();
-	await expect(page.getByText(/Read-only/)).toBeVisible();
+	await days.getByRole('link', { name: /^Earlier finance day, / }).click();
+	await expect(dayTag).toHaveText('Past', { useInnerText: true });
 	await expect(mine.getByRole('region', { name: 'Look-ahead' })).toHaveCount(0);
 	await expect(mine.getByRole('list', { name: 'Key figures' })).toHaveCount(0);
 	await page.getByRole('button', { name: 'Panel menu' }).click();
@@ -435,11 +449,11 @@ test('adding a yearly expected bill moves the lowest point', async ({ page }, in
 	await expect(lowest.getByText('Expected', { exact: true })).toBeVisible();
 
 	// The finance day after the bill opens to it.
-	await step.getByText('Balance at each finance day', { exact: true }).click();
-	const points = step.getByRole('list', { name: 'Balance at each finance day' });
-	const withBill = points.getByRole('listitem').filter({ hasText: '-$200' }).first();
-	await withBill.locator('summary').click();
-	await expect(withBill.getByText('Car insurance')).toBeVisible();
+	await step.getByRole('button', { name: 'Balance at each finance day' }).click();
+	const points = page.getByRole('dialog', { name: 'Balance at each finance day' });
+	const withBill = points.getByRole('row').filter({ hasText: '-$200' }).first();
+	await withBill.getByRole('button', { name: /^Details for / }).click();
+	await expect(points.getByText('Car insurance')).toBeVisible();
 });
 
 /** The same day a year later; Feb 29 becomes Feb 28. */

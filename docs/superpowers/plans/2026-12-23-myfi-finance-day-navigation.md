@@ -37,18 +37,18 @@
 
 **Files:** `internal/accounts/{financeday,financeday_bills,financeday_lookahead,due}.go`, `api/openapi.yaml`, `internal/api/budget.go`, `internal/mcp/tools_budget.go`, and their tests.
 
-- [ ] `TestUpcomingFinanceDay` in `financeday_test.go`: `Upcoming.Balance` equals the current day's look-ahead point on the same date; items, total, unknown count, period so far; no look-ahead.
-- [ ] `TestFinanceDayRefusesADayPastTheUpcomingOne`.
-- [ ] Implement N1 to N6. API and MCP tests read the new fields.
-- [ ] `go test -race ./internal/accounts ./internal/api ./internal/mcp`; commit.
+- [x] `TestUpcomingFinanceDay` in `financeday_test.go`: `Upcoming.Balance` equals the current day's look-ahead point on the same date; items, total, unknown count, period so far; no look-ahead.
+- [x] `TestFinanceDayRefusesADayPastTheUpcomingOne`.
+- [x] Implement N1 to N6. API and MCP tests read the new fields.
+- [x] `go test -race ./internal/accounts ./internal/api ./internal/mcp`; commit.
 
 ### Task 2: Spending Budget
 
-- [ ] `LabelSpending = "Spending Budget"`; pages, history text, help, guide, API and MCP descriptions, ui-conventions term.
-- [ ] `budgetNote(spent, amount?)` in `financeDayScreen.ts`: "Not set", "of $700, $85.51 left", "of $700, $40 over", with Vitest; commit.
+- [x] `LabelSpending = "Spending Budget"`; pages, history text, help, guide, API and MCP descriptions, ui-conventions term.
+- [x] `budgetNote(spent, amount?)` in `financeDayScreen.ts`: "Not set", "of $700, $85.51 left", "of $700, $40 over", with Vitest; commit.
 
 ### Task 3: The screen
 
-- [ ] `FinanceDayNav.svelte`: Back to current, two arrow links, menu button beside it. `upcomingFigures(u)` in `financeDayScreen.ts` with Vitest.
-- [ ] Past, Current and Upcoming tags with tips; the balance popup in `LookAhead.svelte`; `Section` takes `actions`.
-- [ ] Playwright: arrows, tags, upcoming day, popup. Help and guide. Screenshots at 1920x1080 and 390x844; commit.
+- [x] `FinanceDayNav.svelte`: Back to current, two arrow links, menu button beside it. `upcomingFigures(u)` in `financeDayScreen.ts` with Vitest.
+- [x] Past, Current and Upcoming tags with tips; the balance popup in `LookAhead.svelte`; `Section` takes `actions`.
+- [x] Playwright: arrows, tags, upcoming day, popup. Help and guide. Screenshots at 1920x1080 and 390x844; commit.

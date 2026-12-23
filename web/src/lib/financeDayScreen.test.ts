@@ -15,6 +15,7 @@ import {
 	pointItems,
 	scheduleText,
 	spendingInput,
+	upcomingFigures,
 	type PaySourceForm
 } from './financeDayScreen';
 
@@ -85,6 +86,9 @@ describe('panelTitle', () => {
 describe('periodText', () => {
 	it('gives the first and last day', () => {
 		expect(periodText('2026-12-04', '2026-12-17')).toBe('Dec 4, 2026 to Dec 17, 2026');
+		expect(periodText('2026-12-04', '2026-12-17', true)).toBe(
+			'Dec 4, 2026 to Dec 17, 2026, so far'
+		);
 	});
 });
 
@@ -395,6 +399,37 @@ describe('panelTabs', () => {
 			{ id: 'mine', label: 'Personal' },
 			{ id: '1-4', label: 'Shared with Casey' }
 		]);
+	});
+});
+
+describe('upcomingFigures', () => {
+	const day = {
+		balance: { on: '2027-01-01', balanceCents: -5000, expected: true, predicted: false },
+		toPayCents: 43000,
+		unknownCount: 0,
+		expected: true,
+		predicted: true
+	};
+
+	it('shows the balance that day and the total to pay', () => {
+		expect(upcomingFigures(day)).toEqual([
+			{
+				label: 'Balance on Jan 1, 2027',
+				value: '-$50.00',
+				tag: 'Expected',
+				note: "After that day's pay, bills and Spending Budget"
+			},
+			{ label: 'To pay', value: '$430.00', tag: 'Estimate' }
+		]);
+	});
+
+	it('counts the amounts the total leaves out', () => {
+		expect(upcomingFigures({ ...day, unknownCount: 1 })[1]?.note).toBe(
+			'Plus 1 amount not known yet'
+		);
+		expect(upcomingFigures({ ...day, unknownCount: 2 })[1]?.note).toBe(
+			'Plus 2 amounts not known yet'
+		);
 	});
 });
 

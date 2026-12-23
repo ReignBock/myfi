@@ -90,7 +90,17 @@ export function accountNote(a: {
 }
 
 export type TagTone =
-	'kind' | 'bank' | 'synced' | 'manual' | 'shared' | 'currency' | 'hidden' | 'estimate';
+	| 'kind'
+	| 'bank'
+	| 'synced'
+	| 'manual'
+	| 'shared'
+	| 'currency'
+	| 'hidden'
+	| 'estimate'
+	| 'past'
+	| 'current'
+	| 'upcoming';
 export type Tag = { text: string; tone: TagTone };
 
 /**

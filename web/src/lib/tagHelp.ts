@@ -28,6 +28,10 @@ const byTone: Record<TagTone, string> = {
 	manual: 'myFi does not sync this account. Its transactions are added manually.',
 	shared: 'Another person owns this account and shared it with you.',
 	currency: 'This account is in another currency, so it counts in no total.',
+	past: 'A finance day that is over. Nothing on it can be changed.',
+	current: 'The finance day you are in now.',
+	upcoming:
+		'Your next finance day. It shows what you can expect. You can make changes once it arrives.',
 	hidden: 'Only you see this account, and it counts in no total.',
 	estimate
 };

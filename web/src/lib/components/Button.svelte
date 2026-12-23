@@ -13,6 +13,7 @@
 		needsConnection = false,
 		expanded,
 		hint,
+		popup = false,
 		onclick,
 		children
 	}: {
@@ -25,6 +26,8 @@
 		expanded?: boolean;
 		/** The id of a shared "Needs a connection" hint shown elsewhere. */
 		hint?: string;
+		/** The button opens a popup. */
+		popup?: boolean;
 		onclick?: (e: MouseEvent) => void;
 		children: Snippet;
 	} = $props();
@@ -42,6 +45,7 @@
 		disabled={disabled || blocked}
 		aria-describedby={blocked ? (hint ?? `${uid}-hint`) : undefined}
 		aria-expanded={expanded}
+		aria-haspopup={popup ? 'dialog' : undefined}
 		{onclick}
 	>
 		{@render children()}

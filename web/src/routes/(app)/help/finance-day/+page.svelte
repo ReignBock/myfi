@@ -15,9 +15,14 @@
 	</p>
 	<p>Until you set finance days in Profile, the screen asks you to set them.</p>
 	<p>
-		The screen opens on your current finance day. Tap Earlier to see the one before, and Later to
-		see the one after. A past finance day shows Read-only under its title and has no look-ahead. Tap
-		Current to come back.
+		The screen opens on your current finance day. Tap the arrows at the top to see the one before or
+		after. The tag under the title says Past, Current or Upcoming. Tap Back to current to return.
+	</p>
+	<p>You can make changes on the current finance day only. The others have no look-ahead.</p>
+	<p>
+		The upcoming finance day shows the balance expected that day, what is due after it, and the
+		current period so far. A card without a planned payment shows Not known yet, because its amount
+		depends on its balance that day.
 	</p>
 
 	<h2>Budget panels</h2>
@@ -200,8 +205,8 @@
 		that day. The chart marks it.
 	</p>
 	<p>
-		In Line, choose All accounts or one account. Tap Balance at each finance day to see the balance
-		at each of your finance days. Tap a finance day to see the items behind it.
+		In Line, choose All accounts or one account. Tap Balance at each finance day to open a table of
+		them. Tap a finance day to see the items behind it.
 	</p>
 	<p>
 		Values that come from pay or expected transactions show Expected. Values from predictions show

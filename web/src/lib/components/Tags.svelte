@@ -68,6 +68,15 @@
 	.currency {
 		--c: var(--tag-currency);
 	}
+	.past {
+		--c: var(--tag-shared);
+	}
+	.current {
+		--c: var(--tag-kind);
+	}
+	.upcoming {
+		--c: var(--tag-synced);
+	}
 	.hidden {
 		--c: var(--tag-hidden);
 		border-color: var(--c);

@@ -4,21 +4,25 @@
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { page } from '$app/state';
+	import FinanceDayNav from '#lib/components/FinanceDayNav.svelte';
 	import FinanceDayPanel from '#lib/components/FinanceDayPanel.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Page from '#lib/components/Page.svelte';
 	import PageTabs from '#lib/components/PageTabs.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
+	import Tags from '#lib/components/Tags.svelte';
 	import { panelTabs } from '#lib/financeDayScreen.ts';
 	import { currentTab } from '#lib/tabs.ts';
 	import { loadMe } from '#lib/session.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
+	import type { Tag } from '#lib/overview.ts';
 
 	type FinanceDay = components['schemas']['FinanceDay'];
 
 	// One finance day: a tab for each budget panel the person can see, Personal
-	// first. ?on= opens a past finance day, read-only
-	// and without the look-ahead. Until the person sets finance days, the
+	// first. ?on= opens a past finance day or the upcoming one, read-only
+	// and without the look-ahead. The header stays while another day loads, so
+	// the arrows keep their place and the focus. Until the person sets finance days, the
 	// page asks for them and shows nothing else.
 
 	let { data }: { data: { on: string | null } } = $props();
@@ -83,23 +87,30 @@
 	);
 	const open = $derived(fd?.panels[tabs.findIndex((t) => t.id === tab)]);
 
-	// The line under the title: the open panel's accounts, and Read-only on
-	// a past finance day.
-	const note = $derived.by(() => {
-		if (!fd || status !== 'ready' || !open) return undefined;
-		const accounts =
-			open.accounts.length === 0 ? 'No accounts' : open.accounts.map((a) => a.shownName).join(', ');
-		return fd.lookAheadShown ? accounts : `Read-only -- ${accounts}`;
+	// The header shows the finance day read last, also while another loads.
+	const headed = $derived(
+		(status === 'ready' || status === 'loading') && fd?.financeDaysSet && fd.on ? fd : null
+	);
+
+	// The lines under the title: which finance day this is, and the open
+	// panel's accounts.
+	const dayTag = $derived.by((): Tag => {
+		if (fd?.lookAheadShown) return { text: 'Current', tone: 'current' };
+		if (fd?.upcoming) return { text: 'Upcoming', tone: 'upcoming' };
+		return { text: 'Past', tone: 'past' };
 	});
+	const accountsLine = $derived(
+		open?.accounts.length ? open.accounts.map((a) => a.shownName).join(', ') : 'No accounts'
+	);
 
 	let panelView = $state<FinanceDayPanel>();
 	let menuButton = $state<HTMLButtonElement>();
 </script>
 
 <Page
-	title={fd && status === 'ready' && fd.on ? `Finance day, ${formatDate(fd.on)}` : 'Finance day'}
-	{note}
-	actions={fd && status === 'ready' && fd.financeDaysSet ? headActions : undefined}
+	title={headed?.on ? `Finance day, ${formatDate(headed.on)}` : 'Finance day'}
+	meta={headed ? headLines : undefined}
+	actions={headed ? headActions : undefined}
 >
 	{#if status === 'failed'}
 		<LoadFailed
@@ -109,7 +120,7 @@
 		/>
 	{:else if status === 'later'}
 		<div class="stack">
-			<p>That day comes after your current finance day.</p>
+			<p>That day comes after your next finance day.</p>
 			<p><a href={resolve('/(app)/finance-day')}>Open the current finance day</a></p>
 		</div>
 	{:else if status === 'refused'}
@@ -154,17 +165,18 @@
 	{/if}
 </Page>
 
+{#snippet headLines()}
+	<Tags tags={[dayTag]} label="Finance day" start />
+	{#if open}<p class="accounts">{accountsLine}</p>{/if}
+{/snippet}
+
 {#snippet headActions()}
 	{#if fd}
-		<nav class="days" aria-label="Finance days">
-			{#if fd.periodStartOn}
-				<a href="{resolve('/(app)/finance-day')}?on={fd.periodStartOn}">Earlier</a>
-			{/if}
-			{#if !fd.lookAheadShown && fd.nextOn}
-				<a href="{resolve('/(app)/finance-day')}?on={fd.nextOn}">Later</a>
-				<a href={resolve('/(app)/finance-day')}>Current</a>
-			{/if}
-		</nav>
+		<FinanceDayNav
+			earlier={fd.periodStartOn}
+			later={fd.upcoming ? undefined : fd.nextOn}
+			current={fd.lookAheadShown}
+		/>
 		{#if open}
 			<button
 				type="button"
@@ -186,14 +198,10 @@
 	p {
 		margin: 0;
 	}
-	.days {
-		display: flex;
-		align-items: center;
-		gap: var(--space-3);
+	.accounts {
+		color: var(--muted);
 		font-size: var(--text-sm);
-	}
-	.days:empty {
-		display: none;
+		overflow-wrap: anywhere;
 	}
 	.stack {
 		display: flex;

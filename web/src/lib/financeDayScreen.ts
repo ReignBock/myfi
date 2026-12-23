@@ -13,9 +13,9 @@ type LookAheadItem = components['schemas']['LookAheadItem'];
 type PaySchedule = components['schemas']['PaySchedule'];
 type PaySourceInput = components['schemas']['PaySourceInput'];
 
-/** "Dec 4 to Dec 17". */
-export function periodText(start: string, end: string): string {
-	return `${formatDate(start)} to ${formatDate(end)}`;
+/** "Dec 4 to Dec 17", with "so far" while the period runs. */
+export function periodText(start: string, end: string, running = false): string {
+	return `${formatDate(start)} to ${formatDate(end)}${running ? ', so far' : ''}`;
 }
 
 /** The words shown next to a value that is predicted or has not happened yet. */
@@ -271,6 +271,29 @@ export function chart(
 		low: { x: x(lowest.on), y: y(lowest.balanceCents) },
 		zeroY: y(0)
 	};
+}
+
+/**
+ * A panel's figures on the upcoming finance day: the balance expected that
+ * day, and what is left to pay from then on. Amounts not known yet are not in
+ * the total, and its note counts them.
+ */
+export function upcomingFigures(u: components['schemas']['UpcomingDay']): FigureData[] {
+	const balance: FigureData = {
+		label: `Balance on ${formatDate(u.balance.on)}`,
+		value: money(u.balance.balanceCents),
+		// Items due that day are also in the list to pay.
+		note: "After that day's pay, bills and Spending Budget"
+	};
+	const balanceTag = flags(u.balance)[0];
+	if (balanceTag) balance.tag = balanceTag;
+	const toPay: FigureData = { label: 'To pay', value: money(u.toPayCents) };
+	const payTag = flags(u)[0];
+	if (payTag) toPay.tag = payTag;
+	if (u.unknownCount > 0) {
+		toPay.note = `Plus ${u.unknownCount} ${u.unknownCount === 1 ? 'amount' : 'amounts'} not known yet`;
+	}
+	return [balance, toPay];
 }
 
 /** Each panel as a tab: Personal, or its members' ids joined, named by panelTitle. */

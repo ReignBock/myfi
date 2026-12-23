@@ -12,7 +12,8 @@
 		panelTitle,
 		payStatus,
 		periodText,
-		scheduleText
+		scheduleText,
+		upcomingFigures
 	} from '#lib/financeDayScreen.ts';
 	import { formatCents } from '#lib/money.ts';
 	import { cashAccounts } from '#lib/overview.ts';
@@ -41,8 +42,10 @@
 	// One budget panel on a finance day: its figures, a prompt for balances
 	// to confirm, the review since the last finance day, what to pay before
 	// the next one, and the look-ahead. Panel settings, Pay and History open
-	// from the panel's menu (openMenu). On a past finance day (current false)
-	// everything is read-only and there is no look-ahead. Changing anything needs edit
+	// from the panel's menu (openMenu). On any other finance day than the
+	// current one (current false) everything is read-only and there is no
+	// look-ahead. The upcoming one (panel.upcoming) has figures of its own and
+	// no prompts: they wait on the current one. Changing anything needs edit
 	// rights: the settings on the whole panel (canEdit), a confirmation or a
 	// link on the account it touches. onchanged reloads the finance day.
 	// accountNames names the caller's accounts outside the panel, such as the
@@ -69,7 +72,10 @@
 
 	const uid = $props.id();
 	const title = $derived(panelTitle(panel, selfId));
-	const figures = $derived(current ? panelFigures(panel.lookAhead) : []);
+	const figures = $derived(
+		panel.upcoming ? upcomingFigures(panel.upcoming) : current ? panelFigures(panel.lookAhead) : []
+	);
+	let lookAhead = $state<LookAhead>();
 	const cash = $derived(cashAccounts(panel.accounts));
 	const names = $derived(new Map(panel.accounts.map((a) => [a.id, a.shownName] as const)));
 	const editable = $derived(current && panel.canEdit);
@@ -240,77 +246,78 @@
 		</Figures>
 	{/if}
 
-	<div class="prompts">
-		<Prompt
-			text="{confirmCount} {confirmCount === 1 ? 'balance' : 'balances'} to confirm"
-			action="Review"
-			popup
-			quiet={confirmCount === 0}
-			onclick={(e) => openView('confirm', e.currentTarget as HTMLElement)}
-		/>
-		{#each panel.possibleTransfers as pt (`${pt.out.id} ${pt.in.id}`)}
-			{@const key = `t ${pt.out.id} ${pt.in.id}`}
-			<Prompt>
-				{#snippet body()}
-					<p>
-						Possible transfer: {formatCents(-pt.out.amountCents)} from {accountName(
-							pt.out.accountId
-						)} to {accountName(pt.in.accountId)}
-						<span class="note">{formatDate(pt.out.postedOn)} -- {pt.out.description}</span>
-					</p>
-					{#if linkError?.key === key}<p class="error" role="alert">{linkError.text}</p>{/if}
-				{/snippet}
-				{#snippet actions()}
-					{#if canLinkTransfer(pt.out.accountId, pt.in.accountId)}
-						<Button
-							variant="secondary"
-							needsConnection
-							disabled={linkBusy !== null}
-							onclick={() => link(key, pt.out.id, { kind: 'transfer', inTransactionId: pt.in.id })}
-						>
-							{linkBusy === key ? 'Linking' : 'Link as a transfer'}
-						</Button>
-					{/if}
-				{/snippet}
-			</Prompt>
-		{/each}
-		{#each billPayments as pb (`${pb.transaction.id} ${pb.bill.id}`)}
-			{@const key = `b ${pb.transaction.id} ${pb.bill.id}`}
-			{@const billId = pb.bill.id}
-			<Prompt>
-				{#snippet body()}
-					<p>
-						Possible bill payment: {pb.transaction.description}, {formatCents(
-							pb.transaction.amountCents
-						)}
-						<span class="note">
-							{formatDate(pb.transaction.postedOn)} -- {accountName(pb.transaction.accountId)} -- Bill:
-							{pb.bill.payee}, {formatDate(pb.bill.date)}
-						</span>
-					</p>
-					{#if linkError?.key === key}<p class="error" role="alert">{linkError.text}</p>{/if}
-				{/snippet}
-				{#snippet actions()}
-					{#if canChange(pb.transaction.accountId) && billId != null}
-						<Button
-							variant="secondary"
-							needsConnection
-							disabled={linkBusy !== null}
-							onclick={() =>
-								link(key, pb.transaction.id, { kind: 'bill', groupId: pb.bill.groupId, billId })}
-						>
-							{linkBusy === key ? 'Linking' : 'Link to the bill'}
-						</Button>
-					{/if}
-				{/snippet}
-			</Prompt>
-		{/each}
-	</div>
+	{#if !panel.upcoming}<div class="prompts">
+			<Prompt
+				text="{confirmCount} {confirmCount === 1 ? 'balance' : 'balances'} to confirm"
+				action="Review"
+				popup
+				quiet={confirmCount === 0}
+				onclick={(e) => openView('confirm', e.currentTarget as HTMLElement)}
+			/>
+			{#each panel.possibleTransfers as pt (`${pt.out.id} ${pt.in.id}`)}
+				{@const key = `t ${pt.out.id} ${pt.in.id}`}
+				<Prompt>
+					{#snippet body()}
+						<p>
+							Possible transfer: {formatCents(-pt.out.amountCents)} from {accountName(
+								pt.out.accountId
+							)} to {accountName(pt.in.accountId)}
+							<span class="note">{formatDate(pt.out.postedOn)} -- {pt.out.description}</span>
+						</p>
+						{#if linkError?.key === key}<p class="error" role="alert">{linkError.text}</p>{/if}
+					{/snippet}
+					{#snippet actions()}
+						{#if canLinkTransfer(pt.out.accountId, pt.in.accountId)}
+							<Button
+								variant="secondary"
+								needsConnection
+								disabled={linkBusy !== null}
+								onclick={() =>
+									link(key, pt.out.id, { kind: 'transfer', inTransactionId: pt.in.id })}
+							>
+								{linkBusy === key ? 'Linking' : 'Link as a transfer'}
+							</Button>
+						{/if}
+					{/snippet}
+				</Prompt>
+			{/each}
+			{#each billPayments as pb (`${pb.transaction.id} ${pb.bill.id}`)}
+				{@const key = `b ${pb.transaction.id} ${pb.bill.id}`}
+				{@const billId = pb.bill.id}
+				<Prompt>
+					{#snippet body()}
+						<p>
+							Possible bill payment: {pb.transaction.description}, {formatCents(
+								pb.transaction.amountCents
+							)}
+							<span class="note">
+								{formatDate(pb.transaction.postedOn)} -- {accountName(pb.transaction.accountId)} -- Bill:
+								{pb.bill.payee}, {formatDate(pb.bill.date)}
+							</span>
+						</p>
+						{#if linkError?.key === key}<p class="error" role="alert">{linkError.text}</p>{/if}
+					{/snippet}
+					{#snippet actions()}
+						{#if canChange(pb.transaction.accountId) && billId != null}
+							<Button
+								variant="secondary"
+								needsConnection
+								disabled={linkBusy !== null}
+								onclick={() =>
+									link(key, pb.transaction.id, { kind: 'bill', groupId: pb.bill.groupId, billId })}
+							>
+								{linkBusy === key ? 'Linking' : 'Link to the bill'}
+							</Button>
+						{/if}
+					{/snippet}
+				</Prompt>
+			{/each}
+		</div>{/if}
 
 	<Section title="Since the last finance day" id="{uid}-since">
 		{@const s = panel.summary}
 		{#if period.periodStartOn && period.periodEndOn}
-			<p class="period">{periodText(period.periodStartOn, period.periodEndOn)}</p>
+			<p class="period">{periodText(period.periodStartOn, period.periodEndOn, !!panel.upcoming)}</p>
 		{/if}
 		<table class="data">
 			<thead>
@@ -339,7 +346,12 @@
 
 	{#if current && panel.lookAhead}
 		<Section title="Look-ahead" id="{uid}-look">
-			<LookAhead lookAhead={panel.lookAhead} accounts={panel.accounts} />
+			{#snippet actions()}
+				<Button variant="secondary" popup onclick={(e) => lookAhead?.openBalances(e)}>
+					Balance at each finance day
+				</Button>
+			{/snippet}
+			<LookAhead bind:this={lookAhead} lookAhead={panel.lookAhead} accounts={panel.accounts} />
 		</Section>
 	{/if}
 </section>
@@ -497,7 +509,9 @@
 							</td>
 							<td class:warn={item.overdue}>{status ?? ''}</td>
 							<td class="amt">
-								{formatCents(item.amountCents)}{#each flags(item) as f (f)}<TagTip tag={f}>
+								{#if item.amountUnknown}<span class="muted">Not known yet</span>{:else}{formatCents(
+										item.amountCents
+									)}{/if}{#each flags(item) as f (f)}<TagTip tag={f}>
 										<span class="tag">{f}</span>
 									</TagTip>{/each}
 							</td>
