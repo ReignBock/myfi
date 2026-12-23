@@ -28,6 +28,9 @@ type comparisonBody struct {
 	FastMonths    int   `json:"fastMonths"`
 	InterestSaved int64 `json:"interestSavedCents"`
 	Earned        int64 `json:"interestEarnedCents"`
+	FastSavings   int64 `json:"fastSavingsCents"`
+	SaveSavings   int64 `json:"saveSavingsCents"`
+	SaveOwed      int64 `json:"saveOwedCents"`
 }
 
 type loanBody struct {
@@ -224,7 +227,8 @@ func TestGetLoan(t *testing.T) {
 	}
 	l = getLoan(t, e, jordan, loan, "?extraCents=5000&savingsRateBp=410")
 	if c := l.Comparison; c == nil || c.BaseMonths != want.BaseMonths || c.FastMonths != want.FastMonths ||
-		c.InterestSaved != int64(want.InterestSaved) || c.Earned != int64(want.InterestEarned) || c.Earned <= 0 {
+		c.InterestSaved != int64(want.InterestSaved) || c.Earned != int64(want.InterestEarned) || c.Earned <= 0 ||
+		c.FastSavings != int64(want.FastSavings) || c.SaveSavings != int64(want.SaveSavings) || c.SaveOwed != int64(want.SaveOwed) {
 		t.Fatalf("comparison = %+v, want %+v", l.Comparison, want)
 	}
 

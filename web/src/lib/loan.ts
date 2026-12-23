@@ -80,15 +80,17 @@ export function monthYear(d: string): string {
 	return `${monthShort(d.slice(0, 7))} ${d.slice(0, 4)}`;
 }
 
-/** Which side comes out ahead in interest, and by how much: loan interest saved against savings interest earned. */
+/**
+ * Each side's savings less what it still owes, on the day paying faster
+ * ends the loan, and which side is ahead and by how much.
+ */
 export function comparisonWinner(
-	c: Pick<LoanComparison, 'interestSavedCents' | 'interestEarnedCents'>
-): {
-	side: 'fast' | 'save' | null;
-	byCents: number;
-} {
-	const d = c.interestSavedCents - c.interestEarnedCents;
-	return { side: d > 0 ? 'fast' : d < 0 ? 'save' : null, byCents: Math.abs(d) };
+	c: Pick<LoanComparison, 'fastSavingsCents' | 'saveSavingsCents' | 'saveOwedCents'>
+): { fast: number; save: number; side: 'fast' | 'save' | null; byCents: number } {
+	const fast = c.fastSavingsCents;
+	const save = c.saveSavingsCents - c.saveOwedCents;
+	const d = fast - save;
+	return { fast, save, side: d > 0 ? 'fast' : d < 0 ? 'save' : null, byCents: Math.abs(d) };
 }
 
 /** How much sooner paying faster ends the loan: "5 years 10 months", or null. */

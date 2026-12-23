@@ -154,12 +154,13 @@ test("the loan page shows each payment's split", async ({ page }, info) => {
 	await expect(loading).toHaveCount(0);
 	const fast = faster.getByRole('region', { name: 'Pay faster', exact: true });
 	const save = faster.getByRole('region', { name: 'Save instead', exact: true });
-	// Both sides are interest: saved on the loan, earned in savings.
-	await expect(fast.getByText('Loan interest saved', { exact: true })).toBeVisible();
-	await expect(save.getByText(/^Savings interest earned by /)).toBeVisible();
-	await expect(save.locator('.total strong')).toHaveText(/^\$[\d,]+\.\d{2}$/);
-	await expect(fast.getByRole('definition').first()).toHaveText(/^\$[\d,]+\.\d{2}$/);
-	await expect(save.getByText('$100.00', { exact: true })).toBeVisible();
+	// Both sides stand on the day paying faster ends the loan: savings less
+	// what is still owed.
+	await expect(fast.getByText(/^Savings less owed on /)).toBeVisible();
+	await expect(save.getByText(/^Savings less owed on /)).toBeVisible();
+	await expect(save.locator('.total strong')).toHaveText(/^-?\$[\d,]+\.\d{2}$/);
+	await expect(fast.getByRole('definition').first()).toHaveText('$0.00');
+	await expect(save.getByRole('definition').first()).toHaveText(/^\$[\d,]+\.\d{2}$/);
 	// The side that leaves more says by how much, and the panel has no Estimate tags.
 	await expect(faster.getByText(/^\$[\d,]+\.\d{2} more$/)).toHaveCount(1);
 	await expect(faster.getByText('Estimate', { exact: true })).toHaveCount(0);

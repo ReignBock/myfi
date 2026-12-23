@@ -49,7 +49,7 @@ A split marked Estimate is worked out from the rate, because myFi has no balance
 3. Savings rate (APY) starts with the rate of your largest savings account. Pick another account in Savings account to use its rate, or pick Custom rate and type one. The account is used only for this comparison: no money moves.
 4. Read the two sides.
 
-Pay faster shows the loan interest you save, when the loan is paid off, and how much sooner. Save instead shows the interest your savings earn if you save the same extra each month for as long as paying faster would take, counted to the date the loan ends at its regular payment. The side with more interest is outlined and says by how much. Taxes are not counted.
+Both sides stop on the day paying faster pays off the loan, and each has spent the regular payment plus the extra every month. Pay faster owes nothing and keeps what its last, smaller payment leaves over. Save instead has paid the regular payment, saved the extra at the savings rate, and still owes the rest of the loan. Each side shows its savings less what it owes; the higher one is outlined and says by how much. Taxes are not counted.
 
 The chart under them shows the loan with the extra amount. Nothing you type is saved.
 

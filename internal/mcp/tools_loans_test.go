@@ -60,6 +60,9 @@ type loanToolOut struct {
 			FastMonths    int    `json:"fast_months"`
 			InterestSaved string `json:"interest_saved"`
 			Earned        string `json:"interest_earned"`
+			FastSavings   string `json:"fast_savings"`
+			SaveSavings   string `json:"save_savings"`
+			SaveOwed      string `json:"save_owed"`
 		} `json:"comparison"`
 	} `json:"loan"`
 	LoanUnavailable string `json:"loan_unavailable"`
@@ -116,7 +119,8 @@ func TestGetLoanTool(t *testing.T) {
 	decode(t, callTool(t, cs, "get_loan", map[string]any{"account_id": loan, "extra": "50", "savings_rate": "4.10"}), &out)
 	c, wc := out.Loan.Comparison, wantFast.Comparison
 	if c == nil || c.BaseMonths != wc.BaseMonths || c.FastMonths != wc.FastMonths || c.InterestSaved != money.FormatDollars(wc.InterestSaved) ||
-		c.Earned != money.FormatDollars(wc.InterestEarned) ||
+		c.Earned != money.FormatDollars(wc.InterestEarned) || c.FastSavings != money.FormatDollars(wc.FastSavings) ||
+		c.SaveSavings != money.FormatDollars(wc.SaveSavings) || c.SaveOwed != money.FormatDollars(wc.SaveOwed) ||
 		len(out.Loan.Payments) != len(wantFast.Payments) {
 		t.Fatalf("comparison = %+v, want %+v", c, wc)
 	}

@@ -1395,12 +1395,16 @@ type loanPaymentOut struct {
 	Future    bool   `json:"future" jsonschema:"true for a payment from the schedule, after today"`
 }
 
-// loanComparisonOut sets paying a loan faster against saving the extra.
+// loanComparisonOut sets paying a loan faster against saving the extra, on
+// the day paying faster ends the loan.
 type loanComparisonOut struct {
 	BaseMonths     int    `json:"base_months" jsonschema:"months to pay off at the regular payment"`
 	FastMonths     int    `json:"fast_months" jsonschema:"months to pay off with the extra amount"`
 	InterestSaved  string `json:"interest_saved" jsonschema:"dollars of loan interest the extra amount avoids"`
-	InterestEarned string `json:"interest_earned" jsonschema:"dollars of savings interest earned by base_months months when the extra amount is saved each month for fast_months months instead"`
+	FastSavings    string `json:"fast_savings" jsonschema:"paying faster, on the day it ends the loan: dollars the last, smaller payment leaves over; nothing is owed"`
+	SaveSavings    string `json:"save_savings" jsonschema:"saving instead, on that day: dollars in savings, interest included"`
+	SaveOwed       string `json:"save_owed" jsonschema:"saving instead, on that day: dollars still owed on the regular schedule"`
+	InterestEarned string `json:"interest_earned" jsonschema:"saving instead: dollars of savings interest in save_savings"`
 }
 
 // escrowEntryOut is one escrow entry of a loan.
@@ -1463,7 +1467,9 @@ func toLoanOut(l accounts.LoanSummary) *loanOut {
 	}
 	if c := l.Comparison; c != nil {
 		out.Comparison = &loanComparisonOut{BaseMonths: c.BaseMonths, FastMonths: c.FastMonths,
-			InterestSaved: money.FormatDollars(c.InterestSaved), InterestEarned: money.FormatDollars(c.InterestEarned)}
+			InterestSaved: money.FormatDollars(c.InterestSaved), FastSavings: money.FormatDollars(c.FastSavings),
+			SaveSavings: money.FormatDollars(c.SaveSavings), SaveOwed: money.FormatDollars(c.SaveOwed),
+			InterestEarned: money.FormatDollars(c.InterestEarned)}
 	}
 	return out
 }

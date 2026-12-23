@@ -2884,7 +2884,7 @@ export interface components {
             /** @description True for a payment from the schedule, after today. */
             future: boolean;
         };
-        /** @description Paying the extra amount on the loan set against saving it: the loan interest paying faster avoids, and the savings interest the same extra earns instead. Every figure is an estimate. */
+        /** @description Paying the extra amount on the loan set against saving it, on the day paying faster ends the loan (`endOn` of the loan with the extra). Up to then each side spends the regular payment plus the extra every month. Every figure is an estimate. */
         LoanComparison: {
             /**
              * @description Months to pay off at the regular payment.
@@ -2898,14 +2898,32 @@ export interface components {
             fastMonths: number;
             /**
              * Format: int64
-             * @description The loan interest the extra amount avoids.
+             * @description The loan interest the extra amount avoids over the whole loan.
              * @example 2210
              */
             interestSavedCents: number;
             /**
              * Format: int64
-             * @description The savings interest earned by `baseMonths` months when the extra amount is saved each month for `fastMonths` months instead.
-             * @example 1430
+             * @description Paying faster: what the last, smaller payment leaves over. It owes nothing.
+             * @example 3120
+             */
+            fastSavingsCents: number;
+            /**
+             * Format: int64
+             * @description Saving instead: the savings, interest included.
+             * @example 35540
+             */
+            saveSavingsCents: number;
+            /**
+             * Format: int64
+             * @description Saving instead: what is still owed on the regular schedule.
+             * @example 34310
+             */
+            saveOwedCents: number;
+            /**
+             * Format: int64
+             * @description Saving instead: the savings interest in `saveSavingsCents`.
+             * @example 540
              */
             interestEarnedCents: number;
         };

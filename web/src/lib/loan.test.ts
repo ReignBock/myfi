@@ -82,19 +82,20 @@ describe('monthYear', () => {
 });
 
 describe('comparisonWinner', () => {
-	it('names the side whose interest is larger, and by how much', () => {
-		expect(comparisonWinner({ interestSavedCents: 29496, interestEarnedCents: 12000 })).toEqual({
-			side: 'fast',
-			byCents: 17496
-		});
-		expect(comparisonWinner({ interestSavedCents: 5000, interestEarnedCents: 7600 })).toEqual({
+	const c = { fastSavingsCents: 3120, saveSavingsCents: 345000, saveOwedCents: 350000 };
+	it('sets savings less what is owed on each side', () => {
+		expect(comparisonWinner(c)).toEqual({ fast: 3120, save: -5000, side: 'fast', byCents: 8120 });
+	});
+	it('names saving when it comes out ahead', () => {
+		expect(comparisonWinner({ ...c, saveSavingsCents: 360000 })).toEqual({
+			fast: 3120,
+			save: 10000,
 			side: 'save',
-			byCents: 2600
+			byCents: 6880
 		});
-		expect(comparisonWinner({ interestSavedCents: 100, interestEarnedCents: 100 })).toEqual({
-			side: null,
-			byCents: 0
-		});
+	});
+	it('names neither when they are even', () => {
+		expect(comparisonWinner({ ...c, saveSavingsCents: 353120 }).side).toBeNull();
 	});
 });
 

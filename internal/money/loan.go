@@ -109,25 +109,32 @@ func SavingsGrowth(deposits []Cents, apy RateBP) (Cents, error) {
 	return balance, nil
 }
 
-// Comparison sets paying a loan faster against saving the same money.
+// Comparison sets paying a loan faster against saving the same money, on
+// the day paying faster ends the loan: the end of month FastMonths. Up to
+// then each side spends the regular payment plus the extra every month.
 type Comparison struct {
 	// BaseMonths and FastMonths are the months to pay off at the regular
 	// payment and at the regular payment plus the extra.
 	BaseMonths, FastMonths int
-	// InterestSaved is the loan interest the faster payment avoids.
+	// InterestSaved is the loan interest the faster payment avoids over the
+	// whole loan.
 	InterestSaved Cents
-	// InterestEarned is what saving the extra instead earns in savings
-	// interest by the end of BaseMonths.
-	InterestEarned Cents
+	// FastSavings is what the fast side's last, smaller payment leaves
+	// over. The fast side owes nothing.
+	FastSavings Cents
+	// SaveSavings and SaveOwed are the save side's savings and what it
+	// still owes on the regular schedule. InterestEarned is the part of
+	// SaveSavings that is savings interest.
+	SaveSavings, SaveOwed, InterestEarned Cents
 }
 
-// Compare sets the loan interest that paying extra avoids against the
-// savings interest the same extra earns instead. The save side deposits
-// extra each month for FastMonths months, the months paying faster puts it
-// toward the loan, at savingsRate, an APY (SavingsGrowth), and counts the
-// interest to the end of BaseMonths, when the regular schedule ends. A
-// negative extra is ErrCompare. ErrOverflow means toLoan plus extra, or the
-// savings balance, outgrows int64 cents.
+// Compare weighs paying extra on a loan against saving it, on the day
+// paying faster ends the loan. The fast side pays toLoan plus extra until
+// the loan is gone and keeps what the last payment leaves over. The save
+// side pays the regular schedule and saves the rest of toLoan plus extra
+// each month, at savingsRate, an APY (SavingsGrowth). A negative extra is
+// ErrCompare. ErrOverflow means toLoan plus extra, or the savings balance,
+// outgrows int64 cents.
 func Compare(owed Cents, rate RateBP, toLoan, extra Cents, savingsRate RateBP) (Comparison, error) {
 	if extra < 0 {
 		return Comparison{}, ErrCompare
@@ -150,15 +157,24 @@ func Compare(owed Cents, rate RateBP, toLoan, extra Cents, savingsRate RateBP) (
 	for _, s := range fast {
 		c.InterestSaved -= s.Interest
 	}
-
-	deposits := make([]Cents, c.BaseMonths)
-	for i := range c.FastMonths {
-		deposits[i] = extra
+	if c.FastMonths == 0 {
+		return c, nil
 	}
-	balance, err := SavingsGrowth(deposits, savingsRate)
-	if err != nil {
+	last := fast[c.FastMonths-1]
+	c.FastSavings = toLoan + extra - (last.Principal + last.Interest)
+
+	// A faster payment never takes more months, so base covers them all.
+	deposits := make([]Cents, c.FastMonths)
+	var put Cents
+	c.SaveOwed = owed
+	for i := range deposits {
+		deposits[i] = toLoan + extra - (base[i].Principal + base[i].Interest)
+		put += deposits[i]
+		c.SaveOwed -= base[i].Principal
+	}
+	if c.SaveSavings, err = SavingsGrowth(deposits, savingsRate); err != nil {
 		return Comparison{}, err
 	}
-	c.InterestEarned = balance - extra*Cents(c.FastMonths)
+	c.InterestEarned = c.SaveSavings - put
 	return c, nil
 }
