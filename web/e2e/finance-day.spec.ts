@@ -645,3 +645,71 @@ test('a panel shows its history, and Profile shows Personal changes', async ({ p
 	await expect(changes.getByText('Default paying account set to History checking')).toBeVisible();
 	await expect(changes.getByText(/made a change$/)).toHaveCount(0);
 });
+
+test('late pay asks for its deposit, and a linked one moves into In', async ({ page }, info) => {
+	await signInNew(page, info, 'Late pay');
+	const { today } = await me(page.request);
+	await setFinanceDays(page.request, [dayOf(addDays(today, -5))]);
+	const account = await manualAccount(
+		page.request,
+		'Pay checking',
+		'checking',
+		100000,
+		addDays(today, -20)
+	);
+	const addPay = async (name: string, amountCents: number, on: string) =>
+		ok(
+			await page.request.post(`/api/v1/accounts/${account.id}/pay-sources`, {
+				headers: origin,
+				data: { name, amountCents, schedule: 'weekly', startOn: on, stoppedOn: addDays(on, 1) }
+			})
+		);
+	await addPay('Salary', 250000, addDays(today, -2));
+	await addPay('Tips', 4000, addDays(today, -1));
+
+	// Two days late, it still counts on the upcoming finance day.
+	const panel = page.getByRole('region', { name: 'Personal', exact: true });
+	await page.goto('/finance-day');
+	await expect(
+		panel.getByText(`Salary of ${shownDay(addDays(today, -2))} has not arrived`)
+	).toBeVisible();
+	await expect(panel.getByRole('button', { name: 'Choose the deposit' })).toHaveCount(0);
+	const next = page.getByRole('navigation', { name: 'Finance days' }).getByRole('link').last();
+	await next.click();
+	const inRow = panel
+		.getByRole('row')
+		.filter({ has: page.getByRole('button', { name: 'In', exact: true }) });
+	await expect(inRow).toContainText('$2,540');
+	await expect(inRow).toContainText('$2,540 still expected');
+
+	// A typed deposit is offered. Linked, it is money in, and nothing is
+	// counted twice.
+	await ok(
+		await page.request.post(`/api/v1/accounts/${account.id}/entries`, {
+			headers: origin,
+			data: { postedOn: today, amountCents: 240000, description: 'Paycheck' }
+		})
+	);
+	await page.goto('/finance-day');
+	await panel.getByRole('button', { name: 'Choose the deposit' }).first().click();
+	const choose = page.getByRole('dialog', { name: 'Choose the deposit' });
+	await choose.getByRole('button', { name: `Link Paycheck, ${shownDay(today)}` }).click();
+	await expect(panel.getByText('Salary of', { exact: false })).toHaveCount(0);
+
+	// The other one is not coming.
+	await panel.getByRole('button', { name: 'Not coming' }).click();
+	await page
+		.getByRole('dialog', { name: 'Tips is not coming?' })
+		.getByRole('button', { name: 'Not coming' })
+		.click();
+	await expect(panel.getByText('has not arrived')).toHaveCount(0);
+	await next.click();
+	await expect(inRow).toContainText('$2,400');
+	await expect(inRow).not.toContainText('still expected');
+
+	// On the account the deposit goes by its pay, with a Pay tag.
+	await page.goto(`/accounts/${account.id}`);
+	await expect(
+		transactionRow(page.locator('main'), 'Salary').getByText('Pay', { exact: true })
+	).toBeVisible();
+});

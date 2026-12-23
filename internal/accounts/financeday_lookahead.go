@@ -13,8 +13,9 @@ import (
 // R10) from the cash today to lookAheadDays days after today, and keeps the
 // points today and on the viewer's later finance days.
 //
-// What happened is in today's cash, so pay counts only after today, and a
-// split bill only while the panel still owes it (placedBill.owing): an
+// Pay counts while it is expected (expectedPayOf): what arrived is in today's
+// cash, and pay up to payLateDays days late comes in today. A split bill
+// counts only while the panel still owes it (placedBill.owing): an
 // owing bill dated before today, overdue, comes off today. Amounts due
 // count what is still unpaid; loan and promotion payments go on at each
 // later due date from their details, never more than is owed when the
@@ -65,7 +66,7 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 		return 0
 	}
 
-	items := payItems(p.PaySources, b.today.AddDate(0, 0, 1), b.end)
+	items := payItems(b.pay[i], b.today.AddDate(0, 0, -payLateDays), b.end)
 	for _, e := range b.expected {
 		if b.panelOf[e.AccountID] != i {
 			continue

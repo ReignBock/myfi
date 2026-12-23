@@ -910,8 +910,8 @@ func (e env) getAccount(ctx context.Context, in getAccountIn) (getAccountOut, er
 }
 
 type linkOut struct {
-	Kind            string `json:"kind" jsonschema:"bill, payment, transfer, or expected (a match to an expected transaction; see match)"`
-	TargetName      string `json:"target_name,omitempty" jsonschema:"the bill's payee or the other account's name, when you can see it; the expected transaction's description"`
+	Kind            string `json:"kind" jsonschema:"bill, payment, transfer, expected (a match to an expected transaction; see match), or pay (a deposit matched to a pay date; see match)"`
+	TargetName      string `json:"target_name,omitempty" jsonschema:"the bill's payee or the other account's name, when you can see it; the expected transaction's description, or the pay's name"`
 	Automatic       bool   `json:"automatic"`
 	GroupID         *int64 `json:"group_id,omitempty"`
 	BillID          *int64 `json:"bill_id,omitempty"`
@@ -936,7 +936,7 @@ type transactionOut struct {
 	Pending     bool         `json:"pending"`
 	Repeat      string       `json:"repeat,omitempty" jsonschema:"an expected transaction that repeats: monthly or yearly"`
 	Links       []linkOut    `json:"links"`
-	Match       *matchOut    `json:"match,omitempty" jsonschema:"its match to an expected transaction, if any"`
+	Match       *matchOut    `json:"match,omitempty" jsonschema:"its match to an expected transaction or a pay date, if any"`
 	Interest    bool         `json:"interest,omitempty" jsonschema:"true on a savings account when it counts as interest: it matches the interest pick, or is marked as interest. Only list_transactions fills it in; save_entry answers leave it out"`
 	Comments    []commentOut `json:"comments,omitzero" jsonschema:"present when include_comments is true"`
 }
@@ -1042,6 +1042,7 @@ type matchOut struct {
 	State       string `json:"state" jsonschema:"paid (within 1%), different (more than 1% off, not acknowledged), offer (acknowledged; answer change or keep with link_transaction action match), or done"`
 	Undoable    bool   `json:"undoable" jsonschema:"true when link_transaction action unlink can undo the match: a one-off match, or the newest match of a repeating expected transaction"`
 	AmountOffer bool   `json:"amount_offer" jsonschema:"true when the match offers change or keep for its repeating expected amount; while state is different, link_transaction action match may send acknowledge and the amount together"`
+	Pay         bool   `json:"pay,omitempty" jsonschema:"true for a deposit matched to a pay date: description is the pay's name, expected_on the pay date"`
 }
 
 func toMatchOut(m *accounts.ExpectedMatch) *matchOut {
@@ -1050,7 +1051,7 @@ func toMatchOut(m *accounts.ExpectedMatch) *matchOut {
 	}
 	return &matchOut{Description: m.Description, ExpectedOn: m.ExpectedOn.Format(dateOnly),
 		Expected: money.FormatDollars(m.Expected), Difference: money.FormatDollars(m.Difference), Repeat: m.Repeat,
-		Automatic: m.Automatic, State: m.State, Undoable: m.Undoable, AmountOffer: m.AmountOffer}
+		Automatic: m.Automatic, State: m.State, Undoable: m.Undoable, AmountOffer: m.AmountOffer, Pay: m.Pay}
 }
 
 type suggestionOut struct {
@@ -1062,7 +1063,7 @@ type suggestionOut struct {
 	Amount        string `json:"amount" jsonschema:"dollars with the bank's sign: negative is money out"`
 	Description   string `json:"description"`
 	TargetKind    string `json:"target_kind" jsonschema:"bill, payment, transfer, or expected"`
-	TargetID      int64  `json:"target_id" jsonschema:"the bill, the account paid, the money in of a transfer, or the expected transaction"`
+	TargetID      int64  `json:"target_id" jsonschema:"the bill, the account paid, the money in of a transfer, the expected transaction, or the pay source"`
 	TargetName    string `json:"target_name"`
 	GroupID       *int64 `json:"group_id,omitempty" jsonschema:"the bill's group"`
 	GroupName     string `json:"group_name,omitempty" jsonschema:"the bill's group's name"`

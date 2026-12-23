@@ -79,7 +79,7 @@ func fillLinks(ctx context.Context, q querier, actor money.PersonID, ts []Transa
 			from transfer_pairs p join transactions t on t.id = p.out_transaction_id join accounts a on a.id = t.account_id
 			where p.in_transaction_id = any($1)
 			union all
-			select m.transaction_id, 'expected', m.automatic, null, null, m.description, false, null, '', 4
+			select m.transaction_id, case when m.pay then 'pay' else 'expected' end, m.automatic, null, null, m.description, false, null, '', 4
 			from expected_matches m where m.transaction_id = any($1)
 		) x order by transaction_id, ord`, ids, int64(actor))
 	if err != nil {
@@ -110,7 +110,7 @@ func fillLinks(ctx context.Context, q querier, actor money.PersonID, ts []Transa
 		switch {
 		case l.kind == linkBill && l.member:
 			s.TargetName, s.GroupID, s.BillID = l.payee, l.groupID, l.billID
-		case l.kind == linkExpected:
+		case l.kind == linkExpected || l.kind == linkPay:
 			s.TargetName = l.payee
 		case l.accountID != nil:
 			ok, err := sees(*l.accountID)

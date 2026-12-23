@@ -50,6 +50,8 @@ The owner saves for yearly bills by marking the money as going out on its date a
 
 ## 4. The budget
 
+> Note (2026-12-23): `2026-12-23-myfi-pay-matching-design.md` changes pay here: a deposit now links to the pay date it fits, and late pay keeps counting for 7 days. Pay is still entered, not learned.
+
 > Note (2026-12-15): The phase 5 design, `2026-12-15-myfi-expected-vs-actual-design.md` (section 9), changes expected expenses here: a matching synced charge no longer only suggests a link, and step 3 of the finance day lists matches.
 
 ### Budget panels (owner decision)

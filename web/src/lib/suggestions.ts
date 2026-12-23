@@ -69,6 +69,8 @@ export function targetText(s: Pick<Suggestion, 'targetKind' | 'targetName'>): st
 			return `Transfer with ${s.targetName}`;
 		case 'expected':
 			return `Expected transaction: ${s.targetName}`;
+		case 'pay':
+			return `Pay: ${s.targetName}`;
 	}
 }
 
@@ -76,10 +78,10 @@ export function targetText(s: Pick<Suggestion, 'targetKind' | 'targetName'>): st
  * The suggestions left after one is accepted, as the server would list them:
  * none for that transaction, and none for a target it took. A bill, a
  * transfer's other half and an expected transaction take one link; a card,
- * loan or promotion takes many payments.
+ * loan or promotion takes many payments, and pay a deposit for each date.
  */
 export function afterAccept(list: Suggestion[], accepted: Suggestion): Suggestion[] {
-	const taken = accepted.targetKind !== 'payment';
+	const taken = accepted.targetKind !== 'payment' && accepted.targetKind !== 'pay';
 	return list.filter(
 		(s) =>
 			s.transactionId !== accepted.transactionId &&
@@ -132,7 +134,8 @@ const questionAround: Record<Suggestion['targetKind'], [string, string]> = {
 	bill: ['Is this your ', ' bill?'],
 	payment: ['Is this a payment to ', '?'],
 	transfer: ['Is this a transfer to ', '?'],
-	expected: ['Is this the expected ', '?']
+	expected: ['Is this the expected ', '?'],
+	pay: ['Is this your pay, ', '?']
 };
 
 /**
@@ -154,7 +157,8 @@ const comparedWith: Record<Suggestion['targetKind'], string> = {
 	bill: 'the bill',
 	payment: 'the amount due',
 	transfer: 'the money in',
-	expected: 'the expected amount'
+	expected: 'the expected amount',
+	pay: 'the expected pay'
 };
 
 /**

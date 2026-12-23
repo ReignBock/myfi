@@ -472,11 +472,21 @@ func TestSaveBudgetPaySources(t *testing.T) {
 	if out.PaySource.Schedule != "biweekly" || out.PaySource.Day1 != 0 || out.PaySource.Day2 != 0 {
 		t.Errorf("biweekly = %+v", out.PaySource)
 	}
+	// The harness's today is 2026-11-15.
+	decode(t, call(cs, map[string]any{"action": "update_pay", "pay_source_id": id, "schedule": "weekly", "start_on": "2026-11-12"}), &out)
+	var answered struct {
+		Answered bool `json:"answered"`
+	}
+	decode(t, call(cs, map[string]any{"action": "answer_pay", "pay_source_id": id, "pay_on": "2026-11-12"}), &answered)
+	if !answered.Answered {
+		t.Error("the pay date is not answered")
+	}
+	wantError(t, call(cs, map[string]any{"action": "answer_pay", "pay_source_id": id, "pay_on": "2026-11-13"}), "pay_on: This pay has no such date.")
 	decode(t, call(cs, map[string]any{"action": "remove_pay", "pay_source_id": id}), &out)
 	if !out.Removed {
 		t.Errorf("removed = %+v", out)
 	}
-	h.wantAI("budget_history", "pay.added", "pay.updated", "pay.removed")
+	h.wantAI("budget_history", "pay.added", "pay.updated", "pay.missed", "pay.removed")
 
 	add := func(args map[string]any) map[string]any {
 		base := map[string]any{"action": "add_pay", "account_id": checking, "name": "Bonus", "amount": "100",

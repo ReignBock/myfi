@@ -49,7 +49,8 @@ const byLink: Record<components['schemas']['LinkSummary']['kind'], string> = {
 	payment: 'This transaction pays a card, loan or promotion. It counts toward the amount due.',
 	transfer: 'This transaction and one on another account are the same money, moved between them.',
 	expected:
-		'This transaction was planned: it is linked to an expected transaction. myFi compares what was paid with what you expected.'
+		'This transaction was planned: it is linked to an expected transaction. myFi compares what was paid with what you expected.',
+	pay: 'This deposit is pay you set up on the finance day screen. It counts toward the finance day of its pay date.'
 };
 
 /** The tip for a link's kind tag. */

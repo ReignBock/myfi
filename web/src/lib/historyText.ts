@@ -501,7 +501,7 @@ function payOf(r: Rec | null): {
 
 /**
  * The lines of a budget panel record: budget.amount, budget.default,
- * pay.added, pay.updated, pay.removed and recurring.paidfrom. accounts maps
+ * pay.added, pay.updated, pay.removed, pay.missed and recurring.paidfrom. accounts maps
  * the account IDs the reader can see to names; any other account reads
  * "another account". null means a malformed record.
  */
@@ -569,6 +569,11 @@ function budgetText(
 			if (!p) return null;
 			return { title: `${who} removed pay "${p.name}"`, changes: [] };
 		}
+		case 'pay.missed': {
+			const on = dateText(after?.payOn);
+			if (typeof after?.name !== 'string' || !on) return null;
+			return { title: `${who} said pay "${after.name}" of ${on} is not coming`, changes: [] };
+		}
 		case 'recurring.paidfrom': {
 			const from = account(before?.accountId);
 			const to = account(after?.accountId);
@@ -590,7 +595,8 @@ const linkTitles: Record<string, [string, string]> = {
 	expected: [
 		'matched a transaction to an expected transaction',
 		'undid a link to an expected transaction'
-	]
+	],
+	pay: ['linked a deposit to pay', 'undid a link between a deposit and pay']
 };
 
 /**
@@ -765,6 +771,12 @@ export function accountHistoryText(
 			// A match no person made is one myFi made by itself.
 			const by = e.actor == null ? 'myFi' : who;
 			return { title: `${by} linked the expected ${d} to a transaction`, changes: [] };
+		}
+		case 'pay.matched': {
+			const on = dateText(before?.payOn);
+			if (typeof before?.name !== 'string' || !on) return generic;
+			const by = e.actor == null ? 'myFi' : who;
+			return { title: `${by} linked a deposit to pay "${before.name}" of ${on}`, changes: [] };
 		}
 		case 'match.acknowledged':
 			return { title: `${who} acknowledged a different amount`, changes: [] };

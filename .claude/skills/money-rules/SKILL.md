@@ -69,7 +69,8 @@ This gives `n - blocks` transfers, the true minimum. The fixed order keeps the r
 - A finance day is a day of the month, 1 to 31. `financeday.Parse` rejects anything else and repeated days.
 - A finance day on the 29th to 31st falls on the last day of a shorter month (`financeday.OnDate`).
 - A due date belongs to the last finance day strictly before it (`financeday.For`). A payment due on a finance day belongs to the one before. With finance days on the 1st and 15th: due on the 10th belongs to the 1st, due on the 15th to the 1st, due on the 16th to the 15th.
-- Pay goes the other way (owner, 2026-12-23): it counts toward the first finance day on or after its date. With finance days on the 1st and 15th, pay on the 21st and on the 1st both count toward the 1st. The upcoming finance day shows it as Expected pay, apart from In, because deposits are not matched to pay (`TestUpcomingFinanceDay`).
+- Pay goes the other way (owner, 2026-12-23): it counts toward the first finance day on or after its date. With finance days on the 1st and 15th, pay on the 21st and on the 1st both count toward the 1st. The upcoming finance day's In is what arrived plus the pay still expected (`TestUpcomingFinanceDay`).
+- A deposit links to a pay date in the same account, within 7 days and within 20% of the amount, and then counts toward the finance day of its pay date. Unclear ones are suggestions. A deposit that fits but is not linked yet stands for its pay, so neither is counted twice. Pay that has not arrived counts for 7 days after its date, then stops (`internal/accounts/paymatch.go`, `paymatch_test.go`).
 - The current finance day is the latest finance day on or before today (`financeday.Current`). The overview lists the items that belong to it, plus anything overdue.
 - A viewer's own finance days decide, also on accounts shared with them.
 - Without finance days, amounts due are listed by due date (`internal/accounts/due.go`).

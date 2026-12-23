@@ -574,3 +574,32 @@ func TestDateSettings(t *testing.T) {
 	_, err = pool.Exec(ctx, `update people set clock = '13h' where id = 1`)
 	wantCode(t, "clock 13h", err, "23514")
 }
+
+// TestPayMatchChecks: a pay match is of money in and never repeats, and one
+// pay date takes one deposit.
+func TestPayMatchChecks(t *testing.T) {
+	ctx := context.Background()
+	pool := savingsAccount(t)
+	for _, sql := range []string{
+		`insert into pay_sources (id, account_id, name, amount_cents, schedule, start_on) values (1, 1, 'Salary', 100, 'weekly', '2026-01-02')`,
+		`insert into transactions (id, account_id, posted_on, amount_cents, description, source)
+			select n, 1, '2026-01-02', 100, 'x', 'manual' from generate_series(901, 903) n`,
+	} {
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ins := `insert into expected_matches (transaction_id, account_id, description, expected_on, expected_cents, repeat, automatic, pay, pay_source_id)
+		values ($1, 1, 'Salary', '2026-01-02', $2, $3, true, $4, 1)`
+	_, err := pool.Exec(ctx, ins, 901, -100, "none", true)
+	wantCode(t, "money out", err, "23514")
+	_, err = pool.Exec(ctx, ins, 901, 100, "monthly", true)
+	wantCode(t, "a repeating pay match", err, "23514")
+	_, err = pool.Exec(ctx, ins, 901, 100, "none", false)
+	wantCode(t, "a pay source without pay", err, "23514")
+	if _, err := pool.Exec(ctx, ins, 901, 100, "none", true); err != nil {
+		t.Fatalf("valid pay match rejected: %v", err)
+	}
+	_, err = pool.Exec(ctx, ins, 902, 100, "none", true)
+	wantCode(t, "a second deposit for one date", err, "23505")
+}

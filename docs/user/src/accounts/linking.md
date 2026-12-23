@@ -10,7 +10,7 @@ Link a transaction to a shared bill, or to a card, loan, or 0% promotion as a pa
 4. Choose the bill, account, or matching transaction.
 5. Tap Link.
 
-A linked transaction shows a tag for what it is linked to: Bill, Payment, Transfer, or Planned for one linked to an expected transaction. Open it to see Linked to and the name.
+A linked transaction shows a tag for what it is linked to: Bill, Payment, Transfer, Pay, or Planned for one linked to an expected transaction. Open it to see Linked to and the name.
 
 Money in can only be linked as A transfer.
 
@@ -52,7 +52,7 @@ Tap the transaction to open it, then tap Unlink on its Linked to line. On a bill
 
 ## Suggestions
 
-A suggestion is a bank transaction that myFi thinks is one of your shared bills or a payment to one of your cards, loans, or promotions. It can also be a transfer between your accounts or an expected transaction. myFi makes suggestions after each sync and after you add a transaction manually.
+A suggestion is a bank transaction that myFi thinks is one of your shared bills or a payment to one of your cards, loans, or promotions. It can also be a transfer between your accounts, an expected transaction, or your pay. myFi makes suggestions after each sync and after you add a transaction manually.
 
 To find them:
 
@@ -64,7 +64,7 @@ Each suggestion asks a question, such as Is this your City Utilities bill? The b
 
 - A bill shows its group, date, total, and your share.
 - A payment shows the account, the due date it would count toward, the amount due, and what is paid of it so far.
-- A transfer or an expected transaction shows its date and amount.
+- A transfer, an expected transaction, or pay shows its date and amount.
 
 Difference says how far apart the two are, such as $35.80 less than the amount due, 9 days apart. For a bill, myFi compares the transaction with the bill's total. For a partly paid amount due, it compares with what is left to pay.
 

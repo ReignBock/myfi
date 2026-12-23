@@ -20,6 +20,7 @@ import (
 // monthly. Day1 is the day of the month for monthly and semimonthly pay and
 // Day2 the second day of semimonthly pay, Day1 before Day2; unused days are
 // 0. StoppedOn, when set, is the first day without pay. Amount is positive.
+// AskFrom is the first pay date myFi asks about when no deposit arrives.
 type PaySource struct {
 	ID         int64
 	AccountID  int64
@@ -29,6 +30,7 @@ type PaySource struct {
 	Day1, Day2 int
 	StartOn    time.Time
 	StoppedOn  *time.Time
+	AskFrom    time.Time
 }
 
 // PayDates returns the schedule the pay source pays on.
@@ -133,12 +135,12 @@ func paySourcesOf(ctx context.Context, q querier, accountIDs []int64) ([]PaySour
 	return out, nil
 }
 
-const payColumns = `id, account_id, name, amount_cents, schedule, coalesce(day1, 0), coalesce(day2, 0), start_on, stopped_on`
+const payColumns = `id, account_id, name, amount_cents, schedule, coalesce(day1, 0), coalesce(day2, 0), start_on, stopped_on, ask_from`
 
 func scanPaySource(row pgx.Row) (PaySource, error) {
 	var p PaySource
 	var amount int64
-	err := row.Scan(&p.ID, &p.AccountID, &p.Name, &amount, &p.Schedule, &p.Day1, &p.Day2, &p.StartOn, &p.StoppedOn)
+	err := row.Scan(&p.ID, &p.AccountID, &p.Name, &amount, &p.Schedule, &p.Day1, &p.Day2, &p.StartOn, &p.StoppedOn, &p.AskFrom)
 	p.Amount = money.Cents(amount)
 	return p, err
 }
@@ -156,9 +158,9 @@ func (s *Service) AddPaySource(ctx context.Context, actor money.PersonID, accoun
 		if err := checkPayAccount(ctx, tx, accountID); err != nil {
 			return err
 		}
-		out, err = scanPaySource(tx.QueryRow(ctx, `insert into pay_sources (account_id, name, amount_cents, schedule, day1, day2, start_on, stopped_on)
-			values ($1, $2, $3, $4, nullif($5, 0), nullif($6, 0), $7, $8) returning `+payColumns,
-			accountID, v.Name, int64(v.Amount), v.Schedule, v.Day1, v.Day2, v.StartOn, v.StoppedOn))
+		out, err = scanPaySource(tx.QueryRow(ctx, `insert into pay_sources (account_id, name, amount_cents, schedule, day1, day2, start_on, stopped_on, ask_from)
+			values ($1, $2, $3, $4, nullif($5, 0), nullif($6, 0), $7, $8, $9) returning `+payColumns,
+			accountID, v.Name, int64(v.Amount), v.Schedule, v.Day1, v.Day2, v.StartOn, v.StoppedOn, s.today().AddDate(0, 0, -payLateDays)))
 		if err != nil {
 			return fmt.Errorf("add pay source: %w", err)
 		}
@@ -167,6 +169,7 @@ func (s *Service) AddPaySource(ctx context.Context, actor money.PersonID, accoun
 	if err != nil {
 		return PaySource{}, err
 	}
+	s.matchAfterPay(ctx, accountID)
 	return out, nil
 }
 
@@ -208,7 +211,7 @@ func (s *Service) UpdatePaySource(ctx context.Context, actor money.PersonID, id 
 			return err
 		}
 		out = PaySource{ID: cur.ID, AccountID: cur.AccountID, Name: v.Name, Amount: v.Amount, Schedule: v.Schedule,
-			Day1: v.Day1, Day2: v.Day2, StartOn: v.StartOn, StoppedOn: v.StoppedOn}
+			Day1: v.Day1, Day2: v.Day2, StartOn: v.StartOn, StoppedOn: v.StoppedOn, AskFrom: cur.AskFrom}
 		if reflect.DeepEqual(out.record(), cur.record()) {
 			out = cur
 			return nil
@@ -224,13 +227,18 @@ func (s *Service) UpdatePaySource(ctx context.Context, actor money.PersonID, id 
 	if err != nil {
 		return PaySource{}, err
 	}
+	s.matchAfterPay(ctx, out.AccountID)
 	return out, nil
 }
 
-// RemovePaySource removes a pay source. It needs edit rights on the account,
+// RemovePaySource removes a pay source. Deposits matched to it keep their
+// match. It needs edit rights on the account,
 // and records pay.removed.
 func (s *Service) RemovePaySource(ctx context.Context, actor money.PersonID, id int64) error {
 	return s.writePay(ctx, actor, id, func(tx pgx.Tx, cur PaySource) error {
+		if _, err := tx.Exec(ctx, `delete from suggestions where target_kind = $1 and target_id = $2`, TargetPay, id); err != nil {
+			return fmt.Errorf("remove pay suggestions: %w", err)
+		}
 		if _, err := tx.Exec(ctx, `delete from pay_sources where id = $1`, id); err != nil {
 			return fmt.Errorf("remove pay source: %w", err)
 		}

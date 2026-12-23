@@ -757,7 +757,7 @@ func TestWriteToolHints(t *testing.T) {
 		"plan_payment":  {"action": {"plan", "remove_plan", "mark_handled", "dismiss_warning"}},
 		"save_entry": {"action": {"add", "add_expected", "update", "delete", "handled"},
 			"repeat": {"none", "monthly", "yearly"}},
-		"save_budget": {"action": {"set", "add_pay", "update_pay", "remove_pay", "recurring_paid_from"},
+		"save_budget": {"action": {"set", "add_pay", "update_pay", "remove_pay", "answer_pay", "recurring_paid_from"},
 			"schedule": {"weekly", "biweekly", "semimonthly", "monthly"}},
 		"link_transaction":  {"action": {"bill", "payment", "transfer", "unlink", "create_bill", "match"}, "amount": {"change", "keep"}},
 		"answer_suggestion": {"action": {"accept", "reject"}},

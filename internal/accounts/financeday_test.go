@@ -1101,7 +1101,8 @@ func TestUpcomingFinanceDay(t *testing.T) {
 
 	// Pay counts toward the first finance day on or after it: the 15th's is
 	// the current day's, the 21st's and the 1st's this one's, the 7th's the
-	// next one's. The 16th's, today, counts though the balance takes it as in.
+	// next one's. The 15th's, a day late, and the 16th's, today, are still
+	// expected.
 	for _, d := range []int{15, 16, 21, 1, 7} {
 		in := pay("Pay " + strconv.Itoa(d))
 		in.Day1, in.Amount = d, money.Cents(100*d)
@@ -1141,8 +1142,8 @@ func TestUpcomingFinanceDay(t *testing.T) {
 		t.Fatalf("upcoming = %+v", u)
 	}
 	// 3000 less the overdue 10, this period's 20 and 72 of the 120 bill, and
-	// the 22 of pay still to come.
-	if u.Balance != pointAt(t, now.LookAhead.Points, "2027-01-01") || u.Balance.Balance != 300000-1000-2000-7200+2200 {
+	// the 53 of pay late or still to come.
+	if u.Balance != pointAt(t, now.LookAhead.Points, "2027-01-01") || u.Balance.Balance != 300000-1000-2000-7200+5300 {
 		t.Fatalf("balance = %+v", u.Balance)
 	}
 	var names []string

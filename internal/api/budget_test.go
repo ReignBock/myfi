@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ReignBock/myfi/internal/api/apitest"
 	"github.com/ReignBock/myfi/internal/money"
@@ -408,6 +409,77 @@ func TestPaySourceCRUD(t *testing.T) {
 	}
 	if !slices.Equal(actions, []string{"pay.removed", "pay.updated", "pay.added"}) {
 		t.Fatalf("history = %v", actions)
+	}
+}
+
+// TestAnswerPay: late pay shows on the current finance day until a deposit is
+// matched to it or it is not coming.
+func TestAnswerPay(t *testing.T) {
+	e := apitest.New(t)
+	jordan, casey := e.Person("Jordan"), e.Person("Casey")
+	checking := syncedAccount(t, e, jordan, "Everyday", "checking", 100000)
+	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/shares/%d", checking, casey), map[string]any{"rights": "view"}), 204)
+	wantStatus(t, e.As(jordan).Do("PUT", at("/me/finance-days"), map[string]any{"days": []int{1, 15}}), 200)
+	var me struct {
+		Today string `json:"today"`
+	}
+	e.As(jordan).Do("GET", at("/me"), nil).Decode(&me)
+	today, err := time.Parse("2006-01-02", me.Today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ago := func(n int) string { return today.AddDate(0, 0, -n).Format("2006-01-02") }
+	res := e.As(jordan).Do("POST", at("/accounts/%d/pay-sources", checking), map[string]any{"name": "Salary", "amountCents": 250000,
+		"schedule": "weekly", "startOn": ago(9), "stoppedOn": today.AddDate(0, 0, 1).Format("2006-01-02")})
+	wantStatus(t, res, 201)
+	var ps paySourceBody
+	res.Decode(&ps)
+	tx := syncedTx(t, e, checking, ago(1), 90000, "PAYROLL")
+
+	type late struct {
+		Source   int64      `json:"paySourceId"`
+		On       string     `json:"on"`
+		Amount   int64      `json:"amountCents"`
+		Expected bool       `json:"expected"`
+		Deposits []fdTxBody `json:"deposits"`
+	}
+	read := func() []late {
+		var fd struct {
+			Panels []struct {
+				Accounts []accountBody `json:"accounts"`
+				LatePay  []late        `json:"latePay"`
+			} `json:"panels"`
+		}
+		res := e.As(jordan).Do("GET", at("/finance-day"), nil)
+		wantStatus(t, res, 200)
+		res.Decode(&fd)
+		for _, p := range fd.Panels {
+			if len(p.Accounts) > 0 {
+				return p.LatePay
+			}
+		}
+		t.Fatal("no panel with accounts")
+		return nil
+	}
+	got := read()
+	if len(got) != 1 || got[0].Source != ps.ID || got[0].On != ago(2) || got[0].Amount != 250000 || !got[0].Expected || len(got[0].Deposits) != 1 {
+		t.Fatalf("late = %+v", got)
+	}
+	path := at("/pay-sources/%d/answers", ps.ID)
+	body := map[string]any{"on": ago(2), "transactionId": tx}
+	wantProblem(t, e.As(casey).Do("POST", path, body), 403)
+	if p := wantProblem(t, e.As(jordan).Do("POST", path, map[string]any{"on": ago(3)}), 422); p.Field != "on" {
+		t.Fatalf("a day without pay = %+v", p)
+	}
+	wantStatus(t, e.As(jordan).Do("POST", path, body), 204)
+	wantProblem(t, e.As(jordan).Do("POST", path, map[string]any{"on": ago(2)}), 409)
+	if got := read(); len(got) != 0 {
+		t.Fatalf("late after the answer = %+v", got)
+	}
+	wantStatus(t, e.As(jordan).Do("DELETE", at("/transactions/%d/links", tx), nil), 204)
+	wantStatus(t, e.As(jordan).Do("POST", path, map[string]any{"on": ago(2)}), 204)
+	if got := read(); len(got) != 0 {
+		t.Fatalf("late after not coming = %+v", got)
 	}
 }
 

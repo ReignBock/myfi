@@ -14,7 +14,7 @@ import {
 	transactionCount
 } from './suggestions.ts';
 
-type Kind = 'bill' | 'payment' | 'transfer' | 'expected';
+type Kind = 'bill' | 'payment' | 'transfer' | 'expected' | 'pay';
 
 function s(id: number, transactionId: number, targetKind: Kind, targetId: number, name = 'Target') {
 	return {
@@ -72,6 +72,7 @@ describe('targetText', () => {
 		expect(targetText(s(1, 1, 'payment', 1, 'Rewards Card'))).toBe('Payment to Rewards Card');
 		expect(targetText(s(1, 1, 'transfer', 1, 'Savings'))).toBe('Transfer with Savings');
 		expect(targetText(s(1, 1, 'expected', 1, 'Rent'))).toBe('Expected transaction: Rent');
+		expect(targetText(s(1, 1, 'pay', 1, 'Salary'))).toBe('Pay: Salary');
 	});
 });
 
@@ -100,6 +101,10 @@ describe('afterAccept', () => {
 		expect(afterAccept([t, s(2, 10, 'transfer', 9)], t)).toEqual([]);
 		const e = s(3, 20, 'expected', 11);
 		expect(afterAccept([e, s(4, 10, 'expected', 11)], e)).toEqual([]);
+		// Each deposit can be another date of the same pay.
+		const p = s(5, 20, 'pay', 11);
+		const other = s(6, 10, 'pay', 11);
+		expect(afterAccept([p, other], p)).toEqual([other]);
 	});
 });
 
@@ -157,6 +162,7 @@ describe('questionText', () => {
 		expect(questionText(s(1, 1, 'expected', 1, 'Gym membership'))).toBe(
 			'Is this the expected Gym membership?'
 		);
+		expect(questionText(s(1, 1, 'pay', 1, 'Salary'))).toBe('Is this your pay, Salary?');
 	});
 });
 
@@ -175,7 +181,7 @@ describe('questionParts', () => {
 	});
 
 	it('joins back into the question', () => {
-		for (const kind of ['bill', 'payment', 'transfer', 'expected'] as const) {
+		for (const kind of ['bill', 'payment', 'transfer', 'expected', 'pay'] as const) {
 			const q = questionParts(s(1, 1, kind, 1, 'Rainy Day'));
 			expect(q.before + q.name + q.after).toBe(questionText(s(1, 1, kind, 1, 'Rainy Day')));
 		}

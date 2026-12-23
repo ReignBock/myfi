@@ -289,7 +289,7 @@
 
 	/** A row's link lines: a match shows in MatchRow, not as a link line. */
 	function linkLines(t: Transaction) {
-		return t.match ? t.links.filter((l) => l.kind !== 'expected') : t.links;
+		return t.match ? t.links.filter((l) => l.kind !== 'expected' && l.kind !== 'pay') : t.links;
 	}
 
 	function toggle(t: Transaction) {
@@ -894,6 +894,7 @@
 	.tag.automatic {
 		--c: var(--tag-hidden);
 	}
+	.tag.pay,
 	.tag.promotion {
 		--c: var(--tag-kind);
 	}

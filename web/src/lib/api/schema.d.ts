@@ -1451,9 +1451,32 @@ export interface paths {
         put?: never;
         /**
          * Add a pay source
-         * @description Adds pay that arrives in a checking or savings account on a schedule. The account must be in US dollars and not hidden. It needs edit rights. Pay counts only in the look-ahead. The change is recorded in the history of the account's panel.
+         * @description Adds pay that arrives in a checking or savings account on a schedule. The account must be in US dollars and not hidden. It needs edit rights. Deposits of the last 45 days that fit the pay are matched to it. The change is recorded in the history of the account's panel.
          */
         post: operations["addPaySource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pay-sources/{paySourceId}/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The pay source. */
+                paySourceId: components["parameters"]["PaySourceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say what happened to a pay date
+         * @description Matches a deposit to one date of the pay, or, without `transactionId`, records that the pay is not coming. The deposit is unlinked posted money into the pay's account, dated at most 7 days before the pay date, of any amount. Only a date that has passed can be not coming, and a deposit can still be matched to it later. It needs edit rights on the account. A date that already has an answer answers 409. unlinkTransaction undoes a match.
+         */
+        post: operations["answerPay"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3468,12 +3491,12 @@ export interface components {
         /** @description One link of a transaction, as the caller sees it. A bill's payee, group and bill show only to members of its group. Another account's name and ID show only to people who can see that account. */
         LinkSummary: {
             /**
-             * @description bill: a shared bill. payment: a payment to a card, loan or promotion. transfer: the other half of a transfer between accounts. expected: a match to an expected transaction, in the transaction's `match`.
+             * @description bill: a shared bill. payment: a payment to a card, loan or promotion. transfer: the other half of a transfer between accounts. expected: a match to an expected transaction, in the transaction's `match`. pay: a deposit matched to a pay date, also in `match`.
              * @enum {string}
              */
-            kind: "bill" | "payment" | "transfer" | "expected";
+            kind: "bill" | "payment" | "transfer" | "expected" | "pay";
             /**
-             * @description The bill's payee, the other account's shown name, or the expected transaction's description.
+             * @description The bill's payee, the other account's shown name, the expected transaction's description, or the pay's name.
              * @example Utility Co
              */
             targetName?: string;
@@ -3521,7 +3544,7 @@ export interface components {
             interest: boolean;
             match?: components["schemas"]["ExpectedMatch"];
         };
-        /** @description A transaction's match to an expected transaction. The transaction's `amountCents` is the actual amount. `description`, `expectedOn`, `expectedCents` and `repeat` are what the expected transaction was when it matched. */
+        /** @description A transaction's match to an expected transaction. The transaction's `amountCents` is the actual amount. `description`, `expectedOn`, `expectedCents` and `repeat` are what the expected transaction was when it matched. With `pay` true it is a deposit matched to a pay date: `description` is the pay's name, `expectedOn` the pay date and `expectedCents` the scheduled amount. */
         ExpectedMatch: {
             /** @example Water */
             description: string;
@@ -3554,6 +3577,8 @@ export interface components {
             undoable: boolean;
             /** @description True when the match offers change or keep for its repeating expected transaction: in state offer, and in state different, where the answer may come with acknowledge in one update. */
             amountOffer: boolean;
+            /** @description True for a deposit matched to a pay date. */
+            pay: boolean;
         };
         MatchUpdateInput: {
             /** @description True records Got it. False or left out changes nothing. */
@@ -3768,14 +3793,14 @@ export interface components {
             /** @example UTILITY CO */
             description: string;
             /** @enum {string} */
-            targetKind: "bill" | "payment" | "transfer" | "expected";
+            targetKind: "bill" | "payment" | "transfer" | "expected" | "pay";
             /**
              * Format: int64
-             * @description The bill, the card, loan or promotion account, the transfer's money in, or the expected transaction.
+             * @description The bill, the card, loan or promotion account, the transfer's money in, the expected transaction, or the pay source.
              */
             targetId: number;
             /**
-             * @description The bill's payee, the account's name, or the expected transaction's description.
+             * @description The bill's payee, the account's name, the expected transaction's description, or the pay's name.
              * @example Utility Co
              */
             targetName: string;
@@ -3791,12 +3816,12 @@ export interface components {
             groupName?: string;
             /**
              * Format: date
-             * @description The target's date: the bill's date, the due date the payment would count toward, the money in's date, or the expected transaction's date. Missing for a payment whose account has no open amount due left.
+             * @description The target's date: the bill's date, the due date the payment would count toward, the money in's date, the expected transaction's date, or the pay date. Missing for a payment whose account has no open amount due left.
              */
             targetOn?: string;
             /**
              * Format: int64
-             * @description The target's amount, positive: the bill's total (its actual amount when it has one, else its expected amount), the amount due on targetOn, the money in, or the expected transaction's amount. Missing when targetOn is.
+             * @description The target's amount, positive: the bill's total (its actual amount when it has one, else its expected amount), the amount due on targetOn, the money in, the expected transaction's amount, or the pay's amount. Missing when targetOn is.
              * @example 12450
              */
             targetAmountCents?: number;
@@ -4116,7 +4141,7 @@ export interface components {
             /** @example Jordan */
             ownerName: string;
         };
-        /** @description Pay that arrives in a checking or savings account on a schedule. It counts only in the look-ahead, as expected pay. */
+        /** @description Pay that arrives in a checking or savings account on a schedule. A pay date counts as expected until a deposit is matched to it, at most 7 days after the date. */
         PaySource: {
             /** Format: int64 */
             id: number;
@@ -4161,6 +4186,43 @@ export interface components {
          * @enum {string}
          */
         PaySchedule: "weekly" | "biweekly" | "semimonthly" | "monthly";
+        PayAnswerInput: {
+            /**
+             * Format: date
+             * @description The pay date, one the schedule has.
+             * @example 2026-12-20
+             */
+            on: string;
+            /**
+             * Format: int64
+             * @description The deposit the pay arrived as. Left out when it is not coming.
+             */
+            transactionId?: number;
+        };
+        /** @description A pay date that has passed with no deposit matched to it. answerPay settles it. */
+        LatePay: {
+            /** Format: int64 */
+            paySourceId: number;
+            /** Format: int64 */
+            accountId: number;
+            /** @example Salary */
+            name: string;
+            /**
+             * Format: date
+             * @example 2026-12-20
+             */
+            on: string;
+            /**
+             * Format: int64
+             * @description The scheduled amount, positive cents.
+             * @example 250000
+             */
+            amountCents: number;
+            /** @description True while it still counts as expected: at most 7 days late, and no unlinked deposit fits it. */
+            expected: boolean;
+            /** @description Up to 5 unlinked deposits into the account from 7 days before the pay date on, the nearest amount first. */
+            deposits: components["schemas"]["Transaction"][];
+        };
         /** @description A pay source. Weekly and biweekly pay take no days. Monthly pay takes `day1`. Semimonthly pay takes two different days in either order. */
         PaySourceInput: {
             /**
@@ -4300,6 +4362,8 @@ export interface components {
              */
             defaultAccountId?: number;
             paySources: components["schemas"]["PaySource"][];
+            /** @description Pay that waits for an answer, oldest first. Empty on any finance day but the current one. */
+            latePay: components["schemas"]["LatePay"][];
             /** @description Step 1, the predicted balances waiting on the panel's accounts. */
             confirm: components["schemas"]["Prediction"][];
             summary: components["schemas"]["BudgetSummary"];
@@ -4332,7 +4396,7 @@ export interface components {
              * @example 250000
              */
             payCents: number;
-            /** @description The scheduled pay that counts toward this finance day, by date. Pay counts toward the first finance day on or after its date. Deposits are not matched to pay, so `summary.inCents` may already hold some of it. */
+            /** @description The pay still expected that counts toward this finance day, by date. Pay counts toward the first finance day on or after its date. Pay that arrived is in `summary.inCents` instead, so the two add up to the money in. */
             pay: components["schemas"]["LookAheadItem"][];
             expected: boolean;
             predicted: boolean;
@@ -7006,6 +7070,38 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    answerPay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The pay source. */
+                paySourceId: components["parameters"]["PaySourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayAnswerInput"];
+            };
+        };
+        responses: {
+            /** @description The answer is saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };

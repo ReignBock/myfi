@@ -127,6 +127,7 @@ describe('kindTag', () => {
 		expect(kindTag('payment')).toBe('Payment');
 		expect(kindTag('transfer')).toBe('Transfer');
 		expect(kindTag('expected')).toBe('Planned');
+		expect(kindTag('pay')).toBe('Pay');
 	});
 });
 
@@ -140,7 +141,8 @@ describe('linkTags', () => {
 		state: 'different' as const,
 		automatic: true,
 		undoable: true,
-		amountOffer: false
+		amountOffer: false,
+		pay: false
 	};
 	it('tags a row by what it is linked to, once per kind, then Automatic', () => {
 		expect(
@@ -167,6 +169,12 @@ describe('linkTags', () => {
 			kinds: ['expected'],
 			automatic: false
 		});
+	});
+	it('tags a matched deposit Pay, once', () => {
+		const pay = { ...match, pay: true };
+		expect(
+			linkTags({ match: pay, links: [{ kind: 'pay', automatic: true, targetName: 'Salary' }] })
+		).toEqual({ kinds: ['pay'], automatic: true });
 	});
 	it('has no tags for a row with no links', () => {
 		expect(linkTags({ links: [] })).toEqual({ kinds: [], automatic: false });
@@ -789,7 +797,8 @@ describe('unlinkLabel', () => {
 		automatic: true,
 		state: 'paid' as const,
 		undoable: true,
-		amountOffer: false
+		amountOffer: false,
+		pay: false
 	};
 	const auto = { kind: 'payment' as const, automatic: true };
 	const manual = { kind: 'payment' as const, automatic: false };
@@ -932,7 +941,8 @@ describe('undoLinkHelp', () => {
 		automatic: true,
 		state: 'different' as const,
 		undoable: true,
-		amountOffer: false
+		amountOffer: false,
+		pay: false
 	};
 	const text = (parts: { text: string; value?: boolean }[] | null) =>
 		parts?.map((p) => (p.value ? `[${p.text}]` : p.text)).join('');
@@ -940,6 +950,13 @@ describe('undoLinkHelp', () => {
 	it('says what undoing a match does, with its names marked', () => {
 		expect(text(undoLinkHelp({ description: 'STATE AUTO INS', match, links: [] }, true))).toBe(
 			'Removes the link between [STATE AUTO INS] and the expected transaction [Car insurance].'
+		);
+	});
+
+	it('names the pay a deposit is linked to', () => {
+		const pay = { ...match, description: 'Salary', pay: true };
+		expect(text(undoLinkHelp({ description: 'PAYROLL', match: pay, links: [] }, true))).toBe(
+			'Removes the link between [PAYROLL] and the pay [Salary].'
 		);
 	});
 
@@ -968,7 +985,8 @@ describe('shownDescription', () => {
 		automatic: true,
 		state: 'different' as const,
 		undoable: true,
-		amountOffer: false
+		amountOffer: false,
+		pay: false
 	};
 
 	it('names a matched charge by its expected transaction', () => {
@@ -990,7 +1008,8 @@ describe('needsAction', () => {
 		automatic: true,
 		state,
 		undoable: true,
-		amountOffer: false
+		amountOffer: false,
+		pay: false
 	});
 
 	it('marks a row with a waiting suggestion, Got it, or the amount question', () => {

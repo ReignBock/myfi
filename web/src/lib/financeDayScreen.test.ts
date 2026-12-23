@@ -7,7 +7,8 @@ import {
 	lowestText,
 	panelTabs,
 	budgetNote,
-	expectedPayNote,
+	latePayNote,
+	moneyIn,
 	panelFigures,
 	panelTitle,
 	payStatus,
@@ -436,11 +437,27 @@ describe('upcomingFigures', () => {
 	});
 });
 
-describe('expectedPayNote', () => {
-	it('names one pay, and counts more', () => {
-		const salary = { label: 'Salary', on: '2026-12-21' };
-		expect(expectedPayNote([salary])).toBe('Salary, Dec 21, 2026');
-		expect(expectedPayNote([salary, { ...salary, on: '2027-01-01' }])).toBe('2 pay dates');
+describe('moneyIn', () => {
+	it('adds the pay still expected to what arrived, and says how much', () => {
+		expect(moneyIn(5000)).toEqual({ cents: 5000 });
+		expect(moneyIn(5000, { payCents: 0 })).toEqual({ cents: 5000 });
+		expect(moneyIn(5000, { payCents: 250000 })).toEqual({
+			cents: 255000,
+			note: '$2,500 still expected'
+		});
+	});
+});
+
+describe('latePayNote', () => {
+	it('says when the balances stopped counting it', () => {
+		const l = { amountCents: 250000, expected: true, deposits: [] };
+		expect(latePayNote(l, 'Everyday')).toBe('$2,500 -- Everyday');
+		expect(latePayNote({ ...l, expected: false }, 'Everyday')).toBe(
+			'$2,500 -- Everyday -- No longer counted in the balance'
+		);
+		expect(latePayNote({ ...l, expected: false, deposits: [1] }, 'Everyday')).toBe(
+			'$2,500 -- Everyday'
+		);
 	});
 });
 

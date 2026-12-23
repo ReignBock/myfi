@@ -113,7 +113,8 @@ export function linkTarget(l: LinkSummary): { name: string; kind: LinkSummary['k
 		bill: 'A shared bill',
 		payment: 'A payment',
 		transfer: 'A transfer',
-		expected: 'An expected transaction'
+		expected: 'An expected transaction',
+		pay: 'Pay'
 	}[l.kind];
 	return { name: alone, kind: null };
 }
@@ -124,7 +125,13 @@ export function linkTarget(l: LinkSummary): { name: string; kind: LinkSummary['k
  * transaction itself, one that has not happened.
  */
 export function kindTag(kind: LinkSummary['kind']): string {
-	return { bill: 'Bill', payment: 'Payment', transfer: 'Transfer', expected: 'Planned' }[kind];
+	return {
+		bill: 'Bill',
+		payment: 'Payment',
+		transfer: 'Transfer',
+		expected: 'Planned',
+		pay: 'Pay'
+	}[kind];
 }
 
 /**
@@ -137,7 +144,8 @@ export function linkTags(t: {
 }): { kinds: LinkSummary['kind'][]; automatic: boolean } {
 	const kinds: LinkSummary['kind'][] = [];
 	for (const l of t.links) if (!kinds.includes(l.kind)) kinds.push(l.kind);
-	if (t.match && !kinds.includes('expected')) kinds.push('expected');
+	const matched = t.match?.pay ? 'pay' : 'expected';
+	if (t.match && !kinds.includes(matched)) kinds.push(matched);
 	const automatic = (t.match?.automatic ?? false) || t.links.some((l) => l.automatic);
 	return { kinds, automatic };
 }
@@ -333,7 +341,7 @@ export function undoLinkHelp(
 		return [
 			p('Removes the link between '),
 			v(t.description),
-			p(' and the expected transaction '),
+			p(m.pay ? ' and the pay ' : ' and the expected transaction '),
 			v(m.description),
 			p('.')
 		];

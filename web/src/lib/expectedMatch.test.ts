@@ -25,6 +25,7 @@ function m(actual: number, expected: number, more: Partial<ExpectedMatch> = {}):
 		state: 'different',
 		undoable: true,
 		amountOffer: false,
+		pay: false,
 		...more
 	};
 }

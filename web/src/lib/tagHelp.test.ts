@@ -66,5 +66,8 @@ describe('linkHelp', () => {
 		expect(said('expected')).toBe(
 			'This transaction was planned: it is linked to an expected transaction. myFi compares what was paid with what you expected.'
 		);
+		expect(said('pay')).toBe(
+			'This deposit is pay you set up on the finance day screen. It counts toward the finance day of its pay date.'
+		);
 	});
 });

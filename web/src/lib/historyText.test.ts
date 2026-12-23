@@ -511,6 +511,21 @@ describe('accountHistoryText', () => {
 		expect(
 			text({ action: 'unlink', before: { kind: 'expected', transactionId: 4, automatic: true } })
 		).toEqual({ title: 'Jordan undid a link to an expected transaction', changes: ['Automatic'] });
+		const payday = { name: 'Salary', payOn: '2026-12-20', amountCents: 250000 };
+		expect(
+			text({
+				action: 'pay.matched',
+				actor: undefined,
+				before: payday,
+				after: { transactionId: 4 }
+			}).title
+		).toBe('myFi linked a deposit to pay "Salary" of Dec 20, 2026');
+		expect(text({ action: 'pay.missed', after: payday }).title).toBe(
+			'Jordan said pay "Salary" of Dec 20, 2026 is not coming'
+		);
+		expect(text({ action: 'unlink', before: { kind: 'pay', transactionId: 4 } }).title).toBe(
+			'Jordan undid a link between a deposit and pay'
+		);
 		expect(text({ action: 'match.acknowledged', after: { transactionId: 4 } }, 'checking')).toEqual(
 			{ title: 'Jordan acknowledged a different amount', changes: [] }
 		);

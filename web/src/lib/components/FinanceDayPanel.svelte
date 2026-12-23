@@ -7,8 +7,9 @@
 	import { canEdit, sinceQuery } from '#lib/account.ts';
 	import {
 		budgetNote,
-		expectedPayNote,
 		flags,
+		latePayNote,
+		moneyIn,
 		panelFigures,
 		panelTitle,
 		payStatus,
@@ -39,9 +40,10 @@
 	type PaySource = components['schemas']['PaySource'];
 	type Transaction = components['schemas']['Transaction'];
 	type Prediction = components['schemas']['Prediction'];
+	type LatePay = components['schemas']['LatePay'];
 
-	// One budget panel on a finance day: its figures, a prompt for balances
-	// to confirm, the review since the last finance day, what to pay before
+	// One budget panel on a finance day: its figures, prompts for balances
+	// to confirm and pay that has not arrived, the review since the last finance day, what to pay before
 	// the next one, and the look-ahead. Panel settings, Pay and History open
 	// from the panel's menu (openMenu). On any other finance day than the
 	// current one (current false) everything is read-only and there is no
@@ -109,7 +111,7 @@
 		| 'pay'
 		| 'history'
 		| 'confirm'
-		| 'expectedPay'
+		| 'deposit'
 		| 'in'
 		| 'out'
 		| 'spending'
@@ -122,7 +124,7 @@
 		pay: 'Pay',
 		history: 'History',
 		confirm: 'Confirm balances',
-		expectedPay: 'Expected pay',
+		deposit: 'Choose the deposit',
 		in: 'In',
 		out: 'Out',
 		spending: 'Spending Budget',
@@ -191,6 +193,48 @@
 		} finally {
 			linkBusy = null;
 		}
+	}
+
+	// Late pay: the person picks its deposit, or says it is not coming.
+	const lateKey = (l: LatePay) => `${l.paySourceId} ${l.on}`;
+	let late = $state<LatePay | null>(null);
+	let missedDialog = $state<ConfirmDialog>();
+	let answering = $state<number | null>(null);
+	let answerError = $state('');
+
+	function answer(l: LatePay, transactionId?: number) {
+		return call(
+			api.POST('/pay-sources/{paySourceId}/answers', {
+				params: { path: { paySourceId: l.paySourceId } },
+				body: { on: l.on, ...(transactionId == null ? {} : { transactionId }) }
+			})
+		);
+	}
+
+	async function pickDeposit(l: LatePay, transactionId: number) {
+		if (answering !== null) return;
+		answering = transactionId;
+		answerError = '';
+		try {
+			await answer(l, transactionId);
+			popup?.close();
+			await onchanged();
+		} catch (e) {
+			answerError = problemText(e, 'The deposit could not be linked. Try again.');
+		} finally {
+			answering = null;
+		}
+	}
+
+	async function notComing(): Promise<string | void> {
+		if (!late) return;
+		try {
+			await answer(late);
+		} catch (e) {
+			return problemText(e, 'The answer could not be saved. Try again.');
+		}
+		historyVersion++;
+		await onchanged();
 	}
 
 	// The settings: which form is open, if any.
@@ -265,6 +309,43 @@
 				quiet={confirmCount === 0}
 				onclick={(e) => openView('confirm', e.currentTarget as HTMLElement)}
 			/>
+			{#each panel.latePay as l (lateKey(l))}
+				<Prompt>
+					{#snippet body()}
+						<p>
+							{l.name} of {formatDate(l.on)} has not arrived
+							<span class="note">{latePayNote(l, accountName(l.accountId))}</span>
+						</p>
+					{/snippet}
+					{#snippet actions()}
+						{#if canChange(l.accountId)}
+							{#if l.deposits.length > 0}
+								<Button
+									variant="secondary"
+									popup
+									onclick={(e) => {
+										late = l;
+										answerError = '';
+										openView('deposit', e.currentTarget as HTMLElement);
+									}}
+								>
+									Choose the deposit
+								</Button>
+							{/if}
+							<Button
+								variant="secondary"
+								needsConnection
+								onclick={(e) => {
+									late = l;
+									missedDialog?.show(e.currentTarget as HTMLElement);
+								}}
+							>
+								Not coming
+							</Button>
+						{/if}
+					{/snippet}
+				</Prompt>
+			{/each}
 			{#each panel.possibleTransfers as pt (`${pt.out.id} ${pt.in.id}`)}
 				{@const key = `t ${pt.out.id} ${pt.in.id}`}
 				<Prompt>
@@ -327,6 +408,7 @@
 
 	<Section title="Since the last finance day" id="{uid}-since">
 		{@const s = panel.summary}
+		{@const income = moneyIn(s.inCents, panel.upcoming)}
 		{#if period.periodStartOn && period.periodEndOn}
 			<p class="period">{periodText(period.periodStartOn, period.periodEndOn, !!panel.upcoming)}</p>
 		{/if}
@@ -338,15 +420,7 @@
 				</tr>
 			</thead>
 			<tbody>
-				{#if panel.upcoming && panel.upcoming.pay.length > 0}
-					{@render reviewRow(
-						'expectedPay',
-						'Expected pay',
-						panel.upcoming.payCents,
-						expectedPayNote(panel.upcoming.pay)
-					)}
-				{/if}
-				{@render reviewRow('in', 'In', s.inCents)}
+				{@render reviewRow('in', 'In', income.cents, income.note)}
 				{@render reviewRow('out', 'Out', s.outCents)}
 				{@render reviewRow(
 					'spending',
@@ -585,27 +659,51 @@
 						onchanged={confirmed}
 					/>
 				{/if}
-			{:else if view === 'expectedPay'}
+			{:else if view === 'deposit' && late}
+				{@const l = late}
+				<p class="period">
+					{l.name}, {formatDate(l.on)} -- {latePayNote(l, accountName(l.accountId))}
+				</p>
 				<table class="data">
 					<thead>
 						<tr>
 							<th scope="col">Date</th>
-							<th scope="col">Pay</th>
+							<th scope="col">Description</th>
 							<th scope="col" class="amt">Amount</th>
+							<th scope="col" class="act"><span class="visually-hidden">Actions</span></th>
 						</tr>
 					</thead>
 					<tbody>
-						{#each panel.upcoming?.pay ?? [] as p, i (i)}
+						{#each l.deposits as t (t.id)}
 							<tr>
-								<td class="date">{formatDate(p.on)}</td>
-								<td class="desc">{p.label}<span class="note">{accountName(p.accountId)}</span></td>
-								<td class="amt">{formatCents(p.amountCents)}</td>
+								<td class="date">{formatDate(t.postedOn)}</td>
+								<td class="desc">{t.description}</td>
+								<td class="amt">{formatCents(t.amountCents)}</td>
+								<td class="act">
+									<Button
+										variant="secondary"
+										needsConnection
+										disabled={answering !== null}
+										onclick={() => pickDeposit(l, t.id)}
+									>
+										<span aria-hidden="true">{answering === t.id ? 'Linking' : 'Link'}</span>
+										<span class="visually-hidden">
+											Link {t.description}, {formatDate(t.postedOn)}
+										</span>
+									</Button>
+								</td>
 							</tr>
 						{/each}
 					</tbody>
 				</table>
+				{#if answerError}<p class="error" role="alert">{answerError}</p>{/if}
 			{:else if view === 'in'}
-				{@render txTable(panel.summary.in)}
+				{#if panel.upcoming && panel.upcoming.pay.length > 0}
+					{@render expectedPay(panel.upcoming.pay)}
+				{/if}
+				{#if panel.summary.in.length > 0 || !panel.upcoming?.pay.length}
+					{@render txTable(panel.summary.in)}
+				{/if}
 			{:else if view === 'out'}
 				{@render txTable(panel.summary.out)}
 			{:else if view === 'spending'}
@@ -616,6 +714,31 @@
 		</div>
 	{/if}
 </Popup>
+
+{#snippet expectedPay(pay: components['schemas']['LookAheadItem'][])}
+	<table class="data">
+		<thead>
+			<tr>
+				<th scope="col">Date</th>
+				<th scope="col">Pay</th>
+				<th scope="col" class="amt">Amount</th>
+			</tr>
+		</thead>
+		<tbody>
+			{#each pay as p, i (i)}
+				<tr>
+					<td class="date">{formatDate(p.on)}</td>
+					<td class="desc">{p.label}<span class="note">{accountName(p.accountId)}</span></td>
+					<td class="amt">
+						{formatCents(p.amountCents)}<TagTip tag="Expected">
+							<span class="tag">Expected</span>
+						</TagTip>
+					</td>
+				</tr>
+			{/each}
+		</tbody>
+	</table>
+{/snippet}
 
 {#snippet settings()}
 	{#if editing === 'budget'}
@@ -716,6 +839,21 @@
 >
 	{#snippet body()}
 		<p>The look-ahead stops counting this pay.</p>
+	{/snippet}
+</ConfirmDialog>
+
+<ConfirmDialog
+	bind:this={missedDialog}
+	title="{late?.name ?? 'Pay'} is not coming?"
+	confirmLabel="Not coming"
+	busyLabel="Saving"
+	onconfirm={notComing}
+>
+	{#snippet body()}
+		<p>
+			The balances stop counting the pay of {late ? formatDate(late.on) : ''}. If it arrives after
+			all, myFi suggests the link.
+		</p>
 	{/snippet}
 </ConfirmDialog>
 

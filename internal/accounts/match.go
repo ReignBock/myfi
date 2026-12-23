@@ -82,7 +82,9 @@ var errNotAutomatic = errors.New("accounts: not an automatic match")
 // repeating expected transaction that moved on, nil for a one-off one or
 // one deleted since. Automatic is true when myFi made the match. Undoable is
 // true when Unlink may undo it: a one-off match, or the newest match of its
-// repeating expected transaction (laterMatchSQL). AmountOffer is true when
+// repeating expected transaction (laterMatchSQL). Pay is true for a deposit
+// matched to a pay date (paymatch.go): Description is then the pay's name and
+// ExpectedOn the pay date. AmountOffer is true when
 // the match offers Change or Keep: in state offer, and in state different
 // when the answer may come with Got it.
 type ExpectedMatch struct {
@@ -97,6 +99,7 @@ type ExpectedMatch struct {
 	ExpectedID  *int64
 	Undoable    bool
 	AmountOffer bool
+	Pay         bool
 }
 
 // matchState derives a match's state (E3). open is whether the match still
@@ -125,7 +128,7 @@ func offerOpen(expected money.Cents, repeat string, expectedID *int64, later boo
 // readMatches reads the matches of the given transactions, by transaction.
 func readMatches(ctx context.Context, q querier, txIDs []int64) (map[int64]ExpectedMatch, error) {
 	rows, err := q.Query(ctx, `select m.transaction_id, t.amount_cents, m.expected_id, m.description, m.expected_on, m.expected_cents,
-			m.repeat, m.automatic, m.acknowledged_at is not null, m.amount_answer, `+laterMatchSQL+`
+			m.repeat, m.automatic, m.acknowledged_at is not null, m.amount_answer, m.pay, `+laterMatchSQL+`
 		from expected_matches m join transactions t on t.id = m.transaction_id
 		where m.transaction_id = any($1)`, txIDs)
 	if err != nil {
@@ -142,7 +145,7 @@ func readMatches(ctx context.Context, q querier, txIDs []int64) (map[int64]Expec
 		var answer *string
 		m := &row.m
 		if err := r.Scan(&row.id, &actual, &m.ExpectedID, &m.Description, &m.ExpectedOn, &expected,
-			&m.Repeat, &m.Automatic, &acknowledged, &answer, &later); err != nil {
+			&m.Repeat, &m.Automatic, &acknowledged, &answer, &m.Pay, &later); err != nil {
 			return row, err
 		}
 		m.Actual, m.Expected = money.Cents(actual), money.Cents(expected)
@@ -331,16 +334,23 @@ func undoMatch(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct 
 	var on time.Time
 	var anchor *time.Time
 	var cents int64
-	var automatic, later bool
+	var automatic, pay, later bool
 	err := tx.QueryRow(ctx, `select m.expected_id, m.description, m.expected_on, m.expected_cents, m.repeat, m.repeat_anchor,
-			m.automatic, `+laterMatchSQL+`
+			m.automatic, m.pay, `+laterMatchSQL+`
 		from expected_matches m where m.transaction_id = $1 for update`, txID).
-		Scan(&expectedID, &desc, &on, &cents, &repeat, &anchor, &automatic, &later)
+		Scan(&expectedID, &desc, &on, &cents, &repeat, &anchor, &automatic, &pay, &later)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, fmt.Errorf("read match: %w", err)
+	}
+	if pay {
+		// The pay date is open again; there is nothing else to bring back.
+		if _, err := tx.Exec(ctx, `delete from expected_matches where transaction_id = $1`, txID); err != nil {
+			return false, fmt.Errorf("remove pay match: %w", err)
+		}
+		return true, record(ctx, tx, acct, &actor, ActionUnlink, linkRecord{Kind: linkPay, TransactionID: txID, Automatic: automatic}, nil)
 	}
 	if later {
 		return false, &ConflictError{Reason: reasonLaterMatch}

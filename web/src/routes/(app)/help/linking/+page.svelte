@@ -15,8 +15,8 @@
 		<li>Tap Link.</li>
 	</ol>
 	<p>
-		A linked transaction shows a tag for what it is linked to: Bill, Payment, Transfer, or Planned
-		for one linked to an expected transaction. Open it to see Linked to and the name.
+		A linked transaction shows a tag for what it is linked to: Bill, Payment, Transfer, Pay, or
+		Planned for one linked to an expected transaction. Open it to see Linked to and the name.
 	</p>
 	<p>Money in can only be linked as A transfer.</p>
 	<p>Pending and expected transactions cannot be linked. Link a transaction after it posts.</p>
@@ -76,9 +76,9 @@
 	<h2>Suggestions</h2>
 	<p>
 		A suggestion is a bank transaction that myFi thinks is one of your shared bills or a payment to
-		one of your cards, loans, or promotions. It can also be a transfer between your accounts or an
-		expected transaction. myFi makes suggestions after each sync and after you add a transaction by
-		hand.
+		one of your cards, loans, or promotions. It can also be a transfer between your accounts, an
+		expected transaction, or your pay. myFi makes suggestions after each sync and after you add a
+		transaction by hand.
 	</p>
 	<p>To find them:</p>
 	<ul>
@@ -103,7 +103,7 @@
 			A payment shows the account, the due date it would count toward, the amount due, and what is
 			paid of it so far.
 		</li>
-		<li>A transfer or an expected transaction shows its date and amount.</li>
+		<li>A transfer, an expected transaction, or pay shows its date and amount.</li>
 	</ul>
 	<p>
 		Difference says how far apart the two are, such as $35.80 less than the amount due, 9 days

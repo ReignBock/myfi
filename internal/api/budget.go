@@ -175,6 +175,11 @@ func toBudgetPanel(me money.PersonID, p accounts.PanelDay, lookAhead bool) gen.B
 	for _, ps := range p.PaySources {
 		out.PaySources = append(out.PaySources, toPaySource(ps))
 	}
+	out.LatePay = make([]gen.LatePay, 0, len(p.LatePay))
+	for _, l := range p.LatePay {
+		out.LatePay = append(out.LatePay, gen.LatePay{PaySourceId: l.Source.ID, AccountId: l.Source.AccountID, Name: l.Source.Name,
+			On: date(l.On), AmountCents: int64(l.Source.Amount), Expected: l.Expected, Deposits: toTransactions(l.Deposits)})
+	}
 	for _, c := range p.Confirm {
 		out.Confirm = append(out.Confirm, toPrediction(c))
 	}
@@ -329,6 +334,18 @@ func (s *Server) UpdatePaySource(ctx context.Context, req gen.UpdatePaySourceReq
 		return nil, err
 	}
 	return gen.UpdatePaySource200JSONResponse(toPaySource(p)), nil
+}
+
+// AnswerPay records what happened to a pay date.
+func (s *Server) AnswerPay(ctx context.Context, req gen.AnswerPayRequestObject) (gen.AnswerPayResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Accounts.AnswerPay(ctx, me, req.PaySourceId, accounts.PayAnswer{On: req.Body.On.Time, TransactionID: req.Body.TransactionId}); err != nil {
+		return nil, err
+	}
+	return gen.AnswerPay204Response{}, nil
 }
 
 // RemovePaySource removes a pay source.

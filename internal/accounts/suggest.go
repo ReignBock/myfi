@@ -40,10 +40,13 @@ import (
 //     the transfer too.
 //   - expected: an expected transaction of the same account, the same sign,
 //     at most 7 days away, the amount within 20% of it.
+//   - pay: a pay source of the same account with an open pay date at most 7
+//     days away, the amount within 20% of it. Money in only (paymatch.go).
 //
 // A transaction in a link or a match (match.go) gets no suggestions. A
 // posted synced charge whose only candidate is one expected transaction
-// matches it by itself, with no switch (match.go, plan decision E4).
+// matches it by itself, with no switch (match.go, plan decision E4), and so
+// does a deposit whose only candidate is one pay date (paymatch.go).
 //
 // A candidate is stored when it scores match.Threshold or more, the best 3
 // per transaction and person. A rejected one is never stored again.
@@ -63,6 +66,7 @@ const (
 	TargetPayment  = "payment"
 	TargetTransfer = "transfer"
 	TargetExpected = "expected"
+	TargetPay      = "pay"
 )
 
 // Auto-confirm target kinds: a recurring bill, or a card, loan or promotion
@@ -102,8 +106,8 @@ const (
 
 // Suggestion is a suggested link for one of the actor's transactions.
 // Amount keeps the bank's sign. TargetID is a bill for a bill, an account
-// for a payment, the money in for a transfer, and the expected transaction
-// for an expected one. GroupID is the bill's group, nil for other kinds.
+// for a payment, the money in for a transfer, the expected transaction for an
+// expected one, and the pay source for pay. GroupID is the bill's group, nil for other kinds.
 // TargetName is the bill's payee, the account's shown name, or the expected
 // transaction's description.
 //
@@ -316,6 +320,12 @@ func (s *Service) suggestOne(ctx context.Context, txID int64, cache *suggestCach
 			return err
 		}
 	}
+	if source, ok := lonePay(t, plans); ok && !undone {
+		matched, err := s.autoPay(ctx, t, source)
+		if err != nil || matched {
+			return err
+		}
+	}
 	txn := txnOf(t)
 	for _, p := range plans {
 		if !undone && !p.prior && len(p.cands) == 1 && autoLinkable(txn, p.cands[0]) {
@@ -346,8 +356,8 @@ func (s *Service) suggestOne(ctx context.Context, txID int64, cache *suggestCach
 func readUndone(ctx context.Context, q querier, acct, txID int64, undone *bool) ([]int64, error) {
 	rows, err := q.Query(ctx, `select before->>'kind', before->>'billId' from account_history
 		where account_id = $1 and action = $2 and before->>'transactionId' = $3
-		  and (before->>'automatic' = 'true' or before->>'kind' = $4)`,
-		acct, ActionUnlink, strconv.FormatInt(txID, 10), linkExpected)
+		  and (before->>'automatic' = 'true' or before->>'kind' = any($4))`,
+		acct, ActionUnlink, strconv.FormatInt(txID, 10), []string{linkExpected, linkPay})
 	if err != nil {
 		return nil, fmt.Errorf("read undone links: %w", err)
 	}
@@ -469,8 +479,12 @@ func (s *Service) candidates(ctx context.Context, q querier, p, owner money.Pers
 	if err != nil {
 		return nil, err
 	}
-	out = append(out, kept(exp)...)
-	order := map[string]int{TargetBill: 0, TargetPayment: 1, TargetTransfer: 2, TargetExpected: 3}
+	pays, err := payCandidates(ctx, q, t)
+	if err != nil {
+		return nil, err
+	}
+	out = slices.Concat(out, kept(exp), kept(pays))
+	order := map[string]int{TargetBill: 0, TargetPayment: 1, TargetTransfer: 2, TargetExpected: 3, TargetPay: 4}
 	slices.SortStableFunc(out, func(a, b candidate) int {
 		if a.score != b.score {
 			return b.score - a.score
@@ -914,6 +928,17 @@ func (s *Service) describeTarget(ctx context.Context, q querier, actor money.Per
 		err = q.QueryRow(ctx, `select description, posted_on, amount_cents from transactions
 			where id = $1 and account_id = $2 and source = 'expected'`,
 			g.TargetID, g.AccountID).Scan(&g.TargetName, &on, &amount)
+	case TargetPay:
+		claims, err := payClaimsOf(ctx, q, Transaction{ID: g.TransactionID, AccountID: g.AccountID, PostedOn: g.PostedOn,
+			Amount: g.Amount, Description: g.Description})
+		if err != nil {
+			return false, err
+		}
+		d := nearestPay(ofSource(claims, g.TargetID), g.PostedOn)
+		if d == nil {
+			return false, nil
+		}
+		g.TargetName, on, amount = d.source.Name, d.on, int64(d.source.Amount)
 	default:
 		return false, nil
 	}
@@ -1080,6 +1105,25 @@ func (s *Service) Accept(ctx context.Context, actor money.PersonID, suggestionID
 			if err := matchExpected(ctx, tx, &actor, txID, acct, target, false); err != nil {
 				return err
 			}
+		case TargetPay:
+			if err := lockForEdit(ctx, tx, actor, acct); err != nil {
+				return err
+			}
+			t, err := linkable(ctx, tx, txID, acct, "transactionId")
+			if err != nil {
+				return err
+			}
+			claims, err := payClaimsOf(ctx, tx, t)
+			if err != nil {
+				return err
+			}
+			d := nearestPay(ofSource(claims, target), t.PostedOn)
+			if d == nil {
+				return &ConflictError{Reason: reasonGone}
+			}
+			if err := matchPay(ctx, tx, &actor, txID, acct, target, d.on); err != nil {
+				return err
+			}
 		default:
 			return fmt.Errorf("unknown suggestion kind %q", kind)
 		}
@@ -1127,6 +1171,19 @@ type autoConfirmRecord struct {
 	Payee           string `json:"payee,omitempty"`
 }
 
+// lockAccount locks an account for a change myFi makes by itself.
+func lockAccount(ctx context.Context, tx pgx.Tx, acct int64) error {
+	var locked int64
+	err := tx.QueryRow(ctx, `select id from accounts where id = $1 and removed_at is null for update`, acct).Scan(&locked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("lock account %d: %w", acct, err)
+	}
+	return nil
+}
+
 // matchExpected matches txID, a real transaction of acct, to expID, an
 // expected transaction of the same account (plan decisions E1, E4 and E6).
 // The match keeps what the expected transaction was; then a one-off one goes
@@ -1139,15 +1196,8 @@ func matchExpected(ctx context.Context, tx pgx.Tx, actor *money.PersonID, txID, 
 		if err := lockForEdit(ctx, tx, *actor, acct); err != nil {
 			return err
 		}
-	} else {
-		var locked int64
-		err := tx.QueryRow(ctx, `select id from accounts where id = $1 and removed_at is null for update`, acct).Scan(&locked)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("lock account %d: %w", acct, err)
-		}
+	} else if err := lockAccount(ctx, tx, acct); err != nil {
+		return err
 	}
 	t, err := linkable(ctx, tx, txID, acct, "transactionId")
 	if err != nil {

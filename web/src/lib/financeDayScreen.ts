@@ -296,10 +296,30 @@ export function upcomingFigures(u: components['schemas']['UpcomingDay']): Figure
 	return [balance, toPay];
 }
 
-/** The note on the Expected pay row: the one pay and its date, or how many. */
-export function expectedPayNote(pay: { label: string; on: string }[]): string {
-	const only = pay.length === 1 ? pay[0] : undefined;
-	return only ? `${only.label}, ${formatDate(only.on)}` : `${pay.length} pay dates`;
+/**
+ * The In row of a finance day: what arrived, plus the pay still expected on
+ * the upcoming one, with a note for that part.
+ */
+export function moneyIn(
+	inCents: number,
+	upcoming?: { payCents: number }
+): { cents: number; note?: string } {
+	const expected = upcoming?.payCents ?? 0;
+	if (expected === 0) return { cents: inCents };
+	return { cents: inCents + expected, note: `${formatCents(expected)} still expected` };
+}
+
+/**
+ * The note on a late pay prompt: its amount and account, and whether the
+ * balances stopped counting it. A deposit that may be it is in the balance.
+ */
+export function latePayNote(
+	l: { amountCents: number; expected: boolean; deposits: unknown[] },
+	account: string
+): string {
+	const parts = [formatCents(l.amountCents), account];
+	if (!l.expected && l.deposits.length === 0) parts.push('No longer counted in the balance');
+	return parts.join(' -- ');
 }
 
 /** Each panel as a tab: Personal, or its members' ids joined, named by panelTitle. */

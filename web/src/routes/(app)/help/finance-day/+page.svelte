@@ -25,8 +25,9 @@
 		depends on its balance that day.
 	</p>
 	<p>
-		Expected pay is the pay that counts toward the upcoming finance day. Pay counts toward the first
-		finance day on or after it. In counts only money that has arrived.
+		On the upcoming finance day, In is the money that has arrived plus the pay still expected. Its
+		note says how much is still expected. Pay counts toward the first finance day on or after its
+		date.
 	</p>
 
 	<h2>Budget panels</h2>
@@ -67,8 +68,8 @@
 		<li>Tap Add pay.</li>
 	</ol>
 	<p>
-		Pay shows Expected. myFi never marks it received. To change pay, tap ... on its row, then Edit.
-		To stop counting it, tap ... and Remove.
+		Pay shows Expected until it arrives. To change pay, tap ... on its row, then Edit. To stop
+		counting it, tap ... and Remove.
 	</p>
 	<p>
 		Tap the menu button, then History, to see each change to its settings and pay, who made it, and
@@ -110,6 +111,23 @@
 		Possible transfers and possible bill payments show above Since the last finance day. They count
 		as spending until you link them. Tap Link as a transfer or Link to the bill.
 	</p>
+
+	<h2>When pay arrives</h2>
+	<p>
+		After each sync, a deposit links to its pay date on its own. It fits when it is in the same
+		account, within 7 days of the date, and within 20% of the amount. It then shows a Pay tag and
+		counts toward the finance day of its pay date.
+	</p>
+	<p>
+		myFi suggests the link instead when more than one deposit or pay date fits, when it may be a
+		transfer, and for a deposit you typed. Accept the suggestion to link it.
+	</p>
+	<p>Late pay stays in the expected balance for 7 days. The current finance day asks about it:</p>
+	<ul>
+		<li>Tap Choose the deposit, then Link beside the one it came in as.</li>
+		<li>Tap Not coming if it will not arrive. The balances stop counting it.</li>
+	</ul>
+	<p>To remove a link, tap the deposit on the account to open it, then tap Undo link.</p>
 
 	<h2>Expected transactions</h2>
 	<p>An expected transaction is a bill you know is coming, such as car insurance every August 2.</p>

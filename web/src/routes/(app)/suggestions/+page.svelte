@@ -220,7 +220,8 @@
 		bill: 'Total',
 		payment: 'Amount due',
 		transfer: 'Money in',
-		expected: 'Amount'
+		expected: 'Amount',
+		pay: 'Amount'
 	};
 
 	function targetMeta(s: Suggestion): string {

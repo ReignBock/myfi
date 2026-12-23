@@ -18,7 +18,7 @@ The Earlier, Later and Current links read as text, not controls. The person cann
 - Only the finance day after the current one. Any later day still answers 422 on `on`.
 - Read-only, like a past day.
 - Figures: the expected balance that day, and the total to pay.
-- Since the last finance day: the current period so far, with an Expected pay row first. Pay counts toward the first finance day on or after its date (owner, 2026-12-23). It stays apart from In: deposits are not matched to pay, so adding the two would count pay twice.
+- Since the last finance day: the current period so far. Pay counts toward the first finance day on or after its date (owner, 2026-12-23). In is what arrived plus the pay still expected, since `2026-12-23-myfi-pay-matching-design.md` matches deposits to pay.
 - Pay before the next finance day: what falls due in the period after it. An amount that depends on a card's future balance says "Not known yet". It is left out of the total, and the total's note says so.
 - The look-ahead stays on the current day only.
 

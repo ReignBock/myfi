@@ -273,13 +273,23 @@ func toLookAheadOut(p accounts.PanelDay) *lookAheadOut {
 	return out
 }
 
+// latePayOut is a pay date that passed with no deposit matched to it.
+type latePayOut struct {
+	PaySourceID int64         `json:"pay_source_id"`
+	Name        string        `json:"name"`
+	On          string        `json:"on" jsonschema:"the pay date, YYYY-MM-DD"`
+	Amount      string        `json:"amount" jsonschema:"the scheduled dollars"`
+	Expected    bool          `json:"expected" jsonschema:"true while it still counts as expected, at most 7 days late"`
+	Deposits    []budgetTxOut `json:"deposits" jsonschema:"unlinked deposits it may be, the nearest amount first"`
+}
+
 // upcomingOut is what a panel expects on the upcoming finance day.
 type upcomingOut struct {
 	Balance      pointOut    `json:"balance" jsonschema:"the expected balance that day, with everything due before it taken off"`
 	ToPay        string      `json:"to_pay" jsonschema:"dollars left to pay of the to_pay items with known amounts, positive"`
 	UnknownCount int         `json:"unknown_count" jsonschema:"to_pay items with no amount yet, not in to_pay"`
-	Pay          string      `json:"pay" jsonschema:"dollars of scheduled pay dated after the current finance day, up to and including this one; summary.in may already hold some of it"`
-	PayItems     []changeOut `json:"pay_items" jsonschema:"the scheduled pay behind pay"`
+	Pay          string      `json:"pay" jsonschema:"dollars of pay still expected dated after the current finance day, up to and including this one; pay that arrived is in summary.in instead"`
+	PayItems     []changeOut `json:"pay_items" jsonschema:"the pay dates behind pay"`
 	Expected     bool        `json:"expected"`
 	Predicted    bool        `json:"predicted"`
 }
@@ -293,6 +303,7 @@ type panelOut struct {
 	PeriodSpendingAmount string            `json:"period_spending_amount,omitempty" jsonschema:"the Spending Budget in effect for the period reviewed"`
 	DefaultAccountID     *int64            `json:"default_account_id,omitempty" jsonschema:"the checking or savings account bills come from by default"`
 	PaySources           []paySourceOut    `json:"pay_sources"`
+	LatePay              []latePayOut      `json:"late_pay" jsonschema:"on the current finance day: pay whose date passed with no deposit matched; answer with save_budget action answer_pay"`
 	Confirm              []confirmOut      `json:"confirm" jsonschema:"step 1: predicted balances to confirm"`
 	Summary              summaryOut        `json:"summary" jsonschema:"step 2: the period reviewed"`
 	PossibleTransfers    []transferPairOut `json:"possible_transfers" jsonschema:"step 2: money out and in that may be one transfer; link with link_transaction"`
@@ -320,6 +331,11 @@ func toPanelOut(me money.PersonID, p accounts.PanelDay, lookAhead bool) panelOut
 	}
 	for _, ps := range p.PaySources {
 		out.PaySources = append(out.PaySources, toPaySourceOut(ps))
+	}
+	out.LatePay = make([]latePayOut, 0, len(p.LatePay))
+	for _, l := range p.LatePay {
+		out.LatePay = append(out.LatePay, latePayOut{PaySourceID: l.Source.ID, Name: l.Source.Name, On: l.On.Format(dateOnly),
+			Amount: money.FormatDollars(l.Source.Amount), Expected: l.Expected, Deposits: toBudgetTxOuts(l.Deposits)})
 	}
 	for _, c := range p.Confirm {
 		out.Confirm = append(out.Confirm, confirmOut{AccountID: c.AccountID, PromotionID: c.PromotionID,
@@ -465,12 +481,14 @@ func personIDs(ids []int64) []money.PersonID {
 }
 
 type saveBudgetIn struct {
-	Action           string  `json:"action" jsonschema:"set, add_pay, update_pay, remove_pay, or recurring_paid_from"`
+	Action           string  `json:"action" jsonschema:"set, add_pay, update_pay, remove_pay, answer_pay, or recurring_paid_from"`
 	Members          []int64 `json:"members,omitempty" jsonschema:"set: the panel's member IDs, from get_finance_day panels[].members"`
 	SpendingAmount   string  `json:"spending_amount,omitempty" jsonschema:"set: the Spending Budget: dollars planned for spending each period, such as 1200.00; leave out to keep it"`
 	DefaultAccountID *int64  `json:"default_account_id,omitempty" jsonschema:"set: the panel's checking or savings account bills come from by default; 0 for none; leave out to keep it"`
 	AccountID        *int64  `json:"account_id,omitempty" jsonschema:"add_pay: the checking or savings account pay arrives in; recurring_paid_from: the checking or savings account you pay the bill from, 0 for none"`
-	PaySourceID      int64   `json:"pay_source_id,omitempty" jsonschema:"update_pay and remove_pay: the pay source, from get_finance_day"`
+	PaySourceID      int64   `json:"pay_source_id,omitempty" jsonschema:"update_pay, remove_pay and answer_pay: the pay source, from get_finance_day"`
+	PayOn            string  `json:"pay_on,omitempty" jsonschema:"answer_pay: the pay date, YYYY-MM-DD, from late_pay"`
+	TransactionID    *int64  `json:"transaction_id,omitempty" jsonschema:"answer_pay: the deposit the pay arrived as; leave out when it is not coming"`
 	Name             string  `json:"name,omitempty" jsonschema:"add_pay and update_pay: what the pay is, such as Salary"`
 	Amount           string  `json:"amount,omitempty" jsonschema:"add_pay and update_pay: dollars each time, positive, such as 2500.00"`
 	Schedule         string  `json:"schedule,omitempty" jsonschema:"add_pay and update_pay: weekly, biweekly, semimonthly (two days a month), or monthly"`
@@ -492,17 +510,18 @@ type saveBudgetOut struct {
 	Panel           *budgetPanelOut `json:"panel,omitempty" jsonschema:"set: the panel's settings now"`
 	PaySource       *paySourceOut   `json:"pay_source,omitempty" jsonschema:"add_pay and update_pay: the pay source now"`
 	Removed         bool            `json:"removed,omitempty" jsonschema:"true after remove_pay"`
+	Answered        bool            `json:"answered,omitempty" jsonschema:"true after answer_pay"`
 	RecurringBillID int64           `json:"recurring_bill_id,omitempty"`
 	AccountID       *int64          `json:"account_id,omitempty" jsonschema:"recurring_paid_from: the account picked; missing when none"`
 }
 
 var saveBudgetSchema = enumSchema[saveBudgetIn](map[string][]string{
-	"action":   {"set", "add_pay", "update_pay", "remove_pay", "recurring_paid_from"},
+	"action":   {"set", "add_pay", "update_pay", "remove_pay", "answer_pay", "recurring_paid_from"},
 	"schedule": {budget.Weekly, budget.Biweekly, budget.Semimonthly, budget.Monthly},
 })
 
 var saveBudgetTool = Tool{Name: "save_budget",
-	Ops:   []string{"setBudget", "addPaySource", "updatePaySource", "removePaySource", "setRecurringPaidFrom"},
+	Ops:   []string{"setBudget", "addPaySource", "updatePaySource", "removePaySource", "answerPay", "setRecurringPaidFrom"},
 	Write: true, Register: registerSaveBudget}
 
 func registerSaveBudget(s *sdk.Server, e env, t Tool) {
@@ -518,7 +537,9 @@ func registerSaveBudget(s *sdk.Server, e env, t Tool) {
 			"semimonthly, start_on (the first pay date) and an optional stopped_on (the first day without pay). " +
 			"action update_pay changes the fields given of a pay source (pay_source_id); stopped_on none clears " +
 			"the stop date, and a new schedule takes only the days given with it. action remove_pay removes a " +
-			"pay source. action recurring_paid_from picks the account you pay a recurring bill from " +
+			"pay source. action answer_pay says what happened to a pay date with no deposit matched (pay_source_id and " +
+			"pay_on, from late_pay): transaction_id for the deposit it arrived as, or none when it is not coming; " +
+			"link_transaction action unlink undoes a matched deposit. action recurring_paid_from picks the account you pay a recurring bill from " +
 			"(recurring_bill_id, account_id; 0 for none); only the bill's payer can. Amounts are dollar strings " +
 			"such as \"2500.00\".",
 	}, func(ctx context.Context, in saveBudgetIn) (saveBudgetOut, error) {
@@ -565,6 +586,20 @@ func registerSaveBudget(s *sdk.Server, e env, t Tool) {
 				return saveBudgetOut{}, err
 			}
 			return saveBudgetOut{Removed: true}, nil
+		case "answer_pay":
+			if in.PaySourceID == 0 {
+				return saveBudgetOut{}, toolMessage("pay_source_id: Choose the pay source.")
+			}
+			on, err := time.Parse(dateOnly, in.PayOn)
+			if err != nil {
+				return saveBudgetOut{}, toolMessage("pay_on: Enter a date as YYYY-MM-DD.")
+			}
+			if err := e.d.Accounts.AnswerPay(ctx, e.p.PersonID, in.PaySourceID, accounts.PayAnswer{On: on, TransactionID: in.TransactionID}); err != nil {
+				return saveBudgetOut{}, fieldAs(err, func(f string) string {
+					return map[string]string{"on": "pay_on", "transactionId": "transaction_id"}[f]
+				})
+			}
+			return saveBudgetOut{Answered: true}, nil
 		case "recurring_paid_from":
 			switch {
 			case in.RecurringBillID == 0:
@@ -581,7 +616,7 @@ func registerSaveBudget(s *sdk.Server, e env, t Tool) {
 			}
 			return saveBudgetOut{RecurringBillID: in.RecurringBillID, AccountID: account}, nil
 		}
-		return saveBudgetOut{}, badAction("set, add_pay, update_pay, remove_pay, or recurring_paid_from")
+		return saveBudgetOut{}, badAction("set, add_pay, update_pay, remove_pay, answer_pay, or recurring_paid_from")
 	})
 }
 
