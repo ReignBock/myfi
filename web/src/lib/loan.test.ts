@@ -106,10 +106,10 @@ describe('soonerText', () => {
 });
 
 describe('sliderMaxDollars', () => {
-	it('is the regular payment rounded up to $5, at least $100', () => {
-		expect(sliderMaxDollars(43033)).toBe(435);
-		expect(sliderMaxDollars(43000)).toBe(430);
-		expect(sliderMaxDollars(5000)).toBe(100);
+	it('is 10 times the regular payment rounded up to $5, at least $100', () => {
+		expect(sliderMaxDollars(43033)).toBe(4305);
+		expect(sliderMaxDollars(43000)).toBe(4300);
+		expect(sliderMaxDollars(500)).toBe(100);
 		expect(sliderMaxDollars(undefined)).toBe(100);
 	});
 });

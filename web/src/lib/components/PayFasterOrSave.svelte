@@ -14,6 +14,7 @@
 		type WhatIfQuery
 	} from '#lib/loan.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
+	import { formatCents } from '#lib/money.ts';
 	import Field from './Field.svelte';
 	import Skeleton from './Skeleton.svelte';
 
@@ -43,7 +44,7 @@
 		/** The loan's end with the extra amount. */
 		fastEndOn: string | undefined;
 		baseEndOn: string | undefined;
-		/** The regular payment: the slider goes up to it. */
+		/** The regular payment: the slider goes up to 10 times it. */
 		paymentCents: number | undefined;
 		loading: boolean;
 		error: string;
@@ -128,7 +129,9 @@
 				aria-label="Slide the extra amount"
 				aria-valuetext={exactDollars(Math.round(slid * 100))}
 			/>
-			<span class="ends" aria-hidden="true"><span>$0</span><span>${max}</span></span>
+			<span class="ends" aria-hidden="true">
+				<span>$0</span><span>{formatCents(max * 100)}</span>
+			</span>
 		</div>
 	</div>
 	<div class="rate">

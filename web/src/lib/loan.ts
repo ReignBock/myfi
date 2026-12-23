@@ -95,9 +95,9 @@ export function soonerText(c: Pick<LoanComparison, 'baseMonths' | 'fastMonths'>)
 	return sooner > 0 ? monthsText(sooner) : null;
 }
 
-/** The extra amount slider's top, in dollars: the regular payment rounded up to $5, at least $100. */
+/** The extra amount slider's top, in dollars: 10 times the regular payment rounded up to $5, at least $100. */
 export function sliderMaxDollars(paymentCents: number | undefined): number {
-	return Math.max(100, Math.ceil((paymentCents ?? 0) / 500) * 5);
+	return Math.max(100, Math.ceil(((paymentCents ?? 0) * 10) / 500) * 5);
 }
 
 /** A typed extra amount as the slider's position in dollars, kept between 0 and max. */
