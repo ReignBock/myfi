@@ -36,27 +36,32 @@
 	// another account the person can edit, or to a new shared bill made from
 	// it. The lists offer only what the person may link; the server checks
 	// again and its refusal shows as it is. onlinked runs after a link.
+	// With split it only adds the transaction to a split: as a new bill,
+	// chosen first, or on a bill already there.
 	let {
 		transaction: t,
 		ownerId,
+		split = false,
 		onlinked,
 		oncancel
 	}: {
 		transaction: Transaction;
 		ownerId: number;
+		split?: boolean;
 		onlinked: () => void | Promise<void>;
 		oncancel: () => void;
 	} = $props();
 
-	const labels: Record<LinkKind, string> = {
-		bill: 'A shared bill',
-		newBill: 'A new shared bill',
+	const labels: Record<LinkKind, string> = $derived({
+		bill: split ? 'Existing bill' : 'A shared bill',
+		newBill: split ? 'New bill' : 'A new shared bill',
 		payment: 'A payment to a card, loan or promotion',
 		transfer: 'A transfer'
-	};
+	});
 
-	const kinds = $derived(linkKinds(t.amountCents));
-	let kind = $state<LinkKind>(untrack(() => linkKinds(t.amountCents)[0]!));
+	const uid = $props.id();
+	const kinds: LinkKind[] = $derived(split ? ['newBill', 'bill'] : linkKinds(t.amountCents));
+	let kind = $state<LinkKind>(untrack(() => kinds[0]!));
 
 	// What the lists hold, loaded when a kind first needs them. null while loading.
 	let groups = $state<Group[] | null>(null);
@@ -288,12 +293,12 @@
 
 <div class="picker">
 	<fieldset>
-		<legend>Link to</legend>
+		<legend>{split ? 'Add as' : 'Link to'}</legend>
 		{#each kinds as k (k)}
 			<label class="choice">
 				<input
 					type="radio"
-					name="link-kind-{t.id}"
+					name="link-kind-{uid}"
 					value={k}
 					bind:group={kind}
 					onchange={() => void choose(k)}

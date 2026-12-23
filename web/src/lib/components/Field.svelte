@@ -15,6 +15,7 @@
 		inline = false,
 		unit,
 		help,
+		note,
 		input
 	}: {
 		label: string;
@@ -24,12 +25,18 @@
 		unit?: '$' | '%' | 'days' | 'months';
 		/** What the field is for, in a "?" beside its label. */
 		help?: HelpPart[];
+		/** A line under the box, read out with the field. */
+		note?: string;
 		input: Snippet<[{ id: string; describedby: string | undefined; invalid: boolean }]>;
 	} = $props();
 
 	const uid = $props.id();
 	const id = `${uid}-input`;
 	const errorId = `${uid}-error`;
+	const noteId = `${uid}-note`;
+	const describedby = $derived(
+		[note && noteId, error && errorId].filter(Boolean).join(' ') || undefined
+	);
 
 	// The input's own input event carries the new value to its bind:value.
 	function fillCents(e: FocusEvent) {
@@ -57,12 +64,13 @@
 			class:months={unit === 'months'}
 			onfocusout={unit === '$' ? fillCents : undefined}
 		>
-			{@render input({ id, describedby: error ? errorId : undefined, invalid: !!error })}
+			{@render input({ id, describedby, invalid: !!error })}
 			<span class="mark" aria-hidden="true">{unit}</span>
 		</span>
 	{:else}
-		{@render input({ id, describedby: error ? errorId : undefined, invalid: !!error })}
+		{@render input({ id, describedby, invalid: !!error })}
 	{/if}
+	{#if note}<p class="note" id={noteId}>{note}</p>{/if}
 	{#if error}
 		<p class="error" id={errorId} role="alert">{error}</p>
 	{/if}
@@ -96,6 +104,7 @@
 	.inline label {
 		font-size: var(--text-sm);
 	}
+	.inline .note,
 	.inline .error {
 		grid-column: 2;
 	}
@@ -103,9 +112,15 @@
 		.inline {
 			grid-template-columns: minmax(0, 1fr);
 		}
+		.inline .note,
 		.inline .error {
 			grid-column: 1;
 		}
+	}
+	.note {
+		margin: 0;
+		color: var(--muted);
+		font-size: var(--text-xs);
 	}
 	.error {
 		margin: 0;

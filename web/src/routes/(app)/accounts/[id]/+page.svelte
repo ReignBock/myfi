@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { linkGroups } from '#lib/links.ts';
 	import { cardTabs, loanTabs, promotionTabs } from '#lib/accountFigures.ts';
 	import Page from '#lib/components/Page.svelte';
 	import Prompt from '#lib/components/Prompt.svelte';
@@ -65,6 +66,7 @@
 	}: {
 		data: {
 			id: number;
+			groups: { members: { id: number }[] }[];
 			since: string | null;
 			rateForm: { rate: string; from: string; hint: string } | null;
 		};
@@ -956,6 +958,7 @@
 		{suggestions}
 		savings={a.kind === 'savings' ? { manual: a.manual } : null}
 		promotable={a.kind === 'card' && editable}
+		splitGroups={linkGroups(data.groups, a.ownerId).length}
 		promotions={loaded?.promotions ?? []}
 		payments={a.manual ? (loaded?.payments ?? []) : []}
 		onchanged={() => void reload()}

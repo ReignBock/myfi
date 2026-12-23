@@ -25,7 +25,7 @@
 		undoLinkHelp,
 		type HelpPart
 	} from '#lib/account.ts';
-	import { canLink } from '#lib/links.ts';
+	import { canLink, canSplit } from '#lib/links.ts';
 	import { formatCents } from '#lib/money.ts';
 	import Button from './Button.svelte';
 	import TagTip from './TagTip.svelte';
@@ -77,6 +77,7 @@
 		manual = true,
 		start = {},
 		promotable = false,
+		splitGroups = 0,
 		promotions = [],
 		payments = [],
 		onchanged,
@@ -103,6 +104,8 @@
 		};
 		/** On a card with edit rights: charges offer the gift button that makes a promotion. */
 		promotable?: boolean;
+		/** How many split groups the person shares with the owner; with one, money out offers the split button. */
+		splitGroups?: number;
 		/** The card's promotions; a charge one was made from shows a Promotion tag. */
 		promotions?: { transactionId?: number }[];
 		/** Payments linked to the account; on a manual account they show among its rows. */
@@ -132,6 +135,20 @@
 		promoCharge = t;
 		await tick();
 		promoPopup?.open(e.currentTarget as HTMLElement);
+	}
+	let splitPopup = $state<Popup>();
+	let splitting = $state<Transaction | null>(null);
+
+	async function openSplit(e: MouseEvent, t: Transaction) {
+		const from = e.currentTarget as HTMLElement;
+		splitting = t;
+		await tick();
+		splitPopup?.open(from);
+	}
+
+	async function splitDone() {
+		splitPopup?.close();
+		await linked();
 	}
 	let editing = $state<number | null>(null);
 	let linking = $state<number | null>(null);
@@ -539,31 +556,53 @@
 							</span>
 						</td>
 						<td class="act">
-							{#if promo === 'mark'}<TipButton
-									label="Mark transaction as a promotional purchase"
-									onclick={(e) => openPromotion(e, t)}
+							<div class="quick">
+								{#if promo === 'mark'}<TipButton
+										label="Mark transaction as a promotional purchase"
+										onclick={(e) => openPromotion(e, t)}
+									>
+										<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+											<g
+												fill="none"
+												stroke="currentColor"
+												stroke-width="1.5"
+												stroke-linejoin="round"
+											>
+												<rect x="2.5" y="7.5" width="11" height="6.5" />
+												<rect x="1.75" y="5" width="12.5" height="2.5" />
+												<path d="M8 5v9" />
+												<path d="M8 5C6.8 2.6 4.2 2.4 4.4 3.9 4.6 5 7 5 8 5z" />
+												<path d="M8 5c1.2-2.4 3.8-2.6 3.6-1.1C11.4 5 9 5 8 5z" />
+											</g>
+										</svg>
+									</TipButton>{/if}{#if canSplit(t, editable, splitGroups)}<TipButton
+										label="Add to a split"
+										onclick={(e) => openSplit(e, t)}
+									>
+										<!-- One line that parts in two, as on the Splits tab. -->
+										<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+											<path
+												d="M8 14V9M8 9L3.5 4.5M8 9l4.5-4.5M3 7.5V4h3.5M13 7.5V4H9.5"
+												fill="none"
+												stroke="currentColor"
+												stroke-width="1.5"
+												stroke-linecap="round"
+												stroke-linejoin="round"
+											/>
+										</svg>
+									</TipButton>{/if}<button
+									type="button"
+									class="open-button"
+									aria-expanded={isOpen}
+									aria-controls="tx-{t.id}"
+									aria-label={`Details for ${name}, ${formatDate(t.postedOn)}`}
+									onclick={() => toggle(t)}
 								>
 									<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-										<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
-											<rect x="2.5" y="7.5" width="11" height="6.5" />
-											<rect x="1.75" y="5" width="12.5" height="2.5" />
-											<path d="M8 5v9" />
-											<path d="M8 5C6.8 2.6 4.2 2.4 4.4 3.9 4.6 5 7 5 8 5z" />
-											<path d="M8 5c1.2-2.4 3.8-2.6 3.6-1.1C11.4 5 9 5 8 5z" />
-										</g>
+										<path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" />
 									</svg>
-								</TipButton>{/if}<button
-								type="button"
-								class="open-button"
-								aria-expanded={isOpen}
-								aria-controls="tx-{t.id}"
-								aria-label={`Details for ${name}, ${formatDate(t.postedOn)}`}
-								onclick={() => toggle(t)}
-							>
-								<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-									<path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" />
-								</svg>
-							</button>
+								</button>
+							</div>
 						</td>
 					</tr>
 					{#if isOpen}
@@ -758,6 +797,21 @@
 	{/snippet}
 </ConfirmDialog>
 
+<Popup bind:this={splitPopup} label="Add to a split" wide onclose={() => (splitting = null)}>
+	{#if splitting}
+		<div class="menu-body">
+			<h2 class="popup-title">Add to a split</h2>
+			<LinkPicker
+				transaction={splitting}
+				{ownerId}
+				split
+				onlinked={splitDone}
+				oncancel={() => splitPopup?.close()}
+			/>
+		</div>
+	{/if}
+</Popup>
+
 <Popup
 	bind:this={promoPopup}
 	label="Promotional purchase"
@@ -905,6 +959,17 @@
 		padding-inline: 0 var(--space-1);
 		text-align: right;
 		white-space: nowrap;
+	}
+	.quick {
+		display: flex;
+		justify-content: flex-end;
+	}
+	/* A phone has no room for the buttons side by side: they stack. */
+	@media (max-width: 767px) {
+		.quick {
+			flex-direction: column;
+			align-items: flex-end;
+		}
 	}
 	.open-button {
 		display: inline-grid;

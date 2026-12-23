@@ -21,6 +21,20 @@
 	<p>Money in can only be linked as A transfer.</p>
 	<p>Pending and expected transactions cannot be linked. Link a transaction after it posts.</p>
 
+	<h2>Add a transaction to a split</h2>
+	<ol>
+		<li>On the transaction's row, tap Add to a split.</li>
+		<li>Choose New bill, or Existing bill for one already in the split.</li>
+		<li>
+			For a new bill, check the payee, bill type and who paid, then tap Save. For an existing one,
+			choose it and tap Link.
+		</li>
+	</ol>
+	<p>
+		The button shows on money out that is posted and not linked, when you share a split group with
+		the account's owner.
+	</p>
+
 	<h2>Link to a shared bill</h2>
 	<p>Choose A shared bill, then the Group and the Bill. You must be in that group.</p>
 	<p>To make a new bill from the transaction, choose A new shared bill and fill in the bill.</p>

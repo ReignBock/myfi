@@ -496,3 +496,45 @@ test('create a bill from a transaction', async ({ page, browser }, info) => {
 		'45.67'
 	);
 });
+
+test('add a transaction to a split from its row', async ({ page, browser }, info) => {
+	const f = await family(page, browser, info, 'Quick split');
+	const start = addDays(f.today, -30);
+	const checking = await manualAccount(page.request, 'Split checking', 'checking', 300000, start);
+	const posted = addDays(f.today, -2);
+	await entry(page.request, checking.id, posted, -4567, 'HARDWARE STORE');
+	await entry(page.request, checking.id, posted, -1250, 'HARDWARE EXTRA');
+	await entry(page.request, checking.id, posted, 9900, 'REFUND');
+
+	await page.goto(`/accounts/${checking.id}`);
+	const transactions = page.getByRole('region', { name: 'Transactions' });
+	const split = (name: string) =>
+		transactionRow(transactions, name).getByRole('button', { name: 'Add to a split' });
+	await expect(split('HARDWARE STORE')).toBeVisible();
+	// Money in is never split.
+	await expect(split('REFUND')).toHaveCount(0);
+
+	// A new bill, filled in from the transaction.
+	await split('HARDWARE STORE').click();
+	const popup = page.getByRole('dialog', { name: 'Add to a split' });
+	await expect(popup.getByLabel('New bill')).toBeChecked();
+	await popup.getByLabel('Group').selectOption({ label: f.groupName });
+	await expect(popup.getByLabel('Amount')).toHaveValue('45.67');
+	await expect(popup.getByLabel('Date')).toHaveValue(posted);
+	await popup.getByLabel('Payee').fill('Hardware Store');
+	await popup.getByRole('button', { name: 'Save' }).click();
+	await expect(popup).toBeHidden();
+	await expect(transactionRow(transactions, 'HARDWARE STORE')).toContainText('Bill');
+	await expect(split('HARDWARE STORE')).toHaveCount(0);
+
+	// The second goes on the bill the first one made.
+	await split('HARDWARE EXTRA').click();
+	await popup.getByLabel('Existing bill').check();
+	await popup.getByLabel('Bill', { exact: true }).selectOption({ index: 0 });
+	await popup.getByRole('button', { name: 'Link', exact: true }).click();
+	await expect(popup).toBeHidden();
+	await expect(split('HARDWARE EXTRA')).toHaveCount(0);
+	const bill = await billIn(page.request, f, posted.slice(0, 7), 'Hardware Store');
+	await page.goto(billPath(f, bill));
+	await expect(page.getByLabel('Actual amount').or(page.getByLabel('Amount'))).toHaveValue('58.17');
+});

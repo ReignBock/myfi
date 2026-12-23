@@ -51,6 +51,18 @@ export function linkKinds(amountCents: number): LinkKind[] {
 	return amountCents < 0 ? ['bill', 'newBill', 'payment', 'transfer'] : ['transfer'];
 }
 
+/**
+ * Whether a row gets the Add to a split button: money out that may be
+ * linked, when the person shares a split group with the account's owner.
+ */
+export function canSplit(
+	t: Omit<Row, 'id' | 'postedOn'>,
+	editable: boolean,
+	groups: number
+): boolean {
+	return groups > 0 && t.amountCents < 0 && canLink(t, editable);
+}
+
 /** The person's groups that the account's owner is in: a bill there may take the row. */
 export function linkGroups<G extends { members: { id: number }[] }>(
 	groups: G[],
