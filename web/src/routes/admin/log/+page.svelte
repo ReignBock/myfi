@@ -2,9 +2,9 @@
 	import { onMount } from 'svelte';
 	import { api, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import Button from '#lib/components/Button.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Page from '#lib/components/Page.svelte';
+	import ScrollMore from '#lib/components/ScrollMore.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { loadMe } from '#lib/session.ts';
 	import { formatDateTime } from '#lib/dates.svelte.ts';
@@ -98,15 +98,8 @@
 				{/each}
 			</tbody>
 		</table>
-		{#if moreFailed}
-			<p class="error" role="alert">More entries could not be loaded.</p>
-		{/if}
 		{#if nextBefore !== null}
-			<div class="more">
-				<Button variant="secondary" disabled={loadingMore} onclick={more}>
-					{loadingMore ? 'Loading' : moreFailed ? 'Try again' : 'Load more'}
-				</Button>
-			</div>
+			<ScrollMore loading={loadingMore} failed={moreFailed} what="entries" onmore={more} />
 		{/if}
 	{/if}
 </Page>
@@ -122,12 +115,5 @@
 	}
 	.stack :global(.row) {
 		height: 72px;
-	}
-	.more {
-		margin-top: var(--space-3);
-	}
-	.error {
-		margin-top: var(--space-3);
-		color: var(--attention);
 	}
 </style>

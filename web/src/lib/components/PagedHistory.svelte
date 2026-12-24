@@ -15,9 +15,9 @@
 	import { api, call } from '#lib/api/client.ts';
 	import { billLinks, historyRows, type HistoryNames } from '#lib/historyText.ts';
 	import { loadMe } from '#lib/session.ts';
-	import Button from './Button.svelte';
 	import HistoryList from './HistoryList.svelte';
 	import LoadFailed from './LoadFailed.svelte';
+	import ScrollMore from './ScrollMore.svelte';
 	import Skeleton from './Skeleton.svelte';
 
 	// A history, newest first, a page at a time as the person scrolls:
@@ -104,19 +104,6 @@
 		}
 	}
 
-	// Loads the next page when the end of the list comes within a screen or so
-	// of view. In a popup, which scrolls inside itself, it is when it shows.
-	function whenNear(end: HTMLElement) {
-		const watch = new IntersectionObserver(
-			(seen) => {
-				if (seen.some((x) => x.isIntersecting)) void loadMore();
-			},
-			{ rootMargin: '0px 0px 600px 0px' }
-		);
-		watch.observe(end);
-		return () => watch.disconnect();
-	}
-
 	$effect(() => {
 		void version;
 		untrack(() => void load());
@@ -135,19 +122,8 @@
 	<p class="muted">No changes yet.</p>
 {:else}
 	<HistoryList {rows} {places} {links} />
-	{#if moreFailed}
-		<p class="error" role="alert">More changes could not be loaded.</p>
-		<div class="action">
-			<Button variant="secondary" onclick={loadMore}>Try again</Button>
-		</div>
-	{:else if loadingMore}
-		<div class="stack more" role="status" aria-label="Loading more {label}">
-			<Skeleton class="line" />
-			<Skeleton class="line" />
-		</div>
-	{:else if next != null}
-		<!-- Made anew after each page, so a page too short to fill the screen loads the next. -->
-		<div class="end" {@attach whenNear}></div>
+	{#if next != null}
+		<ScrollMore loading={loadingMore} failed={moreFailed} what="changes" onmore={loadMore} />
 	{/if}
 {/if}
 
@@ -158,10 +134,6 @@
 	.muted {
 		color: var(--muted);
 	}
-	.error {
-		margin-top: var(--space-3);
-		color: var(--attention);
-	}
 	.stack {
 		display: flex;
 		flex-direction: column;
@@ -169,14 +141,5 @@
 	}
 	.stack :global(.line) {
 		height: var(--space-5);
-	}
-	.more {
-		margin-top: var(--space-3);
-	}
-	.end {
-		height: 1px;
-	}
-	.action {
-		margin-top: var(--space-3);
 	}
 </style>

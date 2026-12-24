@@ -117,3 +117,45 @@ test('admin opening a person page goes to the admin pages', async ({ page }) => 
 		page.getByRole('navigation', { name: 'Administration' }).getByRole('link', { name: 'People' })
 	).toHaveAttribute('aria-current', 'page');
 });
+
+test.describe('the log', () => {
+	// The service worker would answer in place of the faked pages.
+	test.use({ serviceWorkers: 'block' });
+
+	test('older entries load on scrolling, and a failed load can be tried again', async ({
+		page
+	}) => {
+		await signIn(page, 'Admin Avery');
+		// 80 made-up entries, newest first, in two pages.
+		let failing = true;
+		await page.route('**/api/v1/admin/log?*', (route) => {
+			const before = Number(new URL(route.request().url()).searchParams.get('before') ?? 81);
+			if (before < 81 && failing) return route.abort();
+			const ids = Array.from({ length: Math.min(50, before - 1) }, (_, i) => before - 1 - i);
+			return route.fulfill({
+				json: {
+					entries: ids.map((id) => ({
+						id,
+						at: '2026-12-01T10:00:00Z',
+						adminName: 'Admin Avery',
+						action: 'person.relinked',
+						targetPersonId: null
+					})),
+					nextBefore: before > 51 ? before - 50 : null
+				}
+			});
+		});
+		await page.goto('/admin/log');
+		const rows = page.getByRole('row').filter({ hasText: 'Sign-in ID changed' });
+		await expect(rows).toHaveCount(50);
+
+		await rows.last().scrollIntoViewIfNeeded();
+		const again = page.getByRole('button', { name: 'Try again' });
+		await expect(again).toBeVisible();
+		await expect(rows).toHaveCount(50);
+		failing = false;
+		await again.click();
+		await expect(rows).toHaveCount(80);
+		await expect(again).toHaveCount(0);
+	});
+});
