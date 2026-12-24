@@ -275,6 +275,7 @@ const points = [
 	}
 ];
 const lookAhead = {
+	after: { balanceCents: 0, expected: false, predicted: false },
 	points,
 	lowest: {
 		on: '2027-01-02',
@@ -473,12 +474,13 @@ describe('panelFigures', () => {
 
 	it('shows the balance after this finance day and the lowest point with its cause', () => {
 		const f = panelFigures({
+			after: { balanceCents: 480000, expected: false, predicted: false },
 			points: [point('2026-12-20', 500000), point('2027-01-01', 120000)],
 			lowest: point('2027-01-01', 120000, { cause: 'Rent', predicted: true }),
 			accounts: []
 		});
 		expect(f).toEqual([
-			{ label: 'After this finance day', value: '$5,000.00', help: afterFinanceDayHelp },
+			{ label: 'After this finance day', value: '$4,800.00', help: afterFinanceDayHelp },
 			{
 				label: 'Lowest point',
 				value: '$1,200.00',
@@ -491,6 +493,7 @@ describe('panelFigures', () => {
 
 	it('tags a lowest point that waits on an expected item', () => {
 		const f = panelFigures({
+			after: { balanceCents: 480000, expected: true, predicted: false },
 			points: [point('2026-12-20', 500000)],
 			lowest: point('2027-01-01', -20000, { cause: 'Car insurance', expected: true }),
 			accounts: []

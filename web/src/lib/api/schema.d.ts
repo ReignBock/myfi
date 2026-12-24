@@ -4551,12 +4551,24 @@ export interface components {
          * @enum {string}
          */
         LookAheadItemKind: "due" | "bill" | "share" | "expected" | "pay" | "spending";
-        /** @description Step 4: the panel's cash from today for a year. The balance starts at today's checking and savings balances, adds pay, and takes off what is due, split bills, expected transactions, and the Spending Budget on each finance day. `points` holds today and each of the caller's later finance days. `accounts` holds the same for each account. */
+        /** @description Step 4: the panel's cash from today for a year. The balance starts at today's checking and savings balances, adds pay, and takes off what is due, split bills, expected transactions, and the Spending Budget on each finance day. Today takes off only what is left of the current period's Spending Budget, plus the period's card charges that no amount due holds yet. `points` holds today and each of the caller's later finance days. `accounts` holds the same for each account. */
         LookAhead: {
+            after: components["schemas"]["AfterFinanceDay"];
             points: components["schemas"]["LookAheadPoint"][];
             lowest: components["schemas"]["LookAheadPoint"];
             /** @description One line per account, in the panel's order. A line with `accountId` 0 holds the items of a panel with no checking or savings account. */
             accounts: components["schemas"]["AccountLookAhead"][];
+        };
+        /** @description The panel's cash once everything `toPay` lists is paid: the first point's balance less each later item before the next finance day. Pay still to come is not in it. `expected` and `predicted` mark a balance that includes an expected or predicted item. */
+        AfterFinanceDay: {
+            /**
+             * Format: int64
+             * @description The balance with the bank's sign.
+             * @example 31800
+             */
+            balanceCents: number;
+            expected: boolean;
+            predicted: boolean;
         };
         AccountLookAhead: {
             /** Format: int64 */

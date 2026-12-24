@@ -80,8 +80,10 @@
 	<p>A panel shows, from the top:</p>
 	<ol>
 		<li>
-			After this finance day: the balance once today's items are taken off. Lowest point: the
-			look-ahead's lowest balance, its date, and the largest item that day.
+			After this finance day: what stays in checking and savings once everything in Pay before the
+			next finance day is paid, with what is left of your Spending Budget and this period's card
+			charges taken off. Pay due by today counts. Later pay does not. Lowest point: the look-ahead's
+			lowest balance, its date, and the largest item that day.
 		</li>
 		<li>
 			Balances to confirm: tap Review, then Confirm or Adjust on each manual account with a
@@ -220,7 +222,10 @@
 	<ul>
 		<li>Adds pay.</li>
 		<li>Takes away amounts due, split bills, and expected transactions.</li>
-		<li>Takes away the Spending Budget on the first day of each period.</li>
+		<li>
+			Takes away the Spending Budget on the first day of each period. For the current period it
+			takes away what is left of it, and card charges you have made but not paid yet.
+		</li>
 	</ul>
 	<p>
 		Lowest point at the top of the panel shows the lowest balance, its date, and the largest item

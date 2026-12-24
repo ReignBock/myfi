@@ -27,6 +27,10 @@ const (
 // pages call the Spending Budget (owner, 2026-12-23).
 const LabelSpending = "Spending Budget"
 
+// LabelCardCharges is the look-ahead label of the current period's card
+// charges that no amount due holds yet.
+const LabelCardCharges = "Card charges this period"
+
 // LabelSplitBill names a split bill the viewer is not in, paid from an
 // account they see (ruling R12). Such a bill shows no payee, group or
 // shares.
@@ -100,11 +104,20 @@ type PanelDay struct {
 	ToPay                []PayItem
 	LookAhead            budget.Result
 	LookAheadItems       [][]budget.Item
+	// After is set with LookAhead.
+	After AfterDay
 	// LatePay is the pay that waits for an answer, oldest first, on the
 	// current finance day only.
 	LatePay []LatePay
 	// Upcoming is set on the upcoming finance day only.
 	Upcoming *UpcomingDay
+}
+
+// AfterDay is a panel's cash once everything step 3 lists is paid, with what
+// is left of the period's spending amount taken off (afterFinanceDay).
+type AfterDay struct {
+	Balance             money.Cents
+	Expected, Predicted bool
 }
 
 // UpcomingDay is what a panel expects on the upcoming finance day. Balance is
@@ -441,9 +454,14 @@ func (b *dayBuilder) loadPay(ctx context.Context, q querier) error {
 // loadTransactions reads the posted transactions of the accounts from three
 // days before the period to three days after it, enough to pair transfers, the
 // deposits matched to pay that counts in the period,
+// the current period through today for the look-ahead,
 // and all their expected transactions, and their matched transactions
 // with expected dates before the next finance day.
 func (b *dayBuilder) loadTransactions(ctx context.Context, q querier, ids []int64) error {
+	through := b.fd.Period.End.AddDate(0, 0, transferDays)
+	if b.fd.LookAheadShown && b.today.After(through) {
+		through = b.today
+	}
 	rows, err := q.Query(ctx, `select t.id, t.account_id, t.posted_on, t.amount_cents, t.description, t.source, t.pending,
 			t.repeat, t.repeat_anchor, t.budget_bill,
 			exists (select 1 from payment_links l where l.transaction_id = t.id),
@@ -457,7 +475,7 @@ func (b *dayBuilder) loadTransactions(ctx context.Context, q querier, ids []int6
 		where t.account_id = any($1) and t.source <> 'expected' and not t.pending
 		  and (t.posted_on between $2 and $3
 			or exists (select 1 from expected_matches m where m.transaction_id = t.id and m.pay and m.expected_on between $4 and $5))
-		order by t.posted_on, t.id`, ids, b.fd.Period.Start.AddDate(0, 0, -transferDays), b.fd.Period.End.AddDate(0, 0, transferDays),
+		order by t.posted_on, t.id`, ids, b.fd.Period.Start.AddDate(0, 0, -transferDays), through,
 		b.fd.Period.Start.AddDate(0, 0, 1), b.fd.Period.End.AddDate(0, 0, 1))
 	if err != nil {
 		return fmt.Errorf("list transactions: %w", err)
@@ -522,9 +540,7 @@ func (b *dayBuilder) panelDay(ctx context.Context, q querier, i int) (PanelDay, 
 		if !in(t.AccountID) || !b.reviewed(t) {
 			continue
 		}
-		bt := budget.Tx{ID: t.ID, AccountID: t.AccountID, On: t.PostedOn, Amount: t.Amount,
-			Payment: t.payment, BillLinked: t.billLinked, BudgetBill: t.budgetBill,
-			TransferInPanel: t.pairAccount != 0 && in(t.pairAccount), TransferOut: t.transferOut}
+		bt := b.budgetTx(t, i)
 		period = append(period, bt)
 		c := budget.Classify(bt)
 		for _, put := range []struct {
@@ -550,6 +566,7 @@ func (b *dayBuilder) panelDay(ctx context.Context, q querier, i int) (PanelDay, 
 	pd.ToPay = b.toPay(p, i)
 	if b.fd.LookAheadShown {
 		pd.LookAhead, pd.LookAheadItems = b.lookAhead(p, i, amounts)
+		pd.After = afterFinanceDay(pd.LookAhead, pd.LookAheadItems, b.fd.Next)
 	} else {
 		pd.LookAhead = budget.Result{Points: []budget.Point{}, ByAccount: map[int64][]budget.Point{}, LowestByAccount: map[int64]budget.Point{}}
 		pd.LookAheadItems = [][]budget.Item{}
@@ -563,6 +580,14 @@ func (b *dayBuilder) panelDay(ctx context.Context, q querier, i int) (PanelDay, 
 		}
 	}
 	return pd, nil
+}
+
+// budgetTx is t as the budget counts it in panel i.
+func (b *dayBuilder) budgetTx(t dayTx, i int) budget.Tx {
+	pair, ok := b.panelOf[t.pairAccount]
+	return budget.Tx{ID: t.ID, AccountID: t.AccountID, On: t.PostedOn, Amount: t.Amount,
+		Payment: t.payment, BillLinked: t.billLinked, BudgetBill: t.budgetBill,
+		TransferInPanel: t.pairAccount != 0 && ok && pair == i, TransferOut: t.transferOut}
 }
 
 // upcomingDay sums up the upcoming finance day on from the look-ahead's

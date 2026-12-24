@@ -87,6 +87,12 @@ This gives `n - blocks` transfers, the true minimum. The fixed order keeps the r
 - Escrow (phase 6 decisions L3 and L7, `internal/accounts/escrow.go`): a payment's escrow is the latest entry from on or before its day, else the earliest entry, else 0. Only the payment less escrow, never below 0, lowers a loan's balance, in manual predictions and the look-ahead; a loan's amount due is its payment, never more than it owes plus escrow, and 0 once it owes nothing (`escrow_test.go`: `TestEscrowOn`, `TestManualLoanPredictionTakesEscrowOff`, `TestLoanDueCapIncludesEscrow`, `TestLookAheadLoanPaymentsTakeEscrowOff`).
 - Escrow shows only on a mortgage (a loan whose type is `mortgage`), but escrow already set on any loan still counts in all of the above. Changing a loan's type keeps its escrow (`TestLoanTypeChangeKeepsEscrow`).
 
+## Spending Budget in the look-ahead (owner, 2026-12-23, `internal/accounts/financeday_lookahead.go`)
+
+- Today takes off `budget.SpendingLeft(amount, spent)`, `spent` being the panel's spending from the current finance day through today. Later finance days take the whole amount off.
+- Card charges since the finance day come off today as well (`spentThisPeriod`): they are spent from the amount but have not left the cash, and the card's amount due is its balance on the finance day.
+- After this finance day (`afterFinanceDay`) is the first point less every later item step 3 lists. Pay after today is not in it (`TestAfterThisFinanceDay`, `TestSpendingLeft`).
+
 ## Phase 7: savings coverage (plan S14 to S16, `internal/accounts/coverage.go`)
 
 - Savings are the current balances of the US dollar savings accounts the viewer can see, hidden ones left out. Payoffs are the viewer's 0% payoffs in US dollars, by payoff date (else end date), then account name with case ignored, promotion name, promotion ID.

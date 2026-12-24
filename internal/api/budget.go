@@ -122,6 +122,7 @@ func toLookAheadItem(it budget.Item) gen.LookAheadItem {
 // of an account outside it, the account-0 line, comes last.
 func toLookAhead(p accounts.PanelDay) *gen.LookAhead {
 	out := gen.LookAhead{Points: toPoints(p.LookAhead.Points), Lowest: toPoint(p.LookAhead.Lowest),
+		After:    gen.AfterFinanceDay{BalanceCents: int64(p.After.Balance), Expected: p.After.Expected, Predicted: p.After.Predicted},
 		Accounts: make([]gen.AccountLookAhead, 0, len(p.LookAhead.ByAccount))}
 	for k := range out.Points {
 		items := []gen.LookAheadItem{}

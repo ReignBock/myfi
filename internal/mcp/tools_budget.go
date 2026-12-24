@@ -239,12 +239,20 @@ type accountLowestOut struct {
 type lookAheadOut struct {
 	Points   []pointOut         `json:"points" jsonschema:"today, then each of your finance days for a year"`
 	Lowest   pointOut           `json:"lowest" jsonschema:"the lowest balance of any day in the year"`
+	After    afterOut           `json:"after_this_finance_day" jsonschema:"dollars in checking and savings after everything in to_pay goes out; later income is not in it"`
 	Accounts []accountLowestOut `json:"accounts" jsonschema:"the lowest balance of each account line"`
+}
+
+type afterOut struct {
+	Balance   string `json:"balance"`
+	Expected  bool   `json:"expected"`
+	Predicted bool   `json:"predicted"`
 }
 
 func toLookAheadOut(p accounts.PanelDay) *lookAheadOut {
 	la := p.LookAhead
 	out := &lookAheadOut{Points: make([]pointOut, 0, len(la.Points)), Lowest: toPointOut(la.Lowest),
+		After:    afterOut{Balance: money.FormatDollars(p.After.Balance), Expected: p.After.Expected, Predicted: p.After.Predicted},
 		Accounts: make([]accountLowestOut, 0, len(la.LowestByAccount))}
 	for k, pt := range la.Points {
 		x := toPointOut(pt)

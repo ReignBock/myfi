@@ -27,6 +27,14 @@ The Earlier, Later and Current links read as text, not controls. The person cann
 - "Spending Budget" replaces "Spending" and "Spending amount" in the pages, help, user guide, API descriptions and MCP text. API and MCP field names stay.
 - The review row's note: "of $700, $85.51 left", "of $700, $40 over", or "Not set".
 
+## After this finance day (owner, 2026-12-23)
+
+Changes plan decision B9 of `2026-12-15-myfi-budgeting.md`, which took the whole amount off on the period's first day.
+
+- The look-ahead takes off only what is left of the current period's Spending Budget. Money spent from checking has already left the balance.
+- Card charges made since the finance day come off too, as "Card charges this period", because no amount due holds them yet. Later periods still take the whole budget off.
+- The figure After this finance day is that balance less everything listed in Pay before the next finance day. Pay due by today counts. Later pay does not.
+
 ## Balance at each finance day
 
 - A button at the right of the Look-ahead heading opens a popup table of dates and balances. A date opens the items behind it.

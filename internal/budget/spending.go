@@ -85,3 +85,9 @@ func Summarize(txs []Tx, shares money.Cents) Summary {
 	}
 	return s
 }
+
+// SpendingLeft is what is left of the spending amount after spent, never
+// below 0. spent is a Summary's Spending.
+func SpendingLeft(amount, spent money.Cents) money.Cents {
+	return max(amount-max(spent, 0), 0)
+}

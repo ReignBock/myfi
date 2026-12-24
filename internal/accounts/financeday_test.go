@@ -273,8 +273,9 @@ func TestSharedPanelUsesViewerFinanceDays(t *testing.T) {
 	}
 	// The spending amount comes off today for the current period, then at the
 	// start of each of the viewer's periods to a year from today: 13 times
-	// for Jordan, 25 for Casey.
-	if got := jp.LookAhead.Lowest; got != (budget.Point{On: day("2027-12-05"), Balance: 1000000 - 13*60000, Cause: accounts.LabelSpending, Expected: true}) {
+	// for Jordan, 25 for Casey. The bakery's $10 in Jordan's current period is
+	// already spent, so it does not come off again.
+	if got := jp.LookAhead.Lowest; got != (budget.Point{On: day("2027-12-05"), Balance: 1000000 - 13*60000 + 1000, Cause: accounts.LabelSpending, Expected: true}) {
 		t.Fatalf("Jordan's lowest = %+v", got)
 	}
 	if got := cp.LookAhead.Lowest; got != (budget.Point{On: day("2027-12-15"), Balance: 1000000 - 25*60000, Cause: accounts.LabelSpending, Expected: true}) {
@@ -1166,4 +1167,65 @@ func TestUpcomingFinanceDay(t *testing.T) {
 	if past := f.financeDay(f.jordan, "2026-12-01"); past.Upcoming || past.LookAheadShown {
 		t.Fatalf("past = %+v", past)
 	}
+}
+
+// TestAfterThisFinanceDay: money spent from checking comes off the spending
+// amount, since it has left the balance; card charges since the finance day
+// are still to pay; and everything step 3 lists comes off, up to an amount
+// due on the next finance day itself.
+func TestAfterThisFinanceDay(t *testing.T) {
+	f := newLinkFixture(t)
+	f.today("2026-12-22")
+	f.days(f.jordan, 1, 15)
+	f.balance(f.everyday, "2026-12-22", 300000)
+	f.check(f.svc.SetBudget(f.ctx, f.jordan, []money.PersonID{f.jordan}, cents(40000), nil))
+	f.tx(f.everyday, "2026-12-14", -7700, "Last period")
+	f.tx(f.everyday, "2026-12-15", -20000, "Grocer")
+	f.tx(f.everyday, "2026-12-21", -10000, "Fuel")
+	at := func() accounts.PanelDay { return f.panelDay(f.financeDay(f.jordan, ""), f.jordan) }
+
+	// $300 of $400 spent from checking: $100 is left to take off.
+	p := at()
+	if p.LookAhead.Points[0].Balance != 290000 || p.After.Balance != 290000 || !p.After.Expected {
+		t.Fatalf("part spent: first point %+v, after %+v", p.LookAhead.Points[0], p.After)
+	}
+
+	// A card owing $50 on the finance day, due on the next one. The $60
+	// charged since is spent from the amount but still to pay.
+	visa := f.card(f.jordan, "Visa", 1)
+	f.balance(visa, "2026-12-15", -5000)
+	f.balance(visa, "2026-12-22", -11000)
+	f.tx(visa, "2026-12-15", -1000, "In the finance day's balance")
+	f.tx(visa, "2026-12-20", -6000, "Shoes")
+	f.expected(f.everyday, "2026-12-27", -6500, "Phone", accounts.RepeatNone)
+	f.expected(f.everyday, "2027-01-01", -9900, "Next period", accounts.RepeatNone)
+	in := pay("Salary")
+	in.Day1, in.Amount = 28, 200000
+	_, err := f.svc.AddPaySource(f.ctx, f.jordan, f.everyday, in)
+	f.check(err)
+	p = at()
+	want := []payRow{
+		{Kind: accounts.PayExpected, On: "2026-12-27", Name: "Phone", Amount: 6500, Expected: true},
+		{Kind: accounts.PayDue, On: "2027-01-01", Name: "Visa", Amount: 5000},
+	}
+	if got := payRows(p.ToPay); !slices.Equal(got, want) {
+		t.Fatalf("to pay = %+v, want %+v", got, want)
+	}
+	// Left of the amount: 40000 - 30000 - 7000 = 3000. Card charges: 6000.
+	if got := p.LookAhead.Points[0].Balance; got != 300000-3000-6000 {
+		t.Fatalf("first point = %d, items %+v", got, p.LookAheadItems[0])
+	}
+	if p.After.Balance != 300000-3000-6000-6500-5000 {
+		t.Fatalf("after = %+v", p.After)
+	}
+	if up := f.panelDay(f.financeDay(f.jordan, "2027-01-01"), f.jordan); up.Upcoming.Balance != p.LookAhead.Points[1] {
+		t.Fatalf("upcoming %+v, look-ahead %+v", up.Upcoming.Balance, p.LookAhead.Points[1])
+	}
+
+	// Over the amount: nothing is left of it, and the card charges stay.
+	f.tx(f.everyday, "2026-12-22", -50000, "Sofa")
+	if got := at().LookAheadItems[0]; len(got) != 1 || got[0].Label != accounts.LabelCardCharges || got[0].Amount != -6000 {
+		t.Fatalf("overspent items = %+v", got)
+	}
+	agree(t, f.financeDay(f.jordan, ""))
 }

@@ -67,7 +67,7 @@ export function addHelp(manual: boolean): HelpPart[] {
 /** A finance day's first figure. */
 export const afterFinanceDayHelp: HelpPart[] = [
 	{
-		text: 'What is in checking and savings today, less anything overdue or due today and the full Spending Budget for this period. Pay expected by today is added. Anything due later comes off on its own date in the Look-ahead.'
+		text: 'What stays in checking and savings after everything in Pay before the next finance day, what is left of your Spending Budget, and card charges made this period. Pay due by today counts, later pay does not.'
 	}
 ];
 

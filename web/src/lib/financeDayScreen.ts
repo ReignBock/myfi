@@ -335,14 +335,13 @@ export function panelTabs(
 }
 
 /**
- * A panel's figures: the balance after this finance day's items (the first
- * point) and the look-ahead's lowest point, with its day and cause. None on
+ * A panel's figures: the balance once everything to pay before the next
+ * finance day is paid, and the look-ahead's lowest point, with its day and cause. None on
  * a past finance day, which has no look-ahead. A figure carries one tag:
  * Estimate, else Expected.
  */
 export function panelFigures(l: LookAhead | undefined): FigureData[] {
-	const first = l?.points[0];
-	if (!l || !first) return [];
+	if (!l) return [];
 	const lowest: FigureData = {
 		label: 'Lowest point',
 		value: money(l.lowest.balanceCents),
@@ -353,10 +352,10 @@ export function panelFigures(l: LookAhead | undefined): FigureData[] {
 	if (lowTag) lowest.tag = lowTag;
 	const after: FigureData = {
 		label: 'After this finance day',
-		value: money(first.balanceCents),
+		value: money(l.after.balanceCents),
 		help: afterFinanceDayHelp
 	};
-	const afterTag = flags(first)[0];
+	const afterTag = flags(l.after)[0];
 	if (afterTag) after.tag = afterTag;
 	return [after, lowest];
 }

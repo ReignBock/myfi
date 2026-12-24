@@ -727,7 +727,7 @@ test('the finance day explains its figures', async ({ page }, info) => {
 
 	await page.goto('/finance-day');
 	for (const [name, words] of [
-		['After this finance day', 'full Spending Budget'],
+		['After this finance day', 'what is left of your Spending Budget'],
 		['Lowest point', 'next 12 months'],
 		['Look-ahead', 'Pay is added on its date']
 	] as const) {
