@@ -139,7 +139,7 @@
 					<tr class="line" class:open={isOpen} onclick={(e) => lineClick(e, p.on)}>
 						<td class="date">{formatDate(p.on)}</td>
 						<td class="amt">
-							{formatCents(p.balanceCents)}{@render tags(p)}
+							{@render tags(p)}{formatCents(p.balanceCents)}
 						</td>
 						<td class="act">
 							<button
@@ -169,7 +169,7 @@
 													{item.label}<span class="meta">{formatDate(item.on)}</span>
 												</span>
 												<span class="amount">
-													{formatCents(item.amountCents)}{@render tags(item)}
+													{@render tags(item)}{formatCents(item.amountCents)}
 												</span>
 											</li>
 										{/each}
@@ -185,7 +185,7 @@
 </Popup>
 
 {#snippet tags(v: { expected?: boolean; predicted?: boolean })}
-	{#each flags(v) as f (f)}<WordTag tag={f} />{/each}
+	{#each flags(v) as f (f)}<WordTag tag={f} before />{/each}
 {/snippet}
 
 <style>

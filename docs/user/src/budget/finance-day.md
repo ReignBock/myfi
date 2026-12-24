@@ -23,7 +23,7 @@ The screen has one tab for each group of accounts you can see, called a panel:
 - Personal: your accounts that are not shared with anyone.
 - Shared with: the accounts shared with exactly the people it names.
 
-The line under the title names the open panel's accounts. Everyone who can see a panel's accounts sees the same panel, with their own finance days. Hidden accounts are left out.
+The names under the tabs are the open panel's accounts. Tap one to open it. Everyone who can see a panel's accounts sees the same panel, with their own finance days. Hidden accounts are left out.
 
 You can change a panel when you own or can edit every account in it. Otherwise you can only view it.
 

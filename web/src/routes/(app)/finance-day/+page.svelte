@@ -10,6 +10,7 @@
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Page from '#lib/components/Page.svelte';
 	import PageTabs from '#lib/components/PageTabs.svelte';
+	import PanelAccounts from '#lib/components/PanelAccounts.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import Tags from '#lib/components/Tags.svelte';
 	import { panelTabs } from '#lib/financeDayScreen.ts';
@@ -98,16 +99,12 @@
 		(status === 'ready' || status === 'loading') && fd?.financeDaysSet && fd.on ? fd : null
 	);
 
-	// The lines under the title: which finance day this is, and the open
-	// panel's accounts.
+	// The tag under the title: which finance day this is.
 	const dayTag = $derived.by((): Tag => {
 		if (fd?.lookAheadShown) return { text: 'Current', tone: 'current' };
 		if (fd?.upcoming) return { text: 'Upcoming', tone: 'upcoming' };
 		return { text: 'Past', tone: 'past' };
 	});
-	const accountsLine = $derived(
-		open?.accounts.length ? open.accounts.map((a) => a.shownName).join(', ') : 'No accounts'
-	);
 
 	let panelView = $state<FinanceDayPanel>();
 	let menuButton = $state<HTMLButtonElement>();
@@ -169,6 +166,7 @@
 	{:else}
 		{#if tabs.length > 1}
 			<PageTabs label="Panels" {tabs} current={tab} />
+			<PanelAccounts accounts={open.accounts} />
 		{/if}
 		{#key tab}
 			<FinanceDayPanel
@@ -187,7 +185,6 @@
 
 {#snippet headLines()}
 	<Tags tags={[dayTag]} label="Finance day" start />
-	{#if open}<p class="accounts">{accountsLine}</p>{/if}
 {/snippet}
 
 {#snippet headActions()}
@@ -222,11 +219,6 @@
 	}
 	p {
 		margin: 0;
-	}
-	.accounts {
-		color: var(--muted);
-		font-size: var(--text-sm);
-		overflow-wrap: anywhere;
 	}
 	.stack {
 		display: flex;

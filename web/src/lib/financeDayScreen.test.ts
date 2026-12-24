@@ -8,7 +8,7 @@ import {
 	lowestText,
 	panelTabs,
 	budgetNote,
-	latePayNote,
+	latePayFacts,
 	moneyIn,
 	panelFigures,
 	panelTitle,
@@ -450,16 +450,19 @@ describe('moneyIn', () => {
 	});
 });
 
-describe('latePayNote', () => {
+describe('latePayFacts', () => {
 	it('says when the balances stopped counting it', () => {
 		const l = { amountCents: 250000, expected: true, deposits: [] };
-		expect(latePayNote(l, 'Everyday')).toBe('$2,500 -- Everyday');
-		expect(latePayNote({ ...l, expected: false }, 'Everyday')).toBe(
-			'$2,500 -- Everyday -- No longer counted in the balance'
-		);
-		expect(latePayNote({ ...l, expected: false, deposits: [1] }, 'Everyday')).toBe(
-			'$2,500 -- Everyday'
-		);
+		expect(latePayFacts(l, 'Everyday')).toEqual(['$2,500', 'Everyday']);
+		expect(latePayFacts({ ...l, expected: false }, 'Everyday')).toEqual([
+			'$2,500',
+			'Everyday',
+			'No longer counted in the balance'
+		]);
+		expect(latePayFacts({ ...l, expected: false, deposits: [1] }, 'Everyday')).toEqual([
+			'$2,500',
+			'Everyday'
+		]);
 	});
 });
 

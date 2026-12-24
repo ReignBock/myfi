@@ -106,7 +106,8 @@ test('finance day shows the four steps', async ({ page }, info) => {
 	// One panel: no tabs. Its accounts are the note under the title.
 	const mine = page.getByRole('region', { name: 'Personal', exact: true });
 	await expect(page.getByRole('navigation', { name: 'Panels' })).toHaveCount(0);
-	await expect(page.locator('main header')).toContainText('Steps checking');
+	// With one panel there are no tabs, and no list of its accounts.
+	await expect(page.getByRole('list', { name: 'Accounts in this tab' })).toHaveCount(0);
 	await expect(mine.getByRole('heading', { level: 2 })).toHaveText([
 		'Since the last finance day',
 		'Pay before the next finance day',
@@ -371,7 +372,9 @@ test('a view-only person cannot edit a shared panel', async ({ page, browser }, 
 	await panels.getByRole('link', { name: `Shared with ${viewer.name}` }).click();
 	await expect(page).toHaveURL(/[?&]tab=/);
 	const ownersPanel = page.getByRole('region', { name: `Shared with ${viewer.name}`, exact: true });
-	await expect(page.locator('main header')).toContainText('Joint checking');
+	await expect(
+		page.getByRole('list', { name: 'Accounts in this tab' }).getByRole('link')
+	).toHaveText(['Joint checking']);
 	await expect(ownersPanel.getByRole('button', { name: 'Link to the bill' })).toBeVisible();
 	await expect(ownersPanel.getByRole('button', { name: 'Link as a transfer' })).toBeVisible();
 	const menuItem = async (p: typeof page, item: string) => {
@@ -401,7 +404,9 @@ test('a view-only person cannot edit a shared panel', async ({ page, browser }, 
 		name: `Shared with ${owner}`,
 		exact: true
 	});
-	await expect(viewer.page.locator('main header')).toContainText('Joint checking');
+	await expect(
+		viewer.page.getByRole('list', { name: 'Accounts in this tab' }).getByRole('link')
+	).toHaveText(['Joint checking']);
 	await expect(viewersPanel.getByRole('heading', { name: 'Look-ahead' })).toBeVisible();
 	await expect(viewersPanel.getByLabel('Line')).toBeVisible();
 	await expect(viewersPanel.getByRole('button', { name: 'Link to the bill' })).toHaveCount(0);

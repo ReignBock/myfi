@@ -30,10 +30,10 @@ export function predictionsText(n: number): string {
 }
 
 /**
- * An item's sentence and the small note after it. Promotions, the shortfall
+ * An item's sentence and the small facts under it. Promotions, the shortfall
  * and rate warnings have their own words with tags in AttentionItem.
  */
-export function attentionWords(a: Attention): { text: string; note?: string } {
+export function attentionWords(a: Attention): { text: string; facts?: string[] } {
 	const amount = formatCents(a.amountCents ?? 0);
 	const on = a.on ? formatDate(a.on) : '';
 	switch (a.kind) {
@@ -43,12 +43,12 @@ export function attentionWords(a: Attention): { text: string; note?: string } {
 				overdue: a.level === 'alert',
 				payoff: !!a.payoff
 			});
-			return { text, note: [a.name, `${amount} left to pay`].filter(Boolean).join(' -- ') };
+			return { text, facts: [...(a.name ? [a.name] : []), `${amount} left to pay`] };
 		}
 		case 'difference':
 			return {
 				text: `${a.name} was ${amount}, not ${formatCents(a.expectedCents ?? 0)} as expected`,
-				note: on
+				facts: [on]
 			};
 		case 'predictions':
 			return { text: predictionsText(a.count ?? 0) };
@@ -57,9 +57,9 @@ export function attentionWords(a: Attention): { text: string; note?: string } {
 		case 'kind':
 			return { text: "Check this account's kind" };
 		case 'latePay':
-			return { text: `${a.name} of ${on} has not arrived`, note: amount };
+			return { text: `${a.name} of ${on} has not arrived`, facts: [amount] };
 		case 'link':
-			return { text: a.message, note: [a.name, on, amount].filter(Boolean).join(' -- ') };
+			return { text: a.message, facts: [a.name ?? '', on, amount].filter(Boolean) };
 		default:
 			return { text: a.message };
 	}

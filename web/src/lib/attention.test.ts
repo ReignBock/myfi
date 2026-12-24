@@ -33,11 +33,11 @@ describe('attentionWords', () => {
 		const due = { ...alert, kind: 'due' as const, on: '2026-12-20', amountCents: 2500 };
 		expect(attentionWords({ ...due, payoff: false })).toEqual({
 			text: 'The Dec 20, 2026 payment is overdue',
-			note: '$25 left to pay'
+			facts: ['$25 left to pay']
 		});
 		expect(attentionWords({ ...due, level: 'warning', payoff: true, name: 'Sofa' })).toEqual({
 			text: 'The Dec 20, 2026 payoff date has passed',
-			note: 'Sofa -- $25 left to pay'
+			facts: ['Sofa', '$25 left to pay']
 		});
 	});
 	it('gives both amounts of a charge that differs', () => {
@@ -50,13 +50,13 @@ describe('attentionWords', () => {
 				amountCents: 5000,
 				expectedCents: 4500
 			})
-		).toEqual({ text: 'Water was $50, not $45 as expected', note: 'Dec 12, 2026' });
+		).toEqual({ text: 'Water was $50, not $45 as expected', facts: ['Dec 12, 2026'] });
 	});
 	it('names pay that has not arrived, and a transaction that may be a link', () => {
 		const at = { on: '2026-12-21', amountCents: 40000 };
 		expect(attentionWords({ ...warning, ...at, kind: 'latePay', name: 'Side work' })).toEqual({
 			text: 'Side work of Dec 21, 2026 has not arrived',
-			note: '$400'
+			facts: ['$400']
 		});
 		expect(
 			attentionWords({
@@ -68,7 +68,7 @@ describe('attentionWords', () => {
 			})
 		).toEqual({
 			text: 'This may pay a split bill.',
-			note: 'NORTHWIND FIBER -- Dec 21, 2026 -- $400'
+			facts: ['NORTHWIND FIBER', 'Dec 21, 2026', '$400']
 		});
 	});
 	it('keeps the message of a bank error', () => {

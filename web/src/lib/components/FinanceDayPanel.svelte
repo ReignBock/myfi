@@ -8,7 +8,7 @@
 	import {
 		budgetNote,
 		flags,
-		latePayNote,
+		latePayFacts,
 		moneyIn,
 		panelFigures,
 		panelTitle,
@@ -24,6 +24,7 @@
 	import BudgetForm from './BudgetForm.svelte';
 	import Button from './Button.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
+	import Facts from './Facts.svelte';
 	import Figure from './Figure.svelte';
 	import Figures from './Figures.svelte';
 	import HelpTip from './HelpTip.svelte';
@@ -88,6 +89,8 @@
 	function accountName(id: number): string {
 		return names.get(id) ?? accountNames.get(id) ?? 'another account';
 	}
+
+	const accountHref = (id: number) => resolve('/(app)/accounts/[id]', { id: String(id) });
 
 	function canChange(accountId: number): boolean {
 		const a = panel.accounts.find((x) => x.id === accountId);
@@ -314,10 +317,14 @@
 			{#each panel.latePay as l (lateKey(l))}
 				<Prompt>
 					{#snippet body()}
-						<p>
-							{l.name} of {formatDate(l.on)} has not arrived
-							<span class="note">{latePayNote(l, accountName(l.accountId))}</span>
-						</p>
+						<p>{l.name} of {formatDate(l.on)} has not arrived</p>
+						<Facts
+							facts={latePayFacts(l, {
+								text: accountName(l.accountId),
+								href: accountHref(l.accountId)
+							})}
+							block
+						/>
 					{/snippet}
 					{#snippet actions()}
 						{#if canChange(l.accountId)}
@@ -356,8 +363,8 @@
 							Possible transfer: {formatCents(-pt.out.amountCents)} from {accountName(
 								pt.out.accountId
 							)} to {accountName(pt.in.accountId)}
-							<span class="note">{formatDate(pt.out.postedOn)} -- {pt.out.description}</span>
 						</p>
+						<Facts facts={[formatDate(pt.out.postedOn), pt.out.description]} block />
 						{#if linkError?.key === key}<p class="error" role="alert">{linkError.text}</p>{/if}
 					{/snippet}
 					{#snippet actions()}
@@ -384,11 +391,18 @@
 							Possible bill payment: {pb.transaction.description}, {formatCents(
 								pb.transaction.amountCents
 							)}
-							<span class="note">
-								{formatDate(pb.transaction.postedOn)} -- {accountName(pb.transaction.accountId)} -- Bill:
-								{pb.bill.payee}, {formatDate(pb.bill.date)}
-							</span>
 						</p>
+						<Facts
+							facts={[
+								formatDate(pb.transaction.postedOn),
+								{
+									text: accountName(pb.transaction.accountId),
+									href: accountHref(pb.transaction.accountId)
+								},
+								`${pb.bill.payee} bill of ${formatDate(pb.bill.date)}`
+							]}
+							block
+						/>
 						{#if linkError?.key === key}<p class="error" role="alert">{linkError.text}</p>{/if}
 					{/snippet}
 					{#snippet actions()}
@@ -523,8 +537,9 @@
 							<td class="date">{formatDate(b.bill.date)}</td>
 							<td class="desc">{b.bill.payee}<span class="note">{b.bill.billTypeName}</span></td>
 							<td class="amt">
-								{formatCents(b.shareCents)}
-								{#each flags(b.bill) as f (f)}<WordTag tag={f} />{/each}
+								{#each flags(b.bill) as f (f)}<WordTag tag={f} before />{/each}{formatCents(
+									b.shareCents
+								)}
 							</td>
 						</tr>
 					{/each}
@@ -556,7 +571,7 @@
 								<a href={resolve('/(app)/accounts/[id]', { id: String(t.accountId) })}>
 									{item.name}
 								</a><span class="note">
-									Expected {formatDate(item.on)} -- {accountName(t.accountId)}
+									<Facts facts={[`Expected ${formatDate(item.on)}`, accountName(t.accountId)]} />
 								</span>
 							</td>
 							<td>
@@ -599,22 +614,32 @@
 								{:else}
 									{item.name}
 								{/if}<span class="note">
-									{dueWhen(
-										{
-											dueOn: item.on,
-											payoff: item.due?.payoff ?? false,
-											promotionName: item.due?.promotionName,
-											onFinanceDay: item.due?.onFinanceDay
-										},
-										item.overdue
-									)}{#if item.shareCents != null && item.shareCents !== item.amountCents}{` -- share ${formatCents(item.shareCents)}`}{/if}
+									<Facts
+										facts={[
+											dueWhen(
+												{
+													dueOn: item.on,
+													payoff: item.due?.payoff ?? false,
+													promotionName: item.due?.promotionName,
+													onFinanceDay: item.due?.onFinanceDay
+												},
+												item.overdue
+											),
+											...(item.shareCents != null && item.shareCents !== item.amountCents
+												? [`Your share ${formatCents(item.shareCents)}`]
+												: [])
+										]}
+									/>
 								</span>
 							</td>
 							<td class:warn={item.overdue}>{status ?? ''}</td>
 							<td class="amt">
-								{#if item.amountUnknown}<span class="muted">Not known yet</span>{:else}{formatCents(
-										item.amountCents
-									)}{/if}{#each flags(item) as f (f)}<WordTag tag={f} />{/each}
+								{#each flags(item) as f (f)}<WordTag
+										tag={f}
+										before
+									/>{/each}{#if item.amountUnknown}<span class="muted">
+										Not known yet
+									</span>{:else}{formatCents(item.amountCents)}{/if}
 							</td>
 						</tr>
 					{/if}
@@ -670,7 +695,8 @@
 			{:else if view === 'deposit' && late}
 				{@const l = late}
 				<p class="period">
-					{l.name}, {formatDate(l.on)} -- {latePayNote(l, accountName(l.accountId))}
+					{l.name} of {formatDate(l.on)}
+					<Facts facts={latePayFacts(l, accountName(l.accountId))} block />
 				</p>
 				<table class="data">
 					<thead>
@@ -738,7 +764,7 @@
 					<td class="date">{formatDate(p.on)}</td>
 					<td class="desc">{p.label}<span class="note">{accountName(p.accountId)}</span></td>
 					<td class="amt">
-						{formatCents(p.amountCents)}<WordTag tag="Expected" />
+						<WordTag tag="Expected" before />{formatCents(p.amountCents)}
 					</td>
 				</tr>
 			{/each}
@@ -810,11 +836,11 @@
 						<tr>
 							<td class="desc">
 								{ps.name}<span class="note">
-									{scheduleText(ps)} -- into {accountName(ps.accountId)}
+									<Facts facts={[scheduleText(ps), `Into ${accountName(ps.accountId)}`]} />
 								</span>
 							</td>
 							<td class="amt">
-								{formatCents(ps.amountCents)}<WordTag tag="Expected" />
+								<WordTag tag="Expected" before />{formatCents(ps.amountCents)}
 							</td>
 							{#if editable}
 								<td class="act">

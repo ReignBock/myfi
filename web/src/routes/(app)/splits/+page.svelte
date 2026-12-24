@@ -9,6 +9,7 @@
 	import GroupPicker from '#lib/components/GroupPicker.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import MonthPicker from '#lib/components/MonthPicker.svelte';
+	import Facts from '#lib/components/Facts.svelte';
 	import Page from '#lib/components/Page.svelte';
 	import Popup from '#lib/components/Popup.svelte';
 	import Section from '#lib/components/Section.svelte';
@@ -286,10 +287,10 @@
 											})}?group={b.groupId}&month={b.month}"
 										>
 											{b.payee}
-										</a><span class="note">{b.billTypeName} -- {formatDate(b.date)}</span><span
-											class="note phone"
-										>
-											{payer} -- {formatSplit(b.portions)}
+										</a><span class="note">
+											<Facts facts={[b.billTypeName, formatDate(b.date)]} />
+										</span><span class="note phone">
+											<Facts facts={[payer, formatSplit(b.portions)]} />
 										</span>
 										{#if b.comment}
 											<span class="comment">{b.comment}</span>

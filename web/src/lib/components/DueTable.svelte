@@ -173,9 +173,12 @@
 						</a>{#if note}<span class="note">{note}</span>{/if}
 					</td>
 					<td class="amt">
-						{#if d.overdue}<span class="needs" aria-hidden="true">!</span>{/if}{formatCents(
-							d.amountCents
-						)}{#if d.predicted}<WordTag tag="Estimate" />{/if}
+						{#if d.predicted}<WordTag tag="Estimate" before />{/if}{#if d.overdue}<span
+								class="needs"
+								aria-hidden="true"
+							>
+								!
+							</span>{/if}{formatCents(d.amountCents)}
 					</td>
 					<td class:warn={d.overdue}>
 						{[status.text ?? status.word, status.paid].filter(Boolean).join(', ')}

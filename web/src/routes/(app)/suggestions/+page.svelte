@@ -5,6 +5,7 @@
 	import type { components } from '#lib/api/schema.d.ts';
 	import AttentionItem from '#lib/components/AttentionItem.svelte';
 	import Button from '#lib/components/Button.svelte';
+	import Facts from '#lib/components/Facts.svelte';
 	import LevelIcon from '#lib/components/LevelIcon.svelte';
 	import Section from '#lib/components/Section.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
@@ -275,7 +276,7 @@
 
 	// The line under a question: where and when the target is, its amount,
 	// what is paid of a payment, and the person's share of a bill.
-	function targetNote(s: Suggestion, g: SuggestionGroup): string {
+	function targetFacts(s: Suggestion, g: SuggestionGroup): string[] {
 		const parts = [targetMeta(s)];
 		if (s.targetAmountCents != null) {
 			const cents =
@@ -290,7 +291,7 @@
 				parts.push(`Your share ${formatCents(s.shareCents)}`);
 			}
 		}
-		return parts.filter(Boolean).join(' -- ');
+		return parts.filter(Boolean);
 	}
 
 	const offers = $derived(items.filter((i): i is Offer => i.kind === 'offer'));
@@ -382,18 +383,22 @@
 					<tr aria-labelledby="s{s.id}-title">
 						<td class="desc tx">
 							<LevelIcon level="warning" />
-							<span class="name">{g.description}</span><span class="note">
-								{formatDate(g.postedOn)} --
-								<a href={resolve('/(app)/accounts/[id]', { id: String(g.accountId) })}>
-									{g.accountName}
-								</a>
-							</span>
+							<span class="name">{g.description}</span><Facts
+								facts={[
+									formatDate(g.postedOn),
+									{
+										text: g.accountName,
+										href: resolve('/(app)/accounts/[id]', { id: String(g.accountId) })
+									}
+								]}
+								block
+							/>
 						</td>
 						<td class="amt">{formatCents(g.amountCents)}</td>
 						<td class="desc question">
 							<span id="s{s.id}-title" class="name">
 								{q.before}<span class="target">{q.name}</span>{q.after}
-							</span><span class="note">{targetNote(s, g)}</span>
+							</span><Facts facts={targetFacts(s, g)} block />
 						</td>
 						<td class="diff">{differenceText(s)}</td>
 						<td class="buttons">

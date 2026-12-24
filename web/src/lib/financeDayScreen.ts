@@ -2,6 +2,7 @@
 // look-ahead line. Display only: the server works out every amount, and
 // money stays in integer cents. Chart positions are pixels, not money.
 
+import type { Fact } from './facts.ts';
 import type { components } from './api/schema';
 import { afterFinanceDayHelp, lowestPointHelp } from './help.ts';
 import { formatCents, parseDollars } from './money.ts';
@@ -311,16 +312,16 @@ export function moneyIn(
 }
 
 /**
- * The note on a late pay prompt: its amount and account, and whether the
+ * The facts under a late pay prompt: its amount and account, and whether the
  * balances stopped counting it. A deposit that may be it is in the balance.
  */
-export function latePayNote(
+export function latePayFacts(
 	l: { amountCents: number; expected: boolean; deposits: unknown[] },
-	account: string
-): string {
-	const parts = [formatCents(l.amountCents), account];
-	if (!l.expected && l.deposits.length === 0) parts.push('No longer counted in the balance');
-	return parts.join(' -- ');
+	account: Fact
+): Fact[] {
+	const facts: Fact[] = [formatCents(l.amountCents), account];
+	if (!l.expected && l.deposits.length === 0) facts.push('No longer counted in the balance');
+	return facts;
 }
 
 /** Each panel as a tab: Personal, or its members' ids joined, named by panelTitle. */

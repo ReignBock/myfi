@@ -14,6 +14,7 @@
 	} from '#lib/savings.ts';
 	import Button from './Button.svelte';
 	import ButtonLink from './ButtonLink.svelte';
+	import Facts from './Facts.svelte';
 	import Prompt from './Prompt.svelte';
 	import WordTag from './WordTag.svelte';
 
@@ -50,6 +51,13 @@
 	const opens = $derived(
 		item.kind === 'rate' ? rateWarningShowsUpdate(item) : item.kind !== 'promotion' || !item.ended
 	);
+
+	const words = $derived(attentionWords(item));
+	const facts = $derived.by(() => {
+		if (item.kind === 'rate') return [rateWarningDate(item)];
+		if (item.kind === 'error' || item.kind === 'disconnected') return [formatDateTime(item.at)];
+		return words.facts ?? [];
+	});
 
 	let busy = $state(false);
 	let error = $state('');
@@ -112,18 +120,13 @@
 				</a>:
 				{rateWarningText(item)}
 				<WordTag tag="Estimate" />
-				<span class="muted">{rateWarningDate(item)}</span>
 			{:else}
-				{@const words = attentionWords(item)}
 				{#if item.accountName}<a {href}><strong>{item.accountName}</strong></a>:{/if}
 				{words.text}
-				{#if words.note}<span class="muted">{words.note}</span>{/if}
 				{#if item.predicted}<WordTag tag="Estimate" />{/if}
-				{#if item.kind === 'error' || item.kind === 'disconnected'}
-					<span class="muted">{formatDateTime(item.at)}</span>
-				{/if}
 			{/if}
 		</p>
+		{#if facts.length > 0}<Facts {facts} block />{/if}
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{/snippet}
 	{#snippet actions()}
@@ -145,10 +148,6 @@
 <style>
 	p {
 		margin: 0;
-	}
-	.muted {
-		color: var(--muted);
-		font-size: var(--text-sm);
 	}
 	.error {
 		margin-top: var(--space-1);

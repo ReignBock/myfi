@@ -193,7 +193,8 @@ test('accept a bill suggestion', async ({ page, browser }, info) => {
 	await expect(item.getByText('-$120', { exact: true })).toBeVisible();
 	await expect(item.getByText('City Electric', { exact: true })).toBeVisible();
 	await expect(item.getByText(f.groupName, { exact: false })).toBeVisible();
-	await expect(item.getByText(/ -- Total \$120 -- Your share \$60$/)).toBeVisible();
+	await expect(item.getByText('Total $120', { exact: true })).toBeVisible();
+	await expect(item.getByText('Your share $60', { exact: true })).toBeVisible();
 	await expect(item.getByText('Same amount, same day', { exact: true })).toBeVisible();
 	await item.getByRole('button', { name: 'Accept Bill: City Electric', exact: true }).click();
 	await expect(item).toHaveCount(0);

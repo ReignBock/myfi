@@ -58,8 +58,8 @@
 			<div class="row">
 				<dt>{r.label}</dt>
 				<dd>
+					{#if r.tag}<WordTag tag={r.tag} before />{/if}
 					<span>{r.value}</span>
-					{#if r.tag}<WordTag tag={r.tag} />{/if}
 				</dd>
 			</div>
 		{/each}

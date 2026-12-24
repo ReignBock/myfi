@@ -37,8 +37,9 @@
 		<li>Shared with: the accounts shared with exactly the people it names.</li>
 	</ul>
 	<p>
-		The line under the title names the open panel's accounts. Everyone who can see a panel's
-		accounts sees the same panel, with their own finance days. Hidden accounts are left out.
+		The names under the tabs are the open panel's accounts. Tap one to open it. Everyone who can see
+		a panel's accounts sees the same panel, with their own finance days. Hidden accounts are left
+		out.
 	</p>
 	<p>
 		You can change a panel when you own or can edit every account in it. Otherwise you can only view

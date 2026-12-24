@@ -91,8 +91,8 @@
 					<span class="meta">On {formatDate(p.onDay)}</span>
 				</span>
 				<span class="amount">
+					<WordTag tag="Estimate" before />
 					<span>{predictionLabel(p)}</span>
-					<WordTag tag="Estimate" />
 				</span>
 			</div>
 			{#if editable(p)}
