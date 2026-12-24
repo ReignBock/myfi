@@ -943,20 +943,24 @@
 
 {#snippet headerActions()}
 	{#if editable && today}
-		<button
-			type="button"
-			class="menu-button"
-			bind:this={addButton}
-			aria-label={addTitle}
-			aria-haspopup="dialog"
-			aria-expanded={panel === 'expected'}
-			onclick={() => openMenu('expected')}
-		>
-			<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-				<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" />
-			</svg>
-		</button>
-		<HelpTip label="the + button" parts={addHelp(!!account?.manual)} />
+		<HelpTip label="the + button" parts={addHelp(!!account?.manual)}>
+			{#snippet control(tip)}
+				<button
+					type="button"
+					class="menu-button"
+					bind:this={addButton}
+					aria-label={addTitle}
+					aria-describedby={tip}
+					aria-haspopup="dialog"
+					aria-expanded={panel === 'expected'}
+					onclick={() => openMenu('expected')}
+				>
+					<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+						<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" />
+					</svg>
+				</button>
+			{/snippet}
+		</HelpTip>
 	{/if}
 	<button
 		type="button"

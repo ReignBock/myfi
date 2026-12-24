@@ -9,17 +9,29 @@
 	// scrolling never clips it. Parts marked value (names, amounts, dates
 	// from the data) show in the accent colour. With children (a tag), the
 	// children are the trigger in place of the "?": the tag keeps its look and
-	// its name, and the tip is its description. inline is for a "?" after
+	// its name, and the tip is its description. With control (a button that
+	// does something else), hovering or focusing the button shows the tip and a
+	// click runs the button; the "?" beside it shows only on a touch screen,
+	// which has no hover. The button takes the tip's id as its description.
+	// inline is for a "?" after
 	// words on a line: it does not make the line taller.
 	let {
 		label,
 		parts,
 		inline = false,
-		children
-	}: { label: string; parts: HelpPart[]; inline?: boolean; children?: Snippet } = $props();
+		children,
+		control
+	}: {
+		label: string;
+		parts: HelpPart[];
+		inline?: boolean;
+		children?: Snippet;
+		control?: Snippet<[tipId: string]>;
+	} = $props();
 
 	const id = $props.id();
 	let button = $state<HTMLButtonElement>();
+	let wrapped = $state<HTMLElement>();
 	let tip = $state<HTMLElement>();
 	let hovering = $state(false);
 	let focused = $state(false);
@@ -34,7 +46,7 @@
 			return;
 		}
 		if (!tip.matches(':popover-open')) tip.showPopover();
-		place(button, tip);
+		place(pinned || !wrapped ? button : wrapped, tip);
 	});
 
 	// Under the button, centred on it, kept inside the window.
@@ -86,9 +98,25 @@
 </script>
 
 <span class="help-tip" class:inline>
+	{#if control}
+		<span
+			class="control"
+			role="presentation"
+			bind:this={wrapped}
+			onpointerenter={enter}
+			onpointerleave={leave}
+			onfocusin={(e) => (focused = (e.target as HTMLElement).matches(':focus-visible'))}
+			onfocusout={() => (focused = false)}
+			onclick={() => (hovering = focused = false)}
+			onkeydown={keydown}
+		>
+			{@render control(`${id}-tip`)}
+		</span>
+	{/if}
 	<button
 		type="button"
 		class={children ? 'trigger' : 'mark'}
+		class:touch={control}
 		aria-label={children ? undefined : `About ${label}`}
 		aria-describedby={children ? `${id}-tip` : undefined}
 		aria-expanded={children ? undefined : shown}
@@ -119,11 +147,11 @@
 <style>
 	.help-tip {
 		display: inline-flex;
+		align-items: center;
 		flex: none;
 	}
 	.inline {
 		height: 0;
-		align-items: center;
 		/* The circle sits 7px inside its 32px target: 4px after the words. */
 		margin: 0 -7px 0 -3px;
 		vertical-align: middle;
@@ -139,6 +167,18 @@
 		background: none;
 		color: var(--muted);
 		cursor: help;
+	}
+	.control {
+		display: inline-flex;
+	}
+	/* A disabled button takes no pointer events, so its wrapper gets the hover. */
+	.control :global(button:disabled) {
+		pointer-events: none;
+	}
+	@media (hover: hover) {
+		.touch {
+			display: none;
+		}
 	}
 	.mark span {
 		display: inline-grid;

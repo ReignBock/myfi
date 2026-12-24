@@ -232,26 +232,32 @@ test('a paid match needs no tap', async ({ page }, info) => {
 		matchedTo.getByRole('button', { name: `Undo link ${charge.description}` })
 	).toBeVisible();
 
-	// Its ? tells what Undo link does, with the names in colour.
+	// Its tip tells what Undo link does, with the names in colour: on hover,
+	// or from the "?" on a touch screen.
+	const undo = matchedTo.getByRole('button', { name: `Undo link ${charge.description}` });
 	const about = menu.getByRole('button', { name: 'About Undo link' });
 	const tip = page.getByRole('tooltip');
 	const said = `Removes the link between ${charge.description} and the expected transaction Water.`;
 	if (info.project.name.startsWith('desktop')) {
-		await about.hover();
+		await expect(about).toBeHidden();
+		await undo.hover();
 		await expect(tip).toHaveText(said);
 		await page.mouse.move(0, 0);
 		await expect(tip).toBeHidden();
+		await undo.hover();
+	} else {
+		await about.click();
+		await expect(about).toHaveAttribute('aria-expanded', 'true');
 	}
-	await about.click();
 	await expect(tip).toHaveText(said);
-	await expect(about).toHaveAttribute('aria-expanded', 'true');
 	expect((await tip.textContent())?.trim()).toBe(said);
 	const color = (l: Locator) => l.evaluate((e) => getComputedStyle(e).color);
 	const value = tip.locator('.value').first();
 	await expect(value).toHaveText(charge.description);
 	expect(await color(value)).not.toBe(await color(tip));
 	// Escape closes the tip and leaves the row open.
-	await page.keyboard.press('Escape');
+	if (info.project.name.startsWith('desktop')) await page.mouse.move(0, 0);
+	else await page.keyboard.press('Escape');
 	await expect(tip).toBeHidden();
 	await expect(menu.getByRole('button', { name: /^Undo link/ })).toBeVisible();
 });

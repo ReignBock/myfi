@@ -667,17 +667,24 @@
 															: 'Unlink'}{@const help = undoLinkHelp(t, editable)}<span
 															class="undo"
 														>
-															<Button
-																variant="quiet"
-																needsConnection
-																disabled={undoing !== null}
-																onclick={() => void unlink(t, l.automatic)}
-															>
-																{#if undoing === t.id}{l.automatic
-																		? 'Undoing'
-																		: 'Unlinking'}{:else}{@render named(label, t.description)}{/if}
-															</Button>
-															{#if help}<HelpTip {label} parts={help} />{/if}
+															{#snippet undoButton(tip?: string)}<Button
+																	variant="quiet"
+																	describedby={tip}
+																	needsConnection
+																	disabled={undoing !== null}
+																	onclick={() => void unlink(t, l.automatic)}
+																>
+																	{#if undoing === t.id}{l.automatic
+																			? 'Undoing'
+																			: 'Unlinking'}{:else}{@render named(
+																			label,
+																			t.description
+																		)}{/if}
+																</Button>{/snippet}{#if help}<HelpTip
+																	{label}
+																	parts={help}
+																	control={undoButton}
+																/>{:else}{@render undoButton()}{/if}
 														</span>{/if}
 												</dd>
 											</div>
@@ -707,16 +714,20 @@
 									<div class="actions" role="group" aria-label="Actions">
 										{#each buttons as b (b.label)}
 											<span class="action">
-												<Button
-													variant="secondary"
-													needsConnection={b.needsConnection}
-													hint="{uid}-offline-{t.id}"
-													disabled={b.disabled}
-													onclick={(e) => b.onclick(e.currentTarget as HTMLElement)}
-												>
-													{b.label}
-												</Button>
-												{#if b.help}<HelpTip label={b.label} parts={b.help} />{/if}
+												{#snippet actionButton(tip?: string)}<Button
+														variant="secondary"
+														describedby={tip}
+														needsConnection={b.needsConnection}
+														hint="{uid}-offline-{t.id}"
+														disabled={b.disabled}
+														onclick={(e) => b.onclick(e.currentTarget as HTMLElement)}
+													>
+														{b.label}
+													</Button>{/snippet}{#if b.help}<HelpTip
+														label={b.label}
+														parts={b.help}
+														control={actionButton}
+													/>{:else}{@render actionButton()}{/if}
 											</span>
 										{/each}
 										{#if !$online && buttons.some((b) => b.needsConnection)}

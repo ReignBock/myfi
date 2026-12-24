@@ -111,23 +111,26 @@
 		{#if !limit}
 			<p class="sync-status"><SyncStatus {...status} at={conn.lastSyncedAt} /></p>
 		{/if}
-		<Button needsConnection disabled={!ready || syncing} onclick={sync}>
-			{#if syncing}
-				Syncing
-			{:else if !limit && !ready && next}
-				{nextText}
-			{:else}
-				Sync now{#if !limit && conn.syncNowLeft !== undefined}<span
-						class="count"
-						aria-hidden="true"
-					>
-						{conn.syncNowLeft}
-					</span><span class="visually-hidden">
-						, {conn.syncNowLeft} of 10 left in 24 hours
-					</span>{/if}
-			{/if}
-		</Button>
-		<HelpTip label="Sync now" parts={syncNowHelp(conn.syncNowLeft)} />
+		<HelpTip label="Sync now" parts={syncNowHelp(conn.syncNowLeft)}>
+			{#snippet control(tip)}
+				<Button needsConnection disabled={!ready || syncing} onclick={sync} describedby={tip}>
+					{#if syncing}
+						Syncing
+					{:else if !limit && !ready && next}
+						{nextText}
+					{:else}
+						Sync now{#if !limit && conn.syncNowLeft !== undefined}<span
+								class="count"
+								aria-hidden="true"
+							>
+								{conn.syncNowLeft}
+							</span><span class="visually-hidden">
+								, {conn.syncNowLeft} of 10 left in 24 hours
+							</span>{/if}
+					{/if}
+				</Button>
+			{/snippet}
+		</HelpTip>
 		{@render actions?.()}
 	</div>
 	{#if syncing}

@@ -442,12 +442,18 @@
 	{#if current && panel.lookAhead}
 		<Section title="Look-ahead" id="{uid}-look" help={lookAheadHelp}>
 			{#snippet actions()}
-				<div class="balances">
-					<Button variant="secondary" popup onclick={(e) => lookAhead?.openBalances(e)}>
-						Balance at each finance day
-					</Button>
-					<HelpTip label="Balance at each finance day" parts={balancesHelp} />
-				</div>
+				<HelpTip label="Balance at each finance day" parts={balancesHelp}>
+					{#snippet control(tip)}
+						<Button
+							variant="secondary"
+							popup
+							describedby={tip}
+							onclick={(e) => lookAhead?.openBalances(e)}
+						>
+							Balance at each finance day
+						</Button>
+					{/snippet}
+				</HelpTip>
 			{/snippet}
 			<LookAhead bind:this={lookAhead} lookAhead={panel.lookAhead} accounts={panel.accounts} />
 		</Section>
@@ -863,10 +869,6 @@
 </ConfirmDialog>
 
 <style>
-	.balances {
-		display: flex;
-		align-items: center;
-	}
 	.panel {
 		display: flex;
 		flex-direction: column;

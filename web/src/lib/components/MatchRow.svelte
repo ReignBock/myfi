@@ -128,10 +128,22 @@
 				{/if}
 				{#if undo}
 					<span class="undo">
-						<Button variant="quiet" needsConnection disabled={busy !== null} onclick={unlink}>
-							{#if busy === 'undo'}Undoing{:else}{@render named('Undo link')}{/if}
-						</Button>
-						{#if undoHelp}<HelpTip label="Undo link" parts={undoHelp} />{/if}
+						{#snippet undoButton(tip?: string)}
+							<Button
+								variant="quiet"
+								needsConnection
+								disabled={busy !== null}
+								onclick={unlink}
+								describedby={tip}
+							>
+								{#if busy === 'undo'}Undoing{:else}{@render named('Undo link')}{/if}
+							</Button>
+						{/snippet}
+						{#if undoHelp}<HelpTip
+								label="Undo link"
+								parts={undoHelp}
+								control={undoButton}
+							/>{:else}{@render undoButton()}{/if}
 					</span>
 				{/if}
 			</dd>

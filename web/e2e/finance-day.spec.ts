@@ -729,14 +729,40 @@ test('the finance day explains its figures', async ({ page }, info) => {
 	for (const [name, words] of [
 		['After this finance day', 'full Spending Budget'],
 		['Lowest point', 'next 12 months'],
-		['Look-ahead', 'Pay is added on its date'],
-		['Balance at each finance day', 'Open a day']
+		['Look-ahead', 'Pay is added on its date']
 	] as const) {
 		const about = page.getByRole('button', { name: `About ${name}`, exact: true });
 		await about.click();
 		await expect(page.getByRole('tooltip').filter({ hasText: words })).toBeVisible();
 		await page.keyboard.press('Escape');
 		await expect(page.getByRole('tooltip')).toHaveCount(0);
+	}
+
+	// A button shows its own tip on hover or keyboard focus, and has a "?"
+	// only on a touch screen.
+	const balances = page.getByRole('button', { name: 'Balance at each finance day', exact: true });
+	const about = page.getByRole('button', { name: 'About Balance at each finance day' });
+	const tip = page.getByRole('tooltip').filter({ hasText: 'Open a day' });
+	await expect(balances).toHaveAccessibleDescription(/Open a day/);
+	if (info.project.name.startsWith('desktop')) {
+		await expect(about).toBeHidden();
+		await balances.hover();
+		await expect(tip).toBeVisible();
+		await page.mouse.move(0, 0);
+		await expect(tip).toBeHidden();
+		await page.getByRole('button', { name: 'About Look-ahead' }).focus();
+		await page.keyboard.press('Tab');
+		await expect(balances).toBeFocused();
+		await expect(tip).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(tip).toBeHidden();
+		// A click opens the popup, without the tip over it.
+		await balances.click();
+		await expect(page.getByRole('dialog', { name: 'Balance at each finance day' })).toBeVisible();
+		await expect(tip).toBeHidden();
+	} else {
+		await about.click();
+		await expect(tip).toBeVisible();
 	}
 
 	await page.goto('/overview');

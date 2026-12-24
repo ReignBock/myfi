@@ -7,7 +7,8 @@
 	// A table row's actions: one "..." button, named for its row, opening a
 	// popup of the row's actions. An action that needs the connection is
 	// disabled offline, described by a "Needs a connection" hint. An action
-	// with help has a "?" at the end of its row that says what it does.
+	// with help says what it does on hover or focus, and has a "?" at the end
+	// of its row on a touch screen.
 	type Item = {
 		label: string;
 		/** Runs with the "..." button, for a confirmation that drops down from it. */
@@ -62,15 +63,21 @@
 		<ul class="menu-list">
 			{#each items as item (item.label)}
 				<li class:with-help={item.help}>
-					<button
-						type="button"
-						disabled={item.disabled || blocked(item)}
-						aria-describedby={blocked(item) ? `${uid}-hint` : undefined}
-						onclick={() => choose(item)}
-					>
-						{item.label}
-					</button>
-					{#if item.help}<HelpTip label={item.label} parts={item.help} />{/if}
+					{#snippet choice(tip?: string)}
+						<button
+							type="button"
+							disabled={item.disabled || blocked(item)}
+							aria-describedby={blocked(item) ? `${uid}-hint` : tip}
+							onclick={() => choose(item)}
+						>
+							{item.label}
+						</button>
+					{/snippet}
+					{#if item.help}<HelpTip
+							label={item.label}
+							parts={item.help}
+							control={choice}
+						/>{:else}{@render choice()}{/if}
 				</li>
 			{/each}
 		</ul>
@@ -83,6 +90,11 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-1);
+	}
+	/* The action still fills its row. */
+	.with-help :global(.help-tip),
+	.with-help :global(.control) {
+		flex: 1;
 	}
 	.hint {
 		margin: 0;

@@ -168,7 +168,7 @@
 		padding: 0;
 		border: none;
 	}
-	.popup :global(.menu-list > li > button),
+	.popup :global(.menu-list :is(li, .control) > button),
 	.popup :global(.menu-list > li > a) {
 		display: flex;
 		align-items: center;
@@ -187,13 +187,13 @@
 		white-space: nowrap;
 		cursor: pointer;
 	}
-	.popup :global(.menu-list > li > button:hover:not(:disabled)),
+	.popup :global(.menu-list :is(li, .control) > button:hover:not(:disabled)),
 	.popup :global(.menu-list > li > a:hover),
-	.popup :global(.menu-list > li > button:focus-visible),
+	.popup :global(.menu-list :is(li, .control) > button:focus-visible),
 	.popup :global(.menu-list > li > a:focus-visible) {
 		background: var(--surface2);
 	}
-	.popup :global(.menu-list > li > button:disabled) {
+	.popup :global(.menu-list :is(li, .control) > button:disabled) {
 		opacity: 0.5;
 		cursor: not-allowed;
 	}

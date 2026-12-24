@@ -879,7 +879,11 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 		expectedOpen.getByRole('button', { name: 'Paid another way', exact: true })
 	).toBeVisible();
 	// Its tip says when to use it.
-	await expectedOpen.getByRole('button', { name: 'About Paid another way' }).click();
+	if (info.project.name.startsWith('desktop')) {
+		await expectedOpen.getByRole('button', { name: 'Paid another way', exact: true }).hover();
+	} else {
+		await expectedOpen.getByRole('button', { name: 'About Paid another way' }).click();
+	}
 	await expect(tip).toHaveText(
 		'Use this when you paid it without a charge myFi can link: cash, or an account myFi does not track. A repeating one moves to its next date. A one-off one is removed.'
 	);

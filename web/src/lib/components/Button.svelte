@@ -14,6 +14,7 @@
 		expanded,
 		hint,
 		popup = false,
+		describedby,
 		onclick,
 		children
 	}: {
@@ -28,6 +29,8 @@
 		hint?: string;
 		/** The button opens a popup. */
 		popup?: boolean;
+		/** The id of a tip that says what the button does. */
+		describedby?: string;
 		onclick?: (e: MouseEvent) => void;
 		children: Snippet;
 	} = $props();
@@ -43,7 +46,7 @@
 		class={variant}
 		{type}
 		disabled={disabled || blocked}
-		aria-describedby={blocked ? (hint ?? `${uid}-hint`) : undefined}
+		aria-describedby={blocked ? (hint ?? `${uid}-hint`) : describedby}
 		aria-expanded={expanded}
 		aria-haspopup={popup ? 'dialog' : undefined}
 		{onclick}
