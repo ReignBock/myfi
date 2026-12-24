@@ -8,15 +8,15 @@ import (
 )
 
 type matchBody struct {
-	Description string  `json:"description"`
-	ExpectedOn  string  `json:"expectedOn"`
-	Expected    int64   `json:"expectedCents"`
-	Difference  int64   `json:"differenceCents"`
-	Repeat      string  `json:"repeat"`
-	Automatic   bool    `json:"automatic"`
-	State       string  `json:"state"`
-	Note        *string `json:"note"`
-	Undoable    *bool   `json:"undoable"`
+	Description string `json:"description"`
+	ExpectedOn  string `json:"expectedOn"`
+	Expected    int64  `json:"expectedCents"`
+	Difference  int64  `json:"differenceCents"`
+	Repeat      string `json:"repeat"`
+	Automatic   bool   `json:"automatic"`
+	State       string `json:"state"`
+	Undoable    *bool  `json:"undoable"`
+	AmountOffer *bool  `json:"amountOffer"`
 }
 
 // matchSeed is Jordan's synced checking, shared with Casey (edit) and Riley
@@ -78,7 +78,8 @@ func TestTransactionShowsMatch(t *testing.T) {
 	tx := transactionOf(t, e, s.riley, s.checking, s.waterCharge)
 	m := tx.Match
 	if m == nil || m.Description != "Water" || m.ExpectedOn != "2026-11-16" || m.Expected != -4500 || m.Difference != -840 ||
-		m.Repeat != "monthly" || !m.Automatic || m.State != "different" || m.Note != nil || m.Undoable == nil || !*m.Undoable {
+		m.Repeat != "monthly" || !m.Automatic || m.State != "different" || m.Undoable == nil || !*m.Undoable ||
+		m.AmountOffer == nil || !*m.AmountOffer {
 		t.Fatalf("water match = %+v", m)
 	}
 	if tx.Amount != -5340 || len(tx.Links) != 1 || tx.Links[0].Kind != "expected" || tx.Links[0].TargetName != "Water" ||
@@ -119,20 +120,12 @@ func TestUpdateMatch(t *testing.T) {
 		t.Fatalf("after refusals = %+v", m)
 	}
 
-	// Got it with a note: the offer waits for change or keep.
-	wantStatus(t, patch(s.casey, map[string]any{"acknowledge": true, "note": "  The rate went up.  "}), 204)
-	if m := state(); m.State != "offer" || m.Note == nil || *m.Note != "The rate went up." {
+	// Got it: the offer waits for change or keep. Got it again does nothing.
+	wantStatus(t, patch(s.casey, map[string]any{"acknowledge": true}), 204)
+	if m := state(); m.State != "offer" {
 		t.Fatalf("acknowledged = %+v", m)
 	}
-	// Got it again does nothing; an empty note is 422; null clears it.
 	wantStatus(t, patch(s.casey, map[string]any{"acknowledge": true}), 204)
-	if p := wantProblem(t, patch(s.casey, map[string]any{"note": " "}), 422); p.Field != "note" {
-		t.Fatalf("empty note = %+v", p)
-	}
-	wantStatus(t, patch(s.casey, map[string]any{"note": nil}), 204)
-	if m := state(); m.State != "offer" || m.Note != nil {
-		t.Fatalf("note cleared = %+v", m)
-	}
 
 	// Change sets the expected amount to the actual amount; a second
 	// answer is a conflict.
@@ -144,7 +137,7 @@ func TestUpdateMatch(t *testing.T) {
 		t.Fatalf("expected amount = %d, want -5340", amt)
 	}
 	wantProblem(t, patch(s.jordan, map[string]any{"amount": "keep"}), 409)
-	for _, a := range []string{"match.acknowledged", "match.note", "match.amount"} {
+	for _, a := range []string{"match.acknowledged", "match.amount"} {
 		if n := scalar(t, e, `select count(*) from account_history where account_id = $1 and action = $2`, s.checking, a); n == 0 {
 			t.Errorf("no %s in the account history", a)
 		}
@@ -157,7 +150,7 @@ func TestUpdateMatch(t *testing.T) {
 	}
 	// A transaction with no match is a conflict.
 	other := syncedTx(t, e, s.checking, "2026-11-12", -900, "BAKERY")
-	wantProblem(t, e.As(s.jordan).Do("PATCH", at("/transactions/%d/match", other), map[string]any{"note": "Hi"}), 409)
+	wantProblem(t, e.As(s.jordan).Do("PATCH", at("/transactions/%d/match", other), map[string]any{"acknowledge": true}), 409)
 }
 
 func TestFinanceDayListsMatched(t *testing.T) {

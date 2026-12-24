@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ButtonLink from '#lib/components/ButtonLink.svelte';
 	import { onMount, type Snippet } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -62,7 +63,7 @@
 	<main class="narrow">
 		<h1>Page not found</h1>
 		<p>This page does not exist.</p>
-		<p><a href={resolve('/(app)/splits')}>Go to Splits</a></p>
+		<p><ButtonLink variant="secondary" href={resolve('/(app)/splits')}>Go to Splits</ButtonLink></p>
 	</main>
 {:else if view === 'failed'}
 	<main class="narrow">
@@ -71,7 +72,7 @@
 	</main>
 {:else}
 	<header>
-		<h1>Admin</h1>
+		<p class="brand">myFi Admin</p>
 		<nav aria-label="Administration">
 			<ul>
 				{#each links as l (l.href)}
@@ -109,9 +110,9 @@
 		border-bottom: 1px solid var(--border);
 		background: var(--surface);
 	}
-	h1 {
+	.brand {
 		margin: 0;
-		font-size: var(--text-lg);
+		font-weight: 650;
 	}
 	nav {
 		flex: 1;
@@ -145,9 +146,14 @@
 		font-size: var(--text-sm);
 	}
 	main {
-		max-width: 960px;
-		margin: 0 auto;
-		padding: var(--space-3);
+		min-height: 100vh;
+		padding: var(--space-4) var(--space-3);
+		background: var(--bg);
+	}
+	@media (min-width: 768px) {
+		main {
+			padding: var(--space-4);
+		}
 	}
 	.narrow {
 		display: flex;

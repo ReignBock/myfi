@@ -18,8 +18,15 @@
 // the real Bridge. A transaction with neither posted time, or with
 // "pending": true, is pending.
 //
+// "days_of_month" makes a transaction that repeats: one on each of those days
+// of the last 90 days, today included, with the date added to its ID. Such an
+// account never stops at the day its data was made. With -since, days ago
+// count back from that date instead of today, so one-off transactions keep
+// their dates from one sync to the next. "days_of_month" ignores it.
+//
 //	{
-//	  "connections": [{"id": "c1", "name": "Example Bank", "org_id": "o1"}],
+//	  "connections": [{"id": "c1", "name": "Example Bank", "org_id": "o1",
+//	    "org_url": "https://bank.example"}],
 //	  "accounts": [{
 //	    "id": "a1", "conn_id": "c1", "name": "Checking", "currency": "USD",
 //	    "balance": "1234.56", "available": "1200.00", "balance_days_ago": 1,
@@ -42,6 +49,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -58,9 +66,10 @@ type seedError struct {
 
 type seedFile struct {
 	Connections []struct {
-		ID    string `json:"id"`
-		Name  string `json:"name"`
-		OrgID string `json:"org_id"`
+		ID     string `json:"id"`
+		Name   string `json:"name"`
+		OrgID  string `json:"org_id"`
+		OrgURL string `json:"org_url"`
 	} `json:"connections"`
 	Accounts []struct {
 		ID             string  `json:"id"`
@@ -75,6 +84,7 @@ type seedFile struct {
 			ID            string `json:"id"`
 			Posted        int64  `json:"posted"`
 			PostedDaysAgo *int   `json:"posted_days_ago"`
+			DaysOfMonth   []int  `json:"days_of_month"`
 			Amount        string `json:"amount"`
 			Description   string `json:"description"`
 			Pending       bool   `json:"pending"`
@@ -82,10 +92,15 @@ type seedFile struct {
 	} `json:"accounts"`
 	Errors       []seedError `json:"errors"`
 	ScopedErrors []seedError `json:"scoped_errors"`
+
+	since time.Time // what one-off days ago count from; zero is the current day
 }
 
+// repeatDays is how far back "days_of_month" goes.
+const repeatDays = 90
+
 // readSeed reads and checks a seed file.
-func readSeed(path string) (*seedFile, error) {
+func readSeed(path string, since time.Time) (*seedFile, error) {
 	data, err := os.ReadFile(path) //nolint:gosec // a path the developer passes on the command line
 	if err != nil {
 		return nil, err
@@ -94,6 +109,7 @@ func readSeed(path string) (*seedFile, error) {
 	if err := json.Unmarshal(data, &f); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	f.since = since
 	if _, err := f.accountsAt(time.Now()); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -114,6 +130,10 @@ func at(now time.Time, daysAgo *int, unix int64) time.Time {
 // against now.
 func (f *seedFile) accountsAt(now time.Time) ([]simplefin.Account, error) {
 	out := make([]simplefin.Account, 0, len(f.Accounts))
+	since := now
+	if !f.since.IsZero() {
+		since = f.since
+	}
 	for _, a := range f.Accounts {
 		bal, err := simplefin.ParseCents(a.Balance)
 		if err != nil {
@@ -133,8 +153,18 @@ func (f *seedFile) accountsAt(now time.Time) ([]simplefin.Account, error) {
 			if err != nil {
 				return nil, fmt.Errorf("transaction %s: %w", t.ID, err)
 			}
+			if len(t.DaysOfMonth) > 0 {
+				for ago := repeatDays; ago >= 0; ago-- {
+					on := at(now, &ago, 0)
+					if slices.Contains(t.DaysOfMonth, on.Day()) {
+						acct.Transactions = append(acct.Transactions, simplefin.Transaction{ID: t.ID + on.Format("-2006-01-02"),
+							Posted: on, Amount: amt, Description: t.Description})
+					}
+				}
+				continue
+			}
 			acct.Transactions = append(acct.Transactions, simplefin.Transaction{ID: t.ID,
-				Posted: at(now, t.PostedDaysAgo, t.Posted), Pending: t.Pending, Amount: amt, Description: t.Description})
+				Posted: at(since, t.PostedDaysAgo, t.Posted), Pending: t.Pending, Amount: amt, Description: t.Description})
 		}
 		out = append(out, acct)
 	}
@@ -145,7 +175,7 @@ func (f *seedFile) accountsAt(now time.Time) ([]simplefin.Account, error) {
 // every accounts request, so their relative times are always current.
 func (f *seedFile) load(srv *simplefintest.Server) {
 	for _, c := range f.Connections {
-		srv.AddConnection(simplefin.Connection{ID: c.ID, Name: c.Name, OrgID: c.OrgID})
+		srv.AddConnection(simplefin.Connection{ID: c.ID, Name: c.Name, OrgID: c.OrgID, OrgURL: c.OrgURL})
 	}
 	for _, e := range f.Errors {
 		srv.AddError(simplefin.Error{Code: e.Code, Message: e.Message, ConnID: e.ConnID, AccountID: e.AccountID})
@@ -174,13 +204,21 @@ func fresh(srv *simplefintest.Server, f *seedFile, next http.Handler) http.Handl
 func main() {
 	addr := flag.String("addr", "localhost:9997", "listen address")
 	seed := flag.String("seed", "", "JSON seed file (format at the top of main.go)")
+	since := flag.String("since", "", "the date, YYYY-MM-DD, that days ago count back from (default today)")
 	flag.Parse()
+	var from time.Time
+	if *since != "" {
+		var err error
+		if from, err = time.Parse("2006-01-02", *since); err != nil {
+			log.Fatal(err)
+		}
+	}
 
 	srv := simplefintest.New()
 	var f *seedFile
 	if *seed != "" {
 		var err error
-		if f, err = readSeed(*seed); err != nil {
+		if f, err = readSeed(*seed, from); err != nil {
 			log.Fatal(err)
 		}
 		f.load(srv)

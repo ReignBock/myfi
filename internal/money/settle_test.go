@@ -8,7 +8,7 @@ import (
 	"pgregory.net/rapid"
 )
 
-func TestSpecExample(t *testing.T) {
+func TestHouseholdMonth(t *testing.T) {
 	half := []Portion{{1, 5000}, {2, 5000}}
 	bills := []BillSplit{
 		{Payer: 1, Amount: 500000, Portions: half},

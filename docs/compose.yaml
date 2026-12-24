@@ -1,0 +1,73 @@
+# myFi with PostgreSQL and Caddy.
+# Before the first start, create ./secrets and ./Caddyfile as docs/deploy.md describes.
+# Replace every example.com value and the group names with your own.
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: myfi
+      POSTGRES_DB: myfi
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "myfi", "-d", "myfi"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks: [myfi]
+    restart: unless-stopped
+
+  myfi:
+    image: ghcr.io/reignbock/myfi:1
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      MYFI_PUBLIC_URL: https://myfi.example.com
+      MYFI_DATABASE_URL_FILE: /run/secrets/database_url
+      MYFI_OIDC_ISSUER: https://id.example.com
+      MYFI_OIDC_CLIENT_ID: myfi
+      MYFI_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
+      MYFI_API_AUDIENCE: myfi-api
+      MYFI_OIDC_USER_GROUPS: family
+      MYFI_OIDC_ADMIN_GROUPS: myfi-admins
+      MYFI_TIMEZONE: Europe/Berlin
+      # Must match the network subnet below, so myFi trusts Caddy's forwarded headers.
+      MYFI_TRUSTED_PROXIES: 172.30.0.0/24
+      # Remove this line and the encryption_key secret to run without bank sync.
+      MYFI_ENCRYPTION_KEY_FILE: /run/secrets/encryption_key
+    secrets: [database_url, oidc_client_secret, encryption_key]
+    networks: [myfi]
+    restart: unless-stopped
+
+  proxy:
+    image: caddy:2
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    networks: [myfi]
+    restart: unless-stopped
+
+networks:
+  myfi:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+secrets:
+  db_password:
+    file: ./secrets/db_password
+  database_url:
+    file: ./secrets/database_url
+  oidc_client_secret:
+    file: ./secrets/oidc_client_secret
+  encryption_key:
+    file: ./secrets/encryption_key
+
+volumes:
+  db:
+  caddy:

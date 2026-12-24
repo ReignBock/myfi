@@ -2,56 +2,28 @@
 // look-ahead line. Display only: the server works out every amount, and
 // money stays in integer cents. Chart positions are pixels, not money.
 
+import type { Fact } from './facts.ts';
 import type { components } from './api/schema';
+import { afterFinanceDayHelp, lowestPointHelp } from './help.ts';
 import { formatCents, parseDollars } from './money.ts';
 import { ordinal } from './financeday.ts';
 import { formatDate } from './dates.svelte.ts';
+import { money, type FigureData } from './accountFigures.ts';
 
 type LookAhead = components['schemas']['LookAhead'];
 type LookAheadItem = components['schemas']['LookAheadItem'];
 type PaySchedule = components['schemas']['PaySchedule'];
 type PaySourceInput = components['schemas']['PaySourceInput'];
 
-export type Step = { n: 1 | 2 | 3 | 4; title: string; note?: string };
-
-/** "Dec 4 to Dec 17". */
-export function periodText(start: string, end: string): string {
-	return `${formatDate(start)} to ${formatDate(end)}`;
-}
-
-/**
- * The four steps of a panel, in the order they are worked. The review names
- * its period. A past finance day has no look-ahead and says where it is.
- */
-export function steps(
-	fd: { periodStartOn?: string; periodEndOn?: string },
-	current: boolean
-): Step[] {
-	return [
-		{ n: 1, title: 'Confirm balances' },
-		{
-			n: 2,
-			title: 'Since the last finance day',
-			...(fd.periodStartOn && fd.periodEndOn
-				? { note: periodText(fd.periodStartOn, fd.periodEndOn) }
-				: {})
-		},
-		{ n: 3, title: 'Pay before the next finance day' },
-		{
-			n: 4,
-			title: 'Look-ahead',
-			...(current ? {} : { note: 'The look-ahead is on the current finance day.' })
-		}
-	];
+/** "Dec 4 to Dec 17", with "so far" while the period runs. */
+export function periodText(start: string, end: string, running = false): string {
+	return `${formatDate(start)} to ${formatDate(end)}${running ? ', so far' : ''}`;
 }
 
 /** The words shown next to a value that is predicted or has not happened yet. */
-export function flags(v: {
-	predicted?: boolean;
-	expected?: boolean;
-}): ('Predicted' | 'Expected')[] {
-	const out: ('Predicted' | 'Expected')[] = [];
-	if (v.predicted) out.push('Predicted');
+export function flags(v: { predicted?: boolean; expected?: boolean }): ('Estimate' | 'Expected')[] {
+	const out: ('Estimate' | 'Expected')[] = [];
+	if (v.predicted) out.push('Estimate');
 	if (v.expected) out.push('Expected');
 	return out;
 }
@@ -62,29 +34,21 @@ export function lowestText(p: { on: string; balanceCents: number; cause?: string
 	return p.cause ? `${base}: ${p.cause}` : base;
 }
 
-/** Mine, or the other people who see a shared panel. */
+/** Personal, or the other people who see a shared panel. */
 export function panelTitle(
 	p: { mine: boolean; members: { id: number; name: string }[] },
 	selfId: number | undefined
 ): string {
-	if (p.mine) return 'Mine';
+	if (p.mine) return 'Personal';
 	const names = p.members.filter((m) => m.id !== selfId).map((m) => m.name);
 	if (names.length <= 1) return `Shared with ${names[0] ?? 'others'}`;
 	return `Shared with ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
-/** Spending in the reviewed period against the spending amount in effect then. */
-export function spendingText(spentCents: number, amountCents: number | undefined): string {
-	const spent = `Spending ${formatCents(spentCents)}`;
-	return amountCents == null
-		? `${spent}, no spending amount set`
-		: `${spent} of ${formatCents(amountCents)}`;
-}
-
-/** A spending amount as typed: dollars, or 0 for none to spend. */
+/** A Spending Budget as typed: dollars, or 0 for none to spend. */
 export function spendingInput(s: string): { cents: number } | { error: string } {
 	const t = s.trim();
-	if (t === '') return { error: 'Enter a spending amount, or 0.' };
+	if (t === '') return { error: 'Enter a Spending Budget, or 0.' };
 	if (/^\$?(0+(\.0{0,2})?|\.0{1,2})$/.test(t)) return { cents: 0 };
 	return parseDollars(t);
 }
@@ -103,6 +67,16 @@ export function payStatus(item: {
 	if (item.covered) return 'Covered';
 	if (item.overdue) return 'Overdue';
 	return 'Not covered';
+}
+
+/**
+ * The note on the Spending Budget row: what the budget is and what is left of
+ * it, or how far over it the spending went.
+ */
+export function budgetNote(spentCents: number, budgetCents: number | null | undefined): string {
+	if (budgetCents == null) return 'Not set';
+	const left = budgetCents - spentCents;
+	return `of ${formatCents(budgetCents)}, ${left < 0 ? `${formatCents(-left)} over` : `${formatCents(left)} left`}`;
 }
 
 /** A pay source's schedule in words. */
@@ -299,4 +273,90 @@ export function chart(
 		low: { x: x(lowest.on), y: y(lowest.balanceCents) },
 		zeroY: y(0)
 	};
+}
+
+/**
+ * A panel's figures on the upcoming finance day: the balance expected that
+ * day, and what is left to pay from then on. Amounts not known yet are not in
+ * the total, and its note counts them.
+ */
+export function upcomingFigures(u: components['schemas']['UpcomingDay']): FigureData[] {
+	const balance: FigureData = {
+		label: `Balance on ${formatDate(u.balance.on)}`,
+		value: money(u.balance.balanceCents),
+		// Items due that day are also in the list to pay.
+		note: "After that day's pay, bills and Spending Budget"
+	};
+	const balanceTag = flags(u.balance)[0];
+	if (balanceTag) balance.tag = balanceTag;
+	const toPay: FigureData = { label: 'To pay', value: money(u.toPayCents) };
+	const payTag = flags(u)[0];
+	if (payTag) toPay.tag = payTag;
+	if (u.unknownCount > 0) {
+		toPay.note = `Plus ${u.unknownCount} ${u.unknownCount === 1 ? 'amount' : 'amounts'} not known yet`;
+	}
+	return [balance, toPay];
+}
+
+/**
+ * The In row of a finance day: what arrived, plus the pay still expected on
+ * the upcoming one, with a note for that part.
+ */
+export function moneyIn(
+	inCents: number,
+	upcoming?: { payCents: number }
+): { cents: number; note?: string } {
+	const expected = upcoming?.payCents ?? 0;
+	if (expected === 0) return { cents: inCents };
+	return { cents: inCents + expected, note: `${formatCents(expected)} still expected` };
+}
+
+/**
+ * The facts under a late pay prompt: its amount and account, and whether the
+ * balances stopped counting it. A deposit that may be it is in the balance.
+ */
+export function latePayFacts(
+	l: { amountCents: number; expected: boolean; deposits: unknown[] },
+	account: Fact
+): Fact[] {
+	const facts: Fact[] = [formatCents(l.amountCents), account];
+	if (!l.expected && l.deposits.length === 0) facts.push('No longer counted in the balance');
+	return facts;
+}
+
+/** Each panel as a tab: Personal, or its members' ids joined, named by panelTitle. */
+export function panelTabs(
+	panels: { mine: boolean; members: { id: number; name: string }[] }[],
+	selfId: number | undefined
+): { id: string; label: string }[] {
+	return panels.map((p) => ({
+		id: p.mine ? 'mine' : p.members.map((m) => m.id).join('-'),
+		label: panelTitle(p, selfId)
+	}));
+}
+
+/**
+ * A panel's figures: the balance once everything to pay before the next
+ * finance day is paid, and the look-ahead's lowest point, with its day and cause. None on
+ * a past finance day, which has no look-ahead. A figure carries one tag:
+ * Estimate, else Expected.
+ */
+export function panelFigures(l: LookAhead | undefined): FigureData[] {
+	if (!l) return [];
+	const lowest: FigureData = {
+		label: 'Lowest point',
+		value: money(l.lowest.balanceCents),
+		help: lowestPointHelp(l.lowest.balanceCents),
+		note: l.lowest.cause ? `${formatDate(l.lowest.on)}: ${l.lowest.cause}` : formatDate(l.lowest.on)
+	};
+	const lowTag = flags(l.lowest)[0];
+	if (lowTag) lowest.tag = lowTag;
+	const after: FigureData = {
+		label: 'After this finance day',
+		value: money(l.after.balanceCents),
+		help: afterFinanceDayHelp
+	};
+	const afterTag = flags(l.after)[0];
+	if (afterTag) after.tag = afterTag;
+	return [after, lowest];
 }

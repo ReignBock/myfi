@@ -85,7 +85,7 @@
 	{#if expected != null}
 		<p class="expected">Expected {formatCents(expected)}</p>
 	{/if}
-	<Field label={amountLabel} error={errors.amount}>
+	<Field label={amountLabel} unit="$" note={lockedAmount} error={errors.amount}>
 		{#snippet input({ id, describedby, invalid })}
 			<input
 				{id}
@@ -94,12 +94,10 @@
 				autocomplete="off"
 				bind:value={form.amount}
 				readonly={!!lockedAmount}
-				aria-describedby={[lockedAmount && `${id}-locked`, describedby].filter(Boolean).join(' ') ||
-					undefined}
+				aria-describedby={describedby}
 				aria-invalid={invalid}
 				{@attach focusAmount && !lockedAmount && focusOnMount}
 			/>
-			{#if lockedAmount}<p class="locked" id="{id}-locked">{lockedAmount}</p>{/if}
 		{/snippet}
 	</Field>
 
@@ -210,10 +208,6 @@
 		background: var(--bg);
 		color: var(--muted);
 	}
-	.locked {
-		color: var(--muted);
-		font-size: var(--text-sm);
-	}
 	.switch {
 		display: flex;
 		align-items: center;
@@ -236,6 +230,10 @@
 		gap: var(--space-2);
 		padding: var(--space-2) 0;
 		background: var(--surface);
+	}
+	/* In a popup there is no tab bar to clear. */
+	:global(dialog) .actions {
+		bottom: 0;
 	}
 	.actions :global(button[type='submit']) {
 		flex: 1;

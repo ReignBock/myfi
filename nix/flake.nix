@@ -23,6 +23,7 @@
           playwright-driver.browsers
           trivy
           just
+          jq
           actionlint
           shellcheck
           resvg

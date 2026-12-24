@@ -27,9 +27,21 @@ With finance days on the 1st and the 15th:
 - Due on the 15th belongs to the 1st.
 - Due on the 16th belongs to the 15th.
 
-## Due by finance day
+## Choose which transactions show
 
-Overview lists what belongs to your current finance day, under Due by finance day. The current finance day is your latest one on or before today.
+An account's transactions have a dropdown at the top:
+
+- Count: the newest transactions, as many per page as you enter. It starts at 20.
+- Month: one month. It starts on the current month.
+- Finance Day: from a finance day to the day before the next one. It starts on the current finance day.
+
+Tap the arrows to see an earlier or later month or finance day. Tap Back to current to return.
+
+Finance Day shows once you set your finance days. Each device keeps its own choice.
+
+## Allocated on finance day
+
+Overview lists what belongs to your current finance day, under Allocated on finance day. The current finance day is your latest one on or before today.
 
 Each item shows its due date, its amount, and where it stands:
 
@@ -38,7 +50,7 @@ Each item shows its due date, its amount, and where it stands:
 - Not paid yet.
 - Overdue: its due date passed and it is not covered.
 
-Covered items stay in the list. Overdue items stay at the top until they are covered or marked handled.
+Covered items stay in the list. Overdue items stay at the top until they are covered or marked paid another way.
 
 Until you set finance days, Overview lists amounts due by due date, under Due by date.
 
@@ -52,18 +64,18 @@ Tap an item to see the account's transactions since the last payment.
 
 ## Plan a smaller card payment
 
-1. Open the card and find Amounts due.
-2. Tap Plan a payment.
+1. Open the card and tap Amounts due.
+2. Tap the menu button on the amount's row, then Plan a payment.
 3. Enter the Planned payment and tap Save plan.
 
 The planned payment becomes the amount due. To go back to the whole balance, tap Pay the full amount.
 
-## Mark an overdue item handled
+## Paid another way
 
-If you dealt with an overdue amount outside myFi, open the account and tap Mark handled on it. It leaves the list.
+If you paid an overdue amount without a payment myFi can link, open the account and tap Amounts due. Tap the menu button on its row, then Paid another way. It leaves the list.
 
-## Left after those
+## Balance after allocation
 
-Left after those is Cash right now minus what is due and not yet paid.
+Balance after allocation is Current balance minus what is due and not yet paid.
 
-Cash right now is the total of your checking and savings balances.
+Current balance is the total of your checking and savings balances.

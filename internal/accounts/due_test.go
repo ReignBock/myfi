@@ -254,16 +254,16 @@ func TestAddPromotionRules(t *testing.T) {
 	good := accounts.PromotionInput{Name: "Sofa", PurchaseOn: day("2026-06-15"), EndOn: day("2027-06-15"),
 		PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 100000, PurchaseCents: 100000}
 	cases := map[string]func(*accounts.PromotionInput){
-		"empty name":      func(p *accounts.PromotionInput) { p.Name = "  " },
-		"long name":       func(p *accounts.PromotionInput) { p.Name = strings.Repeat("a", 61) },
-		"end before":      func(p *accounts.PromotionInput) { p.EndOn = p.PurchaseOn },
-		"no purchase":     func(p *accounts.PromotionInput) { p.PurchaseOn = time.Time{} },
-		"zero payment":    func(p *accounts.PromotionInput) { p.PaymentCents = 0 },
-		"rate too high":   func(p *accounts.PromotionInput) { p.PostPromoRateBP = 10001 },
-		"negative rate":   func(p *accounts.PromotionInput) { p.PostPromoRateBP = -1 },
-		"zero balance":    func(p *accounts.PromotionInput) { p.Balance = 0 },
-		"balance too big": func(p *accounts.PromotionInput) { p.Balance = money.MaxBillCents + 1 },
-		"zero purchase":   func(p *accounts.PromotionInput) { p.PurchaseCents = 0 },
+		"empty name":       func(p *accounts.PromotionInput) { p.Name = "  " },
+		"long name":        func(p *accounts.PromotionInput) { p.Name = strings.Repeat("a", 61) },
+		"end before":       func(p *accounts.PromotionInput) { p.EndOn = p.PurchaseOn },
+		"no purchase":      func(p *accounts.PromotionInput) { p.PurchaseOn = time.Time{} },
+		"negative payment": func(p *accounts.PromotionInput) { p.PaymentCents = -1 },
+		"rate too high":    func(p *accounts.PromotionInput) { p.PostPromoRateBP = 10001 },
+		"negative rate":    func(p *accounts.PromotionInput) { p.PostPromoRateBP = -1 },
+		"zero balance":     func(p *accounts.PromotionInput) { p.Balance = 0 },
+		"balance too big":  func(p *accounts.PromotionInput) { p.Balance = money.MaxBillCents + 1 },
+		"zero purchase":    func(p *accounts.PromotionInput) { p.PurchaseCents = 0 },
 	}
 	for name, change := range cases {
 		in := good
@@ -819,8 +819,7 @@ func TestPayoffKeepsTheNextDueDate(t *testing.T) {
 }
 
 // A payoff on a card's due date has its own handled mark: marking the card's
-// payment handled leaves the payoff overdue, and the other way round (review
-// of milestone 1, ruling on a separate handled mark).
+// payment handled leaves the payoff overdue, and the other way round.
 func TestPayoffHandledApartFromTheCardPayment(t *testing.T) {
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")

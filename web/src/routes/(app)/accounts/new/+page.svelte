@@ -1,18 +1,19 @@
 <script lang="ts">
+	import ButtonLink from '#lib/components/ButtonLink.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { dayBefore, owedKinds, startingBalance } from '#lib/account.ts';
 	import Button from '#lib/components/Button.svelte';
-	import Card from '#lib/components/Card.svelte';
 	import Field from '#lib/components/Field.svelte';
+	import Page from '#lib/components/Page.svelte';
 	import { kindLabel } from '#lib/overview.ts';
 	import { loadMe } from '#lib/session.ts';
 
 	type Kind = components['schemas']['AccountKind'];
 
-	// A US dollar account kept by hand: its name, kind, and a starting
+	// A manual US dollar account: its name, kind, and a starting
 	// balance at the end of a day. A card, loan or promotion starts from what
 	// it owes, or its credit; checking or savings from its balance, or what it
 	// is overdrawn. The day defaults to yesterday, so entries dated today, as
@@ -79,14 +80,8 @@
 	}
 </script>
 
-<h1>Add a manual account</h1>
-
-<Card>
+<Page title="Add a manual account">
 	<form onsubmit={submit} novalidate>
-		<p class="muted">
-			You enter its transactions by hand, or link payments to it. Its balance starts from what you
-			enter here.
-		</p>
 		<Field label="Name" error={errors.name}>
 			{#snippet input({ id, describedby, invalid })}
 				<input
@@ -108,7 +103,7 @@
 				</select>
 			{/snippet}
 		</Field>
-		<Field label="Starting balance" error={errors.amount}>
+		<Field label="Starting balance" unit="$" error={errors.amount}>
 			{#snippet input({ id, describedby, invalid })}
 				<input
 					{id}
@@ -145,29 +140,23 @@
 		</Field>
 		{#if errors.top}<p class="error" role="alert">{errors.top}</p>{/if}
 		<div class="buttons">
-			<a href={resolve('/(app)/overview')}>Cancel</a>
+			<ButtonLink variant="secondary" href={resolve('/(app)/overview')}>Cancel</ButtonLink>
 			<Button type="submit" needsConnection disabled={busy}>
 				{busy ? 'Adding' : 'Add account'}
 			</Button>
 		</div>
 	</form>
-</Card>
+</Page>
 
 <style>
-	h1 {
-		margin-bottom: var(--space-3);
-		font-size: var(--text-md);
-	}
 	p {
 		margin: 0;
-	}
-	.muted {
-		color: var(--muted);
 	}
 	form {
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-3);
+		max-width: 480px;
 	}
 	.buttons {
 		display: flex;
@@ -176,10 +165,5 @@
 	}
 	.error {
 		color: var(--attention);
-	}
-	@media (min-width: 768px) {
-		h1 {
-			font-size: var(--text-lg);
-		}
 	}
 </style>

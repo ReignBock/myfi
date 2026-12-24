@@ -172,10 +172,6 @@
 
 <section id="bill-types" aria-labelledby="{uid}-title">
 	<h2 id="{uid}-title">Bill types</h2>
-	<p class="muted">
-		Each bill type has a default percentage per member. New bills copy them. Bills already entered
-		keep their own.
-	</p>
 
 	{#if failed}
 		<p class="error" role="alert">Bill types could not be loaded.</p>
@@ -187,7 +183,7 @@
 		</div>
 	{:else}
 		{#if active.length === 0}
-			<p class="muted">No bill types yet. Add one to start entering bills.</p>
+			<p class="muted">No bill types yet.</p>
 		{:else}
 			<ul class="list">
 				{#each active as t (t.id)}
@@ -259,7 +255,6 @@
 		{#if archived.length > 0}
 			<details>
 				<summary>Archived bill types ({archived.length})</summary>
-				<p class="muted">Archived types stay on the bills that use them and cannot change.</p>
 				<ul class="list">
 					{#each archived as t (t.id)}
 						<li>
@@ -359,9 +354,6 @@
 	summary {
 		padding: var(--space-2) 0;
 		cursor: pointer;
-	}
-	details[open] > p {
-		margin-bottom: var(--space-2);
 	}
 	.stack :global(.sk-row) {
 		height: 44px;

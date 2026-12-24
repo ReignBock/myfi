@@ -25,11 +25,11 @@ const (
 	billMonthsAhead = 12
 )
 
-// Bill is a shared bill. Date is the bill's calendar date (00:00 UTC). Month
-// is the month it counts in (decision D4), which can be later than the
-// month of Date. Expected is set for a bill made from a recurring bill;
-// Actual is nil until the real amount is entered. Portions are ordered by
-// person ID. Revision goes up by one with every change.
+// Bill is a shared bill. Date is the bill's calendar date (00:00 UTC). Month is
+// the month it counts in, which can be later than the month of Date. Expected
+// is set for a bill made from a recurring bill; Actual is nil until the real
+// amount is entered. Portions are ordered by person ID. Revision goes up by one
+// with every change.
 type Bill struct {
 	ID, GroupID, BillTypeID      int64
 	BillTypeName, Payee, Comment string

@@ -1,19 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import {
 	accountNote,
+	accountHeaderTags,
+	bankLine,
+	bankLink,
+	accountTags,
 	attentionHref,
 	attentionKey,
 	balanceText,
 	cashAccounts,
+	balanceAccounts,
+	debtAmountText,
+	debtNote,
 	dueGroups,
 	dueKey,
 	dueStatus,
 	formatMoney,
-	splitAttention,
+	groupTotal,
 	hiddenAccounts,
 	kindLabel,
 	landingPath,
 	parseView,
+	showViews,
 	shownCount
 } from './overview';
 
@@ -59,20 +67,16 @@ describe('balanceText', () => {
 	});
 	it('shows a card, loan or promotion as an amount owed', () => {
 		expect(balanceText({ kind: 'card', balanceCents: -128410, currency: 'USD' })).toBe(
-			'Owes $1,284.10'
+			'-$1,284.10'
 		);
-		expect(balanceText({ kind: 'loan', balanceCents: -500000, currency: 'USD' })).toBe(
-			'Owes $5,000'
-		);
-		expect(balanceText({ kind: 'promotion', balanceCents: 0, currency: 'USD' })).toBe('Owes $0');
+		expect(balanceText({ kind: 'loan', balanceCents: -500000, currency: 'USD' })).toBe('-$5,000');
+		expect(balanceText({ kind: 'promotion', balanceCents: 0, currency: 'USD' })).toBe('$0');
 	});
 	it('shows money the bank owes on a card as a credit', () => {
-		expect(balanceText({ kind: 'card', balanceCents: 2550, currency: 'USD' })).toBe(
-			'Credit $25.50'
-		);
+		expect(balanceText({ kind: 'card', balanceCents: 2550, currency: 'USD' })).toBe('$25.50');
 	});
 	it('keeps the currency of an account in another currency', () => {
-		expect(balanceText({ kind: 'card', balanceCents: -9900, currency: 'EUR' })).toBe('Owes 99 EUR');
+		expect(balanceText({ kind: 'card', balanceCents: -9900, currency: 'EUR' })).toBe('-99 EUR');
 	});
 });
 
@@ -83,6 +87,77 @@ describe('kindLabel', () => {
 		expect(kindLabel('card')).toBe('Credit card');
 		expect(kindLabel('loan')).toBe('Loan');
 		expect(kindLabel('promotion')).toBe('0% promotion');
+	});
+
+	it('names a loan by its type, and a loan with none or other as Loan', () => {
+		expect(kindLabel('loan', 'mortgage')).toBe('Mortgage');
+		expect(kindLabel('loan', 'auto')).toBe('Auto loan');
+		expect(kindLabel('loan', 'student')).toBe('Student loan');
+		expect(kindLabel('loan', 'personal')).toBe('Personal loan');
+		expect(kindLabel('loan', 'other')).toBe('Loan');
+		expect(kindLabel('loan', null)).toBe('Loan');
+		expect(kindLabel('card', null)).toBe('Credit card');
+	});
+});
+
+describe('balanceAccounts', () => {
+	it('keeps checking and savings of every currency, in order', () => {
+		const list = [
+			{ id: 1, kind: 'checking' as Kind },
+			{ id: 2, kind: 'card' as Kind },
+			{ id: 3, kind: 'savings' as Kind },
+			{ id: 4, kind: 'promotion' as Kind },
+			{ id: 5, kind: 'loan' as Kind }
+		];
+		expect(balanceAccounts(list).map((a) => a.id)).toEqual([1, 3]);
+	});
+});
+
+type DebtKind = 'card' | 'loan' | 'promotion' | 'cardPromotion';
+
+function debt(over: { kind: DebtKind; owedCents?: number; endOn?: string; currency?: string }) {
+	return { accountId: 7, rights: 'owner' as const, ownerName: 'Jordan', currency: 'USD', ...over };
+}
+
+describe('debtNote', () => {
+	it('names a card or loan as the account list does', () => {
+		expect(debtNote(debt({ kind: 'card' }))).toBe('Credit card');
+		expect(debtNote({ ...debt({ kind: 'loan' }), rights: 'view', ownerName: 'Casey' })).toBe(
+			'Loan, shared by Casey'
+		);
+	});
+	it('gives a promotion its end date', () => {
+		expect(debtNote(debt({ kind: 'cardPromotion', endOn: '2027-02-05' }))).toBe(
+			'0% promotion, ends Feb 5, 2027'
+		);
+		expect(debtNote(debt({ kind: 'promotion', endOn: '2027-02-05', currency: 'EUR' }))).toBe(
+			'0% promotion, ends Feb 5, 2027. In EUR, not counted in totals.'
+		);
+		expect(debtNote(debt({ kind: 'promotion' }))).toBe('0% promotion');
+	});
+});
+
+describe('debtAmountText', () => {
+	const accounts = [
+		{ id: 7, kind: 'card' as Kind, balanceCents: 1200, currency: 'USD' },
+		{ id: 8, kind: 'card' as Kind, balanceCents: -50000, currency: 'USD' }
+	];
+	it('shows what is owed, positive', () => {
+		expect(
+			debtAmountText({ ...debt({ kind: 'card', owedCents: 128410 }), accountId: 8 }, accounts)
+		).toBe('-$1,284.10');
+		expect(debtAmountText(debt({ kind: 'loan', owedCents: 9900, currency: 'EUR' }), [])).toBe(
+			'-99 EUR'
+		);
+	});
+	it('shows a credit from the account balance', () => {
+		expect(debtAmountText(debt({ kind: 'card', owedCents: 0 }), accounts)).toBe('$12');
+	});
+	it('says when a promotion amount is not known', () => {
+		expect(debtAmountText(debt({ kind: 'cardPromotion' }), accounts)).toBe('Not known');
+	});
+	it('shows a card promotion that owes nothing as owing 0, never the card credit', () => {
+		expect(debtAmountText(debt({ kind: 'cardPromotion', owedCents: 0 }), accounts)).toBe('$0');
 	});
 });
 
@@ -101,15 +176,20 @@ describe('cashAccounts', () => {
 
 describe('dueStatus', () => {
 	it('says covered, overdue, or how much is paid', () => {
-		expect(dueStatus(due({ dueOn: '2026-12-18', covered: true, paidCents: 128410 }))).toBe(
-			'Covered'
-		);
-		expect(dueStatus(due({ dueOn: '2026-11-18', overdue: true }))).toBe('Overdue');
-		expect(dueStatus(due({ dueOn: '2026-11-18', overdue: true, paidCents: 10000 }))).toBe(
-			'Overdue, $100 paid'
-		);
-		expect(dueStatus(due({ dueOn: '2026-12-18', paidCents: 50000 }))).toBe('$500 paid');
-		expect(dueStatus(due({ dueOn: '2026-12-18' }))).toBe('Not paid yet');
+		const on = { dueOn: '2026-12-18' };
+		expect(dueStatus(due({ ...on, covered: true, paidCents: 128410 }))).toEqual({
+			word: 'Covered'
+		});
+		expect(dueStatus(due({ ...on, overdue: true }))).toEqual({ word: 'Overdue' });
+		expect(dueStatus(due({ ...on, overdue: true, paidCents: 10000 }))).toEqual({
+			word: 'Overdue',
+			paid: '$100 paid'
+		});
+		expect(dueStatus(due({ ...on, paidCents: 50000 }))).toEqual({
+			word: 'Part paid',
+			text: '$500 paid'
+		});
+		expect(dueStatus(due(on))).toEqual({ word: 'Not paid yet' });
 	});
 });
 
@@ -184,6 +264,44 @@ describe('accountNote', () => {
 	});
 });
 
+describe('accountTags', () => {
+	const a = {
+		kind: 'checking' as const,
+		loanType: null,
+		manual: false,
+		rights: 'owner' as const,
+		ownerName: 'Jordan',
+		currency: 'USD'
+	};
+	it('gives the kind and how it is kept', () => {
+		expect(accountTags(a)).toEqual([
+			{ text: 'Checking', tone: 'kind' },
+			{ text: 'Synced', tone: 'synced' }
+		]);
+	});
+	it('names a loan by its type and marks a manual account', () => {
+		expect(accountTags({ ...a, kind: 'loan', loanType: 'auto', manual: true })).toEqual([
+			{ text: 'Auto loan', tone: 'kind' },
+			{ text: 'Manual', tone: 'manual' }
+		]);
+	});
+	it('adds who shared it and another currency', () => {
+		expect(accountTags({ ...a, rights: 'view', ownerName: 'Casey', currency: 'EUR' })).toEqual([
+			{ text: 'Checking', tone: 'kind' },
+			{ text: 'Synced', tone: 'synced' },
+			{ text: 'Shared by Casey', tone: 'shared' },
+			{ text: 'EUR, not in totals', tone: 'currency' }
+		]);
+	});
+	it('marks a hidden account', () => {
+		expect(accountTags(a, true)).toEqual([
+			{ text: 'Checking', tone: 'kind' },
+			{ text: 'Synced', tone: 'synced' },
+			{ text: 'Hidden', tone: 'hidden' }
+		]);
+	});
+});
+
 describe('attentionKey', () => {
 	const at = '2026-12-14T20:59:00Z';
 	it('tells apart items of different accounts, kinds, codes and times', () => {
@@ -220,35 +338,11 @@ describe('attentionKey', () => {
 	});
 });
 
-describe('splitAttention', () => {
-	it('puts promotion warnings apart, keeping the order of each', () => {
-		const at = '2026-12-14T20:59:00Z';
-		const err = { kind: 'error' as const, connectionId: 7, code: 'con.auth', message: 'x', at };
-		const w1 = { kind: 'promotion' as const, accountId: 1, code: '', message: 'Sofa', at };
-		const kind = { kind: 'kind' as const, accountId: 2, code: '', message: 'y', at };
-		const w2 = { kind: 'promotion' as const, accountId: 3, code: '', message: 'TV', at };
-		expect(splitAttention([w1, w2, err, kind])).toEqual({
-			warnings: [w1, w2],
-			others: [err, kind]
-		});
-		expect(splitAttention([err])).toEqual({ warnings: [], others: [err] });
-	});
-	it('puts the shortfall warning in the warnings, after the promotion warnings', () => {
-		const at = '2026-12-14T20:59:00Z';
-		const short = { kind: 'shortfall' as const, accountId: 3, code: '', message: 'TV', at };
-		const w1 = { kind: 'promotion' as const, accountId: 1, code: '', message: 'Sofa', at };
-		const rate = { kind: 'rate' as const, accountId: 2, code: '', message: '', at };
-		expect(splitAttention([short, rate, w1])).toEqual({
-			warnings: [w1, short],
-			others: [rate]
-		});
-	});
-});
-
 describe('dueKey', () => {
 	it('tells apart a payment and payoffs due on the same day', () => {
 		const keys = [
 			dueKey(due({ dueOn: '2026-12-10' })),
+			dueKey(due({ dueOn: '2026-12-10', onFinanceDay: true })),
 			dueKey(due({ dueOn: '2026-12-10', payoff: true })),
 			dueKey(due({ dueOn: '2026-12-10', payoff: true, promotionId: 3 })),
 			dueKey(due({ dueOn: '2026-12-10', payoff: true, promotionId: 4 })),
@@ -305,8 +399,138 @@ describe('attentionHref', () => {
 		// Without a savings account to open, the short payoff's account.
 		expect(attentionHref({ kind: 'shortfall', accountId: 4 })).toEqual({ to: 'account', id: 4 });
 	});
+	it('opens the exact place to handle each kind', () => {
+		const at = (over: object) => attentionHref({ accountId: 4, ...over });
+		expect(at({ kind: 'kind' })).toEqual({ to: 'account', id: 4, query: '?open=kind' });
+		expect(at({ kind: 'details' })).toEqual({ to: 'account', id: 4, query: '?open=details' });
+		expect(at({ kind: 'predictions' })).toEqual({
+			to: 'account',
+			id: 4,
+			query: '?open=predictions'
+		});
+		expect(at({ kind: 'difference', transactionId: 18 })).toEqual({
+			to: 'account',
+			id: 4,
+			query: '?transaction=18'
+		});
+		expect(at({ kind: 'due', on: '2026-12-20', payoff: true, promotionId: 3 })).toEqual({
+			to: 'account',
+			id: 4,
+			query: `?tab=due&due=${encodeURIComponent('4 2026-12-20 payoff 3')}`
+		});
+		expect(at({ kind: 'latePay', panel: '1-2' })).toEqual({
+			to: 'finance-day',
+			query: '?tab=1-2'
+		});
+	});
 	it('opens Profile for an item about a connection', () => {
 		expect(attentionHref({ connectionId: 2 })).toEqual({ to: 'profile' });
 		expect(attentionHref({})).toEqual({ to: 'profile' });
+	});
+});
+
+describe('showViews', () => {
+	const own = { rights: 'owner' };
+	const shared = { rights: 'view' };
+	it('hides Personal and Shared until an account is shared with the person', () => {
+		expect(showViews('ours', null)).toBe(false);
+		expect(showViews('ours', [])).toBe(false);
+		expect(showViews('ours', [own, own])).toBe(false);
+		expect(showViews('ours', [own, shared])).toBe(true);
+		expect(showViews('ours', [{ rights: 'edit' }])).toBe(true);
+	});
+	it("shows them in Personal, which lists only the person's own accounts", () => {
+		expect(showViews('mine', [own])).toBe(true);
+	});
+});
+
+describe('groupTotal', () => {
+	it('adds the cash in US dollars and leaves other currencies out', () => {
+		expect(
+			groupTotal([
+				{ kind: 'checking', balanceCents: 410255, currency: 'USD' },
+				{ kind: 'savings', balanceCents: 258224, currency: 'USD' },
+				{ kind: 'savings', balanceCents: 99999, currency: 'EUR' }
+			])
+		).toEqual({ cents: 668479, owes: false, text: '$6,684.79' });
+	});
+	it('shows owed kinds as the amount owed, net of a card in credit', () => {
+		expect(
+			groupTotal([
+				{ kind: 'card', balanceCents: -128410, currency: 'USD' },
+				{ kind: 'card', balanceCents: -52095, currency: 'USD' },
+				{ kind: 'card', balanceCents: 1600, currency: 'USD' }
+			])
+		).toEqual({ cents: 178905, owes: true, text: '-$1,789.05' });
+	});
+	it('shows a net credit on owed kinds as a credit', () => {
+		expect(groupTotal([{ kind: 'card', balanceCents: 1200, currency: 'USD' }])).toEqual({
+			cents: 1200,
+			owes: false,
+			text: '$12'
+		});
+	});
+});
+
+describe('accountHeaderTags', () => {
+	const a = {
+		kind: 'checking' as const,
+		loanType: null,
+		manual: false,
+		rights: 'owner',
+		ownerName: 'Jordan',
+		currency: 'USD',
+		hidden: false,
+		bankName: 'Example Bank',
+		name: 'Bills Checking',
+		shownName: 'Bills Checking'
+	};
+	it('gives a synced account its bank, and leaves Synced to the sync status', () => {
+		expect(accountHeaderTags(a)).toEqual([
+			{ text: 'Checking', tone: 'kind' },
+			{ text: 'Example Bank', tone: 'bank' }
+		]);
+	});
+	it('says Manual, the rights shared, another currency, and Hidden', () => {
+		expect(
+			accountHeaderTags({
+				...a,
+				kind: 'loan',
+				loanType: 'mortgage',
+				manual: true,
+				rights: 'view',
+				ownerName: 'Casey',
+				currency: 'EUR',
+				hidden: true
+			})
+		).toEqual([
+			{ text: 'Mortgage', tone: 'kind' },
+			{ text: 'Manual', tone: 'manual' },
+			{ text: 'Shared by Casey, view only', tone: 'shared' },
+			{ text: 'EUR, not in totals', tone: 'currency' },
+			{ text: 'Hidden', tone: 'hidden' }
+		]);
+		expect(accountHeaderTags({ ...a, rights: 'edit', ownerName: 'Casey' })[2]).toEqual({
+			text: 'Shared by Casey, you can edit',
+			tone: 'shared'
+		});
+	});
+});
+
+describe('bankLink', () => {
+	it('prefers the saved login page, then the website, then nothing', () => {
+		const bankSite = 'https://bank.example';
+		const loginLink = 'https://bank.example/login';
+		expect(bankLink({ bankSite, loginLink })).toEqual({ href: loginLink, text: 'Log in' });
+		expect(bankLink({ bankSite })).toEqual({ href: bankSite, text: 'Bank website' });
+		expect(bankLink({})).toBeNull();
+	});
+});
+
+describe('bankLine', () => {
+	it("names the bank, and the bank's name for the account only when renamed", () => {
+		const a = { bankName: 'Example Bank', name: 'Bills Checking', shownName: 'Bills Checking' };
+		expect(bankLine(a)).toBe('Example Bank');
+		expect(bankLine({ ...a, shownName: 'Bills' })).toBe('Example Bank, Bills Checking');
 	});
 });

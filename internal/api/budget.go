@@ -74,7 +74,7 @@ func toBudgetBill(b splits.Bill) gen.BudgetBill {
 }
 
 func toPayItem(it accounts.PayItem) gen.PayItem {
-	out := gen.PayItem{Kind: gen.PayItemKind(it.Kind), On: date(it.On), Name: it.Name, AmountCents: int64(it.Amount),
+	out := gen.PayItem{Kind: gen.PayItemKind(it.Kind), On: date(it.On), Name: it.Name, AmountCents: int64(it.Amount), AmountUnknown: it.AmountUnknown,
 		Covered: it.Covered, Overdue: it.Overdue, Predicted: it.Predicted, Expected: it.Expected,
 		RefKind: refKindOrNil(it.RefKind), RefId: idOrNil(it.RefID), RecurringBillId: idOrNil(it.RecurringBillID),
 		Match: toExpectedMatch(it.Match)}
@@ -122,6 +122,7 @@ func toLookAheadItem(it budget.Item) gen.LookAheadItem {
 // of an account outside it, the account-0 line, comes last.
 func toLookAhead(p accounts.PanelDay) *gen.LookAhead {
 	out := gen.LookAhead{Points: toPoints(p.LookAhead.Points), Lowest: toPoint(p.LookAhead.Lowest),
+		After:    gen.AfterFinanceDay{BalanceCents: int64(p.After.Balance), Expected: p.After.Expected, Predicted: p.After.Predicted},
 		Accounts: make([]gen.AccountLookAhead, 0, len(p.LookAhead.ByAccount))}
 	for k := range out.Points {
 		items := []gen.LookAheadItem{}
@@ -175,6 +176,11 @@ func toBudgetPanel(me money.PersonID, p accounts.PanelDay, lookAhead bool) gen.B
 	for _, ps := range p.PaySources {
 		out.PaySources = append(out.PaySources, toPaySource(ps))
 	}
+	out.LatePay = make([]gen.LatePay, 0, len(p.LatePay))
+	for _, l := range p.LatePay {
+		out.LatePay = append(out.LatePay, gen.LatePay{PaySourceId: l.Source.ID, AccountId: l.Source.AccountID, Name: l.Source.Name,
+			On: date(l.On), AmountCents: int64(l.Source.Amount), Expected: l.Expected, Deposits: toTransactions(l.Deposits)})
+	}
 	for _, c := range p.Confirm {
 		out.Confirm = append(out.Confirm, toPrediction(c))
 	}
@@ -199,6 +205,13 @@ func toBudgetPanel(me money.PersonID, p accounts.PanelDay, lookAhead bool) gen.B
 	if lookAhead {
 		out.LookAhead = toLookAhead(p)
 	}
+	if u := p.Upcoming; u != nil {
+		out.Upcoming = &gen.UpcomingDay{Balance: toPoint(u.Balance), ToPayCents: int64(u.ToPay), UnknownCount: u.Unknown,
+			Expected: u.Expected, Predicted: u.Predicted, PayCents: int64(u.PayTotal), Pay: make([]gen.LookAheadItem, 0, len(u.Pay))}
+		for _, it := range u.Pay {
+			out.Upcoming.Pay = append(out.Upcoming.Pay, toLookAheadItem(it))
+		}
+	}
 	return out
 }
 
@@ -216,7 +229,7 @@ func (s *Server) GetFinanceDay(ctx context.Context, req gen.GetFinanceDayRequest
 	if err != nil {
 		return nil, err
 	}
-	out := gen.FinanceDay{FinanceDaysSet: fd.FinanceDaysSet, LookAheadShown: fd.LookAheadShown,
+	out := gen.FinanceDay{FinanceDaysSet: fd.FinanceDaysSet, LookAheadShown: fd.LookAheadShown, Upcoming: fd.Upcoming,
 		Panels: make([]gen.BudgetPanel, 0, len(fd.Panels))}
 	if fd.FinanceDaysSet {
 		out.On, out.NextOn = datePtr(&fd.On), datePtr(&fd.Next)
@@ -242,10 +255,10 @@ func badRequest(detail string) gen.ProblemApplicationProblemPlusJSONResponse {
 		Type: "about:blank", Title: http.StatusText(http.StatusBadRequest), Status: http.StatusBadRequest, Detail: &detail}
 }
 
-// SetBudget replaces a panel's spending amount and default paying account.
-// Both are required: an omitted spending amount answers 400, so it is never
-// read as 0, and an omitted default answers 400, so it never clears (ruling
-// R24). A null default clears it.
+// SetBudget replaces a panel's spending amount and default paying account. Both
+// are required: an omitted spending amount answers 400, so it is never read as
+// 0, and an omitted default answers 400, so it never clears. A null default
+// clears it.
 func (s *Server) SetBudget(ctx context.Context, req gen.SetBudgetRequestObject) (gen.SetBudgetResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {
@@ -324,6 +337,18 @@ func (s *Server) UpdatePaySource(ctx context.Context, req gen.UpdatePaySourceReq
 	return gen.UpdatePaySource200JSONResponse(toPaySource(p)), nil
 }
 
+// AnswerPay records what happened to a pay date.
+func (s *Server) AnswerPay(ctx context.Context, req gen.AnswerPayRequestObject) (gen.AnswerPayResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Accounts.AnswerPay(ctx, me, req.PaySourceId, accounts.PayAnswer{On: req.Body.On.Time, TransactionID: req.Body.TransactionId}); err != nil {
+		return nil, err
+	}
+	return gen.AnswerPay204Response{}, nil
+}
+
 // RemovePaySource removes a pay source.
 func (s *Server) RemovePaySource(ctx context.Context, req gen.RemovePaySourceRequestObject) (gen.RemovePaySourceResponseObject, error) {
 	me, err := actor(ctx)
@@ -350,9 +375,8 @@ func (s *Server) GetRecurringPaidFrom(ctx context.Context, req gen.GetRecurringP
 	return gen.GetRecurringPaidFrom200JSONResponse{AccountId: id}, nil
 }
 
-// SetRecurringPaidFrom picks or clears the account the caller pays a
-// recurring bill from. An omitted accountId answers 400, so it never clears
-// (ruling R24); null clears.
+// SetRecurringPaidFrom picks or clears the account the caller pays a recurring
+// bill from. An omitted accountId answers 400, so it never clears; null clears.
 func (s *Server) SetRecurringPaidFrom(ctx context.Context, req gen.SetRecurringPaidFromRequestObject) (gen.SetRecurringPaidFromResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {

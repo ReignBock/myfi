@@ -7,9 +7,9 @@ import (
 	"github.com/ReignBock/myfi/internal/money"
 )
 
-// rateBase is the shared case of the rate check (plan decision S8): payments
-// of 6100 on Oct 31 and 6210 on Nov 30, a balance of 2000000 on every day of
-// the period, and a rate of 410 from Sep 1.
+// rateBase is the shared case of the rate check: payments of 6100 on Oct 31 and
+// 6210 on Nov 30, a balance of 2000000 on every day of the period, and a rate
+// of 410 from Sep 1.
 type rateBase struct {
 	payments []accounts.InterestPayment
 	rates    []accounts.SavingsRate

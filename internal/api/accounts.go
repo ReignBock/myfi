@@ -74,12 +74,34 @@ func toAccount(a accounts.Account) gen.Account {
 	out := gen.Account{Id: a.ID, OwnerId: int64(a.OwnerID), OwnerName: a.OwnerName, BankName: a.BankName, Name: a.Name,
 		DisplayName: a.DisplayName, ShownName: a.ShownName(), Kind: gen.AccountKind(a.Kind), KindConfirmed: a.KindConfirmed,
 		Currency: a.Currency, Manual: a.Manual, Hidden: a.Hidden, BalanceCents: int64(a.Balance), Predicted: a.Predicted,
-		AvailableCents: centsPtr(a.Available), LastSyncedAt: a.LastSyncedAt, Rights: gen.Rights(a.Rights)}
+		AvailableCents: centsPtr(a.Available), LastSyncedAt: a.LastSyncedAt, Rights: gen.Rights(a.Rights),
+		LoanType: loanTypePtr(a.LoanType), BankSite: a.BankSite, LoginLink: a.LoginLink}
 	if !a.BalanceOn.IsZero() {
 		d := date(a.BalanceOn)
 		out.BalanceOn = &d
 	}
+	if !a.StartingOn.IsZero() {
+		d := date(a.StartingOn)
+		out.StartingOn = &d
+		s := int64(a.StartingBalance)
+		out.StartingBalanceCents = &s
+	}
+	if !a.EarlierOn.IsZero() {
+		d := date(a.EarlierOn)
+		out.EarlierOn = &d
+		e := int64(a.EarlierBalance)
+		out.EarlierBalanceCents = &e
+	}
 	return out
+}
+
+// loanTypePtr is a loan's type as the API gives it, nil when not chosen.
+func loanTypePtr(t *string) *gen.LoanType {
+	if t == nil {
+		return nil
+	}
+	v := gen.LoanType(*t)
+	return &v
 }
 
 func toAccounts(as []accounts.Account) []gen.Account {
@@ -97,6 +119,10 @@ func toDue(d accounts.Due) gen.Due {
 	if d.PromotionName != "" {
 		n := d.PromotionName
 		out.PromotionName = &n
+	}
+	if d.OnFinanceDay {
+		v := true
+		out.OnFinanceDay = &v
 	}
 	if d.Planned != nil {
 		p := int64(*d.Planned)
@@ -237,14 +263,14 @@ func (s *Server) GetAccount(ctx context.Context, req gen.GetAccountRequestObject
 	return gen.GetAccount200JSONResponse(toAccount(a)), nil
 }
 
-// UpdateAccount changes an account's display name, kind or hidden flag.
+// UpdateAccount changes an account's display name, login page, kind or hidden flag.
 func (s *Server) UpdateAccount(ctx context.Context, req gen.UpdateAccountRequestObject) (gen.UpdateAccountResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {
 		return nil, err
 	}
 	a, err := s.Accounts.UpdateAccount(ctx, me, req.AccountId, accounts.AccountUpdate{DisplayName: req.Body.DisplayName,
-		Kind: (*string)(req.Body.Kind), Hidden: req.Body.Hidden})
+		Kind: (*string)(req.Body.Kind), Hidden: req.Body.Hidden, LoginLink: req.Body.LoginLink})
 	if err != nil {
 		return nil, err
 	}
@@ -296,13 +322,26 @@ func (s *Server) SetAccountShare(ctx context.Context, req gen.SetAccountShareReq
 	return gen.SetAccountShare204Response{}, nil
 }
 
+// cardPayments are the API's names for how a card is paid.
+var cardPayments = map[gen.CardPayment]string{
+	gen.CardPaymentDueDate:    accounts.CardPaymentDueDate,
+	gen.CardPaymentFinanceDay: accounts.CardPaymentFinanceDay,
+	gen.CardPaymentAmount:     accounts.CardPaymentAmount,
+}
+
 func toDetails(d accounts.Details) gen.AccountDetails {
 	out := gen.AccountDetails{DueDay: d.DueDay, RateBp: int(d.RateBP), MinPaymentCents: centsPtr(d.MinPaymentCents),
 		MinPaymentFloorCents: centsPtr(d.MinPaymentFloorCents), PaymentCents: centsPtr(d.PaymentCents),
 		TermMonths: d.TermMonths, PayoffOn: datePtr(d.PayoffOn), PromoEndOn: datePtr(d.PromoEndOn),
 		PurchaseOn: datePtr(d.PurchaseOn), PurchaseCents: centsPtr(d.PurchaseCents), PayoffDays: d.PayoffDays,
-		LenderBackInterestCents: centsPtr(d.LenderBackInterestCents), OriginalCents: centsPtr(d.OriginalCents),
-		FirstPaymentOn: datePtr(d.FirstPaymentOn), PaidFromAccountId: d.PaidFromAccountID}
+		OriginalCents:  centsPtr(d.OriginalCents),
+		FirstPaymentOn: datePtr(d.FirstPaymentOn), PaidFromAccountId: d.PaidFromAccountID,
+		LoanType: loanTypePtr(d.LoanType)}
+	for api, stored := range cardPayments {
+		if stored == d.CardPayment {
+			out.CardPayment = &api
+		}
+	}
 	if d.MinPaymentBP != nil {
 		v := int(*d.MinPaymentBP)
 		out.MinPaymentBp = &v
@@ -319,9 +358,21 @@ func fromDetails(in *gen.AccountDetails) accounts.Details {
 		MinPaymentFloorCents: toCentsPtr(in.MinPaymentFloorCents), PaymentCents: toCentsPtr(in.PaymentCents),
 		TermMonths: in.TermMonths, PayoffOn: timePtr(in.PayoffOn), PromoEndOn: timePtr(in.PromoEndOn),
 		PurchaseOn: timePtr(in.PurchaseOn), PurchaseCents: toCentsPtr(in.PurchaseCents), PayoffDays: in.PayoffDays,
-		LenderBackInterestCents: toCentsPtr(in.LenderBackInterestCents), OriginalCents: toCentsPtr(in.OriginalCents),
+		OriginalCents:     toCentsPtr(in.OriginalCents),
 		FirstPaymentOn:    timePtr(in.FirstPaymentOn),
 		PaidFromAccountID: in.PaidFromAccountId, PaidFromClear: in.PaidFromClear != nil && *in.PaidFromClear}
+	if in.CardPayment != nil {
+		// An unknown value goes on as sent, for the service to refuse.
+		v, ok := cardPayments[*in.CardPayment]
+		if !ok {
+			v = string(*in.CardPayment)
+		}
+		out.CardPayment = v
+	}
+	if in.LoanType != nil {
+		v := string(*in.LoanType)
+		out.LoanType = &v
+	}
 	if in.MinPaymentBp != nil {
 		// Outside 0 to 100% becomes 0, which the service refuses.
 		v := money.BasisPoints(0)
@@ -370,7 +421,8 @@ func (s *Server) SetAccountDetails(ctx context.Context, req gen.SetAccountDetail
 func toPromotion(p accounts.Promotion) gen.Promotion {
 	out := gen.Promotion{Id: p.ID, AccountId: p.AccountID, Name: p.Name, PurchaseOn: date(p.PurchaseOn), EndOn: date(p.EndOn),
 		PaymentCents: int64(p.PaymentCents), PostPromoRateBp: int(p.PostPromoRateBP), BalanceCents: int64(p.Balance),
-		BalanceOn: date(p.BalanceOn), PayoffDays: p.PayoffDays, LenderBackInterestCents: centsPtr(p.LenderBackInterestCents)}
+		BalanceOn: date(p.BalanceOn), PayoffDays: p.PayoffDays,
+		TransactionId: p.TransactionID}
 	// 0 means the promotion was added before purchase amounts were asked for.
 	if p.PurchaseCents > 0 {
 		v := int64(p.PurchaseCents)
@@ -397,10 +449,19 @@ func (s *Server) ListPromotions(ctx context.Context, req gen.ListPromotionsReque
 }
 
 func fromPromotionInput(b gen.PromotionInput) accounts.PromotionInput {
-	return accounts.PromotionInput{Name: b.Name, PurchaseOn: b.PurchaseOn.Time, EndOn: b.EndOn.Time,
+	out := accounts.PromotionInput{EndOn: b.EndOn.Time,
 		PaymentCents: money.Cents(b.PaymentCents), PostPromoRateBP: rateOf(b.PostPromoRateBp), Balance: money.Cents(b.BalanceCents),
-		PurchaseCents: money.Cents(b.PurchaseCents), PayoffDays: b.PayoffDays,
-		LenderBackInterestCents: toCentsPtr(b.LenderBackInterestCents)}
+		PayoffDays: b.PayoffDays, TransactionID: b.TransactionId}
+	if b.Name != nil {
+		out.Name = *b.Name
+	}
+	if b.PurchaseOn != nil {
+		out.PurchaseOn = b.PurchaseOn.Time
+	}
+	if b.PurchaseCents != nil {
+		out.PurchaseCents = money.Cents(*b.PurchaseCents)
+	}
+	return out
 }
 
 // AddPromotion adds a promotion inside a card.
@@ -477,7 +538,13 @@ func (s *Server) ListTransactions(ctx context.Context, req gen.ListTransactionsR
 	if err != nil {
 		return nil, err
 	}
-	page, next, err := s.Accounts.TransactionPage(ctx, me, req.AccountId, timePtr(req.Params.Since), after, 100)
+	limit := 100
+	if req.Params.Limit != nil {
+		if limit = *req.Params.Limit; limit < 1 || limit > 100 {
+			return nil, &accounts.ValidationError{Field: "limit", Message: "Enter a number from 1 to 100."}
+		}
+	}
+	page, next, err := s.Accounts.TransactionPage(ctx, me, req.AccountId, timePtr(req.Params.Since), timePtr(req.Params.Until), after, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -488,13 +555,20 @@ func (s *Server) ListTransactions(ctx context.Context, req gen.ListTransactionsR
 	return gen.ListTransactions200JSONResponse(out), nil
 }
 
-// AddEntry adds a hand-entered transaction to a manual account.
+// AddEntry adds a manually added transaction to a manual account.
 func (s *Server) AddEntry(ctx context.Context, req gen.AddEntryRequestObject) (gen.AddEntryResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {
 		return nil, err
 	}
-	t, err := s.Accounts.AddEntry(ctx, me, req.AccountId, fromEntry(req.Body))
+	b := req.Body
+	in := fromEntry(&gen.EntryInput{PostedOn: b.PostedOn, AmountCents: b.AmountCents, Description: b.Description, Repeat: b.Repeat})
+	var t accounts.Transaction
+	if b.OtherAccountId != nil {
+		t, err = s.Accounts.AddEntryBetween(ctx, me, req.AccountId, *b.OtherAccountId, in)
+	} else {
+		t, err = s.Accounts.AddEntry(ctx, me, req.AccountId, in)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -514,7 +588,7 @@ func (s *Server) AddExpected(ctx context.Context, req gen.AddExpectedRequestObje
 	return gen.AddExpected201JSONResponse(toTransaction(t)), nil
 }
 
-// UpdateEntry changes a hand-entered or expected transaction.
+// UpdateEntry changes a manually added or expected transaction.
 func (s *Server) UpdateEntry(ctx context.Context, req gen.UpdateEntryRequestObject) (gen.UpdateEntryResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {
@@ -527,7 +601,7 @@ func (s *Server) UpdateEntry(ctx context.Context, req gen.UpdateEntryRequestObje
 	return gen.UpdateEntry200JSONResponse(toTransaction(t)), nil
 }
 
-// DeleteEntry removes a hand-entered or expected transaction.
+// DeleteEntry removes a manually added or expected transaction.
 func (s *Server) DeleteEntry(ctx context.Context, req gen.DeleteEntryRequestObject) (gen.DeleteEntryResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {
@@ -596,7 +670,7 @@ func (s *Server) ListAccountPayments(ctx context.Context, req gen.ListAccountPay
 	out := make(gen.ListAccountPayments200JSONResponse, 0, len(ps))
 	for _, p := range ps {
 		out = append(out, gen.PaymentLink{PostedOn: date(p.PostedOn), AmountCents: int64(p.Amount), Description: p.Description,
-			AccountName: p.AccountName, Automatic: p.Automatic, TransactionId: p.TransactionID})
+			AccountName: p.AccountName, Automatic: p.Automatic, TransactionId: p.TransactionID, InBalance: p.InBalance})
 	}
 	return out, nil
 }

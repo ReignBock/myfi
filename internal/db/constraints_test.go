@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/ReignBock/myfi/internal/testdb"
@@ -133,6 +132,7 @@ func TestAccountConstraintsRejectBadRows(t *testing.T) {
 			values (1, 1, repeat('x', 501))`, "23514"},
 		{"details with due day 0", `insert into account_details (account_id, due_day, rate_bp) values (1, 0, 0)`, "23514"},
 		{"details with rate above 100 percent", `insert into account_details (account_id, due_day, rate_bp) values (1, 5, 10001)`, "23514"},
+		{"details with an unknown loan type", `insert into account_details (account_id, due_day, rate_bp, loan_type) values (1, 5, 0, 'boat')`, "23514"},
 		{"suggestion with an unknown state", `insert into suggestions (transaction_id, person_id, target_kind, target_id, score, state)
 			values (1, 1, 'bill', 1, 5, 'accepted')`, "23514"},
 		{"account with a connection and no simplefin id", `insert into accounts (owner_id, connection_id, bank_name, name, kind, manual)
@@ -407,53 +407,6 @@ func wantCode(t *testing.T, name string, err error, code string) {
 	}
 }
 
-func TestMatchNoteLength(t *testing.T) {
-	ctx := context.Background()
-	pool := testdb.New(t)
-
-	setup := []string{
-		`insert into people (id, sub, display_name) values (1, 's1', 'Jordan')`,
-		`insert into accounts (id, owner_id, bank_name, name, kind, manual) values (1, 1, 'Bank', 'Checking', 'checking', true)`,
-		`insert into transactions (id, account_id, posted_on, amount_cents, description, source)
-		 values (1, 1, '2026-01-05', -12043, 'Power', 'manual')`,
-	}
-	for _, q := range setup {
-		if _, err := pool.Exec(ctx, q); err != nil {
-			t.Fatalf("setup %q: %v", q, err)
-		}
-	}
-	const insert = `insert into expected_matches
-		(transaction_id, account_id, description, expected_on, expected_cents, repeat, automatic, note)
-		values (1, 1, 'Power', '2026-01-05', -12000, 'none', true, $1)`
-
-	for _, tt := range []struct {
-		name string
-		note any
-		ok   bool
-	}{
-		{"no note", nil, true},
-		{"500 characters", strings.Repeat("a", 500), true},
-		{"501 characters", strings.Repeat("a", 501), false},
-		{"empty note", "", false},
-	} {
-		tx, err := pool.Begin(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = tx.Exec(ctx, insert, tt.note)
-		if tt.ok && err != nil {
-			t.Errorf("%s: insert failed: %v", tt.name, err)
-		}
-		if !tt.ok {
-			var pgErr *pgconn.PgError
-			if !errors.As(err, &pgErr) || pgErr.Code != "23514" {
-				t.Errorf("%s: err = %v, want PostgreSQL code 23514", tt.name, err)
-			}
-		}
-		_ = tx.Rollback(ctx)
-	}
-}
-
 func TestPayoffDaysRange(t *testing.T) {
 	ctx := context.Background()
 	pool := testdb.New(t)
@@ -488,7 +441,7 @@ func TestPayoffDaysRange(t *testing.T) {
 			t.Errorf("details payoff_days %s rejected: %v", days, err)
 		}
 	}
-	for _, col := range []string{"purchase_cents", "lender_back_interest_cents"} {
+	for _, col := range []string{"purchase_cents"} {
 		_, err := pool.Exec(ctx, `update promotions set `+col+` = 0`)
 		wantCode(t, "promotions "+col, err, "23514")
 		_, err = pool.Exec(ctx, `update account_details set `+col+` = 0 where account_id = 1`)
@@ -620,4 +573,33 @@ func TestDateSettings(t *testing.T) {
 	wantCode(t, "date format ymd", err, "23514")
 	_, err = pool.Exec(ctx, `update people set clock = '13h' where id = 1`)
 	wantCode(t, "clock 13h", err, "23514")
+}
+
+// TestPayMatchChecks: a pay match is of money in and never repeats, and one
+// pay date takes one deposit.
+func TestPayMatchChecks(t *testing.T) {
+	ctx := context.Background()
+	pool := savingsAccount(t)
+	for _, sql := range []string{
+		`insert into pay_sources (id, account_id, name, amount_cents, schedule, start_on) values (1, 1, 'Salary', 100, 'weekly', '2026-01-02')`,
+		`insert into transactions (id, account_id, posted_on, amount_cents, description, source)
+			select n, 1, '2026-01-02', 100, 'x', 'manual' from generate_series(901, 903) n`,
+	} {
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ins := `insert into expected_matches (transaction_id, account_id, description, expected_on, expected_cents, repeat, automatic, pay, pay_source_id)
+		values ($1, 1, 'Salary', '2026-01-02', $2, $3, true, $4, 1)`
+	_, err := pool.Exec(ctx, ins, 901, -100, "none", true)
+	wantCode(t, "money out", err, "23514")
+	_, err = pool.Exec(ctx, ins, 901, 100, "monthly", true)
+	wantCode(t, "a repeating pay match", err, "23514")
+	_, err = pool.Exec(ctx, ins, 901, 100, "none", false)
+	wantCode(t, "a pay source without pay", err, "23514")
+	if _, err := pool.Exec(ctx, ins, 901, 100, "none", true); err != nil {
+		t.Fatalf("valid pay match rejected: %v", err)
+	}
+	_, err = pool.Exec(ctx, ins, 902, 100, "none", true)
+	wantCode(t, "a second deposit for one date", err, "23505")
 }

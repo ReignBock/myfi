@@ -40,20 +40,17 @@
 					<span class="value">{p.percent}%</span>
 				</p>
 			{:else}
-				<Field label={nameOf(p.personId)} error={errors[`portion-${p.personId}`]}>
+				<Field label={nameOf(p.personId)} unit="%" error={errors[`portion-${p.personId}`]}>
 					{#snippet input({ id, describedby, invalid })}
-						<span class="pct">
-							<input
-								{id}
-								type="text"
-								inputmode="decimal"
-								autocomplete="off"
-								bind:value={portions[i]!.percent}
-								aria-describedby={describedby}
-								aria-invalid={invalid}
-							/>
-							<span aria-hidden="true">%</span>
-						</span>
+						<input
+							{id}
+							type="text"
+							inputmode="decimal"
+							autocomplete="off"
+							bind:value={portions[i]!.percent}
+							aria-describedby={describedby}
+							aria-invalid={invalid}
+						/>
 					{/snippet}
 				</Field>
 			{/if}
@@ -83,15 +80,6 @@
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
 		gap: var(--space-3);
-	}
-	.pct {
-		display: flex;
-		align-items: center;
-		gap: var(--space-2);
-	}
-	.pct input {
-		width: 100%;
-		min-width: 0;
 	}
 	.former {
 		display: flex;

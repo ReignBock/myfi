@@ -9,30 +9,33 @@ import (
 	"github.com/ReignBock/myfi/internal/money"
 )
 
-// lookAhead runs panel i's look-ahead (plan decisions B9 and B10, ruling
-// R10) from the cash today to lookAheadDays days after today, and keeps the
-// points today and on the viewer's later finance days.
+// lookAhead runs panel i's look-ahead from the cash today to lookAheadDays days
+// after today, and keeps the points today and on the viewer's later finance
+// days.
 //
-// What happened is in today's cash, so pay counts only after today, and a
-// split bill only while the panel still owes it (placedBill.owing): an
-// owing bill dated before today, overdue, comes off today. Amounts due
-// count what is still unpaid; loan and promotion payments go on at each
-// later due date from their details, never more than is owed when the
-// balance is known. A loan's payment lowers what it owes by the payment
-// less escrow, and is never more than it owes plus escrow (plan decision
-// L7). A promotion's payoff after the listed due dates comes
-// off once on its payoff date, for its plan's PayoffAmount, and a promotion
-// account's payments stop there (plan decision L5). Expected transactions
-// count on the dates expectedDates gives, so an overdue one comes off once,
-// today. The spending amount of
-// the current period comes off today, and the one in effect at each later
-// finance day on that day.
+// Pay counts while it is expected (expectedPayOf): what arrived is in today's
+// cash, and pay up to payLateDays days late comes in today. A split bill counts
+// only while the panel still owes it (placedBill.owing): an owing bill dated
+// before today, overdue, comes off today. Amounts due count what is still
+// unpaid; loan and promotion payments go on at each later due date from their
+// details, never more than is owed when the balance is known. A loan's payment
+// lowers what it owes by the payment less escrow, and is never more than it
+// owes plus escrow. A promotion's payoff after the listed due dates comes off
+// once on its payoff date, for its plan's PayoffAmount, and a promotion
+// account's payments stop there. Expected transactions count on the dates
+// expectedDates gives, so an overdue one comes off once, today. What is left of
+// the current period's spending amount comes off today, and so do the card
+// charges no amount due holds yet (periodSpending); the amount in effect at
+// each later finance day comes off whole on that day.
 //
-// An item without its own cash account uses the card's paid-from account,
-// else the panel's default paying account, else its first checking or
-// savings account; a pick that is not one of the panel's cash accounts is
-// read as none (ruling R14). In a panel without cash accounts such items use
-// account 0 (see PanelDay).
+// A card paid in full every finance day pays its next amount due on that
+// amount's finance day. A card paid a set amount goes on at each later due
+// date, as a loan does, until today's balance outside promotions is paid.
+//
+// An item without its own cash account uses the card's paid-from account, else
+// the panel's default paying account, else its first checking or savings
+// account; a pick that is not one of the panel's cash accounts is read as none.
+// In a panel without cash accounts such items use account 0 (see PanelDay).
 func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, [][]budget.Item) {
 	start := map[int64]money.Cents{}
 	for _, a := range p.Accounts {
@@ -65,13 +68,7 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 		return 0
 	}
 
-	var items []budget.Item
-	for _, ps := range p.PaySources {
-		for _, d := range ps.PayDates().Dates(b.today.AddDate(0, 0, 1), b.end) {
-			items = append(items, budget.Item{AccountID: ps.AccountID, On: d, Amount: ps.Amount, Label: ps.Name, Expected: true,
-				Kind: budget.ItemPay, RefID: ps.ID})
-		}
-	}
+	items := payItems(b.pay[i], b.today.AddDate(0, 0, -payLateDays), b.end)
 	for _, e := range b.expected {
 		if b.panelOf[e.AccountID] != i {
 			continue
@@ -88,6 +85,12 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 		}
 		acct := paidFrom(a.ID)
 		owed, capped := owedOf(a.Balance), !a.BalanceOn.IsZero()
+		// A card's promotions have payoffs of their own below.
+		for _, pl := range b.plans[a.ID] {
+			if pl.PromotionID != nil {
+				owed -= pl.Remaining
+			}
+		}
 		last := b.today
 		for _, d := range dues {
 			last = d.DueOn
@@ -96,7 +99,11 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 			}
 			left := d.Amount - d.Paid
 			owed -= toLoan(left, escrowOn(b.escrow[a.ID], d.DueOn))
-			items = append(items, budget.Item{AccountID: acct, On: d.DueOn, Amount: -left, Label: d.AccountName, Predicted: d.Predicted,
+			on := d.DueOn
+			if d.FinanceDay.After(b.current) && !d.Payoff && b.cardPayment(a.ID) == CardPaymentFinanceDay {
+				on = d.FinanceDay
+			}
+			items = append(items, budget.Item{AccountID: acct, On: on, Amount: -left, Label: d.AccountName, Predicted: d.Predicted,
 				Kind: budget.ItemDue, RefID: a.ID})
 		}
 		// A payoff after the listed due dates comes off once, on its date.
@@ -112,7 +119,7 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 				Predicted: pl.PayoffPredicted, Kind: budget.ItemDue, RefID: a.ID})
 		}
 		det := b.details[a.ID]
-		if a.Kind == KindCard || det == nil || det.PaymentCents == nil {
+		if (a.Kind == KindCard && !b.paysAmount(a.ID)) || det == nil || det.PaymentCents == nil {
 			continue
 		}
 		for _, due := range dueDatesIn(det.DueDay, last, b.end) {
@@ -161,7 +168,17 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 		}
 	}
 	fdays := []time.Time{b.today}
-	spend(b.today, b.fd.On)
+	spent := b.spentThisPeriod(p, i)
+	var left money.Cents
+	if a := amountAt(amounts, b.current); a != nil {
+		left = budget.SpendingLeft(*a, spent.all)
+	}
+	for _, it := range []budget.Item{{Amount: -left, Label: LabelSpending}, {Amount: -spent.open, Label: LabelCardCharges}} {
+		if it.Amount < 0 {
+			it.AccountID, it.On, it.Expected, it.Kind = paidFrom(0), b.today, true, budget.ItemSpending
+			items = append(items, it)
+		}
+	}
 	for d := financeday.Next(b.today, b.days); !d.After(b.end); d = financeday.Next(d, b.days) {
 		fdays = append(fdays, d)
 		spend(d, d)
@@ -173,6 +190,73 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 		res.ByAccount[id] = atDays(pts, fdays)
 	}
 	return res, itemsAtDays(items, fdays, b.end)
+}
+
+// periodSpending is what a panel spent from the current finance day through
+// today. All counts toward the spending amount. Money spent from checking or
+// savings has left today's cash. A card charge has not:
+//
+//   - open are the card charges no amount due holds yet. They come off today.
+//   - later are those an amount due of a later finance day holds. That amount
+//     is the card's balance today, so the look-ahead takes them off on its
+//     due date, and only afterFinanceDay counts them now.
+//
+// A charge on a card paid a set amount is in neither: it stays card debt.
+//
+// A charge on the finance day itself is in that day's balance, so an amount
+// due that belongs to it already holds the charge.
+type periodSpending struct {
+	all, open, later money.Cents
+}
+
+func (b *dayBuilder) spentThisPeriod(p Panel, i int) periodSpending {
+	card := map[int64]bool{}
+	// The latest day whose balance an amount due of the card reads.
+	held := map[int64]time.Time{}
+	for _, a := range p.Accounts {
+		card[a.ID] = a.Kind == KindCard && !b.paysAmount(a.ID)
+		for _, d := range b.dueByAcct[a.ID] {
+			if !d.Payoff && d.FinanceDay.After(held[a.ID]) {
+				held[a.ID] = d.FinanceDay
+			}
+		}
+	}
+	var out periodSpending
+	for _, t := range b.txs {
+		if j, ok := b.panelOf[t.AccountID]; !ok || j != i || t.PostedOn.Before(b.current) || t.PostedOn.After(b.today) ||
+			!budget.Classify(b.budgetTx(t, i)).Spending {
+			continue
+		}
+		out.all -= t.Amount
+		switch through := held[t.AccountID]; {
+		case !card[t.AccountID]:
+		case t.PostedOn.After(through):
+			out.open -= t.Amount
+		case through.After(b.current):
+			out.later -= t.Amount
+		}
+	}
+	return out
+}
+
+// afterFinanceDay is the balance once everything step 3 lists is paid: first,
+// the look-ahead's first point, which has taken off what is overdue or due
+// today and the spending, less each later item to pay and the card charges a
+// later amount due holds. Pay still to come is not in it.
+func (b *dayBuilder) afterFinanceDay(first budget.Point, toPay []PayItem, later money.Cents) AfterDay {
+	out := AfterDay{Balance: first.Balance - later, Expected: first.Expected || later > 0, Predicted: first.Predicted}
+	for _, it := range toPay {
+		if it.Covered || !it.On.After(b.today) {
+			continue
+		}
+		out.Balance -= it.Amount
+		if it.Due != nil {
+			out.Balance += it.Due.Paid
+		}
+		out.Expected = out.Expected || it.Expected
+		out.Predicted = out.Predicted || it.Predicted
+	}
+	return out
 }
 
 // itemsAtDays groups the look-ahead items by the finance-day point they lead
@@ -212,10 +296,10 @@ func atDays(pts []budget.Point, days []time.Time) []budget.Point {
 }
 
 // expectedDates returns the dates an expected transaction e counts on, up to
-// to (ruling R9): its own date once, overdue or not, then for a repeating
-// one each repeat after today and after its own date, counted from its
-// anchor. Repeats from its own date through today are not counted: the row
-// stands for the one it is waiting to match.
+// to: its own date once, overdue or not, then for a repeating one each repeat
+// after today and after its own date, counted from its anchor. Repeats from its
+// own date through today are not counted: the row stands for the one it is
+// waiting to match.
 func expectedDates(e Transaction, today, to time.Time) []time.Time {
 	var out []time.Time
 	if !e.PostedOn.After(to) {

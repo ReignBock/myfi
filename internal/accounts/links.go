@@ -12,11 +12,11 @@ import (
 	"github.com/ReignBock/myfi/internal/splits"
 )
 
-// Linking transactions (design 7). A transaction links whole: to one shared
-// bill, where it becomes the bill's actual amount; to a card, loan or
-// promotion as a payment; or to its other half on another account as a
-// transfer. A bill link excludes every other link. A payment link and a
-// transfer pair may share a transaction, each once.
+// Linking transactions. A transaction links whole: to one shared bill, where it
+// becomes the bill's actual amount; to a card, loan or promotion as a payment;
+// or to its other half on another account as a transfer. A bill link excludes
+// every other link. A payment link and a transfer pair may share a transaction,
+// each once.
 //
 // Privacy: a transaction linked to a bill is visible to the bill's group
 // through splits.BillLinks: its date, amount, description and the account's
@@ -124,13 +124,15 @@ type linkAccount struct {
 	name   string
 	kind   string
 	manual bool
+	// currency is the account's, such as USD.
+	currency string
 }
 
 func readLinkAccount(ctx context.Context, q querier, id int64) (linkAccount, error) {
 	var a linkAccount
 	var owner int64
-	if err := q.QueryRow(ctx, `select owner_id, coalesce(display_name, name), kind, manual from accounts where id = $1`, id).
-		Scan(&owner, &a.name, &a.kind, &a.manual); err != nil {
+	if err := q.QueryRow(ctx, `select owner_id, coalesce(display_name, name), kind, manual, currency from accounts where id = $1`, id).
+		Scan(&owner, &a.name, &a.kind, &a.manual, &a.currency); err != nil {
 		return linkAccount{}, fmt.Errorf("read account %d: %w", id, err)
 	}
 	a.owner = money.PersonID(owner)
@@ -339,7 +341,7 @@ func (s *Service) CreateBillFrom(ctx context.Context, actor money.PersonID, txID
 // must be money out, and in no bill link or other payment link. When exactly
 // one transaction of the target is the matching money in (the opposite
 // amount, posted at most 3 days apart, in no link; synced on a synced target,
-// hand-entered on a manual one), the two are also paired as a transfer,
+// manually added on a manual one), the two are also paired as a transfer,
 // unless the payment already is in one. A manual target's balance then
 // counts the payment once.
 func (s *Service) LinkPayment(ctx context.Context, actor money.PersonID, txID, targetAccountID int64) error {
@@ -376,6 +378,14 @@ func linkPaymentTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, a
 	if t.Amount >= 0 {
 		return &ValidationError{Field: "transactionId", Message: "Only money out of an account can be a payment."}
 	}
+	// A purchase made a promotion is not a payment.
+	var promoted bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from promotions where transaction_id = $1)`, txID).Scan(&promoted); err != nil {
+		return fmt.Errorf("read promotions of transaction %d: %w", txID, err)
+	}
+	if promoted {
+		return &ValidationError{Field: "transactionId", Message: "A promotional purchase cannot be a payment."}
+	}
 	l, err := linksOf(ctx, tx, txID)
 	if err != nil {
 		return err
@@ -403,8 +413,8 @@ func linkPaymentTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, a
 	if l.transfer {
 		return nil
 	}
-	// The money in is synced on a synced target and hand-entered on a manual
-	// one (ruling R52).
+	// The money in is synced on a synced target and manually added on a manual
+	// one.
 	source := SourceSynced
 	if target.manual {
 		source = SourceManual
@@ -531,10 +541,7 @@ func (s *Service) Unlink(ctx context.Context, actor money.PersonID, txID int64) 
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("read bill link: %w", err)
 	}
-	// undone is true when the link removed was one myFi made by itself.
-	var undone bool
 	err = fromSplits(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		undone = false
 		if billID != 0 {
 			if s.splits == nil {
 				return errNoSplits
@@ -563,28 +570,21 @@ func (s *Service) Unlink(ctx context.Context, actor money.PersonID, txID int64) 
 			if _, err := s.splits.SetLinkedActual(ctx, tx, actor, groupID, billID, nil); err != nil {
 				return err
 			}
-			undone = automatic
 			return record(ctx, tx, acct, &actor, ActionUnlink,
 				linkRecord{Kind: linkBill, TransactionID: txID, GroupID: &groupID, BillID: &billID, Automatic: automatic}, nil)
 		}
 		matched, err := undoMatch(ctx, tx, actor, txID, acct)
 		if err != nil || matched {
-			// Any undone match returns the charge to the suggestions.
-			undone = matched
 			return err
 		}
-		undone, err = s.unlinkPaymentAndTransfer(ctx, tx, actor, txID, acct)
-		return err
+		return s.unlinkPaymentAndTransfer(ctx, tx, actor, txID, acct)
 	}))
 	if err != nil {
 		return err
 	}
-	if undone {
-		// Undoing an automatic link or a match returns the transaction to
-		// the suggestions. The unlink history row keeps it from being linked
-		// automatically again.
-		s.suggestQuietly(ctx, txID)
-	}
+	// The transaction goes back to the suggestions. The unlink history row
+	// keeps it from being linked automatically again.
+	s.suggestQuietly(ctx, txID)
 	return nil
 }
 
@@ -636,18 +636,17 @@ func lockForUnlink(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, a
 // unlinkPaymentAndTransfer removes a transaction's payment link and transfer
 // pair and records each on the accounts involved. Unlinking the money in of
 // a pair made from a payment link also removes that payment link, as
-// unlinking the payment does; lockForUnlink has checked the rights. It
-// reports whether a payment link removed was one myFi made by itself.
-func (s *Service) unlinkPaymentAndTransfer(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct int64) (bool, error) {
-	found, undone := false, false
+// unlinking the payment does; lockForUnlink has checked the rights.
+func (s *Service) unlinkPaymentAndTransfer(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct int64) error {
+	found := false
 	src, err := pairedPaymentSource(ctx, tx, txID, acct)
 	if err != nil {
-		return false, err
+		return err
 	}
 	payTx, payAcct := txID, acct
 	if src != 0 {
 		if err := tx.QueryRow(ctx, `select out_transaction_id from transfer_pairs where in_transaction_id = $1`, txID).Scan(&payTx); err != nil {
-			return false, fmt.Errorf("read the paired payment: %w", err)
+			return fmt.Errorf("read the paired payment: %w", err)
 		}
 		payAcct = src
 	}
@@ -658,13 +657,13 @@ func (s *Service) unlinkPaymentAndTransfer(ctx context.Context, tx pgx.Tx, actor
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
-		return false, fmt.Errorf("unlink payment: %w", err)
+		return fmt.Errorf("unlink payment: %w", err)
 	default:
-		found, undone = true, automatic && payTx == txID
+		found = true
 		rec := linkRecord{Kind: linkPayment, TransactionID: payTx, TargetAccountID: &target, Automatic: automatic}
 		for _, id := range []int64{payAcct, target} {
 			if err := record(ctx, tx, id, &actor, ActionUnlink, rec, nil); err != nil {
-				return false, err
+				return err
 			}
 		}
 	}
@@ -677,18 +676,18 @@ func (s *Service) unlinkPaymentAndTransfer(ctx context.Context, tx pgx.Tx, actor
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
-		return false, fmt.Errorf("unlink transfer: %w", err)
+		return fmt.Errorf("unlink transfer: %w", err)
 	default:
 		found = true
 		rec := linkRecord{Kind: linkTransfer, TransactionID: outID, InTransactionID: &inID, Automatic: automatic}
 		for _, id := range []int64{outAcct, inAcct} {
 			if err := record(ctx, tx, id, &actor, ActionUnlink, rec, nil); err != nil {
-				return false, err
+				return err
 			}
 		}
 	}
 	if !found {
-		return false, &ConflictError{Reason: "This transaction is not linked."}
+		return &ConflictError{Reason: "This transaction is not linked."}
 	}
-	return undone, nil
+	return nil
 }

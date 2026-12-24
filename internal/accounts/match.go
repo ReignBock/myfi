@@ -5,9 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -15,17 +13,16 @@ import (
 	"github.com/ReignBock/myfi/internal/money"
 )
 
-// Expected matches (phase 5 design, sections 3 and 4; plan decisions E1 to
-// E7). A match links a real transaction to the expected transaction it paid
-// and keeps what that expected transaction was: its description, date,
-// amount and repeat. A one-off expected transaction goes; a repeating one
-// moves to its next date.
+// Expected matches. A match links a real transaction to the expected
+// transaction it paid and keeps what that expected transaction was: its
+// description, date, amount and repeat. A one-off expected transaction goes; a
+// repeating one moves to its next date.
 //
 // myFi makes a match by itself (automatic) for a posted synced charge whose
 // only candidate of any kind, for every editor of the account, is one
 // expected transaction, when no other posted, unlinked, unmatched
 // transaction of the account fits that expected transaction. Money in and
-// hand-entered transactions keep the suggestion; accepting it makes the same
+// manually added transactions keep the suggestion; accepting it makes the same
 // match, not automatic. Matching runs after each sync, and when an expected
 // transaction is added or changed.
 //
@@ -36,9 +33,9 @@ import (
 // linkExpected is a match's kind in a linkRecord.
 const linkExpected = "expected"
 
-// The states of a match (E3), derived from what is stored. Only a money-out
-// match can be paid, different or offer: the 1% rule, Got it and the amount
-// offer cover money out (design section 3), so a money-in match is done.
+// The states of a match, derived from what is stored. Only a money-out match
+// can be paid, different or offer: the 1% rule, Got it and the amount offer
+// cover money out, so a money-in match is done.
 const (
 	// MatchPaid is within 1% of the expected amount: paid as expected.
 	MatchPaid = "paid"
@@ -51,10 +48,9 @@ const (
 	MatchDone = "done"
 )
 
-// laterMatchSQL is true when the repeating expected transaction of the match
-// m has a newer match. The newest match is the one made last: by at, then
-// transaction_id. Undo (E7), the amount answer (E8) and the offer state (E3)
-// all go by it.
+// laterMatchSQL is true when the repeating expected transaction of the match m
+// has a newer match. The newest match is the one made last: by at, then
+// transaction_id. Undo, the amount answer and the offer state all go by it.
 const laterMatchSQL = `exists (select 1 from expected_matches n where n.expected_id = m.expected_id
 	and (n.at, n.transaction_id) > (m.at, m.transaction_id))`
 
@@ -62,11 +58,10 @@ const laterMatchSQL = `exists (select 1 from expected_matches n where n.expected
 const (
 	ActionMatchAcknowledged = "match.acknowledged"
 	ActionMatchAmount       = "match.amount"
-	ActionMatchNote         = "match.note"
 )
 
 // matchToleranceBP is how far a charge may be from its expected amount and
-// still be paid as expected: 1%, either way (design section 5).
+// still be paid as expected: 1%, either way.
 const matchToleranceBP money.BasisPoints = 100
 
 const reasonLaterMatch = "Undo the later match first."
@@ -82,7 +77,11 @@ var errNotAutomatic = errors.New("accounts: not an automatic match")
 // repeating expected transaction that moved on, nil for a one-off one or
 // one deleted since. Automatic is true when myFi made the match. Undoable is
 // true when Unlink may undo it: a one-off match, or the newest match of its
-// repeating expected transaction (laterMatchSQL).
+// repeating expected transaction (laterMatchSQL). Pay is true for a deposit
+// matched to a pay date (paymatch.go): Description is then the pay's name and
+// ExpectedOn the pay date. AmountOffer is true when
+// the match offers Change or Keep: in state offer, and in state different
+// when the answer may come with Got it.
 type ExpectedMatch struct {
 	Description string
 	ExpectedOn  time.Time
@@ -92,13 +91,14 @@ type ExpectedMatch struct {
 	Repeat      string
 	Automatic   bool
 	State       string
-	Note        *string
 	ExpectedID  *int64
 	Undoable    bool
+	AmountOffer bool
+	Pay         bool
 }
 
-// matchState derives a match's state (E3). open is whether the match still
-// has the amount offer (offerOpen).
+// matchState derives a match's state. open is whether the match still has the
+// amount offer (offerOpen).
 func matchState(actual, expected money.Cents, acknowledged, open bool) string {
 	switch {
 	case expected > 0:
@@ -123,7 +123,7 @@ func offerOpen(expected money.Cents, repeat string, expectedID *int64, later boo
 // readMatches reads the matches of the given transactions, by transaction.
 func readMatches(ctx context.Context, q querier, txIDs []int64) (map[int64]ExpectedMatch, error) {
 	rows, err := q.Query(ctx, `select m.transaction_id, t.amount_cents, m.expected_id, m.description, m.expected_on, m.expected_cents,
-			m.repeat, m.automatic, m.acknowledged_at is not null, m.amount_answer, m.note, `+laterMatchSQL+`
+			m.repeat, m.automatic, m.acknowledged_at is not null, m.amount_answer, m.pay, `+laterMatchSQL+`
 		from expected_matches m join transactions t on t.id = m.transaction_id
 		where m.transaction_id = any($1)`, txIDs)
 	if err != nil {
@@ -140,13 +140,15 @@ func readMatches(ctx context.Context, q querier, txIDs []int64) (map[int64]Expec
 		var answer *string
 		m := &row.m
 		if err := r.Scan(&row.id, &actual, &m.ExpectedID, &m.Description, &m.ExpectedOn, &expected,
-			&m.Repeat, &m.Automatic, &acknowledged, &answer, &m.Note, &later); err != nil {
+			&m.Repeat, &m.Automatic, &acknowledged, &answer, &m.Pay, &later); err != nil {
 			return row, err
 		}
 		m.Actual, m.Expected = money.Cents(actual), money.Cents(expected)
 		m.Difference = m.Actual - m.Expected
-		m.State = matchState(m.Actual, m.Expected, acknowledged, offerOpen(m.Expected, m.Repeat, m.ExpectedID, later, answer))
+		open := offerOpen(m.Expected, m.Repeat, m.ExpectedID, later, answer)
+		m.State = matchState(m.Actual, m.Expected, acknowledged, open)
 		m.Undoable = !later
+		m.AmountOffer = open && (m.State == MatchDifferent || m.State == MatchOffer)
 		return row, nil
 	})
 	if err != nil {
@@ -195,9 +197,9 @@ func fitsExpected(t, e Transaction) bool {
 }
 
 // loneExpected returns the expected transaction a transaction may match by
-// itself (E4): t is a posted synced charge, and the candidates of every
-// editor together are exactly one, an expected transaction. The rest of E4
-// is checked when the match is written (checkAutomatic).
+// itself: t is a posted synced charge, and the candidates of every editor
+// together are exactly one, an expected transaction. The rest of E4 is checked
+// when the match is written (checkAutomatic).
 func loneExpected(t Transaction, plans []plan) (int64, bool) {
 	if t.Source != SourceSynced || t.Pending || t.Amount >= 0 {
 		return 0, false
@@ -220,9 +222,9 @@ func loneExpected(t Transaction, plans []plan) (int64, bool) {
 }
 
 // autoMatch matches t to the expected transaction expID as myFi. It reports
-// whether it matched. A match the rules leave to the person (E4), or refuse,
-// such as an expected transaction that went meanwhile, is not an error: the
-// caller stores the suggestion instead.
+// whether it matched. A match the rules leave to the person, or refuse, such as
+// an expected transaction that went meanwhile, is not an error: the caller
+// stores the suggestion instead.
 func (s *Service) autoMatch(ctx context.Context, t Transaction, expID int64) (bool, error) {
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		return matchExpected(ctx, tx, nil, t.ID, t.AccountID, expID, true)
@@ -238,10 +240,10 @@ func (s *Service) autoMatch(ctx context.Context, t Transaction, expID int64) (bo
 	return err == nil, err
 }
 
-// checkAutomatic checks, with the account locked, what an automatic match of
-// t to e needs beyond the candidate lists (E4): a posted synced charge that
-// fits e and was never undone, no rejected suggestion of e for it, and no
-// other posted, unlinked, unmatched transaction of the account that fits e.
+// checkAutomatic checks, with the account locked, what an automatic match of t
+// to e needs beyond the candidate lists: a posted synced charge that fits e and
+// was never undone, no rejected suggestion of e for it, and no other posted,
+// unlinked, unmatched transaction of the account that fits e.
 func checkAutomatic(ctx context.Context, tx pgx.Tx, t, e Transaction) error {
 	if t.Source != SourceSynced || t.Amount >= 0 || !fitsExpected(t, e) {
 		return errNotAutomatic
@@ -283,10 +285,10 @@ func checkAutomatic(ctx context.Context, tx pgx.Tx, t, e Transaction) error {
 }
 
 // matchAfterExpected looks for matches after the expected transaction e was
-// added or changed (E5): the account's posted, unlinked, unmatched synced
-// transactions from the last suggestDays days within expectedDays of e's
-// date get their suggestions again, which matches one that fits. A failure
-// is logged, never returned.
+// added or changed: the account's posted, unlinked, unmatched synced
+// transactions from the last suggestDays days within expectedDays of e's date
+// get their suggestions again, which matches one that fits. A failure is
+// logged, never returned.
 func (s *Service) matchAfterExpected(ctx context.Context, e Transaction) {
 	err := func() error {
 		rows, err := s.db.Query(ctx, `select t.id from transactions t
@@ -313,30 +315,37 @@ func (s *Service) matchAfterExpected(ctx context.Context, e Transaction) {
 }
 
 // undoMatch removes txID's match, if it has one, and brings its expected
-// transaction back (E7): a one-off one is added again from the match; a
-// repeating one that still exists moves back to the matched date, keeping
-// its current amount. Only the newest match of a repeating expected
-// transaction can be undone. A repeating one deleted since is added again
-// from the match, unless an earlier undo of another of its matches already
-// did: that copy moves back to the matched date when it is later, so there
-// is only ever one. The caller holds the account's lock and has checked edit
-// rights. It reports whether there was a match.
+// transaction back: a one-off one is added again from the match; a repeating
+// one that still exists moves back to the matched date, keeping its current
+// amount. Only the newest match of a repeating expected transaction can be
+// undone. A repeating one deleted since is added again from the match, unless
+// an earlier undo of another of its matches already did: that copy moves back
+// to the matched date when it is later, so there is only ever one. The caller
+// holds the account's lock and has checked edit rights. It reports whether
+// there was a match.
 func undoMatch(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct int64) (bool, error) {
 	var expectedID *int64
 	var desc, repeat string
 	var on time.Time
 	var anchor *time.Time
 	var cents int64
-	var automatic, later bool
+	var automatic, pay, later bool
 	err := tx.QueryRow(ctx, `select m.expected_id, m.description, m.expected_on, m.expected_cents, m.repeat, m.repeat_anchor,
-			m.automatic, `+laterMatchSQL+`
+			m.automatic, m.pay, `+laterMatchSQL+`
 		from expected_matches m where m.transaction_id = $1 for update`, txID).
-		Scan(&expectedID, &desc, &on, &cents, &repeat, &anchor, &automatic, &later)
+		Scan(&expectedID, &desc, &on, &cents, &repeat, &anchor, &automatic, &pay, &later)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, fmt.Errorf("read match: %w", err)
+	}
+	if pay {
+		// The pay date is open again; there is nothing else to bring back.
+		if _, err := tx.Exec(ctx, `delete from expected_matches where transaction_id = $1`, txID); err != nil {
+			return false, fmt.Errorf("remove pay match: %w", err)
+		}
+		return true, record(ctx, tx, acct, &actor, ActionUnlink, linkRecord{Kind: linkPay, TransactionID: txID, Automatic: automatic}, nil)
 	}
 	if later {
 		return false, &ConflictError{Reason: reasonLaterMatch}
@@ -380,49 +389,42 @@ func undoMatch(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct 
 	return true, record(ctx, tx, acct, &actor, ActionUnlink, linkRecord{Kind: linkExpected, TransactionID: txID, Automatic: automatic}, nil)
 }
 
-// The answers to the amount offer (E8).
+// The answers to the amount offer.
 const (
 	AmountChange = "change"
 	AmountKeep   = "keep"
 )
 
-// maxMatchNote is the longest note on a match, in characters.
-const maxMatchNote = 500
-
-// MatchUpdate is one person's answer to a match (E8). Acknowledge is Got it.
-// Amount answers the offer for a repeating expected transaction:
-// AmountChange or AmountKeep. Note sets the note, trimmed; ClearNote
-// removes it, and wins over Note.
+// MatchUpdate is one person's answer to a match. Acknowledge is Got it. Amount
+// answers the offer for a repeating expected transaction: AmountChange or
+// AmountKeep. A comment on the transaction says why it differs.
 type MatchUpdate struct {
 	Acknowledge bool
 	Amount      *string
-	Note        *string
-	ClearNote   bool
 }
 
 // matchRecord is what the match.* history actions record. TransactionID is
 // the matched transaction; ExpectedID the repeating expected transaction an
 // amount answer is about. Answer is "changed" or "kept", Amount the
-// expected amount, Note the note.
+// expected amount.
 type matchRecord struct {
 	TransactionID int64        `json:"transactionId"`
 	ExpectedID    *int64       `json:"expectedId,omitempty"`
 	Answer        string       `json:"answer,omitempty"`
 	Amount        *money.Cents `json:"amountCents,omitempty"`
-	Note          *string      `json:"note,omitempty"`
 }
 
-// UpdateMatch records a person's answers to the match on txID, in this
-// order: Got it, the amount answer, the note. It needs edit rights on the
-// account: view rights get ErrForbidden, none ErrNotFound. An answer counts
-// for everyone who sees the account (design section 5).
+// UpdateMatch records a person's answers to the match on txID, in this order:
+// Got it, then the amount answer. It needs edit rights on the account: view
+// rights get ErrForbidden, none ErrNotFound. An answer counts for everyone who
+// sees the account.
 //
 // Got it on a match paid as expected is a ValidationError on "acknowledge";
 // on an acknowledged match it does nothing. An amount answer needs the
 // match acknowledged, here or earlier, a repeating expected transaction
 // that still exists, the newest match of it, and no earlier answer:
 // otherwise a ConflictError. A money-in match has nothing to answer: Got it
-// or an amount answer on one is a ConflictError; a note is allowed.
+// or an amount answer on one is a ConflictError.
 // AmountChange sets that expected transaction's amount to the match's
 // actual amount; AmountKeep leaves it. A transaction with no match is a
 // ConflictError.
@@ -435,20 +437,19 @@ func (s *Service) UpdateMatch(ctx context.Context, actor money.PersonID, txID in
 	var expected Transaction
 	err = s.writeAccount(ctx, actor, acct, RightsEdit, func(tx pgx.Tx, _ Rights) error {
 		changed = false
-		note, err := in.validate()
-		if err != nil {
+		if err := in.validate(); err != nil {
 			return err
 		}
 		var actual, expectedCents int64
 		var expectedID *int64
 		var repeat string
 		var acknowledged, later bool
-		var answer, oldNote *string
+		var answer *string
 		err = tx.QueryRow(ctx, `select t.amount_cents, m.expected_cents, m.expected_id, m.repeat,
-				m.acknowledged_at is not null, m.amount_answer, m.note, `+laterMatchSQL+`
+				m.acknowledged_at is not null, m.amount_answer, `+laterMatchSQL+`
 			from expected_matches m join transactions t on t.id = m.transaction_id
 			where m.transaction_id = $1 and m.account_id = $2 for update of m`, txID, acct).
-			Scan(&actual, &expectedCents, &expectedID, &repeat, &acknowledged, &answer, &oldNote, &later)
+			Scan(&actual, &expectedCents, &expectedID, &repeat, &acknowledged, &answer, &later)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return &ConflictError{Reason: "This transaction is not matched to an expected transaction."}
 		}
@@ -477,27 +478,20 @@ func (s *Service) UpdateMatch(ctx context.Context, actor money.PersonID, txID in
 			}
 			changed = *in.Amount == AmountChange
 		}
-		if (in.Note != nil || in.ClearNote) && !equalPtr(note, oldNote) {
-			if _, err := tx.Exec(ctx, `update expected_matches set note = $2 where transaction_id = $1`, txID, note); err != nil {
-				return fmt.Errorf("set match note: %w", err)
-			}
-			return record(ctx, tx, acct, &actor, ActionMatchNote,
-				matchRecord{TransactionID: txID, Note: oldNote}, matchRecord{TransactionID: txID, Note: note})
-		}
 		return nil
 	})
 	if err != nil {
 		return err
 	}
 	if changed {
-		// The new amount may fit a charge the old one did not (E5).
+		// The new amount may fit a charge the old one did not.
 		s.matchAfterExpected(ctx, expected)
 	}
 	return nil
 }
 
-// answerAmount records the amount answer to the match on txID (E8) and
-// sets *out to the expected transaction as it is after the answer.
+// answerAmount records the amount answer to the match on txID and sets *out to
+// the expected transaction as it is after the answer.
 func answerAmount(ctx context.Context, tx pgx.Tx, actor money.PersonID, acct, txID int64, choice string, actual money.Cents,
 	acknowledged bool, repeat string, expectedID *int64, later bool, answer *string, out *Transaction) error {
 	switch {
@@ -536,18 +530,10 @@ func answerAmount(ctx context.Context, tx pgx.Tx, actor money.PersonID, acct, tx
 		matchRecord{TransactionID: txID, ExpectedID: &e.ID, Answer: stored, Amount: &e.Amount})
 }
 
-// validate checks the answer's values and returns the note to store, nil
-// for none. ClearNote wins over Note.
-func (in MatchUpdate) validate() (*string, error) {
+// validate checks the answer's values.
+func (in MatchUpdate) validate() error {
 	if in.Amount != nil && *in.Amount != AmountChange && *in.Amount != AmountKeep {
-		return nil, &ValidationError{Field: "amount", Message: "Choose change or keep."}
+		return &ValidationError{Field: "amount", Message: "Choose change or keep."}
 	}
-	if in.Note == nil || in.ClearNote {
-		return nil, nil
-	}
-	n := strings.TrimSpace(*in.Note)
-	if c := utf8.RuneCountInString(n); c < 1 || c > maxMatchNote {
-		return nil, &ValidationError{Field: "note", Message: "A note is 1 to 500 characters."}
-	}
-	return &n, nil
+	return nil
 }

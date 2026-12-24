@@ -1,0 +1,162 @@
+{
+	"connections": [
+		{
+			"id": "c1",
+			"name": "Example Bank",
+			"org_id": "o1",
+			"org_url": "https://example.com"
+		},
+		{
+			"id": "c2",
+			"name": "Example Credit Union",
+			"org_id": "o2",
+			"org_url": "https://example.org"
+		}
+	],
+	"accounts": [
+		{
+			"id": "a1",
+			"conn_id": "c1",
+			"name": "Everyday Checking",
+			"currency": "USD",
+			"balance": "6902.55",
+			"available": "6890.05",
+			"balance_days_ago": 0,
+			"transactions": [
+				{
+					"id": "pay",
+					"days_of_month": [5, 20],
+					"amount": "2400.00",
+					"description": "ACME CO PAYROLL"
+				},
+				{
+					"id": "rent",
+					"days_of_month": [1],
+					"amount": "-1850.00",
+					"description": "MAPLE COURT APTS"
+				},
+				{
+					"id": "fund",
+					"days_of_month": [2],
+					"amount": "-50.00",
+					"description": "TRANSFER TO HOLIDAY FUND"
+				},
+				{
+					"id": "car",
+					"days_of_month": [4],
+					"amount": "-430.33",
+					"description": "AUTO LOAN PMT"
+				},
+				{
+					"id": "fiber",
+					"days_of_month": [12],
+					"amount": "-79.99",
+					"description": "NORTHWIND FIBER"
+				},
+				{
+					"id": "grocer",
+					"days_of_month": [3, 10, 17, 24],
+					"amount": "-96.40",
+					"description": "GREEN BASKET MARKET"
+				},
+				{
+					"id": "fuel",
+					"days_of_month": [6, 19],
+					"amount": "-41.75",
+					"description": "FUEL STOP 12"
+				},
+				{
+					"id": "bakery",
+					"posted_days_ago": 3,
+					"amount": "-18.60",
+					"description": "CORNER BAKERY"
+				},
+				{
+					"id": "coffee",
+					"amount": "-12.50",
+					"description": "Coffee Shop",
+					"pending": true
+				}
+			]
+		},
+		{
+			"id": "a3",
+			"conn_id": "c1",
+			"name": "Bills Checking",
+			"currency": "USD",
+			"balance": "1317.63",
+			"balance_days_ago": 0,
+			"transactions": [
+				{
+					"id": "store",
+					"days_of_month": [7],
+					"amount": "-100.00",
+					"description": "APPLIANCE STORE PMT"
+				},
+				{
+					"id": "insurance",
+					"posted_days_ago": 2,
+					"amount": "-1284.00",
+					"description": "STATE AUTO INS"
+				},
+				{
+					"id": "utilities",
+					"posted_days_ago": 2,
+					"amount": "-138.40",
+					"description": "CITY UTILITIES"
+				}
+			]
+		},
+		{
+			"id": "a4",
+			"conn_id": "c1",
+			"name": "Rainy Day Savings",
+			"currency": "USD",
+			"balance": "1000.00",
+			"balance_days_ago": 0,
+			"transactions": [
+				{
+					"id": "interest",
+					"days_of_month": [1],
+					"amount": "3.25",
+					"description": "INTEREST PAID"
+				}
+			]
+		},
+		{
+			"id": "a2",
+			"conn_id": "c1",
+			"name": "Rewards Card",
+			"currency": "USD",
+			"balance": "-1284.10",
+			"balance_days_ago": 0,
+			"transactions": [
+				{
+					"id": "stream",
+					"days_of_month": [9],
+					"amount": "-24.00",
+					"description": "STREAMING SERVICES"
+				},
+				{
+					"id": "diner",
+					"days_of_month": [8, 22],
+					"amount": "-52.35",
+					"description": "LAKESIDE DINER"
+				},
+				{
+					"id": "hardware",
+					"posted_days_ago": 11,
+					"amount": "-89.99",
+					"description": "HARDWARE STORE"
+				}
+			]
+		}
+	],
+	"scoped_errors": [
+		{
+			"code": "con.auth",
+			"message": "Sign in again at Example Credit Union.",
+			"conn_id": "c2"
+		}
+	]
+}

@@ -21,8 +21,8 @@ import (
 const bearerDetail = "The access token is not valid."
 
 // Reasons a token is refused. They are logged at Debug and hold no token
-// text. Only ReasonAdmin changes the answer: /mcp answers it with 403, as
-// the design asks for administrators, and every other reason with 401.
+// text. Only ReasonAdmin changes the answer: /mcp answers it with 403,
+// since the token is good but an administrator has no access, and every other reason with 401.
 const (
 	reasonMalformed    = "malformed Authorization header"
 	reasonVerification = "token failed verification"

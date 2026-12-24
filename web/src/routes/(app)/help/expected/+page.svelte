@@ -15,6 +15,10 @@
 		<li>Start month</li>
 	</ul>
 	<p>Each month myFi adds a bill with the expected amount.</p>
+	<p>
+		To end a recurring bill, tap Stop next to it. It makes no more expected bills. The bills it
+		already made stay.
+	</p>
 
 	<h2>Expected and actual amounts</h2>
 	<p>The expected amount is what you plan to pay. The actual amount is what the bill cost.</p>

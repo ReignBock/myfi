@@ -1,19 +1,22 @@
 <script lang="ts">
 	// Chooses the group on phones, where the sidebar's group links are hidden.
-	// It shows only when the person has more than one group.
+	// It shows only when the person has more than one group. always shows it on
+	// a wide screen too, for a page the sidebar has no group links to.
 	let {
 		groups,
 		current,
-		onpick
+		onpick,
+		always = false
 	}: {
 		groups: { id: number; name: string }[];
 		current: number;
 		onpick: (id: number) => void;
+		always?: boolean;
 	} = $props();
 </script>
 
 {#if groups.length > 1}
-	<label class="picker">
+	<label class="picker" class:always>
 		<span>Group</span>
 		<select value={current} onchange={(e) => onpick(Number(e.currentTarget.value))}>
 			{#each groups as g (g.id)}
@@ -46,7 +49,7 @@
 		font-size: var(--text-sm);
 	}
 	@media (min-width: 768px) {
-		.picker {
+		.picker:not(.always) {
 			display: none;
 		}
 	}

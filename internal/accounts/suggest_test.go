@@ -393,6 +393,56 @@ func TestAutoLinksMarkedAutomaticAndUndoable(t *testing.T) {
 	f.only(f.jordan, tx)
 }
 
+// TestUnlinkedStaysUnlinked: a link a person made and removed goes back
+// to the suggestions like an automatic one, and auto-confirm leaves it alone.
+func TestUnlinkedStaysUnlinked(t *testing.T) {
+	t.Run("payment", func(t *testing.T) {
+		f := newLinkFixture(t)
+		card := f.visa()
+		f.balance(card, "2026-10-15", -50000)
+		f.trust(f.jordan, accounts.AutoAccount, card)
+		tx := f.tx(f.everyday, "2026-11-14", -50000, "ONLINE PAYMENT")
+		f.check(f.svc.LinkPayment(f.ctx, f.jordan, tx, card))
+		f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
+		if n := f.count(`suggestions where transaction_id = $1`, tx); n != 1 {
+			t.Errorf("%d suggestions right after Unlink, want 1", n)
+		}
+		f.suggestRun(f.jordan)
+		if n := f.count(`payment_links`); n != 0 {
+			t.Fatal("auto-confirm linked an unlinked payment again")
+		}
+		if s := f.only(f.jordan, tx); s.TargetKind != accounts.TargetPayment || s.TargetID != card {
+			t.Fatalf("suggestion after Unlink = %+v", s)
+		}
+		// Another payment that fits still links by itself.
+		f.check(f.svc.Reject(f.ctx, f.jordan, f.only(f.jordan, tx).ID))
+		next := f.tx(f.everyday, "2026-11-15", -50000, "ONLINE PAYMENT")
+		f.suggestRun(f.jordan)
+		if n := f.count(`payment_links where transaction_id = $1 and automatic`, next); n != 1 {
+			t.Fatal("auto-confirm stopped for other payments")
+		}
+	})
+	t.Run("bill", func(t *testing.T) {
+		f := newLinkFixture(t)
+		r := f.mortgage()
+		f.trust(f.jordan, accounts.AutoRecurring, r.ID)
+		bill := f.billFor(r, "2026-11-01")
+		tx := f.tx(f.everyday, "2026-11-01", -150000, "MORTGAGE PMT")
+		f.check(f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, bill))
+		f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
+		if n := f.count(`suggestions where transaction_id = $1`, tx); n != 1 {
+			t.Errorf("%d suggestions right after Unlink, want 1", n)
+		}
+		f.suggestRun(f.jordan)
+		if n := f.count(`bill_links`); n != 0 {
+			t.Fatal("auto-confirm linked an unlinked bill again")
+		}
+		if s := f.only(f.jordan, tx); s.TargetKind != accounts.TargetBill || s.TargetID != bill {
+			t.Fatalf("suggestion after Unlink = %+v", s)
+		}
+	})
+}
+
 func TestTwoCandidatesNeverAuto(t *testing.T) {
 	f := newLinkFixture(t)
 	r := f.mortgage()
@@ -433,7 +483,7 @@ func TestAutoNeedsAmountInRange(t *testing.T) {
 	}
 }
 
-// A hand-entered transaction keeps the suggestion; a synced one matches on
+// A manually added transaction keeps the suggestion; a synced one matches on
 // its own (match_test.go).
 func TestExpectedMatchRemovesExpected(t *testing.T) {
 	f := newLinkFixture(t)
@@ -452,7 +502,7 @@ func TestExpectedMatchRemovesExpected(t *testing.T) {
 		t.Fatal("the expected transaction is still there")
 	}
 	if n := f.count(`transactions where id = $1`, tx); n != 1 {
-		t.Fatal("the hand-entered transaction went")
+		t.Fatal("the manually added transaction went")
 	}
 	if n := f.count(`bill_links`) + f.count(`payment_links`) + f.count(`transfer_pairs`) + f.count(`suggestions`) + f.count(`auto_confirm`); n != 0 {
 		t.Fatalf("%d links, suggestions or streaks after matching an expected transaction", n)
@@ -676,7 +726,7 @@ func TestExpectedNeedsNearDate(t *testing.T) {
 
 // TestAutoPaymentNeedsAmountOrPastDescription: auto-confirm links a payment
 // only on the exact amount due or a description linked to it before. A word
-// shared with the account's name suggests it at most (ruling R51).
+// shared with the account's name suggests it at most.
 func TestAutoPaymentNeedsAmountOrPastDescription(t *testing.T) {
 	f := newLinkFixture(t)
 	card := f.card(f.jordan, "Platinum Card", 20)
@@ -701,8 +751,7 @@ func TestAutoPaymentNeedsAmountOrPastDescription(t *testing.T) {
 }
 
 // TestAutoLinkRefreshesEveryonesAmountsDue: after an automatic link, a later
-// transaction in the same run sees the amounts due it covered, for everyone
-// (ruling R53).
+// transaction in the same run sees the amounts due it covered, for everyone.
 func TestAutoLinkRefreshesEveryonesAmountsDue(t *testing.T) {
 	f := newLinkFixture(t)
 	card := f.visa()

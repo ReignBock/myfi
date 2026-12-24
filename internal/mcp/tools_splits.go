@@ -174,7 +174,7 @@ func enumSchema[In any](enums map[string][]string) *jsonschema.Schema {
 // accountKinds are the kinds of account.
 var accountKinds = []string{"checking", "savings", "card", "loan", "promotion"}
 
-// adds marks a write tool that only adds something (M8).
+// adds marks a write tool that only adds something.
 func adds() *sdk.ToolAnnotations {
 	no := false
 	return &sdk.ToolAnnotations{DestructiveHint: &no}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import WordTag from './WordTag.svelte';
 	import type { components } from '#lib/api/schema.d.ts';
 	import {
 		chart,
@@ -10,14 +11,16 @@
 	} from '#lib/financeDayScreen.ts';
 	import { formatCents } from '#lib/money.ts';
 	import Field from './Field.svelte';
+	import Popup from './Popup.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type LookAhead = components['schemas']['LookAhead'];
 
-	// Step 4: the panel's cash for the next year, one point per finance day.
-	// The lowest point comes first, then the line, then each point with the
-	// items behind it. The select switches from all the panel's cash to one
-	// account's line. The chart is SVG with classes only: the Content
+	// The look-ahead: the panel's cash for the next year, one point per
+	// finance day, marking the lowest point. The panel's figures state the
+	// lowest point. The select switches from all the panel's cash to one
+	// account's line. openBalances opens the line's points as a table, each
+	// with the items behind it. The chart is SVG with classes only: the Content
 	// Security Policy blocks inline styles.
 	let {
 		lookAhead,
@@ -39,6 +42,24 @@
 	let active = $state<number | null>(null);
 	const shown = $derived(active != null ? line.points[active] : undefined);
 
+	const title = 'Balance at each finance day';
+	let popup = $state<Popup>();
+	// The day whose items show in the popup.
+	let openOn = $state<string | null>(null);
+
+	/** Opens the balances under the button that asked for them. */
+	export function openBalances(e: MouseEvent) {
+		popup?.open(e.currentTarget as HTMLElement);
+	}
+
+	function toggle(on: string) {
+		openOn = openOn === on ? null : on;
+	}
+
+	function lineClick(e: MouseEvent, on: string) {
+		if (!(e.target as Element).closest('button')) toggle(on);
+	}
+
 	function nearest(e: PointerEvent) {
 		const svg = e.currentTarget as SVGSVGElement;
 		const box = svg.getBoundingClientRect();
@@ -53,12 +74,6 @@
 </script>
 
 <div class="lookahead">
-	<p class="lowest">
-		<span class="label">Lowest point</span>
-		<strong>{lowestText(line.lowest)}</strong>
-		{#each flags(line.lowest) as f (f)}<span class="tag">{f}</span>{/each}
-	</p>
-
 	<Field label="Line">
 		{#snippet input({ id })}
 			<select {id} bind:value={choice} onchange={() => (active = null)}>
@@ -100,50 +115,78 @@
 	<p class="readout" aria-live="polite">
 		{#if shown}
 			{formatDate(shown.on)}: {formatCents(shown.balanceCents)}
-			{#each flags(shown) as f (f)}<span class="tag">{f}</span>{/each}
-		{:else}
-			<span class="muted">Point at the line to read a finance day.</span>
+			{#each flags(shown) as f (f)}<WordTag tag={f} />{/each}
 		{/if}
 	</p>
-
-	<details class="each">
-		<summary class="toggle">Balance at each finance day</summary>
-		<ul class="points" aria-label="Balance at each finance day">
-			{#each line.points as p (p.on)}
-				{@const items = pointItems(lookAhead, choice, p.on)}
-				<li>
-					<details>
-						<summary>
-							<span>{formatDate(p.on)}</span>
-							<span class="amount">
-								{formatCents(p.balanceCents)}
-								{#each flags(p) as f (f)}<span class="tag">{f}</span>{/each}
-							</span>
-						</summary>
-						{#if items.length === 0}
-							<p class="muted">Nothing changes the balance before this day.</p>
-						{:else}
-							<ul class="items">
-								{#each items as item, i (i)}
-									<li>
-										<span>
-											{item.label}
-											<span class="meta">{formatDate(item.on)}</span>
-										</span>
-										<span class="amount">
-											{formatCents(item.amountCents)}
-											{#each flags(item) as f (f)}<span class="tag">{f}</span>{/each}
-										</span>
-									</li>
-								{/each}
-							</ul>
-						{/if}
-					</details>
-				</li>
-			{/each}
-		</ul>
-	</details>
 </div>
+
+<Popup bind:this={popup} label={title} wide onclose={() => (openOn = null)}>
+	<div class="menu-body">
+		<h2 class="popup-title">{title}</h2>
+		<p class="muted">{choices.find((c) => c.value === choice)?.label}</p>
+		<table class="data">
+			<thead>
+				<tr>
+					<th scope="col">Date</th>
+					<th scope="col" class="amt">Balance</th>
+					<th scope="col" class="act"><span class="visually-hidden">Details</span></th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each line.points as p (p.on)}
+					{@const isOpen = openOn === p.on}
+					<!-- The arrow button is the control; a click on the line does the same. -->
+					<tr class="line" class:open={isOpen} onclick={(e) => lineClick(e, p.on)}>
+						<td class="date">{formatDate(p.on)}</td>
+						<td class="amt">
+							{@render tags(p)}{formatCents(p.balanceCents)}
+						</td>
+						<td class="act">
+							<button
+								type="button"
+								class="open-button"
+								aria-expanded={isOpen}
+								aria-label="Details for {formatDate(p.on)}"
+								onclick={() => toggle(p.on)}
+							>
+								<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+									<path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" />
+								</svg>
+							</button>
+						</td>
+					</tr>
+					{#if isOpen}
+						{@const items = pointItems(lookAhead, choice, p.on)}
+						<tr class="under">
+							<td colspan="3">
+								{#if items.length === 0}
+									<p class="muted">Nothing changes the balance before this day.</p>
+								{:else}
+									<ul class="items">
+										{#each items as item, i (i)}
+											<li>
+												<span>
+													{item.label}<span class="meta">{formatDate(item.on)}</span>
+												</span>
+												<span class="amount">
+													{@render tags(item)}{formatCents(item.amountCents)}
+												</span>
+											</li>
+										{/each}
+									</ul>
+								{/if}
+							</td>
+						</tr>
+					{/if}
+				{/each}
+			</tbody>
+		</table>
+	</div>
+</Popup>
+
+{#snippet tags(v: { expected?: boolean; predicted?: boolean })}
+	{#each flags(v) as f (f)}<WordTag tag={f} before />{/each}
+{/snippet}
 
 <style>
 	p {
@@ -153,14 +196,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-2);
-	}
-	.lowest .label {
-		display: block;
-		color: var(--muted);
-		font-size: var(--text-xs);
-	}
-	.lowest strong {
-		font-size: var(--text-md);
+		max-width: 560px;
 	}
 	.chart {
 		width: 100%;
@@ -188,9 +224,6 @@
 		stroke: var(--surface);
 		stroke-width: 2;
 	}
-	.each > .toggle {
-		color: var(--accent);
-	}
 	.low {
 		fill: var(--attention);
 		stroke: var(--surface);
@@ -205,7 +238,7 @@
 		color: var(--muted);
 	}
 	.meta {
-		display: block;
+		margin-left: var(--space-2);
 		font-size: var(--text-xs);
 	}
 	ul {
@@ -213,34 +246,43 @@
 		padding: 0;
 		list-style: none;
 	}
-	.points > li + li {
-		border-top: 1px solid var(--border);
-	}
-	summary {
-		display: flex;
-		justify-content: space-between;
-		gap: var(--space-3);
-		padding: var(--space-2) 0;
+	.line {
 		cursor: pointer;
+	}
+	.line.open > td {
+		border-bottom-color: transparent;
+		background: var(--surface2);
+	}
+	.under > td {
+		padding-top: 0;
+		background: var(--surface2);
+	}
+	.open-button {
+		display: inline-grid;
+		place-items: center;
+		width: 44px;
+		height: 44px;
+		padding: 0;
+		border: none;
+		background: none;
+		color: var(--muted);
+		cursor: pointer;
+	}
+	.open-button:hover {
+		color: var(--text);
+	}
+	.open-button[aria-expanded='true'] svg {
+		transform: rotate(180deg);
 	}
 	.items li {
 		display: flex;
 		justify-content: space-between;
 		gap: var(--space-3);
-		padding: var(--space-1) 0 var(--space-1) var(--space-3);
+		padding: var(--space-1) 0;
 		font-size: var(--text-sm);
 	}
 	.amount {
 		text-align: right;
 		white-space: nowrap;
-	}
-	.tag {
-		margin-left: var(--space-2);
-		padding: 0 var(--space-2);
-		border: 1px solid var(--attention);
-		border-radius: var(--radius);
-		color: var(--attention);
-		font-size: var(--text-xs);
-		font-weight: 600;
 	}
 </style>

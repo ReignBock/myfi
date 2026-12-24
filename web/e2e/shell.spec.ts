@@ -1,4 +1,5 @@
-import { signIn } from './helpers';
+import { origin } from './seed';
+import { signIn, signInNew } from './helpers';
 import { expect, test } from './fixtures';
 
 // The phone projects use the Pixel 7 viewport, the desktop ones 1280 px wide.
@@ -9,15 +10,64 @@ test('the shell shows a tab bar on phones and a sidebar on desktop', async ({ pa
 	await expect(nav).toHaveCount(1);
 	await expect(nav).toBeVisible();
 
-	const labels = phone
-		? ['Overview', 'Finance day', 'Splits', 'Add', 'Profile']
-		: ['Overview', /^All Suggestions/, 'Finance day', 'Splits', 'History', 'Profile'];
-	// The sidebar also lists the person's groups and New group; only the fixed
-	// links are checked here.
-	await expect(nav.locator('a:not([href*="/splits?group="]):not([href="/groups/new"])')).toHaveText(
-		labels
-	);
-	await expect(nav.getByRole('link', { name: 'Splits' })).toHaveAttribute('aria-current', 'page');
+	if (phone) {
+		// Four places and Add in the middle, each with an icon; Overview's
+		// name carries the waiting count when there is one.
+		const links = nav.getByRole('link');
+		await expect(links).toHaveCount(5);
+		for (const [i, name] of [
+			/^Overview(, \d+ waiting(, \d+ alerts?)?)?$/,
+			/^Accounts$/,
+			/^Add a bill$/,
+			/^Finance day$/,
+			/^Splits$/
+		].entries()) {
+			await expect(links.nth(i)).toHaveAccessibleName(name);
+		}
+	} else {
+		// Groups live on Profile, not in the sidebar.
+		await expect(nav.locator('a:not([href*="/splits?group="])')).toHaveText([
+			'Overview',
+			'Accounts',
+			'Finance day',
+			'Splits',
+			'History',
+			'Profile'
+		]);
+		await expect(nav.getByRole('heading', { name: 'Groups' })).toHaveCount(0);
+		await expect(nav.getByRole('link', { name: 'New group' })).toHaveCount(0);
+	}
+	// On the phone Splits is current. On desktop Jordan is in several groups,
+	// so the group shown under Splits is current instead, as an account is
+	// under Accounts.
+	if (phone)
+		await expect(nav.getByRole('link', { name: 'Splits' })).toHaveAttribute('aria-current', 'page');
+	else await expect(nav.locator('a[href*="/splits?group="][aria-current="page"]')).toHaveCount(1);
+	if (!phone) {
+		// All Suggestions hides under Overview's arrow until it is opened.
+		const toggle = nav.getByRole('button', { name: 'Overview links' });
+		await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+		await toggle.click();
+		await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+		await expect(nav.getByRole('link', { name: /^All Suggestions/ })).toBeVisible();
+		await toggle.click();
+		await expect(nav.getByRole('link', { name: /^All Suggestions/ })).toHaveCount(0);
+	}
+
+	// On a phone, Profile, History and Help open from the person's initial.
+	const me = page.getByRole('button', { name: 'Your menu' });
+	if (phone) {
+		await me.click();
+		const menu = page.getByRole('dialog', { name: 'Your menu' });
+		for (const name of ['Profile', 'History', 'Help']) {
+			await expect(menu.getByRole('link', { name, exact: true })).toBeVisible();
+		}
+		await menu.getByRole('link', { name: 'Profile', exact: true }).click();
+		await expect(page).toHaveURL(/\/profile$/);
+		await expect(menu).toBeHidden();
+	} else {
+		await expect(me).toHaveCount(0);
+	}
 
 	const box = await nav.boundingBox();
 	if (phone) {
@@ -86,23 +136,41 @@ test('the sidebar theme button cycles Auto, Light and Dark', async ({ page }, in
 	await expect(button).toHaveAccessibleName('Theme: Light. Switch to Dark.');
 });
 
-test('the sidebar reads the suggestions count only where it shows', async ({ page }, info) => {
-	const phone = info.project.name.startsWith('phone');
+test('Accounts is current on an account screen', async ({ page }, info) => {
+	test.skip(!info.project.name.startsWith('phone'), 'the tab bar shows only on phones');
+	await signInNew(page, info, 'Shell accounts');
+	const { today } = await (await page.request.get('/api/v1/me')).json();
+	const made = await page.request.post('/api/v1/accounts', {
+		headers: origin,
+		data: { name: 'Shell cash', kind: 'savings', startingBalanceCents: 1000, startingOn: today }
+	});
+	const { id } = await made.json();
+	await page.goto(`/accounts/${id}`);
+	const nav = page.getByRole('navigation', { name: 'Main' });
+	await expect(nav.getByRole('link', { name: 'Accounts', exact: true })).toHaveAttribute(
+		'aria-current',
+		'page'
+	);
+});
+
+test('the shell reads the suggestions count where no page does', async ({ page }) => {
 	await signIn(page, 'Jordan', '/splits');
 	const reads: string[] = [];
 	page.on('request', (r) => {
-		if (new URL(r.url()).pathname === '/api/v1/suggestions') reads.push(r.url());
+		const path = new URL(r.url()).pathname;
+		if (path === '/api/v1/suggestions' || path === '/api/v1/attention') reads.push(path);
 	});
 
-	// Overview reads the list for its button; the sidebar takes its count from
-	// that answer, with no read of its own.
+	// Overview reads the suggestions, and its own answer holds the alerts and
+	// warnings; the sidebar takes its count from them, with no read of its own.
 	await page.goto('/overview');
 	await page.waitForLoadState('networkidle');
 	expect(reads).toHaveLength(1);
 
-	// Elsewhere only the desktop sidebar reads it; a phone shows no count.
+	// Elsewhere the shell reads it: the sidebar on desktop, the Overview tab
+	// on a phone.
 	reads.length = 0;
 	await page.goto('/profile');
 	await page.waitForLoadState('networkidle');
-	expect(reads).toHaveLength(phone ? 0 : 1);
+	expect(reads.sort()).toEqual(['/api/v1/attention', '/api/v1/suggestions']);
 });

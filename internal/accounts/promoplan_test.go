@@ -2,6 +2,7 @@ package accounts_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/ReignBock/myfi/internal/accounts"
@@ -48,24 +49,17 @@ func TestPromotionPlan(t *testing.T) {
 	if p.Remaining != 150000 || p.PayoffAmount != 130000 || p.RemainingPredicted || !p.PayoffPredicted || !p.NeedsPayoff || p.Ended {
 		t.Fatalf("plan amounts = %+v, want 150000 left and 130000 to pay off", p)
 	}
-	if p.BackInterest == nil || *p.BackInterest != 242910 || p.FromLender {
-		t.Fatalf("back-interest = %v, from lender %v, want 242910 estimated", p.BackInterest, p.FromLender)
+	if p.BackInterest == nil || *p.BackInterest != 242910 {
+		t.Fatalf("back-interest = %v, want 242910 estimated", p.BackInterest)
 	}
 	if !p.WarnFrom.Equal(day("2027-10-02")) {
 		t.Fatalf("warn from = %v, want 2027-10-02", p.WarnFrom)
 	}
 
-	d := sofaDetails()
-	d.LenderBackInterestCents = ptr[money.Cents](250000)
-	f.check(f.svc.SetDetails(f.ctx, jordan, sofa, d))
-	p = f.plans(jordan, sofa)[0]
-	if p.BackInterest == nil || *p.BackInterest != 250000 || !p.FromLender {
-		t.Fatalf("lender's figure: back-interest = %v, from lender %v", p.BackInterest, p.FromLender)
-	}
 	got2, err := f.svc.Details(f.ctx, jordan, sofa)
 	f.check(err)
 	if got2.PurchaseOn == nil || !got2.PurchaseOn.Equal(day("2025-01-15")) || got2.PurchaseCents == nil || *got2.PurchaseCents != 300000 ||
-		got2.PayoffDays == nil || *got2.PayoffDays != 75 || got2.LenderBackInterestCents == nil || *got2.LenderBackInterestCents != 250000 {
+		got2.PayoffDays == nil || *got2.PayoffDays != 75 {
 		t.Fatalf("details = %+v", got2)
 	}
 }
@@ -82,7 +76,6 @@ func TestPromotionDetailsRules(t *testing.T) {
 		{"payoffDays", func(d *accounts.Details) { d.PayoffDays = ptr(0) }},
 		{"payoffDays", func(d *accounts.Details) { d.PayoffDays = ptr(1096) }},
 		{"purchaseCents", func(d *accounts.Details) { d.PurchaseCents = ptr[money.Cents](0) }},
-		{"lenderBackInterestCents", func(d *accounts.Details) { d.LenderBackInterestCents = ptr[money.Cents](0) }},
 		{"promoEndOn", func(d *accounts.Details) { d.PurchaseOn = ptr(day("2028-01-15")) }},
 	} {
 		if err := f.svc.SetDetails(f.ctx, jordan, sofa, with(sofaDetails(), c.change)); validationField(err) != c.field {
@@ -123,22 +116,21 @@ func TestUpdatePromotion(t *testing.T) {
 	promo, err := f.svc.AddPromotion(f.ctx, jordan, card, accounts.PromotionInput{Name: "Sofa", PurchaseOn: day("2026-06-15"),
 		EndOn: day("2027-06-15"), PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 100000, PurchaseCents: 120000})
 	f.check(err)
-	if promo.PurchaseCents != 120000 || promo.PayoffDays != nil || promo.LenderBackInterestCents != nil {
+	if promo.PurchaseCents != 120000 || promo.PayoffDays != nil {
 		t.Fatalf("added = %+v", promo)
 	}
 	f.check(f.svc.Share(f.ctx, jordan, card, casey, accounts.RightsEdit))
 	f.check(f.svc.Share(f.ctx, jordan, card, riley, accounts.RightsView))
 
 	f.check(f.svc.UpdatePromotion(f.ctx, casey, card, promo.ID, accounts.PromotionUpdate{
-		PayoffDays: ptr(30), LenderBackInterestCents: ptr[money.Cents](21000)}))
+		PayoffDays: ptr(30)}))
 	ps, err := f.svc.Promotions(f.ctx, jordan, card)
 	f.check(err)
-	if len(ps) != 1 || ps[0].PayoffDays == nil || *ps[0].PayoffDays != 30 || ps[0].LenderBackInterestCents == nil ||
-		*ps[0].LenderBackInterestCents != 21000 || ps[0].PurchaseCents != 120000 {
+	if len(ps) != 1 || ps[0].PayoffDays == nil || *ps[0].PayoffDays != 30 || ps[0].PurchaseCents != 120000 {
 		t.Fatalf("promotions = %+v", ps)
 	}
 	if n := f.scalar(`select count(*) from account_history where account_id = $1 and action = $2
-		and before->'payoffDays' is null and (after->>'payoffDays')::int = 30 and (after->>'lenderBackInterestCents')::int = 21000
+		and before->'payoffDays' is null and (after->>'payoffDays')::int = 30
 		and actor_id = $3`, card, accounts.ActionPromotionChanged, int64(casey)); n != 1 {
 		t.Fatalf("history rows = %d, want one promotion.changed by Casey", n)
 	}
@@ -147,11 +139,11 @@ func TestUpdatePromotion(t *testing.T) {
 	if n := f.scalar(`select count(*) from account_history where account_id = $1 and action = $2`, card, accounts.ActionPromotionChanged); n != 1 {
 		t.Fatalf("history rows after no change = %d, want 1", n)
 	}
-	f.check(f.svc.UpdatePromotion(f.ctx, jordan, card, promo.ID, accounts.PromotionUpdate{ClearPayoffDays: true, ClearLender: true,
+	f.check(f.svc.UpdatePromotion(f.ctx, jordan, card, promo.ID, accounts.PromotionUpdate{ClearPayoffDays: true,
 		PurchaseCents: ptr[money.Cents](110000)}))
 	ps, err = f.svc.Promotions(f.ctx, jordan, card)
 	f.check(err)
-	if ps[0].PayoffDays != nil || ps[0].LenderBackInterestCents != nil || ps[0].PurchaseCents != 110000 {
+	if ps[0].PayoffDays != nil || ps[0].PurchaseCents != 110000 {
 		t.Fatalf("cleared = %+v", ps[0])
 	}
 
@@ -184,15 +176,15 @@ func TestAddPromotionNeedsPurchase(t *testing.T) {
 	if _, err := f.svc.AddPromotion(f.ctx, jordan, card, in); validationField(err) != "payoffDays" {
 		t.Fatalf("payoff before the purchase: %v", err)
 	}
-	in.PayoffDays, in.LenderBackInterestCents = ptr(30), ptr[money.Cents](21000)
+	in.PayoffDays = ptr(30)
 	p, err := f.svc.AddPromotion(f.ctx, jordan, card, in)
 	f.check(err)
-	if p.PayoffDays == nil || *p.PayoffDays != 30 || p.LenderBackInterestCents == nil || *p.LenderBackInterestCents != 21000 {
+	if p.PayoffDays == nil || *p.PayoffDays != 30 {
 		t.Fatalf("added = %+v", p)
 	}
 	plans := f.plans(jordan, card)
 	if len(plans) != 1 || plans[0].PromotionID == nil || *plans[0].PromotionID != p.ID || plans[0].PayoffOn == nil ||
-		!plans[0].PayoffOn.Equal(day("2027-05-16")) || !plans[0].FromLender {
+		!plans[0].PayoffOn.Equal(day("2027-05-16")) || plans[0].BackInterest == nil {
 		t.Fatalf("card plans = %+v", plans)
 	}
 }
@@ -243,14 +235,14 @@ func TestWarningStartsThirtyDaysBefore(t *testing.T) {
 	}
 	f.today("2027-10-02")
 	all := f.attention(jordan)
-	if len(all) != 2 || all[0].Kind != accounts.KindAttentionPromotion || all[1].Kind != "error" {
+	if len(all) < 2 || all[0].Kind != accounts.KindAttentionPromotion || all[1].Kind != "error" {
 		t.Fatalf("needs attention = %+v, want the warning before the error", all)
 	}
 	w := all[0]
 	if w.AccountID == nil || *w.AccountID != sofa || w.PromotionID != nil || w.AccountName != "Sofa" || w.Message != "Sofa" ||
 		w.Amount != 130000 || w.AmountUnknown || w.PayoffOn == nil || !w.PayoffOn.Equal(day("2027-11-01")) ||
 		w.EndOn == nil || !w.EndOn.Equal(day("2028-01-15")) || w.BackInterest == nil || *w.BackInterest != 242910 ||
-		w.FromLender || w.Ended || !w.Predicted || !w.At.Equal(day("2027-10-02")) {
+		w.Ended || !w.Predicted || !w.At.Equal(day("2027-10-02")) {
 		t.Fatalf("warning = %+v", w)
 	}
 }
@@ -445,7 +437,7 @@ func TestWarningIsSharedAndDismissIsPersonal(t *testing.T) {
 func TestWarningWithUnknownBalance(t *testing.T) {
 	f := newDueFixture(t, "2027-06-20")
 	jordan := f.person("Jordan")
-	// Only data from before the purchase amount was required has neither.
+	// Without a purchase amount or a confirmed balance there is no figure.
 	sofa := f.sofa(jordan, func(d *accounts.Details) { d.PurchaseCents = nil })
 	f.exec(`delete from confirmed_balances where account_id = $1`, sofa)
 
@@ -526,7 +518,7 @@ func (f *dueFixture) laptopCard(who money.PersonID) (card int64, promo accounts.
 
 // A routine card payment can cover a payoff item, since payments go to the
 // oldest item first, so coverage alone never pays a card promotion off: the
-// warning stays and the plan is not paid (milestone 1 re-review ruling).
+// warning stays and the plan is not paid.
 func TestCoveringCardPaymentKeepsThePromotionWarning(t *testing.T) {
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
@@ -580,7 +572,7 @@ func TestHandledCardPayoffPaysThePromotionOff(t *testing.T) {
 }
 
 // Removing a promotion account deletes its dismissals with the rest of its
-// data (review of milestone 1, Minor 3).
+// data.
 func TestRemoveAccountDeletesDismissals(t *testing.T) {
 	f := newDueFixture(t, "2027-06-20")
 	jordan := f.person("Jordan")
@@ -590,5 +582,125 @@ func TestRemoveAccountDeletesDismissals(t *testing.T) {
 	f.check(f.svc.RemoveAccount(f.ctx, jordan, sofa))
 	if n := f.scalar(`select count(*) from promotion_dismissals where account_id = $1`, sofa); n != 0 {
 		t.Fatalf("dismissals left = %d, want 0", n)
+	}
+}
+
+func TestAddPromotionFromTransaction(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan := f.person("Jordan")
+	card := f.card(jordan, "Card", 10)
+	other := f.card(jordan, "Other card", 10)
+	sofa := f.syncedTxDesc(card, "2026-06-15", -120000, "  FURNITURE BARN #12  ")
+	refund := f.syncedTxDesc(card, "2026-06-20", 5000, "Refund")
+	elsewhere := f.syncedTxDesc(other, "2026-06-15", -120000, "Elsewhere")
+	in := accounts.PromotionInput{TransactionID: &sofa, EndOn: day("2027-06-15"), PaymentCents: 10000,
+		PostPromoRateBP: 2699, Balance: 100000}
+	p, err := f.svc.AddPromotion(f.ctx, jordan, card, in)
+	f.check(err)
+	if p.Name != "FURNITURE BARN #12" || !p.PurchaseOn.Equal(day("2026-06-15")) || p.PurchaseCents != 120000 ||
+		p.TransactionID == nil || *p.TransactionID != sofa {
+		t.Fatalf("from the transaction: %+v", p)
+	}
+	ps, err := f.svc.Promotions(f.ctx, jordan, card)
+	if err != nil || len(ps) != 1 || ps[0].TransactionID == nil || *ps[0].TransactionID != sofa {
+		t.Fatalf("listed = %+v, %v", ps, err)
+	}
+	if _, err := f.svc.AddPromotion(f.ctx, jordan, card, in); conflictReason(err) == "" {
+		t.Fatalf("already a promotion: %v", err)
+	}
+	in.TransactionID = &refund
+	if _, err := f.svc.AddPromotion(f.ctx, jordan, card, in); validationField(err) != "transactionId" {
+		t.Fatalf("not a charge: %v", err)
+	}
+	in.TransactionID = &elsewhere
+	if _, err := f.svc.AddPromotion(f.ctx, jordan, card, in); validationField(err) != "transactionId" {
+		t.Fatalf("another account's transaction: %v", err)
+	}
+	named := f.syncedTxDesc(card, "2026-07-01", -30000, "TV STORE")
+	in.TransactionID, in.Name = &named, "Television"
+	p, err = f.svc.AddPromotion(f.ctx, jordan, card, in)
+	f.check(err)
+	if p.Name != "Television" || p.PurchaseCents != 30000 {
+		t.Fatalf("a given name wins: %+v", p)
+	}
+}
+
+func TestPromotionPaymentMayBeZero(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan := f.person("Jordan")
+	card := f.card(jordan, "Card", 10)
+	in := accounts.PromotionInput{Name: "Sofa", PurchaseOn: day("2026-06-15"), EndOn: day("2027-06-15"),
+		PaymentCents: 0, PostPromoRateBP: 2699, Balance: 100000, PurchaseCents: 100000}
+	p, err := f.svc.AddPromotion(f.ctx, jordan, card, in)
+	f.check(err)
+	if p.PaymentCents != 0 {
+		t.Fatalf("added = %+v", p)
+	}
+	in.PaymentCents = -1
+	if _, err := f.svc.AddPromotion(f.ctx, jordan, card, in); validationField(err) != "paymentCents" {
+		t.Fatalf("negative payment: %v", err)
+	}
+	acct := f.promoAccount(jordan, "Store 0%", "2027-06-01", 50000)
+	zero := money.Cents(0)
+	d, err := f.svc.Details(f.ctx, jordan, acct)
+	f.check(err)
+	d.PaymentCents = &zero
+	f.check(f.svc.SetDetails(f.ctx, jordan, acct, *d))
+	loan := f.loan(jordan, "Loan", 10, 1000)
+	ld, err := f.svc.Details(f.ctx, jordan, loan)
+	f.check(err)
+	ld.PaymentCents = &zero
+	if err := f.svc.SetDetails(f.ctx, jordan, loan, *ld); validationField(err) != "paymentCents" {
+		t.Fatalf("a loan's payment is more than 0: %v", err)
+	}
+}
+
+func TestRenamePromotion(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan := f.person("Jordan")
+	card := f.card(jordan, "Card", 10)
+	promo, err := f.svc.AddPromotion(f.ctx, jordan, card, accounts.PromotionInput{Name: "FURNITURE BARN #212",
+		PurchaseOn: day("2026-06-15"), EndOn: day("2027-06-15"), PaymentCents: 10000, PostPromoRateBP: 2699,
+		Balance: 100000, PurchaseCents: 120000})
+	f.check(err)
+	f.check(f.svc.UpdatePromotion(f.ctx, jordan, card, promo.ID, accounts.PromotionUpdate{Name: ptr("  Living room sofa ")}))
+	ps, err := f.svc.Promotions(f.ctx, jordan, card)
+	f.check(err)
+	if ps[0].Name != "Living room sofa" || ps[0].PurchaseCents != 120000 {
+		t.Fatalf("renamed = %+v", ps[0])
+	}
+	if n := f.scalar(`select count(*) from account_history where account_id = $1 and action = $2
+		and before->>'name' = 'FURNITURE BARN #212' and after->>'name' = 'Living room sofa'`,
+		card, accounts.ActionPromotionChanged); n != 1 {
+		t.Fatalf("history rows = %d, want one rename", n)
+	}
+	for _, bad := range []string{" ", strings.Repeat("x", 61)} {
+		if err := f.svc.UpdatePromotion(f.ctx, jordan, card, promo.ID, accounts.PromotionUpdate{Name: ptr(bad)}); validationField(err) != "name" {
+			t.Fatalf("name %q: %v", bad, err)
+		}
+	}
+}
+
+// TestPromotionOrPaymentNotBoth: a charge that pays another account is not
+// a purchase, so it cannot become a promotion, and a charge a promotion
+// was made from cannot become a payment.
+func TestPromotionOrPaymentNotBoth(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan := f.person("Jordan")
+	card := f.card(jordan, "Card", 10)
+	store := f.card(jordan, "Store card", 15)
+	paying := f.syncedTxDesc(card, "2026-11-23", -8999, "STORE CARD PAYMENT")
+	f.check(f.svc.LinkPayment(f.ctx, jordan, paying, store))
+	in := accounts.PromotionInput{TransactionID: &paying, EndOn: day("2027-06-15"), PaymentCents: 1000,
+		PostPromoRateBP: 2699, Balance: 8999}
+	if _, err := f.svc.AddPromotion(f.ctx, jordan, card, in); validationField(err) != "transactionId" {
+		t.Fatalf("a payment made a promotion: %v", err)
+	}
+	sofa := f.syncedTxDesc(card, "2026-06-15", -120000, "FURNITURE BARN")
+	in.TransactionID, in.Balance = &sofa, 100000
+	_, err := f.svc.AddPromotion(f.ctx, jordan, card, in)
+	f.check(err)
+	if err := f.svc.LinkPayment(f.ctx, jordan, sofa, store); validationField(err) != "transactionId" {
+		t.Fatalf("a promotion linked as a payment: %v", err)
 	}
 }

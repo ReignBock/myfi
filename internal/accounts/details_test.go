@@ -109,8 +109,8 @@ func TestSetDetailsRightsAndHistory(t *testing.T) {
 }
 
 // TestKindChangeDropsWhatTheNewKindRefuses: a kind change removes the details
-// the new kind would refuse, and a card's promotions and planned payments
-// when it stops being a card. One history row records what went (R50).
+// the new kind would refuse, and a card's promotions and planned payments when
+// it stops being a card. One history row records what went.
 func TestKindChangeDropsWhatTheNewKindRefuses(t *testing.T) {
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
@@ -176,8 +176,8 @@ func TestKindChangeDropsWhatTheNewKindRefuses(t *testing.T) {
 	}
 }
 
-// TestCardDueNeverUsesPaymentCents: a stray payment amount on a card's
-// details never becomes its amount due (R50).
+// TestCardDueNeverUsesPaymentCents: a stray payment amount on a card's details
+// never becomes its amount due.
 func TestCardDueNeverUsesPaymentCents(t *testing.T) {
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
@@ -186,5 +186,79 @@ func TestCardDueNeverUsesPaymentCents(t *testing.T) {
 	f.exec(`insert into account_details (account_id, due_day, rate_bp, min_payment_cents, payment_cents) values ($1, 10, 2499, 3500, 33430)`, card)
 	if items := f.dueFor(jordan, card); len(items) != 0 {
 		t.Fatalf("card without a balance: due = %+v", items)
+	}
+}
+
+// TestSetDetailsLoanType: a loan takes one of five types, or none; no other
+// kind takes one. The type reads back with the details and the account, and
+// a change is recorded in history.
+func TestSetDetailsLoanType(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan := f.person("Jordan")
+	loan := f.syncedAccount(jordan, accounts.KindLoan, "Loan")
+	card := f.syncedAccount(jordan, accounts.KindCard, "Card")
+	base := accounts.Details{DueDay: 1, RateBP: 600, PaymentCents: ptr[money.Cents](33430), TermMonths: ptr(360)}
+
+	for _, kind := range []string{"mortgage", "auto", "student", "personal", "other"} {
+		f.check(f.svc.SetDetails(f.ctx, jordan, loan, with(base, func(d *accounts.Details) { d.LoanType = ptr(kind) })))
+		got, err := f.svc.Details(f.ctx, jordan, loan)
+		if err != nil || got == nil || got.LoanType == nil || *got.LoanType != kind {
+			t.Fatalf("%s: read back = %+v, %v", kind, got, err)
+		}
+		a, err := f.svc.GetAccount(f.ctx, jordan, loan)
+		if err != nil || a.LoanType == nil || *a.LoanType != kind {
+			t.Fatalf("%s: account = %+v, %v", kind, a.LoanType, err)
+		}
+	}
+	f.check(f.svc.SetDetails(f.ctx, jordan, loan, base))
+	if got, _ := f.svc.Details(f.ctx, jordan, loan); got.LoanType != nil {
+		t.Fatalf("no type = %q, want nil", *got.LoanType)
+	}
+	if a, _ := f.svc.GetAccount(f.ctx, jordan, card); a.LoanType != nil {
+		t.Fatalf("a card's type = %q, want nil", *a.LoanType)
+	}
+	if n := f.scalar(`select count(*) from account_history where account_id = $1 and action = 'details.set'
+		and after->>'loanType' = 'auto' and before->>'loanType' = 'mortgage'`, loan); n != 1 {
+		t.Fatalf("history rows from mortgage to auto = %d, want 1", n)
+	}
+
+	for name, c := range map[string]struct {
+		acct int64
+		in   accounts.Details
+		msg  string
+	}{
+		"unknown type": {loan, with(base, func(d *accounts.Details) { d.LoanType = ptr("boat") }), "Choose the loan's type."},
+		"card": {card, accounts.Details{DueDay: 10, RateBP: 2499, MinPaymentCents: ptr[money.Cents](3500), LoanType: ptr("auto")},
+			"Only a loan has a type."},
+	} {
+		var v *accounts.ValidationError
+		if err := f.svc.SetDetails(f.ctx, jordan, c.acct, c.in); !errors.As(err, &v) || v.Field != "loanType" || v.Message != c.msg {
+			t.Errorf("%s: err = %v, want loanType %q", name, err, c.msg)
+		}
+	}
+}
+
+// TestLoanTypeChangeKeepsEscrow: escrow shows only on a mortgage, but a type
+// change keeps the escrow amounts and how they split each payment.
+func TestLoanTypeChangeKeepsEscrow(t *testing.T) {
+	f := newDueFixture(t, "2026-12-15")
+	jordan := f.person("Jordan")
+	loan := f.syncedAccount(jordan, accounts.KindLoan, "Home")
+	d := accounts.Details{DueDay: 1, RateBP: 625, PaymentCents: ptr[money.Cents](214000), TermMonths: ptr(360), LoanType: ptr("mortgage")}
+	f.check(f.svc.SetDetails(f.ctx, jordan, loan, d))
+	f.check(f.svc.SetEscrow(f.ctx, jordan, loan, day("2026-01-01"), 60071))
+	f.balance(loan, "2026-11-01", -23821265)
+	f.balance(loan, "2026-12-01", -23791240)
+	f.syncedTx(loan, "2026-11-20", 214000)
+	before := f.loanSummary(jordan, loan, nil, nil)
+
+	d.LoanType = ptr("auto")
+	f.check(f.svc.SetDetails(f.ctx, jordan, loan, d))
+	after := f.loanSummary(jordan, loan, nil, nil)
+	if len(f.escrow(jordan, loan)) != 1 || after.Escrow != 60071 || after.Escrow != before.Escrow {
+		t.Fatalf("escrow after the change = %d (%d rows), want 60071", after.Escrow, len(f.escrow(jordan, loan)))
+	}
+	if len(past(after)) != 1 || past(after)[0].Split != past(before)[0].Split {
+		t.Fatalf("Dec 1 split = %+v, want %+v", past(after), past(before))
 	}
 }

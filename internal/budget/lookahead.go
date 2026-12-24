@@ -6,10 +6,9 @@ import (
 	"github.com/ReignBock/myfi/internal/money"
 )
 
-// Item is one change the look-ahead applies to an account on a date: pay,
-// an expected transaction, a payment due, a split bill, or the spending
-// amount. Amount is signed: positive adds to the balance. The caller decides
-// the items by plan decisions B9 and B10.
+// Item is one change the look-ahead applies to an account on a date: pay, an
+// expected transaction, a payment due, a split bill, or the spending amount.
+// Amount is signed: positive adds to the balance. The caller decides the items.
 type Item struct {
 	AccountID int64
 	On        time.Time
@@ -52,9 +51,9 @@ type Point struct {
 }
 
 // Result is a look-ahead. Points has one combined point per day, in order.
-// ByAccount has the same days for each account. Lowest and LowestByAccount
-// are the lowest points (plan decision B11). A caller that shows the line
-// finance day by finance day picks those days from Points.
+// ByAccount has the same days for each account. Lowest and LowestByAccount are
+// the lowest points. A caller that shows the line finance day by finance day
+// picks those days from Points.
 type Result struct {
 	Points          []Point
 	Lowest          Point
@@ -63,10 +62,10 @@ type Result struct {
 }
 
 // LookAhead applies the items to the start balances day by day for days days
-// from from (plan decision B9). An item dated before from applies on the
-// first day, as an overdue expected transaction does. An item after the last
-// day is left out. An account with items but no start balance starts at 0.
-// With days 0 or less the result has no points.
+// from from. An item dated before from applies on the first day, as an overdue
+// expected transaction does. An item after the last day is left out. An account
+// with items but no start balance starts at 0. With days 0 or less the result
+// has no points.
 //
 // The lowest point is the lowest balance; a tie takes the earliest day. Its
 // cause is the largest subtraction that day; of two the same size, the first

@@ -4,7 +4,6 @@
 	import type { components } from '#lib/api/schema.d.ts';
 	import { online } from '#lib/offline.ts';
 	import Button from './Button.svelte';
-	import Card from './Card.svelte';
 	import Field from './Field.svelte';
 	import LoadFailed from './LoadFailed.svelte';
 	import Skeleton from './Skeleton.svelte';
@@ -15,8 +14,19 @@
 
 	// Who the account is shared with, for its owner only. View lets a person
 	// read the account and comment; edit also lets them change it. Changing a
-	// person's rights saves at once; Stop sharing removes them.
-	let { accountId, selfId }: { accountId: number; selfId: number | undefined } = $props();
+	// person's rights saves at once; Stop sharing removes them. preload is
+	// the shares and people fetched with the account, so the form opens
+	// filled; without it, or when it failed, the form asks itself.
+	type Loaded = { shares: Share[]; people: Person[] };
+	let {
+		accountId,
+		selfId,
+		preload
+	}: {
+		accountId: number;
+		selfId: number | undefined;
+		preload?: Promise<Loaded>;
+	} = $props();
 
 	let shares = $state<Share[] | null>(null);
 	let people = $state<Person[]>([]);
@@ -29,11 +39,20 @@
 
 	$effect(() => {
 		const id = accountId;
-		untrack(() => void load(id));
+		const early = preload;
+		untrack(() => void load(id, early));
 	});
 
-	async function load(id: number) {
+	async function load(id: number, early?: Promise<Loaded>) {
 		failure = null;
+		if (early) {
+			try {
+				({ shares, people } = await early);
+				return;
+			} catch {
+				// Asked again below.
+			}
+		}
 		try {
 			const [s, p] = await Promise.all([
 				call(api.GET('/accounts/{accountId}/shares', { params: { path: { accountId: id } } })),
@@ -101,77 +120,71 @@
 </script>
 
 <section aria-labelledby="sharing-title">
-	<Card>
-		<h2 id="sharing-title">Sharing</h2>
-		{#if failure}
-			<LoadFailed
-				text="Sharing could not be loaded."
-				error={failure}
-				onretry={() => load(accountId)}
-			/>
-		{:else if !shares}
-			<div role="status" aria-label="Loading"><Skeleton /></div>
+	<h2 id="sharing-title">Sharing</h2>
+	{#if failure}
+		<LoadFailed
+			text="Sharing could not be loaded."
+			error={failure}
+			onretry={() => load(accountId)}
+		/>
+	{:else if !shares}
+		<div role="status" aria-label="Loading"><Skeleton /></div>
+	{:else}
+		{#if shares.length === 0}
+			<p class="muted">Only you can see this account.</p>
 		{:else}
-			<p class="muted">
-				View lets a person see this account and comment. Edit also lets them change its details,
-				expected transactions and links.
-			</p>
-			{#if shares.length === 0}
-				<p class="muted">Only you can see this account.</p>
-			{:else}
-				<ul>
-					{#each shares as s (s.personId)}
-						<li>
-							<Field label="Rights for {s.personName}">
-								{#snippet input({ id })}
-									<select
-										{id}
-										value={s.rights}
-										disabled={busy || !$online}
-										onchange={(e) => change(s, e.currentTarget)}
-									>
-										<option value="view">View</option>
-										<option value="edit">Edit</option>
-									</select>
-								{/snippet}
-							</Field>
-							<Button variant="secondary" needsConnection disabled={busy} onclick={() => stop(s)}>
-								<span aria-hidden="true">Stop sharing</span>
-								<span class="visually-hidden">Stop sharing with {s.personName}</span>
-							</Button>
-						</li>
-					{/each}
-				</ul>
-			{/if}
-			<form onsubmit={add} novalidate>
-				<div class="row">
-					<Field label="Person">
-						{#snippet input({ id })}
-							<select {id} bind:value={personId}>
-								<option value="">Choose a person</option>
-								{#each choices as p (p.id)}
-									<option value={String(p.id)}>{p.name}</option>
-								{/each}
-							</select>
-						{/snippet}
-					</Field>
-					<Field label="Rights">
-						{#snippet input({ id })}
-							<select {id} bind:value={rights}>
-								<option value="view">View</option>
-								<option value="edit">Edit</option>
-							</select>
-						{/snippet}
-					</Field>
-				</div>
-				<div>
-					<Button type="submit" needsConnection disabled={busy}>Share</Button>
-				</div>
-			</form>
-			{#if message}<p role="status">{message}</p>{/if}
-			{#if error}<p class="error" role="alert">{error}</p>{/if}
+			<ul>
+				{#each shares as s (s.personId)}
+					<li>
+						<Field label="Rights for {s.personName}">
+							{#snippet input({ id })}
+								<select
+									{id}
+									value={s.rights}
+									disabled={busy || !$online}
+									onchange={(e) => change(s, e.currentTarget)}
+								>
+									<option value="view">View</option>
+									<option value="edit">Edit</option>
+								</select>
+							{/snippet}
+						</Field>
+						<Button variant="secondary" needsConnection disabled={busy} onclick={() => stop(s)}>
+							<span aria-hidden="true">Stop sharing</span>
+							<span class="visually-hidden">Stop sharing with {s.personName}</span>
+						</Button>
+					</li>
+				{/each}
+			</ul>
 		{/if}
-	</Card>
+		<form onsubmit={add} novalidate>
+			<div class="row">
+				<Field label="Person">
+					{#snippet input({ id })}
+						<select {id} bind:value={personId}>
+							<option value="">Choose a person</option>
+							{#each choices as p (p.id)}
+								<option value={String(p.id)}>{p.name}</option>
+							{/each}
+						</select>
+					{/snippet}
+				</Field>
+				<Field label="Rights">
+					{#snippet input({ id })}
+						<select {id} bind:value={rights}>
+							<option value="view">View</option>
+							<option value="edit">Edit</option>
+						</select>
+					{/snippet}
+				</Field>
+			</div>
+			<div>
+				<Button type="submit" needsConnection disabled={busy}>Share</Button>
+			</div>
+		</form>
+		{#if message}<p role="status">{message}</p>{/if}
+		{#if error}<p class="error" role="alert">{error}</p>{/if}
+	{/if}
 </section>
 
 <style>
@@ -181,6 +194,7 @@
 	h2 {
 		margin-bottom: var(--space-2);
 		font-size: var(--text-sm);
+		font-weight: 600;
 	}
 	.muted {
 		color: var(--muted);

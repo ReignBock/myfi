@@ -509,7 +509,7 @@ export interface paths {
         put?: never;
         /**
          * Add a manual account
-         * @description Adds a US dollar account the caller keeps by hand, with a confirmed starting balance on a date. `details` and `promotions` are optional and follow the rules of the details and promotions operations. The account and all its parts are created together or not at all. A part that fails answers 422 with a field prefixed by its part, such as `details.dueDay` or `promotions[1].endOn`. Promotions on an account that is not a card answer 409. Each part is recorded in the account's history.
+         * @description Adds a manual US dollar account for the caller, with a confirmed starting balance on a date. `details` and `promotions` are optional and follow the rules of the details and promotions operations. The account and all its parts are created together or not at all. A part that fails answers 422 with a field prefixed by its part, such as `details.dueDay` or `promotions[1].endOn`. Promotions on an account that is not a card answer 409. Each part is recorded in the account's history.
          */
         post: operations["createManualAccount"];
         delete?: never;
@@ -544,7 +544,7 @@ export interface paths {
         head?: never;
         /**
          * Change an account
-         * @description Changes the fields sent. A display name needs edit rights; a kind or the hidden flag needs the owner. Setting a kind, even the same one, confirms it. A new kind removes the details, promotions and planned payments it does not take. Too few rights answer 403. Each change is recorded in the account's history. Synced amounts, dates, descriptions and balances are never writable.
+         * @description Changes the fields sent. A display name or a login page needs edit rights; a kind or the hidden flag needs the owner. Setting a kind, even the same one, confirms it. A new kind removes the details, promotions and planned payments it does not take. Too few rights answer 403. Each change is recorded in the account's history. Synced amounts, dates, descriptions and balances are never writable.
          */
         patch: operations["updateAccount"];
         trace?: never;
@@ -670,8 +670,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Change a promotion's payoff settings
-         * @description Changes the purchase amount, payoff days or lender's back-interest figure of a promotion inside a card. It needs edit rights. A field left out stays as it is. A payoff date before the purchase date answers 422 on `payoffDays`. The change is recorded in the account's history.
+         * Change a promotion's name or payoff settings
+         * @description Changes the name, purchase amount or payoff days of a promotion inside a card. It needs edit rights. A field left out stays as it is. A payoff date before the purchase date answers 422 on `payoffDays`. The change is recorded in the account's history.
          */
         patch: operations["updatePromotion"];
         trace?: never;
@@ -845,7 +845,7 @@ export interface paths {
         post?: never;
         /**
          * Clear a savings account's interest pick
-         * @description Clears the interest pick. Transactions marked by hand keep their marks. It needs edit rights. No pick answers 404. The change is recorded in the account's history.
+         * @description Clears the interest pick. Transactions marked manually keep their marks. It needs edit rights. No pick answers 404. The change is recorded in the account's history.
          */
         delete: operations["clearInterestPick"];
         options?: never;
@@ -928,7 +928,7 @@ export interface paths {
         };
         /**
          * List an account's amounts due
-         * @description Returns the account's amounts due as the caller sees them, oldest first: each due date from when the account was added, at most 12 months back, through the next one on or after today and any later one that belongs to the current finance day. The caller's own finance days apply. Handled items stay in this list.
+         * @description Returns the account's amounts due as the caller sees them, oldest first: each due date from when the account was added, at most 12 months back, through the next one on or after today and any later one that belongs to the current finance day. The caller's own finance days apply. Items marked paid another way stay in this list.
          */
         get: operations["listAccountDue"];
         put?: never;
@@ -983,8 +983,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Mark a past amount due handled
-         * @description Marks a past amount due of a card, loan or promotion handled, so it is no longer overdue for anyone: the regular payment due on `dueOn`, or with `payoff` a promotion's payoff. A payoff's mark is apart from the regular payment's on the same day. It needs edit rights. Marking it again changes nothing.
+         * Mark a past amount due paid another way
+         * @description Marks a past amount due of a card, loan or promotion paid another way (Paid another way in the app: paid without a payment myFi can link), so it is no longer overdue for anyone: the regular payment due on `dueOn`, or with `payoff` a promotion's payoff. A payoff's mark is apart from the regular payment's on the same day. It needs edit rights. Marking it again changes nothing.
          */
         post: operations["markDueHandled"];
         delete?: never;
@@ -1005,7 +1005,7 @@ export interface paths {
         };
         /**
          * List an account's transactions
-         * @description Returns a page of the account's transactions, newest first: synced, pending, hand-entered and expected, at most 100. To read the next page, send the page's `nextCursor` as `cursor`. `nextCursor` is left out on the last page. `since` keeps only transactions posted on or after that day. A cursor that does not parse answers 422.
+         * @description Returns a page of the account's transactions, newest first: synced, pending, manually added and expected, at most `limit` (100 when left out). To read the next page, send the page's `nextCursor` as `cursor`. `nextCursor` is left out on the last page. `since` keeps only transactions posted on or after that day, and `until` those posted on or before that day. A cursor that does not parse, or a limit outside 1 to 100, answers 422.
          */
         get: operations["listTransactions"];
         put?: never;
@@ -1029,8 +1029,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Enter a transaction by hand
-         * @description Adds a hand-entered transaction to a manual account. It needs edit rights. A synced account takes none: 422. The change is recorded in the account's history.
+         * Add a transaction manually
+         * @description Adds a transaction to a manual account. It needs edit rights. A synced account takes none: 422. `otherAccountId` adds the other side too: a manual account gets the opposite amount on the same day, linked as a transfer, and money into a card, loan or promotion is linked as a payment. A synced checking or savings account gets an expected transaction, which the bank's own replaces when it arrives. The change is recorded in the history of each account.
          */
         post: operations["addEntry"];
         delete?: never;
@@ -1076,15 +1076,15 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Remove a hand-entered or expected transaction
-         * @description Removes a hand-entered or expected transaction. It needs edit rights on its account. A synced transaction answers 422. A linked one answers 409: unlink it first.
+         * Remove a manually added or expected transaction
+         * @description Removes a manually added or expected transaction. It needs edit rights on its account. A synced transaction answers 422. A linked one answers 409: unlink it first.
          */
         delete: operations["deleteEntry"];
         options?: never;
         head?: never;
         /**
-         * Change a hand-entered or expected transaction
-         * @description Replaces the date, amount and description of a hand-entered or expected transaction, and the repeat of an expected one. It needs edit rights on its account. A synced transaction answers 422, and so does a repeat on a hand-entered one. A linked one answers 409: unlink it first.
+         * Change a manually added or expected transaction
+         * @description Replaces the date, amount and description of a manually added or expected transaction, and the repeat of an expected one. It needs edit rights on its account. A synced transaction answers 422, and so does a repeat on a manually added one. A linked one answers 409: unlink it first.
          */
         patch: operations["updateEntry"];
         trace?: never;
@@ -1170,7 +1170,7 @@ export interface paths {
         };
         /**
          * List an account's history
-         * @description Returns the account's recorded changes, oldest first: details, expected and hand-entered transactions, links, predictions confirmed, sharing, and names. `actor` is left out for a change no person made, such as a sync. `before` and `after` hold the record as it was stored, or are left out when the change has none. A link record names its group and bill only to members of that group, and another account or a transaction on it only to someone who can see that account.
+         * @description Returns the account's recorded changes, oldest first: details, expected and manually added transactions, links, predictions confirmed, sharing, and names. `actor` is left out for a change no person made, such as a sync. `before` and `after` hold the record as it was stored, or are left out when the change has none. A link record names its group and bill only to members of that group, and another account or a transaction on it only to someone who can see that account.
          */
         get: operations["listAccountHistory"];
         put?: never;
@@ -1227,7 +1227,7 @@ export interface paths {
         post: operations["linkTransaction"];
         /**
          * Unlink a transaction
-         * @description Removes the transaction's bill link, its match to an expected transaction, or else its payment link and transfer pair. It needs edit rights on its account, and for a bill link membership of the bill's group. A bill in a settled month keeps its links: 409. A transaction with no link answers 409. Undoing an automatic link returns the transaction to the suggestions. This also undoes a match to an expected transaction: the expected transaction comes back as it was, and the transaction returns to the suggestions, whether myFi or a person made the match. Only a match whose `undoable` is true can be undone, else 409.
+         * @description Removes the transaction's bill link, its match to an expected transaction, or else its payment link and transfer pair. It needs edit rights on its account, and for a bill link membership of the bill's group. A bill in a settled month keeps its links: 409. A transaction with no link answers 409. The transaction returns to the suggestions and is not linked automatically again, whether myFi or a person made the link. This also undoes a match to an expected transaction, which comes back as it was. Only a match whose `undoable` is true can be undone, else 409.
          */
         delete: operations["unlinkTransaction"];
         options?: never;
@@ -1386,7 +1386,7 @@ export interface paths {
         };
         /**
          * Show a finance day
-         * @description Returns the caller's finance day: every budget panel they can see, Mine first, worked through steps 1 to 4. `on` picks a past finance day: the latest finance day on or before it. Without `on` it is the current finance day. A day after the current finance day answers 422 with the field `on`. A past finance day is worked out from today's data with the spending amounts in effect then, and has no look-ahead. Until the caller sets finance days, `financeDaysSet` is false and nothing else is filled in. Amounts are cents. Every predicted value carries `predicted: true` and every value that has not happened yet `expected: true`.
+         * @description Returns the caller's finance day: every budget panel they can see, Personal first, worked through steps 1 to 4. `on` picks another finance day: the latest finance day on or before it. Without `on` it is the current finance day. The last one to pick is the upcoming one, the finance day after the current one; a later day answers 422 with the field `on`. The upcoming finance day reviews the current period through today, lists what falls due after it, and has no look-ahead. A past finance day is worked out from today's data with the Spending Budgets in effect then, and has no look-ahead. Until the caller sets finance days, `financeDaysSet` is false and nothing else is filled in. Amounts are cents. Every predicted value carries `predicted: true` and every value that has not happened yet `expected: true`.
          */
         get: operations["getFinanceDay"];
         put?: never;
@@ -1406,8 +1406,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Set a panel's spending amount and default paying account
-         * @description Replaces a budget panel's spending amount and default paying account. The panel is named by its members. A panel the caller does not see answers 404. Changing it needs edit rights on every account in it, else 403. A new spending amount applies from the start of the caller's current finance-day period. The default paying account is a checking or savings account in the panel, or null for none. Each change is recorded in the panel's history; the same values record nothing.
+         * Set a panel's Spending Budget and default paying account
+         * @description Replaces a budget panel's Spending Budget and default paying account. The panel is named by its members. A panel the caller does not see answers 404. Changing it needs edit rights on every account in it, else 403. A new Spending Budget applies from the start of the caller's current finance-day period. The default paying account is a checking or savings account in the panel, or null for none. Each change is recorded in the panel's history; the same values record nothing.
          */
         put: operations["setBudget"];
         post?: never;
@@ -1426,7 +1426,7 @@ export interface paths {
         };
         /**
          * List a panel's history
-         * @description Returns a budget panel's recorded changes, newest first: spending amount, default paying account, pay sources, and recurring bills' paying accounts. The panel is named by its members. The caller reads their own Mine panel and any panel they see now; any other answers 404. Paging works as in `GET /profile/history`.
+         * @description Returns a budget panel's recorded changes, newest first: Spending Budget, default paying account, pay sources, and recurring bills' paying accounts. The panel is named by its members. The caller reads their own Personal panel and any panel they see now; any other answers 404. Paging works as in `GET /profile/history`.
          */
         get: operations["listBudgetHistory"];
         put?: never;
@@ -1451,9 +1451,32 @@ export interface paths {
         put?: never;
         /**
          * Add a pay source
-         * @description Adds pay that arrives in a checking or savings account on a schedule. The account must be in US dollars and not hidden. It needs edit rights. Pay counts only in the look-ahead. The change is recorded in the history of the account's panel.
+         * @description Adds pay that arrives in a checking or savings account on a schedule. The account must be in US dollars and not hidden. It needs edit rights. Deposits of the last 45 days that fit the pay are matched to it. The change is recorded in the history of the account's panel.
          */
         post: operations["addPaySource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pay-sources/{paySourceId}/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The pay source. */
+                paySourceId: components["parameters"]["PaySourceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say what happened to a pay date
+         * @description Matches a deposit to one date of the pay, or, without `transactionId`, records that the pay is not coming. The deposit is unlinked posted money into the pay's account, dated at most 7 days before the pay date, of any amount. Only a date that has passed can be not coming, and a deposit can still be matched to it later. It needs edit rights on the account. A date that already has an answer answers 409. unlinkTransaction undoes a match.
+         */
+        post: operations["answerPay"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1500,8 +1523,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Mark an expected transaction handled
-         * @description Closes an expected transaction that will not be matched to a real one. A one-off one is removed; a repeating one moves to its next date. It needs edit rights on the account. Any other transaction answers 422. The change is recorded in the account's history.
+         * Mark an expected transaction paid another way
+         * @description Closes an expected transaction that will not be matched to a real one: Paid another way in the app, for one paid in cash or from an account myFi does not track. A one-off one is removed; a repeating one moves to its next date. It needs edit rights on the account. Any other transaction answers 422. The change is recorded in the account's history.
          */
         post: operations["markExpectedHandled"];
         delete?: never;
@@ -1528,7 +1551,7 @@ export interface paths {
         head?: never;
         /**
          * Answer a match to an expected transaction
-         * @description Records answers to the transaction's match, in this order: Got it, the amount answer, the note. An answer counts for everyone who sees the account. It needs edit rights on the account. Got it on a match paid as expected answers 422; on one already acknowledged it does nothing. The amount answer needs the match acknowledged, here or earlier, and the newest match of a repeating expected transaction that still exists, with no earlier answer: otherwise 409. change sets that expected transaction's amount to this transaction's amount; keep leaves it. A money-in match takes only a note: Got it or an amount answer on one answers 409, as does a transaction with no match. Undo a match with `unlinkTransaction`. Each answer is recorded in the account's history.
+         * @description Records answers to the transaction's match, in this order: Got it, then the amount answer. An answer counts for everyone who sees the account. It needs edit rights on the account. Got it on a match paid as expected answers 422; on one already acknowledged it does nothing. The amount answer needs the match acknowledged, here or earlier, and the newest match of a repeating expected transaction that still exists, with no earlier answer: otherwise 409. change sets that expected transaction's amount to this transaction's amount; keep leaves it. A money-in match has nothing to answer: Got it or an amount answer on one answers 409, as does a transaction with no match. Undo a match with `unlinkTransaction`. Each answer is recorded in the account's history. To write about the transaction, add a comment with `addComment`.
          */
         patch: operations["updateMatch"];
         trace?: never;
@@ -1587,6 +1610,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List all my history
+         * @description Returns every recorded change the caller can read, newest first: the split groups they are in, the accounts they can see, the finance day panels they see, and their own profile. `source` says which, and the fields for that source name the group, the account or the panel's people. An entry holds what the group's, the account's, the panel's or the profile's own history shows the caller. A page holds at most `limit` entries. To read the next page, send the page's `nextCursor` as `cursor`. It is left out on the last page. A `limit` outside 1 to 100 (default 50), or a cursor that does not parse, answers 422. A bearer token never sees `aiaccess.set` records.
+         */
+        get: operations["listAllHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/profile/history": {
         parameters: {
             query?: never;
@@ -1596,7 +1639,7 @@ export interface paths {
         };
         /**
          * List my profile history
-         * @description Returns the caller's own recorded changes, newest first: finance days, AI access switches, and changes to their Mine budget panel. It never holds another person's changes. A page holds at most `limit` entries. To read the next page, send the `nextBefore` of the last page as `before`. `nextBefore` is null when the page holds fewer than `limit` entries. A `limit` outside 1 to 100 (default 50), or a negative `before`, answers 422 with the field `limit` or `before`. A bearer token never sees `aiaccess.set` records: only a signed-in session reads the AI access switch history.
+         * @description Returns the changes to the caller's profile, newest first: finance days and AI access switches. It never holds another person's changes. A page holds at most `limit` entries. To read the next page, send the `nextBefore` of the last page as `before`. `nextBefore` is null when the page holds fewer than `limit` entries. A `limit` outside 1 to 100 (default 50), or a negative `before`, answers 422 with the field `limit` or `before`. A bearer token never sees `aiaccess.set` records: only a signed-in session reads the AI access switch history.
          */
         get: operations["listProfileHistory"];
         put?: never;
@@ -1730,7 +1773,7 @@ export interface paths {
         };
         /**
          * List what needs attention
-         * @description Returns what the caller should look at. Promotion warnings come first, soonest payoff or end date first: one for each 0% promotion on an account the caller can see, from 30 days before its payoff date (or end date) while a balance is left, until the caller dismisses it after the end date. Then, newest first: open errors of their connections with SimpleFIN's own message or a plain one, their synced accounts whose guessed kind is not confirmed, and their disconnected connections that still have accounts.
+         * @description Returns what the caller should look at. Promotion warnings come first, soonest payoff or end date first: one for each 0% promotion on an account the caller can see, from 30 days before its payoff date (or end date) while a balance is left, until the caller dismisses it after the end date. Then, newest first: open errors of their connections with SimpleFIN's own message or a plain one, their synced accounts whose guessed kind is not confirmed, and their disconnected connections that still have accounts. Last comes what waits for an answer on the accounts the caller can edit: missing details, past amounts due, balances to confirm, matched charges that differ from what was expected, and what the current finance day asks. `level` says how urgent each is. Links to accept or reject are in `listSuggestions`, not here.
          */
         get: operations["listAttention"];
         put?: never;
@@ -2541,22 +2584,33 @@ export interface components {
             /** @description False while myFi's guess of a synced account's kind is not confirmed. */
             kindConfirmed: boolean;
             /**
+             * @description The bank's website, as SimpleFIN sends it. It is not always the login page. Left out when it sent none, and on a manual account.
+             * @example https://bank.example
+             */
+            bankSite?: string;
+            /**
+             * @description The login page someone saved for the account. Left out when none.
+             * @example https://bank.example/login
+             */
+            loginLink?: string;
+            /**
              * @description The account's currency. Only US dollar accounts count in totals and amounts due.
              * @example USD
              */
             currency: string;
-            /** @description True for an account kept by hand, false for a synced one. */
+            /** @description True for a manual account, false for a synced one. */
             manual: boolean;
             /** @description Hidden accounts show only to their owner and count in no total. */
             hidden: boolean;
             /**
              * Format: int64
-             * @description The balance in cents with the bank's sign: negative when owed on a card or loan. A synced account's latest synced balance. A manual account's latest confirmed balance, or its latest prediction after it, plus hand-entered and linked transactions since. 0 when there is none.
+             * @description The balance in cents with the bank's sign: negative when owed on a card or loan. A synced account's latest synced balance. A manual account's latest confirmed balance, or its latest prediction after it, plus manually added and linked transactions since. 0 when there is none.
              * @example 523400
              */
             balanceCents: number;
             /** @description True when a predicted balance is part of `balanceCents`. */
             predicted: boolean;
+            loanType?: components["schemas"]["LoanType"];
             /**
              * Format: int64
              * @description The available balance the bank reported, with the bank's sign.
@@ -2570,6 +2624,30 @@ export interface components {
              */
             balanceOn?: string;
             /**
+             * Format: int64
+             * @description The balance a manual account was added with, in cents, with the bank's sign. A balance confirmed later does not change it. Left out on a synced account.
+             * @example -48219
+             */
+            startingBalanceCents?: number;
+            /**
+             * Format: date
+             * @description The day of `startingBalanceCents`. Left out with it.
+             * @example 2026-11-01
+             */
+            startingOn?: string;
+            /**
+             * Format: int64
+             * @description A synced account's balance before the posted transactions myFi holds: the bank's balance less their sum, with the bank's sign. The bank may send only recent history. Left out on a manual account, and when the transactions make the whole balance.
+             * @example -120000
+             */
+            earlierBalanceCents?: number;
+            /**
+             * Format: date
+             * @description The day of the earliest posted transaction. Left out with `earlierBalanceCents`.
+             * @example 2026-03-02
+             */
+            earlierOn?: string;
+            /**
              * Format: date-time
              * @description When a sync last read this account without an error. Left out for a manual account.
              */
@@ -2581,6 +2659,11 @@ export interface components {
          * @enum {string}
          */
         AccountKind: "checking" | "savings" | "card" | "loan" | "promotion";
+        /**
+         * @description A loan's type. Only a mortgage offers escrow in the app; escrow set on any loan still counts in its payments.
+         * @enum {string}
+         */
+        LoanType: "mortgage" | "auto" | "student" | "personal" | "other";
         /**
          * @description What the caller may do with the account.
          * @enum {string}
@@ -2616,6 +2699,11 @@ export interface components {
              * @example Everyday
              */
             displayName?: string;
+            /**
+             * @description The bank's login page: an https address of up to 2000 characters, without a user name or password in it. An address without a scheme gets https. An empty string clears it. Needs edit rights.
+             * @example https://bank.example/login
+             */
+            loginLink?: string;
             kind?: components["schemas"]["AccountKind"];
             /** @description Owner only. */
             hidden?: boolean;
@@ -2638,7 +2726,7 @@ export interface components {
              */
             rights: "view" | "edit" | "none";
         };
-        /** @description What SimpleFIN never supplies. A card takes `dueDay`, `rateBp`, and either `minPaymentCents` or `minPaymentBp` (with an optional `minPaymentFloorCents`). A loan takes `dueDay`, `rateBp`, `paymentCents`, and either `termMonths` or `payoffOn`, and optionally `originalCents` and `firstPaymentOn`. A promotion account takes `dueDay`, `rateBp`, `paymentCents`, `promoEndOn` and `postPromoRateBp`, and optionally `purchaseOn`, `purchaseCents`, `payoffDays` and `lenderBackInterestCents`. Amounts are positive cents. Rates are basis points a year: 2499 is 24.99%. */
+        /** @description What SimpleFIN never supplies. A card takes `dueDay`, `rateBp`, and either `minPaymentCents` or `minPaymentBp` (with an optional `minPaymentFloorCents`). A loan takes `dueDay`, `rateBp`, `paymentCents`, and either `termMonths` or `payoffOn`, and optionally `originalCents`, `firstPaymentOn` and `loanType`. A promotion account takes `dueDay`, `rateBp`, `paymentCents`, `promoEndOn` and `postPromoRateBp`, and optionally `purchaseOn`, `purchaseCents` and `payoffDays`. Amounts are positive cents, but a promotion account's `paymentCents` may be 0. Rates are basis points a year: 2499 is 24.99%. myFi estimates back-interest; there is no lender's figure. A card can take `cardPayment`, and `paymentCents` when that is `amount`. */
         AccountDetails: {
             /**
              * @description The day of the month a payment is due. A day past the end of a month falls on its last day.
@@ -2691,12 +2779,6 @@ export interface components {
             payoffDays?: number;
             /**
              * Format: int64
-             * @description The back-interest the lender states for a promotion account, positive cents. Left out when myFi estimates it.
-             * @example 242910
-             */
-            lenderBackInterestCents?: number;
-            /**
-             * Format: int64
              * @description The amount a loan borrowed, positive cents. With `firstPaymentOn`, the payments before myFi had the account are estimated from it.
              * @example 25000000
              */
@@ -2707,6 +2789,8 @@ export interface components {
              * @example 2023-01-01
              */
             firstPaymentOn?: string;
+            loanType?: components["schemas"]["LoanType"];
+            cardPayment?: components["schemas"]["CardPayment"];
             /**
              * Format: int64
              * @description The checking or savings account a card, loan or promotion is paid from, so the look-ahead takes its payments off that account. The caller must be able to edit it when picking it, and it must be in US dollars and not hidden. Left out when none is chosen, or for someone who cannot see that account. Leaving it out keeps an account the caller cannot see.
@@ -2715,17 +2799,28 @@ export interface components {
             /** @description With `paidFromAccountId` left out, the account owner clears a paying account they cannot see. Only sent, never returned. */
             paidFromClear?: boolean;
         };
+        /**
+         * @description How a card is paid. dueDate: its full balance by each due date. financeDay: its full balance on every finance day. amount: `paymentCents` each due date, and the rest stays card debt. A card without it reads as dueDate. A change that leaves it out keeps it.
+         * @enum {string}
+         */
+        CardPayment: "dueDate" | "financeDay" | "amount";
         DetailsView: {
             details?: components["schemas"]["AccountDetails"];
         };
+        /** @description A 0% promotion inside a card. Without `transactionId`, `name`, `purchaseOn` and `purchaseCents` are needed. With it they come from that charge: its date and amount, and its description when `name` is left out. */
         PromotionInput: {
+            /**
+             * Format: int64
+             * @description A posted charge on the card to make the promotion from. A charge is at most one promotion's: another answers 409. A transaction that is not a posted charge on the card answers 422.
+             */
+            transactionId?: number;
             /**
              * @description 1 to 60 characters.
              * @example Sofa
              */
-            name: string;
+            name?: string;
             /** Format: date */
-            purchaseOn: string;
+            purchaseOn?: string;
             /**
              * Format: date
              * @description After `purchaseOn`.
@@ -2733,7 +2828,7 @@ export interface components {
             endOn: string;
             /**
              * Format: int64
-             * @description The payment each due date, positive cents.
+             * @description The payment each due date, 0 or more cents. Some lenders take none until the end.
              * @example 5000
              */
             paymentCents: number;
@@ -2753,21 +2848,20 @@ export interface components {
              * @description The amount of the purchase, positive cents.
              * @example 120000
              */
-            purchaseCents: number;
+            purchaseCents?: number;
             /**
              * @description How many days before `endOn` to pay it off. Left out to pay it off by the end date. The payoff date may not come before `purchaseOn`.
              * @example 30
              */
             payoffDays?: number;
-            /**
-             * Format: int64
-             * @description The back-interest the lender states, positive cents. Left out when myFi estimates it.
-             * @example 30000
-             */
-            lenderBackInterestCents?: number;
         };
-        /** @description Changes to a promotion's payoff settings. A field left out stays as it is. A clear flag wins over a value given with it. */
+        /** @description Changes to a promotion's name and payoff settings. A field left out stays as it is. A clear flag wins over a value given with it. */
         PromotionUpdate: {
+            /**
+             * @description The promotion's name, 1 to 60 characters after trimming.
+             * @example Living room sofa
+             */
+            name?: string;
             /**
              * Format: int64
              * @description The amount of the purchase, 1 to 99999999999 cents.
@@ -2779,16 +2873,8 @@ export interface components {
              * @example 30
              */
             payoffDays?: number;
-            /**
-             * Format: int64
-             * @description The back-interest the lender states, 1 to 99999999999 cents.
-             * @example 30000
-             */
-            lenderBackInterestCents?: number;
             /** @description True pays it off by the end date again. */
             clearPayoffDays?: boolean;
-            /** @description True removes the lender's figure, so myFi estimates it. */
-            clearLenderBackInterest?: boolean;
         };
         PromotionWarningDismissal: {
             /**
@@ -2862,7 +2948,7 @@ export interface components {
             /** @description True for a payment from the schedule, after today. */
             future: boolean;
         };
-        /** @description Paying the extra amount on the loan set against saving it, over the months the regular payment takes. Every figure is an estimate. */
+        /** @description Paying the extra amount on the loan set against saving it, on the day paying faster ends the loan (`endOn` of the loan with the extra). Up to then each side spends the regular payment plus the extra every month. Every figure is an estimate. */
         LoanComparison: {
             /**
              * @description Months to pay off at the regular payment.
@@ -2876,22 +2962,34 @@ export interface components {
             fastMonths: number;
             /**
              * Format: int64
-             * @description The loan interest the extra amount avoids.
+             * @description The loan interest the extra amount avoids over the whole loan.
              * @example 2210
              */
             interestSavedCents: number;
             /**
              * Format: int64
-             * @description The savings after `baseMonths` months when the extra amount is saved each month instead.
-             * @example 56000
+             * @description Paying faster: what the last, smaller payment leaves over. It owes nothing.
+             * @example 3120
              */
-            saveSideCents: number;
+            fastSavingsCents: number;
             /**
              * Format: int64
-             * @description The savings after `baseMonths` months when the loan is paid faster, then the whole payment is saved each month.
-             * @example 57400
+             * @description Saving instead: the savings, interest included.
+             * @example 35540
              */
-            fastSideCents: number;
+            saveSavingsCents: number;
+            /**
+             * Format: int64
+             * @description Saving instead: what is still owed on the regular schedule.
+             * @example 34310
+             */
+            saveOwedCents: number;
+            /**
+             * Format: int64
+             * @description Saving instead: the savings interest in `saveSavingsCents`.
+             * @example 540
+             */
+            interestEarnedCents: number;
         };
         /** @description A loan's summary. Payments are oldest first, past then future. A payment made before its due date is listed on that due date, and the future starts after it. */
         Loan: {
@@ -3069,6 +3167,13 @@ export interface components {
             /** @description True for a month after the current one. */
             future: boolean;
         };
+        /** @description A savings account the coverage check counts. */
+        CoverageSaving: {
+            /** Format: int64 */
+            accountId: number;
+            /** @example Rainy Day Savings */
+            name: string;
+        };
         /** @description One 0% promotion payoff in the coverage check. */
         CoveragePayoff: {
             /**
@@ -3119,6 +3224,8 @@ export interface components {
         };
         /** @description Whether savings cover the 0% payoffs. When `ran` is false nothing else is set. */
         SavingsCoverage: {
+            /** @description The savings accounts `savingsCents` adds, in Accounts order. Empty when `ran` is false. */
+            savingsAccounts: components["schemas"]["CoverageSaving"][];
             /** @description False when the caller sees no US dollar savings account that is not hidden. */
             ran: boolean;
             /**
@@ -3289,7 +3396,7 @@ export interface components {
             payoffPredicted: boolean;
             /** @description True when `payoffOn` is set and a payoff is left after the regular payments, or the amount is not known. */
             needsPayoff: boolean;
-            /** @description True when a promotion inside a card has its payoff item marked handled. Linked payments that cover the item do not count. `payoffCents` is then 0, and from the payoff date `remainingCents` is 0, predicted, until a balance confirmed on or after the payoff date says otherwise. */
+            /** @description True when a promotion inside a card has its payoff item marked paid another way. Linked payments that cover the item do not count. `payoffCents` is then 0, and from the payoff date `remainingCents` is 0, predicted, until a balance confirmed on or after the payoff date says otherwise. */
             payoffPaid: boolean;
             /** @description True when the end date has passed. */
             ended: boolean;
@@ -3299,8 +3406,6 @@ export interface components {
              * @example 242910
              */
             backInterestCents?: number;
-            /** @description True when `backInterestCents` is the lender's figure; false when it is myFi's estimate. */
-            backInterestFromLender: boolean;
             /**
              * Format: date
              * @description The day the warning starts, 30 days before the payoff date or the end date.
@@ -3321,7 +3426,7 @@ export interface components {
             endOn: string;
             /**
              * Format: int64
-             * @description Positive cents.
+             * @description 0 or more cents.
              * @example 5000
              */
             paymentCents: number;
@@ -3348,10 +3453,9 @@ export interface components {
             payoffDays?: number;
             /**
              * Format: int64
-             * @description The back-interest the lender states, positive cents. Left out when myFi estimates it.
-             * @example 30000
+             * @description The card charge the promotion was made from. Left out when it was typed in, or the transaction was removed.
              */
-            lenderBackInterestCents?: number;
+            transactionId?: number;
         };
         /** @description One amount due on a card, loan or promotion, as the caller sees it. */
         Due: {
@@ -3386,9 +3490,9 @@ export interface components {
             paidCents: number;
             /** @description True when `paidCents` is at least `amountCents`. */
             covered: boolean;
-            /** @description The due date has passed and the item is neither covered nor handled. */
+            /** @description The due date has passed and the item is neither covered nor marked paid another way. */
             overdue: boolean;
-            /** @description Someone marked this past item handled. A payoff's mark is apart from the regular payment's on the same day. */
+            /** @description Someone marked this past item paid another way. A payoff's mark is apart from the regular payment's on the same day. */
             handled: boolean;
             /** @description True when a predicted balance set `amountCents`. */
             predicted: boolean;
@@ -3416,6 +3520,8 @@ export interface components {
              * @example Laptop
              */
             promotionName?: string;
+            /** @description True for the extra payment of a card paid in full every finance day: `dueOn` is a finance day without a due date of the card. It is never overdue. Left out otherwise. */
+            onFinanceDay?: boolean;
         };
         PlannedPaymentInput: {
             /**
@@ -3428,12 +3534,12 @@ export interface components {
         /** @description One link of a transaction, as the caller sees it. A bill's payee, group and bill show only to members of its group. Another account's name and ID show only to people who can see that account. */
         LinkSummary: {
             /**
-             * @description bill: a shared bill. payment: a payment to a card, loan or promotion. transfer: the other half of a transfer between accounts. expected: a match to an expected transaction, in the transaction's `match`.
+             * @description bill: a shared bill. payment: a payment to a card, loan or promotion. transfer: the other half of a transfer between accounts. expected: a match to an expected transaction, in the transaction's `match`. pay: a deposit matched to a pay date, also in `match`.
              * @enum {string}
              */
-            kind: "bill" | "payment" | "transfer" | "expected";
+            kind: "bill" | "payment" | "transfer" | "expected" | "pay";
             /**
-             * @description The bill's payee, the other account's shown name, or the expected transaction's description.
+             * @description The bill's payee, the other account's shown name, the expected transaction's description, or the pay's name.
              * @example Utility Co
              */
             targetName?: string;
@@ -3468,7 +3574,7 @@ export interface components {
             /** @example Coffee */
             description: string;
             /**
-             * @description synced came from the bank and is never writable. manual was entered by hand. expected changes no total, amount due, coverage or prediction.
+             * @description synced came from the bank and is never writable. manual was added manually. expected changes no total, amount due, coverage or prediction.
              * @enum {string}
              */
             source: "synced" | "manual" | "expected";
@@ -3481,7 +3587,7 @@ export interface components {
             interest: boolean;
             match?: components["schemas"]["ExpectedMatch"];
         };
-        /** @description A transaction's match to an expected transaction. The transaction's `amountCents` is the actual amount. `description`, `expectedOn`, `expectedCents` and `repeat` are what the expected transaction was when it matched. */
+        /** @description A transaction's match to an expected transaction. The transaction's `amountCents` is the actual amount. `description`, `expectedOn`, `expectedCents` and `repeat` are what the expected transaction was when it matched. With `pay` true it is a deposit matched to a pay date: `description` is the pay's name, `expectedOn` the pay date and `expectedCents` the scheduled amount. */
         ExpectedMatch: {
             /** @example Water */
             description: string;
@@ -3512,11 +3618,10 @@ export interface components {
             state: "paid" | "different" | "offer" | "done";
             /** @description True when unlinkTransaction can undo the match: every match of a one-off expected transaction, and the newest match of a repeating one. An older match answers 409 until the later ones are undone. */
             undoable: boolean;
-            /**
-             * @description The note on the match, 1 to 500 characters. Left out for none.
-             * @example The rate went up in November.
-             */
-            note?: string;
+            /** @description True when the match offers change or keep for its repeating expected transaction: in state offer, and in state different, where the answer may come with acknowledge in one update. */
+            amountOffer: boolean;
+            /** @description True for a deposit matched to a pay date. */
+            pay: boolean;
         };
         MatchUpdateInput: {
             /** @description True records Got it. False or left out changes nothing. */
@@ -3526,11 +3631,6 @@ export interface components {
              * @enum {string}
              */
             amount?: "change" | "keep";
-            /**
-             * @description The note, 1 to 500 characters once spaces around it are dropped. Null removes it. Left out keeps it.
-             * @example The rate went up in November.
-             */
-            note?: string | null;
         };
         TransactionPage: {
             transactions: components["schemas"]["Transaction"][];
@@ -3555,6 +3655,31 @@ export interface components {
              */
             description: string;
             repeat?: components["schemas"]["Repeat"];
+        };
+        NewEntryInput: {
+            /**
+             * Format: date
+             * @example 2026-11-03
+             */
+            postedOn: string;
+            /**
+             * Format: int64
+             * @description The amount in cents with the bank's sign: positive is money into the account. Not 0, at most 99999999999 either way.
+             * @example -2500
+             */
+            amountCents: number;
+            /**
+             * @description 1 to 200 characters. Spaces around it are dropped.
+             * @example Groceries
+             */
+            description: string;
+            repeat?: components["schemas"]["Repeat"];
+            /**
+             * Format: int64
+             * @description The account on the other side, which the caller can edit, in the same currency: money out goes to it, and money in comes from it. A synced card, loan or promotion can only get money.
+             * @example 2
+             */
+            otherAccountId?: number;
         };
         /** @description A predicted balance on one due date, of the account or of a promotion inside it. It is computed when read and never stored. */
         Prediction: {
@@ -3629,6 +3754,8 @@ export interface components {
              * @description The paying transaction. Only for people who can edit the paying account.
              */
             transactionId?: number;
+            /** @description True when the payment changes a manual account's balance as a row of its own: it is not from an expected transaction, and not paired with a manually added payment on the account, which counts in its place. Always false on a synced account, whose bank sends its own payment rows. The account's transaction list shows these payments. */
+            inBalance: boolean;
         };
         AccountHistoryEntry: {
             /** Format: int64 */
@@ -3639,7 +3766,7 @@ export interface components {
             viaAi: boolean;
             actor?: components["schemas"]["Person"];
             /**
-             * @description What changed, for example account.renamed, details.set, transaction.added, link, unlink, balance.confirmed, share.set, autoconfirm.set, comment.added, suggestion.rejected, financedays.set or aiaccess.set; for a budget panel budget.amount, budget.default, pay.added, pay.updated, pay.removed or recurring.paidfrom; and expected.handled. A comment record has `transactionId` and `description`, never the comment text. An `autoconfirm.set` record has `on`. A `financedays.set` record has `days`. An `aiaccess.set` record has `access` and `changes`.
+             * @description What changed, for example account.renamed, account.loginlink, details.set, transaction.added, link, unlink, balance.confirmed, share.set, autoconfirm.set, comment.added, suggestion.rejected, financedays.set or aiaccess.set; for a budget panel budget.amount, budget.default, pay.added, pay.updated, pay.removed or recurring.paidfrom; and expected.handled. A comment record has `transactionId` and `description`, never the comment text. An `autoconfirm.set` record has `on`. A `financedays.set` record has `days`. An `aiaccess.set` record has `access` and `changes`. A `details.set` record has `paidFromHidden` in place of `paidFromAccountId` when the caller cannot see the paying account. A `link` or `unlink` record also has the transaction's `description` and `amountCents` and the bill's `payee`, and a `recurring.paidfrom` record the recurring bill's `payee`, as they are now and when the caller can see them.
              * @example details.set
              */
             action: string;
@@ -3734,14 +3861,14 @@ export interface components {
             /** @example UTILITY CO */
             description: string;
             /** @enum {string} */
-            targetKind: "bill" | "payment" | "transfer" | "expected";
+            targetKind: "bill" | "payment" | "transfer" | "expected" | "pay";
             /**
              * Format: int64
-             * @description The bill, the card, loan or promotion account, the transfer's money in, or the expected transaction.
+             * @description The bill, the card, loan or promotion account, the transfer's money in, the expected transaction, or the pay source.
              */
             targetId: number;
             /**
-             * @description The bill's payee, the account's name, or the expected transaction's description.
+             * @description The bill's payee, the account's name, the expected transaction's description, or the pay's name.
              * @example Utility Co
              */
             targetName: string;
@@ -3757,12 +3884,12 @@ export interface components {
             groupName?: string;
             /**
              * Format: date
-             * @description The target's date: the bill's date, the due date the payment would count toward, the money in's date, or the expected transaction's date. Missing for a payment whose account has no open amount due left.
+             * @description The target's date: the bill's date, the due date the payment would count toward, the money in's date, the expected transaction's date, or the pay date. Missing for a payment whose account has no open amount due left.
              */
             targetOn?: string;
             /**
              * Format: int64
-             * @description The target's amount, positive: the bill's total (its actual amount when it has one, else its expected amount), the amount due on targetOn, the money in, or the expected transaction's amount. Missing when targetOn is.
+             * @description The target's amount, positive: the bill's total (its actual amount when it has one, else its expected amount), the amount due on targetOn, the money in, the expected transaction's amount, or the pay's amount. Missing when targetOn is.
              * @example 12450
              */
             targetAmountCents?: number;
@@ -3827,6 +3954,72 @@ export interface components {
              */
             clock: "12h" | "24h";
         };
+        /** @description The split group, on a group entry. */
+        HistoryGroup: {
+            /** Format: int64 */
+            id: number;
+            /** @example Household */
+            name: string;
+        };
+        /** @description The account, on an account entry. */
+        HistoryAccount: {
+            /** Format: int64 */
+            id: number;
+            /** @example Everyday */
+            shownName: string;
+            kind: components["schemas"]["AccountKind"];
+            /** @example USD */
+            currency: string;
+        };
+        /** @description One recorded change, with the place it belongs to. */
+        AllHistoryEntry: {
+            /**
+             * @description Which history the change belongs to. An `id` is unique within its source.
+             * @enum {string}
+             */
+            source: "group" | "account" | "panel" | "profile";
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            at: string;
+            /** @description True when an AI client made the change. */
+            viaAi: boolean;
+            actor?: components["schemas"]["Person"];
+            /**
+             * @description What changed: a `HistoryEntry` kind for a group, an `AccountHistoryEntry` action otherwise.
+             * @example details.set
+             */
+            action: string;
+            group?: components["schemas"]["HistoryGroup"];
+            account?: components["schemas"]["HistoryAccount"];
+            /** @description The finance day panel's people, on a panel entry. */
+            members?: components["schemas"]["Person"][];
+            /**
+             * Format: int64
+             * @description The bill changed, on a group entry about a bill.
+             */
+            billId?: number;
+            /**
+             * @description The month a group entry belongs to.
+             * @example 2026-11
+             */
+            month?: string;
+            /** @description The record before the change. */
+            before?: {
+                [key: string]: unknown;
+            };
+            /** @description The record after the change. */
+            after?: {
+                [key: string]: unknown;
+            };
+        };
+        AllHistoryPage: {
+            entries: components["schemas"]["AllHistoryEntry"][];
+            /** @description Every person the page's entries refer to, including people who have left a group. */
+            people: components["schemas"]["Person"][];
+            /** @description Send it as `cursor` for the next page. Left out on the last page. */
+            nextCursor?: string;
+        };
         ProfileHistoryPage: {
             entries: components["schemas"]["AccountHistoryEntry"][];
             /**
@@ -3851,6 +4044,8 @@ export interface components {
              * @description When Sync now can next be used. Left out for a disconnected connection.
              */
             nextSyncNowAt?: string;
+            /** @description How many more times Sync now can be used in the next 24 hours. Sync now runs at most 10 times in any 24 hours, and at most once every 15 minutes. Left out for a disconnected connection. */
+            syncNowLeft?: number;
             /**
              * Format: date-time
              * @description Start of history a long break left unread, which myFi reads over the next days.
@@ -3880,10 +4075,41 @@ export interface components {
         };
         Attention: {
             /**
-             * @description error: SimpleFIN or myFi could not sync. kind: confirm a synced account's guessed kind. disconnected: a disconnected connection still has accounts. promotion: a 0% promotion is near its payoff or end date, or has ended, with a balance left. rate: the newest interest payment on a synced savings account suggests its rate changed. shortfall: the savings do not cover every 0% payoff; it names the first short payoff, with `promotionName`, `promotionId`, `payoffOn` and `predicted` of that payoff and `amountCents` what the savings lack for it.
+             * @description error: SimpleFIN or myFi could not sync. kind: confirm a synced account's guessed kind. disconnected: a disconnected connection still has accounts. promotion: a 0% promotion is near its payoff or end date, or has ended, with a balance left. rate: the newest interest payment on a synced savings account suggests its rate changed. shortfall: the savings do not cover every 0% payoff; it names the first short payoff, with `promotionName`, `promotionId`, `payoffOn` and `predicted` of that payoff and `amountCents` what the savings lack for it. due: a past amount due is not paid. difference: a matched charge differs from its expected amount and has no answer. predictions: estimated balances to confirm. details: a card, loan or promotion has no details. latePay: pay has not arrived. link: a transaction may be a transfer or pay a bill, and has no suggestion.
              * @enum {string}
              */
-            kind: "error" | "kind" | "disconnected" | "promotion" | "rate" | "shortfall";
+            kind: "error" | "kind" | "disconnected" | "promotion" | "rate" | "shortfall" | "due" | "difference" | "predictions" | "details" | "latePay" | "link";
+            /**
+             * @description alert: something went wrong or a date passed. warning: anything else that waits on the caller.
+             * @enum {string}
+             */
+            level: "alert" | "warning";
+            /**
+             * @description Kinds due (a payoff inside a card: the promotion), difference (the expected transaction), latePay (the pay) and link (the transaction's description). What the item is about.
+             * @example City Utilities
+             */
+            name?: string;
+            /**
+             * Format: date
+             * @description Kinds due and latePay: when it was due. Kinds difference and link: when the transaction posted.
+             * @example 2026-12-20
+             */
+            on?: string;
+            /**
+             * Format: int64
+             * @description Kind difference only. The expected amount, positive cents.
+             * @example 120000
+             */
+            expectedCents?: number;
+            /** @description Kind due only. True for a 0% promotion's payoff. */
+            payoff?: boolean;
+            /** @description Kind predictions only. How many balances wait on the account. */
+            count?: number;
+            /**
+             * @description Kinds latePay and link. The finance day panel it waits on: `mine`, or the members' IDs joined by `-`.
+             * @example mine
+             */
+            panel?: string;
             /** Format: int64 */
             connectionId?: number;
             /** Format: int64 */
@@ -3906,18 +4132,18 @@ export interface components {
             promotionName?: string;
             /**
              * Format: int64
-             * @description Kinds promotion and shortfall (its first short payoff), for a promotion inside a card. Left out for a promotion account.
+             * @description Kinds promotion, shortfall (its first short payoff) and due, for a promotion inside a card. Left out for a promotion account.
              */
             promotionId?: number;
             /**
              * Format: int64
-             * @description Kind promotion: what to pay, positive cents: the payoff amount, or the remaining balance once the payoff date has passed or without one. Kind shortfall: what the savings lack for its first short payoff, positive cents.
+             * @description Kind promotion: what to pay, positive cents: the payoff amount, or the remaining balance once the payoff date has passed or without one. Kind shortfall: what the savings lack for its first short payoff, positive cents. Kind due: what is left to pay. Kinds difference, latePay and link: the amount, positive cents.
              * @example 130000
              */
             amountCents?: number;
             /** @description Kind promotion only. True when the promotion has neither a balance nor a purchase amount: `amountCents` is 0 and not known. */
             amountUnknown?: boolean;
-            /** @description Kind promotion: true when `amountCents` is an estimate. Kind shortfall: true when the first short payoff's result rests on a predicted figure. */
+            /** @description Kinds promotion and due: true when `amountCents` is an estimate. Kind shortfall: true when the first short payoff's result rests on a predicted figure. */
             predicted?: boolean;
             /**
              * Format: date
@@ -3937,13 +4163,11 @@ export interface components {
              * @example 242910
              */
             backInterestCents?: number;
-            /** @description Kind promotion only. True when `backInterestCents` is the lender's figure; false when it is myFi's estimate. */
-            backInterestFromLender?: boolean;
             /** @description Kind promotion only. True when the end date has passed. */
             ended?: boolean;
             /**
              * Format: int64
-             * @description Kind rate only. The interest payment; dismiss its warning with `dismissRateWarning`.
+             * @description Kind rate: the interest payment; dismiss its warning with `dismissRateWarning`. Kinds difference and link: the transaction.
              */
             transactionId?: number;
             /**
@@ -3984,7 +4208,7 @@ export interface components {
             totalShortPredicted?: boolean;
             /**
              * Format: int64
-             * @description Kind shortfall only. The first savings account the check counts, the caller's own before shared ones. Its account screen shows the coverage list.
+             * @description Kind shortfall only. The first savings account the check counts, the caller's own before shared ones. The warning links to it.
              */
             savingsAccountId?: number;
             /** @description Kind promotion only. True when the coverage check counts this payoff with a known amount: `savingsShortCents` then says whether the savings cover it. */
@@ -4013,12 +4237,76 @@ export interface components {
             leftAfterCents: number;
             /** @description True when a predicted amount is part of `leftAfterCents`. */
             leftAfterPredicted: boolean;
+            /** @description The cards, and every 0% promotion (an account or one inside a card) that ends within 3 months or has ended. */
+            criticalDebt: components["schemas"]["DebtGroup"];
+            /** @description The loans, and every 0% promotion that ends more than 3 months from today. A promotion account without an end date is here too. */
+            longTermDebt: components["schemas"]["DebtGroup"];
             accounts: components["schemas"]["Account"][];
             attention: components["schemas"]["Attention"][];
             /** @description False until the caller sets finance days. Then `due` lists by due date. */
             financeDaysSet: boolean;
         };
-        /** @description Pay that arrives in a checking or savings account on a schedule. It counts only in the look-ahead, as expected pay. */
+        /** @description One debt card on the overview, with what its accounts owe. */
+        DebtGroup: {
+            /**
+             * Format: int64
+             * @description What the US dollar items owe, as a positive amount. One in credit, or with an amount not known, adds nothing.
+             * @example 128410
+             */
+            totalCents: number;
+            /** @description True when a predicted amount is part of `totalCents`, or a US dollar promotion's amount is not known. */
+            predicted: boolean;
+            /** @description In the order of the overview's accounts. A card's 0% promotions follow the card in their own group, by end date. */
+            items: components["schemas"]["DebtItem"][];
+        };
+        /** @description A card, loan or 0% promotion in a debt group. */
+        DebtItem: {
+            /**
+             * Format: int64
+             * @description The account; for a promotion inside a card, the card.
+             * @example 4
+             */
+            accountId: number;
+            /**
+             * @description The account's shown name, or for a promotion inside a card "<promotion> on <card>".
+             * @example Living room sofa on Rewards Card
+             */
+            name: string;
+            /**
+             * @description promotion is a 0% promotion account; cardPromotion is a 0% promotion inside a card.
+             * @enum {string}
+             */
+            kind: "card" | "loan" | "promotion" | "cardPromotion";
+            /**
+             * Format: int64
+             * @description Kind cardPromotion only. The promotion inside the card.
+             * @example 2
+             */
+            promotionId?: number;
+            /**
+             * Format: int64
+             * @description What it owes today, as a positive amount; 0 when in credit. A card owes what it owes outside its promotions, never below 0. Left out when a promotion's amount is not known.
+             * @example 128410
+             */
+            owedCents?: number;
+            /** @description True when a predicted amount is part of `owedCents`. */
+            predicted: boolean;
+            /**
+             * Format: date
+             * @description A promotion's end date. Left out for a card, a loan, or a promotion account without one.
+             * @example 2027-02-05
+             */
+            endOn?: string;
+            /**
+             * @description Only US dollar items count in `totalCents`.
+             * @example USD
+             */
+            currency: string;
+            rights: components["schemas"]["Rights"];
+            /** @example Jordan */
+            ownerName: string;
+        };
+        /** @description Pay that arrives in a checking or savings account on a schedule. A pay date counts as expected until a deposit is matched to it, at most 7 days after the date. */
         PaySource: {
             /** Format: int64 */
             id: number;
@@ -4063,6 +4351,43 @@ export interface components {
          * @enum {string}
          */
         PaySchedule: "weekly" | "biweekly" | "semimonthly" | "monthly";
+        PayAnswerInput: {
+            /**
+             * Format: date
+             * @description The pay date, one the schedule has.
+             * @example 2026-12-20
+             */
+            on: string;
+            /**
+             * Format: int64
+             * @description The deposit the pay arrived as. Left out when it is not coming.
+             */
+            transactionId?: number;
+        };
+        /** @description A pay date that has passed with no deposit matched to it. answerPay settles it. */
+        LatePay: {
+            /** Format: int64 */
+            paySourceId: number;
+            /** Format: int64 */
+            accountId: number;
+            /** @example Salary */
+            name: string;
+            /**
+             * Format: date
+             * @example 2026-12-20
+             */
+            on: string;
+            /**
+             * Format: int64
+             * @description The scheduled amount, positive cents.
+             * @example 250000
+             */
+            amountCents: number;
+            /** @description True while it still counts as expected: at most 7 days late, and no unlinked deposit fits it. */
+            expected: boolean;
+            /** @description Up to 5 unlinked deposits into the account from 7 days before the pay date on, the nearest amount first. */
+            deposits: components["schemas"]["Transaction"][];
+        };
         /** @description A pay source. Weekly and biweekly pay take no days. Monthly pay takes `day1`. Semimonthly pay takes two different days in either order. */
         PaySourceInput: {
             /**
@@ -4110,7 +4435,7 @@ export interface components {
             members: number[];
             /**
              * Format: int64
-             * @description The spending amount for each finance-day period, 0 to 99999999999 cents.
+             * @description The Spending Budget for each finance-day period, 0 to 99999999999 cents.
              * @example 120000
              */
             spendingAmountCents: number;
@@ -4168,29 +4493,31 @@ export interface components {
              * @example 2027-01-01
              */
             nextOn?: string;
-            /** @description True on the current finance day only. A past finance day has no look-ahead: its panels leave out `lookAhead`. */
+            /** @description True on the current finance day only. Any other finance day has no look-ahead: its panels leave out `lookAhead`. */
             lookAheadShown: boolean;
-            /** @description Mine first, then shared panels by member count, then by member names. */
+            /** @description True on the finance day after the current one. Its panels have `upcoming`. */
+            upcoming: boolean;
+            /** @description Personal first, then shared panels by member count, then by member names. */
             panels: components["schemas"]["BudgetPanel"][];
         };
-        /** @description The accounts that exactly the same people can see, worked through one finance day. Mine is the panel whose only member is the caller. Accounts are US dollar and not hidden, as in the overview. */
+        /** @description The accounts that exactly the same people can see, worked through one finance day. Personal is the panel whose only member is the caller. Accounts are US dollar and not hidden, as in the overview. */
         BudgetPanel: {
             /** @description Everyone who can see the panel's accounts, by person ID. */
             members: components["schemas"]["Person"][];
-            /** @description True for the caller's Mine panel. */
+            /** @description True for the caller's Personal panel. */
             mine: boolean;
             /** @description True when the caller owns or can edit every account in the panel. */
             canEdit: boolean;
             accounts: components["schemas"]["Account"][];
             /**
              * Format: int64
-             * @description The spending amount in effect today. Left out when none was ever set.
+             * @description The Spending Budget in effect today. Left out when none was ever set.
              * @example 120000
              */
             spendingAmountCents?: number;
             /**
              * Format: int64
-             * @description The spending amount in effect for the period step 2 reviews. Left out when none was.
+             * @description The Spending Budget in effect for the period step 2 reviews. Left out when none was.
              * @example 120000
              */
             periodSpendingAmountCents?: number;
@@ -4200,6 +4527,8 @@ export interface components {
              */
             defaultAccountId?: number;
             paySources: components["schemas"]["PaySource"][];
+            /** @description Pay that waits for an answer, oldest first. Empty on any finance day but the current one. */
+            latePay: components["schemas"]["LatePay"][];
             /** @description Step 1, the predicted balances waiting on the panel's accounts. */
             confirm: components["schemas"]["Prediction"][];
             summary: components["schemas"]["BudgetSummary"];
@@ -4210,6 +4539,32 @@ export interface components {
             /** @description Step 3, overdue items first, then by date. */
             toPay: components["schemas"]["PayItem"][];
             lookAhead?: components["schemas"]["LookAhead"];
+            upcoming?: components["schemas"]["UpcomingDay"];
+        };
+        /** @description What the panel expects on the upcoming finance day. Left out on any other day. `expected` and `predicted` mark a total that includes an expected or predicted amount. */
+        UpcomingDay: {
+            balance: components["schemas"]["LookAheadPoint"];
+            /**
+             * Format: int64
+             * @description What is left to pay of the `toPay` items whose amounts are known, positive cents.
+             * @example 71500
+             */
+            toPayCents: number;
+            /**
+             * @description How many `toPay` items have no amount yet.
+             * @example 1
+             */
+            unknownCount: number;
+            /**
+             * Format: int64
+             * @description The total of `pay`, positive cents.
+             * @example 250000
+             */
+            payCents: number;
+            /** @description The pay still expected that counts toward this finance day, by date. Pay counts toward the first finance day on or after its date. Pay that arrived is in `summary.inCents` instead, so the two add up to the money in. */
+            pay: components["schemas"]["LookAheadItem"][];
+            expected: boolean;
+            predicted: boolean;
         };
         /** @description Step 2: the panel's posted transactions in the period. A transfer between two of the panel's accounts counts nowhere. Spending leaves out payments, bill payments, money matched to expected transactions, and the out side of transfers. Each total lists what it counts. */
         BudgetSummary: {
@@ -4306,10 +4661,12 @@ export interface components {
             name: string;
             /**
              * Format: int64
-             * @description Positive cents.
+             * @description Positive cents. 0 when `amountUnknown` is true.
              * @example 50000
              */
             amountCents: number;
+            /** @description True on the upcoming finance day for a card without a planned payment: its amount comes from its balance that day. */
+            amountUnknown: boolean;
             /**
              * Format: int64
              * @description The panel members' share of a bill, positive cents. Only for a bill with `bill`.
@@ -4321,7 +4678,7 @@ export interface components {
             match?: components["schemas"]["ExpectedMatch"];
             /** @description Paid in full, a transaction is linked to the bill, or matched. */
             covered: boolean;
-            /** @description The date passed and it is neither covered nor handled. */
+            /** @description The date passed and it is neither covered nor marked paid another way. */
             overdue: boolean;
             /** @description True when a predicted balance set the amount. */
             predicted: boolean;
@@ -4340,16 +4697,28 @@ export interface components {
             recurringBillId?: number;
         };
         /**
-         * @description due: an amount due or loan payment. bill: a whole split bill the panel pays. share: the caller's share of a bill paid elsewhere. expected: an expected transaction. pay: pay. spending: the spending amount.
+         * @description due: an amount due or loan payment. bill: a whole split bill the panel pays. share: the caller's share of a bill paid elsewhere. expected: an expected transaction. pay: pay. spending: the Spending Budget.
          * @enum {string}
          */
         LookAheadItemKind: "due" | "bill" | "share" | "expected" | "pay" | "spending";
-        /** @description Step 4: the panel's cash from today for a year. The balance starts at today's checking and savings balances, adds pay, and takes off what is due, split bills, expected transactions, and the spending amount on each finance day. `points` holds today and each of the caller's later finance days. `accounts` holds the same for each account. */
+        /** @description Step 4: the panel's cash from today for a year. The balance starts at today's checking and savings balances, adds pay, and takes off what is due, split bills, expected transactions, and the Spending Budget on each finance day. Today takes off only what is left of the current period's Spending Budget, plus the period's card charges that no amount due holds yet. `points` holds today and each of the caller's later finance days. `accounts` holds the same for each account. */
         LookAhead: {
+            after: components["schemas"]["AfterFinanceDay"];
             points: components["schemas"]["LookAheadPoint"][];
             lowest: components["schemas"]["LookAheadPoint"];
             /** @description One line per account, in the panel's order. A line with `accountId` 0 holds the items of a panel with no checking or savings account. */
             accounts: components["schemas"]["AccountLookAhead"][];
+        };
+        /** @description The panel's cash once everything `toPay` lists is paid: the first point's balance less each later item before the next finance day. Pay still to come is not in it. `expected` and `predicted` mark a balance that includes an expected or predicted item. */
+        AfterFinanceDay: {
+            /**
+             * Format: int64
+             * @description The balance with the bank's sign.
+             * @example 31800
+             */
+            balanceCents: number;
+            expected: boolean;
+            predicted: boolean;
         };
         AccountLookAhead: {
             /** Format: int64 */
@@ -4396,7 +4765,7 @@ export interface components {
             kind: components["schemas"]["LookAheadItemKind"];
             /**
              * Format: int64
-             * @description The account of an amount due, the bill, the expected transaction, or the pay source. Left out for the spending amount, a bill not made yet, and a Split bill.
+             * @description The account of an amount due, the bill, the expected transaction, or the pay source. Left out for the Spending Budget, a bill not made yet, and a Split bill.
              */
             refId?: number;
             /**
@@ -6114,7 +6483,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The due date is handled. */
+            /** @description The due date is marked paid another way. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -6136,6 +6505,10 @@ export interface operations {
                 cursor?: string;
                 /** @description Only transactions posted on or after this day. */
                 since?: string;
+                /** @description Only transactions posted on or before this day. */
+                until?: string;
+                /** @description How many transactions a page holds, 1 to 100. 100 when left out. */
+                limit?: number;
             };
             header?: never;
             path: {
@@ -6175,11 +6548,11 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["EntryInput"];
+                "application/json": components["schemas"]["NewEntryInput"];
             };
         };
         responses: {
-            /** @description The new transaction. It has no links yet. */
+            /** @description The new transaction, with its links when `otherAccountId` was given. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -6882,6 +7255,38 @@ export interface operations {
             500: components["responses"]["Problem"];
         };
     };
+    answerPay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The pay source. */
+                paySourceId: components["parameters"]["PaySourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayAnswerInput"];
+            };
+        };
+        responses: {
+            /** @description The answer is saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
     updatePaySource: {
         parameters: {
             query?: never;
@@ -6953,7 +7358,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The expected transaction is handled. */
+            /** @description The expected transaction is marked paid another way. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -7112,6 +7517,36 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listAllHistory: {
+        parameters: {
+            query?: {
+                /** @description The `nextCursor` of the previous page. */
+                cursor?: string;
+                /** @description Most entries to return, from 1 to 100. The default is 50. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of changes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AllHistoryPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };

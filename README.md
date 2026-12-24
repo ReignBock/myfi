@@ -1,6 +1,6 @@
 # myFi
 
-myFi is a self-hosted finance app for one family. It splits shared bills between 2 to 4 people and settles them each month. It shows how much money you have, what is due on cards and loans, and where your balances go if you keep to your spending amount.
+myFi is a self-hosted finance app for one family. It splits shared bills between 2 to 4 people and settles them each month. It shows how much money you have, what is due on cards and loans, and where your balances go if you keep to your Spending Budget.
 
 - Put people in split groups, for example "House".
 - Give each bill type a percentage per person, for example 50/50 for the mortgage.
@@ -8,7 +8,7 @@ myFi is a self-hosted finance app for one family. It splits shared bills between
 - At month end, myFi shows the fewest transfers that settle the month. Mark the month settled once the money has moved.
 - Every change to a bill is in the group's history.
 - Connect your banks through SimpleFIN Bridge. myFi syncs balances and transactions once a day, and when you tap Sync now.
-- Add accounts by hand that SimpleFIN Bridge cannot reach. myFi predicts their balances, and you confirm or adjust each prediction.
+- Add manual accounts for banks SimpleFIN Bridge cannot reach. myFi predicts their balances, and you confirm or adjust each prediction.
 - Set your finance days. Overview shows what is due on each one and whether it is covered.
 - On each finance day, work through one checklist per group of accounts: confirm balances, compare spending with the amount you set, see what to pay before the next finance day, and look 12 months ahead to the lowest balance.
 - Enter pay as a schedule and yearly bills as expected transactions that repeat. The look-ahead counts both on their dates.
@@ -29,7 +29,7 @@ myFi is one container image: `ghcr.io/reignbock/myfi`. It needs:
 1. Set up the OIDC client and groups as [docs/deploy.md](docs/deploy.md#oidc-client-setup) describes.
 2. Set the `MYFI_*` environment variables from the settings table in [docs/deploy.md](docs/deploy.md).
 3. For bank sync, set the encryption key `MYFI_ENCRYPTION_KEY` as [Bank sync](docs/deploy.md#bank-sync) describes.
-4. Start the image with the [compose example](docs/deploy.md#compose-example), or with your own orchestrator.
+4. Start the image with the [compose example](docs/deploy.md#compose-example) (also as a file: [docs/compose.yaml](docs/compose.yaml)), or with your own orchestrator.
 5. Open the public URL and sign in.
 
 myFi creates its database tables when it starts.

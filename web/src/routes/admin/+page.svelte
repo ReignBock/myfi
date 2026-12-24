@@ -1,12 +1,13 @@
 <script lang="ts">
+	import TagTip from '#lib/components/TagTip.svelte';
 	import { onMount } from 'svelte';
 	import { api, ApiError, call, isSignedOut } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import Button from '#lib/components/Button.svelte';
-	import Card from '#lib/components/Card.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import Field from '#lib/components/Field.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
+	import Page from '#lib/components/Page.svelte';
+	import RowMenu from '#lib/components/RowMenu.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { loadMe } from '#lib/session.ts';
 	import { formatDateTime } from '#lib/dates.svelte.ts';
@@ -47,12 +48,32 @@
 		return p.groups.length > 0 ? p.groups.join(', ') : 'None';
 	}
 
-	function open(dialog: ConfirmDialog | undefined, p: Person, e: MouseEvent) {
+	function open(dialog: ConfirmDialog | undefined, p: Person, from: HTMLElement) {
 		target = p;
 		newSub = '';
 		subError = '';
-		dialog?.show(e.currentTarget as HTMLElement);
+		dialog?.show(from);
 	}
+
+	// A person's row menu: Relink, then Remove access or Restore access.
+	const actions = (p: Person) => [
+		{
+			label: 'Relink',
+			needsConnection: true,
+			onclick: (from: HTMLElement) => open(relinkDialog, p, from)
+		},
+		p.accessRemoved
+			? {
+					label: 'Restore access',
+					needsConnection: true,
+					onclick: (from: HTMLElement) => open(restoreDialog, p, from)
+				}
+			: {
+					label: 'Remove access',
+					needsConnection: true,
+					onclick: (from: HTMLElement) => open(removeDialog, p, from)
+				}
+	];
 
 	/** Runs an action on the target, reloads the list, and returns a message on failure. */
 	async function act(
@@ -99,75 +120,43 @@
 		);
 </script>
 
-{#snippet actions(p: Person)}
-	<div class="actions">
-		<Button variant="secondary" needsConnection onclick={(e) => open(relinkDialog, p, e)}>
-			Relink {p.name}
-		</Button>
-		{#if p.accessRemoved}
-			<Button variant="secondary" needsConnection onclick={(e) => open(restoreDialog, p, e)}>
-				Restore access for {p.name}
-			</Button>
-		{:else}
-			<Button variant="secondary" needsConnection onclick={(e) => open(removeDialog, p, e)}>
-				Remove access for {p.name}
-			</Button>
-		{/if}
-	</div>
-{/snippet}
-
-<h2>People</h2>
-{#if failure}
-	<LoadFailed text={failure.text} error={failure.error} onretry={load} />
-{:else if !people}
-	<div class="stack" role="status" aria-label="Loading">
-		<Skeleton class="row" /><Skeleton class="row" /><Skeleton class="row" />
-	</div>
-{:else if people.length === 0}
-	<p>Nobody has signed in yet.</p>
-{:else}
-	<table>
-		<thead>
-			<tr>
-				<th scope="col">Name</th>
-				<th scope="col">Sign-in ID</th>
-				<th scope="col">Last sign-in</th>
-				<th scope="col">Groups</th>
-				<th scope="col">Actions</th>
-			</tr>
-		</thead>
-		<tbody>
-			{#each people as p (p.id)}
+<Page title="People">
+	{#if failure}
+		<LoadFailed text={failure.text} error={failure.error} onretry={load} />
+	{:else if !people}
+		<div class="stack" role="status" aria-label="Loading">
+			<Skeleton class="row" /><Skeleton class="row" /><Skeleton class="row" />
+		</div>
+	{:else if people.length === 0}
+		<p>Nobody has signed in yet.</p>
+	{:else}
+		<table class="data">
+			<thead>
 				<tr>
-					<th scope="row">
-						{p.name}
-						{#if p.accessRemoved}<span class="badge">Access removed</span>{/if}
-					</th>
-					<td class="id">{p.sub}</td>
-					<td>{lastSignIn(p)}</td>
-					<td>{groupNames(p)}</td>
-					<td>{@render actions(p)}</td>
+					<th scope="col">Person</th>
+					<th scope="col">Last sign-in</th>
+					<th scope="col">Groups</th>
+					<th scope="col" class="act"><span class="visually-hidden">Actions</span></th>
 				</tr>
-			{/each}
-		</tbody>
-	</table>
-	<ul class="cards">
-		{#each people as p (p.id)}
-			<li>
-				<Card>
-					<p class="name">
-						{p.name}
-						{#if p.accessRemoved}<span class="badge">Access removed</span>{/if}
-					</p>
-					<p class="meta">Sign-in ID: <span class="id">{p.sub}</span></p>
-					<p class="meta">Last sign-in: {lastSignIn(p)}</p>
-					<p class="meta">Groups: {groupNames(p)}</p>
-					{@render actions(p)}
-				</Card>
-			</li>
-		{/each}
-	</ul>
-{/if}
+			</thead>
+			<tbody>
+				{#each people as p (p.id)}
+					<tr>
+						<th scope="row" class="desc">
+							{p.name}{#if p.accessRemoved}<TagTip tag="Access removed">
+									<span class="tag">Access removed</span>
+								</TagTip>{/if}
+							<span class="note id">{p.sub}</span>
+						</th>
+						<td class="date">{lastSignIn(p)}</td>
+						<td>{groupNames(p)}</td>
+						<td class="act"><RowMenu label="Actions for {p.name}" items={actions(p)} /></td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	{/if}
+</Page>
 
 <ConfirmDialog
 	bind:this={relinkDialog}
@@ -218,45 +207,28 @@
 </ConfirmDialog>
 
 <style>
-	h2 {
-		margin: 0 0 var(--space-3);
-		font-size: var(--text-lg);
-	}
 	p {
 		margin: 0;
 	}
-	table {
-		display: none;
-		width: 100%;
-		border-collapse: collapse;
+	th[scope='row'] {
+		color: var(--text);
 		font-size: var(--text-sm);
+		font-weight: 500;
 	}
-	th,
-	td {
-		padding: var(--space-2);
-		border-bottom: 1px solid var(--border);
-		text-align: left;
-		vertical-align: top;
-	}
-	thead th {
+	.id {
+		display: block;
+		margin: var(--space-1) 0 0;
+		overflow-wrap: anywhere;
 		color: var(--muted);
+		font-family: ui-monospace, monospace;
+		font-size: var(--text-xs);
 		font-weight: 400;
 	}
-	.cards {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-2);
-		margin: 0;
-		padding: 0;
-		list-style: none;
-	}
-	@media (min-width: 768px) {
-		table {
-			display: table;
-		}
-		.cards {
-			display: none;
-		}
+	.tag {
+		margin-left: var(--space-2);
+		color: var(--attention);
+		font-size: var(--text-xs);
+		font-weight: 600;
 	}
 	.stack {
 		display: flex;
@@ -265,32 +237,5 @@
 	}
 	.stack :global(.row) {
 		height: 72px;
-	}
-	.name {
-		font-weight: 600;
-	}
-	.meta {
-		color: var(--muted);
-		font-size: var(--text-sm);
-	}
-	.id {
-		overflow-wrap: anywhere;
-		font-family: ui-monospace, monospace;
-		font-size: var(--text-xs);
-	}
-	.badge {
-		margin-left: var(--space-2);
-		padding: 0 var(--space-2);
-		border: 1px solid var(--attention);
-		border-radius: var(--radius);
-		color: var(--attention);
-		font-size: var(--text-xs);
-		font-weight: 600;
-	}
-	.actions {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--space-2);
-		margin-top: var(--space-2);
 	}
 </style>

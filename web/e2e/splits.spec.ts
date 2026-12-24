@@ -19,11 +19,11 @@ test.afterEach(closeSeeds);
 type Bill = { id: number; payee: string; date: string; recurringBillId?: number };
 
 /**
- * The design's worked example in this month: Jordan pays the 5,000 mortgage
+ * A worked example in this month: Jordan pays the 5,000 mortgage
  * and a 212 electric bill (expected 180, from a recurring bill); Casey pays a
  * 10,000 contractor; all 50/50.
  */
-async function seedSpecExample(
+async function seedExampleMonth(
 	page: Page,
 	browser: Browser,
 	info: TestInfo,
@@ -56,16 +56,17 @@ async function seedSpecExample(
 	return s;
 }
 
-test('shows the spec example settlement', async ({ page, browser }, info) => {
-	const s = await seedSpecExample(page, browser, info, 'Example');
+test('shows who pays whom for the month', async ({ page, browser }, info) => {
+	const s = await seedExampleMonth(page, browser, info, 'Example');
 	const month = s.today.slice(0, 7);
 	await page.goto(`/splits?group=${s.groupId}`);
 
 	await expect(page).toHaveURL(new RegExp(`/splits\\?group=${s.groupId}&month=${month}$`));
 	await expect(page.getByText(`To settle ${monthName(month)}`)).toBeVisible();
 	await expect(page.getByText('Jordan pays Casey $2,394')).toBeVisible();
-	await expect(page.getByText('$5,212 / $7,606')).toBeVisible();
-	await expect(page.getByText('$10,000 / $7,606')).toBeVisible();
+	const shares = page.getByRole('region', { name: `To settle ${monthName(month)}` });
+	await expect(shares.getByRole('row', { name: 'Jordan $5,212 $7,606' })).toBeVisible();
+	await expect(shares.getByRole('row', { name: 'Casey $10,000 $7,606' })).toBeVisible();
 	await expect(
 		page.getByRole('button', { name: `Mark ${monthName(month)} settled` })
 	).toBeEnabled();
@@ -76,15 +77,17 @@ test('shows the spec example settlement', async ({ page, browser }, info) => {
 		page.getByRole('link', { name: 'Mortgage' }).filter({ visible: true })
 	).toHaveAttribute('href', new RegExp(`^/bills/\\d+\\?group=${s.groupId}&month=${month}$`));
 
+	// The person is in other groups too, so Splits lists each one under it,
+	// open, with this one marked.
 	if (!info.project.name.startsWith('phone')) {
 		await expect(
 			page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: s.name })
-		).toHaveAttribute('aria-current', 'true');
+		).toHaveAttribute('aria-current', 'page');
 	}
 });
 
 test('difference and comment shown in attention color', async ({ page, browser }, info) => {
-	const s = await seedSpecExample(page, browser, info, 'Colors');
+	const s = await seedExampleMonth(page, browser, info, 'Colors');
 	await page.goto(`/splits?group=${s.groupId}`);
 
 	const theme = info.project.name.endsWith('dark') ? themes.dark : themes.light;
@@ -147,7 +150,7 @@ test('settle moves overdue bills and locks the month', async ({ page, browser },
 });
 
 test('stale settle shows the changed message', async ({ page, browser }, info) => {
-	const s = await seedSpecExample(page, browser, info, 'Stale');
+	const s = await seedExampleMonth(page, browser, info, 'Stale');
 	const month = s.today.slice(0, 7);
 	await page.goto(`/splits?group=${s.groupId}`);
 	await expect(page.getByText('Jordan pays Casey $2,394')).toBeVisible();
@@ -174,7 +177,8 @@ test('an unknown group falls back to the first group with a notice', async ({ pa
 	await expect(page).toHaveURL(/\/splits\?group=\d+&month=\d{4}-\d{2}$/);
 	expect(new URL(page.url()).searchParams.get('group')).not.toBe('999999999');
 	await expect(page.getByText(/^That group is not available\. This shows .+\.$/)).toBeVisible();
-	await expect(page.getByRole('heading', { name: 'Splits' })).toBeVisible();
+	// The header names the group shown.
+	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 });
 
 // page.route does not see requests the service worker answers, so tests that
@@ -183,7 +187,7 @@ test.describe('with a faked network', () => {
 	test.use({ serviceWorkers: 'block' });
 
 	test('skeleton shows while loading', async ({ page, browser }, info) => {
-		const s = await seedSpecExample(page, browser, info, 'Skeleton');
+		const s = await seedExampleMonth(page, browser, info, 'Skeleton');
 		let release: () => void = () => {};
 		const held = new Promise<void>((r) => (release = r));
 		await page.route(/\/api\/v1\/groups\/\d+\/months\/\d{4}-\d{2}$/, async (route) => {
@@ -206,7 +210,7 @@ test.describe('with a faked network', () => {
 		await page.goto('/splits');
 		const main = page.getByRole('main');
 		await expect(main.getByText('Groups could not be loaded.')).toBeVisible();
-		await expect(main.getByText('Create a group to start splitting bills')).toHaveCount(0);
+		await expect(main.getByText('No groups yet.')).toHaveCount(0);
 
 		await page.unroute('**/api/v1/groups');
 		await main.getByRole('button', { name: 'Try again' }).click();

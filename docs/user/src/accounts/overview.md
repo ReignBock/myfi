@@ -2,27 +2,27 @@
 
 Overview shows your money at a glance. Open it from the first tab on a phone, or from the sidebar on a computer.
 
-## Ours and Mine
+## Personal and Shared
 
-- Ours shows your accounts and every account shared with you.
-- Mine shows only your own accounts.
+Once an account is shared with you, Overview and Accounts have two views.
+
+- Personal shows only your own accounts.
+- Shared shows your accounts and every account shared with you.
 
 ## What Overview shows
 
-- 0% promotion warnings: first, above everything else, when a promotion needs paying off. See [0% promotions](promotions.md). The same yellow card holds the shortfall warning when savings fall short of a 0% payoff. See [Savings](savings.md).
-- Cash right now: the total of your checking and savings balances, with when each last synced.
-- Due by finance day: what belongs to your current finance day, plus anything overdue. See [Finance days](finance-days.md).
-- Left after those: Cash right now minus what is due and not yet paid.
-- Accounts: each account's balance. A card, loan, or 0% promotion shows what it owes. Tap an account to open it.
-- Hidden: accounts you hid. Only you see them.
-- Needs attention: bank errors, new accounts whose kind needs checking, and the rate warning for a savings account whose interest does not fit its rate. Tap an item to open the account or Profile. See [Savings](savings.md).
+- Key figures across the top: Current balance, Allocated on finance day, Balance after allocation, Critical Debt and Long Term Debt. Tap a figure's name to jump to its table. Without finance days set, Allocated on finance day reads Due by date.
+- Alerts, with a red circle: an overdue payment, a 0% promotion past its payoff date, or a bank that stopped syncing. Tap the button to handle it.
+- Warnings, with a yellow triangle: how many things need an answer or a check. Tap Review to open Suggestions, which lists them all. See [Alerts and warnings](linking.md#alerts-and-warnings).
+- Current balance: each checking and savings account, with the total at the top. An account you hid shows here with a Hidden tag. Only you see it. Tap an account to open it.
+- Critical Debt: what your credit cards owe, plus every 0% promotion that ends within 3 months. A promotion inside a card has its own row, such as Living room sofa on Rewards Card, and the card's row shows what the card owes outside its promotions. Tap a row to open its account.
+- Long Term Debt: what your loans owe, plus every 0% promotion that ends more than 3 months from today.
+- Allocated on finance day: what belongs to your current finance day, plus anything overdue. See [Finance days](finance-days.md). Its last row is Balance after allocation: Current balance minus what is due and not yet paid.
 
-A value marked Predicted is an estimate. It stays marked until you confirm it. See [Manual accounts and predictions](manual.md).
+A value marked Estimate rests on a prediction. It stays marked until you confirm it. See [Manual accounts and predictions](manual.md).
 
-## Suggestions
+On a wide screen, the arrow beside Overview in the sidebar shows All Suggestions, which opens the same list.
 
-When myFi has links to suggest, Overview shows a button such as Review 2 suggestions. Tap it to review them. On a wide screen, All Suggestions under Overview in the sidebar opens them too. See [Link transactions and auto-confirm](linking.md).
+## No accounts yet
 
-## Add a manual account
-
-Tap Add a manual account. See [Manual accounts and predictions](manual.md).
+Before you have any accounts, Overview offers two ways to start: connect your bank in Profile, or Add a manual account. See [Manual accounts and predictions](manual.md).

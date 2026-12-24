@@ -79,7 +79,7 @@ func fillLinks(ctx context.Context, q querier, actor money.PersonID, ts []Transa
 			from transfer_pairs p join transactions t on t.id = p.out_transaction_id join accounts a on a.id = t.account_id
 			where p.in_transaction_id = any($1)
 			union all
-			select m.transaction_id, 'expected', m.automatic, null, null, m.description, false, null, '', 4
+			select m.transaction_id, case when m.pay then 'pay' else 'expected' end, m.automatic, null, null, m.description, false, null, '', 4
 			from expected_matches m where m.transaction_id = any($1)
 		) x order by transaction_id, ord`, ids, int64(actor))
 	if err != nil {
@@ -110,7 +110,7 @@ func fillLinks(ctx context.Context, q querier, actor money.PersonID, ts []Transa
 		switch {
 		case l.kind == linkBill && l.member:
 			s.TargetName, s.GroupID, s.BillID = l.payee, l.groupID, l.billID
-		case l.kind == linkExpected:
+		case l.kind == linkExpected || l.kind == linkPay:
 			s.TargetName = l.payee
 		case l.accountID != nil:
 			ok, err := sees(*l.accountID)
@@ -135,13 +135,18 @@ type TxCursor struct {
 }
 
 // listTransactions lists an account's transactions newest first, on or after
-// since when set, after the cursor when set. limit 0 means all.
-func listTransactions(ctx context.Context, q querier, accountID int64, since *time.Time, after *TxCursor, limit int) ([]Transaction, error) {
-	var from, afterOn *time.Time
+// since and on or before until when set, after the cursor when set. limit 0
+// means all.
+func listTransactions(ctx context.Context, q querier, accountID int64, since, until *time.Time, after *TxCursor, limit int) ([]Transaction, error) {
+	var from, to, afterOn *time.Time
 	var afterID *int64
 	if since != nil {
 		d := dateOf(*since)
 		from = &d
+	}
+	if until != nil {
+		d := dateOf(*until)
+		to = &d
 	}
 	if after != nil {
 		d := dateOf(after.PostedOn)
@@ -154,7 +159,8 @@ func listTransactions(ctx context.Context, q querier, accountID int64, since *ti
 	rows, err := q.Query(ctx, `select `+transactionColumns+` from transactions
 		where account_id = $1 and ($2::date is null or posted_on >= $2)
 		  and ($3::date is null or (posted_on, id) < ($3::date, $4::bigint))
-		order by posted_on desc, id desc limit $5`, accountID, from, afterOn, afterID, lim)
+		  and ($6::date is null or posted_on <= $6)
+		order by posted_on desc, id desc limit $5`, accountID, from, afterOn, afterID, lim, to)
 	if err != nil {
 		return nil, fmt.Errorf("list transactions: %w", err)
 	}
@@ -170,15 +176,15 @@ func listTransactions(ctx context.Context, q querier, accountID int64, since *ti
 
 // TransactionPage lists one page of an account's transactions, newest first,
 // with their links as the actor sees them: at most limit rows (100 when
-// limit is not positive), posted on or after since when set, after the
-// cursor when set. next is nil on the last page. Anyone who can see the
+// limit is not positive), posted on or after since and on or before until
+// when set, after the cursor when set. next is nil on the last page. Anyone who can see the
 // account can read them.
-func (s *Service) TransactionPage(ctx context.Context, actor money.PersonID, accountID int64, since *time.Time, after *TxCursor, limit int) (page []Transaction, next *TxCursor, err error) {
+func (s *Service) TransactionPage(ctx context.Context, actor money.PersonID, accountID int64, since, until *time.Time, after *TxCursor, limit int) (page []Transaction, next *TxCursor, err error) {
 	if limit <= 0 {
 		limit = 100
 	}
 	err = s.readAccount(ctx, actor, accountID, RightsView, func(tx pgx.Tx, _ Rights) error {
-		got, err := listTransactions(ctx, tx, accountID, since, after, limit+1)
+		got, err := listTransactions(ctx, tx, accountID, since, until, after, limit+1)
 		if err != nil {
 			return err
 		}
@@ -207,6 +213,11 @@ func (s *Service) TransactionPage(ctx context.Context, actor money.PersonID, acc
 // paying account's shown name, or its name when it was removed.
 // TransactionID is the paying transaction, only for people who can edit
 // the paying account; nil otherwise and once that account is removed.
+// InBalance is true when the payment changes a manual account's balance as
+// a row of its own, as readMoves counts it: not from an expected
+// transaction, and not paired as a transfer with a manually added transaction
+// on the account, which counts in its place. A synced account's bank sends
+// its own payment rows, so it is false there.
 type PaymentLink struct {
 	PostedOn      time.Time
 	Amount        money.Cents
@@ -214,11 +225,12 @@ type PaymentLink struct {
 	AccountName   string
 	Automatic     bool
 	TransactionID *int64
+	InBalance     bool
 }
 
-// PaymentLinks lists the payments linked to an account, newest first.
-// Anyone who can see the account sees them and the paying account's name,
-// even when they cannot see that account (design 7).
+// PaymentLinks lists the payments linked to an account, newest first. Anyone
+// who can see the account sees them and the paying account's name, even when
+// they cannot see that account.
 func (s *Service) PaymentLinks(ctx context.Context, actor money.PersonID, accountID int64) ([]PaymentLink, error) {
 	out := []PaymentLink{}
 	err := s.readAccount(ctx, actor, accountID, RightsView, func(tx pgx.Tx, _ Rights) error {
@@ -227,8 +239,12 @@ func (s *Service) PaymentLinks(ctx context.Context, actor money.PersonID, accoun
 			acct *int64
 		}
 		rows, err := tx.Query(ctx, `select l.snap_posted_on, abs(l.snap_amount_cents), l.snap_description,
-				coalesce(a.display_name, a.name, l.snap_account_name), l.automatic, l.transaction_id, t.account_id
+				coalesce(a.display_name, a.name, l.snap_account_name), l.automatic, l.transaction_id, t.account_id,
+				target.connection_id is null and (t.id is null or t.source <> 'expected')
+				  and not exists (select 1 from transfer_pairs p join transactions e on e.id = p.in_transaction_id
+					where p.out_transaction_id = l.transaction_id and e.account_id = $1 and e.source = 'manual')
 			from payment_links l
+			join accounts target on target.id = l.target_account_id
 			left join transactions t on t.id = l.transaction_id
 			left join accounts a on a.id = t.account_id
 			where l.target_account_id = $1
@@ -240,7 +256,7 @@ func (s *Service) PaymentLinks(ctx context.Context, actor money.PersonID, accoun
 			var x row
 			var amount int64
 			err := r.Scan(&x.link.PostedOn, &amount, &x.link.Description, &x.link.AccountName, &x.link.Automatic,
-				&x.link.TransactionID, &x.acct)
+				&x.link.TransactionID, &x.acct, &x.link.InBalance)
 			x.link.Amount = money.Cents(amount)
 			return x, err
 		})
@@ -300,14 +316,14 @@ func (s *Service) BillLinks(ctx context.Context, actor money.PersonID, groupID, 
 	return links, nil
 }
 
-// hideHistoryDetails removes from history records what the actor may not
-// see. In link and unlink records, groupId and billId go for someone outside
-// that group (ruling R54). targetAccountId goes for someone who cannot see
-// that account, and transactionId and inTransactionId for someone who cannot
-// see that transaction's account (ruling R61). In details records, and the
-// details a kind change removed, paidFromAccountId goes for someone who
-// cannot see that account. In recurring.paidfrom records, recurringBillId
-// goes for someone outside the recurring bill's group.
+// hideHistoryDetails removes from history records what the actor may not see.
+// In link and unlink records, groupId and billId go for someone outside that
+// group. targetAccountId goes for someone who cannot see that account, and
+// transactionId and inTransactionId for someone who cannot see that
+// transaction's account. In details records, and the details a kind change
+// removed, paidFromAccountId goes for someone who cannot see that account, and
+// paidFromHidden says that it did. In recurring.paidfrom records,
+// recurringBillId goes for someone outside the recurring bill's group.
 func hideHistoryDetails(ctx context.Context, q querier, actor money.PersonID, entries []HistoryEntry) error {
 	member := map[int64]bool{}
 	sees := map[int64]bool{}
@@ -401,6 +417,9 @@ func hideHistoryDetails(ctx context.Context, q querier, actor money.PersonID, en
 			if err != nil {
 				return nil, err
 			}
+			if c && d.key == "paidFromAccountId" {
+				m["paidFromHidden"] = json.RawMessage("true")
+			}
 			changed = changed || c
 		}
 		// A kind change records the details it removed inside its record.
@@ -437,20 +456,73 @@ func hideHistoryDetails(ctx context.Context, q querier, actor money.PersonID, en
 		if e.After, err = hide(e.After); err != nil {
 			return err
 		}
+		if e.Action == ActionDetails || e.Action == ActionKind {
+			continue
+		}
+		if e.Before, err = nameLinked(ctx, q, e.Before); err != nil {
+			return err
+		}
+		if e.After, err = nameLinked(ctx, q, e.After); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// nameLinked adds to a link, unlink or recurring.paidfrom record the words
+// its IDs stand for: the transaction's description and amount, and the
+// bill's or recurring bill's payee. It runs after hideHistoryDetails has
+// removed the IDs the reader may not see, so it names nothing hidden. What
+// no longer exists stays unnamed.
+func nameLinked(ctx context.Context, q querier, raw json.RawMessage) (json.RawMessage, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return raw, nil
+	}
+	var ids struct {
+		Transaction *int64 `json:"transactionId"`
+		Bill        *int64 `json:"billId"`
+		Recurring   *int64 `json:"recurringBillId"`
+	}
+	m := map[string]json.RawMessage{}
+	if err := errors.Join(json.Unmarshal(raw, &ids), json.Unmarshal(raw, &m)); err != nil {
+		return nil, fmt.Errorf("read history value: %w", err)
+	}
+	var description, payee *string
+	var amount *int64
+	err := q.QueryRow(ctx, `select (select description from transactions where id = $1),
+		(select amount_cents from transactions where id = $1),
+		coalesce((select payee from bills where id = $2), (select payee from recurring_bills where id = $3))`,
+		ids.Transaction, ids.Bill, ids.Recurring).Scan(&description, &amount, &payee)
+	if err != nil {
+		return nil, fmt.Errorf("name history value: %w", err)
+	}
+	for key, v := range map[string]any{"description": description, "amountCents": amount, "payee": payee} {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return nil, fmt.Errorf("write history value: %w", err)
+		}
+		if string(b) != "null" {
+			m[key] = b
+		}
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return nil, fmt.Errorf("write history value: %w", err)
+	}
+	return b, nil
 }
 
 // ConnectionInfo is one of a person's SimpleFIN connections as its owner
 // sees it. It never carries the access URL or the setup token. NextSyncNow
 // is when Sync now may next run, not before now; zero for a disconnected
-// connection. GapFrom and GapUntil bound history a long break left for
+// connection. SyncNowLeft is how many Sync now runs the last 24 hours leave. GapFrom and GapUntil bound history a long break left for
 // backfill to read. BackfillDone is true once older history is read.
 type ConnectionInfo struct {
 	ID           int64
 	Connected    bool
 	LastSyncedAt *time.Time
 	NextSyncNow  time.Time
+	SyncNowLeft  int
 	GapFrom      *time.Time
 	GapUntil     *time.Time
 	BackfillDone bool
@@ -488,6 +560,7 @@ func (s *Service) Connections(ctx context.Context, actor money.PersonID) ([]Conn
 				return err
 			}
 			got[i].NextSyncNow = nextAllowed(reqs, syncManual, now)
+			got[i].SyncNowLeft = syncNowLeft(reqs)
 		}
 		out = append(out, got...)
 		return nil

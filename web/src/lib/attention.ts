@@ -1,0 +1,84 @@
+// What waits for the person, from the server's attention list: the words,
+// the button and the place that opens for each kind, and how the alerts and
+// the warnings are counted. Links to accept or reject are suggestions; they
+// count as warnings.
+
+import type { components } from './api/schema';
+import { formatDate } from './dates.svelte.ts';
+import { formatCents } from './money.ts';
+import { duePromptText } from './promoPlan.ts';
+
+type Attention = components['schemas']['Attention'];
+
+/** The items of each level, each in the server's order. */
+export function byLevel<T extends { level: string }>(items: T[]): { alerts: T[]; warnings: T[] } {
+	return {
+		alerts: items.filter((i) => i.level === 'alert'),
+		warnings: items.filter((i) => i.level !== 'alert')
+	};
+}
+
+/** "1 warning", "3 warnings", "No warnings". */
+export function warningsText(n: number): string {
+	if (n === 0) return 'No warnings';
+	return n === 1 ? '1 warning' : `${n} warnings`;
+}
+
+/** "1 predicted balance to confirm", "3 predicted balances to confirm". */
+export function predictionsText(n: number): string {
+	return `${n} predicted ${n === 1 ? 'balance' : 'balances'} to confirm`;
+}
+
+/**
+ * An item's sentence and the small facts under it. Promotions, the shortfall
+ * and rate warnings have their own words with tags in AttentionItem.
+ */
+export function attentionWords(a: Attention): { text: string; facts?: string[] } {
+	const amount = formatCents(a.amountCents ?? 0);
+	const on = a.on ? formatDate(a.on) : '';
+	switch (a.kind) {
+		case 'due': {
+			const text = duePromptText({
+				dueOn: a.on ?? '',
+				overdue: a.level === 'alert',
+				payoff: !!a.payoff
+			});
+			return { text, facts: [...(a.name ? [a.name] : []), `${amount} left to pay`] };
+		}
+		case 'difference':
+			return {
+				text: `${a.name} was ${amount}, not ${formatCents(a.expectedCents ?? 0)} as expected`,
+				facts: [on]
+			};
+		case 'predictions':
+			return { text: predictionsText(a.count ?? 0) };
+		case 'details':
+			return { text: "Add this account's details" };
+		case 'kind':
+			return { text: "Check this account's kind" };
+		case 'latePay':
+			return { text: `${a.name} of ${on} has not arrived`, facts: [amount] };
+		case 'link':
+			return { text: a.message, facts: [a.name ?? '', on, amount].filter(Boolean) };
+		default:
+			return { text: a.message };
+	}
+}
+
+/** An item's button: what the person does where it opens. */
+export function attentionAction(a: Pick<Attention, 'kind'>): string {
+	switch (a.kind) {
+		case 'kind':
+			return 'Check';
+		case 'details':
+			return 'Add details';
+		case 'due':
+		case 'difference':
+		case 'predictions':
+		case 'latePay':
+		case 'link':
+			return 'Review';
+		default:
+			return 'Open';
+	}
+}

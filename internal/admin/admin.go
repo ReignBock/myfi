@@ -160,6 +160,7 @@ const hasDataSQL = `
 	    or exists (select 1 from person_history where person_id = $1 or actor_id = $1)
 	    or exists (select 1 from recurring_paid_from where person_id = $1)
 	    or exists (select 1 from budget_history where actor_id = $1)
+	    or exists (select 1 from pay_missed where person_id = $1)
 	    or exists (select 1 from expected_matches where matched_by = $1 or acknowledged_by = $1)
 	    or exists (select 1 from promotion_dismissals where person_id = $1)
 	    or exists (select 1 from savings_interest where picked_by = $1)

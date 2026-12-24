@@ -1,20 +1,12 @@
 import type { APIRequestContext } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { signInNew } from './helpers';
+import { longDay, openRow, signInNew } from './helpers';
 import { ok, origin } from './seed';
 
 // The test signs in as a family member of its own, named for the test and
 // the project, so its loan never meets another project's. page.route does
 // not see requests the service worker answers, so the worker is kept out.
 test.use({ serviceWorkers: 'block' });
-
-const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-/** "2026-12-01" as the page shows it with its year: "Dec 1, 2026". */
-function longDay(d: string): string {
-	const [, m, day] = d.split('-').map(Number) as [number, number, number];
-	return `${months[m - 1]} ${day}, ${d.slice(0, 4)}`;
-}
 
 /** The first of the month n months from the month of d. */
 function firstOf(d: string, n: number): string {
@@ -56,41 +48,48 @@ test("the loan page shows each payment's split", async ({ page }, info) => {
 		);
 	}
 
-	// The details take the start of the loan.
+	// Without details the page asks for them; the form opens in a popup.
 	await page.goto(`/accounts/${loan.id}`);
-	const section = page.getByRole('region', { name: 'Loan', exact: true });
-	await expect(section.getByText("Add the details to see each payment's split")).toBeVisible();
-	const details = page.getByRole('region', { name: 'Details' });
-	await details.getByRole('button', { name: 'Edit details' }).click();
+	await page.getByRole('button', { name: 'Add details' }).click();
+	const details = page.getByRole('dialog', { name: 'Details' });
+	await details.getByLabel('Type').selectOption('Mortgage');
 	await details.getByLabel('Due day').fill('1');
 	await details.getByLabel('Interest rate').fill('12');
 	await details.getByLabel('Payment', { exact: true }).fill('150');
-	await details.getByLabel('Term in months').fill('360');
+	await details.getByLabel('Term', { exact: true }).fill('360');
 	await details.getByLabel('Original amount').fill('1200');
 	await details.getByLabel('First payment date').fill(firstPaymentOn);
 	await details.getByRole('button', { name: 'Save details' }).click();
-	await expect(
-		details.getByText(`Borrowed $1,200.00, first payment ${longDay(firstPaymentOn)}.`)
-	).toBeVisible();
+	await expect(details).toBeHidden();
+	const about = page.getByRole('list', { name: 'About this account' }).getByRole('listitem');
+	await expect(about).toHaveText(['Mortgage', 'Manual'], { useInnerText: true });
+
+	// The key figures, in order, each with its note.
+	const figures = page.getByRole('list', { name: 'Key figures' });
+	await expect(figures.getByRole('term')).toHaveText([
+		'Owed',
+		'Next payment',
+		'Rate',
+		'Paid off',
+		'Interest'
+	]);
+	await expect(figures.getByText('of $1,200.00 borrowed')).toBeVisible();
+	await expect(figures.getByText('$150.00', { exact: true })).toBeVisible();
+	await expect(figures.getByText('12%', { exact: true })).toBeVisible();
+	await expect(figures.getByText('360 months')).toBeVisible();
 
 	// The latest payment's split, with a label for each part; no escrow yet.
-	await expect(
-		section.getByRole('heading', { name: `Latest payment: $150.00 on ${longDay(thisMonth)}` })
-	).toBeVisible();
-	// The legend under the latest bar names each part with its amount.
-	const legend = section.getByRole('listitem').filter({ hasNotText: /,/ });
+	const latest = page.getByRole('region', { name: `Latest payment, ${longDay(thisMonth)}` });
+	await expect(latest.getByText('$150.00', { exact: true })).toBeVisible();
+	const legend = latest.getByRole('listitem');
 	await expect(legend.filter({ hasText: /^Principal \$\d+\.\d{2}$/ })).toBeVisible();
 	await expect(legend.filter({ hasText: /^Interest \$\d+\.\d{2}$/ })).toBeVisible();
 	await expect(legend.filter({ hasText: /^Escrow / })).toHaveCount(0);
-	const earlier = section.getByRole('list', { name: 'Earlier payments' });
-	await expect(earlier.getByText(longDay(lastMonth))).toBeVisible();
-	await expect(earlier.getByRole('img').first()).toHaveAttribute('aria-label', /^Principal \$/);
-	const interest = page.getByRole('region', { name: 'Interest', exact: true });
-	await expect(interest.getByText(/Paid so far: \$[\d,]+\.\d{2}/)).toBeVisible();
-	await expect(interest.getByText(/Still to come/)).toBeVisible();
 
-	// The escrow editor saves with a loading state, and the split shows escrow.
-	const escrow = page.getByRole('region', { name: 'Escrow' });
+	// Escrow is set from the menu, with a loading state, and the split shows it.
+	await page.getByRole('button', { name: 'Account menu' }).click();
+	await page.getByRole('button', { name: 'Escrow', exact: true }).click();
+	const escrow = page.getByRole('dialog', { name: 'Escrow' });
 	await expect(escrow.getByText('No escrow.')).toBeVisible();
 	let release = () => {};
 	const held = new Promise<void>((r) => (release = r));
@@ -103,75 +102,172 @@ test("the loan page shows each payment's split", async ({ page }, info) => {
 	await escrow.getByRole('button', { name: 'Save escrow' }).click();
 	await expect(escrow.getByRole('button', { name: 'Saving' })).toBeDisabled();
 	release();
-	await expect(escrow.getByText(`From ${longDay(firstPaymentOn)}`, { exact: true })).toBeVisible();
 	await expect(
 		escrow.getByRole('listitem').filter({ hasText: `From ${longDay(firstPaymentOn)}` })
 	).toContainText('$50.00');
-	await expect(escrow.getByRole('button', { name: 'Save escrow' })).toBeEnabled();
+	await page.keyboard.press('Escape');
 	await expect(legend.filter({ hasText: /^Escrow \$50\.00$/ })).toBeVisible();
 
-	// An extra amount and a savings rate show both sides, and the whole-loan
-	// chart redraws for the shorter loan.
-	const schedule = page.getByRole('region', { name: 'Whole loan' });
+	// Schedule: the whole-loan chart and one table of every payment, past
+	// and to come, with an Escrow column now that there is escrow.
+	const tabs = page.getByRole('navigation', { name: 'Account views' });
+	await tabs.getByRole('link', { name: 'Schedule' }).click();
+	await expect(page).toHaveURL(/[?&]tab=schedule/);
+	const schedule = page.getByRole('region', { name: 'Schedule' });
 	const columns = schedule.locator('g.col');
 	await expect(columns.first()).toBeAttached();
 	const before = await columns.count();
-	const faster = page.getByRole('region', { name: 'Pay faster or save?' });
+	const table = schedule.getByRole('table');
+	await expect(table.getByRole('columnheader', { name: 'Escrow' })).toBeVisible();
+	await expect(table.getByRole('rowheader', { name: longDay(lastMonth) })).toBeVisible();
+	await expect(table.locator('tbody tr')).toHaveCount(before);
+
+	// Pay faster or save: an extra amount and a savings rate set both sides
+	// against each other, and its chart redraws for the shorter loan.
+	await tabs.getByRole('link', { name: 'Pay faster or save' }).click();
+	const faster = page.getByRole('region', { name: 'Pay faster or save' });
+	const fasterColumns = faster.locator('g.col');
+	await expect(fasterColumns).toHaveCount(before);
 	const whatIf = (u: URL) => u.pathname.endsWith('/loan') && u.searchParams.has('extraCents');
 	const extras: string[] = [];
 	page.on('request', (r) => {
 		const u = new URL(r.url());
 		if (whatIf(u)) extras.push(u.searchParams.get('extraCents') ?? '');
 	});
-	// While the what-if loads, the chart says it is updating.
 	let releaseWhatIf = () => {};
 	const whatIfHeld = new Promise<void>((r) => (releaseWhatIf = r));
 	await page.route(whatIf, async (route) => {
 		await whatIfHeld;
 		await route.continue();
 	});
-	await faster.getByLabel('Extra each month').fill('100');
+	// No savings account here: the rate is typed, with no account list.
+	await expect(faster.getByRole('combobox', { name: 'Savings account' })).toHaveCount(0);
+	// The slider moves in $5 steps and fills the amount.
+	const slider = faster.getByLabel('Slide the extra amount');
+	await expect(slider).toHaveAttribute('step', '5');
+	await slider.fill('100');
+	await expect(faster.getByLabel('Extra each month')).toHaveValue('100.00');
 	await faster.getByLabel('Savings rate').fill('4');
-	await expect(schedule.getByRole('status')).toHaveText('Updating the chart.');
+	const loading = faster.getByRole('status', { name: 'Loading' });
+	await expect(loading).toBeVisible();
 	releaseWhatIf();
-	await expect(schedule.getByRole('status')).toHaveCount(0);
+	await expect(loading).toHaveCount(0);
 	const fast = faster.getByRole('region', { name: 'Pay faster', exact: true });
 	const save = faster.getByRole('region', { name: 'Save instead', exact: true });
-	await expect(
-		fast.getByText(/^Saves \$[\d,]+\.\d{2} in interest\. Paid off .*Estimate$/)
-	).toBeVisible();
-	await expect(fast.getByText(/In savings by .*: \$[\d,]+\.\d{2}/)).toBeVisible();
-	await expect(save.getByText(/In savings by .*: \$[\d,]+\.\d{2}/)).toBeVisible();
-	await expect(faster.getByText(/leaves? .* in savings by .*Estimate$/)).toBeVisible();
-	await expect(schedule.getByText('With $100.00 extra each month.')).toBeVisible();
-	await expect.poll(() => columns.count()).toBeLessThan(before);
+	// Both sides stand on the day paying faster ends the loan: savings less
+	// what is still owed.
+	await expect(fast.getByText(/^Savings less owed on /)).toBeVisible();
+	await expect(save.getByText(/^Savings less owed on /)).toBeVisible();
+	await expect(save.locator('.total strong')).toHaveText(/^-?\$[\d,]+\.\d{2}$/);
+	await expect(fast.getByRole('definition').first()).toHaveText('$0.00');
+	await expect(save.getByRole('definition').first()).toHaveText(/^\$[\d,]+\.\d{2}$/);
+	// The side that leaves more says by how much, and the panel has no Estimate tags.
+	await expect(faster.getByText(/^\$[\d,]+\.\d{2} more$/)).toHaveCount(1);
+	await expect(faster.getByText('Estimate', { exact: true })).toHaveCount(0);
+	await expect.poll(() => fasterColumns.count()).toBeLessThan(before);
 
 	// An amount that does not parse clears the old answer and the chart.
 	await faster.getByLabel('Extra each month').fill('abc');
 	await expect(faster.getByText('Enter an amount like 12.50.')).toBeVisible();
 	await expect(fast).toHaveCount(0);
-	await expect(schedule.getByText(/extra each month/)).toHaveCount(0);
-	await expect.poll(() => columns.count()).toBe(before);
+	await expect.poll(() => fasterColumns.count()).toBe(before);
 
 	// An extra of 0 is no what-if, and is never sent.
-	await faster.getByLabel('Extra each month').fill('100');
-	await expect(fast).toBeVisible();
 	await faster.getByLabel('Extra each month').fill('0');
 	await expect(fast).toHaveCount(0);
 	await expect(faster.getByText('Enter an amount like 12.50.')).toHaveCount(0);
-	await expect(schedule.getByText(/extra each month/)).toHaveCount(0);
-	await expect.poll(() => columns.count()).toBe(before);
 	expect(extras).not.toContain('0');
 
-	// Back to $100.00 for the table below.
-	await faster.getByLabel('Extra each month').fill('100');
-	await expect(schedule.getByText('With $100.00 extra each month.')).toBeVisible();
+	// Back returns to the tab before.
+	await page.goBack();
+	await expect(page).toHaveURL(/[?&]tab=schedule/);
+	await expect(schedule).toBeVisible();
+});
 
-	// The chart is also a table of every payment.
-	await schedule.getByRole('button', { name: 'Show as table' }).click();
-	const table = schedule.getByRole('table');
-	await expect(table.getByRole('rowheader', { name: longDay(thisMonth) })).toBeVisible();
-	await expect(table.locator('tbody tr')).toHaveCount(await columns.count());
+test('the loan tabs keep the account loaded and fall back to Transactions', async ({
+	page
+}, info) => {
+	await signInNew(page, info, 'Loan tabs');
+	const { today } = await ok<{ today: string }>(await page.request.get('/api/v1/me'));
+	const loan = await ok<{ id: number }>(
+		await page.request.post('/api/v1/accounts', {
+			headers: origin,
+			data: { name: 'Tab loan', kind: 'loan', startingBalanceCents: -100000, startingOn: today }
+		})
+	);
+	await done(
+		await page.request.put(`/api/v1/accounts/${loan.id}/details`, {
+			headers: origin,
+			data: { loanType: 'auto', dueDay: 1, rateBp: 1200, paymentCents: 15000, termMonths: 12 }
+		})
+	);
+
+	// An unknown tab shows Transactions.
+	await page.goto(`/accounts/${loan.id}?tab=nope`);
+	const tabs = page.getByRole('navigation', { name: 'Account views' });
+	await expect(tabs.getByRole('link', { name: 'Transactions' })).toHaveAttribute(
+		'aria-current',
+		'page'
+	);
+	await expect(page.getByRole('region', { name: 'Transactions' })).toBeVisible();
+
+	// Changing tabs reads no account again.
+	const reads: string[] = [];
+	page.on('request', (r) => {
+		if (new URL(r.url()).pathname === `/api/v1/accounts/${loan.id}`) reads.push(r.url());
+	});
+	for (const name of ['Amounts due', 'Schedule', 'Pay faster or save', 'Transactions']) {
+		await tabs.getByRole('link', { name }).click();
+		await expect(page.getByRole('region', { name })).toBeVisible();
+	}
+	expect(reads).toHaveLength(0);
+
+	// An auto loan has no Escrow in its menu; a mortgage does.
+	await page.getByRole('button', { name: 'Account menu' }).click();
+	await expect(page.getByRole('button', { name: 'Details', exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Escrow', exact: true })).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	await done(
+		await page.request.put(`/api/v1/accounts/${loan.id}/details`, {
+			headers: origin,
+			data: { loanType: 'mortgage', dueDay: 1, rateBp: 1200, paymentCents: 15000, termMonths: 12 }
+		})
+	);
+	await page.reload();
+	await page.getByRole('button', { name: 'Account menu' }).click();
+	await page.getByRole('button', { name: 'Escrow', exact: true }).click();
+	await expect(
+		page.getByRole('dialog', { name: 'Escrow' }).getByLabel('Escrow each payment')
+	).toBeVisible();
+});
+
+test('a long loan fits a phone', async ({ page }, info) => {
+	test.skip(!info.project.name.startsWith('phone'), 'checks the phone width');
+	await signInNew(page, info, 'Loan width');
+	const { today } = await ok<{ today: string }>(await page.request.get('/api/v1/me'));
+	const loan = await ok<{ id: number }>(
+		await page.request.post('/api/v1/accounts', {
+			headers: origin,
+			data: {
+				name: 'A very long loan name that goes on and on past the edge ok',
+				kind: 'loan',
+				startingBalanceCents: -123456789,
+				startingOn: today
+			}
+		})
+	);
+	await done(
+		await page.request.put(`/api/v1/accounts/${loan.id}/details`, {
+			headers: origin,
+			data: { loanType: 'mortgage', dueDay: 1, rateBp: 650, paymentCents: 800000, termMonths: 360 }
+		})
+	);
+	await page.goto(`/accounts/${loan.id}`);
+	await expect(page.getByRole('list', { name: 'Key figures' })).toBeVisible();
+	const wide = await page.evaluate(
+		() => document.documentElement.scrollWidth - document.documentElement.clientWidth
+	);
+	expect(wide).toBe(0);
 });
 
 test('a viewer sees escrow only when the loan has it', async ({ page, browser }, info) => {
@@ -183,17 +279,22 @@ test('a viewer sees escrow only when the loan has it', async ({ page, browser },
 		await signInNew(viewer, info, 'Loan escrow viewer');
 		const self = await ok<{ person: { id: number } }>(await viewer.request.get('/api/v1/me'));
 
-		// The owner's loan, with details and no escrow, shared with view rights.
+		// The owner's mortgage, with details and no escrow, shared with view rights.
 		const loan = await ok<{ id: number }>(
 			await page.request.post('/api/v1/accounts', {
 				headers: origin,
-				data: { name: 'Boat loan', kind: 'loan', startingBalanceCents: -100000, startingOn: today }
+				data: {
+					name: 'Boat loan',
+					kind: 'loan',
+					startingBalanceCents: -100000,
+					startingOn: shiftDays(today, -70)
+				}
 			})
 		);
 		await done(
 			await page.request.put(`/api/v1/accounts/${loan.id}/details`, {
 				headers: origin,
-				data: { dueDay: 1, rateBp: 1200, paymentCents: 15000, termMonths: 12 }
+				data: { loanType: 'mortgage', dueDay: 1, rateBp: 1200, paymentCents: 15000, termMonths: 12 }
 			})
 		);
 		await done(
@@ -203,10 +304,37 @@ test('a viewer sees escrow only when the loan has it', async ({ page, browser },
 			})
 		);
 
-		// Without escrow the viewer sees no Escrow card at all.
+		await ok(
+			await page.request.post(`/api/v1/accounts/${loan.id}/entries`, {
+				headers: origin,
+				data: { postedOn: shiftDays(today, -3), amountCents: 15000, description: 'Boat payment' }
+			})
+		);
+		const predicted = await ok<unknown[]>(
+			await page.request.get(`/api/v1/accounts/${loan.id}/predictions`)
+		);
+		expect(predicted.length).toBeGreaterThan(0);
+
+		// A viewer gets no edits: no +, no Account Settings, no prompt to
+		// confirm balances, only comments in an open row, and without
+		// escrow no Escrow item. Details stays, read-only.
 		await viewer.goto(`/accounts/${loan.id}`);
-		await expect(viewer.getByRole('region', { name: 'Whole loan' })).toBeVisible();
-		await expect(viewer.getByRole('region', { name: 'Escrow' })).toHaveCount(0);
+		const list = viewer.getByRole('region', { name: 'Transactions' });
+		await expect(list.locator('td.desc').getByText('Boat payment')).toBeVisible();
+		await expect(viewer.getByText(/predicted balances? to confirm/)).toHaveCount(0);
+		const opened = await openRow(list, 'Boat payment');
+		await expect(opened.getByRole('region', { name: 'Comments' })).toBeVisible();
+		await expect(opened.getByRole('group', { name: 'Actions' })).toHaveCount(0);
+		await expect(viewer.getByRole('list', { name: 'Key figures' })).toBeVisible();
+		await expect(viewer.getByRole('button', { name: /^Add an? / })).toHaveCount(0);
+		await viewer.getByRole('button', { name: 'Account menu' }).click();
+		await expect(viewer.getByRole('button', { name: 'Account Settings' })).toHaveCount(0);
+		await expect(viewer.getByRole('button', { name: 'Escrow', exact: true })).toHaveCount(0);
+		await viewer.getByRole('button', { name: 'Details', exact: true }).click();
+		const details = viewer.getByRole('dialog', { name: 'Details' });
+		await expect(details.getByText('1st of each month', { exact: true })).toBeVisible();
+		await expect(details.getByRole('button', { name: /^Edit/ })).toHaveCount(0);
+		await viewer.keyboard.press('Escape');
 
 		// With escrow the viewer reads it, with no controls to change it.
 		await done(
@@ -216,11 +344,20 @@ test('a viewer sees escrow only when the loan has it', async ({ page, browser },
 			})
 		);
 		await viewer.reload();
-		const escrow = viewer.getByRole('region', { name: 'Escrow' });
+		await viewer.getByRole('button', { name: 'Account menu' }).click();
+		await viewer.getByRole('button', { name: 'Escrow', exact: true }).click();
+		const escrow = viewer.getByRole('dialog', { name: 'Escrow' });
 		await expect(escrow.getByRole('listitem')).toContainText('$50.00');
-		await expect(escrow.getByRole('button')).toHaveCount(0);
+		await expect(escrow.getByRole('button', { name: /escrow/i })).toHaveCount(0);
 		await expect(escrow.getByLabel('Escrow each payment')).toHaveCount(0);
 	} finally {
 		await viewerContext.close();
 	}
 });
+
+/** The ISO date n days after d (n may be negative). */
+function shiftDays(d: string, n: number): string {
+	const t = new Date(`${d}T00:00:00Z`);
+	t.setUTCDate(t.getUTCDate() + n);
+	return t.toISOString().slice(0, 10);
+}

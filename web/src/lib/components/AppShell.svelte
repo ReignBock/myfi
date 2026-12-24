@@ -3,26 +3,38 @@
 	import OfflineBanner from './OfflineBanner.svelte';
 	import Sidebar from './Sidebar.svelte';
 	import TabBar from './TabBar.svelte';
+	import TopBar from './TopBar.svelte';
+	import { readsWaiting, refreshWaiting } from '#lib/waiting.svelte.ts';
 
 	// path is the current URL path. groups is the person's split groups.
-	// groupId is the group the Splits page shows, marked in the sidebar.
+	// groupId is the group the Splits page shows, marked in the sidebar when
+	// there are two or more.
 	let {
 		path,
 		groups = [],
-		groupsError = false,
 		groupId = null,
+		name = null,
 		children
 	}: {
 		path: string;
 		groups?: { id: number; name: string }[];
-		groupsError?: boolean;
 		groupId?: number | null;
+		/** The signed-in person's name, for the phone top bar. */
+		name?: string | null;
 		children: Snippet;
 	} = $props();
+
+	// The number waiting shows in the sidebar and on the phone
+	// Overview tab. It is read again on each page change, except where the
+	// page reads the lists itself.
+	$effect(() => {
+		if (readsWaiting(path)) void refreshWaiting();
+	});
 </script>
 
 <a class="skip" href="#main">Skip to content</a>
-<Sidebar {path} {groups} {groupsError} {groupId} />
+<TopBar {name} />
+<Sidebar {path} {groups} {groupId} />
 <main id="main" tabindex="-1">
 	<OfflineBanner />
 	{@render children()}
@@ -45,18 +57,19 @@
 	.skip:focus {
 		transform: none;
 	}
+	/* The edge around the page's surface is the darkest shade; the surface
+	   (Page) sits centered on it. On a phone the page fills the screen. */
 	main {
 		padding: var(--space-3);
 		/* Room for the fixed tab bar on phones. */
 		padding-bottom: calc(var(--space-5) * 3 + env(safe-area-inset-bottom));
-		max-width: 960px;
 	}
 	main:focus {
 		outline: none;
 	}
 	@media (min-width: 768px) {
 		main {
-			margin-left: 220px;
+			margin-left: var(--sidebar-width);
 			padding: var(--space-4);
 		}
 	}

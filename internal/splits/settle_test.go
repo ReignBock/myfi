@@ -77,7 +77,7 @@ func readSettlement(t *testing.T, b []byte) settlementJSON {
 }
 
 func TestSettleRecordsTransfers(t *testing.T) {
-	b, _ := specExample(t)
+	b, _ := exampleMonth(t)
 	f := b.f
 	v := b.settle(t, b.casey, nov)
 	want := []money.Transfer{{From: b.jordan, To: b.casey, Amount: 239400}}

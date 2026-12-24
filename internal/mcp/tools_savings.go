@@ -131,6 +131,12 @@ type coveragePayoffOut struct {
 	Short           string `json:"short" jsonschema:"dollars the savings lack for this payoff; 0.00 unless short"`
 }
 
+// coverageSavingOut is one savings account the check counts.
+type coverageSavingOut struct {
+	AccountID int64  `json:"account_id"`
+	Name      string `json:"name"`
+}
+
 // coverageOut is the check that savings cover the 0% payoffs.
 type coverageOut struct {
 	Ran                 bool                `json:"ran" jsonschema:"false when you see no US dollar savings account that is not hidden; nothing else is set then"`
@@ -140,13 +146,18 @@ type coverageOut struct {
 	Total               string              `json:"total" jsonschema:"dollars of every known payoff amount added"`
 	TotalShort          string              `json:"total_short" jsonschema:"dollars the savings lack across the short payoffs"`
 	ShortCount          int                 `json:"short_count" jsonschema:"how many payoffs are short"`
+	SavingsAccounts     []coverageSavingOut `json:"savings_accounts" jsonschema:"the savings accounts in savings, in Accounts order"`
 	TotalShortPredicted bool                `json:"total_short_predicted" jsonschema:"true when total_short rests on a predicted figure: a predicted or unknown amount up to the last short payoff, or predicted savings; false when nothing is short"`
 }
 
 func toCoverageOut(c accounts.Coverage) *coverageOut {
 	out := &coverageOut{Ran: c.Ran, Savings: money.FormatDollars(c.Savings), SavingsPredicted: c.SavingsPredicted,
 		Payoffs: make([]coveragePayoffOut, 0, len(c.Payoffs)), Total: money.FormatDollars(c.Total),
-		TotalShort: money.FormatDollars(c.TotalShort), ShortCount: c.ShortCount, TotalShortPredicted: c.TotalShortPredicted}
+		TotalShort: money.FormatDollars(c.TotalShort), ShortCount: c.ShortCount, TotalShortPredicted: c.TotalShortPredicted,
+		SavingsAccounts: make([]coverageSavingOut, 0, len(c.SavingsAccounts))}
+	for _, a := range c.SavingsAccounts {
+		out.SavingsAccounts = append(out.SavingsAccounts, coverageSavingOut{AccountID: a.ID, Name: a.Name})
+	}
 	for _, p := range c.Payoffs {
 		out.Payoffs = append(out.Payoffs, coveragePayoffOut{Key: p.Key, AccountID: p.AccountID, AccountName: p.AccountName,
 			PromotionID: p.PromotionID, Name: p.Name, On: p.On.Format(dateOnly), Amount: money.FormatDollars(p.Amount),

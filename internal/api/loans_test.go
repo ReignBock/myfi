@@ -27,8 +27,10 @@ type comparisonBody struct {
 	BaseMonths    int   `json:"baseMonths"`
 	FastMonths    int   `json:"fastMonths"`
 	InterestSaved int64 `json:"interestSavedCents"`
-	SaveSide      int64 `json:"saveSideCents"`
-	FastSide      int64 `json:"fastSideCents"`
+	Earned        int64 `json:"interestEarnedCents"`
+	FastSavings   int64 `json:"fastSavingsCents"`
+	SaveSavings   int64 `json:"saveSavingsCents"`
+	SaveOwed      int64 `json:"saveOwedCents"`
 }
 
 type loanBody struct {
@@ -105,6 +107,34 @@ func TestLoanDetailsFields(t *testing.T) {
 	if p := wantProblem(t, e.As(jordan).Do("PUT", at("/accounts/%d/details", card.ID), map[string]any{"dueDay": 10, "rateBp": 1200,
 		"minPaymentCents": 100, "originalCents": 120000}), 422); p.Field != "originalCents" {
 		t.Fatalf("a card's original amount: field %q", p.Field)
+	}
+}
+
+// TestLoanTypeField: a loan's type saves with its details and reads back on
+// the details and on the account; a card refuses one.
+func TestLoanTypeField(t *testing.T) {
+	e := apitest.New(t)
+	jordan := e.Person("Jordan")
+	loan := createManual(t, e, jordan, "Car", "loan", -100000, "2026-11-01").ID
+	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/details", loan), map[string]any{"dueDay": 10, "rateBp": 1200,
+		"paymentCents": 15000, "termMonths": 60, "loanType": "auto"}), 204)
+	var d struct {
+		Details struct {
+			LoanType *string `json:"loanType"`
+		} `json:"details"`
+	}
+	e.As(jordan).Do("GET", at("/accounts/%d/details", loan), nil).Decode(&d)
+	var a struct {
+		LoanType *string `json:"loanType"`
+	}
+	e.As(jordan).Do("GET", at("/accounts/%d", loan), nil).Decode(&a)
+	if d.Details.LoanType == nil || *d.Details.LoanType != "auto" || a.LoanType == nil || *a.LoanType != "auto" {
+		t.Fatalf("details type %v, account type %v, want auto", d.Details.LoanType, a.LoanType)
+	}
+	card := createManual(t, e, jordan, "Card", "card", -100, "2026-11-01")
+	if p := wantProblem(t, e.As(jordan).Do("PUT", at("/accounts/%d/details", card.ID), map[string]any{"dueDay": 10, "rateBp": 1200,
+		"minPaymentCents": 100, "loanType": "auto"}), 422); p.Field != "loanType" {
+		t.Fatalf("a card's type: field %q", p.Field)
 	}
 }
 
@@ -197,7 +227,8 @@ func TestGetLoan(t *testing.T) {
 	}
 	l = getLoan(t, e, jordan, loan, "?extraCents=5000&savingsRateBp=410")
 	if c := l.Comparison; c == nil || c.BaseMonths != want.BaseMonths || c.FastMonths != want.FastMonths ||
-		c.InterestSaved != int64(want.InterestSaved) || c.SaveSide != int64(want.SaveSide) || c.FastSide != int64(want.FastSide) {
+		c.InterestSaved != int64(want.InterestSaved) || c.Earned != int64(want.InterestEarned) || c.Earned <= 0 ||
+		c.FastSavings != int64(want.FastSavings) || c.SaveSavings != int64(want.SaveSavings) || c.SaveOwed != int64(want.SaveOwed) {
 		t.Fatalf("comparison = %+v, want %+v", l.Comparison, want)
 	}
 

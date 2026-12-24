@@ -1,20 +1,31 @@
 <script lang="ts">
+	import ButtonLink from '#lib/components/ButtonLink.svelte';
 	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import Card from '#lib/components/Card.svelte';
+	import { page } from '$app/state';
+	import FinanceDayNav from '#lib/components/FinanceDayNav.svelte';
 	import FinanceDayPanel from '#lib/components/FinanceDayPanel.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
+	import Page from '#lib/components/Page.svelte';
+	import PageTabs from '#lib/components/PageTabs.svelte';
+	import PanelAccounts from '#lib/components/PanelAccounts.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
+	import Tags from '#lib/components/Tags.svelte';
+	import { panelTabs } from '#lib/financeDayScreen.ts';
+	import { currentTab } from '#lib/tabs.ts';
 	import { loadMe } from '#lib/session.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
+	import { refreshWaiting } from '#lib/waiting.svelte.ts';
+	import type { Tag } from '#lib/overview.ts';
 
 	type FinanceDay = components['schemas']['FinanceDay'];
 
-	// One finance day: each budget panel the person can see, Mine first,
-	// worked through steps 1 to 4. ?on= opens a past finance day, read-only
-	// and without the look-ahead. Until the person sets finance days, the
+	// One finance day: a tab for each budget panel the person can see, Personal
+	// first. ?on= opens a past finance day or the upcoming one, read-only
+	// and without the look-ahead. The header stays while another day loads, so
+	// the arrows keep their place and the focus. Until the person sets finance days, the
 	// page asks for them and shows nothing else.
 
 	let { data }: { data: { on: string | null } } = $props();
@@ -67,84 +78,100 @@
 		}
 	}
 
-	const reload = () => load(data.on, true);
+	// An answer here can settle something in the number waiting.
+	async function reload() {
+		await load(data.on, true);
+		void refreshWaiting();
+	}
+
+	// The open panel: ?tab= names it, the first by default.
+	const tabs = $derived(fd ? panelTabs(fd.panels, selfId) : []);
+	const tab = $derived(
+		currentTab(
+			page.url,
+			tabs.map((t) => t.id)
+		)
+	);
+	const open = $derived(fd?.panels[tabs.findIndex((t) => t.id === tab)]);
+
+	// The header shows the finance day read last, also while another loads.
+	const headed = $derived(
+		(status === 'ready' || status === 'loading') && fd?.financeDaysSet && fd.on ? fd : null
+	);
+
+	// The tag under the title: which finance day this is.
+	const dayTag = $derived.by((): Tag => {
+		if (fd?.lookAheadShown) return { text: 'Current', tone: 'current' };
+		if (fd?.upcoming) return { text: 'Upcoming', tone: 'upcoming' };
+		return { text: 'Past', tone: 'past' };
+	});
+
+	let panelView = $state<FinanceDayPanel>();
+	let menuButton = $state<HTMLButtonElement>();
 </script>
 
-<header class="top">
-	<h1>
-		{fd && status === 'ready' && fd.on ? `Finance day, ${formatDate(fd.on)}` : 'Finance day'}
-	</h1>
-	{#if fd && status === 'ready' && fd.financeDaysSet}
-		<nav class="days" aria-label="Finance days">
-			{#if fd.periodStartOn}
-				<a href="{resolve('/(app)/finance-day')}?on={fd.periodStartOn}">Earlier</a>
-			{/if}
-			{#if !fd.lookAheadShown && fd.nextOn}
-				<a href="{resolve('/(app)/finance-day')}?on={fd.nextOn}">Later</a>
-				<a href={resolve('/(app)/finance-day')}>Current</a>
-			{/if}
-		</nav>
-	{/if}
-</header>
-
-{#if status === 'failed'}
-	<Card>
+<Page
+	title={headed?.on ? `Finance day, ${formatDate(headed.on)}` : 'Finance day'}
+	meta={headed ? headLines : undefined}
+	actions={headed ? headActions : undefined}
+>
+	{#if status === 'failed'}
 		<LoadFailed
 			text="The finance day could not be loaded."
 			error={failure}
 			onretry={() => load(data.on)}
 		/>
-	</Card>
-{:else if status === 'later'}
-	<Card>
+	{:else if status === 'later'}
 		<div class="stack">
-			<p>That day comes after your current finance day.</p>
-			<p><a href={resolve('/(app)/finance-day')}>Open the current finance day</a></p>
+			<p>That day comes after your next finance day.</p>
+			<p>
+				<ButtonLink variant="secondary" href={resolve('/(app)/finance-day')}>
+					Open the current finance day
+				</ButtonLink>
+			</p>
 		</div>
-	</Card>
-{:else if status === 'refused'}
-	<Card>
+	{:else if status === 'refused'}
 		<div class="stack">
 			<p>{problemText(failure, 'The finance day could not be shown.')}</p>
-			<p><a href={resolve('/(app)/finance-day')}>Open the current finance day</a></p>
+			<p>
+				<ButtonLink variant="secondary" href={resolve('/(app)/finance-day')}>
+					Open the current finance day
+				</ButtonLink>
+			</p>
 		</div>
-	</Card>
-{:else if status === 'loading' || !fd}
-	<div class="stack" role="status" aria-label="Loading">
-		{#each [1, 2] as n (n)}
-			<Card>
-				<div class="stack">
-					<Skeleton class="fd-skeleton-short" />
-					<Skeleton class="fd-skeleton-line" />
-					<Skeleton class="fd-skeleton-line" />
-					<Skeleton class="fd-skeleton-line" />
-				</div>
-			</Card>
-		{/each}
-	</div>
-{:else if !fd.financeDaysSet}
-	<Card>
+	{:else if status === 'loading' || !fd}
+		<div class="stack" role="status" aria-label="Loading">
+			<Skeleton class="fd-skeleton-short" />
+			<Skeleton class="fd-skeleton-line" />
+			<Skeleton class="fd-skeleton-line" />
+			<Skeleton class="fd-skeleton-line" />
+		</div>
+	{:else if !fd.financeDaysSet}
 		<div class="stack">
-			<p>Set your finance days first. Each finance day reviews what you spent and looks ahead.</p>
-			<p><a href={resolve('/(app)/profile')}>Set your finance days in Profile</a></p>
+			<p>Set your finance days first.</p>
+			<p>
+				<ButtonLink href={resolve('/(app)/profile')}>Set your finance days in Profile</ButtonLink>
+			</p>
 		</div>
-	</Card>
-{:else if fd.panels.length === 0}
-	<Card>
+	{:else if fd.panels.length === 0 || !open}
 		<div class="stack">
 			<p>No accounts yet.</p>
-			<p><a href={resolve('/(app)/accounts/new')}>Add a manual account</a></p>
-			<p><a href={resolve('/(app)/profile')}>Connect your bank in Profile</a></p>
+			<div class="starts">
+				<ButtonLink href={resolve('/(app)/profile')}>Connect your bank in Profile</ButtonLink>
+				<ButtonLink variant="secondary" href={resolve('/(app)/accounts/new')}>
+					Add a manual account
+				</ButtonLink>
+			</div>
 		</div>
-	</Card>
-{:else}
-	{#if !fd.lookAheadShown}
-		<p class="note">A past finance day, worked out from today's data. It is read-only.</p>
-	{/if}
-	<div class="stack">
-		{#each fd.panels as panel (panel.members.map((m) => m.id).join(' '))}
+	{:else}
+		{#if tabs.length > 1}
+			<PageTabs label="Panels" {tabs} current={tab} />
+			<PanelAccounts accounts={open.accounts} />
+		{/if}
+		{#key tab}
 			<FinanceDayPanel
-				{panel}
+				bind:this={panelView}
+				panel={open}
 				period={fd}
 				current={fd.lookAheadShown}
 				{selfId}
@@ -152,34 +179,46 @@
 				{accountNames}
 				onchanged={reload}
 			/>
-		{/each}
-	</div>
-{/if}
+		{/key}
+	{/if}
+</Page>
+
+{#snippet headLines()}
+	<Tags tags={[dayTag]} label="Finance day" start />
+{/snippet}
+
+{#snippet headActions()}
+	{#if fd}
+		<FinanceDayNav
+			earlier={fd.periodStartOn}
+			later={fd.upcoming ? undefined : fd.nextOn}
+			current={fd.lookAheadShown}
+		/>
+		{#if open}
+			<button
+				type="button"
+				class="menu-button"
+				bind:this={menuButton}
+				aria-label="Panel menu"
+				aria-haspopup="dialog"
+				onclick={() => menuButton && panelView?.openMenu(menuButton)}
+			>
+				<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+					<path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" />
+				</svg>
+			</button>
+		{/if}
+	{/if}
+{/snippet}
 
 <style>
-	p {
-		margin: 0;
-	}
-	.top {
+	.starts {
 		display: flex;
 		flex-wrap: wrap;
-		justify-content: space-between;
-		align-items: center;
-		gap: var(--space-3);
-		margin-bottom: var(--space-3);
+		gap: var(--space-2);
 	}
-	.top h1 {
-		font-size: var(--text-md);
-	}
-	.days {
-		display: flex;
-		gap: var(--space-3);
-		font-size: var(--text-sm);
-	}
-	.note {
-		margin-bottom: var(--space-3);
-		color: var(--muted);
-		font-size: var(--text-sm);
+	p {
+		margin: 0;
 	}
 	.stack {
 		display: flex;
@@ -191,10 +230,5 @@
 	}
 	.stack :global(.fd-skeleton-line) {
 		height: var(--space-5);
-	}
-	@media (min-width: 768px) {
-		.top h1 {
-			font-size: var(--text-lg);
-		}
 	}
 </style>

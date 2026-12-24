@@ -87,3 +87,20 @@ func TestRefundIsInNotNegativeSpending(t *testing.T) {
 		t.Fatalf("Summarize = %+v, want %+v", got, want)
 	}
 }
+
+func TestSpendingLeft(t *testing.T) {
+	for _, c := range []struct {
+		name                string
+		amount, spent, want money.Cents
+	}{
+		{"nothing spent", 40000, 0, 40000},
+		{"part spent", 40000, 30000, 10000},
+		{"all spent", 40000, 40000, 0},
+		{"overspent", 40000, 50000, 0},
+		{"no amount", 0, 100, 0},
+	} {
+		if got := SpendingLeft(c.amount, c.spent); got != c.want {
+			t.Errorf("%s: %d, want %d", c.name, got, c.want)
+		}
+	}
+}

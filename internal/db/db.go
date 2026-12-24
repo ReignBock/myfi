@@ -40,6 +40,11 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 // Migrate applies every pending migration and returns the schema version.
 // Goose holds a PostgreSQL session lock, so concurrent starts do not race.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
+	return migrate(ctx, pool, goose.MaxVersion)
+}
+
+// migrate applies the pending migrations up to version.
+func migrate(ctx context.Context, pool *pgxpool.Pool, version int64) (int64, error) {
 	sub, err := migrations()
 	if err != nil {
 		return 0, err
@@ -55,10 +60,10 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("create migration provider: %w", err)
 	}
-	if _, err := provider.Up(ctx); err != nil {
+	if _, err := provider.UpTo(ctx, version); err != nil {
 		return 0, fmt.Errorf("apply migrations: %w", err)
 	}
-	version, err := provider.GetDBVersion(ctx)
+	version, err = provider.GetDBVersion(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("read schema version: %w", err)
 	}

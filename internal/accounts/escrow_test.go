@@ -8,8 +8,8 @@ import (
 	"github.com/ReignBock/myfi/internal/money"
 )
 
-// TestEscrowOn: the latest entry on or before the day, else the earliest
-// entry, else 0 (plan decision L3).
+// TestEscrowOn: the latest entry on or before the day, else the earliest entry,
+// else 0.
 func TestEscrowOn(t *testing.T) {
 	list := []accounts.Escrow{{FromOn: day("2026-01-01"), Amount: 60071}, {FromOn: day("2025-01-01"), Amount: 58000}}
 	for on, want := range map[string]money.Cents{
@@ -101,8 +101,8 @@ func TestSetAndRemoveEscrow(t *testing.T) {
 	}
 }
 
-// TestManualLoanPredictionTakesEscrowOff: only the payment minus escrow
-// lowers a manual loan's balance (plan decision L7).
+// TestManualLoanPredictionTakesEscrowOff: only the payment minus escrow lowers
+// a manual loan's balance.
 func TestManualLoanPredictionTakesEscrowOff(t *testing.T) {
 	f := newDueFixture(t, "2026-12-15")
 	jordan := f.person("Jordan")
@@ -126,8 +126,8 @@ func TestManualLoanPredictionTakesEscrowOff(t *testing.T) {
 	}
 }
 
-// TestLoanDueCapIncludesEscrow: a loan's amount due is its payment, never
-// more than what it owes plus escrow (plan decision L7).
+// TestLoanDueCapIncludesEscrow: a loan's amount due is its payment, never more
+// than what it owes plus escrow.
 func TestLoanDueCapIncludesEscrow(t *testing.T) {
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
@@ -140,9 +140,9 @@ func TestLoanDueCapIncludesEscrow(t *testing.T) {
 	}
 }
 
-// TestLookAheadLoanPaymentsTakeEscrowOff: the look-ahead's loan payments
-// lower what is owed by the payment less escrow, so they run until the
-// principal is paid (plan decision L7).
+// TestLookAheadLoanPaymentsTakeEscrowOff: the look-ahead's loan payments lower
+// what is owed by the payment less escrow, so they run until the principal is
+// paid.
 func TestLookAheadLoanPaymentsTakeEscrowOff(t *testing.T) {
 	f := newLinkFixture(t)
 	f.today("2026-12-16")

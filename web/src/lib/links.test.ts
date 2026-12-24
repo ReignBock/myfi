@@ -5,6 +5,7 @@ import {
 	billFromTransactionInput,
 	billLinkControl,
 	canLink,
+	canSplit,
 	linkGroups,
 	linkKinds,
 	transferSince,
@@ -41,6 +42,19 @@ describe('canLink', () => {
 			{ kind: 'payment', automatic: false }
 		]);
 		expect(canLink(linked, true)).toBe(false);
+	});
+});
+
+describe('canSplit', () => {
+	it('offers it on unlinked money out when there is a group to split with', () => {
+		expect(canSplit(row(1, -500), true, 1)).toBe(true);
+		expect(canSplit(row(1, -500), true, 0)).toBe(false);
+	});
+
+	it('never offers it on money in, or on a row that cannot be linked', () => {
+		expect(canSplit(row(1, 500), true, 1)).toBe(false);
+		expect(canSplit(row(1, -500), false, 1)).toBe(false);
+		expect(canSplit(row(1, -500, '2026-12-05', 'synced', true), true, 1)).toBe(false);
 	});
 });
 

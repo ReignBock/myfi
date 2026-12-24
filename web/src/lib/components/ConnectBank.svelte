@@ -101,7 +101,7 @@
 		</div>
 	{:else}
 		{#if conn && connected}
-			<p><strong>Connected</strong> to SimpleFIN Bridge. It syncs once a day.</p>
+			<p><strong>Connected</strong> to SimpleFIN Bridge.</p>
 			<p class="muted">
 				{conn.lastSyncedAt
 					? `Last synced ${formatDateTime(conn.lastSyncedAt)}.`

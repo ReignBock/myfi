@@ -30,9 +30,9 @@ func summary(t accounts.Transaction, kind string) (accounts.LinkSummary, bool) {
 	return accounts.LinkSummary{}, false
 }
 
-// TestTransactionLinkSummaries: each transaction names its links. A bill's
-// name and group show only to members of its group; another account's name
-// and ID only to people who can see that account (ruling R54).
+// TestTransactionLinkSummaries: each transaction names its links. A bill's name
+// and group show only to members of its group; another account's name and ID
+// only to people who can see that account.
 func TestTransactionLinkSummaries(t *testing.T) {
 	f := newLinkFixture(t)
 	visa := f.card(f.jordan, "Visa", 10)
@@ -87,28 +87,34 @@ func TestTransactionPage(t *testing.T) {
 	for _, on := range []string{"2026-11-01", "2026-11-02", "2026-11-02", "2026-11-03", "2026-11-04"} {
 		ids = append(ids, f.tx(f.everyday, on, -100, "X"))
 	}
-	page, next, err := f.svc.TransactionPage(f.ctx, f.jordan, f.everyday, nil, nil, 2)
+	page, next, err := f.svc.TransactionPage(f.ctx, f.jordan, f.everyday, nil, nil, nil, 2)
 	f.check(err)
 	if len(page) != 2 || page[0].ID != ids[4] || page[1].ID != ids[3] || next == nil {
 		t.Fatalf("first page = %v next %v", page, next)
 	}
-	page, next, err = f.svc.TransactionPage(f.ctx, f.jordan, f.everyday, nil, next, 2)
+	page, next, err = f.svc.TransactionPage(f.ctx, f.jordan, f.everyday, nil, nil, next, 2)
 	f.check(err)
 	if len(page) != 2 || page[0].ID != ids[2] || page[1].ID != ids[1] || next == nil {
 		t.Fatalf("second page = %v next %v", page, next)
 	}
-	page, next, err = f.svc.TransactionPage(f.ctx, f.jordan, f.everyday, nil, next, 2)
+	page, next, err = f.svc.TransactionPage(f.ctx, f.jordan, f.everyday, nil, nil, next, 2)
 	f.check(err)
 	if len(page) != 1 || page[0].ID != ids[0] || next != nil {
 		t.Fatalf("last page = %v next %v", page, next)
 	}
 	since := day("2026-11-03")
-	page, next, err = f.svc.TransactionPage(f.ctx, f.jordan, f.everyday, &since, nil, 100)
+	page, next, err = f.svc.TransactionPage(f.ctx, f.jordan, f.everyday, &since, nil, nil, 100)
 	f.check(err)
 	if len(page) != 2 || next != nil {
 		t.Fatalf("since page = %v next %v", page, next)
 	}
-	if _, _, err := f.svc.TransactionPage(f.ctx, f.casey, f.everyday, nil, nil, 2); !isNotFound(err) {
+	until := day("2026-11-02")
+	page, next, err = f.svc.TransactionPage(f.ctx, f.jordan, f.everyday, &until, &until, nil, 100)
+	f.check(err)
+	if len(page) != 2 || page[0].ID != ids[2] || page[1].ID != ids[1] || next != nil {
+		t.Fatalf("one day's page = %v next %v", page, next)
+	}
+	if _, _, err := f.svc.TransactionPage(f.ctx, f.casey, f.everyday, nil, nil, nil, 2); !isNotFound(err) {
 		t.Fatalf("no rights: %v", err)
 	}
 }
@@ -174,7 +180,7 @@ func TestBillLinksTransactionIDOnlyForEditors(t *testing.T) {
 }
 
 // TestHistoryHidesGroupFromNonMembers: a link record keeps its group and bill
-// IDs only for members of that group (ruling R54).
+// IDs only for members of that group.
 func TestHistoryHidesGroupFromNonMembers(t *testing.T) {
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
@@ -196,10 +202,10 @@ func TestHistoryHidesGroupFromNonMembers(t *testing.T) {
 		t.Fatalf("no link row for %d", who)
 		return nil
 	}
-	if m := linkAfter(f.casey); m["groupId"] == nil || m["billId"] == nil || m["kind"] != "bill" {
+	if m := linkAfter(f.casey); m["groupId"] == nil || m["billId"] == nil || m["payee"] == nil || m["kind"] != "bill" {
 		t.Fatalf("member sees %v", m)
 	}
-	if m := linkAfter(f.riley); m["groupId"] != nil || m["billId"] != nil || m["kind"] != "bill" {
+	if m := linkAfter(f.riley); m["groupId"] != nil || m["billId"] != nil || m["payee"] != nil || m["kind"] != "bill" {
 		t.Fatalf("non-member sees %v", m)
 	}
 }
@@ -248,10 +254,17 @@ func TestHistoryHidesOtherAccounts(t *testing.T) {
 	if p := riley["payment"]; p == nil || p["transactionId"] != nil || p["targetAccountId"] == nil || p["automatic"] != false {
 		t.Fatalf("Riley's payment record on the card = %v", p)
 	}
+	// The transaction is named to whoever can see it, and to no one else.
+	if p := casey["payment"]; p["description"] != "VISA PAYMENT" || p["amountCents"] != float64(-5000) {
+		t.Errorf("Casey's payment has no name: %v", p)
+	}
+	if p := riley["payment"]; p["description"] != nil || p["amountCents"] != nil {
+		t.Errorf("Riley reads a hidden transaction: %v", p)
+	}
 }
 
 // TestConnectionsListsOwnWithNextSyncNow: a person sees only their own
-// connections, with when Sync now may next run.
+// connections, with when Sync now may next run and how many runs are left.
 func TestConnectionsListsOwnWithNextSyncNow(t *testing.T) {
 	f := newFixture(t)
 	jordan, casey := f.person("Jordan"), f.person("Casey")
@@ -261,7 +274,7 @@ func TestConnectionsListsOwnWithNextSyncNow(t *testing.T) {
 
 	list, err := f.svc.Connections(f.ctx, jordan)
 	f.check(err)
-	if len(list) != 1 || list[0].ID != conn.ID || !list[0].Connected || !list[0].NextSyncNow.Equal(now) || list[0].LastSyncedAt != nil {
+	if len(list) != 1 || list[0].ID != conn.ID || !list[0].Connected || !list[0].NextSyncNow.Equal(now) || list[0].SyncNowLeft != 10 || list[0].LastSyncedAt != nil {
 		t.Fatalf("before sync = %+v", list)
 	}
 	if _, err := f.svc.SyncNow(f.ctx, jordan, conn.ID); err != nil {
@@ -269,7 +282,7 @@ func TestConnectionsListsOwnWithNextSyncNow(t *testing.T) {
 	}
 	list, err = f.svc.Connections(f.ctx, jordan)
 	f.check(err)
-	if len(list) != 1 || !list[0].NextSyncNow.Equal(now.Add(15*time.Minute)) || list[0].LastSyncedAt == nil {
+	if len(list) != 1 || !list[0].NextSyncNow.Equal(now.Add(15*time.Minute)) || list[0].SyncNowLeft != 9 || list[0].LastSyncedAt == nil {
 		t.Fatalf("after sync = %+v", list)
 	}
 	other, err := f.svc.Connections(f.ctx, casey)
@@ -308,5 +321,38 @@ func TestSharesOwnerOnly(t *testing.T) {
 	stranger := f.person("Avery")
 	if _, err := f.svc.Shares(f.ctx, stranger, a.ID); !isNotFound(err) {
 		t.Fatalf("stranger: %v", err)
+	}
+}
+
+// TestPaymentLinksInBalance: a payment linked to a manual account is in its
+// balance as its own row, unless it is paired with a manually added payment on
+// the account, which counts in its place. A synced account's bank sends its
+// own payment rows, so none of its links are.
+func TestPaymentLinksInBalance(t *testing.T) {
+	f := newLinkFixture(t)
+	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
+	entry, err := f.svc.AddEntry(f.ctx, f.jordan, card, accounts.EntryInput{PostedOn: day("2026-11-05"), Amount: 30000, Description: "Payment"})
+	f.check(err)
+	paired := f.tx(f.everyday, "2026-11-04", -30000, "STORE CARD PAYMENT")
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, paired, card))
+	if n := f.count(`transfer_pairs where in_transaction_id = $1`, entry.ID); n != 1 {
+		t.Fatal("the manually added payment was not paired")
+	}
+	alone := f.tx(f.everyday, "2026-11-12", -4500, "STORE CARD ONLINE")
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, alone, card))
+
+	got, err := f.svc.PaymentLinks(f.ctx, f.jordan, card)
+	f.check(err)
+	if len(got) != 2 || got[0].Amount != 4500 || !got[0].InBalance || got[1].Amount != 30000 || got[1].InBalance {
+		t.Fatalf("manual card payments = %+v", got)
+	}
+
+	visa := f.visa()
+	pay := f.tx(f.everyday, "2026-11-11", -5000, "VISA PAYMENT")
+	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, visa))
+	got, err = f.svc.PaymentLinks(f.ctx, f.jordan, visa)
+	f.check(err)
+	if len(got) != 1 || got[0].InBalance {
+		t.Fatalf("synced card payments = %+v", got)
 	}
 }

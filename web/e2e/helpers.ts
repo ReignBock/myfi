@@ -1,4 +1,5 @@
-import type { Page, TestInfo } from '@playwright/test';
+import type { Locator, Page, TestInfo } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { providerURL } from './constants';
 
 export type TestUser = 'Jordan' | 'Casey' | 'Riley' | 'Sam' | 'Admin Avery' | 'Outsider';
@@ -49,4 +50,108 @@ export async function openControlled(page: Page, path: string): Promise<void> {
 	if (!(await page.evaluate(() => navigator.serviceWorker.controller !== null))) {
 		throw new Error('The service worker does not control the page');
 	}
+}
+
+function escaped(text: string): string {
+	return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** "Actions for <rowName>", the start of a row's "..." menu name, as a pattern. */
+function actionsFor(rowName: string): RegExp {
+	return new RegExp(`^Actions for ${escaped(rowName)}`);
+}
+
+/** "Details for <rowName>", the start of a transaction row's open button, as a pattern. */
+function detailsFor(rowName: string): RegExp {
+	return new RegExp(`^Details for ${escaped(rowName)}`);
+}
+
+/**
+ * The table row named "<rowName>..." (a description, or a description and
+ * date) by its open button ("Details for", a transaction) or its "..." menu
+ * ("Actions for", other tables). Only the row itself: not the full-width row
+ * after it, which holds what opens from it.
+ */
+export function transactionRow(scope: Locator, rowName: string): Locator {
+	const page = scope.page();
+	return scope.getByRole('row').filter({
+		has: page
+			.getByRole('button', { name: detailsFor(rowName) })
+			.or(page.getByRole('button', { name: actionsFor(rowName) }))
+	});
+}
+
+/**
+ * The full-width row after a table row: what opens from the row (its
+ * details, a form, the link picker, comments), its match, and its link
+ * lines. Use it only while the row has one; otherwise it is the next row.
+ */
+export function rowBelow(row: Locator): Locator {
+	return row.locator('xpath=following-sibling::tr[1]');
+}
+
+/**
+ * Opens a transaction row (see transactionRow), if it is not open, and
+ * returns what shows under it: its details and its action buttons.
+ */
+export async function openRow(scope: Locator, rowName: string): Promise<Locator> {
+	const button = scope.getByRole('button', { name: detailsFor(rowName) }).first();
+	if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
+	await expect(button).toHaveAttribute('aria-expanded', 'true');
+	return rowBelow(transactionRow(scope, rowName).first());
+}
+
+/** Opens a table row's "..." menu (see transactionRow) and returns it. */
+async function openRowMenu(scope: Locator, rowName: string): Promise<Locator> {
+	const label = actionsFor(rowName);
+	await scope.getByRole('button', { name: label }).first().click();
+	const menu = scope.page().getByRole('dialog', { name: label });
+	await menu.waitFor();
+	return menu;
+}
+
+/**
+ * Runs one of a table row's actions, named "<rowName>..." (a description,
+ * or a description and date): a transaction row opens and the action's
+ * button under it is clicked; another table's row opens its "..." menu and
+ * the action is clicked there.
+ */
+export async function rowAction(scope: Locator, rowName: string, action: string): Promise<void> {
+	const details = scope.getByRole('button', { name: detailsFor(rowName) });
+	// Wait for the row, so a list still loading does not look like another table.
+	await details
+		.or(scope.getByRole('button', { name: actionsFor(rowName) }))
+		.first()
+		.waitFor();
+	if ((await details.count()) > 0) {
+		const below = await openRow(scope, rowName);
+		await below
+			.getByRole('group', { name: 'Actions' })
+			.getByRole('button', { name: action, exact: true })
+			.click();
+		return;
+	}
+	const menu = await openRowMenu(scope, rowName);
+	await menu.getByRole('button', { name: action, exact: true }).click();
+}
+
+const monthNames = [
+	'Jan',
+	'Feb',
+	'Mar',
+	'Apr',
+	'May',
+	'Jun',
+	'Jul',
+	'Aug',
+	'Sep',
+	'Oct',
+	'Nov',
+	'Dec'
+];
+
+/** "2026-12-01" as the page shows it with its year: "Dec 1, 2026". */
+export function longDay(d: string): string {
+	const [, m, day] = d.split('-').map(Number) as [number, number, number];
+	return `${monthNames[m - 1]} ${day}, ${d.slice(0, 4)}`;
 }

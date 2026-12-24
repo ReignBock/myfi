@@ -54,29 +54,28 @@ test('savings that fall short warn on the Overview', async ({ page }, info) => {
 		})
 	);
 
-	// The Overview lists the shortfall in the warnings card, highlighted.
-	await page.goto('/overview');
-	const warnings = page.getByRole('region', { name: '0% promotion warnings' });
-	const item = warnings.getByRole('listitem').filter({ hasText: 'Savings are $' });
+	// The promotion's Savings cover figure says short, on its payoff date,
+	// from the savings counted, with a "?" saying how the check works.
+	await page.goto(`/accounts/${desk.id}`);
+	const cover = page.locator('.figure').filter({ hasText: 'Savings cover' });
+	await expect(cover.getByText(/^Short \$[\d,]+\.\d{2}$/)).toBeVisible();
+	await expect(cover.getByText(/, from Rainy day$/)).toBeVisible();
+	await expect(cover.getByRole('button', { name: 'About Savings cover' })).toBeVisible();
+
+	// Suggestions lists the shortfall under Warnings.
+	await page.goto('/suggestions');
+	const warnings = page.getByRole('region', { name: 'Warnings' });
+	const item = warnings.locator('.prompt').filter({ hasText: 'Savings are $' });
 	await expect(item).toHaveCount(1);
-	await expect(item).toHaveClass(/\battention\b/);
+	await expect(item).not.toHaveClass(/\bquiet\b/);
 	await expect(item.getByText(/^Savings are \$[\d,.]+ short of the Desk payoff on /)).toBeVisible();
 
-	// It opens the savings account, which lists the payoff as short.
+	// It opens the savings account.
 	await item.getByRole('link', { name: /Savings are \$/ }).click();
 	await expect(page).toHaveURL(new RegExp(`/accounts/${savings.id}$`));
-	const coverage = page.getByRole('region', { name: 'Do savings cover the 0% payoffs?' });
-	await expect(
-		coverage.getByText(
-			"Payoffs in date order, each paid from what is left after the one before. Today's balance only."
-		)
-	).toBeVisible();
-	const row = coverage.getByRole('listitem').filter({ hasText: 'Desk' });
-	await expect(row.getByText(/^Short by \$[\d,.]+$/)).toBeVisible();
-	await expect(coverage.getByText('Savings $100.00')).toBeVisible();
 
 	// Dismiss hides the warning, with a loading state while it saves.
-	await page.goto('/overview');
+	await page.goto('/suggestions');
 	let release = () => {};
 	const held = new Promise<void>((r) => (release = r));
 	await page.route('**/api/v1/savings-coverage/dismiss', async (route) => {

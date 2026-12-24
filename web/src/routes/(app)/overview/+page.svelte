@@ -1,51 +1,50 @@
 <script lang="ts">
+	import Tags from '#lib/components/Tags.svelte';
+	import WordTag from '#lib/components/WordTag.svelte';
 	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { api, call, problemText } from '#lib/api/client.ts';
+	import { api, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import Button from '#lib/components/Button.svelte';
 	import ButtonLink from '#lib/components/ButtonLink.svelte';
-	import Card from '#lib/components/Card.svelte';
+	import Figure from '#lib/components/Figure.svelte';
+	import Figures from '#lib/components/Figures.svelte';
+	import Page from '#lib/components/Page.svelte';
+	import AttentionItem from '#lib/components/AttentionItem.svelte';
+	import Prompt from '#lib/components/Prompt.svelte';
+	import { overviewFigures } from '#lib/accountFigures.ts';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
-	import SyncNowControl from '#lib/components/SyncNowControl.svelte';
 	import { sinceQuery } from '#lib/account.ts';
-	import { exactDollars } from '#lib/expectedMatch.ts';
 	import { formatCents } from '#lib/money.ts';
 	import {
 		accountNote,
-		attentionHref,
 		attentionKey,
+		balanceAccounts,
 		balanceText,
-		cashAccounts,
+		debtAmountText,
+		debtNote,
 		dueGroups,
 		dueKey,
 		dueStatus,
 		hiddenAccounts,
-		splitAttention,
+		showViews,
 		type View
 	} from '#lib/overview.ts';
-	import { dueWhen, warningText } from '#lib/promoPlan.ts';
-	import {
-		rateWarningDate,
-		rateWarningShowsUpdate,
-		rateWarningText,
-		shortfallText
-	} from '#lib/savings.ts';
+	import { byLevel, warningsText } from '#lib/attention.ts';
+	import { dueWhen } from '#lib/promoPlan.ts';
 	import { loadMe } from '#lib/session.ts';
-	import { reviewText, transactionCount } from '#lib/suggestions.ts';
-	import { setWaiting } from '#lib/waiting.svelte.ts';
-	import { formatDateTime } from '#lib/dates.svelte.ts';
+	import { transactionCount } from '#lib/suggestions.ts';
+	import { setAttention, setWaiting } from '#lib/waiting.svelte.ts';
 
 	type Overview = components['schemas']['Overview'];
-	type Connection = components['schemas']['Connection'];
 	type Account = components['schemas']['Account'];
-	type Attention = components['schemas']['Attention'];
+	type DebtGroup = components['schemas']['DebtGroup'];
 
-	// Cash right now, what is due by finance day, what is left after it, the
-	// accounts, and what needs attention, for one view: ours or mine. Every
+	// The current balance with the accounts, what is allocated on finance day, what
+	// is left after it, and what needs attention, for one view: ours or mine. Every
 	// sum comes from the server. Offline, the saved answer shows under the
-	// offline banner and Sync now is disabled.
+	// offline banner.
 
 	let { data }: { data: { view: View } } = $props();
 
@@ -55,15 +54,20 @@
 	// passed. Unknown until /me loads.
 	let today = $state<string | undefined>(undefined);
 
-	// The person's open SimpleFIN connection, for Sync now. None when they
-	// have not connected or it failed to load: Profile has the details.
-	let conn = $state<Connection | null>(null);
-
 	const groups = $derived(overview ? dueGroups(overview.due, overview.financeDaysSet) : []);
-	const cash = $derived(overview ? cashAccounts(overview.accounts) : []);
-	// Promotion warnings and the shortfall warning show first, above the
-	// accounts; the other items stay at the end.
-	const attn = $derived(splitAttention(overview?.attention ?? []));
+	// Each figure's label opens its table, or the finance day screen.
+	const figureLinks = $derived([
+		'#cash',
+		overview?.financeDaysSet ? resolve('/(app)/finance-day') : '#due',
+		'#due',
+		'#critical',
+		'#longterm'
+	]);
+	// Checking and savings, under Current balance.
+	const cash = $derived(balanceAccounts(overview?.accounts ?? []));
+	// Each alert shows by name; the warnings, with the links waiting, are one
+	// line that opens Suggestions.
+	const attn = $derived(byLevel(overview?.attention ?? []));
 
 	// The viewer's own hidden accounts. They count in no total and show only
 	// in their own list, so the owner can open one and show it again.
@@ -79,7 +83,6 @@
 
 	$effect(() => {
 		void zone();
-		void loadConnection();
 		void loadSuggestions();
 	});
 
@@ -108,6 +111,7 @@
 			]);
 			if (s === seq) {
 				overview = o;
+				setAttention(o.attention);
 				hidden = hiddenAccounts(all);
 			}
 		} catch (err) {
@@ -115,134 +119,78 @@
 		}
 	}
 
-	async function loadConnection() {
-		try {
-			const list = await call(api.GET('/connections'));
-			conn = list.find((c) => c.status === 'connected') ?? null;
-		} catch {
-			// Sync now stays hidden; Profile shows the connection and its errors.
-		}
-	}
-
-	// How many transactions wait in the suggestions. The Review button shows
-	// only when some do.
+	// How many transactions wait for a link. The line of warnings shows once
+	// they are read; with nothing waiting its button is greyed out.
 	let suggestions = $state(0);
+	let suggestionsLoaded = $state(false);
+	const warnings = $derived(attn.warnings.length + suggestions);
 
 	async function loadSuggestions() {
 		try {
 			const list = await call(api.GET('/suggestions'));
 			suggestions = transactionCount(list);
+			suggestionsLoaded = true;
 			setWaiting(list);
 		} catch {
 			// The button stays hidden; the suggestions screen shows its own errors.
 		}
 	}
-
-	// A promotion warning can be dismissed once the promotion has ended, and a
-	// rate warning and the shortfall warning any time, for the person who
-	// dismisses it only. dismissBusy holds the warning's key.
-	let dismissBusy = $state<string | null>(null);
-	let dismissError = $state<{ key: string; text: string } | null>(null);
-
-	async function dismiss(item: Attention) {
-		if (dismissBusy || item.accountId == null) return;
-		const key = attentionKey(item);
-		dismissBusy = key;
-		dismissError = null;
-		try {
-			const path = { params: { path: { accountId: item.accountId } } };
-			if (item.kind === 'shortfall') {
-				await call(api.POST('/savings-coverage/dismiss'));
-			} else if (item.kind === 'rate') {
-				await call(
-					api.POST('/accounts/{accountId}/rate-warning/dismiss', {
-						...path,
-						body: { transactionId: item.transactionId ?? 0 }
-					})
-				);
-			} else {
-				await call(
-					api.POST('/accounts/{accountId}/promotion-warning/dismiss', {
-						...path,
-						body: item.promotionId != null ? { promotionId: item.promotionId } : {}
-					})
-				);
-			}
-			await load(data.view, true);
-		} catch (err) {
-			dismissError = {
-				key,
-				text: problemText(err, 'The warning could not be dismissed. Try again.')
-			};
-		} finally {
-			dismissBusy = null;
-		}
-	}
-
-	// After Sync now, the overview and the last synced time may have changed.
-	async function synced() {
-		await Promise.all([load(data.view, true), loadConnection(), loadSuggestions()]);
-	}
 </script>
 
-<header class="top">
-	<h1>Overview</h1>
-	<nav class="views" aria-label="View">
-		<a href={resolve('/(app)/overview')} aria-current={data.view === 'ours' ? 'page' : undefined}>
-			Ours
-		</a>
-		<a
-			href={resolve('/(app)/overview?view=mine')}
-			aria-current={data.view === 'mine' ? 'page' : undefined}
-		>
-			Mine
-		</a>
-	</nav>
-</header>
-
-{#if suggestions > 0}
-	<p class="suggest">
-		<ButtonLink variant="secondary" href={resolve('/(app)/suggestions')}>
-			{reviewText(suggestions)}
-		</ButtonLink>
-	</p>
-{/if}
-
-{#if conn}
-	<div class="sync">
-		<p class="muted">
-			{conn.lastSyncedAt ? `Last synced ${formatDateTime(conn.lastSyncedAt)}.` : 'Not synced yet.'}
-		</p>
-		<SyncNowControl {conn} onsynced={synced} />
-	</div>
-{/if}
-
-{#if failure}
-	<Card>
+<Page
+	title="Overview"
+	actions={showViews(data.view, overview?.accounts ?? null) ? views : undefined}
+>
+	{#if failure}
 		<LoadFailed
 			text="The overview could not be loaded."
 			error={failure}
 			onretry={() => load(data.view)}
 		/>
-	</Card>
-{:else if !overview}
-	<div class="grid" role="status" aria-label="Loading">
-		{#each [1, 2, 3] as n (n)}
-			<Card>
-				<div class="stack">
-					<Skeleton class="short" />
-					<Skeleton class="big" />
-					<Skeleton class="line" />
-					<Skeleton class="line" />
-				</div>
-			</Card>
-		{/each}
-	</div>
-{:else if overview.accounts.length === 0}
-	<div class="grid">
-		{@render warnings(attn.warnings)}
-		<Card>
-			<div class="stack">
+	{:else if !overview}
+		<div class="stack" role="status" aria-label="Loading">
+			<Skeleton class="big" />
+			{#each [1, 2, 3] as n (n)}
+				<Skeleton class="line" />
+			{/each}
+		</div>
+	{:else}
+		{#if overview.accounts.length > 0}
+			<Figures>
+				{#each overviewFigures(overview) as f, i (f.label)}
+					<Figure {...f} href={figureLinks[i]} />
+				{/each}
+			</Figures>
+		{/if}
+
+		<div class="prompts">
+			{#if attn.alerts.length > 0}
+				<section class="prompts" aria-label="Alerts">
+					{#each attn.alerts as item (attentionKey(item))}
+						<AttentionItem {item} {today} onchanged={() => load(data.view, true)} />
+					{/each}
+				</section>
+			{/if}
+			{#if suggestionsLoaded}
+				<section aria-label="Suggestions">
+					<Prompt quiet={warnings === 0}>
+						{#snippet body()}<p>{warningsText(warnings)}</p>{/snippet}
+						{#snippet actions()}
+							{#if warnings > 0}
+								<ButtonLink variant="secondary" href={resolve('/(app)/suggestions')}>
+									Review
+								</ButtonLink>
+							{:else}
+								<Button variant="secondary" disabled>Review</Button>
+							{/if}
+						{/snippet}
+					</Prompt>
+				</section>
+			{/if}
+		</div>
+
+		{#if overview.accounts.length === 0}
+			<div class="empty">
 				<p>
 					{#if hidden.length > 0}
 						Every account you can see is hidden.
@@ -252,340 +200,245 @@
 							: 'You have no accounts yet, and none are shared with you.'}
 					{/if}
 				</p>
-				<p>
-					<a href={resolve('/(app)/profile')}>Connect your bank in Profile.</a>
-				</p>
-				<p>
-					<a href={resolve('/(app)/accounts/new')}>Add a manual account</a>
-				</p>
+				<div class="starts">
+					<ButtonLink href={resolve('/(app)/profile')}>Connect your bank in Profile</ButtonLink>
+					<ButtonLink variant="secondary" href={resolve('/(app)/accounts/new')}>
+						Add a manual account
+					</ButtonLink>
+				</div>
 			</div>
-		</Card>
-		{#if hidden.length > 0}
-			<section aria-labelledby="accounts-title">
-				<Card>
-					<h2 id="accounts-title">Accounts</h2>
-					{@render hiddenList()}
-				</Card>
-			</section>
-		{/if}
-		{@render attention(attn.others)}
-	</div>
-{:else}
-	<div class="grid">
-		{@render warnings(attn.warnings)}
-		<section aria-labelledby="cash-title">
-			<Card>
-				<h2 id="cash-title">Cash right now</h2>
-				<p class="big">{formatCents(overview.cashCents)}</p>
-				<ul>
-					{#each cash as a (a.id)}
-						<li>
-							<span class="name">
-								<a href={resolve('/(app)/accounts/[id]', { id: String(a.id) })}>{a.shownName}</a>
-								<span class="meta">
-									{a.lastSyncedAt ? `Synced ${formatDateTime(a.lastSyncedAt)}` : 'Manual'}
-								</span>
-							</span>
-							<span class="amount">
-								<span>{balanceText(a)}</span>
-								{#if a.predicted}<span class="tag">Predicted</span>{/if}
-							</span>
-						</li>
-					{/each}
-				</ul>
-			</Card>
-		</section>
+			{#if hidden.length > 0}
+				<div class="tables">
+					<section aria-labelledby="cash-title">
+						<table class="data">
+							<thead><tr><th scope="col" id="cash-title" colspan="2">Accounts</th></tr></thead>
+							<tbody>{@render hiddenRows()}</tbody>
+						</table>
+					</section>
+				</div>
+			{/if}
+		{:else}
+			<div class="tables">
+				<section id="cash" aria-labelledby="cash-title">
+					<table class="data">
+						<thead>
+							<tr>
+								<th scope="col" id="cash-title">Current balance</th>
+								<th scope="col" class="amt">{formatCents(overview.cashCents)}</th>
+							</tr>
+						</thead>
+						<tbody>
+							{#each cash as a (a.id)}
+								<tr>
+									<td class="desc">
+										<a href={resolve('/(app)/accounts/[id]', { id: String(a.id) })}>
+											{a.shownName}
+										</a><span class="note">{accountNote(a)}</span>
+									</td>
+									<td class="amt">
+										{#if a.predicted}<WordTag tag="Estimate" before />{/if}<span>
+											{balanceText(a)}
+										</span>
+									</td>
+								</tr>
+							{/each}
+							{@render hiddenRows()}
+						</tbody>
+					</table>
+				</section>
 
-		<section aria-labelledby="due-title">
-			<Card>
-				<h2 id="due-title">
-					{#if overview.financeDaysSet}
-						<a href={resolve('/(app)/finance-day')}>Due by finance day</a>
-					{:else}
-						Due by date
-					{/if}
-				</h2>
-				{#if !overview.financeDaysSet}
-					<p class="muted">
-						<a href={resolve('/(app)/profile')}>Set your finance days</a> to see what to pay on each one.
-					</p>
-				{/if}
-				{#if groups.length === 0}
-					<p class="muted">Nothing is due.</p>
-				{/if}
-				{#each groups as g, i (g.title)}
-					<h3 id="due-group-{i}">{g.title}</h3>
-					<ul aria-labelledby="due-group-{i}">
-						{#each g.items as d (dueKey(d))}
-							<li>
-								<span class="name">
-									<a
-										href="{resolve('/(app)/accounts/[id]', {
-											id: String(d.accountId)
-										})}{sinceQuery(d.sinceOn)}"
-									>
-										{d.accountName}
-									</a>
-									<span class="meta">{dueWhen(d)}</span>
-								</span>
-								<span class="amount">
-									<span>{formatCents(d.amountCents)}</span>
-									{#if d.predicted}<span class="tag">Predicted</span>{/if}
-									<span class="meta" class:warn={d.overdue}>{dueStatus(d)}</span>
-								</span>
-							</li>
+				{@render debt(overview.criticalDebt, 'critical', 'Critical Debt')}
+				{@render debt(overview.longTermDebt, 'longterm', 'Long Term Debt')}
+
+				<section id="due" aria-labelledby="due-title">
+					<table class="data">
+						<thead>
+							<tr>
+								<th scope="col" id="due-title" colspan="2">
+									{#if overview.financeDaysSet}
+										<a href={resolve('/(app)/finance-day')}>Allocated on finance day</a>
+									{:else}
+										Due by date
+									{/if}
+								</th>
+								<th scope="col" class="amt">
+									{formatCents(overview.cashCents - overview.leftAfterCents)}
+								</th>
+							</tr>
+						</thead>
+						{#if groups.length === 0}
+							<tbody><tr><td colspan="3" class="muted">Nothing is due.</td></tr></tbody>
+						{/if}
+						{#each groups as g, i (g.title)}
+							<tbody aria-labelledby="due-group-{i}">
+								<tr class="group">
+									<th scope="colgroup" colspan="3" id="due-group-{i}">{g.title}</th>
+								</tr>
+								{#each g.items as d (dueKey(d))}
+									{@const status = dueStatus(d)}
+									<tr>
+										<td class="desc">
+											<a
+												href="{resolve('/(app)/accounts/[id]', {
+													id: String(d.accountId)
+												})}{sinceQuery(d.sinceOn)}"
+											>
+												{d.accountName}
+											</a><span class="note">{dueWhen(d)}</span>
+										</td>
+										<td>
+											<WordTag tag={status.word} text={status.text} before />{#if status.paid}<span
+													class="status"
+												>
+													{status.paid}
+												</span>{/if}
+										</td>
+										<td class="amt">
+											{#if d.predicted}<WordTag tag="Estimate" before />{/if}<span>
+												{formatCents(d.amountCents)}
+											</span>
+										</td>
+									</tr>
+								{/each}
+							</tbody>
 						{/each}
-					</ul>
-				{/each}
-			</Card>
-		</section>
+						<tfoot>
+							<tr>
+								<th scope="row" colspan="2" id="left-title">Balance after allocation</th>
+								<td class="amt">
+									{#if overview.leftAfterPredicted}<WordTag tag="Estimate" before />{/if}<span>
+										{formatCents(overview.leftAfterCents)}
+									</span>
+								</td>
+							</tr>
+						</tfoot>
+					</table>
+				</section>
+			</div>
+		{/if}
+	{/if}
+</Page>
 
-		<section aria-labelledby="left-title">
-			<Card>
-				<h2 id="left-title">Left after those</h2>
-				<p class="big">
-					<span>{formatCents(overview.leftAfterCents)}</span>
-					{#if overview.leftAfterPredicted}<span class="tag">Predicted</span>{/if}
-				</p>
-				<p class="muted">Cash right now minus what is due and not yet paid.</p>
-			</Card>
-		</section>
-
-		<section aria-labelledby="accounts-title">
-			<Card>
-				<h2 id="accounts-title">Accounts</h2>
-				<ul>
-					{#each overview.accounts as a (a.id)}
-						<li>
-							<span class="name">
-								<a href={resolve('/(app)/accounts/[id]', { id: String(a.id) })}>{a.shownName}</a>
-								<span class="meta">
-									{accountNote(a)}
-								</span>
-							</span>
-							<span class="amount">
-								<span>{balanceText(a)}</span>
-								{#if a.predicted}<span class="tag">Predicted</span>{/if}
-							</span>
-						</li>
-					{/each}
-				</ul>
-				{#if hidden.length > 0}{@render hiddenList()}{/if}
-				<p class="add"><a href={resolve('/(app)/accounts/new')}>Add a manual account</a></p>
-			</Card>
-		</section>
-
-		{@render attention(attn.others)}
-	</div>
-{/if}
+{#snippet views()}
+	<nav class="views" aria-label="View">
+		<a
+			href={resolve('/(app)/overview?view=mine')}
+			aria-current={data.view === 'mine' ? 'page' : undefined}
+		>
+			Personal
+		</a>
+		<a href={resolve('/(app)/overview')} aria-current={data.view === 'ours' ? 'page' : undefined}>
+			Shared
+		</a>
+	</nav>
+{/snippet}
 
 <!-- The viewer's own hidden accounts, each opening the account, where
      "Show account" is. -->
-{#snippet hiddenList()}
-	<h3 id="hidden-title">Hidden</h3>
-	<ul aria-labelledby="hidden-title">
-		{#each hidden as a (a.id)}
-			<li>
-				<span class="name">
-					<a href={resolve('/(app)/accounts/[id]', { id: String(a.id) })}>{a.shownName}</a>
-					<span class="meta">{accountNote(a)}</span>
-				</span>
-				<span class="amount">
-					<span>{balanceText(a)}</span>
-					<span class="tag quiet">Hidden</span>
-				</span>
-			</li>
-		{/each}
-	</ul>
-{/snippet}
-
-<!-- The promotion warnings and then the shortfall warning, first on the page,
-     above the accounts, so a 0% cutoff is impossible to overlook. Highlighted
-     in the attention color. -->
-{#snippet warnings(items: Overview['attention'])}
-	{#if items.length > 0}
-		<section class="warnings" aria-labelledby="warnings-title">
-			<Card>
-				<h2 id="warnings-title">0% promotion warnings</h2>
-				<ul>
-					{#each items as item (attentionKey(item))}
-						{#if item.kind === 'shortfall'}
-							{@render shortfall(item)}
-						{:else}
-							{@render promotion(item)}
-						{/if}
-					{/each}
-				</ul>
-			</Card>
-		</section>
-	{/if}
-{/snippet}
-
-<!-- The other items, after the accounts. Each opens its account, or Profile
-     for a connection. -->
-{#snippet attention(items: Overview['attention'])}
-	{#if items.length > 0}
-		<section aria-labelledby="attention-title">
-			<Card>
-				<h2 id="attention-title">Needs attention</h2>
-				<ul>
-					{#each items as item (attentionKey(item))}
-						{@const target = attentionHref(item)}
-						{#if item.kind === 'rate'}
-							{@render rate(item)}
-						{:else}
-							<li>
-								<span class="name">
-									<a
-										href={target.to === 'account'
-											? resolve('/(app)/accounts/[id]', { id: String(target.id) })
-											: resolve('/(app)/profile')}
-									>
-										{#if item.accountName}<strong>{item.accountName}</strong>{/if}
-										{item.message}
-									</a>
-									<span class="meta">{formatDateTime(item.at)}</span>
-								</span>
-							</li>
-						{/if}
-					{/each}
-				</ul>
-			</Card>
-		</section>
-	{/if}
-{/snippet}
-
-<!-- A promotion warning: what to pay and by when, with the amount on the
-     right. Dismiss shows only once the promotion has ended. -->
-{#snippet promotion(item: Attention)}
-	{@const key = attentionKey(item)}
-	<li class="attention">
-		<div class="line">
-			<span class="name">
-				<a href={resolve('/(app)/accounts/[id]', { id: String(item.accountId) })}>
-					<strong>{item.promotionName ?? item.message}</strong>
-					{#if item.accountName && item.accountName !== (item.promotionName ?? item.message)}
-						on {item.accountName}
-					{/if}
-				</a>
-				<span class="meta">{warningText(item, today)}</span>
-			</span>
-			<span class="amount">
-				{#if item.amountUnknown}
-					<span class="meta">Amount unknown</span>
-				{:else}
-					<span>{exactDollars(item.amountCents ?? 0)}</span>
-					{#if item.predicted}<span class="tag">Predicted</span>{/if}
-				{/if}
-			</span>
-		</div>
-		{#if item.ended}
-			<div class="buttons">
-				<Button
-					variant="secondary"
-					needsConnection
-					disabled={dismissBusy !== null}
-					onclick={() => dismiss(item)}
+{#snippet hiddenRows()}
+	{#each hidden as a (a.id)}
+		<tr>
+			<td class="desc">
+				<a href={resolve('/(app)/accounts/[id]', { id: String(a.id) })}>{a.shownName}</a><span
+					class="note"
 				>
-					{dismissBusy === key ? 'Dismissing' : 'Dismiss'}
-				</Button>
-			</div>
-		{/if}
-		{#if dismissError?.key === key}<p class="error" role="alert">{dismissError.text}</p>{/if}
-	</li>
+					{accountNote(a)}
+				</span>
+			</td>
+			<td class="amt">
+				<Tags tags={[{ text: 'Hidden', tone: 'hidden' }]} before /><span>{balanceText(a)}</span>
+			</td>
+		</tr>
+	{/each}
 {/snippet}
 
-<!-- The shortfall warning: savings fall short of a 0% payoff. It opens the
-     savings account the server names, where the coverage list is, in every
-     view. Each sentence is Predicted when it rests on an estimate. Dismiss
-     hides it for the viewer only, until the total short grows, another payoff
-     falls short, or savings cover every payoff again. -->
-{#snippet shortfall(item: Attention)}
-	{@const key = attentionKey(item)}
-	{@const target = attentionHref(item)}
-	{@const text = shortfallText(item)}
-	<li class="attention">
-		<span class="name">
-			<a
-				href={target.to === 'account'
-					? resolve('/(app)/accounts/[id]', { id: String(target.id) })
-					: resolve('/(app)/profile')}
-			>
-				{text.first}
-			</a>
-			{#if item.predicted}<span class="tag">Predicted</span>{/if}
-			{#if text.all}
-				{text.all}
-				{#if item.totalShortPredicted}<span class="tag">Predicted</span>{/if}
-			{/if}
-		</span>
-		<div class="buttons">
-			<Button
-				variant="secondary"
-				needsConnection
-				disabled={dismissBusy !== null}
-				onclick={() => dismiss(item)}
-			>
-				{dismissBusy === key ? 'Dismissing' : 'Dismiss'}
-			</Button>
-		</div>
-		{#if dismissError?.key === key}<p class="error" role="alert">{dismissError.text}</p>{/if}
-	</li>
-{/snippet}
-
-<!-- A rate warning: the interest suggests the rate changed. Its rate is an
-     estimate, and its date is the interest payment's day. Update the rate, for
-     people with edit rights, opens Change rate on the period start with the
-     estimate as a hint; Dismiss hides this interest payment's warning for
-     the viewer only. -->
-{#snippet rate(item: Attention)}
-	{@const key = attentionKey(item)}
-	{@const target = attentionHref(item)}
-	{@const href =
-		target.to === 'account'
-			? `${resolve('/(app)/accounts/[id]', { id: String(target.id) })}${target.query ?? ''}`
-			: resolve('/(app)/profile')}
-	<li class="attention">
-		<span class="name">
-			<a href={resolve('/(app)/accounts/[id]', { id: String(item.accountId) })}>
-				<strong>{item.accountName}</strong>
-			</a>
-			<span class="text">
-				{rateWarningText(item)}
-				<span class="tag">Estimate</span>
-			</span>
-			<span class="meta">{rateWarningDate(item)}</span>
-		</span>
-		<div class="buttons">
-			{#if rateWarningShowsUpdate(item)}
-				<ButtonLink variant="secondary" {href}>Update the rate</ButtonLink>
-			{/if}
-			<Button
-				variant="secondary"
-				needsConnection
-				disabled={dismissBusy !== null}
-				onclick={() => dismiss(item)}
-			>
-				{dismissBusy === key ? 'Dismissing' : 'Dismiss'}
-			</Button>
-		</div>
-		{#if dismissError?.key === key}<p class="error" role="alert">{dismissError.text}</p>{/if}
-	</li>
+<!-- A debt table: its total in the heading, then each card, loan and 0%
+     promotion. A promotion inside a card opens the card. Not shown without
+     rows. -->
+{#snippet debt(group: DebtGroup, id: string, title: string)}
+	{#if group.items.length > 0}
+		<section {id} aria-labelledby="{id}-title">
+			<table class="data">
+				<thead>
+					<tr>
+						<th scope="col" id="{id}-title">{title}</th>
+						<th scope="col" class="amt">
+							{#if group.predicted}<WordTag tag="Estimate" before />{/if}{formatCents(
+								-group.totalCents
+							)}
+						</th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each group.items as d (`${d.accountId} ${d.promotionId ?? ''}`)}
+						<tr>
+							<td class="desc">
+								<a href={resolve('/(app)/accounts/[id]', { id: String(d.accountId) })}>
+									{d.name}
+								</a><span class="note">{debtNote(d)}</span>
+							</td>
+							<td class="amt">
+								{#if d.predicted}<WordTag tag="Estimate" before />{/if}<span>
+									{debtAmountText(d, overview?.accounts ?? [])}
+								</span>
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		</section>
+	{/if}
 {/snippet}
 
 <style>
-	p {
-		margin: 0;
-	}
-	.top {
+	.starts {
 		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		gap: var(--space-3);
-		margin-bottom: var(--space-3);
+		flex-wrap: wrap;
+		gap: var(--space-2);
 	}
-	.top h1 {
+	.prompts {
+		display: grid;
+		gap: var(--space-2);
+	}
+	.prompts:not(:empty) {
+		margin-top: var(--space-4);
+	}
+	section.prompts {
+		margin-top: 0;
+	}
+	.tables {
+		display: grid;
+		gap: var(--space-5);
+		margin-top: var(--space-5);
+		align-items: start;
+	}
+	thead th {
+		color: var(--text);
 		font-size: var(--text-md);
+		font-weight: 650;
+	}
+	thead th a {
+		color: inherit;
+	}
+	tr.group th {
+		padding-top: var(--space-3);
+		color: var(--muted);
+		font-size: var(--text-xs);
+		font-weight: 600;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+	}
+	tfoot th,
+	tfoot td {
+		border-top: 2px solid var(--border);
+		font-weight: 650;
+	}
+	tfoot th {
+		text-align: left;
+	}
+	.status {
+		color: var(--muted);
+		font-size: var(--text-sm);
 	}
 	.views {
 		display: flex;
@@ -599,142 +452,35 @@
 		font-size: var(--text-sm);
 	}
 	.views a[aria-current='page'] {
-		background: var(--accent);
-		color: var(--on-accent);
+		background: var(--surface2);
+		color: var(--text);
 		font-weight: 600;
 	}
-	.sync {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-2);
-		margin-bottom: var(--space-3);
-	}
-	.muted,
-	.meta {
-		color: var(--muted);
-	}
-	.meta {
-		display: block;
-		font-size: var(--text-xs);
-		font-weight: 400;
-	}
-	.warn {
-		color: var(--attention);
-	}
-	.warnings :global(.card) {
-		border-color: var(--attention);
-	}
-	.grid {
+	.stack {
 		display: grid;
 		gap: var(--space-3);
-		align-items: start;
-	}
-	.stack {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-2);
-	}
-	.stack :global(.short) {
-		width: 40%;
 	}
 	.stack :global(.big) {
-		height: var(--space-5);
+		height: 96px;
 	}
 	.stack :global(.line) {
 		height: var(--space-5);
 	}
-	h2 {
-		margin-bottom: var(--space-2);
-		font-size: var(--text-sm);
-	}
-	h3 {
-		margin: var(--space-3) 0 var(--space-1);
-		color: var(--muted);
-		font-size: var(--text-xs);
-	}
-	.big {
-		margin-bottom: var(--space-2);
-		font-size: var(--text-xl);
-		font-weight: 700;
-	}
-	ul {
-		margin: 0;
-		padding: 0;
-		list-style: none;
-	}
-	li {
-		display: flex;
-		justify-content: space-between;
-		align-items: baseline;
-		gap: var(--space-3);
-		padding: var(--space-2) 0;
-	}
-	li + li {
-		border-top: 1px solid var(--border);
-	}
-	.name {
-		font-weight: 600;
-	}
-	.amount {
-		text-align: right;
-		white-space: nowrap;
-	}
-	.tag {
-		margin-left: var(--space-2);
-		padding: 0 var(--space-2);
-		border: 1px solid var(--attention);
-		border-radius: var(--radius);
-		color: var(--attention);
-		font-size: var(--text-xs);
-		font-weight: 600;
-	}
-	.tag.quiet {
-		border-color: var(--border);
-		color: var(--muted);
-	}
-	li.attention {
-		display: block;
-		padding-left: var(--space-2);
-		border-left: 4px solid var(--attention);
-	}
-	.text {
-		display: block;
-		font-weight: 400;
-	}
-	.line {
-		display: flex;
-		justify-content: space-between;
-		align-items: baseline;
-		gap: var(--space-3);
-	}
-	.buttons {
-		display: flex;
+	.empty {
+		display: grid;
 		gap: var(--space-2);
-		margin-top: var(--space-2);
+		margin-top: var(--space-4);
 	}
-	.error {
-		margin-top: var(--space-2);
-		color: var(--attention);
-		font-size: var(--text-sm);
+	p {
+		margin: 0;
 	}
-	.add {
-		margin-top: var(--space-2);
-		font-size: var(--text-sm);
+	.muted {
+		color: var(--muted);
 	}
-	.big .tag {
-		vertical-align: middle;
-	}
-	@media (min-width: 768px) {
-		.top h1 {
-			font-size: var(--text-lg);
-		}
-	}
-	@media (min-width: 1024px) {
-		.grid {
+	/* Wide screens: two columns of tables. */
+	@media (min-width: 1600px) {
+		.tables {
 			grid-template-columns: 1fr 1fr;
 		}
-	}
-	.suggest {
-		margin: 0 0 var(--space-3);
 	}
 </style>

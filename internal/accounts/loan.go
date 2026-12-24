@@ -28,26 +28,25 @@ type LoanPayment struct {
 	Future    bool
 }
 
-// LoanSummary is what a loan's page shows (plan decision L9). Balance is
-// today's balance with the bank's sign: negative when owed. BalancePredicted
-// is true when it is a manual loan's prediction. Payment is the statement
-// payment, escrow included, and Escrow today's escrow. Payments are oldest
-// first, past then future. A payment made after the last due date is listed
-// on the next due date, and the future starts after it. InterestPaid,
-// PaidCount and EstimatedCount cover the past payments with money paid;
-// InterestToCome the future ones. EndOn is the last payment's date: the last
-// future one, or the last past one with money paid when nothing is owed;
-// zero when the loan is never paid off or its balance is unknown.
-// EndOnEstimated is true when EndOn is the last future payment, a
+// LoanSummary is what a loan's page shows. Balance is today's balance with the
+// bank's sign: negative when owed. BalancePredicted is true when it is a manual
+// loan's prediction. Payment is the statement payment, escrow included, and
+// Escrow today's escrow. Payments are oldest first, past then future. A payment
+// made after the last due date is listed on the next due date, and the future
+// starts after it. InterestPaid, PaidCount and EstimatedCount cover the past
+// payments with money paid; InterestToCome the future ones. EndOn is the last
+// payment's date: the last future one, or the last past one with money paid
+// when nothing is owed; zero when the loan is never paid off or its balance is
+// unknown. EndOnEstimated is true when EndOn is the last future payment, a
 // projection. EscrowEntries are the loan's escrow entries, oldest first.
-// StatedEndOn is the end the details state, given only when it is in
-// another calendar month than EndOn. StartKnown is true when the months
-// before myFi had the account come from the original amount. NeverPaid is
-// true when the regular payment does not cover the interest: then there are
-// no future payments and no comparison, whatever the extra. Otherwise
-// Comparison is filled when an extra amount and a savings rate are given.
-// SavingsChoices lists the actor's savings accounts with a current rate,
-// largest balance first, then name, then ID; it is never nil (plan S10).
+// StatedEndOn is the end the details state, given only when it is in another
+// calendar month than EndOn. StartKnown is true when the months before myFi had
+// the account come from the original amount. NeverPaid is true when the regular
+// payment does not cover the interest: then there are no future payments and no
+// comparison, whatever the extra. Otherwise Comparison is filled when an extra
+// amount and a savings rate are given. SavingsChoices lists the actor's savings
+// accounts with a current rate, largest balance first, then name, then ID; it
+// is never nil.
 type LoanSummary struct {
 	AccountID                 int64
 	Balance                   money.Cents
@@ -387,8 +386,7 @@ func splitPayment(ctx context.Context, q querier, a dueAccount, det *Details, es
 }
 
 // plausibleInterest reports whether interest from two balances is within 15%
-// of a month's interest on the balance before (milestone 2 ruling). Days in
-// a month move real interest by about 10%; a balance that misses a payment
+// of a month's interest on the balance before. Days in a month move real interest by about 10%; a balance that misses a payment
 // moves it much further.
 func plausibleInterest(interest, expected money.Cents) bool {
 	diff := interest - expected
@@ -438,10 +436,10 @@ func balanceOnDay(ctx context.Context, q querier, a dueAccount, day time.Time) (
 }
 
 // loanPaymentsIn returns a loan's payments after the day after, up to and
-// including through, oldest first, each positive and escrow included. A
-// synced loan's are its own posted positive transactions. A manual loan's
-// are its positive moves as readMoves gives them: hand-entered transactions
-// and linked payments (plan decision L9).
+// including through, oldest first, each positive and escrow included. A synced
+// loan's are its own posted positive transactions. A manual loan's are its
+// positive moves as readMoves gives them: manually added transactions and linked
+// payments.
 func loanPaymentsIn(ctx context.Context, q querier, a dueAccount, after, through time.Time) ([]move, error) {
 	if a.manual {
 		moves, err := readMoves(ctx, q, a.id, nil, after, through)
@@ -475,9 +473,9 @@ func loanPaymentsIn(ctx context.Context, q querier, a dueAccount, after, through
 	return out, nil
 }
 
-// savingsChoices lists the savings accounts the actor sees, not hidden, in
-// US dollars, that have a typed rate today (plan decision S10): largest
-// balance first, then name, then ID. It is empty, never nil, with none.
+// savingsChoices lists the savings accounts the actor sees, not hidden, in US
+// dollars, that have a typed rate today: largest balance first, then name, then
+// ID. It is empty, never nil, with none.
 func savingsChoices(ctx context.Context, q querier, actor money.PersonID, today time.Time) ([]SavingsChoice, error) {
 	accts, err := listAccounts(ctx, q, actor, ViewOurs, false, today)
 	if err != nil {

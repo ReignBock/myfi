@@ -13,19 +13,22 @@ func (s *Service) SuggestAfterSync(ctx context.Context, connID int64) error {
 	return s.suggestAfterSync(ctx, connID)
 }
 
-// EscrowOn is escrowOn, for tests of plan decision L3.
+// EscrowOn is escrowOn, for tests.
 var EscrowOn = escrowOn
 
-// RateOn is rateOn, for tests of plan decision S3.
+// RateOn is rateOn, for tests.
 var RateOn = rateOn
 
-// InterestPayments is interestPayments, for tests of plan decision S6.
+// InterestPayments is interestPayments, for tests.
 func (s *Service) InterestPayments(ctx context.Context, accountID int64, manual bool) ([]InterestPayment, error) {
 	return interestPayments(ctx, s.db, accountID, manual)
 }
 
-// CheckRate is checkRate, for tests of plan decision S8.
+// CheckRate is checkRate, for tests.
 var CheckRate = checkRate
 
-// CoverageOf is coverageOf, for tests of plan decision S14.
+// CoverageOf is coverageOf, for tests.
 var CoverageOf = coverageOf
+
+// SuggestLinks suggests links for the transactions, as after a sync.
+func (s *Service) SuggestLinks(ctx context.Context, ids []int64) error { return s.suggestFor(ctx, ids) }

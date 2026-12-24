@@ -25,12 +25,6 @@ export function rateInput(bp: number): string {
 	return `${Math.floor(bp / 100)}.${String(bp % 100).padStart(2, '0')}`;
 }
 
-/** "Earning 4.10% since Sep 1, 2026", or "No rate set". */
-export function rateLine(current?: SavingsRate): string {
-	if (!current) return 'No rate set';
-	return `Earning ${formatApy(current.rateBp)} since ${formatDate(current.fromOn)}`;
-}
-
 type Warning = Pick<Attention, 'interestOn' | 'impliedBp' | 'typedBp'>;
 
 /** "The rate may have changed. November's interest suggests about 3.85%, not 4.10%." */
@@ -54,13 +48,6 @@ export function rateWarningShowsUpdate(a: Pick<Attention, 'canEdit'>): boolean {
 	return a.canEdit === true;
 }
 
-/** Where Update the rate leads: the account, with Change rate open on the period start. */
-export function rateWarningHref(
-	a: Pick<Attention, 'accountId' | 'impliedBp' | 'rateFrom'>
-): string {
-	return `/accounts/${a.accountId}${rateWarningQuery(a)}`;
-}
-
 const dayPattern = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
 /**
@@ -81,7 +68,7 @@ export function rateFormFromQuery(
 }
 
 /**
- * Why correcting the row from was onto the day on is refused: another row
+ * Why editing the row from was onto the day on is refused: another row
  * already has that day, and saving would overwrite it. Null when the save
  * may go ahead. Change rate (was null) replaces a row on its day.
  */
@@ -91,7 +78,7 @@ export function rateDateTaken(
 	on: string
 ): string | null {
 	if (was === null || was === on || !rates.some((r) => r.fromOn === on)) return null;
-	return `There is already a rate from ${formatDate(on)}. Correct that one instead.`;
+	return `There is already a rate from ${formatDate(on)}. Edit that one instead.`;
 }
 
 const notChecked = ', so the rate was not checked.';
@@ -118,7 +105,7 @@ export function checkReasonText(c: RateCheck): string {
 	return `The interest paid matches the rate (estimate: about ${formatApy(c.impliedBp)}).`;
 }
 
-export type Bar = {
+type Bar = {
 	/** The month's short name: "Nov". */
 	label: string;
 	/** The bar's height in percent of the largest month. */
@@ -156,8 +143,6 @@ export function pickText(p: InterestPick): string {
 	return `${start} "${l.description}" on ${formatDate(l.on)}, ${exactDollars(l.amountCents)}.`;
 }
 
-type SavingsCoverage = components['schemas']['SavingsCoverage'];
-
 type Shortfall = Pick<
 	Attention,
 	'message' | 'amountCents' | 'payoffOn' | 'totalShortCents' | 'shortCount'
@@ -168,69 +153,10 @@ type Shortfall = Pick<
  * promo payoff on Jan 20, 2028.", names the first short payoff (its
  * promotion's name is the message). all, "In all, savings are $1,699.88
  * short.", gives the total short when more than one is short. Each takes its
- * own Predicted tag: `predicted` for first, `totalShortPredicted` for all.
+ * own Estimate tag: `predicted` for first, `totalShortPredicted` for all.
  */
 export function shortfallText(a: Shortfall): { first: string; all?: string } {
 	const first = `Savings are ${exactDollars(a.amountCents ?? 0)} short of the ${a.message} payoff on ${formatDate(a.payoffOn ?? '')}.`;
 	if ((a.shortCount ?? 0) < 2) return { first };
 	return { first, all: `In all, savings are ${exactDollars(a.totalShortCents ?? 0)} short.` };
-}
-
-export type CoverageRow = {
-	/** "Couch promo (Store card)", or the name alone for a promotion account. */
-	title: string;
-	/** "$3,840.00", or "Amount not known". */
-	amountText: string;
-	/** "by Mar 12, 2027". */
-	byText: string;
-	/** "Covered, $14,610.12 left", "Short by $1,199.88", or "Not counted". */
-	result: string;
-	tone: 'ok' | 'short' | 'unknown';
-	/** The result depends on a predicted amount or on predicted savings. */
-	predicted: boolean;
-};
-
-/**
- * The coverage list's rows, in the server's order: each payoff with what the
- * savings hold after it, or what they lack for it. A payoff whose amount is
- * not known takes nothing and is neither.
- */
-export function coverageRows(c: SavingsCoverage): CoverageRow[] {
-	return c.payoffs.map((p) => {
-		const row: CoverageRow = {
-			title: p.name === p.accountName ? p.name : `${p.name} (${p.accountName})`,
-			amountText: p.amountUnknown ? 'Amount not known' : exactDollars(p.amountCents),
-			byText: `by ${formatDate(p.on)}`,
-			result: 'Not counted',
-			tone: 'unknown',
-			predicted: p.resultPredicted
-		};
-		if (p.amountUnknown) return row;
-		if (p.covered)
-			return { ...row, result: `Covered, ${exactDollars(p.leftCents)} left`, tone: 'ok' };
-		return { ...row, result: `Short by ${exactDollars(p.shortCents)}`, tone: 'short' };
-	});
-}
-
-/**
- * The line under the list: "All payoffs $19,650.00" next to "Savings
- * $18,450.12". The total adds the known amounts only, so it says how many are
- * not known: "All payoffs $19,650.00, not counting 1 amount not known".
- * payoffsPredicted is true when a predicted amount is part of it.
- */
-export function coverageTotals(c: SavingsCoverage): {
-	payoffs: string;
-	payoffsPredicted: boolean;
-	savings: string;
-} {
-	const unknown = c.payoffs.filter((p) => p.amountUnknown).length;
-	const all = `All payoffs ${exactDollars(c.totalCents)}`;
-	return {
-		payoffs:
-			unknown === 0
-				? all
-				: `${all}, not counting ${unknown} ${unknown === 1 ? 'amount' : 'amounts'} not known`,
-		payoffsPredicted: c.payoffs.some((p) => !p.amountUnknown && p.predicted),
-		savings: `Savings ${exactDollars(c.savingsCents)}`
-	};
 }

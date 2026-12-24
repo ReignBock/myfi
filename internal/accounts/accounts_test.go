@@ -544,6 +544,28 @@ func TestManualAccount(t *testing.T) {
 	}
 }
 
+// A manual account's starting balance is the balance it was added with:
+// a balance confirmed later, even one dated before it, does not replace it.
+// A synced account has none.
+func TestManualAccountStartingBalance(t *testing.T) {
+	f := newFixture(t)
+	jordan := f.person("Jordan")
+	a := f.manual(jordan, "Cash")
+	f.check(f.svc.Confirm(f.ctx, jordan, a.ID, nil, day("2026-11-10"), 999))
+	f.check(f.svc.Confirm(f.ctx, jordan, a.ID, nil, day("2026-10-20"), 555))
+	got, err := f.svc.GetAccount(f.ctx, jordan, a.ID)
+	f.check(err)
+	if got.StartingBalance != 12345 || got.StartingOn.Format("2006-01-02") != "2026-11-01" {
+		t.Fatalf("starting = %d on %v", got.StartingBalance, got.StartingOn)
+	}
+	acct, _ := f.synced(jordan, "S1")
+	got, err = f.svc.GetAccount(f.ctx, jordan, acct)
+	f.check(err)
+	if !got.StartingOn.IsZero() || got.StartingBalance != 0 {
+		t.Fatalf("synced starting = %d on %v", got.StartingBalance, got.StartingOn)
+	}
+}
+
 func TestUpdateKindConfirms(t *testing.T) {
 	f := newFixture(t)
 	jordan := f.person("Jordan")
@@ -763,5 +785,52 @@ func TestListAccountsEmptyIsNotNil(t *testing.T) {
 	l, err := f.svc.ListAccounts(f.ctx, jordan, accounts.ViewOurs)
 	if err != nil || l == nil || len(l) != 0 {
 		t.Fatalf("list = %#v, %v", l, err)
+	}
+}
+
+func TestSyncedAccountEarlierBalance(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan := f.person("Jordan")
+	card := f.syncedAccount(jordan, accounts.KindCard, "Card")
+	f.balance(card, "2026-12-07", -50000)
+	if a := f.account(jordan, card); !a.EarlierOn.IsZero() {
+		t.Fatalf("no transactions: %+v", a)
+	}
+	f.syncedTxDesc(card, "2026-11-20", -30000, "Laptop")
+	f.syncedTxDesc(card, "2026-12-01", 5000, "Payment")
+	f.exec(`insert into transactions (account_id, simplefin_id, posted_on, amount_cents, description, source, pending)
+		values ($1, 'pending-1', '2026-12-07', -999, 'Pending', 'synced', true)`, card)
+	a := f.account(jordan, card)
+	if a.EarlierBalance != -25000 || !a.EarlierOn.Equal(day("2026-11-20")) {
+		t.Fatalf("earlier = %d on %v", a.EarlierBalance, a.EarlierOn)
+	}
+	f.syncedTxDesc(card, "2026-10-01", -25000, "Old charge")
+	if a := f.account(jordan, card); !a.EarlierOn.IsZero() {
+		t.Fatalf("the transactions make the whole balance: %+v", a)
+	}
+}
+
+func TestLoginLinkRightsAndHistory(t *testing.T) {
+	f := newFixture(t)
+	jordan, casey := f.person("Jordan"), f.person("Casey")
+	a := f.manual(jordan, "Checking")
+	link := accounts.AccountUpdate{LoginLink: ptr("bank.example/login")}
+	f.check(f.svc.Share(f.ctx, jordan, a.ID, casey, "view"))
+	if _, err := f.svc.UpdateAccount(f.ctx, casey, a.ID, link); !errors.Is(err, accounts.ErrForbidden) {
+		t.Fatalf("view rights = %v", err)
+	}
+	f.check(f.svc.Share(f.ctx, jordan, a.ID, casey, "edit"))
+	got, err := f.svc.UpdateAccount(f.ctx, casey, a.ID, link)
+	if err != nil || got.LoginLink == nil || *got.LoginLink != "https://bank.example/login" {
+		t.Fatalf("set = %+v, %v", got, err)
+	}
+	// The same link again writes nothing.
+	f.must(f.svc.UpdateAccount(f.ctx, casey, a.ID, link))
+	if n := f.scalar(`select count(*) from account_history where account_id = $1 and action = 'account.loginlink'`, a.ID); n != 1 {
+		t.Fatalf("history rows = %d", n)
+	}
+	f.check(f.svc.RemoveAccount(f.ctx, jordan, a.ID))
+	if n := f.scalar(`select count(*) from accounts where id = $1 and login_link is not null`, a.ID); n != 0 {
+		t.Fatal("login page kept after remove")
 	}
 }

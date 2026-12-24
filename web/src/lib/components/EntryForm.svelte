@@ -1,15 +1,19 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { entryInput, type EntryForm } from '#lib/account.ts';
+	import { entryInput, type EntryForm, type OtherAccount, type payoffEntry } from '#lib/account.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 
 	type EntryInput = components['schemas']['EntryInput'];
 
-	// A transaction typed by hand: what it was, how much, in or out, and when.
+	// A transaction added manually: what it was, how much, in or out, and when.
 	// An expected one, whose initial form has a repeat, also asks how it
 	// repeats.
+	// payoff, on an account that owes, adds a button that fills in a payment of
+	// all of it; a description already typed stays.
+	// others gives the accounts that can be on the other side of what is typed
+	// now, none when it takes no other side; the chosen one goes to onsubmit.
 	// onsubmit sends it and returns nothing when it saved, or the message to
 	// show. A saved new entry clears the form; oncancel, when given, adds a
 	// Cancel button.
@@ -18,6 +22,8 @@
 		submitLabel,
 		busyLabel,
 		clearOnSave = false,
+		payoff = null,
+		others,
 		onsubmit,
 		oncancel
 	}: {
@@ -25,15 +31,29 @@
 		submitLabel: string;
 		busyLabel: string;
 		clearOnSave?: boolean;
-		onsubmit: (input: EntryInput) => Promise<string | void>;
+		payoff?: { fill: NonNullable<ReturnType<typeof payoffEntry>>; owed: string } | null;
+		others?: (form: EntryForm) => OtherAccount[];
+		onsubmit: (input: EntryInput, otherAccountId?: number) => Promise<string | void>;
 		oncancel?: () => void;
 	} = $props();
 
 	// The form starts from initial and is the person's from then on.
 	let form = $state<EntryForm>(untrack(() => ({ ...initial })));
+	const choices = $derived(others?.(form) ?? []);
+	// The account picked on the other side. One the form no longer offers,
+	// after a new direction or date, counts as none.
+	let picked = $state<number | null>(null);
+	const otherId = $derived(choices.some((a) => a.id === picked) ? picked : null);
 	let errors = $state<Record<string, string>>({});
 	let message = $state('');
 	let busy = $state(false);
+
+	function fillPayoff() {
+		if (!payoff) return;
+		const { description, ...rest } = payoff.fill;
+		form = { ...form, ...rest, description: form.description.trim() || description };
+		errors = {};
+	}
 
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
@@ -47,9 +67,12 @@
 		errors = {};
 		busy = true;
 		try {
-			const failed = await onsubmit(r.input);
+			const failed = await onsubmit(r.input, otherId ?? undefined);
 			if (failed) message = failed;
-			else if (clearOnSave) form = { ...initial, date: form.date };
+			else if (clearOnSave) {
+				form = { ...initial, date: form.date };
+				picked = null;
+			}
 		} finally {
 			busy = false;
 		}
@@ -57,6 +80,11 @@
 </script>
 
 <form class="entry" onsubmit={submit} novalidate>
+	{#if payoff}
+		<div>
+			<Button variant="secondary" onclick={fillPayoff}>Fill in the {payoff.owed} owed</Button>
+		</div>
+	{/if}
 	<Field label="Description" error={errors.description}>
 		{#snippet input({ id, describedby, invalid })}
 			<input
@@ -70,7 +98,7 @@
 		{/snippet}
 	</Field>
 	<div class="row">
-		<Field label="Amount" error={errors.amount}>
+		<Field label="Amount" unit="$" error={errors.amount}>
 			{#snippet input({ id, describedby, invalid })}
 				<input
 					{id}
@@ -85,8 +113,8 @@
 		<Field label="Direction">
 			{#snippet input({ id })}
 				<select {id} bind:value={form.direction}>
-					<option value="out">Money out</option>
-					<option value="in">Money in</option>
+					<option value="in">Deposit</option>
+					<option value="out">Withdraw</option>
 				</select>
 			{/snippet}
 		</Field>
@@ -105,9 +133,21 @@
 			<Field label="Repeat">
 				{#snippet input({ id })}
 					<select {id} bind:value={form.repeat}>
-						<option value="none">Once</option>
+						<option value="none">Never</option>
 						<option value="monthly">Every month</option>
 						<option value="yearly">Every year</option>
+					</select>
+				{/snippet}
+			</Field>
+		{/if}
+		{#if choices.length > 0}
+			<Field label={form.direction === 'out' ? 'To account' : 'From account'}>
+				{#snippet input({ id })}
+					<select {id} bind:value={() => otherId, (v) => (picked = v)}>
+						<option value={null}>None</option>
+						{#each choices as a (a.id)}
+							<option value={a.id}>{a.shownName}</option>
+						{/each}
 					</select>
 				{/snippet}
 			</Field>

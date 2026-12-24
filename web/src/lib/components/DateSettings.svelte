@@ -59,7 +59,6 @@
 
 <section aria-labelledby="{uid}-title" aria-busy={saving}>
 	<h2 id="{uid}-title">Dates and times</h2>
-	<p class="muted">How every screen shows dates and times, on each of your devices.</p>
 	<fieldset>
 		<legend>Date format</legend>
 		{#each dateFormats as f (f.value)}
@@ -123,9 +122,6 @@
 		align-items: center;
 		gap: var(--space-2);
 		min-height: 44px;
-	}
-	.muted {
-		color: var(--muted);
 	}
 	.error {
 		color: var(--attention);

@@ -1,19 +1,16 @@
 import type { Page } from '@playwright/test';
 import { simplefinURL } from './constants';
 import { expect, test } from './fixtures';
-import { signInNew } from './helpers';
+import { signInNew, transactionRow } from './helpers';
 import { ok, origin } from './seed';
 
 // The date format and clock belong to one person, so the test signs in as
-// someone new, with a bank connection of their own for the sync line.
+// someone new, with a bank connection of their own for the sync status,
+// whose exact time shows on hover.
 
-async function overviewSynced(page: Page) {
-	await page.goto('/overview');
-	const cash = page.getByRole('region', { name: 'Cash right now' });
-	return cash
-		.getByRole('listitem')
-		.filter({ hasText: 'Everyday Checking' })
-		.getByText(/^Synced /);
+async function syncedLine(page: Page) {
+	await page.goto('/accounts');
+	return page.getByRole('main').locator('header .status time');
 }
 
 test('the date format and clock follow the person', async ({ page }, info) => {
@@ -38,8 +35,9 @@ test('the date format and clock follow the person', async ({ page }, info) => {
 	);
 
 	// The defaults: Dec 17, 2026 and a 12-hour clock.
-	await expect(await overviewSynced(page)).toHaveText(
-		/^Synced [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2} [AP]M$/
+	await expect(await syncedLine(page)).toHaveAttribute(
+		'title',
+		/^[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2} [AP]M$/
 	);
 
 	await page.goto('/profile');
@@ -54,15 +52,22 @@ test('the date format and clock follow the person', async ({ page }, info) => {
 	await expect(iso).toBeChecked();
 	await expect(clock).toBeChecked();
 
-	const isoSynced = /^Synced \d{4}-\d{2}-\d{2}, \d{2}:\d{2}$/;
-	await expect(await overviewSynced(page)).toHaveText(isoSynced);
+	const isoSynced = /^\d{4}-\d{2}-\d{2}, \d{2}:\d{2}$/;
+	await expect(await syncedLine(page)).toHaveAttribute('title', isoSynced);
 	await page.goto(`/accounts/${account.id}`);
-	await expect(page.getByText(`${today}, entered by hand`, { exact: true })).toBeVisible();
+	const bakery = transactionRow(
+		page.getByRole('region', { name: 'Transactions' }),
+		'Corner bakery'
+	);
+	const bakeryDate = bakery.getByRole('cell').first();
+	await expect(bakeryDate).toHaveText(today);
+	// The date's row is one line: who added it shows when it opens.
+	await expect(bakery.getByText('Added manually', { exact: true })).toHaveCount(0);
 
 	// The settings are saved on the server: a fresh page load keeps them.
 	await page.reload();
-	await expect(page.getByText(`${today}, entered by hand`, { exact: true })).toBeVisible();
-	await expect(await overviewSynced(page)).toHaveText(isoSynced);
+	await expect(bakeryDate).toHaveText(today);
+	await expect(await syncedLine(page)).toHaveAttribute('title', isoSynced);
 	await page.goto('/profile');
 	await expect(iso).toBeChecked();
 	await expect(clock).toBeChecked();

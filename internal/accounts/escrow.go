@@ -32,9 +32,9 @@ type escrowRecord struct {
 
 func (e Escrow) record() escrowRecord { return escrowRecord{e.FromOn.Format("2006-01-02"), e.Amount} }
 
-// escrowOn is the escrow of a payment on day (plan decision L3): the amount
-// of the latest entry from on or before day, else the earliest entry's
-// amount, else 0. The list may be in any order.
+// escrowOn is the escrow of a payment on day: the amount of the latest entry
+// from on or before day, else the earliest entry's amount, else 0. The list may
+// be in any order.
 func escrowOn(list []Escrow, day time.Time) money.Cents {
 	var latest, earliest *Escrow
 	for i := range list {

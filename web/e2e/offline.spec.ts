@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { openControlled, signIn } from './helpers';
+import { openControlled, openRow, signIn, signInNew } from './helpers';
 import { addBill, closeSeeds, monthName, ok, origin, seedGroup } from './seed';
 
 test.afterEach(closeSeeds);
@@ -167,5 +167,44 @@ test('the landing page offline with nothing saved says myFi is unreachable', asy
 	await expect(page.getByText('myFi is not reachable right now.')).toBeVisible();
 	await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toHaveCount(0);
 
+	await context.setOffline(false);
+});
+
+test('an open row offline disables what needs a connection', async ({ page, context }, info) => {
+	await signInNew(page, info, 'Offline row menu');
+	const account = await ok<{ id: number }>(
+		await page.request.post('/api/v1/accounts', {
+			headers: origin,
+			data: {
+				name: 'Offline checking',
+				kind: 'checking',
+				startingBalanceCents: 10000,
+				startingOn: '2026-01-01'
+			}
+		})
+	);
+	const { today } = await ok<{ today: string }>(await page.request.get('/api/v1/me'));
+	await ok(
+		await page.request.post(`/api/v1/accounts/${account.id}/entries`, {
+			headers: origin,
+			data: { postedOn: today, amountCents: -1200, description: 'Corner shop' }
+		})
+	);
+	await openControlled(page, `/accounts/${account.id}`);
+	const list = page.getByRole('region', { name: 'Transactions' });
+	await expect(list.locator('td.desc').getByText('Corner shop')).toBeVisible();
+
+	await context.setOffline(true);
+	await expect(page.getByRole('status').filter({ hasText: "You're offline" })).toBeVisible();
+	// The actions that change the server share one note saying why they are
+	// off. Edit stays on: only its Save needs the connection.
+	const actions = (await openRow(list, 'Corner shop')).getByRole('group', { name: 'Actions' });
+	for (const name of ['Link', 'Delete']) {
+		const button = actions.getByRole('button', { name, exact: true });
+		await expect(button).toBeDisabled();
+		await expect(button).toHaveAccessibleDescription('Needs a connection');
+	}
+	await expect(actions.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
+	await expect(actions.getByText('Needs a connection')).toHaveCount(1);
 	await context.setOffline(false);
 });

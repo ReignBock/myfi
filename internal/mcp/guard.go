@@ -18,8 +18,8 @@ func noPermission(scope string) toolMessage {
 
 // refusal reports why e's person may not use t now, as the M6 tool error, or
 // nil when they may. A Write tool needs Allow changes, and every tool needs
-// every scope its operations need (M7). Listing and calling both ask it, so
-// what tools/list shows and what a call allows never differ.
+// every scope its operations need. Listing and calling both ask it, so what
+// tools/list shows and what a call allows never differ.
 func (e env) refusal(t Tool) error {
 	scopes, ok := toolScopes(t)
 	if !ok {
@@ -36,10 +36,9 @@ func (e env) refusal(t Tool) error {
 	return nil
 }
 
-// guard runs run only when e's person may use t now. Otherwise it returns
-// the refusal and runs nothing, so nothing changes and no history is
-// written. Hiding a tool from tools/list is a convenience; this is the
-// control (design section 9).
+// guard runs run only when e's person may use t now. Otherwise it returns the
+// refusal and runs nothing, so nothing changes and no history is written.
+// Hiding a tool from tools/list is a convenience; this is the control.
 func guard[In, Out any](e env, t Tool, run func(context.Context, In) (Out, error)) func(context.Context, In) (Out, error) {
 	return func(ctx context.Context, in In) (Out, error) {
 		if err := e.refusal(t); err != nil {

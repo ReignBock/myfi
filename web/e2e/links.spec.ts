@@ -1,12 +1,12 @@
 import type { APIRequestContext, Browser, BrowserContext, Page, TestInfo } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { signIn, signInNew } from './helpers';
+import { openRow, rowAction, rowBelow, signIn, signInNew, transactionRow } from './helpers';
 import { ok, origin } from './seed';
 
 // Each test signs in as an owner of its own, named for the test, the project
 // and the retry, so suggestions and auto-confirm streaks never meet another
 // test's. The owner makes a group with Casey and keeps a manual checking
-// account: a hand-entered transaction gets suggestions just as a synced one
+// account: a manually added transaction gets suggestions just as a synced one
 // does after a sync.
 
 const opened: BrowserContext[] = [];
@@ -154,15 +154,26 @@ test('accept a bill suggestion', async ({ page, browser }, info) => {
 	);
 	await entry(page.request, checking.id, `${month}-01`, -12000, 'CITY ELECTRIC');
 
-	// The overview counts it and opens the suggestions.
+	// The account says so after its figures; Review opens the suggestions.
+	await page.goto(`/accounts/${checking.id}`);
+	await expect(page.getByText('1 suggestion waiting', { exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Review', exact: true }).click();
+	await page.waitForURL((u) => u.pathname === '/suggestions');
+
+	// The overview counts it as a warning and opens the suggestions.
 	await page.goto('/overview');
+	const card = page.getByRole('region', { name: 'Suggestions' });
 	const desktop = info.project.name.startsWith('desktop');
 	const nav = page.getByRole('navigation', { name: 'Main' });
 	if (desktop) {
-		// The sidebar lists All Suggestions under Overview, with the number waiting.
+		// The number waiting shows beside Overview, then beside All Suggestions
+		// once Overview's arrow is open.
+		await expect(nav.getByRole('link', { name: 'Overview, 1 waiting', exact: true })).toBeVisible();
+		await nav.getByRole('button', { name: 'Overview links' }).click();
+		await expect(nav.getByRole('link', { name: 'Overview', exact: true })).toBeVisible();
 		await expect(nav.getByRole('link', { name: /^All Suggestions, 1 waiting$/ })).toBeVisible();
 	}
-	await page.getByRole('link', { name: 'Review 1 suggestion', exact: true }).click();
+	await card.getByRole('link', { name: 'Review', exact: true }).click();
 	await page.waitForURL((u) => u.pathname === '/suggestions');
 	if (desktop) {
 		await expect(nav.getByRole('link', { name: /^All Suggestions/ })).toHaveAttribute(
@@ -174,17 +185,16 @@ test('accept a bill suggestion', async ({ page, browser }, info) => {
 		);
 	}
 
-	// The question shows the transaction and the bill side by side.
-	const item = page.getByRole('article', { name: 'Is this your City Electric bill?' });
-	const tx = item.getByRole('region', { name: 'Bank transaction' });
+	// The row shows the transaction on the left and the bill on the right.
+	const item = page.getByRole('row', { name: 'Is this your City Electric bill?' });
+	const tx = item.getByRole('cell').first();
 	await expect(tx.getByText('CITY ELECTRIC')).toBeVisible();
 	await expect(tx.getByText('Links checking')).toBeVisible();
-	await expect(tx.getByText('-$120', { exact: true })).toBeVisible();
-	const side = item.getByRole('region', { name: 'Bill' });
-	await expect(side.getByText('City Electric', { exact: true })).toBeVisible();
-	await expect(side.getByText(f.groupName, { exact: false })).toBeVisible();
-	await expect(side.getByRole('definition').first()).toHaveText('$120');
-	await expect(side.getByRole('definition').nth(1)).toHaveText('$60');
+	await expect(item.getByText('-$120', { exact: true })).toBeVisible();
+	await expect(item.getByText('City Electric', { exact: true })).toBeVisible();
+	await expect(item.getByText(f.groupName, { exact: false })).toBeVisible();
+	await expect(item.getByText('Total $120', { exact: true })).toBeVisible();
+	await expect(item.getByText('Your share $60', { exact: true })).toBeVisible();
 	await expect(item.getByText('Same amount, same day', { exact: true })).toBeVisible();
 	await item.getByRole('button', { name: 'Accept Bill: City Electric', exact: true }).click();
 	await expect(item).toHaveCount(0);
@@ -196,6 +206,10 @@ test('accept a bill suggestion', async ({ page, browser }, info) => {
 	// One accepted suggestion is not yet a streak worth offering auto-confirm.
 	await expect(page.getByRole('button', { name: 'Turn on' })).toHaveCount(0);
 
+	// With none left, the overview's button stays, greyed out.
+	await page.goto('/overview');
+	await expect(card.getByRole('button', { name: 'Review', exact: true })).toBeDisabled();
+
 	// The bill shows the transaction and its account, and keeps its amount.
 	const bill = await billIn(page.request, f, month, 'City Electric');
 	await page.goto(billPath(f, bill));
@@ -203,7 +217,7 @@ test('accept a bill suggestion', async ({ page, browser }, info) => {
 	await expect(links.getByText('CITY ELECTRIC')).toBeVisible();
 	await expect(links.getByText('Links checking')).toBeVisible();
 	await expect(links.getByRole('button', { name: 'Unlink' })).toBeVisible();
-	await expect(page.getByLabel('Actual amount')).toHaveValue('120');
+	await expect(page.getByLabel('Actual amount')).toHaveValue('120.00');
 	await expect(page.getByLabel('Actual amount')).not.toBeEditable();
 	await expect(
 		page.getByText("This bill's amount comes from its linked transactions.")
@@ -259,7 +273,7 @@ test('auto-confirm offered after three', async ({ page }, info) => {
 	await page.goto('/suggestions');
 	for (let i = 0; i < 3; i++) {
 		const item = page
-			.getByRole('article', { name: 'Is this a payment to Rewards Card?' })
+			.getByRole('row', { name: 'Is this a payment to Rewards Card?' })
 			.filter({ hasText: names[i] });
 		// The card is due in three days.
 		await expect(item.getByText(/, 3 days apart$/)).toBeVisible();
@@ -283,7 +297,11 @@ test('auto-confirm offered after three', async ({ page }, info) => {
 
 	// After Not now, the card's screen still offers the switch.
 	await page.goto(`/accounts/${card.id}`);
-	const auto = page.getByRole('region', { name: 'Auto-confirm' });
+	await page.getByRole('button', { name: 'Account menu' }).click();
+	await page.getByRole('button', { name: 'Account Settings', exact: true }).click();
+	const auto = page
+		.getByRole('dialog', { name: 'Account Settings' })
+		.getByRole('region', { name: 'Auto-confirm' });
 	await expect(auto.getByText(/^Off\./)).toBeVisible();
 	await auto.getByRole('button', { name: 'Turn on' }).click();
 	await expect(auto.getByText(/^On\./)).toBeVisible();
@@ -304,6 +322,10 @@ test('auto-confirm offered after three', async ({ page }, info) => {
 	// The checking account takes no payments, so it has no switch.
 	await page.goto(`/accounts/${checking.id}`);
 	await expect(page.getByRole('heading', { name: 'Transactions' })).toBeVisible();
+	await page.getByRole('button', { name: 'Account menu' }).click();
+	await page.getByRole('button', { name: 'Account Settings', exact: true }).click();
+	const settings = page.getByRole('dialog', { name: 'Account Settings' });
+	await expect(settings.getByLabel('Name in myFi')).toBeVisible();
 	await expect(page.getByRole('region', { name: 'Auto-confirm' })).toHaveCount(0);
 });
 
@@ -335,21 +357,32 @@ test('undo an automatic link', async ({ page }, info) => {
 	const auto = await entry(page.request, checking.id, today, -1234, 'REWARDS CARD PAYMENT');
 
 	await page.goto(`/accounts/${checking.id}`);
-	const row = page
-		.getByRole('region', { name: 'Transactions' })
-		.getByRole('listitem')
-		.filter({ hasText: '-$12.34' });
-	await expect(row.getByText('Payment to Rewards Card')).toBeVisible();
-	await expect(row.getByText('Automatic')).toBeVisible();
-	await row.getByRole('button', { name: 'Undo REWARDS CARD PAYMENT', exact: true }).click();
-	await expect(row.getByText('Automatic')).toHaveCount(0);
-	await expect(row.getByText('Payment to Rewards Card')).toHaveCount(0);
-	await expect(row.getByRole('button', { name: 'Link' })).toBeVisible();
+	// Four payments share the description; the automatic one is -$12.34.
+	const transactions = page.getByRole('region', { name: 'Transactions' });
+	const row = transactionRow(transactions, 'REWARDS CARD PAYMENT').filter({ hasText: '-$12.34' });
+	// Its own line says what it is linked as; the name shows when it opens.
+	await expect(row.getByText('Payment', { exact: true })).toBeVisible();
+	await expect(row.getByText('Automatic', { exact: true })).toBeVisible();
+	await expect(row.getByText('Rewards Card', { exact: true })).toHaveCount(0);
+	await row.getByRole('button', { name: /^Details for/ }).click();
+	const below = rowBelow(row);
+	const line = below.getByRole('term').filter({ hasText: 'Linked to' });
+	await expect(line).toBeVisible();
+	const link = below.getByRole('definition').filter({ hasText: /^Rewards Card/ });
+	await expect(link).toBeVisible();
+	// Undo link sits on that line, and Link is not among the actions.
+	const actions = below.getByRole('group', { name: 'Actions' });
+	await expect(actions.getByRole('button', { name: 'Link', exact: true })).toHaveCount(0);
+	await expect(actions.getByRole('button', { name: /^Undo link/ })).toHaveCount(0);
+	await link.getByRole('button', { name: /^Undo link/ }).click();
+	await expect(transactions.getByText('Automatic')).toHaveCount(0);
+	await expect(link).toHaveCount(0);
+	await expect(actions.getByRole('button', { name: 'Link', exact: true })).toBeVisible();
 
 	// Undoing returns it to the suggestions.
 	await page.goto('/suggestions');
 	const back = page
-		.getByRole('article', { name: 'Is this a payment to Rewards Card?' })
+		.getByRole('row', { name: 'Is this a payment to Rewards Card?' })
 		.filter({ hasText: '-$12.34' });
 	await expect(back).toBeVisible();
 	const list = await ok<{ transactionId: number }[]>(await page.request.get('/api/v1/suggestions'));
@@ -381,39 +414,55 @@ test('link a card payment', async ({ page }, info) => {
 	await entry(page.request, checking.id, today, -owed, 'ONLINE TRANSFER OUT');
 
 	await page.goto(`/accounts/${checking.id}`);
-	const row = page
-		.getByRole('region', { name: 'Transactions' })
-		.getByRole('listitem')
-		.filter({ hasText: 'ONLINE TRANSFER OUT' });
-	await row.getByRole('button', { name: 'Link ONLINE TRANSFER OUT', exact: true }).click();
-	await row.getByLabel('A payment to a card, loan or promotion').check();
-	await row.getByLabel('Account').selectOption({ label: 'Paid card' });
-	await row.getByRole('button', { name: 'Link', exact: true }).click();
-	await expect(row.getByText('Payment to Paid card')).toBeVisible();
+	const transactions = page.getByRole('region', { name: 'Transactions' });
+	await rowAction(transactions, 'ONLINE TRANSFER OUT', 'Link');
+	const below = rowBelow(transactionRow(transactions, 'ONLINE TRANSFER OUT'));
+	await below.getByLabel('A payment to a card, loan or promotion').check();
+	await below.getByLabel('Account').selectOption({ label: 'Paid card' });
+	await below.getByRole('button', { name: 'Link', exact: true }).click();
+	await expect(below.getByRole('definition').filter({ hasText: /^Paid card/ })).toBeVisible();
+	await expect(
+		transactionRow(transactions, 'ONLINE TRANSFER OUT').getByText('Payment', { exact: true })
+	).toBeVisible();
+	// The paying row names the account it paid.
+	await expect(
+		transactionRow(transactions, 'ONLINE TRANSFER OUT').getByText('To Paid card', { exact: true })
+	).toBeVisible();
 
-	await page.goto(`/accounts/${card.id}`);
-	const items = page.getByRole('region', { name: 'Amounts due' }).getByRole('listitem');
+	await page.goto(`/accounts/${card.id}?tab=due`);
+	const items = page
+		.getByRole('region', { name: 'Amounts due' })
+		.getByRole('row')
+		.filter({ has: page.getByRole('link', { name: /^Due / }) });
 	await expect(items.first()).toBeVisible();
 	for (const item of await items.all()) {
-		await expect(item.getByText('Covered')).toBeVisible();
+		await expect(item.getByText('Covered', { exact: true })).toBeVisible();
 	}
 
 	// The same payment entered on the card pairs with it. Unlinking it there
 	// removes the payment link too.
-	await entry(page.request, card.id, today, owed, 'PAYMENT THANK YOU');
-	await page.reload();
-	const paid = page
-		.getByRole('region', { name: 'Transactions' })
-		.getByRole('listitem')
-		.filter({ hasText: 'PAYMENT THANK YOU' });
-	await expect(paid.getByText('Transfer with Paying checking')).toBeVisible();
-	await paid.getByRole('button', { name: 'Unlink PAYMENT THANK YOU', exact: true }).click();
-	await expect(paid.getByText('Transfer with Paying checking')).toHaveCount(0);
+	await page.goto(`/accounts/${card.id}`);
+	// Linked, the payment shows on the manual card as a row from checking.
 	await expect(
-		page.getByRole('region', { name: 'Payments' }).getByText('No payments linked yet.')
+		transactions
+			.getByRole('row')
+			.filter({ hasText: 'ONLINE TRANSFER OUT' })
+			.getByText('From Paying checking')
 	).toBeVisible();
+	await entry(page.request, card.id, today, owed, 'PAYMENT THANK YOU');
+	await page.goto(`/accounts/${card.id}`);
+	// Paired with the card's own entry, it counts once: only that entry shows.
+	await expect(transactionRow(transactions, 'PAYMENT THANK YOU')).toBeVisible();
+	await expect(transactions.getByText('ONLINE TRANSFER OUT')).toHaveCount(0);
+	const paid = await openRow(transactions, 'PAYMENT THANK YOU');
+	const pair = paid.getByRole('definition').filter({ hasText: /^Paying checking/ });
+	await expect(pair).toBeVisible();
+	await pair.getByRole('button', { name: /^Unlink/ }).click();
+	await expect(pair).toHaveCount(0);
+	await expect(transactions.getByText('ONLINE TRANSFER OUT')).toHaveCount(0);
 	await page.goto(`/accounts/${checking.id}`);
-	await expect(row.getByText('Payment to Paid card')).toHaveCount(0);
+	await expect(transactionRow(transactions, 'ONLINE TRANSFER OUT')).toBeVisible();
+	await expect(transactions.getByText('Payment to Paid card')).toHaveCount(0);
 });
 
 test('create a bill from a transaction', async ({ page, browser }, info) => {
@@ -429,20 +478,18 @@ test('create a bill from a transaction', async ({ page, browser }, info) => {
 	await entry(page.request, checking.id, posted, -4567, 'HARDWARE STORE');
 
 	await page.goto(`/accounts/${checking.id}`);
-	const row = page
-		.getByRole('region', { name: 'Transactions' })
-		.getByRole('listitem')
-		.filter({ hasText: 'HARDWARE STORE' });
-	await row.getByRole('button', { name: 'Link HARDWARE STORE', exact: true }).click();
-	await row.getByLabel('A new shared bill').check();
-	await row.getByLabel('Group').selectOption({ label: f.groupName });
-	await expect(row.getByLabel('Amount')).toHaveValue('45.67');
-	await expect(row.getByLabel('Amount')).not.toBeEditable();
-	await expect(row.getByLabel('Payee')).toHaveValue('HARDWARE STORE');
-	await expect(row.getByLabel('Date')).toHaveValue(posted);
-	await row.getByLabel('Payee').fill('Hardware Store');
-	await row.getByRole('button', { name: 'Save' }).click();
-	await expect(row.getByText('Bill: Hardware Store')).toBeVisible();
+	const transactions = page.getByRole('region', { name: 'Transactions' });
+	await rowAction(transactions, 'HARDWARE STORE', 'Link');
+	const below = rowBelow(transactionRow(transactions, 'HARDWARE STORE'));
+	await below.getByLabel('A new shared bill').check();
+	await below.getByLabel('Group').selectOption({ label: f.groupName });
+	await expect(below.getByLabel('Amount')).toHaveValue('45.67');
+	await expect(below.getByLabel('Amount')).not.toBeEditable();
+	await expect(below.getByLabel('Payee')).toHaveValue('HARDWARE STORE');
+	await expect(below.getByLabel('Date')).toHaveValue(posted);
+	await below.getByLabel('Payee').fill('Hardware Store');
+	await below.getByRole('button', { name: 'Save' }).click();
+	await expect(below.getByRole('definition').filter({ hasText: /^Hardware Store/ })).toBeVisible();
 
 	// The bill holds the transaction, and Casey sees it.
 	const bill = await billIn(page.request, f, posted.slice(0, 7), 'Hardware Store');
@@ -453,4 +500,46 @@ test('create a bill from a transaction', async ({ page, browser }, info) => {
 	await expect(f.casey.getByLabel('Actual amount').or(f.casey.getByLabel('Amount'))).toHaveValue(
 		'45.67'
 	);
+});
+
+test('split a transaction from its row', async ({ page, browser }, info) => {
+	const f = await family(page, browser, info, 'Quick split');
+	const start = addDays(f.today, -30);
+	const checking = await manualAccount(page.request, 'Split checking', 'checking', 300000, start);
+	const posted = addDays(f.today, -2);
+	await entry(page.request, checking.id, posted, -4567, 'HARDWARE STORE');
+	await entry(page.request, checking.id, posted, -1250, 'HARDWARE EXTRA');
+	await entry(page.request, checking.id, posted, 9900, 'REFUND');
+
+	await page.goto(`/accounts/${checking.id}`);
+	const transactions = page.getByRole('region', { name: 'Transactions' });
+	const split = (name: string) =>
+		transactionRow(transactions, name).getByRole('button', { name: 'Split this transaction' });
+	await expect(split('HARDWARE STORE')).toBeVisible();
+	// Money in is never split.
+	await expect(split('REFUND')).toHaveCount(0);
+
+	// A new bill, filled in from the transaction.
+	await split('HARDWARE STORE').click();
+	const popup = page.getByRole('dialog', { name: 'Split this transaction' });
+	await expect(popup.getByLabel('New bill')).toBeChecked();
+	await popup.getByLabel('Group').selectOption({ label: f.groupName });
+	await expect(popup.getByLabel('Amount')).toHaveValue('45.67');
+	await expect(popup.getByLabel('Date')).toHaveValue(posted);
+	await popup.getByLabel('Payee').fill('Hardware Store');
+	await popup.getByRole('button', { name: 'Save' }).click();
+	await expect(popup).toBeHidden();
+	await expect(transactionRow(transactions, 'HARDWARE STORE')).toContainText('Bill');
+	await expect(split('HARDWARE STORE')).toHaveCount(0);
+
+	// The second goes on the bill the first one made.
+	await split('HARDWARE EXTRA').click();
+	await popup.getByLabel('Existing bill').check();
+	await popup.getByLabel('Bill', { exact: true }).selectOption({ index: 0 });
+	await popup.getByRole('button', { name: 'Link', exact: true }).click();
+	await expect(popup).toBeHidden();
+	await expect(split('HARDWARE EXTRA')).toHaveCount(0);
+	const bill = await billIn(page.request, f, posted.slice(0, 7), 'Hardware Store');
+	await page.goto(billPath(f, bill));
+	await expect(page.getByLabel('Actual amount').or(page.getByLabel('Amount'))).toHaveValue('58.17');
 });

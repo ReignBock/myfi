@@ -8,13 +8,12 @@ import {
 	differenceText,
 	groupSuggestions,
 	questionParts,
-	questionText,
-	reviewText,
+	waitingText,
 	targetText,
 	transactionCount
 } from './suggestions.ts';
 
-type Kind = 'bill' | 'payment' | 'transfer' | 'expected';
+type Kind = 'bill' | 'payment' | 'transfer' | 'expected' | 'pay';
 
 function s(id: number, transactionId: number, targetKind: Kind, targetId: number, name = 'Target') {
 	return {
@@ -72,6 +71,7 @@ describe('targetText', () => {
 		expect(targetText(s(1, 1, 'payment', 1, 'Rewards Card'))).toBe('Payment to Rewards Card');
 		expect(targetText(s(1, 1, 'transfer', 1, 'Savings'))).toBe('Transfer with Savings');
 		expect(targetText(s(1, 1, 'expected', 1, 'Rent'))).toBe('Expected transaction: Rent');
+		expect(targetText(s(1, 1, 'pay', 1, 'Salary'))).toBe('Pay: Salary');
 	});
 });
 
@@ -100,6 +100,10 @@ describe('afterAccept', () => {
 		expect(afterAccept([t, s(2, 10, 'transfer', 9)], t)).toEqual([]);
 		const e = s(3, 20, 'expected', 11);
 		expect(afterAccept([e, s(4, 10, 'expected', 11)], e)).toEqual([]);
+		// Each deposit can be another date of the same pay.
+		const p = s(5, 20, 'pay', 11);
+		const other = s(6, 10, 'pay', 11);
+		expect(afterAccept([p, other], p)).toEqual([other]);
 	});
 });
 
@@ -135,30 +139,13 @@ describe('autoConfirmShown', () => {
 	});
 });
 
-describe('reviewText', () => {
-	it('reads as the Overview button', () => {
-		expect(reviewText(1)).toBe('Review 1 suggestion');
-		expect(reviewText(3)).toBe('Review 3 suggestions');
+describe('waitingText', () => {
+	it('counts what waits', () => {
+		expect(waitingText(0)).toBe('No suggestions waiting');
+		expect(waitingText(1)).toBe('1 suggestion waiting');
+		expect(waitingText(3)).toBe('3 suggestions waiting');
 	});
 });
-
-describe('questionText', () => {
-	it('asks one question per kind of target', () => {
-		expect(questionText(s(1, 1, 'bill', 1, 'City Utilities'))).toBe(
-			'Is this your City Utilities bill?'
-		);
-		expect(questionText(s(1, 1, 'payment', 1, 'Appliance store 0%'))).toBe(
-			'Is this a payment to Appliance store 0%?'
-		);
-		expect(questionText(s(1, 1, 'transfer', 1, 'Rainy Day'))).toBe(
-			'Is this a transfer to Rainy Day?'
-		);
-		expect(questionText(s(1, 1, 'expected', 1, 'Gym membership'))).toBe(
-			'Is this the expected Gym membership?'
-		);
-	});
-});
-
 describe('questionParts', () => {
 	it('sets the name apart from the words around it', () => {
 		expect(questionParts(s(1, 1, 'bill', 1, 'City Utilities'))).toEqual({
@@ -173,11 +160,14 @@ describe('questionParts', () => {
 		});
 	});
 
-	it('joins back into the question', () => {
-		for (const kind of ['bill', 'payment', 'transfer', 'expected'] as const) {
-			const q = questionParts(s(1, 1, kind, 1, 'Rainy Day'));
-			expect(q.before + q.name + q.after).toBe(questionText(s(1, 1, kind, 1, 'Rainy Day')));
-		}
+	it('asks one question per kind of target', () => {
+		const ask = (kind: Kind, name: string) => {
+			const q = questionParts(s(1, 1, kind, 1, name));
+			return q.before + q.name + q.after;
+		};
+		expect(ask('transfer', 'Rainy Day')).toBe('Is this a transfer to Rainy Day?');
+		expect(ask('expected', 'Gym membership')).toBe('Is this the expected Gym membership?');
+		expect(ask('pay', 'Salary')).toBe('Is this your pay, Salary?');
 	});
 });
 

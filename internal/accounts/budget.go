@@ -15,17 +15,17 @@ import (
 	"github.com/ReignBock/myfi/internal/money"
 )
 
-// Panel is a budget panel (plan decision B1): the accounts that exactly the
-// same people can see, the owner and everyone the account is shared with.
-// Members are those people's IDs, sorted, and MemberNames their names in the
-// same order. Mine is the panel whose only member is the viewer.
+// Panel is a budget panel: the accounts that exactly the same people can see,
+// the owner and everyone the account is shared with. Members are those people's
+// IDs, sorted, and MemberNames their names in the same order. Mine is the panel
+// whose only member is the viewer.
 //
-// Accounts are the panel's accounts as the viewer sees them, US dollar and
-// not hidden only, as in the overview. CanEdit is true when the viewer owns or
-// has edit rights on every one of them (B2). SpendingAmount is the amount in
-// effect today (B3), nil when none was ever set. DefaultAccountID is the
-// panel's default paying account, nil when none is set or it has left the
-// panel. PaySources are the pay sources of the panel's accounts.
+// Accounts are the panel's accounts as the viewer sees them, US dollar and not
+// hidden only, as in the overview. CanEdit is true when the viewer owns or has
+// edit rights on every one of them. SpendingAmount is the amount in effect
+// today, nil when none was ever set. DefaultAccountID is the panel's default
+// paying account, nil when none is set or it has left the panel. PaySources are
+// the pay sources of the panel's accounts.
 type Panel struct {
 	Members          []money.PersonID
 	MemberNames      []string
@@ -46,8 +46,8 @@ type defaultRecord struct {
 }
 
 // Panels returns the budget panels the actor can see: Mine first, then the
-// shared panels by member count, then by member names (plan decision B15).
-// A panel with no accounts is not listed.
+// shared panels by member count, then by member names. A panel with no accounts
+// is not listed.
 func (s *Service) Panels(ctx context.Context, actor money.PersonID) ([]Panel, error) {
 	if err := requirePerson(ctx, s.db, actor); err != nil {
 		return nil, err
@@ -150,8 +150,8 @@ func panelsOf(ctx context.Context, q querier, actor money.PersonID, today time.T
 		if id == 0 {
 			continue
 		}
-		// A default that left the panel or is no longer checking or savings
-		// is none (ruling R14).
+		// A default that left the panel or is no longer checking or savings is
+		// none.
 		if def != nil && cash[*def] {
 			p.DefaultAccountID = def
 		}
@@ -213,7 +213,7 @@ func ensureBudget(ctx context.Context, tx pgx.Tx, members []money.PersonID) (int
 }
 
 // amountOn returns the spending amount in effect on a day: the one with the
-// latest start on or before it (plan decision B3). It is nil when none is.
+// latest start on or before it. It is nil when none is.
 func amountOn(ctx context.Context, q querier, budgetID int64, on time.Time) (*money.Cents, error) {
 	var c int64
 	err := q.QueryRow(ctx, `select amount_cents from budget_amounts where budget_id = $1 and from_on <= $2
@@ -262,8 +262,8 @@ func amountsOf(ctx context.Context, q querier, budgetID int64) ([]dated, error) 
 }
 
 // amountAt returns the spending amount in effect on day: the one with the
-// latest start on or before it (plan decision B3). It is nil when none is.
-// amountOn is the same rule in SQL, for writes.
+// latest start on or before it. It is nil when none is. amountOn is the same
+// rule in SQL, for writes.
 func amountAt(amounts []dated, day time.Time) *money.Cents {
 	var out *money.Cents
 	for _, a := range amounts {
@@ -317,14 +317,14 @@ func membersOfAccount(ctx context.Context, q querier, accountID int64) ([]money.
 }
 
 // SetBudget sets a panel's spending amount and default paying account. The
-// panel is named by its members; the actor must see it, else ErrNotFound,
-// and be able to edit it (plan decision B2), else ErrForbidden.
+// panel is named by its members; the actor must see it, else ErrNotFound, and
+// be able to edit it, else ErrForbidden.
 //
 // amount is positive or 0; nil leaves the spending amount as it is. A new
 // amount applies from the start of the actor's current finance-day period, or
-// from today without finance days (B3). It replaces any amount from that day
-// on, so the latest change is the one in effect. The amount in effect today
-// changes nothing.
+// from today without finance days. It replaces any amount from that day on, so
+// the latest change is the one in effect. The amount in effect today changes
+// nothing.
 //
 // defaultAccount is a checking or savings account in the panel; nil means
 // none. Each change records its B13 action in the panel's history.
@@ -385,8 +385,8 @@ func (s *Service) SetBudget(ctx context.Context, actor money.PersonID, members [
 			return fmt.Errorf("set default account: %w", err)
 		}
 		// A stored default that left the panel or is no longer checking or
-		// savings shows as none (ruling R14), so the change is recorded from
-		// what the panel showed. Clearing it records nothing.
+		// savings shows as none, so the change is recorded from what the panel
+		// showed. Clearing it records nothing.
 		shown := p.DefaultAccountID
 		if equalID(shown, defaultAccount) {
 			return nil
@@ -398,9 +398,9 @@ func (s *Service) SetBudget(ctx context.Context, actor money.PersonID, members [
 // setAmount stores a panel's new spending amount from the start of the
 // actor's current period, as SetBudget describes, and records it.
 func setAmount(ctx context.Context, tx pgx.Tx, actor money.PersonID, set []money.PersonID, id int64, amount money.Cents, today time.Time) error {
-	// The amount in effect today, resent with a default-only change (ruling
-	// R25), changes nothing. Rewriting it from this actor's period start
-	// would replace an amount another member set from a later one.
+	// The amount in effect today, resent with a default-only change, changes
+	// nothing. Rewriting it from this actor's period start would replace an
+	// amount another member set from a later one.
 	shown, err := amountOn(ctx, tx, id, today)
 	if err != nil {
 		return err

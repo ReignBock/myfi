@@ -35,7 +35,7 @@ func TestLookAheadLowestPointAndCause(t *testing.T) {
 		items = append(items, Item{AccountID: checking, On: on, Amount: -120000, Label: "car insurance", Expected: true})
 	}
 	p, _ := PeriodOf(from, d)
-	for ; !p.Start.After(last); p = Next(p, d) {
+	for ; !p.Start.After(last); p, _ = PeriodOf(p.End.AddDate(0, 0, 1), d) {
 		items = append(items, Item{AccountID: checking, On: p.Start, Amount: -70000, Label: "spending amount"})
 	}
 

@@ -7,7 +7,9 @@
 
 	<h2>Share an account</h2>
 	<ol>
-		<li>Open the account and find Sharing.</li>
+		<li>
+			Open the account, tap the menu button at the top right, then Account Settings. Find Sharing.
+		</li>
 		<li>Choose the Person.</li>
 		<li>Choose View or Edit in Rights.</li>
 		<li>Tap Share.</li>
@@ -18,7 +20,7 @@
 	<p>View lets a person see the account, its transactions and details, and add comments.</p>
 	<p>Edit also lets them:</p>
 	<ul>
-		<li>Rename the account.</li>
+		<li>Rename the account and save its login page.</li>
 		<li>Edit card, loan, and promotion details, and plan payments.</li>
 		<li>Add, change, and remove expected transactions.</li>
 		<li>Link transactions and accept suggestions.</li>
@@ -38,16 +40,16 @@
 	<h2>Joint bank accounts</h2>
 	<p>One person connects the joint account and shares it with the others.</p>
 
-	<h2>Ours and Mine</h2>
-	<p>Overview has two views.</p>
+	<h2>Personal and Shared</h2>
+	<p>Once an account is shared with you, Overview and Accounts have two views.</p>
 	<ul>
-		<li>Ours: your accounts and every account shared with you.</li>
-		<li>Mine: only your own accounts.</li>
+		<li>Personal: only your own accounts.</li>
+		<li>Shared: your accounts and every account shared with you.</li>
 	</ul>
 
 	<h2>Comments</h2>
 	<ol>
-		<li>On a transaction, tap Comments.</li>
+		<li>Tap a transaction to open it. Its comments show under it.</li>
 		<li>Type in Comment and tap Add comment.</li>
 	</ol>
 	<p>Everyone who can see the account reads the comments.</p>
@@ -60,7 +62,7 @@
 	</p>
 
 	<h2>Hide or remove an account</h2>
-	<p>Open the account and find Account settings.</p>
+	<p>Open the account, tap the menu button at the top right, then Account Settings.</p>
 	<ul>
 		<li>
 			Hide account keeps it, but only you see it and it counts in no total. Tap Show account to undo

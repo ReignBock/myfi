@@ -17,8 +17,7 @@ import (
 // KindAttentionRate is the Attention kind of a rate warning.
 const KindAttentionRate = "rate"
 
-// Why the rate check did not run (plan decision S8), in the order they are
-// checked.
+// Why the rate check did not run, in the order they are checked.
 const (
 	CheckManual           = "manual"
 	CheckNoInterest       = "no-interest"
@@ -43,15 +42,14 @@ type DayBalance struct {
 	Balance money.Cents
 }
 
-// RateCheck compares the newest interest payment with the typed rate (plan
-// decision S8). Ran is false with a Reason when the check could not run;
-// the fields it reached are still filled in. The period runs from
-// PeriodFrom, included, to InterestOn, left out, Days long. RateFrom is the
-// day after the previous payment. BalanceDays sums the period's daily
-// balances, MissingDays of them filled from an earlier day. Differs means
-// ImpliedBP and TypedBP are more than money.RateMarginBP apart;
-// ChangedInPeriod means a rate row starts after PeriodFrom and on or before
-// InterestOn.
+// RateCheck compares the newest interest payment with the typed rate. Ran is
+// false with a Reason when the check could not run; the fields it reached are
+// still filled in. The period runs from PeriodFrom, included, to InterestOn,
+// left out, Days long. RateFrom is the day after the previous payment.
+// BalanceDays sums the period's daily balances, MissingDays of them filled from
+// an earlier day. Differs means ImpliedBP and TypedBP are more than
+// money.RateMarginBP apart; ChangedInPeriod means a rate row starts after
+// PeriodFrom and on or before InterestOn.
 type RateCheck struct {
 	Ran                      bool
 	Reason                   string
@@ -87,10 +85,9 @@ func lastTwoPaymentDays(payments []InterestPayment) (prev, newest time.Time, int
 	return prev, newest, interest, id, n
 }
 
-// checkRate checks the newest interest payment against the typed rate (plan
-// decision S8). Payments are oldest first; rates in any order; balances
-// oldest first, from the latest one before the period. It never returns
-// CheckManual: the caller does.
+// checkRate checks the newest interest payment against the typed rate. Payments
+// are oldest first; rates in any order; balances oldest first, from the latest
+// one before the period. It never returns CheckManual: the caller does.
 func checkRate(payments []InterestPayment, rates []SavingsRate, balances []DayBalance) RateCheck {
 	var c RateCheck
 	prev, newest, interest, id, n := lastTwoPaymentDays(payments)
@@ -209,8 +206,8 @@ func rateCheckOf(ctx context.Context, q querier, accountID int64, manual bool, p
 }
 
 // rateWarnings lists the rate warnings of every synced savings account the
-// actor can see that is not hidden (plan decision S9), less the payments the
-// actor dismissed, newest interest payment first.
+// actor can see that is not hidden, less the payments the actor dismissed,
+// newest interest payment first.
 func rateWarnings(ctx context.Context, tx pgx.Tx, actor money.PersonID, today time.Time) ([]Attention, error) {
 	list, err := listAccounts(ctx, tx, actor, ViewOurs, false, today)
 	if err != nil {
@@ -254,10 +251,10 @@ func rateWarnings(ctx context.Context, tx pgx.Tx, actor money.PersonID, today ti
 	return out, nil
 }
 
-// DismissRateWarning hides the rate warning of one interest payment from
-// the actor only (plan decision S9). View rights are enough. A transaction
-// not on the account is ErrNotFound. The next payment is checked again.
-// Dismissing it again changes nothing.
+// DismissRateWarning hides the rate warning of one interest payment from the
+// actor only. View rights are enough. A transaction not on the account is
+// ErrNotFound. The next payment is checked again. Dismissing it again changes
+// nothing.
 func (s *Service) DismissRateWarning(ctx context.Context, actor money.PersonID, accountID, transactionID int64) error {
 	return s.writeAccount(ctx, actor, accountID, RightsView, func(tx pgx.Tx, _ Rights) error {
 		var on int64

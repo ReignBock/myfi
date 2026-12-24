@@ -84,8 +84,8 @@
 				Allow changes
 			</label>
 			<p class="muted">
-				The AI app can also add and change things for you. Each change shows in history with (AI)
-				after your name.
+				The AI app can also add and change things for you. Each change shows in history with an AI
+				tag after your name.
 			</p>
 		{/if}
 		{#if error}

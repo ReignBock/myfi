@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ButtonLink from '#lib/components/ButtonLink.svelte';
 	import { tick, untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import { goto } from '$app/navigation';
@@ -20,8 +21,9 @@
 	import BillForm from '#lib/components/BillForm.svelte';
 	import Button from '#lib/components/Button.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
-	import Card from '#lib/components/Card.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
+	import Page from '#lib/components/Page.svelte';
+	import Section from '#lib/components/Section.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import AutoConfirmSwitch from '#lib/components/AutoConfirmSwitch.svelte';
 	import BillTransactions from '#lib/components/BillTransactions.svelte';
@@ -330,87 +332,80 @@
 	function nameOf(id: number): string {
 		return people.get(id)?.name ?? 'Someone';
 	}
+
+	const title = $derived.by(() => {
+		if (status !== 'ready' || !loaded) return 'Bill';
+		if (loaded.view.settled || offer) return loaded.bill.payee;
+		return 'Edit bill';
+	});
+
+	// Where the person goes back to: the bill's month on Splits.
+	const splitsHref = $derived(
+		loaded
+			? resolve(`/(app)/splits?group=${groupId}&month=${loaded.view.month}`)
+			: Number.isInteger(groupId) && groupId > 0
+				? resolve(`/(app)/splits?group=${groupId}`)
+				: resolve('/(app)/splits')
+	);
 </script>
 
-{#if status === 'loading'}
-	<h1>Bill</h1>
-	<Card>
+<Page {title} actions={status === 'ready' && loaded && !offer ? back : undefined}>
+	{#if status === 'loading'}
 		<div class="stack" role="status" aria-label="Loading">
 			{#each [1, 2, 3, 4, 5] as n (n)}
 				<Skeleton class="sk-field" />
 			{/each}
 			<Skeleton class="sk-button" />
 		</div>
-	</Card>
-{:else if status === 'failed'}
-	<h1>Bill</h1>
-	<Card>
+	{:else if status === 'failed'}
 		<LoadFailed
 			text="This bill could not be loaded."
 			error={failure}
 			onretry={() => load(billId, groupId, monthParam)}
 		/>
-	</Card>
-{:else if status === 'missing' || !loaded || !form}
-	<h1>Bill</h1>
-	<Card>
-		<p class="lead">
-			This bill could not be found. It may have been deleted or moved to another month.
-		</p>
-		<a
-			href={Number.isInteger(groupId) && groupId > 0
-				? resolve(`/(app)/splits?group=${groupId}`)
-				: resolve('/(app)/splits')}
-		>
-			Go to Splits
-		</a>
-	</Card>
-{:else if loaded.view.settled}
-	{@const b = loaded.bill}
-	<h1>{b.payee}</h1>
-	<Card>
+	{:else if status === 'missing' || !loaded || !form}
+		<p class="lead">This bill could not be found.</p>
+		<p><ButtonLink variant="secondary" href={splitsHref}>Go to Splits</ButtonLink></p>
+	{:else if loaded.view.settled}
+		{@const b = loaded.bill}
 		<p class="notice">
 			{monthName(loaded.view.month)} is settled. Reopen it in History to change this bill.
 		</p>
-		<dl>
-			{#if b.actualCents != null}
-				<dt>Amount</dt>
-				<dd>{formatCents(b.actualCents)}</dd>
-			{/if}
-			{#if b.expectedCents != null}
-				<dt>Expected</dt>
-				<dd>{formatCents(b.expectedCents)}</dd>
-			{/if}
-			<dt>Bill type</dt>
-			<dd>{b.billTypeName}</dd>
-			<dt>Paid by</dt>
-			<dd>{nameOf(b.payerId)}</dd>
-			<dt>Date</dt>
-			<dd>{formatDate(b.date)}</dd>
-			<dt>Split</dt>
-			<dd>{b.portions.map((p) => `${nameOf(p.personId)} ${formatBp(p.bp)}`).join(', ')}</dd>
-			{#if b.comment}
-				<dt>Comment</dt>
-				<dd>{b.comment}</dd>
-			{/if}
-		</dl>
-		<a href={resolve(`/(app)/splits?group=${groupId}&month=${loaded.view.month}`)}>
-			Back to {monthName(loaded.view.month)}
-		</a>
-	</Card>
-	{#if b.links?.length}
-		<BillTransactions links={b.links} settled onchanged={reloadBill} />
-	{/if}
-	{#if b.recurringBillId != null}
-		<AutoConfirmSwitch
-			targetKind="recurring"
-			targetId={b.recurringBillId}
-			noun="this recurring bill"
-		/>
-	{/if}
-{:else if offer}
-	<h1>{loaded.bill.payee}</h1>
-	<Card>
+		<Section title="Details" id="bill-details-title">
+			<dl>
+				{#if b.actualCents != null}
+					<dt>Amount</dt>
+					<dd>{formatCents(b.actualCents)}</dd>
+				{/if}
+				{#if b.expectedCents != null}
+					<dt>Expected</dt>
+					<dd>{formatCents(b.expectedCents)}</dd>
+				{/if}
+				<dt>Bill type</dt>
+				<dd>{b.billTypeName}</dd>
+				<dt>Paid by</dt>
+				<dd>{nameOf(b.payerId)}</dd>
+				<dt>Date</dt>
+				<dd>{formatDate(b.date)}</dd>
+				<dt>Split</dt>
+				<dd>{b.portions.map((p) => `${nameOf(p.personId)} ${formatBp(p.bp)}`).join(', ')}</dd>
+				{#if b.comment}
+					<dt>Comment</dt>
+					<dd>{b.comment}</dd>
+				{/if}
+			</dl>
+		</Section>
+		{#if b.links?.length}
+			<BillTransactions links={b.links} settled onchanged={reloadBill} />
+		{/if}
+		{#if b.recurringBillId != null}
+			<AutoConfirmSwitch
+				targetKind="recurring"
+				targetId={b.recurringBillId}
+				noun="this recurring bill"
+			/>
+		{/if}
+	{:else if offer}
 		<h2 tabindex="-1" bind:this={offerHeading}>
 			Use {formatCents(offer.cents)} as the expected amount from now on?
 		</h2>
@@ -430,10 +425,7 @@
 				{offerBusy ? 'Saving' : 'Yes'}
 			</Button>
 		</div>
-	</Card>
-{:else}
-	<h1>Edit bill</h1>
-	<Card>
+	{:else}
 		<div class="narrow" bind:this={formEl}>
 			<BillForm
 				bind:form={() => form!, (v) => (form = v)}
@@ -459,39 +451,48 @@
 				{/snippet}
 			</BillForm>
 		</div>
-	</Card>
-	{#if loaded.bill.links?.length}
-		<BillTransactions links={loaded.bill.links} settled={false} onchanged={reloadBill} />
-	{/if}
-	{#if loaded.bill.recurringBillId != null}
-		<AutoConfirmSwitch
-			targetKind="recurring"
-			targetId={loaded.bill.recurringBillId}
-			noun="this recurring bill"
-		/>
-	{/if}
+		{#if loaded.bill.links?.length}
+			<BillTransactions links={loaded.bill.links} settled={false} onchanged={reloadBill} />
+		{/if}
+		{#if loaded.bill.recurringBillId != null}
+			<AutoConfirmSwitch
+				targetKind="recurring"
+				targetId={loaded.bill.recurringBillId}
+				noun="this recurring bill"
+			/>
+		{/if}
 
-	<ConfirmDialog
-		bind:this={deleteDialog}
-		title="Delete this bill?"
-		confirmLabel="Delete"
-		busyLabel="Deleting"
-		onconfirm={confirmDelete}
-		onclose={deleteClosed}
-	>
-		{#snippet body()}
-			<p>
-				{loaded!.bill.payee}
-				{loaded!.bill.actualCents != null ? formatCents(loaded!.bill.actualCents) : ''} leaves
-				{monthName(loaded!.bill.month)}. The change history keeps a record of it.
-			</p>
-		{/snippet}
-	</ConfirmDialog>
-{/if}
+		<ConfirmDialog
+			bind:this={deleteDialog}
+			title="Delete this bill?"
+			confirmLabel="Delete"
+			busyLabel="Deleting"
+			onconfirm={confirmDelete}
+			onclose={deleteClosed}
+		>
+			{#snippet body()}
+				<p>
+					{loaded!.bill.payee}
+					{loaded!.bill.actualCents != null ? formatCents(loaded!.bill.actualCents) : ''} leaves
+					{monthName(loaded!.bill.month)}. The change history keeps a record of it.
+				</p>
+			{/snippet}
+		</ConfirmDialog>
+	{/if}
+</Page>
+
+{#snippet back()}
+	{#if loaded}
+		<ButtonLink variant="secondary" href={splitsHref}>
+			Back to {monthName(loaded.view.month)}
+		</ButtonLink>
+	{/if}
+{/snippet}
 
 <style>
-	h1 {
-		margin-bottom: var(--space-3);
+	h2 {
+		font-size: var(--text-md);
+		font-weight: 600;
 	}
 	h2:focus {
 		outline: none;
@@ -530,7 +531,7 @@
 		display: grid;
 		grid-template-columns: auto 1fr;
 		gap: var(--space-2) var(--space-3);
-		margin: 0 0 var(--space-3);
+		margin: 0;
 	}
 	dt {
 		color: var(--muted);
@@ -541,13 +542,20 @@
 	}
 	.buttons {
 		display: flex;
-		justify-content: flex-end;
 		gap: var(--space-2);
 		margin-top: var(--space-3);
 	}
+	.narrow {
+		padding-bottom: var(--space-4);
+	}
+	.narrow + :global(.section) {
+		border-top: 1px solid var(--border);
+	}
 	@media (min-width: 768px) {
 		.stack,
-		.narrow {
+		.narrow,
+		.buttons,
+		dl {
 			max-width: 480px;
 		}
 	}

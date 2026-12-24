@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 
+	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/api/gen"
 )
 
@@ -17,6 +18,22 @@ func (s *Server) GetOverview(ctx context.Context, req gen.GetOverviewRequestObje
 		return nil, err
 	}
 	return gen.GetOverview200JSONResponse(gen.Overview{CashCents: int64(o.Cash), Due: toDues(o.Due),
-		LeftAfterCents: int64(o.LeftAfter), LeftAfterPredicted: o.LeftAfterPredicted, Accounts: toAccounts(o.Accounts),
+		LeftAfterCents: int64(o.LeftAfter), LeftAfterPredicted: o.LeftAfterPredicted,
+		CriticalDebt: toDebtGroup(o.CriticalDebt), LongTermDebt: toDebtGroup(o.LongTermDebt), Accounts: toAccounts(o.Accounts),
 		Attention: toAttention(o.Attention), FinanceDaysSet: o.FinanceDaysSet}), nil
+}
+
+func toDebtGroup(g accounts.DebtGroup) gen.DebtGroup {
+	out := gen.DebtGroup{TotalCents: int64(g.Total), Predicted: g.Predicted, Items: make([]gen.DebtItem, 0, len(g.Items))}
+	for _, d := range g.Items {
+		item := gen.DebtItem{AccountId: d.AccountID, PromotionId: d.PromotionID, Name: d.Name, Kind: gen.DebtItemKind(d.Kind),
+			Predicted: d.Predicted, EndOn: datePtr(d.EndOn), Currency: d.Currency, Rights: gen.Rights(d.Rights),
+			OwnerName: d.OwnerName}
+		if d.Known {
+			owed := int64(d.Owed)
+			item.OwedCents = &owed
+		}
+		out.Items = append(out.Items, item)
+	}
+	return out
 }

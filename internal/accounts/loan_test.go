@@ -45,7 +45,7 @@ func future(s accounts.LoanSummary) (out []accounts.LoanPayment) {
 }
 
 // TestLoanRealSplit: with the synced balance on both bounding due dates, a
-// payment's split is real (plan decision L9).
+// payment's split is real.
 func TestLoanRealSplit(t *testing.T) {
 	f := newDueFixture(t, "2026-12-15")
 	jordan := f.person("Jordan")
@@ -92,8 +92,7 @@ func TestLoanRealSplit(t *testing.T) {
 
 // TestLoanImplausibleSplitIsEstimated: a synced balance that lags a payment
 // by a day gives a split whose interest is far from a month's interest on
-// the balance before. It is estimated, not shown as real (milestone 2
-// ruling: within 15%).
+// the balance before. It is estimated, not shown as real.
 func TestLoanImplausibleSplitIsEstimated(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -482,8 +481,8 @@ func TestLoanPaidOffEndsAtLastPayment(t *testing.T) {
 	}
 }
 
-// TestLoanSavingsChoices (plan decision S10): the savings accounts the actor
-// sees, not hidden, with a current rate, largest balance first.
+// TestLoanSavingsChoices: the savings accounts the actor sees, not hidden, with
+// a current rate, largest balance first.
 func TestLoanSavingsChoices(t *testing.T) {
 	f := newDueFixture(t, "2026-12-16")
 	jordan, riley := f.person("Jordan"), f.person("Riley")

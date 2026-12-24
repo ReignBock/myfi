@@ -1,6 +1,7 @@
 import type { APIRequestContext, BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { signInNew } from './helpers';
+import { changeLine } from './history';
+import { openRow, rowAction, rowBelow, signInNew, transactionRow } from './helpers';
 import { ok, origin } from './seed';
 
 // Each test signs in as people of its own, named for the test and the
@@ -75,7 +76,7 @@ test('finance day shows the four steps', async ({ page }, info) => {
 	await page.goto('/finance-day');
 	await expect(page.getByText('Set your finance days first.', { exact: false })).toBeVisible();
 	await expect(page.getByRole('link', { name: 'Set your finance days in Profile' })).toBeVisible();
-	await expect(page.getByRole('region', { name: 'Mine' })).toHaveCount(0);
+	await expect(page.getByRole('region', { name: 'Personal' })).toHaveCount(0);
 
 	await setFinanceDays(page.request, [dayOf(today)]);
 
@@ -84,46 +85,100 @@ test('finance day shows the four steps', async ({ page }, info) => {
 	await expect(page.getByText('No accounts yet.')).toBeVisible();
 	await expect(page.getByRole('link', { name: 'Add a manual account' })).toBeVisible();
 
-	// A day after the current finance day has no screen yet.
-	await page.goto(`/finance-day?on=${addDays(today, 40)}`);
-	await expect(page.getByText('That day comes after your current finance day.')).toBeVisible();
+	// A day past the upcoming finance day has no screen yet, and offers the
+	// way back.
+	await page.goto(`/finance-day?on=${addDays(today, 100)}`);
+	await expect(page.getByText('That day comes after your next finance day.')).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Open the current finance day' })).toBeVisible();
 
 	await manualAccount(page.request, 'Steps checking', 'checking', 100000, addDays(today, -40));
 
 	// The overview's heading opens the current finance day.
 	await page.goto('/overview');
-	await page.getByRole('link', { name: 'Due by finance day' }).click();
+	await page
+		.getByRole('region', { name: 'Allocated on finance day' })
+		.getByRole('link', { name: 'Allocated on finance day' })
+		.click();
 	await expect(page).toHaveURL(/\/finance-day$/);
 	await expect(
 		page.getByRole('heading', { level: 1, name: `Finance day, ${shownDay(today)}` })
 	).toBeVisible();
 
-	const mine = page.getByRole('region', { name: 'Mine', exact: true });
-	await expect(mine.getByText('Steps checking').first()).toBeVisible();
-	await expect(mine.getByRole('heading', { level: 3 })).toHaveText([
-		'1. Confirm balances',
-		'2. Since the last finance day',
-		'3. Pay before the next finance day',
-		'4. Look-ahead',
-		'Panel settings'
+	// One panel: no tabs. Its accounts are the note under the title.
+	const mine = page.getByRole('region', { name: 'Personal', exact: true });
+	await expect(page.getByRole('navigation', { name: 'Panels' })).toHaveCount(0);
+	// With one panel there are no tabs, and no list of its accounts.
+	await expect(page.getByRole('list', { name: 'Accounts in this tab' })).toHaveCount(0);
+	await expect(mine.getByRole('heading', { level: 2 })).toHaveText([
+		'Since the last finance day',
+		'Pay before the next finance day',
+		'Look-ahead'
 	]);
-	const review = mine.getByRole('region', { name: '2. Since the last finance day' });
+
+	// The figures: what is left after this finance day, and the lowest point.
+	const figures = mine.getByRole('list', { name: 'Key figures' });
+	await expect(figures.locator('dfn')).toHaveText(
+		[/^After this finance day\s*\?$/, /^Lowest point\s*\?$/],
+		{
+			useInnerText: true
+		}
+	);
+	const lowest = figures.getByRole('listitem').filter({ hasText: 'Lowest point' });
+	await expect(lowest.getByText('$1,000.00', { exact: true })).toBeVisible();
+	await expect(lowest.getByText(shownDay(today), { exact: true })).toBeVisible();
+
+	// Since the last finance day is a table: the period, then In, Out,
+	// Spending Budget and Bills.
+	const review = mine.getByRole('region', { name: 'Since the last finance day' });
 	await expect(
 		review.getByText(`${shownDay(addDays(today, -1))}`, { exact: false }).first()
 	).toBeVisible();
+	await expect(review.getByRole('row')).toHaveCount(5);
+	await expect(review.getByRole('button', { name: 'In', exact: true })).toBeVisible();
 	await expect(
-		mine
-			.getByRole('region', { name: '4. Look-ahead' })
-			.getByText(`$1,000 on ${shownDay(today)}`, { exact: true })
-	).toBeVisible();
+		mine.getByRole('region', { name: 'Pay before the next finance day' }).getByRole('table')
+	).toHaveCount(0);
+
+	// Panel settings, Pay and History open from the panel's menu.
+	await page.getByRole('button', { name: 'Panel menu' }).click();
+	const menu = page.getByRole('dialog', { name: 'Panel menu' });
+	for (const item of ['Panel settings', 'Pay', 'History']) {
+		await expect(menu.getByRole('button', { name: item, exact: true })).toBeVisible();
+	}
+	await menu.getByRole('button', { name: 'Panel settings', exact: true }).click();
+	const settings = page.getByRole('dialog', { name: 'Panel settings' });
+	await expect(settings.getByText('Not set')).toBeVisible();
+	await expect(settings.getByRole('button', { name: 'Edit' })).toBeVisible();
+	await page.keyboard.press('Escape');
+
+	// The arrows open the upcoming finance day, with figures of its own, and
+	// Back to current returns.
+	const days = page.getByRole('navigation', { name: 'Finance days' });
+	const dayTag = page.getByRole('list', { name: 'Finance day', exact: true });
+	await expect(dayTag).toHaveText('Current', { useInnerText: true });
+	await expect(days.getByRole('link', { name: 'Back to current' })).toHaveCount(0);
+	await days.getByRole('link', { name: /^Later finance day, / }).click();
+	await expect(dayTag).toHaveText('Upcoming', { useInnerText: true });
+	await expect(figures.locator('dfn')).toHaveText([/^Balance on /, 'To pay']);
+	await expect(review.getByText(/, so far$/)).toBeVisible();
+	await expect(mine.getByRole('region', { name: 'Look-ahead' })).toHaveCount(0);
+	await expect(days.getByRole('link', { name: /^Later/ })).toHaveCount(0);
+	await days.getByRole('link', { name: 'Back to current' }).click();
+	await expect(dayTag).toHaveText('Current', { useInnerText: true });
 
 	// An earlier finance day is read-only and has no look-ahead.
+	await days.getByRole('link', { name: /^Earlier finance day, / }).click();
+	await expect(dayTag).toHaveText('Past', { useInnerText: true });
+	await expect(mine.getByRole('region', { name: 'Look-ahead' })).toHaveCount(0);
+	await expect(mine.getByRole('list', { name: 'Key figures' })).toHaveCount(0);
+	await page.getByRole('button', { name: 'Panel menu' }).click();
 	await page
-		.getByRole('navigation', { name: 'Finance days' })
-		.getByRole('link', { name: 'Earlier' })
+		.getByRole('dialog', { name: 'Panel menu' })
+		.getByRole('button', { name: 'Panel settings' })
 		.click();
-	await expect(page.getByText('The look-ahead is on the current finance day.')).toBeVisible();
-	await expect(mine.getByRole('button', { name: 'Edit' })).toHaveCount(0);
+	await expect(
+		page.getByRole('dialog', { name: 'Panel settings' }).getByRole('button', { name: 'Edit' })
+	).toHaveCount(0);
 });
 
 test('confirming a balance on the finance day updates it', async ({ page }, info) => {
@@ -154,28 +209,31 @@ test('confirming a balance on the finance day updates it', async ({ page }, info
 	const before = await predictions();
 	expect(before.length).toBeGreaterThanOrEqual(2);
 
+	// A prompt counts the balances to confirm; Review opens them.
 	await page.goto('/finance-day');
-	const step = page
-		.getByRole('region', { name: 'Mine', exact: true })
-		.getByRole('region', { name: '1. Confirm balances' });
+	const mine = page.getByRole('region', { name: 'Personal', exact: true });
+	await expect(mine.getByText(`${before.length} balances to confirm`)).toBeVisible();
+	await mine.getByRole('button', { name: 'Review' }).click();
+	const step = page.getByRole('dialog', { name: 'Confirm balances' });
 	const rows = step.getByRole('listitem');
 	await expect(rows).toHaveCount(before.length);
 	await expect(rows.first().getByText('Confirm loan')).toBeVisible();
-	await expect(rows.first().getByText('Predicted', { exact: true })).toBeVisible();
+	await expect(rows.first().getByText('Estimate', { exact: true })).toBeVisible();
 
 	await rows.first().getByRole('button', { name: 'Confirm' }).click();
 	await expect(rows).toHaveCount(before.length - 1);
-	// Focus stays in step 1 when the row goes.
-	await expect(step.getByRole('heading', { name: '1. Confirm balances' })).toBeFocused();
+	// Focus stays in the popup when the row goes, and the count follows.
+	await expect(step).toBeFocused();
+	await expect(mine.getByText(`${before.length - 1} balance`)).toBeVisible();
 	const after = await predictions();
 	expect(after[0]!.lastConfirmedOn).toBe(before[0]!.onDay);
 	expect(after[0]!.lastConfirmedCents).toBe(before[0]!.balanceCents);
 });
 
-test('setting a spending amount shows spending against it', async ({ page }, info) => {
+test('setting a Spending Budget shows spending against it', async ({ page }, info) => {
 	await signInNew(page, info, 'Finance day spending');
 	const { today } = await me(page.request);
-	// The last finance day was 20 days ago, so a spending amount set now
+	// The last finance day was 20 days ago, so a budget set now
 	// applies from it.
 	const earlier = addDays(today, -20);
 	await setFinanceDays(page.request, [dayOf(earlier)]);
@@ -194,11 +252,16 @@ test('setting a spending amount shows spending against it', async ({ page }, inf
 	);
 
 	await page.goto('/finance-day');
-	const mine = page.getByRole('region', { name: 'Mine', exact: true });
-	const settings = mine.getByRole('region', { name: 'Panel settings' });
+	const mine = page.getByRole('region', { name: 'Personal', exact: true });
+	await page.getByRole('button', { name: 'Panel menu' }).click();
+	await page
+		.getByRole('dialog', { name: 'Panel menu' })
+		.getByRole('button', { name: 'Panel settings' })
+		.click();
+	const settings = page.getByRole('dialog', { name: 'Panel settings' });
 	await expect(settings.getByText('Not set')).toBeVisible();
 	await settings.getByRole('button', { name: 'Edit' }).click();
-	await settings.getByLabel('Spending amount per period').fill('700');
+	await settings.getByLabel('Spending Budget per period').fill('700');
 	await settings.getByLabel('Default paying account').selectOption({ label: 'Spending checking' });
 	await settings.getByRole('button', { name: 'Save' }).click();
 	await expect(settings.getByText('$700 per period')).toBeVisible();
@@ -208,10 +271,14 @@ test('setting a spending amount shows spending against it', async ({ page }, inf
 	// today's finance day reviews it against the amount set for it.
 	await setFinanceDays(page.request, [dayOf(earlier), dayOf(today)]);
 	await page.reload();
-	const review = mine.getByRole('region', { name: '2. Since the last finance day' });
-	await expect(review.getByText('Spending $45 of $700')).toBeVisible();
-	await review.getByText('Spending $45 of $700').click();
-	await expect(review.locator('details[open]').getByText('Groceries')).toBeVisible();
+	const review = mine.getByRole('region', { name: 'Since the last finance day' });
+	const spending = review.getByRole('row').filter({ hasText: 'Spending' });
+	await expect(spending.getByText('of $700, $655 left', { exact: true })).toBeVisible();
+	await expect(spending.getByRole('cell', { name: '$45', exact: true })).toBeVisible();
+	await spending.getByRole('button', { name: 'Spending Budget' }).click();
+	await expect(
+		page.getByRole('dialog', { name: 'Spending Budget' }).getByText('Groceries')
+	).toBeVisible();
 });
 
 test('a view-only person cannot edit a shared panel', async ({ page, browser }, info) => {
@@ -294,28 +361,64 @@ test('a view-only person cannot edit a shared panel', async ({ page, browser }, 
 	await entry(joint.id, -50000, 'To savings');
 	await entry(savings.id, 50000, 'From joint');
 
-	// The owner can change the shared panel and link both.
+	// One tab per panel, Personal first and open with no ?tab=. The owner can
+	// change the shared panel and link both.
 	await page.goto('/finance-day');
+	const panels = page.getByRole('navigation', { name: 'Panels' });
+	await expect(panels.getByRole('link')).toHaveText(['Personal', `Shared with ${viewer.name}`]);
+	await expect(panels.getByRole('link', { name: 'Personal' })).toHaveAttribute(
+		'aria-current',
+		'page'
+	);
+	await panels.getByRole('link', { name: `Shared with ${viewer.name}` }).click();
+	await expect(page).toHaveURL(/[?&]tab=/);
 	const ownersPanel = page.getByRole('region', { name: `Shared with ${viewer.name}`, exact: true });
-	await expect(ownersPanel.getByText('Joint checking').first()).toBeVisible();
-	await expect(ownersPanel.getByRole('button', { name: 'Edit' })).toBeVisible();
-	await expect(ownersPanel.getByRole('button', { name: 'Add pay' })).toBeVisible();
+	await expect(
+		page.getByRole('list', { name: 'Accounts in this tab' }).getByRole('link')
+	).toHaveText(['Joint checking']);
 	await expect(ownersPanel.getByRole('button', { name: 'Link to the bill' })).toBeVisible();
 	await expect(ownersPanel.getByRole('button', { name: 'Link as a transfer' })).toBeVisible();
+	const menuItem = async (p: typeof page, item: string) => {
+		await p.getByRole('button', { name: 'Panel menu' }).click();
+		await p
+			.getByRole('dialog', { name: 'Panel menu' })
+			.getByRole('button', { name: item, exact: true })
+			.click();
+		return p.getByRole('dialog', { name: item });
+	};
+	await expect(
+		(await menuItem(page, 'Panel settings')).getByRole('button', { name: 'Edit' })
+	).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(
+		(await menuItem(page, 'Pay')).getByRole('button', { name: 'Add pay' })
+	).toBeVisible();
+	await page.keyboard.press('Escape');
 
 	// The viewer sees it, with no way to change it.
 	await viewer.page.goto('/finance-day');
+	await viewer.page
+		.getByRole('navigation', { name: 'Panels' })
+		.getByRole('link', { name: `Shared with ${owner}` })
+		.click();
 	const viewersPanel = viewer.page.getByRole('region', {
 		name: `Shared with ${owner}`,
 		exact: true
 	});
-	await expect(viewersPanel.getByText('Joint checking').first()).toBeVisible();
-	await expect(viewersPanel.getByRole('heading', { name: '4. Look-ahead' })).toBeVisible();
+	await expect(
+		viewer.page.getByRole('list', { name: 'Accounts in this tab' }).getByRole('link')
+	).toHaveText(['Joint checking']);
+	await expect(viewersPanel.getByRole('heading', { name: 'Look-ahead' })).toBeVisible();
 	await expect(viewersPanel.getByLabel('Line')).toBeVisible();
-	await expect(viewersPanel.getByRole('button', { name: 'Edit' })).toHaveCount(0);
-	await expect(viewersPanel.getByRole('button', { name: 'Add pay' })).toHaveCount(0);
 	await expect(viewersPanel.getByRole('button', { name: 'Link to the bill' })).toHaveCount(0);
 	await expect(viewersPanel.getByRole('button', { name: 'Link as a transfer' })).toHaveCount(0);
+	await expect(
+		(await menuItem(viewer.page, 'Panel settings')).getByRole('button', { name: 'Edit' })
+	).toHaveCount(0);
+	await viewer.page.keyboard.press('Escape');
+	await expect(
+		(await menuItem(viewer.page, 'Pay')).getByRole('button', { name: 'Add pay' })
+	).toHaveCount(0);
 });
 
 test('adding a yearly expected bill moves the lowest point', async ({ page }, info) => {
@@ -331,10 +434,14 @@ test('adding a yearly expected bill moves the lowest point', async ({ page }, in
 	);
 
 	await page.goto('/finance-day');
-	const step = page
-		.getByRole('region', { name: 'Mine', exact: true })
-		.getByRole('region', { name: '4. Look-ahead' });
-	await expect(step.getByText(`$1,000 on ${shownDay(today)}`, { exact: true })).toBeVisible();
+	const mine = page.getByRole('region', { name: 'Personal', exact: true });
+	const step = mine.getByRole('region', { name: 'Look-ahead' });
+	const lowest = mine
+		.getByRole('list', { name: 'Key figures' })
+		.getByRole('listitem')
+		.filter({ hasText: 'Lowest point' });
+	await expect(lowest.getByText('$1,000.00', { exact: true })).toBeVisible();
+	await expect(lowest.getByText(shownDay(today), { exact: true })).toBeVisible();
 	await expect(step.getByLabel('Line').locator('option')).toHaveText([
 		'All accounts',
 		'Lowest checking'
@@ -348,16 +455,16 @@ test('adding a yearly expected bill moves the lowest point', async ({ page }, in
 		})
 	);
 	await page.reload();
-	const lowest = step.getByText(`-$200 on ${shownDay(due)}: Car insurance`, { exact: true });
-	await expect(lowest).toBeVisible();
-	await expect(step.locator('.lowest').getByText('Expected', { exact: true })).toBeVisible();
+	await expect(lowest.getByText('-$200.00', { exact: true })).toBeVisible();
+	await expect(lowest.getByText(`${shownDay(due)}: Car insurance`, { exact: true })).toBeVisible();
+	await expect(lowest.getByText('Expected', { exact: true })).toBeVisible();
 
 	// The finance day after the bill opens to it.
-	await step.getByText('Balance at each finance day', { exact: true }).click();
-	const points = step.getByRole('list', { name: 'Balance at each finance day' });
-	const withBill = points.getByRole('listitem').filter({ hasText: '-$200' }).first();
-	await withBill.locator('summary').click();
-	await expect(withBill.getByText('Car insurance')).toBeVisible();
+	await step.getByRole('button', { name: 'Balance at each finance day', exact: true }).click();
+	const points = page.getByRole('dialog', { name: 'Balance at each finance day' });
+	const withBill = points.getByRole('row').filter({ hasText: '-$200' }).first();
+	await withBill.getByRole('button', { name: /^Details for / }).click();
+	await expect(points.getByText('Car insurance')).toBeVisible();
 });
 
 /** The same day a year later; Feb 29 becomes Feb 28. */
@@ -367,7 +474,9 @@ function nextYear(d: string): string {
 	return `${y + 1}-${String(m).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
 }
 
-test('a yearly expected transaction repeats after it is marked handled', async ({ page }, info) => {
+test('a yearly expected transaction repeats after it is marked paid another way', async ({
+	page
+}, info) => {
 	const who = await signInNew(page, info, 'Expected repeat');
 	const { today } = await me(page.request);
 	const checking = await manualAccount(
@@ -379,39 +488,56 @@ test('a yearly expected transaction repeats after it is marked handled', async (
 	);
 
 	await page.goto(`/accounts/${checking.id}`);
-	const add = page.getByRole('region', { name: 'Add an expected transaction' });
+	// On a manual account, a repeating one dated today goes in as expected.
+	await page.getByRole('button', { name: 'Add a transaction' }).click();
+	const add = page.getByRole('region', { name: 'Add a transaction' });
 	await add.getByLabel('Description').fill('Car insurance');
 	await add.getByLabel('Amount').fill('1200');
 	await add.getByLabel('Date').fill(today);
 	await add.getByLabel('Repeat').selectOption('yearly');
-	await add.getByRole('button', { name: 'Add expected transaction' }).click();
+	await add.getByRole('button', { name: 'Add transaction' }).click();
 
 	const list = page.getByRole('region', { name: 'Transactions' });
-	const row = list.getByRole('listitem').filter({ hasText: 'Car insurance' });
-	await expect(row.getByText(`${shownDay(today)}, every year`, { exact: true })).toBeVisible();
+	const row = transactionRow(list, 'Car insurance');
+	const date = row.getByRole('cell').first();
+	await expect(date).toContainText(shownDay(today));
+	// How often it repeats shows when the row opens.
+	const opened = await openRow(list, 'Car insurance');
+	await expect(opened.getByText('Every year', { exact: true })).toBeVisible();
 
-	// Mark handled moves it to the same day next year, and history says so.
-	await row.getByRole('button', { name: 'Mark handled Car insurance', exact: true }).click();
-	await expect(
-		row.getByText(`${shownDay(nextYear(today))}, every year`, { exact: true })
-	).toBeVisible();
-	const history = page.getByRole('region', { name: 'History' });
-	await expect(history.getByRole('heading', { level: 3 }).first()).toHaveText(
-		`${who} marked the expected "Car insurance" handled`
+	// Paid another way on today's row moves it to the same day next year at
+	// once, and history says so.
+	await rowAction(list, 'Car insurance', 'Paid another way');
+	await expect(date).toContainText(shownDay(nextYear(today)));
+	await expect(opened.getByText('Every year', { exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Account menu' }).click();
+	await page.getByRole('button', { name: 'Account History', exact: true }).click();
+	const history = page.getByRole('region', { name: 'Account History' });
+	const paid = history.getByRole('listitem').first();
+	await expect(paid).toContainText(/Paid\s+Car insurance\s+Expected transaction, paid another way/);
+	await expect(paid).toContainText(`Next date ${shownDay(nextYear(today))}`);
+	await expect(paid).toContainText(who);
+
+	await page.keyboard.press('Escape');
+
+	// Next year's row has not happened yet, so it asks first. Cancel keeps it.
+	await rowAction(list, 'Car insurance', 'Paid another way');
+	const ask = page.getByRole('dialog', { name: 'Paid another way?' });
+	await expect(ask).toContainText(
+		`Car insurance, -$1,200 on ${shownDay(nextYear(today))}, has not happened yet. It moves to its next date. This cannot be undone.`
 	);
-	await expect(
-		history.getByText(`Next date ${shownDay(nextYear(today))}`, { exact: true })
-	).toBeVisible();
+	await ask.getByRole('button', { name: 'Cancel' }).click();
+	await expect(ask).toBeHidden();
+	await expect(date).toContainText(shownDay(nextYear(today)));
 
 	// Edit changes the repeat.
-	await row.getByRole('button', { name: 'Edit Car insurance', exact: true }).click();
-	const editing = list.getByRole('listitem').filter({ has: page.getByLabel('Description') });
+	await rowAction(list, 'Car insurance', 'Edit');
+	const editing = rowBelow(row);
 	await expect(editing.getByLabel('Repeat')).toHaveValue('yearly');
 	await editing.getByLabel('Repeat').selectOption('monthly');
 	await editing.getByRole('button', { name: 'Save' }).click();
-	await expect(
-		row.getByText(`${shownDay(nextYear(today))}, every month`, { exact: true })
-	).toBeVisible();
+	await expect(date).toContainText(shownDay(nextYear(today)));
+	await expect(opened.getByText('Every month', { exact: true })).toBeVisible();
 });
 
 test('paid-from appears on card details', async ({ page }, info) => {
@@ -421,7 +547,11 @@ test('paid-from appears on card details', async ({ page }, info) => {
 	const card = await manualAccount(page.request, 'Store card', 'card', -30000, addDays(today, -10));
 
 	await page.goto(`/accounts/${card.id}`);
-	const details = page.getByRole('region', { name: 'Details' });
+	await page.getByRole('button', { name: 'Account menu' }).click();
+	await page.getByRole('button', { name: 'Details', exact: true }).click();
+	const details = page.getByRole('dialog', { name: 'Details' }).getByRole('region', {
+		name: 'Details'
+	});
 	await details.getByRole('button', { name: 'Edit details' }).click();
 	await details.getByLabel('Due day').fill('20');
 	await details.getByLabel('Interest rate').fill('24.99');
@@ -433,15 +563,15 @@ test('paid-from appears on card details', async ({ page }, info) => {
 	]);
 	await details.getByLabel('Paid from').selectOption({ label: 'Bills checking' });
 	await details.getByRole('button', { name: 'Save details' }).click();
-	await expect(details.getByText('Paid from Bills checking.', { exact: true })).toBeVisible();
+	await expect(details.getByRole('definition').filter({ hasText: 'Bills checking' })).toBeVisible();
 
 	// Choosing None clears it.
 	await details.getByRole('button', { name: 'Edit details' }).click();
 	await expect(details.getByLabel('Paid from')).toHaveValue(/\d+/);
 	await details.getByLabel('Paid from').selectOption({ label: 'None' });
 	await details.getByRole('button', { name: 'Save details' }).click();
-	await expect(details.getByText('Due on day 20 of each month.')).toBeVisible();
-	await expect(details.getByText(/^Paid from/)).toHaveCount(0);
+	await expect(details.getByText('20th of each month', { exact: true })).toBeVisible();
+	await expect(details.getByRole('definition').filter({ hasText: 'Not set' })).toBeVisible();
 });
 
 test('the payer picks the account a recurring bill is paid from', async ({ page }, info) => {
@@ -490,29 +620,217 @@ test('the payer picks the account a recurring bill is paid from', async ({ page 
 	await expect(bill.getByLabel('Paid from').locator('option:checked')).toHaveText('Rent checking');
 });
 
-test('a panel shows its history, and Profile shows Mine changes', async ({ page }, info) => {
+test('a panel shows its history, and Profile does not', async ({ page }, info) => {
 	await signInNew(page, info, 'Finance day history');
 	const { today } = await me(page.request);
 	await setFinanceDays(page.request, [dayOf(today)]);
 	await manualAccount(page.request, 'History checking', 'checking', 100000, addDays(today, -40));
 
 	await page.goto('/finance-day');
-	const mine = page.getByRole('region', { name: 'Mine', exact: true });
-	const settings = mine.getByRole('region', { name: 'Panel settings' });
+	const openMenu = async (item: string) => {
+		await page.getByRole('button', { name: 'Panel menu' }).click();
+		await page
+			.getByRole('dialog', { name: 'Panel menu' })
+			.getByRole('button', { name: item, exact: true })
+			.click();
+		return page.getByRole('dialog', { name: item });
+	};
+	const settings = await openMenu('Panel settings');
 	await settings.getByRole('button', { name: 'Edit' }).click();
-	await settings.getByLabel('Spending amount per period').fill('650');
+	await settings.getByLabel('Spending Budget per period').fill('650');
 	await settings.getByLabel('Default paying account').selectOption({ label: 'History checking' });
 	await settings.getByRole('button', { name: 'Save' }).click();
 	await expect(settings.getByText('$650 per period')).toBeVisible();
 
-	await settings.getByText('History', { exact: true }).click();
-	await expect(settings.getByText(/ changed the spending amount$/)).toBeVisible();
-	await expect(settings.getByText('Spending amount set to $650')).toBeVisible();
-	await expect(settings.getByText('Default paying account set to History checking')).toBeVisible();
+	await page.keyboard.press('Escape');
+	const history = await openMenu('History');
+	await expect(changeLine(history, 'Changed Spending Budget')).toContainText('$650');
+	await expect(changeLine(history, 'Changed Default paying account')).toContainText(
+		'History checking'
+	);
+	await expect(history.getByText('Finance days')).toHaveCount(0);
 
 	await page.goto('/profile');
 	const changes = page.getByRole('region', { name: 'Changes' });
-	await expect(changes.getByText(/ changed the default paying account$/)).toBeVisible();
-	await expect(changes.getByText('Default paying account set to History checking')).toBeVisible();
-	await expect(changes.getByText(/made a change$/)).toHaveCount(0);
+	await expect(changeLine(changes, 'Changed Finance days')).toBeVisible();
+	await expect(changes.getByText('Spending Budget')).toHaveCount(0);
+	await expect(changes.getByText('Default paying account')).toHaveCount(0);
+});
+
+test('late pay asks for its deposit, and a linked one moves into In', async ({ page }, info) => {
+	await signInNew(page, info, 'Late pay');
+	const { today } = await me(page.request);
+	await setFinanceDays(page.request, [dayOf(addDays(today, -5))]);
+	const account = await manualAccount(
+		page.request,
+		'Pay checking',
+		'checking',
+		100000,
+		addDays(today, -20)
+	);
+	const addPay = async (name: string, amountCents: number, on: string) =>
+		ok(
+			await page.request.post(`/api/v1/accounts/${account.id}/pay-sources`, {
+				headers: origin,
+				data: { name, amountCents, schedule: 'weekly', startOn: on, stoppedOn: addDays(on, 1) }
+			})
+		);
+	await addPay('Salary', 250000, addDays(today, -2));
+	await addPay('Tips', 4000, addDays(today, -1));
+
+	// Two days late, it still counts on the upcoming finance day.
+	const panel = page.getByRole('region', { name: 'Personal', exact: true });
+	await page.goto('/finance-day');
+	await expect(
+		panel.getByText(`Salary of ${shownDay(addDays(today, -2))} has not arrived`)
+	).toBeVisible();
+	await expect(panel.getByRole('button', { name: 'Choose the deposit' })).toHaveCount(0);
+	const next = page.getByRole('navigation', { name: 'Finance days' }).getByRole('link').last();
+	await next.click();
+	const inRow = panel
+		.getByRole('row')
+		.filter({ has: page.getByRole('button', { name: 'In', exact: true }) });
+	await expect(inRow).toContainText('$2,540');
+	await expect(inRow).toContainText('$2,540 still expected');
+
+	// A typed deposit is offered. Linked, it is money in, and nothing is
+	// counted twice.
+	await ok(
+		await page.request.post(`/api/v1/accounts/${account.id}/entries`, {
+			headers: origin,
+			data: { postedOn: today, amountCents: 240000, description: 'Paycheck' }
+		})
+	);
+	await page.goto('/finance-day');
+	await panel.getByRole('button', { name: 'Choose the deposit' }).first().click();
+	const choose = page.getByRole('dialog', { name: 'Choose the deposit' });
+	await choose.getByRole('button', { name: `Link Paycheck, ${shownDay(today)}` }).click();
+	await expect(panel.getByText('Salary of', { exact: false })).toHaveCount(0);
+
+	// The other one is not coming.
+	await panel.getByRole('button', { name: 'Not coming' }).click();
+	await page
+		.getByRole('dialog', { name: 'Tips is not coming?' })
+		.getByRole('button', { name: 'Not coming' })
+		.click();
+	await expect(panel.getByText('has not arrived')).toHaveCount(0);
+	await next.click();
+	await expect(inRow).toContainText('$2,400');
+	await expect(inRow).not.toContainText('still expected');
+
+	// On the account the deposit goes by its pay, with a Pay tag.
+	await page.goto(`/accounts/${account.id}`);
+	await expect(
+		transactionRow(page.locator('main'), 'Salary').getByText('Pay', { exact: true })
+	).toBeVisible();
+});
+
+test('the finance day explains its figures', async ({ page }, info) => {
+	await signInNew(page, info, 'Finance day help');
+	const { today } = await me(page.request);
+	await setFinanceDays(page.request, [dayOf(today)]);
+	await manualAccount(page.request, 'Help checking', 'checking', 100000, addDays(today, -10));
+
+	await page.goto('/finance-day');
+	for (const [name, words] of [
+		['After this finance day', 'what is left of your Spending Budget'],
+		['Lowest point', 'next 12 months'],
+		['Look-ahead', 'Pay is added on its date']
+	] as const) {
+		const about = page.getByRole('button', { name: `About ${name}`, exact: true });
+		await about.click();
+		await expect(page.getByRole('tooltip').filter({ hasText: words })).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(page.getByRole('tooltip')).toHaveCount(0);
+	}
+
+	// A button shows its own tip on hover or keyboard focus, and has a "?"
+	// only on a touch screen.
+	const balances = page.getByRole('button', { name: 'Balance at each finance day', exact: true });
+	const about = page.getByRole('button', { name: 'About Balance at each finance day' });
+	const tip = page.getByRole('tooltip').filter({ hasText: 'Open a day' });
+	await expect(balances).toHaveAccessibleDescription(/Open a day/);
+	if (info.project.name.startsWith('desktop')) {
+		await expect(about).toBeHidden();
+		await balances.hover();
+		await expect(tip).toBeVisible();
+		await page.mouse.move(0, 0);
+		await expect(tip).toBeHidden();
+		await page.getByRole('button', { name: 'About Look-ahead' }).focus();
+		await page.keyboard.press('Tab');
+		await expect(balances).toBeFocused();
+		await expect(tip).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(tip).toBeHidden();
+		// A click opens the popup, without the tip over it.
+		await balances.click();
+		await expect(page.getByRole('dialog', { name: 'Balance at each finance day' })).toBeVisible();
+		await expect(tip).toBeHidden();
+	} else {
+		await about.click();
+		await expect(tip).toBeVisible();
+	}
+
+	await page.goto('/overview');
+	for (const name of [
+		'Allocated on finance day',
+		'Balance after allocation',
+		'Critical Debt',
+		'Long Term Debt'
+	]) {
+		await expect(page.getByRole('button', { name: `About ${name}`, exact: true })).toBeVisible();
+	}
+});
+
+test('a card paid every finance day is on this finance day', async ({ page }, info) => {
+	await signInNew(page, info, 'Card every finance day');
+	const { today } = await me(page.request);
+	// Finance days today and 14 days on; the card is due after the second.
+	await setFinanceDays(page.request, [dayOf(today), dayOf(addDays(today, 14))]);
+	const checking = await manualAccount(
+		page.request,
+		'Pay checking',
+		'checking',
+		100000,
+		addDays(today, -10)
+	);
+	const card = await manualAccount(
+		page.request,
+		'Everyday card',
+		'card',
+		-25000,
+		addDays(today, -10)
+	);
+	await done(
+		await page.request.put(`/api/v1/accounts/${card.id}/details`, {
+			headers: origin,
+			data: {
+				dueDay: dayOf(addDays(today, 20)),
+				rateBp: 1999,
+				minPaymentCents: 2500,
+				paidFromAccountId: checking.id
+			}
+		})
+	);
+	await page.goto('/finance-day');
+	const toPay = page
+		.getByRole('region', { name: 'Personal', exact: true })
+		.getByRole('region', { name: 'Pay before the next finance day' });
+	await expect(toPay).toBeVisible();
+	await expect(toPay.getByText('Everyday card')).toHaveCount(0);
+
+	await page.goto(`/accounts/${card.id}`);
+	await page.getByRole('button', { name: 'Account menu' }).click();
+	await page.getByRole('button', { name: 'Details', exact: true }).click();
+	const details = page.getByRole('region', { name: 'Details' });
+	await details.getByRole('button', { name: 'Edit details' }).click();
+	await details.getByLabel('How you pay it').selectOption({ label: 'In full every finance day' });
+	await details.getByRole('button', { name: 'Save details' }).click();
+	await expect(details.getByText('In full every finance day', { exact: true })).toBeVisible();
+
+	await page.goto('/finance-day');
+	const row = toPay.getByRole('row').filter({ hasText: 'Everyday card' });
+	await expect(row).toHaveCount(1);
+	await expect(row.getByText('$250', { exact: true })).toBeVisible();
+	await expect(row.getByText(`Finance day ${shownDay(today)}`)).toBeVisible();
 });

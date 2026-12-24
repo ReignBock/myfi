@@ -5,9 +5,10 @@
 
 import type { components } from './api/schema';
 import { centsToInput } from './billForm.ts';
-import { exactDollars } from './expectedMatch.ts';
-import { formatBp, formatCents, parseDollars, parsePercent } from './money.ts';
+import { exactDollars, showsUndo } from './expectedMatch.ts';
+import { formatBp, formatCents, parseDollars, parseDollarsOrZero, parsePercent } from './money.ts';
 import { formatDate } from './dates.svelte.ts';
+import { ordinal } from './financeday.ts';
 
 type Kind = components['schemas']['AccountKind'];
 type Rights = components['schemas']['Rights'];
@@ -34,7 +35,7 @@ type Row = { source: Source; pending: boolean; interest?: boolean };
 
 /**
  * The controls a row gets. A synced row has none: the bank's data is never
- * writable. A hand-entered or expected row can be changed and removed, only
+ * writable. A manually added or expected row can be changed and removed, only
  * with edit rights.
  */
 export function rowControls(t: Row, editable: boolean): { edit: boolean; remove: boolean } {
@@ -43,21 +44,21 @@ export function rowControls(t: Row, editable: boolean): { edit: boolean; remove:
 }
 
 /**
- * When a row happens, as its list shows it. An expected row also carries its
- * repeat, since a yearly one may be months away.
+ * What a transaction row notes beside its description: that it has not
+ * posted yet, that it was added manually, or how an expected one repeats.
+ * The date has its own column.
  */
-export function rowWhen(t: Row & { postedOn: string; repeat: Repeat }): string {
+export function rowNote(t: Row & { repeat: Repeat }): string {
 	if (t.pending) return 'Not posted yet';
-	if (t.source === 'manual') return `${formatDate(t.postedOn)}, entered by hand`;
-	if (t.source !== 'expected') return formatDate(t.postedOn);
-	const every = repeatText[t.repeat];
-	return every ? `${formatDate(t.postedOn)}, ${every}` : formatDate(t.postedOn);
+	if (t.source === 'manual') return 'Added manually';
+	if (t.source !== 'expected') return '';
+	return repeatText[t.repeat];
 }
 
 const repeatText: Record<Repeat, string> = {
 	none: '',
-	monthly: 'every month',
-	yearly: 'every year'
+	monthly: 'Every month',
+	yearly: 'Every year'
 };
 
 /** The label a row carries: Pending, Expected, Interest (on a savings account), or none. */
@@ -65,6 +66,23 @@ export function rowTag(t: Row): 'Pending' | 'Expected' | 'Interest' | null {
 	if (t.source === 'expected') return 'Expected';
 	if (t.pending) return 'Pending';
 	return t.interest ? 'Interest' : null;
+}
+
+/**
+ * What a row offers about 0% promotions on a card: 'promotion' tags a
+ * charge a promotion was made from, for everyone; 'mark' offers the gift
+ * button on another posted charge, with edit rights. Money in, pending and
+ * expected rows, and a charge that pays another account, get nothing.
+ */
+export function promoAction(
+	t: Row & { id: number; amountCents: number; links?: { kind: string }[] },
+	promotable: boolean,
+	promoted: ReadonlySet<number>
+): 'mark' | 'promotion' | null {
+	if (promoted.has(t.id)) return 'promotion';
+	if (!promotable || t.source === 'expected' || t.pending || t.amountCents >= 0) return null;
+	if (t.links?.some((l) => l.kind === 'payment')) return null;
+	return 'mark';
 }
 
 /**
@@ -84,18 +102,77 @@ export function interestAction(
 	return 'mark';
 }
 
-/** What a row is linked to, as far as the caller may see. */
+/**
+ * What a row is linked to, as far as the caller may see: its name and, after
+ * it, its kind, the way a match reads "Car insurance (expected)". Without a
+ * name, the kind alone.
+ */
+export function linkTarget(l: LinkSummary): { name: string; kind: LinkSummary['kind'] | null } {
+	if (l.targetName) return { name: l.targetName, kind: l.kind };
+	const alone = {
+		bill: 'A shared bill',
+		payment: 'A payment',
+		transfer: 'A transfer',
+		expected: 'An expected transaction',
+		pay: 'Pay'
+	}[l.kind];
+	return { name: alone, kind: null };
+}
+
+/**
+ * A link kind's tag word on the transaction's line. A charge linked to an
+ * expected transaction was Planned; Expected is the tag of an expected
+ * transaction itself, one that has not happened.
+ */
+export function kindTag(kind: LinkSummary['kind']): string {
+	return {
+		bill: 'Bill',
+		payment: 'Payment',
+		transfer: 'Transfer',
+		expected: 'Planned',
+		pay: 'Pay'
+	}[kind];
+}
+
+/**
+ * The tags a transaction's line shows for its links: each kind once, in
+ * link order, then whether any link or its match was made automatically.
+ */
+export function linkTags(t: {
+	match?: components['schemas']['ExpectedMatch'];
+	links: LinkSummary[];
+}): { kinds: LinkSummary['kind'][]; automatic: boolean } {
+	const kinds: LinkSummary['kind'][] = [];
+	for (const l of t.links) if (!kinds.includes(l.kind)) kinds.push(l.kind);
+	const matched = t.match?.pay ? 'pay' : 'expected';
+	if (t.match && !kinds.includes(matched)) kinds.push(matched);
+	const automatic = (t.match?.automatic ?? false) || t.links.some((l) => l.automatic);
+	return { kinds, automatic };
+}
+
+/**
+ * The quiet note on a payment's line: the account it paid, as the
+ * receiving account's row says where the money came from. Empty without a
+ * payment link.
+ */
+export function paidToNote(t: { links: LinkSummary[] }): string {
+	const pay = t.links.find((l) => l.kind === 'payment');
+	if (!pay) return '';
+	return `To ${pay.targetName ?? 'an account not shared with you'}`;
+}
+
+/** linkTarget as one line of text. */
 export function linkText(l: LinkSummary): string {
-	switch (l.kind) {
-		case 'bill':
-			return l.targetName ? `Bill: ${l.targetName}` : 'Shared bill';
-		case 'payment':
-			return l.targetName ? `Payment to ${l.targetName}` : 'Payment';
-		case 'transfer':
-			return l.targetName ? `Transfer with ${l.targetName}` : 'Transfer';
-		case 'expected':
-			return l.targetName ? `Expected transaction: ${l.targetName}` : 'Expected transaction';
-	}
+	const { name, kind } = linkTarget(l);
+	return kind ? `${name} (${kind})` : name;
+}
+
+/**
+ * The link a row's Undo link or Unlink removes, shown with that button on
+ * its line, or undefined when the person may remove none.
+ */
+export function removableLink(links: LinkSummary[], editable: boolean): LinkSummary | undefined {
+	return links.find((l) => canUndo(l, links, editable) || canUnlink(l, links, editable));
 }
 
 /**
@@ -116,6 +193,186 @@ export function canUnlink(l: LinkSummary, links: LinkSummary[], editable: boolea
 	return !l.automatic && removable(l, links, editable);
 }
 
+/**
+ * The row menu's item that removes a row's links and match, all in one
+ * request: Undo link for a match or an automatic link, Unlink for a
+ * hand-made one, or null when there is nothing the person may remove.
+ */
+export function unlinkLabel(
+	t: { match?: components['schemas']['ExpectedMatch']; links: LinkSummary[] },
+	editable: boolean
+): 'Undo link' | 'Unlink' | null {
+	if (t.match && showsUndo(t.match, 'account', editable)) return 'Undo link';
+	for (const l of t.links) {
+		if (canUndo(l, t.links, editable)) return 'Undo link';
+		if (canUnlink(l, t.links, editable)) return 'Unlink';
+	}
+	return null;
+}
+
+/**
+ * The name a transaction row shows: a charge matched to an expected
+ * transaction goes by that expected transaction's name; its own description
+ * shows when the row opens, as Actual description.
+ */
+export function shownDescription(t: {
+	description: string;
+	match?: components['schemas']['ExpectedMatch'];
+}): string {
+	return t.match?.description ?? t.description;
+}
+
+/**
+ * Whether a row shows the yellow triangle: something waits on the person. That is
+ * a suggestion for it, a match more than 1% off waiting for Got it, or the
+ * question about a repeating expected amount. Only edit rights can answer.
+ */
+export function needsAction(
+	t: { match?: components['schemas']['ExpectedMatch'] },
+	suggested: boolean,
+	editable: boolean
+): boolean {
+	if (!editable) return false;
+	return suggested || t.match?.state === 'different' || t.match?.state === 'offer';
+}
+
+/** A part of a help tip's sentence; value marks a name, amount or date from the data. */
+export type HelpPart = { text: string; value?: boolean };
+
+/** Where an account's list starts, for its last row. */
+type ListStart = { label: string; on: string; cents: number };
+
+/**
+ * The last row of an account's list, so the amounts add up to its balance:
+ * a manual account's balance when it was added to myFi, or a synced
+ * account's balance before the transactions the bank sent. Shown once the
+ * last page is loaded, and only from since to until when set. Null when there is
+ * none: a synced account whose transactions make the whole balance.
+ */
+export function listStart(
+	a: {
+		startingBalanceCents?: number;
+		startingOn?: string;
+		earlierBalanceCents?: number;
+		earlierOn?: string;
+	},
+	since: string | null,
+	more: boolean,
+	until: string | null = null
+): ListStart | null {
+	let start: ListStart | null = null;
+	if (a.startingBalanceCents != null && a.startingOn)
+		start = { label: 'Account added to myFi', on: a.startingOn, cents: a.startingBalanceCents };
+	else if (a.earlierBalanceCents != null && a.earlierOn)
+		start = { label: 'Balance before these', on: a.earlierOn, cents: a.earlierBalanceCents };
+	if (!start || more || (since && start.on < since) || (until && start.on > until)) return null;
+	return start;
+}
+
+/** A row of the transaction list: a transaction, or a payment linked from another account. */
+type ListItem<T, P> = { t: T } | { p: P };
+
+/**
+ * The transaction list's rows with the payments linked to a manual account
+ * among them, newest first; a payment follows the rows of its own day. Only
+ * payments in the balance as rows of their own show (inBalance): on a
+ * synced account the bank sends its own payment rows. With since or until, none
+ * outside them; while more rows are to load, none older than the last loaded.
+ */
+export function listItems<
+	T extends { postedOn: string },
+	P extends { postedOn: string; inBalance: boolean }
+>(
+	rows: T[],
+	payments: P[],
+	more: boolean,
+	since: string | null,
+	until: string | null = null
+): ListItem<T, P>[] {
+	const oldest = more && rows.length > 0 ? rows[rows.length - 1]!.postedOn : null;
+	const pays = payments
+		.filter(
+			(p) =>
+				p.inBalance &&
+				(!since || p.postedOn >= since) &&
+				(!until || p.postedOn <= until) &&
+				(!oldest || p.postedOn >= oldest)
+		)
+		.sort((a, b) => (a.postedOn < b.postedOn ? 1 : a.postedOn > b.postedOn ? -1 : 0));
+	const out: ListItem<T, P>[] = [];
+	let i = 0;
+	for (const t of rows) {
+		while (i < pays.length && pays[i]!.postedOn > t.postedOn) out.push({ p: pays[i++]! });
+		out.push({ t });
+	}
+	while (i < pays.length) out.push({ p: pays[i++]! });
+	return out;
+}
+
+/** What an empty transaction list says. */
+export function emptyListText(
+	manual: boolean,
+	since: string | null,
+	until: string | null = null
+): string {
+	if (until) return 'No transactions on these dates.';
+	if (since) return 'No transactions since then.';
+	return manual ? 'No transactions yet.' : 'The bank has sent no transactions for this account.';
+}
+
+/**
+ * The tip beside Paid another way: when to use it, and what it does to an
+ * expected transaction, an amount due, or a promotion's payoff.
+ */
+export function paidAnotherWayHelp(what: 'expected' | 'due' | 'payoff'): HelpPart[] {
+	const use =
+		what === 'expected'
+			? 'Use this when you paid it without a charge myFi can link: cash, or an account myFi does not track.'
+			: 'Use this when you paid it without a payment myFi can link: cash, or an account myFi does not track.';
+	const effect = {
+		expected: ' A repeating one moves to its next date. A one-off one is removed.',
+		due: ' It no longer shows as overdue.',
+		payoff: ' The promotion counts as paid off.'
+	}[what];
+	return [{ text: use + effect }];
+}
+
+/**
+ * What Undo link does to this row, for its help tip, or null
+ * when the row has no Undo link.
+ */
+export function undoLinkHelp(
+	t: {
+		description: string;
+		match?: components['schemas']['ExpectedMatch'];
+		links: LinkSummary[];
+	},
+	editable: boolean
+): HelpPart[] | null {
+	if (unlinkLabel(t, editable) !== 'Undo link') return null;
+	const v = (text: string): HelpPart => ({ text, value: true });
+	const p = (text: string): HelpPart => ({ text });
+	if (t.match) {
+		const m = t.match;
+		return [
+			p('Removes the link between '),
+			v(t.description),
+			p(m.pay ? ' and the pay ' : ' and the expected transaction '),
+			v(m.description),
+			p('.')
+		];
+	}
+	const l = t.links.find((x) => canUndo(x, t.links, editable));
+	if (!l) return null;
+	return [
+		p('Removes the link between '),
+		v(t.description),
+		p(' and '),
+		v(linkText(l)),
+		p('. It goes back to Suggestions, and myFi does not link it automatically again.')
+	];
+}
+
 function removable(l: LinkSummary, links: LinkSummary[], editable: boolean): boolean {
 	if (!editable) return false;
 	if (l.kind === 'bill') return l.groupId != null;
@@ -124,23 +381,25 @@ function removable(l: LinkSummary, links: LinkSummary[], editable: boolean): boo
 
 /**
  * The note under an amount due: its finance day, its planned payment, and
- * whether it was marked handled, joined with commas.
+ * whether it was marked paid another way, joined with commas.
  */
 export function dueNote(d: {
 	financeDay?: string;
 	plannedCents?: number;
 	handled: boolean;
+	onFinanceDay?: boolean;
 }): string {
 	const parts: string[] = [];
-	if (d.financeDay) parts.push(`Finance day ${formatDate(d.financeDay)}`);
+	if (d.onFinanceDay) parts.push('Paid in full every finance day');
+	else if (d.financeDay) parts.push(`Finance day ${formatDate(d.financeDay)}`);
 	if (d.plannedCents != null) parts.push(`Planned payment ${formatCents(d.plannedCents)}`);
-	if (d.handled) parts.push('Marked handled');
+	if (d.handled) parts.push('Paid another way');
 	return parts.join(', ');
 }
 
 /**
- * A transaction typed by hand. repeat is there only for an expected one: a
- * hand-entered transaction never repeats.
+ * A transaction added manually. repeat is there only for an expected one: a
+ * manually added transaction never repeats.
  */
 export type EntryForm = {
 	description: string;
@@ -165,6 +424,54 @@ export function entryInput(
 	const input: EntryInput = { description, amountCents: cents, postedOn: f.date };
 	if (f.repeat) input.repeat = f.repeat;
 	return { input };
+}
+
+/**
+ * Where a transaction typed on an account goes: a manual account takes one
+ * dated today or earlier that does not repeat as a transaction (entries);
+ * a later or repeating one, and every one on a synced account, is expected.
+ * today is the viewer's, as YYYY-MM-DD.
+ */
+export function entryTarget(
+	input: EntryInput,
+	today: string,
+	manual: boolean
+): 'entries' | 'expected' {
+	if (!manual) return 'expected';
+	if (input.postedOn > today) return 'expected';
+	if (input.repeat && input.repeat !== 'none') return 'expected';
+	return 'entries';
+}
+
+/** What an entry form reads about an account that may be on the other side. */
+export type OtherAccount = {
+	id: number;
+	shownName: string;
+	kind: Kind;
+	currency: string;
+	manual: boolean;
+	hidden: boolean;
+	rights: Rights;
+};
+
+/**
+ * The accounts that can be on the other side of a transaction typed on
+ * account: ones the person can edit, not hidden, in the same currency.
+ * Money never comes from a synced card, loan or promotion this way.
+ */
+export function otherSideChoices(
+	list: OtherAccount[],
+	account: { id: number; currency: string },
+	direction: 'in' | 'out'
+): OtherAccount[] {
+	return list.filter(
+		(a) =>
+			a.id !== account.id &&
+			a.currency === account.currency &&
+			!a.hidden &&
+			canEdit(a.rights) &&
+			(a.manual || direction === 'out' || !owedKinds.has(a.kind))
+	);
 }
 
 /** The form for an existing entry, with the repeat of an expected one. */
@@ -209,10 +516,18 @@ export function owedInput(balanceCents: number): { amount: string; credit: boole
 	return { amount: centsToInput(Math.abs(balanceCents)), credit: balanceCents > 0 };
 }
 
-/** A predicted balance as people read it: what is owed, or a credit. */
+/** The form for a payment of all a card, loan or promotion owes, or null when nothing is owed. */
+export function payoffEntry(a: {
+	kind: Kind;
+	balanceCents: number;
+}): Pick<EntryForm, 'description' | 'amount' | 'direction'> | null {
+	if (!owedKinds.has(a.kind) || a.balanceCents >= 0) return null;
+	return { description: 'Payment', amount: centsToInput(-a.balanceCents), direction: 'in' };
+}
+
+/** A predicted balance as people read it: negative when owed. */
 export function predictionLabel(p: { balanceCents: number }): string {
-	if (p.balanceCents > 0) return `Credit ${formatCents(p.balanceCents)}`;
-	return `Owes ${formatCents(-p.balanceCents)}`;
+	return formatCents(p.balanceCents);
 }
 
 /**
@@ -246,17 +561,19 @@ export type DetailsForm = {
 	minPercent: string;
 	minFloor: string;
 	payment: string;
+	/** How a card is paid; payment is its set amount. */
+	cardPayment: components['schemas']['CardPayment'];
 	endForm: 'term' | 'payoff';
 	term: string;
 	payoffOn: string;
 	promoEndOn: string;
 	postRate: string;
-	/** A promotion account's purchase date, amount, payoff days and lender's back-interest. */
+	/** A promotion account's purchase date, amount and payoff days. */
 	purchaseOn: string;
 	purchase: string;
 	payoffDays: string;
-	lender: string;
-	/** A loan's original amount and first payment date. */
+	/** A loan's type ('' until chosen), original amount and first payment date. */
+	loanType: components['schemas']['LoanType'] | '';
 	original: string;
 	firstPaymentOn: string;
 	/** The paying account's ID, or '' for none. */
@@ -271,8 +588,14 @@ function centsField(c: number | undefined): string {
 	return c == null ? '' : centsToInput(c);
 }
 
-/** The details form for a kind, filled from saved details when there are some. */
-export function detailsFormOf(_kind: Kind, d?: Details): DetailsForm {
+/** Payoff days a new promotion starts with. */
+export const defaultPayoffDays = '30';
+
+/**
+ * The details form for a kind, filled from saved details when there are
+ * some. A promotion account without details starts at 30 payoff days.
+ */
+export function detailsFormOf(kind: Kind, d?: Details): DetailsForm {
 	return {
 		dueDay: d ? String(d.dueDay) : '',
 		rate: d ? bpInput(d.rateBp) : '',
@@ -281,6 +604,7 @@ export function detailsFormOf(_kind: Kind, d?: Details): DetailsForm {
 		minPercent: bpInput(d?.minPaymentBp),
 		minFloor: centsField(d?.minPaymentFloorCents),
 		payment: centsField(d?.paymentCents),
+		cardPayment: d?.cardPayment ?? 'dueDate',
 		endForm: d?.payoffOn ? 'payoff' : 'term',
 		term: d?.termMonths != null ? String(d.termMonths) : '',
 		payoffOn: d?.payoffOn ?? '',
@@ -288,8 +612,13 @@ export function detailsFormOf(_kind: Kind, d?: Details): DetailsForm {
 		postRate: bpInput(d?.postPromoRateBp),
 		purchaseOn: d?.purchaseOn ?? '',
 		purchase: centsField(d?.purchaseCents),
-		payoffDays: d?.payoffDays != null ? String(d.payoffDays) : '',
-		lender: centsField(d?.lenderBackInterestCents),
+		payoffDays:
+			d?.payoffDays != null
+				? String(d.payoffDays)
+				: !d && kind === 'promotion'
+					? defaultPayoffDays
+					: '',
+		loanType: d?.loanType ?? '',
 		original: centsField(d?.originalCents),
 		firstPaymentOn: d?.firstPaymentOn ?? '',
 		paidFrom: d?.paidFromAccountId != null ? String(d.paidFromAccountId) : ''
@@ -337,11 +666,20 @@ export function detailsToInput(
 			details.minPaymentBp = bp;
 			if (f.minFloor.trim()) details.minPaymentFloorCents = dollars('minFloor', f.minFloor);
 		}
-	} else if (kind === 'loan' || kind === 'promotion') {
+		details.cardPayment = f.cardPayment;
+		if (f.cardPayment === 'amount') details.paymentCents = dollars('payment', f.payment);
+	} else if (kind === 'loan') {
 		details.paymentCents = dollars('payment', f.payment);
+	} else if (kind === 'promotion') {
+		// Some lenders take no payment until the end.
+		const r = parseDollarsOrZero(f.payment);
+		if ('error' in r) errors.payment = r.error;
+		else details.paymentCents = r.cents;
 	}
 
 	if (kind === 'loan') {
+		if (f.loanType === '') errors.loanType = "Choose the loan's type.";
+		else details.loanType = f.loanType;
 		if (f.endForm === 'term') {
 			const t = /^\d{1,4}$/.test(f.term.trim()) ? parseInt(f.term, 10) : 0;
 			if (t < 1 || t > 1200) errors.term = 'Enter a term from 1 to 1200 months.';
@@ -367,7 +705,6 @@ export function detailsToInput(
 			if ('error' in r) errors.payoffDays = r.error;
 			else details.payoffDays = r.days;
 		}
-		if (f.lender.trim()) details.lenderBackInterestCents = dollars('lender', f.lender);
 	}
 	if (f.paidFrom !== '') details.paidFromAccountId = Number(f.paidFrom);
 
@@ -380,7 +717,7 @@ export function detailsToInput(
 }
 
 /** The most days before its end date a promotion can be paid off. */
-export const maxPayoffDays = 1095;
+const maxPayoffDays = 1095;
 
 /** Days before a promotion's end date to pay it off, from what a person typed. */
 export function parsePayoffDays(s: string): { days: number } | { error: string } {
@@ -390,47 +727,106 @@ export function parsePayoffDays(s: string): { days: number } | { error: string }
 	return { days: n };
 }
 
+/** One label and value of an account's details. `unset` marks a value that stands for nothing set. */
+type DetailRow = { label: string; value: string; unset?: boolean };
+/** A titled group of details rows. */
+type DetailGroup = { title: string; rows: DetailRow[] };
+
+const loanTypeNames: Record<NonNullable<Details['loanType']>, string> = {
+	mortgage: 'Mortgage',
+	auto: 'Auto',
+	student: 'Student',
+	personal: 'Personal',
+	other: 'Other'
+};
+
+/** How a card is paid, in the order the form offers it. */
+export const cardPayments: [components['schemas']['CardPayment'], string][] = [
+	['dueDate', 'In full by the due date'],
+	['financeDay', 'In full every finance day'],
+	['amount', 'A set amount each month']
+];
+
+function cardPaymentText(d: Details): string {
+	if (d.cardPayment === 'amount' && d.paymentCents != null)
+		return `${formatCents(d.paymentCents)} each month`;
+	return cardPayments.find(([v]) => v === (d.cardPayment ?? 'dueDate'))![1];
+}
+
+const notSet: DetailRow = { label: '', value: 'Not set', unset: true };
+
+function row(label: string, value: string | null | undefined): DetailRow {
+	return value ? { label, value } : { ...notSet, label };
+}
+
 /**
- * Saved details as short sentences, in the order the form asks for them.
- * nameOf names the paying account; without a name the line is left out.
+ * The saved details of a card, loan or promotion account, as groups of
+ * labels and values: Payment first, then Interest, Loan, or Promotion and
+ * Payoff. A value that is not set reads "Not set". nameOf names the paying
+ * account; when it cannot, the account is not shared with the reader.
  */
-export function detailsLines(
+export function detailGroups(
 	kind: Kind,
 	d: Details,
 	nameOf: (id: number) => string | undefined = () => undefined
-): string[] {
-	const lines = [`Due on day ${d.dueDay} of each month.`];
-	if (kind !== 'promotion') lines.push(`Interest rate ${formatBp(d.rateBp)}.`);
-	if (d.minPaymentCents != null) lines.push(`Minimum payment ${formatCents(d.minPaymentCents)}.`);
+): DetailGroup[] {
+	const payment: DetailRow[] = [{ label: 'Due', value: `${ordinal(d.dueDay)} of each month` }];
+	if (d.minPaymentCents != null) payment.push(row('Minimum', formatCents(d.minPaymentCents)));
 	if (d.minPaymentBp != null) {
 		const floor =
 			d.minPaymentFloorCents != null ? `, at least ${formatCents(d.minPaymentFloorCents)}` : '';
-		lines.push(`Minimum payment ${formatBp(d.minPaymentBp)} of the balance${floor}.`);
+		payment.push(row('Minimum', `${formatBp(d.minPaymentBp)} of the balance${floor}`));
 	}
-	if (d.paymentCents != null) lines.push(`Payment ${formatCents(d.paymentCents)}.`);
-	if (d.termMonths != null) lines.push(`Term ${d.termMonths} months.`);
-	if (d.payoffOn) lines.push(`Paid off by ${formatDate(d.payoffOn)}.`);
-	if (d.originalCents != null || d.firstPaymentOn) {
-		const parts = [];
-		if (d.originalCents != null) parts.push(`Borrowed ${exactDollars(d.originalCents)}`);
-		if (d.firstPaymentOn) parts.push(`first payment ${formatDate(d.firstPaymentOn)}`);
-		const text = parts.join(', ');
-		lines.push(`${text.charAt(0).toUpperCase()}${text.slice(1)}.`);
+	if (kind === 'card') payment.push(row('How you pay it', cardPaymentText(d)));
+	else payment.push(row('Payment', d.paymentCents != null ? formatCents(d.paymentCents) : null));
+	if (d.paidFromAccountId == null) payment.push(row('Paid from', null));
+	else {
+		const name = nameOf(d.paidFromAccountId);
+		payment.push(
+			name
+				? { label: 'Paid from', value: name }
+				: { label: 'Paid from', value: 'An account not shared with you', unset: true }
+		);
 	}
-	if (d.promoEndOn) lines.push(`Promotion ends ${formatDate(d.promoEndOn)}.`);
-	if (d.postPromoRateBp != null)
-		lines.push(`Rate after the promotion ${formatBp(d.postPromoRateBp)}.`);
-	if (d.purchaseOn || d.purchaseCents != null) {
-		const on = d.purchaseOn ? ` ${formatDate(d.purchaseOn)}` : '';
-		const amount = d.purchaseCents != null ? ` for ${formatCents(d.purchaseCents)}` : '';
-		lines.push(`Bought${on}${amount}.`);
+	const groups: DetailGroup[] = [{ title: 'Payment', rows: payment }];
+	if (kind !== 'promotion')
+		groups.push({ title: 'Interest', rows: [row('Rate', formatBp(d.rateBp))] });
+	if (kind === 'loan') {
+		groups.push({
+			title: 'Loan',
+			rows: [
+				row('Type', d.loanType ? loanTypeNames[d.loanType] : null),
+				row('Borrowed', d.originalCents != null ? exactDollars(d.originalCents) : null),
+				row('First payment', d.firstPaymentOn ? formatDate(d.firstPaymentOn) : null),
+				d.payoffOn
+					? row('Paid off by', formatDate(d.payoffOn))
+					: row('Term', d.termMonths != null ? `${d.termMonths} months` : null)
+			]
+		});
 	}
-	if (d.payoffDays != null) lines.push(`Pay off ${d.payoffDays} days before the end.`);
-	if (d.lenderBackInterestCents != null)
-		lines.push(`Back-interest from the lender ${exactDollars(d.lenderBackInterestCents)}.`);
-	const from = d.paidFromAccountId != null ? nameOf(d.paidFromAccountId) : undefined;
-	if (from) lines.push(`Paid from ${from}.`);
-	return lines;
+	if (kind === 'promotion') {
+		groups.push(
+			{
+				title: 'Promotion',
+				rows: [
+					row('Bought', d.purchaseOn ? formatDate(d.purchaseOn) : null),
+					row('Purchase amount', d.purchaseCents != null ? formatCents(d.purchaseCents) : null),
+					row('Ends', d.promoEndOn ? formatDate(d.promoEndOn) : null),
+					row('Rate after', d.postPromoRateBp != null ? formatBp(d.postPromoRateBp) : null)
+				]
+			},
+			{
+				title: 'Payoff',
+				rows: [
+					row(
+						'Pay off',
+						d.payoffDays != null ? `${d.payoffDays} days before the end` : 'By the end date'
+					)
+				]
+			}
+		);
+	}
+	return groups;
 }
 
 type PaidFromCandidate = {

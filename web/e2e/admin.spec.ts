@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { signIn } from './helpers';
+import { rowAction, signIn } from './helpers';
 import type { APIRequestContext } from '@playwright/test';
 import { closeSeeds, ok, origin, signInOther } from './seed';
 
@@ -32,7 +32,7 @@ test('admin removes and restores access', async ({ page, browser }, info) => {
 	await signInOther(browser, 'Sam');
 	await page.reload();
 	try {
-		await expect(page.getByRole('heading', { name: 'Admin' })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'People', level: 1 })).toBeVisible();
 		await expect(
 			page.getByText(
 				'This is an administrator login. To use your own finances, sign in with your family account.'
@@ -40,14 +40,14 @@ test('admin removes and restores access', async ({ page, browser }, info) => {
 		).toBeVisible();
 
 		// The new sign-in ID is required.
-		await page.getByRole('button', { name: 'Relink Sam' }).click();
+		await rowAction(page.getByRole('main'), 'Sam', 'Relink');
 		const relink = page.getByRole('dialog', { name: 'Relink Sam?' });
 		await relink.getByRole('button', { name: 'Relink', exact: true }).click();
 		await expect(relink.getByText('Enter the new sign-in ID.')).toBeVisible();
 		await expect(relink.getByLabel('New sign-in ID')).toHaveAttribute('aria-invalid', 'true');
 		await relink.getByRole('button', { name: 'Cancel' }).click();
 
-		await page.getByRole('button', { name: 'Remove access for Sam' }).click();
+		await rowAction(page.getByRole('main'), 'Sam', 'Remove access');
 		const dialog = page.getByRole('dialog', { name: 'Remove access for Sam?' });
 		await dialog.getByRole('button', { name: 'Remove access' }).click();
 		await expect(dialog).toBeHidden();
@@ -58,12 +58,14 @@ test('admin removes and restores access', async ({ page, browser }, info) => {
 		await expect(samPage).toHaveURL(/\/no-access$/);
 		await other.close();
 
-		await page.getByRole('button', { name: 'Restore access for Sam' }).click();
+		await rowAction(page.getByRole('main'), 'Sam', 'Restore access');
 		await page
 			.getByRole('dialog', { name: 'Restore access for Sam?' })
 			.getByRole('button', { name: 'Restore access' })
 			.click();
-		await expect(page.getByRole('button', { name: 'Remove access for Sam' })).toBeVisible();
+		await expect(
+			page.getByRole('row').filter({ hasText: 'Sam' }).getByText('Access removed')
+		).toHaveCount(0);
 
 		const again = await browser.newContext();
 		const samAgain = await again.newPage();
@@ -82,7 +84,7 @@ test('admin pages show no amounts', async ({ page }) => {
 	await signIn(page, 'Admin Avery');
 	for (const name of ['People', 'Health', 'Log']) {
 		await page.getByRole('link', { name, exact: true }).click();
-		await expect(page.getByRole('heading', { name, exact: true, level: 2 })).toBeVisible();
+		await expect(page.getByRole('heading', { name, exact: true, level: 1 })).toBeVisible();
 		await page.waitForLoadState('networkidle');
 		const text = await page.locator('body').innerText();
 		expect(text).not.toContain('$');
@@ -108,10 +110,52 @@ test('admin opening a person page goes to the admin pages', async ({ page }) => 
 	for (const path of ['/splits', '/profile']) {
 		await page.goto(path);
 		await expect(page).toHaveURL(/\/admin$/);
-		await expect(page.getByRole('heading', { name: 'Admin', level: 1 })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'People', level: 1 })).toBeVisible();
 		await expect(page.getByText('Groups could not be loaded.')).toHaveCount(0);
 	}
 	await expect(
 		page.getByRole('navigation', { name: 'Administration' }).getByRole('link', { name: 'People' })
 	).toHaveAttribute('aria-current', 'page');
+});
+
+test.describe('the log', () => {
+	// The service worker would answer in place of the faked pages.
+	test.use({ serviceWorkers: 'block' });
+
+	test('older entries load on scrolling, and a failed load can be tried again', async ({
+		page
+	}) => {
+		await signIn(page, 'Admin Avery');
+		// 80 made-up entries, newest first, in two pages.
+		let failing = true;
+		await page.route('**/api/v1/admin/log?*', (route) => {
+			const before = Number(new URL(route.request().url()).searchParams.get('before') ?? 81);
+			if (before < 81 && failing) return route.abort();
+			const ids = Array.from({ length: Math.min(50, before - 1) }, (_, i) => before - 1 - i);
+			return route.fulfill({
+				json: {
+					entries: ids.map((id) => ({
+						id,
+						at: '2026-12-01T10:00:00Z',
+						adminName: 'Admin Avery',
+						action: 'person.relinked',
+						targetPersonId: null
+					})),
+					nextBefore: before > 51 ? before - 50 : null
+				}
+			});
+		});
+		await page.goto('/admin/log');
+		const rows = page.getByRole('row').filter({ hasText: 'Sign-in ID changed' });
+		await expect(rows).toHaveCount(50);
+
+		await rows.last().scrollIntoViewIfNeeded();
+		const again = page.getByRole('button', { name: 'Try again' });
+		await expect(again).toBeVisible();
+		await expect(rows).toHaveCount(50);
+		failing = false;
+		await again.click();
+		await expect(rows).toHaveCount(80);
+		await expect(again).toHaveCount(0);
+	});
 });

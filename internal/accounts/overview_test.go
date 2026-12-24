@@ -312,3 +312,157 @@ func TestOverviewPrivacy(t *testing.T) {
 		t.Fatalf("attention = %+v", o.Attention)
 	}
 }
+
+// debtRow is a debt item as the tests compare it.
+type debtRow struct {
+	name      string
+	kind      string
+	owed      money.Cents
+	known     bool
+	predicted bool
+}
+
+func debtRows(g accounts.DebtGroup) []debtRow {
+	out := []debtRow{}
+	for _, d := range g.Items {
+		out = append(out, debtRow{d.Name, d.Kind, d.Owed, d.Known, d.Predicted})
+	}
+	return out
+}
+
+// promoAccount makes a synced promotion account owing owed, ending on end
+// ("" for no details at all).
+func (f *dueFixture) promoAccount(who money.PersonID, name, end string, owed money.Cents) int64 {
+	f.t.Helper()
+	acct := f.syncedAccount(who, accounts.KindPromotion, name)
+	f.balance(acct, "2026-12-07", -owed)
+	if end != "" {
+		f.check(f.svc.SetDetails(f.ctx, who, acct, with(sofaDetails(), func(d *accounts.Details) {
+			d.PromoEndOn, d.PayoffDays = ptr(day(end)), nil
+		})))
+	}
+	return acct
+}
+
+// TestOverviewDebtGroups: cards and 0% promotions ending within 3 months are
+// critical; loans and promotions ending later are long term. A card's
+// promotions are split out of it by their own end dates. Only US dollars
+// count, and a card in credit adds nothing.
+func TestOverviewDebtGroups(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan := f.person("Jordan")
+	checking := f.syncedAccount(jordan, accounts.KindChecking, "Checking")
+	f.balance(checking, "2026-12-07", 100000)
+	plain := f.syncedAccount(jordan, accounts.KindCard, "Plain card")
+	f.balance(plain, "2026-12-07", -50000)
+	loan := f.syncedAccount(jordan, accounts.KindLoan, "Loan")
+	f.balance(loan, "2026-12-07", -200000)
+	f.promoAccount(jordan, "Far 0%", "2027-03-09", 30000)      // one day past the boundary
+	f.promoAccount(jordan, "Boundary 0%", "2027-03-08", 20000) // exactly 3 months away
+	f.promoAccount(jordan, "Soon 0%", "2027-01-15", 10000)
+	f.promoAccount(jordan, "Ended 0%", "2026-11-30", 5000)
+	f.promoAccount(jordan, "Undated 0%", "", 7000)
+	rewards := f.card(jordan, "Rewards", 10)
+	f.balance(rewards, "2026-12-07", -100000)
+	f.addPromotion(jordan, rewards, "Sofa", "2027-06-15", 40000)
+	f.addPromotion(jordan, rewards, "Laptop", "2027-02-01", 15000)
+	credit := f.syncedAccount(jordan, accounts.KindCard, "Card in credit")
+	f.balance(credit, "2026-12-07", 5000)
+	euro := f.syncedAccount(jordan, accounts.KindCard, "Euro card")
+	f.balance(euro, "2026-12-07", -99900)
+	f.exec(`update accounts set currency = 'EUR' where id = $1`, euro)
+
+	o := f.overview(jordan, accounts.ViewMine)
+	wantCritical := []debtRow{
+		{"Card in credit", "card", 0, true, false},
+		{"Euro card", "card", 99900, true, false},
+		{"Plain card", "card", 50000, true, false},
+		{"Rewards", "card", 45000, true, false},
+		{"Laptop on Rewards", "cardPromotion", 15000, true, false},
+		{"Boundary 0%", "promotion", 20000, true, false},
+		{"Ended 0%", "promotion", 5000, true, false},
+		{"Soon 0%", "promotion", 10000, true, false},
+	}
+	if got := debtRows(o.CriticalDebt); !slices.Equal(got, wantCritical) {
+		t.Errorf("critical = %+v\nwant %+v", got, wantCritical)
+	}
+	if o.CriticalDebt.Total != 50000+45000+15000+20000+5000+10000 || o.CriticalDebt.Predicted {
+		t.Errorf("critical total = %d predicted %v", o.CriticalDebt.Total, o.CriticalDebt.Predicted)
+	}
+	wantLong := []debtRow{
+		{"Sofa on Rewards", "cardPromotion", 40000, true, false},
+		{"Loan", "loan", 200000, true, false},
+		{"Far 0%", "promotion", 30000, true, false},
+		{"Undated 0%", "promotion", 7000, true, false},
+	}
+	if got := debtRows(o.LongTermDebt); !slices.Equal(got, wantLong) {
+		t.Errorf("long term = %+v\nwant %+v", got, wantLong)
+	}
+	if o.LongTermDebt.Total != 40000+200000+30000+7000 || o.LongTermDebt.Predicted {
+		t.Errorf("long term total = %d predicted %v", o.LongTermDebt.Total, o.LongTermDebt.Predicted)
+	}
+	for _, d := range append(o.CriticalDebt.Items, o.LongTermDebt.Items...) {
+		switch {
+		case d.Kind == accounts.DebtCardPromotion:
+			if d.AccountID != rewards || d.PromotionID == nil || d.EndOn == nil {
+				t.Errorf("card promotion %+v: want the card's ID, a promotion ID and an end date", d)
+			}
+		case d.Name == "Undated 0%":
+			if d.EndOn != nil {
+				t.Errorf("undated promotion has end date %v", d.EndOn)
+			}
+		case d.Kind == accounts.DebtPromotion:
+			if d.EndOn == nil || d.PromotionID != nil {
+				t.Errorf("promotion account %+v: want an end date, no promotion ID", d)
+			}
+		default:
+			if d.EndOn != nil || d.PromotionID != nil {
+				t.Errorf("%+v: want no end date or promotion ID", d)
+			}
+		}
+		if d.Rights != accounts.RightsOwner || d.OwnerName != "Jordan" {
+			t.Errorf("%s: rights %s owner %q", d.Name, d.Rights, d.OwnerName)
+		}
+		if want := map[bool]string{true: "EUR", false: "USD"}[d.AccountID == euro]; d.Currency != want {
+			t.Errorf("%s: currency %s", d.Name, d.Currency)
+		}
+	}
+	if o.Cash != 100000 {
+		t.Fatalf("cash = %d", o.Cash)
+	}
+}
+
+// TestOverviewDebtPredicted: a predicted promotion amount marks its row, the
+// card row it comes off and the group totals; a promotion whose amount is
+// not known adds nothing and marks its group predicted.
+func TestOverviewDebtPredicted(t *testing.T) {
+	f := newDueFixture(t, "2026-12-08")
+	jordan := f.person("Jordan")
+	rewards := f.card(jordan, "Rewards", 10)
+	f.balance(rewards, "2026-12-07", -100000)
+	f.addPromotion(jordan, rewards, "Sofa", "2027-06-15", 40000)
+	f.addPromotion(jordan, rewards, "Laptop", "2027-02-01", 15000)
+	f.exec(`update promotions set purchase_cents = null where account_id = $1 and name = 'Sofa'`, rewards)
+	f.exec(`delete from confirmed_balances where promotion_id = (select id from promotions where account_id = $1 and name = 'Sofa')`, rewards)
+	// The Dec 10 payment of $100.00 comes off the laptop, predicted.
+	f.today("2026-12-12")
+
+	o := f.overview(jordan, accounts.ViewMine)
+	wantCritical := []debtRow{
+		{"Rewards", "card", 95000, true, true},
+		{"Laptop on Rewards", "cardPromotion", 5000, true, true},
+	}
+	if got := debtRows(o.CriticalDebt); !slices.Equal(got, wantCritical) {
+		t.Errorf("critical = %+v\nwant %+v", got, wantCritical)
+	}
+	if o.CriticalDebt.Total != 100000 || !o.CriticalDebt.Predicted {
+		t.Errorf("critical total = %d predicted %v", o.CriticalDebt.Total, o.CriticalDebt.Predicted)
+	}
+	wantLong := []debtRow{{"Sofa on Rewards", "cardPromotion", 0, false, true}}
+	if got := debtRows(o.LongTermDebt); !slices.Equal(got, wantLong) {
+		t.Errorf("long term = %+v\nwant %+v", got, wantLong)
+	}
+	if o.LongTermDebt.Total != 0 || !o.LongTermDebt.Predicted {
+		t.Errorf("long term total = %d predicted %v", o.LongTermDebt.Total, o.LongTermDebt.Predicted)
+	}
+}

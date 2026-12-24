@@ -22,6 +22,8 @@ const usd = "USD"
 // it lists each account's next amount due plus everything overdue. LeftAfter
 // is Cash minus what is still unpaid on items in Due that are not covered;
 // LeftAfterPredicted is true when a predicted amount is part of that.
+// CriticalDebt and LongTermDebt list what the cards, loans and 0% promotions
+// owe, as debtGroups splits them.
 // Handled items are not listed. Accounts lists every account in the view,
 // each with its own currency. Totals and Due count only US dollar accounts.
 // Hidden accounts are left out of all of it, for everyone, their owner too.
@@ -30,6 +32,8 @@ type Overview struct {
 	Due                []Due
 	LeftAfter          money.Cents
 	LeftAfterPredicted bool
+	CriticalDebt       DebtGroup
+	LongTermDebt       DebtGroup
 	Accounts           []Account
 	Attention          []Attention
 	FinanceDaysSet     bool
@@ -58,6 +62,9 @@ func (s *Service) Overview(ctx context.Context, actor money.PersonID, v View) (O
 		}
 		o.FinanceDaysSet = len(days) > 0
 		current, _ := financeday.Current(today, days)
+		if o.CriticalDebt, o.LongTermDebt, err = s.debtGroups(ctx, tx, accts, days, today); err != nil {
+			return err
+		}
 		for _, a := range accts {
 			if a.Currency != usd {
 				continue

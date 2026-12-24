@@ -17,7 +17,7 @@ const (
 	NoRepeat    = "none"
 )
 
-// Schedule says when a pay source pays (plan decision B4).
+// Schedule says when a pay source pays.
 //
 // Weekly and Biweekly pay every 7 or 14 days counted from Start. Semimonthly
 // pays on Day1 and Day2 of each month, Monthly on Day1. Days 29 to 31 fall on
@@ -61,13 +61,12 @@ func (s Schedule) Dates(from, to time.Time) []time.Time {
 	return nil
 }
 
-// Repeat returns the dates of an expected transaction dated on with the
-// given repeat kind (plan decision B5), from from to to, both included, in
-// order. Nothing falls before on. A monthly repeat keeps the day of on, so
-// one on the 31st falls on the last day of a shorter month and returns to
-// the 31st after it. A yearly repeat on February 29 falls on February 28 in
-// other years. NoRepeat gives on itself when it is in range. An unknown kind
-// has no dates.
+// Repeat returns the dates of an expected transaction dated on with the given
+// repeat kind, from from to to, both included, in order. Nothing falls before
+// on. A monthly repeat keeps the day of on, so one on the 31st falls on the
+// last day of a shorter month and returns to the 31st after it. A yearly repeat
+// on February 29 falls on February 28 in other years. NoRepeat gives on itself
+// when it is in range. An unknown kind has no dates.
 func Repeat(on time.Time, kind string, from, to time.Time) []time.Time {
 	on = day(on)
 	lo, hi := day(from), day(to)

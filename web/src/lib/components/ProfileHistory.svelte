@@ -1,17 +1,20 @@
 <script lang="ts">
 	import { api, call } from '#lib/api/client.ts';
+	import { withSource } from '#lib/historyText.ts';
 	import PagedHistory from './PagedHistory.svelte';
 
-	// The signed-in person's own changes, newest first, a page at a time:
-	// finance days, the AI switches, and their Mine panel's settings. Only
-	// this person's rows come back.
+	// The changes to the signed-in person's profile: finance days and the AI
+	// switches. A finance day panel's changes are in the panel's History.
 
 	let { version = 0 }: { version?: number } = $props();
 
-	function fetchPage(before: number | null) {
-		return call(
-			api.GET('/profile/history', { params: { query: before == null ? {} : { before } } })
-		);
+	async function fetchPage(next: string | number | null) {
+		const query = next == null ? {} : { before: Number(next) };
+		const page = await call(api.GET('/profile/history', { params: { query } }));
+		return {
+			entries: page.entries.map((e) => withSource(e, 'profile')),
+			next: page.nextBefore ?? null
+		};
 	}
 </script>
 

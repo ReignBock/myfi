@@ -63,13 +63,18 @@ func TestPeriodOfNoFinanceDays(t *testing.T) {
 	}
 }
 
-func TestNextPeriod(t *testing.T) {
+// TestPeriodOverAShortMonth: a finance day on the 31st falls on the last day
+// of February, which ends one period and starts the next.
+func TestPeriodOverAShortMonth(t *testing.T) {
 	d := financeday.Days{15, 31}
-	p := Period{date(2027, time.February, 15), date(2027, time.February, 27)}
-	got := Next(p, d)
-	want := Period{date(2027, time.February, 28), date(2027, time.March, 14)}
-	if !got.Start.Equal(want.Start) || !got.End.Equal(want.End) {
-		t.Fatalf("Next = %v, want %v", got, want)
+	for on, want := range map[time.Time]Period{
+		date(2027, time.February, 27): {date(2027, time.February, 15), date(2027, time.February, 27)},
+		date(2027, time.February, 28): {date(2027, time.February, 28), date(2027, time.March, 14)},
+	} {
+		got, ok := PeriodOf(on, d)
+		if !ok || !got.Start.Equal(want.Start) || !got.End.Equal(want.End) {
+			t.Fatalf("PeriodOf(%v) = %v, %v, want %v", on, got, ok, want)
+		}
 	}
 }
 
@@ -83,7 +88,7 @@ func TestPeriodsCoverEveryDayOnce(t *testing.T) {
 		}
 		for day := date(2027, time.January, 1); day.Before(date(2029, time.January, 1)); day = day.AddDate(0, 0, 1) {
 			if day.After(p.End) {
-				n := Next(p, d)
+				n, _ := PeriodOf(p.End.AddDate(0, 0, 1), d)
 				if !n.Start.Equal(p.End.AddDate(0, 0, 1)) {
 					t.Fatalf("days %v: gap or overlap after %v: next starts %v", d, p.End, n.Start)
 				}

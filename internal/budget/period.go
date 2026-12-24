@@ -22,16 +22,6 @@ func PeriodOf(on time.Time, d financeday.Days) (Period, bool) {
 	return periodFrom(start, d), true
 }
 
-// Next returns the period after p. It returns the zero Period when d is
-// empty.
-func Next(p Period, d financeday.Days) Period {
-	if len(d) == 0 {
-		return Period{}
-	}
-	return periodFrom(financeday.Next(p.Start, d), d)
-}
-
-// periodFrom returns the period that starts on the finance day start.
 func periodFrom(start time.Time, d financeday.Days) Period {
 	return Period{Start: start, End: financeday.Next(start, d).AddDate(0, 0, -1)}
 }

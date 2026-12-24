@@ -10,12 +10,17 @@
 		100.
 	</p>
 	<p>
-		Set them in group settings, under Bill types. Open group settings from the group name on Splits.
+		Set them in group settings, under Bill types. On Splits, tap the menu button at the top right,
+		then Group settings.
 	</p>
 
 	<h2>Changes to a bill type</h2>
 	<p>A new bill copies the percentages of its bill type.</p>
 	<p>Later changes to the bill type do not change bills you already added.</p>
+	<p>
+		To stop using a bill type, tap Archive next to it. Bills that use it keep it, but it cannot
+		change, and new bills cannot use it. Archived bill types are listed under Archived bill types.
+	</p>
 
 	<h2>Cents that do not divide evenly</h2>
 	<p>myFi works in whole cents. Sometimes a bill does not divide evenly.</p>

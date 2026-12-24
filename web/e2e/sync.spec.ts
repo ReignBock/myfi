@@ -1,6 +1,7 @@
 import { simplefinURL } from './constants';
 import { expect, test } from './fixtures';
 import { signInNew } from './helpers';
+import { changeLine } from './history';
 
 // A connection and finance days belong to one person, and Sync now has a
 // 15 minute limit per connection. So each test signs in as someone new,
@@ -33,18 +34,16 @@ test('connect a bank and sync now', async ({ page, request }, info) => {
 	expect(stored).not.toContain(token);
 
 	// Connect runs the first sync itself, so Sync now is already used.
-	const syncNow = bank.getByRole('button', { name: 'Sync now' });
+	const syncNow = bank.getByRole('button', { name: /^Sync now/ });
 	await expect(bank.getByText(/^Synced\. \d+ new transactions?, \d+ updated\.$/)).toBeVisible();
-	await expect(
-		bank.getByText(/^You can use Sync now again from .+, \d{1,2}:\d{2}\s[AP]M\.$/)
-	).toBeVisible();
+	await expect(bank.getByText(/^Available again at .+, \d{1,2}:\d{2}\s[AP]M\.$/)).toBeVisible();
 	await expect(syncNow).toBeDisabled();
 	await expect(bank.getByText(/^Last synced .+\.$/)).toBeVisible();
 
 	// After a reload the limit still shows.
 	await page.reload();
-	await expect(bank.getByRole('button', { name: 'Sync now' })).toBeDisabled();
-	await expect(bank.getByText(/^You can use Sync now again from /)).toBeVisible();
+	await expect(bank.getByRole('button', { name: /^Sync now/ })).toBeDisabled();
+	await expect(bank.getByText(/^Available again at /)).toBeVisible();
 
 	// Disconnecting keeps the accounts and offers to connect again.
 	await bank.getByRole('button', { name: 'Disconnect' }).click();
@@ -89,8 +88,8 @@ test('saving finance days shows in Profile changes', async ({ page }, info) => {
 	await expect(days.getByText('Finance days saved.')).toBeVisible();
 
 	// The list loads again after the save, and again after a reload.
-	await expect(changes.getByText(/ set the finance days to 1 and 15$/)).toBeVisible();
+	await expect(changeLine(changes, 'Changed Finance days')).toContainText('1, 15');
 	await page.reload();
-	await expect(changes.getByText(/ set the finance days to 1 and 15$/)).toBeVisible();
-	await expect(changes.getByText('(AI)')).toHaveCount(0);
+	await expect(changeLine(changes, 'Changed Finance days')).toContainText('1, 15');
+	await expect(changes.getByRole('button', { name: 'AI', exact: true })).toHaveCount(0);
 });

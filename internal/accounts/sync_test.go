@@ -21,7 +21,7 @@ import (
 	"github.com/ReignBock/myfi/internal/simplefin"
 )
 
-// clock is a fake clock the tests move by hand.
+// clock is a fake clock the tests move manually.
 type clock struct {
 	mu sync.Mutex
 	t  time.Time
@@ -1265,5 +1265,27 @@ func TestAccessRemovalSerializesWithApply(t *testing.T) {
 	}
 	if n := f.scalar(`select count(*) from accounts`); n != 0 {
 		t.Fatalf("accounts = %d: the sync wrote after access was removed", n)
+	}
+}
+
+// TestSyncKeepsBankSite: a sync fills the bank's website on an account made
+// before SimpleFIN sent one, and a saved login page stays.
+func TestSyncKeepsBankSite(t *testing.T) {
+	f := newSyncFixture(t, time.UTC, time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC))
+	jordan := f.person("Jordan")
+	f.bank.AddConnection(simplefin.Connection{ID: "c1", Name: "Test Bank", OrgID: "org1", OrgURL: "http://bank.example"})
+	f.hasBankConn = true
+	f.bankAccount("a1", "Checking", 5000)
+	conn := f.connect(jordan)
+	f.syncNow(jordan, conn.ID)
+	f.exec(`update accounts set bank_site = null, login_link = 'https://bank.example/login'`)
+	f.clk.add(15 * time.Minute)
+	f.syncNow(jordan, conn.ID)
+	list, err := f.svc.ListAccounts(f.ctx, jordan, accounts.ViewMine)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("list = %+v, %v", list, err)
+	}
+	if a := list[0]; a.BankSite == nil || *a.BankSite != "https://bank.example" || a.LoginLink == nil {
+		t.Fatalf("account = %+v", a)
 	}
 }

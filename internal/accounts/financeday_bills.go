@@ -12,13 +12,12 @@ import (
 	"github.com/ReignBock/myfi/internal/splits"
 )
 
-// placedBill is a split bill with the panel it lands in for the viewer
-// (plan decision B10).
+// placedBill is a split bill with the panel it lands in for the viewer.
 type placedBill struct {
 	splits.PersonBill
 	linked bool
 	// anon marks a bill of a group the viewer is not in, paid from an account
-	// they see (ruling R12): it shows without names.
+	// they see: it shows without names.
 	anon bool
 	// panel is the index of the panel the bill lands in, -1 for none.
 	panel int
@@ -51,17 +50,23 @@ func (pl placedBill) recurring() int64 {
 	return *pl.RecurringBillID
 }
 
-// owing reports whether the panel still owes the bill (ruling R11): nothing
-// is linked to it, and it is dated on or after the finance day, or it has no
-// actual amount yet. A bill with an actual amount dated before the finance
-// day is taken to be in today's cash; the finance day before it listed it.
+// owing reports whether the panel still owes the bill: nothing is linked to it,
+// and it is dated on or after the finance day, or it has no actual amount yet.
+// A bill with an actual amount dated before the finance day is taken to be in
+// today's cash; the finance day before it listed it. On the upcoming finance
+// day the current one decides: what is dated after it is not in today's cash
+// yet.
 func (b *dayBuilder) owing(pl placedBill) bool {
-	return !pl.linked && (!pl.Date.Before(b.fd.On) || pl.Actual == nil)
+	from := b.fd.On
+	if from.After(b.current) {
+		from = b.current
+	}
+	return !pl.linked && (!pl.Date.Before(from) || pl.Actual == nil)
 }
 
-// pickedRecurring returns the recurring bills whose payer picked an account
-// the person can see to pay them from. Their bills may land in the person's
-// panels though the person is not in them (ruling R12).
+// pickedRecurring returns the recurring bills whose payer picked an account the
+// person can see to pay them from. Their bills may land in the person's panels
+// though the person is not in them.
 func pickedRecurring(ctx context.Context, q querier, person money.PersonID) ([]int64, error) {
 	var out []int64
 	err := collect(ctx, q, `select distinct p.recurring_bill_id from recurring_paid_from p
@@ -81,24 +86,23 @@ func pickedRecurring(ctx context.Context, q querier, person money.PersonID) ([]i
 	return out, nil
 }
 
-// usablePaying returns the SQL test that account a can still pay for the
-// person the SQL expression person names (plan decision B7, ruling R14):
-// checking or savings, in US dollars, not hidden or removed, and that person
-// owns it or has edit rights on it.
+// usablePaying returns the SQL test that account a can still pay for the person
+// the SQL expression person names: checking or savings, in US dollars, not
+// hidden or removed, and that person owns it or has edit rights on it.
 func usablePaying(person string) string {
 	return `a.kind in ('checking', 'savings') and a.currency = 'USD' and not a.hidden and a.removed_at is null
 		and (a.owner_id = ` + person + ` or exists (select 1 from account_shares s
 			where s.account_id = a.id and s.person_id = ` + person + ` and s.rights = 'edit'))`
 }
 
-// placeBills finds each bill's paying account and the panel it lands in for
-// the viewer (plan decision B10, design section 4).
+// placeBills finds each bill's paying account and the panel it lands in for the
+// viewer.
 //
 // The paying account is the account of the bill's first linked transaction,
-// else the payer's pick for its recurring bill, else the payer's Mine
-// default paying account. A pick or default that can no longer pay is read
-// as none (ruling R14): the account must be checking or savings the payer
-// can still edit, and a default must still be in the payer's Mine panel.
+// else the payer's pick for its recurring bill, else the payer's Mine default
+// paying account. A pick or default that can no longer pay is read as none: the
+// account must be checking or savings the payer can still edit, and a default
+// must still be in the payer's Mine panel.
 //
 // When the viewer sees the paying account, the bill lands in its panel: the
 // panel pays the whole bill, and its members' shares are its bills.
@@ -107,9 +111,9 @@ func usablePaying(person string) string {
 // panel gets one with no accounts for this (addMine). Other people's shares
 // then land in panels of theirs the viewer does not see.
 //
-// others are bills of recurring bills whose payer picked an account the
-// viewer sees. Those the viewer neither pays nor has a share in land in the
-// panel of that account without names (ruling R12); the rest are in bills.
+// others are bills of recurring bills whose payer picked an account the viewer
+// sees. Those the viewer neither pays nor has a share in land in the panel of
+// that account without names; the rest are in bills.
 func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []splits.PersonBill) error {
 	type unmade struct {
 		recurring int64

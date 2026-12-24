@@ -84,9 +84,13 @@ test('create group, add Casey, add Mortgage 50/50, add recurring mortgage', asyn
 test('new member shows 0% and a prompt to update bill types', async ({ page, browser }, info) => {
 	const s = await seedGroup(page, browser, info, 'Newcomer');
 	await signInOther(browser, 'Riley');
-	// The group name in the Splits header opens its settings.
+	// The group menu in the Splits header opens its settings.
 	await page.goto(`/splits?group=${s.groupId}`);
-	await page.getByRole('heading', { level: 1 }).getByRole('link').click();
+	await page.getByRole('button', { name: 'Group menu' }).click();
+	await page
+		.getByRole('dialog', { name: 'Group menu' })
+		.getByRole('link', { name: 'Group settings' })
+		.click();
 	await expect(page).toHaveURL(new RegExp(`/groups/${s.groupId}/settings$`));
 
 	const members = page.getByRole('region', { name: 'Members' });
@@ -131,7 +135,10 @@ test('a person in a group creates another from Profile', async ({ page, browser 
 	await page.goto('/profile');
 	const main = page.getByRole('main');
 	await expect(main.getByRole('link', { name: s.name })).toBeVisible();
-	await main.getByRole('link', { name: 'New group' }).click();
+	const create = main.getByRole('link', { name: 'New group' });
+	// New group looks like a button, apart from the list of groups.
+	await expect(create).toHaveClass(/button/);
+	await create.click();
 	await expect(page).toHaveURL(/\/groups\/new$/);
 
 	const name = `Second ${info.project.name} ${Date.now()}`;
@@ -140,11 +147,13 @@ test('a person in a group creates another from Profile', async ({ page, browser 
 	await expect(page).toHaveURL(/\/groups\/\d+\/settings$/);
 
 	if (!info.project.name.startsWith('phone')) {
+		// With two groups, Splits lists each one under it.
 		const nav = page.getByRole('navigation', { name: 'Main' });
-		await expect(nav.getByRole('link', { name })).toBeVisible();
-		await expect(nav.getByRole('link', { name: 'New group' })).toHaveAttribute(
-			'href',
-			'/groups/new'
-		);
+		await expect(nav.getByRole('link', { name: 'New group' })).toHaveCount(0);
+		await nav.getByRole('button', { name: 'Splits links' }).click();
+		await expect(nav.getByRole('link', { name: s.name })).toBeVisible();
+		await nav.getByRole('link', { name }).click();
+		await expect(page).toHaveURL(/\/splits\?group=\d+/);
+		await expect(nav.getByRole('link', { name })).toHaveAttribute('aria-current', 'page');
 	}
 });

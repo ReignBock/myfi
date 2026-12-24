@@ -1,3 +1,4 @@
+import { afterFinanceDayHelp, lowestPointHelp } from './help.ts';
 import { describe, expect, it } from 'vitest';
 import {
 	chart,
@@ -5,6 +6,11 @@ import {
 	lineChoices,
 	lineOf,
 	lowestText,
+	panelTabs,
+	budgetNote,
+	latePayFacts,
+	moneyIn,
+	panelFigures,
 	panelTitle,
 	payStatus,
 	paySourceInput,
@@ -12,36 +18,15 @@ import {
 	pointItems,
 	scheduleText,
 	spendingInput,
-	spendingText,
-	steps,
+	upcomingFigures,
 	type PaySourceForm
 } from './financeDayScreen';
 
-describe('steps', () => {
-	it('lists the four steps in order, the review with its period', () => {
-		const s = steps({ periodStartOn: '2026-12-04', periodEndOn: '2026-12-17' }, true);
-		expect(s.map((x) => x.n)).toEqual([1, 2, 3, 4]);
-		expect(s.map((x) => x.title)).toEqual([
-			'Confirm balances',
-			'Since the last finance day',
-			'Pay before the next finance day',
-			'Look-ahead'
-		]);
-		expect(s[1]!.note).toBe('Dec 4, 2026 to Dec 17, 2026');
-		expect(s[3]!.note).toBeUndefined();
-	});
-
-	it('says where the look-ahead is on a past finance day', () => {
-		const s = steps({ periodStartOn: '2026-11-04', periodEndOn: '2026-11-17' }, false);
-		expect(s[3]!.note).toBe('The look-ahead is on the current finance day.');
-	});
-});
-
 describe('flags', () => {
 	it('labels predicted and expected values', () => {
-		expect(flags({ predicted: true, expected: false })).toEqual(['Predicted']);
+		expect(flags({ predicted: true, expected: false })).toEqual(['Estimate']);
 		expect(flags({ predicted: false, expected: true })).toEqual(['Expected']);
-		expect(flags({ predicted: true, expected: true })).toEqual(['Predicted', 'Expected']);
+		expect(flags({ predicted: true, expected: true })).toEqual(['Estimate', 'Expected']);
 		expect(flags({ predicted: false, expected: false })).toEqual([]);
 		expect(flags({})).toEqual([]);
 	});
@@ -70,8 +55,8 @@ describe('lowestText', () => {
 
 describe('panelTitle', () => {
 	const self = { id: 1, name: 'Jordan' };
-	it('names Mine and the other people of a shared panel', () => {
-		expect(panelTitle({ mine: true, members: [self] }, 1)).toBe('Mine');
+	it('names Personal and the other people of a shared panel', () => {
+		expect(panelTitle({ mine: true, members: [self] }, 1)).toBe('Personal');
 		expect(panelTitle({ mine: false, members: [self, { id: 2, name: 'Casey' }] }, 1)).toBe(
 			'Shared with Casey'
 		);
@@ -104,15 +89,19 @@ describe('panelTitle', () => {
 describe('periodText', () => {
 	it('gives the first and last day', () => {
 		expect(periodText('2026-12-04', '2026-12-17')).toBe('Dec 4, 2026 to Dec 17, 2026');
+		expect(periodText('2026-12-04', '2026-12-17', true)).toBe(
+			'Dec 4, 2026 to Dec 17, 2026, so far'
+		);
 	});
 });
 
-describe('spendingText', () => {
-	it('sets spending against the amount for the period', () => {
-		expect(spendingText(61240, 70000)).toBe('Spending $612.40 of $700');
-	});
-	it('says when the period had no spending amount', () => {
-		expect(spendingText(61240, undefined)).toBe('Spending $612.40, no spending amount set');
+describe('budgetNote', () => {
+	it('says what is left of the budget, or how far over it is', () => {
+		expect(budgetNote(61449, 70000)).toBe('of $700, $85.51 left');
+		expect(budgetNote(74000, 70000)).toBe('of $700, $40 over');
+		expect(budgetNote(70000, 70000)).toBe('of $700, $0 left');
+		expect(budgetNote(100, 0)).toBe('of $0, $1 over');
+		expect(budgetNote(4500, undefined)).toBe('Not set');
 	});
 });
 
@@ -124,7 +113,7 @@ describe('spendingInput', () => {
 		expect(spendingInput(' 0.00 ')).toEqual({ cents: 0 });
 	});
 	it('refuses a blank or a bad amount', () => {
-		expect(spendingInput('')).toEqual({ error: 'Enter a spending amount, or 0.' });
+		expect(spendingInput('')).toEqual({ error: 'Enter a Spending Budget, or 0.' });
 		expect(spendingInput('abc')).toEqual({ error: 'Enter an amount like 12.50.' });
 		for (const s of ['$', '.', '$.']) expect(spendingInput(s)).toHaveProperty('error');
 		expect(spendingInput('$0')).toEqual({ cents: 0 });
@@ -251,7 +240,7 @@ const points = [
 				on: '2026-12-15',
 				accountId: 7,
 				amountCents: -5000,
-				label: 'Spending amount',
+				label: 'Spending Budget',
 				kind: 'spending' as const,
 				expected: true,
 				predicted: false
@@ -286,6 +275,7 @@ const points = [
 	}
 ];
 const lookAhead = {
+	after: { balanceCents: 0, expected: false, predicted: false },
 	points,
 	lowest: {
 		on: '2027-01-02',
@@ -394,5 +384,133 @@ describe('chart', () => {
 		);
 		expect(c.dots).toHaveLength(1);
 		expect(c.dots[0]!.x).toBe(160);
+	});
+});
+
+describe('panelTabs', () => {
+	it('names each panel and keys it by its members, Personal first as given', () => {
+		const panels = [
+			{ mine: true, members: [{ id: 1, name: 'Jordan' }] },
+			{
+				mine: false,
+				members: [
+					{ id: 1, name: 'Jordan' },
+					{ id: 4, name: 'Casey' }
+				]
+			}
+		];
+		expect(panelTabs(panels, 1)).toEqual([
+			{ id: 'mine', label: 'Personal' },
+			{ id: '1-4', label: 'Shared with Casey' }
+		]);
+	});
+});
+
+describe('upcomingFigures', () => {
+	const day = {
+		balance: { on: '2027-01-01', balanceCents: -5000, expected: true, predicted: false },
+		toPayCents: 43000,
+		unknownCount: 0,
+		payCents: 0,
+		pay: [],
+		expected: true,
+		predicted: true
+	};
+
+	it('shows the balance that day and the total to pay', () => {
+		expect(upcomingFigures(day)).toEqual([
+			{
+				label: 'Balance on Jan 1, 2027',
+				value: '-$50.00',
+				tag: 'Expected',
+				note: "After that day's pay, bills and Spending Budget"
+			},
+			{ label: 'To pay', value: '$430.00', tag: 'Estimate' }
+		]);
+	});
+
+	it('counts the amounts the total leaves out', () => {
+		expect(upcomingFigures({ ...day, unknownCount: 1 })[1]?.note).toBe(
+			'Plus 1 amount not known yet'
+		);
+		expect(upcomingFigures({ ...day, unknownCount: 2 })[1]?.note).toBe(
+			'Plus 2 amounts not known yet'
+		);
+	});
+});
+
+describe('moneyIn', () => {
+	it('adds the pay still expected to what arrived, and says how much', () => {
+		expect(moneyIn(5000)).toEqual({ cents: 5000 });
+		expect(moneyIn(5000, { payCents: 0 })).toEqual({ cents: 5000 });
+		expect(moneyIn(5000, { payCents: 250000 })).toEqual({
+			cents: 255000,
+			note: '$2,500 still expected'
+		});
+	});
+});
+
+describe('latePayFacts', () => {
+	it('says when the balances stopped counting it', () => {
+		const l = { amountCents: 250000, expected: true, deposits: [] };
+		expect(latePayFacts(l, 'Everyday')).toEqual(['$2,500', 'Everyday']);
+		expect(latePayFacts({ ...l, expected: false }, 'Everyday')).toEqual([
+			'$2,500',
+			'Everyday',
+			'No longer counted in the balance'
+		]);
+		expect(latePayFacts({ ...l, expected: false, deposits: [1] }, 'Everyday')).toEqual([
+			'$2,500',
+			'Everyday'
+		]);
+	});
+});
+
+describe('panelFigures', () => {
+	const point = (on: string, balanceCents: number, over: object = {}) => ({
+		on,
+		balanceCents,
+		expected: false,
+		predicted: false,
+		...over
+	});
+
+	it('shows the balance after this finance day and the lowest point with its cause', () => {
+		const f = panelFigures({
+			after: { balanceCents: 480000, expected: false, predicted: false },
+			points: [point('2026-12-20', 500000), point('2027-01-01', 120000)],
+			lowest: point('2027-01-01', 120000, { cause: 'Rent', predicted: true }),
+			accounts: []
+		});
+		expect(f).toEqual([
+			{ label: 'After this finance day', value: '$4,800.00', help: afterFinanceDayHelp },
+			{
+				label: 'Lowest point',
+				value: '$1,200.00',
+				help: lowestPointHelp(120000),
+				note: 'Jan 1, 2027: Rent',
+				tag: 'Estimate'
+			}
+		]);
+	});
+
+	it('tags a lowest point that waits on an expected item', () => {
+		const f = panelFigures({
+			after: { balanceCents: 480000, expected: true, predicted: false },
+			points: [point('2026-12-20', 500000)],
+			lowest: point('2027-01-01', -20000, { cause: 'Car insurance', expected: true }),
+			accounts: []
+		});
+		expect(f[1]).toEqual({
+			label: 'Lowest point',
+			value: '-$200.00',
+			help: lowestPointHelp(-20000),
+			note: 'Jan 1, 2027: Car insurance',
+			tag: 'Expected'
+		});
+	});
+
+	it('shows nothing without a look-ahead', () => {
+		expect(panelFigures(undefined)).toEqual([]);
 	});
 });

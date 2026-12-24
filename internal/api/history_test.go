@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -124,4 +125,51 @@ func TestHistoryKeepsLargestAmountExact(t *testing.T) {
 	if len(page.Entries) != 4 || page.Entries[0].After.ActualCents.String() != "99999999999" {
 		t.Fatalf("history: %s", res.Body)
 	}
+}
+
+// TestListAllHistoryEndpoint: the whole feed names each change's place, pages
+// by cursor, and needs both read scopes from a token.
+func TestListAllHistoryEndpoint(t *testing.T) {
+	e := apitest.New(t)
+	jordan := e.Person("Jordan")
+	wantStatus(t, e.As(jordan).Do("POST", "/api/v1/groups", map[string]any{"name": "Home"}), 201)
+	wantStatus(t, e.As(jordan).Do("POST", "/api/v1/accounts", map[string]any{"name": "Everyday", "kind": "checking",
+		"startingBalanceCents": 100, "startingOn": "2026-11-01"}), 201)
+	wantStatus(t, e.As(jordan).Do("PUT", "/api/v1/me/finance-days", map[string]any{"days": []int{1}}), 200)
+	type body struct {
+		Entries []struct {
+			Source  string `json:"source"`
+			Action  string `json:"action"`
+			Group   *struct{ Name string }
+			Account *struct{ ShownName string }
+		} `json:"entries"`
+		People     []struct{ Name string } `json:"people"`
+		NextCursor *string                 `json:"nextCursor"`
+	}
+	var p1, p2 body
+	e.As(jordan).Do("GET", "/api/v1/history?limit=2", nil).Decode(&p1)
+	if len(p1.Entries) != 2 || p1.NextCursor == nil || p1.Entries[0].Source != "profile" ||
+		p1.Entries[1].Source != "account" || p1.Entries[1].Account.ShownName != "Everyday" {
+		t.Fatalf("page 1: %+v", p1)
+	}
+	e.As(jordan).Do("GET", "/api/v1/history?cursor="+*p1.NextCursor, nil).Decode(&p2)
+	if len(p2.Entries) == 0 || p2.NextCursor != nil || p2.Entries[len(p2.Entries)-1].Action != "group.created" ||
+		p2.Entries[0].Group.Name != "Home" || len(p2.People) != 1 || p2.People[0].Name != "Jordan" {
+		t.Fatalf("page 2: %+v", p2)
+	}
+	for _, q := range []string{"limit=0", "limit=101", "cursor=x"} {
+		wantStatus(t, e.As(jordan).Do("GET", "/api/v1/history?"+q, nil), 422)
+	}
+	// A cursor that names no history is refused: 5 is one past the last, and
+	// 4294967297 would be 1 in 32 bits.
+	for _, source := range []string{"0", "5", "4294967297"} {
+		c := base64.RawURLEncoding.EncodeToString([]byte("1700000000000000." + source + ".1"))
+		if p := wantProblem(t, e.As(jordan).Do("GET", "/api/v1/history?cursor="+c, nil), 422); p.Field != "cursor" {
+			t.Fatalf("cursor with source %s: %+v", source, p)
+		}
+	}
+	wantStatus(t, e.AsToken(jordan, "read:accounts").Do("GET", "/api/v1/history", nil), 403)
+	wantStatus(t, e.AsToken(jordan, "read:splits").Do("GET", "/api/v1/history", nil), 403)
+	wantStatus(t, e.AsToken(jordan, "read:accounts", "read:splits").Do("GET", "/api/v1/history", nil), 200)
+	wantStatus(t, e.AsAdmin().Do("GET", "/api/v1/history", nil), 403)
 }

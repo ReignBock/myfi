@@ -53,9 +53,9 @@ export function countText(n: number): string {
 	return n === 1 ? '1 suggestion' : `${n} suggestions`;
 }
 
-/** The Overview button: "Review 1 suggestion", "Review 3 suggestions". */
-export function reviewText(n: number): string {
-	return `Review ${countText(n)}`;
+/** A prompt's words: "1 suggestion waiting", "No suggestions waiting". */
+export function waitingText(n: number): string {
+	return `${n === 0 ? 'No suggestions' : countText(n)} waiting`;
 }
 
 /** What a suggestion links the transaction to. */
@@ -69,6 +69,8 @@ export function targetText(s: Pick<Suggestion, 'targetKind' | 'targetName'>): st
 			return `Transfer with ${s.targetName}`;
 		case 'expected':
 			return `Expected transaction: ${s.targetName}`;
+		case 'pay':
+			return `Pay: ${s.targetName}`;
 	}
 }
 
@@ -76,10 +78,10 @@ export function targetText(s: Pick<Suggestion, 'targetKind' | 'targetName'>): st
  * The suggestions left after one is accepted, as the server would list them:
  * none for that transaction, and none for a target it took. A bill, a
  * transfer's other half and an expected transaction take one link; a card,
- * loan or promotion takes many payments.
+ * loan or promotion takes many payments, and pay a deposit for each date.
  */
 export function afterAccept(list: Suggestion[], accepted: Suggestion): Suggestion[] {
-	const taken = accepted.targetKind !== 'payment';
+	const taken = accepted.targetKind !== 'payment' && accepted.targetKind !== 'pay';
 	return list.filter(
 		(s) =>
 			s.transactionId !== accepted.transactionId &&
@@ -117,26 +119,18 @@ export function autoConfirmShown(sw: { on: boolean; offered: boolean; streak?: n
 	return sw.on || sw.offered;
 }
 
-/**
- * The question a suggestion asks about its transaction: "Is this your City
- * Electric bill?", "Is this a payment to Rewards Card?", "Is this a transfer
- * to Rainy Day?", "Is this the expected Gym membership?".
- */
-export function questionText(s: Pick<Suggestion, 'targetKind' | 'targetName'>): string {
-	const q = questionParts(s);
-	return q.before + q.name + q.after;
-}
-
 /** The words around the target's name, so the page can set the name apart. */
 const questionAround: Record<Suggestion['targetKind'], [string, string]> = {
 	bill: ['Is this your ', ' bill?'],
 	payment: ['Is this a payment to ', '?'],
 	transfer: ['Is this a transfer to ', '?'],
-	expected: ['Is this the expected ', '?']
+	expected: ['Is this the expected ', '?'],
+	pay: ['Is this your pay, ', '?']
 };
 
 /**
- * The question in three parts: the words before the target's name, the name,
+ * The question a suggestion asks, such as "Is this your City Electric bill?",
+ * in three parts: the words before the target's name, the name,
  * and the words after it. The page colors the name, so a name that reads like
  * part of a sentence still stands out.
  */
@@ -154,7 +148,8 @@ const comparedWith: Record<Suggestion['targetKind'], string> = {
 	bill: 'the bill',
 	payment: 'the amount due',
 	transfer: 'the money in',
-	expected: 'the expected amount'
+	expected: 'the expected amount',
+	pay: 'the expected pay'
 };
 
 /**

@@ -63,7 +63,7 @@ export function themeButtonLabel(c: ThemeChoice): string {
 }
 
 /** Sets data-theme on <html>. app.css defines both themes under that attribute. */
-export function applyTheme(choice: ThemeChoice): void {
+function applyTheme(choice: ThemeChoice): void {
 	const prefersLight = window.matchMedia('(prefers-color-scheme: light)').matches;
 	document.documentElement.dataset.theme = resolveTheme(choice, prefersLight);
 }

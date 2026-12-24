@@ -17,6 +17,18 @@ export function parseView(s: string | null): View {
 }
 
 /**
+ * Whether the page shows the Personal and Shared switch. Shared lists the
+ * person's accounts and those shared with them; Personal only their own.
+ * Until an account is shared with them the two are the same, so the switch
+ * stays away. Personal (mine) lists no shared account, so it always keeps
+ * the way back to Shared. accounts is null while loading.
+ */
+export function showViews(view: View, accounts: { rights: string }[] | null): boolean {
+	if (view === 'mine') return true;
+	return (accounts ?? []).some((a) => a.rights !== 'owner');
+}
+
+/**
  * Cents in an account's currency. US dollars read as formatCents does;
  * another currency reads like "1,234.56 EUR", so it never looks like dollars.
  */
@@ -29,14 +41,11 @@ export function formatMoney(c: number, currency: string): string {
 const owedKinds = new Set<Kind>(['card', 'loan', 'promotion']);
 
 /**
- * An account's balance as people read it. Checking and savings show the
- * balance. A card, loan or promotion shows what is owed, from the bank's
- * negative balance; a positive one is a credit.
+ * An account's balance as people read it, signed: what a card, loan or
+ * promotion owes is negative ("-$1,284.10"), a credit positive.
  */
 export function balanceText(a: { kind: Kind; balanceCents: number; currency: string }): string {
-	if (!owedKinds.has(a.kind)) return formatMoney(a.balanceCents, a.currency);
-	if (a.balanceCents > 0) return `Credit ${formatMoney(a.balanceCents, a.currency)}`;
-	return `Owes ${formatMoney(-a.balanceCents, a.currency)}`;
+	return formatMoney(a.balanceCents, a.currency);
 }
 
 const kindLabels: Record<Kind, string> = {
@@ -47,8 +56,19 @@ const kindLabels: Record<Kind, string> = {
 	promotion: '0% promotion'
 };
 
-/** The name of an account kind. */
-export function kindLabel(k: Kind): string {
+type LoanType = components['schemas']['LoanType'];
+
+const loanLabels: Record<LoanType, string> = {
+	mortgage: 'Mortgage',
+	auto: 'Auto loan',
+	student: 'Student loan',
+	personal: 'Personal loan',
+	other: 'Loan'
+};
+
+/** The name of an account kind. A loan is named by its type when it has one. */
+export function kindLabel(k: Kind, loanType?: LoanType | null): string {
+	if (k === 'loan' && loanType) return loanLabels[loanType];
 	return kindLabels[k];
 }
 
@@ -58,14 +78,70 @@ export function kindLabel(k: Kind): string {
  */
 export function accountNote(a: {
 	kind: Kind;
+	loanType?: LoanType | null;
 	rights: string;
 	ownerName: string;
 	currency: string;
 }): string {
-	let note = kindLabel(a.kind);
+	let note = kindLabel(a.kind, a.loanType);
 	if (a.rights !== 'owner') note += `, shared by ${a.ownerName}`;
 	if (a.currency !== 'USD') note += `. In ${a.currency}, not counted in totals.`;
 	return note;
+}
+
+export type TagTone =
+	| 'kind'
+	| 'bank'
+	| 'synced'
+	| 'manual'
+	| 'shared'
+	| 'currency'
+	| 'hidden'
+	| 'estimate'
+	| 'past'
+	| 'current'
+	| 'upcoming';
+export type Tag = { text: string; tone: TagTone };
+
+/**
+ * The tags after an account's name on Accounts: its kind (a loan by its
+ * type), Synced or Manual, who shared it, another currency, and Hidden. A
+ * predicted balance is tagged Estimate beside the amount instead.
+ */
+export function accountTags(
+	a: Parameters<typeof accountNote>[0] & { manual: boolean },
+	hidden = false
+): Tag[] {
+	const tags: Tag[] = [
+		{ text: kindLabel(a.kind, a.loanType), tone: 'kind' },
+		a.manual ? { text: 'Manual', tone: 'manual' } : { text: 'Synced', tone: 'synced' }
+	];
+	if (a.rights !== 'owner') tags.push({ text: `Shared by ${a.ownerName}`, tone: 'shared' });
+	if (a.currency !== 'USD') tags.push({ text: `${a.currency}, not in totals`, tone: 'currency' });
+	if (hidden) tags.push({ text: 'Hidden', tone: 'hidden' });
+	return tags;
+}
+
+/**
+ * A group of one kind's accounts in total, for its heading on Accounts: the
+ * US dollar balances added up, read as balanceText reads one account. Other
+ * currencies count in no total. cents is the amount shown, never negative
+ * for an amount owed.
+ */
+export function groupTotal(list: { kind: Kind; balanceCents: number; currency: string }[]): {
+	cents: number;
+	owes: boolean;
+	text: string;
+} {
+	const usd = list.filter((a) => a.currency === 'USD');
+	const sum = usd.reduce((t, a) => t + a.balanceCents, 0);
+	const kind = list[0]?.kind ?? 'checking';
+	const owes = owedKinds.has(kind) && sum <= 0;
+	return {
+		cents: owes ? -sum : sum,
+		owes,
+		text: balanceText({ kind, balanceCents: sum, currency: 'USD' })
+	};
 }
 
 /** The accounts that make up cash right now: US dollar checking and savings. */
@@ -75,15 +151,66 @@ export function cashAccounts<T extends { kind: Kind; currency: string }>(list: T
 	);
 }
 
-/** Where an amount due stands: covered, overdue, or how much is paid. */
-export function dueStatus(d: Due): string {
-	if (d.covered) return 'Covered';
-	const paid = d.paidCents > 0 ? `${formatCents(d.paidCents)} paid` : '';
-	if (d.overdue) return paid ? `Overdue, ${paid}` : 'Overdue';
-	return paid || 'Not paid yet';
+/**
+ * The accounts under Current balance: checking and savings, every currency.
+ * Only the server's total leaves other currencies out.
+ */
+export function balanceAccounts<T extends { kind: Kind }>(list: T[]): T[] {
+	return list.filter((a) => !owedKinds.has(a.kind));
 }
 
-export type DueGroup = { title: string; items: Due[] };
+type DebtItem = Pick<
+	components['schemas']['DebtItem'],
+	'accountId' | 'kind' | 'owedCents' | 'endOn' | 'currency' | 'rights' | 'ownerName'
+>;
+
+/**
+ * What a debt row says under its name. A card or loan reads as in the
+ * account list; a 0% promotion, an account or inside a card, gives its end
+ * date: "0% promotion, ends Feb 5, 2027".
+ */
+export function debtNote(d: Omit<DebtItem, 'accountId' | 'owedCents'>): string {
+	if (d.kind === 'card' || d.kind === 'loan') return accountNote({ ...d, kind: d.kind });
+	let note = kindLabel('promotion');
+	if (d.endOn) note += `, ends ${formatDate(d.endOn)}`;
+	if (d.rights !== 'owner') note += `, shared by ${d.ownerName}`;
+	if (d.currency !== 'USD') note += `. In ${d.currency}, not counted in totals.`;
+	return note;
+}
+
+/**
+ * What a debt row owes, as a negative amount: "-$1,284.10". An account in
+ * credit owes 0, so it reads from its balance in accounts as balanceText
+ * does: "$12". A
+ * promotion whose amount is not known reads "Not known".
+ */
+export function debtAmountText(
+	d: Pick<DebtItem, 'accountId' | 'kind' | 'owedCents' | 'currency'>,
+	accounts: { id: number; kind: Kind; balanceCents: number; currency: string }[]
+): string {
+	if (d.owedCents == null) return 'Not known';
+	if (d.owedCents === 0 && d.kind !== 'cardPromotion') {
+		const a = accounts.find((x) => x.id === d.accountId);
+		if (a && a.balanceCents > 0) return balanceText(a);
+	}
+	return formatMoney(-d.owedCents, d.currency);
+}
+
+/** The words for where an amount due stands. */
+export type StatusWord = 'Covered' | 'Overdue' | 'Part paid' | 'Not paid yet';
+
+/**
+ * Where an amount due stands: its tag's word, the text the tag shows when it
+ * is not the word ("$50 paid"), and what is paid of an overdue one.
+ */
+export function dueStatus(d: Due): { word: StatusWord; text?: string; paid?: string } {
+	if (d.covered) return { word: 'Covered' };
+	const paid = d.paidCents > 0 ? `${formatCents(d.paidCents)} paid` : undefined;
+	if (d.overdue) return paid ? { word: 'Overdue', paid } : { word: 'Overdue' };
+	return paid ? { word: 'Part paid', text: paid } : { word: 'Not paid yet' };
+}
+
+type DueGroup = { title: string; items: Due[] };
 
 /**
  * The due list in groups: overdue items first, then one group per finance
@@ -144,16 +271,18 @@ export function attentionKey(a: {
 
 /**
  * A key for an amount due: its account and date, and for a payoff its
- * promotion. A card's payment and a payoff can fall on one day.
+ * promotion. A card's payment, a payoff and a finance day's extra payment can
+ * fall on one day.
  */
 export function dueKey(d: {
 	accountId: number;
 	dueOn: string;
 	payoff: boolean;
 	promotionId?: number;
+	onFinanceDay?: boolean;
 }): string {
 	const payoff = d.payoff ? ` payoff ${d.promotionId ?? ''}` : '';
-	return `${d.accountId} ${d.dueOn}${payoff}`;
+	return `${d.accountId} ${d.dueOn}${payoff}${d.onFinanceDay ? ' finance day' : ''}`;
 }
 
 /**
@@ -173,14 +302,19 @@ export function hiddenAccounts<T extends { hidden: boolean; rights: string }>(li
 	return list.filter((a) => a.hidden && a.rights === 'owner');
 }
 
-export type AttentionTarget = { to: 'account'; id: number; query?: string } | { to: 'profile' };
+type AttentionTarget =
+	| { to: 'account'; id: number; query?: string }
+	| { to: 'finance-day'; query: string }
+	| { to: 'profile' };
 
 /**
- * Where a Needs attention item leads: its account when it is about one (a
+ * Where an alert or a warning leads, as close as it gets to the control that
+ * handles it: the finance day panel that asks, or its account when it is about
+ * one, with the panel, the amount due or the transaction to open (a
  * promotion warning opens the account with the promotion, a rate warning
  * opens Change rate filled in), else Profile, where the connection is. The
- * shortfall warning opens the savings account the server names, which shows
- * the coverage list, in every view; without one, the short payoff's account.
+ * shortfall warning opens the savings account the server names, in every
+ * view; without one, the short payoff's account.
  */
 export function attentionHref(a: {
 	kind?: string;
@@ -190,26 +324,74 @@ export function attentionHref(a: {
 	impliedBp?: number;
 	rateFrom?: string;
 	savingsAccountId?: number;
+	transactionId?: number;
+	panel?: string;
+	on?: string;
+	payoff?: boolean;
 }): AttentionTarget {
+	if (a.kind === 'latePay' || a.kind === 'link')
+		return { to: 'finance-day', query: `?tab=${encodeURIComponent(a.panel ?? 'mine')}` };
 	if (a.kind === 'shortfall' && a.savingsAccountId != null)
 		return { to: 'account', id: a.savingsAccountId };
 	if (a.accountId == null) return { to: 'profile' };
 	if (a.kind === 'rate') return { to: 'account', id: a.accountId, query: rateWarningQuery(a) };
+	if (a.kind === 'kind' || a.kind === 'details' || a.kind === 'predictions')
+		return { to: 'account', id: a.accountId, query: `?open=${a.kind}` };
+	if (a.kind === 'difference')
+		return { to: 'account', id: a.accountId, query: `?transaction=${a.transactionId}` };
+	if (a.kind === 'due') {
+		const key = dueKey({
+			accountId: a.accountId,
+			dueOn: a.on ?? '',
+			payoff: !!a.payoff,
+			promotionId: a.promotionId
+		});
+		return { to: 'account', id: a.accountId, query: `?tab=due&due=${encodeURIComponent(key)}` };
+	}
 	return { to: 'account', id: a.accountId };
 }
 
-const warningKinds = ['promotion', 'shortfall'];
+/**
+ * The tags under an account's name on its screen: its kind, its bank
+ * (bankLine) or Manual, who shared it and with what rights, another
+ * currency, and Hidden. A synced account has no Synced tag: its sync status
+ * says so.
+ */
+export function accountHeaderTags(
+	a: Parameters<typeof accountNote>[0] &
+		Parameters<typeof bankLine>[0] & { manual: boolean; hidden: boolean }
+): Tag[] {
+	const tags: Tag[] = [{ text: kindLabel(a.kind, a.loanType), tone: 'kind' }];
+	if (a.manual) tags.push({ text: 'Manual', tone: 'manual' });
+	else tags.push({ text: bankLine(a), tone: 'bank' });
+	if (a.rights !== 'owner') {
+		const can = a.rights === 'edit' ? 'you can edit' : 'view only';
+		tags.push({ text: `Shared by ${a.ownerName}, ${can}`, tone: 'shared' });
+	}
+	if (a.currency !== 'USD') tags.push({ text: `${a.currency}, not in totals`, tone: 'currency' });
+	if (a.hidden) tags.push({ text: 'Hidden', tone: 'hidden' });
+	return tags;
+}
 
 /**
- * Needs attention split in two: the promotion warnings and then the
- * shortfall warning, which the Overview shows first, above the accounts, and
- * the other items, which stay at the end. Each keeps the server's order.
+ * The link to an account's bank in its header: the login page someone saved,
+ * else the bank's website from SimpleFIN, which may not be where people sign
+ * in, so its text says so. Null without either.
  */
-export function splitAttention<T extends { kind: string }>(
-	items: T[]
-): { warnings: T[]; others: T[] } {
-	return {
-		warnings: warningKinds.flatMap((k) => items.filter((i) => i.kind === k)),
-		others: items.filter((i) => !warningKinds.includes(i.kind))
-	};
+export function bankLink(a: {
+	loginLink?: string;
+	bankSite?: string;
+}): { href: string; text: string } | null {
+	if (a.loginLink) return { href: a.loginLink, text: 'Log in' };
+	if (a.bankSite) return { href: a.bankSite, text: 'Bank website' };
+	return null;
+}
+
+/**
+ * The bank on a synced account's sync line: the bank's name, then the
+ * bank's own name for the account when someone renamed it in myFi (else it
+ * repeats the title).
+ */
+export function bankLine(a: { bankName: string; name: string; shownName: string }): string {
+	return a.shownName === a.name ? a.bankName : `${a.bankName}, ${a.name}`;
 }

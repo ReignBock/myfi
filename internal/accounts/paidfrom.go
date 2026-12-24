@@ -19,11 +19,10 @@ type paidFromRecord struct {
 // paidFromMessage refuses an account that cannot pay something.
 const paidFromMessage = "Choose a visible checking or savings account in US dollars that you can edit."
 
-// checkPaidFrom checks that an account can pay something for actor (plan
-// decision B7): a checking or savings account in US dollars, not hidden,
-// that the actor can edit. These are the accounts the pages offer.
-// Anything else, an account they cannot see included, is a ValidationError
-// on field.
+// checkPaidFrom checks that an account can pay something for actor: a checking
+// or savings account in US dollars, not hidden, that the actor can edit. These
+// are the accounts the pages offer. Anything else, an account they cannot see
+// included, is a ValidationError on field.
 func checkPaidFrom(ctx context.Context, q querier, actor money.PersonID, accountID int64, field string) error {
 	bad := &ValidationError{Field: field, Message: paidFromMessage}
 	have, err := rightsOn(ctx, q, actor, accountID)
@@ -47,12 +46,12 @@ func checkPaidFrom(ctx context.Context, q querier, actor money.PersonID, account
 	return nil
 }
 
-// SetRecurringPaidFrom picks the account the actor pays a recurring bill
-// from (plan decision B7), or clears the pick when accountID is nil. Only
-// the bill's payer can: another member of its group gets ErrForbidden,
-// anyone else ErrNotFound. The account must pass checkPaidFrom. The change
-// records recurring.paidfrom in the history of the panel of each account
-// involved; each record names only that panel's account.
+// SetRecurringPaidFrom picks the account the actor pays a recurring bill from,
+// or clears the pick when accountID is nil. Only the bill's payer can: another
+// member of its group gets ErrForbidden, anyone else ErrNotFound. The account
+// must pass checkPaidFrom. The change records recurring.paidfrom in the history
+// of the panel of each account involved; each record names only that panel's
+// account.
 func (s *Service) SetRecurringPaidFrom(ctx context.Context, actor money.PersonID, recurringID int64, accountID *int64) error {
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if err := requirePerson(ctx, tx, actor); err != nil {
@@ -89,9 +88,9 @@ func (s *Service) SetRecurringPaidFrom(ctx context.Context, actor money.PersonID
 }
 
 // RecurringPaidFrom returns the account the actor picked to pay a recurring
-// bill from, or nil for none. A pick that no longer passes checkPaidFrom
-// reads as none (ruling R14). Only the bill's payer can read it: another
-// member of its group gets ErrForbidden, anyone else ErrNotFound.
+// bill from, or nil for none. A pick that no longer passes checkPaidFrom reads
+// as none. Only the bill's payer can read it: another member of its group gets
+// ErrForbidden, anyone else ErrNotFound.
 func (s *Service) RecurringPaidFrom(ctx context.Context, actor money.PersonID, recurringID int64) (*int64, error) {
 	if actor <= 0 {
 		return nil, ErrNotFound

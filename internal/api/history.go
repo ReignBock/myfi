@@ -3,10 +3,19 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
 
+	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/api/gen"
+	"github.com/ReignBock/myfi/internal/auth"
+	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/splits"
 )
 
@@ -87,4 +96,110 @@ func (s *Server) ListHistory(ctx context.Context, req gen.ListHistoryRequestObje
 		page.NextBefore = &next
 	}
 	return gen.ListHistory200JSONResponse(page), nil
+}
+
+// EncodeFeedCursor writes a place in the feed. Nil gives nil.
+func EncodeFeedCursor(c *accounts.FeedCursor) *string {
+	if c == nil {
+		return nil
+	}
+	s := base64.RawURLEncoding.EncodeToString(fmt.Appendf(nil, "%d.%d.%d", c.At.UnixMicro(), c.Source, c.ID))
+	return &s
+}
+
+// DecodeFeedCursor reads a place in the feed. Nil gives nil; one that is not
+// valid is a validation error on "cursor".
+func DecodeFeedCursor(s *string) (*accounts.FeedCursor, error) {
+	if s == nil {
+		return nil, nil
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(*s)
+	if err != nil {
+		return nil, errBadCursor
+	}
+	parts := strings.Split(string(raw), ".")
+	if len(parts) != 3 {
+		return nil, errBadCursor
+	}
+	at, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil || at <= 0 {
+		return nil, errBadCursor
+	}
+	source, err := strconv.Atoi(parts[1])
+	if err != nil || source < int(accounts.FeedProfile) || source > int(accounts.FeedGroup) {
+		return nil, errBadCursor
+	}
+	id, err := strconv.ParseInt(parts[2], 10, 64)
+	if err != nil || id <= 0 {
+		return nil, errBadCursor
+	}
+	return &accounts.FeedCursor{At: time.UnixMicro(at), Source: accounts.FeedSource(source), ID: id}, nil
+}
+
+// ListAllHistory lists every recorded change the caller can read, newest
+// first.
+func (s *Server) ListAllHistory(ctx context.Context, req gen.ListAllHistoryRequestObject) (gen.ListAllHistoryResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	after, err := DecodeFeedCursor(req.Params.Cursor)
+	if err != nil {
+		return nil, err
+	}
+	limit := defaultHistoryLimit
+	if req.Params.Limit != nil {
+		limit = *req.Params.Limit
+	}
+	// Only an app session reads the AI switch state; a token never does.
+	p, _ := auth.FromContext(ctx)
+	got, err := s.Accounts.Feed(ctx, me, after, limit, p.Via == auth.ViaSession)
+	if err != nil {
+		return nil, err
+	}
+	page := gen.AllHistoryPage{Entries: make([]gen.AllHistoryEntry, 0, len(got.Entries)), People: []gen.Person{},
+		NextCursor: EncodeFeedCursor(got.Next)}
+	for _, id := range slices.Sorted(maps.Keys(got.People)) {
+		page.People = append(page.People, gen.Person{Id: int64(id), Name: got.People[id]})
+	}
+	for _, e := range got.Entries {
+		x, err := toAllHistoryEntry(e, got.People)
+		if err != nil {
+			return nil, err
+		}
+		page.Entries = append(page.Entries, x)
+	}
+	return gen.ListAllHistory200JSONResponse(page), nil
+}
+
+func toAllHistoryEntry(e accounts.FeedEntry, people map[money.PersonID]string) (gen.AllHistoryEntry, error) {
+	h, err := toAccountHistoryEntry(e.HistoryEntry)
+	if err != nil {
+		return gen.AllHistoryEntry{}, err
+	}
+	out := gen.AllHistoryEntry{Id: h.Id, At: h.At, ViaAi: h.ViaAi, Actor: h.Actor, Action: h.Action, Before: h.Before,
+		After: h.After, BillId: e.BillID}
+	if e.Month != nil {
+		m := e.Month.String()
+		out.Month = &m
+	}
+	switch e.Source {
+	case accounts.FeedGroup:
+		out.Source = gen.AllHistoryEntrySourceGroup
+		out.Group = &gen.HistoryGroup{Id: e.GroupID, Name: e.GroupName}
+	case accounts.FeedAccount:
+		out.Source = gen.AllHistoryEntrySourceAccount
+		out.Account = &gen.HistoryAccount{Id: e.AccountID, ShownName: e.AccountName, Kind: gen.AccountKind(e.AccountKind),
+			Currency: e.Currency}
+	case accounts.FeedBudget:
+		out.Source = gen.AllHistoryEntrySourcePanel
+		members := make([]gen.Person, 0, len(e.Members))
+		for _, m := range e.Members {
+			members = append(members, gen.Person{Id: int64(m), Name: people[m]})
+		}
+		out.Members = &members
+	default:
+		out.Source = gen.AllHistoryEntrySourceProfile
+	}
+	return out, nil
 }

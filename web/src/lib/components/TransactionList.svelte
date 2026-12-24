@@ -1,58 +1,137 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import ButtonLink from './ButtonLink.svelte';
+	import { tick, untrack } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { resolve } from '$app/paths';
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import {
-		canUndo,
-		canUnlink,
 		entryFormOf,
 		interestAction,
-		linkText,
+		kindTag,
+		linkTags,
+		linkTarget,
+		needsAction,
+		removableLink,
 		rowControls,
+		rowNote,
 		rowTag,
-		rowWhen
+		promoAction,
+		shownDescription,
+		paidAnotherWayHelp,
+		emptyListText,
+		listItems,
+		paidToNote,
+		listStart,
+		undoLinkHelp,
+		type HelpPart
 	} from '#lib/account.ts';
-	import { canLink } from '#lib/links.ts';
+	import { canLink, canSplit } from '#lib/links.ts';
 	import { formatCents } from '#lib/money.ts';
 	import Button from './Button.svelte';
+	import LevelIcon from './LevelIcon.svelte';
+	import TagTip from './TagTip.svelte';
+	import TipButton from './TipButton.svelte';
+	import Popup from './Popup.svelte';
+	import ChargePromotionForm from './ChargePromotionForm.svelte';
+	import HelpTip from './HelpTip.svelte';
+	import { online } from '#lib/offline.ts';
+	import { loadMe } from '#lib/session.ts';
+	import {
+		financeDayPeriod,
+		loadView,
+		maxCount,
+		monthPeriod,
+		saveView,
+		type ViewBy
+	} from '#lib/transactionView.ts';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import EntryForm from './EntryForm.svelte';
 	import LinkPicker from './LinkPicker.svelte';
 	import LoadFailed from './LoadFailed.svelte';
 	import MatchRow from './MatchRow.svelte';
 	import Skeleton from './Skeleton.svelte';
+	import TransactionViewPicker from './TransactionViewPicker.svelte';
 	import TransactionComments from './TransactionComments.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
+	import { questionParts, targetText } from '#lib/suggestions.ts';
 
 	type Transaction = components['schemas']['Transaction'];
+	type Suggestion = components['schemas']['Suggestion'];
 	type EntryInput = components['schemas']['EntryInput'];
+	type PaymentLink = components['schemas']['PaymentLink'];
 
-	// An account's transactions, newest first, 100 at a time: synced,
-	// pending, hand-entered and expected. With since, only those posted on or
-	// after it, and a link to show all. Synced rows have no edit or delete
-	// control; with edit rights, hand-entered and expected rows can be changed
-	// and removed, an expected row marked handled, a posted row with no link
+	// An account's transactions, newest first: synced, pending, manually added
+	// and expected. TransactionViewPicker chooses which: so many a page, a
+	// month, or a finance day. With since, only those posted on or after it,
+	// and a link to show all in place of the picker. Synced rows have no edit or delete
+	// control; with edit rights, manually added and expected rows can be changed
+	// and removed, an expected row marked paid another way, a posted row with no link
 	// linked, an automatic link undone and another unlinked. Anyone who can see
 	// the account can comment. A match to an expected transaction shows in
 	// MatchRow. On a savings account, edit rights mark posted money in as
 	// interest or not. onchanged runs after each change, so the page
 	// can reload the balance.
+	//
+	// Each row is one line: the date, its name (a matched charge goes by its
+	// expected transaction's name), its tag, a yellow triangle when something
+	// waits on the person (needsAction), the amount, and an arrow that opens it.
+	// Open, a row shows what waits first (its suggestions to accept or
+	// reject, the match's Got it), then all it holds (Actual description,
+	// its note, links), its comments, and its actions as buttons.
 	let {
 		accountId,
 		ownerId,
 		since,
+		title = false,
 		editable,
 		savings = null,
-		onchanged
+		suggestions = [],
+		today = '',
+		manual = true,
+		start = {},
+		promotable = false,
+		splitGroups = 0,
+		promotions = [],
+		payments = [],
+		openId = null,
+		onchanged,
+		onmarked
 	}: {
 		accountId: number;
 		ownerId: number;
 		since: string | null;
+		/** Shows the Transactions heading beside the picker, on a screen without a tab for it. */
+		title?: boolean;
 		editable: boolean;
-		/** On a savings account: whether it is kept by hand. */
+		/** On a savings account: whether it is manual. */
 		savings?: { manual: boolean } | null;
+		/** This account's suggestions, answered in their rows. */
+		suggestions?: Suggestion[];
+		/** Today's date; an expected row after it asks before Paid another way. */
+		today?: string;
+		/** Whether the account is manual; an empty synced list says the bank sent none. */
+		manual?: boolean;
+		/** Where the list starts, its last row: see listStart. */
+		start?: {
+			startingBalanceCents?: number;
+			startingOn?: string;
+			earlierBalanceCents?: number;
+			earlierOn?: string;
+		};
+		/** On a card with edit rights: charges offer the gift button that makes a promotion. */
+		promotable?: boolean;
+		/** How many split groups the person shares with the owner; with one, money out offers the split button. */
+		splitGroups?: number;
+		/** The card's promotions; a charge one was made from shows a Promotion tag. */
+		promotions?: { transactionId?: number }[];
+		/** Payments linked to the account; on a manual account they show among its rows. */
+		payments?: PaymentLink[];
+		/** A transaction to open and scroll to, once its row is read. */
+		openId?: number | null;
 		onchanged: () => void;
+		/** Runs after a row is marked as interest. */
+		onmarked?: (t: Transaction) => void;
 	} = $props();
 
 	let rows = $state<Transaction[] | null>(null);
@@ -60,9 +139,96 @@
 	let failure = $state<unknown>(null);
 	let more = $state(false);
 	let moreError = $state('');
+	const uid = $props.id();
+	// The list's last row: where the balance starts.
+	// How the list is chosen, kept on this device, and the month or finance
+	// day picked, null for the current one.
+	const saved = loadView();
+	let by = $state<ViewBy>(saved.by);
+	let count = $state(saved.count);
+	let picked = $state<string | null>(null);
+	// Today and the person's finance days. Count does not wait for them. When
+	// they cannot be read, today is the device's and Finance Day is left out.
+	let known = $state<{ today: string; days: number[] } | null>(null);
+	$effect(() => {
+		void Promise.all([
+			loadMe()
+				.then((me) => me.today)
+				.catch(() => {
+					const d = new Date();
+					return dateText(d.getFullYear(), d.getMonth() + 1, d.getDate());
+				}),
+			call(api.GET('/me/finance-days'))
+				.then((d) => d.days)
+				.catch(() => [])
+		]).then(([today, days]) => (known = { today, days }));
+	});
+	const options = $derived<ViewBy[]>(
+		known?.days.length ? ['count', 'month', 'financeDay'] : ['count', 'month']
+	);
+	// Finance Day without finance days lists by Count.
+	const shownBy = $derived<ViewBy>(
+		by === 'financeDay' && known && known.days.length === 0 ? 'count' : by
+	);
+	const period = $derived(
+		!known || shownBy === 'count'
+			? null
+			: shownBy === 'month'
+				? monthPeriod(picked, known.today)
+				: financeDayPeriod(picked, known.today, known.days)
+	);
+	const from = $derived(since ?? period?.since ?? null);
+	const until = $derived(since ? null : (period?.until ?? null));
+	const pageSize = $derived(since || shownBy !== 'count' ? maxCount : count);
+	const waiting = $derived(!since && shownBy !== 'count' && !period);
+
+	function dateText(y: number, m: number, d: number): string {
+		return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+	}
+
+	function changeBy(v: ViewBy) {
+		by = v;
+		picked = null;
+		saveView({ by, count });
+	}
+
+	function changeCount(n: number) {
+		count = n;
+		by = 'count';
+		saveView({ by, count });
+	}
+
+	const first = $derived(listStart(start, from, !!next, until));
+	// The rows with the linked payments that are in the balance among them.
+	const items = $derived(listItems(rows ?? [], payments, !!next, from, until));
+	const promoted = $derived(
+		new Set(promotions.flatMap((p) => (p.transactionId != null ? [p.transactionId] : [])))
+	);
+	let promoPopup = $state<Popup>();
+	let promoCharge = $state<Transaction | null>(null);
+
+	async function openPromotion(e: MouseEvent, t: Transaction) {
+		promoCharge = t;
+		await tick();
+		promoPopup?.open(e.currentTarget as HTMLElement);
+	}
+	let splitPopup = $state<Popup>();
+	let splitting = $state<Transaction | null>(null);
+
+	async function openSplit(e: MouseEvent, t: Transaction) {
+		const from = e.currentTarget as HTMLElement;
+		splitting = t;
+		await tick();
+		splitPopup?.open(from);
+	}
+
+	async function splitDone() {
+		splitPopup?.close();
+		await linked();
+	}
 	let editing = $state<number | null>(null);
 	let linking = $state<number | null>(null);
-	let open = $state<number | null>(null);
+	const expanded = new SvelteSet<number>();
 	let rowError = $state<{ id: number; text: string } | null>(null);
 	let undoing = $state<number | null>(null);
 
@@ -77,60 +243,98 @@
 	const shownAccount = $derived(accountId);
 
 	$effect(() => {
-		const args = [shownAccount, since] as const;
-		untrack(() => void load(...args));
+		const id = shownAccount;
+		void [from, until, pageSize];
+		if (waiting) return;
+		untrack(() => void load(id));
 	});
 
-	function query(cursor?: string) {
-		return {
-			...(since ? { since } : {}),
-			...(cursor ? { cursor } : {})
-		};
+	// Opens the row the address names, reading further back until it shows. It
+	// can be on any date, so a month or finance day gives way to Count here,
+	// without changing the choice kept on the device.
+	let opened: number | null = null;
+	$effect(() => {
+		const id = openId;
+		if (id === null || id === opened) return;
+		if (by !== 'count') {
+			by = 'count';
+			return;
+		}
+		if (!rows || more || moreError) return;
+		if (!rows.some((t) => t.id === id)) {
+			if (next) untrack(() => void loadMore(maxCount));
+			return;
+		}
+		opened = id;
+		untrack(() => expanded.add(id));
+		void tick().then(() =>
+			document
+				.getElementById(`tx-${id}`)
+				?.previousElementSibling?.scrollIntoView({ block: 'center' })
+		);
+	});
+
+	function readPage(id: number, limit: number, cursor?: string) {
+		return call(
+			api.GET('/accounts/{accountId}/transactions', {
+				params: {
+					path: { accountId: id },
+					query: {
+						limit,
+						...(from ? { since: from } : {}),
+						...(until ? { until } : {}),
+						...(cursor ? { cursor } : {})
+					}
+				}
+			})
+		);
 	}
 
-	/** Loads the first page again, keeping what shows while it runs. */
+	/** Loads the rows again, as many as show, keeping them while it runs. */
 	export async function reload() {
-		await load(accountId, since, true);
+		if (!waiting) await load(accountId, true);
 	}
 
-	async function load(id: number, _since: string | null, quiet = false) {
+	async function load(id: number, quiet = false) {
 		const s = ++seq;
+		const want = quiet ? Math.max(rows?.length ?? 0, pageSize) : pageSize;
 		if (!quiet) {
 			rows = null;
+			next = undefined;
 			failure = null;
 		}
+		moreError = '';
 		editing = null;
 		linking = null;
 		try {
-			const page = await call(
-				api.GET('/accounts/{accountId}/transactions', {
-					params: { path: { accountId: id }, query: query() }
-				})
-			);
-			if (s !== seq) return;
-			rows = page.transactions;
-			next = page.nextCursor;
+			const got: Transaction[] = [];
+			let cursor: string | undefined;
+			do {
+				const page = await readPage(id, Math.min(maxCount, want - got.length), cursor);
+				if (s !== seq) return;
+				got.push(...page.transactions);
+				cursor = page.nextCursor;
+			} while (cursor && got.length < want);
+			rows = got;
+			next = cursor;
 		} catch (e) {
 			if (s === seq && !quiet) failure = e;
 		}
 	}
 
-	async function loadMore() {
+	async function loadMore(limit = pageSize) {
 		if (more || !next) return;
 		const s = seq;
 		more = true;
 		moreError = '';
 		try {
-			const page = await call(
-				api.GET('/accounts/{accountId}/transactions', {
-					params: { path: { accountId }, query: query(next) }
-				})
-			);
+			const page = await readPage(accountId, limit, next);
 			if (s !== seq) return;
 			rows = [...(rows ?? []), ...page.transactions];
 			next = page.nextCursor;
 		} catch (e) {
-			moreError = problemText(e, 'More transactions could not be loaded. Try again.');
+			if (s === seq)
+				moreError = problemText(e, 'More transactions could not be loaded. Try again.');
 		} finally {
 			more = false;
 		}
@@ -152,9 +356,98 @@
 		onchanged();
 	}
 
-	function askRemove(t: Transaction, e: MouseEvent) {
+	function askRemove(t: Transaction, from: HTMLElement) {
 		removing = t;
-		void confirm?.show(e.currentTarget as HTMLElement);
+		void confirm?.show(from);
+	}
+
+	// An open row's action buttons, each under its own conditions.
+	function actions(t: Transaction) {
+		const controls = rowControls(t, editable);
+		const interest = interestAction(t, savings != null, editable);
+		const items: {
+			label: string;
+			onclick: (from: HTMLElement) => void;
+			disabled?: boolean;
+			needsConnection?: boolean;
+			help?: HelpPart[];
+		}[] = [];
+		if (canLink(t, editable))
+			items.push({ label: 'Link', needsConnection: true, onclick: () => (linking = t.id) });
+		if (editable && t.source === 'expected')
+			items.push({
+				label: 'Paid another way',
+				needsConnection: true,
+				disabled: handling !== null,
+				help: paidAnotherWayHelp('expected'),
+				onclick: (from) => askPaidAnotherWay(t, from)
+			});
+		if (interest)
+			items.push({
+				label: interest === 'mark' ? 'Mark as interest' : 'Not interest',
+				needsConnection: true,
+				disabled: marking !== null,
+				onclick: () => void markInterest(t, interest === 'mark')
+			});
+		// Undo link and Unlink sit on the Linked to line they remove.
+		if (controls.edit) items.push({ label: 'Edit', onclick: () => (editing = t.id) });
+		if (controls.remove)
+			items.push({ label: 'Delete', needsConnection: true, onclick: (from) => askRemove(t, from) });
+		return items;
+	}
+
+	/** A tag's colour class, by its word: Expected keeps the base colour. */
+	function tagTone(word: string): string {
+		return word.toLowerCase();
+	}
+
+	/** A row's link lines: a match shows in MatchRow, not as a link line. */
+	function linkLines(t: Transaction) {
+		return t.match ? t.links.filter((l) => l.kind !== 'expected' && l.kind !== 'pay') : t.links;
+	}
+
+	function toggle(t: Transaction) {
+		if (expanded.has(t.id)) expanded.delete(t.id);
+		else expanded.add(t.id);
+	}
+
+	// A click anywhere on a row opens or closes it, except on a control in it.
+	function rowClick(e: MouseEvent, t: Transaction) {
+		if ((e.target as Element).closest('button, a, input, select, textarea')) return;
+		toggle(t);
+	}
+
+	const suggestedFor = (t: Transaction) => suggestions.filter((x) => x.transactionId === t.id);
+
+	// Accept or Reject a suggestion in its row, as on the Suggestions screen.
+	let answering = $state<number | null>(null);
+
+	async function answer(t: Transaction, x: Suggestion, accept: boolean) {
+		if (answering !== null) return;
+		answering = x.id;
+		rowError = null;
+		const path = { params: { path: { suggestionId: x.id } } };
+		try {
+			await call(
+				accept
+					? api.POST('/suggestions/{suggestionId}/accept', path)
+					: api.POST('/suggestions/{suggestionId}/reject', path)
+			);
+			await reload();
+			onchanged();
+		} catch (e) {
+			rowError = {
+				id: t.id,
+				text: problemText(
+					e,
+					accept
+						? 'The suggestion could not be accepted. Try again.'
+						: 'The suggestion could not be rejected. Try again.'
+				)
+			};
+		} finally {
+			answering = null;
+		}
 	}
 
 	async function remove(): Promise<string | void> {
@@ -171,7 +464,8 @@
 		onchanged();
 	}
 
-	// Undo removes an automatic link, Unlink a hand-made one: the same request.
+	// Undo link removes a match or an automatic link, Unlink a hand-made one:
+	// the same request, from the row's menu.
 	async function unlink(t: Transaction, automatic: boolean) {
 		if (undoing !== null) return;
 		undoing = t.id;
@@ -194,11 +488,25 @@
 		}
 	}
 
-	// Mark handled closes an expected row that will not be matched: a one-off
-	// one leaves the list, a repeating one moves to its next date.
+	// Paid another way closes an expected row that will not be matched: a
+	// one-off one leaves the list, a repeating one moves to its next date. A
+	// row still to come asks first, since nothing undoes it.
 	let handling = $state<number | null>(null);
+	let paying = $state<Transaction | null>(null);
+	let payConfirm = $state<ConfirmDialog>();
 
-	async function markHandled(t: Transaction) {
+	function askPaidAnotherWay(t: Transaction, from: HTMLElement) {
+		if (today && t.postedOn <= today) {
+			void paidAnotherWay(t).then((text) => {
+				if (text) rowError = { id: t.id, text };
+			});
+			return;
+		}
+		paying = t;
+		void payConfirm?.show(from);
+	}
+
+	async function paidAnotherWay(t: Transaction): Promise<string | void> {
 		if (handling !== null) return;
 		handling = t.id;
 		rowError = null;
@@ -211,7 +519,7 @@
 			await reload();
 			onchanged();
 		} catch (e) {
-			rowError = { id: t.id, text: problemText(e, 'It could not be marked handled. Try again.') };
+			return problemText(e, 'It could not be saved. Try again.');
 		} finally {
 			handling = null;
 		}
@@ -238,6 +546,7 @@
 			}
 			await reload();
 			onchanged();
+			if (interest) onmarked?.(t);
 		} catch (e) {
 			rowError = {
 				id: t.id,
@@ -261,10 +570,30 @@
 	}
 </script>
 
+<div class="top">
+	{#if title}<h2 id="transactions-title">Transactions</h2>{/if}
+	{#if !since}
+		<TransactionViewPicker
+			by={shownBy}
+			{options}
+			{count}
+			{period}
+			onby={changeBy}
+			oncount={changeCount}
+			onperiod={(key) => (picked = key)}
+		/>
+	{/if}
+</div>
+
 {#if since}
 	<p class="since">
-		Since {formatDate(since)}.
-		<a href={resolve('/(app)/accounts/[id]', { id: String(accountId) })}>Show all</a>
+		<span>Since {formatDate(since)}</span>
+		<ButtonLink
+			variant="secondary"
+			href={resolve('/(app)/accounts/[id]', { id: String(accountId) })}
+		>
+			Show all
+		</ButtonLink>
 	</p>
 {/if}
 
@@ -272,147 +601,292 @@
 	<LoadFailed
 		text="The transactions could not be loaded."
 		error={failure}
-		onretry={() => load(accountId, since)}
+		onretry={() => load(accountId)}
 	/>
 {:else if !rows}
 	<div class="stack" role="status" aria-label="Loading">
 		{#each [1, 2, 3, 4] as n (n)}<Skeleton class="line" />{/each}
 	</div>
-{:else if rows.length === 0}
-	<p class="muted">{since ? 'No transactions since then.' : 'No transactions yet.'}</p>
+{:else if items.length === 0 && !first}
+	<p class="muted">{emptyListText(manual, from, until)}</p>
 {:else}
-	<ul>
-		{#each rows as t (t.id)}
-			{@const controls = rowControls(t, editable)}
-			{@const tag = rowTag(t)}
-			{@const interest = interestAction(t, savings != null, editable)}
-			<li>
-				{#if editing === t.id}
-					<EntryForm
-						initial={entryFormOf(t)}
-						submitLabel="Save"
-						busyLabel="Saving"
-						onsubmit={(input) => save(t, input)}
-						oncancel={() => (editing = null)}
-					/>
+	<table class="data transactions">
+		<thead>
+			<tr>
+				<th scope="col">Date</th>
+				<th scope="col">Description</th>
+				<th scope="col" class="amt">Amount</th>
+				<th scope="col" class="act"><span class="visually-hidden">Details</span></th>
+			</tr>
+		</thead>
+		<tbody>
+			{#each items as item, idx ('t' in item ? item.t.id : `p${idx}`)}
+				{#if 'p' in item}
+					{@const p = item.p}
+					<!-- A payment linked from another account: read only, as it lives there. -->
+					<tr class="line linked">
+						<td class="date">{formatDate(p.postedOn)}</td>
+						<td class="desc">
+							<span class="name">
+								{p.description}<TagTip tag={kindTag('payment')} link="payment">
+									<span class="tag {tagTone(kindTag('payment'))}">{kindTag('payment')}</span>
+								</TagTip>{#if p.automatic}<TagTip tag="Automatic">
+										<span class="tag automatic">Automatic</span>
+									</TagTip>{/if}
+							</span><span class="note">From {p.accountName}</span>
+						</td>
+						<td class="amt">
+							<span class="amount"><span class="sum">{formatCents(p.amountCents)}</span></span>
+						</td>
+						<td class="act"></td>
+					</tr>
 				{:else}
-					<div class="line">
-						<span class="name">
-							{t.description}
-							<span class="meta">
-								{rowWhen(t)}
+					{@const t = item.t}
+					{@const tag = rowTag(t)}
+					{@const linkedAs = linkTags(t)}
+					{@const paidTo = paidToNote(t)}
+					{@const note = rowNote(t)}
+					{@const name = shownDescription(t)}
+					{@const waiting = suggestedFor(t)}
+					{@const isOpen = expanded.has(t.id)}
+					{@const buttons = isOpen ? actions(t) : []}
+					{@const promo = promoAction(t, promotable, promoted)}
+					<!-- An expected row is dimmed: it has not happened yet. Its tag sits
+					before the amount; other tags follow the name. -->
+					<tr
+						class="line"
+						class:open={isOpen}
+						class:expected={tag === 'Expected'}
+						onclick={(e) => rowClick(e, t)}
+					>
+						<td class="date">{formatDate(t.postedOn)}</td>
+						<td class="desc">
+							<span class="name">
+								{name}{#if tag && tag !== 'Expected'}<TagTip {tag}>
+										<span class="tag {tagTone(tag)}">{tag}</span>
+									</TagTip>{/if}<!-- What the transaction is linked as, in quiet tags. -->{#each linkedAs.kinds as k (k)}<TagTip
+										tag={kindTag(k)}
+										link={k}
+									>
+										<span class="tag {tagTone(kindTag(k))}">{kindTag(k)}</span>
+									</TagTip>{/each}{#if linkedAs.automatic}<TagTip tag="Automatic">
+										<span class="tag automatic">Automatic</span>
+									</TagTip>{/if}{#if promo === 'promotion'}<TagTip tag="Promotion">
+										<span class="tag {tagTone('Promotion')}">Promotion</span>
+									</TagTip>{/if}
+							</span>{#if paidTo}<span class="note">{paidTo}</span>{/if}
+						</td>
+						<td class="amt">
+							<span class="amount">
+								{#if tag === 'Expected'}<TagTip {tag}>
+										<span class="tag {tagTone(tag)}">{tag}</span>
+									</TagTip>{/if}{#if needsAction(t, waiting.length > 0, editable)}<LevelIcon
+										level="warning"
+										label="Needs your answer"
+									/>{/if}<span class="sum">{formatCents(t.amountCents)}</span>
 							</span>
-						</span>
-						<span class="amount">
-							<span>{formatCents(t.amountCents)}</span>
-							{#if tag}<span class="tag">{tag}</span>{/if}
-						</span>
-					</div>
-					{#if t.match}
-						<MatchRow
-							transactionId={t.id}
-							name={t.description}
-							match={t.match}
-							place="account"
-							{editable}
-							onchanged={matchChanged}
-						/>
-					{/if}
-					{#each t.match ? t.links.filter((l) => l.kind !== 'expected') : t.links as l, i (i)}
-						<p class="link">
-							{linkText(l)}
-							{#if l.automatic}<span class="tag">Automatic</span>{/if}
-							{#if canUndo(l, t.links, editable) || canUnlink(l, t.links, editable)}
-								<Button
-									variant="secondary"
-									needsConnection
-									disabled={undoing === t.id}
-									onclick={() => unlink(t, l.automatic)}
+						</td>
+						<td class="act">
+							<div class="quick">
+								{#if promo === 'mark'}<TipButton
+										label="Mark transaction as a promotional purchase"
+										onclick={(e) => openPromotion(e, t)}
+									>
+										<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+											<g
+												fill="none"
+												stroke="currentColor"
+												stroke-width="1.5"
+												stroke-linejoin="round"
+											>
+												<rect x="2.5" y="7.5" width="11" height="6.5" />
+												<rect x="1.75" y="5" width="12.5" height="2.5" />
+												<path d="M8 5v9" />
+												<path d="M8 5C6.8 2.6 4.2 2.4 4.4 3.9 4.6 5 7 5 8 5z" />
+												<path d="M8 5c1.2-2.4 3.8-2.6 3.6-1.1C11.4 5 9 5 8 5z" />
+											</g>
+										</svg>
+									</TipButton>{/if}{#if canSplit(t, editable, splitGroups)}<TipButton
+										label="Split this transaction"
+										onclick={(e) => openSplit(e, t)}
+									>
+										<!-- One line that parts in two, as on the Splits tab. -->
+										<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+											<path
+												d="M8 14V9M8 9L3.5 4.5M8 9l4.5-4.5M3 7.5V4h3.5M13 7.5V4H9.5"
+												fill="none"
+												stroke="currentColor"
+												stroke-width="1.5"
+												stroke-linecap="round"
+												stroke-linejoin="round"
+											/>
+										</svg>
+									</TipButton>{/if}<button
+									type="button"
+									class="open-button"
+									aria-expanded={isOpen}
+									aria-controls="tx-{t.id}"
+									aria-label={`Details for ${name}, ${formatDate(t.postedOn)}`}
+									onclick={() => toggle(t)}
 								>
-									{#if undoing === t.id}
-										{l.automatic ? 'Undoing' : 'Unlinking'}
-									{:else}
-										{@render named(l.automatic ? 'Undo' : 'Unlink', t.description)}
-									{/if}
-								</Button>
-							{/if}
-						</p>
-					{/each}
-					{#if rowError?.id === t.id}<p class="error" role="alert">{rowError.text}</p>{/if}
-					{#if linking === t.id}
-						<LinkPicker
-							transaction={t}
-							{ownerId}
-							onlinked={linked}
-							oncancel={() => (linking = null)}
-						/>
-					{:else}
-						<div class="buttons">
-							<Button
-								variant="secondary"
-								onclick={() => (open = open === t.id ? null : t.id)}
-								expanded={open === t.id}
-							>
-								{@render named('Comments', t.description)}
-							</Button>
-							{#if canLink(t, editable)}
-								<Button variant="secondary" needsConnection onclick={() => (linking = t.id)}>
-									{@render named('Link', t.description)}
-								</Button>
-							{/if}
-							{#if editable && t.source === 'expected'}
-								<Button
-									variant="secondary"
-									needsConnection
-									disabled={handling === t.id}
-									onclick={() => markHandled(t)}
-								>
-									{#if handling === t.id}
-										Saving
-									{:else}
-										{@render named('Mark handled', t.description)}
-									{/if}
-								</Button>
-							{/if}
-							{#if interest}
-								<Button
-									variant="secondary"
-									needsConnection
-									disabled={marking !== null}
-									onclick={() => markInterest(t, interest === 'mark')}
-								>
-									{#if marking === t.id}
-										Saving
-									{:else}
-										{@render named(
-											interest === 'mark' ? 'Mark as interest' : 'Not interest',
-											t.description
-										)}
-									{/if}
-								</Button>
-							{/if}
-							{#if controls.edit}
-								<Button variant="secondary" onclick={() => (editing = t.id)}>
-									{@render named('Edit', t.description)}
-								</Button>
-							{/if}
-							{#if controls.remove}
-								<Button variant="secondary" needsConnection onclick={(e) => askRemove(t, e)}>
-									{@render named('Delete', t.description)}
-								</Button>
-							{/if}
-						</div>
-					{/if}
-					{#if open === t.id}
-						<TransactionComments transactionId={t.id} />
+									<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+										<path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" />
+									</svg>
+								</button>
+							</div>
+						</td>
+					</tr>
+					{#if isOpen}
+						<tr class="below" id="tx-{t.id}">
+							<td colspan="4">
+								{#if editable}
+									{#each waiting as x (x.id)}
+										{@const q = questionParts(x)}
+										<div class="suggestion">
+											<p>{q.before}<strong>{q.name}</strong>{q.after}</p>
+											<div class="buttons">
+												<Button
+													variant="secondary"
+													needsConnection
+													disabled={answering !== null}
+													onclick={() => answer(t, x, false)}
+												>
+													{@render named('Reject', targetText(x))}
+												</Button>
+												<Button
+													needsConnection
+													disabled={answering !== null}
+													onclick={() => answer(t, x, true)}
+												>
+													{@render named('Accept', targetText(x))}
+												</Button>
+											</div>
+										</div>
+									{/each}
+								{/if}
+								{#if t.match}
+									<MatchRow
+										transactionId={t.id}
+										name={t.description}
+										charge={t.description}
+										match={t.match}
+										place="account"
+										{editable}
+										onchanged={matchChanged}
+									/>
+								{/if}
+								{#if note || linkLines(t).length > 0}
+									<dl class="facts">
+										{#if note}<div>
+												<dt>Status</dt>
+												<dd>{note}</dd>
+											</div>{/if}
+										{#each linkLines(t) as l, i (i)}
+											{@const target = linkTarget(l)}
+											{@const removes = t.match ? undefined : removableLink(t.links, editable)}
+											<div>
+												<dt>Linked to</dt>
+												<dd>
+													{target.name}{#if l === removes}{@const label = l.automatic
+															? 'Undo link'
+															: 'Unlink'}{@const help = undoLinkHelp(t, editable)}<span
+															class="undo"
+														>
+															{#snippet undoButton(tip?: string)}<Button
+																	variant="quiet"
+																	describedby={tip}
+																	needsConnection
+																	disabled={undoing !== null}
+																	onclick={() => void unlink(t, l.automatic)}
+																>
+																	{#if undoing === t.id}{l.automatic
+																			? 'Undoing'
+																			: 'Unlinking'}{:else}{@render named(
+																			label,
+																			t.description
+																		)}{/if}
+																</Button>{/snippet}{#if help}<HelpTip
+																	{label}
+																	parts={help}
+																	control={undoButton}
+																/>{:else}{@render undoButton()}{/if}
+														</span>{/if}
+												</dd>
+											</div>
+										{/each}
+									</dl>
+								{/if}
+								{#if rowError?.id === t.id}<p class="error" role="alert">{rowError.text}</p>{/if}
+								{#if editing === t.id}
+									<EntryForm
+										initial={entryFormOf(t)}
+										submitLabel="Save"
+										busyLabel="Saving"
+										onsubmit={(input) => save(t, input)}
+										oncancel={() => (editing = null)}
+									/>
+								{/if}
+								{#if linking === t.id}
+									<LinkPicker
+										transaction={t}
+										{ownerId}
+										onlinked={linked}
+										oncancel={() => (linking = null)}
+									/>
+								{/if}
+								<!-- An open form has its own buttons; the actions wait for it. -->
+								{#if buttons.length > 0 && editing !== t.id && linking !== t.id}
+									<div class="actions" role="group" aria-label="Actions">
+										{#each buttons as b (b.label)}
+											<span class="action">
+												{#snippet actionButton(tip?: string)}<Button
+														variant="secondary"
+														describedby={tip}
+														needsConnection={b.needsConnection}
+														hint="{uid}-offline-{t.id}"
+														disabled={b.disabled}
+														onclick={(e) => b.onclick(e.currentTarget as HTMLElement)}
+													>
+														{b.label}
+													</Button>{/snippet}{#if b.help}<HelpTip
+														label={b.label}
+														parts={b.help}
+														control={actionButton}
+													/>{:else}{@render actionButton()}{/if}
+											</span>
+										{/each}
+										{#if !$online && buttons.some((b) => b.needsConnection)}
+											<p id="{uid}-offline-{t.id}" class="offline-hint">Needs a connection</p>
+										{/if}
+									</div>
+								{/if}
+								<section class="comments" aria-label="Comments">
+									<p class="label" aria-hidden="true">Comments</p>
+									<TransactionComments transactionId={t.id} />
+								</section>
+							</td>
+						</tr>
 					{/if}
 				{/if}
-			</li>
-		{/each}
-	</ul>
+			{/each}
+			<!-- Where the balance starts, so the amounts add up to it. -->
+			{#if first}
+				<tr class="start">
+					<td class="date">{formatDate(first.on)}</td>
+					<td class="desc"><span class="name">{first.label}</span></td>
+					<td class="amt">
+						<span class="amount">
+							<span class="sum">{formatCents(first.cents)}</span>
+						</span>
+					</td>
+					<td class="act"></td>
+				</tr>
+			{/if}
+		</tbody>
+	</table>
 	{#if next}
 		<div class="more">
-			<Button variant="secondary" disabled={more} onclick={loadMore}>
+			<Button variant="secondary" disabled={more} onclick={() => loadMore()}>
 				{more ? 'Loading' : 'Show more'}
 			</Button>
 			{#if moreError}<p class="error" role="alert">{moreError}</p>{/if}
@@ -420,10 +894,10 @@
 	{/if}
 {/if}
 
-<!-- A row button's label, named for its row for screen readers. -->
-{#snippet named(text: string, row: string)}
+<!-- A button's label, named for what it acts on for screen readers. -->
+{#snippet named(text: string, what: string)}
 	<span aria-hidden="true">{text}</span>
-	<span class="visually-hidden">{text} {row}</span>
+	<span class="visually-hidden">{text} {what}</span>
 {/snippet}
 
 <ConfirmDialog
@@ -445,22 +919,94 @@
 	{/snippet}
 </ConfirmDialog>
 
+<ConfirmDialog
+	bind:this={payConfirm}
+	title="Paid another way?"
+	confirmLabel="Paid another way"
+	busyLabel="Saving"
+	onconfirm={() => (paying ? paidAnotherWay(paying) : Promise.resolve())}
+	onclose={() => (paying = null)}
+>
+	{#snippet body()}
+		{#if paying}
+			<p>
+				{paying.description}, {formatCents(paying.amountCents)} on {formatDate(paying.postedOn)},
+				has not happened yet. {paying.repeat === 'none'
+					? 'It leaves the account.'
+					: 'It moves to its next date.'} This cannot be undone.
+			</p>
+		{/if}
+	{/snippet}
+</ConfirmDialog>
+
+<Popup
+	bind:this={splitPopup}
+	label="Split this transaction"
+	wide
+	onclose={() => (splitting = null)}
+>
+	{#if splitting}
+		<div class="menu-body">
+			<h2 class="popup-title">Split this transaction</h2>
+			<LinkPicker
+				transaction={splitting}
+				{ownerId}
+				split
+				onlinked={splitDone}
+				oncancel={() => splitPopup?.close()}
+			/>
+		</div>
+	{/if}
+</Popup>
+
+<Popup
+	bind:this={promoPopup}
+	label="Promotional purchase"
+	wide
+	onclose={() => (promoCharge = null)}
+>
+	{#if promoCharge}
+		<div class="menu-body">
+			<ChargePromotionForm
+				{accountId}
+				charge={promoCharge}
+				onsaved={() => {
+					promoPopup?.close();
+					onchanged();
+				}}
+				oncancel={() => promoPopup?.close()}
+			/>
+		</div>
+	{/if}
+</Popup>
+
 <style>
 	p {
 		margin: 0;
 	}
+	.top {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-2) var(--space-4);
+	}
+	.top:empty {
+		display: none;
+	}
+	h2 {
+		margin: 0;
+		font-size: var(--text-lg);
+	}
 	.since {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-2) var(--space-3);
 		margin-bottom: var(--space-2);
 		font-size: var(--text-sm);
 	}
-	.muted,
-	.meta {
+	.muted {
 		color: var(--muted);
-	}
-	.meta {
-		display: block;
-		font-size: var(--text-xs);
-		font-weight: 400;
 	}
 	.stack {
 		display: flex;
@@ -470,56 +1016,207 @@
 	.stack :global(.line) {
 		height: var(--space-5);
 	}
-	ul {
-		margin: 0;
-		padding: 0;
-		list-style: none;
+	/* What opens under a row sits in its own full-width row, without the
+	   row's hover shade, and the row above keeps its divider off. */
+	tbody tr:has(+ tr.below) > td {
+		border-bottom: none;
 	}
-	li {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-2);
-		padding: var(--space-2) 0;
+	tr.below > td {
+		padding-top: 0;
 	}
-	li + li {
-		border-top: 1px solid var(--border);
+	/* Tags are coloured pills, like an account's tags: one colour per word. */
+	.tag {
+		--c: var(--attention);
+		margin-left: var(--space-2);
+		padding: 0 var(--space-2);
+		border-radius: 999px;
+		background: color-mix(in srgb, var(--c) 16%, var(--surface));
+		color: var(--c);
+		font-size: var(--text-xs);
+		font-weight: 500;
+		line-height: 1.5;
+		white-space: nowrap;
 	}
-	.line {
-		display: flex;
-		justify-content: space-between;
-		align-items: baseline;
-		gap: var(--space-3);
+	.tag.pending {
+		--c: var(--tag-currency);
 	}
-	.name {
-		font-weight: 600;
+	.tag.interest {
+		--c: var(--tag-kind);
+	}
+	.tag.bill {
+		--c: var(--tag-shared);
+	}
+	.tag.payment {
+		--c: var(--tag-synced);
+	}
+	.tag.transfer {
+		--c: var(--tag-bank);
+	}
+	.tag.planned {
+		--c: var(--tag-manual);
+	}
+	.tag.automatic {
+		--c: var(--tag-hidden);
+	}
+	.tag.pay,
+	.tag.promotion {
+		--c: var(--tag-kind);
+	}
+	/* One line per transaction; the whole line opens it. */
+	tr.line {
+		cursor: pointer;
+	}
+	/* An open row and what shows under it share a shade, as one block. */
+	tr.line.open > td,
+	tr.below > td,
+	tbody tr.below:hover > td {
+		background: var(--surface2);
+	}
+	tr.line.open > td {
+		border-bottom: none;
 	}
 	.amount {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
+	}
+	/* Something waits on the person: a red circle with a "!". */
+	/* The starting balance is a balance, not a transaction: it does not open,
+	   and its label is quiet. */
+	table.data tbody tr.start:hover > td {
+		background: none;
+	}
+	tr.start .name {
+		color: var(--muted);
+	}
+	/* An expected row has not happened yet: its words are dimmed. */
+	tr.line.expected > td {
+		color: var(--muted);
+	}
+	.amount .tag {
+		margin-left: 0;
+	}
+	/* A name and its tag wrap apart on a narrow screen. */
+	.name {
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		column-gap: var(--space-2);
+	}
+	.name .tag {
+		margin-left: 0;
+	}
+	/* The arrow's column is only as wide as the arrow. */
+	.transactions .act {
+		width: 1%;
+		padding-inline: 0 var(--space-1);
 		text-align: right;
 		white-space: nowrap;
 	}
-	.link {
+	.quick {
 		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: var(--space-2);
-		font-size: var(--text-sm);
+		justify-content: flex-end;
 	}
-	.tag {
-		margin-left: var(--space-2);
-		padding: 0 var(--space-2);
-		border: 1px solid var(--attention);
+	/* A phone has no room for the buttons side by side: they stack. */
+	@media (max-width: 767px) {
+		.quick {
+			flex-direction: column;
+			align-items: flex-end;
+		}
+	}
+	.open-button {
+		display: inline-grid;
+		place-items: center;
+		width: 36px;
+		height: 36px;
+		padding: 0;
+		border: none;
 		border-radius: var(--radius);
-		color: var(--attention);
+		background: none;
+		color: var(--muted);
+		cursor: pointer;
+	}
+	.open-button:hover {
+		background: var(--surface2);
+		color: var(--text);
+	}
+	.open-button svg {
+		transition: transform 150ms ease-out;
+	}
+	.open-button[aria-expanded='true'] svg {
+		transform: rotate(180deg);
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.open-button svg {
+			transition: none;
+		}
+	}
+	tr.below > td {
+		padding-bottom: var(--space-4);
+	}
+	tr.below > td > :global(* + *) {
+		margin-top: var(--space-3);
+	}
+	.offline-hint {
+		flex-basis: 100%;
+		color: var(--muted);
+		font-size: var(--text-xs);
+	}
+	.label {
+		margin-bottom: var(--space-1);
+		color: var(--muted);
 		font-size: var(--text-xs);
 		font-weight: 600;
 	}
-	.link .tag {
-		margin-left: 0;
+	.suggestion,
+	.facts {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
+		font-size: var(--text-sm);
 	}
-	.buttons {
+	.suggestion strong {
+		color: var(--accent);
+	}
+	.buttons,
+	.actions {
 		display: flex;
 		flex-wrap: wrap;
 		gap: var(--space-2);
+	}
+	.action {
+		display: inline-flex;
+		align-items: center;
+	}
+	.facts {
+		margin: 0;
+	}
+	/* Terms in one column, values in the next, like a match's figures. */
+	.facts {
+		display: grid;
+		grid-template-columns: max-content 1fr;
+		gap: var(--space-1) var(--space-4);
+	}
+	.facts > div {
+		display: grid;
+		grid-column: 1 / -1;
+		grid-template-columns: subgrid;
+		align-items: center;
+	}
+	.facts dt {
+		color: var(--muted);
+	}
+	.facts dd {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		column-gap: var(--space-2);
+		margin: 0;
+	}
+	.undo {
+		display: inline-flex;
+		align-items: center;
+		margin-left: var(--space-2);
 	}
 	.more {
 		display: flex;

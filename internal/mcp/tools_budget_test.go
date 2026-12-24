@@ -90,6 +90,12 @@ type fdPanel struct {
 			Lowest    fdPoint `json:"lowest"`
 		} `json:"accounts"`
 	} `json:"look_ahead"`
+	Upcoming *struct {
+		Balance      fdPoint `json:"balance"`
+		ToPay        string  `json:"to_pay"`
+		UnknownCount int     `json:"unknown_count"`
+		Pay          string  `json:"pay"`
+	} `json:"upcoming"`
 }
 
 type fdResult struct {
@@ -198,7 +204,7 @@ func TestGetFinanceDayTool(t *testing.T) {
 		t.Fatalf("look-ahead = %+v", la)
 	}
 	first, second := la.Points[0], la.Points[1]
-	if first.On != "2026-11-15" || first.Balance != "3475.00" || first.Cause != "Spending amount" || !first.Expected ||
+	if first.On != "2026-11-15" || first.Balance != "3475.00" || first.Cause != "Spending Budget" || !first.Expected ||
 		len(first.Changes) != 1 || first.Changes[0].Kind != "spending" || first.Changes[0].Amount != "-500.00" {
 		t.Fatalf("first point = %+v", first)
 	}
@@ -235,8 +241,14 @@ func TestGetFinanceDayTool(t *testing.T) {
 	if fd.On != "2026-11-01" || fd.LookAheadShown || fd.panel(t, s.jordan).LookAhead != nil {
 		t.Errorf("past finance day = %+v", fd)
 	}
-	wantError(t, callTool(t, cs, "get_finance_day", map[string]any{"on": "2026-12-01"}),
-		"on: Choose a finance day on or before today.")
+	var next fdResult
+	decode(t, callTool(t, cs, "get_finance_day", map[string]any{"on": "2026-12-01"}), &next)
+	if u := next.panel(t, s.jordan).Upcoming; next.On != "2026-12-01" || next.LookAheadShown || u == nil ||
+		u.Balance.Balance != second.Balance || u.ToPay != "0.00" || u.Pay != "2500.00" || u.UnknownCount != 0 {
+		t.Errorf("upcoming = %+v", next)
+	}
+	wantError(t, callTool(t, cs, "get_finance_day", map[string]any{"on": "2026-12-15"}),
+		"on: Choose your next finance day or an earlier day.")
 	wantError(t, callTool(t, cs, "get_finance_day", map[string]any{"on": "someday"}), "on: Enter a date as YYYY-MM-DD.")
 
 	// A panel's change history, newest first, with amounts as dollars.
@@ -460,11 +472,21 @@ func TestSaveBudgetPaySources(t *testing.T) {
 	if out.PaySource.Schedule != "biweekly" || out.PaySource.Day1 != 0 || out.PaySource.Day2 != 0 {
 		t.Errorf("biweekly = %+v", out.PaySource)
 	}
+	// The harness's today is 2026-11-15.
+	decode(t, call(cs, map[string]any{"action": "update_pay", "pay_source_id": id, "schedule": "weekly", "start_on": "2026-11-12"}), &out)
+	var answered struct {
+		Answered bool `json:"answered"`
+	}
+	decode(t, call(cs, map[string]any{"action": "answer_pay", "pay_source_id": id, "pay_on": "2026-11-12"}), &answered)
+	if !answered.Answered {
+		t.Error("the pay date is not answered")
+	}
+	wantError(t, call(cs, map[string]any{"action": "answer_pay", "pay_source_id": id, "pay_on": "2026-11-13"}), "pay_on: This pay has no such date.")
 	decode(t, call(cs, map[string]any{"action": "remove_pay", "pay_source_id": id}), &out)
 	if !out.Removed {
 		t.Errorf("removed = %+v", out)
 	}
-	h.wantAI("budget_history", "pay.added", "pay.updated", "pay.removed")
+	h.wantAI("budget_history", "pay.added", "pay.updated", "pay.missed", "pay.removed")
 
 	add := func(args map[string]any) map[string]any {
 		base := map[string]any{"action": "add_pay", "account_id": checking, "name": "Bonus", "amount": "100",
@@ -557,7 +579,7 @@ func TestSaveEntryRepeatAndHandled(t *testing.T) {
 	h.wantAI("account_history", "transaction.added", "transaction.changed", "expected.handled")
 
 	wantError(t, callTool(t, cs, "save_entry", map[string]any{"action": "handled", "transaction_id": manualTx}),
-		"transaction_id: Only an expected transaction is marked handled.")
+		"transaction_id: Only an expected transaction can be marked paid another way.")
 	wantError(t, callTool(t, cs, "save_entry", map[string]any{"action": "add", "account_id": checking,
 		"posted_on": "2026-11-12", "amount": "-1", "description": "Gum", "repeat": "yearly"}),
 		"repeat: Only expected transactions repeat.")
@@ -652,7 +674,6 @@ type matchResult struct {
 	Repeat      string `json:"repeat"`
 	Automatic   bool   `json:"automatic"`
 	State       string `json:"state"`
-	Note        string `json:"note"`
 	Undoable    *bool  `json:"undoable"`
 }
 

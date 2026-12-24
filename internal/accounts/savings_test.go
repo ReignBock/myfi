@@ -11,7 +11,7 @@ import (
 )
 
 // TestRateOn: the latest row on or before the day; no rate before the first
-// row (plan decision S3).
+// row.
 func TestRateOn(t *testing.T) {
 	list := []accounts.SavingsRate{
 		{FromOn: day("2026-09-01"), RateBP: 410},
@@ -228,7 +228,7 @@ func validationMessage(err error) string {
 
 // TestInterestPickMatches: the pick matches posted money in with the same
 // words; a mark overrides it either way; clearing the mark returns to the
-// pattern (plan decision S6).
+// pattern.
 func TestInterestPickMatches(t *testing.T) {
 	f := newDueFixture(t, "2026-12-16")
 	jordan := f.person("Jordan")
@@ -498,7 +498,7 @@ func TestTransactionsShowInterest(t *testing.T) {
 	f.check(f.svc.SetInterestPick(f.ctx, jordan, a.acct, a.nov))
 	list, err := f.svc.Transactions(f.ctx, jordan, a.acct, nil)
 	f.check(err)
-	page, _, err := f.svc.TransactionPage(f.ctx, jordan, a.acct, nil, nil, 0)
+	page, _, err := f.svc.TransactionPage(f.ctx, jordan, a.acct, nil, nil, nil, 0)
 	f.check(err)
 	for name, ts := range map[string][]accounts.Transaction{"list": list, "page": page} {
 		if len(ts) != 4 {

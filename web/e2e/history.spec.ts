@@ -1,5 +1,7 @@
 import type { APIRequestContext } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { signInNew } from './helpers';
+import { changeLine } from './history';
 import {
 	addBill,
 	closeSeeds,
@@ -38,17 +40,24 @@ test('reopen latest month', async ({ page, browser }, info) => {
 
 	await page.goto(`/history?group=${s.groupId}`);
 	const settled = page.getByRole('region', { name: 'Settled months' });
-	await expect(settled.getByRole('heading', { name: label(last) })).toBeVisible();
+	await expect(
+		settled.getByRole('cell', { name: new RegExp(`^${label(last)}\\s*Settled by`) })
+	).toBeVisible();
 	await expect(
 		settled.getByText(/^Settled by Jordan on [A-Z][a-z]{2} \d{1,2}, \d{4}$/)
 	).toBeVisible();
 	await expect(settled.getByText('Casey paid Jordan $50')).toBeVisible();
 
 	const changes = page.getByRole('region', { name: 'Changes' });
-	await expect(changes.getByText(`Jordan settled ${label(last)}`)).toBeVisible();
+	const place = `Reopen ${info.project.name}`;
+	await expect(changeLine(changes, `Settled ${label(last)}`, place)).toContainText(
+		'Casey paid Jordan $50'
+	);
 	// The bill is in a settled month: its entry still links to the bill,
 	// whose page shows it read-only.
-	const groceries = changes.getByRole('link', { name: 'Jordan added Groceries' });
+	const groceries = changeLine(changes, 'Added Groceries', place).getByRole('link', {
+		name: 'Groceries'
+	});
 	await expect(groceries).toHaveAttribute(
 		'href',
 		new RegExp(`^/bills/\\d+\\?group=${s.groupId}&month=${last}$`)
@@ -71,7 +80,7 @@ test('reopen latest month', async ({ page, browser }, info) => {
 	await dialog.getByRole('button', { name: 'Reopen' }).click();
 	await expect(dialog).toBeHidden();
 	await expect(settled.getByText('No months are settled yet.')).toBeVisible();
-	await expect(changes.getByText(`Jordan reopened ${label(last)}`)).toBeVisible();
+	await expect(changeLine(changes, `Reopened ${label(last)}`, place)).toContainText('Jordan');
 	// The reload keeps the link.
 	await expect(groceries).toBeVisible();
 
@@ -96,7 +105,9 @@ test('older months have no reopen button', async ({ page, browser }, info) => {
 
 	await page.goto(`/history?group=${s.groupId}`);
 	const settled = page.getByRole('region', { name: 'Settled months' });
-	await expect(settled.getByRole('heading', { name: label(older) })).toBeVisible();
+	await expect(
+		settled.getByRole('cell', { name: new RegExp(`^${label(older)}\\s*Settled by`) })
+	).toBeVisible();
 	await expect(settled.getByText('Jordan paid Casey $100')).toBeVisible();
 	await expect(settled.getByRole('button', { name: `Reopen ${label(last)}` })).toBeVisible();
 	await expect(settled.getByRole('button', { name: `Reopen ${label(older)}` })).toHaveCount(0);
@@ -122,20 +133,83 @@ test('renaming a group shows in Changes', async ({ page, browser }, info) => {
 
 	await page.goto(`/history?group=${s.groupId}`);
 	const changes = page.getByRole('region', { name: 'Changes' });
-	await expect(
-		changes.getByText(`Jordan renamed the group from ${before} to ${after}`)
-	).toBeVisible();
-	await expect(changes.getByText(`Jordan created the group ${before}`)).toBeVisible();
-	await expect(
-		changes.getByText(/Casey added Casey to the group|Jordan added Casey to the group/)
-	).toBeVisible();
-	await expect(changes.getByText('(AI)')).toHaveCount(0);
+	// The old name and the new one show on the line, with who and where.
+	const renamed = changeLine(changes, `Changed ${after} Group`);
+	await expect(renamed).toContainText(`Name from ${before} to ${after}`);
+	await expect(renamed).toContainText('Jordan');
+	await expect(changeLine(changes, `Added ${before} Group`)).toBeVisible();
+	await expect(changeLine(changes, 'Added Casey Group member', after)).toBeVisible();
+	await expect(changes.getByRole('button', { name: 'AI', exact: true })).toHaveCount(0);
 });
 
-test('Profile opens the group history', async ({ page, browser }, info) => {
-	await seedGroup(page, browser, info, 'Profile history');
+test('History holds every place, and a line with several changes opens', async ({ page }, info) => {
+	// Someone new: an account would change where the shared Jordan lands.
+	await signInNew(page, info, 'Everything');
+	const { today } = await ok<{ today: string }>(await page.request.get('/api/v1/me'));
+	const post = async (path: string, data: object) =>
+		ok(await page.request.post(path, { headers: origin, data }));
+	await post('/api/v1/groups', { name: 'Everything group' });
+	await post('/api/v1/accounts', {
+		name: 'Everything cash',
+		kind: 'checking',
+		startingBalanceCents: 5000,
+		startingOn: today
+	});
+	await ok(
+		await page.request.put('/api/v1/me/finance-days', { headers: origin, data: { days: [1, 15] } })
+	);
+	await page.goto('/history');
+	const changes = page.getByRole('region', { name: 'Changes' });
+	await expect(changes.getByRole('heading', { name: 'Today', level: 3 })).toBeVisible();
+	await expect(changeLine(changes, 'Changed Finance days')).toContainText('Profile');
+	await expect(changeLine(changes, 'Added Everything group Group')).toBeVisible();
+
+	const account = changeLine(changes, 'Added Everything cash Account');
+	await expect(account.getByRole('table')).toHaveCount(0);
+	await account.getByRole('button', { name: /^Details for Added Everything cash/ }).click();
+	await expect(account.getByRole('row', { name: 'Kind Checking' })).toBeVisible();
+	await expect(account.getByRole('row', { name: /^Balance on .* \$50$/ })).toBeVisible();
+
+	// Profile lists its own changes only.
 	await page.goto('/profile');
-	await page.getByRole('link', { name: 'Group history' }).click();
-	await expect(page).toHaveURL(/\/history$/);
-	await expect(page.getByRole('heading', { name: 'History', level: 1 })).toBeVisible();
+	const own = page.getByRole('region', { name: 'Changes' });
+	await expect(changeLine(own, 'Changed Finance days')).toContainText('1, 15');
+	await expect(own.getByText('Everything group')).toHaveCount(0);
+	await expect(own.getByText('Everything cash')).toHaveCount(0);
+});
+
+test.describe('scrolling', () => {
+	// The service worker would answer in place of the failed load.
+	test.use({ serviceWorkers: 'block' });
+
+	test('older changes load on scrolling, and a failed load can be tried again', async ({
+		page
+	}, info) => {
+		await signInNew(page, info, 'Scroller');
+		// More than two pages of 50.
+		for (let i = 0; i < 110; i++) {
+			await ok(
+				await page.request.put('/api/v1/me/finance-days', {
+					headers: origin,
+					data: { days: [(i % 28) + 1] }
+				})
+			);
+		}
+		await page.goto('/history');
+		const changes = page.getByRole('region', { name: 'Changes' });
+		const lines = changes.getByRole('listitem');
+		await expect(lines).toHaveCount(50);
+
+		await page.route('**/api/v1/history?cursor=*', (route) => route.abort());
+		await lines.last().scrollIntoViewIfNeeded();
+		const again = changes.getByRole('button', { name: 'Try again' });
+		await expect(again).toBeVisible();
+		await page.unroute('**/api/v1/history?cursor=*');
+		await again.click();
+		await expect(lines).toHaveCount(100);
+
+		await lines.last().scrollIntoViewIfNeeded();
+		await expect(lines).toHaveCount(110);
+		await expect(changes.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+	});
 });

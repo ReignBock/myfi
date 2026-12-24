@@ -1,7 +1,8 @@
-import type { APIRequestContext, Page } from '@playwright/test';
+import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { simplefinURL } from './constants';
 import { expect, test } from './fixtures';
-import { signInNew } from './helpers';
+import { changeLine } from './history';
+import { longDay, openRow, rowBelow, signInNew, transactionRow } from './helpers';
 import { ok, origin } from './seed';
 
 // Each test signs in as someone new, named for the test and the project, and
@@ -12,14 +13,6 @@ import { ok, origin } from './seed';
 
 type Account = { id: number; name: string };
 type Transaction = { id: number; postedOn: string; amountCents: number; description: string };
-
-const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-/** "2027-12-04" as the account page shows it: "Dec 4, 2027". */
-function longDay(d: string): string {
-	const [y, m, day] = d.split('-').map(Number) as [number, number, number];
-	return `${months[m - 1]} ${day}, ${y}`;
-}
 
 /** The same day a year later; Feb 29 becomes Feb 28. */
 function nextYear(d: string): string {
@@ -71,11 +64,11 @@ async function addExpected(
 
 function stepThree(page: Page) {
 	return page
-		.getByRole('region', { name: 'Mine', exact: true })
-		.getByRole('region', { name: '3. Pay before the next finance day' });
+		.getByRole('region', { name: 'Personal', exact: true })
+		.getByRole('region', { name: 'Pay before the next finance day' });
 }
 
-test('a different amount waits for Got it', async ({ page }, info) => {
+test('a different amount waits for one answer', async ({ page }, info) => {
 	const who = await signInNew(page, info, 'Match different');
 	const { account, charge } = await billsCharge(page, -128400);
 	await financeDayOn(page.request, charge.postedOn);
@@ -86,75 +79,110 @@ test('a different amount waits for Got it', async ({ page }, info) => {
 		repeat: 'yearly'
 	});
 
-	// Step 3 shows both amounts, the difference, and that myFi matched it.
+	// Step 3 shows the expected and paid amounts, the difference, and that
+	// myFi matched it.
 	await page.goto('/finance-day');
-	const row = stepThree(page).getByRole('listitem').filter({ hasText: 'Car insurance' });
+	const row = stepThree(page).getByRole('row').filter({ hasText: 'Car insurance' });
+	// Linked to names the bank's charge, with Undo link beside it.
+	await expect(row.getByRole('term')).toHaveText(['Linked to', 'Expected', 'Paid', 'Difference']);
+	const figures = row.getByRole('definition');
+	await expect(figures).toHaveText([
+		new RegExp(`^${charge.description}`),
+		'$1,200.00',
+		'$1,284.00',
+		'$84.00 more than expected'
+	]);
 	await expect(
-		row.getByText('Paid $1,284.00, expected $1,200.00, $84.00 more', { exact: true })
+		figures.first().getByRole('button', { name: 'Undo link Car insurance' })
 	).toBeVisible();
 	await expect(row.getByText('Automatic', { exact: true })).toBeVisible();
 	await expect(row.getByRole('button', { name: 'Undo link Car insurance' })).toBeVisible();
 
-	// Got it turns to the offer to change next year's amount.
-	await row.getByRole('button', { name: 'Got it Car insurance' }).click();
-	const question = row.getByText("Change next year's expected amount to $1,284.00?");
-	await expect(question).toBeVisible();
-	await expect(question).toBeFocused();
-	await expect(row.getByRole('button', { name: 'Got it Car insurance' })).toHaveCount(0);
-	await expect(row.getByRole('button', { name: 'Change to $1,284.00' })).toBeVisible();
+	// One answer settles it: Expect or Keep next year's amount. There is no
+	// separate Got it, and no note to write.
+	await expect(row.getByRole('button', { name: /^Got it/ })).toHaveCount(0);
+	await expect(row.getByLabel(/Note/)).toHaveCount(0);
+	const answer = row.getByRole('group', { name: "Next year's Car insurance:" });
+	await expect(answer.getByRole('button', { name: 'Expect $1,284.00' })).toBeVisible();
+	await answer.getByRole('button', { name: 'Keep $1,200.00' }).click();
+	await expect(answer).toHaveCount(0);
+	await expect(row.getByRole('button', { name: /^(Expect|Keep|Got it|Undo link)/ })).toHaveCount(0);
+	await expect(figures.nth(3)).toBeFocused();
 
-	// Keep answers it, with a note, and the amount stays.
-	await row.getByLabel('Note (optional)').fill('The rate went up.');
-	await row.getByRole('button', { name: 'Keep $1,200.00' }).click();
-	await expect(question).toHaveCount(0);
-	await expect(row.getByText('Note: The rate went up.')).toBeVisible();
-	await expect(row.getByRole('button')).toHaveCount(0);
-
-	// The account screen shows the match on its charge. The expected
-	// transaction moved on a year with its amount kept.
+	// The account screen shows the charge by its expected transaction's name,
+	// answered, so with no "!". Opened, it shows the match and the bank's
+	// description. The expected transaction moved on a year with its amount
+	// kept.
 	await page.goto(`/accounts/${account.id}`);
 	const list = page.getByRole('region', { name: 'Transactions' });
-	const chargeRow = list.getByRole('listitem').filter({ hasText: charge.description });
-	await expect(chargeRow.getByText('Expected transaction: Car insurance')).toBeVisible();
+	const paidOn = `Car insurance, ${longDay(charge.postedOn)}`;
 	await expect(
-		chargeRow.getByText('Paid $1,284.00, expected $1,200.00, $84.00 more', { exact: true })
-	).toBeVisible();
-	await expect(chargeRow.getByText('Automatic', { exact: true })).toBeVisible();
-	await expect(chargeRow.getByText('Note: The rate went up.')).toBeVisible();
-	const moved = list.getByText(`${longDay(nextYear(charge.postedOn))}, every year`, {
-		exact: true
-	});
+		transactionRow(list, paidOn).getByRole('img', { name: 'Needs your answer' })
+	).toHaveCount(0);
+	const match = await openRow(list, paidOn);
+	await expect(match.getByRole('term')).toContainText([
+		'Linked to',
+		'Actual description',
+		'Expected',
+		'Paid',
+		'Difference'
+	]);
+	await expect(match.getByRole('definition')).toContainText([
+		/^Car insurance/,
+		charge.description,
+		'$1,200.00',
+		'$1,284.00',
+		'$84.00 more than expected'
+	]);
+	// The charge's own line says what it is linked as: Planned, then
+	// Automatic. The Linked to line holds only the name.
+	const line = transactionRow(list, paidOn);
+	await expect(match.getByRole('button', { name: 'Planned', exact: true })).toHaveCount(0);
+	await line.getByRole('button', { name: 'Planned', exact: true }).click();
+	await expect(page.getByRole('tooltip')).toHaveText(
+		'This transaction was planned: it is linked to an expected transaction. myFi compares what was paid with what you expected.'
+	);
+	await page.keyboard.press('Escape');
+	await line.getByRole('button', { name: 'Automatic', exact: true }).click();
+	await expect(page.getByRole('tooltip')).toHaveText(
+		'myFi made this link on its own, because the transaction fit. You can undo it from the transaction.'
+	);
+	await page.keyboard.press('Escape');
+	const yearly = (on: string) =>
+		transactionRow(list, `Car insurance, ${longDay(on)}`).filter({
+			has: page.getByText('Expected', { exact: true })
+		});
+	const moved = yearly(nextYear(charge.postedOn));
 	await expect(moved).toBeVisible();
-	const expectedRow = list.getByRole('listitem').filter({ hasText: 'every year' });
-	await expect(expectedRow.getByText('-$1,200', { exact: true })).toBeVisible();
+	await expect(moved.getByText('-$1,200', { exact: true })).toBeVisible();
 
-	// History says who matched it and each answer, in words.
-	const history = page.getByRole('region', { name: 'History' });
+	// History, from the account menu, says who matched it and each answer, in words.
+	await page.getByRole('button', { name: 'Account menu' }).click();
+	await page.getByRole('button', { name: 'Account History', exact: true }).click();
+	const history = page.getByRole('region', { name: 'Account History' });
 	await expect(
-		history.getByRole('heading', {
-			name: 'myFi matched the expected "Car insurance" to a transaction'
-		})
-	).toBeVisible();
-	await expect(
-		history.getByRole('heading', { name: `${who} acknowledged a different amount` })
-	).toBeVisible();
-	await expect(
-		history.getByRole('heading', { name: `${who} kept the expected amount` })
-	).toBeVisible();
-	await expect(history.getByText('Expected amount -$1,200', { exact: true })).toBeVisible();
-	await expect(
-		history.getByRole('heading', { name: `${who} added a note to a match` })
-	).toBeVisible();
+		changeLine(history, 'Linked Car insurance Expected transaction').first()
+	).toContainText('myFi');
+	await expect(changeLine(history, 'Confirmed Different amount')).toContainText(who);
+	await expect(changeLine(history, 'Confirmed Expected amount')).toContainText('-$1,200');
 
-	// Undo link brings the expected transaction back to its date.
-	await chargeRow
-		.getByRole('button', { name: `Undo link ${charge.description}`, exact: true })
-		.click();
-	await expect(
-		list.getByText(`${longDay(charge.postedOn)}, every year`, { exact: true })
-	).toBeVisible();
+	await page.keyboard.press('Escape');
+
+	// Undo link, on the Linked to line, brings the expected transaction
+	// back to its date. The row's actions have no second one.
+	await expect(match.getByRole('button', { name: /^Got it/ })).toHaveCount(0);
+	await expect(match.getByRole('group', { name: 'Actions' })).toHaveCount(0);
+	await match.getByRole('button', { name: `Undo link ${charge.description}` }).click();
+	await expect(yearly(charge.postedOn)).toBeVisible();
 	await expect(moved).toHaveCount(0);
-	await expect(chargeRow.getByText('Expected transaction: Car insurance')).toHaveCount(0);
+	await expect(list.getByText('Linked to', { exact: true })).toHaveCount(0);
+	// The charge, by its own description again, goes back to Suggestions:
+	// the "!" returns and its open row offers the suggestion.
+	const charged = transactionRow(list, charge.description);
+	await expect(charged.getByRole('img', { name: 'Needs your answer' })).toBeVisible();
+	await expect(
+		rowBelow(charged).getByRole('button', { name: 'Accept Expected transaction: Car insurance' })
+	).toBeVisible();
 });
 
 test('a paid match needs no tap', async ({ page }, info) => {
@@ -170,28 +198,62 @@ test('a paid match needs no tap', async ({ page }, info) => {
 
 	// Within 1%: paid, with both amounts and nothing to answer.
 	await page.goto('/finance-day');
-	const row = stepThree(page).getByRole('listitem').filter({ hasText: 'Water' });
-	await expect(row.getByText('Paid $45.30, expected $45.00', { exact: true })).toBeVisible();
+	const row = stepThree(page).getByRole('row').filter({ hasText: 'Water' });
+	await expect(row.getByRole('definition')).toHaveText([
+		new RegExp(`^${charge.description}`),
+		'$45.00',
+		'$45.30',
+		'Paid as expected'
+	]);
 	await expect(row.getByText('Automatic', { exact: true })).toBeVisible();
-	await expect(row.getByRole('button')).toHaveCount(0);
+	await expect(row.getByRole('button', { name: /^(Expect|Keep|Got it|Undo link)/ })).toHaveCount(0);
 
-	// The account screen offers only Undo link and a note.
+	// The account screen has nothing waiting on it, and offers Undo link on
+	// the Linked to line; why it differs goes in a comment.
 	await page.goto(`/accounts/${account.id}`);
-	const chargeRow = page
-		.getByRole('region', { name: 'Transactions' })
-		.getByRole('listitem')
-		.filter({ hasText: charge.description });
-	await expect(chargeRow.getByText('Paid $45.30, expected $45.00', { exact: true })).toBeVisible();
+	const list = page.getByRole('region', { name: 'Transactions' });
 	await expect(
-		chargeRow.getByRole('button', { name: `Undo link ${charge.description}`, exact: true })
+		transactionRow(list, 'Water').getByRole('img', { name: 'Needs your answer' })
+	).toHaveCount(0);
+	const menu = await openRow(list, 'Water');
+	await expect(menu.getByText('Paid as expected', { exact: true })).toBeVisible();
+	await expect(menu.getByRole('button', { name: /^Got it/ })).toHaveCount(0);
+	const matchedTo = menu
+		.getByRole('term')
+		.filter({ hasText: 'Linked to' })
+		.locator('xpath=following-sibling::dd[1]');
+	await expect(
+		matchedTo.getByRole('button', { name: `Undo link ${charge.description}` })
 	).toBeVisible();
-	await expect(chargeRow.getByRole('button', { name: /^Got it/ })).toHaveCount(0);
 
-	// A note saves.
-	await chargeRow.getByRole('button', { name: `Add a note ${charge.description}` }).click();
-	await chargeRow.getByLabel('Note', { exact: true }).fill('A little higher this month.');
-	await chargeRow.getByRole('button', { name: 'Save note' }).click();
-	await expect(chargeRow.getByText('Note: A little higher this month.')).toBeVisible();
+	// Its tip tells what Undo link does, with the names in colour: on hover,
+	// or from the "?" on a touch screen.
+	const undo = matchedTo.getByRole('button', { name: `Undo link ${charge.description}` });
+	const about = menu.getByRole('button', { name: 'About Undo link' });
+	const tip = page.getByRole('tooltip');
+	const said = `Removes the link between ${charge.description} and the expected transaction Water.`;
+	if (info.project.name.startsWith('desktop')) {
+		await expect(about).toBeHidden();
+		await undo.hover();
+		await expect(tip).toHaveText(said);
+		await page.mouse.move(0, 0);
+		await expect(tip).toBeHidden();
+		await undo.hover();
+	} else {
+		await about.click();
+		await expect(about).toHaveAttribute('aria-expanded', 'true');
+	}
+	await expect(tip).toHaveText(said);
+	expect((await tip.textContent())?.trim()).toBe(said);
+	const color = (l: Locator) => l.evaluate((e) => getComputedStyle(e).color);
+	const value = tip.locator('.value').first();
+	await expect(value).toHaveText(charge.description);
+	expect(await color(value)).not.toBe(await color(tip));
+	// Escape closes the tip and leaves the row open.
+	if (info.project.name.startsWith('desktop')) await page.mouse.move(0, 0);
+	else await page.keyboard.press('Escape');
+	await expect(tip).toBeHidden();
+	await expect(menu.getByRole('button', { name: /^Undo link/ })).toBeVisible();
 });
 
 test('Got it on a one-off match keeps the focus on its row', async ({ page }, info) => {
@@ -204,17 +266,27 @@ test('Got it on a one-off match keeps the focus on its row', async ({ page }, in
 		repeat: 'none'
 	});
 
-	// A one-off match has no offer after Got it: the focus moves to its amounts.
+	// A one-off match has no amount to choose, so it asks for Got it; the
+	// focus then moves to the difference.
 	await page.goto(`/accounts/${account.id}`);
-	const chargeRow = page
-		.getByRole('region', { name: 'Transactions' })
-		.getByRole('listitem')
-		.filter({ hasText: charge.description });
-	const amounts = chargeRow.getByText('Paid $45.30, expected $40.00, $5.30 more', {
-		exact: true
-	});
+	const list = page.getByRole('region', { name: 'Transactions' });
+	// More than 1% off: the row shows the warning triangle until Got it.
+	const needs = transactionRow(list, 'Water').getByRole('img', { name: 'Needs your answer' });
+	await expect(needs).toBeVisible();
+
+	// Suggestions lists it as a warning, and Review opens the row.
+	await page.goto('/suggestions');
+	const warning = page
+		.getByRole('region', { name: 'Warnings' })
+		.locator('.prompt')
+		.filter({ hasText: 'Water was $45.30, not $40 as expected' });
+	await warning.getByRole('link', { name: 'Review', exact: true }).click();
+	await page.waitForURL((u) => u.pathname === `/accounts/${account.id}` && u.search === '');
+	const match = rowBelow(transactionRow(list, 'Water'));
+	const amounts = match.getByText('$5.30 more than expected', { exact: true });
 	await expect(amounts).toBeVisible();
-	await chargeRow.getByRole('button', { name: `Got it ${charge.description}` }).click();
-	await expect(chargeRow.getByRole('button', { name: /^Got it/ })).toHaveCount(0);
+	await match.getByRole('button', { name: `Got it ${charge.description}` }).click();
+	await expect(list.getByRole('button', { name: /^Got it/ })).toHaveCount(0);
 	await expect(amounts).toBeFocused();
+	await expect(needs).toHaveCount(0);
 });

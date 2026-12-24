@@ -2,7 +2,7 @@
 // digit string. No floating point touches an amount.
 
 /** The server's largest bill, $999,999,999.99. */
-export const maxCents = 99_999_999_999;
+const maxCents = 99_999_999_999;
 
 const moneyHint = 'Enter an amount like 12.50.';
 const tooBig = 'The largest amount is $999,999,999.99.';
@@ -36,6 +36,23 @@ export function parseDollars(s: string): { cents: number } | { error: string } {
 	if (cents < 1) return { error: 'The amount must be more than $0.' };
 	if (cents > maxCents) return { error: tooBig };
 	return { cents };
+}
+
+/**
+ * A dollar amount as typed, with its cents filled in: "12" becomes "12.00"
+ * and "12.5" becomes "12.50". A leading $ goes, since the field shows it.
+ * Text that is not an amount stays as typed, for the form to name.
+ */
+export function withCents(s: string): string {
+	const m = /^\$?(\d{1,3}(?:,\d{3})+|\d*)(?:\.(\d{0,2}))?$/.exec(s.trim());
+	if (!m || !/\d/.test(s)) return s;
+	return `${m[1] || '0'}.${(m[2] ?? '').padEnd(2, '0')}`;
+}
+
+/** As parseDollars, but $0 is an amount too: a payment some lenders allow. */
+export function parseDollarsOrZero(s: string): { cents: number } | { error: string } {
+	if (/^\$?0*(?:\.0{0,2})?$/.test(s.trim()) && /\d/.test(s)) return { cents: 0 };
+	return parseDollars(s);
 }
 
 /** 5000 becomes "50%" and 3333 becomes "33.33%". */

@@ -30,10 +30,25 @@
 		<li>Due on the 16th belongs to the 15th.</li>
 	</ul>
 
-	<h2>Due by finance day</h2>
+	<h2>Choose which transactions show</h2>
+	<p>An account's transactions have a dropdown at the top:</p>
+	<ul>
+		<li>Count: the newest transactions, as many per page as you enter. It starts at 20.</li>
+		<li>Month: one month. It starts on the current month.</li>
+		<li>
+			Finance Day: from a finance day to the day before the next one. It starts on the current
+			finance day.
+		</li>
+	</ul>
 	<p>
-		Overview lists what belongs to your current finance day, under Due by finance day. The current
-		finance day is your latest one on or before today.
+		Tap the arrows to see an earlier or later month or finance day. Tap Back to current to return.
+	</p>
+	<p>Finance Day shows once you set your finance days. Each device keeps its own choice.</p>
+
+	<h2>Allocated on finance day</h2>
+	<p>
+		Overview lists what belongs to your current finance day, under Allocated on finance day. The
+		current finance day is your latest one on or before today.
 	</p>
 	<p>Each item shows its due date, its amount, and where it stands:</p>
 	<ul>
@@ -44,7 +59,7 @@
 	</ul>
 	<p>
 		Covered items stay in the list. Overdue items stay at the top until they are covered or marked
-		handled.
+		paid another way.
 	</p>
 	<p>Until you set finance days, Overview lists amounts due by due date, under Due by date.</p>
 
@@ -61,8 +76,8 @@
 
 	<h2>Plan a smaller card payment</h2>
 	<ol>
-		<li>Open the card and find Amounts due.</li>
-		<li>Tap Plan a payment.</li>
+		<li>Open the card and tap Amounts due.</li>
+		<li>Tap the menu button on the amount's row, then Plan a payment.</li>
 		<li>Enter the Planned payment and tap Save plan.</li>
 	</ol>
 	<p>
@@ -70,13 +85,13 @@
 		amount.
 	</p>
 
-	<h2>Mark an overdue item handled</h2>
+	<h2>Paid another way</h2>
 	<p>
-		If you dealt with an overdue amount outside myFi, open the account and tap Mark handled on it.
-		It leaves the list.
+		If you paid an overdue amount without a payment myFi can link, open the account and tap Amounts
+		due. Tap the menu button on its row, then Paid another way. It leaves the list.
 	</p>
 
-	<h2>Left after those</h2>
-	<p>Left after those is Cash right now minus what is due and not yet paid.</p>
-	<p>Cash right now is the total of your checking and savings balances.</p>
+	<h2>Balance after allocation</h2>
+	<p>Balance after allocation is Current balance minus what is due and not yet paid.</p>
+	<p>Current balance is the total of your checking and savings balances.</p>
 </HelpTopic>

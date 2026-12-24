@@ -3,11 +3,19 @@
 	import { resolve } from '$app/paths';
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
+	import AttentionItem from '#lib/components/AttentionItem.svelte';
 	import Button from '#lib/components/Button.svelte';
-	import Card from '#lib/components/Card.svelte';
+	import Facts from '#lib/components/Facts.svelte';
+	import LevelIcon from '#lib/components/LevelIcon.svelte';
+	import Section from '#lib/components/Section.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
+	import Page from '#lib/components/Page.svelte';
+	import Prompt from '#lib/components/Prompt.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
+	import { byLevel } from '#lib/attention.ts';
 	import { formatCents } from '#lib/money.ts';
+	import { attentionKey } from '#lib/overview.ts';
+	import { loadMe } from '#lib/session.ts';
 	import {
 		afterAccept,
 		afterReject,
@@ -19,16 +27,20 @@
 		type SuggestionGroup
 	} from '#lib/suggestions.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
-	import { setWaiting } from '#lib/waiting.svelte.ts';
+	import { setAttention, setWaiting } from '#lib/waiting.svelte.ts';
 
 	type Suggestion = components['schemas']['Suggestion'];
+	type Attention = components['schemas']['Attention'];
 	type Bill = components['schemas']['Bill'];
 
-	// Links waiting for the person: one entry per transaction, and in it one
-	// question per proposed target, with the transaction and the target side
-	// by side, how far apart they are, and Accept and Reject. Only transactions of accounts the
-	// person can edit get suggestions. After an Accept that makes auto-confirm
-	// available, the entry turns into the offer to switch it on.
+	// Everything waiting for the person: the alerts, then the warnings, each
+	// with a button that opens where it is handled. The links waiting are the
+	// last warnings, answered here: one table row per proposed target, with
+	// the transaction on the left, the question and the target on the right,
+	// how far apart they are, and Reject and Accept. Only transactions of
+	// accounts the person can edit get suggestions. After an Accept that makes
+	// auto-confirm available, the transaction's rows give way to the offer to
+	// switch it on, a prompt above the table.
 
 	type Offer = {
 		kind: 'offer';
@@ -42,6 +54,9 @@
 	type Item = { kind: 'transaction'; key: string; group: SuggestionGroup } | Offer;
 
 	let list = $state<Suggestion[] | null>(null);
+	let attention = $state.raw<Attention[]>([]);
+	const levels = $derived(byLevel(attention));
+	let today = $state<string | undefined>(undefined);
 	let items = $state<Item[]>([]);
 	let failure = $state<unknown>(null);
 	// The bills accepted, for their recurring bills, by ID.
@@ -62,9 +77,17 @@
 		list = null;
 		failure = null;
 		try {
-			const got = await call(api.GET('/suggestions'));
+			const [got, waiting] = await Promise.all([
+				call(api.GET('/suggestions')),
+				call(api.GET('/attention')),
+				loadMe()
+					.then((me) => (today = me.today))
+					.catch(() => undefined)
+			]);
 			if (s !== seq) return;
 			list = got;
+			attention = waiting;
+			setAttention(waiting);
 			setWaiting(got);
 			items = groupSuggestions(got).map((g) => ({
 				kind: 'transaction',
@@ -73,6 +96,21 @@
 			}));
 		} catch (e) {
 			if (s === seq) failure = e;
+		}
+	}
+
+	// An answer here can settle an alert or a warning, or bring one: a payment
+	// linked covers an amount due, a charge linked can differ from what was
+	// expected. A failure keeps the list.
+	async function reloadAttention() {
+		const s = seq;
+		try {
+			const got = await call(api.GET('/attention'));
+			if (s !== seq) return;
+			attention = got;
+			setAttention(got);
+		} catch {
+			// The list stays as it was.
 		}
 	}
 
@@ -159,6 +197,7 @@
 		list = next;
 		setWaiting(next);
 		busy = null;
+		void reloadAttention();
 		if (offer) {
 			await tick();
 			document.getElementById(`${offer.key}-title`)?.focus();
@@ -180,6 +219,7 @@
 			items = rebuild(next, -1, null);
 			list = next;
 			setWaiting(next);
+			void reloadAttention();
 		} catch (e) {
 			error = {
 				transactionId: s.transactionId,
@@ -213,19 +253,13 @@
 		items = items.filter((i) => i.key !== o.key);
 	}
 
-	// The target side of a question: its title, what its amount is, and the
-	// line under its name.
-	const sideTitle: Record<Suggestion['targetKind'], string> = {
-		bill: 'Bill',
-		payment: 'Payment',
-		transfer: 'Transfer',
-		expected: 'Expected transaction'
-	};
+	// What a target's amount is, in the line under its question.
 	const amountLabel: Record<Suggestion['targetKind'], string> = {
 		bill: 'Total',
 		payment: 'Amount due',
 		transfer: 'Money in',
-		expected: 'Amount'
+		expected: 'Amount',
+		pay: 'Amount'
 	};
 
 	function targetMeta(s: Suggestion): string {
@@ -239,155 +273,166 @@
 				return on;
 		}
 	}
+
+	// The line under a question: where and when the target is, its amount,
+	// what is paid of a payment, and the person's share of a bill.
+	function targetFacts(s: Suggestion, g: SuggestionGroup): string[] {
+		const parts = [targetMeta(s)];
+		if (s.targetAmountCents != null) {
+			const cents =
+				s.targetKind === 'expected' && g.amountCents < 0
+					? -s.targetAmountCents
+					: s.targetAmountCents;
+			parts.push(`${amountLabel[s.targetKind]} ${formatCents(cents)}`);
+			if (s.targetKind === 'payment' && (s.paidCents ?? 0) > 0) {
+				parts.push(`Paid so far ${formatCents(s.paidCents ?? 0)}`);
+			}
+			if (s.targetKind === 'bill' && s.shareCents != null) {
+				parts.push(`Your share ${formatCents(s.shareCents)}`);
+			}
+		}
+		return parts.filter(Boolean);
+	}
+
+	const offers = $derived(items.filter((i): i is Offer => i.kind === 'offer'));
+	const groups = $derived(items.flatMap((i) => (i.kind === 'transaction' ? [i.group] : [])));
 </script>
 
-<h1>Suggestions</h1>
-<p class="lead">
-	Links myFi found for your transactions. Accept one to link it, or reject it so it never comes
-	back.
-</p>
-
-{#if failure}
-	<Card>
+<Page title="Suggestions">
+	{#if failure}
 		<LoadFailed text="The suggestions could not be loaded." error={failure} onretry={load} />
-	</Card>
-{:else if !list}
-	<div class="stack" role="status" aria-label="Loading">
-		{#each [1, 2, 3] as n (n)}
-			<Card>
-				<div class="stack">
-					<Skeleton class="sk" />
-					<Skeleton class="sk" />
-				</div>
-			</Card>
-		{/each}
-	</div>
-{:else if items.length === 0}
-	<Card><p>No suggestions waiting.</p></Card>
-{:else}
-	<ul class="stack">
-		{#each items as item (item.key)}
-			<li>
-				{#if item.kind === 'offer'}
-					<section aria-labelledby="{item.key}-title">
-						<Card>
-							<div class="stack">
-								<h2 id="{item.key}-title" tabindex="-1">Link {item.name} automatically?</h2>
-								{#if item.on}
-									<p role="status">Auto-confirm is on for {item.name}.</p>
-									<div class="buttons">
-										<Button variant="secondary" onclick={() => dismiss(item)}>Done</Button>
-									</div>
+	{:else if !list}
+		<div class="stack" role="status" aria-label="Loading">
+			{#each [1, 2, 3] as n (n)}
+				<Skeleton class="sk" />
+			{/each}
+		</div>
+	{:else}
+		{#if offers.length > 0}
+			<div class="prompts">
+				{#each offers as o (o.key)}
+					<section aria-labelledby="{o.key}-title">
+						<Prompt tone="offer">
+							{#snippet body()}
+								<p>
+									<strong id="{o.key}-title" tabindex="-1">Link {o.name} automatically?</strong>
+									{#if o.on}
+										<span role="status">Auto-confirm is on for {o.name}.</span>
+									{:else}
+										<span>
+											From now on, a matching transaction from an account you can edit links to {o.name}
+											without asking.
+										</span>
+									{/if}
+								</p>
+								{#if o.error}<p class="error" role="alert">{o.error}</p>{/if}
+							{/snippet}
+							{#snippet actions()}
+								{#if o.on}
+									<Button variant="secondary" onclick={() => dismiss(o)}>Done</Button>
 								{:else}
-									<p>
-										From now on, a matching transaction from an account you can edit links to {item.name}
-										without asking.
-									</p>
-									{#if item.error}<p class="error" role="alert">{item.error}</p>{/if}
-									<div class="buttons">
-										<Button variant="secondary" disabled={item.busy} onclick={() => dismiss(item)}>
-											Not now
-										</Button>
-										<Button needsConnection disabled={item.busy} onclick={() => turnOn(item)}>
-											{item.busy ? 'Turning on' : 'Turn on'}
-										</Button>
-									</div>
+									<Button variant="secondary" disabled={o.busy} onclick={() => dismiss(o)}>
+										Not now
+									</Button>
+									<Button needsConnection disabled={o.busy} onclick={() => turnOn(o)}>
+										{o.busy ? 'Turning on' : 'Turn on'}
+									</Button>
 								{/if}
-							</div>
-						</Card>
+							{/snippet}
+						</Prompt>
 					</section>
-				{:else}
-					{@const g = item.group}
-					<div class="stack">
-						{#each g.targets as s (s.id)}
-							{@const diff = differenceText(s)}
-							<article aria-labelledby="s{s.id}-title">
-								<Card>
-									{@const q = questionParts(s)}
-									<h2 id="s{s.id}-title">
-										{q.before}<span class="target">{q.name}</span>{q.after}
-									</h2>
-									<div class="sides">
-										<section class="side" aria-labelledby="s{s.id}-tx">
-											<h3 id="s{s.id}-tx">Bank transaction</h3>
-											<p class="name">{g.description}</p>
-											<p class="meta">
-												{formatDate(g.postedOn)},
-												<a href={resolve('/(app)/accounts/[id]', { id: String(g.accountId) })}>
-													{g.accountName}
-												</a>
-											</p>
-											<dl>
-												<div>
-													<dt>Amount</dt>
-													<dd>{formatCents(g.amountCents)}</dd>
-												</div>
-											</dl>
-										</section>
-										<section class="side" aria-labelledby="s{s.id}-target">
-											<h3 id="s{s.id}-target">{sideTitle[s.targetKind]}</h3>
-											<p class="name">{s.targetName}</p>
-											<p class="meta">{targetMeta(s)}</p>
-											{#if s.targetAmountCents != null}
-												<dl>
-													<div>
-														<dt>{amountLabel[s.targetKind]}</dt>
-														<dd>
-															{formatCents(
-																s.targetKind === 'expected' && g.amountCents < 0
-																	? -s.targetAmountCents
-																	: s.targetAmountCents
-															)}
-														</dd>
-													</div>
-													{#if s.targetKind === 'payment' && (s.paidCents ?? 0) > 0}
-														<div>
-															<dt>Paid so far</dt>
-															<dd>{formatCents(s.paidCents ?? 0)}</dd>
-														</div>
-													{/if}
-													{#if s.targetKind === 'bill' && s.shareCents != null}
-														<div>
-															<dt>Your share</dt>
-															<dd>{formatCents(s.shareCents)}</dd>
-														</div>
-													{/if}
-												</dl>
-											{/if}
-										</section>
-									</div>
-									{#if diff}<p class="diff">{diff}</p>{/if}
-									<div class="buttons">
-										<Button
-											variant="secondary"
-											needsConnection
-											disabled={busy !== null}
-											onclick={() => reject(s)}
-										>
-											{#if busy === s.id && rejecting}Rejecting{:else}{@render named(
-													'Reject',
-													targetText(s)
-												)}{/if}
-										</Button>
-										<Button needsConnection disabled={busy !== null} onclick={() => accept(s)}>
-											{#if busy === s.id && !rejecting}Accepting{:else}{@render named(
-													'Accept',
-													targetText(s)
-												)}{/if}
-										</Button>
-									</div>
-								</Card>
-							</article>
-						{/each}
-						{#if error?.transactionId === g.transactionId}
-							<p class="error" role="alert">{error.text}</p>
-						{/if}
-					</div>
+				{/each}
+			</div>
+		{/if}
+		{#if groups.length === 0 && attention.length === 0}
+			<p class="muted">No suggestions waiting.</p>
+		{/if}
+		{#if levels.alerts.length > 0}
+			<Section title="Alerts" id="alerts">{@render rows(levels.alerts)}</Section>
+		{/if}
+		{#if levels.warnings.length > 0 || groups.length > 0}
+			<Section title="Warnings" id="warnings">
+				{@render rows(levels.warnings)}
+				{#if groups.length > 0}{@render links()}{/if}
+			</Section>
+		{/if}
+	{/if}
+</Page>
+
+{#snippet rows(list: Attention[])}
+	{#each list as item (attentionKey(item))}
+		<AttentionItem {item} {today} row onchanged={reloadAttention} />
+	{/each}
+{/snippet}
+
+{#snippet links()}
+	<table class="data">
+		<thead>
+			<tr>
+				<th scope="col">Transaction</th>
+				<th scope="col" class="amt">Amount</th>
+				<th scope="col">Suggested link</th>
+				<th scope="col">Difference</th>
+				<th scope="col"><span class="visually-hidden">Actions</span></th>
+			</tr>
+		</thead>
+		<tbody>
+			{#each groups as g (g.transactionId)}
+				{#each g.targets as s (s.id)}
+					{@const q = questionParts(s)}
+					<tr aria-labelledby="s{s.id}-title">
+						<td class="desc tx">
+							<LevelIcon level="warning" />
+							<span class="name">{g.description}</span><Facts
+								facts={[
+									formatDate(g.postedOn),
+									{
+										text: g.accountName,
+										href: resolve('/(app)/accounts/[id]', { id: String(g.accountId) })
+									}
+								]}
+								block
+							/>
+						</td>
+						<td class="amt">{formatCents(g.amountCents)}</td>
+						<td class="desc question">
+							<span id="s{s.id}-title" class="name">
+								{q.before}<span class="target">{q.name}</span>{q.after}
+							</span><Facts facts={targetFacts(s, g)} block />
+						</td>
+						<td class="diff">{differenceText(s)}</td>
+						<td class="buttons">
+							<div>
+								<Button
+									variant="secondary"
+									needsConnection
+									disabled={busy !== null}
+									onclick={() => reject(s)}
+								>
+									{#if busy === s.id && rejecting}Rejecting{:else}{@render named(
+											'Reject',
+											targetText(s)
+										)}{/if}
+								</Button>
+								<Button needsConnection disabled={busy !== null} onclick={() => accept(s)}>
+									{#if busy === s.id && !rejecting}Accepting{:else}{@render named(
+											'Accept',
+											targetText(s)
+										)}{/if}
+								</Button>
+							</div>
+						</td>
+					</tr>
+				{/each}
+				{#if error?.transactionId === g.transactionId}
+					<tr class="below">
+						<td colspan="5"><p class="error" role="alert">{error.text}</p></td>
+					</tr>
 				{/if}
-			</li>
-		{/each}
-	</ul>
-{/if}
+			{/each}
+		</tbody>
+	</table>
+{/snippet}
 
 <!-- A row button's label, named for its suggestion for screen readers. -->
 {#snippet named(text: string, row: string)}
@@ -396,14 +441,10 @@
 {/snippet}
 
 <style>
-	h1 {
-		margin-bottom: var(--space-2);
-	}
-	h2 {
+	p {
 		margin: 0;
-		font-size: var(--text-md);
 	}
-	h2:focus {
+	strong:focus {
 		outline: none;
 	}
 	/* The bill's or account's name, so it never reads as part of the question. */
@@ -411,96 +452,74 @@
 		color: var(--accent);
 		font-weight: 600;
 	}
-	p {
-		margin: 0;
+	.name {
+		font-weight: 500;
+		overflow-wrap: anywhere;
 	}
-	ul {
-		margin: 0;
-		padding: 0;
-		list-style: none;
-	}
-	.lead {
-		margin-bottom: var(--space-3);
+	.muted {
 		color: var(--muted);
 	}
-	.stack {
-		display: flex;
-		flex-direction: column;
+	.stack,
+	.prompts {
+		display: grid;
 		gap: var(--space-3);
+	}
+	.prompts {
+		margin-bottom: var(--space-4);
 	}
 	.stack :global(.sk) {
 		height: var(--space-5);
 	}
-	.sides {
-		display: grid;
-		grid-template-columns: 1fr;
-		gap: var(--space-3);
-		margin-top: var(--space-3);
-	}
-	.side {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-1);
-		padding: var(--space-3);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-	}
-	h3 {
-		margin: 0;
+	td.diff {
 		color: var(--muted);
-		font-size: var(--text-xs);
-		font-weight: 600;
 	}
-	.name {
-		font-weight: 600;
-		overflow-wrap: anywhere;
+	/* The warning triangle before the transaction. */
+	td.tx :global(svg) {
+		margin-right: var(--space-1);
 	}
-	.meta {
-		color: var(--muted);
-		font-size: var(--text-sm);
-	}
-	dl {
-		margin: 0;
-	}
-	dl div {
+	td.buttons > div {
 		display: flex;
-		justify-content: space-between;
-		gap: var(--space-2);
-	}
-	dt {
-		color: var(--muted);
-		font-size: var(--text-sm);
-	}
-	dd {
-		margin: 0;
-		font-weight: 600;
-		white-space: nowrap;
-	}
-	.diff {
-		margin-top: var(--space-3);
-		font-weight: 600;
-	}
-	.sides + .buttons,
-	.diff + .buttons {
-		margin-top: var(--space-3);
-	}
-	.buttons {
-		display: flex;
-		flex-wrap: wrap;
 		justify-content: flex-end;
 		gap: var(--space-2);
+	}
+	tr.below > td {
+		padding-top: 0;
+	}
+	tbody tr:has(+ tr.below) > td {
+		border-bottom: none;
 	}
 	.error {
 		margin-top: var(--space-2);
 		color: var(--attention);
 		font-size: var(--text-sm);
 	}
-	@media (min-width: 768px) {
-		.stack {
-			max-width: 640px;
+	/* On a phone a row stacks: the transaction and its amount on top, then
+	   the question, how far apart they are, and the buttons. */
+	@media (max-width: 767px) {
+		thead {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
 		}
-		.sides {
-			grid-template-columns: 1fr 1fr;
+		tbody tr {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) auto;
+			border-bottom: 1px solid var(--border);
+		}
+		tbody td {
+			border-bottom: none;
+		}
+		td.question,
+		td.diff,
+		td.buttons,
+		tr.below > td {
+			grid-column: 1 / -1;
+		}
+		td.question,
+		td.diff {
+			padding-top: 0;
 		}
 	}
 </style>

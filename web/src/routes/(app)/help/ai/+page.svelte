@@ -44,7 +44,7 @@
 		</li>
 		<li>
 			With Allow changes on, add and change bills and accounts, link transactions, settle months,
-			and set spending amounts, pay, and expected transactions.
+			and set Spending Budgets, pay, and expected transactions.
 		</li>
 		<li>Add a loan or card in one step from a document you give it.</li>
 	</ul>
@@ -54,15 +54,10 @@
 	</p>
 
 	<h2>See what the AI app changed</h2>
+	<p>Profile lists changes to your finance days and your AI access switches under Changes.</p>
 	<p>
-		Profile lists your own changes under Changes. These are your finance days, your AI access
-		switches, and changes to your Mine budget panel.
+		History lists every change you can see: your groups, accounts, finance days, and profile. An
+		account's Account History and a finance day tab's History list only their own changes.
 	</p>
-	<p>
-		Group History and an account's History list the rest: groups, members, bill types, bills,
-		recurring bills, auto-confirm, comments, and rejected suggestions.
-	</p>
-	<p>
-		A change made through an AI app shows your name with (AI) after it, for example Jordan (AI).
-	</p>
+	<p>A change made through an AI app shows an AI tag after your name.</p>
 </HelpTopic>

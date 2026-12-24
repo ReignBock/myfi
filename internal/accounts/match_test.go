@@ -76,7 +76,7 @@ func TestSyncedChargeMatchesOnItsOwn(t *testing.T) {
 	}
 	if !m.Automatic || m.State != accounts.MatchDifferent || m.Expected != -120000 || m.Actual != -128400 || m.Difference != -8400 ||
 		m.Description != "Car insurance" || !m.ExpectedOn.Equal(day("2027-08-02")) || m.Repeat != accounts.RepeatYearly ||
-		m.ExpectedID == nil || *m.ExpectedID != exp.ID || m.Note != nil {
+		m.ExpectedID == nil || *m.ExpectedID != exp.ID || !m.AmountOffer {
 		t.Fatalf("match = %+v", m)
 	}
 	if on := f.postedOn(exp.ID); on != "2028-08-02" {
@@ -159,7 +159,7 @@ func TestMoneyInAndHandEnteredStaySuggestions(t *testing.T) {
 	entry, err := f.svc.AddEntry(f.ctx, f.jordan, m.ID, accounts.EntryInput{PostedOn: day("2026-11-10"), Amount: -5000, Description: "Piano lesson"})
 	f.check(err)
 	if n := f.count(`expected_matches`); n != 0 {
-		t.Fatal("a hand-entered transaction matched on its own")
+		t.Fatal("a manually added transaction matched on its own")
 	}
 	s := f.only(f.jordan, entry.ID)
 	if s.TargetKind != accounts.TargetExpected || s.TargetID != lesson.ID {
@@ -263,7 +263,7 @@ func TestUndoAutomaticYearlyMatch(t *testing.T) {
 		before.Kind != "expected" || before.TransactionID != tx || !before.Automatic {
 		t.Fatalf("undo history = %+v (%s)", undone, undone.Before)
 	}
-	// Accepting the suggestion matches it again, by hand.
+	// Accepting the suggestion matches it again, manually.
 	f.check(f.svc.Accept(f.ctx, f.jordan, f.only(f.jordan, tx).ID))
 	if m := f.matchOf(f.jordan, f.everyday, tx); m == nil || m.Automatic || m.ExpectedID == nil || *m.ExpectedID != exp.ID {
 		t.Fatalf("match after accepting = %+v", m)
@@ -348,7 +348,7 @@ func TestUndoAfterRepeatingExpectedDeleted(t *testing.T) {
 	f := newLinkFixture(t)
 	exp, tx := f.carInsurance()
 	f.check(f.svc.DeleteEntry(f.ctx, f.jordan, exp.ID))
-	if m := f.matchOf(f.jordan, f.everyday, tx); m == nil || m.ExpectedID != nil || m.State != accounts.MatchDifferent {
+	if m := f.matchOf(f.jordan, f.everyday, tx); m == nil || m.ExpectedID != nil || m.State != accounts.MatchDifferent || m.AmountOffer {
 		t.Fatalf("match after the delete = %+v", m)
 	}
 	f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
@@ -474,7 +474,7 @@ func TestChangeSetsTheRepeatingAmount(t *testing.T) {
 		t.Fatal("the 2028 expected transaction is not -$1,284.00")
 	}
 	m := f.matchOf(f.jordan, f.everyday, tx)
-	if m.State != accounts.MatchDone || m.Expected != -120000 {
+	if m.State != accounts.MatchDone || m.Expected != -120000 || m.AmountOffer {
 		t.Fatalf("match after Change = %+v", m)
 	}
 	h := f.history(f.everyday)
@@ -503,6 +503,9 @@ func TestChangeSetsTheRepeatingAmount(t *testing.T) {
 	f.expected(f.everyday, "2027-08-04", -5000, "Gym membership", accounts.RepeatNone)
 	gym := f.tx(f.everyday, "2027-08-04", -5200, "GYM CLUB")
 	f.suggestRun(f.jordan)
+	if m := f.matchOf(f.jordan, f.everyday, gym); m == nil || m.State != accounts.MatchDifferent || m.AmountOffer {
+		t.Fatalf("one-off match before Got it = %+v", m)
+	}
 	f.check(f.updateMatch(f.jordan, gym, accounts.MatchUpdate{Acknowledge: true}))
 	if m := f.matchOf(f.jordan, f.everyday, gym); m == nil || m.State != accounts.MatchDone {
 		t.Fatalf("one-off match after Got it = %+v", m)
@@ -542,7 +545,7 @@ func TestGotItIsSharedAndNeedsEditRights(t *testing.T) {
 	if err := f.updateMatch(f.riley, tx, accounts.MatchUpdate{Acknowledge: true}); !errors.Is(err, accounts.ErrForbidden) {
 		t.Fatalf("Got it with view rights: %v", err)
 	}
-	for _, in := range []accounts.MatchUpdate{{Amount: ptr("keep")}, {Note: ptr("Riley's note")}} {
+	for _, in := range []accounts.MatchUpdate{{Amount: ptr("keep")}} {
 		if err := f.updateMatch(f.riley, tx, in); !errors.Is(err, accounts.ErrForbidden) {
 			t.Fatalf("%+v with view rights: %v", in, err)
 		}
@@ -561,50 +564,6 @@ func TestGotItIsSharedAndNeedsEditRights(t *testing.T) {
 	}
 }
 
-func TestMatchNote(t *testing.T) {
-	f := newLinkFixture(t)
-	_, tx := f.carInsurance()
-	noteOf := func() *string {
-		t.Helper()
-		return f.matchOf(f.jordan, f.everyday, tx).Note
-	}
-	f.check(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{Note: ptr("  The rate went up at renewal.  ")}))
-	if n := noteOf(); n == nil || *n != "The rate went up at renewal." {
-		t.Fatalf("note = %v", n)
-	}
-	f.check(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{Note: ptr("A new driver on the policy.")}))
-	if n := noteOf(); n == nil || *n != "A new driver on the policy." {
-		t.Fatalf("changed note = %v", n)
-	}
-	// A note changes nothing else.
-	if m := f.matchOf(f.jordan, f.everyday, tx); m.State != accounts.MatchDifferent {
-		t.Fatalf("state after a note = %s", m.State)
-	}
-	for _, bad := range []string{"   ", strings.Repeat("x", 501)} {
-		if got := validationField(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{Note: ptr(bad)})); got != "note" {
-			t.Fatalf("note of %d characters: field %q, want note", len(bad), got)
-		}
-	}
-	f.check(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{Note: ptr(strings.Repeat("x", 500))}))
-	f.check(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{ClearNote: true}))
-	if n := noteOf(); n != nil {
-		t.Fatalf("note after clearing = %q", *n)
-	}
-	var notes []accounts.HistoryEntry
-	for _, h := range f.history(f.everyday) {
-		if h.Action == accounts.ActionMatchNote {
-			notes = append(notes, h)
-		}
-	}
-	if len(notes) != 4 || string(notes[0].Before) != `{"transactionId": `+itoa(tx)+`}` ||
-		string(notes[3].After) != `{"transactionId": `+itoa(tx)+`}` {
-		t.Fatalf("note history = %d entries, first before %s, last after %s", len(notes), notes[0].Before, notes[len(notes)-1].After)
-	}
-}
-
-// gymTwice gives Jordan's Everyday a monthly $50.00 gym membership from
-// October 10 and two $53.00 charges that match it on their own, October's
-// first, today 2026-11-20.
 func (f *linkFixture) gymTwice() (exp accounts.Transaction, october, november int64) {
 	f.t.Helper()
 	f.today("2026-11-20")
@@ -652,8 +611,9 @@ func TestOnlyTheNewestMatchOffers(t *testing.T) {
 	f := newLinkFixture(t)
 	f.days(f.jordan, 1, 15)
 	_, october, november := f.gymTwice()
+	// Only the newest offers the amount, before Got it as after.
 	for _, tx := range []int64{october, november} {
-		if m := f.matchOf(f.jordan, f.everyday, tx); m.State != accounts.MatchDifferent {
+		if m := f.matchOf(f.jordan, f.everyday, tx); m.State != accounts.MatchDifferent || m.AmountOffer != (tx == november) {
 			t.Fatalf("match of %d before Got it = %+v", tx, m)
 		}
 		f.check(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{Acknowledge: true}))
@@ -678,8 +638,8 @@ func TestOnlyTheNewestMatchOffers(t *testing.T) {
 	f.check(f.updateMatch(f.jordan, november, accounts.MatchUpdate{Amount: ptr(accounts.AmountKeep)}))
 }
 
-// A money-in match has nothing to answer (design section 3): it is done,
-// and Got it and Change or Keep are conflicts. A note is still allowed.
+// A money-in match has nothing to answer: it is done, and Got it and Change or
+// Keep are conflicts. A note is still allowed.
 func TestMoneyInMatchIsDone(t *testing.T) {
 	f := newLinkFixture(t)
 	f.today("2026-11-12")
@@ -705,10 +665,8 @@ func TestMoneyInMatchIsDone(t *testing.T) {
 		if _, ok := isConflict(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{Amount: ptr(accounts.AmountChange)})); !ok {
 			t.Fatalf("Change on the %s match is not a conflict", c.desc)
 		}
-		f.check(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{Note: ptr("Paid in early.")}))
-		if n := f.count(`expected_matches where transaction_id = $1 and acknowledged_at is null and amount_answer is null
-			and note = 'Paid in early.'`, tx); n != 1 {
-			t.Fatalf("the %s match changed beyond its note", c.desc)
+		if n := f.count(`expected_matches where transaction_id = $1 and acknowledged_at is null and amount_answer is null`, tx); n != 1 {
+			t.Fatalf("the %s match changed", c.desc)
 		}
 		if n := f.count(`transactions where id = $1 and amount_cents = $2`, exp.ID, int64(exp.Amount)); n != 1 {
 			t.Fatalf("the %s expected amount changed", c.desc)

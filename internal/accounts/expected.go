@@ -11,8 +11,7 @@ import (
 	"github.com/ReignBock/myfi/internal/money"
 )
 
-// The repeats of an expected transaction (plan decision B5). They match the
-// database values.
+// The repeats of an expected transaction. They match the database values.
 const (
 	RepeatNone    = budget.NoRepeat
 	RepeatMonthly = budget.Monthly
@@ -23,12 +22,11 @@ const (
 // without a match.
 const ActionExpectedHandled = "expected.handled"
 
-// AddExpected adds an expected transaction to any account, synced or manual.
-// It needs edit rights. It shows in the account's list, marked by its Source,
-// and changes no total, amount due, coverage or prediction. UpdateEntry and
-// DeleteEntry change and remove it. A synced charge already in the account
-// that fits it may match it at once (plan decision E5); a failure there is
-// logged, never returned.
+// AddExpected adds an expected transaction to any account, synced or manual. It
+// needs edit rights. It shows in the account's list, marked by its Source, and
+// changes no total, amount due, coverage or prediction. UpdateEntry and
+// DeleteEntry change and remove it. A synced charge already in the account that
+// fits it may match it at once; a failure there is logged, never returned.
 func (s *Service) AddExpected(ctx context.Context, actor money.PersonID, accountID int64, in EntryInput) (Transaction, error) {
 	t, err := s.addEntry(ctx, actor, accountID, in, SourceExpected)
 	if err != nil {
@@ -52,7 +50,7 @@ type expectedHandledRecord struct {
 func (s *Service) MarkExpectedHandled(ctx context.Context, actor money.PersonID, txID int64) error {
 	return s.writeEntry(ctx, actor, txID, func(tx pgx.Tx, cur Transaction) error {
 		if cur.Source != SourceExpected {
-			return &ValidationError{Field: "transactionId", Message: "Only an expected transaction is marked handled."}
+			return &ValidationError{Field: "transactionId", Message: "Only an expected transaction can be marked paid another way."}
 		}
 		next, err := closeExpected(ctx, tx, cur)
 		if err != nil {

@@ -3,16 +3,17 @@
 // works out every amount; the page only shows them.
 
 import type { components } from './api/schema';
-import { parsePayoffDays } from './account.ts';
+import { defaultPayoffDays, parsePayoffDays } from './account.ts';
 import { centsToInput } from './billForm.ts';
 import { exactDollars } from './expectedMatch.ts';
-import { formatCents, parseDollars } from './money.ts';
+import { formatBp, formatCents, parseDollars, parseDollarsOrZero, parsePercent } from './money.ts';
 import { formatDate } from './dates.svelte.ts';
 
 type Attention = components['schemas']['Attention'];
 type PromoPlan = components['schemas']['PromoPlan'];
 type Promotion = components['schemas']['Promotion'];
 type PromotionUpdate = components['schemas']['PromotionUpdate'];
+type PromotionInput = components['schemas']['PromotionInput'];
 
 type Warning = Pick<
 	Attention,
@@ -21,23 +22,22 @@ type Warning = Pick<
 	| 'payoffOn'
 	| 'endOn'
 	| 'backInterestCents'
-	| 'backInterestFromLender'
 	| 'ended'
 	| 'savingsChecked'
 	| 'savingsShortCents'
 >;
 
-function backInterestWords(cents: number, fromLender: boolean | undefined): string {
-	return fromLender ? `from the lender: ${exactDollars(cents)}` : `is about ${exactDollars(cents)}`;
+function backInterestWords(cents: number): string {
+	return `is about ${exactDollars(cents)}`;
 }
 
 /**
- * Whether savings cover the payoff, from the coverage check (plan decision
- * S16), or nothing when it did not check this payoff. The check measures the
- * payoff amount. That is the amount the warning shows with payoff days, and
- * once the promotion has ended; then "it" names it. Without payoff days the
- * warning shows today's balance, while the check measures the balance
- * predicted for the end date, so the note names that.
+ * Whether savings cover the payoff, from the coverage check, or nothing when it
+ * did not check this payoff. The check measures the payoff amount. That is the
+ * amount the warning shows with payoff days, and once the promotion has ended;
+ * then "it" names it. Without payoff days the warning shows today's balance,
+ * while the check measures the balance predicted for the end date, so the note
+ * names that.
  */
 function savingsNote(w: Warning, end: string): string {
 	if (!w.savingsChecked) return '';
@@ -63,14 +63,14 @@ export function warningText(w: Warning, today?: string): string {
 			? `Ended ${end} with a balance left.`
 			: `Ended ${end} with ${exactDollars(w.amountCents ?? 0)} left.${note}`;
 		if (back == null) return left;
-		return `${left} Back-interest ${backInterestWords(back, w.backInterestFromLender)}.`;
+		return `${left} Back-interest ${backInterestWords(back)}.`;
 	}
 	const passed = w.payoffOn != null && today != null && w.payoffOn < today;
 	const by = formatDate((passed ? w.endOn : w.payoffOn) ?? w.endOn ?? '');
 	const what = w.amountUnknown ? 'the balance' : exactDollars(w.amountCents ?? 0);
 	const pay = `${passed ? 'The payoff date passed. ' : ''}Pay off ${what} by ${by}.${w.amountUnknown ? '' : note}`;
 	if (back == null) return pay;
-	return `${pay} If a balance is left on ${end}, back-interest ${backInterestWords(back, w.backInterestFromLender)}.`;
+	return `${pay} If a balance is left on ${end}, back-interest ${backInterestWords(back)}.`;
 }
 
 /** Calendar days from one ISO day to another. */
@@ -82,10 +82,10 @@ export function daysBetween(from: string, to: string): number {
 	return Math.round((utc(to) - utc(from)) / 86_400_000);
 }
 
-export type PlanRow = {
+type PlanRow = {
 	label: string;
 	value: string;
-	tag?: 'Predicted' | 'Estimate' | 'From the lender';
+	tag?: 'Estimate';
 };
 
 function daysLeft(p: PromoPlan, today: string): string {
@@ -98,7 +98,7 @@ function daysLeft(p: PromoPlan, today: string): string {
 function amountRow(label: string, cents: number, unknown: boolean, predicted: boolean): PlanRow {
 	if (unknown) return { label, value: 'Unknown' };
 	const row: PlanRow = { label, value: exactDollars(cents) };
-	if (predicted) row.tag = 'Predicted';
+	if (predicted) row.tag = 'Estimate';
 	return row;
 }
 
@@ -127,7 +127,7 @@ export function planRows(p: PromoPlan, today: string): PlanRow[] {
 			: {
 					label: 'Back-interest',
 					value: exactDollars(p.backInterestCents),
-					tag: p.backInterestFromLender ? 'From the lender' : 'Estimate'
+					tag: 'Estimate'
 				};
 	return [
 		{ label: 'Ends', value: formatDate(p.endOn) },
@@ -142,56 +142,59 @@ export function planRows(p: PromoPlan, today: string): PlanRow[] {
 /**
  * When an amount due falls: "Due Nov 1, 2026", or "Payoff due Nov 1, 2026" for a
  * promotion's payoff, "Laptop payoff due Nov 1, 2026" for a promotion inside a
- * card. A past one that is not paid "was due".
+ * card. A past one that is not paid "was due". The extra payment of a card paid
+ * every finance day names its finance day.
  */
 export function dueWhen(
-	d: { dueOn: string; payoff: boolean; promotionName?: string },
+	d: { dueOn: string; payoff: boolean; promotionName?: string; onFinanceDay?: boolean },
 	overdue = false
 ): string {
+	if (d.onFinanceDay) return `Finance day ${formatDate(d.dueOn)}`;
 	const when = `${overdue ? 'was due' : 'due'} ${formatDate(d.dueOn)}`;
 	if (d.payoff) return d.promotionName ? `${d.promotionName} payoff ${when}` : `Payoff ${when}`;
 	return when.charAt(0).toUpperCase() + when.slice(1);
 }
 
-/** A promotion's saved payoff settings in one line, under it in the card's list. */
-export function promotionSettingsText(p: Promotion): string {
-	const purchase =
-		p.purchaseCents != null
-			? `Purchase ${formatCents(p.purchaseCents)}.`
-			: 'Purchase amount not set.';
-	const payoff =
-		p.payoffDays != null
-			? `Pay off ${p.payoffDays} days before the end.`
-			: 'Pay off by the end date.';
-	const back =
-		p.lenderBackInterestCents != null
-			? `Back-interest from the lender ${exactDollars(p.lenderBackInterestCents)}.`
-			: 'Back-interest estimated.';
-	return `${purchase} ${payoff} ${back}`;
+/**
+ * A promotion inside a card as rows over its payoff plan: when it was
+ * bought and for how much, the payment each due date, and the rate after
+ * it ends.
+ */
+export function promotionRows(p: Promotion): PlanRow[] {
+	const bought = formatDate(p.purchaseOn);
+	return [
+		{
+			label: 'Bought',
+			value: p.purchaseCents != null ? `${bought} for ${formatCents(p.purchaseCents)}` : bought
+		},
+		{ label: 'Payment', value: `${formatCents(p.paymentCents)} each due date` },
+		{ label: 'Rate after', value: formatBp(p.postPromoRateBp) }
+	];
 }
 
-/** The payoff settings of a promotion inside a card, as a form. */
-export type PromotionEdit = { purchase: string; payoffDays: string; lender: string };
+export type PromotionEdit = { name: string; purchase: string; payoffDays: string };
 
-/** The payoff settings form, filled from the saved promotion. */
+/** The promotion's edit form, filled from the saved promotion. */
 export function promotionEditOf(p: Promotion): PromotionEdit {
 	return {
+		name: p.name,
 		purchase: p.purchaseCents != null ? centsToInput(p.purchaseCents) : '',
-		payoffDays: p.payoffDays != null ? String(p.payoffDays) : '',
-		lender: p.lenderBackInterestCents != null ? centsToInput(p.lenderBackInterestCents) : ''
+		payoffDays: p.payoffDays != null ? String(p.payoffDays) : ''
 	};
 }
 
 /**
- * The payoff settings form as the API takes it. The purchase amount is
- * needed; blank payoff days pay it off by the end date, and a blank
- * lender's figure lets myFi estimate the back-interest.
+ * The promotion's edit form as the API takes it. The name and the purchase
+ * amount are needed; blank payoff days pay it off by the end date.
  */
 export function promotionUpdateInput(
 	f: PromotionEdit
 ): { update: PromotionUpdate } | { errors: Record<string, string> } {
 	const errors: Record<string, string> = {};
 	const update: PromotionUpdate = {};
+	const name = f.name.trim();
+	if (!name) errors.name = 'Enter a name.';
+	else update.name = name;
 	const purchase = parseDollars(f.purchase);
 	if ('error' in purchase) errors.purchase = purchase.error;
 	else update.purchaseCents = purchase.cents;
@@ -201,20 +204,87 @@ export function promotionUpdateInput(
 		if ('error' in r) errors.payoffDays = r.error;
 		else update.payoffDays = r.days;
 	}
-	if (f.lender.trim() === '') update.clearLenderBackInterest = true;
-	else {
-		const r = parseDollars(f.lender);
-		if ('error' in r) errors.lender = r.error;
-		else update.lenderBackInterestCents = r.cents;
-	}
 	if (Object.keys(errors).length > 0) return { errors };
 	return { update };
 }
 
+/** The promotion form for a charge: what the charge does not already hold. */
+export type ChargePromotionForm = {
+	name: string;
+	endOn: string;
+	payment: string;
+	postRate: string;
+	owed: string;
+	payoffDays: string;
+};
+
+type Charge = { id: number; description: string; amountCents: number };
+
 /**
- * Whether an amount due offers Mark handled: when it is overdue, and for a
+ * The form for making a promotion from a charge: named after it, owing all
+ * of it, and paid off 30 days before the end.
+ */
+export function chargePromotionForm(t: Charge): ChargePromotionForm {
+	return {
+		name: t.description,
+		endOn: '',
+		payment: '',
+		postRate: '',
+		owed: centsToInput(-t.amountCents),
+		payoffDays: defaultPayoffDays
+	};
+}
+
+/**
+ * The form as the API takes it: the charge gives the purchase date and
+ * amount. Blank payoff days pay it off by the end date. The payment may
+ * be $0: some lenders take none until the end.
+ */
+export function promotionFromCharge(
+	t: Charge,
+	f: ChargePromotionForm
+): { body: PromotionInput } | { errors: Record<string, string> } {
+	const errors: Record<string, string> = {};
+	const name = f.name.trim();
+	if (!name) errors.name = 'Enter a name.';
+	if (!f.endOn) errors.endOn = 'Enter the end date.';
+	const payment = parseDollarsOrZero(f.payment);
+	if ('error' in payment) errors.payment = payment.error;
+	const rate = parsePercent(f.postRate);
+	if ('error' in rate) errors.postRate = rate.error;
+	const owed = parseDollars(f.owed);
+	if ('error' in owed) errors.owed = owed.error;
+	const days = f.payoffDays.trim() ? parsePayoffDays(f.payoffDays) : null;
+	if (days && 'error' in days) errors.payoffDays = days.error;
+	if ('error' in payment || 'error' in rate || 'error' in owed || Object.keys(errors).length > 0)
+		return { errors };
+	return {
+		body: {
+			transactionId: t.id,
+			name,
+			endOn: f.endOn,
+			paymentCents: payment.cents,
+			postPromoRateBp: rate.bp,
+			balanceCents: owed.cents,
+			...(days && 'days' in days ? { payoffDays: days.days } : {})
+		}
+	};
+}
+
+/**
+ * The prompt for a past amount due that waits on the person: an overdue
+ * payment or payoff, or a payoff whose date passed with a card payment
+ * covering it.
+ */
+export function duePromptText(d: { dueOn: string; overdue: boolean; payoff: boolean }): string {
+	const what = `The ${formatDate(d.dueOn)} ${d.payoff ? 'payoff' : 'payment'}`;
+	return d.overdue ? `${what} is overdue` : `${what} date has passed`;
+}
+
+/**
+ * Whether an amount due offers Paid another way: when it is overdue, and for a
  * promotion inside a card also a past payoff that a card payment covered.
- * Only a handled mark pays a card promotion off, since card payments go to
+ * Only Paid another way pays a card promotion off, since card payments go to
  * the oldest item first and may have been meant for the card.
  */
 export function canMarkHandled(

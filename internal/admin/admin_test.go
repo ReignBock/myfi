@@ -570,7 +570,7 @@ func TestRelinkRaceWithSignInIsConflict(t *testing.T) {
 	}
 }
 
-// TestRelinkOntoPersonWithAccountDataIs409 covers phase 2 data: a person
+// TestRelinkOntoPersonWithAccountDataIs409 covers account data: a person
 // named only by account data still has data, so relinking onto them is a
 // conflict, not a failed delete.
 func TestRelinkOntoPersonWithAccountDataIs409(t *testing.T) {

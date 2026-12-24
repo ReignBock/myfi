@@ -409,6 +409,10 @@ type coverageBody struct {
 	TotalShort       int64                `json:"totalShortCents"`
 	ShortCount       int                  `json:"shortCount"`
 	TotalShortPred   *bool                `json:"totalShortPredicted"`
+	SavingsAccounts  []struct {
+		ID   int64  `json:"accountId"`
+		Name string `json:"name"`
+	} `json:"savingsAccounts"`
 }
 
 type coverageAttentionBody struct {
@@ -467,6 +471,9 @@ func TestGetSavingsCoverage(t *testing.T) {
 	if c.Ran == nil || !*c.Ran || c.Savings != 50000 || c.SavingsPredicted == nil || *c.SavingsPredicted ||
 		c.Total != 80000 || c.TotalShort != 30000 || c.ShortCount != 1 || c.TotalShortPred == nil || *c.TotalShortPred || len(c.Payoffs) != 1 {
 		t.Fatalf("coverage = %+v", c)
+	}
+	if len(c.SavingsAccounts) != 1 || c.SavingsAccounts[0].ID != sav.ID || c.SavingsAccounts[0].Name != "Rainy day" {
+		t.Fatalf("savings accounts = %+v, want Rainy day", c.SavingsAccounts)
 	}
 	p := c.Payoffs[0]
 	if p.Key != fmt.Sprintf("a%d", d) || p.AccountID != d || p.AccountName != "Desk" || p.PromotionID != nil || p.Name != "Desk" ||

@@ -1,7 +1,7 @@
 // Package present holds request field types that record whether the key was
-// sent. A required field that may be null (ruling R24) uses one: the handler
-// answers 400 when the key is absent, and null clears. An optional field
-// whose null clears and whose absence keeps uses one too.
+// sent. A required field that may be null uses one: the handler answers 400
+// when the key is absent, and null clears. An optional field whose null clears
+// and whose absence keeps uses one too.
 package present
 
 import "encoding/json"

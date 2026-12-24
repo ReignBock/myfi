@@ -11,7 +11,7 @@ const apiPrefix = '/api/v1/';
 const mePath = '/api/v1/me';
 
 /** What the service worker does with a request. */
-export type Route = 'api' | 'navigate' | 'shell' | 'signIn' | 'pass';
+type Route = 'api' | 'navigate' | 'shell' | 'signIn' | 'pass';
 
 // Page loads that start a session. Saved answers are deleted first, so every
 // sign-in starts with an empty apiCache.
@@ -50,7 +50,7 @@ export interface Deps {
 }
 
 /** The answer when there is no connection and nothing was saved. */
-export function offlineProblem(): Response {
+function offlineProblem(): Response {
 	return new Response(
 		JSON.stringify({ type: 'about:blank', title: "You're offline.", status: 503 }),
 		{

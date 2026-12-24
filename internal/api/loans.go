@@ -30,7 +30,8 @@ func toLoan(l accounts.LoanSummary) gen.Loan {
 	}
 	if c := l.Comparison; c != nil {
 		out.Comparison = &gen.LoanComparison{BaseMonths: c.BaseMonths, FastMonths: c.FastMonths,
-			InterestSavedCents: int64(c.InterestSaved), SaveSideCents: int64(c.SaveSide), FastSideCents: int64(c.FastSide)}
+			InterestSavedCents: int64(c.InterestSaved), FastSavingsCents: int64(c.FastSavings), SaveSavingsCents: int64(c.SaveSavings),
+			SaveOwedCents: int64(c.SaveOwed), InterestEarnedCents: int64(c.InterestEarned)}
 	}
 	return out
 }

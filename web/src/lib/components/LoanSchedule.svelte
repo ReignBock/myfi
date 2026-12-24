@@ -1,4 +1,5 @@
 <script lang="ts">
+	import WordTag from './WordTag.svelte';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { exactDollars } from '#lib/expectedMatch.ts';
 	import { monthYear, scheduleColumns } from '#lib/loan.ts';
@@ -12,7 +13,8 @@
 	// lighter. Pointing at or tapping a column reads its month and split under
 	// the chart. The chart is SVG with classes only: the Content Security
 	// Policy blocks inline styles. "Show as table" lists every payment.
-	let { payments }: { payments: LoanPayment[] } = $props();
+	// With withTable, the table of every payment always shows under the chart.
+	let { payments, withTable = false }: { payments: LoanPayment[]; withTable?: boolean } = $props();
 
 	const uid = $props.id();
 	const height = 100;
@@ -21,6 +23,7 @@
 	// Columns of a short loan get a gap; hundreds of columns touch.
 	const gap = $derived(n > 60 ? 0 : 0.2);
 	const hasEscrow = $derived(payments.some((p) => p.escrowCents > 0));
+	const hasExtra = $derived(payments.some((p) => p.extraCents > 0));
 
 	let active = $state<number | null>(null);
 	const shown = $derived(active != null ? chart.columns[active] : undefined);
@@ -87,22 +90,25 @@
 		{/if}
 	</ul>
 
-	<div class="buttons">
-		<Button variant="secondary" expanded={table} onclick={() => (table = !table)}>
-			{table ? 'Hide table' : 'Show as table'}
-		</Button>
-	</div>
-	{#if table}
+	{#if !withTable}
+		<div class="buttons">
+			<Button variant="secondary" expanded={table} onclick={() => (table = !table)}>
+				{table ? 'Hide table' : 'Show as table'}
+			</Button>
+		</div>
+	{/if}
+	{#if table || withTable}
 		<div class="scroll">
-			<table>
+			<table class="data">
 				<caption class="visually-hidden">Every payment of the loan</caption>
 				<thead>
 					<tr>
 						<th scope="col">Date</th>
-						<th scope="col">Paid</th>
-						<th scope="col">Principal</th>
-						<th scope="col">Interest</th>
-						{#if hasEscrow}<th scope="col">Escrow</th>{/if}
+						<th scope="col" class="amt">Paid</th>
+						<th scope="col" class="amt">Principal</th>
+						<th scope="col" class="amt">Interest</th>
+						{#if hasEscrow}<th scope="col" class="amt">Escrow</th>{/if}
+						{#if hasExtra}<th scope="col" class="amt">Extra</th>{/if}
 					</tr>
 				</thead>
 				<tbody>
@@ -110,12 +116,13 @@
 						<tr>
 							<th scope="row">
 								{formatDate(p.on)}
-								{#if p.estimated}<span class="tag">Estimate</span>{/if}
+								{#if p.estimated}<WordTag tag="Estimate" />{/if}
 							</th>
-							<td>{exactDollars(p.paidCents)}</td>
-							<td>{exactDollars(p.principalCents)}</td>
-							<td>{exactDollars(p.interestCents)}</td>
-							{#if hasEscrow}<td>{exactDollars(p.escrowCents)}</td>{/if}
+							<td class="amt">{exactDollars(p.paidCents)}</td>
+							<td class="amt">{exactDollars(p.principalCents)}</td>
+							<td class="amt">{exactDollars(p.interestCents)}</td>
+							{#if hasEscrow}<td class="amt">{exactDollars(p.escrowCents)}</td>{/if}
+							{#if hasExtra}<td class="amt">{exactDollars(p.extraCents)}</td>{/if}
 						</tr>
 					{/each}
 				</tbody>
@@ -206,21 +213,10 @@
 		margin-top: var(--space-3);
 		overflow-x: auto;
 	}
-	table {
-		width: 100%;
-		border-collapse: collapse;
-		font-size: var(--text-sm);
-	}
-	th,
-	td {
-		padding: var(--space-1) var(--space-2);
-		border-bottom: 1px solid var(--border);
-		text-align: right;
-		white-space: nowrap;
-	}
-	th[scope='row'],
-	thead th:first-child {
+	th[scope='row'] {
+		font-weight: 400;
 		text-align: left;
+		white-space: nowrap;
 	}
 	thead th {
 		color: var(--muted);
@@ -229,14 +225,5 @@
 	}
 	th[scope='row'] {
 		font-weight: 400;
-	}
-	.tag {
-		margin-left: var(--space-2);
-		padding: 0 var(--space-2);
-		border: 1px solid var(--attention);
-		border-radius: var(--radius);
-		color: var(--attention);
-		font-size: var(--text-xs);
-		font-weight: 600;
 	}
 </style>

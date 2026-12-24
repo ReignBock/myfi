@@ -1,20 +1,19 @@
 <script lang="ts">
-	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import Button from './Button.svelte';
-	import { isActive, sidebarItems } from './nav';
+	import { isActive, sidebarItems, type NavItem } from './nav';
 	import ThemeButton from './ThemeButton.svelte';
-	import { refreshWaiting, sidebarReadsWaiting, waitingCount } from '#lib/waiting.svelte.ts';
+	import { alertCount, waitingCount, waitingLabel } from '#lib/waiting.svelte.ts';
+	import { backgroundApi, call } from '#lib/api/client.ts';
+	import type { components } from '#lib/api/schema.d.ts';
+	import { accountGroups } from '#lib/accountList.ts';
 
 	let {
 		path,
 		groups,
-		groupsError = false,
 		groupId = null
 	}: {
 		path: string;
 		groups: { id: number; name: string }[];
-		groupsError?: boolean;
 		groupId?: number | null;
 	} = $props();
 
@@ -28,12 +27,75 @@
 		return () => mq.removeEventListener('change', update);
 	});
 
-	// The number by All Suggestions is read again on each page change while
-	// the sidebar shows. Overview and Suggestions set it from their own read.
-	$effect(() => {
-		if (sidebarReadsWaiting(path, wide)) void refreshWaiting();
-	});
+	// The number by All Suggestions, or by Overview while it is closed: the shell reads it on each page change.
 	const waiting = $derived(waitingCount());
+	const alerts = $derived(alertCount());
+
+	// Accounts lists each shown account under it, in the Accounts screen's
+	// order. The list is read again on each page change while the sidebar
+	// shows, so a new name or a hidden account follows. A failed read keeps
+	// the last list.
+	let accounts = $state<components['schemas']['Account'][]>([]);
+	let accountsSeq = 0;
+	$effect(() => {
+		void path;
+		if (wide) void loadAccounts();
+	});
+	async function loadAccounts() {
+		const mine = ++accountsSeq;
+		try {
+			const list = await call(backgroundApi.GET('/accounts'));
+			if (mine === accountsSeq) accounts = accountGroups(list).flatMap((g) => g.accounts);
+		} catch {
+			// The Accounts screen shows its own errors.
+		}
+	}
+
+	type Child = {
+		key: string;
+		href: string;
+		label: string;
+		current: boolean;
+		count: number;
+	};
+
+	/**
+	 * The links under item: its fixed children, the accounts under Accounts,
+	 * or the groups under Splits when there are two or more to switch between
+	 * (groups are kept on Profile).
+	 */
+	function childrenOf(item: NavItem): Child[] {
+		if (item.path === '/accounts') {
+			return accounts.map((a) => {
+				const href = resolve('/(app)/accounts/[id]', { id: String(a.id) });
+				return { key: String(a.id), href, label: a.shownName, current: path === href, count: 0 };
+			});
+		}
+		if (item.path === '/splits') {
+			if (groups.length < 2) return [];
+			return groups.map((g) => ({
+				key: String(g.id),
+				href: resolve(`/(app)/splits?group=${g.id}`),
+				label: g.name,
+				current: isActive(path, '/splits') && g.id === groupId,
+				count: 0
+			}));
+		}
+		return (item.children ?? []).map((c) => ({
+			key: c.path,
+			href: resolve(c.route),
+			label: c.label,
+			current: isActive(path, c.path),
+			count: c.path === '/suggestions' ? waiting : 0
+		}));
+	}
+
+	// A link with children shows them only when expanded. Until its arrow is
+	// used, it is expanded while one of its children is the current page.
+	let expanded = $state<Record<string, boolean>>({});
+	function isOpen(item: NavItem): boolean {
+		return expanded[item.path] ?? childrenOf(item).some((c) => c.current);
+	}
 </script>
 
 <nav class="sidebar" aria-label="Main">
@@ -43,26 +105,57 @@
 	</div>
 	<ul>
 		{#each sidebarItems as item (item.path)}
+			{@const kids = childrenOf(item)}
+			{@const hidden = isOpen(item) ? 0 : kids.reduce((n, k) => n + k.count, 0)}
 			<li>
-				<a href={resolve(item.route)} aria-current={isActive(path, item.path) ? 'page' : undefined}>
-					{item.label}
-				</a>
-				{#if item.children}
-					<ul class="sub">
-						{#each item.children as child (child.path)}
+				<div class="row">
+					<a
+						href={resolve(item.route)}
+						aria-current={isActive(path, item.path) && !kids.some((k) => k.current)
+							? 'page'
+							: undefined}
+						aria-label={hidden > 0 ? `${item.label}, ${waitingLabel(hidden, alerts)}` : undefined}
+					>
+						<span class="label">{item.label}</span>
+						{#if hidden > 0}
+							<span class="count" class:alert={alerts > 0} aria-hidden="true">{hidden}</span>
+						{/if}
+					</a>
+					{#if kids.length > 0}
+						<button
+							type="button"
+							class="toggle"
+							aria-expanded={isOpen(item)}
+							aria-controls={`sub-${item.path.slice(1)}`}
+							aria-label={`${item.label} links`}
+							onclick={() => (expanded[item.path] = !isOpen(item))}
+						>
+							<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+								<path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2" />
+							</svg>
+						</button>
+					{/if}
+				</div>
+				{#if kids.length > 0 && isOpen(item)}
+					<ul class="sub" id={`sub-${item.path.slice(1)}`}>
+						{#each kids as child (child.key)}
 							<li>
+								<!-- eslint-disable svelte/no-navigation-without-resolve -- childrenOf resolves every href -->
 								<a
-									href={resolve(child.route)}
-									aria-current={isActive(path, child.path) ? 'page' : undefined}
-									aria-label={child.path === '/suggestions' && waiting > 0
-										? `${child.label}, ${waiting} waiting`
+									href={child.href}
+									aria-current={child.current ? 'page' : undefined}
+									aria-label={child.count > 0
+										? `${child.label}, ${waitingLabel(child.count, alerts)}`
 										: undefined}
 								>
-									<span>{child.label}</span>
-									{#if child.path === '/suggestions' && waiting > 0}
-										<span class="count" aria-hidden="true">{waiting}</span>
+									<span class="label">{child.label}</span>
+									{#if child.count > 0}
+										<span class="count" class:alert={alerts > 0} aria-hidden="true">
+											{child.count}
+										</span>
 									{/if}
 								</a>
+								<!-- eslint-enable svelte/no-navigation-without-resolve -->
 							</li>
 						{/each}
 					</ul>
@@ -70,34 +163,6 @@
 			</li>
 		{/each}
 	</ul>
-	<h2 class="heading">Groups</h2>
-	{#if groupsError}
-		<p class="note">Groups could not be loaded.</p>
-		<div class="retry">
-			<Button variant="secondary" onclick={() => refreshAll()}>Try again</Button>
-		</div>
-	{:else}
-		<ul>
-			{#each groups as g (g.id)}
-				<li>
-					<a
-						href={resolve(`/(app)/splits?group=${g.id}`)}
-						aria-current={g.id === groupId ? 'true' : undefined}
-					>
-						{g.name}
-					</a>
-				</li>
-			{/each}
-			<li>
-				<a
-					href={resolve('/(app)/groups/new')}
-					aria-current={path === '/groups/new' ? 'page' : undefined}
-				>
-					New group
-				</a>
-			</li>
-		</ul>
-	{/if}
 </nav>
 
 <style>
@@ -109,9 +174,9 @@
 			display: block;
 			position: fixed;
 			inset: 0 auto 0 0;
-			width: 220px;
+			width: var(--sidebar-width);
 			padding: var(--space-3);
-			background: var(--surface);
+			background: var(--sidebar);
 			border-right: 1px solid var(--border);
 			overflow-y: auto;
 		}
@@ -125,21 +190,6 @@
 	.brand {
 		margin: 0;
 		font-weight: 700;
-	}
-	.heading {
-		margin: var(--space-4) 0 var(--space-2);
-		padding: 0 var(--space-3);
-		font-size: var(--text-xs);
-		color: var(--muted);
-	}
-	.note {
-		margin: 0;
-		padding: 0 var(--space-3);
-		color: var(--muted);
-	}
-	.retry {
-		margin-top: var(--space-2);
-		padding: 0 var(--space-3);
 	}
 	ul {
 		margin: 0;
@@ -156,37 +206,82 @@
 		color: var(--muted);
 		text-decoration: none;
 	}
+	/* The current page: a raised row with an accent edge, not a solid block. */
 	a[aria-current='page'] {
-		background: var(--accent);
-		color: var(--on-accent);
+		background: var(--surface2);
+		color: var(--text);
 		font-weight: 600;
+		box-shadow: inset 3px 0 0 var(--accent);
 	}
-	/* A link under another: indented, smaller. */
+	/* A link with an arrow that shows the links under it. */
+	.row {
+		display: flex;
+		align-items: center;
+		gap: var(--space-1);
+	}
+	.row a {
+		display: flex;
+		flex: 1;
+		justify-content: space-between;
+		align-items: center;
+		gap: var(--space-2);
+		min-width: 0;
+	}
+	.toggle {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: var(--space-5);
+		height: var(--space-5);
+		padding: 0;
+		border: none;
+		border-radius: var(--radius);
+		background: none;
+		color: var(--muted);
+		cursor: pointer;
+	}
+	.toggle:hover {
+		background: var(--border);
+	}
+	.toggle[aria-expanded='true'] svg {
+		transform: rotate(90deg);
+	}
+	/* Links under another: indented past a guide line that joins them to it,
+	   in smaller type. */
 	.sub {
-		margin-top: var(--space-1);
+		margin: var(--space-1) 0 0 var(--space-4);
+		padding-left: var(--space-2);
+		border-left: 2px solid var(--border);
 	}
 	.sub a {
 		display: flex;
 		justify-content: space-between;
 		align-items: center;
 		gap: var(--space-2);
-		padding-left: var(--space-4);
+		padding-left: var(--space-3);
 		font-size: var(--text-sm);
 		white-space: nowrap;
+	}
+	/* A long account name ends in an ellipsis instead of widening the sidebar. */
+	.label {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.count {
 		min-width: var(--space-4);
 		padding: 0 var(--space-1);
 		border-radius: var(--radius);
-		background: var(--border);
-		color: var(--text);
+		background: var(--warning);
+		color: var(--on-warning);
 		font-size: var(--text-xs);
 		font-weight: 600;
 		text-align: center;
 	}
-	a[aria-current='page'] .count {
-		background: var(--on-accent);
-		color: var(--accent);
+	/* Red when any of them is an alert. */
+	.count.alert {
+		background: var(--needs);
+		color: var(--on-needs);
 	}
 	/* The group the Splits page shows. */
 	a[aria-current='true'] {

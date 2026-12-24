@@ -54,7 +54,7 @@ test('add bill on phone in four taps after amount', async ({ page, browser }, in
 	await page.getByRole('button', { name: 'Save' }).tap();
 
 	await expect(page).toHaveURL(splitsURL(s, month));
-	const row = page.getByRole('link', { name: /Corner Market/ }).filter({ visible: true });
+	const row = page.getByRole('row', { name: /Corner Market/ }).filter({ visible: true });
 	await expect(row).toHaveCount(1);
 	await expect(row).toContainText('$42.50');
 	// The tab bar's Add link now opens this group.

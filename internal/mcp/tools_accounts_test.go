@@ -55,8 +55,11 @@ type accountResult struct {
 	Kind      string `json:"kind"`
 	Balance   string `json:"balance"`
 	BalanceOn string `json:"balance_on"`
+	Starting  string `json:"starting_balance"`
+	StartOn   string `json:"starting_on"`
 	Manual    bool   `json:"manual"`
 	Hidden    bool   `json:"hidden"`
+	LoginLink string `json:"login_link"`
 	Rights    string `json:"rights"`
 }
 
@@ -74,7 +77,8 @@ func TestCreateAccountFromLoanTerms(t *testing.T) {
 			"post_promo_rate": "26.99%"},
 	}), &a)
 	if a.ID == 0 || a.Name != "Sofa financing" || a.Kind != "promotion" || a.Balance != "-2400.00" ||
-		a.BalanceOn != "2026-11-01" || !a.Manual || a.Rights != "owner" {
+		a.BalanceOn != "2026-11-01" || !a.Manual || a.Rights != "owner" || a.Starting != "-2400.00" ||
+		a.StartOn != "2026-11-01" {
 		t.Fatalf("account = %+v", a)
 	}
 	d, err := h.Accounts.Details(context.Background(), jordan, a.ID)
@@ -164,6 +168,7 @@ func TestUpdateAccountTool(t *testing.T) {
 	jordan := h.person(oidctest.Jordan, true, true)
 	casey := h.person(oidctest.Casey, true, true)
 	card := h.card(jordan)
+	charge := h.entry(jordan, card, "2026-10-05", -45000, "BIKE SHOP")
 	h.share(jordan, card, casey, accounts.RightsView)
 	cs := h.writer(oidctest.Jordan)
 	call := func(args map[string]any) *sdk.CallToolResult {
@@ -173,18 +178,20 @@ func TestUpdateAccountTool(t *testing.T) {
 	type result struct {
 		Account   *accountResult `json:"account"`
 		Promotion *struct {
-			ID      int64  `json:"id"`
-			Name    string `json:"name"`
-			Payment string `json:"payment"`
-			Balance string `json:"balance"`
+			ID            int64  `json:"id"`
+			Name          string `json:"name"`
+			Payment       string `json:"payment"`
+			Balance       string `json:"balance"`
+			Purchase      string `json:"purchase"`
+			TransactionID *int64 `json:"transaction_id"`
 		} `json:"promotion"`
 		DetailsSet bool `json:"details_set"`
 		Removed    bool `json:"removed"`
 	}
 
 	var out result
-	decode(t, call(map[string]any{"action": "update", "display_name": "Travel"}), &out)
-	if out.Account == nil || out.Account.Name != "Travel" {
+	decode(t, call(map[string]any{"action": "update", "display_name": "Travel", "login_link": "bank.example/login"}), &out)
+	if out.Account == nil || out.Account.Name != "Travel" || out.Account.LoginLink != "https://bank.example/login" {
 		t.Errorf("renamed = %+v", out.Account)
 	}
 	// A hidden account shows only to its owner, so Casey's view rights are
@@ -206,7 +213,13 @@ func TestUpdateAccountTool(t *testing.T) {
 	if out.Promotion == nil || out.Promotion.Name != "Tires" || out.Promotion.Payment != "83.34" || out.Promotion.Balance != "-500.00" {
 		t.Errorf("promotion = %+v", out.Promotion)
 	}
-	h.wantAI("account_history", "account.renamed", "account.hidden", "details.set", "promotion.added")
+	decode(t, call(map[string]any{"action": "add_promotion", "promotion": map[string]any{"transaction_id": charge,
+		"end_on": "2027-04-05", "payment": "75", "post_promo_rate": "24.99", "balance": "450"}}), &out)
+	if out.Promotion == nil || out.Promotion.Name != "BIKE SHOP" || out.Promotion.Purchase != "450.00" ||
+		out.Promotion.TransactionID == nil || *out.Promotion.TransactionID != charge {
+		t.Errorf("promotion from a charge = %+v", out.Promotion)
+	}
+	h.wantAI("account_history", "account.renamed", "account.loginlink", "account.hidden", "details.set", "promotion.added", "promotion.added")
 
 	wantError(t, call(map[string]any{"action": "set_details", "details": map[string]any{"due_day": 40, "rate": "1",
 		"min_payment": "40"}}), "details.due_day: Choose a due day from 1 to 31.")
@@ -350,6 +363,16 @@ func TestSaveEntryTool(t *testing.T) {
 		t.Errorf("deleted = %+v", out)
 	}
 	h.wantAI("account_history", "transaction.added", "transaction.changed", "transaction.removed")
+
+	fund := h.manual(jordan, "Fund", accounts.KindSavings, 0)
+	decode(t, callTool(t, cs, "save_entry", map[string]any{"action": "add", "account_id": checking, "other_account_id": fund,
+		"posted_on": "2026-11-10", "amount": "-20", "description": "Save"}), &out)
+	if out.Transaction == nil || out.Transaction.Amount != "-20.00" || len(out.Transaction.Links) != 1 {
+		t.Errorf("between = %+v", out.Transaction)
+	}
+	wantError(t, callTool(t, cs, "save_entry", map[string]any{"action": "add_expected", "account_id": checking, "other_account_id": fund,
+		"posted_on": "2026-11-30", "amount": "-20", "description": "Save"}),
+		"other_account_id: Only action add takes other_account_id.")
 
 	wantError(t, callTool(t, cs, "save_entry", map[string]any{"action": "add", "account_id": checking,
 		"posted_on": "2026-11-10", "amount": "0", "description": "Nothing"}),
@@ -534,11 +557,11 @@ func TestLinkTransactionMatchAction(t *testing.T) {
 		Linked        bool  `json:"linked"`
 	}
 	wantError(t, link(map[string]any{"amount": "keep"}), "Choose Got it first.")
-	decode(t, link(map[string]any{"acknowledge": true, "note": "The premium went up."}), &out)
+	decode(t, link(map[string]any{"acknowledge": true}), &out)
 	if out.TransactionID != paid || !out.Linked {
 		t.Errorf("acknowledged = %+v", out)
 	}
-	if m := matchOf(); m.State != "offer" || m.Note != "The premium went up." {
+	if m := matchOf(); m.State != "offer" {
 		t.Fatalf("acknowledged = %+v", m)
 	}
 	wantEnum(t, link(map[string]any{"amount": "maybe"}), "amount", "maybe")
@@ -551,12 +574,10 @@ func TestLinkTransactionMatchAction(t *testing.T) {
 		t.Errorf("expected amount = %d, want -13000", n)
 	}
 	wantError(t, link(map[string]any{"amount": "keep"}), "This match is already answered.")
-	decode(t, link(map[string]any{"note": ""}), &out)
-	if m := matchOf(); m.State != "done" || m.Note != "" {
+	if m := matchOf(); m.State != "done" {
 		t.Fatalf("answered = %+v", m)
 	}
-	wantError(t, link(map[string]any{"note": " "}), "note: A note is 1 to 500 characters.")
-	h.wantAI("account_history", "match.acknowledged", "match.amount", "match.note")
+	h.wantAI("account_history", "match.acknowledged", "match.amount")
 }
 
 func TestAnswerSuggestionTool(t *testing.T) {
@@ -747,7 +768,7 @@ func TestWriteToolHints(t *testing.T) {
 		"plan_payment":  {"action": {"plan", "remove_plan", "mark_handled", "dismiss_warning"}},
 		"save_entry": {"action": {"add", "add_expected", "update", "delete", "handled"},
 			"repeat": {"none", "monthly", "yearly"}},
-		"save_budget": {"action": {"set", "add_pay", "update_pay", "remove_pay", "recurring_paid_from"},
+		"save_budget": {"action": {"set", "add_pay", "update_pay", "remove_pay", "answer_pay", "recurring_paid_from"},
 			"schedule": {"weekly", "biweekly", "semimonthly", "monthly"}},
 		"link_transaction":  {"action": {"bill", "payment", "transfer", "unlink", "create_bill", "match"}, "amount": {"change", "keep"}},
 		"answer_suggestion": {"action": {"accept", "reject"}},
@@ -796,9 +817,9 @@ func descriptions(path string, schema any, out map[string]string) {
 	}
 }
 
-// A finance day is when a person does their finances, not a payday (phase 2
-// design section 4). The tool text says so, in the help page's words, and
-// never ties finance days to being paid.
+// A finance day is when a person does their finances, not a payday. The tool
+// text says so, in the help page's words, and never ties finance days to being
+// paid.
 func TestFinanceDaysAreNotPaydays(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

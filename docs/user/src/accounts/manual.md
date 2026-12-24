@@ -1,6 +1,6 @@
 # Manual accounts and predictions
 
-Add an account by hand when SimpleFIN Bridge cannot reach it.
+Add a manual account when SimpleFIN Bridge cannot reach it.
 
 ## Add a manual account
 
@@ -13,39 +13,52 @@ Add an account by hand when SimpleFIN Bridge cannot reach it.
 
 The starting balance includes its own day. An entry dated that day does not change it. Date entries from the next day on.
 
+The account's Transactions list ends with Account added to myFi, dated with the Starting balance's day and showing its amount, so the balance always shows where it starts.
+
 ## Add details to a card, loan, or 0% promotion
 
-1. Open the account and find Details.
-2. Tap Edit details.
-3. Enter the Due day and the other fields for its kind.
+1. Open the account and tap Add details. Once the account has details, tap the menu button at the top right, then Details and Edit details.
+2. Enter the Due day and the other fields for its kind.
+3. For a card, choose How you pay it. See below.
 4. In Paid from, choose the checking or savings account you pay it from.
 5. Tap Save details.
 
 Amounts due and predictions need these details. Synced cards and loans need them too. The finance day look-ahead takes the payments out of the Paid from account.
 
+How you pay it decides what the finance day lists for a card:
+
+- In full by the due date: what the card owes, once a month, on the finance day before its due date.
+- In full every finance day: what the card owes, on every finance day. 0% promotions stay on the due date.
+- A set amount each month: that amount for each due date. The rest stays card debt.
+
 ## Promotions inside a card
 
-A card can carry 0% promotional balances inside it.
-
-1. Open the card and find Promotions inside this card.
-2. Tap Add a promotion.
-3. Enter the Promotion name, Purchase date, End date, Payment each due date, Rate after it ends, Still owed today, and Purchase amount.
-4. In Pay off this many days before the end, enter the days. Leave it blank to pay it off by the end date.
-5. If the lender states the back-interest, enter it in Lender's back-interest figure.
-6. Tap Add promotion.
+A card can carry 0% promotional balances inside it. Add the purchase with +, then mark it with the gift button in Transactions.
 
 myFi predicts each promotion's remaining balance after each due date. See [0% promotions](promotions.md) for the payoff plan.
 
 ## Add a transaction
 
-1. Open the account and find Add a transaction.
+1. Open the account and tap + at the top right.
 2. Enter the Description and the Amount.
-3. Choose Money out or Money in, and the Date.
-4. Tap Add transaction.
+3. Choose Deposit or Withdraw, and the Date.
+4. Leave Repeat on Never.
+5. Tap Add transaction.
 
-The transaction shows in Transactions, marked entered by hand.
+The transaction shows in Transactions, marked Added manually. A date after today, or a Repeat other than Never, adds an expected transaction instead.
 
-To change it, tap Edit. To remove it, tap Delete and confirm.
+On a card, loan, or 0% promotion that owes money, tap Fill in the amount owed to enter a payment of the whole balance. Check it, then tap Add transaction.
+
+To record both sides of a move between two accounts, choose the other account in To account, or in From account for a deposit. myFi adds the opposite amount there on the same day and links the two as a transfer. Money into a card, loan, or 0% promotion is also linked as a payment.
+
+- On a synced checking or savings account, the other side shows as expected until the bank reports it. myFi then puts the bank's transaction in its place and links the two, so the money counts once.
+- A bank transaction of another amount is not linked by itself.
+- A withdrawal to a synced card, loan, or 0% promotion is linked as a payment.
+- An expected transaction has no other account.
+
+To change a linked transaction, tap Unlink first. Each side is then changed or deleted on its own.
+
+To change an unlinked one, tap Edit. To remove it, tap Delete and confirm.
 
 ## Predictions
 
@@ -57,13 +70,13 @@ The interest estimate is one month of the yearly rate on the amount still owed a
 
 A 0% promotion has no interest before its end date.
 
-Every predicted value shows Predicted until you confirm it.
+Every predicted value shows Estimate until you confirm it.
 
 Manual checking and savings accounts have no predictions. Their transactions set the balance.
 
 ## Confirm or adjust a prediction
 
-Open the account and find Predictions.
+Open the account. When predictions wait, a line says how many. Tap Review next to it.
 
 - If the lender shows the same balance, tap Confirm.
 - If it differs, tap Adjust. Enter the Amount, choose Owed or A credit, and tap Save.
@@ -76,11 +89,11 @@ A confirmed balance includes its own day. An entry dated that day does not chang
 
 Add a transaction you expect in the future, on any account you can edit.
 
-1. Open the account and find Add an expected transaction.
+1. Open the account and tap + at the top right.
 2. Enter the Description and the Amount.
-3. Choose Money out or Money in, and the Date.
-4. In Repeat, choose Once, Every month, or Every year.
-5. Tap Add expected transaction.
+3. Choose Deposit or Withdraw, and the Date.
+4. In Repeat, choose Never, Every month, or Every year.
+5. Tap Add expected transaction. On a manual account, tap Add transaction, with a date after today or a Repeat other than Never.
 
 It shows in Transactions, marked Expected, with its date and how it repeats. It changes no total or amount due. The finance day look-ahead counts it on its date.
 
@@ -88,15 +101,15 @@ A monthly one on the 29th, 30th, or 31st falls on the last day of a shorter mont
 
 To change it, tap Edit. To remove it, tap Delete and confirm.
 
-## Mark an expected transaction handled
+## Paid another way
 
-If you paid an expected transaction without a matching transaction in myFi, tap Mark handled on it.
+If you paid an expected transaction without a charge myFi can link, for example in cash or from an account myFi does not track, open it and tap Paid another way. If its date is still to come, myFi asks first, because this cannot be undone.
 
-- Once: it leaves the list.
+- Never: it leaves the list.
 - Every month or Every year: it moves to its next date.
 
 ## History
 
-Open the account and find History. It lists each change to the account, newest first.
+Open the account, tap the menu button at the top right, then Account History. It lists each change to the account, newest first.
 
-It also lists auto-confirm switches, comments, and rejected suggestions. A change made through an AI app shows the person's name with (AI) after it.
+It also lists auto-confirm switches, comments, and rejected suggestions. A change made through an AI app shows the person's name with an AI tag.

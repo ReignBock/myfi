@@ -3,6 +3,7 @@
 export type NavItem = {
 	route:
 		| '/(app)/overview'
+		| '/(app)/accounts'
 		| '/(app)/finance-day'
 		| '/(app)/splits'
 		| '/(app)/add'
@@ -10,24 +11,35 @@ export type NavItem = {
 		| '/(app)/profile'
 		| '/(app)/suggestions';
 	path:
-		'/overview' | '/finance-day' | '/splits' | '/add' | '/history' | '/profile' | '/suggestions';
+		| '/overview'
+		| '/accounts'
+		| '/finance-day'
+		| '/splits'
+		| '/add'
+		| '/history'
+		| '/profile'
+		| '/suggestions';
 	label: string;
+	/** The phone tab bar's icon. */
+	icon?: IconName;
 	/** Links shown indented under this one, in the sidebar only. */
 	children?: NavItem[];
 };
 
-// The phone tab bar. History opens from Profile there.
+export type IconName = 'overview' | 'accounts' | 'add' | 'finance-day' | 'splits';
+
+// The phone tab bar: four places and Add in the middle. Profile, History and Help open from the top bar's menu.
 export const tabs: NavItem[] = [
-	{ route: '/(app)/overview', path: '/overview', label: 'Overview' },
-	{ route: '/(app)/finance-day', path: '/finance-day', label: 'Finance day' },
-	{ route: '/(app)/splits', path: '/splits', label: 'Splits' },
-	{ route: '/(app)/add', path: '/add', label: 'Add' },
-	{ route: '/(app)/profile', path: '/profile', label: 'Profile' }
+	{ route: '/(app)/overview', path: '/overview', label: 'Overview', icon: 'overview' },
+	{ route: '/(app)/accounts', path: '/accounts', label: 'Accounts', icon: 'accounts' },
+	{ route: '/(app)/add', path: '/add', label: 'Add a bill', icon: 'add' },
+	{ route: '/(app)/finance-day', path: '/finance-day', label: 'Finance day', icon: 'finance-day' },
+	{ route: '/(app)/splits', path: '/splits', label: 'Splits', icon: 'splits' }
 ];
 
-// The desktop sidebar's fixed links. Below them it lists the groups and New
-// group. On desktop, the Add bill link on Splits opens the form. All
-// Suggestions sits under Overview, with the number waiting beside it.
+// The desktop sidebar's links. On desktop, the Add bill link on Splits opens
+// the form. All Suggestions sits under Overview, with the number waiting beside it.
+// Accounts also covers each account's own screen, /accounts/<id>.
 export const sidebarItems: NavItem[] = [
 	{
 		route: '/(app)/overview',
@@ -35,6 +47,7 @@ export const sidebarItems: NavItem[] = [
 		label: 'Overview',
 		children: [{ route: '/(app)/suggestions', path: '/suggestions', label: 'All Suggestions' }]
 	},
+	{ route: '/(app)/accounts', path: '/accounts', label: 'Accounts' },
 	{ route: '/(app)/finance-day', path: '/finance-day', label: 'Finance day' },
 	{ route: '/(app)/splits', path: '/splits', label: 'Splits' },
 	{ route: '/(app)/history', path: '/history', label: 'History' },

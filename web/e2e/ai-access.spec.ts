@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures';
 import { signInNew } from './helpers';
+import { changeLine } from './history';
 
 // Each test signs in as someone new, so the switches start off and no other
 // project's test shares them.
@@ -22,8 +23,10 @@ test('turning on AI access shows Allow changes', async ({ page }, info) => {
 
 	// Each change is in Profile's Changes list.
 	const list = page.getByRole('region', { name: 'Changes' });
-	await expect(list.getByText('turned AI access on')).toBeVisible();
-	await expect(list.getByText('allowed changes by the AI')).toBeVisible();
+	const lines = changeLine(list, 'Changed AI access');
+	await expect(lines).toHaveCount(2);
+	await expect(lines.first()).toContainText('Allow changes from Off to On');
+	await expect(lines.last()).toContainText('Allow AI access from Off to On');
 
 	// Turning access off hides Allow changes and keeps its value.
 	await access.uncheck();

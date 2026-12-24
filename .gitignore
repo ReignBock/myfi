@@ -35,6 +35,8 @@ go.work.sum
 
 # Local development
 .direnv/
+# Notes about the owner's home setup; never committed.
+.private/
 .superpowers/
 
 # Web
@@ -46,4 +48,5 @@ web/test-results/
 web/playwright-report/
 _site/
 
-.notes
+# Personal notes
+/.notes.md

@@ -79,15 +79,21 @@ func TestUpdatePromotion(t *testing.T) {
 	wantStatus(t, e.As(jordan).Do("PUT", at("/accounts/%d/shares/%d", card, casey), map[string]any{"rights": "view"}), 204)
 	path := at("/accounts/%d/promotions/%d", card, promo.ID)
 
-	wantStatus(t, e.As(jordan).Do("PATCH", path, map[string]any{"payoffDays": 30, "lenderBackInterestCents": 25000,
-		"purchaseCents": 125000}), 204)
+	wantStatus(t, e.As(jordan).Do("PATCH", path, map[string]any{"payoffDays": 30, "purchaseCents": 125000}), 204)
 	var promos []promotionBody
 	e.As(jordan).Do("GET", at("/accounts/%d/promotions", card), nil).Decode(&promos)
 	if len(promos) != 1 || *promos[0].PurchaseCents != 125000 || promos[0].PayoffDays == nil || *promos[0].PayoffDays != 30 ||
-		promos[0].Lender == nil || *promos[0].Lender != 25000 {
+		promos[0].Lender != nil {
 		t.Fatalf("promotions = %+v", promos)
 	}
-	wantStatus(t, e.As(jordan).Do("PATCH", path, map[string]any{"clearPayoffDays": true, "clearLenderBackInterest": true}), 204)
+	wantStatus(t, e.As(jordan).Do("PATCH", path, map[string]any{"name": "Living room sofa"}), 204)
+	promos = nil
+	e.As(jordan).Do("GET", at("/accounts/%d/promotions", card), nil).Decode(&promos)
+	if promos[0].Name != "Living room sofa" {
+		t.Fatalf("renamed = %+v", promos)
+	}
+	wantStatus(t, e.As(jordan).Do("PATCH", path, map[string]any{"name": " "}), 422)
+	wantStatus(t, e.As(jordan).Do("PATCH", path, map[string]any{"clearPayoffDays": true}), 204)
 	promos = nil
 	e.As(jordan).Do("GET", at("/accounts/%d/promotions", card), nil).Decode(&promos)
 	if promos[0].PayoffDays != nil || promos[0].Lender != nil || *promos[0].PurchaseCents != 125000 {
@@ -139,7 +145,8 @@ func TestListPromotionPlans(t *testing.T) {
 		p.NeedsPayoff == nil || !*p.NeedsPayoff || p.PayoffPaid == nil || *p.PayoffPaid || p.Ended == nil || *p.Ended || p.WarnFrom != "2027-04-01" {
 		t.Fatalf("plan amounts = %+v", p)
 	}
-	if p.BackInterest == nil || *p.BackInterest != 242910 || p.FromLender == nil || *p.FromLender {
+	// myFi always estimates it: there is no lender's figure.
+	if p.BackInterest == nil || *p.BackInterest != 242910 || p.FromLender != nil {
 		t.Fatalf("back-interest = %v, from lender %v, want 242910 estimated", p.BackInterest, p.FromLender)
 	}
 
@@ -192,15 +199,21 @@ func TestAttentionPromotion(t *testing.T) {
 	// 100000 * 24.99% * 365 days / 365 = 24990.
 	if a.Amount == nil || *a.Amount != 80000 || a.AmountUnknown == nil || *a.AmountUnknown || a.Predicted == nil || *a.Predicted ||
 		a.PayoffOn != nil || a.EndOn == nil || *a.EndOn != "2026-12-10" || a.BackInterest == nil || *a.BackInterest != 24990 ||
-		a.FromLender == nil || *a.FromLender || a.Ended == nil || *a.Ended {
+		a.FromLender != nil || a.Ended == nil || *a.Ended {
 		t.Fatalf("warning fields = %+v", a)
 	}
 	var o struct {
-		Attention []promoAttentionBody `json:"attention"`
+		Attention    []promoAttentionBody `json:"attention"`
+		CriticalDebt debtGroupBody        `json:"criticalDebt"`
 	}
 	e.As(jordan).Do("GET", at("/overview"), nil).Decode(&o)
 	if len(o.Attention) == 0 || o.Attention[0].Kind != "promotion" || o.Attention[0].Amount == nil || *o.Attention[0].Amount != 80000 {
 		t.Fatalf("overview attention = %+v", o.Attention)
+	}
+	// The desk ends within 3 months: critical debt, with its end date.
+	if c := o.CriticalDebt.Items; len(c) != 1 || c[0].AccountID != d || c[0].Kind != "promotion" || c[0].EndOn == nil ||
+		*c[0].EndOn != "2026-12-10" || c[0].PromotionID != nil {
+		t.Fatalf("critical debt = %+v", o.CriticalDebt)
 	}
 }
 
@@ -366,4 +379,36 @@ func TestMarkPayoffHandled(t *testing.T) {
 		t.Fatalf("a promotion without payoff: %+v", p)
 	}
 	wantProblem(t, e.As(jordan).Do("POST", at("/accounts/%d/handled/2026-11-10?payoff=true", card.ID), nil), 422)
+}
+
+func TestAddPromotionFromTransaction(t *testing.T) {
+	e := apitest.New(t)
+	jordan := e.Person("Jordan")
+	card, _ := storeCard(t, e, jordan)
+	var entry struct {
+		ID int64 `json:"id"`
+	}
+	res := e.As(jordan).Do("POST", at("/accounts/%d/entries", card),
+		map[string]any{"postedOn": "2026-11-05", "amountCents": -89900, "description": "Laptop"})
+	wantStatus(t, res, 201)
+	res.Decode(&entry)
+	body := map[string]any{"transactionId": entry.ID, "endOn": "2027-11-05", "paymentCents": 7500,
+		"postPromoRateBp": 2999, "balanceCents": 89900}
+	var promo struct {
+		promotionBody
+		PurchaseOn    string `json:"purchaseOn"`
+		TransactionID *int64 `json:"transactionId"`
+	}
+	res = e.As(jordan).Do("POST", at("/accounts/%d/promotions", card), body)
+	wantStatus(t, res, 201)
+	res.Decode(&promo)
+	if promo.Name != "Laptop" || promo.PurchaseOn != "2026-11-05" || promo.PurchaseCents == nil ||
+		*promo.PurchaseCents != 89900 || promo.TransactionID == nil || *promo.TransactionID != entry.ID {
+		t.Fatalf("added = %+v", promo)
+	}
+	wantProblem(t, e.As(jordan).Do("POST", at("/accounts/%d/promotions", card), body), 409)
+	delete(body, "transactionId")
+	if p := wantProblem(t, e.As(jordan).Do("POST", at("/accounts/%d/promotions", card), body), 422); p.Field != "name" {
+		t.Fatalf("typed in without a name: %+v", p)
+	}
 }

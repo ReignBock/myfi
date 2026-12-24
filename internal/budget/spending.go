@@ -47,11 +47,11 @@ type Counts struct {
 	In, Out, Spending, Bill bool
 }
 
-// Classify says where a transaction counts by plan decision B8, as
-// Summarize counts it. A transfer inside the panel counts nowhere. Money in
-// counts in In only. Money out counts in Out; in Bills when matched to an
-// expected transaction; and in Spending unless it is a payment, a bill
-// payment, matched, or the out side of a transfer.
+// Classify says where a transaction counts, as Summarize counts it. A transfer
+// inside the panel counts nowhere. Money in counts in In only. Money out counts
+// in Out; in Bills when matched to an expected transaction; and in Spending
+// unless it is a payment, a bill payment, matched, or the out side of a
+// transfer.
 func Classify(t Tx) Counts {
 	switch {
 	case t.TransferInPanel:
@@ -62,10 +62,9 @@ func Classify(t Tx) Counts {
 	return Counts{Out: true, Bill: t.BudgetBill, Spending: !t.Payment && !t.BillLinked && !t.BudgetBill && !t.TransferOut}
 }
 
-// Summarize counts the transactions by plan decision B8, as Classify places
-// them. shares is the panel members' total share of the split bills in the
-// period, positive, which the caller works out (B10). A refund is money in;
-// it does not lower Spending.
+// Summarize counts the transactions, as Classify places them. shares is the
+// panel members' total share of the split bills in the period, positive, which
+// the caller works out. A refund is money in; it does not lower Spending.
 func Summarize(txs []Tx, shares money.Cents) Summary {
 	s := Summary{Bills: shares}
 	for _, t := range txs {
@@ -84,4 +83,10 @@ func Summarize(txs []Tx, shares money.Cents) Summary {
 		}
 	}
 	return s
+}
+
+// SpendingLeft is what is left of the spending amount after spent, never
+// below 0. spent is a Summary's Spending.
+func SpendingLeft(amount, spent money.Cents) money.Cents {
+	return max(amount-max(spent, 0), 0)
 }

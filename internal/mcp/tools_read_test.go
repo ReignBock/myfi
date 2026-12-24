@@ -591,6 +591,13 @@ func TestListTransactionsTool(t *testing.T) {
 	if text := toolText(t, callTool(t, cs, "list_transactions", map[string]any{"account_id": checking, "cursor": "nonsense!"})); !strings.HasPrefix(text, "cursor: ") {
 		t.Errorf("bad cursor: %q", text)
 	}
+	decode(t, callTool(t, cs, "list_transactions", map[string]any{"account_id": checking, "until": "2026-11-09"}), &out)
+	if slices.ContainsFunc(out.Transactions, func(x txOut) bool { return x.PostedOn > "2026-11-09" }) {
+		t.Errorf("until = %+v", out.Transactions)
+	}
+	if text := toolText(t, callTool(t, cs, "list_transactions", map[string]any{"account_id": checking, "until": "soon"})); !strings.HasPrefix(text, "until: ") {
+		t.Errorf("bad until: %q", text)
+	}
 }
 
 func TestListSuggestionsTool(t *testing.T) {
@@ -728,8 +735,22 @@ func TestGetHistoryTool(t *testing.T) {
 	}
 
 	text := toolText(t, callTool(t, cs, "get_history", map[string]any{"group_id": f.group, "account_id": loan}))
-	if text != "Give group_id or account_id, not both." {
+	if text != "Give only one of group_id, account_id and everything." {
 		t.Errorf("both: %q", text)
+	}
+
+	var all historyOut
+	decode(t, callTool(t, cs, "get_history", map[string]any{"everything": true, "limit": 100}), &all)
+	for _, want := range []string{"group.created", "details.set", "financedays.set"} {
+		if !slices.Contains(all.actions(), want) {
+			t.Errorf("everything = %v, want %s", all.actions(), want)
+		}
+	}
+	if slices.Contains(all.actions(), "aiaccess.set") {
+		t.Error("everything shows aiaccess.set")
+	}
+	if text := toolText(t, callTool(t, cs, "get_history", map[string]any{"everything": true, "cursor": "x"})); !strings.HasPrefix(text, "cursor: ") {
+		t.Errorf("bad cursor: %q", text)
 	}
 }
 
@@ -772,7 +793,7 @@ func newestFirst(t *testing.T, what string, o historyOut) {
 	}
 }
 
-// Ruling R10: get_account reads a recurring bill's auto-confirm switch.
+// get_account reads a recurring bill's auto-confirm switch.
 func TestGetAccountRecurringAutoConfirm(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

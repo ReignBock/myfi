@@ -8,15 +8,32 @@
 
 	<h2>Link a transaction</h2>
 	<ol>
-		<li>Open the account and find the transaction.</li>
+		<li>Open the account and tap the transaction to open it.</li>
 		<li>Tap Link.</li>
 		<li>Under Link to, choose what it is.</li>
 		<li>Choose the bill, account, or matching transaction.</li>
 		<li>Tap Link.</li>
 	</ol>
-	<p>The transaction shows what it is linked to, such as Payment to the card's name.</p>
+	<p>
+		A linked transaction shows a tag for what it is linked to: Bill, Payment, Transfer, Pay, or
+		Planned for one linked to an expected transaction. Open it to see Linked to and the name.
+	</p>
 	<p>Money in can only be linked as A transfer.</p>
 	<p>Pending and expected transactions cannot be linked. Link a transaction after it posts.</p>
+
+	<h2>Split a transaction</h2>
+	<ol>
+		<li>On the transaction's row, tap Split this transaction.</li>
+		<li>Choose New bill, or Existing bill for one already in the split.</li>
+		<li>
+			For a new bill, check the payee, bill type and who paid, then tap Save. For an existing one,
+			choose it and tap Link.
+		</li>
+	</ol>
+	<p>
+		The button shows on money out that is posted and not linked, when you share a split group with
+		the account's owner.
+	</p>
 
 	<h2>Link to a shared bill</h2>
 	<p>Choose A shared bill, then the Group and the Bill. You must be in that group.</p>
@@ -36,7 +53,11 @@
 		Choose A payment to a card, loan or promotion, then the Account. You need edit rights on both
 		accounts.
 	</p>
-	<p>The payment shows under Payments on that account. It counts toward covering the amount due.</p>
+	<p>
+		On a manual account, the payment shows in that account's Transactions, with a Payment tag and
+		the account it came from. On a synced account, the bank sends its own payment row. Either way,
+		it counts toward covering the amount due.
+	</p>
 
 	<h2>Link a transfer</h2>
 	<p>
@@ -47,26 +68,58 @@
 	<p>The two are then one transfer.</p>
 
 	<h2>Unlink</h2>
-	<p>Tap Unlink next to the link, on the transaction or on the bill.</p>
+	<p>
+		Tap the transaction to open it, then tap Unlink on its Linked to line. On a bill, tap Unlink
+		next to the link. The transaction goes back to Suggestions, and myFi does not link it
+		automatically again.
+	</p>
+
+	<h2>Alerts and warnings</h2>
+	<p>Suggestions lists everything that waits for you, alerts first.</p>
+	<p>Alert, a red circle:</p>
+	<ul>
+		<li>A payment is overdue.</li>
+		<li>A 0% promotion is past its payoff or end date with a balance left.</li>
+		<li>A bank did not sync, or is disconnected.</li>
+	</ul>
+	<p>Warning, a yellow triangle:</p>
+	<ul>
+		<li>
+			A transaction may link to a bill, a payment, a transfer, an expected transaction, or your pay.
+		</li>
+		<li>A charge differs from its expected amount.</li>
+		<li>Predicted balances wait for you to confirm them.</li>
+		<li>Pay has not arrived.</li>
+		<li>A 0% payoff date is coming up, or savings do not cover it.</li>
+		<li>A savings rate may have changed.</li>
+		<li>A new account's kind needs checking.</li>
+		<li>A card, loan, or promotion has no details.</li>
+	</ul>
+	<p>
+		The button on each line opens the place to handle it. An item goes away once it is handled.
+		Dismiss hides a warning that offers it.
+	</p>
+	<p>
+		The number beside Overview counts them all. It is red when any is an alert, and yellow
+		otherwise.
+	</p>
 
 	<h2>Suggestions</h2>
 	<p>
 		A suggestion is a bank transaction that myFi thinks is one of your shared bills or a payment to
-		one of your cards, loans, or promotions. It can also be a transfer between your accounts or an
-		expected transaction. myFi makes suggestions after each sync and after you add a transaction by
-		hand.
+		one of your cards, loans, or promotions. It can also be a transfer between your accounts, an
+		expected transaction, or your pay. myFi makes suggestions after each sync and after you add a
+		transaction manually.
 	</p>
 	<p>To find them:</p>
 	<ul>
+		<li>On Overview, tap Review beside the number of warnings.</li>
 		<li>
-			On Overview, tap Review suggestions, such as Review 2 suggestions. It shows when suggestions
-			wait.
+			On a wide screen, tap the arrow beside Overview in the sidebar, then All Suggestions. The
+			number beside it is how many alerts and warnings wait. Until you open the arrow, the number
+			shows beside Overview.
 		</li>
-		<li>
-			On a wide screen, tap All Suggestions under Overview in the sidebar. The number beside it is
-			how many transactions wait.
-		</li>
-		<li>On an account, tap the suggestions link, such as 2 suggestions.</li>
+		<li>On an account, tap Review next to the count, such as 2 suggestions waiting.</li>
 	</ul>
 	<p>
 		Each suggestion asks a question, such as Is this your City Utilities bill? The bank transaction
@@ -78,10 +131,10 @@
 			A payment shows the account, the due date it would count toward, the amount due, and what is
 			paid of it so far.
 		</li>
-		<li>A transfer or an expected transaction shows its date and amount.</li>
+		<li>A transfer, an expected transaction, or pay shows its date and amount.</li>
 	</ul>
 	<p>
-		The line below says how far apart the two are, such as $35.80 less than the amount due, 9 days
+		Difference says how far apart the two are, such as $35.80 less than the amount due, 9 days
 		apart. For a bill, myFi compares the transaction with the bill's total. For a partly paid amount
 		due, it compares with what is left to pay.
 	</p>
@@ -93,7 +146,7 @@
 		<li>Tap Reject if it is wrong. A rejected suggestion does not come back.</li>
 	</ol>
 	<p>
-		A suggestion can also match an expected transaction. Accept it to link the charge. A one-off
+		A suggestion can also link to an expected transaction. Accept it to link the charge. A one-off
 		expected transaction leaves the list, and a repeating one moves to its next date. A synced
 		money-out charge usually links on its own. See Expected transactions on the finance day page.
 	</p>
@@ -107,7 +160,10 @@
 		<li>Tap Turn on to link matching transactions without asking.</li>
 		<li>Or tap Not now.</li>
 	</ol>
-	<p>After Not now, the switch stays offered under Auto-confirm on the account or the bill.</p>
+	<p>
+		After Not now, the switch stays offered under Auto-confirm: in the account's Account Settings,
+		or on the bill.
+	</p>
 	<p>
 		Auto-confirm is yours alone. It links only transactions from accounts you can edit. Others turn
 		it on for themselves.
@@ -115,7 +171,10 @@
 
 	<h2>Turn auto-confirm on or off later</h2>
 	<ol>
-		<li>Open the card, loan, or 0% promotion, or a bill from the recurring bill.</li>
+		<li>
+			Open the card, loan, or 0% promotion and tap the menu button at the top right, then Account
+			Settings. For a bill, open a bill from the recurring bill.
+		</li>
 		<li>Find Auto-confirm.</li>
 		<li>Tap Turn off. To turn it on again, tap Turn on.</li>
 	</ol>
@@ -124,7 +183,7 @@
 	<h2>Undo an automatic link</h2>
 	<p>Every automatic link shows Automatic.</p>
 	<p>
-		Tap Undo next to it. The transaction goes back to Suggestions, and myFi does not link it
-		automatically again.
+		Tap the transaction to open it, then tap Undo link on its Linked to line. The transaction goes
+		back to Suggestions, and myFi does not link it automatically again.
 	</p>
 </HelpTopic>

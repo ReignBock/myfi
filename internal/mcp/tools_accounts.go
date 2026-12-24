@@ -16,30 +16,31 @@ import (
 // detailsIn is a card, loan or promotion's terms. Each kind takes only its
 // own fields.
 type detailsIn struct {
-	DueDay             int    `json:"due_day" jsonschema:"the day of the month a payment is due, 1 to 31, such as 25"`
-	Rate               string `json:"rate" jsonschema:"yearly interest rate (APR) in percent, such as 6.49; 0 for a 0% loan"`
-	MinPayment         string `json:"min_payment,omitempty" jsonschema:"card: the minimum payment in dollars, such as 35.00; or give min_payment_percent"`
-	MinPaymentPercent  string `json:"min_payment_percent,omitempty" jsonschema:"card: the minimum payment as a percent of the balance, such as 2"`
-	MinPaymentFloor    string `json:"min_payment_floor,omitempty" jsonschema:"card with min_payment_percent: dollars the minimum never goes below, such as 35.00"`
-	Payment            string `json:"payment,omitempty" jsonschema:"loan or promotion: the monthly payment in dollars, such as 334.30"`
-	TermMonths         *int   `json:"term_months,omitempty" jsonschema:"loan: the term in months, such as 60; or give payoff_on"`
-	PayoffOn           string `json:"payoff_on,omitempty" jsonschema:"loan: the payoff date, YYYY-MM-DD; or give term_months"`
-	PromoEndOn         string `json:"promo_end_on,omitempty" jsonschema:"promotion: the date the promotional rate ends, YYYY-MM-DD"`
-	PostPromoRate      string `json:"post_promo_rate,omitempty" jsonschema:"promotion: the yearly rate in percent after the promotion ends, such as 26.99"`
-	PurchaseOn         string `json:"purchase_on,omitempty" jsonschema:"promotion: the purchase date, YYYY-MM-DD"`
-	Purchase           string `json:"purchase,omitempty" jsonschema:"promotion: the purchase amount in dollars, such as 3000.00"`
-	PayoffDays         *int   `json:"payoff_days,omitempty" jsonschema:"promotion: how many days before promo_end_on to pay it off, 1 to 1095; leave it out to pay it off by the end date"`
-	LenderBackInterest string `json:"lender_back_interest,omitempty" jsonschema:"promotion: the back-interest in dollars the lender states; leave it out for myFi's estimate"`
-	Original           string `json:"original,omitempty" jsonschema:"loan: the amount borrowed in dollars, such as 250000.00"`
-	FirstPaymentOn     string `json:"first_payment_on,omitempty" jsonschema:"loan: the first payment date, YYYY-MM-DD; the term counts from it"`
-	PaidFromAccountID  *int64 `json:"paid_from_account_id,omitempty" jsonschema:"the checking or savings account the payments come from, one you can edit; leaving it out clears it, except one you cannot see"`
-	PaidFromClear      bool   `json:"paid_from_clear,omitempty" jsonschema:"the account's owner, with paid_from_account_id left out: true also clears a paying account you cannot see"`
+	DueDay            int    `json:"due_day" jsonschema:"the day of the month a payment is due, 1 to 31, such as 25"`
+	Rate              string `json:"rate" jsonschema:"yearly interest rate (APR) in percent, such as 6.49; 0 for a 0% loan"`
+	MinPayment        string `json:"min_payment,omitempty" jsonschema:"card: the minimum payment in dollars, such as 35.00; or give min_payment_percent"`
+	MinPaymentPercent string `json:"min_payment_percent,omitempty" jsonschema:"card: the minimum payment as a percent of the balance, such as 2"`
+	MinPaymentFloor   string `json:"min_payment_floor,omitempty" jsonschema:"card with min_payment_percent: dollars the minimum never goes below, such as 35.00"`
+	Payment           string `json:"payment,omitempty" jsonschema:"loan, promotion, or card with card_payment amount: the monthly payment in dollars, such as 334.30"`
+	CardPayment       string `json:"card_payment,omitempty" jsonschema:"card: what each payment covers: due_date (the full balance by each due date, the default), finance_day (the full balance on every finance day) or amount (payment each due date). Left out, the card keeps its setting"`
+	TermMonths        *int   `json:"term_months,omitempty" jsonschema:"loan: the term in months, such as 60; or give payoff_on"`
+	PayoffOn          string `json:"payoff_on,omitempty" jsonschema:"loan: the payoff date, YYYY-MM-DD; or give term_months"`
+	PromoEndOn        string `json:"promo_end_on,omitempty" jsonschema:"promotion: the date the promotional rate ends, YYYY-MM-DD"`
+	PostPromoRate     string `json:"post_promo_rate,omitempty" jsonschema:"promotion: the yearly rate in percent after the promotion ends, such as 26.99"`
+	PurchaseOn        string `json:"purchase_on,omitempty" jsonschema:"promotion: the purchase date, YYYY-MM-DD"`
+	Purchase          string `json:"purchase,omitempty" jsonschema:"promotion: the purchase amount in dollars, such as 3000.00"`
+	PayoffDays        *int   `json:"payoff_days,omitempty" jsonschema:"promotion: how many days before promo_end_on to pay it off, 1 to 1095; leave it out to pay it off by the end date"`
+	Original          string `json:"original,omitempty" jsonschema:"loan: the amount borrowed in dollars, such as 250000.00"`
+	FirstPaymentOn    string `json:"first_payment_on,omitempty" jsonschema:"loan: the first payment date, YYYY-MM-DD; the term counts from it"`
+	LoanType          string `json:"loan_type,omitempty" jsonschema:"loan: mortgage, auto, student, personal or other; only a mortgage offers escrow in the app. Left out, the loan keeps its type"`
+	PaidFromAccountID *int64 `json:"paid_from_account_id,omitempty" jsonschema:"the checking or savings account the payments come from, one you can edit; leaving it out clears it, except one you cannot see"`
+	PaidFromClear     bool   `json:"paid_from_clear,omitempty" jsonschema:"the account's owner, with paid_from_account_id left out: true also clears a paying account you cannot see"`
 }
 
 // details reads d. A refused value names its argument under prefix.
 func (d detailsIn) details(prefix string) (accounts.Details, error) {
 	out := accounts.Details{DueDay: d.DueDay, TermMonths: d.TermMonths, PaidFromAccountID: d.PaidFromAccountID,
-		PaidFromClear: d.PaidFromClear}
+		PaidFromClear: d.PaidFromClear, CardPayment: d.CardPayment}
 	var err error
 	if out.RateBP, err = percentArg(prefix+"rate", d.Rate); err != nil {
 		return accounts.Details{}, err
@@ -77,14 +78,14 @@ func (d detailsIn) details(prefix string) (accounts.Details, error) {
 		return accounts.Details{}, err
 	}
 	out.PayoffDays = d.PayoffDays
-	if out.LenderBackInterestCents, err = optDollarsArg(prefix+"lender_back_interest", d.LenderBackInterest); err != nil {
-		return accounts.Details{}, err
-	}
 	if out.OriginalCents, err = optDollarsArg(prefix+"original", d.Original); err != nil {
 		return accounts.Details{}, err
 	}
 	if out.FirstPaymentOn, err = optDateArg(prefix+"first_payment_on", d.FirstPaymentOn); err != nil {
 		return accounts.Details{}, err
+	}
+	if d.LoanType != "" {
+		out.LoanType = &d.LoanType
 	}
 	return out, nil
 }
@@ -97,23 +98,25 @@ type escrowIn struct {
 
 // promotionIn is a 0% promotion inside a card.
 type promotionIn struct {
-	Name               string `json:"name" jsonschema:"what was bought, such as Laptop"`
-	PurchaseOn         string `json:"purchase_on" jsonschema:"the purchase date, YYYY-MM-DD"`
-	EndOn              string `json:"end_on" jsonschema:"the date the promotion ends, YYYY-MM-DD"`
-	Payment            string `json:"payment" jsonschema:"the monthly payment in dollars, such as 100.00"`
-	PostPromoRate      string `json:"post_promo_rate" jsonschema:"the yearly rate in percent after the promotion ends, such as 29.99"`
-	Balance            string `json:"balance" jsonschema:"dollars the promotion still owes, positive, such as 1200.00"`
-	Purchase           string `json:"purchase" jsonschema:"the purchase amount in dollars, positive, such as 1500.00"`
-	PayoffDays         *int   `json:"payoff_days,omitempty" jsonschema:"how many days before end_on to pay it off, 1 to 1095; leave it out to pay it off by the end date"`
-	LenderBackInterest string `json:"lender_back_interest,omitempty" jsonschema:"the back-interest in dollars the lender states; leave it out for myFi's estimate"`
+	TransactionID *int64 `json:"transaction_id,omitempty" jsonschema:"a posted charge on the card to make the promotion from; its date, amount and description fill purchase_on, purchase and name, which are then left out"`
+	Name          string `json:"name,omitempty" jsonschema:"what was bought, such as Laptop"`
+	PurchaseOn    string `json:"purchase_on,omitempty" jsonschema:"the purchase date, YYYY-MM-DD"`
+	EndOn         string `json:"end_on" jsonschema:"the date the promotion ends, YYYY-MM-DD"`
+	Payment       string `json:"payment" jsonschema:"the monthly payment in dollars, such as 100.00; 0 when the lender takes none until the end"`
+	PostPromoRate string `json:"post_promo_rate" jsonschema:"the yearly rate in percent after the promotion ends, such as 29.99"`
+	Balance       string `json:"balance" jsonschema:"dollars the promotion still owes, positive, such as 1200.00"`
+	Purchase      string `json:"purchase,omitempty" jsonschema:"the purchase amount in dollars, positive, such as 1500.00"`
+	PayoffDays    *int   `json:"payoff_days,omitempty" jsonschema:"how many days before end_on to pay it off, 1 to 1095; leave it out to pay it off by the end date"`
 }
 
 // input reads p. A refused value names its argument under prefix.
 func (p promotionIn) input(prefix string) (accounts.PromotionInput, error) {
-	out := accounts.PromotionInput{Name: p.Name}
+	out := accounts.PromotionInput{Name: p.Name, TransactionID: p.TransactionID}
 	var err error
-	if out.PurchaseOn, err = dateArg(prefix+"purchase_on", p.PurchaseOn); err != nil {
-		return accounts.PromotionInput{}, err
+	if p.TransactionID == nil || p.PurchaseOn != "" {
+		if out.PurchaseOn, err = dateArg(prefix+"purchase_on", p.PurchaseOn); err != nil {
+			return accounts.PromotionInput{}, err
+		}
 	}
 	if out.EndOn, err = dateArg(prefix+"end_on", p.EndOn); err != nil {
 		return accounts.PromotionInput{}, err
@@ -127,34 +130,31 @@ func (p promotionIn) input(prefix string) (accounts.PromotionInput, error) {
 	if out.Balance, err = dollarsArg(prefix+"balance", p.Balance); err != nil {
 		return accounts.PromotionInput{}, err
 	}
-	if out.PurchaseCents, err = dollarsArg(prefix+"purchase", p.Purchase); err != nil {
-		return accounts.PromotionInput{}, err
+	if p.TransactionID == nil || p.Purchase != "" {
+		if out.PurchaseCents, err = dollarsArg(prefix+"purchase", p.Purchase); err != nil {
+			return accounts.PromotionInput{}, err
+		}
 	}
 	out.PayoffDays = p.PayoffDays
-	if out.LenderBackInterestCents, err = optDollarsArg(prefix+"lender_back_interest", p.LenderBackInterest); err != nil {
-		return accounts.PromotionInput{}, err
-	}
 	return out, nil
 }
 
 // promotionUpdateIn changes a promotion's payoff settings.
 type promotionUpdateIn struct {
-	Purchase                string `json:"purchase,omitempty" jsonschema:"the purchase amount in dollars, such as 1500.00"`
-	PayoffDays              *int   `json:"payoff_days,omitempty" jsonschema:"how many days before the end date to pay it off, 1 to 1095"`
-	LenderBackInterest      string `json:"lender_back_interest,omitempty" jsonschema:"the back-interest in dollars the lender states"`
-	ClearPayoffDays         bool   `json:"clear_payoff_days,omitempty" jsonschema:"true pays it off by the end date again"`
-	ClearLenderBackInterest bool   `json:"clear_lender_back_interest,omitempty" jsonschema:"true removes the lender's figure, so myFi estimates it"`
+	Name            string `json:"name,omitempty" jsonschema:"a new name for the promotion, 1 to 60 characters"`
+	Purchase        string `json:"purchase,omitempty" jsonschema:"the purchase amount in dollars, such as 1500.00"`
+	PayoffDays      *int   `json:"payoff_days,omitempty" jsonschema:"how many days before the end date to pay it off, 1 to 1095"`
+	ClearPayoffDays bool   `json:"clear_payoff_days,omitempty" jsonschema:"true pays it off by the end date again"`
 }
 
 // update reads u. A refused value names its argument under prefix.
 func (u promotionUpdateIn) update(prefix string) (accounts.PromotionUpdate, error) {
-	out := accounts.PromotionUpdate{PayoffDays: u.PayoffDays, ClearPayoffDays: u.ClearPayoffDays,
-		ClearLender: u.ClearLenderBackInterest}
+	out := accounts.PromotionUpdate{PayoffDays: u.PayoffDays, ClearPayoffDays: u.ClearPayoffDays}
+	if u.Name != "" {
+		out.Name = &u.Name
+	}
 	var err error
 	if out.PurchaseCents, err = optDollarsArg(prefix+"purchase", u.Purchase); err != nil {
-		return accounts.PromotionUpdate{}, err
-	}
-	if out.LenderBackInterestCents, err = optDollarsArg(prefix+"lender_back_interest", u.LenderBackInterest); err != nil {
 		return accounts.PromotionUpdate{}, err
 	}
 	return out, nil
@@ -178,20 +178,20 @@ func registerCreateAccount(s *sdk.Server, e env, t Tool) {
 	writeTool(s, e, t, &sdk.Tool{
 		Title:       "Create a manual account",
 		InputSchema: createAccountSchema,
-		Description: "Creates an account you keep by hand, with everything a statement or loan document gives, in one call. " +
+		Description: "Creates a manual account, with everything a statement or loan document gives, in one call. " +
 			"Before calling, show the person every value you read from the document and ask them to confirm it. " +
 			"Fields: name (such as \"Car loan\"); kind: checking, savings, card, loan, or promotion (a 0% financing " +
 			"plan of its own); starting_balance: dollars on starting_on with the bank's sign, negative when owed " +
 			"(\"-8412.00\"); starting_on: YYYY-MM-DD. " +
 			"details, for a card, loan or promotion: due_day (1 to 31, such as 25); rate: yearly percent (\"6.49\", " +
 			"\"0\" for 0%). A card adds min_payment (dollars, \"35.00\") or min_payment_percent (\"2\") with an " +
-			"optional min_payment_floor (dollars). A loan adds payment (monthly dollars, \"334.30\") and term_months " +
+			"optional min_payment_floor (dollars), and optionally card_payment. A loan adds payment (monthly dollars, \"334.30\") and term_months " +
 			"(60) or payoff_on (YYYY-MM-DD). A promotion adds payment, promo_end_on (YYYY-MM-DD) and post_promo_rate " +
 			"(percent after it ends, \"26.99\"), and optionally purchase_on, purchase (dollars), payoff_days (days " +
-			"before promo_end_on to pay it off) and lender_back_interest (dollars). " +
+			"before promo_end_on to pay it off). myFi estimates back-interest. " +
 			"promotions, for a card only: each with name, purchase_on and end_on (YYYY-MM-DD), payment (monthly " +
 			"dollars), post_promo_rate (percent), balance (dollars still owed, positive, \"1200.00\") and purchase " +
-			"(dollars of the purchase, \"1500.00\"), and optionally payoff_days and lender_back_interest. " +
+			"(dollars of the purchase, \"1500.00\"), and optionally payoff_days. " +
 			"Amounts are dollar strings, never cents; rates are percent strings. If any part is refused, nothing " +
 			"is created and the error names the part, such as promotions[1].end_on.",
 		Annotations: adds(),
@@ -231,6 +231,7 @@ type updateAccountIn struct {
 	Action          string             `json:"action" jsonschema:"update, set_details, add_promotion, update_promotion, set_escrow, remove_escrow, or remove"`
 	DisplayName     *string            `json:"display_name,omitempty" jsonschema:"update: the name people see; empty clears it"`
 	Kind            *string            `json:"kind,omitempty" jsonschema:"update: checking, savings, card, loan, or promotion"`
+	LoginLink       *string            `json:"login_link,omitempty" jsonschema:"update: the https address of the bank's login page; empty clears it"`
 	Hidden          *bool              `json:"hidden,omitempty" jsonschema:"update: true hides the account from totals"`
 	Details         *detailsIn         `json:"details,omitempty" jsonschema:"set_details: the terms, as in create_account"`
 	Promotion       *promotionIn       `json:"promotion,omitempty" jsonschema:"add_promotion: the promotion, as in create_account"`
@@ -262,14 +263,13 @@ func registerUpdateAccount(s *sdk.Server, e env, t Tool) {
 	writeTool(s, e, t, &sdk.Tool{
 		Title:       "Change an account",
 		InputSchema: updateAccountSchema,
-		Description: "Changes an account (account_id from overview). action update sets any of display_name, kind " +
-			"and hidden. action set_details replaces a card, loan or promotion's terms with details, as in " +
+		Description: "Changes an account (account_id from overview). action update sets any of display_name, login_link, " +
+			"kind and hidden. action set_details replaces a card, loan or promotion's terms with details, as in " +
 			"create_account; details.paid_from_account_id names the checking or savings account its payments come " +
 			"from. action add_promotion adds a 0% promotion to a card, as in create_account; its balance " +
 			"is the positive amount still owed and purchase the amount of the purchase. action update_promotion " +
-			"changes a promotion inside a card (promotion_id) with promotion_update: any of purchase (dollars), " +
-			"payoff_days (days before the end date to pay it off) and lender_back_interest (dollars), or " +
-			"clear_payoff_days and clear_lender_back_interest. action set_escrow sets the part of each loan " +
+			"changes a promotion inside a card (promotion_id) with promotion_update: any of name, purchase (dollars), " +
+			"payoff_days (days before the end date to pay it off), or clear_payoff_days. action set_escrow sets the part of each loan " +
 			"payment that goes to escrow, with escrow: from_on (the first payment date it applies to) and amount " +
 			"(dollars); an entry on the same date is replaced. action remove_escrow removes the entry from " +
 			"escrow.from_on. action remove removes the account and all its data " +
@@ -279,7 +279,7 @@ func registerUpdateAccount(s *sdk.Server, e env, t Tool) {
 		switch in.Action {
 		case "update":
 			a, err := e.d.Accounts.UpdateAccount(ctx, me, id, accounts.AccountUpdate{DisplayName: in.DisplayName,
-				Kind: in.Kind, Hidden: in.Hidden})
+				Kind: in.Kind, Hidden: in.Hidden, LoginLink: in.LoginLink})
 			if err != nil {
 				return updateAccountOut{}, err
 			}
@@ -292,6 +292,13 @@ func registerUpdateAccount(s *sdk.Server, e env, t Tool) {
 			d, err := in.Details.details("details.")
 			if err != nil {
 				return updateAccountOut{}, err
+			}
+			if d.LoanType == nil {
+				// Left out, a loan keeps its type, so changing only the rate
+				// does not take away a mortgage's escrow.
+				if old, err := e.d.Accounts.Details(ctx, me, id); err == nil && old != nil && old.LoanType != nil {
+					d.LoanType = old.LoanType
+				}
 			}
 			if err := e.d.Accounts.SetDetails(ctx, me, id, d); err != nil {
 				return updateAccountOut{}, fieldAs(err, under("details."))
@@ -433,7 +440,7 @@ func registerPlanPayment(s *sdk.Server, e env, t Tool) {
 		Description: "Works on one due date of an account (account_id from overview, due_on from get_account). " +
 			"action plan sets the amount you plan to pay on a card's due date: amount is a positive dollar string " +
 			"such as \"150.00\". action remove_plan removes that plan. action mark_handled marks a past due date " +
-			"of a card, loan or promotion handled, so it no longer shows as overdue; with payoff true it marks the payoff due that day " +
+			"of a card, loan or promotion paid another way (paid without a payment myFi can link), so it no longer shows as overdue; with payoff true it marks the payoff due that day " +
 			"(give promotion_id for a promotion inside a card), apart from the regular payment. action dismiss_warning hides " +
 			"a 0% promotion's warning from overview's needs_attention, for you only, once the promotion has ended " +
 			"(give promotion_id for a promotion inside a card); before then the warning stays.",
@@ -478,13 +485,14 @@ func registerPlanPayment(s *sdk.Server, e env, t Tool) {
 }
 
 type saveEntryIn struct {
-	Action        string `json:"action" jsonschema:"add, add_expected, update, delete, or handled"`
-	AccountID     int64  `json:"account_id,omitempty" jsonschema:"add and add_expected: the account"`
-	TransactionID int64  `json:"transaction_id,omitempty" jsonschema:"update, delete and handled: the transaction"`
-	PostedOn      string `json:"posted_on,omitempty" jsonschema:"add, add_expected and update: the date, YYYY-MM-DD"`
-	Amount        string `json:"amount,omitempty" jsonschema:"add, add_expected and update: dollars with the bank's sign: negative is money out, such as -45.99"`
-	Description   string `json:"description,omitempty" jsonschema:"add, add_expected and update: what it was, such as Grocer"`
-	Repeat        string `json:"repeat,omitempty" jsonschema:"add_expected and update of an expected transaction: none, monthly, or yearly; leave out for none when adding and to keep it when changing"`
+	Action         string `json:"action" jsonschema:"add, add_expected, update, delete, or handled"`
+	AccountID      int64  `json:"account_id,omitempty" jsonschema:"add and add_expected: the account"`
+	OtherAccountID int64  `json:"other_account_id,omitempty" jsonschema:"add only: the account on the other side of the transaction, which money out goes to and money in comes from; leave out for none"`
+	TransactionID  int64  `json:"transaction_id,omitempty" jsonschema:"update, delete and handled: the transaction"`
+	PostedOn       string `json:"posted_on,omitempty" jsonschema:"add, add_expected and update: the date, YYYY-MM-DD"`
+	Amount         string `json:"amount,omitempty" jsonschema:"add, add_expected and update: dollars with the bank's sign: negative is money out, such as -45.99"`
+	Description    string `json:"description,omitempty" jsonschema:"add, add_expected and update: what it was, such as Grocer"`
+	Repeat         string `json:"repeat,omitempty" jsonschema:"add_expected and update of an expected transaction: none, monthly, or yearly; leave out for none when adding and to keep it when changing"`
 }
 
 type saveEntryOut struct {
@@ -504,14 +512,15 @@ var saveEntryTool = Tool{Name: "save_entry",
 
 func registerSaveEntry(s *sdk.Server, e env, t Tool) {
 	writeTool(s, e, t, &sdk.Tool{
-		Title:       "Save a transaction by hand",
+		Title:       "Save a transaction manually",
 		InputSchema: saveEntrySchema,
-		Description: "action add enters a transaction in a manual account. action add_expected enters a transaction " +
+		Description: "action add enters a transaction in a manual account. With other_account_id it also enters the " +
+			"opposite amount in that manual account and links the two; a payment to a card, loan or 0% promotion is linked as one, a synced checking or savings account gets an expected transaction until the bank reports the real one, and a synced debt gets none. action add_expected enters a transaction " +
 			"you expect, in any account; it changes no total. Both need account_id, posted_on, amount and " +
 			"description. An expected transaction can repeat: repeat monthly or yearly. action update changes a " +
-			"hand-entered or expected transaction: transaction_id and all of posted_on, amount and description; " +
-			"repeat left out keeps it. action delete removes one: transaction_id. action handled closes an " +
-			"expected transaction that no real one will match: transaction_id; a one-off one is removed and a " +
+			"manually added or expected transaction: transaction_id and all of posted_on, amount and description; " +
+			"repeat left out keeps it. action delete removes one: transaction_id. action handled marks an " +
+			"expected transaction paid another way (in cash, or from an account myFi does not track), so no real one will match it: transaction_id; a one-off one is removed and a " +
 			"repeating one moves to its next date. amount is a dollar string with the bank's sign: negative is " +
 			"money out (\"-45.99\"), positive is money in (\"2000.00\"). Transactions synced from a bank cannot be changed.",
 	}, func(ctx context.Context, in saveEntryIn) (saveEntryOut, error) {
@@ -539,10 +548,17 @@ func registerSaveEntry(s *sdk.Server, e env, t Tool) {
 		if ei.Amount, err = signedDollarsArg("amount", in.Amount); err != nil {
 			return saveEntryOut{}, err
 		}
+		if in.OtherAccountID != 0 && in.Action != "add" {
+			return saveEntryOut{}, &accounts.ValidationError{Field: "other_account_id", Message: "Only action add takes other_account_id."}
+		}
 		var tx accounts.Transaction
 		switch in.Action {
 		case "add":
-			tx, err = e.d.Accounts.AddEntry(ctx, me, in.AccountID, ei)
+			if in.OtherAccountID != 0 {
+				tx, err = e.d.Accounts.AddEntryBetween(ctx, me, in.AccountID, in.OtherAccountID, ei)
+			} else {
+				tx, err = e.d.Accounts.AddEntry(ctx, me, in.AccountID, ei)
+			}
 		case "add_expected":
 			tx, err = e.d.Accounts.AddExpected(ctx, me, in.AccountID, ei)
 		default:
@@ -632,7 +648,6 @@ type linkTransactionIn struct {
 	Portions        []portionIn `json:"portions,omitempty" jsonschema:"create_bill: each member's share in percent; leave out to use the bill type's"`
 	Acknowledge     bool        `json:"acknowledge,omitempty" jsonschema:"match: true for Got it: you saw that the amount is more than 1% off"`
 	Amount          string      `json:"amount,omitempty" jsonschema:"match: for a repeating expected transaction, after Got it: change sets its amount to this transaction's amount from now on, keep leaves it"`
-	Note            *string     `json:"note,omitempty" jsonschema:"match: a note on the match, 1 to 500 characters; empty removes it"`
 }
 
 type linkTransactionOut struct {
@@ -661,8 +676,9 @@ func registerLinkTransaction(s *sdk.Server, e env, t Tool) {
 			"action create_bill makes a shared bill from money out and links it: group_id, bill_type_id and payee; " +
 			"payer_id, date, comment and portions are optional. action match answers the transaction's match to an " +
 			"expected transaction (match in list_transactions), for everyone who sees the account: acknowledge true " +
-			"is Got it for a match in state different; amount change or keep answers a match in state offer; note " +
-			"sets a note, and an empty note removes it.",
+			"is Got it for a match in state different; amount change or keep answers a match whose amount_offer is true, " +
+			"sent with acknowledge true while its state is different, as the app does. " +
+			"To say why an amount differs, use add_comment.",
 	}, func(ctx context.Context, in linkTransactionIn) (linkTransactionOut, error) {
 		me, tx := e.p.PersonID, in.TransactionID
 		out := linkTransactionOut{TransactionID: tx, Linked: true}
@@ -849,9 +865,9 @@ func registerSyncNow(s *sdk.Server, e env, t Tool) {
 		Annotations: adds(),
 	}, func(ctx context.Context, in syncNowIn) (syncNowOut, error) {
 		// As in the API, the sync runs to the end even if the client goes away,
-		// within its own time limit (ruling R12). WithoutCancel keeps the
-		// context's values, so changes the sync makes, such as auto-confirmed
-		// links, carry the AI mark (ruling R7). No goroutine starts.
+		// within its own time limit. WithoutCancel keeps the context's values,
+		// so changes the sync makes, such as auto-confirmed links, carry the AI
+		// mark. No goroutine starts.
 		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), api.SyncTimeout)
 		defer cancel()
 		r, err := e.d.Accounts.SyncNow(sctx, e.p.PersonID, in.ConnectionID)
@@ -862,15 +878,12 @@ func registerSyncNow(s *sdk.Server, e env, t Tool) {
 	})
 }
 
-// matchUpdate is the match action's answers. An empty note removes it.
+// matchUpdate is the match action's answers.
 func (in linkTransactionIn) matchUpdate() accounts.MatchUpdate {
 	out := accounts.MatchUpdate{Acknowledge: in.Acknowledge}
 	if in.Amount != "" {
 		amount := in.Amount
 		out.Amount = &amount
-	}
-	if in.Note != nil {
-		out.Note, out.ClearNote = in.Note, *in.Note == ""
 	}
 	return out
 }

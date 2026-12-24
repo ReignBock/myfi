@@ -44,8 +44,8 @@ func (b billGroup) month(t *testing.T, actor money.PersonID, m months.Month) spl
 
 func (b billGroup) settleSQL(month string) { b.f.settle(b.group.ID, month, b.jordan) }
 
-// specExample enters the spec's three bills in November 2026.
-func specExample(t *testing.T) (billGroup, int64) {
+// exampleMonth enters three bills in November 2026.
+func exampleMonth(t *testing.T) (billGroup, int64) {
 	t.Helper()
 	b := newBillGroup(t)
 	mortgage := b.halfType(t, "Mortgage")
@@ -55,8 +55,8 @@ func specExample(t *testing.T) (billGroup, int64) {
 	return b, electric
 }
 
-func TestMonthViewSpecExample(t *testing.T) {
-	b, electric := specExample(t)
+func TestMonthViewHouseholdMonth(t *testing.T) {
+	b, electric := exampleMonth(t)
 	v := b.month(t, b.casey, nov)
 	if len(v.Bills) != 3 {
 		t.Fatalf("%d bills", len(v.Bills))
@@ -179,7 +179,7 @@ func TestSettleBlockedByEarlierMonth(t *testing.T) {
 }
 
 func TestSettledMonthUsesRecordedTransfers(t *testing.T) {
-	b, _ := specExample(t)
+	b, _ := exampleMonth(t)
 	// The record differs from what the bills give, so the view must read it.
 	b.f.exec(`insert into settled_months (group_id, month, settled_at, settled_by, transfers)
 		values ($1, '2026-11-01', now(), $2, $3::jsonb)`, b.group.ID, int64(b.casey),

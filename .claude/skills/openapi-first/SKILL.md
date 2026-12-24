@@ -10,11 +10,10 @@ Follow this order for every API change.
 ## Order of work
 
 1. Edit `api/openapi.yaml`: path, operation, schemas, responses.
-2. Run `just gen`. It writes `internal/api/gen/api.gen.go` (oapi-codegen, config `api/oapi-codegen.yaml`) and `web/src/lib/api/schema.d.ts` (openapi-typescript). Never edit either file by hand.
+2. Run `just gen`. It writes `internal/api/gen/api.gen.go` (oapi-codegen, config `api/oapi-codegen.yaml`) and `web/src/lib/api/schema.d.ts` (openapi-typescript). Never edit either file manually.
 3. Write failing tests in `internal/api/*_test.go` with `internal/api/apitest`.
 4. Implement the method on `*Server` in `internal/api/<area>.go`. It satisfies `gen.StrictServerInterface`.
 5. Run `just test`, then `just gen-check`, and commit the generated files with the change.
-
 6. Add the MCP tool: list the operation ID in a tool's `Ops` in `internal/mcp`, or add it to `Excluded` in `internal/mcp/excluded.go` with a reason. `TestEveryOperationHasAToolOrAReason` fails without one of them.
 
 ## Operation rules (`loadPolicies` in `internal/api/server.go`)

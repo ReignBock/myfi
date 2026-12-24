@@ -1,0 +1,93 @@
+// What a figure, a heading or a button means, for the "?" beside it
+// (HelpTip). Each says what the number counts or what the button does.
+// Amounts from the data are marked value.
+
+import type { HelpPart } from './account.ts';
+import { formatCents } from './money.ts';
+
+/** Overview's Allocated on finance day, or Due by date without finance days. */
+export function allocatedHelp(financeDaysSet: boolean): HelpPart[] {
+	return [
+		{
+			text: financeDaysSet
+				? 'What is still to pay on cards, loans and 0% promotions for this finance day, plus anything overdue. Split bills and the Spending Budget are on the Finance day screen, not in this amount.'
+				: 'What is still to pay on the next due date of each card, loan and 0% promotion, plus anything overdue.'
+		}
+	];
+}
+
+/** Overview's Balance after allocation, with the two amounts it comes from. */
+export function afterAllocationHelp(cashCents: number, leftAfterCents: number): HelpPart[] {
+	return [
+		{ text: 'What stays in checking and savings once those payments are made: ' },
+		{ text: formatCents(cashCents), value: true },
+		{ text: ' less ' },
+		{ text: formatCents(cashCents - leftAfterCents), value: true },
+		{ text: '.' }
+	];
+}
+
+export const criticalDebtHelp: HelpPart[] = [
+	{ text: 'What you owe on credit cards, plus 0% promotions that end within 3 months.' }
+];
+
+export const longTermDebtHelp: HelpPart[] = [
+	{ text: 'What you owe on loans, plus 0% promotions that end more than 3 months from now.' }
+];
+
+/** A checking account's Available. */
+export const availableHelp: HelpPart[] = [
+	{
+		text: 'What the bank says you can use right now. It can be lower than the balance while a transaction is pending or a deposit is on hold.'
+	}
+];
+
+/** Sync now; left is how many runs remain, when known. */
+export function syncNowHelp(left?: number): HelpPart[] {
+	const parts: HelpPart[] = [
+		{
+			text: 'Reads the latest balances and transactions from SimpleFIN Bridge. myFi also does this once a day on its own. You can sync every 15 minutes, up to 10 times in 24 hours.'
+		}
+	];
+	if (left !== undefined) parts.push({ text: ' Left now: ' }, { text: `${left}`, value: true });
+	return parts;
+}
+
+/** The + button on an account. */
+export function addHelp(manual: boolean): HelpPart[] {
+	return [
+		{
+			text: manual
+				? 'Adds a transaction to this account. With a date after today, or a repeat, it is added as expected.'
+				: 'Adds a transaction you expect, such as a yearly bill. The bank sends the ones that have already happened.'
+		}
+	];
+}
+
+/** A finance day's first figure. */
+export const afterFinanceDayHelp: HelpPart[] = [
+	{
+		text: 'What stays in checking and savings after everything in Pay before the next finance day, what is left of your Spending Budget, and card charges made this period. Pay due by today counts, later pay does not.'
+	}
+];
+
+/** The look-ahead's lowest balance. */
+export function lowestPointHelp(cents: number): HelpPart[] {
+	const text =
+		'The lowest that checking and savings are expected to go in the next 12 months. Under it are the day and the largest amount that comes off that day.';
+	return [
+		{ text: cents < 0 ? `${text} Below zero, there is not enough to cover that day.` : text }
+	];
+}
+
+export const lookAheadHelp: HelpPart[] = [
+	{
+		text: 'Where checking and savings are heading over the next 12 months. Pay is added on its date. Amounts due, bills, expected transactions and the Spending Budget come off on theirs. The dot marks the lowest day.'
+	}
+];
+
+export const balancesHelp: HelpPart[] = [
+	{
+		text: 'Lists the balance expected on each finance day in the chart. Open a day to see what changed it since the one before.'
+	}
+];

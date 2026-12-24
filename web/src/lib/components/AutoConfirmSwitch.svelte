@@ -4,7 +4,6 @@
 	import type { components } from '#lib/api/schema.d.ts';
 	import { autoConfirmShown } from '#lib/suggestions.ts';
 	import Button from './Button.svelte';
-	import Card from './Card.svelte';
 
 	type AutoConfirm = components['schemas']['AutoConfirm'];
 
@@ -14,11 +13,19 @@
 	// the person cannot read, such as on an account they cannot edit, does not
 	// show.
 
+	// preload is the switch fetched ahead, so it shows at once; without it,
+	// or when it failed, the switch asks itself.
 	let {
 		targetKind,
 		targetId,
-		noun
-	}: { targetKind: 'recurring' | 'account'; targetId: number; noun: string } = $props();
+		noun,
+		preload
+	}: {
+		targetKind: 'recurring' | 'account';
+		targetId: number;
+		noun: string;
+		preload?: Promise<AutoConfirm>;
+	} = $props();
 
 	const uid = $props.id();
 
@@ -29,10 +36,19 @@
 	$effect(() => {
 		const kind = targetKind;
 		const id = targetId;
-		untrack(() => void load(kind, id));
+		const early = preload;
+		untrack(() => void load(kind, id, early));
 	});
 
-	async function load(kind: 'recurring' | 'account', id: number) {
+	async function load(kind: 'recurring' | 'account', id: number, early?: Promise<AutoConfirm>) {
+		if (early) {
+			try {
+				sw = await early;
+				return;
+			} catch {
+				// Asked again below.
+			}
+		}
 		try {
 			sw = await call(
 				api.GET('/auto-confirm/{targetKind}/{targetId}', {
@@ -70,27 +86,24 @@
 
 {#if sw && autoConfirmShown(sw)}
 	<section aria-labelledby="{uid}-title">
-		<Card>
-			<h2 id="{uid}-title">Auto-confirm</h2>
-			<p>
-				{sw.on
-					? `On. myFi links matching suggestions for ${noun} without asking you.`
-					: `Off. Turn it on to link matching suggestions for ${noun} without asking you.`}
-			</p>
-			<p class="muted">This switch is yours alone.</p>
-			<div class="buttons">
-				{#if sw.on}
-					<Button variant="secondary" needsConnection disabled={busy} onclick={() => set(false)}>
-						{busy ? 'Turning off' : 'Turn off'}
-					</Button>
-				{:else}
-					<Button needsConnection disabled={busy} onclick={() => set(true)}>
-						{busy ? 'Turning on' : 'Turn on'}
-					</Button>
-				{/if}
-			</div>
-			{#if error}<p class="error" role="alert">{error}</p>{/if}
-		</Card>
+		<h2 id="{uid}-title">Auto-confirm</h2>
+		<p>
+			{sw.on
+				? `On. myFi links matching suggestions for ${noun} without asking you.`
+				: `Off. Turn it on to link matching suggestions for ${noun} without asking you.`}
+		</p>
+		<div class="buttons">
+			{#if sw.on}
+				<Button variant="secondary" needsConnection disabled={busy} onclick={() => set(false)}>
+					{busy ? 'Turning off' : 'Turn off'}
+				</Button>
+			{:else}
+				<Button needsConnection disabled={busy} onclick={() => set(true)}>
+					{busy ? 'Turning on' : 'Turn on'}
+				</Button>
+			{/if}
+		</div>
+		{#if error}<p class="error" role="alert">{error}</p>{/if}
 	</section>
 {/if}
 
@@ -98,12 +111,10 @@
 	h2 {
 		margin-bottom: var(--space-2);
 		font-size: var(--text-sm);
+		font-weight: 600;
 	}
 	p {
 		margin: 0 0 var(--space-2);
-	}
-	.muted {
-		color: var(--muted);
 	}
 	.error {
 		color: var(--attention);

@@ -71,8 +71,9 @@ type Transaction struct {
 	Description string
 }
 
-// Connection names the institution behind accounts.
-type Connection struct{ ID, Name, OrgID string }
+// Connection names the institution behind accounts. OrgURL is its website or
+// bare domain name, as sent, and is empty when the Bridge sends none.
+type Connection struct{ ID, Name, OrgID, OrgURL string }
 
 // Error is one entry of the Bridge errlist, kept for the caller to show.
 type Error struct{ Code, Message, ConnID, AccountID string }
@@ -271,6 +272,7 @@ type wireSet struct {
 		ConnID string `json:"conn_id"`
 		Name   string `json:"name"`
 		OrgID  string `json:"org_id"`
+		OrgURL string `json:"org_url"`
 	} `json:"connections"`
 	Accounts []struct {
 		ID           string  `json:"id"`
@@ -299,7 +301,7 @@ func (w wireSet) convert() (Set, error) {
 		s.Errors = append(s.Errors, Error{Message: e})
 	}
 	for _, c := range w.Connections {
-		s.Connections = append(s.Connections, Connection{ID: c.ConnID, Name: c.Name, OrgID: c.OrgID})
+		s.Connections = append(s.Connections, Connection{ID: c.ConnID, Name: c.Name, OrgID: c.OrgID, OrgURL: c.OrgURL})
 	}
 	for _, a := range w.Accounts {
 		bal, err := ParseCents(a.Balance)

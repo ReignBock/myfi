@@ -6,7 +6,8 @@ import { loadMe } from '#lib/session.ts';
 // Every person page sits inside the app shell, which lists the person's groups
 // in the sidebar. Pages that need the groups read them from `data`:
 //
-//   groups       the person's groups (empty when there are none, or on failure)
+//   groups       the person's groups, with their members' IDs (empty when there
+//                are none, or on failure)
 //   groupsError  null when the groups loaded, else the error. Then `groups` is
 //                empty because the load failed, not because the person has no
 //                group. Show "Groups could not be loaded." (with LoadFailed,
@@ -24,13 +25,17 @@ export async function load() {
 	// An administrator has no person pages: open the admin pages, as the
 	// landing page does.
 	if (me?.kind === 'admin') redirect(307, resolve('/admin'));
-	let groups: { id: number; name: string }[] = [];
+	let groups: { id: number; name: string; members: { id: number }[] }[] = [];
 	let groupsError: unknown = null;
 	try {
 		const list = await call(api.GET('/groups'));
-		groups = list.map((g) => ({ id: g.id, name: g.name }));
+		groups = list.map((g) => ({
+			id: g.id,
+			name: g.name,
+			members: g.members.map((m) => ({ id: m.id }))
+		}));
 	} catch (err) {
 		groupsError = err ?? new Error('The groups could not be loaded');
 	}
-	return { groups, groupsError };
+	return { groups, groupsError, name: me?.person?.name ?? null };
 }

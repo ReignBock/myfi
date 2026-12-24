@@ -1,4 +1,5 @@
 <script lang="ts">
+	import WordTag from './WordTag.svelte';
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { owedInput, parseOwed, predictionLabel } from '#lib/account.ts';
@@ -8,7 +9,7 @@
 
 	type Prediction = components['schemas']['Prediction'];
 
-	// Predicted balances, each labeled Predicted until someone confirms it.
+	// Predicted balances, each labeled Estimate until someone confirms it.
 	// Where editable allows, each has Confirm, which stores the predicted
 	// value as the confirmed balance, and Adjust, which stores the amount
 	// typed instead, owed or a credit. Both post a confirmation for the
@@ -90,14 +91,14 @@
 					<span class="meta">On {formatDate(p.onDay)}</span>
 				</span>
 				<span class="amount">
+					<WordTag tag="Estimate" before />
 					<span>{predictionLabel(p)}</span>
-					<span class="tag">Predicted</span>
 				</span>
 			</div>
 			{#if editable(p)}
 				{#if adjusting === key}
 					<form onsubmit={(e) => saveAdjust(e, p)} novalidate>
-						<Field label="Amount" error={fieldError}>
+						<Field label="Amount" unit="$" error={fieldError}>
 							{#snippet input({ id, describedby, invalid })}
 								<input
 									{id}
@@ -190,15 +191,6 @@
 	.amount {
 		text-align: right;
 		white-space: nowrap;
-	}
-	.tag {
-		margin-left: var(--space-2);
-		padding: 0 var(--space-2);
-		border: 1px solid var(--attention);
-		border-radius: var(--radius);
-		color: var(--attention);
-		font-size: var(--text-xs);
-		font-weight: 600;
 	}
 	form {
 		display: flex;

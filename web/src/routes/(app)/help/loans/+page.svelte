@@ -4,106 +4,87 @@
 
 <HelpTopic title="Loans">
 	<p>
-		A loan account shows what you owe, when it ends, how each payment splits, and the interest.
-		Estimates are marked Estimate.
+		A loan account shows what you owe, the next payment, the rate, when the loan is paid off, and
+		the interest to come. Estimates are marked Estimate.
 	</p>
 	<h2>Set up a loan</h2>
-	<ol>
-		<li>Open the account and find Details.</li>
-		<li>Tap Edit details.</li>
-		<li>
-			Enter the Interest rate and the Payment. The payment is the full amount on your statement,
-			escrow included.
-		</li>
-		<li>Choose Loan ends by, then enter the Term in months or the Payoff date.</li>
-		<li>
-			Enter the Original amount and the First payment date. With both, the chart and Interest paid
-			cover the whole loan, including the months before myFi saw it.
-		</li>
-		<li>Tap Save details.</li>
-	</ol>
-
-	<h2>Read the Loan section</h2>
-	<p>The Loan section shows:</p>
+	<p>
+		1. Open the account and tap Add details. Or open the menu and tap Details, then Edit details.
+	</p>
+	<p>2. In Type, choose Mortgage, Auto, Student, Personal or Other. Only a mortgage has escrow.</p>
+	<p>
+		3. Enter the Interest rate and the Payment. The payment is the full amount on your statement,
+		escrow included.
+	</p>
+	<p>4. Choose Loan ends by, then enter the Term or the Payoff date.</p>
+	<p>
+		5. Enter the Original amount and the First payment date. With both, the schedule and the
+		interest paid cover the whole loan, including the months before myFi saw it.
+	</p>
+	<p>6. Tap Save details.</p>
+	<h2>Read the figures</h2>
+	<p>The top of a loan shows:</p>
 	<ul>
-		<li>What you owe. It says Predicted when the balance is a prediction.</li>
+		<li>Owed, with the amount borrowed. It says Estimate when the balance is a prediction.</li>
+		<li>Next payment, with its due date.</li>
+		<li>Rate, with the term.</li>
 		<li>
-			When the loan is paid off, worked out from the balance, the rate and the payment. It says
-			Estimate. If the loan is more than a month ahead of or behind the term in Details, the section
-			also shows the date the details say.
+			Paid off: the month the loan ends, worked out from the balance, the rate and the payment, with
+			the payments left. It says Estimate. If the payment never covers the interest, it says Never.
 		</li>
-		<li>
-			Latest payment: a bar split into principal, interest and escrow, with an amount for each.
-		</li>
-		<li>
-			Earlier payments: a thinner bar for each, newest first. Tap Show all to see more than the
-			latest 12.
-		</li>
+		<li>Interest: the interest still to come, with the interest paid so far.</li>
 	</ul>
 	<p>
-		A payment above the usual amount shows how much extra went to principal. A split marked Estimate
-		is worked out from the rate, because myFi has no balance for that payment.
+		Under the figures, Latest payment shows a bar split into principal, interest and escrow, with an
+		amount for each.
 	</p>
-
 	<h2>Add escrow</h2>
 	<p>
-		Escrow is the part of each payment that does not lower the loan. A loan without escrow shows
-		none.
+		Escrow is the part of each payment that does not lower the loan. Only a mortgage has escrow.
 	</p>
-	<ol>
-		<li>Open the loan and find Escrow.</li>
-		<li>In From payment date, pick the first payment the amount applies to.</li>
-		<li>In Escrow each payment, enter the escrow from your statement.</li>
-		<li>Tap Save escrow.</li>
-	</ol>
+	<p>1. Open the mortgage, open the menu and tap Escrow.</p>
+	<p>2. In From payment date, pick the first payment the amount applies to.</p>
+	<p>3. In Escrow each payment, enter the escrow from your statement.</p>
+	<p>4. Tap Save escrow.</p>
 	<p>
 		When the escrow changes, add the new amount with its date. The earlier amounts stay. To replace
 		an amount, save a new one with the same date. To delete an amount, tap Remove next to it.
 	</p>
-
-	<h2>Check the interest</h2>
+	<h2>Read the schedule</h2>
+	<p>1. Tap Schedule.</p>
 	<p>
-		Find Interest. Paid so far is the interest in the payments, with the number of payments. Still
-		to come is the interest from today to the payoff, marked Estimate.
+		2. Point at a bar in the chart, or tap it, to read its month and split. Bars after the line for
+		today are lighter and are estimates.
 	</p>
 	<p>
-		If Interest says it counts only the payments myFi has, add the Original amount and First payment
-		date in Details.
-	</p>
-
-	<h2>Pay faster or save?</h2>
-	<ol>
-		<li>Find Pay faster or save?</li>
-		<li>In Extra each month, enter an amount.</li>
-		<li>
-			Savings rate (APY) starts with the rate of your savings account. With two or more savings
-			accounts, pick one in Savings account. Change the rate if you like, or enter one if you have
-			no savings account with a rate.
-		</li>
-		<li>Read the two sides.</li>
-	</ol>
-	<p>
-		Pay faster shows the interest you save, and how much sooner the loan ends. Save instead shows
-		saving the same amount each month, plus what the smaller last regular payment leaves over. Both
-		sides show the money in savings on the date the loan ends at its regular payment, and the line
-		below them says which side leaves more. Both are estimates. Taxes are not counted.
+		3. Read the table under the chart: every payment, past and to come, with its principal,
+		interest, escrow and extra.
 	</p>
 	<p>
-		If you enter only the extra amount, the chart shows the shorter loan, and the comparison waits
-		for a rate. Nothing you type is saved.
+		A split marked Estimate is worked out from the rate, because myFi has no balance for that
+		payment.
 	</p>
-
-	<h2>Read the whole-loan chart</h2>
+	<h2>Pay faster or save</h2>
+	<p>1. Tap Pay faster or save.</p>
+	<p>2. Move the Extra each month slider, in $5 steps, or type an amount.</p>
 	<p>
-		Find Whole loan. Each thin bar is one payment, from the first to the last. Principal is at the
-		bottom, then interest, then escrow.
+		3. Savings rate (APY) starts with the rate of your largest savings account. Pick another account
+		in Savings account to use its rate, or pick Custom rate and type one. The account is used only
+		for this comparison: no money moves.
 	</p>
-	<ol>
-		<li>Point at a bar, or tap it, to read its month and split.</li>
-		<li>Find the line for today. Bars after it are lighter and are estimates.</li>
-		<li>Tap Show as table to read every payment as a row. Tap Hide table to close it.</li>
-	</ol>
+	<p>4. Read the two sides.</p>
 	<p>
-		With an extra amount in Pay faster or save?, the chart shows the loan with that extra amount.
+		Both sides stop on the day paying faster pays off the loan, and each has spent the regular
+		payment plus the extra every month. Pay faster owes nothing and keeps what its last, smaller
+		payment leaves over. Save instead has paid the regular payment, saved the extra at the savings
+		rate, and still owes the rest of the loan. Each side shows its savings less what it owes; the
+		higher one is outlined and says by how much. Taxes are not counted.
+	</p>
+	<p>The chart under them shows the loan with the extra amount. Nothing you type is saved.</p>
+	<h2>Amounts due and payments</h2>
+	<p>
+		Tap Amounts due to see each payment due. If you paid a past one without a payment myFi can link,
+		tap the row's menu, then Paid another way. Payments linked from your other accounts show in
+		Transactions.
 	</p>
 </HelpTopic>

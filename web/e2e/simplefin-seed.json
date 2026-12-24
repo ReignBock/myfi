@@ -1,6 +1,6 @@
 {
 	"connections": [
-		{ "id": "c1", "name": "Example Bank", "org_id": "o1" },
+		{ "id": "c1", "name": "Example Bank", "org_id": "o1", "org_url": "https://bank.example" },
 		{ "id": "c2", "name": "Example Credit Union", "org_id": "o2" }
 	],
 	"accounts": [
@@ -42,7 +42,9 @@
 			"currency": "USD",
 			"balance": "1000.00",
 			"balance_days_ago": 0,
-			"transactions": []
+			"transactions": [
+				{ "id": "t7", "posted_days_ago": 5, "amount": "3.12", "description": "INTEREST PAID" }
+			]
 		},
 		{
 			"id": "a2",

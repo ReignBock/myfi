@@ -68,7 +68,7 @@ func TestClaimRejectsRemoteAccessURL(t *testing.T) {
 
 func seeded(t *testing.T) (*simplefintest.Server, string) {
 	srv := simplefintest.NewServer(t)
-	srv.AddConnection(simplefin.Connection{ID: "c1", Name: "Test Bank", OrgID: "org1"})
+	srv.AddConnection(simplefin.Connection{ID: "c1", Name: "Test Bank", OrgID: "org1", OrgURL: "https://bank.example"})
 	av := money.Cents(5000)
 	srv.AddAccount(simplefin.Account{ID: "a1", ConnID: "c1", Name: "Checking", Currency: "USD",
 		Balance: 123456, Available: &av, BalanceDate: time.Unix(1700000000, 0)})
@@ -97,7 +97,8 @@ func TestAccountsParses(t *testing.T) {
 	if a.Available == nil || *a.Available != 5000 || a.BalanceDate.Unix() != 1700000000 || a.ConnID != "c1" {
 		t.Fatalf("account = %+v", a)
 	}
-	if len(set.Connections) != 1 || set.Connections[0].Name != "Test Bank" || set.Connections[0].OrgID != "org1" {
+	if len(set.Connections) != 1 || set.Connections[0].Name != "Test Bank" || set.Connections[0].OrgID != "org1" ||
+		set.Connections[0].OrgURL != "https://bank.example" {
 		t.Fatalf("connections = %+v", set.Connections)
 	}
 	if len(a.Transactions) != 2 {

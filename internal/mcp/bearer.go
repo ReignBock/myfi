@@ -7,11 +7,11 @@ import (
 	"github.com/ReignBock/myfi/internal/auth"
 )
 
-// signIn checks the request's bearer token for the MCP audience (M3). It
-// reads only the Authorization header: a session cookie never signs in to
-// /mcp. On success it returns the person. Otherwise it has answered: 401 with
-// the challenge for a missing or refused token, 403 for an administrator, and
-// 500 for a server fault.
+// signIn checks the request's bearer token for the MCP audience. It reads only
+// the Authorization header: a session cookie never signs in to /mcp. On success
+// it returns the person. Otherwise it has answered: 401 with the challenge for
+// a missing or refused token, 403 for an administrator, and 500 for a server
+// fault.
 func (h *handler) signIn(w http.ResponseWriter, r *http.Request) (auth.Principal, bool) {
 	ctx := r.Context()
 	reason := "no Authorization header"

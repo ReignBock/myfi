@@ -1,43 +1,45 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { parsePercent } from '#lib/money.ts';
-	import { formatApy, rateDateTaken, rateInput, rateLine } from '#lib/savings.ts';
+	import { formatApy, rateDateTaken, rateInput } from '#lib/savings.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type SavingsRate = components['schemas']['SavingsRate'];
 
-	// A savings account's rate (an APY). view "line" is the rate line with
-	// Change rate, under the balance; view "history" lists every rate row,
-	// newest first, with Correct and Remove. Correct opens the same form
-	// filled with the row; a new date removes the old row after the new one
-	// is saved, and a date another row has is refused. initial opens Change
-	// rate on a date with myFi's estimate as a hint, as Update the rate on the
-	// Overview does. onsaved runs after a change, so the page loads again.
+	// A savings account's rate (an APY). view "form" is the form for a new
+	// rate, in the Rate popup; initial fills it with the date and myFi's
+	// estimate as a hint, as Update the rate on Overview does. view "history"
+	// is a table of every rate row, newest first, with Edit and Remove. Edit
+	// opens the same form in the row's place; a new date removes the old row
+	// after the new one is saved, and a date another row has is refused.
+	// onsaved runs after a change, so the page loads again.
 	let {
 		view,
 		accountId,
 		rates,
-		current,
 		editable,
 		today,
 		initial = null,
-		onsaved
+		onsaved,
+		ondone
 	}: {
-		view: 'line' | 'history';
+		view: 'form' | 'history';
 		accountId: number;
 		rates: SavingsRate[];
-		current: SavingsRate | undefined;
 		editable: boolean;
 		today: string;
 		initial?: { rate: string; from: string; hint: string } | null;
 		onsaved: () => Promise<void>;
+		/** The form view's Cancel, and its save once done: the popup closes. */
+		ondone?: () => void;
 	} = $props();
 
 	// The form is open on Change rate (null: a new row) or on the row being
-	// corrected (its date). Closed is undefined.
+	// edited (its date). Closed is undefined.
 	let editing = $state<string | null | undefined>(undefined);
 	let rate = $state('');
 	let fromOn = $state('');
@@ -45,13 +47,10 @@
 	let errors = $state<Record<string, string>>({});
 	let busy = $state<string | null>(null);
 
-	// Update the rate opens the form once, filled from the address.
-	let opened = false;
-	$effect(() => {
-		if (opened || !initial || !editable || view !== 'line') return;
-		opened = true;
-		open(null, initial.rate, initial.from, initial.hint);
-	});
+	// The form view opens on a new row, filled from the address when Update
+	// the rate on Overview led here.
+	if (untrack(() => view === 'form' && editable))
+		untrack(() => open(null, initial?.rate ?? '', initial?.from ?? today, initial?.hint ?? ''));
 
 	function open(row: string | null, r: string, on: string, h = '') {
 		editing = row;
@@ -95,6 +94,7 @@
 			}
 			editing = undefined;
 			await onsaved();
+			if (view === 'form') ondone?.();
 		} catch (err) {
 			if (saved) {
 				// The new row is saved; only the old one is left. Show both.
@@ -134,7 +134,7 @@
 
 {#snippet form()}
 	<form onsubmit={save} novalidate>
-		<Field label="Rate (APY)" error={errors.rate}>
+		<Field label="Rate (APY)" unit="%" error={errors.rate}>
 			{#snippet input({ id, describedby, invalid })}
 				<input
 					{id}
@@ -158,11 +158,15 @@
 				/>
 			{/snippet}
 		</Field>
-		<p class="muted">
-			Enter the APY the bank shows. A rate from a later date keeps the earlier ones.
-		</p>
 		<div class="buttons">
-			<Button variant="secondary" disabled={busy !== null} onclick={() => (editing = undefined)}>
+			<Button
+				variant="secondary"
+				disabled={busy !== null}
+				onclick={() => {
+					editing = undefined;
+					if (view === 'form') ondone?.();
+				}}
+			>
 				Cancel
 			</Button>
 			<Button type="submit" needsConnection disabled={busy !== null}>
@@ -172,19 +176,7 @@
 	</form>
 {/snippet}
 
-{#if view === 'line'}
-	<div class="line">
-		<p>
-			{#if current}
-				Earning <strong>{formatApy(current.rateBp)}</strong> since {formatDate(current.fromOn)}
-			{:else}
-				{rateLine(current)}
-			{/if}
-		</p>
-		{#if editable && editing === undefined}
-			<Button variant="secondary" onclick={() => open(null, '', today)}>Change rate</Button>
-		{/if}
-	</div>
+{#if view === 'form'}
 	{#if editable && editing === null}
 		{@render form()}
 	{/if}
@@ -193,41 +185,53 @@
 	{#if rates.length === 0}
 		<p class="muted">No rate yet.</p>
 	{:else}
-		<ul>
-			{#each rates as r (r.fromOn)}
-				<li>
+		<table>
+			<caption class="visually-hidden">Rate history</caption>
+			<thead>
+				<tr>
+					<th scope="col">From</th>
+					<th scope="col">Rate (APY)</th>
+					{#if editable}<th scope="col"><span class="visually-hidden">Actions</span></th>{/if}
+				</tr>
+			</thead>
+			<tbody>
+				{#each rates as r (r.fromOn)}
 					{#if editing === r.fromOn}
-						{@render form()}
+						<tr>
+							<td colspan={editable ? 3 : 2}>{@render form()}</td>
+						</tr>
 					{:else}
-						<div class="row">
-							<span>{formatApy(r.rateBp)}</span>
-							<span class="muted">from {formatDate(r.fromOn)}</span>
-						</div>
-						{#if editable}
-							<div class="buttons">
-								<Button
-									variant="secondary"
-									disabled={busy !== null}
-									onclick={() => open(r.fromOn, rateInput(r.rateBp), r.fromOn)}
-								>
-									Correct
-									<span class="visually-hidden">the rate from {formatDate(r.fromOn)}</span>
-								</Button>
-								<Button
-									variant="secondary"
-									needsConnection
-									disabled={busy !== null}
-									onclick={() => remove(r.fromOn)}
-								>
-									{busy === r.fromOn ? 'Removing' : 'Remove'}
-									<span class="visually-hidden">the rate from {formatDate(r.fromOn)}</span>
-								</Button>
-							</div>
-						{/if}
+						<tr>
+							<th scope="row">{formatDate(r.fromOn)}</th>
+							<td>{formatApy(r.rateBp)}</td>
+							{#if editable}
+								<td>
+									<div class="buttons">
+										<Button
+											variant="secondary"
+											disabled={busy !== null}
+											onclick={() => open(r.fromOn, rateInput(r.rateBp), r.fromOn)}
+										>
+											Edit
+											<span class="visually-hidden">the rate from {formatDate(r.fromOn)}</span>
+										</Button>
+										<Button
+											variant="secondary"
+											needsConnection
+											disabled={busy !== null}
+											onclick={() => remove(r.fromOn)}
+										>
+											{busy === r.fromOn ? 'Removing' : 'Remove'}
+											<span class="visually-hidden">the rate from {formatDate(r.fromOn)}</span>
+										</Button>
+									</div>
+								</td>
+							{/if}
+						</tr>
 					{/if}
-				</li>
-			{/each}
-		</ul>
+				{/each}
+			</tbody>
+		</table>
 	{/if}
 	{#if errors.top}<p class="error" role="alert">{errors.top}</p>{/if}
 {/if}
@@ -239,31 +243,54 @@
 	.muted {
 		color: var(--muted);
 	}
-	.line {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: var(--space-2);
+	/* The same table as Interest earned's, with the buttons at the right. */
+	table {
+		width: 100%;
+		border-collapse: collapse;
+		font-size: var(--text-sm);
 	}
-	ul {
-		margin: 0;
-		padding: 0;
-		list-style: none;
+	th,
+	td {
+		padding: var(--space-2);
+		border-bottom: 1px solid var(--border);
+		text-align: left;
+		vertical-align: middle;
+		white-space: nowrap;
 	}
-	li {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-2);
-		padding: var(--space-2) 0;
+	/* The form in an edited row wraps as usual. */
+	td[colspan] {
+		white-space: normal;
 	}
-	li + li {
-		border-top: 1px solid var(--border);
+	th[scope='row'] {
+		font-weight: 400;
 	}
-	.row {
-		display: flex;
-		justify-content: space-between;
-		gap: var(--space-3);
+	thead th {
+		color: var(--muted);
+		font-size: var(--text-xs);
+		font-weight: 600;
+	}
+	td:last-child .buttons {
+		flex-wrap: nowrap;
+		justify-content: flex-end;
+	}
+	/* On a phone the cells and the buttons take less room, so Edit and
+	   Remove stay on one line beside the date and the rate. */
+	@media (max-width: 767px) {
+		th,
+		td {
+			padding-right: var(--space-1);
+			padding-left: var(--space-1);
+		}
+		td:last-child .buttons :global(button) {
+			padding-right: var(--space-2);
+			padding-left: var(--space-2);
+		}
+	}
+	/* Narrower than any common phone, they stack instead of overflowing. */
+	@media (max-width: 359px) {
+		td:last-child .buttons {
+			flex-wrap: wrap;
+		}
 	}
 	form {
 		display: flex;
