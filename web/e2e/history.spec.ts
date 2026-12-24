@@ -177,3 +177,39 @@ test('History holds every place, and a line with several changes opens', async (
 	await expect(own.getByText('Everything group')).toHaveCount(0);
 	await expect(own.getByText('Everything cash')).toHaveCount(0);
 });
+
+test.describe('scrolling', () => {
+	// The service worker would answer in place of the failed load.
+	test.use({ serviceWorkers: 'block' });
+
+	test('older changes load on scrolling, and a failed load can be tried again', async ({
+		page
+	}, info) => {
+		await signInNew(page, info, 'Scroller');
+		// More than two pages of 50.
+		for (let i = 0; i < 110; i++) {
+			await ok(
+				await page.request.put('/api/v1/me/finance-days', {
+					headers: origin,
+					data: { days: [(i % 28) + 1] }
+				})
+			);
+		}
+		await page.goto('/history');
+		const changes = page.getByRole('region', { name: 'Changes' });
+		const lines = changes.getByRole('listitem');
+		await expect(lines).toHaveCount(50);
+
+		await page.route('**/api/v1/history?cursor=*', (route) => route.abort());
+		await lines.last().scrollIntoViewIfNeeded();
+		const again = changes.getByRole('button', { name: 'Try again' });
+		await expect(again).toBeVisible();
+		await page.unroute('**/api/v1/history?cursor=*');
+		await again.click();
+		await expect(lines).toHaveCount(100);
+
+		await lines.last().scrollIntoViewIfNeeded();
+		await expect(lines).toHaveCount(110);
+		await expect(changes.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+	});
+});
