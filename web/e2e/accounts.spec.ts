@@ -1192,6 +1192,33 @@ test('start an overdrawn account and a card in credit', async ({ page }, info) =
 	await expect(owed.getByText('-$12.00', { exact: true })).toBeVisible();
 });
 
+test('one button fills in a payment of all a card owes', async ({ page }, info) => {
+	await signInNew(page, info, 'Pay off');
+	const { today } = await me(page.request);
+	const card = await manualAccount(page.request, 'Store card', 'card', -128410, addDays(today, -5));
+	await page.goto(`/accounts/${card.id}`);
+	await page.getByRole('button', { name: 'Add a transaction' }).click();
+	const add = page.getByRole('region', { name: 'Add a transaction' });
+	const fill = add.getByRole('button', { name: 'Fill in the $1,284.10 owed' });
+	await fill.click();
+	await expect(add.getByLabel('Description')).toHaveValue('Payment');
+	await expect(add.getByLabel('Amount')).toHaveValue('1284.10');
+	await expect(add.getByLabel('Direction')).toHaveValue('in');
+
+	// A description already typed stays.
+	await add.getByLabel('Description').fill('Finance day payment');
+	await fill.click();
+	await expect(add.getByLabel('Description')).toHaveValue('Finance day payment');
+	await add.getByRole('button', { name: 'Add transaction' }).click();
+	const list = page.getByRole('region', { name: 'Transactions' });
+	await expect(transactionRow(list, 'Finance day payment')).toContainText('$1,284.10');
+
+	// Nothing is owed now, so there is nothing to fill in.
+	await page.getByRole('button', { name: 'Add a transaction' }).click();
+	await expect(add.getByLabel('Amount')).toBeVisible();
+	await expect(add.getByRole('button', { name: /^Fill in/ })).toHaveCount(0);
+});
+
 test('the accounts screen groups accounts by kind', async ({ page }, info) => {
 	await signInNew(page, info, 'Account list');
 	const conn = await connect(page);

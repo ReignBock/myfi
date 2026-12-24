@@ -16,7 +16,7 @@
 	import { resolve } from '$app/paths';
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { canEdit, entryTarget, owedKinds } from '#lib/account.ts';
+	import { canEdit, entryTarget, owedKinds, payoffEntry } from '#lib/account.ts';
 	import AccountHistory from '#lib/components/AccountHistory.svelte';
 	import AutoConfirmSwitch from '#lib/components/AutoConfirmSwitch.svelte';
 	import Button from '#lib/components/Button.svelte';
@@ -38,7 +38,7 @@
 	import { transactionCount, waitingText } from '#lib/suggestions.ts';
 	import { predictionsText } from '#lib/attention.ts';
 	import { refreshAttention, setWaiting } from '#lib/waiting.svelte.ts';
-	import { accountHeaderTags, bankLink, dueKey, kindLabel } from '#lib/overview.ts';
+	import { formatMoney, accountHeaderTags, bankLink, dueKey, kindLabel } from '#lib/overview.ts';
 	import { addHelp } from '#lib/help.ts';
 	import { syncStatus } from '#lib/bankConnection.ts';
 	import { canMarkHandled, duePromptText } from '#lib/promoPlan.ts';
@@ -435,6 +435,11 @@
 	let menu = $state<Popup>();
 	let menuButton = $state<HTMLButtonElement>();
 	let addButton = $state<HTMLButtonElement>();
+	// What the form's payoff button fills in on an account that owes.
+	const payoff = $derived.by(() => {
+		const fill = account && payoffEntry(account);
+		return fill ? { fill, owed: formatMoney(-account!.balanceCents, account!.currency) } : null;
+	});
 	// A manual account takes transactions and expected ones from one form; a
 	// synced one only expected ones.
 	const addTitle = $derived(account?.manual ? 'Add a transaction' : 'Add an expected transaction');
@@ -781,6 +786,7 @@
 						submitLabel={account.manual ? 'Add transaction' : 'Add expected transaction'}
 						busyLabel="Adding"
 						clearOnSave
+						{payoff}
 						onsubmit={addFromMenu}
 					/>
 				</section>

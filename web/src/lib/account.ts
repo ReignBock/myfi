@@ -485,6 +485,15 @@ export function owedInput(balanceCents: number): { amount: string; credit: boole
 	return { amount: centsToInput(Math.abs(balanceCents)), credit: balanceCents > 0 };
 }
 
+/** The form for a payment of all a card, loan or promotion owes, or null when nothing is owed. */
+export function payoffEntry(a: {
+	kind: Kind;
+	balanceCents: number;
+}): Pick<EntryForm, 'description' | 'amount' | 'direction'> | null {
+	if (!owedKinds.has(a.kind) || a.balanceCents >= 0) return null;
+	return { description: 'Payment', amount: centsToInput(-a.balanceCents), direction: 'in' };
+}
+
 /** A predicted balance as people read it: negative when owed. */
 export function predictionLabel(p: { balanceCents: number }): string {
 	return formatCents(p.balanceCents);

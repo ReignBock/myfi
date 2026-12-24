@@ -13,6 +13,7 @@ import {
 	linkText,
 	linkTags,
 	owedInput,
+	payoffEntry,
 	emptyListText,
 	listStart,
 	listItems,
@@ -219,6 +220,20 @@ describe('entryInput', () => {
 				date: 'Enter a date.'
 			}
 		});
+	});
+});
+
+describe('payoffEntry', () => {
+	it('pays all that is owed, as a deposit', () => {
+		const pay = { description: 'Payment', amount: '1284.10', direction: 'in' };
+		expect(payoffEntry({ kind: 'card', balanceCents: -128410 })).toEqual(pay);
+		expect(payoffEntry({ kind: 'loan', balanceCents: -128410 })).toEqual(pay);
+		expect(payoffEntry({ kind: 'promotion', balanceCents: -128410 })).toEqual(pay);
+	});
+	it('offers nothing when nothing is owed, or on a cash account', () => {
+		expect(payoffEntry({ kind: 'card', balanceCents: 0 })).toBeNull();
+		expect(payoffEntry({ kind: 'card', balanceCents: 1200 })).toBeNull();
+		expect(payoffEntry({ kind: 'checking', balanceCents: -4025 })).toBeNull();
 	});
 });
 

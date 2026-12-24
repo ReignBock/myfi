@@ -78,6 +78,10 @@
 		The transaction shows in Transactions, marked Added manually. A date after today, or a Repeat
 		other than Never, adds an expected transaction instead.
 	</p>
+	<p>
+		On a card, loan, or 0% promotion that owes money, tap Fill in the amount owed to enter a payment
+		of the whole balance. Check it, then tap Add transaction.
+	</p>
 	<p>To change it, tap Edit. To remove it, tap Delete and confirm.</p>
 
 	<h2>Predictions</h2>

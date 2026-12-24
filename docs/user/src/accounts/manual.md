@@ -47,6 +47,8 @@ myFi predicts each promotion's remaining balance after each due date. See [0% pr
 
 The transaction shows in Transactions, marked Added manually. A date after today, or a Repeat other than Never, adds an expected transaction instead.
 
+On a card, loan, or 0% promotion that owes money, tap Fill in the amount owed to enter a payment of the whole balance. Check it, then tap Add transaction.
+
 To change it, tap Edit. To remove it, tap Delete and confirm.
 
 ## Predictions

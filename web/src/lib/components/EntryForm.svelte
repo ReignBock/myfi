@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { entryInput, type EntryForm } from '#lib/account.ts';
+	import { entryInput, type EntryForm, type payoffEntry } from '#lib/account.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 
@@ -10,6 +10,8 @@
 	// A transaction added manually: what it was, how much, in or out, and when.
 	// An expected one, whose initial form has a repeat, also asks how it
 	// repeats.
+	// payoff, on an account that owes, adds a button that fills in a payment of
+	// all of it; a description already typed stays.
 	// onsubmit sends it and returns nothing when it saved, or the message to
 	// show. A saved new entry clears the form; oncancel, when given, adds a
 	// Cancel button.
@@ -18,6 +20,7 @@
 		submitLabel,
 		busyLabel,
 		clearOnSave = false,
+		payoff = null,
 		onsubmit,
 		oncancel
 	}: {
@@ -25,6 +28,7 @@
 		submitLabel: string;
 		busyLabel: string;
 		clearOnSave?: boolean;
+		payoff?: { fill: NonNullable<ReturnType<typeof payoffEntry>>; owed: string } | null;
 		onsubmit: (input: EntryInput) => Promise<string | void>;
 		oncancel?: () => void;
 	} = $props();
@@ -34,6 +38,13 @@
 	let errors = $state<Record<string, string>>({});
 	let message = $state('');
 	let busy = $state(false);
+
+	function fillPayoff() {
+		if (!payoff) return;
+		const { description, ...rest } = payoff.fill;
+		form = { ...form, ...rest, description: form.description.trim() || description };
+		errors = {};
+	}
 
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
@@ -57,6 +68,11 @@
 </script>
 
 <form class="entry" onsubmit={submit} novalidate>
+	{#if payoff}
+		<div>
+			<Button variant="secondary" onclick={fillPayoff}>Fill in the {payoff.owed} owed</Button>
+		</div>
+	{/if}
 	<Field label="Description" error={errors.description}>
 		{#snippet input({ id, describedby, invalid })}
 			<input
