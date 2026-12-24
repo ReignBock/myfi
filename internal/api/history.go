@@ -121,16 +121,19 @@ func DecodeFeedCursor(s *string) (*accounts.FeedCursor, error) {
 	if len(parts) != 3 {
 		return nil, errBadCursor
 	}
-	var n [3]int64
-	for i, p := range parts {
-		if n[i], err = strconv.ParseInt(p, 10, 64); err != nil || n[i] <= 0 {
-			return nil, errBadCursor
-		}
-	}
-	if n[1] > int64(accounts.FeedGroup) {
+	at, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil || at <= 0 {
 		return nil, errBadCursor
 	}
-	return &accounts.FeedCursor{At: time.UnixMicro(n[0]), Source: accounts.FeedSource(n[1]), ID: n[2]}, nil
+	source, err := strconv.Atoi(parts[1])
+	if err != nil || source < int(accounts.FeedProfile) || source > int(accounts.FeedGroup) {
+		return nil, errBadCursor
+	}
+	id, err := strconv.ParseInt(parts[2], 10, 64)
+	if err != nil || id <= 0 {
+		return nil, errBadCursor
+	}
+	return &accounts.FeedCursor{At: time.UnixMicro(at), Source: accounts.FeedSource(source), ID: id}, nil
 }
 
 // ListAllHistory lists every recorded change the caller can read, newest
