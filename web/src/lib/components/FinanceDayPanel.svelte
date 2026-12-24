@@ -1,5 +1,5 @@
 <script lang="ts">
-	import TagTip from './TagTip.svelte';
+	import WordTag from './WordTag.svelte';
 	import { tick } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { api, call, problemText } from '#lib/api/client.ts';
@@ -524,9 +524,7 @@
 							<td class="desc">{b.bill.payee}<span class="note">{b.bill.billTypeName}</span></td>
 							<td class="amt">
 								{formatCents(b.shareCents)}
-								{#each flags(b.bill) as f (f)}<TagTip tag={f}>
-										<span class="tag">{f}</span>
-									</TagTip>{/each}
+								{#each flags(b.bill) as f (f)}<WordTag tag={f} />{/each}
 							</td>
 						</tr>
 					{/each}
@@ -616,9 +614,7 @@
 							<td class="amt">
 								{#if item.amountUnknown}<span class="muted">Not known yet</span>{:else}{formatCents(
 										item.amountCents
-									)}{/if}{#each flags(item) as f (f)}<TagTip tag={f}>
-										<span class="tag">{f}</span>
-									</TagTip>{/each}
+									)}{/if}{#each flags(item) as f (f)}<WordTag tag={f} />{/each}
 							</td>
 						</tr>
 					{/if}
@@ -742,9 +738,7 @@
 					<td class="date">{formatDate(p.on)}</td>
 					<td class="desc">{p.label}<span class="note">{accountName(p.accountId)}</span></td>
 					<td class="amt">
-						{formatCents(p.amountCents)}<TagTip tag="Expected">
-							<span class="tag">Expected</span>
-						</TagTip>
+						{formatCents(p.amountCents)}<WordTag tag="Expected" />
 					</td>
 				</tr>
 			{/each}
@@ -820,9 +814,7 @@
 								</span>
 							</td>
 							<td class="amt">
-								{formatCents(ps.amountCents)}<TagTip tag="Expected">
-									<span class="tag">Expected</span>
-								</TagTip>
+								{formatCents(ps.amountCents)}<WordTag tag="Expected" />
 							</td>
 							{#if editable}
 								<td class="act">
@@ -905,12 +897,6 @@
 	}
 	.warn {
 		color: var(--attention);
-	}
-	.tag {
-		margin-left: var(--space-2);
-		color: var(--attention);
-		font-size: var(--text-xs);
-		font-weight: 600;
 	}
 	.buttons {
 		display: flex;

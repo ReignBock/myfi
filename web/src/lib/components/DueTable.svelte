@@ -1,5 +1,5 @@
 <script lang="ts">
-	import TagTip from './TagTip.svelte';
+	import WordTag from './WordTag.svelte';
 	import { resolve } from '$app/paths';
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
@@ -161,6 +161,7 @@
 		<tbody>
 			{#each due as d (dueKey(d))}
 				{@const note = dueNote(d)}
+				{@const status = dueStatus(d)}
 				<tr id="due-{dueKey(d)}">
 					<td class="desc">
 						<a
@@ -174,11 +175,15 @@
 					<td class="amt">
 						{#if d.overdue}<span class="needs" aria-hidden="true">!</span>{/if}{formatCents(
 							d.amountCents
-						)}{#if d.predicted}<TagTip tag="Estimate">
-								<span class="tag">Estimate</span>
-							</TagTip>{/if}
+						)}{#if d.predicted}<WordTag tag="Estimate" />{/if}
 					</td>
-					<td class:warn={d.overdue}>{dueStatus(d)}</td>
+					<td>
+						<WordTag tag={status.word} text={status.text} before />{#if status.paid}<span
+								class="paid"
+							>
+								{status.paid}
+							</span>{/if}
+					</td>
 					<td class="act">
 						<RowMenu
 							bind:this={menus[dueKey(d)]}
@@ -236,8 +241,9 @@
 		margin: 0;
 		color: var(--muted);
 	}
-	.warn {
-		color: var(--attention);
+	.paid {
+		color: var(--muted);
+		font-size: var(--text-sm);
 	}
 	/* An overdue amount waits on the person: a red circle with a "!" before it. */
 	.needs {
@@ -253,12 +259,6 @@
 		font-weight: 800;
 		line-height: 1;
 		vertical-align: middle;
-	}
-	.tag {
-		margin-left: var(--space-2);
-		color: var(--attention);
-		font-size: var(--text-xs);
-		font-weight: 600;
 	}
 	tr.below > td {
 		padding-top: 0;

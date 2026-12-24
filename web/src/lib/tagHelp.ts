@@ -18,6 +18,12 @@ const byWord: Record<string, string> = {
 	Interest: 'This transaction counts as interest earned on the account.',
 	Promotion: 'This charge is a 0% promotional purchase. Its payoff plan is on the Promotions tab.',
 	Estimate: estimate,
+	Overdue:
+		'The due date has passed, and the payments linked to it do not add up to the amount. Link the payment, or choose Paid another way under Amounts due.',
+	'Not paid yet':
+		'No payment counts toward this amount. One counts once its transaction is linked.',
+	'Part paid': 'The payments linked so far. The rest of the amount is still to pay.',
+	Covered: 'The payments linked to this amount add up to all of it.',
 	'Access removed': 'This person is signed out and cannot sign in. Their bills and history stay.'
 };
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import TagTip from '#lib/components/TagTip.svelte';
+	import WordTag from '#lib/components/WordTag.svelte';
 	import { untrack, type Snippet } from 'svelte';
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
@@ -105,7 +105,7 @@
 			<p>
 				<span class="muted">Latest payment, {formatDate(latest.on)}</span>
 				<strong>{exactDollars(latest.paidCents)}</strong>
-				{#if latest.estimated}<TagTip tag="Estimate"><span class="tag">Estimate</span></TagTip>{/if}
+				{#if latest.estimated}<WordTag tag="Estimate" />{/if}
 			</p>
 			<PaymentSplitBar split={latest} legend />
 		</section>
@@ -164,11 +164,6 @@
 	.muted {
 		margin: 0;
 		color: var(--muted);
-	}
-	.tag {
-		color: var(--attention);
-		font-size: var(--text-xs);
-		font-weight: 600;
 	}
 	.panel {
 		display: grid;

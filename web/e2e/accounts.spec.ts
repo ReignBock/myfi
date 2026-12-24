@@ -179,7 +179,11 @@ test('overview totals', async ({ page, browser }, info) => {
 	await expect(cardRow).toBeVisible();
 	await expect(cardRow.getByText(`Due ${short(dueY, dueM, dueDay)}`)).toBeVisible();
 	await expect(cardRow.getByText('$1,284.10', { exact: true })).toBeVisible();
-	await expect(cardRow.getByText('Not paid yet')).toBeVisible();
+	const status = cardRow.getByRole('button', { name: 'Not paid yet', exact: true });
+	await status.focus();
+	await page.keyboard.press('Enter');
+	await expect(cardRow.getByText(/^No payment counts toward this amount/)).toBeVisible();
+	await page.keyboard.press('Escape');
 
 	// Left after is cash minus the uncovered card: 642018 - 128410.
 	// Balance after allocation closes the due table.
@@ -472,7 +476,7 @@ test.describe(() => {
 			.getByRole('row')
 			.filter({ hasText: `Due ${longDay(due)}` });
 		await expect(row.locator('.needs')).toHaveText('!');
-		await expect(row.getByRole('cell').nth(2)).toHaveText('Overdue');
+		await expect(row.getByRole('cell').nth(2)).toHaveText('Overdue', { useInnerText: true });
 		// From another tab it works again.
 		await page
 			.getByRole('navigation', { name: 'Account views' })

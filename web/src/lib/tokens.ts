@@ -66,7 +66,7 @@ export const themes: { dark: Tokens; light: Tokens } = {
 		accent: '#1d63d8',
 		onAccent: '#ffffff',
 		attention: '#a74c08',
-		needs: '#c42b2b',
+		needs: '#b92525',
 		onNeeds: '#ffffff',
 		splitPrincipal: '#257de0',
 		splitInterest: '#f47230',

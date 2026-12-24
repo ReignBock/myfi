@@ -1,5 +1,5 @@
 <script lang="ts">
-	import TagTip from './TagTip.svelte';
+	import WordTag from './WordTag.svelte';
 	import HelpTip from './HelpTip.svelte';
 	import type { HelpPart } from '#lib/account.ts';
 	// One key figure, an item of Figures: a small label (a term), the value,
@@ -41,7 +41,7 @@
 	<p class="value">
 		{#if overdue}<span class="needs" role="img" aria-label="Overdue">!</span>{/if}<span>
 			{value}
-		</span>{#if tag}<TagTip {tag}><span class="tag">{tag}</span></TagTip>{/if}
+		</span>{#if tag}<WordTag {tag} />{/if}
 	</p>
 	{#if note || action}
 		<p class="note">
@@ -101,15 +101,6 @@
 		font-weight: 650;
 		font-variant-numeric: tabular-nums;
 		overflow-wrap: anywhere;
-	}
-	.tag {
-		display: inline-block;
-		white-space: nowrap;
-		margin-left: var(--space-2);
-		color: var(--attention);
-		font-size: var(--text-xs);
-		font-weight: 600;
-		vertical-align: middle;
 	}
 	.note {
 		margin-top: var(--space-1);

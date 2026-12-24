@@ -27,7 +27,8 @@ describe.each(['dark', 'light'] as const)('%s theme', (name) => {
 		'tagShared',
 		'tagCurrency',
 		'tagHidden',
-		'tagEstimate'
+		'tagEstimate',
+		'needs'
 	] as const) {
 		it(`${fg} tag on its bubble meets 4.5`, () => {
 			expect(contrast(t[fg], tint(t[fg], t.surface, 0.16))).toBeGreaterThanOrEqual(4.5);

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import TagTip from './TagTip.svelte';
+	import WordTag from './WordTag.svelte';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { exactDollars } from '#lib/expectedMatch.ts';
 	import { monthYear, scheduleColumns } from '#lib/loan.ts';
@@ -116,9 +116,7 @@
 						<tr>
 							<th scope="row">
 								{formatDate(p.on)}
-								{#if p.estimated}<TagTip tag="Estimate">
-										<span class="tag">Estimate</span>
-									</TagTip>{/if}
+								{#if p.estimated}<WordTag tag="Estimate" />{/if}
 							</th>
 							<td class="amt">{exactDollars(p.paidCents)}</td>
 							<td class="amt">{exactDollars(p.principalCents)}</td>
@@ -227,14 +225,5 @@
 	}
 	th[scope='row'] {
 		font-weight: 400;
-	}
-	.tag {
-		margin-left: var(--space-2);
-		padding: 0 var(--space-2);
-		border: 1px solid var(--attention);
-		border-radius: var(--radius);
-		color: var(--attention);
-		font-size: var(--text-xs);
-		font-weight: 600;
 	}
 </style>

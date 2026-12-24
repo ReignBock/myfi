@@ -437,7 +437,7 @@ test('link a card payment', async ({ page }, info) => {
 		.filter({ has: page.getByRole('link', { name: /^Due / }) });
 	await expect(items.first()).toBeVisible();
 	for (const item of await items.all()) {
-		await expect(item.getByText('Covered')).toBeVisible();
+		await expect(item.getByText('Covered', { exact: true })).toBeVisible();
 	}
 
 	// The same payment entered on the card pairs with it. Unlinking it there

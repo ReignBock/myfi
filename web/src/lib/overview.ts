@@ -196,12 +196,18 @@ export function debtAmountText(
 	return formatMoney(-d.owedCents, d.currency);
 }
 
-/** Where an amount due stands: covered, overdue, or how much is paid. */
-export function dueStatus(d: Due): string {
-	if (d.covered) return 'Covered';
-	const paid = d.paidCents > 0 ? `${formatCents(d.paidCents)} paid` : '';
-	if (d.overdue) return paid ? `Overdue, ${paid}` : 'Overdue';
-	return paid || 'Not paid yet';
+/** The words for where an amount due stands. */
+export type StatusWord = 'Covered' | 'Overdue' | 'Part paid' | 'Not paid yet';
+
+/**
+ * Where an amount due stands: its tag's word, the text the tag shows when it
+ * is not the word ("$50 paid"), and what is paid of an overdue one.
+ */
+export function dueStatus(d: Due): { word: StatusWord; text?: string; paid?: string } {
+	if (d.covered) return { word: 'Covered' };
+	const paid = d.paidCents > 0 ? `${formatCents(d.paidCents)} paid` : undefined;
+	if (d.overdue) return paid ? { word: 'Overdue', paid } : { word: 'Overdue' };
+	return paid ? { word: 'Part paid', text: paid } : { word: 'Not paid yet' };
 }
 
 export type DueGroup = { title: string; items: Due[] };

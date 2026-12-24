@@ -1,5 +1,5 @@
 <script lang="ts">
-	import TagTip from './TagTip.svelte';
+	import WordTag from './WordTag.svelte';
 	import Button from './Button.svelte';
 	import PromotionEditForm from './PromotionEditForm.svelte';
 	import type { components } from '#lib/api/schema.d.ts';
@@ -59,7 +59,7 @@
 				<dt>{r.label}</dt>
 				<dd>
 					<span>{r.value}</span>
-					{#if r.tag}<TagTip tag={r.tag}><span class="tag">{r.tag}</span></TagTip>{/if}
+					{#if r.tag}<WordTag tag={r.tag} />{/if}
 				</dd>
 			</div>
 		{/each}
@@ -114,14 +114,5 @@
 		margin: 0;
 		font-weight: 600;
 		text-align: right;
-	}
-	.tag {
-		margin-left: var(--space-2);
-		padding: 0 var(--space-2);
-		border: 1px solid var(--attention);
-		border-radius: var(--radius);
-		color: var(--attention);
-		font-size: var(--text-xs);
-		font-weight: 600;
 	}
 </style>

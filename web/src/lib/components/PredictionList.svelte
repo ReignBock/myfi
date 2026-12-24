@@ -1,5 +1,5 @@
 <script lang="ts">
-	import TagTip from './TagTip.svelte';
+	import WordTag from './WordTag.svelte';
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { owedInput, parseOwed, predictionLabel } from '#lib/account.ts';
@@ -92,7 +92,7 @@
 				</span>
 				<span class="amount">
 					<span>{predictionLabel(p)}</span>
-					<TagTip tag="Estimate"><span class="tag">Estimate</span></TagTip>
+					<WordTag tag="Estimate" />
 				</span>
 			</div>
 			{#if editable(p)}
@@ -191,15 +191,6 @@
 	.amount {
 		text-align: right;
 		white-space: nowrap;
-	}
-	.tag {
-		margin-left: var(--space-2);
-		padding: 0 var(--space-2);
-		border: 1px solid var(--attention);
-		border-radius: var(--radius);
-		color: var(--attention);
-		font-size: var(--text-xs);
-		font-weight: 600;
 	}
 	form {
 		display: flex;

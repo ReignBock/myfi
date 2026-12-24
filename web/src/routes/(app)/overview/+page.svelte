@@ -1,5 +1,6 @@
 <script lang="ts">
-	import TagTip from '#lib/components/TagTip.svelte';
+	import Tags from '#lib/components/Tags.svelte';
+	import WordTag from '#lib/components/WordTag.svelte';
 	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { api, call, problemText } from '#lib/api/client.ts';
@@ -301,9 +302,9 @@
 										</a><span class="note">{accountNote(a)}</span>
 									</td>
 									<td class="amt">
-										<span>{balanceText(a)}</span>{#if a.predicted}<TagTip tag="Estimate">
-												<span class="tag">Estimate</span>
-											</TagTip>{/if}
+										{#if a.predicted}<WordTag tag="Estimate" before />{/if}<span>
+											{balanceText(a)}
+										</span>
 									</td>
 								</tr>
 							{/each}
@@ -340,6 +341,7 @@
 									<th scope="colgroup" colspan="3" id="due-group-{i}">{g.title}</th>
 								</tr>
 								{#each g.items as d (dueKey(d))}
+									{@const status = dueStatus(d)}
 									<tr>
 										<td class="desc">
 											<a
@@ -350,13 +352,17 @@
 												{d.accountName}
 											</a><span class="note">{dueWhen(d)}</span>
 										</td>
-										<td class:warn={d.overdue} class="status">{dueStatus(d)}</td>
-										<td class="amt">
-											<span>{formatCents(d.amountCents)}</span>{#if d.predicted}<TagTip
-													tag="Estimate"
+										<td>
+											<WordTag tag={status.word} text={status.text} before />{#if status.paid}<span
+													class="status"
 												>
-													<span class="tag">Estimate</span>
-												</TagTip>{/if}
+													{status.paid}
+												</span>{/if}
+										</td>
+										<td class="amt">
+											{#if d.predicted}<WordTag tag="Estimate" before />{/if}<span>
+												{formatCents(d.amountCents)}
+											</span>
 										</td>
 									</tr>
 								{/each}
@@ -366,11 +372,9 @@
 							<tr>
 								<th scope="row" colspan="2" id="left-title">Balance after allocation</th>
 								<td class="amt">
-									<span>
+									{#if overview.leftAfterPredicted}<WordTag tag="Estimate" before />{/if}<span>
 										{formatCents(overview.leftAfterCents)}
-									</span>{#if overview.leftAfterPredicted}<TagTip tag="Estimate">
-											<span class="tag">Estimate</span>
-										</TagTip>{/if}
+									</span>
 								</td>
 							</tr>
 						</tfoot>
@@ -407,7 +411,9 @@
 					{accountNote(a)}
 				</span>
 			</td>
-			<td class="amt"><span>{balanceText(a)}</span><span class="tag quiet">Hidden</span></td>
+			<td class="amt">
+				<Tags tags={[{ text: 'Hidden', tone: 'hidden' }]} before /><span>{balanceText(a)}</span>
+			</td>
 		</tr>
 	{/each}
 {/snippet}
@@ -423,9 +429,9 @@
 					<tr>
 						<th scope="col" id="{id}-title">{title}</th>
 						<th scope="col" class="amt">
-							{formatCents(-group.totalCents)}{#if group.predicted}<TagTip tag="Estimate">
-									<span class="tag">Estimate</span>
-								</TagTip>{/if}
+							{#if group.predicted}<WordTag tag="Estimate" before />{/if}{formatCents(
+								-group.totalCents
+							)}
 						</th>
 					</tr>
 				</thead>
@@ -438,11 +444,9 @@
 								</a><span class="note">{debtNote(d)}</span>
 							</td>
 							<td class="amt">
-								<span>{debtAmountText(d, overview?.accounts ?? [])}</span>{#if d.predicted}<TagTip
-										tag="Estimate"
-									>
-										<span class="tag">Estimate</span>
-									</TagTip>{/if}
+								{#if d.predicted}<WordTag tag="Estimate" before />{/if}<span>
+									{debtAmountText(d, overview?.accounts ?? [])}
+								</span>
 							</td>
 						</tr>
 					{/each}
@@ -465,9 +469,7 @@
 					</strong>{#if item.accountName && item.accountName !== (item.promotionName ?? item.message)}{` on ${item.accountName}`}{/if}
 				</a>:
 				{warningText(item, today)}
-				{#if !item.amountUnknown && item.predicted}<TagTip tag="Estimate">
-						<span class="tag">Estimate</span>
-					</TagTip>{/if}
+				{#if !item.amountUnknown && item.predicted}<WordTag tag="Estimate" />{/if}
 			</p>
 			{#if dismissError?.key === key}<p class="error" role="alert">{dismissError.text}</p>{/if}
 		{/snippet}
@@ -512,12 +514,10 @@
 				>
 					{text.first}
 				</a>
-				{#if item.predicted}<TagTip tag="Estimate"><span class="tag">Estimate</span></TagTip>{/if}
+				{#if item.predicted}<WordTag tag="Estimate" />{/if}
 				{#if text.all}
 					{text.all}
-					{#if item.totalShortPredicted}<TagTip tag="Estimate">
-							<span class="tag">Estimate</span>
-						</TagTip>{/if}
+					{#if item.totalShortPredicted}<WordTag tag="Estimate" />{/if}
 				{/if}
 			</p>
 			{#if dismissError?.key === key}<p class="error" role="alert">{dismissError.text}</p>{/if}
@@ -554,7 +554,7 @@
 					<strong>{item.accountName}</strong>
 				</a>:
 				{rateWarningText(item)}
-				<TagTip tag="Estimate"><span class="tag">Estimate</span></TagTip>
+				<WordTag tag="Estimate" />
 				<span class="muted">{rateWarningDate(item)}</span>
 			</p>
 			{#if dismissError?.key === key}<p class="error" role="alert">{dismissError.text}</p>{/if}
@@ -649,9 +649,6 @@
 		color: var(--muted);
 		font-size: var(--text-sm);
 	}
-	.warn {
-		color: var(--attention);
-	}
 	.views {
 		display: flex;
 		gap: var(--space-1);
@@ -687,15 +684,6 @@
 		margin: 0;
 	}
 	.muted {
-		color: var(--muted);
-	}
-	.tag {
-		margin-left: var(--space-2);
-		color: var(--attention);
-		font-size: var(--text-xs);
-		font-weight: 600;
-	}
-	.tag.quiet {
 		color: var(--muted);
 	}
 	.error {

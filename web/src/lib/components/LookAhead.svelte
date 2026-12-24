@@ -1,5 +1,5 @@
 <script lang="ts">
-	import TagTip from './TagTip.svelte';
+	import WordTag from './WordTag.svelte';
 	import type { components } from '#lib/api/schema.d.ts';
 	import {
 		chart,
@@ -115,7 +115,7 @@
 	<p class="readout" aria-live="polite">
 		{#if shown}
 			{formatDate(shown.on)}: {formatCents(shown.balanceCents)}
-			{#each flags(shown) as f (f)}<TagTip tag={f}><span class="tag">{f}</span></TagTip>{/each}
+			{#each flags(shown) as f (f)}<WordTag tag={f} />{/each}
 		{/if}
 	</p>
 </div>
@@ -185,7 +185,7 @@
 </Popup>
 
 {#snippet tags(v: { expected?: boolean; predicted?: boolean })}
-	{#each flags(v) as f (f)}<TagTip tag={f}><span class="tag">{f}</span></TagTip>{/each}
+	{#each flags(v) as f (f)}<WordTag tag={f} />{/each}
 {/snippet}
 
 <style>
@@ -284,11 +284,5 @@
 	.amount {
 		text-align: right;
 		white-space: nowrap;
-	}
-	.tag {
-		margin-left: var(--space-2);
-		color: var(--attention);
-		font-size: var(--text-xs);
-		font-weight: 600;
 	}
 </style>
