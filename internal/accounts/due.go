@@ -255,14 +255,19 @@ func dueItemsThrough(ctx context.Context, q querier, a dueAccount, days financed
 		return nil, fmt.Errorf("read handled dues: %w", err)
 	}
 	// Each link counts once, by its size: the snapshot keeps the source's sign.
-	// A link from an expected transaction counts for nothing.
-	if err := collect(ctx, q, `select l.snap_posted_on, abs(l.snap_amount_cents) from payment_links l
+	// A link from an expected transaction counts for nothing. A hand-entered
+	// payment whose other side the bank has yet to report counts as linked
+	// (otherside.go): that side is already among the expected transactions.
+	if err := collect(ctx, q, `select l.snap_posted_on, abs(l.snap_amount_cents), l.id from payment_links l
 		left join transactions t on t.id = l.transaction_id
 		where l.target_account_id = $1 and (t.id is null or t.source <> 'expected')
-		order by l.snap_posted_on, l.id`, a.id, func(r pgx.Rows) error {
+		union all
+		select h.posted_on, h.amount_cents, h.id from transactions h join transactions e on e.other_side_id = h.id
+		where h.account_id = $1 and h.amount_cents > 0
+		order by 1, 3`, a.id, func(r pgx.Rows) error {
 		var l paymentLink
-		var amount int64
-		err := r.Scan(&l.on, &amount)
+		var amount, id int64
+		err := r.Scan(&l.on, &amount, &id)
 		l.amount = money.Cents(amount)
 		links = append(links, l)
 		return err

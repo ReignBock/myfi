@@ -1030,7 +1030,7 @@ export interface paths {
         put?: never;
         /**
          * Add a transaction manually
-         * @description Adds a hand-entered transaction to a manual account. It needs edit rights. A synced account takes none: 422. The change is recorded in the account's history.
+         * @description Adds a hand-entered transaction to a manual account. It needs edit rights. A synced account takes none: 422. `otherAccountId` adds the other side too: a manual account gets the opposite amount on the same day, linked as a transfer, and money into a card, loan or promotion is linked as a payment. A synced checking or savings account gets an expected transaction, which the bank's own replaces when it arrives. The change is recorded in the history of each account.
          */
         post: operations["addEntry"];
         delete?: never;
@@ -3656,6 +3656,31 @@ export interface components {
             description: string;
             repeat?: components["schemas"]["Repeat"];
         };
+        NewEntryInput: {
+            /**
+             * Format: date
+             * @example 2026-11-03
+             */
+            postedOn: string;
+            /**
+             * Format: int64
+             * @description The amount in cents with the bank's sign: positive is money into the account. Not 0, at most 99999999999 either way.
+             * @example -2500
+             */
+            amountCents: number;
+            /**
+             * @description 1 to 200 characters. Spaces around it are dropped.
+             * @example Groceries
+             */
+            description: string;
+            repeat?: components["schemas"]["Repeat"];
+            /**
+             * Format: int64
+             * @description The account on the other side, which the caller can edit, in the same currency: money out goes to it, and money in comes from it. A synced card, loan or promotion can only get money.
+             * @example 2
+             */
+            otherAccountId?: number;
+        };
         /** @description A predicted balance on one due date, of the account or of a promotion inside it. It is computed when read and never stored. */
         Prediction: {
             /** Format: int64 */
@@ -3741,7 +3766,7 @@ export interface components {
             viaAi: boolean;
             actor?: components["schemas"]["Person"];
             /**
-             * @description What changed, for example account.renamed, account.loginlink, details.set, transaction.added, link, unlink, balance.confirmed, share.set, autoconfirm.set, comment.added, suggestion.rejected, financedays.set or aiaccess.set; for a budget panel budget.amount, budget.default, pay.added, pay.updated, pay.removed or recurring.paidfrom; and expected.handled. A comment record has `transactionId` and `description`, never the comment text. An `autoconfirm.set` record has `on`. A `financedays.set` record has `days`. An `aiaccess.set` record has `access` and `changes`.
+             * @description What changed, for example account.renamed, account.loginlink, details.set, transaction.added, link, unlink, balance.confirmed, share.set, autoconfirm.set, comment.added, suggestion.rejected, financedays.set or aiaccess.set; for a budget panel budget.amount, budget.default, pay.added, pay.updated, pay.removed or recurring.paidfrom; and expected.handled. A comment record has `transactionId` and `description`, never the comment text. An `autoconfirm.set` record has `on`. A `financedays.set` record has `days`. An `aiaccess.set` record has `access` and `changes`. A `details.set` record has `paidFromHidden` in place of `paidFromAccountId` when the caller cannot see the paying account. A `link` or `unlink` record also has the transaction's `description` and `amountCents` and the bill's `payee`, and a `recurring.paidfrom` record the recurring bill's `payee`, as they are now and when the caller can see them.
              * @example details.set
              */
             action: string;
@@ -6523,11 +6548,11 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["EntryInput"];
+                "application/json": components["schemas"]["NewEntryInput"];
             };
         };
         responses: {
-            /** @description The new transaction. It has no links yet. */
+            /** @description The new transaction, with its links when `otherAccountId` was given. */
             201: {
                 headers: {
                     [name: string]: unknown;

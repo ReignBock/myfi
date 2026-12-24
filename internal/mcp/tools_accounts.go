@@ -485,13 +485,14 @@ func registerPlanPayment(s *sdk.Server, e env, t Tool) {
 }
 
 type saveEntryIn struct {
-	Action        string `json:"action" jsonschema:"add, add_expected, update, delete, or handled"`
-	AccountID     int64  `json:"account_id,omitempty" jsonschema:"add and add_expected: the account"`
-	TransactionID int64  `json:"transaction_id,omitempty" jsonschema:"update, delete and handled: the transaction"`
-	PostedOn      string `json:"posted_on,omitempty" jsonschema:"add, add_expected and update: the date, YYYY-MM-DD"`
-	Amount        string `json:"amount,omitempty" jsonschema:"add, add_expected and update: dollars with the bank's sign: negative is money out, such as -45.99"`
-	Description   string `json:"description,omitempty" jsonschema:"add, add_expected and update: what it was, such as Grocer"`
-	Repeat        string `json:"repeat,omitempty" jsonschema:"add_expected and update of an expected transaction: none, monthly, or yearly; leave out for none when adding and to keep it when changing"`
+	Action         string `json:"action" jsonschema:"add, add_expected, update, delete, or handled"`
+	AccountID      int64  `json:"account_id,omitempty" jsonschema:"add and add_expected: the account"`
+	OtherAccountID int64  `json:"other_account_id,omitempty" jsonschema:"add only: the account on the other side of the transaction, which money out goes to and money in comes from; leave out for none"`
+	TransactionID  int64  `json:"transaction_id,omitempty" jsonschema:"update, delete and handled: the transaction"`
+	PostedOn       string `json:"posted_on,omitempty" jsonschema:"add, add_expected and update: the date, YYYY-MM-DD"`
+	Amount         string `json:"amount,omitempty" jsonschema:"add, add_expected and update: dollars with the bank's sign: negative is money out, such as -45.99"`
+	Description    string `json:"description,omitempty" jsonschema:"add, add_expected and update: what it was, such as Grocer"`
+	Repeat         string `json:"repeat,omitempty" jsonschema:"add_expected and update of an expected transaction: none, monthly, or yearly; leave out for none when adding and to keep it when changing"`
 }
 
 type saveEntryOut struct {
@@ -513,7 +514,8 @@ func registerSaveEntry(s *sdk.Server, e env, t Tool) {
 	writeTool(s, e, t, &sdk.Tool{
 		Title:       "Save a transaction manually",
 		InputSchema: saveEntrySchema,
-		Description: "action add enters a transaction in a manual account. action add_expected enters a transaction " +
+		Description: "action add enters a transaction in a manual account. With other_account_id it also enters the " +
+			"opposite amount in that manual account and links the two; a payment to a card, loan or 0% promotion is linked as one, a synced checking or savings account gets an expected transaction until the bank reports the real one, and a synced debt gets none. action add_expected enters a transaction " +
 			"you expect, in any account; it changes no total. Both need account_id, posted_on, amount and " +
 			"description. An expected transaction can repeat: repeat monthly or yearly. action update changes a " +
 			"hand-entered or expected transaction: transaction_id and all of posted_on, amount and description; " +
@@ -546,10 +548,17 @@ func registerSaveEntry(s *sdk.Server, e env, t Tool) {
 		if ei.Amount, err = signedDollarsArg("amount", in.Amount); err != nil {
 			return saveEntryOut{}, err
 		}
+		if in.OtherAccountID != 0 && in.Action != "add" {
+			return saveEntryOut{}, &accounts.ValidationError{Field: "other_account_id", Message: "Only action add takes other_account_id."}
+		}
 		var tx accounts.Transaction
 		switch in.Action {
 		case "add":
-			tx, err = e.d.Accounts.AddEntry(ctx, me, in.AccountID, ei)
+			if in.OtherAccountID != 0 {
+				tx, err = e.d.Accounts.AddEntryBetween(ctx, me, in.AccountID, in.OtherAccountID, ei)
+			} else {
+				tx, err = e.d.Accounts.AddEntry(ctx, me, in.AccountID, ei)
+			}
 		case "add_expected":
 			tx, err = e.d.Accounts.AddExpected(ctx, me, in.AccountID, ei)
 		default:

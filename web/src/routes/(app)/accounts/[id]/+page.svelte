@@ -16,7 +16,14 @@
 	import { resolve } from '$app/paths';
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { canEdit, entryTarget, owedKinds, payoffEntry } from '#lib/account.ts';
+	import {
+		canEdit,
+		entryTarget,
+		otherSideChoices,
+		owedKinds,
+		payoffEntry,
+		type EntryForm as EntryFields
+	} from '#lib/account.ts';
 	import AccountHistory from '#lib/components/AccountHistory.svelte';
 	import AutoConfirmSwitch from '#lib/components/AutoConfirmSwitch.svelte';
 	import Button from '#lib/components/Button.svelte';
@@ -51,6 +58,7 @@
 	type Details = components['schemas']['AccountDetails'];
 	type Due = components['schemas']['Due'];
 	type EntryInput = components['schemas']['EntryInput'];
+	type NewEntryInput = components['schemas']['NewEntryInput'];
 	type PaymentLink = components['schemas']['PaymentLink'];
 	type Prediction = components['schemas']['Prediction'];
 	type Promotion = components['schemas']['Promotion'];
@@ -440,6 +448,23 @@
 		const fill = account && payoffEntry(account);
 		return fill ? { fill, owed: formatMoney(-account!.balanceCents, account!.currency) } : null;
 	});
+	// The accounts a typed transaction can move money to or from. Loaded with a
+	// manual account, and tried again when the form opens without them.
+	let allAccounts = $state<Account[] | null>(null);
+	async function loadOthers() {
+		allAccounts ??= await call(api.GET('/accounts')).catch(() => null);
+	}
+	$effect(() => {
+		if (account?.manual && editable) untrack(() => void loadOthers());
+	});
+	// Only a transaction that has happened has another side: an expected one
+	// is recorded on its own account alone.
+	function others(form: EntryFields) {
+		if (!account || !today || !allAccounts) return [];
+		const typed = { description: '', amountCents: 0, postedOn: form.date, repeat: form.repeat };
+		if (entryTarget(typed, today, account.manual) !== 'entries') return [];
+		return otherSideChoices(allAccounts, account, form.direction);
+	}
 	// A manual account takes transactions and expected ones from one form; a
 	// synced one only expected ones.
 	const addTitle = $derived(account?.manual ? 'Add a transaction' : 'Add an expected transaction');
@@ -545,19 +570,21 @@
 	function openMenu(p: 'list' | 'expected' = 'list') {
 		panel = p;
 		const button = p === 'list' ? menuButton : addButton;
+		if (p === 'expected' && account?.manual) void loadOthers();
 		if (button) menu?.open(button);
 	}
 	// A transaction added from the + menu goes in as typed or as expected
 	// (entryTarget), then closes the menu, so the new row shows in the list.
 	// A typed one never repeats.
-	async function addFromMenu(input: EntryInput): Promise<string | void> {
+	async function addFromMenu(input: EntryInput, otherAccountId?: number): Promise<string | void> {
 		if (!account || !today) return;
 		const failed =
 			entryTarget(input, today, account.manual) === 'entries'
 				? await addTo('/accounts/{accountId}/entries', {
 						description: input.description,
 						amountCents: input.amountCents,
-						postedOn: input.postedOn
+						postedOn: input.postedOn,
+						otherAccountId
 					})
 				: await addTo('/accounts/{accountId}/expected', input);
 		if (!failed) menu?.close();
@@ -584,7 +611,7 @@
 	// A new hand-entered or expected transaction.
 	async function addTo(
 		path: '/accounts/{accountId}/entries' | '/accounts/{accountId}/expected',
-		input: EntryInput
+		input: NewEntryInput
 	): Promise<string | void> {
 		try {
 			await call(api.POST(path, { params: { path: { accountId: data.id } }, body: input }));
@@ -787,6 +814,7 @@
 						busyLabel="Adding"
 						clearOnSave
 						{payoff}
+						{others}
 						onsubmit={addFromMenu}
 					/>
 				</section>

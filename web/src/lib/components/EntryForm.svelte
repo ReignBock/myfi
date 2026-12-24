@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { entryInput, type EntryForm, type payoffEntry } from '#lib/account.ts';
+	import { entryInput, type EntryForm, type OtherAccount, type payoffEntry } from '#lib/account.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 
@@ -12,6 +12,8 @@
 	// repeats.
 	// payoff, on an account that owes, adds a button that fills in a payment of
 	// all of it; a description already typed stays.
+	// others gives the accounts that can be on the other side of what is typed
+	// now, none when it takes no other side; the chosen one goes to onsubmit.
 	// onsubmit sends it and returns nothing when it saved, or the message to
 	// show. A saved new entry clears the form; oncancel, when given, adds a
 	// Cancel button.
@@ -21,6 +23,7 @@
 		busyLabel,
 		clearOnSave = false,
 		payoff = null,
+		others,
 		onsubmit,
 		oncancel
 	}: {
@@ -29,12 +32,18 @@
 		busyLabel: string;
 		clearOnSave?: boolean;
 		payoff?: { fill: NonNullable<ReturnType<typeof payoffEntry>>; owed: string } | null;
-		onsubmit: (input: EntryInput) => Promise<string | void>;
+		others?: (form: EntryForm) => OtherAccount[];
+		onsubmit: (input: EntryInput, otherAccountId?: number) => Promise<string | void>;
 		oncancel?: () => void;
 	} = $props();
 
 	// The form starts from initial and is the person's from then on.
 	let form = $state<EntryForm>(untrack(() => ({ ...initial })));
+	const choices = $derived(others?.(form) ?? []);
+	// The account picked on the other side. One the form no longer offers,
+	// after a new direction or date, counts as none.
+	let picked = $state<number | null>(null);
+	const otherId = $derived(choices.some((a) => a.id === picked) ? picked : null);
 	let errors = $state<Record<string, string>>({});
 	let message = $state('');
 	let busy = $state(false);
@@ -58,9 +67,12 @@
 		errors = {};
 		busy = true;
 		try {
-			const failed = await onsubmit(r.input);
+			const failed = await onsubmit(r.input, otherId ?? undefined);
 			if (failed) message = failed;
-			else if (clearOnSave) form = { ...initial, date: form.date };
+			else if (clearOnSave) {
+				form = { ...initial, date: form.date };
+				picked = null;
+			}
 		} finally {
 			busy = false;
 		}
@@ -124,6 +136,18 @@
 						<option value="none">Never</option>
 						<option value="monthly">Every month</option>
 						<option value="yearly">Every year</option>
+					</select>
+				{/snippet}
+			</Field>
+		{/if}
+		{#if choices.length > 0}
+			<Field label={form.direction === 'out' ? 'To account' : 'From account'}>
+				{#snippet input({ id })}
+					<select {id} bind:value={() => otherId, (v) => (picked = v)}>
+						<option value={null}>None</option>
+						{#each choices as a (a.id)}
+							<option value={a.id}>{a.shownName}</option>
+						{/each}
 					</select>
 				{/snippet}
 			</Field>

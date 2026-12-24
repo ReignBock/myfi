@@ -14,6 +14,8 @@ import {
 	linkTags,
 	owedInput,
 	payoffEntry,
+	otherSideChoices,
+	type OtherAccount,
 	emptyListText,
 	listStart,
 	listItems,
@@ -220,6 +222,45 @@ describe('entryInput', () => {
 				date: 'Enter a date.'
 			}
 		});
+	});
+});
+
+describe('otherSideChoices', () => {
+	const make = (id: number, more: Partial<OtherAccount> = {}): OtherAccount => ({
+		id,
+		shownName: `Account ${id}`,
+		kind: 'checking',
+		currency: 'USD',
+		manual: true,
+		hidden: false,
+		rights: 'owner',
+		...more
+	});
+	const self = make(1);
+	const ids = (list: OtherAccount[], direction: 'in' | 'out') =>
+		otherSideChoices(list, self, direction).map((a) => a.id);
+
+	it('offers other manual accounts the person can edit, either way', () => {
+		const list = [self, make(2), make(3, { kind: 'card', rights: 'edit' })];
+		expect(ids(list, 'out')).toEqual([2, 3]);
+		expect(ids(list, 'in')).toEqual([2, 3]);
+	});
+	it('leaves out another currency, hidden, and view only', () => {
+		const list = [
+			make(2, { currency: 'EUR' }),
+			make(3, { hidden: true }),
+			make(4, { rights: 'view' })
+		];
+		expect(ids(list, 'out')).toEqual([]);
+	});
+	it('never takes money from a synced debt', () => {
+		const list = [
+			make(2, { manual: false }),
+			make(3, { manual: false, kind: 'card' }),
+			make(4, { manual: false, kind: 'loan' })
+		];
+		expect(ids(list, 'out')).toEqual([2, 3, 4]);
+		expect(ids(list, 'in')).toEqual([2]);
 	});
 });
 

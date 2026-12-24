@@ -364,6 +364,16 @@ func TestSaveEntryTool(t *testing.T) {
 	}
 	h.wantAI("account_history", "transaction.added", "transaction.changed", "transaction.removed")
 
+	fund := h.manual(jordan, "Fund", accounts.KindSavings, 0)
+	decode(t, callTool(t, cs, "save_entry", map[string]any{"action": "add", "account_id": checking, "other_account_id": fund,
+		"posted_on": "2026-11-10", "amount": "-20", "description": "Save"}), &out)
+	if out.Transaction == nil || out.Transaction.Amount != "-20.00" || len(out.Transaction.Links) != 1 {
+		t.Errorf("between = %+v", out.Transaction)
+	}
+	wantError(t, callTool(t, cs, "save_entry", map[string]any{"action": "add_expected", "account_id": checking, "other_account_id": fund,
+		"posted_on": "2026-11-30", "amount": "-20", "description": "Save"}),
+		"other_account_id: Only action add takes other_account_id.")
+
 	wantError(t, callTool(t, cs, "save_entry", map[string]any{"action": "add", "account_id": checking,
 		"posted_on": "2026-11-10", "amount": "0", "description": "Nothing"}),
 		"amount: Enter an amount from $0.01 to $999,999,999.99.")

@@ -314,6 +314,15 @@ func (s *Service) suggestOne(ctx context.Context, txID int64, cache *suggestCach
 	if err != nil {
 		return err
 	}
+	if len(plans) > 0 && !undone {
+		linked, err := s.autoArrived(ctx, t)
+		if linked {
+			*cache = *newSuggestCache()
+		}
+		if err != nil || linked {
+			return err
+		}
+	}
 	if expID, ok := loneExpected(t, plans); ok && !undone {
 		matched, err := s.autoMatch(ctx, t, expID)
 		if err != nil || matched {
@@ -1191,6 +1200,8 @@ func lockAccount(ctx context.Context, tx pgx.Tx, acct int64) error {
 // becomes a budget bill, so budgeting counts it as a bill, not as spending
 // (B6). Its suggestions go, and the match is recorded. A nil actor is myFi,
 // with automatic true: no rights are checked, and checkAutomatic must pass.
+// When expID is the other side of a hand-entered transaction and the amounts
+// agree, txID is linked to that one instead (arrived).
 func matchExpected(ctx context.Context, tx pgx.Tx, actor *money.PersonID, txID, acct, expID int64, automatic bool) error {
 	if actor != nil {
 		if err := lockForEdit(ctx, tx, *actor, acct); err != nil {
@@ -1221,7 +1232,18 @@ func matchExpected(ctx context.Context, tx pgx.Tx, actor *money.PersonID, txID, 
 	if (e.Amount < 0) != (t.Amount < 0) {
 		return &ValidationError{Field: "targetId", Message: "Money in matches money in, and money out matches money out."}
 	}
+	half, err := halfOf(ctx, tx, expID)
+	if err != nil {
+		return err
+	}
+	if half != nil && actor != nil && t.Amount == -half.Amount {
+		return arrived(ctx, tx, *actor, t, e, *half, automatic)
+	}
 	if automatic {
+		// Another amount than the hand-entered side is for a person to answer.
+		if half != nil {
+			return errNotAutomatic
+		}
 		if err := checkAutomatic(ctx, tx, t, e); err != nil {
 			return err
 		}

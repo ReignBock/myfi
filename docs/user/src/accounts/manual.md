@@ -49,7 +49,16 @@ The transaction shows in Transactions, marked Added manually. A date after today
 
 On a card, loan, or 0% promotion that owes money, tap Fill in the amount owed to enter a payment of the whole balance. Check it, then tap Add transaction.
 
-To change it, tap Edit. To remove it, tap Delete and confirm.
+To record both sides of a move between two accounts, choose the other account in To account, or in From account for a deposit. myFi adds the opposite amount there on the same day and links the two as a transfer. Money into a card, loan, or 0% promotion is also linked as a payment.
+
+- On a synced checking or savings account, the other side shows as expected until the bank reports it. myFi then puts the bank's transaction in its place and links the two, so the money counts once.
+- A bank transaction of another amount is not linked by itself.
+- A withdrawal to a synced card, loan, or 0% promotion is linked as a payment.
+- An expected transaction has no other account.
+
+To change a linked transaction, tap Unlink first. Each side is then changed or deleted on its own.
+
+To change an unlinked one, tap Edit. To remove it, tap Delete and confirm.
 
 ## Predictions
 

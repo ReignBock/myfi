@@ -124,13 +124,15 @@ type linkAccount struct {
 	name   string
 	kind   string
 	manual bool
+	// currency is the account's, such as USD.
+	currency string
 }
 
 func readLinkAccount(ctx context.Context, q querier, id int64) (linkAccount, error) {
 	var a linkAccount
 	var owner int64
-	if err := q.QueryRow(ctx, `select owner_id, coalesce(display_name, name), kind, manual from accounts where id = $1`, id).
-		Scan(&owner, &a.name, &a.kind, &a.manual); err != nil {
+	if err := q.QueryRow(ctx, `select owner_id, coalesce(display_name, name), kind, manual, currency from accounts where id = $1`, id).
+		Scan(&owner, &a.name, &a.kind, &a.manual, &a.currency); err != nil {
 		return linkAccount{}, fmt.Errorf("read account %d: %w", id, err)
 	}
 	a.owner = money.PersonID(owner)

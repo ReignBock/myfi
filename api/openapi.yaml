@@ -2173,8 +2173,13 @@ paths:
       summary: Add a transaction manually
       description: >-
         Adds a hand-entered transaction to a manual account. It needs edit
-        rights. A synced account takes none: 422. The change is recorded in
-        the account's history.
+        rights. A synced account takes none: 422. `otherAccountId` adds the
+        other side too: a manual account gets the opposite amount on the same
+        day, linked as a transfer, and money into a card, loan or promotion
+        is linked as a payment. A synced checking or savings account gets
+        an expected transaction, which the bank's own replaces when it
+        arrives. The change is recorded in the history of
+        each account.
       tags:
         - accounts
       security:
@@ -2186,10 +2191,10 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/EntryInput"
+              $ref: "#/components/schemas/NewEntryInput"
       responses:
         "201":
-          description: The new transaction. It has no links yet.
+          description: The new transaction, with its links when `otherAccountId` was given.
           content:
             application/json:
               schema:
@@ -6852,6 +6857,38 @@ components:
           example: Groceries
         repeat:
           $ref: "#/components/schemas/Repeat"
+    NewEntryInput:
+      type: object
+      required:
+        - postedOn
+        - amountCents
+        - description
+      properties:
+        postedOn:
+          type: string
+          format: date
+          example: "2026-11-03"
+        amountCents:
+          type: integer
+          format: int64
+          description: >-
+            The amount in cents with the bank's sign: positive is money into
+            the account. Not 0, at most 99999999999 either way.
+          example: -2500
+        description:
+          type: string
+          description: 1 to 200 characters. Spaces around it are dropped.
+          example: Groceries
+        repeat:
+          $ref: "#/components/schemas/Repeat"
+        otherAccountId:
+          type: integer
+          format: int64
+          description: >-
+            The account on the other side, which the caller can edit, in the
+            same currency: money out goes to it, and money in comes from it.
+            A synced card, loan or promotion can only get money.
+          example: 2
     Prediction:
       type: object
       description: >-

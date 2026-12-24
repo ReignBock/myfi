@@ -1219,6 +1219,71 @@ test('one button fills in a payment of all a card owes', async ({ page }, info) 
 	await expect(add.getByRole('button', { name: /^Fill in/ })).toHaveCount(0);
 });
 
+test('a payment from another account adds and links both sides', async ({ page }, info) => {
+	await signInNew(page, info, 'Two sides');
+	const { today } = await me(page.request);
+	const start = addDays(today, -5);
+	const card = await manualAccount(page.request, 'Store card', 'card', -48219, start);
+	const cash = await manualAccount(page.request, 'House cash', 'checking', 100000, start);
+	await page.goto(`/accounts/${card.id}`);
+	await page.getByRole('button', { name: 'Add a transaction' }).click();
+	const add = page.getByRole('region', { name: 'Add a transaction' });
+	await expect(add.getByLabel('To account')).toBeVisible();
+	await add.getByRole('button', { name: 'Fill in the $482.19 owed' }).click();
+	const from = add.getByLabel('From account');
+	await expect(from.getByRole('option')).toHaveText(['None', 'House cash']);
+
+	// An expected transaction has no other side.
+	await add.getByLabel('Date').fill(addDays(today, 3));
+	await expect(from).toHaveCount(0);
+	await add.getByLabel('Date').fill(today);
+	await from.selectOption({ label: 'House cash' });
+	await add.getByRole('button', { name: 'Add transaction' }).click();
+
+	const list = page.getByRole('region', { name: 'Transactions' });
+	const paid = transactionRow(list, 'Payment');
+	await expect(paid).toContainText('$482.19');
+	await expect(paid.getByText('Transfer', { exact: true })).toBeVisible();
+
+	await page.goto(`/accounts/${cash.id}`);
+	const out = transactionRow(list, 'Payment');
+	await expect(out).toContainText('-$482.19');
+	await expect(out.getByText('Payment', { exact: true }).first()).toBeVisible();
+	const after = await ok<(Account & { balanceCents: number })[]>(
+		await page.request.get('/api/v1/accounts?view=mine')
+	);
+	expect(after.find((a) => a.id === card.id)!.balanceCents).toBe(0);
+	expect(after.find((a) => a.id === cash.id)!.balanceCents).toBe(51781);
+});
+
+test('a payment from a synced account is expected there until the bank reports it', async ({
+	page
+}, info) => {
+	await signInNew(page, info, 'Synced side');
+	const { today } = await me(page.request);
+	const conn = await connect(page);
+	await ok(await page.request.post(`/api/v1/connections/${conn}/sync`, { headers: origin }));
+	const mine = await ok<(Account & { kind: string })[]>(
+		await page.request.get('/api/v1/accounts?view=mine')
+	);
+	const checking = mine.find((a) => a.kind === 'checking')!;
+	const card = await manualAccount(page.request, 'Store card', 'card', -48219, addDays(today, -5));
+	await page.goto(`/accounts/${card.id}`);
+	await page.getByRole('button', { name: 'Add a transaction' }).click();
+	const add = page.getByRole('region', { name: 'Add a transaction' });
+	await add.getByRole('button', { name: 'Fill in the $482.19 owed' }).click();
+	await add.getByLabel('Description').fill('Store card payoff');
+	await add.getByLabel('From account').selectOption(String(checking.id));
+	await add.getByRole('button', { name: 'Add transaction' }).click();
+	const list = page.getByRole('region', { name: 'Transactions' });
+	await expect(transactionRow(list, 'Store card payoff')).toContainText('$482.19');
+
+	await page.goto(`/accounts/${checking.id}`);
+	const expected = transactionRow(list, 'Store card payoff');
+	await expect(expected).toContainText('-$482.19');
+	await expect(expected.getByText('Expected', { exact: true })).toBeVisible();
+});
+
 test('the accounts screen groups accounts by kind', async ({ page }, info) => {
 	await signInNew(page, info, 'Account list');
 	const conn = await connect(page);

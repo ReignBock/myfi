@@ -1114,3 +1114,34 @@ func TestLoginLink(t *testing.T) {
 		}
 	}
 }
+
+// TestEntryBetweenAccounts: otherAccountId adds the other side too, and an
+// account the caller cannot see answers 404.
+func TestEntryBetweenAccounts(t *testing.T) {
+	e := apitest.New(t)
+	jordan, casey := e.Person("Jordan"), e.Person("Casey")
+	cash := createManual(t, e, jordan, "Cash box", "checking", 10000, "2026-11-01")
+	fund := createManual(t, e, jordan, "Fund", "savings", 0, "2026-11-01")
+	theirs := createManual(t, e, casey, "Theirs", "savings", 0, "2026-11-01")
+	body := func(other int64) map[string]any {
+		return map[string]any{"postedOn": "2026-11-03", "amountCents": -2500, "description": "Save", "otherAccountId": other}
+	}
+	base := at("/accounts/%d/entries", cash.ID)
+	var tx txBody
+	res := e.As(jordan).Do("POST", base, body(fund.ID))
+	res.Decode(&tx)
+	if res.Status != 201 || tx.AccountID != cash.ID || tx.Amount != -2500 || len(tx.Links) != 1 {
+		t.Fatalf("add: %d %s", res.Status, res.Body)
+	}
+	var got struct {
+		Balance int64 `json:"balanceCents"`
+	}
+	e.As(jordan).Do("GET", at("/accounts/%d", fund.ID), nil).Decode(&got)
+	if got.Balance != 2500 {
+		t.Fatalf("fund balance = %d, want 2500", got.Balance)
+	}
+	wantProblem(t, e.As(jordan).Do("POST", base, body(theirs.ID)), 404)
+	if p := wantProblem(t, e.As(jordan).Do("POST", base, body(cash.ID)), 422); p.Field != "otherAccountId" {
+		t.Fatalf("itself: %+v", p)
+	}
+}

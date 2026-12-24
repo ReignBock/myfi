@@ -29,3 +29,6 @@ var CheckRate = checkRate
 
 // CoverageOf is coverageOf, for tests of plan decision S14.
 var CoverageOf = coverageOf
+
+// SuggestLinks suggests links for the transactions, as after a sync.
+func (s *Service) SuggestLinks(ctx context.Context, ids []int64) error { return s.suggestFor(ctx, ids) }

@@ -561,7 +561,14 @@ func (s *Server) AddEntry(ctx context.Context, req gen.AddEntryRequestObject) (g
 	if err != nil {
 		return nil, err
 	}
-	t, err := s.Accounts.AddEntry(ctx, me, req.AccountId, fromEntry(req.Body))
+	b := req.Body
+	in := fromEntry(&gen.EntryInput{PostedOn: b.PostedOn, AmountCents: b.AmountCents, Description: b.Description, Repeat: b.Repeat})
+	var t accounts.Transaction
+	if b.OtherAccountId != nil {
+		t, err = s.Accounts.AddEntryBetween(ctx, me, req.AccountId, *b.OtherAccountId, in)
+	} else {
+		t, err = s.Accounts.AddEntry(ctx, me, req.AccountId, in)
+	}
 	if err != nil {
 		return nil, err
 	}

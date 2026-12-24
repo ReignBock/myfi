@@ -443,6 +443,37 @@ export function entryTarget(
 	return 'entries';
 }
 
+/** What an entry form reads about an account that may be on the other side. */
+export type OtherAccount = {
+	id: number;
+	shownName: string;
+	kind: Kind;
+	currency: string;
+	manual: boolean;
+	hidden: boolean;
+	rights: Rights;
+};
+
+/**
+ * The accounts that can be on the other side of a transaction typed on
+ * account: ones the person can edit, not hidden, in the same currency.
+ * Money never comes from a synced card, loan or promotion this way.
+ */
+export function otherSideChoices(
+	list: OtherAccount[],
+	account: { id: number; currency: string },
+	direction: 'in' | 'out'
+): OtherAccount[] {
+	return list.filter(
+		(a) =>
+			a.id !== account.id &&
+			a.currency === account.currency &&
+			!a.hidden &&
+			canEdit(a.rights) &&
+			(a.manual || direction === 'out' || !owedKinds.has(a.kind))
+	);
+}
+
 /** The form for an existing entry, with the repeat of an expected one. */
 export function entryFormOf(t: {
 	description: string;
