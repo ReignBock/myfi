@@ -476,7 +476,7 @@ test.describe(() => {
 			.getByRole('row')
 			.filter({ hasText: `Due ${longDay(due)}` });
 		await expect(row.locator('.needs')).toHaveText('!');
-		await expect(row.getByRole('cell').nth(2)).toHaveText('Overdue', { useInnerText: true });
+		await expect(row.getByRole('cell').nth(2)).toHaveText('Overdue');
 		// From another tab it works again.
 		await page
 			.getByRole('navigation', { name: 'Account views' })

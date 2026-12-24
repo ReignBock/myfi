@@ -177,12 +177,8 @@
 							d.amountCents
 						)}{#if d.predicted}<WordTag tag="Estimate" />{/if}
 					</td>
-					<td>
-						<WordTag tag={status.word} text={status.text} before />{#if status.paid}<span
-								class="paid"
-							>
-								{status.paid}
-							</span>{/if}
+					<td class:warn={d.overdue}>
+						{[status.text ?? status.word, status.paid].filter(Boolean).join(', ')}
 					</td>
 					<td class="act">
 						<RowMenu
@@ -241,9 +237,8 @@
 		margin: 0;
 		color: var(--muted);
 	}
-	.paid {
-		color: var(--muted);
-		font-size: var(--text-sm);
+	.warn {
+		color: var(--attention);
 	}
 	/* An overdue amount waits on the person: a red circle with a "!" before it. */
 	.needs {
