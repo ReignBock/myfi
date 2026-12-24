@@ -1005,7 +1005,7 @@ export interface paths {
         };
         /**
          * List an account's transactions
-         * @description Returns a page of the account's transactions, newest first: synced, pending, hand-entered and expected, at most 100. To read the next page, send the page's `nextCursor` as `cursor`. `nextCursor` is left out on the last page. `since` keeps only transactions posted on or after that day. A cursor that does not parse answers 422.
+         * @description Returns a page of the account's transactions, newest first: synced, pending, hand-entered and expected, at most `limit` (100 when left out). To read the next page, send the page's `nextCursor` as `cursor`. `nextCursor` is left out on the last page. `since` keeps only transactions posted on or after that day, and `until` those posted on or before that day. A cursor that does not parse, or a limit outside 1 to 100, answers 422.
          */
         get: operations["listTransactions"];
         put?: never;
@@ -6394,6 +6394,10 @@ export interface operations {
                 cursor?: string;
                 /** @description Only transactions posted on or after this day. */
                 since?: string;
+                /** @description Only transactions posted on or before this day. */
+                until?: string;
+                /** @description How many transactions a page holds, 1 to 100. 100 when left out. */
+                limit?: number;
             };
             header?: never;
             path: {

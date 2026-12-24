@@ -246,7 +246,7 @@ export type ListStart = { label: string; on: string; cents: number };
  * The last row of an account's list, so the amounts add up to its balance:
  * a manual account's balance when it was added to myFi, or a synced
  * account's balance before the transactions the bank sent. Shown once the
- * last page is loaded, and not before the since day. Null when there is
+ * last page is loaded, and only from since to until when set. Null when there is
  * none: a synced account whose transactions make the whole balance.
  */
 export function listStart(
@@ -257,14 +257,15 @@ export function listStart(
 		earlierOn?: string;
 	},
 	since: string | null,
-	more: boolean
+	more: boolean,
+	until: string | null = null
 ): ListStart | null {
 	let start: ListStart | null = null;
 	if (a.startingBalanceCents != null && a.startingOn)
 		start = { label: 'Account added to myFi', on: a.startingOn, cents: a.startingBalanceCents };
 	else if (a.earlierBalanceCents != null && a.earlierOn)
 		start = { label: 'Balance before these', on: a.earlierOn, cents: a.earlierBalanceCents };
-	if (!start || more || (since && start.on < since)) return null;
+	if (!start || more || (since && start.on < since) || (until && start.on > until)) return null;
 	return start;
 }
 
@@ -275,17 +276,27 @@ export type ListItem<T, P> = { t: T } | { p: P };
  * The transaction list's rows with the payments linked to a manual account
  * among them, newest first; a payment follows the rows of its own day. Only
  * payments in the balance as rows of their own show (inBalance): on a
- * synced account the bank sends its own payment rows. With since, none
- * before it; while more rows are to load, none older than the last loaded.
+ * synced account the bank sends its own payment rows. With since or until, none
+ * outside them; while more rows are to load, none older than the last loaded.
  */
 export function listItems<
 	T extends { postedOn: string },
 	P extends { postedOn: string; inBalance: boolean }
->(rows: T[], payments: P[], more: boolean, since: string | null): ListItem<T, P>[] {
+>(
+	rows: T[],
+	payments: P[],
+	more: boolean,
+	since: string | null,
+	until: string | null = null
+): ListItem<T, P>[] {
 	const oldest = more && rows.length > 0 ? rows[rows.length - 1]!.postedOn : null;
 	const pays = payments
 		.filter(
-			(p) => p.inBalance && (!since || p.postedOn >= since) && (!oldest || p.postedOn >= oldest)
+			(p) =>
+				p.inBalance &&
+				(!since || p.postedOn >= since) &&
+				(!until || p.postedOn <= until) &&
+				(!oldest || p.postedOn >= oldest)
 		)
 		.sort((a, b) => (a.postedOn < b.postedOn ? 1 : a.postedOn > b.postedOn ? -1 : 0));
 	const out: ListItem<T, P>[] = [];
@@ -299,7 +310,12 @@ export function listItems<
 }
 
 /** What an empty transaction list says. */
-export function emptyListText(manual: boolean, since: string | null): string {
+export function emptyListText(
+	manual: boolean,
+	since: string | null,
+	until: string | null = null
+): string {
+	if (until) return 'No transactions on these dates.';
 	if (since) return 'No transactions since then.';
 	return manual ? 'No transactions yet.' : 'The bank has sent no transactions for this account.';
 }

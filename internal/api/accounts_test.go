@@ -368,6 +368,17 @@ func TestEntriesAndTransactionPages(t *testing.T) {
 		}
 	}
 	wantProblem(t, e.As(jordan).Do("GET", at("/accounts/%d/transactions?since=2026-13-01", synced), nil), 400)
+	// since and until give one stretch of days, limit the page's size.
+	var stretch txPageBody
+	e.As(jordan).Do("GET", at("/accounts/%d/transactions?since=2026-09-01&until=2026-09-30&limit=20", synced), nil).Decode(&stretch)
+	if len(stretch.Transactions) != 20 || stretch.NextCursor == nil || stretch.Transactions[0].PostedOn != "2026-09-30" {
+		t.Fatalf("September: %d rows, cursor %v", len(stretch.Transactions), stretch.NextCursor)
+	}
+	for _, bad := range []string{"0", "101"} {
+		if p := wantProblem(t, e.As(jordan).Do("GET", at("/accounts/%d/transactions?limit=%s", synced, bad), nil), 422); p.Field != "limit" {
+			t.Fatalf("limit %s: %+v", bad, p)
+		}
+	}
 }
 
 func TestDetailsDueAndPlannedPayments(t *testing.T) {

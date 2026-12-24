@@ -331,7 +331,7 @@ func scanTransaction(row pgx.Row) (Transaction, error) {
 func (s *Service) Transactions(ctx context.Context, actor money.PersonID, accountID int64, since *time.Time) ([]Transaction, error) {
 	var out []Transaction
 	err := s.readAccount(ctx, actor, accountID, RightsView, func(tx pgx.Tx, _ Rights) (err error) {
-		if out, err = listTransactions(ctx, tx, accountID, since, nil, 0); err != nil {
+		if out, err = listTransactions(ctx, tx, accountID, since, nil, nil, 0); err != nil {
 			return err
 		}
 		if err := fillMatches(ctx, tx, out); err != nil {

@@ -591,6 +591,13 @@ func TestListTransactionsTool(t *testing.T) {
 	if text := toolText(t, callTool(t, cs, "list_transactions", map[string]any{"account_id": checking, "cursor": "nonsense!"})); !strings.HasPrefix(text, "cursor: ") {
 		t.Errorf("bad cursor: %q", text)
 	}
+	decode(t, callTool(t, cs, "list_transactions", map[string]any{"account_id": checking, "until": "2026-11-09"}), &out)
+	if slices.ContainsFunc(out.Transactions, func(x txOut) bool { return x.PostedOn > "2026-11-09" }) {
+		t.Errorf("until = %+v", out.Transactions)
+	}
+	if text := toolText(t, callTool(t, cs, "list_transactions", map[string]any{"account_id": checking, "until": "soon"})); !strings.HasPrefix(text, "until: ") {
+		t.Errorf("bad until: %q", text)
+	}
 }
 
 func TestListSuggestionsTool(t *testing.T) {

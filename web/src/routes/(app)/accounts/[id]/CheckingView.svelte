@@ -23,7 +23,6 @@
 </Figures>
 {@render prompts()}
 <section class="list" aria-labelledby="transactions-title">
-	<h2 id="transactions-title">Transactions</h2>
 	{@render transactions()}
 </section>
 
@@ -34,9 +33,5 @@
 		margin-top: var(--space-5);
 		min-width: 0;
 		overflow-x: auto;
-	}
-	h2 {
-		margin: 0;
-		font-size: var(--text-lg);
 	}
 </style>

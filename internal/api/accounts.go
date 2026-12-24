@@ -538,7 +538,13 @@ func (s *Server) ListTransactions(ctx context.Context, req gen.ListTransactionsR
 	if err != nil {
 		return nil, err
 	}
-	page, next, err := s.Accounts.TransactionPage(ctx, me, req.AccountId, timePtr(req.Params.Since), after, 100)
+	limit := 100
+	if req.Params.Limit != nil {
+		if limit = *req.Params.Limit; limit < 1 || limit > 100 {
+			return nil, &accounts.ValidationError{Field: "limit", Message: "Enter a number from 1 to 100."}
+		}
+	}
+	page, next, err := s.Accounts.TransactionPage(ctx, me, req.AccountId, timePtr(req.Params.Since), timePtr(req.Params.Until), after, limit)
 	if err != nil {
 		return nil, err
 	}

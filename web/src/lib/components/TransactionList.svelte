@@ -36,12 +36,22 @@
 	import ChargePromotionForm from './ChargePromotionForm.svelte';
 	import HelpTip from './HelpTip.svelte';
 	import { online } from '#lib/offline.ts';
+	import { loadMe } from '#lib/session.ts';
+	import {
+		financeDayPeriod,
+		loadView,
+		maxCount,
+		monthPeriod,
+		saveView,
+		type ViewBy
+	} from '#lib/transactionView.ts';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import EntryForm from './EntryForm.svelte';
 	import LinkPicker from './LinkPicker.svelte';
 	import LoadFailed from './LoadFailed.svelte';
 	import MatchRow from './MatchRow.svelte';
 	import Skeleton from './Skeleton.svelte';
+	import TransactionViewPicker from './TransactionViewPicker.svelte';
 	import TransactionComments from './TransactionComments.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
 	import { questionParts, targetText } from '#lib/suggestions.ts';
@@ -51,9 +61,10 @@
 	type EntryInput = components['schemas']['EntryInput'];
 	type PaymentLink = components['schemas']['PaymentLink'];
 
-	// An account's transactions, newest first, 100 at a time: synced,
-	// pending, hand-entered and expected. With since, only those posted on or
-	// after it, and a link to show all. Synced rows have no edit or delete
+	// An account's transactions, newest first: synced, pending, hand-entered
+	// and expected. TransactionViewPicker chooses which: so many a page, a
+	// month, or a finance day. With since, only those posted on or after it,
+	// and a link to show all in place of the picker. Synced rows have no edit or delete
 	// control; with edit rights, hand-entered and expected rows can be changed
 	// and removed, an expected row marked paid another way, a posted row with no link
 	// linked, an automatic link undone and another unlinked. Anyone who can see
@@ -72,6 +83,7 @@
 		accountId,
 		ownerId,
 		since,
+		title = false,
 		editable,
 		savings = null,
 		suggestions = [],
@@ -89,6 +101,8 @@
 		accountId: number;
 		ownerId: number;
 		since: string | null;
+		/** Shows the Transactions heading beside the picker, on a screen without a tab for it. */
+		title?: boolean;
 		editable: boolean;
 		/** On a savings account: whether it is manual. */
 		savings?: { manual: boolean } | null;
@@ -127,9 +141,66 @@
 	let moreError = $state('');
 	const uid = $props.id();
 	// The list's last row: where the balance starts.
-	const first = $derived(listStart(start, since, !!next));
+	// How the list is chosen, kept on this device, and the month or finance
+	// day picked, null for the current one.
+	const saved = loadView();
+	let by = $state<ViewBy>(saved.by);
+	let count = $state(saved.count);
+	let picked = $state<string | null>(null);
+	// Today and the person's finance days. Count does not wait for them. When
+	// they cannot be read, today is the device's and Finance Day is left out.
+	let known = $state<{ today: string; days: number[] } | null>(null);
+	$effect(() => {
+		void Promise.all([
+			loadMe()
+				.then((me) => me.today)
+				.catch(() => {
+					const d = new Date();
+					return dateText(d.getFullYear(), d.getMonth() + 1, d.getDate());
+				}),
+			call(api.GET('/me/finance-days'))
+				.then((d) => d.days)
+				.catch(() => [])
+		]).then(([today, days]) => (known = { today, days }));
+	});
+	const options = $derived<ViewBy[]>(
+		known?.days.length ? ['count', 'month', 'financeDay'] : ['count', 'month']
+	);
+	// Finance Day without finance days lists by Count.
+	const shownBy = $derived<ViewBy>(
+		by === 'financeDay' && known && known.days.length === 0 ? 'count' : by
+	);
+	const period = $derived(
+		!known || shownBy === 'count'
+			? null
+			: shownBy === 'month'
+				? monthPeriod(picked, known.today)
+				: financeDayPeriod(picked, known.today, known.days)
+	);
+	const from = $derived(since ?? period?.since ?? null);
+	const until = $derived(since ? null : (period?.until ?? null));
+	const pageSize = $derived(since || shownBy !== 'count' ? maxCount : count);
+	const waiting = $derived(!since && shownBy !== 'count' && !period);
+
+	function dateText(y: number, m: number, d: number): string {
+		return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+	}
+
+	function changeBy(v: ViewBy) {
+		by = v;
+		picked = null;
+		saveView({ by, count });
+	}
+
+	function changeCount(n: number) {
+		count = n;
+		by = 'count';
+		saveView({ by, count });
+	}
+
+	const first = $derived(listStart(start, from, !!next, until));
 	// The rows with the linked payments that are in the balance among them.
-	const items = $derived(listItems(rows ?? [], payments, !!next, since));
+	const items = $derived(listItems(rows ?? [], payments, !!next, from, until));
 	const promoted = $derived(
 		new Set(promotions.flatMap((p) => (p.transactionId != null ? [p.transactionId] : [])))
 	);
@@ -172,17 +243,26 @@
 	const shownAccount = $derived(accountId);
 
 	$effect(() => {
-		const args = [shownAccount, since] as const;
-		untrack(() => void load(...args));
+		const id = shownAccount;
+		void [from, until, pageSize];
+		if (waiting) return;
+		untrack(() => void load(id));
 	});
 
-	// Opens the row the address names, reading further back until it shows.
+	// Opens the row the address names, reading further back until it shows. It
+	// can be on any date, so a month or finance day gives way to Count here,
+	// without changing the choice kept on the device.
 	let opened: number | null = null;
 	$effect(() => {
 		const id = openId;
-		if (id === null || id === opened || !rows || more || moreError) return;
+		if (id === null || id === opened) return;
+		if (by !== 'count') {
+			by = 'count';
+			return;
+		}
+		if (!rows || more || moreError) return;
 		if (!rows.some((t) => t.id === id)) {
-			if (next) untrack(() => void loadMore());
+			if (next) untrack(() => void loadMore(maxCount));
 			return;
 		}
 		opened = id;
@@ -194,56 +274,67 @@
 		);
 	});
 
-	function query(cursor?: string) {
-		return {
-			...(since ? { since } : {}),
-			...(cursor ? { cursor } : {})
-		};
+	function readPage(id: number, limit: number, cursor?: string) {
+		return call(
+			api.GET('/accounts/{accountId}/transactions', {
+				params: {
+					path: { accountId: id },
+					query: {
+						limit,
+						...(from ? { since: from } : {}),
+						...(until ? { until } : {}),
+						...(cursor ? { cursor } : {})
+					}
+				}
+			})
+		);
 	}
 
-	/** Loads the first page again, keeping what shows while it runs. */
+	/** Loads the rows again, as many as show, keeping them while it runs. */
 	export async function reload() {
-		await load(accountId, since, true);
+		if (!waiting) await load(accountId, true);
 	}
 
-	async function load(id: number, _since: string | null, quiet = false) {
+	async function load(id: number, quiet = false) {
 		const s = ++seq;
+		const want = quiet ? Math.max(rows?.length ?? 0, pageSize) : pageSize;
 		if (!quiet) {
 			rows = null;
+			next = undefined;
 			failure = null;
 		}
+		moreError = '';
 		editing = null;
 		linking = null;
 		try {
-			const page = await call(
-				api.GET('/accounts/{accountId}/transactions', {
-					params: { path: { accountId: id }, query: query() }
-				})
-			);
-			if (s !== seq) return;
-			rows = page.transactions;
-			next = page.nextCursor;
+			const got: Transaction[] = [];
+			let cursor: string | undefined;
+			do {
+				const page = await readPage(id, Math.min(maxCount, want - got.length), cursor);
+				if (s !== seq) return;
+				got.push(...page.transactions);
+				cursor = page.nextCursor;
+			} while (cursor && got.length < want);
+			rows = got;
+			next = cursor;
 		} catch (e) {
 			if (s === seq && !quiet) failure = e;
 		}
 	}
 
-	async function loadMore() {
+	async function loadMore(limit = pageSize) {
 		if (more || !next) return;
 		const s = seq;
 		more = true;
 		moreError = '';
 		try {
-			const page = await call(
-				api.GET('/accounts/{accountId}/transactions', {
-					params: { path: { accountId }, query: query(next) }
-				})
-			);
+			const page = await readPage(accountId, limit, next);
 			if (s !== seq) return;
 			rows = [...(rows ?? []), ...page.transactions];
 			next = page.nextCursor;
 		} catch (e) {
-			moreError = problemText(e, 'More transactions could not be loaded. Try again.');
+			if (s === seq)
+				moreError = problemText(e, 'More transactions could not be loaded. Try again.');
 		} finally {
 			more = false;
 		}
@@ -479,6 +570,21 @@
 	}
 </script>
 
+<div class="top">
+	{#if title}<h2 id="transactions-title">Transactions</h2>{/if}
+	{#if !since}
+		<TransactionViewPicker
+			by={shownBy}
+			{options}
+			{count}
+			{period}
+			onby={changeBy}
+			oncount={changeCount}
+			onperiod={(key) => (picked = key)}
+		/>
+	{/if}
+</div>
+
 {#if since}
 	<p class="since">
 		<span>Since {formatDate(since)}</span>
@@ -495,14 +601,14 @@
 	<LoadFailed
 		text="The transactions could not be loaded."
 		error={failure}
-		onretry={() => load(accountId, since)}
+		onretry={() => load(accountId)}
 	/>
 {:else if !rows}
 	<div class="stack" role="status" aria-label="Loading">
 		{#each [1, 2, 3, 4] as n (n)}<Skeleton class="line" />{/each}
 	</div>
 {:else if items.length === 0 && !first}
-	<p class="muted">{emptyListText(manual, since)}</p>
+	<p class="muted">{emptyListText(manual, from, until)}</p>
 {:else}
 	<table class="data transactions">
 		<thead>
@@ -780,7 +886,7 @@
 	</table>
 	{#if next}
 		<div class="more">
-			<Button variant="secondary" disabled={more} onclick={loadMore}>
+			<Button variant="secondary" disabled={more} onclick={() => loadMore()}>
 				{more ? 'Loading' : 'Show more'}
 			</Button>
 			{#if moreError}<p class="error" role="alert">{moreError}</p>{/if}
@@ -877,6 +983,19 @@
 <style>
 	p {
 		margin: 0;
+	}
+	.top {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-2) var(--space-4);
+	}
+	.top:empty {
+		display: none;
+	}
+	h2 {
+		margin: 0;
+		font-size: var(--text-lg);
 	}
 	.since {
 		display: flex;

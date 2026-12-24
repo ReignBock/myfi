@@ -498,7 +498,7 @@ func TestTransactionsShowInterest(t *testing.T) {
 	f.check(f.svc.SetInterestPick(f.ctx, jordan, a.acct, a.nov))
 	list, err := f.svc.Transactions(f.ctx, jordan, a.acct, nil)
 	f.check(err)
-	page, _, err := f.svc.TransactionPage(f.ctx, jordan, a.acct, nil, nil, 0)
+	page, _, err := f.svc.TransactionPage(f.ctx, jordan, a.acct, nil, nil, nil, 0)
 	f.check(err)
 	for name, ts := range map[string][]accounts.Transaction{"list": list, "page": page} {
 		if len(ts) != 4 {

@@ -135,13 +135,18 @@ type TxCursor struct {
 }
 
 // listTransactions lists an account's transactions newest first, on or after
-// since when set, after the cursor when set. limit 0 means all.
-func listTransactions(ctx context.Context, q querier, accountID int64, since *time.Time, after *TxCursor, limit int) ([]Transaction, error) {
-	var from, afterOn *time.Time
+// since and on or before until when set, after the cursor when set. limit 0
+// means all.
+func listTransactions(ctx context.Context, q querier, accountID int64, since, until *time.Time, after *TxCursor, limit int) ([]Transaction, error) {
+	var from, to, afterOn *time.Time
 	var afterID *int64
 	if since != nil {
 		d := dateOf(*since)
 		from = &d
+	}
+	if until != nil {
+		d := dateOf(*until)
+		to = &d
 	}
 	if after != nil {
 		d := dateOf(after.PostedOn)
@@ -154,7 +159,8 @@ func listTransactions(ctx context.Context, q querier, accountID int64, since *ti
 	rows, err := q.Query(ctx, `select `+transactionColumns+` from transactions
 		where account_id = $1 and ($2::date is null or posted_on >= $2)
 		  and ($3::date is null or (posted_on, id) < ($3::date, $4::bigint))
-		order by posted_on desc, id desc limit $5`, accountID, from, afterOn, afterID, lim)
+		  and ($6::date is null or posted_on <= $6)
+		order by posted_on desc, id desc limit $5`, accountID, from, afterOn, afterID, lim, to)
 	if err != nil {
 		return nil, fmt.Errorf("list transactions: %w", err)
 	}
@@ -170,15 +176,15 @@ func listTransactions(ctx context.Context, q querier, accountID int64, since *ti
 
 // TransactionPage lists one page of an account's transactions, newest first,
 // with their links as the actor sees them: at most limit rows (100 when
-// limit is not positive), posted on or after since when set, after the
-// cursor when set. next is nil on the last page. Anyone who can see the
+// limit is not positive), posted on or after since and on or before until
+// when set, after the cursor when set. next is nil on the last page. Anyone who can see the
 // account can read them.
-func (s *Service) TransactionPage(ctx context.Context, actor money.PersonID, accountID int64, since *time.Time, after *TxCursor, limit int) (page []Transaction, next *TxCursor, err error) {
+func (s *Service) TransactionPage(ctx context.Context, actor money.PersonID, accountID int64, since, until *time.Time, after *TxCursor, limit int) (page []Transaction, next *TxCursor, err error) {
 	if limit <= 0 {
 		limit = 100
 	}
 	err = s.readAccount(ctx, actor, accountID, RightsView, func(tx pgx.Tx, _ Rights) error {
-		got, err := listTransactions(ctx, tx, accountID, since, after, limit+1)
+		got, err := listTransactions(ctx, tx, accountID, since, until, after, limit+1)
 		if err != nil {
 			return err
 		}

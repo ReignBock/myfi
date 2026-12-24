@@ -973,6 +973,7 @@ type transactionOut struct {
 type listTransactionsIn struct {
 	AccountID       int64  `json:"account_id"`
 	Since           string `json:"since,omitempty" jsonschema:"only transactions on or after this date, YYYY-MM-DD"`
+	Until           string `json:"until,omitempty" jsonschema:"only transactions on or before this date, YYYY-MM-DD"`
 	Cursor          string `json:"cursor,omitempty" jsonschema:"next_cursor from the previous page"`
 	IncludeComments bool   `json:"include_comments,omitempty" jsonschema:"true to add each transaction's comments"`
 }
@@ -1010,6 +1011,14 @@ func (e env) listTransactions(ctx context.Context, in listTransactionsIn) (listT
 		}
 		since = &d
 	}
+	var until *time.Time
+	if in.Until != "" {
+		d, err := time.Parse(dateOnly, in.Until)
+		if err != nil {
+			return listTransactionsOut{}, toolMessage("until: Enter a date as YYYY-MM-DD.")
+		}
+		until = &d
+	}
 	var cursor *string
 	if in.Cursor != "" {
 		cursor = &in.Cursor
@@ -1018,7 +1027,7 @@ func (e env) listTransactions(ctx context.Context, in listTransactionsIn) (listT
 	if err != nil {
 		return listTransactionsOut{}, err
 	}
-	page, next, err := e.d.Accounts.TransactionPage(ctx, me, in.AccountID, since, after, transactionPage)
+	page, next, err := e.d.Accounts.TransactionPage(ctx, me, in.AccountID, since, until, after, transactionPage)
 	if err != nil {
 		return listTransactionsOut{}, err
 	}

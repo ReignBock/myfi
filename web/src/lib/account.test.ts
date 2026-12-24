@@ -879,6 +879,7 @@ describe('listItems', () => {
 		expect(listItems(rows, [pay('2026-10-01')], false, '2026-11-01')).toHaveLength(3);
 		// More rows are still to load: an older payment waits for them.
 		expect(listItems(rows, [pay('2026-10-01')], true, null)).toHaveLength(3);
+		expect(listItems(rows, [pay('2026-12-01')], false, null, '2026-11-30')).toHaveLength(3);
 		expect(listItems(rows, [pay('2026-10-01')], false, null)).toHaveLength(4);
 	});
 
@@ -912,6 +913,7 @@ describe('listStart', () => {
 		expect(listStart(manual, null, true)).toBeNull();
 		expect(listStart(manual, '2026-11-02', false)).toBeNull();
 		expect(listStart(synced, '2026-03-03', false)).toBeNull();
+		expect(listStart(manual, '2026-10-01', false, '2026-10-31')).toBeNull();
 	});
 
 	it('has nothing to show when the transactions make the whole balance', () => {
@@ -925,6 +927,7 @@ describe('emptyListText', () => {
 		expect(emptyListText(false, null)).toBe('The bank has sent no transactions for this account.');
 		expect(emptyListText(false, '2026-11-01')).toBe('No transactions since then.');
 		expect(emptyListText(true, '2026-11-01')).toBe('No transactions since then.');
+		expect(emptyListText(true, '2026-11-01', '2026-11-30')).toBe('No transactions on these dates.');
 	});
 });
 

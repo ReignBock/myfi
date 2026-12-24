@@ -1055,6 +1055,7 @@
 		accountId={a.id}
 		ownerId={a.ownerId}
 		since={data.since}
+		title={a.kind === 'checking' || a.kind === 'savings'}
 		{editable}
 		{today}
 		manual={a.manual}

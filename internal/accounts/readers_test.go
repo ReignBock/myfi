@@ -87,28 +87,34 @@ func TestTransactionPage(t *testing.T) {
 	for _, on := range []string{"2026-11-01", "2026-11-02", "2026-11-02", "2026-11-03", "2026-11-04"} {
 		ids = append(ids, f.tx(f.everyday, on, -100, "X"))
 	}
-	page, next, err := f.svc.TransactionPage(f.ctx, f.jordan, f.everyday, nil, nil, 2)
+	page, next, err := f.svc.TransactionPage(f.ctx, f.jordan, f.everyday, nil, nil, nil, 2)
 	f.check(err)
 	if len(page) != 2 || page[0].ID != ids[4] || page[1].ID != ids[3] || next == nil {
 		t.Fatalf("first page = %v next %v", page, next)
 	}
-	page, next, err = f.svc.TransactionPage(f.ctx, f.jordan, f.everyday, nil, next, 2)
+	page, next, err = f.svc.TransactionPage(f.ctx, f.jordan, f.everyday, nil, nil, next, 2)
 	f.check(err)
 	if len(page) != 2 || page[0].ID != ids[2] || page[1].ID != ids[1] || next == nil {
 		t.Fatalf("second page = %v next %v", page, next)
 	}
-	page, next, err = f.svc.TransactionPage(f.ctx, f.jordan, f.everyday, nil, next, 2)
+	page, next, err = f.svc.TransactionPage(f.ctx, f.jordan, f.everyday, nil, nil, next, 2)
 	f.check(err)
 	if len(page) != 1 || page[0].ID != ids[0] || next != nil {
 		t.Fatalf("last page = %v next %v", page, next)
 	}
 	since := day("2026-11-03")
-	page, next, err = f.svc.TransactionPage(f.ctx, f.jordan, f.everyday, &since, nil, 100)
+	page, next, err = f.svc.TransactionPage(f.ctx, f.jordan, f.everyday, &since, nil, nil, 100)
 	f.check(err)
 	if len(page) != 2 || next != nil {
 		t.Fatalf("since page = %v next %v", page, next)
 	}
-	if _, _, err := f.svc.TransactionPage(f.ctx, f.casey, f.everyday, nil, nil, 2); !isNotFound(err) {
+	until := day("2026-11-02")
+	page, next, err = f.svc.TransactionPage(f.ctx, f.jordan, f.everyday, &until, &until, nil, 100)
+	f.check(err)
+	if len(page) != 2 || page[0].ID != ids[2] || page[1].ID != ids[1] || next != nil {
+		t.Fatalf("one day's page = %v next %v", page, next)
+	}
+	if _, _, err := f.svc.TransactionPage(f.ctx, f.casey, f.everyday, nil, nil, nil, 2); !isNotFound(err) {
 		t.Fatalf("no rights: %v", err)
 	}
 }

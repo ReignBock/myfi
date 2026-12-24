@@ -36,6 +36,27 @@ export function financeDayFor(due: string, days: number[]): string | null {
 	return null;
 }
 
+/** The first finance day strictly after on, or null when days is empty or on is not a date. */
+export function nextFinanceDay(on: string, days: number[]): string | null {
+	const match = datePattern.exec(on);
+	if (!match || days.length === 0) return null;
+	let year = parseInt(match[1]!, 10);
+	let month = parseInt(match[2]!, 10);
+	const sorted = [...days].sort((a, b) => a - b);
+	for (;;) {
+		const last = lastDayOf(year, month);
+		for (const day of sorted) {
+			const candidate = iso(year, month, Math.min(day, last));
+			if (candidate > on) return candidate;
+		}
+		month += 1;
+		if (month === 13) {
+			month = 1;
+			year += 1;
+		}
+	}
+}
+
 /** The problem with a set of finance days, or null when it can be saved. */
 export function financeDaysError(days: number[]): string | null {
 	if (days.some((d) => !Number.isInteger(d) || d < 1 || d > 31)) return 'Choose days from 1 to 31.';

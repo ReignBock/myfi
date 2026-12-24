@@ -30,6 +30,21 @@
 		<li>Due on the 16th belongs to the 15th.</li>
 	</ul>
 
+	<h2>Choose which transactions show</h2>
+	<p>An account's transactions have a dropdown at the top:</p>
+	<ul>
+		<li>Count: the newest transactions, as many per page as you enter. It starts at 20.</li>
+		<li>Month: one month. It starts on the current month.</li>
+		<li>
+			Finance Day: from a finance day to the day before the next one. It starts on the current
+			finance day.
+		</li>
+	</ul>
+	<p>
+		Tap the arrows to see an earlier or later month or finance day. Tap Back to current to return.
+	</p>
+	<p>Finance Day shows once you set your finance days. Each device keeps its own choice.</p>
+
 	<h2>Allocated on finance day</h2>
 	<p>
 		Overview lists what belongs to your current finance day, under Allocated on finance day. The

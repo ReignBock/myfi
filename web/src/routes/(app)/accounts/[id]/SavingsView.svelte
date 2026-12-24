@@ -124,7 +124,6 @@
 {/if}
 {@render prompts()}
 <section class="list" aria-labelledby="transactions-title">
-	<h2 id="transactions-title">Transactions</h2>
 	{@render transactions()}
 </section>
 

@@ -902,7 +902,7 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 	await page.keyboard.press('Escape');
 	await expectedOpen.getByRole('button', { name: 'Delete', exact: true }).click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
-	await expect(list.getByText('Rent')).toHaveCount(0);
+	await expect(list.getByText('Rent', { exact: true })).toHaveCount(0);
 });
 
 test('a manual account lists when it was added to myFi, last', async ({ page }, info) => {
@@ -934,6 +934,70 @@ test('a manual account lists when it was added to myFi, last', async ({ page }, 
 	// A transaction comes before it.
 	await expect(table.getByRole('row').last()).toContainText('Account added to myFi');
 	await expect(table.getByRole('row').filter({ hasText: 'Fuel' }).first()).toBeVisible();
+});
+
+test('transactions show by count, month or finance day', async ({ page }, info) => {
+	await signInNew(page, info, 'Show by');
+	const { today } = await me(page.request);
+	const start = addDays(today, -200);
+	const acct = await manualAccount(page.request, 'Everyday', 'checking', 100000, start);
+	for (let i = 0; i < 25; i++) await entry(page.request, acct.id, today, -100 - i, `Coffee ${i}`);
+	const lastMonth = addDays(`${today.slice(0, 7)}-01`, -1);
+	await entry(page.request, acct.id, lastMonth, -5000, 'Old boots');
+
+	await page.goto(`/accounts/${acct.id}`);
+	const list = page.getByRole('region', { name: 'Transactions' });
+	const lines = list.getByRole('button', { name: /^Details for / });
+	const showBy = (name: string) => list.getByRole('button', { name: `Show by ${name}` });
+	const option = (name: string) =>
+		list.getByRole('list', { name: 'Show by' }).getByRole('button', { name, exact: true });
+
+	// Count, 20 a page, is how it starts.
+	await expect(lines).toHaveCount(20);
+	await list.getByRole('button', { name: 'Show more' }).click();
+	await expect(lines).toHaveCount(26);
+	const perPage = list.getByRole('textbox', { name: 'per page' });
+	await perPage.fill('0');
+	await perPage.press('Enter');
+	await expect(list.getByText('Enter a number from 1 to 100.')).toBeVisible();
+	await perPage.fill('5');
+	await perPage.press('Enter');
+	await expect(lines).toHaveCount(5);
+
+	// Finance Day is no choice until finance days are set.
+	await showBy('Count').click();
+	await expect(option('Month')).toBeVisible();
+	await expect(option('Finance Day')).toHaveCount(0);
+
+	// Month opens on this month; each choice says what it does.
+	await option('Month').focus();
+	await expect(option('Month')).toHaveAccessibleDescription(/one month/);
+	await option('Month').click();
+	await expect(lines).toHaveCount(25);
+	await expect(list.getByText('Old boots')).toHaveCount(0);
+	await list.getByRole('button', { name: 'Earlier month' }).click();
+	await expect(lines).toHaveCount(1);
+	await expect(list.getByText('Old boots')).toBeVisible();
+	await list.getByRole('button', { name: 'Back to current' }).click();
+	await expect(lines).toHaveCount(25);
+
+	// The finance day is today's: from today on. The choice stays after a reload.
+	await ok(
+		await page.request.put('/api/v1/me/finance-days', {
+			headers: origin,
+			data: { days: [Number(today.slice(8))] }
+		})
+	);
+	await page.reload();
+	await showBy('Month').click();
+	await option('Finance Day').click();
+	await expect(list.getByText(`${shortDay(today)} to`)).toBeVisible();
+	await expect(lines).toHaveCount(25);
+	await list.getByRole('button', { name: 'Earlier finance day' }).click();
+	await expect(lines).toHaveCount(1);
+	await page.reload();
+	await expect(showBy('Finance Day')).toBeVisible();
+	await expect(lines).toHaveCount(25);
 });
 
 test('transactions are a table', async ({ page }, info) => {
