@@ -16,9 +16,9 @@
 		"e2e": "playwright test"
 	},
 	"dependencies": {
-		"@sveltejs/kit": "^3.5.2",
+		"@sveltejs/kit": "^3.5.3",
 		"openapi-fetch": "^0.17.0",
-		"svelte": "^5.60.2"
+		"svelte": "^5.63.0"
 	},
 	"overrides": {
 		"openapi-typescript": {
