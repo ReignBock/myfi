@@ -310,8 +310,7 @@ func TestPaySourceRightsAndHistory(t *testing.T) {
 	if _, err := f.svc.AddPaySource(f.ctx, f.jordan, card, pay("Salary")); validationField(err) != "accountId" {
 		t.Fatalf("pay into a card = %v", err)
 	}
-	// Pay never shows on a hidden or non-USD account, so it is refused there
-	// (ruling R2).
+	// Pay never shows on a hidden or non-USD account, so it is refused there.
 	hidden := f.syncedAccount(f.jordan, accounts.KindChecking, "Hidden")
 	f.exec(`update accounts set hidden = true where id = $1`, hidden)
 	euro := f.syncedAccount(f.jordan, accounts.KindSavings, "Euro savings")
@@ -396,7 +395,7 @@ func TestRepeatingExpectedMovesOnMatch(t *testing.T) {
 	if exp.Repeat != accounts.RepeatMonthly {
 		t.Fatalf("repeat = %q", exp.Repeat)
 	}
-	// The synced charge matches it on its own (phase 5, plan decision E4).
+	// The synced charge matches it on its own.
 	tx := f.tx(f.everyday, "2026-11-02", -5200, "GYM CLUB")
 	f.suggestRun(f.jordan)
 	got := f.txList(f.jordan, f.everyday)[exp.ID]
@@ -498,7 +497,7 @@ func TestMatchSetsBudgetBill(t *testing.T) {
 	f.check(err)
 	tx := f.tx(f.everyday, "2026-11-05", -5200, "GYM CLUB")
 	other := f.tx(f.everyday, "2026-11-05", -800, "Lunch")
-	// The synced charge matches it on its own (phase 5, plan decision E4).
+	// The synced charge matches it on its own.
 	f.suggestRun(f.jordan)
 	if n := f.count(`transactions where id = $1 and budget_bill`, tx); n != 1 {
 		t.Fatal("the matched transaction is not a budget bill")
@@ -706,7 +705,7 @@ func TestPaidFromHiddenFromViewers(t *testing.T) {
 		t.Fatalf("Casey's details after Jordan's change = %+v", got)
 	}
 	// An explicit clear from another editor who cannot see the account keeps
-	// it; from the card's owner it clears it (ruling R13).
+	// it; from the card's owner it clears it.
 	f.share(card, f.riley, accounts.RightsEdit)
 	d.PaidFromClear = true
 	f.check(f.svc.SetDetails(f.ctx, f.riley, card, d))
@@ -803,7 +802,7 @@ func TestRecurringPaidFromReadsThePayersPick(t *testing.T) {
 	if got == nil || *got != savings {
 		t.Fatalf("after a pick = %v", got)
 	}
-	// A pick Jordan can no longer edit reads as none (ruling R14).
+	// A pick Jordan can no longer edit reads as none.
 	f.check(f.svc.SetRecurringPaidFrom(f.ctx, f.jordan, r.ID, &caseys))
 	f.exec(`delete from account_shares where account_id = $1`, caseys)
 	got, err = f.svc.RecurringPaidFrom(f.ctx, f.jordan, r.ID)
@@ -845,8 +844,8 @@ func TestDefaultOnlySaveKeepsTheAmount(t *testing.T) {
 }
 
 // TestSetDetailsKeepsAnUnchangedPayingAccount: an editor of a card with only
-// view rights on its paying account can still change the card's other
-// details (ruling R22). Picking that account anew is still refused.
+// view rights on its paying account can still change the card's other details.
+// Picking that account anew is still refused.
 func TestSetDetailsKeepsAnUnchangedPayingAccount(t *testing.T) {
 	f := newLinkFixture(t)
 	card := f.card(f.casey, "Visa", 20)
@@ -887,7 +886,7 @@ func TestSetDetailsRefusesAGuessedPayingAccount(t *testing.T) {
 	if validationField(right) != "paidFromAccountId" || validationField(wrong) != "paidFromAccountId" || right.Error() != wrong.Error() {
 		t.Fatalf("right guess = %v, wrong guess = %v", right, wrong)
 	}
-	// Leaving it out still keeps it (ruling R13).
+	// Leaving it out still keeps it.
 	d.PaidFromAccountID = nil
 	f.check(f.svc.SetDetails(f.ctx, f.jordan, card, d))
 	got, err := f.svc.Details(f.ctx, f.casey, card)

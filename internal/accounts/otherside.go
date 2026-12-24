@@ -11,9 +11,9 @@ import (
 	"github.com/ReignBock/myfi/internal/money"
 )
 
-// The other side of a hand-entered transaction (AddEntryBetween). On a
+// The other side of a manually added transaction (AddEntryBetween). On a
 // synced checking or savings account it is an expected transaction whose
-// other_side_id names the hand-entered one, until the bank reports the real
+// other_side_id names the manually added one, until the bank reports the real
 // one. A posted synced transaction of exactly that amount, at most
 // expectedDays from the expected date, then takes its place: the two real
 // sides are linked as a transfer, and as a payment when the money goes into
@@ -36,7 +36,7 @@ func insertOtherSide(ctx context.Context, tx pgx.Tx, actor money.PersonID, accou
 }
 
 // otherSideOf returns the expected transaction that is the other side of the
-// hand-entered transaction txID, when there is one on an account the actor
+// manually added transaction txID, when there is one on an account the actor
 // can edit. nil means none.
 func otherSideOf(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID int64) (*Transaction, error) {
 	e, err := scanTransaction(tx.QueryRow(ctx, `select `+transactionColumns+` from transactions where other_side_id = $1 for update`, txID))
@@ -56,7 +56,7 @@ func otherSideOf(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID int6
 	return &e, nil
 }
 
-// halfOf returns the hand-entered transaction that the expected transaction
+// halfOf returns the manually added transaction that the expected transaction
 // expID is the other side of, or nil.
 func halfOf(ctx context.Context, q querier, expID int64) (*Transaction, error) {
 	h, err := scanTransaction(q.QueryRow(ctx, `select `+transactionColumns+` from transactions
@@ -65,13 +65,13 @@ func halfOf(ctx context.Context, q querier, expID int64) (*Transaction, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read the hand-entered side: %w", err)
+		return nil, fmt.Errorf("read the manually added side: %w", err)
 	}
 	return &h, nil
 }
 
 // arrived links the synced transaction t, which is already checked to be
-// free of links, to the hand-entered transaction half in place of the
+// free of links, to the manually added transaction half in place of the
 // expected transaction e. It needs edit rights on both accounts.
 func arrived(ctx context.Context, tx pgx.Tx, actor money.PersonID, t, e, half Transaction, automatic bool) error {
 	if err := lockForEdit(ctx, tx, actor, t.AccountID, half.AccountID); err != nil {
@@ -113,7 +113,7 @@ func linkSides(ctx context.Context, tx pgx.Tx, actor money.PersonID, a, b Transa
 	return linkPaymentTx(ctx, tx, actor, out.ID, out.AccountID, in.AccountID, automatic)
 }
 
-// autoArrived links the posted synced transaction t to the hand-entered one
+// autoArrived links the posted synced transaction t to the manually added one
 // it is the other side of, as the person who typed that one. It reports
 // whether it did. What the rules or rights refuse is not an error: t then
 // gets suggestions like any other.

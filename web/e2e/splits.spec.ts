@@ -19,11 +19,11 @@ test.afterEach(closeSeeds);
 type Bill = { id: number; payee: string; date: string; recurringBillId?: number };
 
 /**
- * The design's worked example in this month: Jordan pays the 5,000 mortgage
+ * A worked example in this month: Jordan pays the 5,000 mortgage
  * and a 212 electric bill (expected 180, from a recurring bill); Casey pays a
  * 10,000 contractor; all 50/50.
  */
-async function seedSpecExample(
+async function seedExampleMonth(
 	page: Page,
 	browser: Browser,
 	info: TestInfo,
@@ -56,8 +56,8 @@ async function seedSpecExample(
 	return s;
 }
 
-test('shows the spec example settlement', async ({ page, browser }, info) => {
-	const s = await seedSpecExample(page, browser, info, 'Example');
+test('shows who pays whom for the month', async ({ page, browser }, info) => {
+	const s = await seedExampleMonth(page, browser, info, 'Example');
 	const month = s.today.slice(0, 7);
 	await page.goto(`/splits?group=${s.groupId}`);
 
@@ -87,7 +87,7 @@ test('shows the spec example settlement', async ({ page, browser }, info) => {
 });
 
 test('difference and comment shown in attention color', async ({ page, browser }, info) => {
-	const s = await seedSpecExample(page, browser, info, 'Colors');
+	const s = await seedExampleMonth(page, browser, info, 'Colors');
 	await page.goto(`/splits?group=${s.groupId}`);
 
 	const theme = info.project.name.endsWith('dark') ? themes.dark : themes.light;
@@ -150,7 +150,7 @@ test('settle moves overdue bills and locks the month', async ({ page, browser },
 });
 
 test('stale settle shows the changed message', async ({ page, browser }, info) => {
-	const s = await seedSpecExample(page, browser, info, 'Stale');
+	const s = await seedExampleMonth(page, browser, info, 'Stale');
 	const month = s.today.slice(0, 7);
 	await page.goto(`/splits?group=${s.groupId}`);
 	await expect(page.getByText('Jordan pays Casey $2,394')).toBeVisible();
@@ -187,7 +187,7 @@ test.describe('with a faked network', () => {
 	test.use({ serviceWorkers: 'block' });
 
 	test('skeleton shows while loading', async ({ page, browser }, info) => {
-		const s = await seedSpecExample(page, browser, info, 'Skeleton');
+		const s = await seedExampleMonth(page, browser, info, 'Skeleton');
 		let release: () => void = () => {};
 		const held = new Promise<void>((r) => (release = r));
 		await page.route(/\/api\/v1\/groups\/\d+\/months\/\d{4}-\d{2}$/, async (route) => {

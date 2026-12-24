@@ -518,7 +518,7 @@ func registerSaveEntry(s *sdk.Server, e env, t Tool) {
 			"opposite amount in that manual account and links the two; a payment to a card, loan or 0% promotion is linked as one, a synced checking or savings account gets an expected transaction until the bank reports the real one, and a synced debt gets none. action add_expected enters a transaction " +
 			"you expect, in any account; it changes no total. Both need account_id, posted_on, amount and " +
 			"description. An expected transaction can repeat: repeat monthly or yearly. action update changes a " +
-			"hand-entered or expected transaction: transaction_id and all of posted_on, amount and description; " +
+			"manually added or expected transaction: transaction_id and all of posted_on, amount and description; " +
 			"repeat left out keeps it. action delete removes one: transaction_id. action handled marks an " +
 			"expected transaction paid another way (in cash, or from an account myFi does not track), so no real one will match it: transaction_id; a one-off one is removed and a " +
 			"repeating one moves to its next date. amount is a dollar string with the bank's sign: negative is " +
@@ -865,9 +865,9 @@ func registerSyncNow(s *sdk.Server, e env, t Tool) {
 		Annotations: adds(),
 	}, func(ctx context.Context, in syncNowIn) (syncNowOut, error) {
 		// As in the API, the sync runs to the end even if the client goes away,
-		// within its own time limit (ruling R12). WithoutCancel keeps the
-		// context's values, so changes the sync makes, such as auto-confirmed
-		// links, carry the AI mark (ruling R7). No goroutine starts.
+		// within its own time limit. WithoutCancel keeps the context's values,
+		// so changes the sync makes, such as auto-confirmed links, carry the AI
+		// mark. No goroutine starts.
 		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), api.SyncTimeout)
 		defer cancel()
 		r, err := e.d.Accounts.SyncNow(sctx, e.p.PersonID, in.ConnectionID)

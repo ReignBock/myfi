@@ -102,7 +102,7 @@ export async function openRow(scope: Locator, rowName: string): Promise<Locator>
 }
 
 /** Opens a table row's "..." menu (see transactionRow) and returns it. */
-export async function openRowMenu(scope: Locator, rowName: string): Promise<Locator> {
+async function openRowMenu(scope: Locator, rowName: string): Promise<Locator> {
 	const label = actionsFor(rowName);
 	await scope.getByRole('button', { name: label }).first().click();
 	const menu = scope.page().getByRole('dialog', { name: label });

@@ -149,7 +149,7 @@ a {
 	}
 }
 
-/* Tables: a list of rows on the page surface (the page system design, 5.7).
+/* Tables: a list of rows on the page surface.
    Amounts sit right with tabular figures; the last cell holds the row's
    menu. On a phone a row's note stacks under its description. */
 table.data {

@@ -20,7 +20,7 @@ const (
 	SourceExpected = "expected"
 )
 
-// History actions for hand-entered and expected transactions.
+// History actions for manually added and expected transactions.
 const (
 	ActionEntryAdded   = "transaction.added"
 	ActionEntryChanged = "transaction.changed"
@@ -53,12 +53,12 @@ type Transaction struct {
 	// Match is its match to an expected transaction, nil without one; only
 	// the list readers fill it in.
 	Match *ExpectedMatch
-	// Interest is true for an interest payment of a savings account (plan
-	// decision S6); only the list readers fill it in.
+	// Interest is true for an interest payment of a savings account; only the
+	// list readers fill it in.
 	Interest bool
 }
 
-// EntryInput is a hand-entered or expected transaction. Amount keeps the
+// EntryInput is a manually added or expected transaction. Amount keeps the
 // bank's sign and is not 0.
 type EntryInput struct {
 	PostedOn    time.Time
@@ -132,7 +132,7 @@ func (t Transaction) record() entryRecord {
 	return r
 }
 
-// AddEntry adds a hand-entered transaction to a manual account. It needs edit
+// AddEntry adds a manually added transaction to a manual account. It needs edit
 // rights. A synced account takes none: its transactions come from the bank.
 // Link suggestions for it follow, as after a sync; their failure is logged,
 // never returned.
@@ -192,7 +192,7 @@ func insertEntry(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID
 	return out, record(ctx, tx, accountID, &actor, ActionEntryAdded, nil, out.record())
 }
 
-// AddEntryBetween adds a hand-entered transaction to a manual account and
+// AddEntryBetween adds a manually added transaction to a manual account and
 // its other side to otherID: money out of the one is money into the other,
 // and the other way round. It needs edit rights on both accounts, which hold
 // the same currency.
@@ -277,13 +277,13 @@ func (s *Service) AddEntryBetween(ctx context.Context, actor money.PersonID, acc
 	return out, nil
 }
 
-// pairLinkedPayment pairs a hand-entered payment into a manual card, loan or
+// pairLinkedPayment pairs a manually added payment into a manual card, loan or
 // promotion with the payment linked to that account, as LinkPayment does the
-// other way round (ruling R52): exactly one linked payment of the opposite
-// amount, posted at most 3 days apart and in no transfer pair. The account
-// then counts the payment once, whichever is entered first. The pair takes
-// the payment link's automatic flag. It needs edit rights on the payment's
-// account; without them the entry stays unpaired.
+// other way round: exactly one linked payment of the opposite amount, posted at
+// most 3 days apart and in no transfer pair. The account then counts the
+// payment once, whichever is entered first. The pair takes the payment link's
+// automatic flag. It needs edit rights on the payment's account; without them
+// the entry stays unpaired.
 func pairLinkedPayment(ctx context.Context, tx pgx.Tx, actor money.PersonID, in Transaction) error {
 	type match struct {
 		id, acct  int64
@@ -320,12 +320,12 @@ func pairLinkedPayment(ctx context.Context, tx pgx.Tx, actor money.PersonID, in 
 	return pairTransfer(ctx, tx, actor, m.id, m.acct, in.ID, in.AccountID, m.automatic)
 }
 
-// UpdateEntry changes a hand-entered or expected transaction. It needs edit
+// UpdateEntry changes a manually added or expected transaction. It needs edit
 // rights on its account. A synced transaction is never changed. A transaction
 // linked to a bill, a payment or a transfer, or matched to an expected
 // transaction, must be unlinked first: a ConflictError. A changed expected
 // transaction may match a synced charge at once, as after AddExpected. The
-// expected other side of a hand-entered one changes with it.
+// expected other side of a manually added one changes with it.
 func (s *Service) UpdateEntry(ctx context.Context, actor money.PersonID, txID int64, in EntryInput) (Transaction, error) {
 	var out Transaction
 	var other *Transaction
@@ -374,10 +374,10 @@ func (s *Service) UpdateEntry(ctx context.Context, actor money.PersonID, txID in
 	return out, nil
 }
 
-// DeleteEntry removes a hand-entered or expected transaction. It needs edit
+// DeleteEntry removes a manually added or expected transaction. It needs edit
 // rights on its account. A synced transaction is never removed this way. A
 // transaction linked to a bill, a payment or a transfer must be unlinked
-// first: a ConflictError. The expected other side of a hand-entered one goes
+// first: a ConflictError. The expected other side of a manually added one goes
 // with it.
 func (s *Service) DeleteEntry(ctx context.Context, actor money.PersonID, txID int64) error {
 	return s.writeEntry(ctx, actor, txID, func(tx pgx.Tx, cur Transaction) error {
@@ -400,7 +400,7 @@ func (s *Service) DeleteEntry(ctx context.Context, actor money.PersonID, txID in
 	})
 }
 
-// writeEntry runs fn on a hand-entered or expected transaction, holding its
+// writeEntry runs fn on a manually added or expected transaction, holding its
 // account's lock, after checking edit rights. A missing transaction, or one
 // the actor cannot see, is ErrNotFound. A synced one is a ValidationError. A
 // linked one is a ConflictError: changing it would leave the link's record
@@ -447,7 +447,7 @@ func scanTransaction(row pgx.Row) (Transaction, error) {
 }
 
 // Transactions lists an account's transactions, newest first: synced,
-// pending, hand-entered and expected, each with its Source and its links as
+// pending, manually added and expected, each with its Source and its links as
 // the actor sees them. since, when set, keeps only those posted on or after
 // that day. Anyone who can see the account can read them.
 func (s *Service) Transactions(ctx context.Context, actor money.PersonID, accountID int64, since *time.Time) ([]Transaction, error) {

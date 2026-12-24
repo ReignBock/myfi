@@ -22,9 +22,8 @@ import (
 )
 
 // Deps holds what the endpoint needs. PublicURL is MYFI_PUBLIC_URL; the MCP
-// resource is that URL with /mcp appended (M2). Issuer is the OIDC issuer,
-// named in the metadata as the authorization server. A nil Log means
-// slog.Default().
+// resource is that URL with /mcp appended. Issuer is the OIDC issuer, named in
+// the metadata as the authorization server. A nil Log means slog.Default().
 type Deps struct {
 	Auth      *auth.Auth
 	Splits    *splits.Service
@@ -34,7 +33,7 @@ type Deps struct {
 	Log       *slog.Logger
 }
 
-// maxBody bounds a request body (M1).
+// maxBody bounds a request body.
 const maxBody = 1 << 20
 
 // writeDeadline is how long a signed-in request may take to answer: the
@@ -87,9 +86,9 @@ func newHandler(d Deps, tools []Tool) http.Handler {
 	return mux
 }
 
-// ServeHTTP checks, in order, the Origin (M5), the bearer token (M3), and
-// the person's AI access switch (M6), read on every request. The request
-// then reaches the SDK as the person, marked as an AI request.
+// ServeHTTP checks, in order, the Origin, the bearer token, and the person's AI
+// access switch, read on every request. The request then reaches the SDK as the
+// person, marked as an AI request.
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if o := r.Header.Get("Origin"); o != "" && !auth.SameOrigin(h.d.PublicURL, o) {

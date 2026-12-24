@@ -8,7 +8,7 @@ import {
 	rateFormFromQuery,
 	rateInput,
 	rateWarningDate,
-	rateWarningHref,
+	rateWarningQuery,
 	rateWarningShowsUpdate,
 	rateWarningText,
 	shortfallText
@@ -36,13 +36,13 @@ describe('the rate warning', () => {
 		typedBp: 410,
 		rateFrom: '2026-11-01'
 	};
-	it('reads as the design says', () => {
+	it('names the month, the likely rate and the typed one', () => {
 		expect(rateWarningText(warning)).toBe(
 			"The rate may have changed. November's interest suggests about 3.85%, not 4.10%."
 		);
 	});
 	it('opens Change rate filled with the implied rate and the period start', () => {
-		expect(rateWarningHref(warning)).toBe('/accounts/7?rate=385&from=2026-11-01');
+		expect(rateWarningQuery(warning)).toBe('?rate=385&from=2026-11-01');
 	});
 	it('offers Update the rate only with edit rights', () => {
 		expect(rateWarningShowsUpdate({ canEdit: true })).toBe(true);
@@ -230,7 +230,7 @@ describe('shortfallText', () => {
 		totalShortCents: 119988,
 		shortCount: 1
 	};
-	it('names the first short payoff, as the design says', () => {
+	it('names the first short payoff', () => {
 		expect(shortfallText(one)).toEqual({
 			first: 'Savings are $1,199.88 short of the Furnace promo payoff on Jan 20, 2028.'
 		});

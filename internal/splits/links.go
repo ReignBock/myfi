@@ -166,7 +166,7 @@ func (s *Service) SetLinkedActual(ctx context.Context, tx pgx.Tx, actor money.Pe
 		return b, err
 	}
 	// Losing its last link changes the bill even when its amount and payer
-	// stay: the amount can be typed again (ruling R53).
+	// stay: the amount can be typed again.
 	if same && n > 0 {
 		return b, nil
 	}

@@ -269,8 +269,8 @@ func (s *Service) RemoveMember(ctx context.Context, actor money.PersonID, groupI
 	return g, err
 }
 
-// removable returns a ConflictError naming the first rule that keeps member
-// p in the group (decision D11), or nil.
+// removable returns a ConflictError naming the first rule that keeps member p
+// in the group, or nil.
 func removable(ctx context.Context, tx pgx.Tx, groupID int64, p money.PersonID) error {
 	var (
 		name                       string
@@ -364,8 +364,8 @@ func (s *Service) currentMonth(ctx context.Context, q querier, id int64) (months
 	return firstUnsettledFrom(ctx, q, id, this)
 }
 
-// firstUnsettledFrom returns the first month on or after from that the
-// group has not settled (decision D4).
+// firstUnsettledFrom returns the first month on or after from that the group
+// has not settled.
 func firstUnsettledFrom(ctx context.Context, q querier, group int64, from months.Month) (months.Month, error) {
 	rows, err := q.Query(ctx, `select month from settled_months where group_id = $1 and month >= $2`, group, from.FirstDay())
 	if err != nil {

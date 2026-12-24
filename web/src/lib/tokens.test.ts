@@ -52,8 +52,8 @@ describe.each(['dark', 'light'] as const)('%s theme', (name) => {
 	});
 });
 
-// The page system design (2026-12-20), section 5.2.
-describe('page system values', () => {
+// The exact values, so a change to one is deliberate.
+describe('palette values', () => {
 	it.each([
 		[
 			'dark',
@@ -85,7 +85,7 @@ describe('page system values', () => {
 				attention: '#a74c08'
 			}
 		]
-	] as const)('%s matches the design', (name, want) => {
+	] as const)('%s keeps its value', (name, want) => {
 		expect(themes[name]).toMatchObject(want);
 	});
 });

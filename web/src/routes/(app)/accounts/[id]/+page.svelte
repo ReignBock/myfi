@@ -608,7 +608,7 @@
 		await goto(resolve('/(app)/overview'));
 	}
 
-	// A new hand-entered or expected transaction.
+	// A new manually added or expected transaction.
 	async function addTo(
 		path: '/accounts/{accountId}/entries' | '/accounts/{accountId}/expected',
 		input: NewEntryInput

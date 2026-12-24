@@ -24,7 +24,7 @@ export const backgroundApi = createClient<paths>({
 });
 
 /** What the API says went wrong, from its RFC 9457 problem body. */
-export interface Problem {
+interface Problem {
 	title: string;
 	detail?: string;
 	/** For a 422, the request field that is not valid. */

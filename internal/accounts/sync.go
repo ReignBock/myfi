@@ -64,7 +64,7 @@ const (
 	codeKey     = "myfi.key"
 	codeNetwork = "network"
 	// codeNoMoreData is SimpleFIN's answer for a window before the bank's
-	// history. It ends backfill and is never stored or shown (ruling R27).
+	// history. It ends backfill and is never stored or shown.
 	codeNoMoreData = "act.missingdata"
 )
 
@@ -102,31 +102,30 @@ func (e *SyncLimitError) Error() string { return "Sync now is not available yet.
 // "shortfall" (savings short of the 0% payoffs), or "rate" (a savings
 // account's rate warning).
 //
-// A promotion warning (plan decision L6) has AccountID and AccountName of
-// the account, PromotionID for a promotion inside a card (nil for a
-// promotion account), and the promotion's name in Message. Amount is what to
-// pay: the payoff amount, or the remaining balance once PayoffOn has passed
-// or without one. AmountUnknown means the promotion has neither a balance
-// nor a purchase amount, so Amount is 0 and not known. Predicted means
-// Amount is an estimate. BackInterest is the
-// estimate, nil without a purchase amount. Ended means EndOn has passed. At is the day the warning started.
-// SavingsChecked is true when the coverage check (plan decision S16) ran
-// and knows the payoff's amount; SavingsShort is then what the savings lack
+// A promotion warning has AccountID and AccountName of the account, PromotionID
+// for a promotion inside a card (nil for a promotion account), and the
+// promotion's name in Message. Amount is what to pay: the payoff amount, or the
+// remaining balance once PayoffOn has passed or without one. AmountUnknown
+// means the promotion has neither a balance nor a purchase amount, so Amount is
+// 0 and not known. Predicted means Amount is an estimate. BackInterest is the
+// estimate, nil without a purchase amount. Ended means EndOn has passed. At is
+// the day the warning started. SavingsChecked is true when the coverage check
+// ran and knows the payoff's amount; SavingsShort is then what the savings lack
 // for it, 0 when they cover it.
 //
-// The shortfall warning (plan decision S15) names the first short payoff:
-// AccountID, AccountName, PromotionID and Message (the promotion's name) as
-// in a promotion warning, Amount its short, PayoffOn and At its date, and
-// Predicted when its result is predicted. TotalShort adds the shorts of all
-// ShortCount short payoffs; TotalShortPredicted is true when it rests on a
-// predicted figure (Coverage.TotalShortPredicted). SavingsAccountID is the
-// first savings account counted, which shows the coverage list.
+// The shortfall warning names the first short payoff: AccountID, AccountName,
+// PromotionID and Message (the promotion's name) as in a promotion warning,
+// Amount its short, PayoffOn and At its date, and Predicted when its result is
+// predicted. TotalShort adds the shorts of all ShortCount short payoffs;
+// TotalShortPredicted is true when it rests on a predicted figure
+// (Coverage.TotalShortPredicted). SavingsAccountID is the first savings account
+// counted, which shows the coverage list.
 //
-// A rate warning (plan decision S9) has AccountID and AccountName of the
-// savings account, TransactionID and InterestOn of the newest interest
-// payment, the implied and typed APYs, and RateFrom, the day after the
-// previous payment. At is InterestOn. CanEdit is true when the actor has edit
-// rights on the account, so may update the rate.
+// A rate warning has AccountID and AccountName of the savings account,
+// TransactionID and InterestOn of the newest interest payment, the implied and
+// typed APYs, and RateFrom, the day after the previous payment. At is
+// InterestOn. CanEdit is true when the actor has edit rights on the account, so
+// may update the rate.
 //
 // Level is LevelAlert or LevelWarning (setLevels). The kinds of review.go
 // name what waits for an answer on another screen; only people with edit
@@ -834,9 +833,9 @@ func (s *Service) apply(ctx context.Context, db *pgxpool.Conn, c connState, w wi
 		}
 
 		// Each account in the response has its pending rows replaced as a
-		// whole (ruling R16). An account missing from the response keeps its
-		// own. Remember which were there, so a pending row seen again does not
-		// count as added.
+		// whole. An account missing from the response keeps its own. Remember
+		// which were there, so a pending row seen again does not count as
+		// added.
 		wasPending := map[string]bool{}
 		if w.pending {
 			present := []int64{}
@@ -937,11 +936,11 @@ func (s *Service) apply(ctx context.Context, db *pgxpool.Conn, c connState, w wi
 	return o, err
 }
 
-// applyErrors records the response's errors and clears every other open
-// error of the connection: a response arrived, so myFi's own errors are
-// over, and SimpleFIN lists all its current ones. Errors about a removed
-// account are dropped and hold nothing back. act.missingdata is not stored
-// (ruling R27): it only feeds the backfill stop rule.
+// applyErrors records the response's errors and clears every other open error
+// of the connection: a response arrived, so myFi's own errors are over, and
+// SimpleFIN lists all its current ones. Errors about a removed account are
+// dropped and hold nothing back. act.missingdata is not stored: it only feeds
+// the backfill stop rule.
 func (s *Service) applyErrors(ctx context.Context, tx pgx.Tx, connID int64, set simplefin.Set,
 	known map[string]knownAccount, now time.Time, o *outcome) error {
 	noMore := map[string]bool{}     // account IDs
@@ -1064,8 +1063,8 @@ type syncedRecord struct {
 }
 
 // guessKind guesses a new synced account's kind from the whole words of its
-// name, then from its balance (plan decision P5). Savings words come first, so
-// "Credit Union Share Savings" is savings.
+// name, then from its balance. Savings words come first, so "Credit Union Share
+// Savings" is savings.
 func guessKind(name string, balance money.Cents) string {
 	words := map[string]bool{}
 	for _, w := range strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return !unicode.IsLetter(r) }) {

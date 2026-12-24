@@ -13,11 +13,11 @@ import (
 	"github.com/ReignBock/myfi/internal/splits"
 )
 
-// The finance day and budget panels (plan decision B14). Amounts are dollar
-// strings: money in and out of the look-ahead and transactions keep the
-// bank's sign, and totals, amounts to pay and pay are positive. Every value
-// that has not happened yet carries expected: true, and every one worked out
-// from a predicted balance predicted: true.
+// The finance day and budget panels. Amounts are dollar strings: money in and
+// out of the look-ahead and transactions keep the bank's sign, and totals,
+// amounts to pay and pay are positive. Every value that has not happened yet
+// carries expected: true, and every one worked out from a predicted balance
+// predicted: true.
 
 // panelAccountOut is an account in a panel, shortened.
 type panelAccountOut struct {
@@ -628,9 +628,8 @@ func registerSaveBudget(s *sdk.Server, e env, t Tool) {
 	})
 }
 
-// setBudget changes a panel's settings. A setting left out keeps the value
-// the panel shows now (ruling R5): the service reads a nil default account
-// as none.
+// setBudget changes a panel's settings. A setting left out keeps the value the
+// panel shows now: the service reads a nil default account as none.
 func (e env) setBudget(ctx context.Context, in saveBudgetIn) (saveBudgetOut, error) {
 	me := e.p.PersonID
 	amount, err := optDollarsArg("spending_amount", in.SpendingAmount)
@@ -700,9 +699,8 @@ func (e env) paySource(ctx context.Context, id int64) (accounts.PaySource, error
 	return accounts.PaySource{}, nil
 }
 
-// payInput reads the pay fields over cur, the pay source as it is (ruling
-// R5): a field left out keeps cur's value. A new schedule keeps none of
-// cur's days.
+// payInput reads the pay fields over cur, the pay source as it is: a field left
+// out keeps cur's value. A new schedule keeps none of cur's days.
 func (in saveBudgetIn) payInput(cur accounts.PaySource) (accounts.PaySourceInput, error) {
 	out := accounts.PaySourceInput{Name: cur.Name, Amount: cur.Amount, Schedule: cur.Schedule, Day1: cur.Day1,
 		Day2: cur.Day2, StartOn: cur.StartOn, StoppedOn: cur.StoppedOn}

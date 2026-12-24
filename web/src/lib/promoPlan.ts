@@ -32,12 +32,12 @@ function backInterestWords(cents: number): string {
 }
 
 /**
- * Whether savings cover the payoff, from the coverage check (plan decision
- * S16), or nothing when it did not check this payoff. The check measures the
- * payoff amount. That is the amount the warning shows with payoff days, and
- * once the promotion has ended; then "it" names it. Without payoff days the
- * warning shows today's balance, while the check measures the balance
- * predicted for the end date, so the note names that.
+ * Whether savings cover the payoff, from the coverage check, or nothing when it
+ * did not check this payoff. The check measures the payoff amount. That is the
+ * amount the warning shows with payoff days, and once the promotion has ended;
+ * then "it" names it. Without payoff days the warning shows today's balance,
+ * while the check measures the balance predicted for the end date, so the note
+ * names that.
  */
 function savingsNote(w: Warning, end: string): string {
 	if (!w.savingsChecked) return '';
@@ -82,7 +82,7 @@ export function daysBetween(from: string, to: string): number {
 	return Math.round((utc(to) - utc(from)) / 86_400_000);
 }
 
-export type PlanRow = {
+type PlanRow = {
 	label: string;
 	value: string;
 	tag?: 'Estimate';

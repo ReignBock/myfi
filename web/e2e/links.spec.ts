@@ -6,7 +6,7 @@ import { ok, origin } from './seed';
 // Each test signs in as an owner of its own, named for the test, the project
 // and the retry, so suggestions and auto-confirm streaks never meet another
 // test's. The owner makes a group with Casey and keeps a manual checking
-// account: a hand-entered transaction gets suggestions just as a synced one
+// account: a manually added transaction gets suggestions just as a synced one
 // does after a sync.
 
 const opened: BrowserContext[] = [];

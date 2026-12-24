@@ -1,6 +1,5 @@
-// The key figures at the top of an account screen (the page system design,
-// 5.4): a label, one value, at most one short note, and a tag when the value
-// is predicted or estimated.
+// The key figures at the top of an account screen: a label, one value, at
+// most one short note, and a tag when the value is an estimate.
 import type { HelpPart } from './account.ts';
 import type { components } from './api/schema';
 import { dueWhen } from './promoPlan.ts';

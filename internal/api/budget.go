@@ -255,10 +255,10 @@ func badRequest(detail string) gen.ProblemApplicationProblemPlusJSONResponse {
 		Type: "about:blank", Title: http.StatusText(http.StatusBadRequest), Status: http.StatusBadRequest, Detail: &detail}
 }
 
-// SetBudget replaces a panel's spending amount and default paying account.
-// Both are required: an omitted spending amount answers 400, so it is never
-// read as 0, and an omitted default answers 400, so it never clears (ruling
-// R24). A null default clears it.
+// SetBudget replaces a panel's spending amount and default paying account. Both
+// are required: an omitted spending amount answers 400, so it is never read as
+// 0, and an omitted default answers 400, so it never clears. A null default
+// clears it.
 func (s *Server) SetBudget(ctx context.Context, req gen.SetBudgetRequestObject) (gen.SetBudgetResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {
@@ -375,9 +375,8 @@ func (s *Server) GetRecurringPaidFrom(ctx context.Context, req gen.GetRecurringP
 	return gen.GetRecurringPaidFrom200JSONResponse{AccountId: id}, nil
 }
 
-// SetRecurringPaidFrom picks or clears the account the caller pays a
-// recurring bill from. An omitted accountId answers 400, so it never clears
-// (ruling R24); null clears.
+// SetRecurringPaidFrom picks or clears the account the caller pays a recurring
+// bill from. An omitted accountId answers 400, so it never clears; null clears.
 func (s *Server) SetRecurringPaidFrom(ctx context.Context, req gen.SetRecurringPaidFromRequestObject) (gen.SetRecurringPaidFromResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {

@@ -10,8 +10,8 @@ import (
 )
 
 // SyncTimeout bounds one Sync now, from the API or MCP. The sync runs apart
-// from the request, so a closed page or a gone client does not waste a
-// counted request (ruling R31).
+// from the request, so a closed page or a gone client does not waste a counted
+// request.
 const SyncTimeout = 2 * time.Minute
 
 func toConnection(c accounts.ConnectionInfo) gen.Connection {

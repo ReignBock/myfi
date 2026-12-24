@@ -21,10 +21,10 @@ import (
 )
 
 // Tool is one MCP tool. Ops are the API operations it covers, by their
-// operationId in api/openapi.yaml (M15). The tool needs every bearer scope of
-// every one of them (M7). A Write tool also needs Allow changes. Register
-// adds the tool to a server built for one request, through readTool or
-// writeTool, which pass it the Tool itself.
+// operationId in api/openapi.yaml. The tool needs every bearer scope of every
+// one of them. A Write tool also needs Allow changes. Register adds the tool to
+// a server built for one request, through readTool or writeTool, which pass it
+// the Tool itself.
 type Tool struct {
 	Name     string
 	Ops      []string
@@ -130,11 +130,10 @@ func toolScopes(t Tool) ([]string, bool) {
 	return out, len(t.Ops) > 0
 }
 
-// server builds the MCP server for one request (M1). ServeHTTP put the
-// request's env in its context. Every tool is registered, so a call to one
-// the person may not use now gets the M6 refusal from the guard rather than
-// an unknown-tool error. tools/list shows only the tools the person may use
-// now (M7).
+// server builds the MCP server for one request. ServeHTTP put the request's env
+// in its context. Every tool is registered, so a call to one the person may not
+// use now gets the M6 refusal from the guard rather than an unknown-tool error.
+// tools/list shows only the tools the person may use now.
 func (h *handler) server(r *http.Request, cache *sdk.SchemaCache) *sdk.Server {
 	e, ok := r.Context().Value(envKey{}).(env)
 	if !ok {
@@ -154,7 +153,7 @@ func (h *handler) server(r *http.Request, cache *sdk.SchemaCache) *sdk.Server {
 	return s
 }
 
-// somethingWrong is the tool error for a fault that is not the caller's (M9).
+// somethingWrong is the tool error for a fault that is not the caller's.
 const somethingWrong toolMessage = "Something went wrong in myFi."
 
 // toolMessage is a tool error: a sentence for the model to read, sent as is.
@@ -182,10 +181,10 @@ func addTool[In, Out any](s *sdk.Server, e env, t *sdk.Tool, run func(context.Co
 	})
 }
 
-// toolError turns a service error into the text the API gives for it (M9).
-// A toolMessage, such as a guard refusal, is sent as is.
-// A validation error names its field first, as the tool argument (argName).
-// Any other error is logged and says only somethingWrong.
+// toolError turns a service error into the text the API gives for it. A
+// toolMessage, such as a guard refusal, is sent as is. A validation error names
+// its field first, as the tool argument (argName). Any other error is logged
+// and says only somethingWrong.
 func (e env) toolError(ctx context.Context, tool string, err error) error {
 	var m toolMessage
 	if errors.As(err, &m) {

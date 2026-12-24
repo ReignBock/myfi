@@ -841,7 +841,7 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 	await expect(pendingOpen.getByText('Not posted yet')).toBeVisible();
 	await expect(pendingOpen.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
 
-	// A synced account takes expected rows, not hand-entered ones.
+	// A synced account takes expected rows, not manually added ones.
 	await expect(page.getByRole('button', { name: 'Add transaction' })).toHaveCount(0);
 	await page.getByRole('button', { name: 'Add an expected transaction' }).click();
 	const add = page.getByRole('region', { name: 'Add an expected transaction' });
@@ -1108,7 +1108,7 @@ test('add a manual account and an entry', async ({ page }, info) => {
 	await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
 	await expect(list.getByText('Book fair')).toHaveCount(0);
 
-	// A hand-entered row can be changed and removed.
+	// A manually added row can be changed and removed.
 	await rowAction(list, 'Bake sale', 'Edit');
 	const editing = rowBelow(row);
 	await expect(editing.getByLabel('Description')).toHaveValue('Bake sale');

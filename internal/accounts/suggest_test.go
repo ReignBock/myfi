@@ -433,7 +433,7 @@ func TestAutoNeedsAmountInRange(t *testing.T) {
 	}
 }
 
-// A hand-entered transaction keeps the suggestion; a synced one matches on
+// A manually added transaction keeps the suggestion; a synced one matches on
 // its own (match_test.go).
 func TestExpectedMatchRemovesExpected(t *testing.T) {
 	f := newLinkFixture(t)
@@ -452,7 +452,7 @@ func TestExpectedMatchRemovesExpected(t *testing.T) {
 		t.Fatal("the expected transaction is still there")
 	}
 	if n := f.count(`transactions where id = $1`, tx); n != 1 {
-		t.Fatal("the hand-entered transaction went")
+		t.Fatal("the manually added transaction went")
 	}
 	if n := f.count(`bill_links`) + f.count(`payment_links`) + f.count(`transfer_pairs`) + f.count(`suggestions`) + f.count(`auto_confirm`); n != 0 {
 		t.Fatalf("%d links, suggestions or streaks after matching an expected transaction", n)
@@ -676,7 +676,7 @@ func TestExpectedNeedsNearDate(t *testing.T) {
 
 // TestAutoPaymentNeedsAmountOrPastDescription: auto-confirm links a payment
 // only on the exact amount due or a description linked to it before. A word
-// shared with the account's name suggests it at most (ruling R51).
+// shared with the account's name suggests it at most.
 func TestAutoPaymentNeedsAmountOrPastDescription(t *testing.T) {
 	f := newLinkFixture(t)
 	card := f.card(f.jordan, "Platinum Card", 20)
@@ -701,8 +701,7 @@ func TestAutoPaymentNeedsAmountOrPastDescription(t *testing.T) {
 }
 
 // TestAutoLinkRefreshesEveryonesAmountsDue: after an automatic link, a later
-// transaction in the same run sees the amounts due it covered, for everyone
-// (ruling R53).
+// transaction in the same run sees the amounts due it covered, for everyone.
 func TestAutoLinkRefreshesEveryonesAmountsDue(t *testing.T) {
 	f := newLinkFixture(t)
 	card := f.visa()

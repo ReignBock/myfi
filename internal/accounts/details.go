@@ -80,12 +80,12 @@ type Details struct {
 	// escrow on its screen; escrow set on any loan still counts.
 	LoanType *string
 	// PaidFromAccountID is the checking or savings account the payments come
-	// from (plan decision B7), nil when not chosen. Any kind of details takes
-	// it. The person who sets it must be able to edit that account.
+	// from, nil when not chosen. Any kind of details takes it. The person who
+	// sets it must be able to edit that account.
 	PaidFromAccountID *int64
 	// PaidFromClear, with PaidFromAccountID nil, clears a paying account the
-	// actor cannot see. Only the account's owner can (ruling R13); for anyone
-	// else such an account stays. It is input only: it is never stored.
+	// actor cannot see. Only the account's owner can; for anyone else such an
+	// account stays. It is input only: it is never stored.
 	PaidFromClear bool
 }
 
@@ -112,7 +112,7 @@ type detailsRecord struct {
 }
 
 func (d Details) record() detailsRecord {
-	// The default is left out, as in records from before the setting.
+	// The default is left out.
 	pay := d.CardPayment
 	if pay == CardPaymentDueDate {
 		pay = ""
@@ -369,9 +369,9 @@ func setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountI
 		return err
 	}
 	// An unchanged paying account is not checked again: an editor with only
-	// view rights on it can still change the other details (ruling R22).
-	// They must still see it, so a guess at an account they cannot see is
-	// refused the same way whether or not it matches.
+	// view rights on it can still change the other details. They must still see
+	// it, so a guess at an account they cannot see is refused the same way
+	// whether or not it matches.
 	var curFrom *int64
 	if cur != nil {
 		curFrom = cur.PaidFromAccountID
@@ -388,8 +388,7 @@ func setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountI
 		}
 	}
 	// A paying account the actor cannot see stays: they cannot have meant to
-	// clear what they were never shown. The owner's explicit clear removes it
-	// (ruling R13).
+	// clear what they were never shown. The owner's explicit clear removes it.
 	if d.PaidFromAccountID == nil && cur != nil && cur.PaidFromAccountID != nil {
 		owner := false
 		if in.PaidFromClear {
@@ -431,8 +430,8 @@ func setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountI
 		d.PurchaseOn, d.PurchaseCents, d.PayoffDays, d.OriginalCents, d.FirstPaymentOn, d.LoanType, d.CardPayment); err != nil {
 		return fmt.Errorf("store details: %w", err)
 	}
-	// A new end date makes earlier dismissals of the warning stale: the
-	// warning stays until the new end (plan decision L6).
+	// A new end date makes earlier dismissals of the warning stale: the warning
+	// stays until the new end.
 	if cur == nil || !equalDate(cur.PromoEndOn, d.PromoEndOn) {
 		if _, err := tx.Exec(ctx, `delete from promotion_dismissals where account_id = $1 and promotion_id is null`, accountID); err != nil {
 			return fmt.Errorf("clear dismissed warnings: %w", err)

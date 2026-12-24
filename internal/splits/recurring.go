@@ -160,12 +160,12 @@ func (s *Service) StopRecurring(ctx context.Context, actor money.PersonID, group
 	})
 }
 
-// GenerateDue makes the missing expected bills of every active recurring
-// bill in every group, through the current month in the install time zone
-// (decision D5). It returns how many bills it made. A month that ever had a
-// bill, even one deleted since, gets none. Each group is done in its own
-// transaction under the group's lock, so runs at the same time make each
-// bill once. An error in one group does not stop the others.
+// GenerateDue makes the missing expected bills of every active recurring bill
+// in every group, through the current month in the install time zone. It
+// returns how many bills it made. A month that ever had a bill, even one
+// deleted since, gets none. Each group is done in its own transaction under the
+// group's lock, so runs at the same time make each bill once. An error in one
+// group does not stop the others.
 func (s *Service) GenerateDue(ctx context.Context) (int, error) {
 	rows, err := s.db.Query(ctx, `select distinct group_id from recurring_bills where stopped_at is null order by group_id`)
 	if err != nil {

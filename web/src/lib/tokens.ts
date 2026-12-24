@@ -1,4 +1,4 @@
-export type Tokens = {
+type Tokens = {
 	bg: string;
 	sidebar: string;
 	surface: string;
@@ -31,7 +31,7 @@ export type Tokens = {
 	tagHidden: string;
 };
 
-// The palette of the page system design (2026-12-20, section 5.2). app.css holds the same values as CSS custom properties, and a
+// The palette. app.css holds the same values as CSS custom properties, and a
 // test keeps the two in step.
 export const themes: { dark: Tokens; light: Tokens } = {
 	dark: {

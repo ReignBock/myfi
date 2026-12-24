@@ -84,7 +84,7 @@
 		margin: 0;
 		font-size: var(--text-sm);
 	}
-	/* A section on the card's Promotions tab: a 16px heading (page system 5.8). */
+	/* A section on the card's Promotions tab: a 16px heading. */
 	.named h3 {
 		font-size: var(--text-md);
 		overflow-wrap: anywhere;

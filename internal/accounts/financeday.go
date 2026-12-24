@@ -24,27 +24,26 @@ const (
 )
 
 // LabelSpending is the look-ahead label of the spending amount, which the
-// pages call the Spending Budget (owner, 2026-12-23).
+// pages call the Spending Budget.
 const LabelSpending = "Spending Budget"
 
 // LabelCardCharges is the look-ahead label of the current period's card
 // charges that no amount due holds yet.
 const LabelCardCharges = "Card charges this period"
 
-// LabelSplitBill names a split bill the viewer is not in, paid from an
-// account they see (ruling R12). Such a bill shows no payee, group or
-// shares.
+// LabelSplitBill names a split bill the viewer is not in, paid from an account
+// they see. Such a bill shows no payee, group or shares.
 const LabelSplitBill = "Split bill"
 
-// lookAheadDays is how far the look-ahead runs (design section 5, ruling
-// R10): from today to lookAheadDays days after today, both included.
+// lookAheadDays is how far the look-ahead runs: from today to lookAheadDays
+// days after today, both included.
 const lookAheadDays = 365
 
-// billPaymentDays is how far apart a possible bill payment and its bill may
-// be dated (plan decision B8).
+// billPaymentDays is how far apart a possible bill payment and its bill may be
+// dated.
 const billPaymentDays = 7
 
-// FinanceDay is the finance-day screen of one person (design section 6).
+// FinanceDay is the finance-day screen of one person.
 //
 // On is the finance day. Period is the finance-day period that ended the day
 // before On: step 2 reviews it. Next is the finance day after On: step 3
@@ -52,9 +51,9 @@ const billPaymentDays = 7
 // FinanceDaysSet is false and nothing else is set. Panels are the person's
 // budget panels in the order Panels gives them.
 //
-// LookAheadShown is true on the current finance day only. Any other finance
-// day shows steps 1 to 3 and no look-ahead (ruling R10): its panels'
-// LookAhead and LookAheadItems are empty.
+// LookAheadShown is true on the current finance day only. Any other finance day
+// shows steps 1 to 3 and no look-ahead: its panels' LookAhead and
+// LookAheadItems are empty.
 //
 // Upcoming is true on the finance day after the current one. Its Period is
 // not over: step 2 counts it through today.
@@ -71,22 +70,20 @@ type FinanceDay struct {
 // PanelDay is one budget panel worked through on a finance day.
 //
 // Confirm (step 1) lists the predictions waiting on the panel's accounts.
-// Summary (step 2) counts the panel's posted transactions in the period by
-// plan decision B8. SpendingAmount is the amount in effect for that period;
-// Panel.SpendingAmount is today's. PossibleTransfers and
-// PossibleBillPayments are what step 2 lists for the person to link; they
-// still count in Summary until linked. ToPay (step 3) lists what falls due
-// from On to the day before Next, overdue items first. LookAhead (step 4)
-// starts today with today's cash and runs to 365 days after today (ruling
-// R10). It has a point today and at each of the viewer's finance days after
+// Summary (step 2) counts the panel's posted transactions in the period.
+// SpendingAmount is the amount in effect for that period; Panel.SpendingAmount
+// is today's. PossibleTransfers and PossibleBillPayments are what step 2 lists
+// for the person to link; they still count in Summary until linked. ToPay (step
+// 3) lists what falls due from On to the day before Next, overdue items first.
+// LookAhead (step 4) starts today with today's cash and runs to 365 days after
+// today. It has a point today and at each of the viewer's finance days after
 // today; Lowest and LowestByAccount are the lowest points of every day.
 //
-// Every number opens to what is behind it (design section 5, ruling R7):
-// SummaryItems holds what each Summary total counts, and LookAheadItems[k]
-// the items that move the balance from point k-1 to point k of
-// LookAhead.Points, with LookAheadItems[0] those applied today, overdue
-// ones included. An item's Kind and RefID name what it stands for, as a
-// step 3 item's RefKind and RefID do.
+// Every number opens to what is behind it: SummaryItems holds what each Summary
+// total counts, and LookAheadItems[k] the items that move the balance from
+// point k-1 to point k of LookAhead.Points, with LookAheadItems[0] those
+// applied today, overdue ones included. An item's Kind and RefID name what it
+// stands for, as a step 3 item's RefKind and RefID do.
 //
 // An item's AccountID names its line in LookAhead.ByAccount. An item with no
 // cash account of its own goes on the panel's first checking or savings
@@ -128,7 +125,7 @@ type AfterDay struct {
 //
 // Pay is the panel's pay still expected (expectedPayOf) that counts toward
 // this finance day, in date order, and PayTotal its sum. Pay counts toward
-// the first finance day on or after its date (owner, 2026-12-23), the other
+// the first finance day on or after its date, the other
 // way around from an amount due. Pay that arrived is in Summary.In instead,
 // so the two add up to the money in this finance day.
 type UpcomingDay struct {
@@ -181,13 +178,13 @@ type BillCandidate struct {
 //     Share is the panel members' share. Covered means a transaction is
 //     linked to the bill. Expected means it has no actual amount yet, and
 //     Overdue that its date has passed without one. A bill of a group the
-//     viewer is not in (ruling R12) has no Bill and no Share, and its Name
+//     viewer is not in has no Bill and no Share, and its Name
 //     is LabelSplitBill.
 //   - PayExpected: an expected transaction. Amount is its size. Overdue
 //     means its date has passed and it is neither matched nor handled.
 //     Expected is always true.
-//   - PayMatched: a real transaction matched to an expected transaction
-//     (plan decision E9). Transaction is the real one and Match its match;
+//   - PayMatched: a real transaction matched to an expected transaction.
+//     Transaction is the real one and Match its match;
 //     On is the expected date, which decides the step it belongs to, and
 //     Amount the actual amount. Covered is always true. A match still
 //     different or waiting on its offer stays listed on every later finance
@@ -222,12 +219,11 @@ type PayItem struct {
 	AmountUnknown   bool
 }
 
-// FinanceDay builds the actor's finance day on the finance day on, or on
-// the latest finance day before it; nil means the current finance day. A
-// finance day after the upcoming one is a ValidationError on "on" (ruling
-// R8, widened by one day on 2026-12-23). The actor's own finance days decide, on shared panels too. Past
-// finance days are worked out from today's data with the spending amounts in
-// effect then, and have no look-ahead (ruling R10).
+// FinanceDay builds the actor's finance day on the finance day on, or on the
+// latest finance day before it; nil means the current finance day. A finance
+// day after the upcoming one is a ValidationError on "on". The actor's own finance days decide, on shared
+// panels too. Past finance days are worked out from today's data with the
+// spending amounts in effect then, and have no look-ahead.
 func (s *Service) FinanceDay(ctx context.Context, actor money.PersonID, on *time.Time) (FinanceDay, error) {
 	if err := requirePerson(ctx, s.db, actor); err != nil {
 		return FinanceDay{}, err
@@ -640,10 +636,9 @@ func (b *dayBuilder) possibleTransfers(in func(int64) bool) []TxPair {
 }
 
 // possibleBillPayments matches each unlinked money out of the panel in the
-// period with the unlinked bills whose expected or actual amount is its
-// size, dated at most billPaymentDays apart, on accounts the viewer can
-// edit (ruling R20: only they can link it). Bills of groups the viewer is
-// not in are never offered.
+// period with the unlinked bills whose expected or actual amount is its size,
+// dated at most billPaymentDays apart, on accounts the viewer can edit (only
+// they can link it). Bills of groups the viewer is not in are never offered.
 func (b *dayBuilder) possibleBillPayments(in func(int64) bool) []BillCandidate {
 	out := []BillCandidate{}
 	for _, t := range b.txs {
@@ -662,15 +657,15 @@ func (b *dayBuilder) possibleBillPayments(in func(int64) bool) []BillCandidate {
 	return out
 }
 
-// toPay lists panel i's step 3: amounts due that belong to the finance day
-// and older ones still overdue; the bills that land in the panel from On to
-// the day before Next, and older ones still owing (placedBill.owing); and
-// money-out expected transactions in that time plus those overdue; and
-// matches whose expected date is in that time, plus older ones still
-// different or waiting on their offer (E9). Handled amounts due are left
-// out. Everything listed and not covered is also in the look-ahead (rulings
-// R9 and R11). The upcoming finance day lists only what falls in its own
-// time: what is overdue or still open belongs to the current one.
+// toPay lists panel i's step 3: amounts due that belong to the finance day and
+// older ones still overdue; the bills that land in the panel from On to the day
+// before Next, and older ones still owing (placedBill.owing); and money-out
+// expected transactions in that time plus those overdue; and matches whose
+// expected date is in that time, plus older ones still different or waiting on
+// their offer. Handled amounts due are left out. Everything listed and not
+// covered is also in the look-ahead. The upcoming finance day lists only what
+// falls in its own time: what is overdue or still open belongs to the current
+// one.
 func (b *dayBuilder) toPay(p Panel, i int) []PayItem {
 	out := []PayItem{}
 	dues, earlier := b.dueByAcct, true

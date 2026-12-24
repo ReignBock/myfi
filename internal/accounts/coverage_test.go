@@ -10,8 +10,8 @@ import (
 	"github.com/ReignBock/myfi/internal/money"
 )
 
-// mockupPayoffs are the approved mockup's three payoffs, in order.
-func mockupPayoffs() []accounts.CoveragePayoff {
+// samplePayoffs are the sample's three payoffs, in order.
+func samplePayoffs() []accounts.CoveragePayoff {
 	return []accounts.CoveragePayoff{
 		{Key: "p1", Name: "Couch promo", On: day("2027-03-12"), Amount: 384000},
 		{Key: "p2", Name: "Appliance promo", On: day("2027-08-03"), Amount: 920000},
@@ -24,10 +24,10 @@ func result(p accounts.CoveragePayoff) string {
 	return fmt.Sprintf("%s covered=%v left=%d short=%d predicted=%v", p.Name, p.Covered, p.Left, p.Short, p.ResultPredicted)
 }
 
-// wantMockup checks a coverage against the approved mockup. predicted is
+// wantSample checks a coverage against the sample. predicted is
 // every result's flag: a card promotion's payoff amount takes off the
 // payments due before it, so it is predicted.
-func wantMockup(t *testing.T, c accounts.Coverage, predicted bool) {
+func wantSample(t *testing.T, c accounts.Coverage, predicted bool) {
 	t.Helper()
 	want := []string{
 		"Couch promo covered=true left=1461012 short=0 predicted=%[1]v",
@@ -35,7 +35,7 @@ func wantMockup(t *testing.T, c accounts.Coverage, predicted bool) {
 		"Furnace promo covered=false left=0 short=119988 predicted=%[1]v",
 	}
 	if !c.Ran || c.Savings != 1845012 || c.SavingsPredicted || len(c.Payoffs) != len(want) {
-		t.Fatalf("coverage = %+v, want the mockup's three payoffs", c)
+		t.Fatalf("coverage = %+v, want the sample's three payoffs", c)
 	}
 	for i, p := range c.Payoffs {
 		if w := fmt.Sprintf(want[i], predicted); result(p) != w {
@@ -48,10 +48,10 @@ func wantMockup(t *testing.T, c accounts.Coverage, predicted bool) {
 }
 
 func TestCoverageOf(t *testing.T) {
-	wantMockup(t, accounts.CoverageOf(1845012, false, mockupPayoffs()), false)
+	wantSample(t, accounts.CoverageOf(1845012, false, samplePayoffs()), false)
 
 	// A payoff after a short one is short by its own full amount.
-	desk := append(mockupPayoffs(), accounts.CoveragePayoff{Key: "a9", Name: "Desk promo", On: day("2028-03-01"), Amount: 50000})
+	desk := append(samplePayoffs(), accounts.CoveragePayoff{Key: "a9", Name: "Desk promo", On: day("2028-03-01"), Amount: 50000})
 	c := accounts.CoverageOf(1845012, false, desk)
 	if d := c.Payoffs[3]; d.Covered || d.Short != 50000 || d.Left != 0 {
 		t.Fatalf("desk = %+v, want 50000 short", d)
@@ -61,7 +61,7 @@ func TestCoverageOf(t *testing.T) {
 	}
 
 	// A predicted amount makes its own result and every later one predicted.
-	predicted := mockupPayoffs()
+	predicted := samplePayoffs()
 	predicted[1].Predicted = true
 	c = accounts.CoverageOf(1845012, false, predicted)
 	if c.Payoffs[0].ResultPredicted || !c.Payoffs[1].ResultPredicted || !c.Payoffs[2].ResultPredicted {
@@ -70,14 +70,14 @@ func TestCoverageOf(t *testing.T) {
 	}
 
 	// Predicted savings make every result predicted.
-	c = accounts.CoverageOf(1845012, true, mockupPayoffs())
+	c = accounts.CoverageOf(1845012, true, samplePayoffs())
 	if !c.SavingsPredicted || !c.Payoffs[0].ResultPredicted || !c.Payoffs[2].ResultPredicted {
 		t.Fatalf("predicted savings = %+v, want every result predicted", c)
 	}
 
 	// An amount not known is listed, takes nothing, and is neither. Every
 	// later result is predicted: it assumes the unknown payoff costs nothing.
-	unknown := mockupPayoffs()
+	unknown := samplePayoffs()
 	unknown = append(unknown[:2:2], accounts.CoveragePayoff{Key: "a7", Name: "Bike promo", On: day("2027-10-01"), AmountUnknown: true}, unknown[2])
 	c = accounts.CoverageOf(1845012, false, unknown)
 	if a := c.Payoffs[1]; !a.Covered || a.ResultPredicted {
@@ -98,32 +98,32 @@ func TestCoverageOf(t *testing.T) {
 	if !c.TotalShortPredicted {
 		t.Fatal("an unknown amount before the furnace: total short not predicted")
 	}
-	if c = accounts.CoverageOf(1845012, false, mockupPayoffs()); c.TotalShortPredicted {
+	if c = accounts.CoverageOf(1845012, false, samplePayoffs()); c.TotalShortPredicted {
 		t.Fatal("confirmed amounts: total short predicted")
 	}
-	if c = accounts.CoverageOf(1845012, true, mockupPayoffs()); !c.TotalShortPredicted {
+	if c = accounts.CoverageOf(1845012, true, samplePayoffs()); !c.TotalShortPredicted {
 		t.Fatal("predicted savings: total short not predicted")
 	}
 	// Furnace short on a confirmed amount, then the Desk short on a
 	// predicted one: the furnace's result is not predicted, the total is.
-	deskPredicted := append(mockupPayoffs(), accounts.CoveragePayoff{Key: "a9", Name: "Desk promo", On: day("2028-03-01"), Amount: 50000, Predicted: true})
+	deskPredicted := append(samplePayoffs(), accounts.CoveragePayoff{Key: "a9", Name: "Desk promo", On: day("2028-03-01"), Amount: 50000, Predicted: true})
 	c = accounts.CoverageOf(1845012, false, deskPredicted)
 	if c.Payoffs[2].ResultPredicted || !c.TotalShortPredicted {
 		t.Fatalf("predicted desk: furnace predicted %v, total predicted %v, want false true", c.Payoffs[2].ResultPredicted, c.TotalShortPredicted)
 	}
 	// An amount not known after the last short payoff leaves the total alone.
-	after := append(mockupPayoffs(), accounts.CoveragePayoff{Key: "a8", Name: "Lamp promo", On: day("2028-02-01"), AmountUnknown: true})
+	after := append(samplePayoffs(), accounts.CoveragePayoff{Key: "a8", Name: "Lamp promo", On: day("2028-02-01"), AmountUnknown: true})
 	c = accounts.CoverageOf(1845012, false, after)
 	if c.ShortCount != 1 || c.TotalShortPredicted {
 		t.Fatalf("unknown after the last short: %d short, total predicted %v, want 1, false", c.ShortCount, c.TotalShortPredicted)
 	}
 	// Nothing short: never predicted.
-	if c = accounts.CoverageOf(1845012, true, mockupPayoffs()[:1]); c.ShortCount != 0 || c.TotalShortPredicted {
+	if c = accounts.CoverageOf(1845012, true, samplePayoffs()[:1]); c.ShortCount != 0 || c.TotalShortPredicted {
 		t.Fatalf("covered: %d short, total predicted %v", c.ShortCount, c.TotalShortPredicted)
 	}
 
 	// Savings below 0 start at 0.
-	c = accounts.CoverageOf(-5000, false, mockupPayoffs()[:1])
+	c = accounts.CoverageOf(-5000, false, samplePayoffs()[:1])
 	if p := c.Payoffs[0]; c.Savings != -5000 || p.Covered || p.Short != 384000 {
 		t.Fatalf("negative savings = %+v, want the couch 384000 short", c)
 	}
@@ -164,11 +164,11 @@ func (f *dueFixture) coverage(who money.PersonID) accounts.Coverage {
 	return c
 }
 
-// mockupCard makes Jordan's card, due on the 10th, with the mockup's three
+// sampleCard makes Jordan's card, due on the 10th, with the sample's three
 // promotions, each paid off 10 days before its end at $100.00 a month. On
 // 2027-01-05 each balance is its payoff amount plus the payments due before
 // its payoff date: 3, 7 and 13 of them.
-func (f *dueFixture) mockupCard(who money.PersonID) int64 {
+func (f *dueFixture) sampleCard(who money.PersonID) int64 {
 	f.t.Helper()
 	card := f.card(who, "Store card", 10)
 	for _, p := range []struct {
@@ -190,7 +190,7 @@ func (f *dueFixture) mockupCard(who money.PersonID) int64 {
 func TestSavingsCoverage(t *testing.T) {
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
-	card := f.mockupCard(jordan)
+	card := f.sampleCard(jordan)
 	if c := f.coverage(jordan); c.Ran || len(c.Payoffs) != 0 {
 		t.Fatalf("without savings = %+v, want not run", c)
 	}
@@ -203,7 +203,7 @@ func TestSavingsCoverage(t *testing.T) {
 
 	rainy := f.manualOf(jordan, accounts.KindSavings, "Rainy day", 0, "2027-01-01")
 	c := f.coverage(jordan)
-	wantMockup(t, c, true)
+	wantSample(t, c, true)
 	// The savings counted, by name: not the hidden one or the euro one.
 	if got := c.SavingsAccounts; len(got) != 2 || got[0].Name != "Rainy day" || got[0].ID != rainy || got[1].Name != "Savings" {
 		t.Errorf("savings accounts = %+v, want Rainy day then Savings", got)
@@ -225,7 +225,7 @@ func TestCoverageLeavesOutOtherCurrencies(t *testing.T) {
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
 	f.manualOf(jordan, accounts.KindSavings, "Savings", 1845012, "2027-01-01")
-	f.mockupCard(jordan)
+	f.sampleCard(jordan)
 	euroCard := f.card(jordan, "Euro card", 10)
 	f.exec(`update accounts set currency = 'EUR' where id = $1`, euroCard)
 	_, err := f.svc.AddPromotion(f.ctx, jordan, euroCard, accounts.PromotionInput{Name: "Bike promo", PurchaseOn: day("2026-06-15"),
@@ -234,7 +234,7 @@ func TestCoverageLeavesOutOtherCurrencies(t *testing.T) {
 	euroSofa := f.manualOf(jordan, accounts.KindPromotion, "Euro sofa", -150000, "2027-01-01")
 	f.check(f.svc.SetDetails(f.ctx, jordan, euroSofa, sofaDetails()))
 	f.exec(`update accounts set currency = 'EUR' where id = $1`, euroSofa)
-	wantMockup(t, f.coverage(jordan), true)
+	wantSample(t, f.coverage(jordan), true)
 }
 
 func TestCoverageLeavesOut(t *testing.T) {
@@ -320,7 +320,7 @@ func TestCoverageUsesWhatTheViewerSees(t *testing.T) {
 	jordan, casey := f.person("Jordan"), f.person("Casey")
 	savings := f.manualOf(jordan, accounts.KindSavings, "Savings", 1845012, "2027-01-01")
 	f.check(f.svc.Share(f.ctx, jordan, savings, casey, accounts.RightsView))
-	card := f.mockupCard(jordan)
+	card := f.sampleCard(jordan)
 	// Jordan's hidden card still counts for Jordan: it still has a cutoff.
 	f.exec(`update accounts set hidden = true where id = $1`, card)
 	desk := f.manualOf(casey, accounts.KindPromotion, "Desk promo", -50000, "2027-01-01")
@@ -328,7 +328,7 @@ func TestCoverageUsesWhatTheViewerSees(t *testing.T) {
 		d.PaymentCents, d.PromoEndOn, d.PayoffDays = ptr[money.Cents](1000), ptr(day("2028-03-11")), ptr(10)
 	})))
 
-	wantMockup(t, f.coverage(jordan), true)
+	wantSample(t, f.coverage(jordan), true)
 	c := f.coverage(casey)
 	if !c.Ran || c.Savings != 1845012 || len(c.Payoffs) != 1 || c.Payoffs[0].AccountID != desk || !c.Payoffs[0].Covered {
 		t.Fatalf("Casey's coverage = %+v, want only the desk, covered", c)
@@ -372,8 +372,8 @@ func (f *dueFixture) payoffAmount(who money.PersonID, name string) money.Cents {
 func TestShortfallWarning(t *testing.T) {
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
-	card := f.mockupCard(jordan)
-	// The savings are synced, with a rate warning, and hold the mockup's
+	card := f.sampleCard(jordan)
+	// The savings are synced, with a rate warning, and hold the sample's
 	// balance.
 	sav, _ := f.rateAccount(jordan, "High-Yield Savings")
 	f.balance(sav, "2027-01-04", 1845012)
@@ -414,7 +414,7 @@ func TestShortfallWarning(t *testing.T) {
 func TestShortfallDismiss(t *testing.T) {
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
-	card := f.mockupCard(jordan)
+	card := f.sampleCard(jordan)
 	sav := f.manualOf(jordan, accounts.KindSavings, "Savings", 1845012, "2027-01-01")
 	savings := func(c money.Cents) { f.check(f.svc.Confirm(f.ctx, jordan, sav, nil, day("2027-01-05"), c)) }
 	shown := func(want bool) {
@@ -461,7 +461,7 @@ func TestShortfallDismiss(t *testing.T) {
 func TestShortfallDismissClearsOnceCovered(t *testing.T) {
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
-	f.mockupCard(jordan)
+	f.sampleCard(jordan)
 	sav := f.manualOf(jordan, accounts.KindSavings, "Savings", 1845012, "2027-01-01")
 	savings := func(c money.Cents) { f.check(f.svc.Confirm(f.ctx, jordan, sav, nil, day("2027-01-05"), c)) }
 
@@ -506,7 +506,7 @@ func TestShortfallDismissClearsOnceCovered(t *testing.T) {
 func TestShortfallDismissIsPersonal(t *testing.T) {
 	f := newDueFixture(t, "2027-01-05")
 	jordan, riley := f.person("Jordan"), f.person("Riley")
-	card := f.mockupCard(jordan)
+	card := f.sampleCard(jordan)
 	sav := f.manualOf(jordan, accounts.KindSavings, "Savings", 1845012, "2027-01-01")
 	f.check(f.svc.Share(f.ctx, jordan, card, riley, accounts.RightsView))
 	f.check(f.svc.Share(f.ctx, jordan, sav, riley, accounts.RightsView))
@@ -527,7 +527,7 @@ func TestShortfallDismissIsPersonal(t *testing.T) {
 func TestNoShortfallWithoutSavings(t *testing.T) {
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
-	f.mockupCard(jordan)
+	f.sampleCard(jordan)
 	f.today("2027-02-10")
 	if got := f.shortfalls(jordan); len(got) != 0 {
 		t.Fatalf("shortfalls = %+v, want none", got)
@@ -545,7 +545,7 @@ func TestNoShortfallWithoutSavings(t *testing.T) {
 func TestPayoffWarningSaysWhetherSavingsCover(t *testing.T) {
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
-	f.mockupCard(jordan)
+	f.sampleCard(jordan)
 	f.manualOf(jordan, accounts.KindSavings, "Savings", 1845012, "2027-01-01")
 	f.today("2027-02-10")
 	if w := f.warnings(jordan); len(w) != 1 || w[0].Message != "Couch promo" || !w[0].SavingsChecked || w[0].SavingsShort != 0 {
@@ -565,9 +565,8 @@ func TestPayoffWarningSaysWhetherSavingsCover(t *testing.T) {
 	}
 }
 
-// The 30-day warning of a payoff the check does not count has no savings
-// note: an amount not known, and a promotion not in US dollars (plan
-// decision S16).
+// The 30-day warning of a payoff the check does not count has no savings note:
+// an amount not known, and a promotion not in US dollars.
 func TestPayoffWarningWithoutSavingsNote(t *testing.T) {
 	f := newDueFixture(t, "2027-06-20")
 	jordan := f.person("Jordan")
@@ -597,7 +596,7 @@ func TestPayoffWarningWithoutSavingsNote(t *testing.T) {
 func TestFailedDismissalCleanupKeepsTheWarnings(t *testing.T) {
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
-	f.mockupCard(jordan)
+	f.sampleCard(jordan)
 	sav := f.manualOf(jordan, accounts.KindSavings, "Savings", 1845012, "2027-01-01")
 	f.check(f.svc.DismissShortfallWarning(f.ctx, jordan))
 	f.check(f.svc.Confirm(f.ctx, jordan, sav, nil, day("2027-01-05"), 1965000))

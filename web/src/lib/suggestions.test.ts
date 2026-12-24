@@ -8,7 +8,6 @@ import {
 	differenceText,
 	groupSuggestions,
 	questionParts,
-	questionText,
 	waitingText,
 	targetText,
 	transactionCount
@@ -147,24 +146,6 @@ describe('waitingText', () => {
 		expect(waitingText(3)).toBe('3 suggestions waiting');
 	});
 });
-describe('questionText', () => {
-	it('asks one question per kind of target', () => {
-		expect(questionText(s(1, 1, 'bill', 1, 'City Utilities'))).toBe(
-			'Is this your City Utilities bill?'
-		);
-		expect(questionText(s(1, 1, 'payment', 1, 'Appliance store 0%'))).toBe(
-			'Is this a payment to Appliance store 0%?'
-		);
-		expect(questionText(s(1, 1, 'transfer', 1, 'Rainy Day'))).toBe(
-			'Is this a transfer to Rainy Day?'
-		);
-		expect(questionText(s(1, 1, 'expected', 1, 'Gym membership'))).toBe(
-			'Is this the expected Gym membership?'
-		);
-		expect(questionText(s(1, 1, 'pay', 1, 'Salary'))).toBe('Is this your pay, Salary?');
-	});
-});
-
 describe('questionParts', () => {
 	it('sets the name apart from the words around it', () => {
 		expect(questionParts(s(1, 1, 'bill', 1, 'City Utilities'))).toEqual({
@@ -179,11 +160,14 @@ describe('questionParts', () => {
 		});
 	});
 
-	it('joins back into the question', () => {
-		for (const kind of ['bill', 'payment', 'transfer', 'expected', 'pay'] as const) {
-			const q = questionParts(s(1, 1, kind, 1, 'Rainy Day'));
-			expect(q.before + q.name + q.after).toBe(questionText(s(1, 1, kind, 1, 'Rainy Day')));
-		}
+	it('asks one question per kind of target', () => {
+		const ask = (kind: Kind, name: string) => {
+			const q = questionParts(s(1, 1, kind, 1, name));
+			return q.before + q.name + q.after;
+		};
+		expect(ask('transfer', 'Rainy Day')).toBe('Is this a transfer to Rainy Day?');
+		expect(ask('expected', 'Gym membership')).toBe('Is this the expected Gym membership?');
+		expect(ask('pay', 'Salary')).toBe('Is this your pay, Salary?');
 	});
 });
 

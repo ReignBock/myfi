@@ -323,9 +323,9 @@ func TestPanelsArePrivate(t *testing.T) {
 	}
 }
 
-// A view-only member cannot link a transaction, so a possible bill payment
-// on an account they only view is not listed for them (ruling R20). The
-// owner, who can edit it, still gets it.
+// A view-only member cannot link a transaction, so a possible bill payment on
+// an account they only view is not listed for them. The owner, who can edit it,
+// still gets it.
 func TestPossibleBillPaymentOnlyOnEditableAccounts(t *testing.T) {
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
@@ -465,8 +465,8 @@ func TestPastFinanceDayUsesAmountThen(t *testing.T) {
 	}
 
 	// Dec 1 reviews Nov 15 to 30, before any amount. A past finance day shows
-	// steps 1 to 3 and no look-ahead (ruling R10): today's cash already holds
-	// what happened since.
+	// steps 1 to 3 and no look-ahead: today's cash already holds what happened
+	// since.
 	past := f.financeDay(f.jordan, "2026-12-01")
 	dec1 := f.panelDay(past, f.jordan)
 	if dec1.SpendingAmount != nil {
@@ -478,7 +478,7 @@ func TestPastFinanceDayUsesAmountThen(t *testing.T) {
 }
 
 // TestLookAheadRunsAYearFromToday: the look-ahead starts today and ends 365
-// days after today, whatever day the finance day was (ruling R10).
+// days after today, whatever day the finance day was.
 func TestLookAheadRunsAYearFromToday(t *testing.T) {
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
@@ -654,8 +654,8 @@ func TestFinanceDayRefusesALaterDayAndCountsPayAfterToday(t *testing.T) {
 }
 
 // TestMissedRepeatsCountOnce: a monthly expected transaction unmatched since
-// three months ago counts once, as overdue, then each month after today
-// (ruling R9). Step 3 lists what the look-ahead takes off.
+// three months ago counts once, as overdue, then each month after today. Step 3
+// lists what the look-ahead takes off.
 func TestMissedRepeatsCountOnce(t *testing.T) {
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
@@ -726,9 +726,9 @@ type itemKey struct {
 }
 
 // agree checks that step 3 and the look-ahead of every panel of a current
-// finance day agree (rulings R9 and R11): every step 3 item not yet covered
-// is among the look-ahead items, and every look-ahead item of a kind step 3
-// lists, money out dated before the next finance day, is in step 3.
+// finance day agree: every step 3 item not yet covered is among the look-ahead
+// items, and every look-ahead item of a kind step 3 lists, money out dated
+// before the next finance day, is in step 3.
 func agree(t *testing.T, fd accounts.FinanceDay) {
 	t.Helper()
 	if !fd.LookAheadShown {
@@ -764,9 +764,9 @@ func agree(t *testing.T, fd accounts.FinanceDay) {
 }
 
 // TestExpectedBillStaysUntilPaid: a split bill still waiting for its amount
-// stays in step 3 and comes off the look-ahead on the first day, however
-// old (ruling R11). A bill dated from the finance day to today is in both.
-// An older bill with an amount is taken to be in today's cash.
+// stays in step 3 and comes off the look-ahead on the first day, however old. A
+// bill dated from the finance day to today is in both. An older bill with an
+// amount is taken to be in today's cash.
 func TestExpectedBillStaysUntilPaid(t *testing.T) {
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
@@ -830,7 +830,7 @@ func TestPredictedDueIsLabeled(t *testing.T) {
 
 // TestOtherGroupsBillOnASharedAccount: Casey and Riley's bill, paid by Casey
 // from the account Jordan and Casey share, comes off Jordan's view of that
-// panel too, without names (ruling R12).
+// panel too, without names.
 func TestOtherGroupsBillOnASharedAccount(t *testing.T) {
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
@@ -884,10 +884,10 @@ func TestOtherGroupsBillOnASharedAccount(t *testing.T) {
 	agree(t, caseyFD)
 }
 
-// TestStalePicksAreAbsent: a pick that can no longer pay is read as no pick
-// (ruling R14). A default paying account that became a card no longer takes
-// items, and a recurring pick on an account its payer can no longer edit no
-// longer places the bill there.
+// TestStalePicksAreAbsent: a pick that can no longer pay is read as no pick. A
+// default paying account that became a card no longer takes items, and a
+// recurring pick on an account its payer can no longer edit no longer places
+// the bill there.
 func TestStalePicksAreAbsent(t *testing.T) {
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
@@ -965,10 +965,10 @@ func TestUnmadeBillsNameTheirRecurringBill(t *testing.T) {
 	agree(t, fd)
 }
 
-// TestAnonymousSplitBillInStepThree: Casey and Riley's bill, paid by Casey
-// from the account Jordan and Casey share and due before Jordan's next
-// finance day, is in Jordan's step 3 as "Split bill" with no bill, no share
-// and no reference (rulings R12 and R15).
+// TestAnonymousSplitBillInStepThree: Casey and Riley's bill, paid by Casey from
+// the account Jordan and Casey share and due before Jordan's next finance day,
+// is in Jordan's step 3 as "Split bill" with no bill, no share and no
+// reference.
 func TestAnonymousSplitBillInStepThree(t *testing.T) {
 	f := newLinkFixture(t)
 	f.today("2026-12-16")

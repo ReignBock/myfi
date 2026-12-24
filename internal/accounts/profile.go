@@ -94,7 +94,7 @@ const MaxProfileHistoryLimit = 100
 
 // ProfileHistory returns the changes to the actor's own profile, newest
 // first: finance days and AI switches. Their Personal panel's changes are in
-// BudgetHistory (owner, 2026-12-23). It never returns another person's rows.
+// BudgetHistory. It never returns another person's rows.
 // before is the ID of the last entry already seen: 0 starts at the newest,
 // any other value returns only smaller IDs. limit must be 1 to MaxProfileHistoryLimit, else it
 // is a ValidationError. Without includeAIAccess the result leaves out

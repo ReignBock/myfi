@@ -555,7 +555,7 @@ func (s *Server) ListTransactions(ctx context.Context, req gen.ListTransactionsR
 	return gen.ListTransactions200JSONResponse(out), nil
 }
 
-// AddEntry adds a hand-entered transaction to a manual account.
+// AddEntry adds a manually added transaction to a manual account.
 func (s *Server) AddEntry(ctx context.Context, req gen.AddEntryRequestObject) (gen.AddEntryResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {
@@ -588,7 +588,7 @@ func (s *Server) AddExpected(ctx context.Context, req gen.AddExpectedRequestObje
 	return gen.AddExpected201JSONResponse(toTransaction(t)), nil
 }
 
-// UpdateEntry changes a hand-entered or expected transaction.
+// UpdateEntry changes a manually added or expected transaction.
 func (s *Server) UpdateEntry(ctx context.Context, req gen.UpdateEntryRequestObject) (gen.UpdateEntryResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {
@@ -601,7 +601,7 @@ func (s *Server) UpdateEntry(ctx context.Context, req gen.UpdateEntryRequestObje
 	return gen.UpdateEntry200JSONResponse(toTransaction(t)), nil
 }
 
-// DeleteEntry removes a hand-entered or expected transaction.
+// DeleteEntry removes a manually added or expected transaction.
 func (s *Server) DeleteEntry(ctx context.Context, req gen.DeleteEntryRequestObject) (gen.DeleteEntryResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {

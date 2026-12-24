@@ -313,7 +313,7 @@ func TestEntriesAndTransactionPages(t *testing.T) {
 		t.Fatalf("balance = %d, want 7000: the expected row changes no total", acct.Balance)
 	}
 
-	// A synced account takes no hand-entered transactions, and synced ones
+	// A synced account takes no manually added transactions, and synced ones
 	// are never changed.
 	synced := syncedAccount(t, e, jordan, "Everyday", "checking", 1000)
 	stx := syncedTx(t, e, synced, "2026-11-10", -500, "Coffee")

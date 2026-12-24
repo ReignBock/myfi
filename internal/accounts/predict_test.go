@@ -71,7 +71,7 @@ func TestPredictionAfterDueDate(t *testing.T) {
 
 	// The Dec 10 item reads the balance on Nov 10, which is predicted. The
 	// predicted balance is more than the payment, so it does not change the
-	// amount, and the item is not predicted (ruling R53).
+	// amount, and the item is not predicted.
 	items := f.dueFor(jordan, loan)
 	if d := f.dueOn(items, "2026-11-10"); d.Predicted {
 		t.Fatalf("Nov 10 item read no prediction: %+v", d)
@@ -92,8 +92,8 @@ func TestPredictionAfterDueDate(t *testing.T) {
 }
 
 // TestLoanDuePredictedWhenPredictionCapsIt: a loan's item is predicted only
-// when the predicted balance owed is less than the payment, so the
-// prediction sets the amount (ruling R53).
+// when the predicted balance owed is less than the payment, so the prediction
+// sets the amount.
 func TestLoanDuePredictedWhenPredictionCapsIt(t *testing.T) {
 	f := newDueFixture(t, "2026-11-15")
 	jordan := f.person("Jordan")

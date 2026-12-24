@@ -63,7 +63,7 @@ func earlier(a, b time.Time) time.Time {
 	return b
 }
 
-// move is one change to a manual account's balance: a hand-entered
+// move is one change to a manual account's balance: a manually added
 // transaction, or a payment linked to the account. Amount keeps the bank's
 // sign: positive is money into the account, so a payment to a card is
 // positive and a charge negative.
@@ -72,15 +72,15 @@ type move struct {
 	amount money.Cents
 }
 
-// readMoves returns a manual account's hand-entered transactions and the
-// payments linked to it, dated after the day after up to and including
-// through, oldest first. Expected transactions never count, and neither does
-// a payment linked from one. A payment whose source is paired as a transfer
-// with a hand-entered transaction on this account is that transaction, so
-// only the hand-entered one counts, by its own date (ruling R56). Coverage
-// of amounts due still uses the link. On a loan, each payment (a positive
-// move) is less the escrow on its day, never below 0 (plan decision L7):
-// only the rest lowers the balance. escrow is nil for other kinds.
+// readMoves returns a manual account's manually added transactions and the
+// payments linked to it, dated after the day after up to and including through,
+// oldest first. Expected transactions never count, and neither does a payment
+// linked from one. A payment whose source is paired as a transfer with a
+// manually added transaction on this account is that transaction, so only the
+// manually added one counts, by its own date. Coverage of amounts due still uses
+// the link. On a loan, each payment (a positive move) is less the escrow on its
+// day, never below 0: only the rest lowers the balance. escrow is nil for other
+// kinds.
 func readMoves(ctx context.Context, q querier, accountID int64, escrow []Escrow, after, through time.Time) ([]move, error) {
 	rows, err := q.Query(ctx, `select posted_on, amount_cents from transactions
 			where account_id = $1 and source = 'manual' and posted_on > $2 and posted_on <= $3
@@ -143,15 +143,15 @@ type manualBalance struct {
 // manualBalanceOn returns a manual account's balance on day.
 //
 // It starts from the latest confirmed balance on or before day and adds each
-// hand-entered transaction and linked payment after that balance's day, up to
-// and including day. A manual card, loan or promotion account with details
-// also gets a prediction at each due date after the confirmed day, up to day
-// and never past today: in owed terms, PredictBalance of the amount owed at
-// the previous step plus the charges and minus the payments since it. Cards
-// and loans with a rate above 0 accrue interest; a promotion account accrues
-// none. A card's interest leaves out what its promotions still owe on that
-// due date. Changes after the last due date are added after it. A loan's
-// payments lower it by the payment less escrow (plan decision L7).
+// manually added transaction and linked payment after that balance's day, up to
+// and including day. A manual card, loan or promotion account with details also
+// gets a prediction at each due date after the confirmed day, up to day and
+// never past today: in owed terms, PredictBalance of the amount owed at the
+// previous step plus the charges and minus the payments since it. Cards and
+// loans with a rate above 0 accrue interest; a promotion account accrues none.
+// A card's interest leaves out what its promotions still owe on that due date.
+// Changes after the last due date are added after it. A loan's payments lower
+// it by the payment less escrow.
 func manualBalanceOn(ctx context.Context, q querier, accountID int64, kind string, det *Details, promos []promoInfo, day, today time.Time) (manualBalance, error) {
 	conf, confOn, ok, err := latestConfirmed(ctx, q, accountID, day)
 	if err != nil || !ok {
@@ -481,7 +481,7 @@ func fillEarlier(ctx context.Context, q querier, a *Account) error {
 }
 
 // fillManual sets a manual account's Balance, BalanceOn and Predicted from
-// its confirmed balance, hand-entered transactions, linked payments and
+// its confirmed balance, manually added transactions, linked payments and
 // predictions, as of today, and its starting balance. A synced account gets
 // only its earlier balance (fillEarlier).
 func fillManual(ctx context.Context, q querier, a *Account, today time.Time) error {

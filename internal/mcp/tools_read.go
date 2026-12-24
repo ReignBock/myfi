@@ -801,7 +801,7 @@ type paymentOut struct {
 	Description   string `json:"description"`
 	AccountName   string `json:"account_name" jsonschema:"the account the payment came from"`
 	Automatic     bool   `json:"automatic" jsonschema:"true when auto-confirm made the link"`
-	InBalance     bool   `json:"in_balance" jsonschema:"true when the payment changes this manual account's balance as a row of its own; it is not in get_transactions. False on a synced account, whose bank sends its own payment row, and when a hand-entered payment on this account counts in its place"`
+	InBalance     bool   `json:"in_balance" jsonschema:"true when the payment changes this manual account's balance as a row of its own; it is not in get_transactions. False on a synced account, whose bank sends its own payment row, and when a manually added payment on this account counts in its place"`
 }
 
 type shareOut struct {
@@ -1262,8 +1262,8 @@ func (e env) getHistory(ctx context.Context, in getHistoryIn) (getHistoryOut, er
 		}
 		return out, nil
 	default:
-		// Only an app session reads AI access changes (ruling R6). An MCP
-		// request never is one.
+		// Only an app session reads AI access changes. An MCP request never is
+		// one.
 		includeAI := e.p.Via == auth.ViaSession
 		hs, err := e.d.Accounts.ProfileHistory(ctx, me, before, limit, includeAI)
 		if err != nil {

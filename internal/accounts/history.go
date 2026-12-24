@@ -29,8 +29,8 @@ const (
 	ActionAIAccessSet        = "aiaccess.set"
 )
 
-// Budget history actions (plan decision B13). They go to a panel's history,
-// budget_history, not to an account's history.
+// Budget history actions. They go to a panel's history, budget_history, not to
+// an account's history.
 const (
 	ActionBudgetAmount      = "budget.amount"
 	ActionBudgetDefault     = "budget.default"

@@ -38,13 +38,12 @@ import (
 // the newest linked payment dated on or before DueOn, else the due date
 // before it. Planned is a card's planned payment for DueOn, nil when none.
 //
-// Payoff marks a promotion's payoff (plan decision L5): it is dated the
-// payoff date, and its Amount is what the promotion owes on the item's
-// balance day less the payment at each due date before the payoff date.
-// PromotionID and PromotionName name the promotion inside a card; they are
-// nil and empty for a promotion account, which has no payment due on or
-// after its payoff date. A payoff has its own handled mark, apart from a
-// regular due date on the same day.
+// Payoff marks a promotion's payoff: it is dated the payoff date, and its
+// Amount is what the promotion owes on the item's balance day less the payment
+// at each due date before the payoff date. PromotionID and PromotionName name
+// the promotion inside a card; they are nil and empty for a promotion account,
+// which has no payment due on or after its payoff date. A payoff has its own
+// handled mark, apart from a regular due date on the same day.
 //
 // OnFinanceDay marks the extra payment of a card paid in full every finance
 // day (CardPaymentFinanceDay), on a finance day none of its due dates belong
@@ -214,10 +213,10 @@ func owedOn(ctx context.Context, q querier, a dueAccount, det *Details, promos [
 }
 
 // dueItems returns the account's amounts due for a viewer with finance days
-// days, oldest first. Amounts of 0 are left out. A checking or savings
-// account, or one without details, has none. A promotion with payoff days
-// has a payoff item on its payoff date (plan decision L5). A loan's amount
-// is its payment, never more than it owes plus escrow (plan decision L7).
+// days, oldest first. Amounts of 0 are left out. A checking or savings account,
+// or one without details, has none. A promotion with payoff days has a payoff
+// item on its payoff date. A loan's amount is its payment, never more than it
+// owes plus escrow.
 func dueItems(ctx context.Context, q querier, a dueAccount, days financeday.Days, today time.Time) ([]Due, error) {
 	current, _ := financeday.Current(today, days)
 	return dueItemsThrough(ctx, q, a, days, today, current)
@@ -255,7 +254,7 @@ func dueItemsThrough(ctx context.Context, q querier, a dueAccount, days financed
 		return nil, fmt.Errorf("read handled dues: %w", err)
 	}
 	// Each link counts once, by its size: the snapshot keeps the source's sign.
-	// A link from an expected transaction counts for nothing. A hand-entered
+	// A link from an expected transaction counts for nothing. A manually added
 	// payment whose other side the bank has yet to report counts as linked
 	// (otherside.go): that side is already among the expected transactions.
 	if err := collect(ctx, q, `select l.snap_posted_on, abs(l.snap_amount_cents), l.id from payment_links l
@@ -401,9 +400,8 @@ func dueItemsThrough(ctx context.Context, q querier, a dueAccount, days financed
 				case a.kind == KindCard:
 					// A card's amount comes from its balance only.
 				case det.PaymentCents != nil && known:
-					// A loan's payment also pays its escrow, so the cap is
-					// what it owes plus escrow (plan decision L7). Nothing
-					// is due once it owes nothing.
+					// A loan's payment also pays its escrow, so the cap is what
+					// it owes plus escrow. Nothing is due once it owes nothing.
 					limit := owed
 					if owed > 0 {
 						limit += escrowOn(escrow, due)

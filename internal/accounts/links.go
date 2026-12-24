@@ -12,11 +12,11 @@ import (
 	"github.com/ReignBock/myfi/internal/splits"
 )
 
-// Linking transactions (design 7). A transaction links whole: to one shared
-// bill, where it becomes the bill's actual amount; to a card, loan or
-// promotion as a payment; or to its other half on another account as a
-// transfer. A bill link excludes every other link. A payment link and a
-// transfer pair may share a transaction, each once.
+// Linking transactions. A transaction links whole: to one shared bill, where it
+// becomes the bill's actual amount; to a card, loan or promotion as a payment;
+// or to its other half on another account as a transfer. A bill link excludes
+// every other link. A payment link and a transfer pair may share a transaction,
+// each once.
 //
 // Privacy: a transaction linked to a bill is visible to the bill's group
 // through splits.BillLinks: its date, amount, description and the account's
@@ -341,7 +341,7 @@ func (s *Service) CreateBillFrom(ctx context.Context, actor money.PersonID, txID
 // must be money out, and in no bill link or other payment link. When exactly
 // one transaction of the target is the matching money in (the opposite
 // amount, posted at most 3 days apart, in no link; synced on a synced target,
-// hand-entered on a manual one), the two are also paired as a transfer,
+// manually added on a manual one), the two are also paired as a transfer,
 // unless the payment already is in one. A manual target's balance then
 // counts the payment once.
 func (s *Service) LinkPayment(ctx context.Context, actor money.PersonID, txID, targetAccountID int64) error {
@@ -413,8 +413,8 @@ func linkPaymentTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, a
 	if l.transfer {
 		return nil
 	}
-	// The money in is synced on a synced target and hand-entered on a manual
-	// one (ruling R52).
+	// The money in is synced on a synced target and manually added on a manual
+	// one.
 	source := SourceSynced
 	if target.manual {
 		source = SourceManual

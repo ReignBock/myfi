@@ -309,7 +309,7 @@ func TestSetBudgetNeedsEditOnPanel(t *testing.T) {
 	wantProblem(t, e.As(jordan).Do("PUT", at("/budgets"), map[string]any{"members": members, "defaultAccountId": joint}), 400)
 	wantProblem(t, e.As(jordan).Do("PUT", at("/budgets"), map[string]any{"members": members, "spendingAmountCents": nil,
 		"defaultAccountId": joint}), 400)
-	// An omitted default never clears: it answers 400 (ruling R24).
+	// An omitted default never clears: it answers 400.
 	wantProblem(t, e.As(jordan).Do("PUT", at("/budgets"), map[string]any{"members": members, "spendingAmountCents": 80000}), 400)
 	if p := wantProblem(t, e.As(jordan).Do("PUT", at("/budgets"), map[string]any{"members": members,
 		"spendingAmountCents": -1, "defaultAccountId": nil}), 422); p.Field != "spendingAmountCents" {
@@ -638,7 +638,7 @@ func TestRecurringPaidFrom(t *testing.T) {
 		t.Fatalf("joint panel = %+v", panelWith(t, fd, jordan, casey).LookAhead)
 	}
 
-	// An omitted account never clears the pick: it answers 400 (ruling R24).
+	// An omitted account never clears the pick: it answers 400.
 	wantProblem(t, e.As(jordan).Do("PUT", pick, map[string]any{}), 400)
 	e.As(jordan).Do("GET", pick, nil).Decode(&read)
 	if read.AccountID == nil || *read.AccountID != joint {

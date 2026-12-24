@@ -15,7 +15,7 @@ import (
 )
 
 // promoWarnDays is how many days before the payoff date, or the end date
-// without one, a promotion's warning starts (plan decision L4).
+// without one, a promotion's warning starts.
 const promoWarnDays = 30
 
 const payoffBeforeMessage = "The payoff date comes before the purchase date."
@@ -37,7 +37,7 @@ func payoffBeforePurchase(end time.Time, days *int, purchase time.Time) bool {
 }
 
 // PromoPlan is the payoff plan of a 0% promotion: a promotion account when
-// PromotionID is nil, else a promotion inside a card (plan decision L4).
+// PromotionID is nil, else a promotion inside a card.
 //
 // PayoffOn is the end date less PayoffDays, nil without them. Remaining is
 // what it owes today, positive; with no balance known it is the purchase

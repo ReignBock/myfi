@@ -119,16 +119,6 @@ export function autoConfirmShown(sw: { on: boolean; offered: boolean; streak?: n
 	return sw.on || sw.offered;
 }
 
-/**
- * The question a suggestion asks about its transaction: "Is this your City
- * Electric bill?", "Is this a payment to Rewards Card?", "Is this a transfer
- * to Rainy Day?", "Is this the expected Gym membership?".
- */
-export function questionText(s: Pick<Suggestion, 'targetKind' | 'targetName'>): string {
-	const q = questionParts(s);
-	return q.before + q.name + q.after;
-}
-
 /** The words around the target's name, so the page can set the name apart. */
 const questionAround: Record<Suggestion['targetKind'], [string, string]> = {
 	bill: ['Is this your ', ' bill?'],
@@ -139,7 +129,8 @@ const questionAround: Record<Suggestion['targetKind'], [string, string]> = {
 };
 
 /**
- * The question in three parts: the words before the target's name, the name,
+ * The question a suggestion asks, such as "Is this your City Electric bill?",
+ * in three parts: the words before the target's name, the name,
  * and the words after it. The page colors the name, so a name that reads like
  * part of a sentence still stands out.
  */

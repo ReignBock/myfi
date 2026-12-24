@@ -639,8 +639,8 @@ func (f *linkFixture) visa() int64 {
 }
 
 // TestPaymentToManualCardCountsOnce: a payment linked to a manual card pairs
-// the matching hand-entered payment on the card as a transfer, and the
-// card's balance counts the money once (ruling R52).
+// the matching manually added payment on the card as a transfer, and the card's
+// balance counts the money once.
 func TestPaymentToManualCardCountsOnce(t *testing.T) {
 	f := newLinkFixture(t)
 	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
@@ -653,7 +653,7 @@ func TestPaymentToManualCardCountsOnce(t *testing.T) {
 	pay := f.tx(f.everyday, "2026-11-04", -30000, "STORE CARD PAYMENT")
 	f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
 	if n := f.count(`transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, pay, entry.ID); n != 1 {
-		t.Fatal("the hand-entered payment was not paired")
+		t.Fatal("the manually added payment was not paired")
 	}
 	// Owed 100000, less 20000 early, less the one 30000 payment: 50000 on Nov 10.
 	if p := f.predictions(f.jordan, card); len(p) != 1 || p[0].Balance != -50000 {
@@ -662,7 +662,7 @@ func TestPaymentToManualCardCountsOnce(t *testing.T) {
 	if a := f.account(f.jordan, card); a.Balance != -50000 {
 		t.Fatalf("balance = %d, want -50000", a.Balance)
 	}
-	// Unlinking removes the pair; the hand-entered payment still counts once.
+	// Unlinking removes the pair; the manually added payment still counts once.
 	f.check(f.svc.Unlink(f.ctx, f.jordan, pay))
 	if a := f.account(f.jordan, card); a.Balance != -50000 {
 		t.Fatalf("balance after unlink = %d, want -50000", a.Balance)
@@ -724,9 +724,9 @@ func TestExpectedNeverLinks(t *testing.T) {
 }
 
 // TestPairedPaymentCountsOnceAroundConfirmedDay: when a payment to a manual
-// card is paired with a hand-entered payment, the balance counts the entry
-// by its own date and skips the link, so a confirmed balance between the two
-// dates neither drops nor doubles it (ruling R56).
+// card is paired with a manually added payment, the balance counts the entry by
+// its own date and skips the link, so a confirmed balance between the two dates
+// neither drops nor doubles it.
 func TestPairedPaymentCountsOnceAroundConfirmedDay(t *testing.T) {
 	for name, c := range map[string]struct {
 		entryOn, confirmOn, linkOn string
@@ -747,7 +747,7 @@ func TestPairedPaymentCountsOnceAroundConfirmedDay(t *testing.T) {
 			pay := f.tx(f.everyday, c.linkOn, -30000, "STORE CARD PAYMENT")
 			f.check(f.svc.LinkPayment(f.ctx, f.jordan, pay, card))
 			if n := f.count(`transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, pay, entry.ID); n != 1 {
-				t.Fatal("the hand-entered payment was not paired")
+				t.Fatal("the manually added payment was not paired")
 			}
 			if p := f.predictions(f.jordan, card); len(p) != 1 || p[0].Balance != -70000 {
 				t.Fatalf("predictions = %+v, want one of -70000", p)
@@ -759,7 +759,7 @@ func TestPairedPaymentCountsOnceAroundConfirmedDay(t *testing.T) {
 	}
 }
 
-// TestEntryAfterPaymentLinkPairs: a hand-entered payment on a manual card,
+// TestEntryAfterPaymentLinkPairs: a manually added payment on a manual card,
 // entered after the payment link, pairs with the linked payment, so the
 // card counts the money once whichever is entered first.
 func TestEntryAfterPaymentLinkPairs(t *testing.T) {
@@ -781,7 +781,7 @@ func TestEntryAfterPaymentLinkPairs(t *testing.T) {
 	entry, err := f.svc.AddEntry(f.ctx, f.jordan, card, accounts.EntryInput{PostedOn: day("2026-11-06"), Amount: 30000, Description: "Payment"})
 	f.check(err)
 	if n := f.count(`transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, pay, entry.ID); n != 1 {
-		t.Fatal("the hand-entered payment was not paired")
+		t.Fatal("the manually added payment was not paired")
 	}
 	if a := f.account(f.jordan, card); a.Balance != -70000 {
 		t.Fatalf("balance = %d, want -70000", a.Balance)
@@ -795,7 +795,7 @@ func TestEntryAfterPaymentLinkPairs(t *testing.T) {
 }
 
 // pairedEntry is a manual card owing 1000.00 with a 300.00 payment from
-// Everyday linked to it, paired with its hand-entered 300.00 payment.
+// Everyday linked to it, paired with its manually added 300.00 payment.
 func (f *linkFixture) pairedEntry() (card, pay, entry int64) {
 	f.t.Helper()
 	card = f.manualOf(f.jordan, accounts.KindCard, "Store card", -100000, "2026-10-25")
@@ -805,12 +805,12 @@ func (f *linkFixture) pairedEntry() (card, pay, entry int64) {
 	e, err := f.svc.AddEntry(f.ctx, f.jordan, card, accounts.EntryInput{PostedOn: day("2026-11-05"), Amount: 30000, Description: "Payment"})
 	f.check(err)
 	if n := f.count(`transfer_pairs where out_transaction_id = $1 and in_transaction_id = $2`, pay, e.ID); n != 1 {
-		f.t.Fatal("the hand-entered payment was not paired")
+		f.t.Fatal("the manually added payment was not paired")
 	}
 	return card, pay, e.ID
 }
 
-// TestUnlinkPairedEntryRemovesPayment: unlinking the hand-entered side of a
+// TestUnlinkPairedEntryRemovesPayment: unlinking the manually added side of a
 // paired payment removes the payment link too, as unlinking the payment
 // does, so the card counts the money once.
 func TestUnlinkPairedEntryRemovesPayment(t *testing.T) {

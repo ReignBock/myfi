@@ -2,7 +2,7 @@ import type { components } from '#lib/api/schema.d.ts';
 
 type Kind = components['schemas']['AccountKind'];
 
-export type AccountGroup<T> = { title: string; accounts: T[] };
+type AccountGroup<T> = { title: string; accounts: T[] };
 
 // The Accounts screen's groups, in this order. Checking and savings share
 // one group: together they are the cash.

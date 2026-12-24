@@ -16,11 +16,11 @@ const (
 	metadataRootPath = "/.well-known/oauth-protected-resource"
 )
 
-// permissionKeys are the scopes the tools use, the API's four keys (design
-// section 5). The 401 challenge and the metadata list them in this order.
+// permissionKeys are the scopes the tools use, the API's four keys. The 401
+// challenge and the metadata list them in this order.
 var permissionKeys = []string{"read:splits", "write:splits", "read:accounts", "write:accounts"}
 
-// resourceMetadata is the RFC 9728 document (M4).
+// resourceMetadata is the RFC 9728 document.
 type resourceMetadata struct {
 	Resource               string   `json:"resource"`
 	AuthorizationServers   []string `json:"authorization_servers"`
@@ -48,8 +48,8 @@ func metadataHandler(d Deps) http.Handler {
 	})
 }
 
-// challenge is the WWW-Authenticate value of a 401 (M3): where the metadata
-// is, and the scopes to ask for.
+// challenge is the WWW-Authenticate value of a 401: where the metadata is, and
+// the scopes to ask for.
 func challenge(d Deps) string {
 	base := strings.TrimSuffix(d.PublicURL.String(), "/")
 	return `Bearer resource_metadata="` + base + metadataPath + `", scope="` + strings.Join(permissionKeys, " ") + `"`

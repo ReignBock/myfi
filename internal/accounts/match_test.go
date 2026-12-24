@@ -159,7 +159,7 @@ func TestMoneyInAndHandEnteredStaySuggestions(t *testing.T) {
 	entry, err := f.svc.AddEntry(f.ctx, f.jordan, m.ID, accounts.EntryInput{PostedOn: day("2026-11-10"), Amount: -5000, Description: "Piano lesson"})
 	f.check(err)
 	if n := f.count(`expected_matches`); n != 0 {
-		t.Fatal("a hand-entered transaction matched on its own")
+		t.Fatal("a manually added transaction matched on its own")
 	}
 	s := f.only(f.jordan, entry.ID)
 	if s.TargetKind != accounts.TargetExpected || s.TargetID != lesson.ID {
@@ -638,8 +638,8 @@ func TestOnlyTheNewestMatchOffers(t *testing.T) {
 	f.check(f.updateMatch(f.jordan, november, accounts.MatchUpdate{Amount: ptr(accounts.AmountKeep)}))
 }
 
-// A money-in match has nothing to answer (design section 3): it is done,
-// and Got it and Change or Keep are conflicts. A note is still allowed.
+// A money-in match has nothing to answer: it is done, and Got it and Change or
+// Keep are conflicts. A note is still allowed.
 func TestMoneyInMatchIsDone(t *testing.T) {
 	f := newLinkFixture(t)
 	f.today("2026-11-12")

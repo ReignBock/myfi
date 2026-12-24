@@ -48,13 +48,6 @@ export function rateWarningShowsUpdate(a: Pick<Attention, 'canEdit'>): boolean {
 	return a.canEdit === true;
 }
 
-/** Where Update the rate leads: the account, with Change rate open on the period start. */
-export function rateWarningHref(
-	a: Pick<Attention, 'accountId' | 'impliedBp' | 'rateFrom'>
-): string {
-	return `/accounts/${a.accountId}${rateWarningQuery(a)}`;
-}
-
 const dayPattern = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
 /**
@@ -112,7 +105,7 @@ export function checkReasonText(c: RateCheck): string {
 	return `The interest paid matches the rate (estimate: about ${formatApy(c.impliedBp)}).`;
 }
 
-export type Bar = {
+type Bar = {
 	/** The month's short name: "Nov". */
 	label: string;
 	/** The bar's height in percent of the largest month. */

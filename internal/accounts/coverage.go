@@ -15,15 +15,15 @@ import (
 	"github.com/ReignBock/myfi/internal/money"
 )
 
-// CoveragePayoff is one 0% promotion payoff in the coverage check (plan
-// decision S14). Key names it: a<account ID> for a promotion account,
-// p<promotion ID> for a promotion inside a card. On is the payoff date, else
-// the end date. Amount is the payoff amount, positive; with AmountUnknown it
-// is 0 and the payoff takes nothing. Predicted is true when the amount is
-// predicted. ResultPredicted is true when Covered or Short depends on a
-// predicted amount, on predicted savings, or on an earlier amount not known.
-// A promotion not in US dollars is left out. A covered payoff has Left, what
-// the savings hold after it; a short one has Short, what it lacks.
+// CoveragePayoff is one 0% promotion payoff in the coverage check. Key names
+// it: a<account ID> for a promotion account, p<promotion ID> for a promotion
+// inside a card. On is the payoff date, else the end date. Amount is the payoff
+// amount, positive; with AmountUnknown it is 0 and the payoff takes nothing.
+// Predicted is true when the amount is predicted. ResultPredicted is true when
+// Covered or Short depends on a predicted amount, on predicted savings, or on
+// an earlier amount not known. A promotion not in US dollars is left out. A
+// covered payoff has Left, what the savings hold after it; a short one has
+// Short, what it lacks.
 type CoveragePayoff struct {
 	Key             string
 	AccountID       int64
@@ -212,10 +212,10 @@ func (s *Service) coverageIn(ctx context.Context, tx pgx.Tx, actor money.PersonI
 }
 
 // SavingsCoverage checks whether the savings the actor can see cover the 0%
-// payoffs the actor can see, by the actor's finance days (plan decision
-// S14). Two people can get different answers. Without a savings account the
-// check does not run. With nothing short it clears the actor's shortfall
-// dismissal (clearStaleDismissal).
+// payoffs the actor can see, by the actor's finance days. Two people can get
+// different answers. Without a savings account the check does not run. With
+// nothing short it clears the actor's shortfall dismissal
+// (clearStaleDismissal).
 func (s *Service) SavingsCoverage(ctx context.Context, actor money.PersonID) (Coverage, error) {
 	if err := requirePerson(ctx, s.db, actor); err != nil {
 		return Coverage{}, err
@@ -258,7 +258,7 @@ func readShortfallDismissal(ctx context.Context, tx pgx.Tx, actor money.PersonID
 
 // clearStaleDismissal deletes the actor's shortfall dismissal made at at,
 // which a read found with nothing short, so a later shortfall shows again,
-// even a smaller one on the same payoff (milestone 2 ruling). Reads run
+// even a smaller one on the same payoff. Reads run
 // read-only, so this is its own small write after the read. A dismissal made
 // since then is kept. A nil at does nothing. A failure is logged, not
 // returned, so it never hides the warnings; only an ended context is an
@@ -283,10 +283,10 @@ const KindAttentionShortfall = "shortfall"
 // coveredMessage is the reason there is no shortfall warning to dismiss.
 const coveredMessage = "Savings cover every payoff."
 
-// topWarnings lists the warnings at the top of Needs attention, from one
-// read of the actor's plans (plan decisions S9, S14 to S16): the promotion
-// warnings, each noting whether savings cover its payoff, then the
-// shortfall warning, then the rate warnings. stale is as in shortfallWarning.
+// topWarnings lists the warnings at the top of Needs attention, from one read
+// of the actor's plans: the promotion warnings, each noting whether savings
+// cover its payoff, then the shortfall warning, then the rate warnings. stale
+// is as in shortfallWarning.
 func (s *Service) topWarnings(ctx context.Context, tx pgx.Tx, actor money.PersonID) (out []Attention, stale *time.Time, err error) {
 	today := s.today()
 	days, err := financeDaysOf(ctx, tx, actor)
@@ -319,10 +319,9 @@ func (s *Service) topWarnings(ctx context.Context, tx pgx.Tx, actor money.Person
 	return append(out, rates...), stale, nil
 }
 
-// noteSavings marks each promotion warning whose payoff the check counts
-// with a known amount: SavingsChecked, and SavingsShort what the savings lack
-// for it (plan decision S16). Without savings, or with an amount not known,
-// a warning stays unmarked.
+// noteSavings marks each promotion warning whose payoff the check counts with a
+// known amount: SavingsChecked, and SavingsShort what the savings lack for it.
+// Without savings, or with an amount not known, a warning stays unmarked.
 func noteSavings(warnings []Attention, c Coverage) {
 	if !c.Ran {
 		return
@@ -351,11 +350,11 @@ func shortKeys(c Coverage) []string {
 	return out
 }
 
-// shortfallWarning returns the shortfall warning (plan decision S15), ok
-// false when nothing is short or the actor dismissed it: the dismissal
-// holds while the total short is at most the dismissed one and every short
-// payoff was short then. With nothing short, stale is when the actor's
-// dismissal was made, for clearStaleDismissal, nil without one.
+// shortfallWarning returns the shortfall warning, ok false when nothing is
+// short or the actor dismissed it: the dismissal holds while the total short is
+// at most the dismissed one and every short payoff was short then. With nothing
+// short, stale is when the actor's dismissal was made, for clearStaleDismissal,
+// nil without one.
 func shortfallWarning(ctx context.Context, tx pgx.Tx, actor money.PersonID, c Coverage) (a Attention, ok bool, stale *time.Time, err error) {
 	dismissedShort, dismissedKeys, at, err := readShortfallDismissal(ctx, tx, actor)
 	switch {
@@ -376,12 +375,11 @@ func shortfallWarning(ctx context.Context, tx pgx.Tx, actor money.PersonID, c Co
 		SavingsAccountID: &savingsID}, true, nil, nil
 }
 
-// DismissShortfallWarning hides the shortfall warning from the actor only
-// (plan decision S15), at today's total short and short payoffs. It shows
-// again when the total short grows or another payoff falls short, and after
-// the actor reads Needs attention or the coverage list while savings cover
-// every payoff (clearStaleDismissal). Without a shortfall it is a
-// ConflictError.
+// DismissShortfallWarning hides the shortfall warning from the actor only, at
+// today's total short and short payoffs. It shows again when the total short
+// grows or another payoff falls short, and after the actor reads Needs
+// attention or the coverage list while savings cover every payoff
+// (clearStaleDismissal). Without a shortfall it is a ConflictError.
 func (s *Service) DismissShortfallWarning(ctx context.Context, actor money.PersonID) error {
 	if err := requirePerson(ctx, s.db, actor); err != nil {
 		return err

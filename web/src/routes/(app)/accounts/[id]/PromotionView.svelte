@@ -15,7 +15,7 @@
 	type PromoPlan = components['schemas']['PromoPlan'];
 	type CoveragePayoff = components['schemas']['CoveragePayoff'];
 
-	// A 0% promotion account (the page system design, 6.5): Owed, Ends, Pay
+	// A 0% promotion account: Owed, Ends, Pay
 	// each month, and Savings cover when savings are tracked, the prompts,
 	// then tabs: Transactions, Amounts due, Payoff plan.
 	let {

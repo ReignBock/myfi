@@ -210,7 +210,7 @@ export function dueStatus(d: Due): { word: StatusWord; text?: string; paid?: str
 	return paid ? { word: 'Part paid', text: paid } : { word: 'Not paid yet' };
 }
 
-export type DueGroup = { title: string; items: Due[] };
+type DueGroup = { title: string; items: Due[] };
 
 /**
  * The due list in groups: overdue items first, then one group per finance
@@ -302,7 +302,7 @@ export function hiddenAccounts<T extends { hidden: boolean; rights: string }>(li
 	return list.filter((a) => a.hidden && a.rights === 'owner');
 }
 
-export type AttentionTarget =
+type AttentionTarget =
 	| { to: 'account'; id: number; query?: string }
 	| { to: 'finance-day'; query: string }
 	| { to: 'profile' };

@@ -30,7 +30,7 @@ myFi needs to know which transactions are interest. On a synced account:
 
 myFi then counts deposits with the same words as interest. To stop, tap the menu button at the top right, then Account Settings, then Stop tracking interest.
 
-## Correct a match
+## Change what counts as interest
 
 Find the transaction in the transaction list.
 

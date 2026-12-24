@@ -20,7 +20,7 @@
 	type Details = components['schemas']['AccountDetails'];
 	type Due = components['schemas']['Due'];
 
-	// A loan's screen under its header (the page system design, 6.3): the
+	// A loan's screen under its header: the
 	// key figures, the latest payment's split, then the tabs. Transactions is
 	// the page's list, passed in. Pay faster or save loads the loan again
 	// with the typed extra and rate; nothing is saved.

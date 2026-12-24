@@ -109,8 +109,8 @@ func TestSetDetailsRightsAndHistory(t *testing.T) {
 }
 
 // TestKindChangeDropsWhatTheNewKindRefuses: a kind change removes the details
-// the new kind would refuse, and a card's promotions and planned payments
-// when it stops being a card. One history row records what went (R50).
+// the new kind would refuse, and a card's promotions and planned payments when
+// it stops being a card. One history row records what went.
 func TestKindChangeDropsWhatTheNewKindRefuses(t *testing.T) {
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")
@@ -176,8 +176,8 @@ func TestKindChangeDropsWhatTheNewKindRefuses(t *testing.T) {
 	}
 }
 
-// TestCardDueNeverUsesPaymentCents: a stray payment amount on a card's
-// details never becomes its amount due (R50).
+// TestCardDueNeverUsesPaymentCents: a stray payment amount on a card's details
+// never becomes its amount due.
 func TestCardDueNeverUsesPaymentCents(t *testing.T) {
 	f := newDueFixture(t, "2026-12-08")
 	jordan := f.person("Jordan")

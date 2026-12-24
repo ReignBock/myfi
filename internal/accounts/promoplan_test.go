@@ -437,7 +437,7 @@ func TestWarningIsSharedAndDismissIsPersonal(t *testing.T) {
 func TestWarningWithUnknownBalance(t *testing.T) {
 	f := newDueFixture(t, "2027-06-20")
 	jordan := f.person("Jordan")
-	// Only data from before the purchase amount was required has neither.
+	// Without a purchase amount or a confirmed balance there is no figure.
 	sofa := f.sofa(jordan, func(d *accounts.Details) { d.PurchaseCents = nil })
 	f.exec(`delete from confirmed_balances where account_id = $1`, sofa)
 
@@ -518,7 +518,7 @@ func (f *dueFixture) laptopCard(who money.PersonID) (card int64, promo accounts.
 
 // A routine card payment can cover a payoff item, since payments go to the
 // oldest item first, so coverage alone never pays a card promotion off: the
-// warning stays and the plan is not paid (milestone 1 re-review ruling).
+// warning stays and the plan is not paid.
 func TestCoveringCardPaymentKeepsThePromotionWarning(t *testing.T) {
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")
@@ -572,7 +572,7 @@ func TestHandledCardPayoffPaysThePromotionOff(t *testing.T) {
 }
 
 // Removing a promotion account deletes its dismissals with the rest of its
-// data (review of milestone 1, Minor 3).
+// data.
 func TestRemoveAccountDeletesDismissals(t *testing.T) {
 	f := newDueFixture(t, "2027-06-20")
 	jordan := f.person("Jordan")

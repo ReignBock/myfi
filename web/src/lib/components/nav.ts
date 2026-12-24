@@ -28,8 +28,7 @@ export type NavItem = {
 
 export type IconName = 'overview' | 'accounts' | 'add' | 'finance-day' | 'splits';
 
-// The phone tab bar: four places and Add in the middle (the page system
-// design, 5.10). Profile, History and Help open from the top bar's menu.
+// The phone tab bar: four places and Add in the middle. Profile, History and Help open from the top bar's menu.
 export const tabs: NavItem[] = [
 	{ route: '/(app)/overview', path: '/overview', label: 'Overview', icon: 'overview' },
 	{ route: '/(app)/accounts', path: '/accounts', label: 'Accounts', icon: 'accounts' },
@@ -38,9 +37,8 @@ export const tabs: NavItem[] = [
 	{ route: '/(app)/splits', path: '/splits', label: 'Splits', icon: 'splits' }
 ];
 
-// The desktop sidebar's fixed links. Below them it lists the groups and New
-// group. On desktop, the Add bill link on Splits opens the form. All
-// Suggestions sits under Overview, with the number waiting beside it.
+// The desktop sidebar's links. On desktop, the Add bill link on Splits opens
+// the form. All Suggestions sits under Overview, with the number waiting beside it.
 // Accounts also covers each account's own screen, /accounts/<id>.
 export const sidebarItems: NavItem[] = [
 	{

@@ -704,7 +704,7 @@ func TestLinkedActualLocked(t *testing.T) {
 }
 
 // TestLastUnlinkRecorded: losing its last link changes a bill, even when its
-// amount and payer stay, so the group's history records it (ruling R53).
+// amount and payer stay, so the group's history records it.
 func TestLastUnlinkRecorded(t *testing.T) {
 	b := newBillGroup(t)
 	f := b.f

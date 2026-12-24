@@ -97,8 +97,7 @@ func TestBillsForIncludesFutureRecurringBills(t *testing.T) {
 }
 
 // TestBillsForKeepsOlderExpectedBills: a bill still waiting for its amount
-// stays in, however old (ruling R11); one with an amount before the range
-// does not.
+// stays in, however old; one with an amount before the range does not.
 func TestBillsForKeepsOlderExpectedBills(t *testing.T) {
 	r := newRecurGroup(t, "2026-10-01")
 	f := r.f

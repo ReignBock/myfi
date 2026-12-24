@@ -36,7 +36,7 @@ const maxName = 60
 // Balance keeps the bank's sign: negative when owed on a card or loan.
 // Balance is the latest synced balance. For a manual account it is the latest
 // confirmed balance outside any promotion, or the latest prediction after it,
-// plus the hand-entered transactions and linked payments since, up to today;
+// plus the manually added transactions and linked payments since, up to today;
 // BalanceOn is then the day of that confirmed balance or prediction, and
 // Predicted is true when a prediction is part of it. Expected transactions
 // never count. Balance is 0 with a zero BalanceOn when there is none.

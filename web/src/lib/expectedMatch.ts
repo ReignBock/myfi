@@ -42,7 +42,7 @@ function actualTerm(m: ExpectedMatch): 'Paid' | 'Received' {
 }
 
 /** One line of a match's figures: a term and its value. */
-export type MatchFigure = { term: string; value: string };
+type MatchFigure = { term: string; value: string };
 
 /** The expected amount, the actual amount, and the difference, in that order. */
 export function matchFigures(m: ExpectedMatch): MatchFigure[] {

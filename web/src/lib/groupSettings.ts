@@ -19,7 +19,7 @@ export const maxPayee = 80;
 /** How many people a group may have. */
 export const maxMembers = 4;
 /** How many months after this month a recurring bill may start. */
-export const startMonthsAhead = 12;
+const startMonthsAhead = 12;
 
 function length(s: string): number {
 	return [...s].length;

@@ -12,7 +12,7 @@ import (
 	"github.com/ReignBock/myfi/internal/money"
 )
 
-// How urgent an Attention is (design 2026-12-23, alerts and warnings). An
+// How urgent an Attention is. An
 // alert is something that went wrong or a date that passed. A warning is
 // anything else that waits on the person.
 const (

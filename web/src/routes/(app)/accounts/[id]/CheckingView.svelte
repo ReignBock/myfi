@@ -7,7 +7,7 @@
 
 	type Account = components['schemas']['Account'];
 
-	// A checking account (the page system design, 6.6): its figures, the
+	// A checking account: its figures, the
 	// prompts, then its transactions. No tabs.
 	let {
 		account,

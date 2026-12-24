@@ -819,8 +819,7 @@ func TestPayoffKeepsTheNextDueDate(t *testing.T) {
 }
 
 // A payoff on a card's due date has its own handled mark: marking the card's
-// payment handled leaves the payoff overdue, and the other way round (review
-// of milestone 1, ruling on a separate handled mark).
+// payment handled leaves the payoff overdue, and the other way round.
 func TestPayoffHandledApartFromTheCardPayment(t *testing.T) {
 	f := newDueFixture(t, "2027-01-05")
 	jordan := f.person("Jordan")

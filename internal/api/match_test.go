@@ -150,7 +150,7 @@ func TestUpdateMatch(t *testing.T) {
 	}
 	// A transaction with no match is a conflict.
 	other := syncedTx(t, e, s.checking, "2026-11-12", -900, "BAKERY")
-	wantProblem(t, e.As(s.jordan).Do("PATCH", at("/transactions/%d/match", other), map[string]any{"note": "Hi"}), 409)
+	wantProblem(t, e.As(s.jordan).Do("PATCH", at("/transactions/%d/match", other), map[string]any{"acknowledge": true}), 409)
 }
 
 func TestFinanceDayListsMatched(t *testing.T) {

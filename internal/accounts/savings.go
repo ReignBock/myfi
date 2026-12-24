@@ -41,9 +41,9 @@ type pickRecord struct {
 	TransactionID *int64 `json:"transactionId,omitempty"`
 }
 
-// rateOn is the typed rate on day (plan decision S3): the rate of the row
-// with the latest FromOn on or before day. It is false before the first row.
-// The list may be in any order.
+// rateOn is the typed rate on day: the rate of the row with the latest FromOn
+// on or before day. It is false before the first row. The list may be in any
+// order.
 func rateOn(list []SavingsRate, day time.Time) (money.RateBP, bool) {
 	var latest *SavingsRate
 	for i := range list {
@@ -262,11 +262,11 @@ type markRecord struct {
 	Interest      bool        `json:"interest"`
 }
 
-// isInterest reports whether a transaction is an interest payment (plan
-// decision S6). Only money in that is not expected or pending can be
-// interest: sync replaces a pending row, mark and all. A mark decides either
-// way. Without one, a synced transaction is interest when its description
-// has the same words as the pick; a manual account has no pick.
+// isInterest reports whether a transaction is an interest payment. Only money
+// in that is not expected or pending can be interest: sync replaces a pending
+// row, mark and all. A mark decides either way. Without one, a synced
+// transaction is interest when its description has the same words as the pick;
+// a manual account has no pick.
 func isInterest(source string, pending bool, amount money.Cents, description string, mark *bool, pick string, manual bool) bool {
 	if amount <= 0 || source == SourceExpected || pending {
 		return false
@@ -381,9 +381,8 @@ func readPick(ctx context.Context, q querier, accountID int64) (*pickedRecord, e
 
 // SetInterestPick picks a synced savings account's interest payment: a
 // transaction on the account that is synced, posted and money in, whose
-// description has words to match (plan decision S6). It needs edit rights.
-// A change writes a history row; picking the same transaction again writes
-// nothing.
+// description has words to match. It needs edit rights. A change writes a
+// history row; picking the same transaction again writes nothing.
 func (s *Service) SetInterestPick(ctx context.Context, actor money.PersonID, accountID, transactionID int64) error {
 	return s.writeAccount(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
 		manual, err := savingsKind(ctx, tx, accountID)
@@ -472,11 +471,11 @@ func readMark(ctx context.Context, q querier, transactionID int64) (rec markReco
 	return rec, source, pending, mark != nil, nil
 }
 
-// MarkInterest marks a savings account's transaction as interest (true) or
-// not interest (false), whatever the pick matches (plan decision S6). It
-// needs edit rights on the account. A pending transaction cannot be marked
-// either way. Only money in that is not expected can be marked true. A
-// change writes a history row; the same mark again writes nothing.
+// MarkInterest marks a savings account's transaction as interest (true) or not
+// interest (false), whatever the pick matches. It needs edit rights on the
+// account. A pending transaction cannot be marked either way. Only money in
+// that is not expected can be marked true. A change writes a history row; the
+// same mark again writes nothing.
 func (s *Service) MarkInterest(ctx context.Context, actor money.PersonID, transactionID int64, interest bool) error {
 	acct, err := accountOfTransaction(ctx, s.db, transactionID)
 	if err != nil {
@@ -546,11 +545,11 @@ func (s *Service) ClearInterestMark(ctx context.Context, actor money.PersonID, t
 	})
 }
 
-// SavingsFor returns a savings account's savings details for a calendar
-// year, 0 meaning the current one (plan decision S7). Anyone who can see the
-// account can read them. A year before 2000 or after the current year is a
-// ValidationError on year; other kinds are a ConflictError. Check is the
-// rate check of the newest interest payment (plan decision S8).
+// SavingsFor returns a savings account's savings details for a calendar year, 0
+// meaning the current one. Anyone who can see the account can read them. A year
+// before 2000 or after the current year is a ValidationError on year; other
+// kinds are a ConflictError. Check is the rate check of the newest interest
+// payment.
 func (s *Service) SavingsFor(ctx context.Context, actor money.PersonID, accountID int64, year int) (Savings, error) {
 	today := s.today()
 	if year == 0 {
@@ -573,8 +572,8 @@ func (s *Service) SavingsFor(ctx context.Context, actor money.PersonID, accountI
 		if out.Rates, err = readSavingsRates(ctx, tx, accountID); err != nil {
 			return err
 		}
-		// The current rate is rateOn today (plan decision S3). Rates are newest
-		// first, so the first that has started is current.
+		// The current rate is rateOn today. Rates are newest first, so the
+		// first that has started is current.
 		for i := range out.Rates {
 			if !out.Rates[i].FromOn.After(today) {
 				r := out.Rates[i]

@@ -35,7 +35,7 @@ type Row = { source: Source; pending: boolean; interest?: boolean };
 
 /**
  * The controls a row gets. A synced row has none: the bank's data is never
- * writable. A hand-entered or expected row can be changed and removed, only
+ * writable. A manually added or expected row can be changed and removed, only
  * with edit rights.
  */
 export function rowControls(t: Row, editable: boolean): { edit: boolean; remove: boolean } {
@@ -240,7 +240,7 @@ export function needsAction(
 export type HelpPart = { text: string; value?: boolean };
 
 /** Where an account's list starts, for its last row. */
-export type ListStart = { label: string; on: string; cents: number };
+type ListStart = { label: string; on: string; cents: number };
 
 /**
  * The last row of an account's list, so the amounts add up to its balance:
@@ -270,7 +270,7 @@ export function listStart(
 }
 
 /** A row of the transaction list: a transaction, or a payment linked from another account. */
-export type ListItem<T, P> = { t: T } | { p: P };
+type ListItem<T, P> = { t: T } | { p: P };
 
 /**
  * The transaction list's rows with the payments linked to a manual account
@@ -399,7 +399,7 @@ export function dueNote(d: {
 
 /**
  * A transaction added manually. repeat is there only for an expected one: a
- * hand-entered transaction never repeats.
+ * manually added transaction never repeats.
  */
 export type EntryForm = {
 	description: string;
@@ -717,7 +717,7 @@ export function detailsToInput(
 }
 
 /** The most days before its end date a promotion can be paid off. */
-export const maxPayoffDays = 1095;
+const maxPayoffDays = 1095;
 
 /** Days before a promotion's end date to pay it off, from what a person typed. */
 export function parsePayoffDays(s: string): { days: number } | { error: string } {
@@ -728,9 +728,9 @@ export function parsePayoffDays(s: string): { days: number } | { error: string }
 }
 
 /** One label and value of an account's details. `unset` marks a value that stands for nothing set. */
-export type DetailRow = { label: string; value: string; unset?: boolean };
+type DetailRow = { label: string; value: string; unset?: boolean };
 /** A titled group of details rows. */
-export type DetailGroup = { title: string; rows: DetailRow[] };
+type DetailGroup = { title: string; rows: DetailRow[] };
 
 const loanTypeNames: Record<NonNullable<Details['loanType']>, string> = {
 	mortgage: 'Mortgage',

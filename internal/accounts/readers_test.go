@@ -30,9 +30,9 @@ func summary(t accounts.Transaction, kind string) (accounts.LinkSummary, bool) {
 	return accounts.LinkSummary{}, false
 }
 
-// TestTransactionLinkSummaries: each transaction names its links. A bill's
-// name and group show only to members of its group; another account's name
-// and ID only to people who can see that account (ruling R54).
+// TestTransactionLinkSummaries: each transaction names its links. A bill's name
+// and group show only to members of its group; another account's name and ID
+// only to people who can see that account.
 func TestTransactionLinkSummaries(t *testing.T) {
 	f := newLinkFixture(t)
 	visa := f.card(f.jordan, "Visa", 10)
@@ -180,7 +180,7 @@ func TestBillLinksTransactionIDOnlyForEditors(t *testing.T) {
 }
 
 // TestHistoryHidesGroupFromNonMembers: a link record keeps its group and bill
-// IDs only for members of that group (ruling R54).
+// IDs only for members of that group.
 func TestHistoryHidesGroupFromNonMembers(t *testing.T) {
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
@@ -325,7 +325,7 @@ func TestSharesOwnerOnly(t *testing.T) {
 }
 
 // TestPaymentLinksInBalance: a payment linked to a manual account is in its
-// balance as its own row, unless it is paired with a hand-entered payment on
+// balance as its own row, unless it is paired with a manually added payment on
 // the account, which counts in its place. A synced account's bank sends its
 // own payment rows, so none of its links are.
 func TestPaymentLinksInBalance(t *testing.T) {
@@ -336,7 +336,7 @@ func TestPaymentLinksInBalance(t *testing.T) {
 	paired := f.tx(f.everyday, "2026-11-04", -30000, "STORE CARD PAYMENT")
 	f.check(f.svc.LinkPayment(f.ctx, f.jordan, paired, card))
 	if n := f.count(`transfer_pairs where in_transaction_id = $1`, entry.ID); n != 1 {
-		t.Fatal("the hand-entered payment was not paired")
+		t.Fatal("the manually added payment was not paired")
 	}
 	alone := f.tx(f.everyday, "2026-11-12", -4500, "STORE CARD ONLINE")
 	f.check(f.svc.LinkPayment(f.ctx, f.jordan, alone, card))

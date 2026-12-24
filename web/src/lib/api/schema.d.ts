@@ -1005,7 +1005,7 @@ export interface paths {
         };
         /**
          * List an account's transactions
-         * @description Returns a page of the account's transactions, newest first: synced, pending, hand-entered and expected, at most `limit` (100 when left out). To read the next page, send the page's `nextCursor` as `cursor`. `nextCursor` is left out on the last page. `since` keeps only transactions posted on or after that day, and `until` those posted on or before that day. A cursor that does not parse, or a limit outside 1 to 100, answers 422.
+         * @description Returns a page of the account's transactions, newest first: synced, pending, manually added and expected, at most `limit` (100 when left out). To read the next page, send the page's `nextCursor` as `cursor`. `nextCursor` is left out on the last page. `since` keeps only transactions posted on or after that day, and `until` those posted on or before that day. A cursor that does not parse, or a limit outside 1 to 100, answers 422.
          */
         get: operations["listTransactions"];
         put?: never;
@@ -1030,7 +1030,7 @@ export interface paths {
         put?: never;
         /**
          * Add a transaction manually
-         * @description Adds a hand-entered transaction to a manual account. It needs edit rights. A synced account takes none: 422. `otherAccountId` adds the other side too: a manual account gets the opposite amount on the same day, linked as a transfer, and money into a card, loan or promotion is linked as a payment. A synced checking or savings account gets an expected transaction, which the bank's own replaces when it arrives. The change is recorded in the history of each account.
+         * @description Adds a transaction to a manual account. It needs edit rights. A synced account takes none: 422. `otherAccountId` adds the other side too: a manual account gets the opposite amount on the same day, linked as a transfer, and money into a card, loan or promotion is linked as a payment. A synced checking or savings account gets an expected transaction, which the bank's own replaces when it arrives. The change is recorded in the history of each account.
          */
         post: operations["addEntry"];
         delete?: never;
@@ -1076,15 +1076,15 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Remove a hand-entered or expected transaction
-         * @description Removes a hand-entered or expected transaction. It needs edit rights on its account. A synced transaction answers 422. A linked one answers 409: unlink it first.
+         * Remove a manually added or expected transaction
+         * @description Removes a manually added or expected transaction. It needs edit rights on its account. A synced transaction answers 422. A linked one answers 409: unlink it first.
          */
         delete: operations["deleteEntry"];
         options?: never;
         head?: never;
         /**
-         * Change a hand-entered or expected transaction
-         * @description Replaces the date, amount and description of a hand-entered or expected transaction, and the repeat of an expected one. It needs edit rights on its account. A synced transaction answers 422, and so does a repeat on a hand-entered one. A linked one answers 409: unlink it first.
+         * Change a manually added or expected transaction
+         * @description Replaces the date, amount and description of a manually added or expected transaction, and the repeat of an expected one. It needs edit rights on its account. A synced transaction answers 422, and so does a repeat on a manually added one. A linked one answers 409: unlink it first.
          */
         patch: operations["updateEntry"];
         trace?: never;
@@ -1170,7 +1170,7 @@ export interface paths {
         };
         /**
          * List an account's history
-         * @description Returns the account's recorded changes, oldest first: details, expected and hand-entered transactions, links, predictions confirmed, sharing, and names. `actor` is left out for a change no person made, such as a sync. `before` and `after` hold the record as it was stored, or are left out when the change has none. A link record names its group and bill only to members of that group, and another account or a transaction on it only to someone who can see that account.
+         * @description Returns the account's recorded changes, oldest first: details, expected and manually added transactions, links, predictions confirmed, sharing, and names. `actor` is left out for a change no person made, such as a sync. `before` and `after` hold the record as it was stored, or are left out when the change has none. A link record names its group and bill only to members of that group, and another account or a transaction on it only to someone who can see that account.
          */
         get: operations["listAccountHistory"];
         put?: never;
@@ -2604,7 +2604,7 @@ export interface components {
             hidden: boolean;
             /**
              * Format: int64
-             * @description The balance in cents with the bank's sign: negative when owed on a card or loan. A synced account's latest synced balance. A manual account's latest confirmed balance, or its latest prediction after it, plus hand-entered and linked transactions since. 0 when there is none.
+             * @description The balance in cents with the bank's sign: negative when owed on a card or loan. A synced account's latest synced balance. A manual account's latest confirmed balance, or its latest prediction after it, plus manually added and linked transactions since. 0 when there is none.
              * @example 523400
              */
             balanceCents: number;
@@ -3754,7 +3754,7 @@ export interface components {
              * @description The paying transaction. Only for people who can edit the paying account.
              */
             transactionId?: number;
-            /** @description True when the payment changes a manual account's balance as a row of its own: it is not from an expected transaction, and not paired with a hand-entered payment on the account, which counts in its place. Always false on a synced account, whose bank sends its own payment rows. The account's transaction list shows these payments. */
+            /** @description True when the payment changes a manual account's balance as a row of its own: it is not from an expected transaction, and not paired with a manually added payment on the account, which counts in its place. Always false on a synced account, whose bank sends its own payment rows. The account's transaction list shows these payments. */
             inBalance: boolean;
         };
         AccountHistoryEntry: {

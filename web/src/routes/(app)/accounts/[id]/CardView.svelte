@@ -15,8 +15,8 @@
 	type PromoPlan = components['schemas']['PromoPlan'];
 	type Promotion = components['schemas']['Promotion'];
 
-	// A credit card (the page system design, 6.4): Owed, Next due and Paid
-	// from, the prompts, then tabs: Transactions, Amounts due, and
+	// A credit card: Owed, Next due and Last
+	// payment, the prompts, then tabs: Transactions, Amounts due, and
 	// Promotions when the card carries 0% promotions. Linked payments show
 	// in Transactions.
 	let {

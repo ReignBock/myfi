@@ -793,7 +793,7 @@ func newestFirst(t *testing.T, what string, o historyOut) {
 	}
 }
 
-// Ruling R10: get_account reads a recurring bill's auto-confirm switch.
+// get_account reads a recurring bill's auto-confirm switch.
 func TestGetAccountRecurringAutoConfirm(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

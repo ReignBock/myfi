@@ -61,11 +61,11 @@
 	type EntryInput = components['schemas']['EntryInput'];
 	type PaymentLink = components['schemas']['PaymentLink'];
 
-	// An account's transactions, newest first: synced, pending, hand-entered
+	// An account's transactions, newest first: synced, pending, manually added
 	// and expected. TransactionViewPicker chooses which: so many a page, a
 	// month, or a finance day. With since, only those posted on or after it,
 	// and a link to show all in place of the picker. Synced rows have no edit or delete
-	// control; with edit rights, hand-entered and expected rows can be changed
+	// control; with edit rights, manually added and expected rows can be changed
 	// and removed, an expected row marked paid another way, a posted row with no link
 	// linked, an automatic link undone and another unlinked. Anyone who can see
 	// the account can comment. A match to an expected transaction shows in

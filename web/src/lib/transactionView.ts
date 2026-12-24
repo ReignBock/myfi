@@ -24,7 +24,7 @@ export const viewHelp: Record<ViewBy, HelpPart[]> = {
 	]
 };
 
-export const defaultCount = 20;
+const defaultCount = 20;
 export const maxCount = 100;
 
 /** The typed count per page, or null when it is not a whole number from 1 to 100. */
@@ -35,7 +35,7 @@ export function parseCount(s: string): number | null {
 }
 
 /** The day n days after an ISO date. */
-export function dayAfter(on: string, n: number): string {
+function dayAfter(on: string, n: number): string {
 	const d = new Date(`${on}T00:00:00Z`);
 	d.setUTCDate(d.getUTCDate() + n);
 	return d.toISOString().slice(0, 10);

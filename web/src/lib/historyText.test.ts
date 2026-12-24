@@ -467,9 +467,6 @@ describe('historyRow for an account', () => {
 			{ answer: 'kept', amountCents: -120000 },
 			'Confirmed Expected amount: Expected amount = -$1,200'
 		],
-		['match.note', {}, { note: 'New driver.' }, 'Added Note (Link): Note - > New driver.'],
-		['match.note', { note: 'Old.' }, { note: 'New.' }, 'Changed Note (Link): Note Old. > New.'],
-		['match.note', { note: 'Old.' }, {}, 'Removed Note (Link): Note Old. > -'],
 		['autoconfirm.set', undefined, { on: true }, 'Changed Auto-confirm: Auto-confirm Off > On'],
 		['comment.added', undefined, { description: 'Electric' }, 'Commented Electric (Transaction)'],
 		[
@@ -552,7 +549,6 @@ describe('historyRow for an account', () => {
 		['link', undefined, undefined, generic],
 		['link', undefined, { kind: 'constructor' }, generic],
 		['match.amount', undefined, { answer: 'maybe' }, generic],
-		['match.note', {}, {}, generic],
 		['rate.set', undefined, { fromOn: '2026-09-01', rateBp: 'x' }, generic],
 		['interest.marked', undefined, { amountCents: 100 }, generic]
 	])('%s: %j to %j', (action, before, after, said) => {

@@ -771,16 +771,6 @@ function accountTold(
 				values: true
 			};
 		}
-		case 'match.note': {
-			const from = text(before?.note);
-			const to = text(after?.note);
-			if (!before || !after || (!from && !to)) return null;
-			return {
-				...setting('Note', from, to),
-				action: !from ? 'Added' : !to ? 'Removed' : 'Changed',
-				kind: 'Link'
-			};
-		}
 		case 'autoconfirm.set':
 			return autoConfirm(after, 'Auto-confirm');
 		case 'comment.added':

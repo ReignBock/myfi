@@ -15,7 +15,7 @@ import (
 	"github.com/ReignBock/myfi/internal/money"
 )
 
-// Pay matches (docs/superpowers/specs/2026-12-23-myfi-pay-matching-design.md).
+// Pay matches: a deposit linked to the pay date it fits.
 // A pay match links a deposit to one date of a pay source. It is stored as an
 // expected match with pay true (match.go), so everything that treats a
 // matched transaction as linked treats a matched deposit the same way.
@@ -29,7 +29,7 @@ import (
 
 const (
 	// payLateDays is how long pay that has not arrived still counts as
-	// expected (owner, 2026-12-23).
+	// expected.
 	payLateDays = 7
 	// payNearDays is how close a deposit is to a pay date to rule out dates
 	// further away. Without it weekly pay would always fit two dates.

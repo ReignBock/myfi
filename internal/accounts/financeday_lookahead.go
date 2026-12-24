@@ -9,35 +9,33 @@ import (
 	"github.com/ReignBock/myfi/internal/money"
 )
 
-// lookAhead runs panel i's look-ahead (plan decisions B9 and B10, ruling
-// R10) from the cash today to lookAheadDays days after today, and keeps the
-// points today and on the viewer's later finance days.
+// lookAhead runs panel i's look-ahead from the cash today to lookAheadDays days
+// after today, and keeps the points today and on the viewer's later finance
+// days.
 //
 // Pay counts while it is expected (expectedPayOf): what arrived is in today's
-// cash, and pay up to payLateDays days late comes in today. A split bill
-// counts only while the panel still owes it (placedBill.owing): an
-// owing bill dated before today, overdue, comes off today. Amounts due
-// count what is still unpaid; loan and promotion payments go on at each
-// later due date from their details, never more than is owed when the
-// balance is known. A loan's payment lowers what it owes by the payment
-// less escrow, and is never more than it owes plus escrow (plan decision
-// L7). A promotion's payoff after the listed due dates comes
-// off once on its payoff date, for its plan's PayoffAmount, and a promotion
-// account's payments stop there (plan decision L5). Expected transactions
-// count on the dates expectedDates gives, so an overdue one comes off once,
-// today. What is left of the current period's spending amount comes off
-// today, and so do the card charges no amount due holds yet (periodSpending); the amount in
-// effect at each later finance day comes off whole on that day.
+// cash, and pay up to payLateDays days late comes in today. A split bill counts
+// only while the panel still owes it (placedBill.owing): an owing bill dated
+// before today, overdue, comes off today. Amounts due count what is still
+// unpaid; loan and promotion payments go on at each later due date from their
+// details, never more than is owed when the balance is known. A loan's payment
+// lowers what it owes by the payment less escrow, and is never more than it
+// owes plus escrow. A promotion's payoff after the listed due dates comes off
+// once on its payoff date, for its plan's PayoffAmount, and a promotion
+// account's payments stop there. Expected transactions count on the dates
+// expectedDates gives, so an overdue one comes off once, today. What is left of
+// the current period's spending amount comes off today, and so do the card
+// charges no amount due holds yet (periodSpending); the amount in effect at
+// each later finance day comes off whole on that day.
 //
 // A card paid in full every finance day pays its next amount due on that
 // amount's finance day. A card paid a set amount goes on at each later due
 // date, as a loan does, until today's balance outside promotions is paid.
 //
-// An item without its own cash account uses the card's paid-from account,
-// else the panel's default paying account, else its first checking or
-// savings account; a pick that is not one of the panel's cash accounts is
-// read as none (ruling R14). In a panel without cash accounts such items use
-// account 0 (see PanelDay).
+// An item without its own cash account uses the card's paid-from account, else
+// the panel's default paying account, else its first checking or savings
+// account; a pick that is not one of the panel's cash accounts is read as none.
+// In a panel without cash accounts such items use account 0 (see PanelDay).
 func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, [][]budget.Item) {
 	start := map[int64]money.Cents{}
 	for _, a := range p.Accounts {
@@ -196,7 +194,7 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 
 // periodSpending is what a panel spent from the current finance day through
 // today. All counts toward the spending amount. Money spent from checking or
-// savings has left today's cash. A card charge has not (owner, 2026-12-23):
+// savings has left today's cash. A card charge has not:
 //
 //   - open are the card charges no amount due holds yet. They come off today.
 //   - later are those an amount due of a later finance day holds. That amount
@@ -298,10 +296,10 @@ func atDays(pts []budget.Point, days []time.Time) []budget.Point {
 }
 
 // expectedDates returns the dates an expected transaction e counts on, up to
-// to (ruling R9): its own date once, overdue or not, then for a repeating
-// one each repeat after today and after its own date, counted from its
-// anchor. Repeats from its own date through today are not counted: the row
-// stands for the one it is waiting to match.
+// to: its own date once, overdue or not, then for a repeating one each repeat
+// after today and after its own date, counted from its anchor. Repeats from its
+// own date through today are not counted: the row stands for the one it is
+// waiting to match.
 func expectedDates(e Transaction, today, to time.Time) []time.Time {
 	var out []time.Time
 	if !e.PostedOn.After(to) {

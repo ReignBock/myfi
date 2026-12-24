@@ -215,7 +215,7 @@ func (s *Service) TransactionPage(ctx context.Context, actor money.PersonID, acc
 // the paying account; nil otherwise and once that account is removed.
 // InBalance is true when the payment changes a manual account's balance as
 // a row of its own, as readMoves counts it: not from an expected
-// transaction, and not paired as a transfer with a hand-entered transaction
+// transaction, and not paired as a transfer with a manually added transaction
 // on the account, which counts in its place. A synced account's bank sends
 // its own payment rows, so it is false there.
 type PaymentLink struct {
@@ -228,9 +228,9 @@ type PaymentLink struct {
 	InBalance     bool
 }
 
-// PaymentLinks lists the payments linked to an account, newest first.
-// Anyone who can see the account sees them and the paying account's name,
-// even when they cannot see that account (design 7).
+// PaymentLinks lists the payments linked to an account, newest first. Anyone
+// who can see the account sees them and the paying account's name, even when
+// they cannot see that account.
 func (s *Service) PaymentLinks(ctx context.Context, actor money.PersonID, accountID int64) ([]PaymentLink, error) {
 	out := []PaymentLink{}
 	err := s.readAccount(ctx, actor, accountID, RightsView, func(tx pgx.Tx, _ Rights) error {
@@ -316,14 +316,14 @@ func (s *Service) BillLinks(ctx context.Context, actor money.PersonID, groupID, 
 	return links, nil
 }
 
-// hideHistoryDetails removes from history records what the actor may not
-// see. In link and unlink records, groupId and billId go for someone outside
-// that group (ruling R54). targetAccountId goes for someone who cannot see
-// that account, and transactionId and inTransactionId for someone who cannot
-// see that transaction's account (ruling R61). In details records, and the
-// details a kind change removed, paidFromAccountId goes for someone who
-// cannot see that account, and paidFromHidden says that it did. In recurring.paidfrom records, recurringBillId
-// goes for someone outside the recurring bill's group.
+// hideHistoryDetails removes from history records what the actor may not see.
+// In link and unlink records, groupId and billId go for someone outside that
+// group. targetAccountId goes for someone who cannot see that account, and
+// transactionId and inTransactionId for someone who cannot see that
+// transaction's account. In details records, and the details a kind change
+// removed, paidFromAccountId goes for someone who cannot see that account, and
+// paidFromHidden says that it did. In recurring.paidfrom records,
+// recurringBillId goes for someone outside the recurring bill's group.
 func hideHistoryDetails(ctx context.Context, q querier, actor money.PersonID, entries []HistoryEntry) error {
 	member := map[int64]bool{}
 	sees := map[int64]bool{}

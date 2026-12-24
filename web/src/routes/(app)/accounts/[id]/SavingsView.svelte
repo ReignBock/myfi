@@ -18,7 +18,7 @@
 	type Savings = components['schemas']['Savings'];
 	type FigureAction = { label: string; onclick: (e: MouseEvent) => void };
 
-	// A savings account (the page system design, 6.2): Balance, Rate with
+	// A savings account: Balance, Rate with
 	// Change, and the year's interest with By month, then the prompts and the
 	// transactions. No tabs. Change opens the rate form in a popup; By month
 	// opens the chart with its year picker and table. A rate check that

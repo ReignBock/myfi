@@ -12,11 +12,11 @@ type LoanPayment = components['schemas']['LoanPayment'];
 type LoanComparison = components['schemas']['LoanComparison'];
 type SavingsChoice = components['schemas']['SavingsChoice'];
 
-export type SplitKey = 'principal' | 'interest' | 'escrow';
+type SplitKey = 'principal' | 'interest' | 'escrow';
 
 type Split = Pick<LoanPayment, 'principalCents' | 'interestCents' | 'escrowCents'>;
 
-export type Segment = {
+type Segment = {
 	key: SplitKey;
 	cents: number;
 	/** Where the segment starts and how wide it is, in percent of the bar. */
@@ -157,7 +157,7 @@ export function whatIfQuery(
 	return Object.keys(errors).length > 0 ? { errors } : { query };
 }
 
-export type Column = {
+type Column = {
 	on: string;
 	estimated: boolean;
 	future: boolean;
@@ -202,7 +202,7 @@ export function scheduleColumns(
 	return { columns, todayIndex: first === -1 ? payments.length : first };
 }
 
-export type ComparisonChoices = {
+type ComparisonChoices = {
 	/** The savings account the comparison starts on, null without one. */
 	accountId: number | null;
 	/** Its rate as the rate field holds it: "4.10". */

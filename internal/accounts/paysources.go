@@ -15,12 +15,12 @@ import (
 	"github.com/ReignBock/myfi/internal/money"
 )
 
-// PaySource is pay that arrives in a checking or savings account on a
-// schedule (plan decision B4). Schedule is weekly, biweekly, semimonthly or
-// monthly. Day1 is the day of the month for monthly and semimonthly pay and
-// Day2 the second day of semimonthly pay, Day1 before Day2; unused days are
-// 0. StoppedOn, when set, is the first day without pay. Amount is positive.
-// AskFrom is the first pay date myFi asks about when no deposit arrives.
+// PaySource is pay that arrives in a checking or savings account on a schedule.
+// Schedule is weekly, biweekly, semimonthly or monthly. Day1 is the day of the
+// month for monthly and semimonthly pay and Day2 the second day of semimonthly
+// pay, Day1 before Day2; unused days are 0. StoppedOn, when set, is the first
+// day without pay. Amount is positive. AskFrom is the first pay date myFi asks
+// about when no deposit arrives.
 type PaySource struct {
 	ID         int64
 	AccountID  int64
@@ -173,9 +173,9 @@ func (s *Service) AddPaySource(ctx context.Context, actor money.PersonID, accoun
 	return out, nil
 }
 
-// checkPayAccount checks that pay can arrive in an account (plan decision B4,
-// ruling R2): checking or savings, not hidden, in US dollars. Anything else
-// is a ValidationError on accountId, as no panel would show the pay.
+// checkPayAccount checks that pay can arrive in an account: checking or
+// savings, not hidden, in US dollars. Anything else is a ValidationError on
+// accountId, as no panel would show the pay.
 func checkPayAccount(ctx context.Context, q querier, accountID int64) error {
 	var kind, currency string
 	var hidden bool

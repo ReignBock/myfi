@@ -2,7 +2,7 @@
 // digit string. No floating point touches an amount.
 
 /** The server's largest bill, $999,999,999.99. */
-export const maxCents = 99_999_999_999;
+const maxCents = 99_999_999_999;
 
 const moneyHint = 'Enter an amount like 12.50.';
 const tooBig = 'The largest amount is $999,999,999.99.';

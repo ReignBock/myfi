@@ -84,7 +84,7 @@ describe('rowControls', () => {
 		});
 	});
 
-	it('lets an editor change and remove a hand-entered row', () => {
+	it('lets an editor change and remove a manually added row', () => {
 		expect(rowControls({ source: 'manual', pending: false }, true)).toEqual({
 			edit: true,
 			remove: true

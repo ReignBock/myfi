@@ -22,14 +22,13 @@ type PersonBill struct {
 }
 
 // BillsFor returns the bills of the groups person is a member of, dated from
-// from to to, both included, that person pays or has a portion in, plus
-// those dated before from that have no actual amount yet: they still wait to
-// be paid (ruling R11). Deleted bills are left out. An active recurring bill
-// adds the bills it has not made yet for the months in range: they have ID
-// 0, the recurring bill's expected amount, payer and due date, and its
-// type's percentages; one whose percentages do not fit the members is left
-// out, as the generator leaves it. Bills are ordered by date, then by ID
-// with the not-yet-made last.
+// from to to, both included, that person pays or has a portion in, plus those
+// dated before from that have no actual amount yet: they still wait to be paid.
+// Deleted bills are left out. An active recurring bill adds the bills it has
+// not made yet for the months in range: they have ID 0, the recurring bill's
+// expected amount, payer and due date, and its type's percentages; one whose
+// percentages do not fit the members is left out, as the generator leaves it.
+// Bills are ordered by date, then by ID with the not-yet-made last.
 func (s *Service) BillsFor(ctx context.Context, person money.PersonID, from, to time.Time) ([]PersonBill, error) {
 	return s.personBills(ctx, from, to,
 		`select b.id, b.group_id from bills b
@@ -45,10 +44,10 @@ func (s *Service) BillsFor(ctx context.Context, person money.PersonID, from, to 
 		})
 }
 
-// BillsOfRecurring returns the bills of the given recurring bills, by the
-// same rules as BillsFor but whoever pays or has a portion in them. A finance
-// day uses it for bills paid from an account the viewer sees in a group the
-// viewer is not in; it shows them without names (ruling R12).
+// BillsOfRecurring returns the bills of the given recurring bills, by the same
+// rules as BillsFor but whoever pays or has a portion in them. A finance day
+// uses it for bills paid from an account the viewer sees in a group the viewer
+// is not in; it shows them without names.
 func (s *Service) BillsOfRecurring(ctx context.Context, recurringIDs []int64, from, to time.Time) ([]PersonBill, error) {
 	if len(recurringIDs) == 0 {
 		return []PersonBill{}, nil

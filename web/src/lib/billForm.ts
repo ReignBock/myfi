@@ -8,7 +8,7 @@ import type { Me } from './session.ts';
 type BillType = components['schemas']['BillType'];
 type Group = components['schemas']['Group'];
 type Portion = components['schemas']['Portion'];
-export type BillInput = components['schemas']['BillInput'];
+type BillInput = components['schemas']['BillInput'];
 
 /**
  * One person's percentage as typed. former holds the name of someone who is
@@ -188,7 +188,7 @@ function formerShare(s: FormState): boolean {
  * percentages equal the saved ones. The server then keeps them as they are,
  * former members' shares included.
  */
-export function keepsOwnSplit(s: FormState): boolean {
+function keepsOwnSplit(s: FormState): boolean {
 	return (
 		!!s.ownPortions &&
 		s.billTypeId === s.originalTypeId &&
@@ -232,7 +232,7 @@ export function toInput(s: FormState, types: BillType[]): BillInput {
 }
 
 /** The form field a server 422 names, or null when the form has no such field. */
-export function formField(serverField: string | undefined): string | null {
+function formField(serverField: string | undefined): string | null {
 	switch (serverField) {
 		case 'actualCents':
 			return 'amount';

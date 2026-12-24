@@ -817,9 +817,9 @@ func descriptions(path string, schema any, out map[string]string) {
 	}
 }
 
-// A finance day is when a person does their finances, not a payday (phase 2
-// design section 4). The tool text says so, in the help page's words, and
-// never ties finance days to being paid.
+// A finance day is when a person does their finances, not a payday. The tool
+// text says so, in the help page's words, and never ties finance days to being
+// paid.
 func TestFinanceDaysAreNotPaydays(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
