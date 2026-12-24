@@ -127,6 +127,9 @@ func DecodeFeedCursor(s *string) (*accounts.FeedCursor, error) {
 			return nil, errBadCursor
 		}
 	}
+	if n[1] > int64(accounts.FeedGroup) {
+		return nil, errBadCursor
+	}
 	return &accounts.FeedCursor{At: time.UnixMicro(n[0]), Source: accounts.FeedSource(n[1]), ID: n[2]}, nil
 }
 

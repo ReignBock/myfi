@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -158,6 +159,14 @@ func TestListAllHistoryEndpoint(t *testing.T) {
 	}
 	for _, q := range []string{"limit=0", "limit=101", "cursor=x"} {
 		wantStatus(t, e.As(jordan).Do("GET", "/api/v1/history?"+q, nil), 422)
+	}
+	// A cursor that names no history is refused: 5 is one past the last, and
+	// 4294967297 would be 1 in 32 bits.
+	for _, source := range []string{"0", "5", "4294967297"} {
+		c := base64.RawURLEncoding.EncodeToString([]byte("1700000000000000." + source + ".1"))
+		if p := wantProblem(t, e.As(jordan).Do("GET", "/api/v1/history?cursor="+c, nil), 422); p.Field != "cursor" {
+			t.Fatalf("cursor with source %s: %+v", source, p)
+		}
 	}
 	wantStatus(t, e.AsToken(jordan, "read:accounts").Do("GET", "/api/v1/history", nil), 403)
 	wantStatus(t, e.AsToken(jordan, "read:splits").Do("GET", "/api/v1/history", nil), 403)
