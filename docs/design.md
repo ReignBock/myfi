@@ -114,7 +114,7 @@ myFi links what is certain, asks when it is not, and every link can be undone.
 - A repeating amount changes only when a person says so.
 - Pending transactions are never linked. Banks change them when they post (open).
 - A transaction links whole, never in part (open).
-- An automatic link that was undone, and a suggestion that was rejected, is not made again by itself.
+- A transaction whose link a person removed is not linked by itself again. It goes back to the suggestions. A rejected suggestion does not return.
 - Pay that has not arrived counts for 7 days after its date, then stops.
 
 ## 10. Attention

@@ -356,15 +356,14 @@ func (s *Service) suggestOne(ctx context.Context, txID int64, cache *suggestCach
 	return nil
 }
 
-// readUndone reads the transaction's undone automatic links, and its undone
-// matches, automatic or not. Any one sets *undone: the transaction never links
-// automatically again. It returns the bills among them, which stay candidates
-// though they keep the actual amount their link gave them.
+// readUndone reads the links a person removed from the transaction, whoever
+// made them. Any one sets *undone: the transaction never links automatically
+// again. It returns the bills among them, which stay candidates though they
+// keep the actual amount their link gave them.
 func readUndone(ctx context.Context, q querier, acct, txID int64, undone *bool) ([]int64, error) {
 	rows, err := q.Query(ctx, `select before->>'kind', before->>'billId' from account_history
-		where account_id = $1 and action = $2 and before->>'transactionId' = $3
-		  and (before->>'automatic' = 'true' or before->>'kind' = any($4))`,
-		acct, ActionUnlink, strconv.FormatInt(txID, 10), []string{linkExpected, linkPay})
+		where account_id = $1 and action = $2 and before->>'transactionId' = $3`,
+		acct, ActionUnlink, strconv.FormatInt(txID, 10))
 	if err != nil {
 		return nil, fmt.Errorf("read undone links: %w", err)
 	}
@@ -506,8 +505,8 @@ func (s *Service) candidates(ctx context.Context, q querier, p, owner money.Pers
 
 // billCandidates returns the expected bills of recurring bills that p and
 // owner share a group for, in unsettled months, with no actual amount and no
-// link. A bill in undoneBills, whose automatic link to the transaction was
-// undone, may keep the actual amount that link gave it.
+// link. A bill in undoneBills, whose link to the transaction was
+// removed, may keep the actual amount that link gave it.
 func billCandidates(ctx context.Context, q querier, p, owner money.PersonID, undoneBills []int64, cache *suggestCache) ([]candidate, error) {
 	rows, err := q.Query(ctx, `select b.id, b.group_id, b.payee, b.bill_date, b.expected_cents, b.recurring_bill_id
 		from bills b

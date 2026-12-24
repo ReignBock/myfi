@@ -541,10 +541,7 @@ func (s *Service) Unlink(ctx context.Context, actor money.PersonID, txID int64) 
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("read bill link: %w", err)
 	}
-	// undone is true when the link removed was one myFi made by itself.
-	var undone bool
 	err = fromSplits(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		undone = false
 		if billID != 0 {
 			if s.splits == nil {
 				return errNoSplits
@@ -573,28 +570,21 @@ func (s *Service) Unlink(ctx context.Context, actor money.PersonID, txID int64) 
 			if _, err := s.splits.SetLinkedActual(ctx, tx, actor, groupID, billID, nil); err != nil {
 				return err
 			}
-			undone = automatic
 			return record(ctx, tx, acct, &actor, ActionUnlink,
 				linkRecord{Kind: linkBill, TransactionID: txID, GroupID: &groupID, BillID: &billID, Automatic: automatic}, nil)
 		}
 		matched, err := undoMatch(ctx, tx, actor, txID, acct)
 		if err != nil || matched {
-			// Any undone match returns the charge to the suggestions.
-			undone = matched
 			return err
 		}
-		undone, err = s.unlinkPaymentAndTransfer(ctx, tx, actor, txID, acct)
-		return err
+		return s.unlinkPaymentAndTransfer(ctx, tx, actor, txID, acct)
 	}))
 	if err != nil {
 		return err
 	}
-	if undone {
-		// Undoing an automatic link or a match returns the transaction to
-		// the suggestions. The unlink history row keeps it from being linked
-		// automatically again.
-		s.suggestQuietly(ctx, txID)
-	}
+	// The transaction goes back to the suggestions. The unlink history row
+	// keeps it from being linked automatically again.
+	s.suggestQuietly(ctx, txID)
 	return nil
 }
 
@@ -646,18 +636,17 @@ func lockForUnlink(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, a
 // unlinkPaymentAndTransfer removes a transaction's payment link and transfer
 // pair and records each on the accounts involved. Unlinking the money in of
 // a pair made from a payment link also removes that payment link, as
-// unlinking the payment does; lockForUnlink has checked the rights. It
-// reports whether a payment link removed was one myFi made by itself.
-func (s *Service) unlinkPaymentAndTransfer(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct int64) (bool, error) {
-	found, undone := false, false
+// unlinking the payment does; lockForUnlink has checked the rights.
+func (s *Service) unlinkPaymentAndTransfer(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct int64) error {
+	found := false
 	src, err := pairedPaymentSource(ctx, tx, txID, acct)
 	if err != nil {
-		return false, err
+		return err
 	}
 	payTx, payAcct := txID, acct
 	if src != 0 {
 		if err := tx.QueryRow(ctx, `select out_transaction_id from transfer_pairs where in_transaction_id = $1`, txID).Scan(&payTx); err != nil {
-			return false, fmt.Errorf("read the paired payment: %w", err)
+			return fmt.Errorf("read the paired payment: %w", err)
 		}
 		payAcct = src
 	}
@@ -668,13 +657,13 @@ func (s *Service) unlinkPaymentAndTransfer(ctx context.Context, tx pgx.Tx, actor
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
-		return false, fmt.Errorf("unlink payment: %w", err)
+		return fmt.Errorf("unlink payment: %w", err)
 	default:
-		found, undone = true, automatic && payTx == txID
+		found = true
 		rec := linkRecord{Kind: linkPayment, TransactionID: payTx, TargetAccountID: &target, Automatic: automatic}
 		for _, id := range []int64{payAcct, target} {
 			if err := record(ctx, tx, id, &actor, ActionUnlink, rec, nil); err != nil {
-				return false, err
+				return err
 			}
 		}
 	}
@@ -687,18 +676,18 @@ func (s *Service) unlinkPaymentAndTransfer(ctx context.Context, tx pgx.Tx, actor
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
-		return false, fmt.Errorf("unlink transfer: %w", err)
+		return fmt.Errorf("unlink transfer: %w", err)
 	default:
 		found = true
 		rec := linkRecord{Kind: linkTransfer, TransactionID: outID, InTransactionID: &inID, Automatic: automatic}
 		for _, id := range []int64{outAcct, inAcct} {
 			if err := record(ctx, tx, id, &actor, ActionUnlink, rec, nil); err != nil {
-				return false, err
+				return err
 			}
 		}
 	}
 	if !found {
-		return false, &ConflictError{Reason: "This transaction is not linked."}
+		return &ConflictError{Reason: "This transaction is not linked."}
 	}
-	return undone, nil
+	return nil
 }

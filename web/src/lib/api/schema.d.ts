@@ -1227,7 +1227,7 @@ export interface paths {
         post: operations["linkTransaction"];
         /**
          * Unlink a transaction
-         * @description Removes the transaction's bill link, its match to an expected transaction, or else its payment link and transfer pair. It needs edit rights on its account, and for a bill link membership of the bill's group. A bill in a settled month keeps its links: 409. A transaction with no link answers 409. Undoing an automatic link returns the transaction to the suggestions. This also undoes a match to an expected transaction: the expected transaction comes back as it was, and the transaction returns to the suggestions, whether myFi or a person made the match. Only a match whose `undoable` is true can be undone, else 409.
+         * @description Removes the transaction's bill link, its match to an expected transaction, or else its payment link and transfer pair. It needs edit rights on its account, and for a bill link membership of the bill's group. A bill in a settled month keeps its links: 409. A transaction with no link answers 409. The transaction returns to the suggestions and is not linked automatically again, whether myFi or a person made the link. This also undoes a match to an expected transaction, which comes back as it was. Only a match whose `undoable` is true can be undone, else 409.
          */
         delete: operations["unlinkTransaction"];
         options?: never;

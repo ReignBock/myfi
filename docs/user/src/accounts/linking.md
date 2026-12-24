@@ -48,7 +48,7 @@ When both accounts sync, one payment shows twice: out of one account and into th
 
 ## Unlink
 
-Tap the transaction to open it, then tap Unlink on its Linked to line. On a bill, tap Unlink next to the link.
+Tap the transaction to open it, then tap Unlink on its Linked to line. On a bill, tap Unlink next to the link. The transaction goes back to Suggestions, and myFi does not link it automatically again.
 
 ## Alerts and warnings
 

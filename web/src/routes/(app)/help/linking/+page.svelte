@@ -70,7 +70,8 @@
 	<h2>Unlink</h2>
 	<p>
 		Tap the transaction to open it, then tap Unlink on its Linked to line. On a bill, tap Unlink
-		next to the link.
+		next to the link. The transaction goes back to Suggestions, and myFi does not link it
+		automatically again.
 	</p>
 
 	<h2>Alerts and warnings</h2>
