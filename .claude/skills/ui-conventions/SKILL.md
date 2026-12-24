@@ -1,94 +1,89 @@
 ---
 name: ui-conventions
-description: Use when changing or adding anything a person sees in myFi's pages, help pages, or user guide - wording, labels, the small notes under names, cards, menus, popups, the sidebar, or page layout. Gives the owner's terms, the copy rules, the layout patterns already in use, and how to check a change in the running app.
+description: Use when writing or changing any words or components a person sees in myFi - labels, buttons, tags, tips, tables, menus, popups, the sidebar, history lines, help pages, the user guide, API descriptions or MCP text. Holds the owner's terms, the copy rules, the tag colours and the component for each pattern.
 ---
 
 # UI conventions
 
-The owner set these during the design review of the running app (December 2026). Follow them for new screens too. When the owner gives wording, use it exactly, punctuation and capital letters included. Do not swap in a "cleaner" form without asking.
-
-## Principles
-
-- One clear next action per screen. The important number comes first.
-- Keep text minimal. No sentence that explains what the screen already shows. A card is its title, its figures, and its controls.
-- Nothing has to be remembered between screens. Show amounts and dates where the decision is made.
-- Short pages over long ones. Rarely used controls go in a menu, not a card.
-- A control that does nothing in the current state is hidden, not shown disabled (for example Personal and Shared until something is shared). The exception is a count that reaches zero: "No warnings" stays with its Review button greyed out.
+**Related:** `screen-design` says how to design a screen. [references/components.md](references/components.md) describes each component and screen pattern. Read it before you build or change one.
 
 ## Terms
 
-One term, one meaning, everywhere: pages, help pages, `docs/user`, API descriptions, and MCP tool text.
+One term, one meaning, everywhere: pages, help pages, `docs/user`, API descriptions, and MCP tool text. The owner chose these. A new one needs the owner's word, and goes in this table. A rename changes what people read. API and MCP field names stay, and the table records the difference.
 
-| Use                                             | Not                             | Meaning                                                                                                                                                                                                                                                                                                                                              |
-| ----------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Manual                                          | kept by hand, by hand           | An account myFi does not sync.                                                                                                                                                                                                                                                                                                                       |
-| Synced                                          |                                 | An account from SimpleFIN Bridge.                                                                                                                                                                                                                                                                                                                    |
-| Added manually                                  | entered by hand                 | A transaction someone typed.                                                                                                                                                                                                                                                                                                                         |
-| Deposit, Withdraw                               | Money in, Money out             | A typed transaction's Direction, in that order. Withdraw is the default.                                                                                                                                                                                                                                                                             |
-| Never                                           | Once                            | Repeat for a transaction that does not repeat. The default.                                                                                                                                                                                                                                                                                          |
-| Personal, Shared                                | Mine, Ours                      | Overview and Accounts views: only your accounts, or yours plus those shared with you. Personal is also the Finance day panel of your unshared accounts (owner, 2026-12-23); the API and MCP keep the field name `mine`.                                                                                                                              |
-| Critical Debt                                   |                                 | Credit cards, plus 0% promotions ending within 3 months.                                                                                                                                                                                                                                                                                             |
-| Long Term Debt                                  |                                 | Loans (mortgages are loans), plus 0% promotions ending later.                                                                                                                                                                                                                                                                                        |
-| Estimate                                        | Predicted                       | The tag on a value that rests on a prediction or an estimate, until confirmed. The feature itself is still a prediction ("predicted balances to confirm").                                                                                                                                                                                           |
-| Current balance                                 | Cash right now                  | Checking and savings total.                                                                                                                                                                                                                                                                                                                          |
-| Allocated on finance day                        | Due by finance day              | What belongs to the current finance day.                                                                                                                                                                                                                                                                                                             |
-| Balance after allocation                        | Left after those                | Current balance less what is allocated and unpaid.                                                                                                                                                                                                                                                                                                   |
-| Spending Budget                                 | Spending, Spending amount       | What a panel plans to spend each finance-day period, and the row that measures spending against it (owner, 2026-12-23). The API and MCP keep `spendingAmountCents`.                                                                                                                                                                                  |
-| Bank sync                                       | SimpleFIN Bank Sync             | The status in Accounts' header (owner, 2026-12-21): a dot (green within a day of the last sync, amber when older, never synced, or disconnected) with "Synced 12 min ago" (the exact time on hover), then Sync now with the runs left as a count, or "Next at <time>" while it waits. Without a connection the header has Connect bank (to Profile). |
-| Account Settings, Account History, Rate History | Settings, History, Rate history | Items in an account's menu. Rate History shows on savings accounts only.                                                                                                                                                                                                                                                                             |
-| Paid another way                                | Mark handled, handled           | Closing an expected transaction or a past amount due paid without anything myFi can link. It has a tip; on an expected row still to come it asks first, since nothing undoes it. The API and MCP keep the name `handled`.                                                                                                                            |
+| Use | Not | Meaning |
+| --- | --- | --- |
+| Manual | by hand | An account myFi does not sync. |
+| Synced | | An account from SimpleFIN Bridge. |
+| Added manually | entered by hand, hand-entered | A transaction someone typed. |
+| Deposit, Withdraw | Money in, Money out | A typed transaction's Direction, in that order. Withdraw is the default. |
+| Never | Once | Repeat for a transaction that does not repeat. The default. |
+| Personal, Shared | Mine, Ours | Your accounts alone, or yours plus those shared with you. The API and MCP use `mine` and `ours`. |
+| Critical Debt | | Credit cards, plus 0% promotions ending within 3 months. |
+| Long Term Debt | | Loans, plus 0% promotions ending later. |
+| Estimate | Predicted | The tag on a value myFi worked out. The feature is still a prediction: "predicted balances to confirm". |
+| Current balance | Cash right now | The checking and savings total. |
+| Allocated on finance day | Due by finance day | What belongs to the current finance day. |
+| Balance after allocation | Left after those | Current balance less what is allocated and unpaid. |
+| Spending Budget | Spending, Spending amount | What a panel plans to spend each period. The API and MCP use `spendingAmountCents`. |
+| Bank sync | SimpleFIN Bank Sync | Reading the banks, and the name history gives to what it changed. |
+| Paid from | | The account a payment comes out of. |
+| Account Settings, Account History, Rate History | Settings, History | Items in an account's menu. |
+| Paid another way | Mark handled | Closing an amount paid without a transaction myFi can link. The API and MCP use `handled`. |
+| Linked to | Matched | What a transaction belongs to. |
+| Undo link, Unlink | Unmatch | Undo link takes back a link myFi made, and any link to an expected transaction or pay. Unlink removes one a person made. |
+| Split this transaction | Add to a split | Making a shared bill from a transaction. |
+| Alert, Warning | Notice, Attention | The two levels of what waits on a person. |
+| Edit | Correct | Changing a saved value. |
 
-## Copy rules
+## Copy
 
 - No em-dashes and no emoji. Short sentences, active voice.
-- **Small facts** (owner, 2026-12-23): a note with several parts (date, account, amount) uses `Facts`: quiet text with a thin rule between the parts, on a line of its own in a prompt. Never join parts with `--` or other typed separators. A part that names an account may link to it.
-- **Account screen header** (owner, 2026-12-21): one line under the name. A synced account starts with the sync status (`SyncStatus`: dot, "Synced 12 min ago", exact time on hover), then the tags (`accountHeaderTags`: kind, the bank or Manual, "Shared by Casey, view only", another currency, Hidden), then the link to the bank (`bankLink`, new tab): "Log in" for a login page saved in Account Settings, else "Bank website" for the address SimpleFIN sends. The bank tag (rose) reads "Example Bank", plus the bank's own name for the account only when it was renamed in myFi (`bankLine`). No Synced tag there: the status says it. `Page` takes these through its `meta` snippet.
-- **Tags** (`Tags.svelte`, `accountTags`, `accountHeaderTags`): an account's facts are small coloured bubbles, never grey (owner, 2026-12-21), one colour per kind of fact: the account kind (green), the bank on the account screen (rose), Synced (blue), Manual (teal), "Shared by <name>" (violet), "<currency>, not in totals" (orange), Hidden (cyan outline), and Estimate (amber, just left of a predicted amount). Each colour passes 4.5:1 on its bubble (`tokens.test.ts`).
-- Section and table titles in Title Case only where the owner wrote them that way ("Critical Debt", "Long Term Debt", "Account Settings"). Otherwise sentence case.
-- An owed balance is a negative amount, "-$1,284.10", and a credit a positive one, "$12" (owner, 2026-12-21; see `money-rules`). Debt totals on Overview are negative too.
+- Never join parts with a typed separator such as `--` or `|`. Use `Facts` or tags.
+- Titles are in sentence case, except the owner's terms: Critical Debt, Long Term Debt, Spending Budget, Account Settings. The owner's own capitals win over sentence case.
+- An owed balance is negative, "-$1,284.10". A credit is positive, "$12". A figure labelled Owed is positive: its label gives the direction. See `money-rules`.
+- The in-app help (`web/src/routes/(app)/help`) and `docs/user` say the same thing. Change both together.
 
-## Layout patterns
+## Tags
 
-The page system (design `docs/superpowers/specs/2026-12-20-myfi-page-system-design.md`) replaces cards. There is no Card component; `web/src/lib/noCard.test.ts` keeps it out.
+Every tag is a coloured bubble, never grey, and has a tip. General words are in `web/src/lib/tagHelp.ts`: a new word needs its entry there.
 
-- **Page** (`Page.svelte`): one surface per screen on the darker edge, centered, at most 1280px (`narrow`: 560px, for a short message). Its header holds the h1 title, one muted note line under it, and the screen's actions on the right (buttons, the menu button). On a phone the surface fills the screen.
-- **Key figures** (`Figures`, `Figure`): the screen's important numbers first, in one bordered row with dividers. A figure is a label, a value with cents, an optional tag (Estimate, Expected), an optional note, and an optional link or action.
-- **Prompt** (`Prompt.svelte`): one thing that needs the person, with its level's icon and its button(s), after the figures. A count at zero stays as a quiet prompt with its button greyed.
-- **Tabs** (`PageTabs`): a screen with several views has tabs that set `?tab=`; the first has none. Back returns to the previous tab. A single tab is not shown.
-- **Tables** (`table.data`): any list of similar rows. Names in the text colour (underlined on hover), a small note after the name (`Facts` when it has parts), amounts right-aligned with tabular figures. A tag (Estimate, Expected) goes left of its amount (`WordTag` `before`), so the amounts line up (owner, 2026-12-23). A row with several actions has one "..." `RowMenu`, named "Actions for <row>". What opens from a row (a form, comments, links) sits in a full-width row below it. A row with one obvious action may keep a visible button.
-- **Transaction rows** (`TransactionList`) are one line: date, name and tag, amount, and an arrow button on the right named "Details for <name>, <date>". A click anywhere on the line opens it; the open row and what shows under it share the `surface2` shade. Open, it shows in order: suggestions (Reject, Accept), the match, facts (Actual description, Status, Link), any form, the actions as buttons (group "Actions", hidden while a form is open, one shared "Needs a connection" note offline), then comments. No "..." menu on transaction rows. Quick icon buttons (`TipButton`) sit left of the arrow for what a row is often used for: Promotional purchase on a card, and Split this transaction on unlinked money out (owner, 2026-12-23; `canSplit`), which opens the new bill form in a popup, or links a bill already there.
-- **Transactions to show** (`TransactionViewPicker`, owner, 2026-12-23): a dropdown beside the Transactions heading (at the top of the tab on a screen with tabs) of Count, Month and Finance Day, each with a tip on hover. Count has a number per page (20 at first); Month and Finance Day open on the current one, with arrows and Back to current. The choice is kept on the device. Finance Day is left out until finance days are set, and the picker is left out while the list shows "Since <date>".
-- A matched charge shows its expected transaction's name. Open, `MatchRow` lists Linked to (with a quiet Undo link beside it), Actual description, Expected, Paid and Difference as aligned figures, then one answer: Expect or Keep for a repeating expected transaction, Got it for a one-off one.
-- Every tag says what it means on hover, keyboard focus or tap: wrap it in `TagTip` (the `Tags` bubbles do it by tone), and put general words in `web/src/lib/tagHelp.ts`. A new tag word needs its entry there. The tag keeps its look; the tip is its description. In e2e tests, read a tag's text with `useInnerText: true`, since the hidden tip is part of its text content.
-- A word about an amount is a coloured bubble with a tip, `WordTag` (owner, 2026-12-23): Estimate and Expected amber, and where an amount due stands: Overdue red, Not paid yet blue, "$50 paid" teal, Covered green. A status in a column of its own with a heading (Finance day, Amounts due) stays plain text (owner, 2026-12-23). In Overview's tables Estimate sits left of the amount (`before`), so amounts line up.
-- A transaction's own line carries the tags about it, after its name: Pending or Interest, then tags for what it is linked as (Bill, Payment, Transfer, Pay for a deposit linked to a pay date, or Planned for a charge linked to an expected transaction; `kindTag`, `linkTags` in `account.ts`, tips from `linkHelp`), then Automatic. Transaction tags are coloured pills like the account tags, one colour per word (`.tag.<word>` in `TransactionList`): Expected orange, Pending orange-red, Interest and Pay green, Bill purple, Payment blue, Transfer pink, Planned teal, Automatic cyan. Expected is only the tag of an expected transaction itself (not happened yet), shown before its amount. The open row's "Linked to" line shows only the name, with Undo link or Unlink as a quiet button.
-- An expected transaction's row is dimmed (muted text), since it has not happened yet. Its Expected tag sits before the amount. Its tip says the balance does not include it.
-- A minor action that reverses what a line shows sits on that line as a `quiet` Button (text only, accent, underlined), not among the row's actions.
-- **Alerts and warnings** (owner, 2026-12-23): everything that waits on the person is one of two levels, set by the server (`level` in `/attention`, `internal/accounts/review.go`). An alert, a red circle, went wrong or passed its date: an overdue payment, a 0% promotion past its payoff or end date, a bank that stopped syncing. A warning, a yellow triangle, needs an answer or a check: everything else, suggested links included. `LevelIcon` draws both. Suggestions lists them all, alerts first. Overview names each alert, then has one line, "6 warnings" with Review. The number beside Overview counts them all, red with any alert, else yellow. A button opens the exact control (`attentionHref`: `?open=`, `?due=`, `?transaction=`). A new thing that asks for review joins this list.
-- A yellow triangle (`LevelIcon`, an img named "Needs your answer") before the amount marks a row waiting on the person: a suggestion, or a match more than 1% off or with an offer (`needsAction` in `web/src/lib/account.ts`). Only for people with edit rights.
-- **History** (owner, 2026-12-23): `HistoryList`, through `PagedHistory`, is the one layout for recorded changes, on the History screen, Account History, the finance day panel's History and Profile. Each place shows only its own changes; the sidebar's History shows everything the person can see, with where each change was made. Lines sit under Today, Yesterday or the date: time, a coloured action tag (Added, Changed, Removed, Linked...), the name with its sort in small text, the change, who, and an arrow when it opens. One change shows on the line, the old value muted, an arrow, the new value bold. Several open a Before and After table; something added or removed lists one value per field. Action tags are plain words, so they have no tip. An AI client's change has an AI tag after the name. A narrow list (a phone, a popup) folds each line in two. Older changes load on their own as the person scrolls (`ScrollMore`, for any list with pages); only a failed load shows a button, Try again. A new recorded action needs its case in `historyText.ts`, or it reads "Other details".
-- **Sections** (`Section.svelte`): a part of a page that is not a table: an h2 and its content, with a divider before the next. No boxes.
-- **Wide screens:** Overview's tables and Profile's sections go to two columns at 1600px and up. Help prose stops at 72 characters.
-- **Account screen header:** the name and its note on the left; on the right, a `+` button, then a menu button (three lines).
-  - `+` opens "Add a transaction" on a manual account or "Add an expected transaction" on a synced one. On a manual account one form does both: a date after today, or a Repeat other than Never, adds an expected transaction (`entryTarget` in `web/src/lib/account.ts`). Saving closes the popup. On a card, loan or 0% promotion that owes, "Fill in the $1,284.10 owed" fills the form with a payment of the whole balance (`payoffEntry`): Amount, Deposit, and "Payment" when the description is empty. It saves nothing by itself. A typed transaction on a manual account can name its other side: To account for a Withdraw, From account for a Deposit, None by default (`otherSideChoices`). On a synced checking or savings account that side is an expected transaction until the bank's own replaces it (`internal/accounts/otherside.go`). The field is hidden when the form would add an expected transaction or no account fits.
-  - The menu lists Account Settings (edit rights), Account History (everyone), on a savings account Rate History (everyone; correcting a rate needs edit rights), Details on a card, loan or 0% promotion, and Escrow on a mortgage. Account Settings holds the name, the login page, Hide, Remove, Sharing, auto-confirm, and Stop tracking interest.
-- **Finance day header** (owner, 2026-12-23): `FinanceDayNav` moves between days with two arrow buttons, left of the menu button. Back to current shows left of them on any other day, so the arrows keep their place. An arrow with no day to go to is greyed, not hidden, for the same reason. A Past, Current or Upcoming tag sits under the title. Upcoming is the one finance day after the current one.
-- **Look-ahead:** Balance at each finance day is a button at the right of the heading (`Section`'s `actions`) that opens a popup table.
-- **Other screen menus:** Finance day's menu button opens Panel settings, Pay and History for the open panel; Splits' opens Group settings.
-- **Popups and menus** are one native `<dialog>` opened with `showModal()`. The page is shaded behind it (`::backdrop`). Escape or a click on the shade closes it (the click lands on the dialog element itself). It drops down from under the button that opened it, right edges lined up. On a phone (under 768px) it is the screen width less 16px a side, with 8px inner padding. Its width also stops at the room left of that button, so it never runs off the screen. Every popup has an X (`CloseButton`) at its top right that closes it like Escape, as a way out on any screen. The X comes last in the markup, so the popup's first control still gets the focus. A menu (owner, 2026-12-21) takes a `heading`, what it is about (the account's name, the row, the group, the person's name for the top bar menu, the panel's title): it sits on the X's line in small grey type, with a divider under it, and the choices are one list of full-width rows (44px tall, no boxes) lit on hover and keyboard focus. A popup with a form or a history starts with its `popup-title` h2 on the X's line (owner, 2026-12-21). Set its position through the element's `style` object in script, never a `style` attribute: the Content Security Policy blocks inline styles.
-- **Links and buttons** (owner, 2026-12-23): text that does something or moves the person on (Show all, Cancel, Back to Overview, the ways to start on an empty screen) looks like a button, through `ButtonLink`. Names (accounts, bills, groups), words inside a sentence, and links that leave myFi stay links. An empty screen's main next step is the primary button.
-- **Help tips** (owner, 2026-12-21): a "?" (`HelpTip`) beside a control the owner names says what it does. A mouse hover or keyboard focus shows it; a click or tap keeps it open until a click elsewhere or Escape, which closes only the tip. The sentence says the effect for this row, and its parts from the data (names, amounts, dates) show in the accent colour (`HelpPart.value`). A button needs no "?" (owner, 2026-12-23): hovering or focusing the button itself shows its tip, through `HelpTip`'s `control` snippet and `Button`'s `describedby`. The "?" shows beside a button only on a touch screen, which has no hover. Figures, headings and fields keep theirs. A row menu's items (`help`) work the same way. First one: Undo link (`undoLinkHelp`). The tips for figures, headings and buttons are in `web/src/lib/help.ts` (`Figure` and `Section` take `help`); one figure has its "?" in one place, so Overview's are on the key figures and not on the tables below them.
-- **Prompts** say what is wrong ("The Dec 20, 2026 payment is overdue") and their button takes the person to the thing itself: Review on an overdue amount opens Amounts due with that row's menu open (`dueToOpen` in `web/src/lib/openDue.svelte.ts`). A prompt whose button would bring the person where they already are greys the button out (`disabled`), and keeps its icon.
-- **Next due** on a card leaves out 0% promotion payoffs, even when it then says "Nothing due" (owner, 2026-12-23). Amounts due lists them.
-- **Overdue amounts** in Amounts due, and a card's Next due figure ("Overdue since Dec 20, 2026"), have the red "!" circle before the amount, the alert mark.
-- **Fields with a unit:** every field with a known unit shows it inside the box, through `Field`'s `unit`: `$` before the value; `%`, `days` or `months` after it. The label does not repeat the unit ("Term", not "Term in months"). A `$` field fills in the cents when it loses focus ("12" becomes "12.00"), and forms fill amounts with cents (`centsToInput`). A day of the month has no unit (owner, 2026-12-22).
-- **Asking once:** an offer that follows an action (for example "Track similar transactions as interest?" after the first Mark as interest) uses `ConfirmDialog` and is asked at most once per visit.
-- **Sidebar:** a link with sub-links (Overview with All Suggestions, Accounts with each shown account, Splits with each group when there are two or more) has an arrow button. Groups and New group live on Profile, not in the sidebar (owner, 2026-12-21); New group is a secondary button there. Sub-links are hidden until it is opened, and open on their own when one of them is the current page. While Overview is closed, the waiting suggestions count shows beside its arrow (owner, 2026-12-23). Sub-links sit past a 2px guide line, indented further, in smaller type. A long name ends in an ellipsis. The current page shows a raised row with a 3px accent edge, not a solid accent block. The Groups heading has a divider above it and small capitals.
-- **Phone navigation:** a top bar with "myFi" and the person's initial, which opens Profile, History and Help. A bottom bar with Overview, Accounts, Add (the round accent button in the middle, opening Add a bill), Finance day and Splits, each an icon over its label. Overview carries the number waiting.
+| Tags | Component | Colours |
+| --- | --- | --- |
+| Account facts | `Tags`, from `accountTags` or `accountHeaderTags` | Kind green, bank rose, Synced blue, Manual teal, Shared by violet, other currency orange, Hidden cyan outline |
+| Words about an amount | `WordTag` | Estimate and Expected amber, Overdue red, Not paid yet blue, "$50 paid" teal, Covered green |
+| What a transaction is | `.tag` in `TransactionList` | Expected orange, Promotion green, Pending orange-red, Interest and Pay green, Bill purple, Payment blue, Transfer pink, Planned teal, Automatic cyan |
+| Which finance day | `Tags`, by tone | Past, Current, Upcoming |
+| What a history line did | `HistoryList` | One colour per action. Plain words, so no tip |
 
-## Checking a change in the running app
+- In a table a tag sits left of its amount (`WordTag` with `before`), so amounts line up. In a key figure it follows the value.
+- Expected marks an expected transaction, which has not happened. Planned marks a real one linked to an expected one.
+- A status in a column of its own, with a heading, is plain text.
+- Colours pass 4.5:1 on their bubble. `tokens.test.ts` checks it, and that `tokens.ts` and `app.css` agree.
+- In e2e tests, read a tag with `useInnerText: true`. Its hidden tip is part of its text content.
 
-- Judge design from full-page screenshots at 1920x1080 (Playwright against `just dev`, signed in through the fake OIDC provider). Look at the whole page: widths, empty space, alignment, not only the changed part.
-- Restart `just dev` after a server, API, migration, or `web/e2e/simplefin-seed.json` change.
-- Vite's file watcher can stop picking up changes. Before saying a change is live, check what the dev server serves: `curl -s http://127.0.0.1:5173/src/lib/<file>.ts | grep <new text>`. If it is stale, restart `just dev`.
-- Check every change at desktop first (1920x1080), then at iPhone size (390x844).
+## Alerts and warnings
+
+The server sets the level (`level` in `/attention`, `internal/accounts/review.go`). `LevelIcon` draws both.
+
+- **Alert**, a red circle: something went wrong or a date passed.
+- **Warning**, a yellow triangle: an answer or a check is needed. Suggested links are warnings.
+- Suggestions lists all of them, alerts first. Overview names each alert, then has one line with the number of warnings. The number beside Overview counts them all, red with any alert.
+- A button opens the exact control, through `attentionHref`.
+- The mark sits before the amount on a row that waits, and only for people who can answer.
+
+To add one:
+
+1. Add its kind and level in `internal/accounts/review.go`, only for people who can act on it.
+2. Point its button at the exact control in `attentionHref`.
+3. It goes away when it is handled. Add Dismiss only when a person can rightly ignore it, and say when it returns. `DismissShortfallWarning` is an example: it returns when the shortfall grows.
+4. Add it to the lists in the help pages and `docs/user`.
+
+A new kind of warning is the owner's decision.
+
+## Look
+
+- Tokens in `web/src/app.css` hold every colour, space (4, 8, 16, 24, 32) and text size (12, 14, 16, 20, 24). Add no others. The radius is 8px, 14px for the page surface, and a full pill for tags.
+- `--accent` is for actions and the current place. `--needs` is for alerts and `--warning` for warnings. `--attention` is for estimates and form errors.
+- The Content Security Policy blocks inline styles. Set a position through the element's `style` object in script. Use no `style` attribute and pass no `--css-prop` to a component.
+- Text and background pass WCAG AA in dark and light.

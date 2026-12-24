@@ -108,7 +108,7 @@ func serve(ctx, force context.Context, getenv func(string) string, stdout io.Wri
 	svc := splits.NewService(pool, cfg.TimeZone, time.Now).WithAccessGroups(cfg.OIDC.UserGroups, cfg.OIDC.AdminGroups).
 		WithLogger(logger)
 	// Expected bills are made now, every hour, and after any recurring bill
-	// change (decision D5). The job stops with the server context.
+	// change. The job stops with the server context.
 	go svc.RunGenerator(ctx, time.Hour)
 
 	// Without an encryption key, bank sync is off and manual accounts still work.

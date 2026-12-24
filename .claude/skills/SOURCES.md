@@ -18,10 +18,12 @@ Written for this repository. MIT, like the rest of it.
 
 | Skill | Use |
 | --- | --- |
-| `money-rules` | Integer cents, basis points, decisions D2 to D4, the money tests. |
+| `money-rules` | Integer cents, basis points, the exact money rules and their tests. |
 | `openapi-first` | Changing the API: spec, `just gen`, strict handler, route guard rules, `just gen-check`. |
 | `feature-end-to-end` | Migration, service, API, page, Vitest, and the Playwright harness. |
-| `ui-conventions` | The owner's terms, copy rules, layout patterns, and checking a change in the running app. |
+| `design-a-change` | Taking a request, what to decide and what to ask, rules for new behaviour, checking and handing over. |
+| `screen-design` | Designing a screen: its order, a form for each kind of information, controls, tips, the review list. |
+| `ui-conventions` | The owner's terms, copy rules, tags, alerts and warnings, and the components. |
 
 No other project skill was written. `CLAUDE.md` already covers the Nix flake (`path:./nix` because of SHA-256 object IDs) and the commands. The e2e harness is in `feature-end-to-end`.
 
@@ -58,4 +60,4 @@ Surveyed 2026-12-12. Places checked for every tool: the tool's GitHub organizati
 | Nix flake | Nothing in the `NixOS` organization. Web results were community skills. | No official skill. Not adopted. |
 | GitHub Actions | `actions/runner-images` has a repository-internal skill. `github/awesome-copilot` is a community-created collection. `github/github-mcp-server` serves skills that need its MCP tools. | No official standalone skill. Not adopted. |
 | Release process (semantic-release) | Nothing in the `semantic-release` organization. Web results were community skills. | No official skill. Not adopted. |
-| Anthropic skills | `anthropics/skills`: `webapp-testing` (Python Playwright with helper scripts), `frontend-design`, and others. `claude-plugins-official`: LSP plugins (`gopls-lsp`, `typescript-lsp`), not skills. | Not adopted. `webapp-testing` needs Python Playwright, outside the flake. `frontend-design` would compete with the approved design and mockup. |
+| Anthropic skills | `anthropics/skills`: `webapp-testing` (Python Playwright with helper scripts), `frontend-design`, and others. `claude-plugins-official`: LSP plugins (`gopls-lsp`, `typescript-lsp`), not skills. | Not adopted. `webapp-testing` needs Python Playwright, outside the flake. `frontend-design` would compete with `screen-design`. |

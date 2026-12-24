@@ -1,12 +1,8 @@
 # myFi design: savings deposits and promotion payoff accounts
 
-Date: 2026-12-23. Builds on every earlier design, most of all `2026-12-15-myfi-budgeting-design.md` (phase 4, the finance day), `2026-12-15-myfi-loans-design.md` (phase 6, 0% promotions) and `2026-12-16-myfi-savings-design.md` (phase 7, savings). Everything in them still holds unless this document changes it. Section 10 lists the changes.
+Date: 2026-12-23. Approved by the owner. Not built. It changes the app that `docs/design.md` describes. Section 10 lists the changes.
 
 Items marked **(Claude's call)** or **(builder's call)** were not decided by the owner. Everything else is an owner decision.
-
-**Status:** approved by the owner 2026-12-23.
-
-**When:** built on its own branch after the page-system design review (branch `overview-actions`) merges. Not part of that review.
 
 ## 1. Intent
 
@@ -34,8 +30,8 @@ This design ties each promotion to the one savings account that pays it off. It 
 **Anti-goals**
 
 - A "Covered" that depends on money set aside for something else. The whole balance of the payoff account counts (owner decision), so the owner keeps any emergency fund in another account. Help says so.
-- A figure that reads as exact but is not. Predicted payoff amounts and predicted balances stay labeled (first design).
-- Sentences on the screen that explain what the figures already show (page-system design).
+- A figure that reads as exact but is not. Predicted payoff amounts and predicted balances stay labeled.
+- Sentences on the screen that explain what the figures already show.
 
 ## 3. Terms
 
@@ -43,15 +39,15 @@ This design ties each promotion to the one savings account that pays it off. It 
 | --- | --- |
 | Savings deposit | The amount moved into a savings account on every finance day. Not "savings rate": that term already means a savings account's APY. |
 | Payoff account | The savings account a 0% promotion is paid off from. |
-| Pay off by | The promotion's payoff date: its end date less its payoff days, else its end date (phase 6). |
-| Payoff amount | What the promotion is predicted to owe on Pay off by: the balance today less the minimum payments due before then (phase 6, unchanged). |
+| Pay off by | The promotion's payoff date: its end date less its payoff days, else its end date. |
+| Payoff amount | What the promotion is predicted to owe on Pay off by: the balance today less the minimum payments due before then. |
 
 Add Savings deposit and Payoff account to the ui-conventions terms table.
 
 ## 4. Approaches
 
 1. **A Savings deposit stored on the savings account (chosen, Claude's call).** One amount and one From account per savings account, repeating each finance day of the person who set it. The cover check, the finance day, the look-ahead and the suggestions all read it. It fits how finance days already work and keeps one number per account to suggest changes to.
-2. **An expected transfer.** Reuse expected transactions (phase 5). They repeat monthly or yearly, not per finance day, and they have no "From" account in the panel sense, so finance-day repeats and transfer pairs would have to be added to them. Rejected: it bends a feature built for bills.
+2. **An expected transfer.** Reuse expected transactions. They repeat monthly or yearly, not per finance day, and they have no "From" account in the panel sense, so finance-day repeats and transfer pairs would have to be added to them. Rejected: it bends a feature built for bills.
 3. **A panel setting.** Put the deposit on the budget panel. A panel can hold several savings accounts, and a savings account's panel changes when its sharing changes, so the deposit would move or split. Rejected.
 
 ## 5. The payoff account
@@ -68,7 +64,7 @@ Add Savings deposit and Payoff account to the ui-conventions terms table.
 - **Whose finance days (Claude's call):** the deposit repeats on the finance days of the person who set it, and belongs to that person. It is a real transfer one person makes on their pay day, so every viewer gets the same dates and the same Savings cover answer. It shows as allocated, and as a finance-day step, only for that person. Another viewer of the shared savings account sees the deposit in the account's Settings and its effect on Savings cover, not on their own Overview or finance day. Someone else with edit rights who changes the deposit becomes its owner. If the owner has no finance days set, the deposit counts nothing and the account page says "Set your finance days to count this deposit" (the one sentence, since it names the fix).
 - Changing it records who and when in the account's history.
 - **What a period is:** from one of the owner's finance days up to the day before the next.
-- **Matching (Claude's call):** money in to the savings account during a period counts toward that period's deposit: a transfer pair (phase 2) from any account, or money in that is not interest (phase 7's interest pick) and not a refund-like credit already linked elsewhere. Matches add up within the period. The step is Done when they reach the deposit amount; until then it reads "$50.00 of $200.00 left" and the rest stays allocated. Builder's call on any tolerance of days.
+- **Matching (Claude's call):** money in to the savings account during a period counts toward that period's deposit: a transfer pair from any account, or money in that is not interest (the interest pick) and not a refund-like credit already linked elsewhere. Matches add up within the period. The step is Done when they reach the deposit amount; until then it reads "$50.00 of $200.00 left" and the rest stays allocated. Builder's call on any tolerance of days.
 - **Ticking by hand:** the person can tick a period's step Done before the transfer posts. A tick is stored for that period. It closes the step and the allocation, and the cover check counts the unmatched rest as already in the account until the period ends or a match covers it (Claude's call: a tick means "I moved it", so cover must not dip while it is in transit).
 
 ## 7. Savings cover
@@ -91,7 +87,7 @@ for each promotion paid from it, in Pay off by order:
 - A promotion whose payoff amount is not known takes nothing and is neither, as today.
 - A result that rests on a predicted payoff amount or a predicted balance is predicted, as today.
 - Money in cents, deposits counted as whole deposits, no interest (section 2).
-- **Agreement with the look-ahead (Claude's call):** the walk also takes out amounts due and expected expenses paid from the payoff account (phase 4 B7), so Savings cover never says Covered while the look-ahead shows that account running out first. The current period's unmade deposit counts as still to come, matching the allocation (section 8).
+- **Agreement with the look-ahead (Claude's call):** the walk also takes out amounts due and expected expenses paid from the payoff account, so Savings cover never says Covered while the look-ahead shows that account running out first. The current period's unmade deposit counts as still to come, matching the allocation (section 8).
 
 **The figure** on a promotion (and each card promotion's section):
 
@@ -104,7 +100,7 @@ from Rainy Day Savings
 - Value: Covered, Short $X, Unknown, or Pick an account. The note names the payoff account only. No date (owner decision).
 - The "?" reads, with the account's figures filled in: "Rainy Day Savings has $1,200.00 now and gets $200.00 each finance day. By the Pay off by date it should hold enough to pay this off, after any promotions due before it." Without a deposit: "Rainy Day Savings has $1,200.00 now and no Savings deposit. By the Pay off by date it should hold enough to pay this off, after any promotions due before it."
 
-**The savings account page** drops the pooled list (phase 7 section 6, item 2). In its place: the Savings deposit (amount, From account, or "None"), and the promotions it pays off, each with its Pay off by date, payoff amount, and Covered or Short.
+**The savings account page** drops the pooled list. In its place: the Savings deposit (amount, From account, or "None"), and the promotions it pays off, each with its Pay off by date, payoff amount, and Covered or Short.
 
 ## 8. The finance day
 
@@ -117,7 +113,7 @@ from Rainy Day Savings
   ```
 
   Done when matched (section 6) or ticked by hand.
-- **The look-ahead:** each future finance day moves the deposit from the From account to the savings account. The combined line is unchanged when both are in the panel; the per-account view shows it. A promotion's payoff amount due is taken from its payoff account, not the card's paying account (changes phase 4 decision B7 for payoffs only; regular promotion payments still come from the paying account).
+- **The look-ahead:** each future finance day moves the deposit from the From account to the savings account. The combined line is unchanged when both are in the panel; the per-account view shows it. A promotion's payoff amount due is taken from its payoff account, not the card's paying account (for payoffs only; regular promotion payments still come from the paying account).
 
 ## 9. Suggestions
 
@@ -135,18 +131,19 @@ Suggestions are any recommendation the app makes, not only transaction links (ow
   "Raise the Rainy Day Savings deposit to $235.00 to cover 2 promotions." Accept sets the deposit. Dismiss hides it until the total short grows. A promotion with no finance day before its Pay off by cannot be helped by a deposit; it stays short and is left out of the amount (Claude's call).
 - **Correct the deposit:** when the last 3 periods' matched totals are the same amount and differ from the Savings deposit set: "Your deposits to Rainy Day Savings look like $150.00 each finance day, not $200.00." With no deposit set, the same rule over money in during the last 3 periods of the person viewing the account: "Your deposits to Rainy Day Savings look like $150.00 each finance day." Accept sets it. Dismiss hides it until the detected amount changes (builder's call on "same amount": exact cents unless testing the demo data shows that is too strict).
 
-These are recommendations. This changes the first design's anti-goal "the app never recommends a financial decision" for these two cases (owner decision).
+These are recommendations. This is an exception to the non-goal "Financial advice" for these two cases (owner decision).
 
-## 10. Changes to earlier designs
+## 10. Changes to the app
 
-- **Savings (phase 7) section 2:** future deposits now count in the cover check; pooling all savings ends. Section 5's check is replaced by section 7 here. The Overview shortfall warning stays: one Needs attention item while any promotion is short, linking to the raise suggestion when there is one, else to the payoff account. Its dismissal rule is unchanged.
-- **Savings (phase 7) section 6:** the savings page's coverage list is replaced (section 7 here).
-- **Loans (phase 6):** every promotion gains a payoff account. The 30-day payoff warning's savings sentence reads from the new check: "Rainy Day Savings covers it." or "Rainy Day Savings is $70.40 short of it."
-- **Budgeting (phase 4) decision B7:** a promotion's payoff amount due is paid from its payoff account in the look-ahead.
-- **Budgeting (phase 4) section 2, "no money set aside in buckets":** a Savings deposit is a planned transfer on finance day, not a bucket; the rest holds.
-- **First design, anti-goal "no advice":** section 9's two suggestions.
-- **Page system, 2026-12-23 Savings cover note:** the "<date>, from <all savings>" note and its pooled "?" (commit fc503a3) are replaced by section 7.
-- **API and MCP:** new and changed operations follow the project rules (OpenAPI first; each operation gets an MCP tool or a reason in `excluded.go`). The coverage response becomes per payoff account. Setting a deposit or a payoff account needs Allow changes for the AI.
+- **The savings check:** future deposits count, and pooling all savings ends. Section 7 replaces the check in `docs/design.md` section 11. The Overview shortfall warning stays: one item while any promotion is short, linking to the raise suggestion when there is one, else to the payoff account. Its dismissal rule is unchanged.
+- **The savings account page:** the pooled list is replaced (section 7).
+- **0% promotions:** every promotion gains a payoff account. The 30-day payoff warning's savings sentence reads from the new check: "Rainy Day Savings covers it." or "Rainy Day Savings is $70.40 short of it."
+- **The look-ahead:** a promotion's payoff is paid from its payoff account.
+- **"Money set aside in buckets" stays a non-goal:** a Savings deposit is a planned transfer on a finance day, not a bucket.
+- **"Financial advice" stays a non-goal,** except for section 9's two suggestions.
+- **The Savings cover figure:** the "<date>, from <all savings>" note and its "?" are replaced by section 7.
+- **API and MCP:** the coverage response becomes per payoff account. Setting a deposit or a payoff account needs Allow changes for the AI.
+- **On completion:** move what holds into `docs/design.md`, and delete this file and its plan.
 
 ## 11. Left to the builder
 

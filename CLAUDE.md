@@ -8,9 +8,9 @@ A self-hosted finance app for one family: bill splitting first, then bank sync, 
 
 ## Status
 
-- Phases 1 to 7 are built. Designs are in `docs/superpowers/specs`, plans in `docs/superpowers/plans`. A plan's decisions settle its design's builder's calls. Later designs list what they change in earlier ones.
-- The page system design (one surface per screen, key figures, prompts, tabs, tables, sections; no cards; desktop first) is approved: `docs/superpowers/specs/2026-12-20-myfi-page-system-design.md`. It is built on branch `overview-actions` by `docs/superpowers/plans/2026-12-20-myfi-page-system.md`.
-- The savings deposits design (one payoff savings account per 0% promotion, a Savings deposit per finance day, and the cover check built on them) is approved: `docs/superpowers/specs/2026-12-23-myfi-savings-deposits-design.md`. It is built on its own branch after `overview-actions` merges; no plan yet.
+- `docs/design.md` describes the app as it is, with the owner's decisions. It is the source of truth.
+- `docs/superpowers/specs` and `docs/superpowers/plans` hold only approved work that is not built yet. When it is built, move what holds into `docs/design.md` and delete the files.
+- Approved, not built: savings deposits, `docs/superpowers/specs/2026-12-23-myfi-savings-deposits-design.md`. No plan yet.
 - CI runs `just audit-web` (the pages' `npm audit`) and `just audit-image` (govulncheck on the server binary in the built image). The source scan, `just audit`, joins CI when the flake's Go reaches 1.27.5.
 
 ## Commands
@@ -37,13 +37,16 @@ Each Go package documents itself: `go doc ./internal/<name>`.
 
 Read `.claude/skills/money-rules/SKILL.md` before changing anything that handles amounts, percentages, splits, transfers, months, interest, finance days, or balance signs.
 
-## UI conventions
+## Design
 
-Read `.claude/skills/ui-conventions/SKILL.md` before changing wording, labels, cards, menus, or layout in the pages, help pages, or `docs/user`.
+- Read `.claude/skills/design-a-change/SKILL.md` before starting a feature, a redesign, or a fix that changes what the app does or shows.
+- Read `.claude/skills/screen-design/SKILL.md` before designing or reworking a screen.
+- Read `.claude/skills/ui-conventions/SKILL.md` before changing wording, components, or layout in the pages, help pages, or `docs/user`.
 
 ## Rules
 
-- The design is the source of truth. Items marked "Claude's call" may be revisited; user decisions may not, without asking. Items marked "builder's call" are open: decide them in the plan and record the choice.
+- In `docs/design.md`, items marked (open) may be revisited. The owner's decisions may not, without asking. In a design that is not built, decide the items marked "builder's call" in its plan.
+- Leave nothing behind: a change removes the code, tests, and wording it replaces. Comments and docs describe the app as it is, not how it was or which plan decided it.
 - This repository is public. Never commit anything specific to the owner's home setup: hostnames, internal URLs, GitLab projects, real names, or real financial data. Test data is made up or anonymized.
 - Money is integer cents everywhere, including the pages. Money math gets tests before the screens that show it.
 - All development tools come from the project flake (`flake.nix`, loaded by direnv), except the core utilities of a default install.
@@ -54,15 +57,15 @@ Read `.claude/skills/ui-conventions/SKILL.md` before changing wording, labels, c
 
 Every new API operation gets an MCP tool (its operation ID in the tool's `Ops` in `internal/mcp`), or an entry with a reason in `internal/mcp/excluded.go`. `TestEveryOperationHasAToolOrAReason` fails otherwise.
 
-## Architecture (as designed)
+## Architecture
 
 - The repository lives on GitHub. GitHub Actions builds, tests, and releases it, and publishes the image to ghcr.io. The owner's GitLab is not involved. CI runs its checks inside `nix develop`.
-- The Go server holds the data, the money math, and the API. The pages are an installable Svelte web app; one container image serving both is preferred.
+- The Go server holds the data, the money math, and the API. The pages are an installable Svelte web app; one container image serves both.
 - The OpenAPI file is the contract. The API docs and the pages' API client are generated from it, and CI fails when they drift. Every screen uses this API; there are no hidden endpoints.
 - MCP is a second front for the same services, not a second path into the data. Each person's Allow AI access and Allow changes switches (Profile) are read on every `/mcp` request. Only the app changes them.
 - Sign-in is OIDC only. The app has no passwords or tokens of its own. API tokens are JWTs checked locally against the provider's keys, and always act as one person.
 - Administrators are separate logins with no access to any financial data.
 - PostgreSQL is the only state. Migrations are forward-only and tested.
 - Bank data comes from SimpleFIN Bridge, through the server only. Access URLs are stored sealed with `MYFI_ENCRYPTION_KEY`; without the key, manual accounts work and connecting answers 409. Synced dates, amounts, descriptions and balances are never writable.
-- The image must meet the deployment contract in design section 9: settings from environment variables (secrets also from `*_FILE`), one HTTP port with health and readiness endpoints, structured logs to standard output.
-- Design section 10 lists the checks every pull request must pass.
+- The deployment contract: settings from environment variables (secrets also from `*_FILE`), one HTTP port with health and readiness endpoints, structured logs to standard output.
+- `docs/design.md` section 15 lists the checks every pull request must pass.

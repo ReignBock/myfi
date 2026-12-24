@@ -10,26 +10,26 @@ Build in this order. Each step has its tests before the next step starts. Use th
 ## Server
 
 1. **Migration.** Add `internal/db/migrations/<next number>_<name>.sql`, five digits, starting with `-- +goose Up`. Write no `-- +goose Down`, and never edit a committed migration. Raise the expected version in `internal/db/migrate_test.go`. Add constraint tests to `internal/db/constraints_test.go` when the migration adds checks.
-2. **Service.** Add the method to `internal/splits` (`*splits.Service`). It is the only code that touches the tables.
+2. **Service.** Shared bills are in `internal/splits`, and accounts, finance days and links in `internal/accounts`. Each is a `Service`, and only a service touches the tables.
    - Every request method takes `(ctx, actor money.PersonID, ...)`. Background jobs, such as making expected bills, have no actor.
    - Wrap a write in `s.write(ctx, actor, groupID, func(tx pgx.Tx) error {...})`. It locks the group's `split_groups` row and checks membership, so writes to one group are serialized.
    - Wrap a read in `s.read(...)`: one read-only REPEATABLE READ snapshot with the membership check. Use `s.snapshot(...)` when no group is involved.
+   - In `internal/accounts`, use `s.writeAccount(ctx, actor, accountID, rights, fn)` and `s.readAccount(...)`. They check the actor's rights. Too few rights on a visible account is `accounts.ErrForbidden`.
    - Return `splits.ErrNotFound` (missing or not a member), `*splits.ValidationError` (422), or `*splits.ConflictError` (409).
    - Use the service clock and zone (`s.now`, `s.today()`, `s.thisMonth()`), never `time.Now()`.
    - Test it in `internal/splits/*_test.go` with `newFixture(t)` (`internal/splits/groups_test.go`): a fresh database from `testdb.New(t)` and a clock fixed at 2026-11-15 12:00 UTC.
 3. **API.** Edit `api/openapi.yaml`, `just gen`, write `apitest` tests in `internal/api/*_test.go`, then the strict handler.
-4. Run `just db` once, then `just test && just gen-check`.
-
-   MCP step: give the new API operation an MCP tool in `internal/mcp`, or add it to `internal/mcp/excluded.go` with a reason. `TestEveryOperationHasAToolOrAReason` enforces it.
+4. **MCP.** Give the new operation a tool in `internal/mcp`, or add it to `internal/mcp/excluded.go` with a reason. `TestEveryOperationHasAToolOrAReason` enforces it.
+5. Run `just db` once, then `just test && just gen-check`.
 
 ## Pages
 
-5. **Logic in a module.** Put parsing, validation, and formatting in `web/src/lib/<name>.ts` with `web/src/lib/<name>.test.ts` beside it (Vitest, Node environment). Run `just test-web`.
-6. **Screen.** Person routes live in `web/src/routes/(app)/`, administrator routes in `web/src/routes/admin/`, shared parts in `web/src/lib/components/`. Call the API through `api` and `call` from `#lib/api/client.ts`; never `fetch` an API path directly. Every async load shows a loading state (`Skeleton.svelte`) and an error state (`LoadFailed.svelte`).
+6. **Logic in a module.** Put parsing, validation, and formatting in `web/src/lib/<name>.ts` with `web/src/lib/<name>.test.ts` beside it (Vitest, Node environment). Run `just test-web`.
+7. **Screen.** Read `screen-design` and `ui-conventions` first. Person routes live in `web/src/routes/(app)/`, administrator routes in `web/src/routes/admin/`, shared parts in `web/src/lib/components/`. Call the API through `api` and `call` from `#lib/api/client.ts`; never `fetch` an API path directly. Every async load shows a loading state (`Skeleton.svelte`) and an error state (`LoadFailed.svelte`).
 
 ## End to end (Playwright)
 
-7. Add or extend a spec in `web/e2e/<area>.spec.ts`. Run `just e2e`.
+8. Add or extend a spec in `web/e2e/<area>.spec.ts`. Run `just e2e`.
 
 Harness rules:
 

@@ -14,7 +14,6 @@ Follow this order for every API change.
 3. Write failing tests in `internal/api/*_test.go` with `internal/api/apitest`.
 4. Implement the method on `*Server` in `internal/api/<area>.go`. It satisfies `gen.StrictServerInterface`.
 5. Run `just test`, then `just gen-check`, and commit the generated files with the change.
-
 6. Add the MCP tool: list the operation ID in a tool's `Ops` in `internal/mcp`, or add it to `Excluded` in `internal/mcp/excluded.go` with a reason. `TestEveryOperationHasAToolOrAReason` fails without one of them.
 
 ## Operation rules (`loadPolicies` in `internal/api/server.go`)
