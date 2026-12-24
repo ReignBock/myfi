@@ -24,6 +24,7 @@ const byWord: Record<string, string> = {
 		'No payment counts toward this amount. One counts once its transaction is linked.',
 	'Part paid': 'The payments linked so far. The rest of the amount is still to pay.',
 	Covered: 'The payments linked to this amount add up to all of it.',
+	AI: 'An AI app connected to myFi made this change for the person named.',
 	'Access removed': 'This person is signed out and cannot sign in. Their bills and history stay.'
 };
 

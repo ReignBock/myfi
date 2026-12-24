@@ -625,34 +625,15 @@ func TestBudgetHistoryIsPrivate(t *testing.T) {
 	}
 }
 
-func TestProfileChangesIncludeMineBudget(t *testing.T) {
+// TestProfileHistoryLeavesOutBudgets: a Personal panel's changes are in the
+// panel's own history, not the profile's.
+func TestProfileHistoryLeavesOutBudgets(t *testing.T) {
 	f := newLinkFixture(t)
-	joint := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint")
-	f.share(joint, f.casey, accounts.RightsEdit)
 	f.check(f.svc.SetFinanceDays(f.ctx, f.jordan, []int{1}))
-	f.check(f.svc.SetBudget(origin.WithAI(f.ctx), f.jordan, []money.PersonID{f.jordan}, cents(50000), nil))
-	f.check(f.svc.SetBudget(f.ctx, f.jordan, []money.PersonID{f.jordan, f.casey}, cents(90000), nil))
+	f.check(f.svc.SetBudget(f.ctx, f.jordan, []money.PersonID{f.jordan}, cents(50000), nil))
 	f.check(f.svc.SetAIAccess(f.ctx, f.jordan, accounts.AIAccess{Access: true}))
-
-	h := f.profile(f.jordan)
-	if got := historyActions(h); !slices.Equal(got, []string{accounts.ActionAIAccessSet, accounts.ActionBudgetAmount, accounts.ActionFinanceDaysSet}) {
+	if got := historyActions(f.profile(f.jordan)); !slices.Equal(got, []string{accounts.ActionAIAccessSet, accounts.ActionFinanceDaysSet}) {
 		t.Fatalf("profile = %v", got)
-	}
-	if !h[1].ViaAI || rec(t, h[1].After, "amountCents") != float64(50000) {
-		t.Fatalf("budget record = %+v", h[1])
-	}
-	// Paging runs across both kinds of record.
-	first, err := f.svc.ProfileHistory(f.ctx, f.jordan, 0, 1, false)
-	f.check(err)
-	second, err := f.svc.ProfileHistory(f.ctx, f.jordan, first[0].ID, 1, false)
-	f.check(err)
-	third, err := f.svc.ProfileHistory(f.ctx, f.jordan, second[0].ID, 1, false)
-	f.check(err)
-	if first[0].Action != accounts.ActionBudgetAmount || second[0].Action != accounts.ActionFinanceDaysSet || len(third) != 0 {
-		t.Fatalf("pages = %v %v %v", historyActions(first), historyActions(second), historyActions(third))
-	}
-	if h := f.profile(f.casey); len(h) != 0 {
-		t.Fatalf("Casey's profile = %v", historyActions(h))
 	}
 }
 
@@ -707,7 +688,7 @@ func TestPaidFromHiddenFromViewers(t *testing.T) {
 	}
 	h, err := f.svc.History(f.ctx, f.jordan, card)
 	f.check(err)
-	if last := h[len(h)-1]; last.Action != accounts.ActionDetails || rec(t, last.After, "paidFromAccountId") != nil || rec(t, last.After, "dueDay") != float64(20) {
+	if last := h[len(h)-1]; last.Action != accounts.ActionDetails || rec(t, last.After, "paidFromAccountId") != nil || rec(t, last.After, "paidFromHidden") != true || rec(t, last.After, "dueDay") != float64(20) {
 		t.Fatalf("Jordan's history = %s", last.After)
 	}
 	h, err = f.svc.History(f.ctx, f.casey, card)

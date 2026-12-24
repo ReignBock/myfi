@@ -92,11 +92,6 @@
 							<ButtonLink variant="secondary" href={resolve('/(app)/groups/new')}>
 								New group
 							</ButtonLink>
-							{#if data.groups.length > 0}
-								<ButtonLink variant="secondary" href={resolve('/(app)/history')}>
-									Group history
-								</ButtonLink>
-							{/if}
 						</div>
 					{/if}
 				</Section>

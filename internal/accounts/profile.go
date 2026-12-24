@@ -92,12 +92,11 @@ func recordPerson(ctx context.Context, tx pgx.Tx, person money.PersonID, action 
 // call.
 const MaxProfileHistoryLimit = 100
 
-// ProfileHistory returns the actor's own history, newest first: finance days,
-// AI switches, and the changes to their Mine panel's budget (plan decision
-// B13). It never returns another person's rows. before is the ID of the last
-// entry already seen: 0 starts at the newest, any other value returns only
-// smaller IDs. Budget records take their IDs from the same sequence, so one
-// ID pages through both. limit must be 1 to MaxProfileHistoryLimit, else it
+// ProfileHistory returns the changes to the actor's own profile, newest
+// first: finance days and AI switches. Their Personal panel's changes are in
+// BudgetHistory (owner, 2026-12-23). It never returns another person's rows.
+// before is the ID of the last entry already seen: 0 starts at the newest,
+// any other value returns only smaller IDs. limit must be 1 to MaxProfileHistoryLimit, else it
 // is a ValidationError. Without includeAIAccess the result leaves out
 // aiaccess.set rows (filtered in SQL, so paging stays right): only an app
 // session may read the AI switch state.
@@ -112,25 +111,11 @@ func (s *Service) ProfileHistory(ctx context.Context, actor money.PersonID, befo
 		return nil, err
 	}
 	rows, err := s.db.Query(ctx, `select h.id, h.at, h.actor_id, coalesce(p.display_name, ''), h.action, h.via_ai, h.before, h.after
-		from (
-			select id, at, actor_id, action, via_ai, before, after from person_history
-			where person_id = $1 and ($4 or action <> 'aiaccess.set')
-			union all
-			select h.id, h.at, h.actor_id, h.action, h.via_ai, h.before, h.after
-			from budget_history h join budgets b on b.id = h.budget_id
-			where b.members = array[$1::bigint]
-		) h left join people p on p.id = h.actor_id
-		where ($2 = 0 or h.id < $2)
+		from person_history h left join people p on p.id = h.actor_id
+		where h.person_id = $1 and ($4 or h.action <> 'aiaccess.set') and ($2 = 0 or h.id < $2)
 		order by h.id desc limit $3`, int64(actor), before, limit, includeAIAccess)
 	if err != nil {
 		return nil, fmt.Errorf("list profile history: %w", err)
 	}
-	out, err := scanHistory(rows, []HistoryEntry{})
-	if err != nil {
-		return nil, err
-	}
-	if err := hideHistoryDetails(ctx, s.db, actor, out); err != nil {
-		return nil, err
-	}
-	return out, nil
+	return scanHistory(rows, []HistoryEntry{})
 }

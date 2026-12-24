@@ -322,7 +322,7 @@ func (s *Service) BillLinks(ctx context.Context, actor money.PersonID, groupID, 
 // that account, and transactionId and inTransactionId for someone who cannot
 // see that transaction's account (ruling R61). In details records, and the
 // details a kind change removed, paidFromAccountId goes for someone who
-// cannot see that account. In recurring.paidfrom records, recurringBillId
+// cannot see that account, and paidFromHidden says that it did. In recurring.paidfrom records, recurringBillId
 // goes for someone outside the recurring bill's group.
 func hideHistoryDetails(ctx context.Context, q querier, actor money.PersonID, entries []HistoryEntry) error {
 	member := map[int64]bool{}
@@ -417,6 +417,9 @@ func hideHistoryDetails(ctx context.Context, q querier, actor money.PersonID, en
 			if err != nil {
 				return nil, err
 			}
+			if c && d.key == "paidFromAccountId" {
+				m["paidFromHidden"] = json.RawMessage("true")
+			}
 			changed = changed || c
 		}
 		// A kind change records the details it removed inside its record.
@@ -453,8 +456,60 @@ func hideHistoryDetails(ctx context.Context, q querier, actor money.PersonID, en
 		if e.After, err = hide(e.After); err != nil {
 			return err
 		}
+		if e.Action == ActionDetails || e.Action == ActionKind {
+			continue
+		}
+		if e.Before, err = nameLinked(ctx, q, e.Before); err != nil {
+			return err
+		}
+		if e.After, err = nameLinked(ctx, q, e.After); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// nameLinked adds to a link, unlink or recurring.paidfrom record the words
+// its IDs stand for: the transaction's description and amount, and the
+// bill's or recurring bill's payee. It runs after hideHistoryDetails has
+// removed the IDs the reader may not see, so it names nothing hidden. What
+// no longer exists stays unnamed.
+func nameLinked(ctx context.Context, q querier, raw json.RawMessage) (json.RawMessage, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return raw, nil
+	}
+	var ids struct {
+		Transaction *int64 `json:"transactionId"`
+		Bill        *int64 `json:"billId"`
+		Recurring   *int64 `json:"recurringBillId"`
+	}
+	m := map[string]json.RawMessage{}
+	if err := errors.Join(json.Unmarshal(raw, &ids), json.Unmarshal(raw, &m)); err != nil {
+		return nil, fmt.Errorf("read history value: %w", err)
+	}
+	var description, payee *string
+	var amount *int64
+	err := q.QueryRow(ctx, `select (select description from transactions where id = $1),
+		(select amount_cents from transactions where id = $1),
+		coalesce((select payee from bills where id = $2), (select payee from recurring_bills where id = $3))`,
+		ids.Transaction, ids.Bill, ids.Recurring).Scan(&description, &amount, &payee)
+	if err != nil {
+		return nil, fmt.Errorf("name history value: %w", err)
+	}
+	for key, v := range map[string]any{"description": description, "amountCents": amount, "payee": payee} {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return nil, fmt.Errorf("write history value: %w", err)
+		}
+		if string(b) != "null" {
+			m[key] = b
+		}
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return nil, fmt.Errorf("write history value: %w", err)
+	}
+	return b, nil
 }
 
 // ConnectionInfo is one of a person's SimpleFIN connections as its owner

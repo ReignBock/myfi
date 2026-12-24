@@ -74,7 +74,7 @@
 	</p>
 	<p>
 		Tap the menu button, then History, to see each change to its settings and pay, who made it, and
-		when. Changes to your Personal panel's settings also show in Profile under Changes.
+		when.
 	</p>
 
 	<h2>Work through a panel</h2>

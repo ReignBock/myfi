@@ -6,18 +6,17 @@
 	import { api, ApiError, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import Button from '#lib/components/Button.svelte';
-	import ButtonLink from '#lib/components/ButtonLink.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import GroupPicker from '#lib/components/GroupPicker.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Page from '#lib/components/Page.svelte';
+	import PagedHistory from '#lib/components/PagedHistory.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
-	import { billLink, historyText, latestBillMonths, type HistoryEntry } from '#lib/historyText.ts';
 	import { loadLastGroup } from '#lib/lastGroup.ts';
 	import { formatCents } from '#lib/money.ts';
 	import { monthLabel } from '#lib/months.ts';
 	import { loadMe } from '#lib/session.ts';
-	import { formatDate, formatDateTime } from '#lib/dates.svelte.ts';
+	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type MonthSummary = components['schemas']['MonthSummary'];
 	type Group = { id: number; name: string };
@@ -38,14 +37,8 @@
 	let settled = $state<MonthSummary[] | null>(null);
 	let settledFailure = $state<unknown>(null);
 
-	// The change history, newest first, read a page at a time.
-	let entries = $state<HistoryEntry[] | null>(null);
-	let historyFailure = $state<unknown>(null);
-	let nextBefore = $state<number | null>(null);
-	let loadingMore = $state(false);
-	let moreFailed = $state(false);
-	let names = $state(new Map<number, string>());
-	let types = $state(new Map<number, string>());
+	// Goes up when a month is reopened, so the changes load again.
+	let version = $state(0);
 
 	// Each group load takes a number; an answer for an older load is dropped.
 	let seq = 0;
@@ -53,14 +46,13 @@
 	$effect(() => {
 		const g = group;
 		untrack(() => {
-			if (g) load(g.id);
+			if (g) void loadSettled(g.id, ++seq);
 		});
 	});
 
-	function load(groupId: number) {
-		const s = ++seq;
-		void loadSettled(groupId, s);
-		void loadHistory(groupId, s);
+	function reload(groupId: number) {
+		void loadSettled(groupId, ++seq);
+		version++;
 	}
 
 	// /me sets the time zone and date format the dates and times show in.
@@ -88,77 +80,28 @@
 		}
 	}
 
-	async function loadTypes(groupId: number): Promise<Map<number, string>> {
-		try {
-			const list = await call(
-				api.GET('/groups/{groupId}/bill-types', { params: { path: { groupId } } })
-			);
-			return new Map(list.map((t) => [t.id, t.name]));
-		} catch {
-			// Type changes then read "Type changed".
-			return new Map();
-		}
+	// Every group's bill types, to name them in the changes. A change of type
+	// reads only as changed when they cannot be loaded.
+	let types = $state.raw<ReadonlyMap<number, string>>(new Map());
+
+	$effect(() => {
+		const ids = data.groups.map((g) => g.id);
+		void Promise.all(
+			ids.map((groupId) =>
+				call(api.GET('/groups/{groupId}/bill-types', { params: { path: { groupId } } })).catch(
+					() => []
+				)
+			)
+		).then((lists) => (types = new Map(lists.flat().map((t) => [t.id, t.name]))));
+	});
+
+	// Everything the person can see: their groups, accounts, finance day panels
+	// and profile.
+	async function fetchPage(next: string | number | null) {
+		const query = next == null ? {} : { cursor: String(next) };
+		const p = await call(api.GET('/history', { params: { query } }));
+		return { entries: p.entries, people: p.people, next: p.nextCursor ?? null };
 	}
-
-	function fetchPage(groupId: number, before: number | null) {
-		return call(
-			api.GET('/groups/{groupId}/history', {
-				params: { path: { groupId }, query: before == null ? {} : { before } }
-			})
-		);
-	}
-
-	async function loadHistory(groupId: number, s: number) {
-		entries = null;
-		historyFailure = null;
-		moreFailed = false;
-		loadingMore = false;
-		nextBefore = null;
-		try {
-			const [first, typeNames] = await Promise.all([
-				fetchPage(groupId, null),
-				loadTypes(groupId),
-				zone()
-			]);
-			if (s !== seq) return;
-			names = new Map(first.people.map((p) => [p.id, p.name]));
-			types = typeNames;
-			entries = first.entries;
-			nextBefore = first.nextBefore;
-		} catch (err) {
-			if (s === seq) historyFailure = err;
-		}
-	}
-
-	async function loadMore() {
-		if (!group || loadingMore || nextBefore == null || !entries) return;
-		const s = seq;
-		loadingMore = true;
-		moreFailed = false;
-		try {
-			const next = await fetchPage(group.id, nextBefore);
-			if (s !== seq) return;
-			names = new Map([...names, ...next.people.map((p) => [p.id, p.name] as const)]);
-			entries = [...entries, ...next.entries];
-			nextBefore = next.nextBefore;
-		} catch {
-			if (s === seq) moreFailed = true;
-		} finally {
-			// A page for an earlier group load is dropped and leaves the new state alone.
-			if (s === seq) loadingMore = false;
-		}
-	}
-
-	const deletedBills = $derived(
-		new Set(
-			(entries ?? [])
-				.filter((e) => e.kind === 'bill.deleted' && e.billId != null)
-				.map((e) => e.billId!)
-		)
-	);
-
-	// Older entries of a bill link to the month the bill is in now.
-	const latestMonths = $derived(latestBillMonths(entries ?? []));
 
 	function nameIn(v: MonthSummary, id: number): string {
 		return v.people?.find((p) => p.id === id)?.name ?? 'Someone';
@@ -184,10 +127,10 @@
 					params: { path: { groupId, month } }
 				})
 			);
-			load(groupId);
+			reload(groupId);
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 409) {
-				load(groupId);
+				reload(groupId);
 				return err.problem.detail ?? err.problem.title;
 			}
 			return `${monthLabel(month)} could not be reopened. Try again.`;
@@ -199,23 +142,19 @@
 	}
 </script>
 
-<Page title="History" note={group?.name}>
+<Page title="History">
 	{#if data.groupsError}
 		<LoadFailed
 			text="Groups could not be loaded."
 			error={data.groupsError}
 			onretry={() => refreshAll()}
 		/>
-	{:else if !group}
-		<div class="empty">
-			<p>Create a group to start splitting bills</p>
-			<div><ButtonLink href={resolve('/(app)/groups/new')}>Create a group</ButtonLink></div>
-		</div>
-	{:else}
-		<GroupPicker groups={data.groups} current={group.id} onpick={pickGroup} />
-
+	{:else if group}
 		<section class="part" aria-labelledby="settled-title">
-			<h2 id="settled-title" tabindex="-1" bind:this={settledHeading}>Settled months</h2>
+			<div class="top">
+				<h2 id="settled-title" tabindex="-1" bind:this={settledHeading}>Settled months</h2>
+				<GroupPicker groups={data.groups} current={group.id} onpick={pickGroup} always />
+			</div>
 			{#if settledFailure != null}
 				<LoadFailed
 					text="Settled months could not be loaded."
@@ -275,73 +214,6 @@
 			{/if}
 		</section>
 
-		<section class="part" aria-labelledby="changes-title">
-			<h2 id="changes-title">Changes</h2>
-			{#if historyFailure != null}
-				<LoadFailed
-					text="The change history could not be loaded."
-					error={historyFailure}
-					onretry={() => loadHistory(group.id, seq)}
-				/>
-			{:else if entries === null}
-				<div class="stack" role="status" aria-label="Loading changes">
-					{#each [1, 2, 3] as n (n)}
-						<Skeleton class="line" />
-					{/each}
-				</div>
-			{:else if entries.length === 0}
-				<p class="muted">No changes yet.</p>
-			{:else}
-				<table class="data">
-					<thead>
-						<tr>
-							<th scope="col">When</th>
-							<th scope="col">Change</th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each entries as e (e.id)}
-							{@const text = historyText(e, names, types)}
-							{@const link = billLink(e, deletedBills, latestMonths)}
-							<tr>
-								<td class="date"><time datetime={e.at}>{formatDateTime(e.at)}</time></td>
-								<td class="desc">
-									{#if link}
-										<a
-											href="{resolve('/(app)/bills/[id]', {
-												id: String(link.billId)
-											})}?group={group.id}&month={link.month}"
-										>
-											{text.title}
-										</a>
-									{:else}
-										<span class="name">{text.title}</span>
-									{/if}
-									{#if text.changes.length > 0}
-										<ul class="changes">
-											{#each text.changes as c, i (i)}
-												<li>{c}</li>
-											{/each}
-										</ul>
-									{/if}
-								</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-				{#if moreFailed}
-					<p class="error" role="alert">More changes could not be loaded.</p>
-				{/if}
-				{#if nextBefore != null}
-					<div class="action">
-						<Button variant="secondary" disabled={loadingMore} onclick={loadMore}>
-							{loadingMore ? 'Loading' : moreFailed ? 'Try again' : 'Load more'}
-						</Button>
-					</div>
-				{/if}
-			{/if}
-		</section>
-
 		<ConfirmDialog
 			bind:this={reopenDialog}
 			title={target ? `Reopen ${monthLabel(target)}?` : ''}
@@ -359,6 +231,11 @@
 			{/snippet}
 		</ConfirmDialog>
 	{/if}
+
+	<section class="part" aria-labelledby="changes-title">
+		<h2 id="changes-title">Changes</h2>
+		<PagedHistory {fetchPage} {version} {types} label="changes" places />
+	</section>
 </Page>
 
 <style>
@@ -382,10 +259,6 @@
 	.part + .part {
 		border-top: 1px solid var(--border);
 	}
-	.empty {
-		display: grid;
-		gap: var(--space-3);
-	}
 	.muted {
 		color: var(--muted);
 	}
@@ -400,10 +273,6 @@
 		text-align: right;
 		white-space: nowrap;
 	}
-	.error {
-		margin-top: var(--space-3);
-		color: var(--attention);
-	}
 	.stack {
 		display: flex;
 		flex-direction: column;
@@ -412,11 +281,11 @@
 	.stack :global(.line) {
 		height: var(--space-5);
 	}
-	.changes {
-		margin: var(--space-1) 0 0;
-		padding-left: var(--space-3);
-	}
-	.action {
-		margin-top: var(--space-3);
+	.top {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		justify-content: space-between;
+		column-gap: var(--space-4);
 	}
 </style>

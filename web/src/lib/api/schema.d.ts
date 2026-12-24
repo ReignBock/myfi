@@ -1610,6 +1610,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List all my history
+         * @description Returns every recorded change the caller can read, newest first: the split groups they are in, the accounts they can see, the finance day panels they see, and their own profile. `source` says which, and the fields for that source name the group, the account or the panel's people. An entry holds what the group's, the account's, the panel's or the profile's own history shows the caller. A page holds at most `limit` entries. To read the next page, send the page's `nextCursor` as `cursor`. It is left out on the last page. A `limit` outside 1 to 100 (default 50), or a cursor that does not parse, answers 422. A bearer token never sees `aiaccess.set` records.
+         */
+        get: operations["listAllHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/profile/history": {
         parameters: {
             query?: never;
@@ -1619,7 +1639,7 @@ export interface paths {
         };
         /**
          * List my profile history
-         * @description Returns the caller's own recorded changes, newest first: finance days, AI access switches, and changes to their Personal budget panel. It never holds another person's changes. A page holds at most `limit` entries. To read the next page, send the `nextBefore` of the last page as `before`. `nextBefore` is null when the page holds fewer than `limit` entries. A `limit` outside 1 to 100 (default 50), or a negative `before`, answers 422 with the field `limit` or `before`. A bearer token never sees `aiaccess.set` records: only a signed-in session reads the AI access switch history.
+         * @description Returns the changes to the caller's profile, newest first: finance days and AI access switches. It never holds another person's changes. A page holds at most `limit` entries. To read the next page, send the `nextBefore` of the last page as `before`. `nextBefore` is null when the page holds fewer than `limit` entries. A `limit` outside 1 to 100 (default 50), or a negative `before`, answers 422 with the field `limit` or `before`. A bearer token never sees `aiaccess.set` records: only a signed-in session reads the AI access switch history.
          */
         get: operations["listProfileHistory"];
         put?: never;
@@ -3908,6 +3928,72 @@ export interface components {
              * @enum {string}
              */
             clock: "12h" | "24h";
+        };
+        /** @description The split group, on a group entry. */
+        HistoryGroup: {
+            /** Format: int64 */
+            id: number;
+            /** @example Household */
+            name: string;
+        };
+        /** @description The account, on an account entry. */
+        HistoryAccount: {
+            /** Format: int64 */
+            id: number;
+            /** @example Everyday */
+            shownName: string;
+            kind: components["schemas"]["AccountKind"];
+            /** @example USD */
+            currency: string;
+        };
+        /** @description One recorded change, with the place it belongs to. */
+        AllHistoryEntry: {
+            /**
+             * @description Which history the change belongs to. An `id` is unique within its source.
+             * @enum {string}
+             */
+            source: "group" | "account" | "panel" | "profile";
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            at: string;
+            /** @description True when an AI client made the change. */
+            viaAi: boolean;
+            actor?: components["schemas"]["Person"];
+            /**
+             * @description What changed: a `HistoryEntry` kind for a group, an `AccountHistoryEntry` action otherwise.
+             * @example details.set
+             */
+            action: string;
+            group?: components["schemas"]["HistoryGroup"];
+            account?: components["schemas"]["HistoryAccount"];
+            /** @description The finance day panel's people, on a panel entry. */
+            members?: components["schemas"]["Person"][];
+            /**
+             * Format: int64
+             * @description The bill changed, on a group entry about a bill.
+             */
+            billId?: number;
+            /**
+             * @description The month a group entry belongs to.
+             * @example 2026-11
+             */
+            month?: string;
+            /** @description The record before the change. */
+            before?: {
+                [key: string]: unknown;
+            };
+            /** @description The record after the change. */
+            after?: {
+                [key: string]: unknown;
+            };
+        };
+        AllHistoryPage: {
+            entries: components["schemas"]["AllHistoryEntry"][];
+            /** @description Every person the page's entries refer to, including people who have left a group. */
+            people: components["schemas"]["Person"][];
+            /** @description Send it as `cursor` for the next page. Left out on the last page. */
+            nextCursor?: string;
         };
         ProfileHistoryPage: {
             entries: components["schemas"]["AccountHistoryEntry"][];
@@ -7406,6 +7492,36 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listAllHistory: {
+        parameters: {
+            query?: {
+                /** @description The `nextCursor` of the previous page. */
+                cursor?: string;
+                /** @description Most entries to return, from 1 to 100. The default is 50. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of changes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AllHistoryPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };

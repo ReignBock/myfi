@@ -788,12 +788,7 @@
 		{:else if panel === 'history'}
 			<div class="menu-body">
 				<section aria-labelledby="history-title">
-					<AccountHistory
-						accountId={account.id}
-						kind={account.kind}
-						currency={account.currency}
-						version={historyVersion}
-					/>
+					<AccountHistory {account} version={historyVersion} />
 				</section>
 			</div>
 		{:else if panel === 'rates' && savings}

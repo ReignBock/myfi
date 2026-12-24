@@ -3442,14 +3442,66 @@ paths:
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
+  /history:
+    get:
+      operationId: listAllHistory
+      summary: List all my history
+      description: >-
+        Returns every recorded change the caller can read, newest first: the
+        split groups they are in, the accounts they can see, the finance day
+        panels they see, and their own profile. `source` says which, and the
+        fields for that source name the group, the account or the panel's
+        people. An entry holds what the group's, the account's, the panel's or
+        the profile's own history shows the caller. A page holds at most
+        `limit` entries. To read the next page, send the page's `nextCursor`
+        as `cursor`. It is left out on the last page. A `limit` outside 1 to
+        100 (default 50), or a cursor that does not parse, answers 422. A
+        bearer token never sees `aiaccess.set` records.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+            - read:splits
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          description: The `nextCursor` of the previous page.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: Most entries to return, from 1 to 100. The default is 50.
+          schema:
+            type: integer
+            example: 50
+      responses:
+        "200":
+          description: A page of changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AllHistoryPage"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
   /profile/history:
     get:
       operationId: listProfileHistory
       summary: List my profile history
       description: >-
-        Returns the caller's own recorded changes, newest first: finance days,
-        AI access switches, and changes to their Personal budget panel. It never
-        holds another person's changes. A
+        Returns the changes to the caller's profile, newest first: finance days
+        and AI access switches. It never holds another person's changes. A
         page holds at most `limit` entries. To read the next page, send the
         `nextBefore` of the last page as `before`. `nextBefore` is null when
         the page holds fewer than `limit` entries. A `limit` outside 1 to 100
@@ -6932,7 +6984,12 @@ components:
             expected.handled. A comment record has `transactionId` and
             `description`, never the comment text. An `autoconfirm.set` record
             has `on`. A `financedays.set` record has `days`. An `aiaccess.set`
-            record has `access` and `changes`.
+            record has `access` and `changes`. A `details.set` record has
+            `paidFromHidden` in place of `paidFromAccountId` when the caller
+            cannot see the paying account. A `link` or `unlink` record also
+            has the transaction's `description` and `amountCents` and the
+            bill's `payee`, and a `recurring.paidfrom` record the recurring
+            bill's `payee`, as they are now and when the caller can see them.
           example: details.set
         before:
           type: object
@@ -7209,6 +7266,118 @@ components:
             - 24h
           description: How a time shows. 12h is 12:55 AM (the default); 24h is 00:55.
           example: 12h
+    HistoryGroup:
+      type: object
+      description: The split group, on a group entry.
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+          example: Household
+    HistoryAccount:
+      type: object
+      description: The account, on an account entry.
+      required:
+        - id
+        - shownName
+        - kind
+        - currency
+      properties:
+        id:
+          type: integer
+          format: int64
+        shownName:
+          type: string
+          example: Everyday
+        kind:
+          $ref: "#/components/schemas/AccountKind"
+        currency:
+          type: string
+          example: USD
+    AllHistoryEntry:
+      type: object
+      description: One recorded change, with the place it belongs to.
+      required:
+        - source
+        - id
+        - at
+        - viaAi
+        - action
+      properties:
+        source:
+          type: string
+          enum:
+            - group
+            - account
+            - panel
+            - profile
+          description: Which history the change belongs to. An `id` is unique within its source.
+        id:
+          type: integer
+          format: int64
+        at:
+          type: string
+          format: date-time
+        viaAi:
+          type: boolean
+          description: True when an AI client made the change.
+        actor:
+          $ref: "#/components/schemas/Person"
+        action:
+          type: string
+          description: >-
+            What changed: a `HistoryEntry` kind for a group, an
+            `AccountHistoryEntry` action otherwise.
+          example: details.set
+        group:
+          $ref: "#/components/schemas/HistoryGroup"
+        account:
+          $ref: "#/components/schemas/HistoryAccount"
+        members:
+          type: array
+          description: The finance day panel's people, on a panel entry.
+          items:
+            $ref: "#/components/schemas/Person"
+        billId:
+          type: integer
+          format: int64
+          description: The bill changed, on a group entry about a bill.
+        month:
+          type: string
+          pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+          example: "2026-11"
+          description: The month a group entry belongs to.
+        before:
+          type: object
+          additionalProperties: true
+          description: The record before the change.
+        after:
+          type: object
+          additionalProperties: true
+          description: The record after the change.
+    AllHistoryPage:
+      type: object
+      required:
+        - entries
+        - people
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/AllHistoryEntry"
+        people:
+          type: array
+          description: Every person the page's entries refer to, including people who have left a group.
+          items:
+            $ref: "#/components/schemas/Person"
+        nextCursor:
+          type: string
+          description: Send it as `cursor` for the next page. Left out on the last page.
     ProfileHistoryPage:
       type: object
       required:

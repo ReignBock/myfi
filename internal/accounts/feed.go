@@ -1,0 +1,255 @@
+package accounts
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
+)
+
+// FeedSource says which history an entry of the whole feed belongs to. The
+// numbers break ties between entries of one instant.
+type FeedSource int
+
+// The histories a feed is made of.
+const (
+	FeedProfile FeedSource = 1
+	FeedBudget  FeedSource = 2
+	FeedAccount FeedSource = 3
+	FeedGroup   FeedSource = 4
+)
+
+// FeedEntry is one recorded change with the place it belongs to: the group,
+// the account, or the panel's members, as Source says. A profile entry has
+// none. BillID and Month are a group entry's.
+type FeedEntry struct {
+	HistoryEntry
+	Source      FeedSource
+	GroupID     int64
+	GroupName   string
+	AccountID   int64
+	AccountName string
+	AccountKind string
+	Currency    string
+	Members     []money.PersonID
+	BillID      *int64
+	Month       *months.Month
+}
+
+// FeedCursor is a place in the feed: the last entry already read.
+type FeedCursor struct {
+	At     time.Time
+	Source FeedSource
+	ID     int64
+}
+
+// FeedPage is one page of the feed. People names everyone its entries refer
+// to, including people who left. Next is nil on the last page.
+type FeedPage struct {
+	Entries []FeedEntry
+	People  map[money.PersonID]string
+	Next    *FeedCursor
+}
+
+// MaxFeedLimit is the most entries Feed returns in one call.
+const MaxFeedLimit = 100
+
+// Feed returns every recorded change the actor may read, newest first: the
+// groups they are in, the accounts they can see, the finance day panels they
+// see now with their own Personal one, and their profile. Each entry holds
+// what its own history shows them and no more. includeAIAccess is as in
+// ProfileHistory.
+func (s *Service) Feed(ctx context.Context, actor money.PersonID, after *FeedCursor, limit int, includeAIAccess bool) (FeedPage, error) {
+	page := FeedPage{Entries: []FeedEntry{}, People: map[money.PersonID]string{}}
+	if limit < 1 || limit > MaxFeedLimit {
+		return page, &ValidationError{Field: "limit", Message: "The limit must be from 1 to 100."}
+	}
+	err := s.snapshot(ctx, func(tx pgx.Tx) error {
+		if err := requirePerson(ctx, tx, actor); err != nil {
+			return err
+		}
+		budgets, err := s.visibleBudgets(ctx, tx, actor)
+		if err != nil {
+			return err
+		}
+		var at *time.Time
+		var source, id int64
+		if after != nil {
+			at, source, id = &after.At, int64(after.Source), after.ID
+		}
+		rows, err := tx.Query(ctx, `
+			select h.source, h.id, h.at, h.actor_id, coalesce(p.display_name, ''), h.action, h.via_ai, h.before, h.after,
+				coalesce(h.group_id, 0), coalesce(g.name, ''), coalesce(h.account_id, 0),
+				coalesce(a.display_name, a.name, ''), coalesce(a.kind, ''), coalesce(a.currency, ''),
+				coalesce(b.members, '{}'), h.bill_id, h.month
+			from (
+				select 1 source, id, at, actor_id, action, via_ai, before, after,
+					null::bigint group_id, null::bigint account_id, null::bigint budget_id, null::bigint bill_id, null::date as month
+				from person_history where person_id = $1 and ($2 or action <> 'aiaccess.set')
+				union all
+				select 2, id, at, actor_id, action, via_ai, before, after, null, null, budget_id, null, null
+				from budget_history where budget_id = any($3)
+				union all
+				select 3, h.id, h.at, h.actor_id, h.action, h.via_ai, h.before, h.after, null, h.account_id, null, null, null
+				from account_history h join accounts a on a.id = h.account_id
+				where a.removed_at is null and (a.owner_id = $1 or (not a.hidden and exists (
+					select 1 from account_shares s where s.account_id = a.id and s.person_id = $1)))
+				union all
+				select 4, h.id, h.at, h.actor_id, h.kind, h.via_ai, h.before, h.after, h.group_id, null, null, h.bill_id, h.month
+				from history h join group_members m on m.group_id = h.group_id and m.person_id = $1
+			) h
+			left join people p on p.id = h.actor_id
+			left join split_groups g on g.id = h.group_id
+			left join accounts a on a.id = h.account_id
+			left join budgets b on b.id = h.budget_id
+			where $4::timestamptz is null or (h.at, h.source, h.id) < ($4, $5, $6)
+			order by h.at desc, h.source desc, h.id desc limit $7`,
+			int64(actor), includeAIAccess, budgets, at, source, id, limit+1)
+		if err != nil {
+			return fmt.Errorf("list history feed: %w", err)
+		}
+		entries, err := pgx.CollectRows(rows, scanFeedEntry)
+		if err != nil {
+			return fmt.Errorf("list history feed: %w", err)
+		}
+		if len(entries) > limit {
+			entries = entries[:limit]
+			last := entries[limit-1]
+			page.Next = &FeedCursor{At: last.At, Source: last.Source, ID: last.ID}
+		}
+		plain := make([]HistoryEntry, len(entries))
+		for i, e := range entries {
+			plain[i] = e.HistoryEntry
+		}
+		if err := hideHistoryDetails(ctx, tx, actor, plain); err != nil {
+			return err
+		}
+		for i := range entries {
+			entries[i].HistoryEntry = plain[i]
+		}
+		page.Entries = append(page.Entries, entries...)
+		return namePeople(ctx, tx, page)
+	})
+	if err != nil {
+		return FeedPage{}, err
+	}
+	return page, nil
+}
+
+func scanFeedEntry(r pgx.CollectableRow) (FeedEntry, error) {
+	var e FeedEntry
+	var actorID *int64
+	var month *time.Time
+	var members []int64
+	err := r.Scan(&e.Source, &e.ID, &e.At, &actorID, &e.ActorName, &e.Action, &e.ViaAI, &e.Before, &e.After,
+		&e.GroupID, &e.GroupName, &e.AccountID, &e.AccountName, &e.AccountKind, &e.Currency, &members, &e.BillID, &month)
+	if err != nil {
+		return FeedEntry{}, err
+	}
+	if actorID != nil {
+		id := money.PersonID(*actorID)
+		e.ActorID = &id
+	}
+	if month != nil {
+		m := months.Of(*month)
+		e.Month = &m
+	}
+	for _, m := range members {
+		e.Members = append(e.Members, money.PersonID(m))
+	}
+	return e, nil
+}
+
+// visibleBudgets returns the IDs of the panels whose history the actor may
+// read, as BudgetHistory decides it: their own Personal panel, and every
+// panel they see now.
+func (s *Service) visibleBudgets(ctx context.Context, tx pgx.Tx, actor money.PersonID) ([]int64, error) {
+	panels, err := panelsOf(ctx, tx, actor, s.today())
+	if err != nil {
+		return nil, err
+	}
+	sets := [][]int64{{int64(actor)}}
+	for _, p := range panels {
+		sets = append(sets, memberIDs(p.Members))
+	}
+	out := []int64{}
+	err = collect(ctx, tx, `select id, members from budgets where $1 = any(members)`, int64(actor), func(r pgx.Rows) error {
+		var id int64
+		var members []int64
+		if err := r.Scan(&id, &members); err != nil {
+			return err
+		}
+		if slices.ContainsFunc(sets, func(set []int64) bool { return slices.Equal(set, members) }) {
+			out = append(out, id)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("find panels: %w", err)
+	}
+	return out, nil
+}
+
+// namePeople fills page.People with the actors, the panels' members, and
+// the people inside the records.
+func namePeople(ctx context.Context, q querier, page FeedPage) error {
+	ids := []int64{}
+	for _, e := range page.Entries {
+		if e.ActorID != nil {
+			ids = append(ids, int64(*e.ActorID))
+		}
+		ids = append(ids, memberIDs(e.Members)...)
+		for _, raw := range []json.RawMessage{e.Before, e.After} {
+			if len(raw) == 0 {
+				continue
+			}
+			var v any
+			if err := json.Unmarshal(raw, &v); err != nil {
+				return fmt.Errorf("read history record: %w", err)
+			}
+			ids = append(ids, peopleInRecord(v)...)
+		}
+	}
+	err := collect(ctx, q, `select id, display_name from people where id = any($1)`, ids, func(r pgx.Rows) error {
+		var id int64
+		var name string
+		if err := r.Scan(&id, &name); err != nil {
+			return err
+		}
+		page.People[money.PersonID(id)] = name
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("name people: %w", err)
+	}
+	return nil
+}
+
+// peopleInRecord returns the person IDs a stored record names, at any depth.
+func peopleInRecord(v any) []int64 {
+	var out []int64
+	switch v := v.(type) {
+	case []any:
+		for _, x := range v {
+			out = append(out, peopleInRecord(x)...)
+		}
+	case map[string]any:
+		for k, x := range v {
+			switch k {
+			case "personId", "payerId", "settledBy", "fromPersonId", "toPersonId":
+				if n, ok := x.(float64); ok {
+					out = append(out, int64(n))
+				}
+			default:
+				out = append(out, peopleInRecord(x)...)
+			}
+		}
+	}
+	return out
+}

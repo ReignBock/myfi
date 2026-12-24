@@ -145,6 +145,6 @@
 	</p>
 	<p>
 		It also lists auto-confirm switches, comments, and rejected suggestions. A change made through
-		an AI app shows the person's name with (AI) after it.
+		an AI app shows the person's name with an AI tag.
 	</p>
 </HelpTopic>

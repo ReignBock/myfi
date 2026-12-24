@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -1157,6 +1158,7 @@ func (e env) listSuggestions(ctx context.Context, _ struct{}) (listSuggestionsOu
 
 type historyEntryOut struct {
 	ID        int64          `json:"id"`
+	Where     string         `json:"where,omitempty" jsonschema:"with everything: the group, account or finance day panel changed, or Profile"`
 	At        time.Time      `json:"at"`
 	Action    string         `json:"action" jsonschema:"what changed, such as bill.created or details.set"`
 	ActorID   *int64         `json:"actor_id,omitempty" jsonschema:"the person who made the change; missing when myFi made it"`
@@ -1169,21 +1171,24 @@ type historyEntryOut struct {
 }
 
 type getHistoryIn struct {
-	GroupID   *int64 `json:"group_id,omitempty" jsonschema:"a group's history"`
-	AccountID *int64 `json:"account_id,omitempty" jsonschema:"an account's history"`
-	Before    *int64 `json:"before,omitempty" jsonschema:"group and profile history: only entries with a smaller ID; pass next_before for the next page"`
-	Limit     *int   `json:"limit,omitempty" jsonschema:"group and profile history: entries per page, 1 to 100, default 50"`
+	GroupID    *int64 `json:"group_id,omitempty" jsonschema:"a group's history"`
+	AccountID  *int64 `json:"account_id,omitempty" jsonschema:"an account's history"`
+	Everything bool   `json:"everything,omitempty" jsonschema:"true for every change you can see, in every group, account and finance day panel and your profile"`
+	Before     *int64 `json:"before,omitempty" jsonschema:"group and profile history: only entries with a smaller ID; pass next_before for the next page"`
+	Cursor     string `json:"cursor,omitempty" jsonschema:"with everything: pass next_cursor for the next page"`
+	Limit      *int   `json:"limit,omitempty" jsonschema:"entries per page, 1 to 100, default 50; an account's history comes whole"`
 }
 
 type getHistoryOut struct {
 	Entries    []historyEntryOut `json:"entries" jsonschema:"newest first"`
-	People     []personOut       `json:"people,omitzero" jsonschema:"group history: everyone the entries name, including people who left"`
+	People     []personOut       `json:"people,omitzero" jsonschema:"group history and everything: everyone the entries name, including people who left"`
 	NextBefore *int64            `json:"next_before,omitempty" jsonschema:"pass as before for the next page; missing on the last page"`
+	NextCursor *string           `json:"next_cursor,omitempty" jsonschema:"with everything: pass as cursor for the next page; missing on the last page"`
 }
 
 var getHistoryTool = Tool{
 	Name:     "get_history",
-	Ops:      []string{"listHistory", "listAccountHistory", "listProfileHistory"},
+	Ops:      []string{"listHistory", "listAccountHistory", "listProfileHistory", "listAllHistory"},
 	Register: registerGetHistory,
 }
 
@@ -1194,7 +1199,8 @@ func registerGetHistory(s *sdk.Server, e env, t Tool) {
 	readTool(s, e, t, &sdk.Tool{
 		Title: "Change history",
 		Description: "Lists recorded changes, newest first: a group's with group_id, an account's with account_id, " +
-			"or your own profile changes (finance days) with neither. Give group_id or account_id, not both. " +
+			"every change you can see with everything, or your own profile changes (finance days) with none of them. " +
+			"Give only one of them. " +
 			"Each entry says who made the change, whether an AI app made it, and the record before and after. " +
 			"In records, amounts are dollar strings in fields ending in Dollars, and rates and shares are percent " +
 			"strings in fields ending in Percent.",
@@ -1215,8 +1221,10 @@ func (e env) getHistory(ctx context.Context, in getHistoryIn) (getHistoryOut, er
 	var lastID int64
 	var n int
 	switch {
-	case in.GroupID != nil && in.AccountID != nil:
-		return getHistoryOut{}, toolMessage("Give group_id or account_id, not both.")
+	case in.GroupID != nil && in.AccountID != nil, in.Everything && (in.GroupID != nil || in.AccountID != nil):
+		return getHistoryOut{}, toolMessage("Give only one of group_id, account_id and everything.")
+	case in.Everything:
+		return e.allHistory(ctx, in.Cursor, limit)
 	case in.GroupID != nil:
 		page, err := e.d.Splits.ListHistory(ctx, me, *in.GroupID, before, limit)
 		if err != nil {
@@ -1271,6 +1279,55 @@ func (e env) getHistory(ctx context.Context, in getHistoryIn) (getHistoryOut, er
 	}
 	if n == limit {
 		out.NextBefore = &lastID
+	}
+	return out, nil
+}
+
+// allHistory is a page of every change the person can see.
+func (e env) allHistory(ctx context.Context, cursor string, limit int) (getHistoryOut, error) {
+	var c *string
+	if cursor != "" {
+		c = &cursor
+	}
+	after, err := api.DecodeFeedCursor(c)
+	if err != nil {
+		return getHistoryOut{}, err
+	}
+	page, err := e.d.Accounts.Feed(ctx, e.p.PersonID, after, limit, e.p.Via == auth.ViaSession)
+	if err != nil {
+		return getHistoryOut{}, err
+	}
+	hs := make([]accounts.HistoryEntry, len(page.Entries))
+	for i, x := range page.Entries {
+		hs[i] = x.HistoryEntry
+	}
+	out := getHistoryOut{People: []personOut{}, NextCursor: api.EncodeFeedCursor(page.Next)}
+	if out.Entries, err = accountEntries(hs); err != nil {
+		return getHistoryOut{}, err
+	}
+	for i, x := range page.Entries {
+		o := &out.Entries[i]
+		o.BillID = x.BillID
+		if x.Month != nil {
+			o.Month = x.Month.String()
+		}
+		switch x.Source {
+		case accounts.FeedGroup:
+			o.Where = x.GroupName
+		case accounts.FeedAccount:
+			o.Where = x.AccountName
+		case accounts.FeedBudget:
+			who := make([]string, len(x.Members))
+			for j, m := range x.Members {
+				who[j] = page.People[m]
+			}
+			o.Where = "Finance day: " + strings.Join(who, ", ")
+		default:
+			o.Where = "Profile"
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(page.People)) {
+		out.People = append(out.People, personOut{ID: int64(id), Name: page.People[id]})
 	}
 	return out, nil
 }

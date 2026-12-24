@@ -202,10 +202,10 @@ func TestHistoryHidesGroupFromNonMembers(t *testing.T) {
 		t.Fatalf("no link row for %d", who)
 		return nil
 	}
-	if m := linkAfter(f.casey); m["groupId"] == nil || m["billId"] == nil || m["kind"] != "bill" {
+	if m := linkAfter(f.casey); m["groupId"] == nil || m["billId"] == nil || m["payee"] == nil || m["kind"] != "bill" {
 		t.Fatalf("member sees %v", m)
 	}
-	if m := linkAfter(f.riley); m["groupId"] != nil || m["billId"] != nil || m["kind"] != "bill" {
+	if m := linkAfter(f.riley); m["groupId"] != nil || m["billId"] != nil || m["payee"] != nil || m["kind"] != "bill" {
 		t.Fatalf("non-member sees %v", m)
 	}
 }
@@ -253,6 +253,13 @@ func TestHistoryHidesOtherAccounts(t *testing.T) {
 	riley := links(f.riley, visa)
 	if p := riley["payment"]; p == nil || p["transactionId"] != nil || p["targetAccountId"] == nil || p["automatic"] != false {
 		t.Fatalf("Riley's payment record on the card = %v", p)
+	}
+	// The transaction is named to whoever can see it, and to no one else.
+	if p := casey["payment"]; p["description"] != "VISA PAYMENT" || p["amountCents"] != float64(-5000) {
+		t.Errorf("Casey's payment has no name: %v", p)
+	}
+	if p := riley["payment"]; p["description"] != nil || p["amountCents"] != nil {
+		t.Errorf("Riley reads a hidden transaction: %v", p)
 	}
 }
 

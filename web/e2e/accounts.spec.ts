@@ -1,6 +1,7 @@
 import type { APIRequestContext, BrowserContext, Page } from '@playwright/test';
 import { simplefinURL } from './constants';
 import { expect, test } from './fixtures';
+import { changeLine } from './history';
 import {
 	longDay,
 	openControlled,
@@ -1124,15 +1125,17 @@ test('add a manual account and an entry', async ({ page }, info) => {
 	await page.getByRole('button', { name: 'Account menu' }).click();
 	await page.getByRole('button', { name: 'Account History', exact: true }).click();
 	const history = page.getByRole('region', { name: 'Account History' });
-	await expect(history.getByRole('heading', { level: 3 })).toHaveText([
-		`${who} removed "Bake sale"`,
-		`${who} changed "Bake sale"`,
-		`${who} removed "Book fair"`,
-		`${who} added the expected "Book fair"`,
-		`${who} added "Bake sale"`,
-		`${who} added Cash box`
+	await expect(history.getByRole('listitem')).toHaveText([
+		/Removed\s+Bake sale/,
+		/Changed\s+Bake sale/,
+		/Removed\s+Book fair\s+Expected transaction/,
+		/Added\s+Book fair\s+Expected transaction/,
+		/Added\s+Bake sale/,
+		/Added\s+Cash box/
 	]);
-	await expect(history.getByText('Amount $40 to $45', { exact: true })).toBeVisible();
+	const changed = changeLine(history, 'Changed Bake sale');
+	await expect(changed).toContainText('Amount from $40 to $45');
+	await expect(changed).toContainText(who);
 
 	// Removing the account says what happens, then returns to the overview.
 	await page.keyboard.press('Escape');

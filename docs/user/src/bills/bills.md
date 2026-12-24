@@ -31,6 +31,6 @@ A bill with linked bank transactions shows them under Transactions. Its amount c
 
 myFi records every change. It saves who made it, when, and the values before and after.
 
-Everyone in the group can read these records under Changes in History.
+Everyone in the group can read these records under Changes in History. A line with several changes opens to show each value before and after.
 
-Changes also cover groups, members, bill types, and recurring bills. A change made through an AI app shows the person's name with (AI) after it.
+Changes also cover groups, members, bill types, and recurring bills. A change made through an AI app shows the person's name with an AI tag.

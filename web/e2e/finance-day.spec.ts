@@ -1,5 +1,6 @@
 import type { APIRequestContext, BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { changeLine } from './history';
 import { openRow, rowAction, rowBelow, signInNew, transactionRow } from './helpers';
 import { ok, origin } from './seed';
 
@@ -512,12 +513,10 @@ test('a yearly expected transaction repeats after it is marked paid another way'
 	await page.getByRole('button', { name: 'Account menu' }).click();
 	await page.getByRole('button', { name: 'Account History', exact: true }).click();
 	const history = page.getByRole('region', { name: 'Account History' });
-	await expect(history.getByRole('heading', { level: 3 }).first()).toHaveText(
-		`${who} marked the expected "Car insurance" paid another way`
-	);
-	await expect(
-		history.getByText(`Next date ${shownDay(nextYear(today))}`, { exact: true })
-	).toBeVisible();
+	const paid = history.getByRole('listitem').first();
+	await expect(paid).toContainText(/Paid\s+Car insurance\s+Expected transaction, paid another way/);
+	await expect(paid).toContainText(`Next date ${shownDay(nextYear(today))}`);
+	await expect(paid).toContainText(who);
 
 	await page.keyboard.press('Escape');
 
@@ -621,7 +620,7 @@ test('the payer picks the account a recurring bill is paid from', async ({ page 
 	await expect(bill.getByLabel('Paid from').locator('option:checked')).toHaveText('Rent checking');
 });
 
-test('a panel shows its history, and Profile shows Personal changes', async ({ page }, info) => {
+test('a panel shows its history, and Profile does not', async ({ page }, info) => {
 	await signInNew(page, info, 'Finance day history');
 	const { today } = await me(page.request);
 	await setFinanceDays(page.request, [dayOf(today)]);
@@ -645,15 +644,17 @@ test('a panel shows its history, and Profile shows Personal changes', async ({ p
 
 	await page.keyboard.press('Escape');
 	const history = await openMenu('History');
-	await expect(history.getByText(/ changed the Spending Budget$/)).toBeVisible();
-	await expect(history.getByText('Spending Budget set to $650')).toBeVisible();
-	await expect(history.getByText('Default paying account set to History checking')).toBeVisible();
+	await expect(changeLine(history, 'Changed Spending Budget')).toContainText('$650');
+	await expect(changeLine(history, 'Changed Default paying account')).toContainText(
+		'History checking'
+	);
+	await expect(history.getByText('Finance days')).toHaveCount(0);
 
 	await page.goto('/profile');
 	const changes = page.getByRole('region', { name: 'Changes' });
-	await expect(changes.getByText(/ changed the default paying account$/)).toBeVisible();
-	await expect(changes.getByText('Default paying account set to History checking')).toBeVisible();
-	await expect(changes.getByText(/made a change$/)).toHaveCount(0);
+	await expect(changeLine(changes, 'Changed Finance days')).toBeVisible();
+	await expect(changes.getByText('Spending Budget')).toHaveCount(0);
+	await expect(changes.getByText('Default paying account')).toHaveCount(0);
 });
 
 test('late pay asks for its deposit, and a linked one moves into In', async ({ page }, info) => {

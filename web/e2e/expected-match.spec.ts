@@ -1,6 +1,7 @@
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { simplefinURL } from './constants';
 import { expect, test } from './fixtures';
+import { changeLine } from './history';
 import { longDay, openRow, rowBelow, signInNew, transactionRow } from './helpers';
 import { ok, origin } from './seed';
 
@@ -160,17 +161,10 @@ test('a different amount waits for one answer', async ({ page }, info) => {
 	await page.getByRole('button', { name: 'Account History', exact: true }).click();
 	const history = page.getByRole('region', { name: 'Account History' });
 	await expect(
-		history.getByRole('heading', {
-			name: 'myFi linked the expected "Car insurance" to a transaction'
-		})
-	).toBeVisible();
-	await expect(
-		history.getByRole('heading', { name: `${who} acknowledged a different amount` })
-	).toBeVisible();
-	await expect(
-		history.getByRole('heading', { name: `${who} kept the expected amount` })
-	).toBeVisible();
-	await expect(history.getByText('Expected amount -$1,200', { exact: true })).toBeVisible();
+		changeLine(history, 'Linked Car insurance Expected transaction').first()
+	).toContainText('myFi');
+	await expect(changeLine(history, 'Confirmed Different amount')).toContainText(who);
+	await expect(changeLine(history, 'Confirmed Expected amount')).toContainText('-$1,200');
 
 	await page.keyboard.press('Escape');
 

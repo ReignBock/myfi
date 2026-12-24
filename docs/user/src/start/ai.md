@@ -32,8 +32,8 @@ An AI app cannot connect or disconnect a bank, and it cannot change these switch
 
 ## See what the AI app changed
 
-Profile lists your own changes under Changes. These are your finance days, your AI access switches, and changes to your Personal budget panel.
+Profile lists changes to your finance days and your AI access switches under Changes.
 
-Group History and an account's History list the rest: groups, members, bill types, bills, recurring bills, auto-confirm, comments, and rejected suggestions.
+History lists every change you can see: your groups, accounts, finance days, and profile. An account's Account History and a finance day tab's History list only their own changes.
 
-A change made through an AI app shows your name with (AI) after it, for example Jordan (AI).
+A change made through an AI app shows an AI tag after your name.

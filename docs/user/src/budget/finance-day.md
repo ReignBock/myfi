@@ -48,7 +48,7 @@ To add pay, tap the menu button, then Pay.
 
 Pay shows Expected until it arrives. To change pay, tap ... on its row, then Edit. To stop counting it, tap ... and Remove.
 
-Tap the menu button, then History, to see each change to its settings and pay, who made it, and when. Changes to your Personal panel's settings also show in Profile under Changes.
+Tap the menu button, then History, to see each change to its settings and pay, who made it, and when.
 
 ## Work through a panel
 

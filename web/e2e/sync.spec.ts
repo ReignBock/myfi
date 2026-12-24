@@ -1,6 +1,7 @@
 import { simplefinURL } from './constants';
 import { expect, test } from './fixtures';
 import { signInNew } from './helpers';
+import { changeLine } from './history';
 
 // A connection and finance days belong to one person, and Sync now has a
 // 15 minute limit per connection. So each test signs in as someone new,
@@ -87,8 +88,8 @@ test('saving finance days shows in Profile changes', async ({ page }, info) => {
 	await expect(days.getByText('Finance days saved.')).toBeVisible();
 
 	// The list loads again after the save, and again after a reload.
-	await expect(changes.getByText(/ set the finance days to 1 and 15$/)).toBeVisible();
+	await expect(changeLine(changes, 'Changed Finance days')).toContainText('1, 15');
 	await page.reload();
-	await expect(changes.getByText(/ set the finance days to 1 and 15$/)).toBeVisible();
-	await expect(changes.getByText('(AI)')).toHaveCount(0);
+	await expect(changeLine(changes, 'Changed Finance days')).toContainText('1, 15');
+	await expect(changes.getByRole('button', { name: 'AI', exact: true })).toHaveCount(0);
 });

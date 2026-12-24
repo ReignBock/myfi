@@ -30,6 +30,7 @@
 	import HelpTip from './HelpTip.svelte';
 	import LookAhead from './LookAhead.svelte';
 	import MatchRow from './MatchRow.svelte';
+	import { withSource } from '#lib/historyText.ts';
 	import PagedHistory from './PagedHistory.svelte';
 	import PaySourceForm from './PaySourceForm.svelte';
 	import Popup from './Popup.svelte';
@@ -249,17 +250,21 @@
 	let historyOpen = $state(false);
 	let historyVersion = $state(0);
 
-	function historyPage(before: number | null) {
-		return call(
+	async function historyPage(next: string | number | null) {
+		const page = await call(
 			api.GET('/budgets/history', {
 				params: {
 					query: {
 						members: panel.members.map((m) => m.id),
-						...(before == null ? {} : { before })
+						...(next == null ? {} : { before: Number(next) })
 					}
 				}
 			})
 		);
+		return {
+			entries: page.entries.map((e) => withSource(e, 'panel')),
+			next: page.nextBefore ?? null
+		};
 	}
 
 	async function saved() {
@@ -674,12 +679,7 @@
 				{@render pay()}
 			{:else if view === 'history'}
 				{#if historyOpen}
-					<PagedHistory
-						fetchPage={historyPage}
-						version={historyVersion}
-						label="history"
-						level={3}
-					/>
+					<PagedHistory fetchPage={historyPage} version={historyVersion} label="history" />
 				{/if}
 			{:else if view === 'confirm'}
 				{#if panel.confirm.length === 0}
