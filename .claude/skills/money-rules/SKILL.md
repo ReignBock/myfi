@@ -90,8 +90,8 @@ This gives `n - blocks` transfers, the true minimum. The fixed order keeps the r
 ## Spending Budget in the look-ahead (owner, 2026-12-23, `internal/accounts/financeday_lookahead.go`)
 
 - Today takes off `budget.SpendingLeft(amount, spent)`, `spent` being the panel's spending from the current finance day through today. Later finance days take the whole amount off.
-- Card charges since the finance day come off today as well (`spentThisPeriod`): they are spent from the amount but have not left the cash, and the card's amount due is its balance on the finance day.
-- After this finance day (`afterFinanceDay`) is the first point less every later item step 3 lists. Pay after today is not in it (`TestAfterThisFinanceDay`, `TestSpendingLeft`).
+- Card charges since the finance day are spent from the amount but have not left the cash (`periodSpending`). Those no amount due holds come off today. An amount due of a later finance day is today's balance, so it holds them already: the look-ahead takes them off on its due date, never twice (`TestCardChargesCountOnce`).
+- After this finance day (`afterFinanceDay`) is the first point less every later item step 3 lists and the card charges a later amount due holds. Pay after today is not in it (`TestAfterThisFinanceDay`, `TestSpendingLeft`).
 
 ## Phase 7: savings coverage (plan S14 to S16, `internal/accounts/coverage.go`)
 

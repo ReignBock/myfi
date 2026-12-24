@@ -566,7 +566,7 @@ func (b *dayBuilder) panelDay(ctx context.Context, q querier, i int) (PanelDay, 
 	pd.ToPay = b.toPay(p, i)
 	if b.fd.LookAheadShown {
 		pd.LookAhead, pd.LookAheadItems = b.lookAhead(p, i, amounts)
-		pd.After = afterFinanceDay(pd.LookAhead, pd.LookAheadItems, b.fd.Next)
+		pd.After = b.afterFinanceDay(pd.LookAhead.Points[0], pd.ToPay, b.spentThisPeriod(p, i).later)
 	} else {
 		pd.LookAhead = budget.Result{Points: []budget.Point{}, ByAccount: map[int64][]budget.Point{}, LowestByAccount: map[int64]budget.Point{}}
 		pd.LookAheadItems = [][]budget.Item{}

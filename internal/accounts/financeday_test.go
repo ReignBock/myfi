@@ -1229,3 +1229,33 @@ func TestAfterThisFinanceDay(t *testing.T) {
 	}
 	agree(t, f.financeDay(f.jordan, ""))
 }
+
+// TestCardChargesCountOnce: a card's next amount due that belongs to a later
+// finance day is today's balance, so it holds the charges made since. They
+// come off on its due date only, but After this finance day still counts them.
+func TestCardChargesCountOnce(t *testing.T) {
+	f := newLinkFixture(t)
+	f.today("2026-12-22")
+	f.days(f.jordan, 1, 15)
+	f.balance(f.everyday, "2026-12-22", 300000)
+	f.check(f.svc.SetBudget(f.ctx, f.jordan, []money.PersonID{f.jordan}, cents(40000), nil))
+	visa := f.card(f.jordan, "Visa", 10)
+	f.balance(visa, "2026-12-15", -50000)
+	f.balance(visa, "2026-12-22", -56000)
+	f.tx(visa, "2026-12-20", -6000, "Shoes")
+
+	p := f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
+	if len(p.ToPay) != 0 {
+		t.Fatalf("to pay = %+v", payRows(p.ToPay))
+	}
+	// $340 of the budget is left today, and the card's $560 on Jan 10.
+	if got := p.LookAhead.Points[0].Balance; got != 300000-34000 {
+		t.Errorf("first point = %d, items %+v", got, p.LookAheadItems[0])
+	}
+	if got := pointAt(t, p.LookAhead.Points, "2027-01-15"); got.Balance != 300000-34000-56000-2*40000 {
+		t.Errorf("Jan 15 = %+v", got)
+	}
+	if p.After.Balance != 300000-34000-6000 {
+		t.Errorf("after = %+v", p.After)
+	}
+}

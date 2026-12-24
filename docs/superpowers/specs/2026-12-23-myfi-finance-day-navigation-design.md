@@ -32,7 +32,7 @@ The Earlier, Later and Current links read as text, not controls. The person cann
 Changes plan decision B9 of `2026-12-15-myfi-budgeting.md`, which took the whole amount off on the period's first day.
 
 - The look-ahead takes off only what is left of the current period's Spending Budget. Money spent from checking has already left the balance.
-- Card charges made since the finance day come off too, as "Card charges this period", because no amount due holds them yet. Later periods still take the whole budget off.
+- Card charges made since the finance day come off too, as "Card charges this period", unless the card's next amount due already holds them. Then they come off with it, on its due date. Later periods still take the whole budget off.
 - The figure After this finance day is that balance less everything listed in Pay before the next finance day. Pay due by today counts. Later pay does not.
 
 ## Balance at each finance day
