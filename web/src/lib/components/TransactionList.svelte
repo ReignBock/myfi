@@ -582,7 +582,7 @@
 											</g>
 										</svg>
 									</TipButton>{/if}{#if canSplit(t, editable, splitGroups)}<TipButton
-										label="Add to a split"
+										label="Split this transaction"
 										onclick={(e) => openSplit(e, t)}
 									>
 										<!-- One line that parts in two, as on the Splits tab. -->
@@ -814,10 +814,15 @@
 	{/snippet}
 </ConfirmDialog>
 
-<Popup bind:this={splitPopup} label="Add to a split" wide onclose={() => (splitting = null)}>
+<Popup
+	bind:this={splitPopup}
+	label="Split this transaction"
+	wide
+	onclose={() => (splitting = null)}
+>
 	{#if splitting}
 		<div class="menu-body">
-			<h2 class="popup-title">Add to a split</h2>
+			<h2 class="popup-title">Split this transaction</h2>
 			<LinkPicker
 				transaction={splitting}
 				{ownerId}

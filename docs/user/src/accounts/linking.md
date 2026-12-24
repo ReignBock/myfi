@@ -16,9 +16,9 @@ Money in can only be linked as A transfer.
 
 Pending and expected transactions cannot be linked. Link a transaction after it posts.
 
-## Add a transaction to a split
+## Split a transaction
 
-1. On the transaction's row, tap Add to a split.
+1. On the transaction's row, tap Split this transaction.
 2. Choose New bill, or Existing bill for one already in the split.
 3. For a new bill, check the payee, bill type and who paid, then tap Save. For an existing one, choose it and tap Link.
 

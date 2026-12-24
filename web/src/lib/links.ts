@@ -52,7 +52,7 @@ export function linkKinds(amountCents: number): LinkKind[] {
 }
 
 /**
- * Whether a row gets the Add to a split button: money out that may be
+ * Whether a row gets the Split this transaction button: money out that may be
  * linked, when the person shares a split group with the account's owner.
  */
 export function canSplit(

@@ -503,7 +503,7 @@ test('create a bill from a transaction', async ({ page, browser }, info) => {
 	);
 });
 
-test('add a transaction to a split from its row', async ({ page, browser }, info) => {
+test('split a transaction from its row', async ({ page, browser }, info) => {
 	const f = await family(page, browser, info, 'Quick split');
 	const start = addDays(f.today, -30);
 	const checking = await manualAccount(page.request, 'Split checking', 'checking', 300000, start);
@@ -515,14 +515,14 @@ test('add a transaction to a split from its row', async ({ page, browser }, info
 	await page.goto(`/accounts/${checking.id}`);
 	const transactions = page.getByRole('region', { name: 'Transactions' });
 	const split = (name: string) =>
-		transactionRow(transactions, name).getByRole('button', { name: 'Add to a split' });
+		transactionRow(transactions, name).getByRole('button', { name: 'Split this transaction' });
 	await expect(split('HARDWARE STORE')).toBeVisible();
 	// Money in is never split.
 	await expect(split('REFUND')).toHaveCount(0);
 
 	// A new bill, filled in from the transaction.
 	await split('HARDWARE STORE').click();
-	const popup = page.getByRole('dialog', { name: 'Add to a split' });
+	const popup = page.getByRole('dialog', { name: 'Split this transaction' });
 	await expect(popup.getByLabel('New bill')).toBeChecked();
 	await popup.getByLabel('Group').selectOption({ label: f.groupName });
 	await expect(popup.getByLabel('Amount')).toHaveValue('45.67');
