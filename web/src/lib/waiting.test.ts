@@ -10,6 +10,8 @@ vi.mock('./api/client.ts', () => ({
 	call: (p: Promise<unknown>) => p
 }));
 
+// The background client answers each path from this table.
+let answers: Record<string, () => Promise<unknown>>;
 const list = (n: number) => Array.from({ length: n }, (_, i) => ({ transactionId: i + 1 }));
 
 /** A promise and the function that settles it. */
@@ -23,12 +25,14 @@ beforeEach(() => {
 	vi.resetModules();
 	background.mockReset();
 	page.mockReset();
+	answers = { '/suggestions': async () => [], '/attention': async () => [] };
+	background.mockImplementation((path: string) => answers[path]!());
 });
 
 describe('refreshWaiting', () => {
 	it('reads in the background, never through the page client', async () => {
 		const w = await import('./waiting.svelte.ts');
-		background.mockResolvedValue(list(2));
+		answers['/suggestions'] = async () => list(2);
 		await w.refreshWaiting();
 		expect(w.waitingCount()).toBe(2);
 		expect(background).toHaveBeenCalledWith('/suggestions');
@@ -39,7 +43,8 @@ describe('refreshWaiting', () => {
 		const w = await import('./waiting.svelte.ts');
 		const first = later<unknown>();
 		const second = later<unknown>();
-		background.mockReturnValueOnce(first.p).mockReturnValueOnce(second.p);
+		const reads = [first.p, second.p];
+		answers['/suggestions'] = () => reads.shift()!;
 		const a = w.refreshWaiting();
 		const b = w.refreshWaiting();
 		second.resolve(list(1));
@@ -52,12 +57,44 @@ describe('refreshWaiting', () => {
 	it('keeps a count a page set after the read started', async () => {
 		const w = await import('./waiting.svelte.ts');
 		const read = later<unknown>();
-		background.mockReturnValueOnce(read.p);
+		answers['/suggestions'] = () => read.p;
 		const a = w.refreshWaiting();
 		w.setWaiting(list(0));
 		read.resolve(list(3));
 		await a;
 		expect(w.waitingCount()).toBe(0);
+	});
+});
+
+describe('alerts and warnings', () => {
+	it('count with the links, and the alerts apart', async () => {
+		const w = await import('./waiting.svelte.ts');
+		answers['/suggestions'] = async () => list(2);
+		answers['/attention'] = async () => [
+			{ level: 'alert' },
+			{ level: 'warning' },
+			{ level: 'warning' }
+		];
+		await w.refreshWaiting();
+		expect([w.waitingCount(), w.alertCount()]).toEqual([5, 1]);
+		w.setAttention([{ level: 'warning' }]);
+		expect([w.waitingCount(), w.alertCount()]).toEqual([3, 0]);
+	});
+
+	it('keeps the last number of a list that fails to load', async () => {
+		const w = await import('./waiting.svelte.ts');
+		w.setAttention([{ level: 'alert' }]);
+		answers['/suggestions'] = async () => list(1);
+		answers['/attention'] = () => Promise.reject(new Error('offline'));
+		await w.refreshWaiting();
+		expect([w.waitingCount(), w.alertCount()]).toEqual([2, 1]);
+	});
+
+	it('names the count for screen readers', async () => {
+		const { waitingLabel } = await import('./waiting.svelte.ts');
+		expect(waitingLabel(3, 0)).toBe('3 waiting');
+		expect(waitingLabel(3, 1)).toBe('3 waiting, 1 alert');
+		expect(waitingLabel(3, 2)).toBe('3 waiting, 2 alerts');
 	});
 });
 

@@ -36,7 +36,7 @@
 
 	<h2>Check each account's kind</h2>
 	<p>myFi guesses the kind of each synced account, such as checking or credit card.</p>
-	<p>Each new account shows under Needs attention on Overview until you check its kind.</p>
+	<p>Each new account shows as a warning in Suggestions until you check its kind.</p>
 	<ol>
 		<li>Open the account from Overview.</li>
 		<li>Next to Check this account's kind, tap Check. Tap Confirm kind if the guess is right.</li>
@@ -70,11 +70,8 @@
 		save.
 	</p>
 
-	<h2>Needs attention</h2>
-	<p>
-		Bank errors show under Needs attention on Overview, with the message from SimpleFIN Bridge. 0%
-		promotion warnings show at the top of Overview.
-	</p>
+	<h2>Bank errors</h2>
+	<p>Bank errors show as alerts on Overview, with the message from SimpleFIN Bridge.</p>
 	<p>When a bank asks you to sign in again, do that in SimpleFIN Bridge. The next sync reads it.</p>
 
 	<h2>Disconnect</h2>

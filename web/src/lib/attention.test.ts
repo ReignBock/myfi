@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import {
+	attentionAction,
+	attentionWords,
+	byLevel,
+	predictionsText,
+	warningsText
+} from './attention';
+
+const base = {
+	accountId: 4,
+	accountName: 'Card',
+	code: '',
+	message: '',
+	at: '2026-12-20T00:00:00Z'
+};
+const alert = { ...base, level: 'alert' as const };
+const warning = { ...base, level: 'warning' as const };
+
+describe('byLevel', () => {
+	it('splits the alerts from the warnings, each in order', () => {
+		const items = [
+			{ id: 1, level: 'warning' },
+			{ id: 2, level: 'alert' },
+			{ id: 3, level: 'warning' }
+		];
+		expect(byLevel(items)).toEqual({ alerts: [items[1]], warnings: [items[0], items[2]] });
+	});
+});
+
+describe('attentionWords', () => {
+	it('says what is overdue and what is left to pay', () => {
+		const due = { ...alert, kind: 'due' as const, on: '2026-12-20', amountCents: 2500 };
+		expect(attentionWords({ ...due, payoff: false })).toEqual({
+			text: 'The Dec 20, 2026 payment is overdue',
+			note: '$25 left to pay'
+		});
+		expect(attentionWords({ ...due, level: 'warning', payoff: true, name: 'Sofa' })).toEqual({
+			text: 'The Dec 20, 2026 payoff date has passed',
+			note: 'Sofa -- $25 left to pay'
+		});
+	});
+	it('gives both amounts of a charge that differs', () => {
+		expect(
+			attentionWords({
+				...warning,
+				kind: 'difference',
+				name: 'Water',
+				on: '2026-12-12',
+				amountCents: 5000,
+				expectedCents: 4500
+			})
+		).toEqual({ text: 'Water was $50, not $45 as expected', note: 'Dec 12, 2026' });
+	});
+	it('names pay that has not arrived, and a transaction that may be a link', () => {
+		const at = { on: '2026-12-21', amountCents: 40000 };
+		expect(attentionWords({ ...warning, ...at, kind: 'latePay', name: 'Side work' })).toEqual({
+			text: 'Side work of Dec 21, 2026 has not arrived',
+			note: '$400'
+		});
+		expect(
+			attentionWords({
+				...warning,
+				...at,
+				kind: 'link',
+				name: 'NORTHWIND FIBER',
+				message: 'This may pay a split bill.'
+			})
+		).toEqual({
+			text: 'This may pay a split bill.',
+			note: 'NORTHWIND FIBER -- Dec 21, 2026 -- $400'
+		});
+	});
+	it('keeps the message of a bank error', () => {
+		expect(attentionWords({ ...alert, kind: 'error', message: 'Sign in again.' })).toEqual({
+			text: 'Sign in again.'
+		});
+	});
+});
+
+describe('the button and the counts', () => {
+	it('names what the person does', () => {
+		expect(attentionAction({ kind: 'kind' })).toBe('Check');
+		expect(attentionAction({ kind: 'details' })).toBe('Add details');
+		expect(attentionAction({ kind: 'due' })).toBe('Review');
+		expect(attentionAction({ kind: 'error' })).toBe('Open');
+	});
+	it('counts in words', () => {
+		expect([0, 1, 6].map(warningsText)).toEqual(['No warnings', '1 warning', '6 warnings']);
+		expect(predictionsText(1)).toBe('1 predicted balance to confirm');
+		expect(predictionsText(3)).toBe('3 predicted balances to confirm');
+	});
+});

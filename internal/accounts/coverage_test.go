@@ -384,8 +384,8 @@ func TestShortfallWarning(t *testing.T) {
 	for _, a := range f.attention(jordan) {
 		kinds = append(kinds, a.Kind)
 	}
-	if got := strings.Join(kinds, ","); got != "promotion,shortfall,rate" {
-		t.Fatalf("kinds = %s, want promotion,shortfall,rate", got)
+	if got := strings.Join(kinds, ","); got != "promotion,shortfall,rate,predictions" {
+		t.Fatalf("kinds = %s, want promotion,shortfall,rate,predictions", got)
 	}
 	s := f.shortfalls(jordan)[0]
 	if s.AccountID == nil || *s.AccountID != card || s.AccountName != "Store card" || s.PromotionID == nil ||

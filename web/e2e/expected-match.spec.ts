@@ -276,10 +276,19 @@ test('Got it on a one-off match keeps the focus on its row', async ({ page }, in
 	// focus then moves to the difference.
 	await page.goto(`/accounts/${account.id}`);
 	const list = page.getByRole('region', { name: 'Transactions' });
-	// More than 1% off: the row shows the red "!" until Got it.
+	// More than 1% off: the row shows the warning triangle until Got it.
 	const needs = transactionRow(list, 'Water').getByRole('img', { name: 'Needs your answer' });
 	await expect(needs).toBeVisible();
-	const match = await openRow(list, 'Water');
+
+	// Suggestions lists it as a warning, and Review opens the row.
+	await page.goto('/suggestions');
+	const warning = page
+		.getByRole('region', { name: 'Warnings' })
+		.locator('.prompt')
+		.filter({ hasText: 'Water was $45.30, not $40 as expected' });
+	await warning.getByRole('link', { name: 'Review', exact: true }).click();
+	await page.waitForURL((u) => u.pathname === `/accounts/${account.id}` && u.search === '');
+	const match = rowBelow(transactionRow(list, 'Water'));
 	const amounts = match.getByText('$5.30 more than expected', { exact: true });
 	await expect(amounts).toBeVisible();
 	await match.getByRole('button', { name: `Got it ${charge.description}` }).click();

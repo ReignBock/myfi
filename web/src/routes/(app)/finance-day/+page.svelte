@@ -16,6 +16,7 @@
 	import { currentTab } from '#lib/tabs.ts';
 	import { loadMe } from '#lib/session.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
+	import { refreshWaiting } from '#lib/waiting.svelte.ts';
 	import type { Tag } from '#lib/overview.ts';
 
 	type FinanceDay = components['schemas']['FinanceDay'];
@@ -76,7 +77,11 @@
 		}
 	}
 
-	const reload = () => load(data.on, true);
+	// An answer here can settle something in the number waiting.
+	async function reload() {
+		await load(data.on, true);
+		void refreshWaiting();
+	}
 
 	// The open panel: ?tab= names it, the first by default.
 	const tabs = $derived(fd ? panelTabs(fd.panels, selfId) : []);

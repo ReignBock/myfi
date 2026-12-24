@@ -9,9 +9,13 @@ export type Tokens = {
 	accent: string;
 	onAccent: string;
 	attention: string;
-	/** The red "!" on a row that needs the person, and its mark. */
+	/** The red "!" of an alert, and its mark. */
 	needs: string;
 	onNeeds: string;
+	/** The yellow triangle of a warning, its outline, and its mark. */
+	warning: string;
+	warningEdge: string;
+	onWarning: string;
 	/** A loan payment's split. Series colors only: text never uses them. */
 	splitPrincipal: string;
 	splitInterest: string;
@@ -43,6 +47,9 @@ export const themes: { dark: Tokens; light: Tokens } = {
 		attention: '#f0a33a',
 		needs: '#f26b6b',
 		onNeeds: '#0a0d14',
+		warning: '#facc15',
+		warningEdge: '#facc15',
+		onWarning: '#0a0d14',
 		splitPrincipal: '#338ced',
 		splitInterest: '#e76624',
 		splitEscrow: '#00a888',
@@ -68,6 +75,9 @@ export const themes: { dark: Tokens; light: Tokens } = {
 		attention: '#a74c08',
 		needs: '#b92525',
 		onNeeds: '#ffffff',
+		warning: '#facc15',
+		warningEdge: '#8a5a00',
+		onWarning: '#2b1c00',
 		splitPrincipal: '#257de0',
 		splitInterest: '#f47230',
 		splitEscrow: '#00b894',

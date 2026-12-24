@@ -160,7 +160,7 @@ test('accept a bill suggestion', async ({ page, browser }, info) => {
 	await page.getByRole('button', { name: 'Review', exact: true }).click();
 	await page.waitForURL((u) => u.pathname === '/suggestions');
 
-	// The overview counts it and opens the suggestions, from the Suggestions card.
+	// The overview counts it as a warning and opens the suggestions.
 	await page.goto('/overview');
 	const card = page.getByRole('region', { name: 'Suggestions' });
 	const desktop = info.project.name.startsWith('desktop');
@@ -173,7 +173,7 @@ test('accept a bill suggestion', async ({ page, browser }, info) => {
 		await expect(nav.getByRole('link', { name: 'Overview', exact: true })).toBeVisible();
 		await expect(nav.getByRole('link', { name: /^All Suggestions, 1 waiting$/ })).toBeVisible();
 	}
-	await card.getByRole('link', { name: 'Review 1 suggestion', exact: true }).click();
+	await card.getByRole('link', { name: 'Review', exact: true }).click();
 	await page.waitForURL((u) => u.pathname === '/suggestions');
 	if (desktop) {
 		await expect(nav.getByRole('link', { name: /^All Suggestions/ })).toHaveAttribute(
@@ -207,9 +207,7 @@ test('accept a bill suggestion', async ({ page, browser }, info) => {
 
 	// With none left, the overview's button stays, greyed out.
 	await page.goto('/overview');
-	await expect(
-		card.getByRole('button', { name: 'Review 0 suggestions', exact: true })
-	).toBeDisabled();
+	await expect(card.getByRole('button', { name: 'Review', exact: true })).toBeDisabled();
 
 	// The bill shows the transaction and its account, and keeps its amount.
 	const bill = await billIn(page.request, f, month, 'City Electric');

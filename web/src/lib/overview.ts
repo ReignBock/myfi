@@ -302,10 +302,15 @@ export function hiddenAccounts<T extends { hidden: boolean; rights: string }>(li
 	return list.filter((a) => a.hidden && a.rights === 'owner');
 }
 
-export type AttentionTarget = { to: 'account'; id: number; query?: string } | { to: 'profile' };
+export type AttentionTarget =
+	| { to: 'account'; id: number; query?: string }
+	| { to: 'finance-day'; query: string }
+	| { to: 'profile' };
 
 /**
- * Where a Needs attention item leads: its account when it is about one (a
+ * Where an alert or a warning leads, as close as it gets to the control that
+ * handles it: the finance day panel that asks, or its account when it is about
+ * one, with the panel, the amount due or the transaction to open (a
  * promotion warning opens the account with the promotion, a rate warning
  * opens Change rate filled in), else Profile, where the connection is. The
  * shortfall warning opens the savings account the server names, in every
@@ -319,28 +324,31 @@ export function attentionHref(a: {
 	impliedBp?: number;
 	rateFrom?: string;
 	savingsAccountId?: number;
+	transactionId?: number;
+	panel?: string;
+	on?: string;
+	payoff?: boolean;
 }): AttentionTarget {
+	if (a.kind === 'latePay' || a.kind === 'link')
+		return { to: 'finance-day', query: `?tab=${encodeURIComponent(a.panel ?? 'mine')}` };
 	if (a.kind === 'shortfall' && a.savingsAccountId != null)
 		return { to: 'account', id: a.savingsAccountId };
 	if (a.accountId == null) return { to: 'profile' };
 	if (a.kind === 'rate') return { to: 'account', id: a.accountId, query: rateWarningQuery(a) };
+	if (a.kind === 'kind' || a.kind === 'details' || a.kind === 'predictions')
+		return { to: 'account', id: a.accountId, query: `?open=${a.kind}` };
+	if (a.kind === 'difference')
+		return { to: 'account', id: a.accountId, query: `?transaction=${a.transactionId}` };
+	if (a.kind === 'due') {
+		const key = dueKey({
+			accountId: a.accountId,
+			dueOn: a.on ?? '',
+			payoff: !!a.payoff,
+			promotionId: a.promotionId
+		});
+		return { to: 'account', id: a.accountId, query: `?tab=due&due=${encodeURIComponent(key)}` };
+	}
 	return { to: 'account', id: a.accountId };
-}
-
-const warningKinds = ['promotion', 'shortfall'];
-
-/**
- * Needs attention split in two: the promotion warnings and then the
- * shortfall warning, which the Overview shows first, above the accounts, and
- * the other items, which stay at the end. Each keeps the server's order.
- */
-export function splitAttention<T extends { kind: string }>(
-	items: T[]
-): { warnings: T[]; others: T[] } {
-	return {
-		warnings: warningKinds.flatMap((k) => items.filter((i) => i.kind === k)),
-		others: items.filter((i) => !warningKinds.includes(i.kind))
-	};
 }
 
 /**

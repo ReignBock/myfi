@@ -97,7 +97,7 @@ These stay suggestions: a charge that also fits a split bill, a payment, or anot
 
 On the account, a linked charge shows the expected transaction's name. Tap it to open it. It shows Linked to, the bank's own words under Actual description, then Expected, Paid, and the Difference. An Automatic mark shows when myFi made the link.
 
-A red ! on a transaction means it waits for you: a suggestion to accept or reject, or a charge more than 1% off that needs your answer.
+A yellow triangle on a transaction means it waits for you: a suggestion to accept or reject, or a charge more than 1% off that needs your answer.
 
 A charge within 1% of the expected amount counts as paid. If it is more than 1% off, Pay before the next finance day lists it with the difference.
 

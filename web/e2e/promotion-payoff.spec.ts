@@ -134,21 +134,10 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 	await plan.getByRole('button', { name: 'Cancel' }).click();
 	await expect(plan.getByLabel('Pay off before it ends')).toHaveCount(0);
 
-	// The Overview shows the warning first, highlighted: above the balance and
-	// its accounts, or beside them on its left on a wide screen.
-	await page.goto('/overview');
-	const warnings = page.getByRole('region', { name: '0% promotion warnings' });
-	const accounts = page.getByRole('region', { name: 'Current balance', exact: true });
-	await expect(warnings).toBeVisible();
-	await expect(accounts).toBeVisible();
-	const warningsBox = await warnings.boundingBox();
-	const accountsBox = await accounts.boundingBox();
-	const before =
-		warningsBox!.y < accountsBox!.y ||
-		(warningsBox!.y === accountsBox!.y && warningsBox!.x < accountsBox!.x);
-	expect(before).toBe(true);
+	// Suggestions shows it under Warnings; Overview counts it in one line.
+	await page.goto('/suggestions');
+	const warnings = page.getByRole('region', { name: 'Warnings' });
 	const first = warnings.locator('.prompt').first();
-	await expect(first).not.toHaveClass(/\bquiet\b/);
 	await expect(
 		first.getByText(
 			new RegExp(
@@ -158,6 +147,11 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 	).toBeVisible();
 	// Before the end date the warning cannot be dismissed.
 	await expect(first.getByRole('button', { name: 'Dismiss' })).toHaveCount(0);
+
+	await page.goto('/overview');
+	await expect(
+		page.getByRole('region', { name: 'Suggestions' }).getByText(/^\d+ warnings?$/)
+	).toBeVisible();
 
 	// The promotion ends within 3 months: its own row under Critical Debt,
 	// opening the card. The card's row owes what is left outside it.
@@ -175,6 +169,7 @@ test('a promotion warns before its payoff date', async ({ page }, info) => {
 		.filter({ has: page.getByRole('link', { name: 'Store card', exact: true }) });
 	await expect(cardRow.getByText('$0', { exact: true })).toBeVisible();
 	await expect(page.getByRole('region', { name: 'Long Term Debt' })).toHaveCount(0);
+	await page.goto('/suggestions');
 	await first.getByRole('link', { name: /Sofa/ }).click();
 	await expect(page).toHaveURL(new RegExp(`/accounts/${card.id}$`));
 

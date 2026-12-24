@@ -51,7 +51,7 @@ For a promotion inside a card, myFi cannot tell which card payments paid the pro
 
 ## The warning
 
-Thirty days before the payoff date, a warning shows at the top of Overview, above your accounts. Without payoff days, it starts 30 days before the end date and names what the promotion owes today.
+Thirty days before the payoff date, a warning shows in Suggestions. Once the payoff date passes with a balance left, it is an alert at the top of Overview. Without payoff days, it starts 30 days before the end date and names what the promotion owes today.
 
 The warning names the amount to pay, the payoff date, and the back-interest. It also says whether savings cover it: "Savings cover it." or, for example, "Savings are $1,199.88 short of it." See [Savings](savings.md). Tap it to open the account.
 

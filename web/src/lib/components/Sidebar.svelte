@@ -2,7 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { isActive, sidebarItems, type NavItem } from './nav';
 	import ThemeButton from './ThemeButton.svelte';
-	import { waitingCount } from '#lib/waiting.svelte.ts';
+	import { alertCount, waitingCount, waitingLabel } from '#lib/waiting.svelte.ts';
 	import { backgroundApi, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { accountGroups } from '#lib/accountList.ts';
@@ -29,6 +29,7 @@
 
 	// The number by All Suggestions, or by Overview while it is closed: the shell reads it on each page change.
 	const waiting = $derived(waitingCount());
+	const alerts = $derived(alertCount());
 
 	// Accounts lists each shown account under it, in the Accounts screen's
 	// order. The list is read again on each page change while the sidebar
@@ -113,11 +114,11 @@
 						aria-current={isActive(path, item.path) && !kids.some((k) => k.current)
 							? 'page'
 							: undefined}
-						aria-label={hidden > 0 ? `${item.label}, ${hidden} waiting` : undefined}
+						aria-label={hidden > 0 ? `${item.label}, ${waitingLabel(hidden, alerts)}` : undefined}
 					>
 						<span class="label">{item.label}</span>
 						{#if hidden > 0}
-							<span class="count" aria-hidden="true">{hidden}</span>
+							<span class="count" class:alert={alerts > 0} aria-hidden="true">{hidden}</span>
 						{/if}
 					</a>
 					{#if kids.length > 0}
@@ -144,12 +145,14 @@
 									href={child.href}
 									aria-current={child.current ? 'page' : undefined}
 									aria-label={child.count > 0
-										? `${child.label}, ${child.count} waiting`
+										? `${child.label}, ${waitingLabel(child.count, alerts)}`
 										: undefined}
 								>
 									<span class="label">{child.label}</span>
 									{#if child.count > 0}
-										<span class="count" aria-hidden="true">{child.count}</span>
+										<span class="count" class:alert={alerts > 0} aria-hidden="true">
+											{child.count}
+										</span>
 									{/if}
 								</a>
 								<!-- eslint-enable svelte/no-navigation-without-resolve -->
@@ -269,15 +272,16 @@
 		min-width: var(--space-4);
 		padding: 0 var(--space-1);
 		border-radius: var(--radius);
-		background: var(--border);
-		color: var(--text);
+		background: var(--warning);
+		color: var(--on-warning);
 		font-size: var(--text-xs);
 		font-weight: 600;
 		text-align: center;
 	}
-	a[aria-current='page'] .count {
-		background: var(--accent);
-		color: var(--on-accent);
+	/* Red when any of them is an alert. */
+	.count.alert {
+		background: var(--needs);
+		color: var(--on-needs);
 	}
 	/* The group the Splits page shows. */
 	a[aria-current='true'] {

@@ -9,7 +9,6 @@ import {
 	groupSuggestions,
 	questionParts,
 	questionText,
-	reviewText,
 	waitingText,
 	targetText,
 	transactionCount
@@ -148,15 +147,6 @@ describe('waitingText', () => {
 		expect(waitingText(3)).toBe('3 suggestions waiting');
 	});
 });
-
-describe('reviewText', () => {
-	it('reads as the Overview button', () => {
-		expect(reviewText(1)).toBe('Review 1 suggestion');
-		expect(reviewText(3)).toBe('Review 3 suggestions');
-		expect(reviewText(0)).toBe('Review 0 suggestions');
-	});
-});
-
 describe('questionText', () => {
 	it('asks one question per kind of target', () => {
 		expect(questionText(s(1, 1, 'bill', 1, 'City Utilities'))).toBe(

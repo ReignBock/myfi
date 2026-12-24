@@ -36,7 +36,8 @@
 	import Tags from '#lib/components/Tags.svelte';
 	import TransactionList from '#lib/components/TransactionList.svelte';
 	import { transactionCount, waitingText } from '#lib/suggestions.ts';
-	import { setWaiting } from '#lib/waiting.svelte.ts';
+	import { predictionsText } from '#lib/attention.ts';
+	import { refreshAttention, setWaiting } from '#lib/waiting.svelte.ts';
 	import { accountHeaderTags, bankLink, dueKey, kindLabel } from '#lib/overview.ts';
 	import { addHelp } from '#lib/help.ts';
 	import { syncStatus } from '#lib/bankConnection.ts';
@@ -188,7 +189,11 @@
 	}
 
 	// A reload also counts the suggestions again: a link may have used some.
-	const reload = () => load(data.id, true);
+	// The alerts and warnings are read again too: the change may settle one.
+	async function reload() {
+		await load(data.id, true);
+		void refreshAttention();
+	}
 
 	// A savings account's rate, interest pick, interest earned for one year,
 	// and rate check. It loads apart from the account, so a failure shows in
@@ -226,6 +231,7 @@
 	async function savingsSaved() {
 		await Promise.all([loadSavings(data.id, savingsYear, true), list?.reload()]);
 		historyVersion++;
+		void refreshAttention();
 	}
 
 	// The first deposit marked as interest on a synced savings account with
@@ -452,6 +458,43 @@
 		panel = p;
 		detailsEdit = false;
 		menu?.open(e.currentTarget as HTMLElement);
+	}
+
+	// What the address asks to open, from a Review button elsewhere: a panel
+	// (?open=), an amount due's menu (?due=) or a transaction (?transaction=).
+	// It is taken out of the address once done, so a reload or Back does not
+	// open it again.
+	let openTransaction = $state<number | null>(null);
+	$effect(() => {
+		if (status !== 'ready' || !menuButton) return;
+		const q = page.url.searchParams;
+		const open = q.get('open');
+		const due = q.get('due');
+		const transaction = q.get('transaction');
+		if (open === null && due === null && transaction === null) return;
+		untrack(() => arrive(open, due, transaction));
+	});
+
+	function arrive(open: string | null, due: string | null, transaction: string | null) {
+		if (due !== null) dueToOpen.key = due;
+		if (transaction !== null) openTransaction = Number(transaction);
+		const a = loaded?.account;
+		const waits =
+			(open === 'kind' && owner && !a?.kindConfirmed) ||
+			(open === 'details' && editable && !loaded?.details) ||
+			(open === 'predictions' && editable && (loaded?.predictions.length ?? 0) > 0);
+		if (waits && menuButton) {
+			panel = open as 'kind' | 'details' | 'predictions';
+			detailsEdit = open === 'details';
+			menu?.open(menuButton);
+		}
+		const here = resolve('/(app)/accounts/[id]', { id: String(data.id) });
+		const tab = page.url.searchParams.get('tab');
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- here is resolved; only the query is added
+		void goto(tab ? `${here}?tab=${tab}` : here, {
+			replace: true,
+			reset: false
+		});
 	}
 
 	// The open tab's possible ids, by kind; the first is the default.
@@ -1022,6 +1065,7 @@
 		splitGroups={linkGroups(data.groups, a.ownerId).length}
 		promotions={loaded?.promotions ?? []}
 		payments={a.manual ? (loaded?.payments ?? []) : []}
+		openId={openTransaction}
 		onchanged={() => void reload()}
 		onmarked={offerTracking}
 	/>
@@ -1046,9 +1090,7 @@
 			{/if}
 			{#if editable && l.predictions.length > 0}
 				<Prompt
-					text={l.predictions.length === 1
-						? '1 predicted balance to confirm'
-						: `${l.predictions.length} predicted balances to confirm`}
+					text={predictionsText(l.predictions.length)}
 					action="Review"
 					popup
 					onclick={(e) => openPanel('predictions', e)}
@@ -1068,6 +1110,7 @@
 			{#each handledDue as d (dueKey(d))}
 				<Prompt
 					text={duePromptText(d)}
+					tone={d.overdue ? 'alert' : 'warning'}
 					action="Review"
 					disabled={currentTab(page.url, tabIds) === 'due'}
 					onclick={() => {

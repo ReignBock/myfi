@@ -13,6 +13,9 @@
 	--attention: #f0a33a;
 	--needs: #f26b6b;
 	--on-needs: #0a0d14;
+	--warning: #facc15;
+	--warning-edge: #facc15;
+	--on-warning: #0a0d14;
 	/* A loan payment's split: fixed categorical colors (loans plan). */
 	--split-principal: #338ced;
 	--split-interest: #e76624;
@@ -57,6 +60,9 @@
 	--attention: #a74c08;
 	--needs: #b92525;
 	--on-needs: #ffffff;
+	--warning: #facc15;
+	--warning-edge: #8a5a00;
+	--on-warning: #2b1c00;
 	--split-principal: #257de0;
 	--split-interest: #f47230;
 	--split-escrow: #00b894;
@@ -125,6 +131,9 @@ a {
 		--attention: #a74c08;
 		--needs: #b92525;
 		--on-needs: #ffffff;
+		--warning: #facc15;
+		--warning-edge: #8a5a00;
+		--on-warning: #2b1c00;
 		--split-principal: #257de0;
 		--split-interest: #f47230;
 		--split-escrow: #00b894;

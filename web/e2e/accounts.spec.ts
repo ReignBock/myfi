@@ -213,11 +213,9 @@ test('overview totals', async ({ page, browser }, info) => {
 			.getByText('$5,136.08')
 	).toBeVisible();
 
-	// The other bank's sign-in error needs attention.
+	// The other bank's sign-in error is an alert.
 	await expect(
-		page
-			.getByRole('region', { name: 'Needs attention' })
-			.getByText('Sign in again at Example Credit Union.')
+		page.getByRole('region', { name: 'Alerts' }).getByText('Sign in again at Example Credit Union.')
 	).toBeVisible();
 
 	// Back to Shared, the loan is listed again.
@@ -225,7 +223,7 @@ test('overview totals', async ({ page, browser }, info) => {
 	await expect(loanRow).toBeVisible();
 });
 
-test('hidden accounts and needs attention links', async ({ page }, info) => {
+test('hidden accounts, alerts and warnings', async ({ page }, info) => {
 	await signInNew(page, info, 'Hidden');
 	const conn = await connect(page, true);
 	await ok(await page.request.post(`/api/v1/connections/${conn}/sync`, { headers: origin }));
@@ -262,18 +260,28 @@ test('hidden accounts and needs attention links', async ({ page }, info) => {
 	await expect(cardRow.getByText('Hidden', { exact: true })).toBeVisible();
 	await expect(cardRow.getByText('-$1,284.10', { exact: true })).toBeVisible();
 
-	// A connection item opens Profile.
-	const attention = page.getByRole('region', { name: 'Needs attention' });
-	await attention.getByRole('link', { name: 'Sign in again at Example Credit Union.' }).click();
+	// A bank error is an alert, by name on Overview; it opens Profile.
+	await page
+		.getByRole('region', { name: 'Alerts' })
+		.locator('.prompt')
+		.filter({ hasText: 'Sign in again at Example Credit Union.' })
+		.getByRole('link', { name: 'Open', exact: true })
+		.click();
 	await page.waitForURL((u) => u.pathname === '/profile');
 
-	// An account item opens the account.
-	await page.goto('/overview');
-	await attention
-		.getByRole('link', { name: /Rewards Card/ })
-		.filter({ hasText: "Check this account's kind." })
+	// A kind to check is a warning. Its button opens the account with the
+	// check open, once: the address then names the account alone.
+	await page.goto('/suggestions');
+	await page
+		.getByRole('region', { name: 'Warnings' })
+		.locator('.prompt')
+		.filter({ hasText: 'Rewards Card' })
+		.filter({ hasText: "Check this account's kind" })
+		.getByRole('link', { name: 'Check', exact: true })
 		.click();
-	await page.waitForURL((u) => u.pathname === `/accounts/${card.id}`);
+	await page.waitForURL((u) => u.pathname === `/accounts/${card.id}` && u.search === '');
+	await expect(page.getByRole('button', { name: 'Confirm kind' })).toBeVisible();
+	await page.keyboard.press('Escape');
 
 	// The owner shows the account again from the settings menu; the overview
 	// counts it. A click on the shade around the menu closes it.

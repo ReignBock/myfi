@@ -50,14 +50,39 @@ When both accounts sync, one payment shows twice: out of one account and into th
 
 Tap the transaction to open it, then tap Unlink on its Linked to line. On a bill, tap Unlink next to the link.
 
+## Alerts and warnings
+
+Suggestions lists everything that waits for you, alerts first.
+
+Alert, a red circle:
+
+- A payment is overdue.
+- A 0% promotion is past its payoff or end date with a balance left.
+- A bank did not sync, or is disconnected.
+
+Warning, a yellow triangle:
+
+- A transaction may link to a bill, a payment, a transfer, an expected transaction, or your pay.
+- A charge differs from its expected amount.
+- Predicted balances wait for you to confirm them.
+- Pay has not arrived.
+- A 0% payoff date is coming up, or savings do not cover it.
+- A savings rate may have changed.
+- A new account's kind needs checking.
+- A card, loan, or promotion has no details.
+
+The button on each line opens the place to handle it. An item goes away once it is handled. Dismiss hides a warning that offers it.
+
+The number beside Overview counts them all. It is red when any is an alert, and yellow otherwise.
+
 ## Suggestions
 
 A suggestion is a bank transaction that myFi thinks is one of your shared bills or a payment to one of your cards, loans, or promotions. It can also be a transfer between your accounts, an expected transaction, or your pay. myFi makes suggestions after each sync and after you add a transaction manually.
 
 To find them:
 
-- On Overview, tap Review suggestions, such as Review 2 suggestions. It shows when suggestions wait.
-- On a wide screen, tap the arrow beside Overview in the sidebar, then All Suggestions. The number beside it is how many transactions wait. Until you open the arrow, the number shows beside Overview.
+- On Overview, tap Review beside the number of warnings.
+- On a wide screen, tap the arrow beside Overview in the sidebar, then All Suggestions. The number beside it is how many alerts and warnings wait. Until you open the arrow, the number shows beside Overview.
 - On an account, tap Review next to the count, such as 2 suggestions waiting.
 
 Each suggestion asks a question, such as Is this your City Utilities bill? The bank transaction is on the left and what it would link to is on the right. On a phone, the transaction is on top.

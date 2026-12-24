@@ -73,6 +73,36 @@
 		next to the link.
 	</p>
 
+	<h2>Alerts and warnings</h2>
+	<p>Suggestions lists everything that waits for you, alerts first.</p>
+	<p>Alert, a red circle:</p>
+	<ul>
+		<li>A payment is overdue.</li>
+		<li>A 0% promotion is past its payoff or end date with a balance left.</li>
+		<li>A bank did not sync, or is disconnected.</li>
+	</ul>
+	<p>Warning, a yellow triangle:</p>
+	<ul>
+		<li>
+			A transaction may link to a bill, a payment, a transfer, an expected transaction, or your pay.
+		</li>
+		<li>A charge differs from its expected amount.</li>
+		<li>Predicted balances wait for you to confirm them.</li>
+		<li>Pay has not arrived.</li>
+		<li>A 0% payoff date is coming up, or savings do not cover it.</li>
+		<li>A savings rate may have changed.</li>
+		<li>A new account's kind needs checking.</li>
+		<li>A card, loan, or promotion has no details.</li>
+	</ul>
+	<p>
+		The button on each line opens the place to handle it. An item goes away once it is handled.
+		Dismiss hides a warning that offers it.
+	</p>
+	<p>
+		The number beside Overview counts them all. It is red when any is an alert, and yellow
+		otherwise.
+	</p>
+
 	<h2>Suggestions</h2>
 	<p>
 		A suggestion is a bank transaction that myFi thinks is one of your shared bills or a payment to
@@ -82,14 +112,11 @@
 	</p>
 	<p>To find them:</p>
 	<ul>
-		<li>
-			On Overview, tap Review suggestions, such as Review 2 suggestions. It shows when suggestions
-			wait.
-		</li>
+		<li>On Overview, tap Review beside the number of warnings.</li>
 		<li>
 			On a wide screen, tap the arrow beside Overview in the sidebar, then All Suggestions. The
-			number beside it is how many transactions wait. Until you open the arrow, the number shows
-			beside Overview.
+			number beside it is how many alerts and warnings wait. Until you open the arrow, the number
+			shows beside Overview.
 		</li>
 		<li>On an account, tap Review next to the count, such as 2 suggestions waiting.</li>
 	</ul>

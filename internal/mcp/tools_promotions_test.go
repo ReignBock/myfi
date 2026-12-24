@@ -151,6 +151,12 @@ func TestUpdateAccountUpdatesPromotion(t *testing.T) {
 		"promotion_update": map[string]any{"payoff_days": 10}}), noRights)
 }
 
+// promotionsOnly keeps the promotion warnings: the accounts also have balances
+// to confirm.
+func promotionsOnly(items []attentionOut) []attentionOut {
+	return slices.DeleteFunc(slices.Clone(items), func(a attentionOut) bool { return a.Kind != accounts.KindAttentionPromotion })
+}
+
 func TestPlanPaymentDismissesPromotionWarning(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -167,7 +173,8 @@ func TestPlanPaymentDismissesPromotionWarning(t *testing.T) {
 
 	var o overviewOut
 	decode(t, callTool(t, cs, "overview", nil), &o)
-	if len(o.NeedsAttention) != 1 || o.NeedsAttention[0].Kind != "promotion" || o.NeedsAttention[0].PromotionName != "Rug" ||
+	o.NeedsAttention = promotionsOnly(o.NeedsAttention)
+	if len(o.NeedsAttention) != 1 || o.NeedsAttention[0].Level != accounts.LevelAlert || o.NeedsAttention[0].Kind != "promotion" || o.NeedsAttention[0].PromotionName != "Rug" ||
 		o.NeedsAttention[0].Amount != "300.00" || !o.NeedsAttention[0].Ended || o.NeedsAttention[0].EndOn != "2026-11-01" ||
 		o.NeedsAttention[0].BackInterest == "" {
 		t.Fatalf("needs attention = %+v", o.NeedsAttention)
@@ -188,7 +195,7 @@ func TestPlanPaymentDismissesPromotionWarning(t *testing.T) {
 		t.Errorf("dismissed = %+v", out)
 	}
 	decode(t, callTool(t, cs, "overview", nil), &o)
-	if len(o.NeedsAttention) != 0 {
+	if left := promotionsOnly(o.NeedsAttention); len(left) != 0 {
 		t.Errorf("needs attention after dismissing = %+v", o.NeedsAttention)
 	}
 	wantError(t, callTool(t, cs, "plan_payment", map[string]any{"account_id": sofa, "action": "dismiss_warning"}),

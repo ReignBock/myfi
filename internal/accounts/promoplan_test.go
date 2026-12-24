@@ -235,7 +235,7 @@ func TestWarningStartsThirtyDaysBefore(t *testing.T) {
 	}
 	f.today("2027-10-02")
 	all := f.attention(jordan)
-	if len(all) != 2 || all[0].Kind != accounts.KindAttentionPromotion || all[1].Kind != "error" {
+	if len(all) < 2 || all[0].Kind != accounts.KindAttentionPromotion || all[1].Kind != "error" {
 		t.Fatalf("needs attention = %+v, want the warning before the error", all)
 	}
 	w := all[0]

@@ -101,7 +101,7 @@ func toAttention(as []accounts.Attention) []gen.Attention {
 	out := make([]gen.Attention, 0, len(as))
 	for _, a := range as {
 		g := gen.Attention{Kind: gen.AttentionKind(a.Kind), ConnectionId: a.ConnectionID, AccountId: a.AccountID,
-			AccountName: a.AccountName, Code: a.Code, Message: a.Message, At: a.At}
+			AccountName: a.AccountName, Code: a.Code, Message: a.Message, At: a.At, Level: gen.AttentionLevel(a.Level)}
 		if a.Kind == accounts.KindAttentionPromotion {
 			// The service carries the promotion's name in Message.
 			name, amount := a.Message, int64(a.Amount)
@@ -130,6 +130,31 @@ func toAttention(as []accounts.Attention) []gen.Attention {
 			canEdit, estimated := a.CanEdit, true
 			g.ImpliedBp, g.TypedBp = &implied, &typed
 			g.CanEdit, g.Estimated = &canEdit, &estimated
+		}
+		switch a.Kind {
+		case accounts.KindAttentionDue, accounts.KindAttentionDifference, accounts.KindAttentionLatePay, accounts.KindAttentionLink:
+			amount := int64(a.Amount)
+			g.AmountCents, g.On = &amount, datePtr(a.On)
+			if a.Name != "" {
+				name := a.Name
+				g.Name = &name
+			}
+			if a.Panel != "" {
+				panel := a.Panel
+				g.Panel = &panel
+			}
+			g.TransactionId, g.PromotionId = a.TransactionID, a.PromotionID
+			if a.Kind == accounts.KindAttentionDue {
+				payoff, predicted := a.Payoff, a.Predicted
+				g.Payoff, g.Predicted = &payoff, &predicted
+			}
+			if a.Kind == accounts.KindAttentionDifference {
+				expected := int64(a.Expected)
+				g.ExpectedCents = &expected
+			}
+		case accounts.KindAttentionPredictions:
+			count := a.Count
+			g.Count = &count
 		}
 		out = append(out, g)
 	}

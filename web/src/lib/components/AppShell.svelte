@@ -24,9 +24,9 @@
 		children: Snippet;
 	} = $props();
 
-	// The number of suggestions waiting shows in the sidebar and on the phone
+	// The number waiting shows in the sidebar and on the phone
 	// Overview tab. It is read again on each page change, except where the
-	// page reads the suggestions itself.
+	// page reads the lists itself.
 	$effect(() => {
 		if (readsWaiting(path)) void refreshWaiting();
 	});

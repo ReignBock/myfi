@@ -3,13 +3,14 @@
 	import WordTag from '#lib/components/WordTag.svelte';
 	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { api, call, problemText } from '#lib/api/client.ts';
+	import { api, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import Button from '#lib/components/Button.svelte';
 	import ButtonLink from '#lib/components/ButtonLink.svelte';
 	import Figure from '#lib/components/Figure.svelte';
 	import Figures from '#lib/components/Figures.svelte';
 	import Page from '#lib/components/Page.svelte';
+	import AttentionItem from '#lib/components/AttentionItem.svelte';
 	import Prompt from '#lib/components/Prompt.svelte';
 	import { overviewFigures } from '#lib/accountFigures.ts';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
@@ -18,7 +19,6 @@
 	import { formatCents } from '#lib/money.ts';
 	import {
 		accountNote,
-		attentionHref,
 		attentionKey,
 		balanceAccounts,
 		balanceText,
@@ -29,24 +29,16 @@
 		dueStatus,
 		hiddenAccounts,
 		showViews,
-		splitAttention,
 		type View
 	} from '#lib/overview.ts';
-	import { dueWhen, warningText } from '#lib/promoPlan.ts';
-	import {
-		rateWarningDate,
-		rateWarningShowsUpdate,
-		rateWarningText,
-		shortfallText
-	} from '#lib/savings.ts';
+	import { byLevel, warningsText } from '#lib/attention.ts';
+	import { dueWhen } from '#lib/promoPlan.ts';
 	import { loadMe } from '#lib/session.ts';
-	import { reviewText, transactionCount, waitingText } from '#lib/suggestions.ts';
-	import { setWaiting } from '#lib/waiting.svelte.ts';
-	import { formatDateTime } from '#lib/dates.svelte.ts';
+	import { transactionCount } from '#lib/suggestions.ts';
+	import { setAttention, setWaiting } from '#lib/waiting.svelte.ts';
 
 	type Overview = components['schemas']['Overview'];
 	type Account = components['schemas']['Account'];
-	type Attention = components['schemas']['Attention'];
 	type DebtGroup = components['schemas']['DebtGroup'];
 
 	// The current balance with the accounts, what is allocated on finance day, what
@@ -73,9 +65,9 @@
 	]);
 	// Checking and savings, under Current balance.
 	const cash = $derived(balanceAccounts(overview?.accounts ?? []));
-	// Promotion warnings and the shortfall warning show first, above the
-	// accounts; the other items stay at the end.
-	const attn = $derived(splitAttention(overview?.attention ?? []));
+	// Each alert shows by name; the warnings, with the links waiting, are one
+	// line that opens Suggestions.
+	const attn = $derived(byLevel(overview?.attention ?? []));
 
 	// The viewer's own hidden accounts. They count in no total and show only
 	// in their own list, so the owner can open one and show it again.
@@ -119,6 +111,7 @@
 			]);
 			if (s === seq) {
 				overview = o;
+				setAttention(o.attention);
 				hidden = hiddenAccounts(all);
 			}
 		} catch (err) {
@@ -126,10 +119,11 @@
 		}
 	}
 
-	// How many transactions wait in the suggestions. The Review button shows
-	// once they are read; with none it is greyed out.
+	// How many transactions wait for a link. The line of warnings shows once
+	// they are read; with nothing waiting its button is greyed out.
 	let suggestions = $state(0);
 	let suggestionsLoaded = $state(false);
+	const warnings = $derived(attn.warnings.length + suggestions);
 
 	async function loadSuggestions() {
 		try {
@@ -139,47 +133,6 @@
 			setWaiting(list);
 		} catch {
 			// The button stays hidden; the suggestions screen shows its own errors.
-		}
-	}
-
-	// A promotion warning can be dismissed once the promotion has ended, and a
-	// rate warning and the shortfall warning any time, for the person who
-	// dismisses it only. dismissBusy holds the warning's key.
-	let dismissBusy = $state<string | null>(null);
-	let dismissError = $state<{ key: string; text: string } | null>(null);
-
-	async function dismiss(item: Attention) {
-		if (dismissBusy || item.accountId == null) return;
-		const key = attentionKey(item);
-		dismissBusy = key;
-		dismissError = null;
-		try {
-			const path = { params: { path: { accountId: item.accountId } } };
-			if (item.kind === 'shortfall') {
-				await call(api.POST('/savings-coverage/dismiss'));
-			} else if (item.kind === 'rate') {
-				await call(
-					api.POST('/accounts/{accountId}/rate-warning/dismiss', {
-						...path,
-						body: { transactionId: item.transactionId ?? 0 }
-					})
-				);
-			} else {
-				await call(
-					api.POST('/accounts/{accountId}/promotion-warning/dismiss', {
-						...path,
-						body: item.promotionId != null ? { promotionId: item.promotionId } : {}
-					})
-				);
-			}
-			await load(data.view, true);
-		} catch (err) {
-			dismissError = {
-				key,
-				text: problemText(err, 'The warning could not be dismissed. Try again.')
-			};
-		} finally {
-			dismissBusy = null;
 		}
 	}
 </script>
@@ -211,46 +164,27 @@
 		{/if}
 
 		<div class="prompts">
+			{#if attn.alerts.length > 0}
+				<section class="prompts" aria-label="Alerts">
+					{#each attn.alerts as item (attentionKey(item))}
+						<AttentionItem {item} {today} onchanged={() => load(data.view, true)} />
+					{/each}
+				</section>
+			{/if}
 			{#if suggestionsLoaded}
 				<section aria-label="Suggestions">
-					<Prompt quiet={suggestions === 0}>
-						{#snippet body()}
-							<p>
-								{waitingText(suggestions)}
-							</p>
-						{/snippet}
+					<Prompt quiet={warnings === 0}>
+						{#snippet body()}<p>{warningsText(warnings)}</p>{/snippet}
 						{#snippet actions()}
-							{#if suggestions > 0}
+							{#if warnings > 0}
 								<ButtonLink variant="secondary" href={resolve('/(app)/suggestions')}>
-									{reviewText(suggestions)}
+									Review
 								</ButtonLink>
 							{:else}
-								<Button variant="secondary" disabled>{reviewText(0)}</Button>
+								<Button variant="secondary" disabled>Review</Button>
 							{/if}
 						{/snippet}
 					</Prompt>
-				</section>
-			{/if}
-			{#if attn.warnings.length > 0}
-				<section class="prompts" aria-label="0% promotion warnings">
-					{#each attn.warnings as item (attentionKey(item))}
-						{#if item.kind === 'shortfall'}
-							{@render shortfall(item)}
-						{:else}
-							{@render promotion(item)}
-						{/if}
-					{/each}
-				</section>
-			{/if}
-			{#if attn.others.length > 0}
-				<section class="prompts" aria-label="Needs attention">
-					{#each attn.others as item (attentionKey(item))}
-						{#if item.kind === 'rate'}
-							{@render rate(item)}
-						{:else}
-							{@render other(item)}
-						{/if}
-					{/each}
 				</section>
 			{/if}
 		</div>
@@ -456,149 +390,6 @@
 	{/if}
 {/snippet}
 
-<!-- A promotion warning: what to pay and by when, with the amount. Dismiss
-     shows only once the promotion has ended. -->
-{#snippet promotion(item: Attention)}
-	{@const key = attentionKey(item)}
-	<Prompt>
-		{#snippet body()}
-			<p>
-				<a href={resolve('/(app)/accounts/[id]', { id: String(item.accountId) })}>
-					<strong>
-						{item.promotionName ?? item.message}
-					</strong>{#if item.accountName && item.accountName !== (item.promotionName ?? item.message)}{` on ${item.accountName}`}{/if}
-				</a>:
-				{warningText(item, today)}
-				{#if !item.amountUnknown && item.predicted}<WordTag tag="Estimate" />{/if}
-			</p>
-			{#if dismissError?.key === key}<p class="error" role="alert">{dismissError.text}</p>{/if}
-		{/snippet}
-		{#snippet actions()}
-			{#if item.ended}
-				<Button
-					variant="secondary"
-					needsConnection
-					disabled={dismissBusy !== null}
-					onclick={() => dismiss(item)}
-				>
-					{dismissBusy === key ? 'Dismissing' : 'Dismiss'}
-				</Button>
-			{:else}
-				<ButtonLink
-					variant="secondary"
-					href={resolve('/(app)/accounts/[id]', { id: String(item.accountId) })}
-				>
-					Open
-				</ButtonLink>
-			{/if}
-		{/snippet}
-	</Prompt>
-{/snippet}
-
-<!-- The shortfall warning: savings fall short of a 0% payoff. It opens the
-     savings account the server names, in every view. Each sentence is
-     Estimate when it rests on a prediction. Dismiss hides it for the viewer
-     only, until the total short grows, another payoff falls short, or
-     savings cover every payoff again. -->
-{#snippet shortfall(item: Attention)}
-	{@const key = attentionKey(item)}
-	{@const target = attentionHref(item)}
-	{@const text = shortfallText(item)}
-	<Prompt>
-		{#snippet body()}
-			<p>
-				<a
-					href={target.to === 'account'
-						? resolve('/(app)/accounts/[id]', { id: String(target.id) })
-						: resolve('/(app)/profile')}
-				>
-					{text.first}
-				</a>
-				{#if item.predicted}<WordTag tag="Estimate" />{/if}
-				{#if text.all}
-					{text.all}
-					{#if item.totalShortPredicted}<WordTag tag="Estimate" />{/if}
-				{/if}
-			</p>
-			{#if dismissError?.key === key}<p class="error" role="alert">{dismissError.text}</p>{/if}
-		{/snippet}
-		{#snippet actions()}
-			<Button
-				variant="secondary"
-				needsConnection
-				disabled={dismissBusy !== null}
-				onclick={() => dismiss(item)}
-			>
-				{dismissBusy === key ? 'Dismissing' : 'Dismiss'}
-			</Button>
-		{/snippet}
-	</Prompt>
-{/snippet}
-
-<!-- A rate warning: the interest suggests the rate changed. Its rate is an
-     estimate, and its date is the interest payment's day. Update the rate, for
-     people with edit rights, opens the rate form on the period start with the
-     estimate as a hint; Dismiss hides this interest payment's warning for
-     the viewer only. -->
-{#snippet rate(item: Attention)}
-	{@const key = attentionKey(item)}
-	{@const target = attentionHref(item)}
-	{@const href =
-		target.to === 'account'
-			? `${resolve('/(app)/accounts/[id]', { id: String(target.id) })}${target.query ?? ''}`
-			: resolve('/(app)/profile')}
-	<Prompt>
-		{#snippet body()}
-			<p>
-				<a href={resolve('/(app)/accounts/[id]', { id: String(item.accountId) })}>
-					<strong>{item.accountName}</strong>
-				</a>:
-				{rateWarningText(item)}
-				<WordTag tag="Estimate" />
-				<span class="muted">{rateWarningDate(item)}</span>
-			</p>
-			{#if dismissError?.key === key}<p class="error" role="alert">{dismissError.text}</p>{/if}
-		{/snippet}
-		{#snippet actions()}
-			{#if rateWarningShowsUpdate(item)}
-				<ButtonLink variant="secondary" {href}>Update the rate</ButtonLink>
-			{/if}
-			<Button
-				variant="secondary"
-				needsConnection
-				disabled={dismissBusy !== null}
-				onclick={() => dismiss(item)}
-			>
-				{dismissBusy === key ? 'Dismissing' : 'Dismiss'}
-			</Button>
-		{/snippet}
-	</Prompt>
-{/snippet}
-
-<!-- Any other item: its message, opening its account, or Profile for a
-     connection. -->
-{#snippet other(item: Attention)}
-	{@const target = attentionHref(item)}
-	{@const href =
-		target.to === 'account'
-			? resolve('/(app)/accounts/[id]', { id: String(target.id) })
-			: resolve('/(app)/profile')}
-	<Prompt>
-		{#snippet body()}
-			<p>
-				<a {href}>
-					{#if item.accountName}<strong>{item.accountName}</strong>{/if}
-					{item.message}
-				</a>
-				<span class="muted">{formatDateTime(item.at)}</span>
-			</p>
-		{/snippet}
-		{#snippet actions()}
-			<ButtonLink variant="secondary" {href}>Open</ButtonLink>
-		{/snippet}
-	</Prompt>
-{/snippet}
-
 <style>
 	.starts {
 		display: flex;
@@ -685,11 +476,6 @@
 	}
 	.muted {
 		color: var(--muted);
-	}
-	.error {
-		margin-top: var(--space-1);
-		color: var(--attention);
-		font-size: var(--text-sm);
 	}
 	/* Wide screens: two columns of tables. */
 	@media (min-width: 1600px) {

@@ -3,12 +3,18 @@
 	import { resolve } from '$app/paths';
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
+	import AttentionItem from '#lib/components/AttentionItem.svelte';
 	import Button from '#lib/components/Button.svelte';
+	import LevelIcon from '#lib/components/LevelIcon.svelte';
+	import Section from '#lib/components/Section.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Page from '#lib/components/Page.svelte';
 	import Prompt from '#lib/components/Prompt.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
+	import { byLevel } from '#lib/attention.ts';
 	import { formatCents } from '#lib/money.ts';
+	import { attentionKey } from '#lib/overview.ts';
+	import { loadMe } from '#lib/session.ts';
 	import {
 		afterAccept,
 		afterReject,
@@ -20,12 +26,15 @@
 		type SuggestionGroup
 	} from '#lib/suggestions.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
-	import { setWaiting } from '#lib/waiting.svelte.ts';
+	import { setAttention, setWaiting } from '#lib/waiting.svelte.ts';
 
 	type Suggestion = components['schemas']['Suggestion'];
+	type Attention = components['schemas']['Attention'];
 	type Bill = components['schemas']['Bill'];
 
-	// Links waiting for the person: one table row per proposed target, with
+	// Everything waiting for the person: the alerts, then the warnings, each
+	// with a button that opens where it is handled. The links waiting are the
+	// last warnings, answered here: one table row per proposed target, with
 	// the transaction on the left, the question and the target on the right,
 	// how far apart they are, and Reject and Accept. Only transactions of
 	// accounts the person can edit get suggestions. After an Accept that makes
@@ -44,6 +53,9 @@
 	type Item = { kind: 'transaction'; key: string; group: SuggestionGroup } | Offer;
 
 	let list = $state<Suggestion[] | null>(null);
+	let attention = $state.raw<Attention[]>([]);
+	const levels = $derived(byLevel(attention));
+	let today = $state<string | undefined>(undefined);
 	let items = $state<Item[]>([]);
 	let failure = $state<unknown>(null);
 	// The bills accepted, for their recurring bills, by ID.
@@ -64,9 +76,17 @@
 		list = null;
 		failure = null;
 		try {
-			const got = await call(api.GET('/suggestions'));
+			const [got, waiting] = await Promise.all([
+				call(api.GET('/suggestions')),
+				call(api.GET('/attention')),
+				loadMe()
+					.then((me) => (today = me.today))
+					.catch(() => undefined)
+			]);
 			if (s !== seq) return;
 			list = got;
+			attention = waiting;
+			setAttention(waiting);
 			setWaiting(got);
 			items = groupSuggestions(got).map((g) => ({
 				kind: 'transaction',
@@ -75,6 +95,21 @@
 			}));
 		} catch (e) {
 			if (s === seq) failure = e;
+		}
+	}
+
+	// An answer here can settle an alert or a warning, or bring one: a payment
+	// linked covers an amount due, a charge linked can differ from what was
+	// expected. A failure keeps the list.
+	async function reloadAttention() {
+		const s = seq;
+		try {
+			const got = await call(api.GET('/attention'));
+			if (s !== seq) return;
+			attention = got;
+			setAttention(got);
+		} catch {
+			// The list stays as it was.
 		}
 	}
 
@@ -161,6 +196,7 @@
 		list = next;
 		setWaiting(next);
 		busy = null;
+		void reloadAttention();
 		if (offer) {
 			await tick();
 			document.getElementById(`${offer.key}-title`)?.focus();
@@ -182,6 +218,7 @@
 			items = rebuild(next, -1, null);
 			list = next;
 			setWaiting(next);
+			void reloadAttention();
 		} catch (e) {
 			error = {
 				transactionId: s.transactionId,
@@ -274,7 +311,7 @@
 			<div class="prompts">
 				{#each offers as o (o.key)}
 					<section aria-labelledby="{o.key}-title">
-						<Prompt>
+						<Prompt tone="offer">
 							{#snippet body()}
 								<p>
 									<strong id="{o.key}-title" tabindex="-1">Link {o.name} automatically?</strong>
@@ -306,73 +343,91 @@
 				{/each}
 			</div>
 		{/if}
-		{#if groups.length === 0}
+		{#if groups.length === 0 && attention.length === 0}
 			<p class="muted">No suggestions waiting.</p>
-		{:else}
-			<table class="data">
-				<thead>
-					<tr>
-						<th scope="col">Transaction</th>
-						<th scope="col" class="amt">Amount</th>
-						<th scope="col">Suggested link</th>
-						<th scope="col">Difference</th>
-						<th scope="col"><span class="visually-hidden">Actions</span></th>
-					</tr>
-				</thead>
-				<tbody>
-					{#each groups as g (g.transactionId)}
-						{#each g.targets as s (s.id)}
-							{@const q = questionParts(s)}
-							<tr aria-labelledby="s{s.id}-title">
-								<td class="desc tx">
-									<span class="name">{g.description}</span><span class="note">
-										{formatDate(g.postedOn)} --
-										<a href={resolve('/(app)/accounts/[id]', { id: String(g.accountId) })}>
-											{g.accountName}
-										</a>
-									</span>
-								</td>
-								<td class="amt">{formatCents(g.amountCents)}</td>
-								<td class="desc question">
-									<span id="s{s.id}-title" class="name">
-										{q.before}<span class="target">{q.name}</span>{q.after}
-									</span><span class="note">{targetNote(s, g)}</span>
-								</td>
-								<td class="diff">{differenceText(s)}</td>
-								<td class="buttons">
-									<div>
-										<Button
-											variant="secondary"
-											needsConnection
-											disabled={busy !== null}
-											onclick={() => reject(s)}
-										>
-											{#if busy === s.id && rejecting}Rejecting{:else}{@render named(
-													'Reject',
-													targetText(s)
-												)}{/if}
-										</Button>
-										<Button needsConnection disabled={busy !== null} onclick={() => accept(s)}>
-											{#if busy === s.id && !rejecting}Accepting{:else}{@render named(
-													'Accept',
-													targetText(s)
-												)}{/if}
-										</Button>
-									</div>
-								</td>
-							</tr>
-						{/each}
-						{#if error?.transactionId === g.transactionId}
-							<tr class="below">
-								<td colspan="5"><p class="error" role="alert">{error.text}</p></td>
-							</tr>
-						{/if}
-					{/each}
-				</tbody>
-			</table>
+		{/if}
+		{#if levels.alerts.length > 0}
+			<Section title="Alerts" id="alerts">{@render rows(levels.alerts)}</Section>
+		{/if}
+		{#if levels.warnings.length > 0 || groups.length > 0}
+			<Section title="Warnings" id="warnings">
+				{@render rows(levels.warnings)}
+				{#if groups.length > 0}{@render links()}{/if}
+			</Section>
 		{/if}
 	{/if}
 </Page>
+
+{#snippet rows(list: Attention[])}
+	{#each list as item (attentionKey(item))}
+		<AttentionItem {item} {today} row onchanged={reloadAttention} />
+	{/each}
+{/snippet}
+
+{#snippet links()}
+	<table class="data">
+		<thead>
+			<tr>
+				<th scope="col">Transaction</th>
+				<th scope="col" class="amt">Amount</th>
+				<th scope="col">Suggested link</th>
+				<th scope="col">Difference</th>
+				<th scope="col"><span class="visually-hidden">Actions</span></th>
+			</tr>
+		</thead>
+		<tbody>
+			{#each groups as g (g.transactionId)}
+				{#each g.targets as s (s.id)}
+					{@const q = questionParts(s)}
+					<tr aria-labelledby="s{s.id}-title">
+						<td class="desc tx">
+							<LevelIcon level="warning" />
+							<span class="name">{g.description}</span><span class="note">
+								{formatDate(g.postedOn)} --
+								<a href={resolve('/(app)/accounts/[id]', { id: String(g.accountId) })}>
+									{g.accountName}
+								</a>
+							</span>
+						</td>
+						<td class="amt">{formatCents(g.amountCents)}</td>
+						<td class="desc question">
+							<span id="s{s.id}-title" class="name">
+								{q.before}<span class="target">{q.name}</span>{q.after}
+							</span><span class="note">{targetNote(s, g)}</span>
+						</td>
+						<td class="diff">{differenceText(s)}</td>
+						<td class="buttons">
+							<div>
+								<Button
+									variant="secondary"
+									needsConnection
+									disabled={busy !== null}
+									onclick={() => reject(s)}
+								>
+									{#if busy === s.id && rejecting}Rejecting{:else}{@render named(
+											'Reject',
+											targetText(s)
+										)}{/if}
+								</Button>
+								<Button needsConnection disabled={busy !== null} onclick={() => accept(s)}>
+									{#if busy === s.id && !rejecting}Accepting{:else}{@render named(
+											'Accept',
+											targetText(s)
+										)}{/if}
+								</Button>
+							</div>
+						</td>
+					</tr>
+				{/each}
+				{#if error?.transactionId === g.transactionId}
+					<tr class="below">
+						<td colspan="5"><p class="error" role="alert">{error.text}</p></td>
+					</tr>
+				{/if}
+			{/each}
+		</tbody>
+	</table>
+{/snippet}
 
 <!-- A row button's label, named for its suggestion for screen readers. -->
 {#snippet named(text: string, row: string)}
@@ -413,9 +468,12 @@
 	td.diff {
 		color: var(--muted);
 	}
+	/* The warning triangle before the transaction. */
+	td.tx :global(svg) {
+		margin-right: var(--space-1);
+	}
 	td.buttons > div {
 		display: flex;
-		flex-wrap: wrap;
 		justify-content: flex-end;
 		gap: var(--space-2);
 	}

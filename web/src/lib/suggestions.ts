@@ -58,11 +58,6 @@ export function waitingText(n: number): string {
 	return `${n === 0 ? 'No suggestions' : countText(n)} waiting`;
 }
 
-/** The Overview button: "Review 1 suggestion", "Review 3 suggestions". */
-export function reviewText(n: number): string {
-	return `Review ${countText(n)}`;
-}
-
 /** What a suggestion links the transaction to. */
 export function targetText(s: Pick<Suggestion, 'targetKind' | 'targetName'>): string {
 	switch (s.targetKind) {

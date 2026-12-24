@@ -1,8 +1,10 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import LevelIcon from './LevelIcon.svelte';
 
-	// One line for something waiting on the person: a dot, a short statement,
-	// and its button. The button opens a popup, a tab or a screen with the
+	// One line for something waiting on the person: its icon, a short
+	// statement, and its button. tone is a warning, an alert, or an offer,
+	// which has no icon. row drops the box, for a list of them. The button opens a popup, a tab or a screen with the
 	// full list. body replaces the statement when it needs links or tags;
 	// actions replaces the one button when there are more (Update the rate
 	// and Dismiss). quiet is a prompt with nothing waiting, its button
@@ -12,6 +14,8 @@
 		action = '',
 		popup = false,
 		quiet = false,
+		tone = 'warning',
+		row = false,
 		disabled = false,
 		onclick,
 		body,
@@ -22,6 +26,8 @@
 		/** The button opens a popup. */
 		popup?: boolean;
 		quiet?: boolean;
+		tone?: 'alert' | 'warning' | 'offer';
+		row?: boolean;
 		/** Greys out the button alone: it would bring the person where they already are. */
 		disabled?: boolean;
 		onclick?: (e: MouseEvent) => void;
@@ -30,9 +36,9 @@
 	} = $props();
 </script>
 
-<div class="prompt" class:quiet>
+<div class="prompt {tone}" class:quiet class:row>
 	<div class="text">
-		{#if !quiet}<span class="dot" aria-hidden="true"></span>{/if}
+		{#if !quiet && tone !== 'offer'}<LevelIcon level={tone} />{/if}
 		<div>
 			{#if body}{@render body()}{:else}<p>{text}</p>{/if}
 		</div>
@@ -61,9 +67,32 @@
 		justify-content: space-between;
 		gap: var(--space-2) var(--space-3);
 		padding: var(--space-2) var(--space-3);
-		border: 1px solid color-mix(in srgb, var(--attention) 40%, var(--border));
+		border: 1px solid var(--border);
 		border-radius: var(--radius);
-		background: color-mix(in srgb, var(--attention) 8%, var(--surface));
+		background: var(--surface);
+	}
+	.prompt.warning {
+		border-color: color-mix(in srgb, var(--warning-edge) 40%, var(--border));
+		background: color-mix(in srgb, var(--warning) 8%, var(--surface));
+	}
+	.prompt.alert {
+		border-color: color-mix(in srgb, var(--needs) 50%, var(--border));
+		background: color-mix(in srgb, var(--needs) 10%, var(--surface));
+	}
+	/* One of a list: a line under it instead of a box. */
+	.prompt.row {
+		border-width: 0 0 1px;
+		border-color: var(--border);
+		border-radius: 0;
+		background: none;
+	}
+	.prompt.row:last-child {
+		border-bottom: none;
+	}
+	@media (max-width: 767px) {
+		.prompt.row {
+			padding-inline: var(--space-1);
+		}
 	}
 	.prompt.quiet {
 		border-color: var(--border);
@@ -72,21 +101,13 @@
 	}
 	.text {
 		display: flex;
-		align-items: baseline;
+		align-items: flex-start;
+		gap: var(--space-2);
 		min-width: 0;
 		flex: 1 1 16rem;
 	}
 	.text :global(p) {
 		margin: 0;
-	}
-	.dot {
-		flex: none;
-		display: inline-block;
-		width: 8px;
-		height: 8px;
-		margin-right: var(--space-2);
-		border-radius: 50%;
-		background: var(--attention);
 	}
 	.buttons {
 		display: flex;

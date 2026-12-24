@@ -27,7 +27,7 @@ A bank sends only so much history. When the transactions do not make the whole b
 
 myFi guesses the kind of each synced account, such as checking or credit card.
 
-Each new account shows under Needs attention on Overview until you check its kind.
+Each new account shows as a warning in Suggestions until you check its kind.
 
 1. Open the account from Overview.
 2. Next to Check this account's kind, tap Check. Tap Confirm kind if the guess is right.
@@ -48,9 +48,9 @@ Next to the bank's name, an account shows Bank website when SimpleFIN Bridge sen
 
 The link then says Log in. A manual account can have one too. To remove it, clear Login page and save.
 
-## Needs attention
+## Bank errors
 
-Bank errors show under Needs attention on Overview, with the message from SimpleFIN Bridge. 0% promotion warnings show at the top of Overview.
+Bank errors show as alerts on Overview, with the message from SimpleFIN Bridge.
 
 When a bank asks you to sign in again, do that in SimpleFIN Bridge. The next sync reads it.
 

@@ -62,9 +62,9 @@ test('savings that fall short warn on the Overview', async ({ page }, info) => {
 	await expect(cover.getByText(/, from Rainy day$/)).toBeVisible();
 	await expect(cover.getByRole('button', { name: 'About Savings cover' })).toBeVisible();
 
-	// The Overview lists the shortfall in the warnings card, highlighted.
-	await page.goto('/overview');
-	const warnings = page.getByRole('region', { name: '0% promotion warnings' });
+	// Suggestions lists the shortfall under Warnings.
+	await page.goto('/suggestions');
+	const warnings = page.getByRole('region', { name: 'Warnings' });
 	const item = warnings.locator('.prompt').filter({ hasText: 'Savings are $' });
 	await expect(item).toHaveCount(1);
 	await expect(item).not.toHaveClass(/\bquiet\b/);
@@ -75,7 +75,7 @@ test('savings that fall short warn on the Overview', async ({ page }, info) => {
 	await expect(page).toHaveURL(new RegExp(`/accounts/${savings.id}$`));
 
 	// Dismiss hides the warning, with a loading state while it saves.
-	await page.goto('/overview');
+	await page.goto('/suggestions');
 	let release = () => {};
 	const held = new Promise<void>((r) => (release = r));
 	await page.route('**/api/v1/savings-coverage/dismiss', async (route) => {

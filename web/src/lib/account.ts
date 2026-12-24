@@ -223,7 +223,7 @@ export function shownDescription(t: {
 }
 
 /**
- * Whether a row shows the red "!": something waits on the person. That is
+ * Whether a row shows the yellow triangle: something waits on the person. That is
  * a suggestion for it, a match more than 1% off waiting for Got it, or the
  * question about a repeating expected amount. Only edit rights can answer.
  */

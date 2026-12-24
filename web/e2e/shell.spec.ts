@@ -16,7 +16,7 @@ test('the shell shows a tab bar on phones and a sidebar on desktop', async ({ pa
 		const links = nav.getByRole('link');
 		await expect(links).toHaveCount(5);
 		for (const [i, name] of [
-			/^Overview(, \d+ waiting)?$/,
+			/^Overview(, \d+ waiting(, \d+ alerts?)?)?$/,
 			/^Accounts$/,
 			/^Add a bill$/,
 			/^Finance day$/,
@@ -157,11 +157,12 @@ test('the shell reads the suggestions count where no page does', async ({ page }
 	await signIn(page, 'Jordan', '/splits');
 	const reads: string[] = [];
 	page.on('request', (r) => {
-		if (new URL(r.url()).pathname === '/api/v1/suggestions') reads.push(r.url());
+		const path = new URL(r.url()).pathname;
+		if (path === '/api/v1/suggestions' || path === '/api/v1/attention') reads.push(path);
 	});
 
-	// Overview reads the list for its button; the sidebar takes its count from
-	// that answer, with no read of its own.
+	// Overview reads the suggestions, and its own answer holds the alerts and
+	// warnings; the sidebar takes its count from them, with no read of its own.
 	await page.goto('/overview');
 	await page.waitForLoadState('networkidle');
 	expect(reads).toHaveLength(1);
@@ -171,5 +172,5 @@ test('the shell reads the suggestions count where no page does', async ({ page }
 	reads.length = 0;
 	await page.goto('/profile');
 	await page.waitForLoadState('networkidle');
-	expect(reads).toHaveLength(1);
+	expect(reads.sort()).toEqual(['/api/v1/attention', '/api/v1/suggestions']);
 });

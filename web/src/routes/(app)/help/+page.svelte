@@ -60,7 +60,7 @@
 			<tr>
 				<td class="desc">
 					<a href={resolve('/(app)/help/bank')}>Connect your bank</a><span class="note">
-						SimpleFIN Bridge, Sync now, and Needs attention.
+						SimpleFIN Bridge, Sync now, and bank errors.
 					</span>
 				</td>
 			</tr>

@@ -17,7 +17,6 @@ import {
 	dueStatus,
 	formatMoney,
 	groupTotal,
-	splitAttention,
 	hiddenAccounts,
 	kindLabel,
 	landingPath,
@@ -339,31 +338,6 @@ describe('attentionKey', () => {
 	});
 });
 
-describe('splitAttention', () => {
-	it('puts promotion warnings apart, keeping the order of each', () => {
-		const at = '2026-12-14T20:59:00Z';
-		const err = { kind: 'error' as const, connectionId: 7, code: 'con.auth', message: 'x', at };
-		const w1 = { kind: 'promotion' as const, accountId: 1, code: '', message: 'Sofa', at };
-		const kind = { kind: 'kind' as const, accountId: 2, code: '', message: 'y', at };
-		const w2 = { kind: 'promotion' as const, accountId: 3, code: '', message: 'TV', at };
-		expect(splitAttention([w1, w2, err, kind])).toEqual({
-			warnings: [w1, w2],
-			others: [err, kind]
-		});
-		expect(splitAttention([err])).toEqual({ warnings: [], others: [err] });
-	});
-	it('puts the shortfall warning in the warnings, after the promotion warnings', () => {
-		const at = '2026-12-14T20:59:00Z';
-		const short = { kind: 'shortfall' as const, accountId: 3, code: '', message: 'TV', at };
-		const w1 = { kind: 'promotion' as const, accountId: 1, code: '', message: 'Sofa', at };
-		const rate = { kind: 'rate' as const, accountId: 2, code: '', message: '', at };
-		expect(splitAttention([short, rate, w1])).toEqual({
-			warnings: [w1, short],
-			others: [rate]
-		});
-	});
-});
-
 describe('dueKey', () => {
 	it('tells apart a payment and payoffs due on the same day', () => {
 		const keys = [
@@ -424,6 +398,30 @@ describe('attentionHref', () => {
 		});
 		// Without a savings account to open, the short payoff's account.
 		expect(attentionHref({ kind: 'shortfall', accountId: 4 })).toEqual({ to: 'account', id: 4 });
+	});
+	it('opens the exact place to handle each kind', () => {
+		const at = (over: object) => attentionHref({ accountId: 4, ...over });
+		expect(at({ kind: 'kind' })).toEqual({ to: 'account', id: 4, query: '?open=kind' });
+		expect(at({ kind: 'details' })).toEqual({ to: 'account', id: 4, query: '?open=details' });
+		expect(at({ kind: 'predictions' })).toEqual({
+			to: 'account',
+			id: 4,
+			query: '?open=predictions'
+		});
+		expect(at({ kind: 'difference', transactionId: 18 })).toEqual({
+			to: 'account',
+			id: 4,
+			query: '?transaction=18'
+		});
+		expect(at({ kind: 'due', on: '2026-12-20', payoff: true, promotionId: 3 })).toEqual({
+			to: 'account',
+			id: 4,
+			query: `?tab=due&due=${encodeURIComponent('4 2026-12-20 payoff 3')}`
+		});
+		expect(at({ kind: 'latePay', panel: '1-2' })).toEqual({
+			to: 'finance-day',
+			query: '?tab=1-2'
+		});
 	});
 	it('opens Profile for an item about a connection', () => {
 		expect(attentionHref({ connectionId: 2 })).toEqual({ to: 'profile' });

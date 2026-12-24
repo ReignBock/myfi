@@ -44,6 +44,12 @@ describe.each(['dark', 'light'] as const)('%s theme', (name) => {
 		expect(contrast(t.needs, t.surface2)).toBeGreaterThanOrEqual(3);
 		expect(contrast(t.onNeeds, t.needs)).toBeGreaterThanOrEqual(4.5);
 	});
+	// The yellow triangle of a warning: its outline carries the shape.
+	it('warningEdge meets 3 on surface and surface2, onWarning 4.5 on warning', () => {
+		expect(contrast(t.warningEdge, t.surface)).toBeGreaterThanOrEqual(3);
+		expect(contrast(t.warningEdge, t.surface2)).toBeGreaterThanOrEqual(3);
+		expect(contrast(t.onWarning, t.warning)).toBeGreaterThanOrEqual(4.5);
+	});
 });
 
 // The page system design (2026-12-20), section 5.2.

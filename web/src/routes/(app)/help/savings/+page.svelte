@@ -64,9 +64,9 @@
 	</ol>
 	<h2>The rate warning</h2>
 	<p>
-		When a synced account's interest payment does not fit the rate you entered, a warning shows on
-		Overview. It reads, for example, "The rate may have changed. November's interest suggests about
-		3.85%, not 4.10%." The figure is marked Estimate.
+		When a synced account's interest payment does not fit the rate you entered, a warning shows in
+		Suggestions. It reads, for example, "The rate may have changed. November's interest suggests
+		about 3.85%, not 4.10%." The figure is marked Estimate.
 	</p>
 	<ol>
 		<li>
@@ -87,11 +87,10 @@
 	</p>
 	<h2>The shortfall warning</h2>
 	<p>
-		When savings fall short of a payoff, a 0% promotion warning on Overview says, for example,
-		"Savings are $1,199.88 short of the Furnace promo payoff on Jan 20, 2028." When more than one
-		payoff is short, it adds the total, for example "In all, savings are $1,699.88 short." Each
-		sentence is marked Estimate when it rests on a predicted figure. Tap the warning to open a
-		savings account.
+		When savings fall short of a payoff, a warning in Suggestions says, for example, "Savings are
+		$1,199.88 short of the Furnace promo payoff on Jan 20, 2028." When more than one payoff is
+		short, it adds the total, for example "In all, savings are $1,699.88 short." Each sentence is
+		marked Estimate when it rests on a predicted figure. Tap the warning to open a savings account.
 	</p>
 	<p>The check counts:</p>
 	<ul>

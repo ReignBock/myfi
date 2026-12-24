@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -126,8 +127,19 @@ func (e *SyncLimitError) Error() string { return "Sync now is not available yet.
 // payment, the implied and typed APYs, and RateFrom, the day after the
 // previous payment. At is InterestOn. CanEdit is true when the actor has edit
 // rights on the account, so may update the rate.
+//
+// Level is LevelAlert or LevelWarning (setLevels). The kinds of review.go
+// name what waits for an answer on another screen; only people with edit
+// rights get them. Name is what it is about: a charge, pay, or a card's
+// promotion. On is its date: when it was due, or when it posted. "due" is a
+// past amount due with Amount left to pay and Payoff as in Due;
+// "difference" a matched charge of Amount against Expected; "predictions"
+// has Count balances to confirm; "details" is an account without details.
+// "latePay" and "link" wait on the finance day Panel ("mine", or the
+// members' IDs joined by "-").
 type Attention struct {
 	Kind          string
+	Level         string
 	ConnectionID  *int64
 	AccountID     *int64
 	AccountName   string
@@ -153,6 +165,13 @@ type Attention struct {
 	SavingsAccountID    *int64
 	SavingsChecked      bool
 	SavingsShort        money.Cents
+
+	Name     string
+	On       *time.Time
+	Expected money.Cents
+	Payoff   bool
+	Count    int
+	Panel    string
 }
 
 // KindAttentionPromotion is the Attention kind of a promotion warning.
@@ -1088,15 +1107,19 @@ const (
 // confirmed, and their disconnected connections that still have accounts.
 // Only the actor's own connections and accounts appear there. Removed
 // accounts never do. With nothing short it clears the actor's shortfall
-// dismissal (clearStaleDismissal).
+// dismissal (clearStaleDismissal). Last comes what waits for an answer on
+// an account or the finance day (answers, dayAnswers).
 func (s *Service) NeedsAttention(ctx context.Context, actor money.PersonID) ([]Attention, error) {
 	if err := requirePerson(ctx, s.db, actor); err != nil {
 		return nil, err
 	}
-	var warnings []Attention
+	var warnings, waiting []Attention
 	var stale *time.Time
 	if err := s.snapshot(ctx, func(tx pgx.Tx) (err error) {
-		warnings, stale, err = s.topWarnings(ctx, tx, actor)
+		if warnings, stale, err = s.topWarnings(ctx, tx, actor); err != nil {
+			return err
+		}
+		waiting, err = s.answers(ctx, tx, actor, warnings)
 		return err
 	}); err != nil {
 		return nil, err
@@ -1133,5 +1156,11 @@ func (s *Service) NeedsAttention(ctx context.Context, actor money.PersonID) ([]A
 	if err != nil {
 		return nil, fmt.Errorf("list needs attention: %w", err)
 	}
-	return append(warnings, out...), nil
+	day, err := s.dayAnswers(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	all := append([]Attention{}, slices.Concat(warnings, out, waiting, day)...)
+	setLevels(all, s.today())
+	return all, nil
 }

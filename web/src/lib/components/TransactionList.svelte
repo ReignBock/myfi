@@ -29,6 +29,7 @@
 	import { canLink, canSplit } from '#lib/links.ts';
 	import { formatCents } from '#lib/money.ts';
 	import Button from './Button.svelte';
+	import LevelIcon from './LevelIcon.svelte';
 	import TagTip from './TagTip.svelte';
 	import TipButton from './TipButton.svelte';
 	import Popup from './Popup.svelte';
@@ -62,8 +63,8 @@
 	// can reload the balance.
 	//
 	// Each row is one line: the date, its name (a matched charge goes by its
-	// expected transaction's name), its tag, a red "!" when something waits
-	// on the person (needsAction), the amount, and an arrow that opens it.
+	// expected transaction's name), its tag, a yellow triangle when something
+	// waits on the person (needsAction), the amount, and an arrow that opens it.
 	// Open, a row shows what waits first (its suggestions to accept or
 	// reject, the match's Got it), then all it holds (Actual description,
 	// its note, links), its comments, and its actions as buttons.
@@ -81,6 +82,7 @@
 		splitGroups = 0,
 		promotions = [],
 		payments = [],
+		openId = null,
 		onchanged,
 		onmarked
 	}: {
@@ -111,6 +113,8 @@
 		promotions?: { transactionId?: number }[];
 		/** Payments linked to the account; on a manual account they show among its rows. */
 		payments?: PaymentLink[];
+		/** A transaction to open and scroll to, once its row is read. */
+		openId?: number | null;
 		onchanged: () => void;
 		/** Runs after a row is marked as interest. */
 		onmarked?: (t: Transaction) => void;
@@ -170,6 +174,24 @@
 	$effect(() => {
 		const args = [shownAccount, since] as const;
 		untrack(() => void load(...args));
+	});
+
+	// Opens the row the address names, reading further back until it shows.
+	let opened: number | null = null;
+	$effect(() => {
+		const id = openId;
+		if (id === null || id === opened || !rows || more || moreError) return;
+		if (!rows.some((t) => t.id === id)) {
+			if (next) untrack(() => void loadMore());
+			return;
+		}
+		opened = id;
+		untrack(() => expanded.add(id));
+		void tick().then(() =>
+			document
+				.getElementById(`tx-${id}`)
+				?.previousElementSibling?.scrollIntoView({ block: 'center' })
+		);
 	});
 
 	function query(cursor?: string) {
@@ -552,13 +574,10 @@
 							<span class="amount">
 								{#if tag === 'Expected'}<TagTip {tag}>
 										<span class="tag {tagTone(tag)}">{tag}</span>
-									</TagTip>{/if}{#if needsAction(t, waiting.length > 0, editable)}<span
-										class="needs"
-										role="img"
-										aria-label="Needs your answer"
-									>
-										!
-									</span>{/if}<span class="sum">{formatCents(t.amountCents)}</span>
+									</TagTip>{/if}{#if needsAction(t, waiting.length > 0, editable)}<LevelIcon
+										level="warning"
+										label="Needs your answer"
+									/>{/if}<span class="sum">{formatCents(t.amountCents)}</span>
 							</span>
 						</td>
 						<td class="act">
@@ -943,18 +962,6 @@
 		gap: var(--space-2);
 	}
 	/* Something waits on the person: a red circle with a "!". */
-	.needs {
-		display: inline-grid;
-		place-items: center;
-		width: 18px;
-		height: 18px;
-		border-radius: 50%;
-		background: var(--needs);
-		color: var(--on-needs);
-		font-size: var(--text-xs);
-		font-weight: 800;
-		line-height: 1;
-	}
 	/* The starting balance is a balance, not a transaction: it does not open,
 	   and its label is quiet. */
 	table.data tbody tr.start:hover > td {

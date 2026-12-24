@@ -54,7 +54,7 @@ Interest in shows the year's total. Under it, tap By month to see each month.
 
 ## The rate warning
 
-When a synced account's interest payment does not fit the rate you entered, a warning shows on Overview. It reads, for example, "The rate may have changed. November's interest suggests about 3.85%, not 4.10%." The figure is marked Estimate.
+When a synced account's interest payment does not fit the rate you entered, a warning shows in Suggestions. It reads, for example, "The rate may have changed. November's interest suggests about 3.85%, not 4.10%." The figure is marked Estimate.
 
 1. If the bank's rate changed, tap Update the rate. Only people who can edit the account see it.
 2. The rate form opens with the date filled in. myFi's estimate shows as a hint, not as the rate.
@@ -66,7 +66,7 @@ Under the rate on the account, a line says whether the newest interest payment w
 
 ## The shortfall warning
 
-When savings fall short of a payoff, a 0% promotion warning on Overview says, for example, "Savings are $1,199.88 short of the Furnace promo payoff on Jan 20, 2028." When more than one payoff is short, it adds the total, for example "In all, savings are $1,699.88 short." Each sentence is marked Estimate when it rests on a predicted figure. Tap the warning to open a savings account.
+When savings fall short of a payoff, a warning in Suggestions says, for example, "Savings are $1,199.88 short of the Furnace promo payoff on Jan 20, 2028." When more than one payoff is short, it adds the total, for example "In all, savings are $1,699.88 short." Each sentence is marked Estimate when it rests on a predicted figure. Tap the warning to open a savings account.
 
 The check counts:
 

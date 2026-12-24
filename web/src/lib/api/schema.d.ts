@@ -1753,7 +1753,7 @@ export interface paths {
         };
         /**
          * List what needs attention
-         * @description Returns what the caller should look at. Promotion warnings come first, soonest payoff or end date first: one for each 0% promotion on an account the caller can see, from 30 days before its payoff date (or end date) while a balance is left, until the caller dismisses it after the end date. Then, newest first: open errors of their connections with SimpleFIN's own message or a plain one, their synced accounts whose guessed kind is not confirmed, and their disconnected connections that still have accounts.
+         * @description Returns what the caller should look at. Promotion warnings come first, soonest payoff or end date first: one for each 0% promotion on an account the caller can see, from 30 days before its payoff date (or end date) while a balance is left, until the caller dismisses it after the end date. Then, newest first: open errors of their connections with SimpleFIN's own message or a plain one, their synced accounts whose guessed kind is not confirmed, and their disconnected connections that still have accounts. Last comes what waits for an answer on the accounts the caller can edit: missing details, past amounts due, balances to confirm, matched charges that differ from what was expected, and what the current finance day asks. `level` says how urgent each is. Links to accept or reject are in `listSuggestions`, not here.
          */
         get: operations["listAttention"];
         put?: never;
@@ -3964,10 +3964,41 @@ export interface components {
         };
         Attention: {
             /**
-             * @description error: SimpleFIN or myFi could not sync. kind: confirm a synced account's guessed kind. disconnected: a disconnected connection still has accounts. promotion: a 0% promotion is near its payoff or end date, or has ended, with a balance left. rate: the newest interest payment on a synced savings account suggests its rate changed. shortfall: the savings do not cover every 0% payoff; it names the first short payoff, with `promotionName`, `promotionId`, `payoffOn` and `predicted` of that payoff and `amountCents` what the savings lack for it.
+             * @description error: SimpleFIN or myFi could not sync. kind: confirm a synced account's guessed kind. disconnected: a disconnected connection still has accounts. promotion: a 0% promotion is near its payoff or end date, or has ended, with a balance left. rate: the newest interest payment on a synced savings account suggests its rate changed. shortfall: the savings do not cover every 0% payoff; it names the first short payoff, with `promotionName`, `promotionId`, `payoffOn` and `predicted` of that payoff and `amountCents` what the savings lack for it. due: a past amount due is not paid. difference: a matched charge differs from its expected amount and has no answer. predictions: estimated balances to confirm. details: a card, loan or promotion has no details. latePay: pay has not arrived. link: a transaction may be a transfer or pay a bill, and has no suggestion.
              * @enum {string}
              */
-            kind: "error" | "kind" | "disconnected" | "promotion" | "rate" | "shortfall";
+            kind: "error" | "kind" | "disconnected" | "promotion" | "rate" | "shortfall" | "due" | "difference" | "predictions" | "details" | "latePay" | "link";
+            /**
+             * @description alert: something went wrong or a date passed. warning: anything else that waits on the caller.
+             * @enum {string}
+             */
+            level: "alert" | "warning";
+            /**
+             * @description Kinds due (a payoff inside a card: the promotion), difference (the expected transaction), latePay (the pay) and link (the transaction's description). What the item is about.
+             * @example City Utilities
+             */
+            name?: string;
+            /**
+             * Format: date
+             * @description Kinds due and latePay: when it was due. Kinds difference and link: when the transaction posted.
+             * @example 2026-12-20
+             */
+            on?: string;
+            /**
+             * Format: int64
+             * @description Kind difference only. The expected amount, positive cents.
+             * @example 120000
+             */
+            expectedCents?: number;
+            /** @description Kind due only. True for a 0% promotion's payoff. */
+            payoff?: boolean;
+            /** @description Kind predictions only. How many balances wait on the account. */
+            count?: number;
+            /**
+             * @description Kinds latePay and link. The finance day panel it waits on: `mine`, or the members' IDs joined by `-`.
+             * @example mine
+             */
+            panel?: string;
             /** Format: int64 */
             connectionId?: number;
             /** Format: int64 */
@@ -3990,18 +4021,18 @@ export interface components {
             promotionName?: string;
             /**
              * Format: int64
-             * @description Kinds promotion and shortfall (its first short payoff), for a promotion inside a card. Left out for a promotion account.
+             * @description Kinds promotion, shortfall (its first short payoff) and due, for a promotion inside a card. Left out for a promotion account.
              */
             promotionId?: number;
             /**
              * Format: int64
-             * @description Kind promotion: what to pay, positive cents: the payoff amount, or the remaining balance once the payoff date has passed or without one. Kind shortfall: what the savings lack for its first short payoff, positive cents.
+             * @description Kind promotion: what to pay, positive cents: the payoff amount, or the remaining balance once the payoff date has passed or without one. Kind shortfall: what the savings lack for its first short payoff, positive cents. Kind due: what is left to pay. Kinds difference, latePay and link: the amount, positive cents.
              * @example 130000
              */
             amountCents?: number;
             /** @description Kind promotion only. True when the promotion has neither a balance nor a purchase amount: `amountCents` is 0 and not known. */
             amountUnknown?: boolean;
-            /** @description Kind promotion: true when `amountCents` is an estimate. Kind shortfall: true when the first short payoff's result rests on a predicted figure. */
+            /** @description Kinds promotion and due: true when `amountCents` is an estimate. Kind shortfall: true when the first short payoff's result rests on a predicted figure. */
             predicted?: boolean;
             /**
              * Format: date
@@ -4025,7 +4056,7 @@ export interface components {
             ended?: boolean;
             /**
              * Format: int64
-             * @description Kind rate only. The interest payment; dismiss its warning with `dismissRateWarning`.
+             * @description Kind rate: the interest payment; dismiss its warning with `dismissRateWarning`. Kinds difference and link: the transaction.
              */
             transactionId?: number;
             /**

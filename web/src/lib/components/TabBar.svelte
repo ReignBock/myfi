@@ -1,17 +1,18 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { lastGroup } from '#lib/lastGroup.ts';
-	import { waitingCount } from '#lib/waiting.svelte.ts';
+	import { alertCount, waitingCount, waitingLabel } from '#lib/waiting.svelte.ts';
 	import Icon from './Icon.svelte';
 	import { isActive, tabs } from './nav';
 
 	// The phone tab bar: Overview, Accounts, Add, Finance day, Splits, each an
 	// icon over its label. Add is the round accent button in the middle and
 	// opens the bill form for the group last shown on Splits. Overview carries
-	// the number of suggestions waiting.
+	// the number waiting, red when any is an alert.
 	let { path }: { path: string } = $props();
 
 	const waiting = $derived(waitingCount());
+	const alerts = $derived(alertCount());
 
 	function href(item: (typeof tabs)[number]): string {
 		const base = resolve(item.route);
@@ -19,7 +20,8 @@
 	}
 
 	function name(item: (typeof tabs)[number]): string | undefined {
-		if (item.path === '/overview' && waiting > 0) return `Overview, ${waiting} waiting`;
+		if (item.path === '/overview' && waiting > 0)
+			return `Overview, ${waitingLabel(waiting, alerts)}`;
 		if (item.path === '/add') return item.label;
 		return undefined;
 	}
@@ -37,7 +39,7 @@
 			<span class="icon"><Icon name={item.icon!} /></span>
 			{#if item.path !== '/add'}<span class="label">{item.label}</span>{/if}
 			{#if item.path === '/overview' && waiting > 0}
-				<span class="badge" aria-hidden="true">{waiting}</span>
+				<span class="badge" class:alert={alerts > 0} aria-hidden="true">{waiting}</span>
 			{/if}
 		</a>
 	{/each}
@@ -95,12 +97,16 @@
 		height: 16px;
 		padding: 0 4px;
 		border-radius: 8px;
-		background: var(--attention);
-		color: var(--bg);
+		background: var(--warning);
+		color: var(--on-warning);
 		font-size: 10px;
 		font-weight: 700;
 		line-height: 16px;
 		text-align: center;
+	}
+	.badge.alert {
+		background: var(--needs);
+		color: var(--on-needs);
 	}
 	@media (min-width: 768px) {
 		.tabbar {
