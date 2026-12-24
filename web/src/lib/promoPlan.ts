@@ -142,12 +142,14 @@ export function planRows(p: PromoPlan, today: string): PlanRow[] {
 /**
  * When an amount due falls: "Due Nov 1, 2026", or "Payoff due Nov 1, 2026" for a
  * promotion's payoff, "Laptop payoff due Nov 1, 2026" for a promotion inside a
- * card. A past one that is not paid "was due".
+ * card. A past one that is not paid "was due". The extra payment of a card paid
+ * every finance day names its finance day.
  */
 export function dueWhen(
-	d: { dueOn: string; payoff: boolean; promotionName?: string },
+	d: { dueOn: string; payoff: boolean; promotionName?: string; onFinanceDay?: boolean },
 	overdue = false
 ): string {
+	if (d.onFinanceDay) return `Finance day ${formatDate(d.dueOn)}`;
 	const when = `${overdue ? 'was due' : 'due'} ${formatDate(d.dueOn)}`;
 	if (d.payoff) return d.promotionName ? `${d.promotionName} payoff ${when}` : `Payoff ${when}`;
 	return when.charAt(0).toUpperCase() + when.slice(1);

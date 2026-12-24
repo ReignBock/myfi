@@ -685,7 +685,7 @@ func (b *dayBuilder) toPay(p Panel, i int) []PayItem {
 			}
 			item := PayItem{Kind: PayDue, On: d.DueOn, Name: d.AccountName, Amount: d.Amount, Due: &d,
 				Covered: d.Covered, Overdue: d.Overdue, Predicted: d.Predicted, RefKind: budget.ItemDue, RefID: d.AccountID}
-			if b.fd.Upcoming && a.Kind == KindCard && !d.Payoff && d.Planned == nil {
+			if b.fd.Upcoming && a.Kind == KindCard && !d.Payoff && d.Planned == nil && !b.paysAmount(a.ID) {
 				item.Amount, item.AmountUnknown, item.Predicted = 0, true, false
 			}
 			out = append(out, item)
@@ -743,6 +743,17 @@ func (b *dayBuilder) toPay(p Panel, i int) []PayItem {
 	})
 	return out
 }
+
+// cardPayment is how account id is paid when it is a card with the setting.
+func (b *dayBuilder) cardPayment(id int64) string {
+	if det := b.details[id]; det != nil {
+		return det.CardPayment
+	}
+	return ""
+}
+
+// paysAmount reports whether account id is a card paid a set amount.
+func (b *dayBuilder) paysAmount(id int64) bool { return b.cardPayment(id) == CardPaymentAmount }
 
 // matchOpen reports whether a match still waits on a person: different, or
 // acknowledged with its offer unanswered.

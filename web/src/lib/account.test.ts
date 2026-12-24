@@ -284,7 +284,7 @@ describe('details', () => {
 	it('builds a card with a fixed minimum', () => {
 		const f = { ...detailsFormOf('card'), dueDay: '12', rate: '19.99', minAmount: '35' };
 		expect(detailsToInput('card', f)).toEqual({
-			details: { dueDay: 12, rateBp: 1999, minPaymentCents: 3500 }
+			details: { dueDay: 12, rateBp: 1999, minPaymentCents: 3500, cardPayment: 'dueDate' }
 		});
 	});
 
@@ -298,7 +298,13 @@ describe('details', () => {
 			minFloor: '25'
 		};
 		expect(detailsToInput('card', f)).toEqual({
-			details: { dueDay: 1, rateBp: 2000, minPaymentBp: 200, minPaymentFloorCents: 2500 }
+			details: {
+				dueDay: 1,
+				rateBp: 2000,
+				minPaymentBp: 200,
+				minPaymentFloorCents: 2500,
+				cardPayment: 'dueDate'
+			}
 		});
 	});
 
@@ -441,7 +447,13 @@ describe('details', () => {
 	});
 
 	it('round-trips saved details into the form', () => {
-		const d = { dueDay: 12, rateBp: 1999, minPaymentBp: 200, minPaymentFloorCents: 2500 };
+		const d = {
+			dueDay: 12,
+			rateBp: 1999,
+			minPaymentBp: 200,
+			minPaymentFloorCents: 2500,
+			cardPayment: 'financeDay' as const
+		};
 		const f = detailsFormOf('card', d);
 		expect(f.minForm).toBe('percent');
 		expect(detailsToInput('card', f)).toEqual({ details: d });
@@ -454,6 +466,7 @@ describe('details', () => {
 				rows: [
 					{ label: 'Due', value: '12th of each month' },
 					{ label: 'Minimum', value: '$35' },
+					{ label: 'How you pay it', value: 'In full by the due date' },
 					{ label: 'Paid from', value: 'Not set', unset: true }
 				]
 			},
@@ -701,12 +714,18 @@ describe('paid from', () => {
 	});
 
 	it('round-trips the paying account through the details form', () => {
-		const d = { dueDay: 12, rateBp: 1999, minPaymentCents: 3500, paidFromAccountId: 7 };
+		const d = {
+			dueDay: 12,
+			rateBp: 1999,
+			minPaymentCents: 3500,
+			cardPayment: 'dueDate' as const,
+			paidFromAccountId: 7
+		};
 		const f = detailsFormOf('card', d);
 		expect(f.paidFrom).toBe('7');
 		expect(detailsToInput('card', f)).toEqual({ details: d });
 		expect(detailsToInput('card', { ...f, paidFrom: '' })).toEqual({
-			details: { dueDay: 12, rateBp: 1999, minPaymentCents: 3500 }
+			details: { dueDay: 12, rateBp: 1999, minPaymentCents: 3500, cardPayment: 'dueDate' }
 		});
 	});
 
@@ -1026,5 +1045,30 @@ describe('needsAction', () => {
 
 	it('marks nothing for someone who cannot edit the account', () => {
 		expect(needsAction({ match: match('different') }, true, false)).toBe(false);
+	});
+});
+
+describe('how a card is paid', () => {
+	const card = { dueDay: 12, rateBp: 1999, minPaymentCents: 3500 };
+	const paid = (d: object) =>
+		detailGroups('card', { ...card, ...d })[0]!.rows.find((r) => r.label === 'How you pay it')
+			?.value;
+	it('reads as the full balance by the due date until it is set', () => {
+		expect(paid({})).toBe('In full by the due date');
+		expect(detailsFormOf('card', card).cardPayment).toBe('dueDate');
+	});
+	it('names the other choices', () => {
+		expect(paid({ cardPayment: 'financeDay' })).toBe('In full every finance day');
+		expect(paid({ cardPayment: 'amount', paymentCents: 20000 })).toBe('$200 each month');
+	});
+	it('sends an amount only with a set amount, and asks for it', () => {
+		const f = { ...detailsFormOf('card', card), payment: '200' };
+		expect(detailsToInput('card', f)).toEqual({ details: { ...card, cardPayment: 'dueDate' } });
+		expect(detailsToInput('card', { ...f, cardPayment: 'amount' })).toEqual({
+			details: { ...card, cardPayment: 'amount', paymentCents: 20000 }
+		});
+		expect(detailsToInput('card', { ...f, cardPayment: 'amount', payment: '' })).toHaveProperty(
+			'errors.payment'
+		);
 	});
 });

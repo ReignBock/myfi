@@ -34,6 +34,7 @@
 			top right, then Details and Edit details.
 		</li>
 		<li>Enter the Due day and the other fields for its kind.</li>
+		<li>For a card, choose How you pay it. See below.</li>
 		<li>In Paid from, choose the checking or savings account you pay it from.</li>
 		<li>Tap Save details.</li>
 	</ol>
@@ -41,6 +42,19 @@
 		Amounts due and predictions need these details. Synced cards and loans need them too. The
 		finance day look-ahead takes the payments out of the Paid from account.
 	</p>
+
+	<p>How you pay it decides what the finance day lists for a card:</p>
+	<ul>
+		<li>
+			In full by the due date: what the card owes, once a month, on the finance day before its due
+			date.
+		</li>
+		<li>
+			In full every finance day: what the card owes, on every finance day. 0% promotions stay on the
+			due date.
+		</li>
+		<li>A set amount each month: that amount for each due date. The rest stays card debt.</li>
+	</ul>
 
 	<h2>Promotions inside a card</h2>
 	<p>

@@ -371,9 +371,11 @@ export function dueNote(d: {
 	financeDay?: string;
 	plannedCents?: number;
 	handled: boolean;
+	onFinanceDay?: boolean;
 }): string {
 	const parts: string[] = [];
-	if (d.financeDay) parts.push(`Finance day ${formatDate(d.financeDay)}`);
+	if (d.onFinanceDay) parts.push('Paid in full every finance day');
+	else if (d.financeDay) parts.push(`Finance day ${formatDate(d.financeDay)}`);
 	if (d.plannedCents != null) parts.push(`Planned payment ${formatCents(d.plannedCents)}`);
 	if (d.handled) parts.push('Paid another way');
 	return parts.join(', ');
@@ -503,6 +505,8 @@ export type DetailsForm = {
 	minPercent: string;
 	minFloor: string;
 	payment: string;
+	/** How a card is paid; payment is its set amount. */
+	cardPayment: components['schemas']['CardPayment'];
 	endForm: 'term' | 'payoff';
 	term: string;
 	payoffOn: string;
@@ -544,6 +548,7 @@ export function detailsFormOf(kind: Kind, d?: Details): DetailsForm {
 		minPercent: bpInput(d?.minPaymentBp),
 		minFloor: centsField(d?.minPaymentFloorCents),
 		payment: centsField(d?.paymentCents),
+		cardPayment: d?.cardPayment ?? 'dueDate',
 		endForm: d?.payoffOn ? 'payoff' : 'term',
 		term: d?.termMonths != null ? String(d.termMonths) : '',
 		payoffOn: d?.payoffOn ?? '',
@@ -605,6 +610,8 @@ export function detailsToInput(
 			details.minPaymentBp = bp;
 			if (f.minFloor.trim()) details.minPaymentFloorCents = dollars('minFloor', f.minFloor);
 		}
+		details.cardPayment = f.cardPayment;
+		if (f.cardPayment === 'amount') details.paymentCents = dollars('payment', f.payment);
 	} else if (kind === 'loan') {
 		details.paymentCents = dollars('payment', f.payment);
 	} else if (kind === 'promotion') {
@@ -677,6 +684,19 @@ const loanTypeNames: Record<NonNullable<Details['loanType']>, string> = {
 	other: 'Other'
 };
 
+/** How a card is paid, in the order the form offers it. */
+export const cardPayments: [components['schemas']['CardPayment'], string][] = [
+	['dueDate', 'In full by the due date'],
+	['financeDay', 'In full every finance day'],
+	['amount', 'A set amount each month']
+];
+
+function cardPaymentText(d: Details): string {
+	if (d.cardPayment === 'amount' && d.paymentCents != null)
+		return `${formatCents(d.paymentCents)} each month`;
+	return cardPayments.find(([v]) => v === (d.cardPayment ?? 'dueDate'))![1];
+}
+
 const notSet: DetailRow = { label: '', value: 'Not set', unset: true };
 
 function row(label: string, value: string | null | undefined): DetailRow {
@@ -701,8 +721,8 @@ export function detailGroups(
 			d.minPaymentFloorCents != null ? `, at least ${formatCents(d.minPaymentFloorCents)}` : '';
 		payment.push(row('Minimum', `${formatBp(d.minPaymentBp)} of the balance${floor}`));
 	}
-	if (kind !== 'card')
-		payment.push(row('Payment', d.paymentCents != null ? formatCents(d.paymentCents) : null));
+	if (kind === 'card') payment.push(row('How you pay it', cardPaymentText(d)));
+	else payment.push(row('Payment', d.paymentCents != null ? formatCents(d.paymentCents) : null));
 	if (d.paidFromAccountId == null) payment.push(row('Paid from', null));
 	else {
 		const name = nameOf(d.paidFromAccountId);

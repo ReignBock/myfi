@@ -363,6 +363,7 @@ describe('dueKey', () => {
 	it('tells apart a payment and payoffs due on the same day', () => {
 		const keys = [
 			dueKey(due({ dueOn: '2026-12-10' })),
+			dueKey(due({ dueOn: '2026-12-10', onFinanceDay: true })),
 			dueKey(due({ dueOn: '2026-12-10', payoff: true })),
 			dueKey(due({ dueOn: '2026-12-10', payoff: true, promotionId: 3 })),
 			dueKey(due({ dueOn: '2026-12-10', payoff: true, promotionId: 4 })),

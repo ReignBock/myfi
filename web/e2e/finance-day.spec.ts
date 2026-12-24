@@ -775,3 +775,56 @@ test('the finance day explains its figures', async ({ page }, info) => {
 		await expect(page.getByRole('button', { name: `About ${name}`, exact: true })).toBeVisible();
 	}
 });
+
+test('a card paid every finance day is on this finance day', async ({ page }, info) => {
+	await signInNew(page, info, 'Card every finance day');
+	const { today } = await me(page.request);
+	// Finance days today and 14 days on; the card is due after the second.
+	await setFinanceDays(page.request, [dayOf(today), dayOf(addDays(today, 14))]);
+	const checking = await manualAccount(
+		page.request,
+		'Pay checking',
+		'checking',
+		100000,
+		addDays(today, -10)
+	);
+	const card = await manualAccount(
+		page.request,
+		'Everyday card',
+		'card',
+		-25000,
+		addDays(today, -10)
+	);
+	await done(
+		await page.request.put(`/api/v1/accounts/${card.id}/details`, {
+			headers: origin,
+			data: {
+				dueDay: dayOf(addDays(today, 20)),
+				rateBp: 1999,
+				minPaymentCents: 2500,
+				paidFromAccountId: checking.id
+			}
+		})
+	);
+	await page.goto('/finance-day');
+	const toPay = page
+		.getByRole('region', { name: 'Personal', exact: true })
+		.getByRole('region', { name: 'Pay before the next finance day' });
+	await expect(toPay).toBeVisible();
+	await expect(toPay.getByText('Everyday card')).toHaveCount(0);
+
+	await page.goto(`/accounts/${card.id}`);
+	await page.getByRole('button', { name: 'Account menu' }).click();
+	await page.getByRole('button', { name: 'Details', exact: true }).click();
+	const details = page.getByRole('region', { name: 'Details' });
+	await details.getByRole('button', { name: 'Edit details' }).click();
+	await details.getByLabel('How you pay it').selectOption({ label: 'In full every finance day' });
+	await details.getByRole('button', { name: 'Save details' }).click();
+	await expect(details.getByText('In full every finance day', { exact: true })).toBeVisible();
+
+	await page.goto('/finance-day');
+	const row = toPay.getByRole('row').filter({ hasText: 'Everyday card' });
+	await expect(row).toHaveCount(1);
+	await expect(row.getByText('$250', { exact: true })).toBeVisible();
+	await expect(row.getByText(`Finance day ${shownDay(today)}`)).toBeVisible();
+});

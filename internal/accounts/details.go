@@ -25,6 +25,13 @@ const (
 	ActionHandled          = "due.handled"
 )
 
+// How a card is paid.
+const (
+	CardPaymentDueDate    = "due_date"    // the full balance by each due date
+	CardPaymentFinanceDay = "finance_day" // the full balance on every finance day
+	CardPaymentAmount     = "amount"      // PaymentCents each due date
+)
+
 // maxTermMonths is the longest loan term accepted: 100 years.
 const maxTermMonths = 1200
 
@@ -36,7 +43,8 @@ const maxPayoffDays = 1095
 // account. Each kind takes its own fields; the others stay nil.
 //
 //   - Card: DueDay, RateBP, and either MinPaymentCents or MinPaymentBP. A
-//     percentage minimum may have MinPaymentFloorCents.
+//     percentage minimum may have MinPaymentFloorCents. CardPayment says how
+//     it is paid, with PaymentCents only for CardPaymentAmount.
 //   - Loan: DueDay, RateBP, PaymentCents, either TermMonths or PayoffOn, and
 //     optionally OriginalCents, FirstPaymentOn and LoanType.
 //   - Promotion account: DueDay, RateBP, PaymentCents, PromoEndOn,
@@ -45,6 +53,10 @@ const maxPayoffDays = 1095
 //
 // Amounts are positive cents. Rates are basis points.
 type Details struct {
+	// CardPayment is one of the CardPayment values, empty for other kinds. On
+	// input, empty keeps a card's setting. An empty one reads as
+	// CardPaymentDueDate.
+	CardPayment          string
 	DueDay               int
 	RateBP               money.RateBP
 	MinPaymentCents      *money.Cents
@@ -96,13 +108,19 @@ type detailsRecord struct {
 	OriginalCents        *money.Cents       `json:"originalCents,omitempty"`
 	FirstPaymentOn       *string            `json:"firstPaymentOn,omitempty"`
 	LoanType             *string            `json:"loanType,omitempty"`
+	CardPayment          string             `json:"cardPayment,omitempty"`
 }
 
 func (d Details) record() detailsRecord {
+	// The default is left out, as in records from before the setting.
+	pay := d.CardPayment
+	if pay == CardPaymentDueDate {
+		pay = ""
+	}
 	return detailsRecord{d.DueDay, d.RateBP, d.MinPaymentCents, d.MinPaymentBP, d.MinPaymentFloorCents,
 		d.PaymentCents, d.TermMonths, dateString(d.PayoffOn), dateString(d.PromoEndOn), d.PostPromoRateBP, d.PaidFromAccountID,
 		dateString(d.PurchaseOn), d.PurchaseCents, d.PayoffDays,
-		d.OriginalCents, dateString(d.FirstPaymentOn), d.LoanType}
+		d.OriginalCents, dateString(d.FirstPaymentOn), d.LoanType, pay}
 }
 
 // LoanTypes are the types a loan can have.
@@ -187,6 +205,12 @@ func (d Details) validate(kind string) (Details, error) {
 	if d.LoanType != nil && !slices.Contains(LoanTypes, *d.LoanType) {
 		return bad("loanType", "Choose the loan's type.")
 	}
+	if d.CardPayment != "" && kind != KindCard {
+		return bad("cardPayment", "Only a card takes this field.")
+	}
+	if !slices.Contains([]string{"", CardPaymentDueDate, CardPaymentFinanceDay, CardPaymentAmount}, d.CardPayment) {
+		return bad("cardPayment", "Choose how you pay the card.")
+	}
 	// notFor names the first field set that the kind does not take.
 	notFor := func(fields map[string]bool) string {
 		for _, name := range []string{"minPaymentCents", "minPaymentBp", "minPaymentFloorCents", "paymentCents",
@@ -218,7 +242,14 @@ func (d Details) validate(kind string) (Details, error) {
 	}
 	switch kind {
 	case KindCard:
-		if f := notFor(only("minPaymentCents", "minPaymentBp", "minPaymentFloorCents")); f != "" {
+		allowed := []string{"minPaymentCents", "minPaymentBp", "minPaymentFloorCents"}
+		if d.CardPayment == CardPaymentAmount {
+			allowed = append(allowed, "paymentCents")
+			if d.PaymentCents == nil {
+				return bad("paymentCents", "Enter the amount you pay each month.")
+			}
+		}
+		if f := notFor(only(allowed...)); f != "" {
 			return bad(f, "A card does not take this field.")
 		}
 		if (d.MinPaymentCents == nil) == (d.MinPaymentBP == nil) {
@@ -272,10 +303,10 @@ func readDetails(ctx context.Context, q querier, accountID int64) (*Details, err
 	var minBP, postRate *int32
 	err := q.QueryRow(ctx, `select due_day, rate_bp, min_payment_cents, min_payment_bp, min_payment_floor_cents,
 			payment_cents, term_months, payoff_on, promo_end_on, post_promo_rate_bp, paid_from_account_id,
-			purchase_on, purchase_cents, payoff_days, original_cents, first_payment_on, loan_type
+			purchase_on, purchase_cents, payoff_days, original_cents, first_payment_on, loan_type, coalesce(card_payment, '')
 		from account_details where account_id = $1`, accountID).
 		Scan(&d.DueDay, &rate, &minCents, &minBP, &floor, &payment, &d.TermMonths, &d.PayoffOn, &d.PromoEndOn, &postRate, &d.PaidFromAccountID,
-			&d.PurchaseOn, &purchase, &d.PayoffDays, &original, &d.FirstPaymentOn, &d.LoanType)
+			&d.PurchaseOn, &purchase, &d.PayoffDays, &original, &d.FirstPaymentOn, &d.LoanType, &d.CardPayment)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -322,11 +353,18 @@ func setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountI
 	if err := tx.QueryRow(ctx, `select kind from accounts where id = $1`, accountID).Scan(&kind); err != nil {
 		return fmt.Errorf("read account %d: %w", accountID, err)
 	}
-	d, err := in.validate(kind)
+	cur, err := readDetails(ctx, tx, accountID)
 	if err != nil {
 		return err
 	}
-	cur, err := readDetails(ctx, tx, accountID)
+	// A change that does not say how the card is paid keeps it.
+	if kind == KindCard && in.CardPayment == "" && cur != nil {
+		in.CardPayment = cur.CardPayment
+		if in.CardPayment == CardPaymentAmount && in.PaymentCents == nil {
+			in.PaymentCents = cur.PaymentCents
+		}
+	}
+	d, err := in.validate(kind)
 	if err != nil {
 		return err
 	}
@@ -377,8 +415,8 @@ func setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountI
 	if _, err := tx.Exec(ctx, `insert into account_details (account_id, due_day, rate_bp, min_payment_cents, min_payment_bp,
 				min_payment_floor_cents, payment_cents, term_months, payoff_on, promo_end_on, post_promo_rate_bp,
 				paid_from_account_id, purchase_on, purchase_cents, payoff_days,
-				original_cents, first_payment_on, loan_type)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+				original_cents, first_payment_on, loan_type, card_payment)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, nullif($19, ''))
 			on conflict (account_id) do update set due_day = excluded.due_day, rate_bp = excluded.rate_bp,
 				min_payment_cents = excluded.min_payment_cents, min_payment_bp = excluded.min_payment_bp,
 				min_payment_floor_cents = excluded.min_payment_floor_cents, payment_cents = excluded.payment_cents,
@@ -387,10 +425,10 @@ func setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountI
 				paid_from_account_id = excluded.paid_from_account_id, purchase_on = excluded.purchase_on,
 				purchase_cents = excluded.purchase_cents, payoff_days = excluded.payoff_days,
 				original_cents = excluded.original_cents, first_payment_on = excluded.first_payment_on,
-				loan_type = excluded.loan_type`,
+				loan_type = excluded.loan_type, card_payment = excluded.card_payment`,
 		accountID, d.DueDay, int32(d.RateBP), d.MinPaymentCents, d.MinPaymentBP, d.MinPaymentFloorCents,
 		d.PaymentCents, d.TermMonths, d.PayoffOn, d.PromoEndOn, d.PostPromoRateBP, d.PaidFromAccountID,
-		d.PurchaseOn, d.PurchaseCents, d.PayoffDays, d.OriginalCents, d.FirstPaymentOn, d.LoanType); err != nil {
+		d.PurchaseOn, d.PurchaseCents, d.PayoffDays, d.OriginalCents, d.FirstPaymentOn, d.LoanType, d.CardPayment); err != nil {
 		return fmt.Errorf("store details: %w", err)
 	}
 	// A new end date makes earlier dismissals of the warning stale: the

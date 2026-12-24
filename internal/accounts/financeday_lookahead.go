@@ -29,6 +29,10 @@ import (
 // today, and so do the card charges no amount due holds yet (periodSpending); the amount in
 // effect at each later finance day comes off whole on that day.
 //
+// A card paid in full every finance day pays its next amount due on that
+// amount's finance day. A card paid a set amount goes on at each later due
+// date, as a loan does, until today's balance outside promotions is paid.
+//
 // An item without its own cash account uses the card's paid-from account,
 // else the panel's default paying account, else its first checking or
 // savings account; a pick that is not one of the panel's cash accounts is
@@ -83,6 +87,12 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 		}
 		acct := paidFrom(a.ID)
 		owed, capped := owedOf(a.Balance), !a.BalanceOn.IsZero()
+		// A card's promotions have payoffs of their own below.
+		for _, pl := range b.plans[a.ID] {
+			if pl.PromotionID != nil {
+				owed -= pl.Remaining
+			}
+		}
 		last := b.today
 		for _, d := range dues {
 			last = d.DueOn
@@ -91,7 +101,11 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 			}
 			left := d.Amount - d.Paid
 			owed -= toLoan(left, escrowOn(b.escrow[a.ID], d.DueOn))
-			items = append(items, budget.Item{AccountID: acct, On: d.DueOn, Amount: -left, Label: d.AccountName, Predicted: d.Predicted,
+			on := d.DueOn
+			if d.FinanceDay.After(b.current) && !d.Payoff && b.cardPayment(a.ID) == CardPaymentFinanceDay {
+				on = d.FinanceDay
+			}
+			items = append(items, budget.Item{AccountID: acct, On: on, Amount: -left, Label: d.AccountName, Predicted: d.Predicted,
 				Kind: budget.ItemDue, RefID: a.ID})
 		}
 		// A payoff after the listed due dates comes off once, on its date.
@@ -107,7 +121,7 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 				Predicted: pl.PayoffPredicted, Kind: budget.ItemDue, RefID: a.ID})
 		}
 		det := b.details[a.ID]
-		if a.Kind == KindCard || det == nil || det.PaymentCents == nil {
+		if (a.Kind == KindCard && !b.paysAmount(a.ID)) || det == nil || det.PaymentCents == nil {
 			continue
 		}
 		for _, due := range dueDatesIn(det.DueDay, last, b.end) {
@@ -189,6 +203,8 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 //     is the card's balance today, so the look-ahead takes them off on its
 //     due date, and only afterFinanceDay counts them now.
 //
+// A charge on a card paid a set amount is in neither: it stays card debt.
+//
 // A charge on the finance day itself is in that day's balance, so an amount
 // due that belongs to it already holds the charge.
 type periodSpending struct {
@@ -200,7 +216,7 @@ func (b *dayBuilder) spentThisPeriod(p Panel, i int) periodSpending {
 	// The latest day whose balance an amount due of the card reads.
 	held := map[int64]time.Time{}
 	for _, a := range p.Accounts {
-		card[a.ID] = a.Kind == KindCard
+		card[a.ID] = a.Kind == KindCard && !b.paysAmount(a.ID)
 		for _, d := range b.dueByAcct[a.ID] {
 			if !d.Payoff && d.FinanceDay.After(held[a.ID]) {
 				held[a.ID] = d.FinanceDay

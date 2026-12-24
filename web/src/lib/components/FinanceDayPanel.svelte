@@ -605,7 +605,8 @@
 										{
 											dueOn: item.on,
 											payoff: item.due?.payoff ?? false,
-											promotionName: item.due?.promotionName
+											promotionName: item.due?.promotionName,
+											onFinanceDay: item.due?.onFinanceDay
 										},
 										item.overdue
 									)}{#if item.shareCents != null && item.shareCents !== item.amountCents}{` -- share ${formatCents(item.shareCents)}`}{/if}

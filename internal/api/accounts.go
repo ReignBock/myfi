@@ -120,6 +120,10 @@ func toDue(d accounts.Due) gen.Due {
 		n := d.PromotionName
 		out.PromotionName = &n
 	}
+	if d.OnFinanceDay {
+		v := true
+		out.OnFinanceDay = &v
+	}
 	if d.Planned != nil {
 		p := int64(*d.Planned)
 		out.PlannedCents = &p
@@ -318,6 +322,13 @@ func (s *Server) SetAccountShare(ctx context.Context, req gen.SetAccountShareReq
 	return gen.SetAccountShare204Response{}, nil
 }
 
+// cardPayments are the API's names for how a card is paid.
+var cardPayments = map[gen.CardPayment]string{
+	gen.CardPaymentDueDate:    accounts.CardPaymentDueDate,
+	gen.CardPaymentFinanceDay: accounts.CardPaymentFinanceDay,
+	gen.CardPaymentAmount:     accounts.CardPaymentAmount,
+}
+
 func toDetails(d accounts.Details) gen.AccountDetails {
 	out := gen.AccountDetails{DueDay: d.DueDay, RateBp: int(d.RateBP), MinPaymentCents: centsPtr(d.MinPaymentCents),
 		MinPaymentFloorCents: centsPtr(d.MinPaymentFloorCents), PaymentCents: centsPtr(d.PaymentCents),
@@ -326,6 +337,11 @@ func toDetails(d accounts.Details) gen.AccountDetails {
 		OriginalCents:  centsPtr(d.OriginalCents),
 		FirstPaymentOn: datePtr(d.FirstPaymentOn), PaidFromAccountId: d.PaidFromAccountID,
 		LoanType: loanTypePtr(d.LoanType)}
+	for api, stored := range cardPayments {
+		if stored == d.CardPayment {
+			out.CardPayment = &api
+		}
+	}
 	if d.MinPaymentBP != nil {
 		v := int(*d.MinPaymentBP)
 		out.MinPaymentBp = &v
@@ -345,6 +361,14 @@ func fromDetails(in *gen.AccountDetails) accounts.Details {
 		OriginalCents:     toCentsPtr(in.OriginalCents),
 		FirstPaymentOn:    timePtr(in.FirstPaymentOn),
 		PaidFromAccountID: in.PaidFromAccountId, PaidFromClear: in.PaidFromClear != nil && *in.PaidFromClear}
+	if in.CardPayment != nil {
+		// An unknown value goes on as sent, for the service to refuse.
+		v, ok := cardPayments[*in.CardPayment]
+		if !ok {
+			v = string(*in.CardPayment)
+		}
+		out.CardPayment = v
+	}
 	if in.LoanType != nil {
 		v := string(*in.LoanType)
 		out.LoanType = &v

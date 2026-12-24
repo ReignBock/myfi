@@ -2706,7 +2706,7 @@ export interface components {
              */
             rights: "view" | "edit" | "none";
         };
-        /** @description What SimpleFIN never supplies. A card takes `dueDay`, `rateBp`, and either `minPaymentCents` or `minPaymentBp` (with an optional `minPaymentFloorCents`). A loan takes `dueDay`, `rateBp`, `paymentCents`, and either `termMonths` or `payoffOn`, and optionally `originalCents`, `firstPaymentOn` and `loanType`. A promotion account takes `dueDay`, `rateBp`, `paymentCents`, `promoEndOn` and `postPromoRateBp`, and optionally `purchaseOn`, `purchaseCents` and `payoffDays`. Amounts are positive cents, but a promotion account's `paymentCents` may be 0. Rates are basis points a year: 2499 is 24.99%. myFi estimates back-interest; there is no lender's figure. */
+        /** @description What SimpleFIN never supplies. A card takes `dueDay`, `rateBp`, and either `minPaymentCents` or `minPaymentBp` (with an optional `minPaymentFloorCents`). A loan takes `dueDay`, `rateBp`, `paymentCents`, and either `termMonths` or `payoffOn`, and optionally `originalCents`, `firstPaymentOn` and `loanType`. A promotion account takes `dueDay`, `rateBp`, `paymentCents`, `promoEndOn` and `postPromoRateBp`, and optionally `purchaseOn`, `purchaseCents` and `payoffDays`. Amounts are positive cents, but a promotion account's `paymentCents` may be 0. Rates are basis points a year: 2499 is 24.99%. myFi estimates back-interest; there is no lender's figure. A card can take `cardPayment`, and `paymentCents` when that is `amount`. */
         AccountDetails: {
             /**
              * @description The day of the month a payment is due. A day past the end of a month falls on its last day.
@@ -2770,6 +2770,7 @@ export interface components {
              */
             firstPaymentOn?: string;
             loanType?: components["schemas"]["LoanType"];
+            cardPayment?: components["schemas"]["CardPayment"];
             /**
              * Format: int64
              * @description The checking or savings account a card, loan or promotion is paid from, so the look-ahead takes its payments off that account. The caller must be able to edit it when picking it, and it must be in US dollars and not hidden. Left out when none is chosen, or for someone who cannot see that account. Leaving it out keeps an account the caller cannot see.
@@ -2778,6 +2779,11 @@ export interface components {
             /** @description With `paidFromAccountId` left out, the account owner clears a paying account they cannot see. Only sent, never returned. */
             paidFromClear?: boolean;
         };
+        /**
+         * @description How a card is paid. dueDate: its full balance by each due date. financeDay: its full balance on every finance day. amount: `paymentCents` each due date, and the rest stays card debt. A card without it reads as dueDate. A change that leaves it out keeps it.
+         * @enum {string}
+         */
+        CardPayment: "dueDate" | "financeDay" | "amount";
         DetailsView: {
             details?: components["schemas"]["AccountDetails"];
         };
@@ -3494,6 +3500,8 @@ export interface components {
              * @example Laptop
              */
             promotionName?: string;
+            /** @description True for the extra payment of a card paid in full every finance day: `dueOn` is a finance day without a due date of the card. It is never overdue. Left out otherwise. */
+            onFinanceDay?: boolean;
         };
         PlannedPaymentInput: {
             /**

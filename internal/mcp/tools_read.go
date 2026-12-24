@@ -73,6 +73,7 @@ type dueOut struct {
 	Payoff        bool   `json:"payoff,omitempty" jsonschema:"true for a 0% promotion's payoff: due_on is its payoff date and amount what is left to pay off then"`
 	PromotionID   *int64 `json:"promotion_id,omitempty" jsonschema:"the promotion inside a card that a payoff is for"`
 	PromotionName string `json:"promotion_name,omitempty" jsonschema:"the name of the promotion inside a card that a payoff is for"`
+	OnFinanceDay  bool   `json:"on_finance_day,omitempty" jsonschema:"true for the extra payment of a card whose full balance goes out every finance day: due_on is that finance day, and it is never overdue"`
 }
 
 // connectionOut is a bank connection. It never holds a credential.
@@ -331,7 +332,7 @@ func toDueOut(d accounts.Due) dueOut {
 	out := dueOut{AccountID: d.AccountID, AccountName: d.AccountName, Kind: d.Kind, DueOn: d.DueOn.Format(dateOnly),
 		Amount: money.FormatDollars(d.Amount), Paid: money.FormatDollars(d.Paid), Covered: d.Covered,
 		Overdue: d.Overdue, Handled: d.Handled, Predicted: d.Predicted, SinceOn: d.SinceOn.Format(dateOnly),
-		Payoff: d.Payoff, PromotionID: d.PromotionID, PromotionName: d.PromotionName}
+		Payoff: d.Payoff, PromotionID: d.PromotionID, PromotionName: d.PromotionName, OnFinanceDay: d.OnFinanceDay}
 	if d.HasFinanceDay {
 		out.FinanceDay = d.FinanceDay.Format(dateOnly)
 	}
@@ -688,7 +689,8 @@ type detailsOut struct {
 	MinPayment        string `json:"min_payment,omitempty" jsonschema:"a card's minimum payment in dollars"`
 	MinPaymentPercent string `json:"min_payment_percent,omitempty" jsonschema:"a card's minimum payment as a percent of the balance"`
 	MinPaymentFloor   string `json:"min_payment_floor,omitempty" jsonschema:"dollars the percent minimum payment never goes below"`
-	Payment           string `json:"payment,omitempty" jsonschema:"a loan or promotion's monthly payment in dollars"`
+	Payment           string `json:"payment,omitempty" jsonschema:"a loan or promotion's monthly payment in dollars, or a card's when card_payment is amount"`
+	CardPayment       string `json:"card_payment,omitempty" jsonschema:"what each payment on a card covers: due_date (the full balance by each due date), finance_day (the full balance on every finance day) or amount (payment each due date); missing means due_date"`
 	TermMonths        *int   `json:"term_months,omitempty"`
 	PayoffOn          string `json:"payoff_on,omitempty" jsonschema:"YYYY-MM-DD"`
 	PromoEndOn        string `json:"promo_end_on,omitempty" jsonschema:"YYYY-MM-DD"`
@@ -707,7 +709,7 @@ func toDetailsOut(d accounts.Details) *detailsOut {
 		MinPaymentFloor: dollarsOf(d.MinPaymentFloorCents), Payment: dollarsOf(d.PaymentCents), TermMonths: d.TermMonths,
 		PayoffOn: dateOf(d.PayoffOn), PromoEndOn: dateOf(d.PromoEndOn), PurchaseOn: dateOf(d.PurchaseOn),
 		Purchase: dollarsOf(d.PurchaseCents), PayoffDays: d.PayoffDays,
-		Original: dollarsOf(d.OriginalCents), FirstPaymentOn: dateOf(d.FirstPaymentOn), PaidFromAccountID: d.PaidFromAccountID}
+		Original: dollarsOf(d.OriginalCents), FirstPaymentOn: dateOf(d.FirstPaymentOn), PaidFromAccountID: d.PaidFromAccountID, CardPayment: d.CardPayment}
 	if d.LoanType != nil {
 		out.LoanType = *d.LoanType
 	}

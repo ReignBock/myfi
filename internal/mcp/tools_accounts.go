@@ -21,7 +21,8 @@ type detailsIn struct {
 	MinPayment        string `json:"min_payment,omitempty" jsonschema:"card: the minimum payment in dollars, such as 35.00; or give min_payment_percent"`
 	MinPaymentPercent string `json:"min_payment_percent,omitempty" jsonschema:"card: the minimum payment as a percent of the balance, such as 2"`
 	MinPaymentFloor   string `json:"min_payment_floor,omitempty" jsonschema:"card with min_payment_percent: dollars the minimum never goes below, such as 35.00"`
-	Payment           string `json:"payment,omitempty" jsonschema:"loan or promotion: the monthly payment in dollars, such as 334.30"`
+	Payment           string `json:"payment,omitempty" jsonschema:"loan, promotion, or card with card_payment amount: the monthly payment in dollars, such as 334.30"`
+	CardPayment       string `json:"card_payment,omitempty" jsonschema:"card: what each payment covers: due_date (the full balance by each due date, the default), finance_day (the full balance on every finance day) or amount (payment each due date). Left out, the card keeps its setting"`
 	TermMonths        *int   `json:"term_months,omitempty" jsonschema:"loan: the term in months, such as 60; or give payoff_on"`
 	PayoffOn          string `json:"payoff_on,omitempty" jsonschema:"loan: the payoff date, YYYY-MM-DD; or give term_months"`
 	PromoEndOn        string `json:"promo_end_on,omitempty" jsonschema:"promotion: the date the promotional rate ends, YYYY-MM-DD"`
@@ -39,7 +40,7 @@ type detailsIn struct {
 // details reads d. A refused value names its argument under prefix.
 func (d detailsIn) details(prefix string) (accounts.Details, error) {
 	out := accounts.Details{DueDay: d.DueDay, TermMonths: d.TermMonths, PaidFromAccountID: d.PaidFromAccountID,
-		PaidFromClear: d.PaidFromClear}
+		PaidFromClear: d.PaidFromClear, CardPayment: d.CardPayment}
 	var err error
 	if out.RateBP, err = percentArg(prefix+"rate", d.Rate); err != nil {
 		return accounts.Details{}, err
@@ -184,7 +185,7 @@ func registerCreateAccount(s *sdk.Server, e env, t Tool) {
 			"(\"-8412.00\"); starting_on: YYYY-MM-DD. " +
 			"details, for a card, loan or promotion: due_day (1 to 31, such as 25); rate: yearly percent (\"6.49\", " +
 			"\"0\" for 0%). A card adds min_payment (dollars, \"35.00\") or min_payment_percent (\"2\") with an " +
-			"optional min_payment_floor (dollars). A loan adds payment (monthly dollars, \"334.30\") and term_months " +
+			"optional min_payment_floor (dollars), and optionally card_payment. A loan adds payment (monthly dollars, \"334.30\") and term_months " +
 			"(60) or payoff_on (YYYY-MM-DD). A promotion adds payment, promo_end_on (YYYY-MM-DD) and post_promo_rate " +
 			"(percent after it ends, \"26.99\"), and optionally purchase_on, purchase (dollars), payoff_days (days " +
 			"before promo_end_on to pay it off). myFi estimates back-interest. " +

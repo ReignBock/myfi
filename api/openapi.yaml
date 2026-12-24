@@ -5374,6 +5374,8 @@ components:
         `payoffDays`. Amounts are positive cents, but a promotion account's
         `paymentCents` may be 0. Rates are basis points a year: 2499 is
         24.99%. myFi estimates back-interest; there is no lender's figure.
+        A card can take `cardPayment`, and `paymentCents` when that is
+        `amount`.
       required:
         - dueDay
         - rateBp
@@ -5457,6 +5459,8 @@ components:
           example: "2023-01-01"
         loanType:
           $ref: "#/components/schemas/LoanType"
+        cardPayment:
+          $ref: "#/components/schemas/CardPayment"
         paidFromAccountId:
           type: integer
           format: int64
@@ -5472,6 +5476,17 @@ components:
           description: >-
             With `paidFromAccountId` left out, the account owner clears a
             paying account they cannot see. Only sent, never returned.
+    CardPayment:
+      type: string
+      description: >-
+        How a card is paid. dueDate: its full balance by each due date.
+        financeDay: its full balance on every finance day. amount:
+        `paymentCents` each due date, and the rest stays card debt. A card
+        without it reads as dueDate. A change that leaves it out keeps it.
+      enum:
+        - dueDate
+        - financeDay
+        - amount
     DetailsView:
       type: object
       properties:
@@ -6509,6 +6524,12 @@ components:
           type: string
           description: The name of the promotion inside a card that a payoff item is for. Left out otherwise.
           example: Laptop
+        onFinanceDay:
+          type: boolean
+          description: >-
+            True for the extra payment of a card paid in full every finance
+            day: `dueOn` is a finance day without a due date of the card. It
+            is never overdue. Left out otherwise.
     PlannedPaymentInput:
       type: object
       required:

@@ -3,6 +3,7 @@
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import {
+		cardPayments,
 		detailGroups,
 		detailsFormOf,
 		detailsToInput,
@@ -70,6 +71,7 @@
 		originalCents: 'original',
 		firstPaymentOn: 'firstPaymentOn',
 		loanType: 'loanType',
+		cardPayment: 'cardPayment',
 		paidFromAccountId: 'paidFrom'
 	};
 
@@ -221,6 +223,10 @@
 					{:else}
 						{@render text('Minimum percentage', 'minPercent', 'text', 'decimal', '%')}
 						{@render text('Never less than', 'minFloor', 'text', 'decimal', '$')}
+					{/if}
+					{@render choice('How you pay it', 'cardPayment', cardPayments)}
+					{#if form.cardPayment === 'amount'}
+						{@render text('Amount each month', 'payment', 'text', 'decimal', '$')}
 					{/if}
 				{:else}
 					{@render text('Payment', 'payment', 'text', 'decimal', '$')}

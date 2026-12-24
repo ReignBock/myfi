@@ -3,6 +3,7 @@
 // is predicted or estimated.
 import type { HelpPart } from './account.ts';
 import type { components } from './api/schema';
+import { dueWhen } from './promoPlan.ts';
 import { formatDate } from './dates.svelte.ts';
 import { exactDollars } from './expectedMatch.ts';
 import {
@@ -104,9 +105,12 @@ function balance(a: Account, label: string, cents: number): FigureData {
 	return f;
 }
 
-/** The next regular amount due: the first one not handled and not a payoff. */
+/**
+ * The next regular amount due: the first one not handled and not a payoff,
+ * and not a finance day's extra payment that is already made.
+ */
 function nextDue(due: Due[]): Due | undefined {
-	return due.find((d) => !d.handled && !d.payoff);
+	return due.find((d) => !d.handled && !d.payoff && !(d.onFinanceDay && d.covered));
 }
 
 /** Checking: Balance, and Available when the bank gives it. */
@@ -148,9 +152,7 @@ export function cardFigures(a: Account, due: Due[], payments: PaymentLink[]): Fi
 		? {
 				label: 'Next due',
 				value: money(next.amountCents),
-				note: next.overdue
-					? `Overdue since ${formatDate(next.dueOn)}`
-					: `Due ${formatDate(next.dueOn)}`,
+				note: next.overdue ? `Overdue since ${formatDate(next.dueOn)}` : dueWhen(next),
 				overdue: next.overdue || undefined
 			}
 		: { label: 'Next due', value: 'Nothing due' };

@@ -429,6 +429,13 @@ function rightsText(v: unknown): string | null {
 	return null;
 }
 
+// How a card is paid, as the record names it. The default is left out.
+function cardPayment(v: unknown): string | null {
+	if (v === 'finance_day') return 'in full every finance day';
+	if (v === 'amount') return 'a set amount each month';
+	return null;
+}
+
 // The fields of an account's details record, in the order the form asks for
 // them, each with its label and how its value reads.
 const detailFields: [string, string, (v: unknown) => string | null][] = [
@@ -437,6 +444,7 @@ const detailFields: [string, string, (v: unknown) => string | null][] = [
 	['minPaymentCents', 'Minimum payment', money],
 	['minPaymentBp', 'Minimum payment', rate],
 	['minPaymentFloorCents', 'Minimum payment at least', money],
+	['cardPayment', 'How you pay it', cardPayment],
 	['paymentCents', 'Payment', money],
 	['termMonths', 'Term in months', plain],
 	['payoffOn', 'Paid off by', dateText],

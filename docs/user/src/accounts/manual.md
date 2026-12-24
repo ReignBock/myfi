@@ -19,10 +19,17 @@ The account's Transactions list ends with Account added to myFi, dated with the 
 
 1. Open the account and tap Add details. Once the account has details, tap the menu button at the top right, then Details and Edit details.
 2. Enter the Due day and the other fields for its kind.
-3. In Paid from, choose the checking or savings account you pay it from.
-4. Tap Save details.
+3. For a card, choose How you pay it. See below.
+4. In Paid from, choose the checking or savings account you pay it from.
+5. Tap Save details.
 
 Amounts due and predictions need these details. Synced cards and loans need them too. The finance day look-ahead takes the payments out of the Paid from account.
+
+How you pay it decides what the finance day lists for a card:
+
+- In full by the due date: what the card owes, once a month, on the finance day before its due date.
+- In full every finance day: what the card owes, on every finance day. 0% promotions stay on the due date.
+- A set amount each month: that amount for each due date. The rest stays card debt.
 
 ## Promotions inside a card
 

@@ -265,16 +265,18 @@ export function attentionKey(a: {
 
 /**
  * A key for an amount due: its account and date, and for a payoff its
- * promotion. A card's payment and a payoff can fall on one day.
+ * promotion. A card's payment, a payoff and a finance day's extra payment can
+ * fall on one day.
  */
 export function dueKey(d: {
 	accountId: number;
 	dueOn: string;
 	payoff: boolean;
 	promotionId?: number;
+	onFinanceDay?: boolean;
 }): string {
 	const payoff = d.payoff ? ` payoff ${d.promotionId ?? ''}` : '';
-	return `${d.accountId} ${d.dueOn}${payoff}`;
+	return `${d.accountId} ${d.dueOn}${payoff}${d.onFinanceDay ? ' finance day' : ''}`;
 }
 
 /**
