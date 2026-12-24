@@ -115,7 +115,12 @@ test('finance day shows the four steps', async ({ page }, info) => {
 
 	// The figures: what is left after this finance day, and the lowest point.
 	const figures = mine.getByRole('list', { name: 'Key figures' });
-	await expect(figures.locator('dfn')).toHaveText(['After this finance day', 'Lowest point']);
+	await expect(figures.locator('dfn')).toHaveText(
+		[/^After this finance day\s*\?$/, /^Lowest point\s*\?$/],
+		{
+			useInnerText: true
+		}
+	);
 	const lowest = figures.getByRole('listitem').filter({ hasText: 'Lowest point' });
 	await expect(lowest.getByText('$1,000.00', { exact: true })).toBeVisible();
 	await expect(lowest.getByText(shownDay(today), { exact: true })).toBeVisible();
@@ -449,7 +454,7 @@ test('adding a yearly expected bill moves the lowest point', async ({ page }, in
 	await expect(lowest.getByText('Expected', { exact: true })).toBeVisible();
 
 	// The finance day after the bill opens to it.
-	await step.getByRole('button', { name: 'Balance at each finance day' }).click();
+	await step.getByRole('button', { name: 'Balance at each finance day', exact: true }).click();
 	const points = page.getByRole('dialog', { name: 'Balance at each finance day' });
 	const withBill = points.getByRole('row').filter({ hasText: '-$200' }).first();
 	await withBill.getByRole('button', { name: /^Details for / }).click();
@@ -712,4 +717,35 @@ test('late pay asks for its deposit, and a linked one moves into In', async ({ p
 	await expect(
 		transactionRow(page.locator('main'), 'Salary').getByText('Pay', { exact: true })
 	).toBeVisible();
+});
+
+test('the finance day explains its figures', async ({ page }, info) => {
+	await signInNew(page, info, 'Finance day help');
+	const { today } = await me(page.request);
+	await setFinanceDays(page.request, [dayOf(today)]);
+	await manualAccount(page.request, 'Help checking', 'checking', 100000, addDays(today, -10));
+
+	await page.goto('/finance-day');
+	for (const [name, words] of [
+		['After this finance day', 'full Spending Budget'],
+		['Lowest point', 'next 12 months'],
+		['Look-ahead', 'Pay is added on its date'],
+		['Balance at each finance day', 'Open a day']
+	] as const) {
+		const about = page.getByRole('button', { name: `About ${name}`, exact: true });
+		await about.click();
+		await expect(page.getByRole('tooltip').filter({ hasText: words })).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(page.getByRole('tooltip')).toHaveCount(0);
+	}
+
+	await page.goto('/overview');
+	for (const name of [
+		'Allocated on finance day',
+		'Balance after allocation',
+		'Critical Debt',
+		'Long Term Debt'
+	]) {
+		await expect(page.getByRole('button', { name: `About ${name}`, exact: true })).toBeVisible();
+	}
 });

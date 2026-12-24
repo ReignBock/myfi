@@ -192,13 +192,16 @@ test('overview totals', async ({ page, browser }, info) => {
 
 	// The figures at the top: the balance, what is allocated, what is left, and the debts.
 	const figures = page.getByRole('list', { name: 'Key figures' });
-	await expect(figures.locator('dfn')).toHaveText([
-		'Current balance',
-		'Allocated on finance day',
-		'Balance after allocation',
-		'Critical Debt',
-		'Long Term Debt'
-	]);
+	await expect(figures.locator('dfn')).toHaveText(
+		[
+			'Current balance',
+			/^Allocated on finance day\s*\?$/,
+			/^Balance after allocation\s*\?$/,
+			/^Critical Debt\s*\?$/,
+			/^Long Term Debt\s*\?$/
+		],
+		{ useInnerText: true }
+	);
 	await expect(
 		figures
 			.getByRole('listitem')
@@ -323,7 +326,7 @@ test('overview offline', async ({ page, context }, info) => {
 	const cash = page.getByRole('region', { name: 'Current balance' });
 	await expect(cash.getByText('$250', { exact: true })).toHaveCount(2);
 	// Sync now is on Accounts, not here.
-	await expect(page.getByRole('button', { name: 'Sync now' })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: /^Sync now/ })).toHaveCount(0);
 
 	await context.setOffline(true);
 	await page.reload();
@@ -335,7 +338,7 @@ test('overview offline', async ({ page, context }, info) => {
 
 	// On Accounts, Sync now needs a connection.
 	await openControlled(page, '/accounts');
-	const syncNow = page.getByRole('button', { name: 'Sync now' });
+	const syncNow = page.getByRole('button', { name: /^Sync now/ });
 	await expect(syncNow).toBeEnabled();
 	await context.setOffline(true);
 	await page.reload();

@@ -9,9 +9,14 @@
 	// scrolling never clips it. Parts marked value (names, amounts, dates
 	// from the data) show in the accent colour. With children (a tag), the
 	// children are the trigger in place of the "?": the tag keeps its look and
-	// its name, and the tip is its description.
-	let { label, parts, children }: { label: string; parts: HelpPart[]; children?: Snippet } =
-		$props();
+	// its name, and the tip is its description. inline is for a "?" after
+	// words on a line: it does not make the line taller.
+	let {
+		label,
+		parts,
+		inline = false,
+		children
+	}: { label: string; parts: HelpPart[]; inline?: boolean; children?: Snippet } = $props();
 
 	const id = $props.id();
 	let button = $state<HTMLButtonElement>();
@@ -80,7 +85,7 @@
 	}
 </script>
 
-<span class="help-tip">
+<span class="help-tip" class:inline>
 	<button
 		type="button"
 		class={children ? 'trigger' : 'mark'}
@@ -115,6 +120,13 @@
 	.help-tip {
 		display: inline-flex;
 		flex: none;
+	}
+	.inline {
+		height: 0;
+		align-items: center;
+		/* The circle sits 7px inside its 32px target: 4px after the words. */
+		margin: 0 -7px 0 -3px;
+		vertical-align: middle;
 	}
 	.mark {
 		display: inline-grid;

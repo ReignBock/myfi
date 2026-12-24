@@ -1,22 +1,34 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import type { HelpPart } from '#lib/account.ts';
+	import HelpTip from './HelpTip.svelte';
 
 	// A part of a page that is not a table: a heading, its content, and a
 	// divider before the next section. No box. actions are its buttons, at the
-	// right of the heading.
+	// right of the heading. help puts a "?" after the heading.
 	let {
 		title,
 		id,
 		actions,
+		help,
 		children
-	}: { title: string; id: string; actions?: Snippet; children: Snippet } = $props();
+	}: {
+		title: string;
+		id: string;
+		actions?: Snippet;
+		help?: HelpPart[];
+		children: Snippet;
+	} = $props();
 </script>
 
 <section class="section" aria-labelledby={id}>
-	{#if actions}
+	{#if actions || help}
 		<div class="head">
-			<h2 {id}>{title}</h2>
-			{@render actions()}
+			<div class="title">
+				<h2 {id}>{title}</h2>
+				{#if help}<HelpTip label={title} parts={help} inline />{/if}
+			</div>
+			{@render actions?.()}
 		</div>
 	{:else}
 		<h2 {id}>{title}</h2>
@@ -38,6 +50,10 @@
 		justify-content: space-between;
 		gap: var(--space-2) var(--space-3);
 		margin-bottom: var(--space-3);
+	}
+	.title {
+		display: flex;
+		align-items: center;
 	}
 	.head h2 {
 		margin-bottom: 0;

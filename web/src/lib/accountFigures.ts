@@ -5,6 +5,13 @@ import type { HelpPart } from './account.ts';
 import type { components } from './api/schema';
 import { formatDate } from './dates.svelte.ts';
 import { exactDollars } from './expectedMatch.ts';
+import {
+	afterAllocationHelp,
+	allocatedHelp,
+	availableHelp,
+	criticalDebtHelp,
+	longTermDebtHelp
+} from './help.ts';
 import { formatBp } from './money.ts';
 import { formatApy } from './savings.ts';
 import { monthShort } from './months.ts';
@@ -106,7 +113,11 @@ function nextDue(due: Due[]): Due | undefined {
 export function checkingFigures(a: Account): FigureData[] {
 	const f = [balance(a, 'Balance', a.balanceCents)];
 	if (a.availableCents != null)
-		f.push({ label: 'Available', value: money(a.availableCents, a.currency) });
+		f.push({
+			label: 'Available',
+			value: money(a.availableCents, a.currency),
+			help: availableHelp
+		});
 	return f;
 }
 
@@ -234,21 +245,25 @@ export function overviewFigures(o: Overview): FigureData[] {
 		{
 			label: o.financeDaysSet ? 'Allocated on finance day' : 'Due by date',
 			value: money(o.cashCents - o.leftAfterCents),
+			help: allocatedHelp(o.financeDaysSet),
 			...tag(o.leftAfterPredicted)
 		},
 		{
 			label: 'Balance after allocation',
 			value: money(o.leftAfterCents),
+			help: afterAllocationHelp(o.cashCents, o.leftAfterCents),
 			...tag(o.leftAfterPredicted)
 		},
 		{
 			label: 'Critical Debt',
 			value: money(-o.criticalDebt.totalCents),
+			help: criticalDebtHelp,
 			...tag(o.criticalDebt.predicted)
 		},
 		{
 			label: 'Long Term Debt',
 			value: money(-o.longTermDebt.totalCents),
+			help: longTermDebtHelp,
 			...tag(o.longTermDebt.predicted)
 		}
 	];

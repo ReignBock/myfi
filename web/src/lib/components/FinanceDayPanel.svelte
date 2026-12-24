@@ -17,6 +17,7 @@
 		scheduleText,
 		upcomingFigures
 	} from '#lib/financeDayScreen.ts';
+	import { balancesHelp, lookAheadHelp } from '#lib/help.ts';
 	import { formatCents } from '#lib/money.ts';
 	import { cashAccounts } from '#lib/overview.ts';
 	import { dueWhen } from '#lib/promoPlan.ts';
@@ -25,6 +26,7 @@
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import Figure from './Figure.svelte';
 	import Figures from './Figures.svelte';
+	import HelpTip from './HelpTip.svelte';
 	import LookAhead from './LookAhead.svelte';
 	import MatchRow from './MatchRow.svelte';
 	import PagedHistory from './PagedHistory.svelte';
@@ -438,11 +440,14 @@
 	</Section>
 
 	{#if current && panel.lookAhead}
-		<Section title="Look-ahead" id="{uid}-look">
+		<Section title="Look-ahead" id="{uid}-look" help={lookAheadHelp}>
 			{#snippet actions()}
-				<Button variant="secondary" popup onclick={(e) => lookAhead?.openBalances(e)}>
-					Balance at each finance day
-				</Button>
+				<div class="balances">
+					<Button variant="secondary" popup onclick={(e) => lookAhead?.openBalances(e)}>
+						Balance at each finance day
+					</Button>
+					<HelpTip label="Balance at each finance day" parts={balancesHelp} />
+				</div>
 			{/snippet}
 			<LookAhead bind:this={lookAhead} lookAhead={panel.lookAhead} accounts={panel.accounts} />
 		</Section>
@@ -858,6 +863,10 @@
 </ConfirmDialog>
 
 <style>
+	.balances {
+		display: flex;
+		align-items: center;
+	}
 	.panel {
 		display: flex;
 		flex-direction: column;

@@ -36,9 +36,7 @@
 				{href}
 			>
 				{label}
-			</a>{:else}{label}{/if}{#if help}<span class="help">
-				<HelpTip {label} parts={help} />
-			</span>{/if}
+			</a>{:else}{label}{/if}{#if help}<HelpTip {label} parts={help} inline />{/if}
 	</dfn>
 	<p class="value">
 		{#if overdue}<span class="needs" role="img" aria-label="Overdue">!</span>{/if}<span>
@@ -88,14 +86,6 @@
 		font-style: normal;
 		color: var(--muted);
 		font-size: var(--text-xs);
-	}
-	/* The "?" keeps the label line its own height. */
-	.help {
-		display: inline-flex;
-		height: 0;
-		align-items: center;
-		margin-left: var(--space-1);
-		vertical-align: middle;
 	}
 	.label a {
 		color: inherit;

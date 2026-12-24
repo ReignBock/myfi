@@ -33,7 +33,7 @@ test('connect a bank and sync now', async ({ page, request }, info) => {
 	expect(stored).not.toContain(token);
 
 	// Connect runs the first sync itself, so Sync now is already used.
-	const syncNow = bank.getByRole('button', { name: 'Sync now' });
+	const syncNow = bank.getByRole('button', { name: /^Sync now/ });
 	await expect(bank.getByText(/^Synced\. \d+ new transactions?, \d+ updated\.$/)).toBeVisible();
 	await expect(bank.getByText(/^Available again at .+, \d{1,2}:\d{2}\s[AP]M\.$/)).toBeVisible();
 	await expect(syncNow).toBeDisabled();
@@ -41,7 +41,7 @@ test('connect a bank and sync now', async ({ page, request }, info) => {
 
 	// After a reload the limit still shows.
 	await page.reload();
-	await expect(bank.getByRole('button', { name: 'Sync now' })).toBeDisabled();
+	await expect(bank.getByRole('button', { name: /^Sync now/ })).toBeDisabled();
 	await expect(bank.getByText(/^Available again at /)).toBeVisible();
 
 	// Disconnecting keeps the accounts and offers to connect again.

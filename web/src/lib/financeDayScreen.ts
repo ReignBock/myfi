@@ -3,6 +3,7 @@
 // money stays in integer cents. Chart positions are pixels, not money.
 
 import type { components } from './api/schema';
+import { afterFinanceDayHelp, lowestPointHelp } from './help.ts';
 import { formatCents, parseDollars } from './money.ts';
 import { ordinal } from './financeday.ts';
 import { formatDate } from './dates.svelte.ts';
@@ -345,11 +346,16 @@ export function panelFigures(l: LookAhead | undefined): FigureData[] {
 	const lowest: FigureData = {
 		label: 'Lowest point',
 		value: money(l.lowest.balanceCents),
+		help: lowestPointHelp(l.lowest.balanceCents),
 		note: l.lowest.cause ? `${formatDate(l.lowest.on)}: ${l.lowest.cause}` : formatDate(l.lowest.on)
 	};
 	const lowTag = flags(l.lowest)[0];
 	if (lowTag) lowest.tag = lowTag;
-	const after: FigureData = { label: 'After this finance day', value: money(first.balanceCents) };
+	const after: FigureData = {
+		label: 'After this finance day',
+		value: money(first.balanceCents),
+		help: afterFinanceDayHelp
+	};
 	const afterTag = flags(first)[0];
 	if (afterTag) after.tag = afterTag;
 	return [after, lowest];

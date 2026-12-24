@@ -26,6 +26,7 @@
 	import EscrowEditor from '#lib/components/EscrowEditor.svelte';
 	import EntryForm from '#lib/components/EntryForm.svelte';
 	import Field from '#lib/components/Field.svelte';
+	import HelpTip from '#lib/components/HelpTip.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import PredictionsPanel from '#lib/components/PredictionsPanel.svelte';
 	import SavingsRate from '#lib/components/SavingsRate.svelte';
@@ -37,6 +38,7 @@
 	import { transactionCount, waitingText } from '#lib/suggestions.ts';
 	import { setWaiting } from '#lib/waiting.svelte.ts';
 	import { accountHeaderTags, bankLink, dueKey, kindLabel } from '#lib/overview.ts';
+	import { addHelp } from '#lib/help.ts';
 	import { syncStatus } from '#lib/bankConnection.ts';
 	import { canMarkHandled, duePromptText } from '#lib/promoPlan.ts';
 	import { dueToOpen } from '#lib/openDue.svelte.ts';
@@ -954,6 +956,7 @@
 				<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" />
 			</svg>
 		</button>
+		<HelpTip label="the + button" parts={addHelp(!!account?.manual)} />
 	{/if}
 	<button
 		type="button"

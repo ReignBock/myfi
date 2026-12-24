@@ -1,3 +1,4 @@
+import { afterFinanceDayHelp, lowestPointHelp } from './help.ts';
 import { describe, expect, it } from 'vitest';
 import {
 	chart,
@@ -477,10 +478,11 @@ describe('panelFigures', () => {
 			accounts: []
 		});
 		expect(f).toEqual([
-			{ label: 'After this finance day', value: '$5,000.00' },
+			{ label: 'After this finance day', value: '$5,000.00', help: afterFinanceDayHelp },
 			{
 				label: 'Lowest point',
 				value: '$1,200.00',
+				help: lowestPointHelp(120000),
 				note: 'Jan 1, 2027: Rent',
 				tag: 'Estimate'
 			}
@@ -496,6 +498,7 @@ describe('panelFigures', () => {
 		expect(f[1]).toEqual({
 			label: 'Lowest point',
 			value: '-$200.00',
+			help: lowestPointHelp(-20000),
 			note: 'Jan 1, 2027: Car insurance',
 			tag: 'Expected'
 		});

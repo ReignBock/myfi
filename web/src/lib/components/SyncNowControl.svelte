@@ -9,7 +9,9 @@
 		syncResultText,
 		syncStatus
 	} from '#lib/bankConnection.ts';
+	import { syncNowHelp } from '#lib/help.ts';
 	import Button from './Button.svelte';
+	import HelpTip from './HelpTip.svelte';
 	import SyncStatus from './SyncStatus.svelte';
 	import { formatDate, formatDateTime, formatTime } from '#lib/dates.svelte.ts';
 
@@ -125,6 +127,7 @@
 					</span>{/if}
 			{/if}
 		</Button>
+		<HelpTip label="Sync now" parts={syncNowHelp(conn.syncNowLeft)} />
 		{@render actions?.()}
 	</div>
 	{#if syncing}
