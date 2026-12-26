@@ -82,3 +82,14 @@ jobs:
           } > "$RUNNER_TEMP/body.md"
           gh pr create --base main --head "$BRANCH" \
             --title "build: update the flake lock" --body-file "$RUNNER_TEMP/body.md"
+      # The pull request is opened with the owner's own token, and GitHub does
+      # not notify people of what they do themselves. An assignment made by
+      # github-actions[bot] does notify them.
+      - name: Assign the owner
+        if: steps.update.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          number="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')"
+          gh api "repos/$GITHUB_REPOSITORY/issues/$number/assignees" -f "assignees[]=$OWNER" --silent
