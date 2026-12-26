@@ -16,7 +16,7 @@
 </script>
 
 {#if groups.length > 1}
-	<label class="picker" class:always>
+	<label class={['picker', { always }]}>
 		<span>Group</span>
 		<select value={current} onchange={(e) => onpick(Number(e.currentTarget.value))}>
 			{#each groups as g (g.id)}

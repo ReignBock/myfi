@@ -47,8 +47,7 @@
 		<p class="note">
 			{note ?? ''}{#if action}<button
 					type="button"
-					class="link"
-					class:spaced={!!note}
+					class={['link', { spaced: !!note }]}
 					aria-haspopup="dialog"
 					onclick={action.onclick}
 				>

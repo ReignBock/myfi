@@ -139,7 +139,7 @@
 {/snippet}
 
 {#snippet table(title: string, items: Account[], isHidden = false)}
-	{@const id = `group-${title.replace(/\W+/g, '-').toLowerCase()}`}
+	{const id = $derived(`group-${title.replace(/\W+/g, '-').toLowerCase()}`)}
 	<section aria-labelledby={id}>
 		<table class="data">
 			<thead>

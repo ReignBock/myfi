@@ -134,9 +134,9 @@
 			</thead>
 			<tbody>
 				{#each line.points as p (p.on)}
-					{@const isOpen = openOn === p.on}
+					{const isOpen = $derived(openOn === p.on)}
 					<!-- The arrow button is the control; a click on the line does the same. -->
-					<tr class="line" class:open={isOpen} onclick={(e) => lineClick(e, p.on)}>
+					<tr class={['line', { open: isOpen }]} onclick={(e) => lineClick(e, p.on)}>
 						<td class="date">{formatDate(p.on)}</td>
 						<td class="amt">
 							{@render tags(p)}{formatCents(p.balanceCents)}
@@ -156,7 +156,7 @@
 						</td>
 					</tr>
 					{#if isOpen}
-						{@const items = pointItems(lookAhead, choice, p.on)}
+						{const items = $derived(pointItems(lookAhead, choice, p.on))}
 						<tr class="under">
 							<td colspan="3">
 								{#if items.length === 0}

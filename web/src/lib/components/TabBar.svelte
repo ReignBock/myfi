@@ -32,14 +32,14 @@
 	{#each tabs as item (item.path)}
 		<a
 			href={href(item)}
-			class:add={item.path === '/add'}
+			class={{ add: item.path === '/add' }}
 			aria-label={name(item)}
 			aria-current={isActive(path, item.path) ? 'page' : undefined}
 		>
 			<span class="icon"><Icon name={item.icon!} /></span>
 			{#if item.path !== '/add'}<span class="label">{item.label}</span>{/if}
 			{#if item.path === '/overview' && waiting > 0}
-				<span class="badge" class:alert={alerts > 0} aria-hidden="true">{waiting}</span>
+				<span class={['badge', { alert: alerts > 0 }]} aria-hidden="true">{waiting}</span>
 			{/if}
 		</a>
 	{/each}

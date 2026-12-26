@@ -379,7 +379,7 @@
 		<tbody>
 			{#each groups as g (g.transactionId)}
 				{#each g.targets as s (s.id)}
-					{@const q = questionParts(s)}
+					{const q = $derived(questionParts(s))}
 					<tr aria-labelledby="s{s.id}-title">
 						<td class="desc tx">
 							<LevelIcon level="warning" />

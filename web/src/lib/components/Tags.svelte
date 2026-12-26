@@ -14,7 +14,7 @@
 	}: { tags: Tag[]; label?: string; before?: boolean; start?: boolean } = $props();
 </script>
 
-<ul class="tags" class:before class:start aria-label={label}>
+<ul class={['tags', { before, start }]} aria-label={label}>
 	{#each tags as t (t.text)}
 		<li class="tag {t.tone}"><TagTip tag={t.text} tone={t.tone}>{t.text}</TagTip></li>
 	{/each}

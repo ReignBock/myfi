@@ -8,7 +8,7 @@
 </script>
 
 <!-- eslint-disable svelte/no-navigation-without-resolve -- the caller resolves every href -->
-<span class="facts" class:block>
+<span class={['facts', { block }]}>
 	<span class="list">
 		{#each facts as f, i (i)}
 			<span class="fact">

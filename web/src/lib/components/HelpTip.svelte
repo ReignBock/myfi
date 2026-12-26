@@ -97,7 +97,7 @@
 	}
 </script>
 
-<span class="help-tip" class:inline>
+<span class={['help-tip', { inline }]}>
 	{#if control}
 		<span
 			class="control"
@@ -115,8 +115,7 @@
 	{/if}
 	<button
 		type="button"
-		class={children ? 'trigger' : 'mark'}
-		class:touch={control}
+		class={[children ? 'trigger' : 'mark', { touch: control }]}
 		aria-label={children ? undefined : `About ${label}`}
 		aria-describedby={children ? `${id}-tip` : undefined}
 		aria-expanded={children ? undefined : shown}
@@ -140,7 +139,7 @@
 		onpointerenter={enter}
 		onpointerleave={leave}
 	>
-		{#each parts as part, i (i)}<span class:value={part.value}>{part.text}</span>{/each}
+		{#each parts as part, i (i)}<span class={{ value: part.value }}>{part.text}</span>{/each}
 	</span>
 </span>
 

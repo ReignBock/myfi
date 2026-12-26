@@ -176,8 +176,8 @@
 	{#if error}
 		<p class="error" role="alert">{error}</p>
 	{:else if shown && winner && fastEndOn}
-		<div class="versus" class:updating={loading} aria-busy={loading}>
-			<section class:win={winner.side === 'fast'} aria-labelledby="fast-title">
+		<div class={['versus', { updating: loading }]} aria-busy={loading}>
+			<section class={{ win: winner.side === 'fast' }} aria-labelledby="fast-title">
 				<div class="head">
 					<h3 id="fast-title">Pay faster</h3>
 					<HelpTip
@@ -216,7 +216,7 @@
 				</dl>
 			</section>
 			<span class="vs" aria-hidden="true">vs</span>
-			<section class:win={winner.side === 'save'} aria-labelledby="save-title">
+			<section class={{ win: winner.side === 'save' }} aria-labelledby="save-title">
 				<div class="head">
 					<h3 id="save-title">Save instead</h3>
 					<HelpTip

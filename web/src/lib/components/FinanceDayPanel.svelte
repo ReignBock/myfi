@@ -361,7 +361,7 @@
 				</Prompt>
 			{/each}
 			{#each panel.possibleTransfers as pt (`${pt.out.id} ${pt.in.id}`)}
-				{@const key = `t ${pt.out.id} ${pt.in.id}`}
+				{const key = $derived(`t ${pt.out.id} ${pt.in.id}`)}
 				<Prompt>
 					{#snippet body()}
 						<p>
@@ -388,8 +388,8 @@
 				</Prompt>
 			{/each}
 			{#each billPayments as pb (`${pb.transaction.id} ${pb.bill.id}`)}
-				{@const key = `b ${pb.transaction.id} ${pb.bill.id}`}
-				{@const billId = pb.bill.id}
+				{const key = $derived(`b ${pb.transaction.id} ${pb.bill.id}`)}
+				{const billId = $derived(pb.bill.id)}
 				<Prompt>
 					{#snippet body()}
 						<p>
@@ -428,8 +428,8 @@
 		</div>{/if}
 
 	<Section title="Since the last finance day" id="{uid}-since">
-		{@const s = panel.summary}
-		{@const income = moneyIn(s.inCents, panel.upcoming)}
+		{const s = $derived(panel.summary)}
+		{const income = $derived(moneyIn(s.inCents, panel.upcoming))}
 		{#if period.periodStartOn && period.periodEndOn}
 			<p class="period">{periodText(period.periodStartOn, period.periodEndOn, !!panel.upcoming)}</p>
 		{/if}
@@ -523,7 +523,7 @@
 {/snippet}
 
 {#snippet bills()}
-	{@const s = panel.summary}
+	{const s = $derived(panel.summary)}
 	{#if s.bills.length === 0 && s.billTransactions.length === 0}
 		<p class="muted">None</p>
 	{:else}
@@ -570,7 +570,7 @@
 			<tbody>
 				{#each panel.toPay as item, i (i)}
 					{#if item.kind === 'matched' && item.match && item.transaction}
-						{@const t = item.transaction}
+						{const t = $derived(item.transaction)}
 						<tr>
 							<td class="desc">
 								<a href={resolve('/(app)/accounts/[id]', { id: String(t.accountId) })}>
@@ -597,7 +597,7 @@
 							<td class="amt">{formatCents(item.amountCents)}</td>
 						</tr>
 					{:else}
-						{@const status = payStatus(item)}
+						{const status = $derived(payStatus(item))}
 						<tr>
 							<td class="desc">
 								{#if item.kind === 'due'}
@@ -637,7 +637,7 @@
 									/>
 								</span>
 							</td>
-							<td class:warn={item.overdue}>{status ?? ''}</td>
+							<td class={{ warn: item.overdue }}>{status ?? ''}</td>
 							<td class="amt">
 								{#each flags(item) as f (f)}<WordTag
 										tag={f}
@@ -693,7 +693,7 @@
 					/>
 				{/if}
 			{:else if view === 'deposit' && late}
-				{@const l = late}
+				{const l = $derived(late)}
 				<p class="period">
 					{l.name} of {formatDate(l.on)}
 					<Facts facts={latePayFacts(l, accountName(l.accountId))} block />
@@ -811,7 +811,7 @@
 
 {#snippet pay()}
 	{#if typeof editing === 'number'}
-		{@const ps = panel.paySources.find((x) => x.id === editing)}
+		{const ps = $derived(panel.paySources.find((x) => x.id === editing))}
 		{#if ps}
 			<PaySourceForm source={ps} {cash} {today} onsaved={saved} oncancel={() => (editing = null)} />
 		{/if}

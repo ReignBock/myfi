@@ -293,7 +293,7 @@
 					{#each g.rows as r (r.label)}
 						<div class="row">
 							<dt>{r.label}</dt>
-							<dd class:unset={r.unset}>{r.value}</dd>
+							<dd class={{ unset: r.unset }}>{r.value}</dd>
 						</div>
 					{/each}
 				</dl>

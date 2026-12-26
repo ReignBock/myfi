@@ -42,7 +42,7 @@
 	}
 </script>
 
-<section aria-label="Payoff plan: {plan.name}" class:named>
+<section aria-label="Payoff plan: {plan.name}" class={{ named }}>
 	{#if named || (promotion && editable)}
 		<div class="head">
 			{#if named}<h3>{plan.name}</h3>{/if}

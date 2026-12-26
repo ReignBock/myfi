@@ -23,7 +23,7 @@
 	} as const;
 </script>
 
-<span class="tag {tones[tag]}" class:before>
+<span class={['tag', tones[tag], { before }]}>
 	<HelpTip label={text} parts={tagHelp(tag) ?? []}>{text}</HelpTip>
 </span>
 

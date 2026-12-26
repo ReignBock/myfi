@@ -890,7 +890,7 @@
 		<!-- Under the name, one line: for a synced account how long ago it
 		     synced, then the tags, the bank among them. -->
 		{#snippet meta()}
-			{@const bank = bankLink(account!)}
+			{const bank = $derived(bankLink(account!))}
 			<div class="about">
 				{#if !account!.manual}
 					<SyncStatus
@@ -1102,12 +1102,13 @@
 {/snippet}
 
 {#snippet promptsFor(a: Account, l: Loaded)}
-	{@const waiting =
+	{const waiting = $derived(
 		(owner && !a.kindConfirmed) ||
-		(editable && l.predictions.length > 0) ||
-		(editable && owedKinds.has(a.kind) && !l.details) ||
-		handledDue.length > 0 ||
-		suggested > 0}
+			(editable && l.predictions.length > 0) ||
+			(editable && owedKinds.has(a.kind) && !l.details) ||
+			handledDue.length > 0 ||
+			suggested > 0
+	)}
 	{#if waiting}
 		<div class="prompts">
 			{#if owner && !a.kindConfirmed}

@@ -36,7 +36,7 @@
 	} = $props();
 </script>
 
-<div class="prompt {tone}" class:quiet class:row>
+<div class={['prompt', tone, { quiet, row }]}>
 	<div class="text">
 		{#if !quiet && tone !== 'offer'}<LevelIcon level={tone} />{/if}
 		<div>

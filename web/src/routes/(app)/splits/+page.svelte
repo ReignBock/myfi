@@ -277,8 +277,8 @@
 						</thead>
 						<tbody>
 							{#each view.bills as b (b.id)}
-								{@const difference = formatDifference(b.actualCents, b.expectedCents)}
-								{@const payer = people.get(b.payerId)?.name ?? 'Unknown'}
+								{const difference = $derived(formatDifference(b.actualCents, b.expectedCents))}
+								{const payer = $derived(people.get(b.payerId)?.name ?? 'Unknown')}
 								<tr>
 									<td class="desc">
 										<a

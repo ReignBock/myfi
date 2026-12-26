@@ -622,7 +622,7 @@
 		<tbody>
 			{#each items as item, idx ('t' in item ? item.t.id : `p${idx}`)}
 				{#if 'p' in item}
-					{@const p = item.p}
+					{const p = $derived(item.p)}
 					<!-- A payment linked from another account: read only, as it lives there. -->
 					<tr class="line linked">
 						<td class="date">{formatDate(p.postedOn)}</td>
@@ -641,22 +641,20 @@
 						<td class="act"></td>
 					</tr>
 				{:else}
-					{@const t = item.t}
-					{@const tag = rowTag(t)}
-					{@const linkedAs = linkTags(t)}
-					{@const paidTo = paidToNote(t)}
-					{@const note = rowNote(t)}
-					{@const name = shownDescription(t)}
-					{@const waiting = suggestedFor(t)}
-					{@const isOpen = expanded.has(t.id)}
-					{@const buttons = isOpen ? actions(t) : []}
-					{@const promo = promoAction(t, promotable, promoted)}
+					{const t = $derived(item.t)}
+					{const tag = $derived(rowTag(t))}
+					{const linkedAs = $derived(linkTags(t))}
+					{const paidTo = $derived(paidToNote(t))}
+					{const note = $derived(rowNote(t))}
+					{const name = $derived(shownDescription(t))}
+					{const waiting = $derived(suggestedFor(t))}
+					{const isOpen = $derived(expanded.has(t.id))}
+					{const buttons = $derived(isOpen ? actions(t) : [])}
+					{const promo = $derived(promoAction(t, promotable, promoted))}
 					<!-- An expected row is dimmed: it has not happened yet. Its tag sits
 					before the amount; other tags follow the name. -->
 					<tr
-						class="line"
-						class:open={isOpen}
-						class:expected={tag === 'Expected'}
+						class={['line', { open: isOpen, expected: tag === 'Expected' }]}
 						onclick={(e) => rowClick(e, t)}
 					>
 						<td class="date">{formatDate(t.postedOn)}</td>
@@ -741,7 +739,7 @@
 							<td colspan="4">
 								{#if editable}
 									{#each waiting as x (x.id)}
-										{@const q = questionParts(x)}
+										{const q = $derived(questionParts(x))}
 										<div class="suggestion">
 											<p>{q.before}<strong>{q.name}</strong>{q.after}</p>
 											<div class="buttons">
@@ -782,16 +780,16 @@
 												<dd>{note}</dd>
 											</div>{/if}
 										{#each linkLines(t) as l, i (i)}
-											{@const target = linkTarget(l)}
-											{@const removes = t.match ? undefined : removableLink(t.links, editable)}
+											{const target = $derived(linkTarget(l))}
+											{const removes = $derived(
+												t.match ? undefined : removableLink(t.links, editable)
+											)}
 											<div>
 												<dt>Linked to</dt>
 												<dd>
-													{target.name}{#if l === removes}{@const label = l.automatic
-															? 'Undo link'
-															: 'Unlink'}{@const help = undoLinkHelp(t, editable)}<span
-															class="undo"
-														>
+													{target.name}{#if l === removes}{const label = $derived(
+															l.automatic ? 'Undo link' : 'Unlink'
+														)}{const help = $derived(undoLinkHelp(t, editable))}<span class="undo">
 															{#snippet undoButton(tip?: string)}<Button
 																	variant="quiet"
 																	describedby={tip}
