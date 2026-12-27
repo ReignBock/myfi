@@ -14,7 +14,8 @@ func TestShareAmountNext(t *testing.T) {
 	for _, c := range []struct {
 		name            string
 		amount, highest money.Cents // highest -1: start anew
-		lower           int         // the day it was lower first, 0 for none
+		lower, higher   int         // the day it was lower or higher first, 0 for none
+		most            money.Cents // 0: the result
 		result, linked  money.Cents
 		owed            money.Cents // it was 1000
 		exact, wasPaid  bool
@@ -22,11 +23,12 @@ func TestShareAmountNext(t *testing.T) {
 
 		want, wantHighest money.Cents
 		wantLower         int
+		wantHigher        int
 	}{
 		{name: "nothing new", amount: 1000, highest: 1000, result: 1000, owed: 1000, want: 1000, wantHighest: 1000},
 		{name: "owes more", amount: 1000, highest: 1000, result: 1200, owed: 1200, want: 1200, wantHighest: 1200},
 		{name: "owes more, below the highest", amount: 700, highest: 1000, result: 800, owed: 1100, want: 800, wantHighest: 1000},
-		{name: "higher by another due date's payment", amount: 900, highest: 900, result: 1000, owed: 1000, want: 900, wantHighest: 900},
+		{name: "higher by another due date's payment", amount: 900, highest: 900, result: 1000, owed: 1000, want: 900, wantHighest: 900, wantHigher: 20},
 		{name: "a payment the lender has not taken", amount: 1000, highest: 1000, result: 1600, linked: 600, owed: 1000, want: 1000, wantHighest: 1000},
 		{name: "owes more with a payment", amount: 1000, highest: 1000, result: 1200, linked: 100, owed: 1100, want: 1000, wantHighest: 1000},
 		{name: "owes more with a payment, exact", amount: 900, highest: 900, result: 950, linked: 100, owed: 1050, exact: true, want: 950, wantHighest: 950},
@@ -40,8 +42,16 @@ func TestShareAmountNext(t *testing.T) {
 		{name: "overpaid for 7 days", amount: 1000, highest: 1000, lower: 13, result: -100, owed: -100, want: 0, wantHighest: 1000},
 		{name: "nothing owed for 7 days, with a payment", amount: 1000, highest: 1000, lower: 13, linked: 100, owed: -100, want: 1000, wantHighest: 1000},
 		{name: "gone, owes again", highest: 1000, result: 300, owed: 1300, want: 300, wantHighest: 1000},
-		{name: "gone, stays", highest: 1000, result: 300, owed: 300, want: 0, wantHighest: 1000},
+		{name: "gone, stays", highest: 1000, result: 300, owed: 300, want: 0, wantHighest: 1000, wantHigher: 20},
 		{name: "paid", amount: 1000, highest: 1000, lower: 13, result: 1200, linked: 1000, owed: 1200, want: 1000, wantHighest: 1000},
+		{name: "higher, the seventh day after", amount: 800, highest: 900, higher: 13, result: 900, owed: 900, want: 900, wantHighest: 900},
+		{name: "gone, higher for 7 days", highest: 600, higher: 13, result: 400, owed: 400, want: 400, wantHighest: 600},
+		{name: "higher, then lower", amount: 800, highest: 900, higher: 13, result: 700, owed: 700, want: 800, wantHighest: 900, wantLower: 20},
+		{name: "higher for 7 days, with a payment the lender has not taken", amount: 800, highest: 1000, higher: 13, result: 1000, linked: 100, owed: 1000, want: 800, wantHighest: 1000},
+		{name: "a payment raises it", amount: 800, highest: 1000, result: 1000, linked: 900, owed: 900, want: 900, wantHighest: 1000},
+		{name: "a payment raises it to the highest", amount: 400, highest: 600, result: 600, linked: 700, owed: 400, want: 600, wantHighest: 600},
+		{name: "a payment raises it to what was owed", amount: 700, highest: 1000, result: 800, linked: 900, owed: -100, want: 800, wantHighest: 1000},
+		{name: "anew, less than the most", amount: 1000, highest: -1, most: 900, result: 800, owed: 900, want: 800, wantHighest: 900},
 		{name: "anew, lower", amount: 1000, highest: -1, lower: 14, result: 700, owed: 700, want: 700, wantHighest: 700},
 		{name: "anew, higher", amount: 1000, highest: -1, result: 1200, owed: 1000, want: 1200, wantHighest: 1200},
 		{name: "anew, nothing owed", amount: 1000, highest: -1, want: 0, wantHighest: 0},
@@ -61,7 +71,11 @@ func TestShareAmountNext(t *testing.T) {
 				d := on(c.lower)
 				a.lowerOn = &d
 			}
-			got := a.next(shareFacts{result: c.result, linked: c.linked, owed: c.owed, exact: c.exact, wasPaid: c.wasPaid, today: today})
+			if c.higher > 0 {
+				d := on(c.higher)
+				a.higherOn = &d
+			}
+			got := a.next(shareFacts{result: c.result, most: max(c.most, c.result), linked: c.linked, owed: c.owed, exact: c.exact, wasPaid: c.wasPaid, today: today})
 			want := shareAmount{amount: c.want, owed: &c.owed}
 			if c.wantHighest >= 0 {
 				want.highest = &c.wantHighest
@@ -69,6 +83,10 @@ func TestShareAmountNext(t *testing.T) {
 			if c.wantLower > 0 {
 				d := on(c.wantLower)
 				want.lowerOn = &d
+			}
+			if c.wantHigher > 0 {
+				d := on(c.wantHigher)
+				want.higherOn = &d
 			}
 			if !got.same(want) {
 				t.Fatalf("next = %+v, want %+v", got, want)

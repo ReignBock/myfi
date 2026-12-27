@@ -814,7 +814,7 @@ func newCorrectionFixture(t *testing.T) *correctionFixture {
 	y := newSyncFixture(t, time.UTC, start.Add(15*time.Hour))
 	sp := splits.NewService(y.db, time.UTC, y.clk.now).WithAccessGroups([]string{"family"}, []string{"admins"})
 	y.svc = y.svc.WithSplits(sp)
-	l := &linkFixture{dueFixture: &dueFixture{fixture: y.fixture, clk: y.clk}, sp: sp}
+	l := &linkFixture{dueFixture: &dueFixture{fixture: y.fixture, clk: y.clk, conns: map[money.PersonID]int64{}}, sp: sp}
 	l.jordan, l.casey = l.person("Jordan"), l.person("Casey")
 	g, err := sp.CreateGroup(l.ctx, l.jordan, "House")
 	l.check(err)

@@ -260,6 +260,7 @@ type splitDue struct {
 	covered  bool        // by the running split
 	paid     money.Cents // the total of its payments
 	links    int
+	payer    int64 // whose account paid it, 0 for nobody's
 	entry    int64
 	settled  bool
 	start    time.Time // payments count from this day on
@@ -434,8 +435,10 @@ func readSplitDues(ctx context.Context, q querier, billID int64) ([]splitDue, er
 			d.closed_at is not null, d.name, coalesce(e.id, 0),
 			exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month),
 			(select count(*) from payment_links l where l.bill_due_id = d.id),
+			(select coalesce(min(a.owner_id), 0) from payment_links l join transactions t on t.id = l.transaction_id
+				join accounts a on a.id = t.account_id where l.bill_due_id = d.id),
 			(select coalesce(sum(abs(l.snap_amount_cents)), 0)::bigint from payment_links l where l.bill_due_id = d.id),
-			d.highest_cents, d.lower_on, d.owed_cents, d.deleted_at is not null
+			d.highest_cents, d.lower_on, d.higher_on, d.owed_cents, d.deleted_at is not null
 		from bill_dues d left join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
 		where d.bill_id = $1 order by d.scheduled_on`, billID)
 	if err != nil {
@@ -444,7 +447,7 @@ func readSplitDues(ctx context.Context, q querier, billID int64) ([]splitDue, er
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (splitDue, error) {
 		var d splitDue
 		err := r.Scan(&d.ID, &d.BillID, &d.ScheduledOn, &d.On, &d.Expected, &d.Actual, &d.Comment, &d.Closed, &d.name, &d.entry,
-			&d.settled, &d.links, &d.paid, &d.share.highest, &d.share.lowerOn, &d.share.owed, &d.gone)
+			&d.settled, &d.links, &d.payer, &d.paid, &d.share.highest, &d.share.lowerOn, &d.share.higherOn, &d.share.owed, &d.gone)
 		if !d.gone && d.Expected != nil {
 			d.share.amount = *d.Expected
 		}

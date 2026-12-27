@@ -30,18 +30,23 @@ func (f *correctionFixture) splitSynced(kind string, d accounts.Details, from st
 }
 
 // play runs events in order: "day 17" moves the clock to that day of November and
-// syncs, "days 18" sets Jordan's finance day, "owes 900" is a new balance from the
-// bank, "pay 100" links a payment dated today, and "handled 25" marks a due date
-// Paid another way.
+// syncs, and "dec 2" to one of December. "days 18" sets Jordan's finance day, "owes 900"
+// is a new balance from the bank, "pay 100" links a payment dated today, "pay 100
+// 2026-11-16" one of that day, and "handled 25" marks a due date Paid another way.
 func (f *correctionFixture) play(acct int64, events string) {
 	f.t.Helper()
 	for e := range strings.SplitSeq(events, ", ") {
 		what, arg, _ := strings.Cut(e, " ")
+		arg, on, dated := strings.Cut(arg, " ")
 		n, err := strconv.Atoi(arg)
 		f.check(err)
 		switch what {
-		case "day":
-			f.sync.clk.set(time.Date(2026, 11, n, 12, 0, 0, 0, time.UTC))
+		case "day", "dec":
+			month := time.November
+			if what == "dec" {
+				month = time.December
+			}
+			f.sync.clk.set(time.Date(2026, month, n, 12, 0, 0, 0, time.UTC))
 			f.syncAgain()
 			f.generate()
 		case "days":
@@ -49,7 +54,10 @@ func (f *correctionFixture) play(acct int64, events string) {
 		case "owes":
 			f.owes(money.Cents(n) * 100)
 		case "pay":
-			f.pay(acct, f.sync.clk.now().Format(time.DateOnly), money.Cents(n)*100)
+			if !dated {
+				on = f.sync.clk.now().Format(time.DateOnly)
+			}
+			f.pay(acct, on, money.Cents(n)*100)
 		case "handled":
 			f.check(f.svc.MarkHandled(f.ctx, f.jordan, acct, time.Date(2026, 11, n, 0, 0, 0, 0, time.UTC), accounts.DueItem{}))
 		default:
@@ -93,9 +101,13 @@ func TestSharedBalanceAndPayments(t *testing.T) {
 			"day 17, pay 700, owes 700, day 18, owes 0",
 			"day 17, owes 700, owes 0, day 18, pay 700",
 		}},
-		{"D, Paid another way", accounts.KindLoan, loan, "2026-11-25", []string{lowered, "2026-12-25 70000/- Jordan"}, 35000, []string{
-			"day 24, owes 700, day 26, handled 25",
+		{"D, Paid another way", accounts.KindLoan, loan, "2026-11-25", []string{lowered}, 35000, []string{
+			"day 24, owes 700, pay 700, owes 0, day 26, handled 25",
 		}},
+		{"D, Paid another way with nothing linked", accounts.KindLoan, loan, "2026-11-25",
+			[]string{whole[0], "2026-12-25 70000/- Jordan"}, 50000, []string{
+				"day 24, owes 700, day 26, handled 25",
+			}},
 		{"E, the balance falls first", accounts.KindLoan, loan, "2026-11-25", whole, 50000, []string{
 			"day 16, owes 400, day 17, pay 600, day 18, pay 400, owes 0",
 			"day 16, owes 400, day 17, pay 600, day 18, owes 0, pay 400",
@@ -266,11 +278,12 @@ func TestSharedTypedBalance(t *testing.T) {
 	})
 	t.Run("a correction, Paid another way", func(t *testing.T) {
 		f, promo, bill, types := setup(t)
+		// It closes with the amount the person sees.
 		types("2026-12-17", 80000)
 		f.moveTo("2026-12-21")
 		f.wantEntries(bill, waits)
 		f.check(f.svc.MarkHandled(f.ctx, f.jordan, promo, day("2026-12-20"), accounts.DueItem{Payoff: true}))
-		f.wantEntries(bill, "2026-12-20 80000/80000 Jordan")
+		f.wantEntries(bill, paid)
 	})
 	t.Run("more, nothing linked", func(t *testing.T) {
 		f, _, bill, types := setup(t)
@@ -295,5 +308,91 @@ func TestSharedTypedBalance(t *testing.T) {
 		f.moveTo("2026-12-24")
 		f.wantEntries(bill, "2026-12-20 80000/80000 Jordan")
 		f.wantNet(2026, 12, 40000, -40000)
+	})
+}
+
+// TestSharedLinkedLate: the lender has taken off a regular payment that nobody has
+// linked yet. It is not taken off the next due date a second time.
+func TestSharedLinkedLate(t *testing.T) {
+	promo := func(due int, end string) accounts.Details {
+		return accounts.Details{DueDay: due, PaymentCents: cents(10000), PromoEndOn: ptr(day(end)), PostPromoRateBP: ptr(money.RateBP(2499)), PayoffDays: ptr(2)}
+	}
+	loan := func(due int, payment money.Cents) accounts.Details {
+		return accounts.Details{DueDay: due, RateBP: 600, PaymentCents: &payment, TermMonths: ptr(360)}
+	}
+	for _, c := range []struct {
+		name, kind         string
+		details            accounts.Details
+		from               string
+		want               []string
+		november, december money.Cents // what Casey owes
+		events             []string
+	}{
+		{"1, the payoff next month", accounts.KindPromotion, promo(29, "2026-12-22"), "2026-11-29",
+			[]string{"2026-11-29 10000/10000 Jordan", "2026-12-20 90000/90000 Jordan"}, 5000, 45000, []string{
+				"day 29, owes 900, dec 1, dec 2, pay 100 2026-11-29, dec 17, pay 900, owes 0",
+				"day 29, owes 900, dec 1, dec 2, pay 100 2026-11-29, dec 17, owes 0, dec 18, pay 900",
+				"day 29, owes 900, dec 1, dec 17, pay 100 2026-11-29, pay 900, owes 0",
+			}},
+		{"2, the last payment of a loan", accounts.KindLoan, loan(29, 40000), "2026-11-29",
+			[]string{"2026-11-29 40000/40000 Jordan", "2026-12-29 40000/40000 Jordan"}, 20000, 20000, []string{
+				"day 29, owes 600, dec 1, dec 2, pay 400 2026-11-29, dec 17, pay 400, owes 200",
+				"day 29, owes 600, dec 12, dec 17, pay 400 2026-11-29, pay 400, owes 200",
+			}},
+		{"3, 8 days late", accounts.KindPromotion, promo(16, "2026-11-30"), "2026-11-16",
+			[]string{"2026-11-16 10000/10000 Jordan", "2026-11-28 90000/90000 Jordan"}, 50000, 0, []string{
+				"day 16, owes 900, day 24, pay 100 2026-11-16, pay 900, owes 0",
+				"day 16, owes 900, day 24, pay 100 2026-11-16, owes 0, pay 900",
+				"day 16, owes 900, day 24, owes 0, day 25, pay 100 2026-11-16, pay 900 2026-11-24",
+				"day 16, owes 900, day 17, owes 0, day 26, pay 100 2026-11-16, pay 900 2026-11-17",
+				"day 17, owes 900, owes 0, day 26, pay 100 2026-11-17, pay 900",
+			}},
+		{"4, a loan, 8 days late", accounts.KindLoan, loan(16, 60000), "2026-11-16",
+			[]string{"2026-11-16 60000/60000 Jordan", "2026-12-16 40000/40000 Jordan"}, 30000, 20000, []string{
+				"day 16, owes 400, day 24, pay 600 2026-11-16, pay 400, owes 0",
+				"day 16, owes 400, day 24, pay 600 2026-11-16, owes 0, pay 400",
+				"day 16, owes 400, day 17, owes 0, day 26, pay 600 2026-11-16, pay 400 2026-11-17",
+				"day 17, owes 400, owes 0, day 26, pay 600 2026-11-17, pay 400",
+			}},
+		{"5, Paid another way", accounts.KindLoan, loan(16, 60000), "2026-11-16",
+			[]string{"2026-11-16 60000/60000 Jordan", "2026-12-16 40000/- Jordan"}, 30000, 0, []string{
+				"day 16, owes 400, day 18, handled 16",
+			}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			for _, events := range c.events {
+				t.Run(events, func(t *testing.T) {
+					f := newCorrectionFixture(t)
+					acct, bill := f.splitSynced(c.kind, c.details, c.from)
+					f.play(acct, events+", dec 30")
+					f.wantEntries(bill, c.want...)
+					f.wantNet(2026, 11, c.november, -c.november)
+					f.wantNet(2026, 12, c.december, -c.december)
+				})
+			}
+		})
+	}
+	t.Run("the amount comes back after 7 days", func(t *testing.T) {
+		f := newCorrectionFixture(t)
+		acct, bill := f.splitSynced(accounts.KindPromotion, promo(29, "2026-12-22"), "2026-11-29")
+		f.play(acct, "day 29, owes 900, dec 1, dec 2, pay 100 2026-11-29, dec 8")
+		f.wantEntries(bill, "2026-11-29 10000/10000 Jordan", "2026-12-20 80000/- Jordan")
+		f.play(acct, "dec 9")
+		f.wantEntries(bill, "2026-11-29 10000/10000 Jordan", "2026-12-20 90000/- Jordan")
+	})
+	t.Run("from a second person", func(t *testing.T) {
+		f := newCorrectionFixture(t)
+		acct, bill := f.splitSynced(accounts.KindLoan, loan(25, mortgagePayment), "2026-11-25")
+		f.share(acct, f.casey, accounts.RightsEdit)
+		joint := f.syncedAccount(f.casey, accounts.KindChecking, "Joint")
+		f.play(acct, "day 17, owes 700, pay 700, owes 0, day 24")
+		f.wantEntries(bill, "2026-11-25 70000/70000 Jordan")
+		tx := f.tx(joint, "2026-11-24", -20000, "HOME LENDER")
+		f.check(f.svc.LinkPayment(f.ctx, f.casey, tx, acct))
+		f.wantEntries(bill, "2026-11-25 70000/70000 Jordan")
+		f.wantNet(2026, 11, 35000, -35000)
+		if n := f.count(`payment_links where transaction_id = $1 and bill_due_id is null`, tx); n != 1 {
+			t.Fatalf("%d links that pay no shared due date, want 1", n)
+		}
 	})
 }

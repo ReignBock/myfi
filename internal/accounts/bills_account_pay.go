@@ -22,7 +22,8 @@ import (
 //   - One that names a stored due date (payment_links.bill_due_id) counts for that
 //     one alone. While the split runs, a new payment names the oldest due date the
 //     split covers that is not paid in full and counts payments of its day. With
-//     none open, it names the newest one whose amount the balance lowered or ended.
+//     none open, it names the oldest one that the balance lowered or ended, if it
+//     raises that one again.
 //   - Any other counts for the due dates nobody shares, oldest first.
 //
 // So each cent counts once, and an older due date from before the split waits
@@ -228,11 +229,16 @@ func (s *Service) paySplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 	if err := s.syncSplit(ctx, tx, &actor, b, sp); err != nil {
 		return err
 	}
+	var payer int64
+	if err := tx.QueryRow(ctx, `select a.owner_id from payment_links l join transactions t on t.id = l.transaction_id
+		join accounts a on a.id = t.account_id where l.id = $1`, linkID).Scan(&payer); err != nil {
+		return fmt.Errorf("read who made payment %d: %w", linkID, err)
+	}
 	return s.placePayments(ctx, tx, &actor, b, sp, func(p accountPlan) (map[int64]int, error) {
 		i := p.next(l.on)
 		if i < 0 {
 			var amount money.Cents
-			if i, amount = p.lowered(l); i >= 0 {
+			if i, amount = p.lowered(l, payer); i >= 0 {
 				p.dues[i].share.amount, p.dues[i].raised = amount, true
 			}
 		}
