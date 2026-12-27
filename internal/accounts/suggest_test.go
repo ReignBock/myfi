@@ -28,8 +28,15 @@ func (f *linkFixture) mortgage() splits.RecurringBill {
 func (f *linkFixture) billFor(r splits.RecurringBill, on string) int64 {
 	f.t.Helper()
 	m := day(on)
-	return f.scalar(`select id from split_entries where recurring_bill_id = $1 and period = $2`, r.ID,
-		time.Date(m.Year(), m.Month(), 1, 0, 0, 0, 0, time.UTC))
+	return f.scalar(`select e.id from split_entries e join bill_dues d on d.id = e.bill_due_id
+		where d.bill_id = $1 and date_trunc('month', d.scheduled_on)::date = $2`, r.ID, time.Date(m.Year(), m.Month(), 1, 0, 0, 0, 0, time.UTC))
+}
+
+// suggests reports whether s suggests the due date of the bill's split entry.
+func (f *linkFixture) suggests(s accounts.Suggestion, entryID int64) bool {
+	f.t.Helper()
+	due := f.scalar(`select bill_due_id from split_entries where id = $1`, entryID)
+	return s.TargetKind == accounts.TargetBill && s.TargetID == due && s.EntryID != nil && *s.EntryID == entryID
 }
 
 // moveTo sets today and makes the expected bills now due.
@@ -107,7 +114,7 @@ func TestSuggestionOnlyForEditors(t *testing.T) {
 
 	s := f.only(f.jordan, tx)
 	bill := f.billFor(r, "2026-11-01")
-	if s.TargetKind != accounts.TargetBill || s.TargetID != bill || s.TargetName != "Mortgage" || s.Score != 100 ||
+	if !f.suggests(s, bill) || s.TargetName != "Mortgage" || s.Score != 100 ||
 		s.GroupID == nil || *s.GroupID != f.group || s.AccountName != "Everyday" || s.Amount != -150000 {
 		t.Fatalf("suggestion = %+v", s)
 	}
@@ -125,7 +132,7 @@ func TestSuggestionOnlyForEditors(t *testing.T) {
 
 	f.share(f.everyday, f.casey, accounts.RightsEdit)
 	f.suggestRun(f.jordan)
-	if got := f.only(f.casey, tx); got.TargetID != bill {
+	if got := f.only(f.casey, tx); !f.suggests(got, bill) {
 		t.Fatalf("Casey with edit rights: %+v", got)
 	}
 	// Back to view rights: the stored suggestion is no longer shown.
@@ -179,11 +186,11 @@ func TestAcceptLinksAndClearsSuggestions(t *testing.T) {
 	if n := f.count(`suggestions where transaction_id = $1`, tx); n != 0 {
 		t.Fatalf("%d suggestions left for the linked transaction", n)
 	}
-	if a := f.autoState(f.jordan, accounts.AutoRecurring, r.ID); a.Streak != 1 || a.On || a.Offered {
+	if a := f.autoState(f.jordan, accounts.AutoBill, r.ID); a.Streak != 1 || a.On || a.Offered {
 		t.Fatalf("Jordan's auto-confirm = %+v", a)
 	}
 	// Casey's streak is Casey's own.
-	if a := f.autoState(f.casey, accounts.AutoRecurring, r.ID); a.Streak != 0 {
+	if a := f.autoState(f.casey, accounts.AutoBill, r.ID); a.Streak != 0 {
 		t.Fatalf("Casey's auto-confirm = %+v", a)
 	}
 }
@@ -214,30 +221,30 @@ func TestAutoConfirmOfferedAfterThree(t *testing.T) {
 		tx := f.tx(f.everyday, m+"-01", -150000, "MORTGAGE PMT")
 		f.suggestRun(f.jordan)
 		s := f.only(f.jordan, tx)
-		if s.TargetID != f.billFor(r, m+"-01") {
+		if !f.suggests(s, f.billFor(r, m+"-01")) {
 			t.Fatalf("%s: suggestion = %+v", m, s)
 		}
-		if a := f.autoState(f.jordan, accounts.AutoRecurring, r.ID); a.Streak != i || a.Offered {
+		if a := f.autoState(f.jordan, accounts.AutoBill, r.ID); a.Streak != i || a.Offered {
 			t.Fatalf("%s: before accepting, auto-confirm = %+v", m, a)
 		}
-		if err := f.svc.SetAutoConfirm(f.ctx, f.jordan, accounts.AutoRecurring, r.ID, true); conflictReason(err) != "Confirm three suggestions in a row first." {
+		if err := f.svc.SetAutoConfirm(f.ctx, f.jordan, accounts.AutoBill, r.ID, true); conflictReason(err) != "Confirm three suggestions in a row first." {
 			t.Fatalf("%s: turning on with streak %d: %v", m, i, err)
 		}
 		f.check(f.svc.Accept(f.ctx, f.jordan, s.ID))
 	}
-	if a := f.autoState(f.jordan, accounts.AutoRecurring, r.ID); a.Streak != 3 || !a.Offered || a.On {
+	if a := f.autoState(f.jordan, accounts.AutoBill, r.ID); a.Streak != 3 || !a.Offered || a.On {
 		t.Fatalf("after three, auto-confirm = %+v", a)
 	}
 	// Casey is in the group but has no streak of her own.
-	if err := f.svc.SetAutoConfirm(f.ctx, f.casey, accounts.AutoRecurring, r.ID, true); conflictReason(err) == "" {
+	if err := f.svc.SetAutoConfirm(f.ctx, f.casey, accounts.AutoBill, r.ID, true); conflictReason(err) == "" {
 		t.Fatalf("Casey turning on: %v", err)
 	}
 	// Riley is not in the group.
-	if err := f.svc.SetAutoConfirm(f.ctx, f.riley, accounts.AutoRecurring, r.ID, true); !isNotFound(err) {
+	if err := f.svc.SetAutoConfirm(f.ctx, f.riley, accounts.AutoBill, r.ID, true); !isNotFound(err) {
 		t.Fatalf("Riley turning on: %v", err)
 	}
-	f.check(f.svc.SetAutoConfirm(f.ctx, f.jordan, accounts.AutoRecurring, r.ID, true))
-	if a := f.autoState(f.jordan, accounts.AutoRecurring, r.ID); !a.On || !a.Offered {
+	f.check(f.svc.SetAutoConfirm(f.ctx, f.jordan, accounts.AutoBill, r.ID, true))
+	if a := f.autoState(f.jordan, accounts.AutoBill, r.ID); !a.On || !a.Offered {
 		t.Fatalf("after turning on, auto-confirm = %+v", a)
 	}
 
@@ -353,7 +360,7 @@ func TestAutoConfirmOnlyLinksActorsAccounts(t *testing.T) {
 func TestAutoLinksMarkedAutomaticAndUndoable(t *testing.T) {
 	f := newLinkFixture(t)
 	r := f.mortgage()
-	f.trust(f.jordan, accounts.AutoRecurring, r.ID)
+	f.trust(f.jordan, accounts.AutoBill, r.ID)
 	tx := f.tx(f.everyday, "2026-11-01", -150000, "MORTGAGE PMT")
 	f.suggestRun(f.jordan)
 	bill := f.billFor(r, "2026-11-01")
@@ -380,10 +387,10 @@ func TestAutoLinksMarkedAutomaticAndUndoable(t *testing.T) {
 	if n := f.count(`bill_links`); n != 0 {
 		t.Fatalf("%d links after undo", n)
 	}
-	if s := f.only(f.jordan, tx); s.TargetID != bill {
+	if s := f.only(f.jordan, tx); !f.suggests(s, bill) {
 		t.Fatalf("after undo, Jordan's suggestion = %+v", s)
 	}
-	if s := f.only(f.casey, tx); s.TargetID != bill {
+	if s := f.only(f.casey, tx); !f.suggests(s, bill) {
 		t.Fatalf("after undo, Casey's suggestion = %+v", s)
 	}
 	f.suggestRun(f.jordan)
@@ -425,7 +432,7 @@ func TestUnlinkedStaysUnlinked(t *testing.T) {
 	t.Run("bill", func(t *testing.T) {
 		f := newLinkFixture(t)
 		r := f.mortgage()
-		f.trust(f.jordan, accounts.AutoRecurring, r.ID)
+		f.trust(f.jordan, accounts.AutoBill, r.ID)
 		bill := f.billFor(r, "2026-11-01")
 		tx := f.tx(f.everyday, "2026-11-01", -150000, "MORTGAGE PMT")
 		f.check(f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, bill))
@@ -437,7 +444,7 @@ func TestUnlinkedStaysUnlinked(t *testing.T) {
 		if n := f.count(`bill_links`); n != 0 {
 			t.Fatal("auto-confirm linked an unlinked bill again")
 		}
-		if s := f.only(f.jordan, tx); s.TargetKind != accounts.TargetBill || s.TargetID != bill {
+		if s := f.only(f.jordan, tx); !f.suggests(s, bill) {
 			t.Fatalf("suggestion after Unlink = %+v", s)
 		}
 	})
@@ -446,7 +453,7 @@ func TestUnlinkedStaysUnlinked(t *testing.T) {
 func TestTwoCandidatesNeverAuto(t *testing.T) {
 	f := newLinkFixture(t)
 	r := f.mortgage()
-	f.trust(f.jordan, accounts.AutoRecurring, r.ID)
+	f.trust(f.jordan, accounts.AutoBill, r.ID)
 	_, err := f.svc.AddExpected(f.ctx, f.jordan, f.everyday, accounts.EntryInput{PostedOn: day("2026-11-01"), Amount: -150000, Description: "Mortgage"})
 	f.check(err)
 	tx := f.tx(f.everyday, "2026-11-01", -150000, "MORTGAGE PMT")
@@ -469,7 +476,7 @@ func TestAutoNeedsAmountInRange(t *testing.T) {
 	r := f.mortgage()
 	first := f.tx(f.everyday, "2026-11-01", -150000, "HOME SERVICER")
 	f.check(f.svc.LinkToBill(f.ctx, f.jordan, first, f.group, f.billFor(r, "2026-11-01")))
-	f.trust(f.jordan, accounts.AutoRecurring, r.ID)
+	f.trust(f.jordan, accounts.AutoBill, r.ID)
 	f.moveTo("2026-12-15")
 	// Same day and a past description, but the amount is far off: 60 points,
 	// worth suggesting, never linked by itself.
@@ -478,7 +485,7 @@ func TestAutoNeedsAmountInRange(t *testing.T) {
 	if n := f.count(`bill_links where transaction_id = $1`, tx); n != 0 {
 		t.Fatal("an amount out of range was linked automatically")
 	}
-	if s := f.only(f.jordan, tx); s.Score != 60 || s.TargetID != f.billFor(r, "2026-12-01") {
+	if s := f.only(f.jordan, tx); s.Score != 60 || !f.suggests(s, f.billFor(r, "2026-12-01")) {
 		t.Fatalf("suggestion = %+v", s)
 	}
 }
@@ -863,7 +870,7 @@ func TestSuggestionDescribesTransferAndExpected(t *testing.T) {
 func TestSuggestionBillTotalIsActualFirst(t *testing.T) {
 	f := newLinkFixture(t)
 	r := f.mortgage()
-	f.trust(f.jordan, accounts.AutoRecurring, r.ID)
+	f.trust(f.jordan, accounts.AutoBill, r.ID)
 	tx := f.tx(f.everyday, "2026-11-01", -140000, "MORTGAGE PMT")
 	f.suggestRun(f.jordan)
 	f.check(f.svc.Unlink(f.ctx, f.jordan, tx))

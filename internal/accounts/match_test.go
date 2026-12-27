@@ -137,7 +137,8 @@ func TestChargeFittingBillAndExpectedStaysSuggestion(t *testing.T) {
 			got[s.TargetKind] = s.TargetID
 		}
 	}
-	if len(got) != 2 || got[accounts.TargetBill] != f.billFor(r, "2026-11-01") || got[accounts.TargetExpected] != exp.ID {
+	due := f.scalar(`select bill_due_id from split_entries where id = $1`, f.billFor(r, "2026-11-01"))
+	if len(got) != 2 || got[accounts.TargetBill] != due || got[accounts.TargetExpected] != exp.ID {
 		t.Fatalf("suggestions = %v, want the bill and the expected transaction", got)
 	}
 }

@@ -576,15 +576,15 @@ func TestRecurringPaidFromOnlyPayer(t *testing.T) {
 		}
 	}
 	f.check(f.svc.SetRecurringPaidFrom(f.ctx, f.jordan, r.ID, &savings))
-	if n := f.count(`recurring_paid_from where recurring_bill_id = $1 and person_id = $2 and account_id = $3`, r.ID, int64(f.jordan), savings); n != 1 {
+	if n := f.count(`bill_splits where bill_id = $1 and payer_id = $2 and paid_from_account_id = $3`, r.ID, int64(f.jordan), savings); n != 1 {
 		t.Fatal("the pick is not stored")
 	}
 	// Moving the pick to an account in another panel records in both.
 	f.share(savings, f.casey, accounts.RightsEdit)
 	f.check(f.svc.SetRecurringPaidFrom(f.ctx, f.jordan, r.ID, &f.everyday))
 	f.check(f.svc.SetRecurringPaidFrom(f.ctx, f.jordan, r.ID, nil))
-	if n := f.count(`recurring_paid_from`); n != 0 {
-		t.Fatal("clearing the pick left a row")
+	if n := f.count(`bill_splits where paid_from_account_id is not null`); n != 0 {
+		t.Fatal("clearing the pick left the account")
 	}
 	mine := f.budgetHistory(f.jordan, f.jordan)
 	if got := historyActions(mine); !slices.Equal(got, []string{accounts.ActionRecurringPaidFrom, accounts.ActionRecurringPaidFrom, accounts.ActionRecurringPaidFrom}) {

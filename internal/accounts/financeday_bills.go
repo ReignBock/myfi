@@ -69,10 +69,9 @@ func (b *dayBuilder) owing(pl placedBill) bool {
 // though the person is not in them.
 func pickedRecurring(ctx context.Context, q querier, person money.PersonID) ([]int64, error) {
 	var out []int64
-	err := collect(ctx, q, `select distinct p.recurring_bill_id from recurring_paid_from p
-			join recurring_bills r on r.id = p.recurring_bill_id and r.payer_id = p.person_id
-			join accounts a on a.id = p.account_id
-		where a.removed_at is null
+	err := collect(ctx, q, `select sp.bill_id from bill_splits sp join bills b on b.id = sp.bill_id
+			join accounts a on a.id = sp.paid_from_account_id
+		where sp.ended_on is null and b.repeat <> 'never' and a.removed_at is null
 		  and (a.owner_id = $1 or exists (select 1 from account_shares s where s.account_id = a.id and s.person_id = $1))
 		order by 1`, int64(person), func(r pgx.Rows) error {
 		var id int64
@@ -147,8 +146,9 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 		payers = append(payers, int64(pl.Payer))
 	}
 	linked, linkAccount := map[int64]bool{}, map[int64]int64{}
-	err := collect(ctx, q, `select l.entry_id, t.account_id from bill_links l left join transactions t on t.id = l.transaction_id
-		where l.entry_id = any($1) order by l.id`, billIDs, func(r pgx.Rows) error {
+	err := collect(ctx, q, `select e.id, t.account_id from bill_links l join split_entries e on `+linkOfEntry+`
+			left join transactions t on t.id = l.transaction_id
+		where e.id = any($1) order by l.id`, billIDs, func(r pgx.Rows) error {
 		var bill int64
 		var acct *int64
 		if err := r.Scan(&bill, &acct); err != nil {
@@ -165,9 +165,9 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 	}
 	type pickKey struct{ recurring, person int64 }
 	picks := map[pickKey]int64{}
-	err = collect(ctx, q, `select f.recurring_bill_id, f.person_id, f.account_id
-		from recurring_paid_from f join accounts a on a.id = f.account_id
-		where f.recurring_bill_id = any($1) and `+usablePaying("f.person_id"), recurringIDs, func(r pgx.Rows) error {
+	err = collect(ctx, q, `select sp.bill_id, sp.payer_id, sp.paid_from_account_id
+		from bill_splits sp join accounts a on a.id = sp.paid_from_account_id
+		where sp.ended_on is null and sp.bill_id = any($1) and `+usablePaying("sp.payer_id"), recurringIDs, func(r pgx.Rows) error {
 		var k pickKey
 		var acct int64
 		err := r.Scan(&k.recurring, &k.person, &acct)

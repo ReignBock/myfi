@@ -862,7 +862,7 @@ func (e env) getAccount(ctx context.Context, in getAccountIn) (getAccountOut, er
 	case (in.AccountID == nil) == (in.RecurringBillID == nil):
 		return getAccountOut{}, toolMessage("Give account_id or recurring_bill_id, exactly one.")
 	case in.RecurringBillID != nil:
-		ac, err := e.d.Accounts.AutoConfirmOf(ctx, me, accounts.AutoRecurring, *in.RecurringBillID)
+		ac, err := e.d.Accounts.AutoConfirmOf(ctx, me, accounts.AutoBill, *in.RecurringBillID)
 		if err != nil {
 			return getAccountOut{}, err
 		}
@@ -1148,6 +1148,9 @@ func (e env) listSuggestions(ctx context.Context, _ struct{}) (listSuggestionsOu
 			Amount: money.FormatDollars(g.Amount), Description: g.Description, TargetKind: g.TargetKind,
 			TargetID: g.TargetID, TargetName: g.TargetName, GroupID: g.GroupID, TargetOn: dateOf(g.TargetOn),
 			TargetAmount: dollarsOf(g.TargetAmount), Share: dollarsOf(g.Share), Paid: dollarsOf(g.Paid), Score: g.Score}
+		if g.EntryID != nil {
+			s.TargetID = *g.EntryID
+		}
 		if g.GroupName != nil {
 			s.GroupName = *g.GroupName
 		}

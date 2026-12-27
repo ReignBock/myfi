@@ -42,6 +42,8 @@ func newLinkFixture(t *testing.T) *linkFixture {
 	f.check(err)
 	f.electric = bt.ID
 	f.everyday = f.syncedAccount(f.jordan, accounts.KindChecking, "Everyday")
+	// A split entry never has the ID of its due date here.
+	f.scalar(`select setval('split_entries_id_seq', 1000)`)
 	return f
 }
 

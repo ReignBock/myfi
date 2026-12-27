@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/months"
 )
@@ -28,8 +29,9 @@ const (
 // Bill is a shared bill. Date is the bill's calendar date (00:00 UTC). Month is
 // the month it counts in, which can be later than the month of Date. Expected
 // is set for a bill made from a recurring bill; Actual is nil until the real
-// amount is entered. Portions are ordered by person ID. Revision goes up by one
-// with every change.
+// amount is entered. RecurringBillID is the repeating bill it comes from, nil
+// for none. DueID is the due date it shares, nil for a transaction split alone.
+// Portions are ordered by person ID. Revision goes up by one with every change.
 type Bill struct {
 	ID, GroupID, BillTypeID      int64
 	BillTypeName, Payee, Comment string
@@ -37,7 +39,7 @@ type Bill struct {
 	Date                         time.Time
 	Month                        months.Month
 	Expected, Actual             *money.Cents
-	RecurringBillID              *int64
+	RecurringBillID, DueID       *int64
 	Portions                     []money.Portion
 	Overdue                      bool
 	Revision                     int64
@@ -72,50 +74,61 @@ func (s *Service) CreateBill(ctx context.Context, actor money.PersonID, groupID 
 }
 
 // createBill is CreateBill in tx, after the group is locked and the actor's
-// membership checked.
+// membership checked. The bill does not repeat: it has one due date and the
+// split that shares it.
 func (s *Service) createBill(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID int64, in BillInput) (Bill, error) {
-	var b Bill
-	err := func() error {
-		bt, err := billTypeFor(ctx, tx, groupID, in.BillTypeID)
-		if err != nil {
-			return err
+	v, err := s.newEntry(ctx, tx, groupID, in)
+	if err != nil {
+		return Bill{}, err
+	}
+	b, err := bills.Insert(ctx, tx, bills.Bill{Owner: v.payer, Name: v.payee, Schedule: bills.Schedule{First: v.date, Repeat: bills.Never}})
+	if err != nil {
+		return Bill{}, err
+	}
+	if _, err := bills.MakeDues(ctx, tx, b, s.today(), v.date); err != nil {
+		return Bill{}, err
+	}
+	due, err := bills.StoreDue(ctx, tx, b, v.date)
+	if err != nil {
+		return Bill{}, err
+	}
+	if _, err := tx.Exec(ctx, `update bill_dues set actual_cents = $2, comment = $3 where id = $1`, due.ID, v.actual, v.comment); err != nil {
+		return Bill{}, fmt.Errorf("set the due date's amount: %w", err)
+	}
+	if _, err := storeSplit(ctx, tx, b.ID, nil, SplitInput{GroupID: groupID, BillTypeID: v.billTypeID, Payer: v.payer,
+		Portions: v.portions, FromOn: v.date}); err != nil {
+		return Bill{}, err
+	}
+	v.dueID = &due.ID
+	return s.insertEntry(ctx, tx, &actor, groupID, v)
+}
+
+// newEntry checks what a person entered for a new bill and returns the entry
+// it makes.
+func (s *Service) newEntry(ctx context.Context, tx pgx.Tx, groupID int64, in BillInput) (entryValues, error) {
+	bt, err := billTypeFor(ctx, tx, groupID, in.BillTypeID)
+	if err != nil {
+		return entryValues{}, err
+	}
+	v, err := checkBillInput(ctx, tx, groupID, in, nil, s.today())
+	if err != nil {
+		return entryValues{}, err
+	}
+	p := in.Portions
+	if p == nil {
+		if p, err = memberPortions(ctx, tx, groupID, bt.Portions); err != nil {
+			return entryValues{}, err
 		}
-		v, err := checkBillInput(ctx, tx, groupID, in, nil, s.today())
-		if err != nil {
-			return err
-		}
-		p := in.Portions
-		if p == nil {
-			if p, err = memberPortions(ctx, tx, groupID, bt.Portions); err != nil {
-				return err
-			}
-		}
-		if err := checkPortions(ctx, tx, groupID, p); err != nil {
-			return err
-		}
-		settled, err := settledMonths(ctx, tx, groupID)
-		if err != nil {
-			return err
-		}
-		month := months.Assign(months.Of(v.date), settled)
-		var id int64
-		if err := tx.QueryRow(ctx, `
-			insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, actual_cents, comment)
-			values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
-			groupID, in.BillTypeID, v.payee, int64(in.Payer), v.date, month.FirstDay(), int64(*in.Actual), v.comment,
-		).Scan(&id); err != nil {
-			return fmt.Errorf("insert bill: %w", err)
-		}
-		if err := setBillPortions(ctx, tx, id, p); err != nil {
-			return err
-		}
-		if b, err = s.loadBillIn(ctx, tx, groupID, id); err != nil {
-			return err
-		}
-		return s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: KindBillCreated,
-			BillID: &id, Month: &b.Month, After: recordOf(b)})
-	}()
-	return b, err
+	}
+	if err := checkPortions(ctx, tx, groupID, p); err != nil {
+		return entryValues{}, err
+	}
+	settled, err := settledMonths(ctx, tx, groupID)
+	if err != nil {
+		return entryValues{}, err
+	}
+	return entryValues{billTypeID: in.BillTypeID, payee: v.payee, comment: v.comment, payer: in.Payer, date: v.date,
+		month: months.Assign(months.Of(v.date), settled), actual: in.Actual, portions: p}, nil
 }
 
 // UpdateBill replaces what a person entered for a bill of the group. A bill
@@ -174,38 +187,70 @@ func (s *Service) UpdateBill(ctx context.Context, actor money.PersonID, groupID,
 			b = cur
 			return nil
 		}
-		month := cur.Month
-		if !v.date.Equal(cur.Date) {
-			month = months.Assign(months.Of(v.date), settled)
+		next := valuesOf(cur)
+		if cur.DueID != nil {
+			if err := setDue(ctx, tx, cur, in, v, p); err != nil {
+				return err
+			}
+			if next, err = syncedValues(ctx, tx, cur, settled); err != nil {
+				return err
+			}
+		} else {
+			next.payee, next.comment, next.date, next.actual = v.payee, v.comment, v.date, in.Actual
+			if !v.date.Equal(cur.Date) {
+				next.month = months.Assign(months.Of(v.date), settled)
+			}
 		}
-		var actual *int64
-		if in.Actual != nil {
-			a := int64(*in.Actual)
-			actual = &a
-		}
-		if _, err := tx.Exec(ctx, `
-			update split_entries set bill_type_id = $2, payee = $3, payer_id = $4, bill_date = $5, month = $6,
-				actual_cents = $7, comment = $8, revision = revision + 1, updated_at = now()
-			where id = $1`,
-			billID, in.BillTypeID, v.payee, int64(in.Payer), v.date, month.FirstDay(), actual, v.comment); err != nil {
-			return fmt.Errorf("update bill: %w", err)
-		}
-		if err := setBillPortions(ctx, tx, billID, p); err != nil {
-			return err
-		}
-		if b, err = s.loadBillIn(ctx, tx, groupID, billID); err != nil {
-			return err
-		}
-		return s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: KindBillUpdated,
-			BillID: &billID, Month: &b.Month, Before: recordOf(cur), After: recordOf(b)})
+		next.billTypeID, next.payer, next.portions = in.BillTypeID, in.Payer, p
+		b, err = s.updateEntry(ctx, tx, &actor, cur, next, true)
+		return err
 	})
 	return b, err
 }
 
-// DeleteBill deletes a bill of the group. The row stays, marked deleted, so
-// an expected bill is never made again. Its links go, so their transactions
-// can be linked again. The rules of UpdateBill for missing bills and settled
-// months apply.
+// setDue gives the due date of cur what a person entered for it. A bill that
+// does not repeat has only this one, so its name and split change too. On a
+// repeating bill the change is for this due date alone.
+func setDue(ctx context.Context, tx pgx.Tx, cur Bill, in BillInput, v billValues, p []money.Portion) error {
+	var billID int64
+	if err := tx.QueryRow(ctx, `select bill_id from bill_dues where id = $1`, *cur.DueID).Scan(&billID); err != nil {
+		return fmt.Errorf("read due date %d: %w", *cur.DueID, err)
+	}
+	b, err := bills.Load(ctx, tx, billID)
+	if err != nil {
+		return err
+	}
+	var name *string
+	switch {
+	case b.Schedule.Repeat == bills.Never:
+		b.Name = v.payee
+		if _, err := bills.Save(ctx, tx, b); err != nil {
+			return err
+		}
+		sp, err := SplitOf(ctx, tx, billID)
+		if err != nil {
+			return err
+		}
+		if sp != nil {
+			if _, err := storeSplit(ctx, tx, billID, sp, SplitInput{GroupID: sp.GroupID, BillTypeID: in.BillTypeID, Payer: in.Payer,
+				Portions: p, FromOn: sp.FromOn}); err != nil {
+				return err
+			}
+		}
+	case b.Name != v.payee:
+		name = &v.payee
+	}
+	if _, err := tx.Exec(ctx, `update bill_dues set name = $2, due_on = $3, actual_cents = $4, comment = $5 where id = $1`,
+		*cur.DueID, name, v.date, in.Actual, v.comment); err != nil {
+		return fmt.Errorf("update due date %d: %w", *cur.DueID, err)
+	}
+	return nil
+}
+
+// DeleteBill deletes a bill of the group. The row stays, marked deleted, and
+// so does its due date, so an expected bill is never made again. Its links go,
+// so their transactions can be linked again. The rules of UpdateBill for
+// missing bills and settled months apply.
 func (s *Service) DeleteBill(ctx context.Context, actor money.PersonID, groupID, billID int64) error {
 	return s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
 		cur, _, err := s.editableBill(ctx, tx, groupID, billID)
@@ -215,13 +260,12 @@ func (s *Service) DeleteBill(ctx context.Context, actor money.PersonID, groupID,
 		if err := dropBillLinks(ctx, tx, actor, groupID, billID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `
-			update split_entries set deleted_at = now(), revision = revision + 1, updated_at = now() where id = $1`,
-			billID); err != nil {
-			return fmt.Errorf("delete bill: %w", err)
+		if cur.DueID != nil {
+			if _, err := tx.Exec(ctx, `update bill_dues set deleted_at = now() where id = $1`, *cur.DueID); err != nil {
+				return fmt.Errorf("delete due date %d: %w", *cur.DueID, err)
+			}
 		}
-		return s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: KindBillDeleted,
-			BillID: &billID, Month: &cur.Month, Before: recordOf(cur)})
+		return s.deleteEntry(ctx, tx, actor, cur)
 	})
 }
 
@@ -236,19 +280,25 @@ func (s *Service) GetBill(ctx context.Context, actor money.PersonID, groupID, bi
 	return b, err
 }
 
-// editableBill loads a bill of the group and the group's settled months. A
-// bill in a settled month is a ConflictError.
+// editableBill loads a bill of the group and the group's settled months, and
+// locks the row in bills it belongs to. A bill in a settled month is a
+// ConflictError.
 func (s *Service) editableBill(ctx context.Context, tx pgx.Tx, groupID, billID int64) (Bill, map[months.Month]bool, error) {
 	cur, err := s.loadBillIn(ctx, tx, groupID, billID)
 	if err != nil {
 		return Bill{}, nil, err
+	}
+	if cur.DueID != nil {
+		if _, err := tx.Exec(ctx, `select 1 from bills where id = (select bill_id from bill_dues where id = $1) for update`, *cur.DueID); err != nil {
+			return Bill{}, nil, fmt.Errorf("lock the bill of due date %d: %w", *cur.DueID, err)
+		}
 	}
 	settled, err := settledMonths(ctx, tx, groupID)
 	if err != nil {
 		return Bill{}, nil, err
 	}
 	if settled[cur.Month] {
-		return Bill{}, nil, &ConflictError{Reason: "This bill's month is settled. Reopen the month to change it."}
+		return Bill{}, nil, &ConflictError{Reason: reasonSettledEntry}
 	}
 	return cur, settled, nil
 }
@@ -431,11 +481,13 @@ func (s *Service) loadBillIn(ctx context.Context, q querier, groupID, id int64) 
 	)
 	err := q.QueryRow(ctx, `
 		select b.id, b.group_id, b.bill_type_id, bt.name, b.payee, b.comment, b.payer_id, b.bill_date, b.month,
-			b.expected_cents, b.actual_cents, b.recurring_bill_id, b.revision, b.updated_at
+			b.expected_cents, b.actual_cents, r.id, b.bill_due_id, b.revision, b.updated_at
 		from split_entries b join bill_types bt on bt.id = b.bill_type_id
+		left join bill_dues d on d.id = b.bill_due_id
+		left join bills r on r.id = d.bill_id and r.repeat <> 'never'
 		where b.id = $1 and b.group_id = $2 and b.deleted_at is null`, id, groupID,
 	).Scan(&b.ID, &b.GroupID, &b.BillTypeID, &b.BillTypeName, &b.Payee, &b.Comment, &payer, &b.Date, &month,
-		&expected, &actual, &b.RecurringBillID, &b.Revision, &b.UpdatedAt)
+		&expected, &actual, &b.RecurringBillID, &b.DueID, &b.Revision, &b.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Bill{}, ErrNotFound
 	}

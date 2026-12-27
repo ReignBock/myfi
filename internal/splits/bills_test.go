@@ -595,8 +595,8 @@ func (b billGroup) linkSQL(t *testing.T, billID int64, on string, amount money.C
 	}
 	tx := f.scalar(`insert into transactions (account_id, simplefin_id, posted_on, amount_cents, description, source)
 		values ($1, 'sf' || nextval('transactions_id_seq'), $2, $3, $4, 'synced') returning id`, acct, day(t, on), int64(amount), desc)
-	f.exec(`insert into bill_links (entry_id, transaction_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
-		values ($1, $2, $3, $4, $5, $6, 'Everyday')`, billID, tx, int64(b.jordan), day(t, on), int64(amount), desc)
+	f.exec(`insert into bill_links (bill_due_id, entry_id, transaction_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
+		select bill_due_id, case when bill_due_id is null then id end, $2, $3, $4, $5, $6, 'Everyday' from split_entries where id = $1`, billID, tx, int64(b.jordan), day(t, on), int64(amount), desc)
 	return tx
 }
 
@@ -710,7 +710,7 @@ func TestLastUnlinkRecorded(t *testing.T) {
 	f := b.f
 	b.everyday()
 	bill := b.create(t, b.input(t, "2026-11-03"))
-	b.linkSQL(t, bill.ID, "2026-11-02", -12000, "A")
+	tx := b.linkSQL(t, bill.ID, "2026-11-02", -12000, "A")
 	setLinked := func() {
 		t.Helper()
 		tx, err := f.db.Begin(f.ctx)
@@ -736,7 +736,7 @@ func TestLastUnlinkRecorded(t *testing.T) {
 	if n := updates(); n != 0 {
 		t.Fatalf("%d bill.updated rows after a link that changed nothing", n)
 	}
-	f.exec(`delete from bill_links where entry_id = $1`, bill.ID)
+	f.exec(`delete from bill_links where transaction_id = $1`, tx)
 	setLinked()
 	if n := updates(); n != 1 {
 		t.Fatalf("%d bill.updated rows after the last unlink, want 1", n)

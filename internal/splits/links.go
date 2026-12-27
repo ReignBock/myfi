@@ -18,7 +18,7 @@ import (
 // the list of a bill's links that its group may see.
 //
 // Lock order: a write that touches a bill and an account locks the group's
-// row first, then the accounts' rows in ID order. The methods taking a
+// row first, then the bill's, then the accounts' rows in ID order. The methods taking a
 // pgx.Tx run inside the caller's transaction and never commit it.
 
 // reasonLinkedActual is why a linked bill's amount cannot be typed over.
@@ -55,7 +55,7 @@ func (s *Service) BillLinks(ctx context.Context, actor money.PersonID, groupID, 
 			from bill_links l
 			left join transactions t on t.id = l.transaction_id
 			left join accounts a on a.id = t.account_id
-			where l.entry_id = $1
+			where `+linkOfEntry+`
 			order by l.snap_posted_on, l.id`, billID)
 		if err != nil {
 			return fmt.Errorf("list bill links: %w", err)
@@ -106,10 +106,15 @@ func (s *Service) LockBillForLink(ctx context.Context, tx pgx.Tx, actor money.Pe
 	return b, err
 }
 
-// CreateBillForLink creates a bill as CreateBill does, in tx. The caller has
-// called LockGroupForLink.
+// CreateBillForLink splits a transaction alone, in tx: it makes an entry by the
+// rules of CreateBill, with no due date behind it. The caller has called
+// LockGroupForLink.
 func (s *Service) CreateBillForLink(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID int64, in BillInput) (Bill, error) {
-	return s.createBill(ctx, tx, actor, groupID, in)
+	v, err := s.newEntry(ctx, tx, groupID, in)
+	if err != nil {
+		return Bill{}, err
+	}
+	return s.insertEntry(ctx, tx, &actor, groupID, v)
 }
 
 // SetLinkedActual brings a bill in line with its links after one was added
@@ -121,7 +126,7 @@ func (s *Service) CreateBillForLink(ctx context.Context, tx pgx.Tx, actor money.
 // changed. A changed bill is recorded in the history, and so is a bill that
 // lost its last link.
 func (s *Service) SetLinkedActual(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID, billID int64, payer *money.PersonID) (Bill, error) {
-	cur, err := s.loadBillIn(ctx, tx, groupID, billID)
+	cur, settled, err := s.editableBill(ctx, tx, groupID, billID)
 	if err != nil {
 		return Bill{}, err
 	}
@@ -129,57 +134,42 @@ func (s *Service) SetLinkedActual(ctx context.Context, tx pgx.Tx, actor money.Pe
 	if err != nil {
 		return Bill{}, err
 	}
-	actual := cur.Actual
+	v := valuesOf(cur)
 	if n > 0 {
 		if total < 1 || total > money.MaxBillCents {
 			return Bill{}, &ConflictError{Reason: "The linked transactions must total 1 cent to $999,999,999.99."}
 		}
-		actual = &total
+		v.actual = &total
 	}
-	newPayer := cur.Payer
-	if payer != nil && *payer != cur.Payer {
-		ok, err := isMember(ctx, tx, groupID, *payer)
-		if err != nil {
+	if cur.DueID != nil {
+		if _, err := tx.Exec(ctx, `update bill_dues set actual_cents = $2 where id = $1`, *cur.DueID, v.actual); err != nil {
+			return Bill{}, fmt.Errorf("set linked actual: %w", err)
+		}
+		if v, err = syncedValues(ctx, tx, cur, settled); err != nil {
 			return Bill{}, err
 		}
-		if !ok {
-			return Bill{}, &ConflictError{Reason: "The account's owner must be a member of the group to pay this bill."}
+	}
+	if payer != nil {
+		if err := checkLinkPayer(ctx, tx, cur, *payer); err != nil {
+			return Bill{}, err
 		}
-		newPayer = *payer
-	}
-	var a *int64
-	if actual != nil {
-		v := int64(*actual)
-		a = &v
-	}
-	if _, err := tx.Exec(ctx, `update split_entries set actual_cents = $2, payer_id = $3, revision = revision + 1, updated_at = now()
-		where id = $1`, billID, a, int64(newPayer)); err != nil {
-		return Bill{}, fmt.Errorf("set linked actual: %w", err)
-	}
-	b, err := s.loadBillIn(ctx, tx, groupID, billID)
-	if err != nil {
-		return Bill{}, err
-	}
-	before, after := recordOf(cur), recordOf(b)
-	same, err := sameJSON(before, after)
-	if err != nil {
-		return b, err
+		v.payer = *payer
 	}
 	// Losing its last link changes the bill even when its amount and payer
 	// stay: the amount can be typed again.
-	if same && n > 0 {
-		return b, nil
-	}
-	return b, s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: KindBillUpdated,
-		BillID: &billID, Month: &b.Month, Before: before, After: after})
+	return s.updateEntry(ctx, tx, &actor, cur, v, n == 0)
 }
+
+// linkOfEntry is the SQL test that link l is one of entry $1: to its due date,
+// or to the entry itself for a split transaction.
+const linkOfEntry = `(l.entry_id = $1 or l.bill_due_id = (select bill_due_id from split_entries where id = $1))`
 
 // linkedTotal returns how many links a bill has and their total amount,
 // turned positive: a bill is paid by money out of an account.
 func linkedTotal(ctx context.Context, q querier, billID int64) (int, money.Cents, error) {
 	var n int
 	var sum int64
-	if err := q.QueryRow(ctx, `select count(*), coalesce(sum(snap_amount_cents), 0) from bill_links where entry_id = $1`,
+	if err := q.QueryRow(ctx, `select count(*), coalesce(sum(snap_amount_cents), 0) from bill_links l where `+linkOfEntry,
 		billID).Scan(&n, &sum); err != nil {
 		return 0, 0, fmt.Errorf("read bill links: %w", err)
 	}
@@ -214,11 +204,11 @@ type unlinkRecord struct {
 // account was removed only go.
 func dropBillLinks(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID, billID int64) error {
 	if _, err := tx.Exec(ctx, `select a.id from accounts a
-		where a.id in (select t.account_id from bill_links l join transactions t on t.id = l.transaction_id where l.entry_id = $1)
+		where a.id in (select t.account_id from bill_links l join transactions t on t.id = l.transaction_id where `+linkOfEntry+`)
 		order by a.id for update`, billID); err != nil {
 		return fmt.Errorf("lock linked accounts: %w", err)
 	}
-	rows, err := tx.Query(ctx, `delete from bill_links l where l.entry_id = $1
+	rows, err := tx.Query(ctx, `delete from bill_links l where `+linkOfEntry+`
 		returning l.transaction_id, l.automatic, (select account_id from transactions where id = l.transaction_id)`, billID)
 	if err != nil {
 		return fmt.Errorf("delete bill links: %w", err)

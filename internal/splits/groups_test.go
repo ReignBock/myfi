@@ -96,6 +96,19 @@ func (f *fixture) bill(group, billType int64, payer money.PersonID, month string
 	return id
 }
 
+// recurring adds a $900 monthly bill, split with the type's percentages, with
+// SQL, so no due dates or entries are made yet. first is its first date.
+func (f *fixture) recurring(group, billType int64, payee string, payer money.PersonID, first string) int64 {
+	f.t.Helper()
+	id := f.scalar(`insert into bills (owner_id, name, expected_cents, repeat, first_on, made_through)
+		values ($1, $2, 90000, 'monthly', $3::date, $3::date - 1) returning id`, int64(payer), payee, first)
+	split := f.scalar(`insert into bill_splits (bill_id, group_id, bill_type_id, payer_id, from_on)
+		values ($1, $2, $3, $4, date_trunc('month', $5::date)) returning id`, id, group, billType, int64(payer), first)
+	f.exec(`insert into bill_split_portions (split_id, person_id, bp) select $1, person_id, bp from bill_type_portions where bill_type_id = $2`,
+		split, billType)
+	return id
+}
+
 func (f *fixture) settle(group int64, month string, by money.PersonID) {
 	f.t.Helper()
 	f.exec(`insert into settled_months (group_id, month, settled_at, settled_by, transfers) values ($1, $2::date, now(), $3, '[]')`,
@@ -273,11 +286,18 @@ func TestRemoveMemberBlocked(t *testing.T) {
 			},
 			reason: "has bills in an unsettled month",
 		},
+		"share of a recurring bill": {
+			seed: func(f *fixture, g int64, jordan, casey money.PersonID) {
+				bt := f.billType(g, "Mortgage", map[money.PersonID]int{jordan: 10000, casey: 0})
+				bill := f.recurring(g, bt, "Bank", jordan, "2026-11-01")
+				f.exec(`update bill_split_portions set bp = 5000 where split_id = (select id from bill_splits where bill_id = $1)`, bill)
+			},
+			reason: "has a share in an active recurring bill",
+		},
 		"usual payer": {
 			seed: func(f *fixture, g int64, jordan, casey money.PersonID) {
 				bt := f.billType(g, "Mortgage", map[money.PersonID]int{jordan: 10000, casey: 0})
-				f.exec(`insert into recurring_bills (group_id, bill_type_id, payee, payer_id, expected_cents, day_of_month, start_month)
-					values ($1, $2, 'Bank', $3, 100000, 1, '2026-11-01')`, g, bt, int64(casey))
+				f.recurring(g, bt, "Bank", casey, "2026-11-01")
 			},
 			reason: "is the usual payer of an active recurring bill",
 		},
@@ -303,8 +323,7 @@ func TestRemoveLastBlockerThenSucceeds(t *testing.T) {
 	g := f.house(jordan, casey)
 	mortgage := f.billType(g.ID, "Mortgage", map[money.PersonID]int{jordan: 5000, casey: 5000})
 	bill := f.bill(g.ID, mortgage, casey, "2026-10-01", map[money.PersonID]int{jordan: 5000, casey: 5000})
-	recurring := f.scalar(`insert into recurring_bills (group_id, bill_type_id, payee, payer_id, expected_cents, day_of_month, start_month)
-		values ($1, $2, 'Bank', $3, 100000, 1, '2026-11-01') returning id`, g.ID, mortgage, int64(casey))
+	recurring := f.recurring(g.ID, mortgage, "Bank", casey, "2026-11-01")
 
 	steps := []struct {
 		reason string
@@ -314,7 +333,7 @@ func TestRemoveLastBlockerThenSucceeds(t *testing.T) {
 			f.exec(`update bill_type_portions set bp = case when person_id = $2 then 10000 else 0 end where bill_type_id = $1`, mortgage, int64(jordan))
 		}},
 		{"unsettled month", func() { f.settle(g.ID, "2026-10-01", jordan) }},
-		{"recurring bill", func() { f.exec(`update recurring_bills set stopped_at = now() where id = $1`, recurring) }},
+		{"recurring bill", func() { f.exec(`update bills set stopped_on = '2026-11-02' where id = $1`, recurring) }},
 	}
 	for _, s := range steps {
 		_, err := f.svc.RemoveMember(f.ctx, jordan, g.ID, casey)

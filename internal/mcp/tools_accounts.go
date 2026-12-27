@@ -796,7 +796,7 @@ func registerSetAutoConfirm(s *sdk.Server, e env, t Tool) {
 		case in.AccountID != nil:
 			kind, arg, id = accounts.AutoAccount, "account_id", *in.AccountID
 		default:
-			kind, arg, id = accounts.AutoRecurring, "recurring_bill_id", *in.RecurringBillID
+			kind, arg, id = accounts.AutoBill, "recurring_bill_id", *in.RecurringBillID
 		}
 		me := e.p.PersonID
 		if err := e.d.Accounts.SetAutoConfirm(ctx, me, kind, id, in.On); err != nil {

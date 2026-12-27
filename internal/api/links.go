@@ -161,9 +161,13 @@ func (s *Server) ListSuggestions(ctx context.Context, _ gen.ListSuggestionsReque
 	}
 	out := make(gen.ListSuggestions200JSONResponse, 0, len(gs))
 	for _, g := range gs {
+		target := g.TargetID
+		if g.EntryID != nil {
+			target = *g.EntryID
+		}
 		out = append(out, gen.Suggestion{Id: g.ID, TransactionId: g.TransactionID, AccountId: g.AccountID, AccountName: g.AccountName,
 			PostedOn: date(g.PostedOn), AmountCents: int64(g.Amount), Description: g.Description,
-			TargetKind: gen.SuggestionTargetKind(g.TargetKind), TargetId: g.TargetID, TargetName: g.TargetName, GroupId: g.GroupID,
+			TargetKind: gen.SuggestionTargetKind(g.TargetKind), TargetId: target, TargetName: g.TargetName, GroupId: g.GroupID,
 			GroupName: g.GroupName, TargetOn: datePtr(g.TargetOn), TargetAmountCents: centsPtr(g.TargetAmount),
 			ShareCents: centsPtr(g.Share), PaidCents: centsPtr(g.Paid), Score: g.Score})
 	}
@@ -198,13 +202,25 @@ func toAutoConfirm(a accounts.AutoConfirm) gen.AutoConfirm {
 	return gen.AutoConfirm{On: a.On, Streak: a.Streak, Offered: a.Offered}
 }
 
+// autoKind returns the service's target kind for the API's: "recurring" is a
+// bill, and the service refuses what the API does not know.
+func autoKind(kind string) string {
+	switch kind {
+	case "recurring":
+		return accounts.AutoBill
+	case accounts.AutoBill:
+		return ""
+	}
+	return kind
+}
+
 // GetAutoConfirm shows the caller's auto-confirm switch for a target.
 func (s *Server) GetAutoConfirm(ctx context.Context, req gen.GetAutoConfirmRequestObject) (gen.GetAutoConfirmResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {
 		return nil, err
 	}
-	a, err := s.Accounts.AutoConfirmOf(ctx, me, req.TargetKind, req.TargetId)
+	a, err := s.Accounts.AutoConfirmOf(ctx, me, autoKind(req.TargetKind), req.TargetId)
 	if err != nil {
 		return nil, err
 	}
@@ -217,10 +233,10 @@ func (s *Server) SetAutoConfirm(ctx context.Context, req gen.SetAutoConfirmReque
 	if err != nil {
 		return nil, err
 	}
-	if err := s.Accounts.SetAutoConfirm(ctx, me, req.TargetKind, req.TargetId, req.Body.On); err != nil {
+	if err := s.Accounts.SetAutoConfirm(ctx, me, autoKind(req.TargetKind), req.TargetId, req.Body.On); err != nil {
 		return nil, err
 	}
-	a, err := s.Accounts.AutoConfirmOf(ctx, me, req.TargetKind, req.TargetId)
+	a, err := s.Accounts.AutoConfirmOf(ctx, me, autoKind(req.TargetKind), req.TargetId)
 	if err != nil {
 		return nil, err
 	}

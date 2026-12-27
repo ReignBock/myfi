@@ -77,9 +77,10 @@ func (s *Service) CreateBillType(ctx context.Context, actor money.PersonID, grou
 
 // UpdateBillType replaces the name and default percentages of a bill type
 // of the group. A type missing or in another group is ErrNotFound.
-// It never changes the portions of existing bills. The rules of
-// CreateBillType apply. An archived type is a ConflictError. A type in a
-// group the actor is not a member of is ErrNotFound.
+// It never changes the portions of existing bills. A running split that had
+// the type's old percentages takes the new ones for bills not made yet. The
+// rules of CreateBillType apply. An archived type is a ConflictError. A type in
+// a group the actor is not a member of is ErrNotFound.
 func (s *Service) UpdateBillType(ctx context.Context, actor money.PersonID, groupID, id int64, name string, p []money.Portion) (BillType, error) {
 	var bt BillType
 	err := s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
@@ -109,6 +110,9 @@ func (s *Service) UpdateBillType(ctx context.Context, actor money.PersonID, grou
 		if err := insertPortions(ctx, tx, id, p); err != nil {
 			return err
 		}
+		if err := followPortions(ctx, tx, id, cur.Portions, p); err != nil {
+			return err
+		}
 		bt, err = loadBillType(ctx, tx, id)
 		if err != nil {
 			return err
@@ -119,6 +123,33 @@ func (s *Service) UpdateBillType(ctx context.Context, actor money.PersonID, grou
 		return nil
 	})
 	return bt, err
+}
+
+// followPortions gives the running splits of a bill type that have its old
+// percentages the new ones.
+func followPortions(ctx context.Context, tx pgx.Tx, billTypeID int64, old, p []money.Portion) error {
+	rows, err := tx.Query(ctx, `select sp.id from bill_splits sp join bills b on b.id = sp.bill_id
+		where sp.bill_type_id = $1 and sp.ended_on is null and `+makesEntries+` order by sp.id`, billTypeID)
+	if err != nil {
+		return fmt.Errorf("list splits of bill type: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return fmt.Errorf("list splits of bill type: %w", err)
+	}
+	for _, id := range ids {
+		has, err := splitPortions(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if !slices.Equal(has, old) {
+			continue
+		}
+		if err := setSplitPortions(ctx, tx, id, p); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ArchiveBillType archives a bill type. Archiving an archived type changes
@@ -136,8 +167,8 @@ func (s *Service) ArchiveBillType(ctx context.Context, actor money.PersonID, gro
 			return nil
 		}
 		var used bool
-		if err := tx.QueryRow(ctx, `select exists (select 1 from recurring_bills where bill_type_id = $1 and stopped_at is null)`,
-			id).Scan(&used); err != nil {
+		if err := tx.QueryRow(ctx, `select exists (select 1 from bill_splits sp join bills b on b.id = sp.bill_id
+			where sp.bill_type_id = $1 and sp.ended_on is null and `+makesEntries+`)`, id).Scan(&used); err != nil {
 			return fmt.Errorf("check recurring bills of bill type: %w", err)
 		}
 		if used {
@@ -216,7 +247,8 @@ func insertPortions(ctx context.Context, tx pgx.Tx, id int64, p []money.Portion)
 
 const billTypeSelect = `
 	select bt.id, bt.group_id, bt.name, bt.archived_at is not null,
-		(select count(*) from split_entries b where b.bill_type_id = bt.id and b.deleted_at is null and b.recurring_bill_id is null)
+		(select count(*) from split_entries e where e.bill_type_id = bt.id and e.deleted_at is null and not exists (
+			select 1 from bill_dues d join bills b on b.id = d.bill_id where d.id = e.bill_due_id and b.repeat <> 'never'))
 	from bill_types bt`
 
 func scanBillType(row pgx.CollectableRow) (BillType, error) {

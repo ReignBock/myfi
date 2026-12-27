@@ -204,8 +204,8 @@ func TestAutoConfirmRecordsHistoryForAccounts(t *testing.T) {
 func TestAutoConfirmRecordsHistoryForRecurringBills(t *testing.T) {
 	f := newLinkFixture(t)
 	r := f.mortgage()
-	f.exec(`insert into auto_confirm (person_id, target_kind, target_id, streak) values ($1, 'recurring', $2, 3)`, int64(f.jordan), r.ID)
-	f.check(f.svc.SetAutoConfirm(f.ctx, f.jordan, accounts.AutoRecurring, r.ID, true))
+	f.exec(`insert into auto_confirm (person_id, target_kind, target_id, streak) values ($1, 'bill', $2, 3)`, int64(f.jordan), r.ID)
+	f.check(f.svc.SetAutoConfirm(f.ctx, f.jordan, accounts.AutoBill, r.ID, true))
 	var kind string
 	var actor int64
 	var before, after string
@@ -217,7 +217,7 @@ func TestAutoConfirmRecordsHistoryForRecurringBills(t *testing.T) {
 		after != `{"on": true, "payee": "Mortgage", "recurringBillId": `+strconv.FormatInt(r.ID, 10)+`}` {
 		t.Fatalf("actor %d before %s after %s", actor, before, after)
 	}
-	f.check(f.svc.SetAutoConfirm(f.ctx, f.jordan, accounts.AutoRecurring, r.ID, true))
+	f.check(f.svc.SetAutoConfirm(f.ctx, f.jordan, accounts.AutoBill, r.ID, true))
 	if n := f.scalar(`select count(*) from history where group_id = $1 and kind = 'autoconfirm.set'`, f.group); n != 1 {
 		t.Fatalf("rows = %d, want 1", n)
 	}

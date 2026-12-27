@@ -63,10 +63,10 @@ func fillLinks(ctx context.Context, q querier, actor money.PersonID, ts []Transa
 		at[ts[i].ID] = i
 	}
 	rows, err := q.Query(ctx, `select transaction_id, kind, automatic, group_id, bill_id, payee, member, account_id, account_name from (
-			select l.transaction_id, 'bill' kind, l.automatic, b.group_id, b.id bill_id, b.payee,
-				exists (select 1 from group_members m where m.group_id = b.group_id and m.person_id = $2) member,
+			select l.transaction_id, 'bill' kind, l.automatic, e.group_id, e.id bill_id, e.payee,
+				exists (select 1 from group_members m where m.group_id = e.group_id and m.person_id = $2) member,
 				null::bigint account_id, ''::text account_name, 1 ord
-			from bill_links l join split_entries b on b.id = l.entry_id where l.transaction_id = any($1)
+			from bill_links l join split_entries e on `+linkOfEntry+` where l.transaction_id = any($1)
 			union all
 			select l.transaction_id, 'payment', l.automatic, null, null, '', false, a.id, coalesce(a.display_name, a.name), 2
 			from payment_links l join accounts a on a.id = l.target_account_id where l.transaction_id = any($1)
@@ -362,7 +362,7 @@ func hideHistoryDetails(ctx context.Context, q querier, actor money.PersonID, en
 	}
 	inRecurringGroup := func(recurring int64) (bool, error) {
 		var group int64
-		err := q.QueryRow(ctx, `select group_id from recurring_bills where id = $1`, recurring).Scan(&group)
+		err := q.QueryRow(ctx, `select group_id from bill_splits where bill_id = $1 order by ended_on is not null, id desc limit 1`, recurring).Scan(&group)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return false, nil
 		}
@@ -491,7 +491,7 @@ func nameLinked(ctx context.Context, q querier, raw json.RawMessage) (json.RawMe
 	var amount *int64
 	err := q.QueryRow(ctx, `select (select description from transactions where id = $1),
 		(select amount_cents from transactions where id = $1),
-		coalesce((select payee from split_entries where id = $2), (select payee from recurring_bills where id = $3))`,
+		coalesce((select payee from split_entries where id = $2), (select name from bills where id = $3))`,
 		ids.Transaction, ids.Bill, ids.Recurring).Scan(&description, &amount, &payee)
 	if err != nil {
 		return nil, fmt.Errorf("name history value: %w", err)

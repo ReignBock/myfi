@@ -119,11 +119,12 @@ func TestArchivedHiddenFromActiveOrder(t *testing.T) {
 	f.exec(`update split_entries set deleted_at = now() where id = $1`, deleted)
 	f.bill(g.ID, power.ID, jordan, "2026-11-01", map[money.PersonID]int{jordan: 5000, casey: 5000})
 	// Bills a recurring bill made do not count: Rent would lead with them.
-	rentPlan := f.scalar(`insert into recurring_bills (group_id, bill_type_id, payee, payer_id, expected_cents, day_of_month, start_month)
-		values ($1, $2, 'Landlord', $3, 90000, 1, '2026-09-01') returning id`, g.ID, rent.ID, int64(jordan))
-	for _, period := range []string{"2026-09-01", "2026-10-01", "2026-11-01"} {
-		f.exec(`insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, recurring_bill_id, period)
-			values ($1, $2, 'Landlord', $3, $4::date, $4::date, 90000, $5, $4::date)`, g.ID, rent.ID, int64(jordan), period, rentPlan)
+	rentPlan := f.recurring(g.ID, rent.ID, "Landlord", jordan, "2026-09-01")
+	if _, err := f.svc.GenerateDue(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.scalar(`select count(*) from bill_dues where bill_id = $1`, rentPlan); n != 3 {
+		t.Fatalf("Rent made %d bills, want 3", n)
 	}
 
 	if err := f.svc.ArchiveBillType(f.ctx, casey, g.ID, old.ID); err != nil {

@@ -3,6 +3,7 @@ package splits_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"slices"
@@ -72,9 +73,7 @@ func (r recurGroup) createRecurring(t *testing.T, in splits.RecurringInput) spli
 
 // insertRecurring adds a recurring bill with SQL, so no bills are made yet.
 func (r recurGroup) insertRecurring(start string, day int) int64 {
-	return r.f.scalar(`insert into recurring_bills (group_id, bill_type_id, payee, payer_id, expected_cents, day_of_month, start_month)
-		values ($1, $2, 'Landlord', $3, 90000, $4, $5::date) returning id`,
-		r.group.ID, r.electric.ID, int64(r.jordan), day, start+"-01")
+	return r.f.recurring(r.group.ID, r.electric.ID, "Landlord", r.jordan, fmt.Sprintf("%s-%02d", start, day))
 }
 
 func (r recurGroup) generate(t *testing.T) int {
@@ -102,9 +101,9 @@ type genBill struct {
 func (r recurGroup) bills(t *testing.T, recurringID int64) []genBill {
 	t.Helper()
 	rows, err := r.f.db.Query(r.f.ctx, `
-		select id, to_char(period, 'YYYY-MM'), to_char(bill_date, 'YYYY-MM-DD'), to_char(month, 'YYYY-MM'),
-			expected_cents, actual_cents, payer_id, payee, comment, deleted_at is not null
-		from split_entries where recurring_bill_id = $1 order by period`, recurringID)
+		select e.id, to_char(d.scheduled_on, 'YYYY-MM'), to_char(e.bill_date, 'YYYY-MM-DD'), to_char(e.month, 'YYYY-MM'),
+			e.expected_cents, e.actual_cents, e.payer_id, e.payee, e.comment, e.deleted_at is not null
+		from split_entries e join bill_dues d on d.id = e.bill_due_id where d.bill_id = $1 order by d.scheduled_on`, recurringID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +348,7 @@ func TestRecurringInOtherGroupIs404(t *testing.T) {
 	if _, err := r.svc.CreateRecurring(r.f.ctx, riley, r.group.ID, r.recurInput(t, "2026-11")); !errors.Is(err, splits.ErrNotFound) {
 		t.Fatalf("create by non-member: %v", err)
 	}
-	if n := r.f.scalar(`select count(*) from recurring_bills where stopped_at is not null`); n != 0 {
+	if n := r.f.scalar(`select count(*) from bills where stopped_on is not null`); n != 0 {
 		t.Fatalf("%d stopped", n)
 	}
 }
@@ -370,8 +369,8 @@ func TestGeneratedBillHistoryHasNoActor(t *testing.T) {
 	r := newRecurGroup(t, "2026-11-05")
 	id := r.insertRecurring("2026-10", 12)
 	r.generate(t)
-	if n := r.f.scalar(`select count(*) from history h join split_entries b on b.id = h.entry_id
-		where b.recurring_bill_id = $1 and h.kind = 'bill.created' and h.actor_id is null and h.before is null
+	if n := r.f.scalar(`select count(*) from history h join split_entries b on b.id = h.entry_id join bill_dues d on d.id = b.bill_due_id
+		where d.bill_id = $1 and h.kind = 'bill.created' and h.actor_id is null and h.before is null
 			and (h.after->>'expectedCents')::bigint = 90000 and h.after->'actualCents' = 'null'::jsonb
 			and (h.after->>'recurringBillId')::bigint = $1 and h.month = b.month`, id); n != 2 {
 		t.Fatalf("%d history rows with no actor, want 2", n)
@@ -443,7 +442,7 @@ func TestRecurringValidation(t *testing.T) {
 		_, err := r.svc.CreateRecurring(r.f.ctx, r.jordan, r.group.ID, in)
 		wantValidation(t, err, c.field)
 	}
-	if n := r.f.scalar(`select count(*) from recurring_bills`); n != 0 {
+	if n := r.f.scalar(`select count(*) from bills`); n != 0 {
 		t.Fatalf("%d recurring bills after rejected creates", n)
 	}
 
@@ -464,7 +463,11 @@ func TestRecurringValidation(t *testing.T) {
 	// be moved to another month outside the window. The kept start makes
 	// expected bills from 2024-06, which becomes the current month, so
 	// 2024-05 is outside.
-	r.f.exec(`update recurring_bills set start_month = '2024-06-01' where id = $1`, rb.ID)
+	start := func(first, made string) {
+		r.f.exec(`update bills set first_on = $2, made_through = $3 where id = $1`, rb.ID, first, made)
+		r.f.exec(`update bill_splits set from_on = date_trunc('month', $2::date) where bill_id = $1`, rb.ID, first)
+	}
+	start("2024-06-12", "2024-05-31")
 	in = r.recurInput(t, "2024-06")
 	in.Expected = money.MaxBillCents
 	if _, err := r.svc.UpdateRecurring(r.f.ctx, r.jordan, r.group.ID, rb.ID, in); err != nil {
@@ -473,10 +476,10 @@ func TestRecurringValidation(t *testing.T) {
 	in.StartMonth = month(t, "2024-05")
 	_, err = r.svc.UpdateRecurring(r.f.ctx, r.jordan, r.group.ID, rb.ID, in)
 	wantValidation(t, err, "startMonth")
-	r.f.exec(`update recurring_bills set start_month = '2026-11-01' where id = $1`, rb.ID)
+	start("2026-11-12", "2026-11-30")
 
 	// An archived type stays when the update keeps it.
-	r.f.exec(`update recurring_bills set bill_type_id = $1 where id = $2`, archived.ID, rb.ID)
+	r.f.exec(`update bill_splits set bill_type_id = $1 where bill_id = $2`, archived.ID, rb.ID)
 	in = r.recurInput(t, "2026-11")
 	in.BillTypeID = archived.ID
 	in.DayOfMonth = 20

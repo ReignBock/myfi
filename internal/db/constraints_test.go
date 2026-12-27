@@ -19,8 +19,11 @@ func TestConstraintsRejectBadRows(t *testing.T) {
 		`insert into people (id, sub, display_name) values (1, 's1', 'Jordan')`,
 		`insert into split_groups (id, name) values (1, 'One'), (2, 'Two')`,
 		`insert into bill_types (id, group_id, name) values (1, 1, 'Rent'), (2, 2, 'Food')`,
-		`insert into recurring_bills (id, group_id, bill_type_id, payee, payer_id, expected_cents, day_of_month, start_month)
-		 values (1, 1, 1, 'Landlord', 1, 100, 1, '2026-01-01')`,
+		`insert into bills (owner_id, name, expected_cents, repeat, first_on) values (1, 'Landlord', 100, 'monthly', '2026-01-01')`,
+		`insert into bill_dues (bill_id, scheduled_on, due_on, expected_cents) values (1, '2026-01-01', '2026-01-01', 100)`,
+		`insert into bill_splits (bill_id, group_id, bill_type_id, payer_id, from_on) values (1, 1, 1, 1, '2026-01-01')`,
+		`insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, bill_due_id)
+		 values (1, 1, 'Landlord', 1, '2026-01-01', '2026-01-01', 100, 1)`,
 	}
 	for _, q := range setup {
 		if _, err := pool.Exec(ctx, q); err != nil {
@@ -28,16 +31,20 @@ func TestConstraintsRejectBadRows(t *testing.T) {
 		}
 	}
 	tests := []struct{ name, sql, code string }{
-		{"recurring bill without period", `insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, recurring_bill_id)
-			values (1, 1, 'x', 1, '2026-01-01', '2026-01-01', 100, 1)`, ""},
-		{"period without recurring bill", `insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, period)
-			values (1, 1, 'x', 1, '2026-01-01', '2026-01-01', 100, '2026-01-01')`, ""},
 		{"bill type of another group", `insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents)
 			values (1, 2, 'x', 1, '2026-01-01', '2026-01-01', 100)`, ""},
-		{"recurring bill of another group", `insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, recurring_bill_id, period)
-			values (2, 2, 'x', 1, '2026-01-01', '2026-01-01', 100, 1, '2026-01-01')`, ""},
-		{"recurring bill with bill type of another group", `insert into recurring_bills (group_id, bill_type_id, payee, payer_id, expected_cents, day_of_month, start_month)
-			values (1, 2, 'x', 1, 100, 1, '2026-01-01')`, ""},
+		{"split with a bill type of another group", `insert into bill_splits (bill_id, group_id, bill_type_id, payer_id, from_on, ended_on)
+			values (1, 1, 2, 1, '2026-01-01', '2026-02-01')`, "23503"},
+		{"second running split of a bill", `insert into bill_splits (bill_id, group_id, bill_type_id, payer_id, from_on)
+			values (1, 2, 2, 1, '2026-02-01')`, "23505"},
+		{"bill with an unknown repeat", `insert into bills (owner_id, name, expected_cents, repeat, first_on)
+			values (1, 'x', 100, 'weekly', '2026-01-01')`, "23514"},
+		{"second due date on one scheduled day", `insert into bill_dues (bill_id, scheduled_on, due_on) values (1, '2026-01-01', '2026-01-09')`, "23505"},
+		{"split percentage above 100", `insert into bill_split_portions (split_id, person_id, bp) values (1, 1, 10001)`, "23514"},
+		{"link to a due date and an entry", `insert into bill_links (bill_due_id, entry_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
+			select 1, id, 1, '2026-01-01', -100, 'x', 'Hand' from split_entries`, "23514"},
+		{"link to nothing", `insert into bill_links (linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
+			values (1, '2026-01-01', -100, 'x', 'Hand')`, "23514"},
 		{"history for a missing bill", `insert into history (group_id, kind, entry_id) values (1, 'edit', 999)`, ""},
 		{"month before the bill date", `insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents)
 			values (1, 1, 'x', 1, '2026-02-15', '2026-01-01', 100)`, "23514"},
@@ -45,8 +52,10 @@ func TestConstraintsRejectBadRows(t *testing.T) {
 			values (1, 1, 'x', 1, '2026-01-01', '2026-01-01', 100000000000)`, "23514"},
 		{"actual amount above the maximum", `insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, actual_cents)
 			values (1, 1, 'x', 1, '2026-01-01', '2026-01-01', 100000000000)`, "23514"},
-		{"recurring amount above the maximum", `insert into recurring_bills (group_id, bill_type_id, payee, payer_id, expected_cents, day_of_month, start_month)
-			values (1, 1, 'x', 1, 100000000000, 1, '2026-01-01')`, "23514"},
+		{"bill amount above the maximum", `insert into bills (owner_id, name, expected_cents, repeat, first_on)
+			values (1, 'x', 100000000000, 'monthly', '2026-01-01')`, "23514"},
+		{"second entry of a due date", `insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, bill_due_id)
+			values (1, 1, 'x', 1, '2026-01-01', '2026-01-01', 100, 1)`, "23505"},
 	}
 	for _, tt := range tests {
 		_, err := pool.Exec(ctx, tt.sql)
@@ -60,11 +69,6 @@ func TestConstraintsRejectBadRows(t *testing.T) {
 				t.Errorf("%s: err = %v, want PostgreSQL code %s", tt.name, err, tt.code)
 			}
 		}
-	}
-	good := `insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, recurring_bill_id, period)
-		values (1, 1, 'x', 1, '2026-01-01', '2026-01-01', 100, 1, '2026-01-01')`
-	if _, err := pool.Exec(ctx, good); err != nil {
-		t.Errorf("valid bill rejected: %v", err)
 	}
 }
 
@@ -150,7 +154,7 @@ func TestAccountConstraintsRejectBadRows(t *testing.T) {
 		{"second open connection for one person", `insert into simplefin_connections (person_id, access_url_enc, sync_minute) values (1, '\x00', 20)`, "23505"},
 		{"negative empty backfill windows", `update simplefin_connections set backfill_empty_windows = -1`, "23514"},
 		{"auto-confirm with an unknown target kind", `insert into auto_confirm (person_id, target_kind, target_id, "on", streak)
-			values (1, 'bill', 1, true, 0)`, "23514"},
+			values (1, 'recurring', 1, true, 0)`, "23514"},
 	}
 	for _, tt := range tests {
 		_, err := pool.Exec(ctx, tt.sql)

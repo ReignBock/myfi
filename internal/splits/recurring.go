@@ -9,14 +9,16 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/months"
 )
 
-// RecurringBill is a bill that comes every month, such as rent. For every
-// month from StartMonth through the current month it makes one expected
-// bill, due on DayOfMonth. A day past the end of a month falls on its last
-// day. A stopped recurring bill makes no more bills and cannot change.
+// RecurringBill is a bill that comes every month, such as rent, with its
+// running split; ID is the bill's. For every month from StartMonth through the
+// current month it makes one expected bill, due on DayOfMonth. A day past the
+// end of a month falls on its last day. A stopped recurring bill makes no more
+// bills and cannot change.
 type RecurringBill struct {
 	ID, GroupID, BillTypeID int64
 	Payee                   string
@@ -42,7 +44,7 @@ type RecurringInput struct {
 func (s *Service) ListRecurring(ctx context.Context, actor money.PersonID, groupID int64) ([]RecurringBill, error) {
 	var out []RecurringBill
 	err := s.read(ctx, actor, groupID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, recurringSelect+` where group_id = $1 order by stopped_at is not null, payee, id`, groupID)
+		rows, err := tx.Query(ctx, recurringSelect+` and sp.group_id = $1 order by b.stopped_on is not null, b.name, b.id`, groupID)
 		if err != nil {
 			return fmt.Errorf("list recurring bills: %w", err)
 		}
@@ -68,16 +70,14 @@ func (s *Service) CreateRecurring(ctx context.Context, actor money.PersonID, gro
 		if err != nil {
 			return err
 		}
-		var id int64
-		if err := tx.QueryRow(ctx, `
-			insert into recurring_bills (group_id, bill_type_id, payee, payer_id, expected_cents, day_of_month, start_month)
-			values ($1, $2, $3, $4, $5, $6, $7) returning id`,
-			groupID, in.BillTypeID, payee, int64(in.Payer), int64(in.Expected), in.DayOfMonth, in.StartMonth.FirstDay(),
-		).Scan(&id); err != nil {
-			return fmt.Errorf("insert recurring bill: %w", err)
-		}
-		rb, err = loadRecurringIn(ctx, tx, groupID, id)
+		b, err := bills.Insert(ctx, tx, bills.Bill{Owner: in.Payer, Name: payee, Expected: &in.Expected, Schedule: monthlyFrom(in.StartMonth, in.DayOfMonth)})
 		if err != nil {
+			return err
+		}
+		if _, err := s.SetSplit(ctx, tx, actor, b, splitOfRecurring(groupID, in)); err != nil {
+			return err
+		}
+		if rb, err = loadRecurringIn(ctx, tx, groupID, b.ID); err != nil {
 			return err
 		}
 		return s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: KindRecurringCreated, After: recurringRecordOf(rb)})
@@ -115,15 +115,30 @@ func (s *Service) UpdateRecurring(ctx context.Context, actor money.PersonID, gro
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `
-			update recurring_bills set bill_type_id = $2, payee = $3, payer_id = $4, expected_cents = $5,
-				day_of_month = $6, start_month = $7
-			where id = $1`,
-			id, in.BillTypeID, payee, int64(in.Payer), int64(in.Expected), in.DayOfMonth, in.StartMonth.FirstDay()); err != nil {
-			return fmt.Errorf("update recurring bill: %w", err)
-		}
-		rb, err = loadRecurringIn(ctx, tx, groupID, id)
+		b, err := bills.Lock(ctx, tx, id)
 		if err != nil {
+			return err
+		}
+		if b.Name != payee {
+			// A bill already made keeps the name it has.
+			if _, err := tx.Exec(ctx, `update bill_dues d set name = $2 where d.bill_id = $1 and d.name is null
+				and exists (select 1 from split_entries e where e.bill_due_id = d.id)`, id, b.Name); err != nil {
+				return fmt.Errorf("keep the names of bills already made: %w", err)
+			}
+		}
+		if in.StartMonth.Before(cur.StartMonth) {
+			// The earlier months get their bills too.
+			before := in.StartMonth.FirstDay().AddDate(0, 0, -1)
+			b.MadeThrough = &before
+		}
+		b.Name, b.Expected = payee, &in.Expected
+		if b, err = bills.Reschedule(ctx, tx, b, monthlyFrom(in.StartMonth, in.DayOfMonth), s.today()); err != nil {
+			return err
+		}
+		if _, err := s.SetSplit(ctx, tx, actor, b, splitOfRecurring(groupID, in)); err != nil {
+			return err
+		}
+		if rb, err = loadRecurringIn(ctx, tx, groupID, id); err != nil {
 			return err
 		}
 		if before, after := recurringRecordOf(cur), recurringRecordOf(rb); before != after {
@@ -150,8 +165,14 @@ func (s *Service) StopRecurring(ctx context.Context, actor money.PersonID, group
 		if cur.Stopped {
 			return nil
 		}
-		if _, err := tx.Exec(ctx, `update recurring_bills set stopped_at = now() where id = $1 and stopped_at is null`, id); err != nil {
-			return fmt.Errorf("stop recurring bill: %w", err)
+		b, err := bills.Lock(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		next, today := b.Schedule, s.today()
+		next.StoppedOn = &today
+		if _, err := bills.Reschedule(ctx, tx, b, next, today); err != nil {
+			return err
 		}
 		after := recurringRecordOf(cur)
 		after.Stopped = true
@@ -160,27 +181,44 @@ func (s *Service) StopRecurring(ctx context.Context, actor money.PersonID, group
 	})
 }
 
-// GenerateDue makes the missing expected bills of every active recurring bill
-// in every group, through the current month in the install time zone. It
-// returns how many bills it made. A month that ever had a bill, even one
+// makesDues is the SQL test that bill b may still have due dates to make: a
+// bill a person entered, not stopped, that repeats or has its one date ahead.
+const makesDues = `b.account_id is null and b.stopped_on is null and ` + datesAhead
+
+// datesAhead is the SQL test that bill b has dates no due date was made for.
+const datesAhead = `(b.repeat <> 'never' or b.made_through is null or b.made_through < b.first_on)`
+
+// makesEntries is the SQL test that bill b, with a running split, may still
+// have entries to make: makesDues, or a due date with no entry yet.
+const makesEntries = `b.account_id is null and b.stopped_on is null and (` + datesAhead + `
+		or exists (select 1 from bill_dues d where d.bill_id = b.id and d.deleted_at is null
+			and not exists (select 1 from split_entries e where e.bill_due_id = d.id)))`
+
+// GenerateDue makes the missing due dates of every active bill (see
+// bills.MakeThrough), and the missing expected bills of those a group splits,
+// through the current month in the install time zone. It returns how many
+// expected bills it made. A due date that ever had an expected bill, even one
 // deleted since, gets none. Each group is done in its own transaction under the
 // group's lock, so runs at the same time make each bill once. An error in one
-// group does not stop the others.
+// group or bill does not stop the others.
 func (s *Service) GenerateDue(ctx context.Context) (int, error) {
-	rows, err := s.db.Query(ctx, `select distinct group_id from recurring_bills where stopped_at is null order by group_id`)
+	groups, err := s.listIDs(ctx, `select distinct sp.group_id from bill_splits sp join bills b on b.id = sp.bill_id
+		where sp.ended_on is null and `+makesEntries+` order by 1`)
 	if err != nil {
-		return 0, fmt.Errorf("list groups with recurring bills: %w", err)
+		return 0, fmt.Errorf("list groups with bills to make: %w", err)
 	}
-	groups, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	through := bills.MakeThrough(s.today())
+	private, err := s.listIDs(ctx, `select b.id from bills b where `+makesDues+`
+		and (b.made_through is null or b.made_through < $1)
+		and not exists (select 1 from bill_splits sp where sp.bill_id = b.id and sp.ended_on is null) order by b.id`, through)
 	if err != nil {
-		return 0, fmt.Errorf("list groups with recurring bills: %w", err)
+		return 0, fmt.Errorf("list bills with due dates to make: %w", err)
 	}
 	created := 0
 	var errs []error
 	for _, g := range groups {
 		if ctx.Err() != nil {
-			errs = append(errs, ctx.Err())
-			break
+			return created, errors.Join(append(errs, ctx.Err())...)
 		}
 		n, err := s.generateFor(ctx, g)
 		created += n
@@ -188,7 +226,30 @@ func (s *Service) GenerateDue(ctx context.Context) (int, error) {
 			errs = append(errs, fmt.Errorf("group %d: %w", g, err))
 		}
 	}
+	for _, id := range private {
+		if ctx.Err() != nil {
+			return created, errors.Join(append(errs, ctx.Err())...)
+		}
+		if err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+			b, err := bills.Lock(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+			_, err = bills.MakeDues(ctx, tx, b, s.today(), through)
+			return err
+		}); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	return created, errors.Join(errs...)
+}
+
+func (s *Service) listIDs(ctx context.Context, sql string, args ...any) ([]int64, error) {
+	rows, err := s.db.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int64])
 }
 
 // RunGenerator runs GenerateDue at once and then every interval, until ctx
@@ -241,24 +302,19 @@ func (s *Service) generateFor(ctx context.Context, groupID int64) (int, error) {
 		} else if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, recurringSelect+` where group_id = $1 and stopped_at is null order by id`, groupID)
-		if err != nil {
-			return fmt.Errorf("load recurring bills: %w", err)
-		}
-		active, err := pgx.CollectRows(rows, scanRecurring)
-		if err != nil {
-			return fmt.Errorf("load recurring bills: %w", err)
-		}
-		if len(active) == 0 {
-			return nil
-		}
-		settled, err := settledMonths(ctx, tx, groupID)
+		active, err := splitBills(ctx, tx, `sp.group_id = $1`, groupID)
 		if err != nil {
 			return err
 		}
-		current := s.thisMonth()
-		for _, r := range active {
-			n, err := s.generateRecurring(ctx, tx, r, current, settled)
+		for _, a := range active {
+			b, err := bills.Lock(ctx, tx, a.bill.ID)
+			if err != nil {
+				return err
+			}
+			if _, err := bills.MakeDues(ctx, tx, b, s.today(), bills.MakeThrough(s.today())); err != nil {
+				return err
+			}
+			n, err := s.MakeEntries(ctx, tx, b, a.split)
 			created += n
 			if err != nil {
 				return err
@@ -272,62 +328,57 @@ func (s *Service) generateFor(ctx context.Context, groupID int64) (int, error) {
 	return created, nil
 }
 
-// generateRecurring makes the missing expected bills of one recurring bill
-// from its start month through current. When the type's percentages no
-// longer fit the members, it makes none and logs each month it skipped.
-func (s *Service) generateRecurring(ctx context.Context, tx pgx.Tx, r RecurringBill, current months.Month,
-	settled map[months.Month]bool) (int, error) {
-	// The unique key (recurring_bill_id, period) covers deleted rows, so with
-	// "on conflict do nothing" below it guarantees a deleted expected bill is
-	// never made again. This lookup only avoids wasted inserts, each of which
-	// would use up a bill ID.
-	missing, err := unmadeMonths(ctx, tx, r, current)
-	if err != nil || len(missing) == 0 {
-		return 0, err
-	}
-	_, portions, ok, err := recurringPortions(ctx, tx, r)
-	if err != nil {
-		return 0, err
-	}
-	if !ok {
-		for _, m := range missing {
-			s.log.LogAttrs(ctx, slog.LevelWarn, "expected bill skipped: the bill type's percentages do not fit the members",
-				slog.Int64("recurring_bill_id", r.ID), slog.String("period", m.String()))
-		}
-		return 0, nil
-	}
+// splitBill is a bill with its running split.
+type splitBill struct {
+	bill  bills.Bill
+	split Split
+}
 
-	created := 0
-	for _, m := range missing {
-		due, month := recurringDates(r, m, settled)
-		var id int64
-		err := tx.QueryRow(ctx, `
-			insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, comment,
-				recurring_bill_id, period)
-			values ($1, $2, $3, $4, $5, $6, $7, '', $8, $9)
-			on conflict (recurring_bill_id, period) do nothing returning id`,
-			r.GroupID, r.BillTypeID, r.Payee, int64(r.Payer), due, month.FirstDay(), int64(r.Expected), r.ID, m.FirstDay(),
-		).Scan(&id)
-		if errors.Is(err, pgx.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return created, fmt.Errorf("insert expected bill: %w", err)
-		}
-		if err := setBillPortions(ctx, tx, id, portions); err != nil {
-			return created, err
-		}
-		b, err := s.loadBillIn(ctx, tx, r.GroupID, id)
-		if err != nil {
-			return created, err
-		}
-		if err := s.record(ctx, tx, Event{GroupID: r.GroupID, Kind: KindBillCreated, BillID: &id, Month: &b.Month,
-			After: recordOf(b)}); err != nil {
-			return created, err
-		}
-		created++
+// splitBills returns the bills with a running split that may still have
+// entries to make and that where selects, with arg as its $1, by bill ID. where
+// names the bill b and the split sp.
+func splitBills(ctx context.Context, tx pgx.Tx, where string, arg any) ([]splitBill, error) {
+	rows, err := tx.Query(ctx, `select b.id from bills b join bill_splits sp on sp.bill_id = b.id and sp.ended_on is null
+		where `+makesEntries+` and `+where+` order by b.id`, arg)
+	if err != nil {
+		return nil, fmt.Errorf("list split bills: %w", err)
 	}
-	return created, nil
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, fmt.Errorf("list split bills: %w", err)
+	}
+	out := make([]splitBill, 0, len(ids))
+	for _, id := range ids {
+		b, err := bills.Load(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		sp, err := SplitOf(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		if sp != nil {
+			out = append(out, splitBill{bill: b, split: *sp})
+		}
+	}
+	return out, nil
+}
+
+// monthlyFrom returns the schedule of a bill due on day each month from start.
+// When start lacks the day, the month before has it: the repeats count from
+// there and begin in start.
+func monthlyFrom(start months.Month, day int) bills.Schedule {
+	first := start.FirstDay()
+	if months.DueDate(start, day).Day() == day {
+		return bills.Schedule{First: first.AddDate(0, 0, day-1), Repeat: bills.Monthly}
+	}
+	return bills.Schedule{First: first.AddDate(0, -1, day-1), Repeat: bills.Monthly, From: &first}
+}
+
+// splitOfRecurring returns the split a recurring bill's input asks for. It
+// takes the bill type's percentages.
+func splitOfRecurring(groupID int64, in RecurringInput) SplitInput {
+	return SplitInput{GroupID: groupID, BillTypeID: in.BillTypeID, Payer: in.Payer, FromOn: in.StartMonth.FirstDay()}
 }
 
 // startMonthsAhead is how many months after the current calendar month a
@@ -377,10 +428,12 @@ func (s *Service) checkRecurringInput(ctx context.Context, tx pgx.Tx, groupID in
 	return payee, nil
 }
 
+// recurringSelect reads a recurring bill; a caller adds its conditions after it.
 const recurringSelect = `
-	select id, group_id, bill_type_id, payee, payer_id, expected_cents, day_of_month, start_month,
-		stopped_at is not null
-	from recurring_bills`
+	select b.id, sp.group_id, sp.bill_type_id, b.name, sp.payer_id, b.expected_cents, extract(day from b.first_on)::int,
+		sp.from_on, b.stopped_on is not null
+	from bills b join bill_splits sp on sp.bill_id = b.id and sp.ended_on is null
+	where b.account_id is null and b.repeat = 'monthly'`
 
 func scanRecurring(row pgx.CollectableRow) (RecurringBill, error) {
 	var (
@@ -396,7 +449,7 @@ func scanRecurring(row pgx.CollectableRow) (RecurringBill, error) {
 // loadRecurringIn loads a recurring bill that must belong to the group, else
 // ErrNotFound.
 func loadRecurringIn(ctx context.Context, q querier, groupID, id int64) (RecurringBill, error) {
-	rows, err := q.Query(ctx, recurringSelect+` where id = $1 and group_id = $2`, id, groupID)
+	rows, err := q.Query(ctx, recurringSelect+` and b.id = $1 and sp.group_id = $2`, id, groupID)
 	if err != nil {
 		return RecurringBill{}, fmt.Errorf("load recurring bill %d: %w", id, err)
 	}
@@ -414,57 +467,4 @@ func loadRecurringIn(ctx context.Context, q querier, groupID, id int64) (Recurri
 func addMonths(m months.Month, n int) months.Month {
 	i := m.Year*12 + int(m.Month) - 1 + n
 	return months.Month{Year: i / 12, Month: time.Month(i%12 + 1)}
-}
-
-// unmadeMonths returns the months from the recurring bill's start month
-// through through that never had a bill of it, even one deleted since.
-func unmadeMonths(ctx context.Context, q querier, r RecurringBill, through months.Month) ([]months.Month, error) {
-	rows, err := q.Query(ctx, `select period from split_entries where recurring_bill_id = $1`, r.ID)
-	if err != nil {
-		return nil, fmt.Errorf("load periods: %w", err)
-	}
-	periods, err := pgx.CollectRows(rows, pgx.RowTo[time.Time])
-	if err != nil {
-		return nil, fmt.Errorf("load periods: %w", err)
-	}
-	have := make(map[months.Month]bool, len(periods))
-	for _, p := range periods {
-		have[months.Of(p)] = true
-	}
-	var missing []months.Month
-	for m := r.StartMonth; !through.Before(m); m = m.Next() {
-		if !have[m] {
-			missing = append(missing, m)
-		}
-	}
-	return missing, nil
-}
-
-// recurringPortions returns the bill type of a recurring bill and the
-// percentages its bills get: the type's, over the current members. ok is
-// false when they do not fit the members; no bill is made then.
-func recurringPortions(ctx context.Context, tx pgx.Tx, r RecurringBill) (BillType, []money.Portion, bool, error) {
-	bt, err := loadBillTypeIn(ctx, tx, r.GroupID, r.BillTypeID)
-	if err != nil {
-		return BillType{}, nil, false, err
-	}
-	portions, err := memberPortions(ctx, tx, r.GroupID, bt.Portions)
-	if err != nil {
-		return BillType{}, nil, false, err
-	}
-	if err := checkPortions(ctx, tx, r.GroupID, portions); err != nil {
-		var ve *ValidationError
-		if errors.As(err, &ve) {
-			return bt, nil, false, nil
-		}
-		return BillType{}, nil, false, err
-	}
-	return bt, portions, true, nil
-}
-
-// recurringDates returns the due date of a recurring bill's bill for period
-// m, and the month it counts in.
-func recurringDates(r RecurringBill, m months.Month, settled map[months.Month]bool) (time.Time, months.Month) {
-	due := months.DueDate(m, r.DayOfMonth)
-	return due, months.Assign(months.Of(due), settled)
 }

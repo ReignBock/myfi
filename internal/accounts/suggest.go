@@ -68,11 +68,11 @@ const (
 	TargetPay      = "pay"
 )
 
-// Auto-confirm target kinds: a recurring bill, or a card, loan or promotion
+// Auto-confirm target kinds: a bill that repeats, or a card, loan or promotion
 // account.
 const (
-	AutoRecurring = "recurring"
-	AutoAccount   = "account"
+	AutoBill    = "bill"
+	AutoAccount = "account"
 )
 
 // ActionExpectedMatched records an expected transaction matched to the real
@@ -104,9 +104,10 @@ const (
 )
 
 // Suggestion is a suggested link for one of the actor's transactions.
-// Amount keeps the bank's sign. TargetID is a bill for a bill, an account
-// for a payment, the money in for a transfer, the expected transaction for an
-// expected one, and the pay source for pay. GroupID is the bill's group, nil for other kinds.
+// Amount keeps the bank's sign. TargetID is a bill's due date for a bill, an
+// account for a payment, the money in for a transfer, the expected transaction
+// for an expected one, and the pay source for pay. EntryID is the split entry
+// of a bill's due date and GroupID its group, nil for other kinds.
 // TargetName is the bill's payee, the account's shown name, or the expected
 // transaction's description.
 //
@@ -130,6 +131,7 @@ type Suggestion struct {
 	Description   string
 	TargetKind    string
 	TargetID      int64
+	EntryID       *int64
 	TargetName    string
 	GroupID       *int64
 	Score         int
@@ -160,6 +162,7 @@ type candidate struct {
 	score   int
 	key     *autoKey // nil when the kind has no auto-confirm
 	groupID int64    // a bill's group
+	entryID int64    // a bill's split entry
 }
 
 // suggestCache keeps what one run reads once per person.
@@ -508,27 +511,27 @@ func (s *Service) candidates(ctx context.Context, q querier, p, owner money.Pers
 // link. A bill in undoneBills, whose link to the transaction was
 // removed, may keep the actual amount that link gave it.
 func billCandidates(ctx context.Context, q querier, p, owner money.PersonID, undoneBills []int64, cache *suggestCache) ([]candidate, error) {
-	rows, err := q.Query(ctx, `select b.id, b.group_id, b.payee, b.bill_date, b.expected_cents, b.recurring_bill_id
-		from split_entries b
-		where b.deleted_at is null and b.recurring_bill_id is not null and b.expected_cents is not null
-		  and (b.actual_cents is null or b.id = any($3))
-		  and exists (select 1 from group_members m where m.group_id = b.group_id and m.person_id = $1)
-		  and exists (select 1 from group_members m where m.group_id = b.group_id and m.person_id = $2)
-		  and not exists (select 1 from bill_links l where l.entry_id = b.id)
-		  and not exists (select 1 from settled_months s where s.group_id = b.group_id and s.month = b.month)
-		order by b.id`, int64(p), int64(owner), undoneBills)
+	rows, err := q.Query(ctx, `select d.id, e.id, e.group_id, e.payee, e.bill_date, e.expected_cents, b.id
+		from split_entries e join bill_dues d on d.id = e.bill_due_id join bills b on b.id = d.bill_id
+		where e.deleted_at is null and b.repeat <> 'never' and e.expected_cents is not null
+		  and (e.actual_cents is null or e.id = any($3))
+		  and exists (select 1 from group_members m where m.group_id = e.group_id and m.person_id = $1)
+		  and exists (select 1 from group_members m where m.group_id = e.group_id and m.person_id = $2)
+		  and not exists (select 1 from bill_links l where `+linkOfEntry+`)
+		  and not exists (select 1 from settled_months s where s.group_id = e.group_id and s.month = e.month)
+		order by e.id`, int64(p), int64(owner), undoneBills)
 	if err != nil {
 		return nil, fmt.Errorf("list bill candidates: %w", err)
 	}
 	type billRow struct {
-		id, group, recurring int64
-		payee                string
-		on                   time.Time
-		expected             int64
+		due, entry, group, bill int64
+		payee                   string
+		on                      time.Time
+		expected                int64
 	}
 	got, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (billRow, error) {
 		var b billRow
-		err := r.Scan(&b.id, &b.group, &b.payee, &b.on, &b.expected, &b.recurring)
+		err := r.Scan(&b.due, &b.entry, &b.group, &b.payee, &b.on, &b.expected, &b.bill)
 		return b, err
 	})
 	if err != nil {
@@ -536,11 +539,11 @@ func billCandidates(ctx context.Context, q querier, p, owner money.PersonID, und
 	}
 	var out []candidate
 	for _, b := range got {
-		key := autoKey{AutoRecurring, b.recurring}
+		key := autoKey{AutoBill, b.bill}
 		past, ok := cache.past[key]
 		if !ok {
-			past, err = collectStrings(ctx, q, `select l.snap_description from bill_links l join split_entries b on b.id = l.entry_id
-				where b.recurring_bill_id = $1 order by l.at desc, l.id desc limit $2`, b.recurring, pastDescriptions)
+			past, err = collectStrings(ctx, q, `select l.snap_description from bill_links l join bill_dues d on d.id = l.bill_due_id
+				where d.bill_id = $1 order by l.at desc, l.id desc limit $2`, b.bill, pastDescriptions)
 			if err != nil {
 				return nil, err
 			}
@@ -548,9 +551,9 @@ func billCandidates(ctx context.Context, q querier, p, owner money.PersonID, und
 		}
 		low, high := match.Around(money.Cents(b.expected), rangeBP)
 		out = append(out, candidate{
-			Candidate: match.Candidate{Kind: TargetBill, ID: b.id, Name: b.payee, Expected: money.Cents(b.expected),
+			Candidate: match.Candidate{Kind: TargetBill, ID: b.due, Name: b.payee, Expected: money.Cents(b.expected),
 				Low: low, High: high, On: b.on, PastDescriptions: past},
-			key: &key, groupID: b.group,
+			key: &key, groupID: b.group, entryID: b.entry,
 		})
 	}
 	return out, nil
@@ -768,7 +771,7 @@ func (s *Service) autoLink(ctx context.Context, p money.PersonID, t Transaction,
 	err = fromSplits(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		switch c.Kind {
 		case TargetBill:
-			return s.linkToBill(ctx, tx, p, t.ID, t.AccountID, c.groupID, c.ID, true)
+			return s.linkToBill(ctx, tx, p, t.ID, t.AccountID, c.groupID, c.entryID, true)
 		case TargetPayment:
 			return linkPaymentTx(ctx, tx, p, t.ID, t.AccountID, c.ID, true)
 		}
@@ -889,18 +892,18 @@ func (s *Service) describeTarget(ctx context.Context, q querier, actor money.Per
 	var amount int64
 	switch g.TargetKind {
 	case TargetBill:
-		var group int64
+		var entry, group int64
 		var groupName string
-		err = q.QueryRow(ctx, `select b.payee, b.group_id, sg.name, b.bill_date, coalesce(b.actual_cents, b.expected_cents, 0)
-			from split_entries b join split_groups sg on sg.id = b.group_id
-			where b.id = $1 and b.deleted_at is null
-			  and exists (select 1 from group_members m where m.group_id = b.group_id and m.person_id = $2)
-			  and not exists (select 1 from bill_links l where l.entry_id = b.id)
-			  and not exists (select 1 from settled_months s where s.group_id = b.group_id and s.month = b.month)`,
-			g.TargetID, int64(actor)).Scan(&g.TargetName, &group, &groupName, &on, &amount)
+		err = q.QueryRow(ctx, `select e.id, e.payee, e.group_id, sg.name, e.bill_date, coalesce(e.actual_cents, e.expected_cents, 0)
+			from split_entries e join split_groups sg on sg.id = e.group_id
+			where e.bill_due_id = $1 and e.deleted_at is null
+			  and exists (select 1 from group_members m where m.group_id = e.group_id and m.person_id = $2)
+			  and not exists (select 1 from bill_links l where `+linkOfEntry+`)
+			  and not exists (select 1 from settled_months s where s.group_id = e.group_id and s.month = e.month)`,
+			g.TargetID, int64(actor)).Scan(&entry, &g.TargetName, &group, &groupName, &on, &amount)
 		if err == nil {
-			g.GroupID, g.GroupName = &group, &groupName
-			g.Share, err = shareOf(ctx, q, actor, g.TargetID, money.Cents(amount))
+			g.EntryID, g.GroupID, g.GroupName = &entry, &group, &groupName
+			g.Share, err = shareOf(ctx, q, actor, entry, money.Cents(amount))
 		}
 	case TargetPayment:
 		var ok bool
@@ -1074,21 +1077,19 @@ func (s *Service) Accept(ctx context.Context, actor money.PersonID, suggestionID
 		var key *autoKey
 		switch kind {
 		case TargetBill:
-			var group int64
-			var recurring *int64
-			err := tx.QueryRow(ctx, `select group_id, recurring_bill_id from split_entries where id = $1`, target).Scan(&group, &recurring)
+			var group, entry, bill int64
+			err := tx.QueryRow(ctx, `select e.group_id, e.id, d.bill_id from split_entries e join bill_dues d on d.id = e.bill_due_id
+				where d.id = $1`, target).Scan(&group, &entry, &bill)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return &ConflictError{Reason: reasonGone}
 			}
 			if err != nil {
 				return fmt.Errorf("read bill: %w", err)
 			}
-			if err := s.linkToBill(ctx, tx, actor, txID, acct, group, target, false); err != nil {
+			if err := s.linkToBill(ctx, tx, actor, txID, acct, group, entry, false); err != nil {
 				return err
 			}
-			if recurring != nil {
-				key = &autoKey{AutoRecurring, *recurring}
-			}
+			key = &autoKey{AutoBill, bill}
 		case TargetPayment:
 			if err := linkPaymentTx(ctx, tx, actor, txID, acct, target, false); err != nil {
 				return err
@@ -1314,13 +1315,13 @@ func (s *Service) Reject(ctx context.Context, actor money.PersonID, suggestionID
 		var key *autoKey
 		switch kind {
 		case TargetBill:
-			var recurring *int64
-			err := tx.QueryRow(ctx, `select recurring_bill_id from split_entries where id = $1`, target).Scan(&recurring)
+			var bill int64
+			err := tx.QueryRow(ctx, `select bill_id from bill_dues where id = $1`, target).Scan(&bill)
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return fmt.Errorf("read bill: %w", err)
 			}
-			if recurring != nil {
-				key = &autoKey{AutoRecurring, *recurring}
+			if err == nil {
+				key = &autoKey{AutoBill, bill}
 			}
 		case TargetPayment:
 			key = &autoKey{AutoAccount, target}
@@ -1337,7 +1338,7 @@ func (s *Service) Reject(ctx context.Context, actor money.PersonID, suggestionID
 }
 
 // SetAutoConfirm turns the actor's auto-confirm switch for a recurring bill
-// (kind "recurring") or a card, loan or promotion (kind "account") on or
+// (kind "bill") or a card, loan or promotion (kind "account") on or
 // off. Turning it on needs a streak of three: a ConflictError before then.
 // Turning it off is always allowed and keeps the streak. A recurring bill
 // needs membership of its group; an account needs edit rights on it.
@@ -1370,7 +1371,8 @@ func (s *Service) SetAutoConfirm(ctx context.Context, actor money.PersonID, targ
 		}
 		var group int64
 		var payee string
-		if err := tx.QueryRow(ctx, `select group_id, payee from recurring_bills where id = $1`, targetID).Scan(&group, &payee); err != nil {
+		if err := tx.QueryRow(ctx, `select sp.group_id, b.name from bills b join bill_splits sp on sp.bill_id = b.id and sp.ended_on is null
+			where b.id = $1`, targetID).Scan(&group, &payee); err != nil {
 			return fmt.Errorf("read recurring bill: %w", err)
 		}
 		before.RecurringBillID, before.Payee = targetID, payee
@@ -1404,10 +1406,12 @@ func checkAutoTarget(ctx context.Context, q querier, actor money.PersonID, kind 
 		return err
 	}
 	switch kind {
-	case AutoRecurring:
+	case AutoBill:
 		var member bool
 		err := q.QueryRow(ctx, `select exists (select 1 from group_members m
-			where m.group_id = r.group_id and m.person_id = $2) from recurring_bills r where r.id = $1`, id, int64(actor)).Scan(&member)
+			where m.group_id = sp.group_id and m.person_id = $2)
+			from bills b join bill_splits sp on sp.bill_id = b.id and sp.ended_on is null
+			where b.id = $1 and b.repeat <> 'never'`, id, int64(actor)).Scan(&member)
 		if errors.Is(err, pgx.ErrNoRows) || err == nil && !member {
 			return ErrNotFound
 		}

@@ -66,21 +66,14 @@ func (s *Service) SetRecurringPaidFrom(ctx context.Context, actor money.PersonID
 			}
 		}
 		var cur *int64
-		err := tx.QueryRow(ctx, `select account_id from recurring_paid_from where recurring_bill_id = $1 and person_id = $2`,
-			recurringID, int64(actor)).Scan(&cur)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		if err := tx.QueryRow(ctx, pickedAccount, recurringID).Scan(&cur); err != nil {
 			return fmt.Errorf("read the paying account: %w", err)
 		}
 		if equalID(cur, accountID) {
 			return nil
 		}
-		if accountID == nil {
-			_, err = tx.Exec(ctx, `delete from recurring_paid_from where recurring_bill_id = $1 and person_id = $2`, recurringID, int64(actor))
-		} else {
-			_, err = tx.Exec(ctx, `insert into recurring_paid_from (recurring_bill_id, person_id, account_id) values ($1, $2, $3)
-				on conflict (recurring_bill_id, person_id) do update set account_id = excluded.account_id`, recurringID, int64(actor), *accountID)
-		}
-		if err != nil {
+		if _, err := tx.Exec(ctx, `update bill_splits set paid_from_account_id = $2 where bill_id = $1 and ended_on is null`,
+			recurringID, accountID); err != nil {
 			return fmt.Errorf("store the paying account: %w", err)
 		}
 		return recordPaidFrom(ctx, tx, actor, recurringID, cur, accountID)
@@ -100,34 +93,36 @@ func (s *Service) RecurringPaidFrom(ctx context.Context, actor money.PersonID, r
 		if err := requirePayer(ctx, tx, actor, recurringID, false); err != nil {
 			return err
 		}
-		var id int64
-		err := tx.QueryRow(ctx, `select account_id from recurring_paid_from where recurring_bill_id = $1 and person_id = $2`,
-			recurringID, int64(actor)).Scan(&id)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
+		var id *int64
+		if err := tx.QueryRow(ctx, pickedAccount, recurringID).Scan(&id); err != nil {
 			return fmt.Errorf("read the paying account: %w", err)
 		}
+		if id == nil {
+			return nil
+		}
 		var bad *ValidationError
-		if err := checkPaidFrom(ctx, tx, actor, id, "accountId"); errors.As(err, &bad) {
+		if err := checkPaidFrom(ctx, tx, actor, *id, "accountId"); errors.As(err, &bad) {
 			return nil
 		} else if err != nil {
 			return err
 		}
-		out = &id
+		out = id
 		return nil
 	})
 	return out, err
 }
 
+// pickedAccount reads the paying account picked on a bill's running split.
+const pickedAccount = `select paid_from_account_id from bill_splits where bill_id = $1 and ended_on is null`
+
 // requirePayer checks that actor pays the recurring bill: ErrNotFound when
 // there is no such bill or the actor is not in its group, ErrForbidden for
 // another member. lock takes the bill's row for an update.
 func requirePayer(ctx context.Context, tx pgx.Tx, actor money.PersonID, recurringID int64, lock bool) error {
-	sql := `select payer_id, group_id from recurring_bills where id = $1`
+	sql := `select sp.payer_id, sp.group_id from bills b join bill_splits sp on sp.bill_id = b.id and sp.ended_on is null
+		where b.id = $1 and b.repeat <> 'never'`
 	if lock {
-		sql += ` for update`
+		sql += ` for update of b`
 	}
 	var payer, group int64
 	err := tx.QueryRow(ctx, sql, recurringID).Scan(&payer, &group)

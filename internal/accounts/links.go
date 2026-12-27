@@ -217,7 +217,8 @@ func (s *Service) linkToBill(ctx context.Context, tx pgx.Tx, actor money.PersonI
 	if s.splits == nil {
 		return errNoSplits
 	}
-	if _, err := s.splits.LockBillForLink(ctx, tx, actor, groupID, billID); err != nil {
+	b, err := s.splits.LockBillForLink(ctx, tx, actor, groupID, billID)
+	if err != nil {
 		return err
 	}
 	if err := lockForEdit(ctx, tx, actor, acct); err != nil {
@@ -236,16 +237,16 @@ func (s *Service) linkToBill(ctx context.Context, tx pgx.Tx, actor money.PersonI
 	}
 	var first, other bool
 	if err := tx.QueryRow(ctx, `select
-			not exists (select 1 from bill_links where entry_id = $1),
-			exists (select 1 from bill_links l join transactions t on t.id = l.transaction_id
-				join accounts a on a.id = t.account_id where l.entry_id = $1 and a.owner_id <> $2)`,
+			not exists (select 1 from bill_links l join split_entries e on `+linkOfEntry+` where e.id = $1),
+			exists (select 1 from bill_links l join split_entries e on `+linkOfEntry+` join transactions t on t.id = l.transaction_id
+				join accounts a on a.id = t.account_id where e.id = $1 and a.owner_id <> $2)`,
 		billID, int64(a.owner)).Scan(&first, &other); err != nil {
 		return fmt.Errorf("read bill links: %w", err)
 	}
 	if other {
 		return &ConflictError{Reason: "All of a bill's transactions must come from one person's accounts."}
 	}
-	if err := insertBillLink(ctx, tx, actor, billID, t, a, automatic); err != nil {
+	if err := insertBillLink(ctx, tx, actor, b, t, a, automatic); err != nil {
 		return err
 	}
 	var payer *money.PersonID
@@ -262,9 +263,18 @@ func (s *Service) linkToBill(ctx context.Context, tx pgx.Tx, actor money.PersonI
 		linkRecord{Kind: linkBill, TransactionID: txID, GroupID: &groupID, BillID: &billID, Automatic: automatic})
 }
 
-func insertBillLink(ctx context.Context, tx pgx.Tx, actor money.PersonID, billID int64, t Transaction, a linkAccount, automatic bool) error {
-	if _, err := tx.Exec(ctx, `insert into bill_links (entry_id, transaction_id, linked_by, automatic, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
-		values ($1, $2, $3, $4, $5, $6, $7, $8)`, billID, t.ID, int64(actor), automatic, t.PostedOn, int64(t.Amount), t.Description, a.name); err != nil {
+// linkOfEntry is the SQL test that link l is one of split entry e: to its due
+// date, or to the entry itself when a transaction was split alone.
+const linkOfEntry = `(l.entry_id = e.id or l.bill_due_id = e.bill_due_id)`
+
+// insertBillLink links t to the due date of b, or to b itself when it has none.
+func insertBillLink(ctx context.Context, tx pgx.Tx, actor money.PersonID, b splits.Bill, t Transaction, a linkAccount, automatic bool) error {
+	var entry *int64
+	if b.DueID == nil {
+		entry = &b.ID
+	}
+	if _, err := tx.Exec(ctx, `insert into bill_links (bill_due_id, entry_id, transaction_id, linked_by, automatic, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, b.DueID, entry, t.ID, int64(actor), automatic, t.PostedOn, int64(t.Amount), t.Description, a.name); err != nil {
 		return fmt.Errorf("link to bill: %w", err)
 	}
 	return nil
@@ -322,7 +332,7 @@ func (s *Service) CreateBillFrom(ctx context.Context, actor money.PersonID, txID
 		if b, err = s.splits.CreateBillForLink(ctx, tx, actor, groupID, in); err != nil {
 			return err
 		}
-		if err := insertBillLink(ctx, tx, actor, b.ID, t, a, false); err != nil {
+		if err := insertBillLink(ctx, tx, actor, b, t, a, false); err != nil {
 			return err
 		}
 		if err := clearSuggestions(ctx, tx, txID); err != nil {
@@ -536,7 +546,7 @@ func (s *Service) Unlink(ctx context.Context, actor money.PersonID, txID int64) 
 	}
 	// The bill decides which group to lock, and the group locks first.
 	var groupID, billID int64
-	err = s.db.QueryRow(ctx, `select b.group_id, b.id from bill_links l join split_entries b on b.id = l.entry_id
+	err = s.db.QueryRow(ctx, `select e.group_id, e.id from bill_links l join split_entries e on `+linkOfEntry+`
 		where l.transaction_id = $1`, txID).Scan(&groupID, &billID)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("read bill link: %w", err)
@@ -555,7 +565,8 @@ func (s *Service) Unlink(ctx context.Context, actor money.PersonID, txID int64) 
 		}
 		var nowBill int64
 		var automatic bool
-		err := tx.QueryRow(ctx, `delete from bill_links where transaction_id = $1 returning entry_id, automatic`, txID).Scan(&nowBill, &automatic)
+		err := tx.QueryRow(ctx, `delete from bill_links l where transaction_id = $1
+			returning coalesce((select e.id from split_entries e where `+linkOfEntry+`), 0), automatic`, txID).Scan(&nowBill, &automatic)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			if billID != 0 {

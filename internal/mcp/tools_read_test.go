@@ -812,7 +812,7 @@ func TestGetAccountRecurringAutoConfirm(t *testing.T) {
 	if out.Account != nil || out.AutoConfirm == nil || out.AutoConfirm.On || out.AutoConfirm.Offered {
 		t.Errorf("fresh switch = %+v %+v", out.Account, out.AutoConfirm)
 	}
-	h.exec(`insert into auto_confirm (person_id, target_kind, target_id, "on", streak) values ($1, 'recurring', $2, true, 3)`,
+	h.exec(`insert into auto_confirm (person_id, target_kind, target_id, "on", streak) values ($1, 'bill', $2, true, 3)`,
 		int64(f.jordan), f.recur)
 	decode(t, callTool(t, cs, "get_account", map[string]any{"recurring_bill_id": f.recur}), &out)
 	if out.AutoConfirm == nil || !out.AutoConfirm.On || out.AutoConfirm.Streak != 3 || !out.AutoConfirm.Offered {

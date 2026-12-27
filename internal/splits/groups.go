@@ -167,9 +167,9 @@ func (s *Service) RenameGroup(ctx context.Context, actor money.PersonID, groupID
 	return g, err
 }
 
-// AddMember adds person p to the group with 0% in every bill type. Adding a
-// current member changes nothing. A person who does not exist or has no
-// access (see ListPeople), or a fifth member, is a ValidationError on
+// AddMember adds person p to the group with 0% in every bill type and running
+// split. Adding a current member changes nothing. A person who does not exist
+// or has no access (see ListPeople), or a fifth member, is a ValidationError on
 // personId.
 func (s *Service) AddMember(ctx context.Context, actor money.PersonID, groupID int64, p money.PersonID) (Group, error) {
 	var g Group
@@ -224,13 +224,19 @@ func (s *Service) addMember(ctx context.Context, tx pgx.Tx, groupID int64, p mon
 		on conflict do nothing`, groupID, int64(p)); err != nil {
 		return fmt.Errorf("insert zero portions: %w", err)
 	}
+	if _, err := tx.Exec(ctx, `
+		insert into bill_split_portions (split_id, person_id, bp)
+		select id, $2, 0 from bill_splits where group_id = $1 and ended_on is null
+		on conflict do nothing`, groupID, int64(p)); err != nil {
+		return fmt.Errorf("insert zero split portions: %w", err)
+	}
 	return nil
 }
 
 // RemoveMember removes member p, who may be the actor. It is a
 // ConflictError when p is the last member, has a non-zero portion in an
 // active bill type, has a share or a payment in a bill of an unsettled month,
-// or is the usual payer of an active recurring bill. A non-member is
+// or pays or has a share in an active recurring bill. A non-member is
 // ErrNotFound.
 func (s *Service) RemoveMember(ctx context.Context, actor money.PersonID, groupID int64, p money.PersonID) (Group, error) {
 	var g Group
@@ -257,6 +263,12 @@ func (s *Service) RemoveMember(ctx context.Context, actor money.PersonID, groupI
 			  and bill_type_id in (select id from bill_types where group_id = $1)`, groupID, int64(p)); err != nil {
 			return fmt.Errorf("delete zero portions: %w", err)
 		}
+		if _, err := tx.Exec(ctx, `
+			delete from bill_split_portions
+			where person_id = $2 and bp = 0
+			  and split_id in (select id from bill_splits where group_id = $1 and ended_on is null)`, groupID, int64(p)); err != nil {
+			return fmt.Errorf("delete zero split portions: %w", err)
+		}
 		if _, err := tx.Exec(ctx, `delete from group_members where group_id = $1 and person_id = $2`, groupID, int64(p)); err != nil {
 			return fmt.Errorf("delete member: %w", err)
 		}
@@ -273,9 +285,9 @@ func (s *Service) RemoveMember(ctx context.Context, actor money.PersonID, groupI
 // in the group, or nil.
 func removable(ctx context.Context, tx pgx.Tx, groupID int64, p money.PersonID) error {
 	var (
-		name                       string
-		members                    int
-		portion, bills, usualPayer bool
+		name                                   string
+		members                                int
+		portion, unsettled, usualPayer, shares bool
 	)
 	err := tx.QueryRow(ctx, `
 		select
@@ -291,9 +303,12 @@ func removable(ctx context.Context, tx pgx.Tx, groupID int64, p money.PersonID) 
 				  and (b.payer_id = $2 or exists (
 				      select 1 from split_entry_portions bp where bp.entry_id = b.id and bp.person_id = $2 and bp.bp <> 0))),
 			exists (
-				select 1 from recurring_bills r
-				where r.group_id = $1 and r.payer_id = $2 and r.stopped_at is null)`,
-		groupID, int64(p)).Scan(&name, &members, &portion, &bills, &usualPayer)
+				select 1 from bill_splits sp join bills b on b.id = sp.bill_id
+				where sp.group_id = $1 and sp.payer_id = $2 and sp.ended_on is null and `+makesEntries+`),
+			exists (
+				select 1 from bill_split_portions p join bill_splits sp on sp.id = p.split_id join bills b on b.id = sp.bill_id
+				where sp.group_id = $1 and p.person_id = $2 and p.bp <> 0 and sp.ended_on is null and `+makesEntries+`)`,
+		groupID, int64(p)).Scan(&name, &members, &portion, &unsettled, &usualPayer, &shares)
 	if err != nil {
 		return fmt.Errorf("check removal: %w", err)
 	}
@@ -302,10 +317,12 @@ func removable(ctx context.Context, tx pgx.Tx, groupID int64, p money.PersonID) 
 		return &ConflictError{Reason: "A group needs at least one member."}
 	case portion:
 		return &ConflictError{Reason: name + " has a non-zero portion in an active bill type."}
-	case bills:
+	case unsettled:
 		return &ConflictError{Reason: name + " has bills in an unsettled month."}
 	case usualPayer:
 		return &ConflictError{Reason: name + " is the usual payer of an active recurring bill."}
+	case shares:
+		return &ConflictError{Reason: name + " has a share in an active recurring bill."}
 	}
 	return nil
 }

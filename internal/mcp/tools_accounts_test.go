@@ -639,7 +639,7 @@ func TestSetAutoConfirmTool(t *testing.T) {
 	wantError(t, callTool(t, cs, "set_auto_confirm", map[string]any{"account_id": card, "on": true}),
 		"Confirm three suggestions in a row first.")
 	h.exec(`insert into auto_confirm (person_id, target_kind, target_id, "on", streak) values ($1, 'account', $2, false, 3),
-		($1, 'recurring', $3, false, 3)`, int64(f.jordan), card, f.recur)
+		($1, 'bill', $3, false, 3)`, int64(f.jordan), card, f.recur)
 	var out result
 	decode(t, callTool(t, cs, "set_auto_confirm", map[string]any{"account_id": card, "on": true}), &out)
 	if !out.On || out.Streak != 3 || !out.Offered {

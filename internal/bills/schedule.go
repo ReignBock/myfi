@@ -1,4 +1,6 @@
-// Package bills works out a bill's due dates.
+// Package bills holds bills and their due dates: the dates a bill's schedule
+// gives, and the rows of bills and bill_dues. It runs in the caller's
+// transaction and checks no rights. Dates are calendar dates at 00:00 UTC.
 package bills
 
 import (
@@ -25,6 +27,26 @@ type Schedule struct {
 	Repeat    Repeat
 	StoppedOn *time.Time
 	From      *time.Time
+}
+
+// start is the date before which there is no due date.
+func (s Schedule) start() time.Time {
+	if s.From != nil && s.From.After(s.First) {
+		return *s.From
+	}
+	return s.First
+}
+
+// period returns the first day of the period of d, in which a bill with this
+// repeat has one due date: the month, the year, or for Never the day.
+func (r Repeat) period(d time.Time) time.Time {
+	switch r {
+	case Monthly:
+		return time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, time.UTC)
+	case Yearly:
+		return time.Date(d.Year(), time.January, 1, 0, 0, 0, 0, time.UTC)
+	}
+	return d
 }
 
 // Dates returns the due dates from from to to, both included, in order.
@@ -71,15 +93,14 @@ func (s Schedule) Moved(first time.Time, r Repeat, lastKept *time.Time) Schedule
 	if lastKept == nil {
 		return s
 	}
-	y, m, d := lastKept.Date()
-	var next time.Time // the first day after lastKept's period
+	next := r.period(*lastKept) // the first day after lastKept's period
 	switch r {
 	case Monthly:
-		next = time.Date(y, m+1, 1, 0, 0, 0, 0, time.UTC)
+		next = next.AddDate(0, 1, 0)
 	case Yearly:
-		next = time.Date(y+1, time.January, 1, 0, 0, 0, 0, time.UTC)
+		next = next.AddDate(1, 0, 0)
 	default:
-		next = time.Date(y, m, d+1, 0, 0, 0, 0, time.UTC)
+		next = next.AddDate(0, 0, 1)
 	}
 	if first.Before(next) {
 		s.From = &next

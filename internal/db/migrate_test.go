@@ -17,18 +17,18 @@ func TestMigrateFromEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Migrate: %v", err)
 	}
-	if v != 20 {
-		t.Fatalf("first Migrate version = %d, want 20", v)
+	if v != 21 {
+		t.Fatalf("first Migrate version = %d, want 21", v)
 	}
 	v, err = db.Migrate(ctx, pool)
 	if err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	if v != 20 {
-		t.Fatalf("second Migrate version = %d, want 20", v)
+	if v != 21 {
+		t.Fatalf("second Migrate version = %d, want 21", v)
 	}
 
-	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20} {
+	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21} {
 		var applied int
 		if err := pool.QueryRow(ctx, `select count(*) from goose_db_version where version_id = $1`, version).Scan(&applied); err != nil {
 			t.Fatal(err)
@@ -39,13 +39,13 @@ func TestMigrateFromEmpty(t *testing.T) {
 	}
 	var exists bool
 	for _, table := range []string{
-		"split_entries", "split_entry_portions",
+		"split_entries", "split_entry_portions", "bills", "bill_dues", "bill_splits", "bill_split_portions", "bill_history",
 		"simplefin_connections", "simplefin_requests", "connection_errors", "accounts",
 		"account_balances", "transactions", "transaction_comments", "account_shares",
 		"finance_days", "account_details", "promotions", "planned_payments",
 		"confirmed_balances", "due_handled", "bill_links", "payment_links",
 		"transfer_pairs", "suggestions", "auto_confirm", "account_history",
-		"budgets", "budget_amounts", "pay_sources", "pay_missed", "recurring_paid_from", "budget_history", "expected_matches", "loan_escrow", "promotion_dismissals",
+		"budgets", "budget_amounts", "pay_sources", "pay_missed", "budget_history", "expected_matches", "loan_escrow", "promotion_dismissals",
 		"savings_rates", "savings_interest", "interest_marks", "rate_warning_dismissals", "shortfall_dismissals",
 	} {
 		if err := pool.QueryRow(ctx, `select to_regclass('public.' || $1) is not null`, table).Scan(&exists); err != nil {
@@ -177,6 +177,181 @@ func TestSplitEntriesMigration(t *testing.T) {
 		where name ~ '^bills(_|\.|$)|^bill_portions|^(bill_links|history)([._])bill_id'`)
 	if old != "" {
 		t.Errorf("old names remain: %s", old)
+	}
+}
+
+// TestBillsMigration: shared bills become bills with due dates and splits, or
+// splits of a transaction, and every split entry keeps its values. The rows it
+// starts from:
+//
+//	recurring 5   Rent on the 31st from September, day 30 that month: running,
+//	              December not made yet
+//	  entry 10    September, paid and linked
+//	  entry 11    October, deleted
+//	  entry 12    November, unpaid, moved to December by settling, with an
+//	              older name and a comment
+//	recurring 6   Water, stopped, with entries 13 and 14
+//	recurring 7   Insurance from January, nothing made
+//	recurring 8   Trash with a gap in October
+//	entry 20      made from transaction 101
+//	entry 21      typed, linked to transaction 102 later
+//	entry 22      typed, never linked
+//	entry 23      typed and deleted
+//	entry 24      made from transaction 103, then linked to 104 too
+//	entry 25      made from transaction 107, unlinked and linked to it again
+func TestBillsMigration(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.Empty(t)
+	if err := db.MigrateTo(ctx, pool, 20); err != nil {
+		t.Fatalf("migrate to 20: %v", err)
+	}
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	value := func(sql string) string {
+		t.Helper()
+		var v string
+		if err := pool.QueryRow(ctx, sql).Scan(&v); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+		return v
+	}
+	exec(`insert into people (id, sub, display_name) values (1, 's1', 'Jordan'), (2, 's2', 'Casey')`)
+	exec(`insert into split_groups (id, name) values (1, 'Home')`)
+	exec(`insert into group_members (group_id, person_id) values (1, 1), (1, 2)`)
+	exec(`insert into bill_types (id, group_id, name) values (1, 1, 'Rent'), (2, 1, 'Water')`)
+	exec(`insert into bill_type_portions (bill_type_id, person_id, bp) values (1, 1, 6000), (1, 2, 4000), (2, 1, 5000), (2, 2, 5000)`)
+	exec(`insert into accounts (id, owner_id, bank_name, name, kind, manual)
+		values (1, 1, '', 'Checking', 'checking', true), (2, 2, '', 'Savings', 'savings', true)`)
+	exec(`insert into transactions (id, account_id, posted_on, amount_cents, description, source)
+		select id, 1, '2026-10-01', -5000, 'Charge ' || id, 'manual' from generate_series(100, 107) id`)
+
+	exec(`insert into recurring_bills (id, group_id, bill_type_id, payee, payer_id, expected_cents, day_of_month, start_month, stopped_at) values
+		(5, 1, 1, 'Landlord', 1, 120000, 31, '2026-09-01', null),
+		(6, 1, 2, 'Water Co', 2, 4000, 5, '2026-10-01', '2026-11-20T12:00:00Z'),
+		(7, 1, 1, 'Insurance Co', 1, 30000, 12, '2027-01-01', null),
+		(8, 1, 1, 'Trash Co', 1, 2000, 3, '2026-09-01', null)`)
+	exec(`insert into recurring_paid_from (recurring_bill_id, person_id, account_id) values (5, 1, 1), (5, 2, 2)`)
+	exec(`insert into split_entries (id, group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, actual_cents, comment,
+			recurring_bill_id, period, revision, deleted_at) values
+		(10, 1, 1, 'Landlord', 1, '2026-09-30', '2026-09-01', 120000, 120050, '', 5, '2026-09-01', 2, null),
+		(11, 1, 1, 'Landlord', 1, '2026-10-31', '2026-10-01', 120000, null, '', 5, '2026-10-01', 1, '2026-10-15T08:00:00Z'),
+		(12, 1, 2, 'Old landlord', 2, '2026-11-28', '2026-12-01', 119000, null, 'Check pending', 5, '2026-11-01', 3, null),
+		(13, 1, 2, 'Water Co', 2, '2026-10-05', '2026-10-01', 4000, 4100, '', 6, '2026-10-01', 1, null),
+		(14, 1, 2, 'Water Co', 2, '2026-11-05', '2026-11-01', 4000, null, '', 6, '2026-11-01', 0, null),
+		(15, 1, 1, 'Trash Co', 1, '2026-09-03', '2026-09-01', 2000, 2000, '', 8, '2026-09-01', 1, null),
+		(16, 1, 1, 'Trash Co', 1, '2026-11-03', '2026-11-01', 2000, 2000, '', 8, '2026-11-01', 1, null)`)
+	exec(`insert into split_entries (id, group_id, bill_type_id, payee, payer_id, bill_date, month, actual_cents, comment, deleted_at) values
+		(20, 1, 1, 'Dinner', 1, '2026-10-01', '2026-10-01', 5000, 'Birthday', null),
+		(21, 1, 1, 'Plumber', 1, '2026-10-02', '2026-11-01', 5000, 'Kitchen sink', null),
+		(22, 1, 2, 'Locksmith', 2, '2026-10-03', '2026-10-01', 7001, '', null),
+		(23, 1, 1, 'Mistake', 1, '2026-10-04', '2026-10-01', 9900, '', '2026-10-05T08:00:00Z'),
+		(24, 1, 1, 'Painter', 1, '2026-10-06', '2026-10-01', 10000, '', null),
+		(25, 1, 1, 'Movie night', 1, '2026-10-07', '2026-10-01', 5000, '', null)`)
+	exec(`insert into split_entry_portions (entry_id, person_id, bp) select id, 1, 6000 from split_entries`)
+	exec(`insert into split_entry_portions (entry_id, person_id, bp) select id, 2, 4000 from split_entries`)
+	exec(`update split_entry_portions set bp = case person_id when 1 then 2500 else 7500 end where entry_id = 22`)
+
+	exec(`insert into bill_links (id, entry_id, transaction_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
+		select v.id, v.entry, v.tx, 1, '2026-10-01', -5000, 'Charge', 'Checking'
+		from (values (1, 10, 100), (2, 20, 101), (3, 21, 102), (4, 24, 103), (5, 24, 104), (6, 25, 107)) v(id, entry, tx)`)
+	exec(`insert into history (group_id, actor_id, kind, entry_id, month, at)
+		select 1, 1, 'bill.created', e.id, e.month, '2026-10-01T10:00:00Z'::timestamptz + e.id * interval '1 minute' from split_entries e`)
+	exec(`insert into account_history (account_id, actor_id, action, at, after)
+		select 1, 1, 'link', '2026-10-01T10:00:00Z'::timestamptz + v.minute * interval '1 minute',
+			jsonb_build_object('kind', 'bill', 'transactionId', v.tx, 'groupId', 1, 'billId', v.entry, 'automatic', false)
+		from (values (10, 100, 300), (20, 101, 20), (21, 102, 301), (24, 103, 24), (24, 104, 302), (25, 107, 25), (25, 107, 303)) v(entry, tx, minute)`)
+	exec(`insert into settled_months (group_id, month, settled_at, settled_by, transfers)
+		values (1, '2026-09-01', '2026-10-02T08:00:00Z', 1, '[{"from": 2, "to": 1, "cents": 48820}]')`)
+	exec(`insert into auto_confirm (person_id, target_kind, target_id, "on", streak) values (1, 'recurring', 5, true, 4), (1, 'account', 5, false, 1)`)
+	exec(`insert into suggestions (id, transaction_id, person_id, target_kind, target_id, score, state) values
+		(1, 105, 1, 'bill', 12, 90, 'open'), (2, 105, 1, 'bill', 14, 80, 'open'), (3, 106, 1, 'bill', 12, 70, 'rejected'),
+		(4, 105, 1, 'payment', 12, 60, 'open')`)
+
+	kept := map[string]string{
+		"entries": `select string_agg((id, group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, actual_cents, comment,
+			revision, created_at, updated_at, deleted_at)::text, E'\n' order by id) from split_entries`,
+		"portions":       `select string_agg(p::text, E'\n' order by entry_id, person_id) from split_entry_portions p`,
+		"settled months": `select string_agg(s::text, E'\n') from settled_months s`,
+		"history":        `select string_agg(h::text, E'\n' order by id) from history h`,
+		"links":          `select string_agg((id, transaction_id, linked_by, automatic, snap_posted_on, snap_amount_cents, at)::text, E'\n' order by id) from bill_links`,
+	}
+	before := map[string]string{}
+	for name, q := range kept {
+		before[name] = value(q)
+	}
+
+	if err := db.MigrateTo(ctx, pool, 21); err != nil {
+		t.Fatalf("migrate to 21: %v", err)
+	}
+	for name, q := range kept {
+		if got := value(q); got != before[name] {
+			t.Errorf("%s changed:\n%s\nwant\n%s", name, got, before[name])
+		}
+	}
+
+	bill := func(id string) string {
+		return `select concat_ws(' ', owner_id, name, expected_cents, repeat, first_on, 'from', from_on, 'stopped', stopped_on,
+			'made', made_through, 'account', account_id, 'paid', paid_from_account_id) from bills where id = ` + id
+	}
+	split := func(id string) string {
+		return `select concat_ws(' ', group_id, bill_type_id, payer_id, from_on, 'ended', ended_on, 'paid', paid_from_account_id,
+				(select string_agg(person_id || ':' || bp, ',' order by person_id) from bill_split_portions where split_id = s.id))
+			from bill_splits s where bill_id = ` + id
+	}
+	due := func(entry int) string {
+		return fmt.Sprintf(`select concat_ws(' ', d.scheduled_on, d.due_on, 'name', d.name, 'expected', d.expected_cents, 'actual', d.actual_cents,
+				'comment', nullif(d.comment, ''), 'closed', d.closed_at, 'deleted', (d.deleted_at at time zone 'UTC')::date)
+			from split_entries e join bill_dues d on d.id = e.bill_due_id where e.id = %d`, entry)
+	}
+	billOf := func(entry int) string {
+		return fmt.Sprintf(`(select d.bill_id from split_entries e join bill_dues d on d.id = e.bill_due_id where e.id = %d)`, entry)
+	}
+	link := func(id int) string {
+		return fmt.Sprintf(`select concat_ws(' ', 'entry', l.entry_id, 'due of', e.id) from bill_links l
+			left join split_entries e on e.bill_due_id = l.bill_due_id where l.id = %d`, id)
+	}
+	for _, c := range []struct{ name, sql, want string }{
+		{"running recurring bill", bill("5"), "1 Landlord 120000 monthly 2026-08-31 from 2026-09-01 stopped made 2026-11-30 account paid"},
+		{"its split and paid-from pick", split("5"), "1 1 1 2026-09-01 ended paid 1 1:6000,2:4000"},
+		{"stopped recurring bill", bill("6"), "2 Water Co 4000 monthly 2026-10-05 from stopped 2026-11-20 made 2026-11-30 account paid"},
+		{"its split", split("6"), "1 2 2 2026-10-01 ended paid 1:5000,2:5000"},
+		{"recurring bill not started", bill("7"), "1 Insurance Co 30000 monthly 2027-01-12 from stopped made 2026-12-31 account paid"},
+		{"recurring bill with a gap", bill("8"), "1 Trash Co 2000 monthly 2026-09-03 from stopped made 2026-09-30 account paid"},
+		{"made and linked", due(10), "2026-09-30 2026-09-30 name expected 120000 actual 120050 comment closed deleted"},
+		{"made and deleted", due(11), "2026-10-31 2026-10-31 name expected 120000 actual comment closed deleted 2026-10-15"},
+		{"made and moved to a later month", due(12),
+			"2026-11-30 2026-11-28 name Old landlord expected 119000 actual comment Check pending closed deleted"},
+		{"made by the stopped one", due(14), "2026-11-05 2026-11-05 name expected 4000 actual comment closed deleted"},
+		{"bill of a made entry", `select ` + billOf(12) + `::text`, "5"},
+		{"made from a transaction", `select concat_ws(' ', 'due', bill_due_id) from split_entries where id = 20`, "due"},
+		{"made from a transaction, linked again", `select concat_ws(' ', 'due', bill_due_id) from split_entries where id = 25`, "due"},
+		{"typed and linked later", bill(billOf(21)), "1 Plumber never 2026-10-02 from stopped made 2026-10-02 account paid"},
+		{"its due date", due(21), "2026-10-02 2026-10-02 name expected actual 5000 comment Kitchen sink closed deleted"},
+		{"its split", split(billOf(21)), "1 1 1 2026-10-02 ended paid 1:6000,2:4000"},
+		{"typed", bill(billOf(22)), "2 Locksmith never 2026-10-03 from stopped made 2026-10-03 account paid"},
+		{"its own percentages", split(billOf(22)), "1 2 2 2026-10-03 ended paid 1:2500,2:7500"},
+		{"typed and deleted", due(23), "2026-10-04 2026-10-04 name expected actual 9900 comment closed deleted 2026-10-05"},
+		{"made from a transaction, linked to two", bill(billOf(24)), "1 Painter never 2026-10-06 from stopped made 2026-10-06 account paid"},
+		{"number of bills", `select count(*)::text from bills`, "8"},
+		{"link of a made entry", link(1), "entry due of 10"},
+		{"link of a split transaction", link(2), "entry 20 due of"},
+		{"link of a typed bill", link(3), "entry due of 21"},
+		{"first of two links", link(4), "entry due of 24"},
+		{"second of two links", link(5), "entry due of 24"},
+		{"suggestions", `select string_agg(concat_ws(' ', s.id, s.target_kind, coalesce(e.id, s.target_id), s.state), ', ' order by s.id)
+			from suggestions s left join split_entries e on s.target_kind = 'bill' and e.bill_due_id = s.target_id`,
+			"1 bill 12 open, 2 bill 14 open, 3 bill 12 rejected, 4 payment 12 open"},
+		{"auto-confirm", `select string_agg(concat_ws(' ', target_kind, target_id, "on", streak), ', ' order by target_kind) from auto_confirm`,
+			"account 5 f 1, bill 5 t 4"},
+		{"next bill ID", `select (nextval('bills_id_seq') > (select max(id) from bills))::text`, "true"},
+	} {
+		if got := value(c.sql); got != c.want {
+			t.Errorf("%s = %q, want %q", c.name, got, c.want)
+		}
 	}
 }
 
