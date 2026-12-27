@@ -68,8 +68,7 @@
 
 <!-- A click on the shade around the popup lands on the dialog itself and closes it. -->
 <dialog
-	class="popup"
-	class:wide
+	class={['popup', { wide }]}
 	aria-label={label}
 	tabindex="-1"
 	bind:this={dialog}

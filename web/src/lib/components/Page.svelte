@@ -22,7 +22,7 @@
 	} = $props();
 </script>
 
-<div class="surface" class:narrow>
+<div class={['surface', { narrow }]}>
 	<header class="head">
 		<div class="name">
 			<h1>{title}</h1>

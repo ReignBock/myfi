@@ -41,7 +41,7 @@
 
 <!-- One button in both states, so it keeps focus when the connection drops.
 	Online the wrapper adds no box, so the button lays out as before. -->
-<span class="wrap" class:offline={blocked}>
+<span class={['wrap', { offline: blocked }]}>
 	<button
 		class={variant}
 		{type}

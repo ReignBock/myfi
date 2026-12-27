@@ -24,8 +24,7 @@
 	<p class="none">No payment</p>
 {:else}
 	<svg
-		class="bar"
-		class:thin
+		class={['bar', { thin }]}
 		viewBox="0 0 100 10"
 		preserveAspectRatio="none"
 		role="img"

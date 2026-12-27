@@ -55,7 +55,7 @@
 				: ''} to {n > 0 ? monthYear(chart.columns[n - 1]!.on) : ''}.
 		</title>
 		{#each chart.columns as c, i (c.on)}
-			<g class="col" class:estimated={c.estimated}>
+			<g class={['col', { estimated: c.estimated }]}>
 				{#each c.rects as r (r.key)}
 					<rect class={r.key} x={i + gap / 2} y={r.y} width={1 - gap} height={r.height} />
 				{/each}

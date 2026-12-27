@@ -103,7 +103,7 @@
 	}
 </script>
 
-<div class="sync" class:end={!limit}>
+<div class={['sync', { end: !limit }]}>
 	{#if limit && syncLimitText(conn.syncNowLeft)}
 		<p class="muted">{syncLimitText(conn.syncNowLeft)}</p>
 	{/if}

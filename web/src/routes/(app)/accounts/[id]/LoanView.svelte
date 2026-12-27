@@ -139,7 +139,7 @@
 				choices={loan.savingsChoices}
 				onchange={loadWhatIf}
 			/>
-			<div class:updating={whatIfBusy} aria-busy={whatIfBusy}>
+			<div class={{ updating: whatIfBusy }} aria-busy={whatIfBusy}>
 				<LoanSchedule payments={(whatIfLoan ?? loan).payments} />
 			</div>
 		{/if}

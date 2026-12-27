@@ -105,8 +105,8 @@
 	</div>
 	<ul>
 		{#each sidebarItems as item (item.path)}
-			{@const kids = childrenOf(item)}
-			{@const hidden = isOpen(item) ? 0 : kids.reduce((n, k) => n + k.count, 0)}
+			{const kids = $derived(childrenOf(item))}
+			{const hidden = $derived(isOpen(item) ? 0 : kids.reduce((n, k) => n + k.count, 0))}
 			<li>
 				<div class="row">
 					<a
@@ -118,7 +118,7 @@
 					>
 						<span class="label">{item.label}</span>
 						{#if hidden > 0}
-							<span class="count" class:alert={alerts > 0} aria-hidden="true">{hidden}</span>
+							<span class={['count', { alert: alerts > 0 }]} aria-hidden="true">{hidden}</span>
 						{/if}
 					</a>
 					{#if kids.length > 0}
@@ -150,7 +150,7 @@
 								>
 									<span class="label">{child.label}</span>
 									{#if child.count > 0}
-										<span class="count" class:alert={alerts > 0} aria-hidden="true">
+										<span class={['count', { alert: alerts > 0 }]} aria-hidden="true">
 											{child.count}
 										</span>
 									{/if}

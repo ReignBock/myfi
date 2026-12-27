@@ -62,7 +62,7 @@
 	>
 		<ul class="menu-list">
 			{#each items as item (item.label)}
-				<li class:with-help={item.help}>
+				<li class={{ 'with-help': item.help }}>
 					{#snippet choice(tip?: string)}
 						<button
 							type="button"

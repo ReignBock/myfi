@@ -160,8 +160,8 @@
 		</thead>
 		<tbody>
 			{#each due as d (dueKey(d))}
-				{@const note = dueNote(d)}
-				{@const status = dueStatus(d)}
+				{const note = $derived(dueNote(d))}
+				{const status = $derived(dueStatus(d))}
 				<tr id="due-{dueKey(d)}">
 					<td class="desc">
 						<a
@@ -180,7 +180,7 @@
 								!
 							</span>{/if}{formatCents(d.amountCents)}
 					</td>
-					<td class:warn={d.overdue}>
+					<td class={{ warn: d.overdue }}>
 						{[status.text ?? status.word, status.paid].filter(Boolean).join(', ')}
 					</td>
 					<td class="act">

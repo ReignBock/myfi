@@ -83,7 +83,7 @@
 
 <ul>
 	{#each predictions as p (keyOf(p))}
-		{@const key = keyOf(p)}
+		{const key = $derived(keyOf(p))}
 		<li>
 			<div class="row">
 				<span class="name">

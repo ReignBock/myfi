@@ -56,7 +56,7 @@
 			{/if}
 		{/each}
 	</div>
-	<p id="{uid}-total" class="total" class:off={total !== 10000} aria-live="polite">
+	<p id="{uid}-total" class={['total', { off: total !== 10000 }]} aria-live="polite">
 		<span>Total {formatBp(total)}</span>
 		{#if message}
 			<span class="error">{message}</span>

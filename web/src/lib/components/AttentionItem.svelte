@@ -107,7 +107,7 @@
 				{warningText(item, today)}
 				{#if !item.amountUnknown && item.predicted}<WordTag tag="Estimate" />{/if}
 			{:else if item.kind === 'shortfall'}
-				{@const text = shortfallText(item)}
+				{const text = $derived(shortfallText(item))}
 				<a {href}>{text.first}</a>
 				{#if item.predicted}<WordTag tag="Estimate" />{/if}
 				{#if text.all}

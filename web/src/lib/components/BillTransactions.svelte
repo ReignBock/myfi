@@ -60,7 +60,7 @@
 		</thead>
 		<tbody>
 			{#each links as l, i (l.transactionId ?? `snap-${i}`)}
-				{@const control = settled ? null : billLinkControl(l)}
+				{const control = $derived(settled ? null : billLinkControl(l))}
 				<tr>
 					<td class="date">{formatDate(l.postedOn)}</td>
 					<td class="desc">{l.description}<span class="note">{l.accountName}</span></td>
@@ -71,7 +71,7 @@
 									<span class="tag">Automatic</span>
 								</TagTip>{/if}
 							{#if control && l.transactionId != null}
-								{@const id = l.transactionId}
+								{const id = $derived(l.transactionId)}
 								<Button
 									variant="secondary"
 									needsConnection

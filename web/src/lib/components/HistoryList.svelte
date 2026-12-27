@@ -75,22 +75,21 @@
 	{/if}
 {/snippet}
 
-<div class="history" class:places>
+<div class={['history', { places }]}>
 	{#each days as d (d.day)}
 		<section>
 			<h3>{d.day}</h3>
 			<ul>
 				{#each d.rows as row (row.key)}
-					{@const several = row.changes.length > 1}
-					{@const first = row.changes[0]}
-					{@const link = links?.get(row.key)}
-					{@const isOpen = several && open.has(row.key)}
-					<li class:open={isOpen}>
+					{const several = $derived(row.changes.length > 1)}
+					{const first = $derived(row.changes[0])}
+					{const link = $derived(links?.get(row.key))}
+					{const isOpen = $derived(several && open.has(row.key))}
+					<li class={{ open: isOpen }}>
 						<!-- The arrow button does the same from the keyboard. -->
 						<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 						<div
-							class="line"
-							class:several
+							class={['line', { several }]}
 							onclick={several ? (e) => lineClick(e, row) : undefined}
 						>
 							<time datetime={row.at}>{formatTime(row.at)}</time>
@@ -144,7 +143,7 @@
 						{#if isOpen}
 							<div class="below" id="history-{row.key}">
 								<table>
-									<thead class:visually-hidden={row.values}>
+									<thead class={{ 'visually-hidden': row.values }}>
 										<tr>
 											<th scope="col">Field</th>
 											{#if row.values}

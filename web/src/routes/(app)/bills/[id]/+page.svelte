@@ -367,7 +367,7 @@
 		<p class="lead">This bill could not be found.</p>
 		<p><ButtonLink variant="secondary" href={splitsHref}>Go to Splits</ButtonLink></p>
 	{:else if loaded.view.settled}
-		{@const b = loaded.bill}
+		{const b = $derived(loaded.bill)}
 		<p class="notice">
 			{monthName(loaded.view.month)} is settled. Reopen it in History to change this bill.
 		</p>

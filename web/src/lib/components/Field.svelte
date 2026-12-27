@@ -49,7 +49,7 @@
 	}
 </script>
 
-<div class="field" class:inline>
+<div class={['field', { inline }]}>
 	{#if help}
 		<span class="label-row"><label for={id}>{label}</label><HelpTip {label} parts={help} /></span>
 	{:else}
@@ -57,11 +57,15 @@
 	{/if}
 	{#if unit}
 		<span
-			class="unit"
-			class:dollar={unit === '$'}
-			class:percent={unit === '%'}
-			class:days={unit === 'days'}
-			class:months={unit === 'months'}
+			class={[
+				'unit',
+				{
+					dollar: unit === '$',
+					percent: unit === '%',
+					days: unit === 'days',
+					months: unit === 'months'
+				}
+			]}
 			onfocusout={unit === '$' ? fillCents : undefined}
 		>
 			{@render input({ id, describedby, invalid: !!error })}

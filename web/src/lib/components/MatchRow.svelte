@@ -155,7 +155,7 @@
 			</div>
 		{/if}
 		{#each matchFigures(match) as f (f.term)}
-			<div class:waiting={f.term === 'Difference' && waiting}>
+			<div class={{ waiting: f.term === 'Difference' && waiting }}>
 				<dt>{f.term}</dt>
 				{#if f.term === 'Difference'}
 					<dd tabindex="-1" bind:this={amounts}>
