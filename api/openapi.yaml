@@ -2562,7 +2562,8 @@ paths:
         out and `inTransactionId` as the money in. It needs edit rights on
         each account involved, and for a bill membership of its group. A
         transaction already linked answers 409, as does a bill in a settled
-        month. Each link is recorded in the history of each account involved.
+        month. A bill made from a transaction takes no other one: 409. Each
+        link is recorded in the history of each account involved.
       tags:
         - accounts
       security:
@@ -2599,12 +2600,13 @@ paths:
         Removes the transaction's bill link, its match to an expected
         transaction, or else its payment link and transfer pair. It needs
         edit rights on its account, and for a bill link membership of the
-        bill's group. A bill in a settled month keeps its links: 409. A
-        transaction with no link answers 409. The transaction returns to the
-        suggestions and is not linked automatically again, whether myFi or a
-        person made the link. This also undoes a match to an expected
-        transaction, which comes back as it was. Only a match whose
-        `undoable` is true can be undone, else 409.
+        bill's group. A bill in a settled month keeps its links: 409. A bill
+        made from the transaction is deleted. A transaction with no link
+        answers 409. The transaction returns to the suggestions and is not
+        linked automatically again, whether myFi or a person made the link.
+        This also undoes a match to an expected transaction, which comes back
+        as it was. Only a match whose `undoable` is true can be undone, else
+        409.
       tags:
         - accounts
       security:

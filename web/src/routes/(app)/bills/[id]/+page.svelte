@@ -334,8 +334,13 @@
 	// While a bill has linked transactions its actual amount is their total.
 	const linkedAmount = "This bill's amount comes from its linked transactions.";
 
-	// After an unlink: the bill and its links again.
-	const reloadBill = () => load(billId, groupId, monthParam);
+	// After an unlink: the bill and its links again. A bill made from the
+	// transaction is deleted with its link, so the person moves on to Splits.
+	async function reloadBill() {
+		const splits = splitsHref;
+		await load(billId, groupId, monthParam);
+		if (status === 'missing') await goto(splits);
+	}
 
 	function nameOf(id: number): string {
 		return people.get(id)?.name ?? 'Someone';

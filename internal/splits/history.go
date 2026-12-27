@@ -367,16 +367,16 @@ func DueRecordOf(b bills.Bill, d bills.Due) DueRecord {
 }
 
 // RecordDue records a change to a due date in the history of the group that
-// splits its bill, unless tx already recorded there what it did to the entry.
-func (s *Service) RecordDue(ctx context.Context, tx pgx.Tx, actor money.PersonID, sp Split, before, after DueRecord) error {
+// splits it, unless tx already recorded there what it did to the entry.
+func (s *Service) RecordDue(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID int64, before, after DueRecord) error {
 	var done bool
-	if err := tx.QueryRow(ctx, `select exists (select 1 from history where group_id = $1 and at = now())`, sp.GroupID).Scan(&done); err != nil {
+	if err := tx.QueryRow(ctx, `select exists (select 1 from history where group_id = $1 and at = now())`, groupID).Scan(&done); err != nil {
 		return fmt.Errorf("check history: %w", err)
 	}
 	if done {
 		return nil
 	}
-	return s.record(ctx, tx, Event{GroupID: sp.GroupID, Actor: &actor, Kind: KindSharedDue, Before: before, After: after})
+	return s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: KindSharedDue, Before: before, After: after})
 }
 
 // memberRecordOf reads a person's name for a member record.

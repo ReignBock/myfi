@@ -583,7 +583,7 @@ func TestAllDues(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		dues, err := AllDues(context.Background(), s.db, b, date(today), time.Time{})
+		dues, err := AllDues(context.Background(), s.db, b, date(today), time.Time{}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -48,7 +48,9 @@ type BillDue struct {
 // there is none, and OverdueCount how many are overdue.
 //
 // Someone who does not own the bill sees of a split one only what the split
-// covers: Schedule.First is then the first date it covers.
+// covers: Schedule.First is then the first date it covers. A due date with an
+// entry of a group they are not in is left out. The comment of a due date with an
+// entry is only for the owner and the entry's group.
 //
 // With Rights.Anonymous the bill has only its ID, amount and account, and the
 // name Split bill, and its due dates have only their dates, amounts and status.
@@ -133,8 +135,9 @@ func (s *Service) ListBills(ctx context.Context, actor money.PersonID) ([]BillVi
 
 // GetBill returns a bill the actor can see and its due dates, oldest first:
 // every one so far, and the next. A member of the group that splits it, who
-// does not own it, sees those the split covers, and so does someone who sees it
-// without names. A bill the actor cannot see is ErrNotFound.
+// does not own it, sees those the split covers, except one with an entry of a
+// group they are not in. Someone who sees the bill without names sees every one
+// the split covers. A bill the actor cannot see is ErrNotFound.
 func (s *Service) GetBill(ctx context.Context, actor money.PersonID, id int64) (BillView, []BillDue, error) {
 	if s.splits == nil {
 		return BillView{}, nil, errNoSplits
@@ -202,10 +205,17 @@ func seenPaying(ctx context.Context, q querier, actor money.PersonID, b bills.Bi
 func (s *Service) billView(ctx context.Context, q querier, actor money.PersonID, b bills.Bill, sp *splits.Split, r BillRights) (
 	BillView, []BillDue, error) {
 	var since time.Time
+	var held []int64
+	var err error
 	if seesPart(actor, b, sp) {
 		since = sp.FromOn
+		if !r.Anonymous {
+			if held, err = splits.HeldDues(ctx, q, actor, b.ID); err != nil {
+				return BillView{}, nil, err
+			}
+		}
 	}
-	dues, err := bills.AllDues(ctx, q, b, s.today(), since)
+	dues, err := bills.AllDues(ctx, q, b, s.today(), since, held)
 	if err != nil {
 		return BillView{}, nil, err
 	}
@@ -259,6 +269,8 @@ func (s *Service) billView(ctx context.Context, q querier, actor money.PersonID,
 			}
 			if in || actor == b.Owner {
 				x.Entry = &e
+			} else {
+				x.Comment = ""
 			}
 		} else if sp != nil && !d.ScheduledOn.Before(sp.FromOn) {
 			in = r.EditSplit

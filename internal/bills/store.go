@@ -183,8 +183,9 @@ func Dues(ctx context.Context, q Querier, b Bill, today, from, to time.Time) ([]
 // AllDues returns the bill's due dates scheduled on or after since: every one up
 // to today, those stored for later, and the next one its schedule gives, unless
 // a stored one of today or later waits to be paid before it. They are in order,
-// and deleted ones are left out. A zero since leaves none out.
-func AllDues(ctx context.Context, q Querier, b Bill, today, since time.Time) ([]Due, error) {
+// and deleted ones are left out, as are those in except. A zero since leaves
+// none out.
+func AllDues(ctx context.Context, q Querier, b Bill, today, since time.Time, except []int64) ([]Due, error) {
 	var from, to time.Time
 	if err := q.QueryRow(ctx, `select least(min(d.due_on), $2::date), greatest(max(d.due_on), $2::date)
 		from bill_dues d where d.bill_id = $1 and d.deleted_at is null`, b.ID, today).Scan(&from, &to); err != nil {
@@ -193,7 +194,7 @@ func AllDues(ctx context.Context, q Querier, b Bill, today, since time.Time) ([]
 	if start := b.Schedule.start(); start.Before(from) {
 		from = start
 	}
-	next, ok, err := Upcoming(ctx, q, b, today, since, nil)
+	next, ok, err := Upcoming(ctx, q, b, today, since, except)
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +206,7 @@ func AllDues(ctx context.Context, q Querier, b Bill, today, since time.Time) ([]
 		return nil, err
 	}
 	return slices.DeleteFunc(dues, func(d Due) bool {
-		return d.ScheduledOn.Before(since) || d.ID == 0 && d.On.After(today) && (!ok || !d.On.Equal(next.On))
+		return d.ScheduledOn.Before(since) || d.ID != 0 && slices.Contains(except, d.ID) || d.ID == 0 && d.On.After(today) && (!ok || !d.On.Equal(next.On))
 	}), nil
 }
 

@@ -230,15 +230,16 @@ func checkBillAccount(ctx context.Context, tx pgx.Tx, actor, owner money.PersonI
 }
 
 // seesPart reports whether the actor, who sees the bill, sees only the due dates
-// its running split sp covers. The rest is the owner's alone.
+// its running split sp covers, and of those none with an entry of a group they
+// are not in. The rest is the owner's alone.
 func seesPart(actor money.PersonID, b bills.Bill, sp *splits.Split) bool {
 	return sp != nil && actor != b.Owner
 }
 
 // firstCovered returns the first date a running split covers, or its start when
-// it covers none yet.
+// it covers none yet. It passes over a due date with another group's entry.
 func (s *Service) firstCovered(ctx context.Context, q querier, b bills.Bill, sp splits.Split) (time.Time, error) {
-	on, ok, err := bills.FirstFrom(ctx, q, b, s.today(), sp.FromOn)
+	on, ok, err := s.splits.FirstToShare(ctx, q, b, sp.GroupID, sp.FromOn)
 	if err != nil || !ok {
 		return sp.FromOn, err
 	}
@@ -760,14 +761,15 @@ func (s *Service) DeleteBill(ctx context.Context, actor money.PersonID, id int64
 		// A group's entry is named only to its members.
 		var paid, shared, others bool
 		if err := tx.QueryRow(ctx, `select
-				coalesce(bool_or(d.actual_cents is not null or d.closed_at is not null
-					or exists (select 1 from bill_links l where l.bill_due_id = d.id)), false),
+				coalesce(bool_or((d.actual_cents is not null or d.closed_at is not null
+					or exists (select 1 from bill_links l where l.bill_due_id = d.id))
+					and not ($4 and e.id is not null and m.person_id is null)), false),
 				coalesce(bool_or(e.id is not null and m.person_id is not null), false),
 				coalesce(bool_or(e.id is not null and m.person_id is null), false)
 			from bill_dues d
 			left join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
 			left join group_members m on m.group_id = e.group_id and m.person_id = $2
-			where d.bill_id = $1 and d.deleted_at is null and d.scheduled_on >= $3`, id, int64(actor), seen).Scan(&paid, &shared, &others); err != nil {
+			where d.bill_id = $1 and d.deleted_at is null and d.scheduled_on >= $3`, id, int64(actor), seen, seesPart(actor, b, sp)).Scan(&paid, &shared, &others); err != nil {
 			return fmt.Errorf("check what bill %d holds: %w", id, err)
 		}
 		switch {
@@ -814,7 +816,8 @@ func (s *Service) DeleteBill(ctx context.Context, actor money.PersonID, id int64
 //
 // A running split never starts earlier, so no due date from before it becomes
 // shared, nor so late that one with an entry leaves it: a ValidationError. A
-// zero FromOn keeps the start. The account the bill is paid from stays while its
+// zero FromOn keeps the start. A start on a due date with another group's entry
+// moves to the next without one. The account the bill is paid from stays while its
 // payer does and a split can be paid from it.
 func (s *Service) SplitBill(ctx context.Context, actor money.PersonID, billID int64, in splits.SplitInput) (BillView, error) {
 	var out BillView
@@ -855,15 +858,15 @@ func (s *Service) SplitBill(ctx context.Context, actor money.PersonID, billID in
 					return err
 				}
 			}
-			on, ok, err := s.splits.FirstToShare(ctx, tx, b, in.GroupID, in.FromOn)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				return &ValidationError{Field: "fromOn", Message: splits.MessageNoDueDate}
-			}
-			in.FromOn = on
 		}
+		on, ok, err := s.splits.FirstToShare(ctx, tx, b, in.GroupID, in.FromOn)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return &ValidationError{Field: "fromOn", Message: splits.MessageNoDueDate}
+		}
+		in.FromOn = on
 		now, err := s.splits.SetSplit(ctx, tx, actor, b, in)
 		if err != nil {
 			return err
@@ -1064,8 +1067,7 @@ func (in DueInput) apply(d bills.Due, linked, shared bool) (bills.Due, error) {
 // due date follows; one in a settled month is a ConflictError, and so is one of
 // a split that ended, for someone who is not in its group. An actual amount
 // other than the linked transactions' total is one too. A date the bill is not
-// due on, or one before the split that the actor sees the bill through, is
-// ErrNotFound.
+// due on, or one the actor does not see, is ErrNotFound.
 func (s *Service) UpdateDue(ctx context.Context, actor money.PersonID, id int64, scheduledOn time.Time, in DueInput) (BillDue, error) {
 	var out BillDue
 	err := s.changeBill(ctx, actor, id, func(r BillRights) bool { return r.Edit }, func(tx pgx.Tx, b bills.Bill, sp *splits.Split, r BillRights) error {
@@ -1079,6 +1081,15 @@ func (s *Service) UpdateDue(ctx context.Context, actor money.PersonID, id int64,
 		d, err := bills.StoreDue(ctx, tx, b, scheduledOn)
 		if err != nil {
 			return err
+		}
+		if seesPart(actor, b, sp) {
+			held, err := splits.HeldDues(ctx, tx, actor, b.ID)
+			if err != nil {
+				return err
+			}
+			if slices.Contains(held, d.ID) {
+				return ErrNotFound
+			}
 		}
 		in, err := in.check(d, s.today())
 		if err != nil {

@@ -49,6 +49,7 @@ const (
 	reasonLinked      = "This transaction is already linked."
 	reasonLinkChanged = "This transaction's link changed. Try again."
 	reasonPaysBill    = "This transaction pays a bill. Split the bill instead."
+	reasonOnlyOne     = "This is the split of one transaction. It cannot take another."
 )
 
 // linkRecord is a link as account_history stores it: in After for a link, in
@@ -201,7 +202,8 @@ func billSource(ctx context.Context, q querier, t Transaction) error {
 // becomes the total of its links. It needs edit rights on the transaction's
 // account and membership of the group. The first link makes the account's
 // owner the bill's payer; every link of a bill comes from accounts of that
-// one owner. A bill in a settled month takes no link.
+// one owner. A bill in a settled month takes no link, and the entry of a
+// transaction split alone no second one: a ConflictError.
 func (s *Service) LinkToBill(ctx context.Context, actor money.PersonID, txID, groupID, billID int64) error {
 	if s.splits == nil {
 		return errNoSplits
@@ -247,6 +249,9 @@ func (s *Service) linkToBill(ctx context.Context, tx pgx.Tx, actor money.PersonI
 				join accounts a on a.id = t.account_id where e.id = $1 and a.owner_id <> $2)`,
 		billID, int64(a.owner)).Scan(&first, &other); err != nil {
 		return fmt.Errorf("read bill links: %w", err)
+	}
+	if b.DueID == nil && !first {
+		return &ConflictError{Reason: reasonOnlyOne}
 	}
 	if other {
 		return &ConflictError{Reason: splits.ReasonOneOwner}
@@ -688,7 +693,8 @@ func linkTransferTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, outTxI
 // account, and for a bill link membership of the bill's group. A bill in a
 // settled month keeps its links. The bill's actual amount becomes the total
 // of its other links; without any it stays as it was and can be typed
-// again. A transaction with no link is a ConflictError.
+// again. The entry of a transaction split alone is deleted instead. A
+// transaction with no link is a ConflictError.
 func (s *Service) Unlink(ctx context.Context, actor money.PersonID, txID int64) error {
 	acct, err := accountOfTransaction(ctx, s.db, txID)
 	if err != nil {
@@ -702,11 +708,13 @@ func (s *Service) Unlink(ctx context.Context, actor money.PersonID, txID int64) 
 		return fmt.Errorf("read bill link: %w", err)
 	}
 	err = fromSplits(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		var b splits.Bill
 		if billID != 0 {
 			if s.splits == nil {
 				return errNoSplits
 			}
-			if _, err := s.splits.LockBillForLink(ctx, tx, actor, groupID, billID); err != nil {
+			var err error
+			if b, err = s.splits.LockBillForLink(ctx, tx, actor, groupID, billID); err != nil {
 				return err
 			}
 		}
@@ -728,7 +736,7 @@ func (s *Service) Unlink(ctx context.Context, actor money.PersonID, txID int64) 
 		case nowBill != billID:
 			return &ConflictError{Reason: reasonLinkChanged}
 		default:
-			if _, err := s.splits.SetLinkedActual(ctx, tx, actor, groupID, billID, nil); err != nil {
+			if err := s.afterUnlink(ctx, tx, actor, b); err != nil {
 				return err
 			}
 			return record(ctx, tx, acct, &actor, ActionUnlink,
@@ -747,6 +755,22 @@ func (s *Service) Unlink(ctx context.Context, actor money.PersonID, txID int64) 
 	// keeps it from being linked automatically again.
 	s.suggestQuietly(ctx, txID)
 	return nil
+}
+
+// afterUnlink brings the bill b in line after it lost a link. The entry of a
+// transaction split alone goes with its last one.
+func (s *Service) afterUnlink(ctx context.Context, tx pgx.Tx, actor money.PersonID, b splits.Bill) error {
+	if b.DueID == nil {
+		var left bool
+		if err := tx.QueryRow(ctx, `select exists (select 1 from bill_links where entry_id = $1)`, b.ID).Scan(&left); err != nil {
+			return fmt.Errorf("read bill links: %w", err)
+		}
+		if !left {
+			return s.splits.DeleteForLink(ctx, tx, actor, b.GroupID, b.ID)
+		}
+	}
+	_, err := s.splits.SetLinkedActual(ctx, tx, actor, b.GroupID, b.ID, nil)
+	return err
 }
 
 // pairedPaymentSource returns the account of the payment paired with txID

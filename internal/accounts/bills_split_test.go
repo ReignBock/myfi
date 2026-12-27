@@ -19,6 +19,7 @@ const (
 	oneOwner     = "All of a bill's transactions must come from one person's accounts."
 	paysABill    = "This transaction pays a bill. Split the bill instead."
 	notSplit     = "This transaction is not split."
+	onlyOne      = "This is the split of one transaction. It cannot take another."
 )
 
 // utilities is a $138.40 monthly bill due from first.
@@ -1002,5 +1003,309 @@ func TestSplitHistoryOfThePrivateTime(t *testing.T) {
 	}
 	if n := f.count(`history where kind = 'bill.updated'`); n != 1 {
 		t.Fatalf("the group's entry has %d changes", n)
+	}
+}
+
+// held is a bill whose December House paid, with a comment, before Cabin shares
+// it from November on. Riley is only in Cabin.
+func (f *linkFixture) held(endFirst bool) (int64, splits.SplitInput) {
+	f.t.Helper()
+	b := f.addBill(f.jordan, utilities("2026-11-10"))
+	f.split(f.jordan, b.ID, f.halves("2026-11-10"))
+	f.moveTo("2026-12-05")
+	_, err := f.changeDue(f.casey, b.ID, "2026-12-10", accounts.DueInput{Actual: cents(14777), Comment: ptr("From the joint account")})
+	f.check(err)
+	if endFirst {
+		_, err := f.svc.EndBillSplit(f.ctx, f.jordan, b.ID)
+		f.check(err)
+	}
+	in := f.cabin("2026-11-10", f.jordan, f.riley)
+	f.split(f.jordan, b.ID, in)
+	return b.ID, in
+}
+
+// said is all that a person reads in the bill's history, the history of the
+// group, 0 for none, and their feed.
+func (f *linkFixture) said(who money.PersonID, id, group int64) string {
+	f.t.Helper()
+	entries := f.billHistory(who, id)
+	out := ""
+	for _, e := range entries {
+		out += string(e.Before) + string(e.After)
+	}
+	if group != 0 {
+		page, err := f.sp.ListHistory(f.ctx, who, group, 0, 100)
+		f.check(err)
+		for _, e := range page.Entries {
+			out += string(e.Before) + string(e.After)
+		}
+	}
+	for _, e := range f.feed(who).Entries {
+		out += string(e.Before) + string(e.After)
+	}
+	return out
+}
+
+// listed returns the one bill in a person's list.
+func (f *linkFixture) listed(who money.PersonID) accounts.BillView {
+	f.t.Helper()
+	list, err := f.svc.ListBills(f.ctx, who)
+	f.check(err)
+	if len(list) != 1 {
+		f.t.Fatalf("%d bills listed, want 1", len(list))
+	}
+	return list[0]
+}
+
+// TestGroupSeesNoDueOfAnotherGroup: a due date that holds House's entry is
+// nowhere for someone who is only in Cabin.
+func TestGroupSeesNoDueOfAnotherGroup(t *testing.T) {
+	for name, endFirst := range map[string]bool{"moved": false, "split again after the end": true} {
+		t.Run(name, func(t *testing.T) {
+			f := newLinkFixture(t)
+			id, in := f.held(endFirst)
+			const nov, jan = "2026-11-10 13840 overdue entry 2026-11-10 2026-11 13840", "2027-01-10 13840 notPaid"
+			f.wantDues(f.riley, id, nov, jan)
+			f.wantDues(f.jordan, id, nov, "2026-12-10 13840/14777 paid entry 2026-12-10 2026-12 13840/14777", jan)
+			if e := f.entryAt(id, "2026-12-10"); e.GroupID != f.group {
+				t.Fatalf("December = %+v", e)
+			}
+			for what, change := range map[string]accounts.DueInput{"nothing": {}, "a comment": {Comment: ptr("x")}, "a bad amount": {Actual: cents(0)}} {
+				if _, err := f.changeDue(f.riley, id, "2026-12-10", change); !isNotFound(err) {
+					t.Errorf("Riley changes %s = %v", what, err)
+				}
+			}
+			if err := f.svc.DeleteBill(f.ctx, f.riley, id); strings.Contains(conflictReason(err), "payment") || conflictReason(err) == "" {
+				t.Errorf("Riley deletes the bill = %v", err)
+			}
+
+			// The owner's change to December is House's to read.
+			_, err := f.changeDue(f.jordan, id, "2026-12-10", accounts.DueInput{Comment: ptr("From the joint savings")})
+			f.check(err)
+			reads := func() {
+				t.Helper()
+				said := f.said(f.riley, id, in.GroupID)
+				for _, hidden := range []string{"joint", "14777", "2026-12-10"} {
+					if strings.Contains(said, hidden) {
+						t.Errorf("Riley reads %s in %s", hidden, said)
+					}
+				}
+			}
+			reads()
+			if n := f.count(`history where group_id = $1 and after->>'comment' = 'From the joint savings'`, f.group); n != 1 {
+				t.Errorf("House has %d records of the change", n)
+			}
+			if said := f.said(f.jordan, id, 0); !strings.Contains(said, "joint savings") {
+				t.Errorf("Jordan reads %s", said)
+			}
+
+			// December opens again, and is neither Riley's next nor overdue.
+			_, err = f.changeDue(f.jordan, id, "2026-12-10", accounts.DueInput{ClearActual: ptr(true)})
+			f.check(err)
+			f.wantDues(f.riley, id, nov, jan)
+			_, err = f.changeDue(f.riley, id, "2026-11-10", accounts.DueInput{Actual: cents(13840)})
+			f.check(err)
+			f.today("2026-12-20")
+			if v := f.listed(f.riley); v.OverdueCount != 0 || v.Next == nil || !v.Next.On.Equal(day("2027-01-10")) {
+				t.Errorf("Riley lists %d overdue, next %+v", v.OverdueCount, v.Next)
+			}
+			if v := f.listed(f.jordan); v.OverdueCount != 1 || !v.Next.On.Equal(day("2026-12-10")) {
+				t.Errorf("Jordan lists %d overdue, next %+v", v.OverdueCount, v.Next)
+			}
+			reads()
+
+			// Who sees only the paying account sees the date and amount.
+			f.check(f.svc.SetSplitPaidFrom(f.ctx, f.jordan, id, &f.everyday))
+			sam := f.person("Sam")
+			f.share(f.everyday, sam, accounts.RightsView)
+			f.wantDues(sam, id, "2026-11-10 13840/13840 paid", "2026-12-10 13840 overdue", jan)
+			_, dues := f.readBill(sam, id)
+			for _, d := range dues {
+				if d.Comment != "" {
+					t.Errorf("Sam reads %q", d.Comment)
+				}
+			}
+		})
+	}
+}
+
+// TestSplitStartsAfterADueOfAnotherGroup: the first date a split covers is one
+// that no other group holds.
+func TestSplitStartsAfterADueOfAnotherGroup(t *testing.T) {
+	f := newLinkFixture(t)
+	id, in := f.held(false)
+	f.check(f.sp.DeleteBill(f.ctx, f.riley, in.GroupID, f.entryAt(id, "2026-11-10").ID))
+	in.FromOn = day("2026-11-11")
+	v := f.split(f.riley, id, in)
+	if !v.Split.FromOn.Equal(day("2027-01-10")) || !v.Schedule.First.Equal(day("2027-01-10")) {
+		t.Fatalf("the split starts on %s, and the bill on %s", v.Split.FromOn, v.Schedule.First)
+	}
+	f.wantDues(f.riley, id, "2027-01-10 13840 notPaid")
+	if said := f.said(f.riley, id, in.GroupID); strings.Contains(said, "2026-12-10") {
+		t.Fatalf("Riley reads %s", said)
+	}
+
+	// A split may start on a day with no due date, such as a month's first.
+	f.exec(`update bill_splits set from_on = '2026-12-01' where ended_on is null`)
+	v, _ = f.readBill(f.riley, id)
+	if !v.Schedule.First.Equal(day("2027-01-10")) {
+		t.Fatalf("the first date Riley sees is %s", v.Schedule.First)
+	}
+	next := utilities("2026-12-15")
+	next.Revision = v.Revision
+	if _, err := f.svc.UpdateBill(f.ctx, f.riley, id, next); validationField(err) != "firstOn" || !strings.Contains(err.Error(), "2027-01-01") {
+		t.Fatalf("a first date in December = %v", err)
+	}
+	in.FromOn, in.Portions = time.Time{}, []money.Portion{{Person: f.jordan, BP: 5000}, {Person: f.riley, BP: 5000}}
+	f.split(f.riley, id, in)
+	if said := f.said(f.riley, id, in.GroupID); strings.Contains(said, "2026-12-10") {
+		t.Fatalf("Riley reads %s", said)
+	}
+}
+
+// TestCommentOfASplitDueDate: the comment of a due date with an entry is for the
+// owner and the entry's group, also after the split ended.
+func TestCommentOfASplitDueDate(t *testing.T) {
+	f := newLinkFixture(t)
+	b := f.addBill(f.jordan, f.paidFrom(utilities("2026-10-10"), f.everyday))
+	_, err := f.changeDue(f.jordan, b.ID, "2026-10-10", accounts.DueInput{Comment: ptr("Before the split")})
+	f.check(err)
+	f.split(f.jordan, b.ID, f.halves("2026-11-10"))
+	_, err = f.changeDue(f.casey, b.ID, "2026-11-10", accounts.DueInput{Actual: cents(14777), Comment: ptr("From the joint account")})
+	f.check(err)
+	_, err = f.svc.EndBillSplit(f.ctx, f.jordan, b.ID)
+	f.check(err)
+	sam := f.person("Sam")
+	f.share(f.everyday, sam, accounts.RightsEdit)
+	f.share(f.everyday, f.casey, accounts.RightsView)
+	for who, want := range map[money.PersonID][]string{
+		f.jordan: {"Before the split", "From the joint account", ""},
+		f.casey:  {"Before the split", "From the joint account", ""},
+		sam:      {"Before the split", "", ""},
+	} {
+		f.wantComments(who, b.ID, want)
+	}
+	// The owner's change after the end is the entry's too.
+	_, err = f.changeDue(f.jordan, b.ID, "2026-11-10", accounts.DueInput{Comment: ptr("From the joint savings")})
+	f.check(err)
+	f.wantComments(sam, b.ID, []string{"Before the split", "", ""})
+	if d, err := f.changeDue(sam, b.ID, "2026-11-10", accounts.DueInput{}); err != nil || d.Comment != "" {
+		t.Fatalf("Sam changes nothing and reads %q, %v", d.Comment, err)
+	}
+	if said := f.said(sam, b.ID, 0); strings.Contains(said, "joint") || !strings.Contains(said, "Before the split") {
+		t.Fatalf("Sam reads %s", said)
+	}
+	if said := f.said(f.casey, b.ID, f.group); !strings.Contains(said, "joint savings") {
+		t.Fatalf("Casey reads %s", said)
+	}
+}
+
+func (f *linkFixture) wantComments(who money.PersonID, id int64, want []string) {
+	f.t.Helper()
+	_, dues := f.readBill(who, id)
+	var got []string
+	for _, d := range dues {
+		got = append(got, d.Comment)
+	}
+	if !slices.Equal(got, want) {
+		f.t.Errorf("person %d reads the comments %q, want %q", who, got, want)
+	}
+}
+
+// TestSplitChangeAfterAPayerLeft: a payment that a running split already covered
+// does not stop a change to it.
+func TestSplitChangeAfterAPayerLeft(t *testing.T) {
+	f := newLinkFixture(t)
+	id := f.addBill(f.jordan, utilities("2026-11-10")).ID
+	_, err := f.changeDue(f.jordan, id, "2026-12-10", accounts.DueInput{Comment: ptr("Early")})
+	f.check(err)
+	_, err = f.sp.AddMember(f.ctx, f.jordan, f.group, f.riley)
+	f.check(err)
+	rileys := f.syncedAccount(f.riley, accounts.KindChecking, "Riley checking")
+	f.payDue(id, "2026-12-10", f.tx(rileys, "2026-11-14", -13840, "UTILITY"))
+	in := f.halves("2026-11-10")
+	in.Portions = append(in.Portions, money.Portion{Person: f.riley})
+	f.split(f.jordan, id, in)
+	f.leave(f.riley)
+	in = f.halves("2026-11-10")
+	in.Payer = f.casey
+	if v := f.split(f.jordan, id, in); v.Split.Payer != f.casey {
+		t.Fatalf("split = %+v", v.Split)
+	}
+	// A new split covers the payment anew.
+	_, err = f.svc.EndBillSplit(f.ctx, f.jordan, id)
+	f.check(err)
+	if _, err := f.svc.SplitBill(f.ctx, f.jordan, id, in); conflictReason(err) != payerOutside {
+		t.Fatalf("a new split = %v", err)
+	}
+}
+
+// TestSplitTransactionTakesNoOther: the entry of a transaction split alone is
+// that transaction's.
+func TestSplitTransactionTakesNoOther(t *testing.T) {
+	f := newLinkFixture(t)
+	dinner := f.dinner()
+	b := f.splitTx(f.jordan, dinner, f.halves("2026-11-12"))
+	made, err := f.svc.CreateBillFrom(f.ctx, f.jordan, f.dinner(), f.group, splits.BillInput{BillTypeID: f.electric, Payee: "Lunch"})
+	f.check(err)
+	tip := f.tx(f.everyday, "2026-11-12", -1500, "THAI PALACE")
+	caseys := f.tx(f.syncedAccount(f.casey, accounts.KindChecking, "Casey checking"), "2026-11-12", -1500, "THAI PALACE")
+	for _, id := range []int64{b.ID, made.ID} {
+		if err := f.svc.LinkToBill(f.ctx, f.jordan, tip, f.group, id); conflictReason(err) != onlyOne {
+			t.Fatalf("a second transaction = %v", err)
+		}
+		if err := f.svc.LinkToBill(f.ctx, f.casey, caseys, f.group, id); conflictReason(err) != onlyOne {
+			t.Fatalf("a second person's transaction = %v", err)
+		}
+		if got := f.getBill(id); actual(got) != 6000 || len(f.links(f.jordan, id)) != 1 {
+			t.Fatalf("entry = %+v", got)
+		}
+	}
+	f.tx(f.everyday, "2026-11-12", -6000, "THAI PALACE")
+	f.suggestRun(f.jordan)
+	if s := f.suggestions(f.jordan); len(s) != 0 || f.count(`bill_links`) != 2 {
+		t.Fatalf("suggestions = %+v", s)
+	}
+}
+
+// TestUnlinkOfASplitTransaction: without its transaction the entry goes, so a
+// new split does not count twice.
+func TestUnlinkOfASplitTransaction(t *testing.T) {
+	f := newLinkFixture(t)
+	tx := f.dinner()
+	f.splitTx(f.jordan, tx, f.halves("2026-11-12"))
+	f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
+	if n := f.count(`split_entries where deleted_at is null`) + f.count(`bill_links`); n != 0 {
+		t.Fatal("the entry or its link is still there")
+	}
+	if a := f.actions(f.everyday); !slices.Equal(a, []string{accounts.ActionLink, accounts.ActionUnlink}) {
+		t.Fatalf("account history = %v", a)
+	}
+	if got, want := f.groupKinds(), []string{"bill.deleted", "bill.created"}; !slices.Equal(got, want) {
+		t.Fatalf("the group's history has %v, want %v", got, want)
+	}
+	f.splitTx(f.jordan, tx, f.halves("2026-11-12"))
+	if got := f.month(2026, time.November).Transfers; len(got) != 1 || got[0] != (money.Transfer{From: f.casey, To: f.jordan, Amount: 3000}) {
+		t.Fatalf("transfers = %+v, want $30 from Casey", got)
+	}
+	f.settle("2026-11-01")
+	if err := f.svc.Unlink(f.ctx, f.jordan, tx); conflictReason(err) != monthSettled {
+		t.Fatalf("in a settled month = %v", err)
+	}
+	if n := f.count(`split_entries where deleted_at is null`); n != 1 || f.count(`bill_links`) != 1 {
+		t.Fatalf("%d entries", n)
+	}
+}
+
+// TestUnlinkOneOfTwo: an entry that has two transactions keeps the other.
+func TestUnlinkOneOfTwo(t *testing.T) {
+	f := newLinkFixture(t)
+	tx, tip := f.dinner(), f.tx(f.everyday, "2026-11-12", -1500, "TIP")
+	b := f.splitTx(f.jordan, tx, f.halves("2026-11-12"))
+	f.exec(`insert into bill_links (entry_id, transaction_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
+		values ($1, $2, $3, '2026-11-12', -1500, 'TIP', 'Everyday')`, b.ID, tip, int64(f.jordan))
+	f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
+	if got := f.getBill(b.ID); actual(got) != 1500 || len(f.links(f.jordan, b.ID)) != 1 {
+		t.Fatalf("entry = %+v", got)
 	}
 }

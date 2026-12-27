@@ -266,8 +266,10 @@ func (st *billState) shared() *splits.SharedBill {
 type dueRecord struct {
 	splits.DueRecord
 	Split *splitRecord `json:"split,omitempty"`
-	// linked says a transaction pays it, and shared that a group splits it.
+	// linked says a transaction pays it, and shared that a group splits it. group
+	// is that of its entry, or the one whose running split covers it, or 0.
 	linked, shared bool
+	group          int64
 }
 
 // dueState reads what the history and the rules of UpdateDue need to know
@@ -282,17 +284,20 @@ func (s *Service) dueState(ctx context.Context, tx pgx.Tx, b bills.Bill, sp *spl
 		return dueRecord{}, err
 	}
 	if e, ok := entries[d.ID]; ok {
-		r.shared = true
+		r.shared, r.group = true, e.GroupID
 		r.Split = &splitRecord{GroupID: e.GroupID, Portions: portionRecords(e.Portions)}
 	} else if sp != nil {
-		r.shared = !d.ScheduledOn.Before(sp.FromOn)
+		if r.shared = !d.ScheduledOn.Before(sp.FromOn); r.shared {
+			r.group = sp.GroupID
+		}
 		r.Split = &splitRecord{GroupID: sp.GroupID}
 	}
 	return r, nil
 }
 
 // recordDue records the change of a due date of b from before to d in the
-// bill's history, and in that of the group whose running split sp covers it.
+// bill's history, and in that of the group whose entry it has, or else of the
+// group whose running split sp covers it.
 func (s *Service) recordDue(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split, before dueRecord, d bills.Due) error {
 	after, err := s.dueState(ctx, tx, b, sp, d)
 	if err != nil {
@@ -301,10 +306,10 @@ func (s *Service) recordDue(ctx context.Context, tx pgx.Tx, actor money.PersonID
 	if err := recordBillHistory(ctx, tx, b.ID, actor, splits.KindSharedDue, before, after); err != nil {
 		return err
 	}
-	if sp == nil || d.ScheduledOn.Before(sp.FromOn) || before.DueRecord == after.DueRecord {
+	if after.group == 0 || before.DueRecord == after.DueRecord {
 		return nil
 	}
-	return s.splits.RecordDue(ctx, tx, actor, *sp, before.DueRecord, after.DueRecord)
+	return s.splits.RecordDue(ctx, tx, actor, after.group, before.DueRecord, after.DueRecord)
 }
 
 // recordBillHistory writes a record into a bill's history in tx, unless before

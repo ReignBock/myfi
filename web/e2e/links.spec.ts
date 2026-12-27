@@ -542,14 +542,43 @@ test('split a transaction from its row', async ({ page, browser }, info) => {
 	await expect(transactionRow(transactions, 'HARDWARE STORE')).toContainText('Bill');
 	await expect(split('HARDWARE STORE')).toHaveCount(0);
 
-	// The second goes on the bill the first one made.
+	// The second goes on a bill that is already there. The one made from the
+	// first transaction takes no other.
+	const made = await billIn(page.request, f, posted.slice(0, 7), 'Hardware Store');
+	const tools = await ok<{ id: number }>(
+		await page.request.post(`/api/v1/groups/${f.groupId}/bills`, {
+			headers: origin,
+			data: {
+				billTypeId: f.billTypeId,
+				payee: 'Tools',
+				payerId: f.ownerId,
+				date: posted,
+				actualCents: 1000
+			}
+		})
+	);
 	await split('HARDWARE EXTRA').click();
 	await popup.getByLabel('Existing bill').check();
-	await popup.getByLabel('Bill', { exact: true }).selectOption({ index: 0 });
+	const choice = popup.getByLabel('Bill', { exact: true });
+	await choice.selectOption(String(made.id));
+	await popup.getByRole('button', { name: 'Link', exact: true }).click();
+	await expect(
+		popup.getByText('This is the split of one transaction. It cannot take another.')
+	).toBeVisible();
+	await choice.selectOption(String(tools.id));
 	await popup.getByRole('button', { name: 'Link', exact: true }).click();
 	await expect(popup).toBeHidden();
 	await expect(split('HARDWARE EXTRA')).toHaveCount(0);
-	const bill = await billIn(page.request, f, posted.slice(0, 7), 'Hardware Store');
-	await page.goto(billPath(f, bill));
-	await expect(page.getByLabel('Actual amount').or(page.getByLabel('Amount'))).toHaveValue('58.17');
+	await page.goto(billPath(f, { ...made, id: tools.id }));
+	await expect(page.getByLabel('Actual amount').or(page.getByLabel('Amount'))).toHaveValue('12.50');
+
+	// Without its transaction the first bill is gone.
+	await page.goto(billPath(f, made));
+	const links = page.getByRole('region', { name: 'Transactions' });
+	await links.getByRole('button', { name: 'Unlink' }).click();
+	await expect(page).toHaveURL(/\/splits\?/);
+	const view = await ok<{ bills: { payee: string }[] }>(
+		await page.request.get(`/api/v1/groups/${f.groupId}/months/${posted.slice(0, 7)}`)
+	);
+	expect(view.bills.map((b) => b.payee)).toEqual(['Tools']);
 });

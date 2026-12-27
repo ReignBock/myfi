@@ -146,9 +146,13 @@ func setSplitPortions(ctx context.Context, tx pgx.Tx, splitID int64, p []money.P
 // with none is a ValidationError. The payer must be a member, and the bill type
 // active unless the split keeps it. A new payer starts with no paying account
 // picked. While the bill is split with another group it is a ConflictError, and
-// so is a payment, on a due date it covers with no entry yet, that the group
-// cannot take: see linkedToDue.
+// so is a payment that the group cannot take, on a due date with no entry that
+// the split did not cover before: see linkedToDue.
 func (s *Service) SetSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, in SplitInput) (Split, error) {
+	old, err := SplitOf(ctx, tx, b.ID)
+	if err != nil {
+		return Split{}, err
+	}
 	sp, err := s.setSplit(ctx, tx, actor, b, in)
 	if err != nil {
 		return Split{}, err
@@ -163,10 +167,15 @@ func (s *Service) SetSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 	if sp, err = StartOn(ctx, tx, sp, on); err != nil {
 		return Split{}, err
 	}
+	var covered *time.Time // the due dates from here on were covered before
+	if old != nil {
+		covered = &old.FromOn
+	}
 	rows, err := tx.Query(ctx, `select d.id from bill_dues d where d.bill_id = $1 and d.deleted_at is null and d.scheduled_on >= $2
+		  and ($3::date is null or d.scheduled_on < $3)
 		  and exists (select 1 from bill_links l where l.bill_due_id = d.id)
 		  and not exists (select 1 from split_entries e where e.bill_due_id = d.id)
-		order by d.id`, b.ID, sp.FromOn)
+		order by d.id`, b.ID, sp.FromOn, covered)
 	if err != nil {
 		return Split{}, fmt.Errorf("list paid due dates of bill %d: %w", b.ID, err)
 	}
@@ -185,9 +194,8 @@ func (s *Service) SetSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 // MessageNoDueDate refuses a split that would never share anything.
 const MessageNoDueDate = "The bill has no due date on or after this day. Choose an earlier day."
 
-// FirstToShare returns the first date from from on that a new split of the bill
-// with the group can cover: one with a due date that no other group has an entry
-// for.
+// FirstToShare returns the first date from from on that a split of the bill with
+// the group can cover: one with a due date that no other group has an entry for.
 func (s *Service) FirstToShare(ctx context.Context, q querier, b bills.Bill, groupID int64, from time.Time) (time.Time, bool, error) {
 	for {
 		on, ok, err := bills.FirstFrom(ctx, q, b, s.today(), from)
@@ -632,6 +640,22 @@ func (s *Service) EntriesOf(ctx context.Context, q querier, billID int64) (map[i
 			return nil, err
 		}
 		out[*e.DueID] = e
+	}
+	return out, nil
+}
+
+// HeldDues returns the IDs of the bill's due dates with an entry of a group the
+// actor is not in.
+func HeldDues(ctx context.Context, q querier, actor money.PersonID, billID int64) ([]int64, error) {
+	rows, err := q.Query(ctx, `select d.id from bill_dues d join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
+		where d.bill_id = $1 and not exists (select 1 from group_members m where m.group_id = e.group_id and m.person_id = $2)
+		order by d.id`, billID, int64(actor))
+	if err != nil {
+		return nil, fmt.Errorf("list due dates of other groups of bill %d: %w", billID, err)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, fmt.Errorf("list due dates of other groups of bill %d: %w", billID, err)
 	}
 	return out, nil
 }
