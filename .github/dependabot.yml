@@ -1,10 +1,12 @@
 version: 2
+# Each update assigns the owner, so GitHub notifies them of the pull request.
 updates:
   # Go modules ship in the image, so an update is a fix and makes a release.
   - package-ecosystem: gomod
     directory: /
     schedule:
       interval: weekly
+    assignees: [ReignBock]
     commit-message:
       prefix: fix(deps)
     groups:
@@ -17,6 +19,7 @@ updates:
     directory: /web
     schedule:
       interval: weekly
+    assignees: [ReignBock]
     commit-message:
       prefix: fix(deps)
       prefix-development: build(deps)
@@ -43,6 +46,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    assignees: [ReignBock]
     commit-message:
       prefix: ci(deps)
     groups:
@@ -54,6 +58,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    assignees: [ReignBock]
     commit-message:
       prefix: fix(deps)
     # The node and golang build stages follow the flake's Node and Go majors.
