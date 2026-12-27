@@ -511,7 +511,7 @@ func TestAlignDues(t *testing.T) {
 		"monthly":                {Monthly, Schedule{First: date("2026-11-30"), Repeat: Monthly}, []string{"2026-12-30 7000", "2027-01-30 7000 new"}},
 		"monthly, passed day":    {Monthly, Schedule{First: date("2026-12-02"), Repeat: Monthly}, []string{"2026-12-28 7000", "2027-01-02 7000 new"}},
 		"monthly, later first":   {Monthly, Schedule{First: date("2027-01-02"), Repeat: Monthly}, []string{"2026-12-28 7000", "2027-01-02 7000 new"}},
-		"monthly, months later":  {Monthly, Schedule{First: date("2027-02-05"), Repeat: Monthly}, []string{"2026-12-28 7000", "2027-01-28 7000"}},
+		"monthly, months later":  {Monthly, Schedule{First: date("2027-02-05"), Repeat: Monthly}, []string{"2026-12-28 7000"}},
 		"yearly":                 {Yearly, Schedule{First: date("2026-12-30"), Repeat: Yearly}, []string{"2026-12-30 7000"}},
 		"yearly, passed day":     {Yearly, Schedule{First: date("2026-11-30"), Repeat: Yearly}, []string{"2026-12-28 7000"}},
 		"to yearly":              {Monthly, Schedule{First: date("2026-12-31"), Repeat: Yearly}, []string{"2026-12-31 7000"}},

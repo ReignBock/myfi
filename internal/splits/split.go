@@ -530,8 +530,9 @@ func ClosedDues(ctx context.Context, q querier, actor money.PersonID, billID int
 }
 
 // MoveStart returns the running split sp of a bill whose schedule changes from
-// that of old to next, and starts it earlier when its first due date moves to
-// before it. A due date that was not shared stays so.
+// that of old to next by bills.AlignDues or to Never, and starts it earlier when
+// its first due date moves to before it. A due date that was not shared stays
+// so.
 func MoveStart(ctx context.Context, tx pgx.Tx, old bills.Bill, next bills.Schedule, today time.Time, sp Split) (Split, error) {
 	on := next.First
 	if next.Repeat != bills.Never {
@@ -554,6 +555,11 @@ func MoveStart(ctx context.Context, tx pgx.Tx, old bills.Bill, next bills.Schedu
 	if private {
 		return sp, nil
 	}
+	return StartOn(ctx, tx, sp, on)
+}
+
+// StartOn starts the running split sp on the day on.
+func StartOn(ctx context.Context, tx pgx.Tx, sp Split, on time.Time) (Split, error) {
 	if _, err := tx.Exec(ctx, `update bill_splits set from_on = $2 where id = $1`, sp.ID, on); err != nil {
 		return Split{}, fmt.Errorf("move the start of a split: %w", err)
 	}
@@ -563,12 +569,12 @@ func MoveStart(ctx context.Context, tx pgx.Tx, old bills.Bill, next bills.Schedu
 
 // FollowBill brings a bill's entries in line after the bill changed: those of
 // the due dates in dues, and the one of a bill that does not repeat, but none in
-// except. Every other entry keeps the bill's old name, and so do those of
-// settled months.
+// except. An entry in a settled month is a ConflictError when its due date is in
+// dues. Every other entry keeps the bill's old name.
 func (s *Service) FollowBill(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, oldName string, dues, except []int64) error {
 	rows, err := tx.Query(ctx, `select d.id from bill_dues d join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
-		where d.bill_id = $1 and (d.id = any($2) or ($3 and d.scheduled_on = $4)) and d.id <> all(coalesce($5::bigint[], '{}'))
-		  and not exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month)
+		where d.bill_id = $1 and d.id <> all(coalesce($5::bigint[], '{}')) and (d.id = any($2) or ($3 and d.scheduled_on = $4
+			and not exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month)))
 		order by d.id`, b.ID, dues, b.Schedule.Repeat == bills.Never, b.Schedule.First, except)
 	if err != nil {
 		return fmt.Errorf("list entries to bring in line: %w", err)

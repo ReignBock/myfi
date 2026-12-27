@@ -50,8 +50,8 @@ func (r Repeat) period(d time.Time) time.Time {
 	return d
 }
 
-// Moves returns the day this schedule, when it replaces another, gives a due
-// date of today or later scheduled on on. A bill that repeats takes its new day
+// Moves returns the day this schedule, when it replaces that of a bill that has
+// started, gives a due date of today or later scheduled on on. A bill that repeats takes its new day
 // in the due date's own month, or year for Yearly, but only a day of today or
 // later that is not before First. Otherwise the due date keeps its date, so a
 // change never makes it overdue. For Never it is First, whatever the day.

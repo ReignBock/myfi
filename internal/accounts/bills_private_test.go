@@ -588,96 +588,203 @@ func TestBillHistoryHidesThePick(t *testing.T) {
 	}
 }
 
-// TestBillDates: a change to a bill that repeats never makes an upcoming due
-// date overdue.
+// TestBillDates: a change to a bill that has started keeps its next due date, and
+// never makes it overdue. After it nothing is due before the new first date. A
+// bill that has not started moves whole.
 func TestBillDates(t *testing.T) {
+	const m, y, never = bills.Monthly, bills.Yearly, bills.Never
 	for name, c := range map[string]struct {
-		today        string // 2026-11-15 when empty
+		today        string
 		from, to     string
 		repeat, next bills.Repeat
-		private      []string // Jordan's due dates when no group splits it
+		now          string   // the due date still to pay after the change
 		later        string   // the day the due dates are read again
-		then         []string // the dates by then
+		then         []string // those from the change on
 	}{
-		"passed day": {from: "2026-11-20", to: "2026-11-05", repeat: bills.Monthly, next: bills.Monthly,
-			private: []string{"2026-11-20"}, later: "2026-12-01", then: []string{"2026-11-20", "2026-12-05"}},
-		"before the new first date": {from: "2026-11-20", to: "2026-12-02", repeat: bills.Monthly, next: bills.Monthly,
-			private: []string{"2026-11-20"}, later: "2026-12-01", then: []string{"2026-11-20", "2026-12-02"}},
-		"before the new first date, a day to come": {from: "2026-11-20", to: "2026-12-18", repeat: bills.Monthly, next: bills.Monthly,
-			private: []string{"2026-11-20"}, later: "2026-12-01", then: []string{"2026-11-20", "2026-12-18"}},
-		"later this month": {from: "2026-11-20", to: "2026-11-25", repeat: bills.Monthly, next: bills.Monthly,
-			private: []string{"2026-11-25"}, later: "2026-12-01", then: []string{"2026-11-25", "2026-12-25"}},
-		"over the turn of the year": {today: "2026-12-26", from: "2026-12-28", to: "2027-01-02", repeat: bills.Monthly, next: bills.Monthly,
-			private: []string{"2026-12-28"}, later: "2027-01-01", then: []string{"2026-12-28", "2027-01-02"}},
-		"yearly, passed day": {from: "2026-11-20", to: "2026-11-03", repeat: bills.Yearly, next: bills.Yearly,
-			private: []string{"2026-11-20"}, later: "2026-12-01", then: []string{"2026-11-20", "2027-11-03"}},
-		"yearly, another month": {from: "2026-11-20", to: "2026-12-10", repeat: bills.Yearly, next: bills.Yearly,
-			private: []string{"2026-12-10"}, later: "2026-12-11", then: []string{"2026-12-10"}},
-		"yearly, next year": {from: "2026-11-20", to: "2027-03-10", repeat: bills.Yearly, next: bills.Yearly,
-			private: []string{"2026-11-20"}, later: "2027-03-01", then: []string{"2026-11-20", "2027-03-10"}},
-		"monthly to yearly": {from: "2026-11-20", to: "2026-11-25", repeat: bills.Monthly, next: bills.Yearly,
-			private: []string{"2026-11-25"}, later: "2026-12-01", then: []string{"2026-11-25", "2027-11-25"}},
-		"yearly to monthly, passed day": {from: "2026-11-20", to: "2026-11-05", repeat: bills.Yearly, next: bills.Monthly,
-			private: []string{"2026-11-20"}, later: "2026-12-01", then: []string{"2026-11-20", "2026-12-05"}},
-		"to never": {from: "2026-11-20", to: "2026-11-25", repeat: bills.Monthly, next: bills.Never,
-			private: []string{"2026-11-25"}, later: "2027-02-01", then: []string{"2026-11-25"}},
-		"to never, another month": {from: "2026-11-20", to: "2027-01-10", repeat: bills.Monthly, next: bills.Never,
-			private: []string{"2027-01-10"}, later: "2027-02-01", then: []string{"2027-01-10"}},
-		"to never, passed day": {from: "2026-11-20", to: "2026-11-05", repeat: bills.Monthly, next: bills.Never,
-			private: []string{"2026-11-05"}, later: "2027-02-01", then: []string{"2026-11-05"}},
-		"to never, the same date": {from: "2026-11-20", to: "2026-11-20", repeat: bills.Monthly, next: bills.Never,
-			private: []string{"2026-11-20"}, later: "2027-02-01", then: []string{"2026-11-20"}},
+		"started, passed day": {today: "2026-11-15", from: "2026-10-20", to: "2026-11-05", repeat: m, next: m,
+			now: "2026-11-20", later: "2027-01-02", then: []string{"2026-11-20", "2026-12-05", "2027-01-05"}},
+		"started, before the new first date": {today: "2026-12-26", from: "2026-11-28", to: "2027-01-02", repeat: m, next: m,
+			now: "2026-12-28", later: "2027-02-01", then: []string{"2026-12-28", "2027-01-02", "2027-02-02"}},
+		"started, first date months later": {today: "2026-12-26", from: "2026-11-28", to: "2027-02-05", repeat: m, next: m,
+			now: "2026-12-28", later: "2027-03-01", then: []string{"2026-12-28", "2027-02-05", "2027-03-05"}},
+		"started, a day to come before the first date": {today: "2026-11-15", from: "2026-10-20", to: "2026-12-18", repeat: m, next: m,
+			now: "2026-11-20", later: "2027-01-02", then: []string{"2026-11-20", "2026-12-18", "2027-01-18"}},
+		"started, later this month": {today: "2026-11-15", from: "2026-10-20", to: "2026-11-25", repeat: m, next: m,
+			now: "2026-11-25", later: "2026-12-01", then: []string{"2026-11-25", "2026-12-25"}},
+		"started, yearly, passed day": {today: "2026-11-15", from: "2025-11-20", to: "2026-11-03", repeat: y, next: y,
+			now: "2026-11-20", later: "2027-11-01", then: []string{"2026-11-20", "2027-11-03"}},
+		"started, yearly, another month": {today: "2026-11-15", from: "2025-11-20", to: "2026-12-10", repeat: y, next: y,
+			now: "2026-12-10", later: "2027-12-01", then: []string{"2026-12-10", "2027-12-10"}},
+		"started, yearly, next year": {today: "2026-11-15", from: "2025-11-20", to: "2027-03-10", repeat: y, next: y,
+			now: "2026-11-20", later: "2027-03-01", then: []string{"2026-11-20", "2027-03-10"}},
+		"started, monthly to yearly": {today: "2026-11-15", from: "2026-10-20", to: "2026-11-25", repeat: m, next: y,
+			now: "2026-11-25", later: "2027-11-01", then: []string{"2026-11-25", "2027-11-25"}},
+		"started, yearly to monthly, passed day": {today: "2026-11-15", from: "2025-11-20", to: "2026-11-05", repeat: y, next: m,
+			now: "2026-11-20", later: "2026-12-01", then: []string{"2026-11-20", "2026-12-05"}},
+		"started, to never": {today: "2026-11-15", from: "2026-10-20", to: "2027-01-10", repeat: m, next: never,
+			now: "2027-01-10", later: "2027-03-01", then: []string{"2027-01-10"}},
+
+		"not started, another month": {today: "2027-02-10", from: "2027-02-20", to: "2027-03-03", repeat: m, next: m,
+			now: "2027-03-03", later: "2027-04-01", then: []string{"2027-03-03", "2027-04-03"}},
+		"not started, no due date made yet": {today: "2026-12-26", from: "2027-02-20", to: "2027-03-03", repeat: m, next: m,
+			now: "2027-03-03", later: "2027-04-01", then: []string{"2027-03-03", "2027-04-03"}},
+		"not started, months later": {today: "2026-12-26", from: "2026-12-28", to: "2027-02-05", repeat: m, next: m,
+			now: "2027-02-05", later: "2027-03-01", then: []string{"2027-02-05", "2027-03-05"}},
+		"not started, earlier": {today: "2026-11-15", from: "2026-12-20", to: "2026-11-18", repeat: m, next: m,
+			now: "2026-11-18", later: "2026-12-01", then: []string{"2026-11-18", "2026-12-18"}},
+		"not started, passed day": {today: "2026-11-15", from: "2026-11-20", to: "2026-11-05", repeat: m, next: m,
+			now: "2026-11-05", later: "2026-12-01", then: []string{"2026-11-05", "2026-12-05"}},
+		"not started, two months back": {today: "2026-11-15", from: "2026-11-20", to: "2026-09-10", repeat: m, next: m,
+			now: "2026-09-10", later: "2026-12-01", then: []string{"2026-09-10", "2026-10-10", "2026-11-10", "2026-12-10"}},
+		"not started, yearly": {today: "2026-11-15", from: "2026-11-20", to: "2027-03-10", repeat: y, next: y,
+			now: "2027-03-10", later: "2028-03-01", then: []string{"2027-03-10", "2028-03-10"}},
+		"not started, monthly to yearly": {today: "2026-11-15", from: "2026-11-20", to: "2027-01-10", repeat: m, next: y,
+			now: "2027-01-10", later: "2028-01-01", then: []string{"2027-01-10", "2028-01-10"}},
+		"not started, from never": {today: "2026-11-15", from: "2026-11-20", to: "2026-12-02", repeat: never, next: m,
+			now: "2026-12-02", later: "2027-01-01", then: []string{"2026-12-02", "2027-01-02"}},
+		"not started, to never, passed day": {today: "2026-11-15", from: "2026-11-20", to: "2026-11-05", repeat: m, next: never,
+			now: "2026-11-05", later: "2027-02-01", then: []string{"2026-11-05"}},
 	} {
 		for _, kind := range []string{"private", "with a comment", "split"} {
 			t.Run(name+", "+kind, func(t *testing.T) {
 				f := newLinkFixture(t)
-				if c.today != "" {
-					f.today(c.today)
-				}
+				f.today(c.today)
 				in := phone(c.from)
 				in.Repeat = c.repeat
 				if kind == "split" {
 					in = f.shared(in)
 				}
 				b := f.addBill(f.jordan, in)
-				if kind == "with a comment" {
-					_, err := f.changeDue(f.jordan, b.ID, c.from, accounts.DueInput{Comment: ptr("Call them")})
+				_, dues := f.readBill(f.jordan, b.ID)
+				// What was due before today is paid, and stays.
+				var past []string
+				for _, d := range dues {
+					on := d.On.Format(time.DateOnly)
+					if on >= c.today {
+						if kind == "with a comment" {
+							_, err := f.changeDue(f.jordan, b.ID, on, accounts.DueInput{Comment: ptr("Call them")})
+							f.check(err)
+						}
+						continue
+					}
+					past = append(past, on)
+					_, err := f.changeDue(f.jordan, b.ID, on, accounts.DueInput{Actual: cents(6500)})
 					f.check(err)
+				}
+				if (len(past) > 0) != strings.HasPrefix(name, "started") {
+					t.Fatalf("past due dates = %v", past)
 				}
 				in = phone(c.to)
 				in.Repeat, in.Expected = c.next, 7000
-				_, err := f.update(f.jordan, b.ID, in)
+				v, err := f.update(f.jordan, b.ID, in)
 				f.check(err)
-				dates := func() (out []string) {
-					_, dues := f.readBill(f.jordan, b.ID)
-					for _, d := range dues {
-						out = append(out, d.On.Format(time.DateOnly))
-						if *d.Expected != 7000 || kind == "split" && d.Entry != nil && (!d.Entry.Date.Equal(d.On) || *d.Entry.Expected != 7000) {
-							t.Errorf("due date = %+v, entry %+v", d.Due, d.Entry)
-						}
-					}
-					return out
+				if v.Next == nil || v.Next.On.Format(time.DateOnly) != c.now {
+					t.Fatalf("next = %+v, want %s", v.Next, c.now)
 				}
-				got := dates()
-				if len(got) < len(c.private) || !slices.Equal(got[:len(c.private)], c.private) {
-					t.Fatalf("due dates = %v, want %v first", got, c.private)
+				if v.OverdueCount > 0 != (c.now < c.today) {
+					t.Fatalf("%d overdue", v.OverdueCount)
 				}
-				if name != "to never, passed day" {
-					if v, _ := f.readBill(f.jordan, b.ID); v.OverdueCount != 0 {
-						t.Fatalf("%d overdue after the change", v.OverdueCount)
-					}
+				if kind == "with a comment" && v.Next.Comment != "Call them" {
+					t.Fatal("the due date lost its comment")
 				}
+				// The month's end comes, and the due dates are made.
 				f.moveTo(c.later)
-				got = dates()
+				_, dues = f.readBill(f.jordan, b.ID)
+				var got []string
+				for _, d := range dues[len(past):] {
+					got = append(got, d.On.Format(time.DateOnly))
+					if *d.Expected != 7000 {
+						t.Errorf("%s expects %d", d.On.Format(time.DateOnly), *d.Expected)
+					}
+					// Each due by the end of this month is shared, once.
+					if e := d.Entry; kind == "split" && (e == nil || !e.Date.Equal(d.On) || *e.Expected != 7000) {
+						t.Errorf("%s has the entry %+v", d.On.Format(time.DateOnly), e)
+					}
+				}
 				if len(got) < len(c.then) || !slices.Equal(got[:len(c.then)], c.then) || c.next == bills.Never && len(got) != 1 {
 					t.Fatalf("by %s the due dates = %v, want %v", c.later, got, c.then)
 				}
-				if n := f.count(`split_entries e join bill_dues d on d.id = e.bill_due_id where d.scheduled_on <= $1 and e.deleted_at is null`, day(c.later)); kind == "split" && n == 0 {
-					t.Fatal("the split lost its entry")
+				if n := f.count(`split_entries where deleted_at is null`); kind == "split" && n != int64(len(dues)) {
+					t.Fatalf("%d entries for %d due dates", n, len(dues))
 				}
 			})
 		}
 	}
+}
+
+// TestBillMovesWhole: everything of a bill that has not started keeps its place
+// when the first date changes: the due date that a split starts with, and a
+// later one with a comment.
+func TestBillMovesWhole(t *testing.T) {
+	f := newLinkFixture(t)
+	b := f.addBill(f.jordan, phone("2026-11-20"))
+	f.splitBill(b.ID, "2026-12-20")
+	_, err := f.changeDue(f.jordan, b.ID, "2027-01-20", accounts.DueInput{Comment: ptr("New plan")})
+	f.check(err)
+	v, err := f.update(f.jordan, b.ID, phone("2026-12-22"))
+	f.check(err)
+	if !v.Split.FromOn.Equal(day("2027-01-22")) {
+		t.Fatalf("the split starts %s, want 2027-01-22", v.Split.FromOn.Format(time.DateOnly))
+	}
+	f.moveTo("2027-02-10")
+	f.wantDues(f.jordan, b.ID, "2026-12-22 6500 overdue", "2027-01-22 6500 overdue entry 2027-01-22 2027-01 6500",
+		"2027-02-22 6500 notPaid entry 2027-02-22 2027-02 6500")
+	if _, dues := f.readBill(f.jordan, b.ID); dues[2].Comment != "New plan" {
+		t.Fatalf("the third due date = %+v", dues[2].Due)
+	}
+}
+
+// TestBillMovesWholeWhenSettled: an entry in a settled month refuses the move.
+func TestBillMovesWholeWhenSettled(t *testing.T) {
+	f := newLinkFixture(t)
+	b := f.addBill(f.jordan, f.shared(phone("2026-11-20")))
+	f.settle("2026-11-01")
+	if _, err := f.update(f.jordan, b.ID, phone("2026-12-02")); conflictReason(err) != "This bill's month is settled. Reopen the month to change it." {
+		t.Fatalf("move out of a settled month = %v", err)
+	}
+	f.wantDues(f.jordan, b.ID, "2026-11-20 6500 notPaid entry 2026-11-20 2026-11 6500")
+}
+
+// TestBillStartedByAPayment: a due date paid ahead starts the bill, and stays.
+func TestBillStartedByAPayment(t *testing.T) {
+	for name, paid := range map[string]accounts.DueInput{"actual amount": {Actual: cents(6500)}, "paid another way": {Closed: ptr(true)}} {
+		for _, split := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, split %t", name, split), func(t *testing.T) {
+				f := newLinkFixture(t)
+				in := phone("2026-11-20")
+				if split {
+					in = f.shared(in)
+				}
+				b := f.addBill(f.jordan, in)
+				_, err := f.changeDue(f.jordan, b.ID, "2026-11-20", paid)
+				f.check(err)
+				_, err = f.update(f.jordan, b.ID, phone("2027-02-05"))
+				f.check(err)
+				f.moveTo("2027-02-01")
+				_, dues := f.readBill(f.jordan, b.ID)
+				var got []string
+				for _, d := range dues {
+					got = append(got, d.On.Format(time.DateOnly))
+				}
+				if want := []string{"2026-11-20", "2026-12-20", "2027-02-05"}; !slices.Equal(got, want) {
+					t.Fatalf("due dates = %v, want %v", got, want)
+				}
+			})
+		}
+	}
+}
+
+// TestBillLaterDueDateStays: of a bill that has started, a later due date with a
+// comment stays, also before the new first date.
+func TestBillLaterDueDateStays(t *testing.T) {
+	f := newLinkFixture(t)
+	b := f.addBill(f.jordan, phone("2026-10-20"))
+	_, err := f.changeDue(f.jordan, b.ID, "2026-12-20", accounts.DueInput{Comment: ptr("New plan")})
+	f.check(err)
+	_, err = f.update(f.jordan, b.ID, phone("2027-02-05"))
+	f.check(err)
+	f.moveTo("2027-02-01")
+	f.wantDues(f.jordan, b.ID, "2026-10-20 6500 overdue", "2026-11-20 6500 overdue", "2026-12-20 6500 overdue", "2027-02-05 6500 notPaid")
 }
 
 // TestBillDateNotStored: the rule holds for a due date that only the schedule
@@ -706,16 +813,24 @@ func TestBillUnusedDayIsNotTaken(t *testing.T) {
 	f.wantDues(f.jordan, b.ID, "2026-11-05 6500/6500 paid", "2026-11-20 6500 notPaid entry 2026-11-20 2026-11 6500")
 }
 
-// TestBillSplitStartKeepsItsDay: a split does not start on a day its first due
-// date did not move to.
-func TestBillSplitStartKeepsItsDay(t *testing.T) {
-	for first, want := range map[string]string{"2026-11-05": "2026-11-20", "2026-12-02": "2026-11-20", "2026-11-18": "2026-11-18"} {
-		f := newLinkFixture(t)
-		b := f.addBill(f.jordan, f.shared(phone("2026-11-20")))
-		v, err := f.update(f.jordan, b.ID, phone(first))
-		f.check(err)
-		if got := v.Split.FromOn.Format(time.DateOnly); got != want {
-			t.Errorf("first date %s: the split starts %s, want %s", first, got, want)
+// TestBillSplitStart: the split of a bill that has started does not start on a
+// day its first due date did not move to. That of one that has not starts with
+// the new first date.
+func TestBillSplitStart(t *testing.T) {
+	for first, want := range map[string][2]string{
+		"2026-11-05": {"2026-11-20", "2026-11-05"},
+		"2026-12-02": {"2026-11-20", "2026-12-02"},
+		"2026-11-18": {"2026-11-18", "2026-11-18"},
+	} {
+		for i, from := range []string{"2026-10-20", "2026-11-20"} {
+			f := newLinkFixture(t)
+			b := f.addBill(f.jordan, phone(from))
+			f.splitBill(b.ID, "2026-11-20")
+			v, err := f.update(f.jordan, b.ID, phone(first))
+			f.check(err)
+			if got := v.Split.FromOn.Format(time.DateOnly); got != want[i] {
+				t.Errorf("from %s to %s: the split starts %s, want %s", from, first, got, want[i])
+			}
 		}
 	}
 }

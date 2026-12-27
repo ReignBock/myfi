@@ -422,10 +422,11 @@ func (s *Service) CreateBill(ctx context.Context, actor money.PersonID, in BillI
 // changed since, it is a ConflictError.
 //
 // A new amount, first date or repeat applies to the unpaid due dates of today or
-// later. Each keeps an amount or date of its own, and takes the new day only by
-// the rule of bills.Schedule.Moves, so none becomes overdue. Earlier and paid
-// ones keep what they had, and so does the name of an entry already made for one
-// of them. When the bill stops repeating, its upcoming due date moves to the new
+// later, by the rules of bills.AlignDues once the bill has started: the next due
+// date never becomes overdue, and after it nothing is due before the new first
+// date. A bill that has not started moves whole, as bills.MoveWhole says. Earlier
+// and paid due dates keep what they had, and so does the name of an entry already
+// made for one of them. When the bill stops repeating, its upcoming due date moves to the new
 // first date. The one due date of a bill that does not repeat moves while it is
 // unpaid; a new date for a paid one is a ConflictError, as is any change to a
 // stopped bill. The due dates of keptDues stay as they are.
@@ -462,9 +463,6 @@ func (s *Service) UpdateBill(ctx context.Context, actor money.PersonID, id int64
 		} else {
 			if err := s.checkFirst(ctx, tx, actor, b, sp, in.FirstOn, "firstOn"); err != nil {
 				return err
-			}
-			if today := s.today(); in.Repeat != bills.Never && in.FirstOn.Before(today) {
-				next.From = &today // nothing new is due before today
 			}
 		}
 		if sp != nil {
@@ -542,7 +540,26 @@ func (s *Service) reschedule(ctx context.Context, tx pgx.Tx, actor money.PersonI
 	if err != nil {
 		return b, sp, err
 	}
-	if moved && sp != nil {
+	whole := false
+	if moved && next.Repeat != bills.Never && len(kept) == 0 {
+		started, err := bills.Started(ctx, tx, old, s.today())
+		if err != nil {
+			return b, sp, err
+		}
+		whole = !started
+	}
+	switch {
+	case whole && sp != nil:
+		on, err := bills.InPlace(ctx, tx, old, next, sp.FromOn)
+		if err != nil {
+			return b, sp, err
+		}
+		now, err := splits.StartOn(ctx, tx, *sp, on)
+		if err != nil {
+			return b, sp, err
+		}
+		sp = &now
+	case moved && sp != nil:
 		private, err := hasPrivatePart(ctx, tx, actor, old, sp)
 		if err != nil {
 			return b, sp, err
@@ -556,7 +573,16 @@ func (s *Service) reschedule(ctx context.Context, tx pgx.Tx, actor money.PersonI
 		}
 		sp = &now
 	}
-	if changed {
+	if whole {
+		var made time.Time
+		if aligned, made, err = bills.MoveWhole(ctx, tx, old, &expected, next, s.today()); err != nil {
+			return b, sp, err
+		}
+		b.MadeThrough = &made
+	} else if changed {
+		if today := s.today(); moved && next.Repeat != bills.Never && next.First.Before(today) {
+			next.From = &today // nothing new is due before today
+		}
 		if aligned, err = bills.AlignDues(ctx, tx, old, &expected, next, s.today(), kept); err != nil {
 			return b, sp, err
 		}
