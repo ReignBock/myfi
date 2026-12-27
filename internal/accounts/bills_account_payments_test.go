@@ -77,16 +77,31 @@ func TestSharedPaymentsGoToTheSplit(t *testing.T) {
 			f.split(f.jordan, bill, f.halves("2026-12-15"))
 			f.wantDue(f.jordan, loan, sep, oct, c.before, "2026-12-15 0/185000")
 			// A part, then more than the rest.
-			f.pay(loan, "2026-12-10", 100000)
+			f.pay(loan, "2026-12-08", 100000)
 			f.wantEntries(bill, "2026-12-15 185000/- Jordan")
 			f.wantDue(f.jordan, loan, sep, oct, c.before, "2026-12-15 100000/185000")
-			f.pay(loan, "2026-12-10", 185000)
+			f.pay(loan, "2026-12-09", 185000)
 			f.wantEntries(bill, "2026-12-15 185000/185000 Jordan")
 			f.wantDue(f.jordan, loan, sep, oct, c.before, "2026-12-15 185000/185000 covered")
 			// None that the group shares waits now.
 			f.pay(loan, "2026-12-10", 185000)
 			f.wantEntries(bill, "2026-12-15 185000/185000 Jordan")
 			f.wantDue(f.jordan, loan, sep, oct, c.after, "2026-12-15 185000/185000 covered")
+		})
+	}
+	// Of one date, the shared due date takes the payment of its amount, and the older
+	// one gets the other.
+	for _, amounts := range [][]money.Cents{{100000, 185000}, {185000, 100000}} {
+		t.Run(fmt.Sprint("of one date ", amounts), func(t *testing.T) {
+			f := newLinkFixture(t)
+			loan := f.oldLoan(map[string]money.Cents{"2026-09-10": 185000, "2026-10-10": 185000})
+			bill := f.billOf(loan)
+			f.split(f.jordan, bill, f.halves("2026-12-15"))
+			for _, a := range amounts {
+				f.pay(loan, "2026-12-10", a)
+			}
+			f.wantEntries(bill, "2026-12-15 185000/185000 Jordan")
+			f.wantDue(f.jordan, loan, sep, oct, "2026-11-15 100000/185000 overdue", "2026-12-15 185000/185000 covered")
 		})
 	}
 }

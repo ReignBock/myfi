@@ -1,0 +1,260 @@
+package accounts_test
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ReignBock/myfi/internal/accounts"
+	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/splits"
+)
+
+// orders returns every order of the numbers below n.
+func orders(n int) [][]int {
+	if n == 0 {
+		return [][]int{{}}
+	}
+	var out [][]int
+	for _, o := range orders(n - 1) {
+		for i := range n {
+			out = append(out, slices.Insert(slices.Clone(o), i, n-1))
+		}
+	}
+	return out
+}
+
+// TestSharedLinkOrder: people link the payments of a split account in any order, and
+// the entries and the settle totals are the same.
+func TestSharedLinkOrder(t *testing.T) {
+	payoff := accounts.Details{DueDay: 16, PaymentCents: cents(10000), PromoEndOn: ptr(day("2026-11-30")),
+		PostPromoRateBP: ptr(money.RateBP(2499)), PayoffDays: ptr(2)}
+	last := accounts.Details{DueDay: 16, RateBP: 600, PaymentCents: cents(60000), TermMonths: ptr(360)}
+	third := accounts.Details{DueDay: 16, RateBP: 600, PaymentCents: cents(40000), TermMonths: ptr(360)}
+	both := []string{"2026-11-16 10000/10000 Jordan", "2026-11-28 90000/90000 Jordan"}
+	two := []string{"2026-11-16 60000/60000 Jordan", "2026-12-16 40000/40000 Jordan"}
+	for _, c := range []struct {
+		name, kind         string
+		details            accounts.Details
+		before             string // what the lender does
+		pays               []string
+		want               []string
+		november, december money.Cents // what Casey owes
+	}{
+		{"a payment and the payoff", accounts.KindPromotion, payoff, "day 16, owes 900, day 17, owes 0, day 26",
+			[]string{"100 2026-11-16", "900 2026-11-17"}, both, 50000, 0},
+		{"of one date", accounts.KindPromotion, payoff, "day 17, owes 900, owes 0, day 26",
+			[]string{"100 2026-11-17", "900 2026-11-17"}, both, 50000, 0},
+		{"of one date, the larger one first", accounts.KindPromotion, payoff, "day 17, owes 0, day 26",
+			[]string{"900 2026-11-17", "100 2026-11-17"}, both, 50000, 0},
+		{"within 3 days", accounts.KindPromotion, payoff, "day 16, owes 900, day 17, owes 0, day 19",
+			[]string{"100 2026-11-16", "900 2026-11-17"}, both, 50000, 0},
+		{"before the lender takes them off", accounts.KindPromotion, payoff, "day 18",
+			[]string{"100 2026-11-16", "900 2026-11-17"}, both, 50000, 0},
+		{"the payoff in two parts", accounts.KindPromotion, payoff, "day 16, owes 900, day 18, owes 0, day 26",
+			[]string{"100 2026-11-16", "500 2026-11-17", "400 2026-11-18"}, both, 50000, 0},
+		{"a loan", accounts.KindLoan, last, "day 16, owes 400, day 17, owes 0, day 26",
+			[]string{"600 2026-11-16", "400 2026-11-17"}, two, 30000, 20000},
+		{"a loan, of one date", accounts.KindLoan, last, "day 17, owes 0, day 26",
+			[]string{"400 2026-11-17", "600 2026-11-17"}, two, 30000, 20000},
+		{"a loan, within 3 days", accounts.KindLoan, last, "day 16, owes 400, day 17, owes 0, day 19",
+			[]string{"600 2026-11-16", "400 2026-11-17"}, two, 30000, 20000},
+		{"a loan, a month apart", accounts.KindLoan, last, "day 16, owes 400, dec 16, owes 0, dec 26",
+			[]string{"600 2026-11-16", "400 2026-12-16"}, two, 30000, 20000},
+		{"the last three payments of a loan", accounts.KindLoan, third,
+			"day 16, owes 600, day 20, day 28, dec 5, dec 12, dec 16, owes 200, dec 24, dec 35, dec 47, owes 0, dec 57",
+			[]string{"400 2026-11-16", "400 2026-12-16", "200 2027-01-16"},
+			[]string{"2026-11-16 40000/40000 Jordan", "2026-12-16 40000/40000 Jordan", "2027-01-16 20000/20000 Jordan"}, 20000, 20000},
+	} {
+		for _, o := range orders(len(c.pays)) {
+			t.Run(fmt.Sprintf("%s/%v", c.name, o), func(t *testing.T) {
+				f := newCorrectionFixture(t)
+				acct, bill := f.splitSynced(c.kind, c.details, "2026-11-16")
+				events := []string{c.before}
+				for _, i := range o {
+					events = append(events, "pay "+c.pays[i])
+				}
+				if c.name == "before the lender takes them off" {
+					events = append(events, "owes 0")
+				}
+				f.play(acct, strings.Join(events, ", "))
+				f.sync.clk.set(time.Date(2027, 2, 5, 12, 0, 0, 0, time.UTC))
+				f.syncAgain()
+				f.generate()
+				f.wantEntries(bill, c.want...)
+				f.wantNet(2026, 11, c.november, -c.november)
+				f.wantNet(2026, 12, c.december, -c.december)
+			})
+		}
+	}
+}
+
+// autumnLoan makes Jordan's home loan split from October 15 on.
+func (f *linkFixture) autumnLoan() (loan, bill int64) {
+	f.t.Helper()
+	loan = f.homeLoan()
+	f.exec(`update accounts set created_at = '2026-09-20T00:00:00Z' where id = $1`, loan)
+	bill = f.billOf(loan)
+	f.split(f.jordan, bill, f.halves("2026-10-15"))
+	f.wantEntries(bill, "2026-10-15 185000/- Jordan", "2026-11-15 185000/- Jordan", "2026-12-15 185000/- Jordan")
+	return loan, bill
+}
+
+// wantPays checks which due date each payment of an account names, in the order of
+// the payments' dates.
+func (f *linkFixture) wantPays(account int64, want ...string) {
+	f.t.Helper()
+	rows, err := f.db.Query(f.ctx, `select l.snap_posted_on, d.scheduled_on from payment_links l left join bill_dues d on d.id = l.bill_due_id
+		where l.target_account_id = $1 order by 1, l.transaction_id`, account)
+	f.check(err)
+	defer rows.Close()
+	got := []string{}
+	for rows.Next() {
+		var on time.Time
+		var due *time.Time
+		f.check(rows.Scan(&on, &due))
+		to := "none"
+		if due != nil {
+			to = due.Format(time.DateOnly)
+		}
+		got = append(got, on.Format(time.DateOnly)+" for "+to)
+	}
+	f.check(rows.Err())
+	if !slices.Equal(got, want) {
+		f.t.Fatalf("payments = %q, want %q", got, want)
+	}
+}
+
+// TestSharedMonthsLinkOrder: ordinary months, linked in every order. A payment that
+// moves to another due date writes no history of its account.
+func TestSharedMonthsLinkOrder(t *testing.T) {
+	pays := []string{"2026-10-14", "2026-11-14", "2026-12-14"}
+	for _, o := range orders(len(pays)) {
+		t.Run(fmt.Sprint(o), func(t *testing.T) {
+			f := newLinkFixture(t)
+			loan, bill := f.autumnLoan()
+			for _, i := range o {
+				f.pay(loan, pays[i], mortgagePayment)
+			}
+			f.wantEntries(bill, "2026-10-15 185000/185000 Jordan", "2026-11-15 185000/185000 Jordan", "2026-12-15 185000/185000 Jordan")
+			f.wantPays(loan, "2026-10-14 for 2026-10-15", "2026-11-14 for 2026-11-15", "2026-12-14 for 2026-12-15")
+			got := slices.DeleteFunc(f.actions(loan), func(a string) bool { return a != accounts.ActionLink && a != accounts.ActionUnlink })
+			if want := []string{accounts.ActionLink, accounts.ActionLink, accounts.ActionLink}; !slices.Equal(got, want) {
+				t.Fatalf("history = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// TestSharedUnlinkMiddle: without the middle payment, the later one pays the due date
+// that it paid.
+func TestSharedUnlinkMiddle(t *testing.T) {
+	for _, o := range orders(3) {
+		t.Run(fmt.Sprint(o), func(t *testing.T) {
+			f := newLinkFixture(t)
+			loan, bill := f.autumnLoan()
+			var middle int64
+			for _, i := range o {
+				tx := f.pay(loan, []string{"2026-10-14", "2026-11-14", "2026-12-14"}[i], mortgagePayment)
+				if i == 1 {
+					middle = tx
+				}
+			}
+			f.check(f.svc.Unlink(f.ctx, f.jordan, middle))
+			f.wantEntries(bill, "2026-10-15 185000/185000 Jordan", "2026-11-15 185000/185000 Jordan", "2026-12-15 185000/- Jordan")
+			f.wantPays(loan, "2026-10-14 for 2026-10-15", "2026-12-14 for 2026-11-15")
+		})
+	}
+	t.Run("a payment that found no due date", func(t *testing.T) {
+		f := newLinkFixture(t)
+		promo, bill := f.payoffPromo()
+		f.moveTo("2026-12-16")
+		wrong := f.pay(promo, "2026-12-15", 90000)
+		f.pay(promo, "2026-12-16", 90000)
+		f.wantPays(promo, "2026-12-15 for 2026-12-20", "2026-12-16 for none")
+		f.check(f.svc.Unlink(f.ctx, f.jordan, wrong))
+		f.wantPays(promo, "2026-12-16 for 2026-12-20")
+		f.wantEntries(bill, "2026-12-20 90000/90000 Jordan")
+	})
+}
+
+// TestSharedSettledMonthBetween: the payment of a settled month stays, while the ones
+// before and after it are given out again.
+func TestSharedSettledMonthBetween(t *testing.T) {
+	f := newLinkFixture(t)
+	loan, bill := f.autumnLoan()
+	wrong := f.pay(loan, "2026-10-13", mortgagePayment)
+	f.pay(loan, "2026-11-14", mortgagePayment)
+	f.settleMonth(2026, time.October)
+	f.settleMonth(2026, time.November)
+	f.exec(`delete from settled_months where month = '2026-10-01'`)
+	f.check(f.svc.Unlink(f.ctx, f.jordan, wrong))
+	const settled = "2026-11-15 185000/185000 Jordan"
+	f.wantEntries(bill, "2026-10-15 185000/- Jordan", settled, "2026-12-15 185000/- Jordan")
+	f.pay(loan, "2026-12-14", mortgagePayment)
+	f.wantPays(loan, "2026-11-14 for 2026-11-15", "2026-12-14 for 2026-10-15")
+	f.pay(loan, "2026-10-14", mortgagePayment)
+	f.wantPays(loan, "2026-10-14 for 2026-10-15", "2026-11-14 for 2026-11-15", "2026-12-14 for 2026-12-15")
+	f.wantEntries(bill, "2026-10-15 185000/185000 Jordan", settled, "2026-12-15 185000/185000 Jordan")
+	f.wantNet(2026, 10, 92500, -92500)
+	f.wantNet(2026, 12, 92500, -92500)
+}
+
+// TestSharedLinkOrderKeeps: what stays when payments are given out again.
+func TestSharedLinkOrderKeeps(t *testing.T) {
+	setup := func(t *testing.T) (f *linkFixture, loan, bill int64, casey func(on string, amount money.Cents) (int64, error)) {
+		f = newLinkFixture(t)
+		loan, bill = f.autumnLoan()
+		f.share(loan, f.casey, accounts.RightsEdit)
+		joint := f.syncedAccount(f.casey, accounts.KindChecking, "Joint")
+		return f, loan, bill, func(on string, amount money.Cents) (int64, error) {
+			tx := f.tx(joint, on, -amount, "HOME LENDER")
+			return tx, f.svc.LinkPayment(f.ctx, f.casey, tx, loan)
+		}
+	}
+	t.Run("each due date has its payer", func(t *testing.T) {
+		f, loan, bill, casey := setup(t)
+		f.pay(loan, "2026-11-14", mortgagePayment)
+		_, err := casey("2026-10-14", mortgagePayment)
+		f.check(err)
+		f.wantEntries(bill, "2026-10-15 185000/185000 Casey", "2026-11-15 185000/185000 Jordan", "2026-12-15 185000/- Jordan")
+	})
+	t.Run("two people for one due date, in both orders", func(t *testing.T) {
+		f, loan, _, casey := setup(t)
+		_, err := casey("2026-10-13", 90000)
+		f.check(err)
+		tx := f.tx(f.everyday, "2026-10-14", -95000, "HOME LENDER")
+		if r := conflictReason(f.svc.LinkPayment(f.ctx, f.jordan, tx, loan)); r != splits.ReasonOneOwner {
+			t.Fatalf("reason = %q", r)
+		}
+		f, loan, _, casey = setup(t)
+		f.pay(loan, "2026-10-14", 95000)
+		if _, err := casey("2026-10-13", 90000); conflictReason(err) != splits.ReasonOneOwner {
+			t.Fatalf("err = %v", err)
+		}
+		f.wantPays(loan, "2026-10-14 for 2026-10-15")
+	})
+	t.Run("an unlink is never refused", func(t *testing.T) {
+		f, loan, _, casey := setup(t)
+		first := f.pay(loan, "2026-10-14", mortgagePayment)
+		_, err := casey("2026-11-14", 90000)
+		f.check(err)
+		_, err = casey("2026-11-15", 95000)
+		f.check(err)
+		f.pay(loan, "2026-12-14", mortgagePayment)
+		_, err = casey("2026-12-15", 100)
+		f.check(err)
+		f.check(f.svc.Unlink(f.ctx, f.jordan, first))
+		f.wantPays(loan, "2026-11-14 for 2026-10-15", "2026-11-15 for 2026-10-15", "2026-12-14 for 2026-11-15", "2026-12-15 for 2026-12-15")
+	})
+	t.Run("Paid another way", func(t *testing.T) {
+		f, loan, bill, _ := setup(t)
+		f.check(f.svc.MarkHandled(f.ctx, f.jordan, loan, day("2026-10-15"), accounts.DueItem{}))
+		f.pay(loan, "2026-12-14", mortgagePayment)
+		f.pay(loan, "2026-11-14", mortgagePayment)
+		f.wantPays(loan, "2026-11-14 for 2026-11-15", "2026-12-14 for 2026-12-15")
+		f.wantEntries(bill, "2026-10-15 185000/185000 Jordan", "2026-11-15 185000/185000 Jordan", "2026-12-15 185000/185000 Jordan")
+	})
+}

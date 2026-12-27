@@ -30,8 +30,8 @@ import (
 //   - The due dates the split covers are stored, and have entries through this
 //     month. syncSplit keeps them in line with the account until they are paid.
 //   - A payment linked to the account names one due date it pays
-//     (payment_links.bill_due_id): the oldest one the split covers that is not
-//     paid in full. Money beyond the amount due stays with it and is not shared.
+//     (payment_links.bill_due_id): see givePayments. Money beyond the amount due
+//     stays with it and is not shared.
 //   - A due date is paid once its payments reach the amount due, or it is marked
 //     Paid another way. It then keeps its name, date and amount.
 //
@@ -267,7 +267,8 @@ type splitDue struct {
 	gone     bool      // the account no longer has it, or its balance ended it
 	share    shareAmount
 	wasShare shareAmount
-	raised   bool // a payment gives it a higher amount again
+	raised   bool             // a payment gives it a higher amount again
+	given    []accountPayment // its payments, as accountPlan gives them out
 }
 
 // paidUp reports whether the due date is Paid another way, or its payments reach
@@ -669,7 +670,7 @@ func (s *Service) afterPaymentUnlink(ctx context.Context, tx pgx.Tx, actor money
 		return err
 	}
 	if sp != nil && !d.ScheduledOn.Before(sp.FromOn) && (entry == 0 || group == sp.GroupID) {
-		return s.syncSplit(ctx, tx, &actor, b, sp)
+		return s.givePayments(ctx, tx, actor, b, sp, 0)
 	}
 	if d.settle(b.Name); d.Actual != nil || entry == 0 {
 		return nil

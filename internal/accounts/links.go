@@ -565,7 +565,7 @@ func (s *Service) linkPaymentTx(ctx context.Context, tx pgx.Tx, actor money.Pers
 		}
 	}
 	// Last: a payment typed on the account and paired with this one counts once.
-	return s.paySplit(ctx, tx, actor, targetAccountID, linkID, paymentLink{on: t.PostedOn, amount: -t.Amount})
+	return s.paySplit(ctx, tx, actor, targetAccountID, linkID)
 }
 
 // pairIncoming pairs the payment t of the account acct with the money in it makes

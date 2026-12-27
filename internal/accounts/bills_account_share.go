@@ -29,8 +29,11 @@ type shareAmount struct {
 	// The first day the result was lower than the amount, and the first day it was
 	// higher with no payment linked.
 	lowerOn, higherOn *time.Time
-	// after is the result once a payment of extra is linked too.
-	after func(extra money.Cents) money.Cents
+	// What accountPlan.raisedBy needs: the result for other payments than those linked
+	// now. result is nil when the account no longer lists the due date.
+	result  func(taken money.Cents, links []paymentLink) money.Cents
+	private money.Cents // what the amounts due nobody shares before it still take
+	escrow  money.Cents // the part of the amount that does not go to the loan
 }
 
 // shareFacts are what a due date's amount follows. most is the result with nothing
@@ -164,13 +167,13 @@ func shareAmounts(ctx context.Context, q querier, a dueAccount, det *Details, it
 	for i, d := range items {
 		on[i] = d.DueOn
 	}
-	var taken money.Cents
+	var taken, private money.Cents
 	for i, k := range shared.pair(on) {
 		d := &items[i]
 		in := escrowOn(escrow, d.DueOn)
 		if !shared.runs(k, d.DueOn) {
 			if !d.shared && !d.Covered && !d.Handled && !d.DueOn.Before(today) {
-				taken += toLoan(d.Amount-d.Paid, in)
+				private += toLoan(d.Amount-d.Paid, in)
 			}
 			continue
 		}
@@ -185,11 +188,16 @@ func shareAmounts(ctx context.Context, q querier, a dueAccount, det *Details, it
 		if err != nil {
 			return err
 		}
-		left := owed - taken
-		// result is what the due date comes to when the account still owes left for it
-		// and a payment of extra is linked too. A payment pays the escrow first, and the
-		// rest is what it took off the loan.
-		result := func(left, extra money.Cents) money.Cents {
+		var linked []paymentLink
+		for _, l := range links {
+			if row.ID != 0 && l.dueID == row.ID {
+				linked = append(linked, l)
+			}
+		}
+		// result is what the due date comes to when the ones before it still take taken
+		// of what the account owes, and links are its payments. A payment pays the escrow
+		// first, and the rest is what it took off the loan.
+		result := func(taken money.Cents, links []paymentLink) money.Cents {
 			most := money.MaxBillCents
 			if !d.Payoff && det.PaymentCents != nil {
 				most = *det.PaymentCents
@@ -200,43 +208,42 @@ func shareAmounts(ctx context.Context, q querier, a dueAccount, det *Details, it
 				}
 				return most
 			}
-			off := toLoan(row.paid+extra, in)
-			if exact {
-				off = toLoan(extra, in)
-				for _, l := range links {
-					if row.ID != 0 && l.dueID == row.ID {
-						off += toLoan(l.amount, escrowOn(escrow, l.on))
-					}
-				}
+			var paid, off money.Cents
+			for _, l := range links {
+				paid += l.amount
+				off += toLoan(l.amount, escrowOn(escrow, l.on))
 			}
-			if left+off <= 0 {
+			if !exact {
+				off = toLoan(paid, in)
+			}
+			if owed-taken+off <= 0 {
 				return 0
 			}
-			return min(most, left+off+in)
+			return min(most, owed-taken+off+in)
 		}
-		after := func(extra money.Cents) money.Cents { return result(left, extra) }
+		comes := result(private+taken, linked)
 		now := shareAmount{owed: &owed}
 		switch {
 		case k >= 0 && row.Closed:
 			now = row.share
 		case k >= 0:
-			now = row.share.next(shareFacts{result: after(0), most: result(owed, 0), linked: row.paid, owed: owed, exact: exact, wasPaid: row.was.Actual != nil, today: today})
+			now = row.share.next(shareFacts{result: comes, most: result(0, linked), linked: row.paid, owed: owed, exact: exact, wasPaid: row.was.Actual != nil, today: today})
 			// Paid another way: a lower result does not wait, unless nothing is linked. The
 			// fall is then most likely the payment, and the person confirms what they see.
-			if r := after(0); d.Handled && row.paid > 0 && r > 0 && r < now.amount {
-				now.amount, now.lowerOn = r, nil
+			if d.Handled && row.paid > 0 && comes > 0 && comes < now.amount {
+				now.amount, now.lowerOn = comes, nil
 			}
 		default:
-			now.amount = max(0, after(0))
+			now.amount = max(0, comes)
 			if known && owed <= 0 {
 				now.amount = d.Amount // its payment came first: the finance day still had it
 			}
-			highest := max(now.amount, result(owed, 0))
+			highest := max(now.amount, result(0, linked))
 			now.highest = &highest
 		}
-		now.after = after
+		now.result, now.private, now.escrow = result, private, in
 		d.Amount, d.share = now.amount, &now
-		d.Predicted = predicted && (d.Payoff || det.PaymentCents == nil || d.Amount < *det.PaymentCents) || d.Payoff && taken > 0
+		d.Predicted = predicted && (d.Payoff || det.PaymentCents == nil || d.Amount < *det.PaymentCents) || d.Payoff && private+taken > 0
 		if !d.Handled && row.paid < d.Amount {
 			taken += toLoan(d.Amount-row.paid, in)
 		}
@@ -270,20 +277,4 @@ func storeShare(ctx context.Context, tx pgx.Tx, dueID int64, a shareAmount) erro
 	_, err := tx.Exec(ctx, `update bill_dues set highest_cents = $2, lower_on = $3, higher_on = $4, owed_cents = $5,
 		deleted_at = case when $6 then coalesce(deleted_at, now()) end where id = $1`, dueID, a.highest, a.lowerOn, a.higherOn, a.owed, a.amount == 0)
 	return err
-}
-
-// lowered returns the index of the due date that the payment l of payer's account
-// goes to when no shared one is open, and its amount with l. It is the oldest one that l
-// raises: the balance lowered or ended it before l was linked. One that another person
-// pays takes none. -1 for none.
-func (p accountPlan) lowered(l paymentLink, payer int64) (int, money.Cents) {
-	for i, d := range p.dues {
-		if !d.covered || d.settled || d.Closed || d.share.after == nil || d.share.highest == nil || l.on.Before(d.start) || d.payer != 0 && d.payer != payer {
-			continue
-		}
-		if amount := d.share.raised(d.share.after(l.amount), d.paid+l.amount); amount > d.share.amount {
-			return i, amount
-		}
-	}
-	return -1, 0
 }
