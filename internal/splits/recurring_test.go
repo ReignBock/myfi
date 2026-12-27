@@ -104,7 +104,7 @@ func (r recurGroup) bills(t *testing.T, recurringID int64) []genBill {
 	rows, err := r.f.db.Query(r.f.ctx, `
 		select id, to_char(period, 'YYYY-MM'), to_char(bill_date, 'YYYY-MM-DD'), to_char(month, 'YYYY-MM'),
 			expected_cents, actual_cents, payer_id, payee, comment, deleted_at is not null
-		from bills where recurring_bill_id = $1 order by period`, recurringID)
+		from split_entries where recurring_bill_id = $1 order by period`, recurringID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func (r recurGroup) bills(t *testing.T, recurringID int64) []genBill {
 		t.Fatal(err)
 	}
 	for i := range out {
-		prow, err := r.f.db.Query(r.f.ctx, `select person_id, bp from bill_portions where bill_id = $1 order by person_id`, out[i].id)
+		prow, err := r.f.db.Query(r.f.ctx, `select person_id, bp from split_entry_portions where entry_id = $1 order by person_id`, out[i].id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -370,7 +370,7 @@ func TestGeneratedBillHistoryHasNoActor(t *testing.T) {
 	r := newRecurGroup(t, "2026-11-05")
 	id := r.insertRecurring("2026-10", 12)
 	r.generate(t)
-	if n := r.f.scalar(`select count(*) from history h join bills b on b.id = h.bill_id
+	if n := r.f.scalar(`select count(*) from history h join split_entries b on b.id = h.entry_id
 		where b.recurring_bill_id = $1 and h.kind = 'bill.created' and h.actor_id is null and h.before is null
 			and (h.after->>'expectedCents')::bigint = 90000 and h.after->'actualCents' = 'null'::jsonb
 			and (h.after->>'recurringBillId')::bigint = $1 and h.month = b.month`, id); n != 2 {

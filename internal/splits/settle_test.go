@@ -36,7 +36,7 @@ type historyRow struct {
 
 func (b billGroup) history(t *testing.T, kind string) []historyRow {
 	t.Helper()
-	rows, err := b.f.db.Query(b.f.ctx, `select actor_id, kind, bill_id, month, before, after from history
+	rows, err := b.f.db.Query(b.f.ctx, `select actor_id, kind, entry_id, month, before, after from history
 		where group_id = $1 and kind = $2 order by id`, b.group.ID, kind)
 	if err != nil {
 		t.Fatal(err)
@@ -209,14 +209,14 @@ func TestSettleMovesOverdueToNextMonth(t *testing.T) {
 	for _, id := range []int64{overdue, notDue} {
 		var month time.Time
 		var rev int64
-		if err := f.db.QueryRow(f.ctx, `select month, revision from bills where id = $1`, id).Scan(&month, &rev); err != nil {
+		if err := f.db.QueryRow(f.ctx, `select month, revision from split_entries where id = $1`, id).Scan(&month, &rev); err != nil {
 			t.Fatal(err)
 		}
 		if !month.Equal(jan27.FirstDay()) || rev != 1 {
 			t.Fatalf("bill %d in %v revision %d", id, month, rev)
 		}
 	}
-	if n := f.scalar(`select revision from bills where id = $1`, paid); n != 0 {
+	if n := f.scalar(`select revision from split_entries where id = $1`, paid); n != 0 {
 		t.Fatalf("paid bill revision %d", n)
 	}
 	h := b.history(t, "bill.updated")

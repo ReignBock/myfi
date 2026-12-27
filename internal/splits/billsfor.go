@@ -31,10 +31,10 @@ type PersonBill struct {
 // Bills are ordered by date, then by ID with the not-yet-made last.
 func (s *Service) BillsFor(ctx context.Context, person money.PersonID, from, to time.Time) ([]PersonBill, error) {
 	return s.personBills(ctx, from, to,
-		`select b.id, b.group_id from bills b
+		`select b.id, b.group_id from split_entries b
 			join group_members m on m.group_id = b.group_id and m.person_id = $3
 			where b.deleted_at is null and (b.bill_date between $1 and $2 or (b.bill_date < $1 and b.actual_cents is null))
-			  and (b.payer_id = $3 or exists (select 1 from bill_portions p where p.bill_id = b.id and p.person_id = $3))
+			  and (b.payer_id = $3 or exists (select 1 from split_entry_portions p where p.entry_id = b.id and p.person_id = $3))
 			order by b.id`, int64(person),
 		func(ctx context.Context, tx pgx.Tx) ([]RecurringBill, error) {
 			return activeRecurring(ctx, tx, `group_id in (select group_id from group_members where person_id = $1)`, int64(person))
@@ -53,7 +53,7 @@ func (s *Service) BillsOfRecurring(ctx context.Context, recurringIDs []int64, fr
 		return []PersonBill{}, nil
 	}
 	return s.personBills(ctx, from, to,
-		`select b.id, b.group_id from bills b
+		`select b.id, b.group_id from split_entries b
 			where b.deleted_at is null and (b.bill_date between $1 and $2 or (b.bill_date < $1 and b.actual_cents is null))
 			  and b.recurring_bill_id = any($3)
 			order by b.id`, recurringIDs,

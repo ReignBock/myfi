@@ -88,7 +88,7 @@ func (s *Service) moveUnpaid(ctx context.Context, tx pgx.Tx, actor money.PersonI
 		if b.Actual != nil {
 			continue
 		}
-		if _, err := tx.Exec(ctx, `update bills set month = $2, revision = revision + 1, updated_at = now() where id = $1`,
+		if _, err := tx.Exec(ctx, `update split_entries set month = $2, revision = revision + 1, updated_at = now() where id = $1`,
 			b.ID, target.FirstDay()); err != nil {
 			return fmt.Errorf("move bill %d: %w", b.ID, err)
 		}

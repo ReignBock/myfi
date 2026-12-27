@@ -23,7 +23,7 @@ type recurringBody struct {
 func countBills(t *testing.T, e *apitest.Env, recurringID int64) int {
 	t.Helper()
 	var n int
-	if err := e.DB.QueryRow(context.Background(), `select count(*) from bills where recurring_bill_id = $1`, recurringID).Scan(&n); err != nil {
+	if err := e.DB.QueryRow(context.Background(), `select count(*) from split_entries where recurring_bill_id = $1`, recurringID).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n

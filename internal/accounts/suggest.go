@@ -509,12 +509,12 @@ func (s *Service) candidates(ctx context.Context, q querier, p, owner money.Pers
 // removed, may keep the actual amount that link gave it.
 func billCandidates(ctx context.Context, q querier, p, owner money.PersonID, undoneBills []int64, cache *suggestCache) ([]candidate, error) {
 	rows, err := q.Query(ctx, `select b.id, b.group_id, b.payee, b.bill_date, b.expected_cents, b.recurring_bill_id
-		from bills b
+		from split_entries b
 		where b.deleted_at is null and b.recurring_bill_id is not null and b.expected_cents is not null
 		  and (b.actual_cents is null or b.id = any($3))
 		  and exists (select 1 from group_members m where m.group_id = b.group_id and m.person_id = $1)
 		  and exists (select 1 from group_members m where m.group_id = b.group_id and m.person_id = $2)
-		  and not exists (select 1 from bill_links l where l.bill_id = b.id)
+		  and not exists (select 1 from bill_links l where l.entry_id = b.id)
 		  and not exists (select 1 from settled_months s where s.group_id = b.group_id and s.month = b.month)
 		order by b.id`, int64(p), int64(owner), undoneBills)
 	if err != nil {
@@ -539,7 +539,7 @@ func billCandidates(ctx context.Context, q querier, p, owner money.PersonID, und
 		key := autoKey{AutoRecurring, b.recurring}
 		past, ok := cache.past[key]
 		if !ok {
-			past, err = collectStrings(ctx, q, `select l.snap_description from bill_links l join bills b on b.id = l.bill_id
+			past, err = collectStrings(ctx, q, `select l.snap_description from bill_links l join split_entries b on b.id = l.entry_id
 				where b.recurring_bill_id = $1 order by l.at desc, l.id desc limit $2`, b.recurring, pastDescriptions)
 			if err != nil {
 				return nil, err
@@ -892,10 +892,10 @@ func (s *Service) describeTarget(ctx context.Context, q querier, actor money.Per
 		var group int64
 		var groupName string
 		err = q.QueryRow(ctx, `select b.payee, b.group_id, sg.name, b.bill_date, coalesce(b.actual_cents, b.expected_cents, 0)
-			from bills b join split_groups sg on sg.id = b.group_id
+			from split_entries b join split_groups sg on sg.id = b.group_id
 			where b.id = $1 and b.deleted_at is null
 			  and exists (select 1 from group_members m where m.group_id = b.group_id and m.person_id = $2)
-			  and not exists (select 1 from bill_links l where l.bill_id = b.id)
+			  and not exists (select 1 from bill_links l where l.entry_id = b.id)
 			  and not exists (select 1 from settled_months s where s.group_id = b.group_id and s.month = b.month)`,
 			g.TargetID, int64(actor)).Scan(&g.TargetName, &group, &groupName, &on, &amount)
 		if err == nil {
@@ -964,7 +964,7 @@ func (s *Service) describeTarget(ctx context.Context, q querier, actor money.Per
 // shareOf returns the actor's share of a bill's total, split by the bill's
 // portions, or nil when the total or the portions cannot be split.
 func shareOf(ctx context.Context, q querier, actor money.PersonID, billID int64, total money.Cents) (*money.Cents, error) {
-	rows, err := q.Query(ctx, `select person_id, bp from bill_portions where bill_id = $1 order by person_id`, billID)
+	rows, err := q.Query(ctx, `select person_id, bp from split_entry_portions where entry_id = $1 order by person_id`, billID)
 	if err != nil {
 		return nil, fmt.Errorf("read bill portions: %w", err)
 	}
@@ -1076,7 +1076,7 @@ func (s *Service) Accept(ctx context.Context, actor money.PersonID, suggestionID
 		case TargetBill:
 			var group int64
 			var recurring *int64
-			err := tx.QueryRow(ctx, `select group_id, recurring_bill_id from bills where id = $1`, target).Scan(&group, &recurring)
+			err := tx.QueryRow(ctx, `select group_id, recurring_bill_id from split_entries where id = $1`, target).Scan(&group, &recurring)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return &ConflictError{Reason: reasonGone}
 			}
@@ -1315,7 +1315,7 @@ func (s *Service) Reject(ctx context.Context, actor money.PersonID, suggestionID
 		switch kind {
 		case TargetBill:
 			var recurring *int64
-			err := tx.QueryRow(ctx, `select recurring_bill_id from bills where id = $1`, target).Scan(&recurring)
+			err := tx.QueryRow(ctx, `select recurring_bill_id from split_entries where id = $1`, target).Scan(&recurring)
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return fmt.Errorf("read bill: %w", err)
 			}

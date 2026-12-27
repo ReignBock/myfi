@@ -29,11 +29,11 @@ func TestNewIsolated(t *testing.T) {
 	}
 	for name, pool := range map[string]*pgxpool.Pool{"a": a, "b": b} {
 		var exists bool
-		if err := pool.QueryRow(ctx, `select to_regclass('public.bills') is not null`).Scan(&exists); err != nil {
+		if err := pool.QueryRow(ctx, `select to_regclass('public.split_entries') is not null`).Scan(&exists); err != nil {
 			t.Fatal(err)
 		}
 		if !exists {
-			t.Fatalf("database %s has no bills table", name)
+			t.Fatalf("database %s has no split_entries table", name)
 		}
 	}
 }

@@ -718,7 +718,7 @@ func TestExpectedNeverLinks(t *testing.T) {
 	if _, err := f.svc.CreateBillFrom(f.ctx, f.jordan, expOut.ID, f.group, splits.BillInput{BillTypeID: f.electric, Payee: "Savings"}); !isValidation(err) {
 		t.Fatalf("bill from an expected transaction: %v", err)
 	}
-	if n := f.count(`bills where payee = 'Savings'`); n != 0 {
+	if n := f.count(`split_entries where payee = 'Savings'`); n != 0 {
 		t.Fatalf("%d bills from an expected transaction", n)
 	}
 }

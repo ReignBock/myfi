@@ -216,7 +216,7 @@ func insertPortions(ctx context.Context, tx pgx.Tx, id int64, p []money.Portion)
 
 const billTypeSelect = `
 	select bt.id, bt.group_id, bt.name, bt.archived_at is not null,
-		(select count(*) from bills b where b.bill_type_id = bt.id and b.deleted_at is null and b.recurring_bill_id is null)
+		(select count(*) from split_entries b where b.bill_type_id = bt.id and b.deleted_at is null and b.recurring_bill_id is null)
 	from bill_types bt`
 
 func scanBillType(row pgx.CollectableRow) (BillType, error) {

@@ -100,7 +100,7 @@ func TestCreateBillCopiesTypePortions(t *testing.T) {
 		bill.Actual == nil || *bill.Actual != 12000 || bill.RecurringBillID != nil || bill.Overdue || bill.Revision != 0 {
 		t.Fatalf("bill = %+v", bill)
 	}
-	if n := f.scalar(`select count(*) from bill_portions where bill_id = $1`, bill.ID); n != 2 {
+	if n := f.scalar(`select count(*) from split_entry_portions where entry_id = $1`, bill.ID); n != 2 {
 		t.Fatalf("%d bill portion rows", n)
 	}
 }
@@ -123,7 +123,7 @@ func TestCreateBillOverridePortions(t *testing.T) {
 		}
 		wantValidation(t, err, "portions")
 	}
-	if n := f.scalar(`select count(*) from bills`); n != 0 {
+	if n := f.scalar(`select count(*) from split_entries`); n != 0 {
 		t.Fatalf("%d bills after rejected creates", n)
 	}
 	in := b.input(t, "2026-11-03")
@@ -187,7 +187,7 @@ func TestEditInSettledMonthIs409(t *testing.T) {
 	_, err = f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, bad)
 	wantConflict(t, err, "month is settled")
 	wantConflict(t, f.svc.DeleteBill(f.ctx, b.jordan, b.group.ID, bill.ID), "month is settled")
-	if n := f.scalar(`select revision from bills where id = $1 and deleted_at is null`, bill.ID); n != 0 {
+	if n := f.scalar(`select revision from split_entries where id = $1 and deleted_at is null`, bill.ID); n != 0 {
 		t.Fatalf("revision %d after refused writes", n)
 	}
 	if n := f.scalar(`select count(*) from history where kind in ('bill.updated', 'bill.deleted', 'month.settled', 'month.reopened')`); n != 0 {
@@ -232,7 +232,7 @@ func TestUnchangedTypeKeepsOverride(t *testing.T) {
 	bill := b.create(t, in)
 	// A 0% row of someone no longer a member is dropped on the next edit.
 	riley := f.person("Riley")
-	f.exec(`insert into bill_portions (bill_id, person_id, bp) values ($1, $2, 0)`, bill.ID, int64(riley))
+	f.exec(`insert into split_entry_portions (entry_id, person_id, bp) values ($1, $2, 0)`, bill.ID, int64(riley))
 
 	in = b.input(t, "2026-11-06")
 	in.Payee = "City Power"
@@ -270,7 +270,7 @@ func TestEveryChangeRecorded(t *testing.T) {
 		month              time.Time
 		before, after      []byte
 	}
-	rows, err := f.db.Query(f.ctx, `select group_id, actor_id, bill_id, kind, month, before, after from history where bill_id is not null order by id`)
+	rows, err := f.db.Query(f.ctx, `select group_id, actor_id, entry_id, kind, month, before, after from history where entry_id is not null order by id`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -356,7 +356,7 @@ func TestRevisionIncrements(t *testing.T) {
 	if err := f.svc.DeleteBill(f.ctx, b.jordan, b.group.ID, bill.ID); err != nil {
 		t.Fatal(err)
 	}
-	if n := f.scalar(`select revision from bills where id = $1 and deleted_at is not null`, bill.ID); n != 3 {
+	if n := f.scalar(`select revision from split_entries where id = $1 and deleted_at is not null`, bill.ID); n != 3 {
 		t.Fatalf("revision after delete %d, want 3", n)
 	}
 	// A deleted bill is gone.
@@ -389,7 +389,7 @@ func TestBillInOtherGroupIs404(t *testing.T) {
 	if err := f.svc.DeleteBill(f.ctx, riley, b.group.ID, bill.ID); !errors.Is(err, splits.ErrNotFound) {
 		t.Fatalf("delete by non-member: %v", err)
 	}
-	if n := f.scalar(`select revision from bills where id = $1 and deleted_at is null`, bill.ID); n != 0 {
+	if n := f.scalar(`select revision from split_entries where id = $1 and deleted_at is null`, bill.ID); n != 0 {
 		t.Fatalf("revision %d", n)
 	}
 	// A bill type of another group is not valid.
@@ -432,9 +432,9 @@ func TestAmountBounds(t *testing.T) {
 func TestExpectedBillWithoutActual(t *testing.T) {
 	b := newBillGroup(t)
 	f := b.f
-	id := f.scalar(`insert into bills (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents)
+	id := f.scalar(`insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents)
 		values ($1, $2, 'Utility Co', $3, '2026-11-01', '2026-11-01', 9000) returning id`, b.group.ID, b.electric.ID, int64(b.jordan))
-	f.exec(`insert into bill_portions (bill_id, person_id, bp) values ($1, $2, 6000), ($1, $3, 4000)`, id, int64(b.jordan), int64(b.casey))
+	f.exec(`insert into split_entry_portions (entry_id, person_id, bp) values ($1, $2, 6000), ($1, $3, 4000)`, id, int64(b.jordan), int64(b.casey))
 	in := b.input(t, "2026-11-01")
 	in.Actual = nil
 	in.Comment = "Not billed yet"
@@ -566,7 +566,7 @@ func TestBillDateWindow(t *testing.T) {
 
 	// An old date stays valid on an update that keeps it.
 	bill := b.create(t, b.input(t, "2026-11-05"))
-	f.exec(`update bills set bill_date = '2023-01-05', month = '2023-01-01' where id = $1`, bill.ID)
+	f.exec(`update split_entries set bill_date = '2023-01-05', month = '2023-01-01' where id = $1`, bill.ID)
 	in := b.input(t, "2023-01-05")
 	in.Comment = "Found the receipt"
 	got, err := f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, in)
@@ -595,7 +595,7 @@ func (b billGroup) linkSQL(t *testing.T, billID int64, on string, amount money.C
 	}
 	tx := f.scalar(`insert into transactions (account_id, simplefin_id, posted_on, amount_cents, description, source)
 		values ($1, 'sf' || nextval('transactions_id_seq'), $2, $3, $4, 'synced') returning id`, acct, day(t, on), int64(amount), desc)
-	f.exec(`insert into bill_links (bill_id, transaction_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
+	f.exec(`insert into bill_links (entry_id, transaction_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
 		values ($1, $2, $3, $4, $5, $6, 'Everyday')`, billID, tx, int64(b.jordan), day(t, on), int64(amount), desc)
 	return tx
 }
@@ -729,14 +729,14 @@ func TestLastUnlinkRecorded(t *testing.T) {
 		}
 	}
 	updates := func() int64 {
-		return f.scalar(`select count(*) from history where bill_id = $1 and kind = 'bill.updated'`, bill.ID)
+		return f.scalar(`select count(*) from history where entry_id = $1 and kind = 'bill.updated'`, bill.ID)
 	}
 	// The first link gives the amount the bill already had: nothing changed.
 	setLinked()
 	if n := updates(); n != 0 {
 		t.Fatalf("%d bill.updated rows after a link that changed nothing", n)
 	}
-	f.exec(`delete from bill_links where bill_id = $1`, bill.ID)
+	f.exec(`delete from bill_links where entry_id = $1`, bill.ID)
 	setLinked()
 	if n := updates(); n != 1 {
 		t.Fatalf("%d bill.updated rows after the last unlink, want 1", n)

@@ -302,7 +302,7 @@ func (s *Service) generateRecurring(ctx context.Context, tx pgx.Tx, r RecurringB
 		due, month := recurringDates(r, m, settled)
 		var id int64
 		err := tx.QueryRow(ctx, `
-			insert into bills (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, comment,
+			insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, comment,
 				recurring_bill_id, period)
 			values ($1, $2, $3, $4, $5, $6, $7, '', $8, $9)
 			on conflict (recurring_bill_id, period) do nothing returning id`,
@@ -419,7 +419,7 @@ func addMonths(m months.Month, n int) months.Month {
 // unmadeMonths returns the months from the recurring bill's start month
 // through through that never had a bill of it, even one deleted since.
 func unmadeMonths(ctx context.Context, q querier, r RecurringBill, through months.Month) ([]months.Month, error) {
-	rows, err := q.Query(ctx, `select period from bills where recurring_bill_id = $1`, r.ID)
+	rows, err := q.Query(ctx, `select period from split_entries where recurring_bill_id = $1`, r.ID)
 	if err != nil {
 		return nil, fmt.Errorf("load periods: %w", err)
 	}

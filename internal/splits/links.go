@@ -55,7 +55,7 @@ func (s *Service) BillLinks(ctx context.Context, actor money.PersonID, groupID, 
 			from bill_links l
 			left join transactions t on t.id = l.transaction_id
 			left join accounts a on a.id = t.account_id
-			where l.bill_id = $1
+			where l.entry_id = $1
 			order by l.snap_posted_on, l.id`, billID)
 		if err != nil {
 			return fmt.Errorf("list bill links: %w", err)
@@ -152,7 +152,7 @@ func (s *Service) SetLinkedActual(ctx context.Context, tx pgx.Tx, actor money.Pe
 		v := int64(*actual)
 		a = &v
 	}
-	if _, err := tx.Exec(ctx, `update bills set actual_cents = $2, payer_id = $3, revision = revision + 1, updated_at = now()
+	if _, err := tx.Exec(ctx, `update split_entries set actual_cents = $2, payer_id = $3, revision = revision + 1, updated_at = now()
 		where id = $1`, billID, a, int64(newPayer)); err != nil {
 		return Bill{}, fmt.Errorf("set linked actual: %w", err)
 	}
@@ -179,7 +179,7 @@ func (s *Service) SetLinkedActual(ctx context.Context, tx pgx.Tx, actor money.Pe
 func linkedTotal(ctx context.Context, q querier, billID int64) (int, money.Cents, error) {
 	var n int
 	var sum int64
-	if err := q.QueryRow(ctx, `select count(*), coalesce(sum(snap_amount_cents), 0) from bill_links where bill_id = $1`,
+	if err := q.QueryRow(ctx, `select count(*), coalesce(sum(snap_amount_cents), 0) from bill_links where entry_id = $1`,
 		billID).Scan(&n, &sum); err != nil {
 		return 0, 0, fmt.Errorf("read bill links: %w", err)
 	}
@@ -214,11 +214,11 @@ type unlinkRecord struct {
 // account was removed only go.
 func dropBillLinks(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID, billID int64) error {
 	if _, err := tx.Exec(ctx, `select a.id from accounts a
-		where a.id in (select t.account_id from bill_links l join transactions t on t.id = l.transaction_id where l.bill_id = $1)
+		where a.id in (select t.account_id from bill_links l join transactions t on t.id = l.transaction_id where l.entry_id = $1)
 		order by a.id for update`, billID); err != nil {
 		return fmt.Errorf("lock linked accounts: %w", err)
 	}
-	rows, err := tx.Query(ctx, `delete from bill_links l where l.bill_id = $1
+	rows, err := tx.Query(ctx, `delete from bill_links l where l.entry_id = $1
 		returning l.transaction_id, l.automatic, (select account_id from transactions where id = l.transaction_id)`, billID)
 	if err != nil {
 		return fmt.Errorf("delete bill links: %w", err)

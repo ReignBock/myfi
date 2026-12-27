@@ -90,10 +90,10 @@ func TestUpdateDoesNotChangeExistingBills(t *testing.T) {
 	if got.Name != "Power" || got.UseCount != 1 || got.Portions[0].BP != 2000 || got.Portions[1].BP != 8000 {
 		t.Fatalf("updated = %+v", got)
 	}
-	if bp := f.scalar(`select bp from bill_portions where bill_id = $1 and person_id = $2`, bill, int64(jordan)); bp != 5000 {
+	if bp := f.scalar(`select bp from split_entry_portions where entry_id = $1 and person_id = $2`, bill, int64(jordan)); bp != 5000 {
 		t.Fatalf("bill portion = %d, want 5000", bp)
 	}
-	if bp := f.scalar(`select bp from bill_portions where bill_id = $1 and person_id = $2`, bill, int64(casey)); bp != 5000 {
+	if bp := f.scalar(`select bp from split_entry_portions where entry_id = $1 and person_id = $2`, bill, int64(casey)); bp != 5000 {
 		t.Fatalf("bill portion = %d, want 5000", bp)
 	}
 }
@@ -116,13 +116,13 @@ func TestArchivedHiddenFromActiveOrder(t *testing.T) {
 	f.bill(g.ID, old.ID, jordan, "2026-11-01", map[money.PersonID]int{jordan: 5000, casey: 5000})
 	f.bill(g.ID, old.ID, jordan, "2026-11-01", map[money.PersonID]int{jordan: 5000, casey: 5000})
 	deleted := f.bill(g.ID, rent.ID, jordan, "2026-11-01", map[money.PersonID]int{jordan: 5000, casey: 5000})
-	f.exec(`update bills set deleted_at = now() where id = $1`, deleted)
+	f.exec(`update split_entries set deleted_at = now() where id = $1`, deleted)
 	f.bill(g.ID, power.ID, jordan, "2026-11-01", map[money.PersonID]int{jordan: 5000, casey: 5000})
 	// Bills a recurring bill made do not count: Rent would lead with them.
 	rentPlan := f.scalar(`insert into recurring_bills (group_id, bill_type_id, payee, payer_id, expected_cents, day_of_month, start_month)
 		values ($1, $2, 'Landlord', $3, 90000, 1, '2026-09-01') returning id`, g.ID, rent.ID, int64(jordan))
 	for _, period := range []string{"2026-09-01", "2026-10-01", "2026-11-01"} {
-		f.exec(`insert into bills (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, recurring_bill_id, period)
+		f.exec(`insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, recurring_bill_id, period)
 			values ($1, $2, 'Landlord', $3, $4::date, $4::date, 90000, $5, $4::date)`, g.ID, rent.ID, int64(jordan), period, rentPlan)
 	}
 

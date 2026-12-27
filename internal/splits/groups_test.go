@@ -88,10 +88,10 @@ func (f *fixture) billType(group int64, name string, portions map[money.PersonID
 // bill inserts a bill in month (YYYY-MM-01) paid by payer with portions.
 func (f *fixture) bill(group, billType int64, payer money.PersonID, month string, portions map[money.PersonID]int) int64 {
 	f.t.Helper()
-	id := f.scalar(`insert into bills (group_id, bill_type_id, payee, payer_id, bill_date, month, actual_cents)
+	id := f.scalar(`insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, actual_cents)
 		values ($1, $2, 'Utility Co', $3, $4::date, $4::date, 1000) returning id`, group, billType, int64(payer), month)
 	for p, bp := range portions {
-		f.exec(`insert into bill_portions (bill_id, person_id, bp) values ($1, $2, $3)`, id, int64(p), bp)
+		f.exec(`insert into split_entry_portions (entry_id, person_id, bp) values ($1, $2, $3)`, id, int64(p), bp)
 	}
 	return id
 }
@@ -332,7 +332,7 @@ func TestRemoveLastBlockerThenSucceeds(t *testing.T) {
 	if n := f.scalar(`select count(*) from bill_type_portions where person_id = $1`, int64(casey)); n != 0 {
 		t.Fatalf("%d bill type portions left for Casey", n)
 	}
-	if n := f.scalar(`select count(*) from bill_portions where bill_id = $1 and person_id = $2`, bill, int64(casey)); n != 1 {
+	if n := f.scalar(`select count(*) from split_entry_portions where entry_id = $1 and person_id = $2`, bill, int64(casey)); n != 1 {
 		t.Fatalf("settled bill lost Casey's portion")
 	}
 	if _, err := f.svc.GetGroup(f.ctx, casey, g.ID); !errors.Is(err, splits.ErrNotFound) {
@@ -382,7 +382,7 @@ func TestCurrentMonth(t *testing.T) {
 	if got := month(); got != oct {
 		t.Fatalf("September settled: %v, want %v", got, oct)
 	}
-	f.exec(`update bills set deleted_at = now() where month = '2026-10-01'`)
+	f.exec(`update split_entries set deleted_at = now() where month = '2026-10-01'`)
 	if got := month(); got != nov {
 		t.Fatalf("October bill deleted: %v, want %v", got, nov)
 	}

@@ -236,9 +236,9 @@ func (s *Service) linkToBill(ctx context.Context, tx pgx.Tx, actor money.PersonI
 	}
 	var first, other bool
 	if err := tx.QueryRow(ctx, `select
-			not exists (select 1 from bill_links where bill_id = $1),
+			not exists (select 1 from bill_links where entry_id = $1),
 			exists (select 1 from bill_links l join transactions t on t.id = l.transaction_id
-				join accounts a on a.id = t.account_id where l.bill_id = $1 and a.owner_id <> $2)`,
+				join accounts a on a.id = t.account_id where l.entry_id = $1 and a.owner_id <> $2)`,
 		billID, int64(a.owner)).Scan(&first, &other); err != nil {
 		return fmt.Errorf("read bill links: %w", err)
 	}
@@ -263,7 +263,7 @@ func (s *Service) linkToBill(ctx context.Context, tx pgx.Tx, actor money.PersonI
 }
 
 func insertBillLink(ctx context.Context, tx pgx.Tx, actor money.PersonID, billID int64, t Transaction, a linkAccount, automatic bool) error {
-	if _, err := tx.Exec(ctx, `insert into bill_links (bill_id, transaction_id, linked_by, automatic, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
+	if _, err := tx.Exec(ctx, `insert into bill_links (entry_id, transaction_id, linked_by, automatic, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
 		values ($1, $2, $3, $4, $5, $6, $7, $8)`, billID, t.ID, int64(actor), automatic, t.PostedOn, int64(t.Amount), t.Description, a.name); err != nil {
 		return fmt.Errorf("link to bill: %w", err)
 	}
@@ -536,7 +536,7 @@ func (s *Service) Unlink(ctx context.Context, actor money.PersonID, txID int64) 
 	}
 	// The bill decides which group to lock, and the group locks first.
 	var groupID, billID int64
-	err = s.db.QueryRow(ctx, `select b.group_id, b.id from bill_links l join bills b on b.id = l.bill_id
+	err = s.db.QueryRow(ctx, `select b.group_id, b.id from bill_links l join split_entries b on b.id = l.entry_id
 		where l.transaction_id = $1`, txID).Scan(&groupID, &billID)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("read bill link: %w", err)
@@ -555,7 +555,7 @@ func (s *Service) Unlink(ctx context.Context, actor money.PersonID, txID int64) 
 		}
 		var nowBill int64
 		var automatic bool
-		err := tx.QueryRow(ctx, `delete from bill_links where transaction_id = $1 returning bill_id, automatic`, txID).Scan(&nowBill, &automatic)
+		err := tx.QueryRow(ctx, `delete from bill_links where transaction_id = $1 returning entry_id, automatic`, txID).Scan(&nowBill, &automatic)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			if billID != 0 {

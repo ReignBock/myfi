@@ -66,7 +66,7 @@ func fillLinks(ctx context.Context, q querier, actor money.PersonID, ts []Transa
 			select l.transaction_id, 'bill' kind, l.automatic, b.group_id, b.id bill_id, b.payee,
 				exists (select 1 from group_members m where m.group_id = b.group_id and m.person_id = $2) member,
 				null::bigint account_id, ''::text account_name, 1 ord
-			from bill_links l join bills b on b.id = l.bill_id where l.transaction_id = any($1)
+			from bill_links l join split_entries b on b.id = l.entry_id where l.transaction_id = any($1)
 			union all
 			select l.transaction_id, 'payment', l.automatic, null, null, '', false, a.id, coalesce(a.display_name, a.name), 2
 			from payment_links l join accounts a on a.id = l.target_account_id where l.transaction_id = any($1)
@@ -491,7 +491,7 @@ func nameLinked(ctx context.Context, q querier, raw json.RawMessage) (json.RawMe
 	var amount *int64
 	err := q.QueryRow(ctx, `select (select description from transactions where id = $1),
 		(select amount_cents from transactions where id = $1),
-		coalesce((select payee from bills where id = $2), (select payee from recurring_bills where id = $3))`,
+		coalesce((select payee from split_entries where id = $2), (select payee from recurring_bills where id = $3))`,
 		ids.Transaction, ids.Bill, ids.Recurring).Scan(&description, &amount, &payee)
 	if err != nil {
 		return nil, fmt.Errorf("name history value: %w", err)

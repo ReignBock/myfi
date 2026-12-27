@@ -147,8 +147,8 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 		payers = append(payers, int64(pl.Payer))
 	}
 	linked, linkAccount := map[int64]bool{}, map[int64]int64{}
-	err := collect(ctx, q, `select l.bill_id, t.account_id from bill_links l left join transactions t on t.id = l.transaction_id
-		where l.bill_id = any($1) order by l.id`, billIDs, func(r pgx.Rows) error {
+	err := collect(ctx, q, `select l.entry_id, t.account_id from bill_links l left join transactions t on t.id = l.transaction_id
+		where l.entry_id = any($1) order by l.id`, billIDs, func(r pgx.Rows) error {
 		var bill int64
 		var acct *int64
 		if err := r.Scan(&bill, &acct); err != nil {

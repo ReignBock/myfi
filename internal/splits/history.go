@@ -69,7 +69,7 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, e Event) error {
 	if e.Month != nil {
 		month = e.Month.FirstDay()
 	}
-	if _, err := tx.Exec(ctx, `insert into history (group_id, actor_id, kind, bill_id, month, before, after, via_ai)
+	if _, err := tx.Exec(ctx, `insert into history (group_id, actor_id, kind, entry_id, month, before, after, via_ai)
 		values ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8)`,
 		e.GroupID, actor, e.Kind, e.BillID, month, before, after, origin.IsAI(ctx)); err != nil {
 		return fmt.Errorf("record %s: %w", e.Kind, err)
@@ -214,7 +214,7 @@ func listHistory(ctx context.Context, tx pgx.Tx, groupID, before int64, limit in
 		return nil, &ValidationError{Field: "limit", Message: "The limit must be from 1 to 100."}
 	}
 	rows, err := tx.Query(ctx, `
-		select h.id, h.at, h.kind, h.bill_id, h.month, h.via_ai, h.before, h.after,
+		select h.id, h.at, h.kind, h.entry_id, h.month, h.via_ai, h.before, h.after,
 			p.id, p.display_name, coalesce(p.picture_url, '')
 		from history h left join people p on p.id = h.actor_id
 		where h.group_id = $1 and ($2 = 0 or h.id < $2)

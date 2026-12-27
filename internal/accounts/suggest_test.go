@@ -28,7 +28,7 @@ func (f *linkFixture) mortgage() splits.RecurringBill {
 func (f *linkFixture) billFor(r splits.RecurringBill, on string) int64 {
 	f.t.Helper()
 	m := day(on)
-	return f.scalar(`select id from bills where recurring_bill_id = $1 and period = $2`, r.ID,
+	return f.scalar(`select id from split_entries where recurring_bill_id = $1 and period = $2`, r.ID,
 		time.Date(m.Year(), m.Month(), 1, 0, 0, 0, 0, time.UTC))
 }
 
@@ -885,7 +885,7 @@ func TestSuggestionBillWithoutShare(t *testing.T) {
 	tx := f.tx(f.everyday, "2026-11-01", -150000, "MORTGAGE PMT")
 	f.suggestRun(f.jordan)
 	// Portions that no longer add up to 100% cannot be split.
-	f.exec(`update bill_portions set bp = 1000 where bill_id = $1`, f.billFor(r, "2026-11-01"))
+	f.exec(`update split_entry_portions set bp = 1000 where entry_id = $1`, f.billFor(r, "2026-11-01"))
 	s := f.only(f.jordan, tx)
 	if s.Share != nil || centsOf(s.TargetAmount) != 150000 || s.GroupName == nil {
 		t.Fatalf("share %v, total %d, group %v", s.Share, centsOf(s.TargetAmount), s.GroupName)

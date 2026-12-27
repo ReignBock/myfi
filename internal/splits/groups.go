@@ -285,11 +285,11 @@ func removable(ctx context.Context, tx pgx.Tx, groupID int64, p money.PersonID) 
 				select 1 from bill_type_portions btp join bill_types bt on bt.id = btp.bill_type_id
 				where bt.group_id = $1 and bt.archived_at is null and btp.person_id = $2 and btp.bp <> 0),
 			exists (
-				select 1 from bills b
+				select 1 from split_entries b
 				where b.group_id = $1 and b.deleted_at is null
 				  and not exists (select 1 from settled_months s where s.group_id = b.group_id and s.month = b.month)
 				  and (b.payer_id = $2 or exists (
-				      select 1 from bill_portions bp where bp.bill_id = b.id and bp.person_id = $2 and bp.bp <> 0))),
+				      select 1 from split_entry_portions bp where bp.entry_id = b.id and bp.person_id = $2 and bp.bp <> 0))),
 			exists (
 				select 1 from recurring_bills r
 				where r.group_id = $1 and r.payer_id = $2 and r.stopped_at is null)`,
@@ -351,7 +351,7 @@ func (s *Service) currentMonth(ctx context.Context, q querier, id int64) (months
 	this := s.thisMonth()
 	var first *time.Time
 	err := q.QueryRow(ctx, `
-		select min(b.month) from bills b
+		select min(b.month) from split_entries b
 		where b.group_id = $1 and b.deleted_at is null and b.month <= $2
 		  and not exists (select 1 from settled_months s where s.group_id = b.group_id and s.month = b.month)`,
 		id, this.FirstDay()).Scan(&first)

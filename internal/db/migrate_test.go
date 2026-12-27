@@ -2,6 +2,7 @@ package db_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/ReignBock/myfi/internal/db"
@@ -16,18 +17,18 @@ func TestMigrateFromEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Migrate: %v", err)
 	}
-	if v != 19 {
-		t.Fatalf("first Migrate version = %d, want 19", v)
+	if v != 20 {
+		t.Fatalf("first Migrate version = %d, want 20", v)
 	}
 	v, err = db.Migrate(ctx, pool)
 	if err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	if v != 19 {
-		t.Fatalf("second Migrate version = %d, want 19", v)
+	if v != 20 {
+		t.Fatalf("second Migrate version = %d, want 20", v)
 	}
 
-	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19} {
+	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20} {
 		var applied int
 		if err := pool.QueryRow(ctx, `select count(*) from goose_db_version where version_id = $1`, version).Scan(&applied); err != nil {
 			t.Fatal(err)
@@ -37,13 +38,8 @@ func TestMigrateFromEmpty(t *testing.T) {
 		}
 	}
 	var exists bool
-	if err := pool.QueryRow(ctx, `select to_regclass('public.bills') is not null`).Scan(&exists); err != nil {
-		t.Fatal(err)
-	}
-	if !exists {
-		t.Fatal("table bills does not exist")
-	}
 	for _, table := range []string{
+		"split_entries", "split_entry_portions",
 		"simplefin_connections", "simplefin_requests", "connection_errors", "accounts",
 		"account_balances", "transactions", "transaction_comments", "account_shares",
 		"finance_days", "account_details", "promotions", "planned_payments",
@@ -99,6 +95,88 @@ func TestLoanTypeMigration(t *testing.T) {
 		if (got == nil) != (want == nil) || (got != nil && *got != *want) {
 			t.Errorf("account %d loan_type = %v, want %v", id, got, want)
 		}
+	}
+}
+
+// TestSplitEntriesMigration: a shared bill row becomes a split entry with the
+// same ID and amounts. Its portions, link and history follow it, and a settled
+// month is untouched. No name on these tables keeps the old ones.
+func TestSplitEntriesMigration(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.Empty(t)
+	if err := db.MigrateTo(ctx, pool, 19); err != nil {
+		t.Fatalf("migrate to 19: %v", err)
+	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec := func(sql string) {
+		t.Helper()
+		_, err := pool.Exec(ctx, sql)
+		must(err)
+	}
+	value := func(sql string) string {
+		t.Helper()
+		var v string
+		must(pool.QueryRow(ctx, sql).Scan(&v))
+		return v
+	}
+	exec(`insert into people (id, sub, display_name) values (1, 's1', 'Jordan'), (2, 's2', 'Casey')`)
+	exec(`insert into split_groups (id, name) values (1, 'Home')`)
+	exec(`insert into bill_types (id, group_id, name) values (1, 1, 'Rent')`)
+	exec(`insert into bills (id, group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, actual_cents)
+		values (7, 1, 1, 'Landlord', 1, '2026-11-01', '2026-11-01', 120000, 120050)`)
+	exec(`insert into bill_portions (bill_id, person_id, bp) values (7, 1, 6000), (7, 2, 4000)`)
+	exec(`insert into bill_links (id, bill_id, transaction_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
+		values (3, 7, null, 1, '2026-11-01', -120050, 'Rent', 'Checking')`)
+	exec(`insert into history (id, group_id, actor_id, kind, bill_id, month, after)
+		values (5, 1, 1, 'bill.created', 7, '2026-11-01', '{"payee": "Landlord"}')`)
+	exec(`insert into settled_months (group_id, month, settled_at, settled_by, transfers)
+		values (1, '2026-11-01', '2026-12-02T08:00:00Z', 1, '[{"from": 2, "to": 1, "cents": 48020}]')`)
+
+	// Each query reads one row whole; %s is the column that changes its name.
+	rows := map[string]string{
+		"link":    `select (id, %s, transaction_id, linked_by, automatic, snap_amount_cents, at)::text from bill_links`,
+		"history": `select (id, group_id, actor_id, at, kind, %s, month, before, after)::text from history`,
+	}
+	settled := `select s::text from settled_months s`
+	before := map[string]string{"settled month": value(settled)}
+	for name, q := range rows {
+		before[name] = value(fmt.Sprintf(q, "bill_id"))
+	}
+
+	must(db.MigrateTo(ctx, pool, 20))
+
+	entry := value(`select (id, expected_cents, actual_cents)::text from split_entries`)
+	if entry != "(7,120000,120050)" {
+		t.Errorf("split entry = %s, want (7,120000,120050)", entry)
+	}
+	portions := value(`select string_agg(entry_id || ':' || person_id || ':' || bp, ' ' order by person_id) from split_entry_portions`)
+	if portions != "7:1:6000 7:2:4000" {
+		t.Errorf("portions = %s, want 7:1:6000 7:2:4000", portions)
+	}
+	for name, q := range rows {
+		if got := value(fmt.Sprintf(q, "entry_id")); got != before[name] {
+			t.Errorf("%s = %s, want %s", name, got, before[name])
+		}
+	}
+	if got := value(settled); got != before["settled month"] {
+		t.Errorf("settled month = %s, want %s", got, before["settled month"])
+	}
+
+	// recurring_bill_id and the table bill_links keep their names.
+	old := value(`with names as (
+			select conname::text name from pg_constraint where connamespace = 'public'::regnamespace
+			union select relname::text from pg_class where relnamespace = 'public'::regnamespace
+			union select table_name || '.' || column_name from information_schema.columns where table_schema = 'public'
+		)
+		select coalesce(string_agg(name, ' ' order by name), '') from names
+		where name ~ '^bills(_|\.|$)|^bill_portions|^(bill_links|history)([._])bill_id'`)
+	if old != "" {
+		t.Errorf("old names remain: %s", old)
 	}
 }
 

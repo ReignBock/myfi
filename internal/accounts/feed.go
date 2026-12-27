@@ -87,10 +87,10 @@ func (s *Service) Feed(ctx context.Context, actor money.PersonID, after *FeedCur
 			select h.source, h.id, h.at, h.actor_id, coalesce(p.display_name, ''), h.action, h.via_ai, h.before, h.after,
 				coalesce(h.group_id, 0), coalesce(g.name, ''), coalesce(h.account_id, 0),
 				coalesce(a.display_name, a.name, ''), coalesce(a.kind, ''), coalesce(a.currency, ''),
-				coalesce(b.members, '{}'), h.bill_id, h.month
+				coalesce(b.members, '{}'), h.entry_id, h.month
 			from (
 				select 1 source, id, at, actor_id, action, via_ai, before, after,
-					null::bigint group_id, null::bigint account_id, null::bigint budget_id, null::bigint bill_id, null::date as month
+					null::bigint group_id, null::bigint account_id, null::bigint budget_id, null::bigint entry_id, null::date as month
 				from person_history where person_id = $1 and ($2 or action <> 'aiaccess.set')
 				union all
 				select 2, id, at, actor_id, action, via_ai, before, after, null, null, budget_id, null, null
@@ -101,7 +101,7 @@ func (s *Service) Feed(ctx context.Context, actor money.PersonID, after *FeedCur
 				where a.removed_at is null and (a.owner_id = $1 or (not a.hidden and exists (
 					select 1 from account_shares s where s.account_id = a.id and s.person_id = $1)))
 				union all
-				select 4, h.id, h.at, h.actor_id, h.kind, h.via_ai, h.before, h.after, h.group_id, null, null, h.bill_id, h.month
+				select 4, h.id, h.at, h.actor_id, h.kind, h.via_ai, h.before, h.after, h.group_id, null, null, h.entry_id, h.month
 				from history h join group_members m on m.group_id = h.group_id and m.person_id = $1
 			) h
 			left join people p on p.id = h.actor_id

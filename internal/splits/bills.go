@@ -100,7 +100,7 @@ func (s *Service) createBill(ctx context.Context, tx pgx.Tx, actor money.PersonI
 		month := months.Assign(months.Of(v.date), settled)
 		var id int64
 		if err := tx.QueryRow(ctx, `
-			insert into bills (group_id, bill_type_id, payee, payer_id, bill_date, month, actual_cents, comment)
+			insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, actual_cents, comment)
 			values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
 			groupID, in.BillTypeID, v.payee, int64(in.Payer), v.date, month.FirstDay(), int64(*in.Actual), v.comment,
 		).Scan(&id); err != nil {
@@ -184,7 +184,7 @@ func (s *Service) UpdateBill(ctx context.Context, actor money.PersonID, groupID,
 			actual = &a
 		}
 		if _, err := tx.Exec(ctx, `
-			update bills set bill_type_id = $2, payee = $3, payer_id = $4, bill_date = $5, month = $6,
+			update split_entries set bill_type_id = $2, payee = $3, payer_id = $4, bill_date = $5, month = $6,
 				actual_cents = $7, comment = $8, revision = revision + 1, updated_at = now()
 			where id = $1`,
 			billID, in.BillTypeID, v.payee, int64(in.Payer), v.date, month.FirstDay(), actual, v.comment); err != nil {
@@ -216,7 +216,7 @@ func (s *Service) DeleteBill(ctx context.Context, actor money.PersonID, groupID,
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
-			update bills set deleted_at = now(), revision = revision + 1, updated_at = now() where id = $1`,
+			update split_entries set deleted_at = now(), revision = revision + 1, updated_at = now() where id = $1`,
 			billID); err != nil {
 			return fmt.Errorf("delete bill: %w", err)
 		}
@@ -391,11 +391,11 @@ func keptPortions(ctx context.Context, tx pgx.Tx, groupID int64, p []money.Porti
 
 // setBillPortions replaces the portions of a bill.
 func setBillPortions(ctx context.Context, tx pgx.Tx, billID int64, p []money.Portion) error {
-	if _, err := tx.Exec(ctx, `delete from bill_portions where bill_id = $1`, billID); err != nil {
+	if _, err := tx.Exec(ctx, `delete from split_entry_portions where entry_id = $1`, billID); err != nil {
 		return fmt.Errorf("clear bill portions: %w", err)
 	}
 	for _, x := range p {
-		if _, err := tx.Exec(ctx, `insert into bill_portions (bill_id, person_id, bp) values ($1, $2, $3)`,
+		if _, err := tx.Exec(ctx, `insert into split_entry_portions (entry_id, person_id, bp) values ($1, $2, $3)`,
 			billID, int64(x.Person), int32(x.BP)); err != nil {
 			return fmt.Errorf("insert bill portion: %w", err)
 		}
@@ -432,7 +432,7 @@ func (s *Service) loadBillIn(ctx context.Context, q querier, groupID, id int64) 
 	err := q.QueryRow(ctx, `
 		select b.id, b.group_id, b.bill_type_id, bt.name, b.payee, b.comment, b.payer_id, b.bill_date, b.month,
 			b.expected_cents, b.actual_cents, b.recurring_bill_id, b.revision, b.updated_at
-		from bills b join bill_types bt on bt.id = b.bill_type_id
+		from split_entries b join bill_types bt on bt.id = b.bill_type_id
 		where b.id = $1 and b.group_id = $2 and b.deleted_at is null`, id, groupID,
 	).Scan(&b.ID, &b.GroupID, &b.BillTypeID, &b.BillTypeName, &b.Payee, &b.Comment, &payer, &b.Date, &month,
 		&expected, &actual, &b.RecurringBillID, &b.Revision, &b.UpdatedAt)
@@ -445,7 +445,7 @@ func (s *Service) loadBillIn(ctx context.Context, q querier, groupID, id int64) 
 	b.Payer = money.PersonID(payer)
 	b.Month = months.Of(month)
 	b.Expected, b.Actual = centsPtr(expected), centsPtr(actual)
-	rows, err := q.Query(ctx, `select person_id, bp from bill_portions where bill_id = $1 order by person_id`, id)
+	rows, err := q.Query(ctx, `select person_id, bp from split_entry_portions where entry_id = $1 order by person_id`, id)
 	if err != nil {
 		return Bill{}, fmt.Errorf("load bill portions: %w", err)
 	}

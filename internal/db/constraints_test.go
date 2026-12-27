@@ -28,22 +28,22 @@ func TestConstraintsRejectBadRows(t *testing.T) {
 		}
 	}
 	tests := []struct{ name, sql, code string }{
-		{"recurring bill without period", `insert into bills (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, recurring_bill_id)
+		{"recurring bill without period", `insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, recurring_bill_id)
 			values (1, 1, 'x', 1, '2026-01-01', '2026-01-01', 100, 1)`, ""},
-		{"period without recurring bill", `insert into bills (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, period)
+		{"period without recurring bill", `insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, period)
 			values (1, 1, 'x', 1, '2026-01-01', '2026-01-01', 100, '2026-01-01')`, ""},
-		{"bill type of another group", `insert into bills (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents)
+		{"bill type of another group", `insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents)
 			values (1, 2, 'x', 1, '2026-01-01', '2026-01-01', 100)`, ""},
-		{"recurring bill of another group", `insert into bills (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, recurring_bill_id, period)
+		{"recurring bill of another group", `insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, recurring_bill_id, period)
 			values (2, 2, 'x', 1, '2026-01-01', '2026-01-01', 100, 1, '2026-01-01')`, ""},
 		{"recurring bill with bill type of another group", `insert into recurring_bills (group_id, bill_type_id, payee, payer_id, expected_cents, day_of_month, start_month)
 			values (1, 2, 'x', 1, 100, 1, '2026-01-01')`, ""},
-		{"history for a missing bill", `insert into history (group_id, kind, bill_id) values (1, 'edit', 999)`, ""},
-		{"month before the bill date", `insert into bills (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents)
+		{"history for a missing bill", `insert into history (group_id, kind, entry_id) values (1, 'edit', 999)`, ""},
+		{"month before the bill date", `insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents)
 			values (1, 1, 'x', 1, '2026-02-15', '2026-01-01', 100)`, "23514"},
-		{"expected amount above the maximum", `insert into bills (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents)
+		{"expected amount above the maximum", `insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents)
 			values (1, 1, 'x', 1, '2026-01-01', '2026-01-01', 100000000000)`, "23514"},
-		{"actual amount above the maximum", `insert into bills (group_id, bill_type_id, payee, payer_id, bill_date, month, actual_cents)
+		{"actual amount above the maximum", `insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, actual_cents)
 			values (1, 1, 'x', 1, '2026-01-01', '2026-01-01', 100000000000)`, "23514"},
 		{"recurring amount above the maximum", `insert into recurring_bills (group_id, bill_type_id, payee, payer_id, expected_cents, day_of_month, start_month)
 			values (1, 1, 'x', 1, 100000000000, 1, '2026-01-01')`, "23514"},
@@ -61,7 +61,7 @@ func TestConstraintsRejectBadRows(t *testing.T) {
 			}
 		}
 	}
-	good := `insert into bills (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, recurring_bill_id, period)
+	good := `insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, recurring_bill_id, period)
 		values (1, 1, 'x', 1, '2026-01-01', '2026-01-01', 100, 1, '2026-01-01')`
 	if _, err := pool.Exec(ctx, good); err != nil {
 		t.Errorf("valid bill rejected: %v", err)
@@ -82,7 +82,7 @@ func TestBillRevisionDefaultsToZero(t *testing.T) {
 		}
 	}
 	var revision int64
-	err := pool.QueryRow(ctx, `insert into bills (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents)
+	err := pool.QueryRow(ctx, `insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents)
 		values (1, 1, 'x', 1, '2026-01-15', '2026-01-01', 100) returning revision`).Scan(&revision)
 	if err != nil {
 		t.Fatalf("insert: %v", err)
@@ -182,12 +182,12 @@ func TestBillLinkKeepsSnapshotWhenTransactionIsRemoved(t *testing.T) {
 		`insert into people (id, sub, display_name) values (1, 's1', 'Jordan')`,
 		`insert into split_groups (id, name) values (1, 'One')`,
 		`insert into bill_types (id, group_id, name) values (1, 1, 'Rent')`,
-		`insert into bills (id, group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents)
+		`insert into split_entries (id, group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents)
 		 values (1, 1, 1, 'x', 1, '2026-01-01', '2026-01-01', 100)`,
 		`insert into accounts (id, owner_id, bank_name, name, kind, manual) values (1, 1, 'B', 'Hand', 'checking', true)`,
 		`insert into transactions (id, account_id, posted_on, amount_cents, description, source)
 		 values (1, 1, '2026-01-01', -100, 'Rent', 'manual')`,
-		`insert into bill_links (bill_id, transaction_id, linked_by, automatic, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
+		`insert into bill_links (entry_id, transaction_id, linked_by, automatic, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
 		 values (1, 1, 1, false, '2026-01-01', -100, 'Rent', 'Hand')`,
 	}
 	for _, q := range setup {
@@ -195,7 +195,7 @@ func TestBillLinkKeepsSnapshotWhenTransactionIsRemoved(t *testing.T) {
 			t.Fatalf("setup %q: %v", q, err)
 		}
 	}
-	dup := `insert into bill_links (bill_id, transaction_id, linked_by, automatic, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
+	dup := `insert into bill_links (entry_id, transaction_id, linked_by, automatic, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
 		values (1, 1, 1, false, '2026-01-01', -100, 'Rent', 'Hand')`
 	if _, err := pool.Exec(ctx, dup); err == nil {
 		t.Error("second link of one transaction succeeded, want a unique violation")

@@ -243,7 +243,7 @@ func TestRelinkMovesData(t *testing.T) {
 	if n := count(t, e.DB, `select count(*) from group_members where group_id = $1 and person_id = $2`, f.group, int64(jordan)); n != 1 {
 		t.Errorf("Jordan's membership: %d rows", n)
 	}
-	if n := count(t, e.DB, `select count(*) from bills where id = $1 and payer_id = $2`, f.bill, int64(jordan)); n != 1 {
+	if n := count(t, e.DB, `select count(*) from split_entries where id = $1 and payer_id = $2`, f.bill, int64(jordan)); n != 1 {
 		t.Errorf("Jordan's bill: %d rows", n)
 	}
 	// Sign-in starts again under the new login; Casey is untouched.
@@ -378,7 +378,7 @@ func TestRemoveAccessEndsSessions(t *testing.T) {
 	if n := count(t, e.DB, `select count(*) from group_members where group_id = $1 and person_id = $2`, f.group, int64(casey)); n != 1 {
 		t.Errorf("Casey's membership removed")
 	}
-	if n := count(t, e.DB, `select count(*) from bill_portions where bill_id = $1 and person_id = $2`, f.bill, int64(casey)); n != 1 {
+	if n := count(t, e.DB, `select count(*) from split_entry_portions where entry_id = $1 and person_id = $2`, f.bill, int64(casey)); n != 1 {
 		t.Errorf("Casey's portion removed")
 	}
 	var people []personBody

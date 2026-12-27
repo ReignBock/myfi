@@ -219,7 +219,7 @@ func (s *Service) monthViewIn(ctx context.Context, tx pgx.Tx, groupID int64, m m
 
 	var earlier, later bool
 	if err := tx.QueryRow(ctx, `
-		select exists (select 1 from bills b where b.group_id = $1 and b.deleted_at is null and b.month < $2
+		select exists (select 1 from split_entries b where b.group_id = $1 and b.deleted_at is null and b.month < $2
 			and not exists (select 1 from settled_months sm where sm.group_id = b.group_id and sm.month = b.month)),
 			exists (select 1 from settled_months where group_id = $1 and month > $2)`,
 		groupID, m.FirstDay()).Scan(&earlier, &later); err != nil {
@@ -290,7 +290,7 @@ func loadPeople(ctx context.Context, q querier, ids []money.PersonID) ([]Member,
 // monthBills loads the bills of a month that are not deleted: overdue
 // first, then by date descending, then by ID.
 func (s *Service) monthBills(ctx context.Context, q querier, groupID int64, m months.Month) ([]Bill, error) {
-	rows, err := q.Query(ctx, `select id from bills where group_id = $1 and month = $2 and deleted_at is null order by id`,
+	rows, err := q.Query(ctx, `select id from split_entries where group_id = $1 and month = $2 and deleted_at is null order by id`,
 		groupID, m.FirstDay())
 	if err != nil {
 		return nil, fmt.Errorf("list month bills: %w", err)
@@ -347,7 +347,7 @@ func (s *Service) ListMonths(ctx context.Context, actor money.PersonID, groupID 
 				select month, bool_or(settled) as settled, sum(bills)::int as bills, sum(overdue)::int as overdue from (
 					select month, false as settled, count(*) as bills,
 						count(*) filter (where actual_cents is null and bill_date < $2) as overdue
-					from bills where group_id = $1 and deleted_at is null group by month
+					from split_entries where group_id = $1 and deleted_at is null group by month
 					union all
 					select month, true, 0, 0 from settled_months where group_id = $1
 				) u group by month

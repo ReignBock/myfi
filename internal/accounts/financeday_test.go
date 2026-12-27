@@ -773,7 +773,7 @@ func TestExpectedBillStaysUntilPaid(t *testing.T) {
 	f.days(f.jordan, 1, 15)
 	f.balance(f.everyday, "2026-12-16", 100000)
 	waiting := f.bill(f.jordan, "2026-11-12", 12000)
-	f.exec(`update bills set expected_cents = actual_cents, actual_cents = null where id = $1`, waiting.ID)
+	f.exec(`update split_entries set expected_cents = actual_cents, actual_cents = null where id = $1`, waiting.ID)
 	onDay := f.bill(f.jordan, "2026-12-15", 9000)
 	f.bill(f.jordan, "2026-12-10", 5000)
 
