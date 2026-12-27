@@ -48,6 +48,8 @@ const (
 	reasonNotSplitDue = "This due date is not split. Choose a day before the split starts."
 	reasonLeavesSplit = "This bill has a due date that is not split between that day and the start of the split. Choose a later day."
 	ownerAccount      = "Choose an account that the bill's owner can edit too."
+	needSplitStart    = "Choose the first due date to split."
+	splitsEntry       = "A due date before this day is already split. Choose an earlier day."
 )
 
 // What a person is told when the reason is something they may not see.
@@ -299,14 +301,15 @@ func (s *Service) checkFirst(ctx context.Context, tx pgx.Tx, actor money.PersonI
 
 // changeBill runs fn in a transaction with the bill locked, after checking that
 // allowed accepts the actor's rights. A bill the actor cannot see is
-// ErrNotFound, and one they see with too few rights ErrForbidden.
+// ErrNotFound, and one they see with too few rights ErrForbidden. groups are
+// those it may be split with next, to lock with its own.
 func (s *Service) changeBill(ctx context.Context, actor money.PersonID, id int64, allowed func(BillRights) bool,
-	fn func(tx pgx.Tx, b bills.Bill, sp *splits.Split, r BillRights) error) error {
+	fn func(tx pgx.Tx, b bills.Bill, sp *splits.Split, r BillRights) error, groups ...int64) error {
 	if s.splits == nil {
 		return errNoSplits
 	}
 	return fromBills(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		b, sp, changed := splits.LockBill(ctx, tx, id)
+		b, sp, changed := splits.LockBill(ctx, tx, id, groups...)
 		if changed != nil && !errors.Is(changed, splits.ErrSplitChanged) {
 			return changed
 		}
@@ -780,7 +783,7 @@ func (s *Service) DeleteBill(ctx context.Context, actor money.PersonID, id int64
 			if err != nil {
 				return err
 			}
-			if err := s.splits.RecordBill(ctx, tx, actor, splits.KindSharedRemoved, *sp, before.shared(), nil); err != nil {
+			if err := s.splits.RecordBill(ctx, tx, actor, splits.KindSharedRemoved, sp.GroupID, before.shared(), nil); err != nil {
 				return err
 			}
 		}
@@ -796,6 +799,177 @@ func (s *Service) DeleteBill(ctx context.Context, actor money.PersonID, id int64
 			return err
 		}
 		return bills.Delete(ctx, tx, id)
+	})
+}
+
+// SplitBill splits a bill with a group from in.FromOn on, or changes its running
+// split: the group, bill type, payer, percentages and start. The bill itself
+// stays as it is. Only its owner splits a bill that no group splits, and then
+// any member of the group may change the split. The actor must be a member of
+// in.GroupID. The rules of splits.SetSplit apply.
+//
+// Entries already made stay as they are. A split with another group ends the
+// one with the first, as EndBillSplit does, and takes the due dates that the
+// first group keeps no entry for.
+//
+// A running split never starts earlier, so no due date from before it becomes
+// shared, nor so late that one with an entry leaves it: a ValidationError. A
+// zero FromOn keeps the start. The account the bill is paid from stays while its
+// payer does and a split can be paid from it.
+func (s *Service) SplitBill(ctx context.Context, actor money.PersonID, billID int64, in splits.SplitInput) (BillView, error) {
+	var out BillView
+	err := s.changeBill(ctx, actor, billID, func(r BillRights) bool { return r.EditSplit }, func(tx pgx.Tx, b bills.Bill, sp *splits.Split, _ BillRights) error {
+		in := in
+		switch {
+		case !in.FromOn.IsZero():
+			in.FromOn = dateOf(in.FromOn)
+		case sp == nil:
+			return &ValidationError{Field: "fromOn", Message: needSplitStart}
+		default:
+			in.FromOn = sp.FromOn
+		}
+		if sp != nil && in.FromOn.Before(sp.FromOn) {
+			return &ValidationError{Field: "fromOn", Message: fmt.Sprintf("The date must be %s or later.", sp.FromOn.Format(time.DateOnly))}
+		}
+		before, err := s.billState(ctx, tx, b, sp)
+		if err != nil {
+			return err
+		}
+		starts := sp == nil || sp.GroupID != in.GroupID
+		payer, account := b.Owner, b.PaidFrom
+		var shared []int64
+		if sp != nil {
+			payer, account = sp.Payer, sp.PaidFrom
+			if shared, err = splits.SharedDues(ctx, tx, *sp); err != nil {
+				return err
+			}
+		}
+		if starts {
+			if member, err := inGroup(ctx, tx, actor, in.GroupID); err != nil {
+				return err
+			} else if !member {
+				return ErrNotFound
+			}
+			if sp != nil {
+				if err := s.endSplit(ctx, tx, actor, b, sp); err != nil {
+					return err
+				}
+			}
+			on, ok, err := s.splits.FirstToShare(ctx, tx, b, in.GroupID, in.FromOn)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return &ValidationError{Field: "fromOn", Message: splits.MessageNoDueDate}
+			}
+			in.FromOn = on
+		}
+		now, err := s.splits.SetSplit(ctx, tx, actor, b, in)
+		if err != nil {
+			return err
+		}
+		if !starts {
+			if err := splits.CheckShared(ctx, tx, now, shared); errors.Is(err, splits.ErrLeavesSplit) {
+				return &ValidationError{Field: "fromOn", Message: splitsEntry}
+			} else if err != nil {
+				return err
+			}
+		} else if now.Payer == payer && account != nil {
+			if err := keepPaying(ctx, tx, &now, *account); err != nil {
+				return err
+			}
+		}
+		// The revision goes up, so a form opened before this cannot save.
+		if b, err = bills.Save(ctx, tx, b); err != nil {
+			return err
+		}
+		after, err := s.billState(ctx, tx, b, &now)
+		if err != nil {
+			return err
+		}
+		if err := s.recordBill(ctx, tx, actor, splits.KindSharedChanged, before, after); err != nil {
+			return err
+		}
+		if err := s.makeDue(ctx, tx, b, &now); err != nil {
+			return err
+		}
+		out, _, err = s.viewBill(ctx, tx, actor, billID)
+		return err
+	}, in.GroupID)
+	if err != nil {
+		return BillView{}, err
+	}
+	return out, nil
+}
+
+// endSplit ends the running split sp of a locked bill. It makes the entries that
+// are due by now first, so a payment made ahead of its month still counts.
+func (s *Service) endSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split) error {
+	if err := s.makeDue(ctx, tx, b, sp); err != nil {
+		return err
+	}
+	return s.splits.EndSplit(ctx, tx, actor, b)
+}
+
+// EndBillSplit ends a bill's running split, for a member of its group. The rules
+// of splits.EndSplit say which entries stay. The bill goes on as its owner's,
+// paid from the owner's own pick. A bill that no group splits is ErrNotFound.
+//
+// The view returned has only the bill's ID and no Rights when the actor sees the
+// bill no longer.
+func (s *Service) EndBillSplit(ctx context.Context, actor money.PersonID, billID int64) (BillView, error) {
+	var out BillView
+	err := s.changeBill(ctx, actor, billID, func(r BillRights) bool { return r.EditSplit }, func(tx pgx.Tx, b bills.Bill, sp *splits.Split, _ BillRights) error {
+		if sp == nil {
+			return ErrNotFound
+		}
+		before, err := s.billState(ctx, tx, b, sp)
+		if err != nil {
+			return err
+		}
+		if err := s.endSplit(ctx, tx, actor, b, sp); err != nil {
+			return err
+		}
+		if b, err = bills.Save(ctx, tx, b); err != nil {
+			return err
+		}
+		after, err := s.billState(ctx, tx, b, nil)
+		if err != nil {
+			return err
+		}
+		if err := s.recordBill(ctx, tx, actor, splits.KindSharedChanged, before, after); err != nil {
+			return err
+		}
+		out, _, err = s.viewBill(ctx, tx, actor, billID)
+		if errors.Is(err, ErrNotFound) {
+			out = BillView{Bill: bills.Bill{ID: billID}, Kind: KindBill}
+			return nil
+		}
+		return err
+	})
+	if err != nil {
+		return BillView{}, err
+	}
+	return out, nil
+}
+
+// SetSplitPaidFrom picks the account the actor pays a split bill from, or clears
+// the pick when accountID is nil. Only the split's payer can: anyone else who
+// sees the bill gets ErrForbidden. The rules of pickPaying apply. A bill that no
+// group splits is ErrNotFound: UpdateBill changes the owner's own pick.
+func (s *Service) SetSplitPaidFrom(ctx context.Context, actor money.PersonID, billID int64, accountID *int64) error {
+	return s.changeBill(ctx, actor, billID, func(r BillRights) bool { return r.EditSplit }, func(tx pgx.Tx, b bills.Bill, sp *splits.Split, _ BillRights) error {
+		switch {
+		case sp == nil:
+			return ErrNotFound
+		case sp.Payer != actor:
+			return ErrForbidden
+		}
+		if err := pickPaying(ctx, tx, actor, sp, accountID, "paidFromAccountId"); err != nil {
+			return err
+		}
+		_, err := bills.Save(ctx, tx, b)
+		return err
 	})
 }
 

@@ -228,28 +228,38 @@ func (st *billState) record() *billRecord {
 
 // recordBill records a change to a bill in its history, and in that of the
 // group that splits it, which reads the first date its split covers as the
-// bill's. before is nil for a new bill. A change that leaves the record as it
+// bill's. For a group that starts or ends sharing it, it is a bill added or
+// removed. before is nil for a new bill. A change that leaves the record as it
 // was is not recorded.
 func (s *Service) recordBill(ctx context.Context, tx pgx.Tx, actor money.PersonID, action string, before, after *billState) error {
 	if err := recordBillHistory(ctx, tx, after.bill.ID, actor, action, before.record(), after.record()); err != nil {
 		return err
 	}
-	if after.split == nil {
+	was, is := before.shared(), after.shared()
+	if was != nil && (is == nil || is.Split.GroupID != was.Split.GroupID) {
+		if err := s.splits.RecordBill(ctx, tx, actor, splits.KindSharedRemoved, was.Split.GroupID, was, nil); err != nil {
+			return err
+		}
+		was = nil
+	}
+	if is == nil {
 		return nil
 	}
-	return s.splits.RecordBill(ctx, tx, actor, action, *after.split, before.shared(), after.shared())
+	if was == nil {
+		action = splits.KindSharedAdded
+	}
+	return s.splits.RecordBill(ctx, tx, actor, action, is.Split.GroupID, was, is)
 }
 
-// shared returns the bill as the group that splits it reads it.
-func (st *billState) shared() *bills.Bill {
-	if st == nil {
+// shared returns the bill as the group that splits it reads it, or nil when none
+// does.
+func (st *billState) shared() *splits.SharedBill {
+	if st == nil || st.split == nil {
 		return nil
 	}
 	b := st.bill
-	if !st.first.IsZero() {
-		b.Schedule.First = st.first
-	}
-	return &b
+	b.Schedule.First = st.first
+	return &splits.SharedBill{Bill: b, Split: *st.split}
 }
 
 // dueRecord is a due date as its bill's history stores it.
@@ -336,15 +346,21 @@ const tellsOutsiders = `not exists (select 1 from (values (h.before), (h.after))
 	where v.r->'split' is not null and not exists (select 1 from group_members m
 		where m.person_id = $1 and m.group_id = (v.r->'split'->>'groupId')::bigint))`
 
+// tellsMembers is the SQL test that row h of bill_history says something of the
+// bill while a group the person $1 is in split it.
+const tellsMembers = `exists (select 1 from (values (h.before), (h.after)) v (r) join group_members m
+	on m.person_id = $1 and m.group_id = (v.r->'split'->>'groupId')::bigint)`
+
 // hiddenPick is the SQL test that row h of bill_history is only a new paying
 // account, and the person $1 sees neither the old one nor the new one.
 const hiddenPick = `((h.before - 'paidFromAccountId') = (h.after - 'paidFromAccountId') and not exists (
 	select 1 from accounts a where a.id in ((h.before->>'paidFromAccountId')::bigint, (h.after->>'paidFromAccountId')::bigint) and ` + seenAccount + `)) is true`
 
-// BillHistory returns a bill's changes, newest first. The owner reads every one.
-// A member of the group that splits it reads those made while the group did,
-// and anyone else those made while no group did but one of theirs. Nobody reads
-// that an account they cannot see was picked. Someone who sees the bill without
+// BillHistory returns a bill's changes, newest first. The owner reads every
+// one. A member of the group that splits it reads those made while the group
+// did, and of the start or end of a split only the side they shared. Anyone
+// else reads those made while no group did but one of theirs. Nobody reads that
+// an account they cannot see was picked. Someone who sees the bill without
 // names gets ErrForbidden, and a person who does not see it ErrNotFound. before
 // and limit page as in ProfileHistory.
 func (s *Service) BillHistory(ctx context.Context, actor money.PersonID, id, before int64, limit int) ([]HistoryEntry, error) {
@@ -366,7 +382,7 @@ func (s *Service) BillHistory(ctx context.Context, actor money.PersonID, id, bef
 		rows, err := tx.Query(ctx, `select h.id, h.at, h.actor_id, coalesce(p.display_name, ''), h.action, h.via_ai, h.before, h.after
 			from bill_history h left join people p on p.id = h.actor_id
 			where h.bill_id = $2 and ($3 = 0 or h.id < $3) and not `+hiddenPick+`
-			  and case when $5 then true when $6 then `+inGroupHistory+` else `+tellsOutsiders+` end
+			  and case when $5 then true when $6 then `+inGroupHistory+` and `+tellsMembers+` else `+tellsOutsiders+` end
 			order by h.id desc limit $4`, int64(actor), id, before, limit, actor == b.Owner, seesPart(actor, b, sp))
 		if err != nil {
 			return fmt.Errorf("list bill history: %w", err)
@@ -374,12 +390,10 @@ func (s *Service) BillHistory(ctx context.Context, actor money.PersonID, id, bef
 		if out, err = scanHistory(rows, out); err != nil {
 			return err
 		}
-		if seesPart(actor, b, sp) {
-			if err := showCovered(out); err != nil {
-				return err
-			}
+		if err := hideHistoryDetails(ctx, tx, actor, out); err != nil || !seesPart(actor, b, sp) {
+			return err
 		}
-		return hideHistoryDetails(ctx, tx, actor, out)
+		return showCovered(out)
 	})
 	if err != nil {
 		return nil, fromBills(err)
@@ -388,7 +402,8 @@ func (s *Service) BillHistory(ctx context.Context, actor money.PersonID, id, bef
 }
 
 // showCovered puts the first date the split covers in place of the bill's own in
-// the records of a bill, for a member of the group.
+// the records of a bill, for a member of the group. It clears a record from when
+// no group of theirs split the bill: hideHistoryDetails has left it no split.
 func showCovered(entries []HistoryEntry) error {
 	for i := range entries {
 		for _, raw := range []*json.RawMessage{&entries[i].Before, &entries[i].After} {
@@ -401,7 +416,11 @@ func showCovered(entries []HistoryEntry) error {
 			var sp struct {
 				FirstOn json.RawMessage `json:"firstOn"`
 			}
-			if m["firstOn"] == nil || m["split"] == nil {
+			if m["split"] == nil {
+				*raw = nil
+				continue
+			}
+			if m["firstOn"] == nil {
 				continue
 			}
 			if err := json.Unmarshal(m["split"], &sp); err != nil {

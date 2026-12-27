@@ -140,13 +140,78 @@ func (s *Service) LockBillForLink(ctx context.Context, tx pgx.Tx, actor money.Pe
 
 // CreateBillForLink splits a transaction alone, in tx: it makes an entry by the
 // rules of CreateBill, with no due date behind it. The caller has called
-// LockGroupForLink.
+// LockGroupForLink, and links the transaction.
 func (s *Service) CreateBillForLink(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID int64, in BillInput) (Bill, error) {
 	v, err := s.newEntry(ctx, tx, groupID, in)
 	if err != nil {
 		return Bill{}, err
 	}
 	return s.insertEntry(ctx, tx, &actor, groupID, v)
+}
+
+// ChangeForLink changes the split of a transaction split alone, in tx: the bill
+// type, payer and percentages of its entry, which keeps the rest. Nil portions
+// are the bill type's. The rules of UpdateBill apply. The caller has called
+// LockGroupForLink.
+func (s *Service) ChangeForLink(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID, billID int64, in SplitInput) (Bill, error) {
+	cur, _, err := s.editableBill(ctx, tx, groupID, billID)
+	if err != nil {
+		return Bill{}, err
+	}
+	if in.Portions == nil && in.BillTypeID == cur.BillTypeID {
+		bt, err := loadBillTypeIn(ctx, tx, groupID, in.BillTypeID)
+		if err != nil {
+			return Bill{}, err
+		}
+		if in.Portions, err = memberPortions(ctx, tx, groupID, bt.Portions); err != nil {
+			return Bill{}, err
+		}
+	}
+	return s.updateBill(ctx, tx, actor, groupID, billID, BillInput{BillTypeID: in.BillTypeID, Payee: cur.Payee, Payer: in.Payer,
+		Date: cur.Date, Actual: cur.Actual, Comment: cur.Comment, Portions: in.Portions})
+}
+
+// DeleteForLink is DeleteBill in tx. The caller has called LockGroupForLink.
+func (s *Service) DeleteForLink(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID, billID int64) error {
+	return s.deleteBill(ctx, tx, actor, groupID, billID)
+}
+
+// linkedToDue returns what the transactions linked to a due date give its entry
+// in the group: the owner of their accounts as its payer, and their total as its
+// amount. Both are nil without a link, and the owner is once the accounts are
+// removed. Payments from two people's accounts, or from someone outside the
+// group, are a ConflictError.
+func linkedToDue(ctx context.Context, q querier, groupID, dueID int64) (*money.PersonID, *money.Cents, error) {
+	var n, owners int
+	var sum int64
+	var owner *int64
+	if err := q.QueryRow(ctx, `select count(*), coalesce(sum(l.snap_amount_cents), 0), count(distinct a.owner_id), min(a.owner_id)
+		from bill_links l left join transactions t on t.id = l.transaction_id left join accounts a on a.id = t.account_id
+		where l.bill_due_id = $1`, dueID).Scan(&n, &sum, &owners, &owner); err != nil {
+		return nil, nil, fmt.Errorf("read the links of due date %d: %w", dueID, err)
+	}
+	if n == 0 {
+		return nil, nil, nil
+	}
+	total := money.Cents(-sum)
+	if err := checkLinkedTotal(total); err != nil {
+		return nil, nil, err
+	}
+	if owners > 1 {
+		return nil, nil, &ConflictError{Reason: ReasonOneOwner}
+	}
+	if owner == nil {
+		return nil, &total, nil
+	}
+	payer := money.PersonID(*owner)
+	return &payer, &total, checkOwnerInGroup(ctx, q, groupID, payer)
+}
+
+func checkLinkedTotal(total money.Cents) error {
+	if total < 1 || total > money.MaxBillCents {
+		return &ConflictError{Reason: "The linked transactions must total 1 cent to $999,999,999.99."}
+	}
+	return nil
 }
 
 // SetLinkedActual brings a bill in line with its links after one was added
@@ -168,8 +233,8 @@ func (s *Service) SetLinkedActual(ctx context.Context, tx pgx.Tx, actor money.Pe
 	}
 	v := valuesOf(cur)
 	if n > 0 {
-		if total < 1 || total > money.MaxBillCents {
-			return Bill{}, &ConflictError{Reason: "The linked transactions must total 1 cent to $999,999,999.99."}
+		if err := checkLinkedTotal(total); err != nil {
+			return Bill{}, err
 		}
 		v.actual = &total
 	}

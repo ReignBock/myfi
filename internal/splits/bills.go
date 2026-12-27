@@ -17,8 +17,10 @@ import (
 	"github.com/ReignBock/myfi/internal/months"
 )
 
+// MaxPayee is the most characters the name of an entry has.
+const MaxPayee = 80
+
 const (
-	maxPayee   = 80
 	maxComment = 500
 	// A bill's date may be from billMonthsBack months before today to
 	// billMonthsAhead months after it, so a mistyped year is caught.
@@ -145,67 +147,72 @@ func (s *Service) newEntry(ctx context.Context, tx pgx.Tx, groupID int64, in Bil
 // the revision, the month's version, and the history stay as they were.
 func (s *Service) UpdateBill(ctx context.Context, actor money.PersonID, groupID, billID int64, in BillInput) (Bill, error) {
 	var b Bill
-	err := s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
-		cur, settled, err := s.editableBill(ctx, tx, groupID, billID)
-		if err != nil {
-			return err
-		}
-		p := in.Portions
-		if in.BillTypeID != cur.BillTypeID {
-			bt, err := billTypeFor(ctx, tx, groupID, in.BillTypeID)
-			if err != nil {
-				return err
-			}
-			if p == nil {
-				if p, err = memberPortions(ctx, tx, groupID, bt.Portions); err != nil {
-					return err
-				}
-			}
-		}
-		v, err := checkBillInput(ctx, tx, groupID, in, &cur, s.today())
-		if err != nil {
-			return err
-		}
-		n, total, err := linkedTotal(ctx, tx, billID)
-		if err != nil {
-			return err
-		}
-		if n > 0 && (in.Actual == nil || *in.Actual != total) {
-			return &ConflictError{Reason: ReasonLinkedActual}
-		}
-		switch {
-		case p != nil:
-			if err := checkPortions(ctx, tx, groupID, p); err != nil {
-				return err
-			}
-		default:
-			if p, err = keptPortions(ctx, tx, groupID, cur.Portions); err != nil {
-				return err
-			}
-		}
-		if sameBill(cur, in, v, p) {
-			b = cur
-			return nil
-		}
-		next := valuesOf(cur)
-		if cur.DueID != nil {
-			if err := s.setDue(ctx, tx, cur, in, v, p); err != nil {
-				return err
-			}
-			if next, err = syncedValues(ctx, tx, cur, settled); err != nil {
-				return err
-			}
-		} else {
-			next.payee, next.comment, next.date, next.actual = v.payee, v.comment, v.date, in.Actual
-			if !v.date.Equal(cur.Date) {
-				next.month = months.Assign(months.Of(v.date), settled)
-			}
-		}
-		next.billTypeID, next.payer, next.portions = in.BillTypeID, in.Payer, p
-		b, err = s.updateEntry(ctx, tx, &actor, cur, next, true)
+	err := s.write(ctx, actor, groupID, func(tx pgx.Tx) (err error) {
+		b, err = s.updateBill(ctx, tx, actor, groupID, billID, in)
 		return err
 	})
 	return b, err
+}
+
+// updateBill is UpdateBill in tx, after the group is locked and the actor's
+// membership checked.
+func (s *Service) updateBill(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID, billID int64, in BillInput) (Bill, error) {
+	cur, settled, err := s.editableBill(ctx, tx, groupID, billID)
+	if err != nil {
+		return Bill{}, err
+	}
+	p := in.Portions
+	if in.BillTypeID != cur.BillTypeID {
+		bt, err := billTypeFor(ctx, tx, groupID, in.BillTypeID)
+		if err != nil {
+			return Bill{}, err
+		}
+		if p == nil {
+			if p, err = memberPortions(ctx, tx, groupID, bt.Portions); err != nil {
+				return Bill{}, err
+			}
+		}
+	}
+	v, err := checkBillInput(ctx, tx, groupID, in, &cur, s.today())
+	if err != nil {
+		return Bill{}, err
+	}
+	n, total, err := linkedTotal(ctx, tx, billID)
+	if err != nil {
+		return Bill{}, err
+	}
+	if n > 0 && (in.Actual == nil || *in.Actual != total) {
+		return Bill{}, &ConflictError{Reason: ReasonLinkedActual}
+	}
+	switch {
+	case p != nil:
+		if err := checkPortions(ctx, tx, groupID, p); err != nil {
+			return Bill{}, err
+		}
+	default:
+		if p, err = keptPortions(ctx, tx, groupID, cur.Portions); err != nil {
+			return Bill{}, err
+		}
+	}
+	if sameBill(cur, in, v, p) {
+		return cur, nil
+	}
+	next := valuesOf(cur)
+	if cur.DueID != nil {
+		if err := s.setDue(ctx, tx, cur, in, v, p); err != nil {
+			return Bill{}, err
+		}
+		if next, err = syncedValues(ctx, tx, cur, settled); err != nil {
+			return Bill{}, err
+		}
+	} else {
+		next.payee, next.comment, next.date, next.actual = v.payee, v.comment, v.date, in.Actual
+		if !v.date.Equal(cur.Date) {
+			next.month = months.Assign(months.Of(v.date), settled)
+		}
+	}
+	next.billTypeID, next.payer, next.portions = in.BillTypeID, in.Payer, p
+	return s.updateEntry(ctx, tx, &actor, cur, next, true)
 }
 
 // setDue gives the due date of cur what a person entered for it. A bill that
@@ -262,20 +269,26 @@ func (s *Service) setDue(ctx context.Context, tx pgx.Tx, cur Bill, in BillInput,
 // missing bills and settled months apply.
 func (s *Service) DeleteBill(ctx context.Context, actor money.PersonID, groupID, billID int64) error {
 	return s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
-		cur, _, err := s.editableBill(ctx, tx, groupID, billID)
-		if err != nil {
-			return err
-		}
-		if err := dropBillLinks(ctx, tx, actor, groupID, billID); err != nil {
-			return err
-		}
-		if cur.DueID != nil {
-			if _, err := tx.Exec(ctx, `update bill_dues set deleted_at = now() where id = $1`, *cur.DueID); err != nil {
-				return fmt.Errorf("delete due date %d: %w", *cur.DueID, err)
-			}
-		}
-		return s.deleteEntry(ctx, tx, actor, cur)
+		return s.deleteBill(ctx, tx, actor, groupID, billID)
 	})
+}
+
+// deleteBill is DeleteBill in tx, after the group is locked and the actor's
+// membership checked.
+func (s *Service) deleteBill(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID, billID int64) error {
+	cur, _, err := s.editableBill(ctx, tx, groupID, billID)
+	if err != nil {
+		return err
+	}
+	if err := dropBillLinks(ctx, tx, actor, groupID, billID); err != nil {
+		return err
+	}
+	if cur.DueID != nil {
+		if _, err := tx.Exec(ctx, `update bill_dues set deleted_at = now() where id = $1`, *cur.DueID); err != nil {
+			return fmt.Errorf("delete due date %d: %w", *cur.DueID, err)
+		}
+	}
+	return s.deleteEntry(ctx, tx, actor, cur)
 }
 
 // GetBill returns a bill of the group for any member. A missing or deleted
@@ -383,8 +396,8 @@ func sameBill(cur Bill, in BillInput, v billValues, p []money.Portion) bool {
 // payeeName trims spaces around a payee and checks its length.
 func payeeName(payee string) (string, error) {
 	payee = strings.TrimSpace(payee)
-	if n := utf8.RuneCountInString(payee); n < 1 || n > maxPayee {
-		return "", &ValidationError{Field: "payee", Message: fmt.Sprintf("The payee must be 1 to %d characters.", maxPayee)}
+	if n := utf8.RuneCountInString(payee); n < 1 || n > MaxPayee {
+		return "", &ValidationError{Field: "payee", Message: fmt.Sprintf("The payee must be 1 to %d characters.", MaxPayee)}
 	}
 	return payee, nil
 }

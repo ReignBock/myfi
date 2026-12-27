@@ -89,11 +89,35 @@ func pickPaying(ctx context.Context, tx pgx.Tx, actor money.PersonID, sp *splits
 	if equalID(cur, accountID) {
 		return nil
 	}
+	if err := storePaying(ctx, tx, sp, accountID); err != nil {
+		return err
+	}
+	return recordPaidFrom(ctx, tx, actor, sp.BillID, cur, accountID)
+}
+
+// keepPaying gives the new split sp the account its payer paid the bill from
+// before, unless a split cannot be paid from it. Nothing changes for the payer,
+// so no history has it.
+func keepPaying(ctx context.Context, tx pgx.Tx, sp *splits.Split, accountID int64) error {
+	if err := lockAccount(ctx, tx, accountID); err != nil && !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	var bad *ValidationError
+	if err := checkPaidFrom(ctx, tx, sp.Payer, accountID, "paidFromAccountId"); errors.As(err, &bad) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return storePaying(ctx, tx, sp, &accountID)
+}
+
+// storePaying stores the paying account of a running split.
+func storePaying(ctx context.Context, tx pgx.Tx, sp *splits.Split, accountID *int64) error {
 	if _, err := tx.Exec(ctx, `update bill_splits set paid_from_account_id = $2 where id = $1`, sp.ID, accountID); err != nil {
 		return fmt.Errorf("store the paying account: %w", err)
 	}
 	sp.PaidFrom = accountID
-	return recordPaidFrom(ctx, tx, actor, sp.BillID, cur, accountID)
+	return nil
 }
 
 // RecurringPaidFrom returns the account the actor picked to pay a recurring

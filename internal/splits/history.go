@@ -316,10 +316,17 @@ type sharedRecord struct {
 	Portions      []portionEntry `json:"portions"`
 }
 
-func sharedRecordOf(b *bills.Bill, sp Split) *sharedRecord {
-	if b == nil {
+// SharedBill is a bill with the split that a group shares it by.
+type SharedBill struct {
+	Bill  bills.Bill
+	Split Split
+}
+
+func sharedRecordOf(s *SharedBill) *sharedRecord {
+	if s == nil {
 		return nil
 	}
+	b, sp := s.Bill, s.Split
 	r := &sharedRecord{ID: b.ID, Name: b.Name, ExpectedCents: b.Expected, Repeat: b.Schedule.Repeat,
 		FirstOn: b.Schedule.First.Format(time.DateOnly), Stopped: b.Schedule.StoppedOn != nil,
 		BillTypeID: sp.BillTypeID, PayerID: int64(sp.Payer), Portions: make([]portionEntry, 0, len(sp.Portions))}
@@ -329,15 +336,15 @@ func sharedRecordOf(b *bills.Bill, sp Split) *sharedRecord {
 	return r
 }
 
-// RecordBill records a change to a bill in the history of the group that splits
-// it by sp. before is nil for a new bill and after for a deleted one. A change
-// the group may not see, to the paying account, is not recorded.
-func (s *Service) RecordBill(ctx context.Context, tx pgx.Tx, actor money.PersonID, kind string, sp Split, before, after *bills.Bill) error {
-	b, a := sharedRecordOf(before, sp), sharedRecordOf(after, sp)
+// RecordBill records a change to a bill in the history of a group that splits
+// it. before is nil when the group starts to and after when it no longer does. A
+// change the group may not see, to the paying account, is not recorded.
+func (s *Service) RecordBill(ctx context.Context, tx pgx.Tx, actor money.PersonID, kind string, groupID int64, before, after *SharedBill) error {
+	b, a := sharedRecordOf(before), sharedRecordOf(after)
 	if same, err := sameJSON(b, a); err != nil || same {
 		return err
 	}
-	return s.record(ctx, tx, Event{GroupID: sp.GroupID, Actor: &actor, Kind: kind, Before: b, After: a})
+	return s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: kind, Before: b, After: a})
 }
 
 // DueRecord is what a change to one due date shows, in the history of its bill
