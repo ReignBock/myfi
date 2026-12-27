@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/months"
 	"github.com/ReignBock/myfi/internal/origin"
@@ -35,6 +36,14 @@ const (
 	// KindAutoConfirmSet is written by the accounts service, in the group of
 	// the recurring bill whose switch changed.
 	KindAutoConfirmSet = "autoconfirm.set"
+
+	// These are changes to a bill while the group splits it. A bill's own
+	// history uses the same words.
+	KindSharedAdded   = "bill.added"
+	KindSharedChanged = "bill.changed"
+	KindSharedStopped = "bill.stopped"
+	KindSharedRemoved = "bill.removed"
+	KindSharedDue     = "bill.due"
 )
 
 // Event is one change record. Actor is nil for a change no person made, such
@@ -291,6 +300,76 @@ type recurringRecord struct {
 func recurringRecordOf(r RecurringBill) recurringRecord {
 	return recurringRecord{ID: r.ID, BillTypeID: r.BillTypeID, Payee: r.Payee, PayerID: int64(r.Payer),
 		ExpectedCents: int64(r.Expected), DayOfMonth: r.DayOfMonth, StartMonth: r.StartMonth.String(), Stopped: r.Stopped}
+}
+
+// sharedRecord is what a change to a bill shows the group that splits it. It
+// has no paying account, which only people who can see that account may know.
+type sharedRecord struct {
+	ID            int64          `json:"id"`
+	Name          string         `json:"name"`
+	ExpectedCents *money.Cents   `json:"expectedCents"`
+	Repeat        bills.Repeat   `json:"repeat"`
+	FirstOn       string         `json:"firstOn"`
+	Stopped       bool           `json:"stopped"`
+	BillTypeID    int64          `json:"billTypeId"`
+	PayerID       int64          `json:"payerId"`
+	Portions      []portionEntry `json:"portions"`
+}
+
+func sharedRecordOf(b *bills.Bill, sp Split) *sharedRecord {
+	if b == nil {
+		return nil
+	}
+	r := &sharedRecord{ID: b.ID, Name: b.Name, ExpectedCents: b.Expected, Repeat: b.Schedule.Repeat,
+		FirstOn: b.Schedule.First.Format(time.DateOnly), Stopped: b.Schedule.StoppedOn != nil,
+		BillTypeID: sp.BillTypeID, PayerID: int64(sp.Payer), Portions: make([]portionEntry, 0, len(sp.Portions))}
+	for _, p := range sp.Portions {
+		r.Portions = append(r.Portions, portionEntry{PersonID: int64(p.Person), BP: int(p.BP)})
+	}
+	return r
+}
+
+// RecordBill records a change to a bill in the history of the group that splits
+// it by sp. before is nil for a new bill and after for a deleted one. A change
+// the group may not see, to the paying account, is not recorded.
+func (s *Service) RecordBill(ctx context.Context, tx pgx.Tx, actor money.PersonID, kind string, sp Split, before, after *bills.Bill) error {
+	b, a := sharedRecordOf(before, sp), sharedRecordOf(after, sp)
+	if same, err := sameJSON(b, a); err != nil || same {
+		return err
+	}
+	return s.record(ctx, tx, Event{GroupID: sp.GroupID, Actor: &actor, Kind: kind, Before: b, After: a})
+}
+
+// DueRecord is what a change to one due date shows, in the history of its bill
+// and of the group that splits it.
+type DueRecord struct {
+	BillID        int64        `json:"billId"`
+	Name          string       `json:"name"`
+	ScheduledOn   string       `json:"scheduledOn"`
+	DueOn         string       `json:"dueOn"`
+	ExpectedCents *money.Cents `json:"expectedCents"`
+	ActualCents   *money.Cents `json:"actualCents"`
+	Closed        bool         `json:"closed"`
+	Comment       string       `json:"comment"`
+}
+
+// DueRecordOf returns the record of due date d of the bill b.
+func DueRecordOf(b bills.Bill, d bills.Due) DueRecord {
+	return DueRecord{BillID: b.ID, Name: b.Name, ScheduledOn: d.ScheduledOn.Format(time.DateOnly), DueOn: d.On.Format(time.DateOnly),
+		ExpectedCents: d.Expected, ActualCents: d.Actual, Closed: d.Closed, Comment: d.Comment}
+}
+
+// RecordDue records a change to a due date in the history of the group that
+// splits its bill, unless tx already recorded there what it did to the entry.
+func (s *Service) RecordDue(ctx context.Context, tx pgx.Tx, actor money.PersonID, sp Split, before, after DueRecord) error {
+	var done bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from history where group_id = $1 and at = now())`, sp.GroupID).Scan(&done); err != nil {
+		return fmt.Errorf("check history: %w", err)
+	}
+	if done {
+		return nil
+	}
+	return s.record(ctx, tx, Event{GroupID: sp.GroupID, Actor: &actor, Kind: KindSharedDue, Before: before, After: after})
 }
 
 // memberRecordOf reads a person's name for a member record.

@@ -292,28 +292,37 @@ func (s *Service) BillLinks(ctx context.Context, actor money.PersonID, groupID, 
 	if err != nil {
 		return nil, fromSplits(err)
 	}
+	if err := hideTransactionIDs(ctx, s.db, actor, links); err != nil {
+		return nil, err
+	}
+	return links, nil
+}
+
+// hideTransactionIDs clears the TransactionID of each link whose transaction is
+// on an account the actor cannot edit.
+func hideTransactionIDs(ctx context.Context, q querier, actor money.PersonID, links []splits.BillLink) error {
 	for i := range links {
 		id := links[i].TransactionID
 		if id == nil {
 			continue
 		}
 		links[i].TransactionID = nil
-		acct, err := accountOfTransaction(ctx, s.db, *id)
+		acct, err := accountOfTransaction(ctx, q, *id)
 		if errors.Is(err, ErrNotFound) {
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return err
 		}
-		ok, err := canEdit(ctx, s.db, actor, acct)
+		ok, err := canEdit(ctx, q, actor, acct)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if ok {
 			links[i].TransactionID = id
 		}
 	}
-	return links, nil
+	return nil
 }
 
 // hideHistoryDetails removes from history records what the actor may not see.
@@ -323,7 +332,9 @@ func (s *Service) BillLinks(ctx context.Context, actor money.PersonID, groupID, 
 // transaction's account. In details records, and the details a kind change
 // removed, paidFromAccountId goes for someone who cannot see that account, and
 // paidFromHidden says that it did. In recurring.paidfrom records,
-// recurringBillId goes for someone outside the recurring bill's group.
+// recurringBillId goes for someone outside the recurring bill's group. In the
+// records of a bill, split goes for someone outside its group, and
+// paidFromAccountId as in details records.
 func hideHistoryDetails(ctx context.Context, q querier, actor money.PersonID, entries []HistoryEntry) error {
 	member := map[int64]bool{}
 	sees := map[int64]bool{}
@@ -348,14 +359,13 @@ func hideHistoryDetails(ctx context.Context, q querier, actor money.PersonID, en
 		}
 		return canSee(acct)
 	}
-	inGroup := func(group int64) (bool, error) {
+	isMember := func(group int64) (bool, error) {
 		if v, ok := member[group]; ok {
 			return v, nil
 		}
-		var in bool
-		if err := q.QueryRow(ctx, `select exists (select 1 from group_members where group_id = $1 and person_id = $2)`,
-			group, int64(actor)).Scan(&in); err != nil {
-			return false, fmt.Errorf("check group member: %w", err)
+		in, err := inGroup(ctx, q, actor, group)
+		if err != nil {
+			return false, err
 		}
 		member[group] = in
 		return in, nil
@@ -369,7 +379,7 @@ func hideHistoryDetails(ctx context.Context, q querier, actor money.PersonID, en
 		if err != nil {
 			return false, fmt.Errorf("read recurring bill %d: %w", recurring, err)
 		}
-		return inGroup(group)
+		return isMember(group)
 	}
 	// drop removes the keys when keep says the ID in m[key] is not visible.
 	drop := func(m map[string]json.RawMessage, key string, keep func(int64) (bool, error), also ...string) (bool, error) {
@@ -406,7 +416,7 @@ func hideHistoryDetails(ctx context.Context, q querier, actor money.PersonID, en
 			keep func(int64) (bool, error)
 			also []string
 		}{
-			{"groupId", inGroup, []string{"billId"}},
+			{"groupId", isMember, []string{"billId"}},
 			{"targetAccountId", canSee, nil},
 			{"transactionId", canSeeTx, nil},
 			{"inTransactionId", canSeeTx, nil},
@@ -421,6 +431,22 @@ func hideHistoryDetails(ctx context.Context, q querier, actor money.PersonID, en
 				m["paidFromHidden"] = json.RawMessage("true")
 			}
 			changed = changed || c
+		}
+		if raw, ok := m["split"]; ok {
+			var sp struct {
+				GroupID int64 `json:"groupId"`
+			}
+			if err := json.Unmarshal(raw, &sp); err != nil {
+				return nil, fmt.Errorf("read history split: %w", err)
+			}
+			in, err := isMember(sp.GroupID)
+			if err != nil {
+				return nil, err
+			}
+			if !in {
+				delete(m, "split")
+				changed = true
+			}
 		}
 		// A kind change records the details it removed inside its record.
 		if d, ok := m["details"]; ok {
@@ -444,8 +470,11 @@ func hideHistoryDetails(ctx context.Context, q querier, actor money.PersonID, en
 	}
 	for i := range entries {
 		e := &entries[i]
+		named := false // the record has its own words, with no IDs to name
 		switch e.Action {
-		case ActionLink, ActionUnlink, ActionDetails, ActionKind, ActionRecurringPaidFrom:
+		case ActionLink, ActionUnlink, ActionRecurringPaidFrom:
+		case ActionDetails, ActionKind, splits.KindSharedAdded, splits.KindSharedChanged, splits.KindSharedStopped, splits.KindSharedDue:
+			named = true
 		default:
 			continue
 		}
@@ -456,7 +485,7 @@ func hideHistoryDetails(ctx context.Context, q querier, actor money.PersonID, en
 		if e.After, err = hide(e.After); err != nil {
 			return err
 		}
-		if e.Action == ActionDetails || e.Action == ActionKind {
+		if named {
 			continue
 		}
 		if e.Before, err = nameLinked(ctx, q, e.Before); err != nil {

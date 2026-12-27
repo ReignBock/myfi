@@ -520,7 +520,10 @@ func equalPtr(a, b *string) bool {
 // or payment link keeps the record of its transaction: date, amount,
 // description, and the account's shown name at this moment.
 func (s *Service) RemoveAccount(ctx context.Context, actor money.PersonID, id int64) error {
-	return s.writeAccount(ctx, actor, id, RightsOwner, func(tx pgx.Tx, _ Rights) error {
+	if actor <= 0 {
+		return ErrNotFound
+	}
+	remove := func(tx pgx.Tx, _ Rights) error {
 		steps := []struct{ what, sql string }{
 			{"refresh bill link names", `update bill_links set snap_account_name = (select coalesce(display_name, name) from accounts where id = $1)
 				where transaction_id in (select id from transactions where account_id = $1)`},
@@ -560,5 +563,18 @@ func (s *Service) RemoveAccount(ctx context.Context, actor money.PersonID, id in
 			return fmt.Errorf("remove account %d: mark removed: %w", id, err)
 		}
 		return nil
+	}
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		// The bills paid from the account lose it, and lock before it does.
+		for _, sql := range []string{
+			`select 1 from split_groups where id in (select group_id from bill_splits where paid_from_account_id = $1) order by id for update`,
+			`select 1 from bills where paid_from_account_id = $1
+				or id in (select bill_id from bill_splits where paid_from_account_id = $1) order by id for update`,
+		} {
+			if _, err := tx.Exec(ctx, sql, id); err != nil {
+				return fmt.Errorf("lock the bills paid from account %d: %w", id, err)
+			}
+		}
+		return inAccount(ctx, tx, actor, id, RightsOwner, remove)
 	})
 }

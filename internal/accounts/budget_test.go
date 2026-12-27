@@ -921,17 +921,73 @@ func TestRecurringPaidFromWaitsForPayerChange(t *testing.T) {
 
 	picked := make(chan error, 1)
 	go func() { picked <- f.svc.SetRecurringPaidFrom(f.ctx, f.jordan, r.ID, &f.everyday) }()
-	for i := 0; f.count(`pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`) == 0; i++ {
-		if i == 500 {
-			t.Fatal("the pick does not wait for the payer change")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	f.waitForLock()
 	f.check(tx.Commit(f.ctx))
 	if err := <-picked; !errors.Is(err, accounts.ErrForbidden) {
 		t.Fatalf("pick by the former payer = %v, want ErrForbidden", err)
 	}
 	if n := f.count(`bill_splits where paid_from_account_id is not null`); n != 0 {
 		t.Fatal("Jordan's account is on Casey's split")
+	}
+}
+
+// waitForLock waits until a session waits for a lock another one holds.
+func (f *linkFixture) waitForLock() {
+	f.t.Helper()
+	for i := 0; f.count(`pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`) == 0; i++ {
+		if i == 500 {
+			f.t.Fatal("nothing waits for the lock")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// TestLockOrder: a write that touches a split, a bill and an account locks
+// them in that order. While the first is held by another session, the later
+// ones stay free.
+func TestLockOrder(t *testing.T) {
+	const (
+		group   = `select 1 from split_groups where id = $1 for update nowait`
+		bill    = `select 1 from bills where id = $1 for update nowait`
+		account = `select 1 from accounts where id = $1 for update nowait`
+	)
+	for name, c := range map[string]struct {
+		held, free string
+		run        func(f *linkFixture, bill int64) error
+	}{
+		"pick, group before bill": {group, bill, func(f *linkFixture, bill int64) error {
+			return f.svc.SetRecurringPaidFrom(f.ctx, f.jordan, bill, nil)
+		}},
+		"pick, bill before account": {bill, account, func(f *linkFixture, bill int64) error {
+			return f.svc.SetRecurringPaidFrom(f.ctx, f.jordan, bill, &f.everyday)
+		}},
+		"remove account, group before account": {group, account, func(f *linkFixture, _ int64) error {
+			return f.svc.RemoveAccount(f.ctx, f.jordan, f.everyday)
+		}},
+		"remove account, bill before account": {bill, account, func(f *linkFixture, _ int64) error {
+			return f.svc.RemoveAccount(f.ctx, f.jordan, f.everyday)
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newLinkFixture(t)
+			r := f.mortgage()
+			f.check(f.svc.SetRecurringPaidFrom(f.ctx, f.jordan, r.ID, &f.everyday))
+			ids := map[string]int64{group: f.group, bill: r.ID, account: f.everyday}
+			tx, err := f.db.Begin(f.ctx)
+			f.check(err)
+			defer func() { _ = tx.Rollback(f.ctx) }()
+			_, err = tx.Exec(f.ctx, c.held, ids[c.held])
+			f.check(err)
+			done := make(chan error, 1)
+			go func() { done <- c.run(f, r.ID) }()
+			f.waitForLock()
+			if _, err := tx.Exec(f.ctx, c.free, ids[c.free]); err != nil {
+				t.Errorf("the later lock is taken: %v", err)
+				f.check(tx.Rollback(f.ctx))
+			} else {
+				f.check(tx.Commit(f.ctx))
+			}
+			f.check(<-done)
+		})
 	}
 }

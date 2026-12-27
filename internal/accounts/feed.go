@@ -23,11 +23,13 @@ const (
 	FeedBudget  FeedSource = 2
 	FeedAccount FeedSource = 3
 	FeedGroup   FeedSource = 4
+	FeedBill    FeedSource = 5
 )
 
 // FeedEntry is one recorded change with the place it belongs to: the group,
-// the account, or the panel's members, as Source says. A profile entry has
-// none. BillID and Month are a group entry's.
+// the account, the panel's members, or the bill, as Source says. A profile
+// entry has none. BillID and Month are a group entry's, whose BillID is a split
+// entry. OwnBillID and BillName are a bill entry's.
 type FeedEntry struct {
 	HistoryEntry
 	Source      FeedSource
@@ -40,6 +42,8 @@ type FeedEntry struct {
 	Members     []money.PersonID
 	BillID      *int64
 	Month       *months.Month
+	OwnBillID   int64
+	BillName    string
 }
 
 // FeedCursor is a place in the feed: the last entry already read.
@@ -62,8 +66,10 @@ const MaxFeedLimit = 100
 
 // Feed returns every recorded change the actor may read, newest first: the
 // groups they are in, the accounts they can see, the finance day panels they
-// see now with their own Personal one, and their profile. Each entry holds
-// what its own history shows them and no more. includeAIAccess is as in
+// see now with their own Personal one, the bills they can see, and their
+// profile. A change to a bill that a group of theirs split is in the group's
+// history, and not here twice. Each entry holds what its own history shows them
+// and no more. includeAIAccess is as in
 // ProfileHistory.
 func (s *Service) Feed(ctx context.Context, actor money.PersonID, after *FeedCursor, limit int, includeAIAccess bool) (FeedPage, error) {
 	page := FeedPage{Entries: []FeedEntry{}, People: map[money.PersonID]string{}}
@@ -87,27 +93,38 @@ func (s *Service) Feed(ctx context.Context, actor money.PersonID, after *FeedCur
 			select h.source, h.id, h.at, h.actor_id, coalesce(p.display_name, ''), h.action, h.via_ai, h.before, h.after,
 				coalesce(h.group_id, 0), coalesce(g.name, ''), coalesce(h.account_id, 0),
 				coalesce(a.display_name, a.name, ''), coalesce(a.kind, ''), coalesce(a.currency, ''),
-				coalesce(b.members, '{}'), h.entry_id, h.month
+				coalesce(b.members, '{}'), h.entry_id, h.month, coalesce(h.bill_id, 0), coalesce(bi.name, '')
 			from (
 				select 1 source, id, at, actor_id, action, via_ai, before, after,
-					null::bigint group_id, null::bigint account_id, null::bigint budget_id, null::bigint entry_id, null::date as month
+					null::bigint group_id, null::bigint account_id, null::bigint budget_id, null::bigint entry_id, null::date as month,
+					null::bigint bill_id
 				from person_history where person_id = $1 and ($2 or action <> 'aiaccess.set')
 				union all
-				select 2, id, at, actor_id, action, via_ai, before, after, null, null, budget_id, null, null
+				select 2, id, at, actor_id, action, via_ai, before, after, null, null, budget_id, null, null, null
 				from budget_history where budget_id = any($3)
 				union all
-				select 3, h.id, h.at, h.actor_id, h.action, h.via_ai, h.before, h.after, null, h.account_id, null, null, null
+				select 3, h.id, h.at, h.actor_id, h.action, h.via_ai, h.before, h.after, null, h.account_id, null, null, null, null
 				from account_history h join accounts a on a.id = h.account_id
 				where a.removed_at is null and (a.owner_id = $1 or (not a.hidden and exists (
 					select 1 from account_shares s where s.account_id = a.id and s.person_id = $1)))
 				union all
-				select 4, h.id, h.at, h.actor_id, h.kind, h.via_ai, h.before, h.after, h.group_id, null, null, h.entry_id, h.month
+				select 4, h.id, h.at, h.actor_id, h.kind, h.via_ai, h.before, h.after, h.group_id, null, null, h.entry_id, h.month, null
 				from history h join group_members m on m.group_id = h.group_id and m.person_id = $1
+				union all
+				select 5, h.id, h.at, h.actor_id, h.action, h.via_ai, h.before, h.after, null, null, null, null, null, h.bill_id
+				from bill_history h join bills b on b.id = h.bill_id
+				where (b.owner_id = $1 or (
+						not exists (select 1 from bill_splits sp where sp.bill_id = b.id and sp.ended_on is null)
+						and exists (select 1 from accounts a where a.id = b.paid_from_account_id and a.removed_at is null
+							and (a.owner_id = $1 or (not a.hidden and exists (
+								select 1 from account_shares s where s.account_id = a.id and s.person_id = $1))))))
+				  and not `+inGroupHistory+`
 			) h
 			left join people p on p.id = h.actor_id
 			left join split_groups g on g.id = h.group_id
 			left join accounts a on a.id = h.account_id
 			left join budgets b on b.id = h.budget_id
+			left join bills bi on bi.id = h.bill_id
 			where $4::timestamptz is null or (h.at, h.source, h.id) < ($4, $5, $6)
 			order by h.at desc, h.source desc, h.id desc limit $7`,
 			int64(actor), includeAIAccess, budgets, at, source, id, limit+1)
@@ -148,7 +165,8 @@ func scanFeedEntry(r pgx.CollectableRow) (FeedEntry, error) {
 	var month *time.Time
 	var members []int64
 	err := r.Scan(&e.Source, &e.ID, &e.At, &actorID, &e.ActorName, &e.Action, &e.ViaAI, &e.Before, &e.After,
-		&e.GroupID, &e.GroupName, &e.AccountID, &e.AccountName, &e.AccountKind, &e.Currency, &members, &e.BillID, &month)
+		&e.GroupID, &e.GroupName, &e.AccountID, &e.AccountName, &e.AccountKind, &e.Currency, &members, &e.BillID, &month,
+		&e.OwnBillID, &e.BillName)
 	if err != nil {
 		return FeedEntry{}, err
 	}

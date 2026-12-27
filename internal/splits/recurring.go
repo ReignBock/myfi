@@ -121,9 +121,8 @@ func (s *Service) UpdateRecurring(ctx context.Context, actor money.PersonID, gro
 		}
 		if b.Name != payee {
 			// A bill already made keeps the name it has.
-			if _, err := tx.Exec(ctx, `update bill_dues d set name = $2 where d.bill_id = $1 and d.name is null
-				and exists (select 1 from split_entries e where e.bill_due_id = d.id)`, id, b.Name); err != nil {
-				return fmt.Errorf("keep the names of bills already made: %w", err)
+			if err := keepNames(ctx, tx, id, b.Name, []int64{}); err != nil {
+				return err
 			}
 		}
 		if in.StartMonth.Before(cur.StartMonth) {

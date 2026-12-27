@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/splits"
 )
 
 type paidFromRecord struct {
@@ -57,27 +58,39 @@ func (s *Service) SetRecurringPaidFrom(ctx context.Context, actor money.PersonID
 		if err := requirePerson(ctx, tx, actor); err != nil {
 			return err
 		}
-		if err := requirePayer(ctx, tx, actor, recurringID, true); err != nil {
+		_, sp, err := splits.LockBill(ctx, tx, recurringID)
+		if err != nil {
+			return fromBills(err)
+		}
+		if err := requirePayer(ctx, tx, actor, recurringID); err != nil {
 			return err
 		}
-		if accountID != nil {
-			if err := checkPaidFrom(ctx, tx, actor, *accountID, "accountId"); err != nil {
-				return err
-			}
-		}
-		var cur *int64
-		if err := tx.QueryRow(ctx, pickedAccount, recurringID).Scan(&cur); err != nil {
-			return fmt.Errorf("read the paying account: %w", err)
-		}
-		if equalID(cur, accountID) {
-			return nil
-		}
-		if _, err := tx.Exec(ctx, `update bill_splits set paid_from_account_id = $2 where bill_id = $1 and ended_on is null`,
-			recurringID, accountID); err != nil {
-			return fmt.Errorf("store the paying account: %w", err)
-		}
-		return recordPaidFrom(ctx, tx, actor, recurringID, cur, accountID)
+		return pickPaying(ctx, tx, actor, sp, accountID, "accountId")
 	})
+}
+
+// pickPaying gives the running split sp, locked with its bill, the account its
+// payer, the actor, pays from: nil for none. The account must pass
+// checkPaidFrom, which names field.
+func pickPaying(ctx context.Context, tx pgx.Tx, actor money.PersonID, sp *splits.Split, accountID *int64, field string) error {
+	if accountID != nil {
+		// checkPaidFrom refuses an account that is gone.
+		if err := lockAccount(ctx, tx, *accountID); err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+		if err := checkPaidFrom(ctx, tx, actor, *accountID, field); err != nil {
+			return err
+		}
+	}
+	cur := sp.PaidFrom
+	if equalID(cur, accountID) {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `update bill_splits set paid_from_account_id = $2 where id = $1`, sp.ID, accountID); err != nil {
+		return fmt.Errorf("store the paying account: %w", err)
+	}
+	sp.PaidFrom = accountID
+	return recordPaidFrom(ctx, tx, actor, sp.BillID, cur, accountID)
 }
 
 // RecurringPaidFrom returns the account the actor picked to pay a recurring
@@ -90,7 +103,7 @@ func (s *Service) RecurringPaidFrom(ctx context.Context, actor money.PersonID, r
 	}
 	var out *int64
 	err := s.snapshot(ctx, func(tx pgx.Tx) error {
-		if err := requirePayer(ctx, tx, actor, recurringID, false); err != nil {
+		if err := requirePayer(ctx, tx, actor, recurringID); err != nil {
 			return err
 		}
 		var id *int64
@@ -117,15 +130,8 @@ const pickedAccount = `select paid_from_account_id from bill_splits where bill_i
 
 // requirePayer checks that actor pays the recurring bill: ErrNotFound when
 // there is no such bill or the actor is not in its group, ErrForbidden for
-// another member. lock takes the bill's row for an update.
-func requirePayer(ctx context.Context, tx pgx.Tx, actor money.PersonID, recurringID int64, lock bool) error {
-	if lock {
-		// The split is read after the lock: a read in the same statement could
-		// name the payer from before a change it waited for.
-		if _, err := tx.Exec(ctx, `select 1 from bills where id = $1 for update`, recurringID); err != nil {
-			return fmt.Errorf("lock recurring bill %d: %w", recurringID, err)
-		}
-	}
+// another member.
+func requirePayer(ctx context.Context, tx pgx.Tx, actor money.PersonID, recurringID int64) error {
 	var payer, group int64
 	err := tx.QueryRow(ctx, `select sp.payer_id, sp.group_id from bills b join bill_splits sp on sp.bill_id = b.id and sp.ended_on is null
 		where b.id = $1 and b.repeat <> 'never'`, recurringID).Scan(&payer, &group)
@@ -135,10 +141,9 @@ func requirePayer(ctx context.Context, tx pgx.Tx, actor money.PersonID, recurrin
 	if err != nil {
 		return fmt.Errorf("read recurring bill %d: %w", recurringID, err)
 	}
-	var member bool
-	if err := tx.QueryRow(ctx, `select exists (select 1 from group_members where group_id = $1 and person_id = $2)`,
-		group, int64(actor)).Scan(&member); err != nil {
-		return fmt.Errorf("check group member: %w", err)
+	member, err := inGroup(ctx, tx, actor, group)
+	if err != nil {
+		return err
 	}
 	if !member {
 		return ErrNotFound

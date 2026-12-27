@@ -462,3 +462,52 @@ func TestOneTimeBillMovesItsEntry(t *testing.T) {
 		t.Fatalf("%d due dates, want 1", n)
 	}
 }
+
+// TestEntryOfAnEndedSplitLeavesTheNewSplit: a change to an entry made under a
+// split that ended does not touch the bill's split with another group.
+func TestEntryOfAnEndedSplitLeavesTheNewSplit(t *testing.T) {
+	r := newRecurGroup(t, "2026-11-05")
+	b, err := r.svc.CreateBill(r.f.ctx, r.jordan, r.group.ID, r.input(t, "2026-11-03"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := r.f.scalar(`select bill_id from bill_dues where id = $1`, *b.DueID)
+	if err := r.endSplit(t, id, r.jordan); err != nil {
+		t.Fatal(err)
+	}
+	cabin, err := r.svc.CreateGroup(r.f.ctx, r.jordan, "Cabin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repairs, err := r.svc.CreateBillType(r.f.ctx, r.jordan, cabin.ID, "Repairs", []money.Portion{{Person: r.jordan, BP: 10000}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pgx.BeginFunc(r.f.ctx, r.f.db, func(tx pgx.Tx) error {
+		if err := r.svc.LockGroupForLink(r.f.ctx, tx, r.jordan, cabin.ID); err != nil {
+			return err
+		}
+		b, err := bills.Lock(r.f.ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		_, err = r.svc.SetSplit(r.f.ctx, tx, r.jordan, b, splits.SplitInput{GroupID: cabin.ID, BillTypeID: repairs.ID, Payer: r.jordan,
+			FromOn: day(t, "2026-12-01")})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	in := r.input(t, "2026-11-04")
+	in.Payer = r.casey
+	if _, err := r.svc.UpdateBill(r.f.ctx, r.jordan, r.group.ID, b.ID, in); err != nil {
+		t.Fatal(err)
+	}
+	sp, err := splits.SplitOf(r.f.ctx, r.f.db, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sp.GroupID != cabin.ID || sp.BillTypeID != repairs.ID || sp.Payer != r.jordan || !sp.FromOn.Equal(day(t, "2026-12-01")) {
+		t.Fatalf("split = %+v, want it unchanged", sp)
+	}
+}

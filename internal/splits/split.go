@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -27,6 +28,8 @@ const (
 	reasonSettledEntry = "This bill's month is settled. Reopen the month to change it."
 	reasonOtherGroup   = "This bill is already split with another group. End that split first."
 	reasonPayerOutside = "The account's owner must be a member of the group to pay this bill."
+	reasonSplitChanged = "This bill's split changed. Try again."
+	reasonNoEntry      = "This due date is not split yet, so it has no percentages of its own."
 )
 
 // Split is the agreement that a group shares a bill. It covers the due dates
@@ -67,6 +70,35 @@ func SplitOf(ctx context.Context, q querier, billID int64) (*Split, error) {
 		return nil, err
 	}
 	return &sp, nil
+}
+
+// LockBill locks the bill for a change, after the group of each split it has or
+// had, whose entries the change may reach. It returns the bill with its running
+// split, nil when it has none. It checks no rights. A missing bill is
+// bills.ErrNotFound.
+func LockBill(ctx context.Context, tx pgx.Tx, billID int64) (bills.Bill, *Split, error) {
+	rows, err := tx.Query(ctx, `select id from split_groups where id in (select group_id from bill_splits where bill_id = $1)
+		order by id for update`, billID)
+	if err != nil {
+		return bills.Bill{}, nil, fmt.Errorf("lock the groups of bill %d: %w", billID, err)
+	}
+	groups, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return bills.Bill{}, nil, fmt.Errorf("lock the groups of bill %d: %w", billID, err)
+	}
+	b, err := bills.Lock(ctx, tx, billID)
+	if err != nil {
+		return bills.Bill{}, nil, err
+	}
+	sp, err := SplitOf(ctx, tx, billID)
+	if err != nil {
+		return bills.Bill{}, nil, err
+	}
+	if sp != nil && !slices.Contains(groups, sp.GroupID) {
+		// The split began while this waited for the bill.
+		return bills.Bill{}, nil, &ConflictError{Reason: reasonSplitChanged}
+	}
+	return b, sp, nil
 }
 
 // splitPortions returns a split's percentages, by person ID.
@@ -188,10 +220,17 @@ func (s *Service) EndSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 	if _, err := tx.Exec(ctx, `update bill_splits set ended_on = $2 where id = $1`, sp.ID, s.today()); err != nil {
 		return fmt.Errorf("end split: %w", err)
 	}
+	return s.RemoveUnpaid(ctx, tx, actor, *sp, time.Time{})
+}
+
+// RemoveUnpaid deletes the entries of a bill's split that have no actual amount
+// and are in a month that is not settled, for due dates due from from on. Each
+// lets go of its due date.
+func (s *Service) RemoveUnpaid(ctx context.Context, tx pgx.Tx, actor money.PersonID, sp Split, from time.Time) error {
 	rows, err := tx.Query(ctx, `select e.id from split_entries e join bill_dues d on d.id = e.bill_due_id
-		where d.bill_id = $1 and e.group_id = $2 and e.actual_cents is null and e.deleted_at is null
+		where d.bill_id = $1 and e.group_id = $2 and e.actual_cents is null and e.deleted_at is null and d.due_on >= $3
 		  and not exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month)
-		order by e.id`, b.ID, sp.GroupID)
+		order by e.id`, sp.BillID, sp.GroupID, from)
 	if err != nil {
 		return fmt.Errorf("list unpaid entries: %w", err)
 	}
@@ -368,13 +407,9 @@ func (s *Service) updateEntry(ctx context.Context, tx pgx.Tx, actor *money.Perso
 // nothing to bring in line, and an entry already in line stays as it is. actor
 // is nil when no person made the change.
 func (s *Service) SyncEntry(ctx context.Context, tx pgx.Tx, actor *money.PersonID, dueID int64, payer *money.PersonID) error {
-	var groupID, id int64
-	err := tx.QueryRow(ctx, `select group_id, id from split_entries where bill_due_id = $1 and deleted_at is null`, dueID).Scan(&groupID, &id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("find the entry of due date %d: %w", dueID, err)
+	groupID, id, err := entryOfDue(ctx, tx, dueID)
+	if err != nil || id == 0 {
+		return err
 	}
 	cur, settled, err := s.editableBill(ctx, tx, groupID, id)
 	if err != nil {
@@ -395,6 +430,153 @@ func (s *Service) SyncEntry(ctx context.Context, tx pgx.Tx, actor *money.PersonI
 	}
 	_, err = s.updateEntry(ctx, tx, actor, cur, v, false)
 	return err
+}
+
+// entryOfDue returns the entry of a due date and its group, or zeros when it has
+// none.
+func entryOfDue(ctx context.Context, q querier, dueID int64) (groupID, id int64, err error) {
+	err = q.QueryRow(ctx, `select group_id, id from split_entries where bill_due_id = $1 and deleted_at is null`, dueID).Scan(&groupID, &id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, 0, nil
+	}
+	if err != nil {
+		return 0, 0, fmt.Errorf("find the entry of due date %d: %w", dueID, err)
+	}
+	return groupID, id, nil
+}
+
+// SetEntryPortions gives the entry of a due date its own percentages, for a
+// member of its group. They must name every member once and add up to 100%. A
+// due date with no entry, or an entry in a settled month, is a ConflictError.
+func (s *Service) SetEntryPortions(ctx context.Context, tx pgx.Tx, actor money.PersonID, dueID int64, p []money.Portion) error {
+	groupID, id, err := entryOfDue(ctx, tx, dueID)
+	if err != nil {
+		return err
+	}
+	if id == 0 {
+		return &ConflictError{Reason: reasonNoEntry}
+	}
+	if ok, err := isMember(ctx, tx, groupID, actor); err != nil {
+		return err
+	} else if !ok {
+		return ErrNotFound
+	}
+	cur, _, err := s.editableBill(ctx, tx, groupID, id)
+	if err != nil {
+		return err
+	}
+	if err := checkPortions(ctx, tx, groupID, p); err != nil {
+		return err
+	}
+	v := valuesOf(cur)
+	v.portions = p
+	_, err = s.updateEntry(ctx, tx, &actor, cur, v, false)
+	return err
+}
+
+// EntriesOf returns the entries of a bill's due dates, by the due date's ID. It
+// checks no rights.
+func (s *Service) EntriesOf(ctx context.Context, q querier, billID int64) (map[int64]Bill, error) {
+	rows, err := q.Query(ctx, `select e.group_id, e.id from split_entries e join bill_dues d on d.id = e.bill_due_id
+		where d.bill_id = $1 and e.deleted_at is null order by e.id`, billID)
+	if err != nil {
+		return nil, fmt.Errorf("list entries of bill %d: %w", billID, err)
+	}
+	keys, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (k struct{ group, id int64 }, err error) {
+		err = r.Scan(&k.group, &k.id)
+		return k, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list entries of bill %d: %w", billID, err)
+	}
+	out := make(map[int64]Bill, len(keys))
+	for _, k := range keys {
+		e, err := s.loadBillIn(ctx, q, k.group, k.id)
+		if err != nil {
+			return nil, err
+		}
+		out[*e.DueID] = e
+	}
+	return out, nil
+}
+
+// MoveStart returns the running split sp of a bill whose schedule changes from
+// that of old to next, and starts it earlier when its first due date moves to
+// before it. A due date that was not shared stays so.
+func MoveStart(ctx context.Context, tx pgx.Tx, old bills.Bill, next bills.Schedule, sp Split) (Split, error) {
+	for _, on := range next.ShareStart(sp.FromOn) {
+		if !on.Before(sp.FromOn) {
+			break
+		}
+		private, err := bills.HasDue(ctx, tx, old, on, sp.FromOn.AddDate(0, 0, -1))
+		if err != nil {
+			return Split{}, err
+		}
+		if private {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `update bill_splits set from_on = $2 where id = $1`, sp.ID, on); err != nil {
+			return Split{}, fmt.Errorf("move the start of a split: %w", err)
+		}
+		sp.FromOn = on
+		break
+	}
+	return sp, nil
+}
+
+// FollowBill brings the entries of the bill's running split sp in line after
+// the bill changed: those of the due dates in dues, and the one of a bill that
+// does not repeat. Every other entry keeps the bill's old name, and so do those
+// of settled months. sp is nil when no group splits the bill.
+func (s *Service) FollowBill(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, oldName string, sp *Split, dues []int64) error {
+	ids := []int64{}
+	if sp != nil {
+		rows, err := tx.Query(ctx, `select d.id from bill_dues d join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
+			where d.bill_id = $1 and e.group_id = $2 and (d.id = any($3) or ($4 and d.scheduled_on = $5))
+			  and not exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month)
+			order by d.id`, b.ID, sp.GroupID, dues, b.Schedule.Repeat == bills.Never, b.Schedule.First)
+		if err != nil {
+			return fmt.Errorf("list entries to bring in line: %w", err)
+		}
+		if ids, err = pgx.CollectRows(rows, pgx.RowTo[int64]); err != nil {
+			return fmt.Errorf("list entries to bring in line: %w", err)
+		}
+	}
+	if b.Name != oldName {
+		if err := keepNames(ctx, tx, b.ID, oldName, ids); err != nil {
+			return err
+		}
+	}
+	for _, id := range ids {
+		if err := s.SyncEntry(ctx, tx, &actor, id, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// keepNames gives the bill's due dates that have an entry, except those in
+// except, the name the bill had as their own.
+func keepNames(ctx context.Context, tx pgx.Tx, billID int64, name string, except []int64) error {
+	if _, err := tx.Exec(ctx, `update bill_dues d set name = $2 where d.bill_id = $1 and d.name is null and d.id <> all($3)
+		and exists (select 1 from split_entries e where e.bill_due_id = d.id)`, billID, name, except); err != nil {
+		return fmt.Errorf("keep the names of bills already made: %w", err)
+	}
+	return nil
+}
+
+// DropSplits removes every split of a locked bill that has no entry, before the
+// bill is deleted. Entries deleted earlier let go of its due dates.
+func DropSplits(ctx context.Context, tx pgx.Tx, billID int64) error {
+	for _, sql := range []string{
+		`update split_entries set bill_due_id = null where deleted_at is not null and bill_due_id in (select id from bill_dues where bill_id = $1)`,
+		`delete from bill_splits where bill_id = $1`,
+	} {
+		if _, err := tx.Exec(ctx, sql, billID); err != nil {
+			return fmt.Errorf("remove the splits of bill %d: %w", billID, err)
+		}
+	}
+	return nil
 }
 
 // syncedValues returns the values of cur with what its due date says now.

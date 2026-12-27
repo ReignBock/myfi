@@ -46,8 +46,9 @@ type Bill struct {
 }
 
 // Due is one date a bill has to be paid by. ScheduledOn is the date the
-// bill's schedule gives, which names the due date for good; On is when it is
-// due, the same unless a person changed it.
+// bill's schedule gives, and names the due date within its bill. It changes
+// only with the bill's schedule: MoveDue and AlignDues set it. On is when it is
+// due, the same unless a person changed it for this due date alone.
 type Due struct {
 	ID, BillID       int64 // ID is 0 for a due date not stored yet
 	ScheduledOn, On  time.Time
@@ -172,6 +173,46 @@ func Dues(ctx context.Context, q Querier, b Bill, today, from, to time.Time) ([]
 	return out, nil
 }
 
+// AllDues returns every due date the bill has up to today, those stored for
+// later, and the next one its schedule gives, unless a stored one of today or
+// later waits to be paid before it. They are in order, and deleted ones are
+// left out.
+func AllDues(ctx context.Context, q Querier, b Bill, today time.Time) ([]Due, error) {
+	var from, to time.Time
+	var open *time.Time // the first stored one of today or later not paid
+	if err := q.QueryRow(ctx, `select least(min(d.due_on), $2::date), greatest(max(d.due_on), $2::date),
+			min(d.due_on) filter (where d.due_on >= $2 and `+unpaid+`)
+		from bill_dues d where d.bill_id = $1 and d.deleted_at is null`, b.ID, today).Scan(&from, &to, &open); err != nil {
+		return nil, fmt.Errorf("read the range of due dates of bill %d: %w", b.ID, err)
+	}
+	if start := b.Schedule.start(); start.Before(from) {
+		from = start
+	}
+	taken, err := scheduled(ctx, q, b.ID)
+	if err != nil {
+		return nil, err
+	}
+	var next time.Time
+	after := today.AddDate(0, 0, -1)
+	if made := b.madeThrough(today); made.After(after) {
+		after = made
+	}
+	for on, ok := b.Schedule.Next(after); ok && (open == nil || on.Before(*open)); on, ok = b.Schedule.Next(on) {
+		if !slices.ContainsFunc(taken, on.Equal) {
+			next = on
+			break
+		}
+	}
+	if next.After(to) {
+		to = next
+	}
+	dues, err := Dues(ctx, q, b, today, from, to)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(dues, func(d Due) bool { return d.ID == 0 && d.On.After(today) && !d.On.Equal(next) }), nil
+}
+
 // scheduled returns the scheduled dates of the bill's stored due dates, in
 // order, deleted ones too.
 func scheduled(ctx context.Context, q Querier, billID int64) ([]time.Time, error) {
@@ -263,6 +304,123 @@ func StoreDue(ctx context.Context, tx pgx.Tx, b Bill, scheduledOn time.Time) (Du
 	return d, nil
 }
 
+// SaveDue stores the date, amounts, comment and Paid another way of a stored
+// due date of a locked bill. by and at say who closed it and when, and stay as
+// they are on one closed already.
+func SaveDue(ctx context.Context, tx pgx.Tx, d Due, by money.PersonID, at time.Time) error {
+	if _, err := tx.Exec(ctx, `update bill_dues set due_on = $2, expected_cents = $3, actual_cents = $4, comment = $5,
+			closed_at = case when $6 then coalesce(closed_at, $7) end, closed_by = case when $6 then coalesce(closed_by, $8) end
+		where id = $1`, d.ID, d.On, d.Expected, d.Actual, d.Comment, d.Closed, at, int64(by)); err != nil {
+		return fmt.Errorf("save due date %d: %w", d.ID, err)
+	}
+	return nil
+}
+
+// unpaid is the SQL test that due date d is not paid: no link, no actual amount
+// and not Paid another way.
+const unpaid = `d.actual_cents is null and d.closed_at is null and not exists (select 1 from bill_links l where l.bill_due_id = d.id)`
+
+// empty is the SQL test that due date d of bill b, with the amount the bill has
+// in the database, holds nothing: it is unpaid, with no comment, split entry,
+// or amount or date of its own.
+const empty = unpaid + ` and d.comment = '' and d.deleted_at is null
+	and d.due_on = d.scheduled_on and d.expected_cents is not distinct from b.expected_cents
+	and not exists (select 1 from split_entries e where e.bill_due_id = d.id)`
+
+// AlignDues brings the unpaid due dates of a locked bill that Reschedule keeps,
+// because they hold something, in line with a change to the amount expected and
+// the schedule next. b is the bill as it was, and Reschedule comes after. Each
+// of today or later takes the new amount, unless it has its own, and the day of
+// the new first date within its own month, unless it has a date of its own. A
+// bill that no longer repeats gives its day only in the month of its date. It
+// returns the IDs of those due dates, changed or not. A day that another due
+// date has is ErrDateTaken.
+func AlignDues(ctx context.Context, tx pgx.Tx, b Bill, expected *money.Cents, next Schedule, today time.Time) ([]int64, error) {
+	if b.Schedule.Repeat == Never && next.Repeat == Never {
+		return nil, nil // Reschedule moves the one due date.
+	}
+	rows, err := tx.Query(ctx, `select `+dueColumns+` from bill_dues d
+		where d.bill_id = $1 and d.due_on >= $2 and d.deleted_at is null and `+unpaid+`
+		  and not exists (select 1 from bills b where b.id = d.bill_id and `+empty+`)
+		order by d.scheduled_on`, b.ID, today)
+	if err != nil {
+		return nil, fmt.Errorf("list due dates to bring in line: %w", err)
+	}
+	dues, err := pgx.CollectRows(rows, scanDue)
+	if err != nil {
+		return nil, fmt.Errorf("list due dates to bring in line: %w", err)
+	}
+	moved := !next.First.Equal(b.Schedule.First) || next.Repeat != b.Schedule.Repeat
+	ids := make([]int64, 0, len(dues))
+	for _, d := range dues {
+		ids = append(ids, d.ID)
+		amount := d.Expected
+		if sameCents(d.Expected, b.Expected) {
+			amount = expected
+		}
+		on := next.dayIn(d.ScheduledOn)
+		if !moved || !d.On.Equal(d.ScheduledOn) || next.Repeat == Never && !on.Equal(next.First) {
+			on = d.ScheduledOn
+		}
+		if !on.Equal(d.ScheduledOn) {
+			if err := checkFree(ctx, tx, b.ID, d.ID, on); err != nil {
+				return nil, err
+			}
+		}
+		if _, err := tx.Exec(ctx, `update bill_dues set scheduled_on = $2, due_on = due_on + ($2 - scheduled_on), expected_cents = $3
+			where id = $1`, d.ID, on, amount); err != nil {
+			return nil, fmt.Errorf("bring due date %d in line: %w", d.ID, err)
+		}
+	}
+	return ids, nil
+}
+
+func sameCents(a, b *money.Cents) bool {
+	return (a == nil) == (b == nil) && (a == nil || *a == *b)
+}
+
+// Stop stops a locked bill today. Its unpaid due dates of today or later go,
+// whatever else they hold, except one with a split entry: the caller removes
+// the entries first. Overdue and paid ones stay.
+func Stop(ctx context.Context, tx pgx.Tx, b Bill, today time.Time) (Bill, error) {
+	if _, err := tx.Exec(ctx, `delete from bill_dues d where d.bill_id = $1 and d.due_on >= $2 and d.deleted_at is null and `+unpaid+`
+		and not exists (select 1 from split_entries e where e.bill_due_id = d.id)`, b.ID, today); err != nil {
+		return Bill{}, fmt.Errorf("remove the later due dates of bill %d: %w", b.ID, err)
+	}
+	b.Schedule.StoppedOn = &today
+	return Save(ctx, tx, b)
+}
+
+// Delete removes a locked bill with its due dates and its history. The caller
+// has checked that none is paid and none has a split entry, and removed its
+// splits.
+func Delete(ctx context.Context, tx pgx.Tx, id int64) error {
+	for _, sql := range []string{
+		`delete from bill_history where bill_id = $1`,
+		`delete from bill_dues where bill_id = $1`,
+		`delete from bills where id = $1`,
+	} {
+		if _, err := tx.Exec(ctx, sql, id); err != nil {
+			return fmt.Errorf("delete bill %d: %w", id, err)
+		}
+	}
+	return nil
+}
+
+// HasDue reports whether the bill has a due date scheduled from from to to,
+// both included, stored or given by its schedule.
+func HasDue(ctx context.Context, q Querier, b Bill, from, to time.Time) (bool, error) {
+	if len(b.Schedule.Dates(from, to)) > 0 {
+		return true, nil
+	}
+	var ok bool
+	if err := q.QueryRow(ctx, `select exists (select 1 from bill_dues where bill_id = $1 and deleted_at is null
+		and scheduled_on between $2 and $3)`, b.ID, from, to).Scan(&ok); err != nil {
+		return false, fmt.Errorf("check the due dates of bill %d: %w", b.ID, err)
+	}
+	return ok, nil
+}
+
 // Reschedule changes a locked bill's dates to next and stores the rest of b as
 // Save does. The new dates and amount apply to due dates of today or later
 // that hold nothing: no link, actual amount, comment, split entry, or amount or
@@ -273,7 +431,8 @@ func StoreDue(ctx context.Context, tx pgx.Tx, b Bill, scheduledOn time.Time) (Du
 // A bill that does not repeat, before and after, has one due date instead. It
 // keeps its ID and what it holds: unpaid, it moves to the new date and takes
 // the new amount unless it has its own. The caller brings its split entry in
-// line. A new date is ErrPaid once it has a link or an actual amount or is Paid
+// line. A stop takes it when it comes on or after the stop and holds nothing.
+// A new date is ErrPaid once it has a link or an actual amount or is Paid
 // another way, ErrDateTaken on the day of another due date from when the bill
 // repeated, and any change is ErrNotFound when the due date is deleted.
 func Reschedule(ctx context.Context, tx pgx.Tx, b Bill, next Schedule, today time.Time) (Bill, error) {
@@ -282,7 +441,14 @@ func Reschedule(ctx context.Context, tx pgx.Tx, b Bill, next Schedule, today tim
 		if err != nil {
 			return Bill{}, err
 		}
-		if only && next.StoppedOn == nil {
+		if only {
+			if next.StoppedOn != nil {
+				if _, err := tx.Exec(ctx, `delete from bill_dues d using bills b
+					where d.bill_id = $1 and b.id = d.bill_id and d.scheduled_on = $2 and d.due_on >= $3 and d.due_on >= $4 and `+empty,
+					b.ID, next.First, *next.StoppedOn, today); err != nil {
+					return Bill{}, fmt.Errorf("clear the due date of bill %d: %w", b.ID, err)
+				}
+			}
 			made := *moved.MadeThrough
 			if b, err = Save(ctx, tx, moved); err != nil {
 				return Bill{}, err
@@ -296,11 +462,7 @@ func Reschedule(ctx context.Context, tx pgx.Tx, b Bill, next Schedule, today tim
 	if err := tx.QueryRow(ctx, `
 		with gone as (
 			delete from bill_dues d using bills b
-			where d.bill_id = $1 and b.id = d.bill_id and d.due_on >= $2
-			  and d.actual_cents is null and d.comment = '' and d.closed_at is null and d.deleted_at is null
-			  and d.due_on = d.scheduled_on and d.expected_cents is not distinct from b.expected_cents
-			  and not exists (select 1 from bill_links l where l.bill_due_id = d.id)
-			  and not exists (select 1 from split_entries e where e.bill_due_id = d.id)
+			where d.bill_id = $1 and b.id = d.bill_id and d.due_on >= $2 and `+empty+`
 			returning d.scheduled_on)
 		select min(scheduled_on) from gone`, b.ID, today).Scan(&firstGone); err != nil {
 		return Bill{}, fmt.Errorf("clear due dates of bill %d: %w", b.ID, err)
@@ -393,13 +555,8 @@ func rescheduleOnly(ctx context.Context, tx pgx.Tx, b Bill, next Schedule, today
 // date dueID, to the day on. It returns b with that date as its first, for the
 // caller to Save. A day that another due date of the bill has is ErrDateTaken.
 func MoveDue(ctx context.Context, tx pgx.Tx, b Bill, dueID int64, on, today time.Time) (Bill, error) {
-	var taken bool
-	if err := tx.QueryRow(ctx, `select exists (select 1 from bill_dues where bill_id = $1 and scheduled_on = $2 and id <> $3)`,
-		b.ID, on, dueID).Scan(&taken); err != nil {
-		return Bill{}, fmt.Errorf("check the due dates of bill %d: %w", b.ID, err)
-	}
-	if taken {
-		return Bill{}, ErrDateTaken
+	if err := checkFree(ctx, tx, b.ID, dueID, on); err != nil {
+		return Bill{}, err
 	}
 	if _, err := tx.Exec(ctx, `update bill_dues set scheduled_on = $2, due_on = $2 where id = $1`, dueID, on); err != nil {
 		return Bill{}, fmt.Errorf("move due date %d: %w", dueID, err)
@@ -410,4 +567,18 @@ func MoveDue(ctx context.Context, tx pgx.Tx, b Bill, dueID int64, on, today time
 	}
 	b.Schedule.First, b.Schedule.From, b.MadeThrough = on, nil, &made
 	return b, setMadeThrough(ctx, tx, b.ID, made)
+}
+
+// checkFree is ErrDateTaken when a due date of the bill other than dueID is
+// scheduled on on.
+func checkFree(ctx context.Context, tx pgx.Tx, billID, dueID int64, on time.Time) error {
+	var taken bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from bill_dues where bill_id = $1 and scheduled_on = $2 and id <> $3)`,
+		billID, on, dueID).Scan(&taken); err != nil {
+		return fmt.Errorf("check the due dates of bill %d: %w", billID, err)
+	}
+	if taken {
+		return ErrDateTaken
+	}
+	return nil
 }

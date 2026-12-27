@@ -1,0 +1,291 @@
+package accounts
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/ReignBock/myfi/internal/bills"
+	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/months"
+	"github.com/ReignBock/myfi/internal/splits"
+)
+
+// BillStatus says whether a due date is paid.
+type BillStatus string
+
+// The statuses of a due date. Closed is Paid another way.
+const (
+	BillNotPaid BillStatus = "notPaid"
+	BillOverdue BillStatus = "overdue"
+	BillPaid    BillStatus = "paid"
+	BillClosed  BillStatus = "closed"
+)
+
+// KindBill is the kind of a bill a person entered.
+const KindBill = "bill"
+
+// anonymousName is the name of a split bill for someone who may not know which
+// it is.
+const anonymousName = "Split bill"
+
+// BillDue is one due date of a bill as one person sees it. A link keeps its
+// TransactionID only when they can edit that transaction's account.
+type BillDue struct {
+	bills.Due
+	Status BillStatus
+	Links  []splits.BillLink
+	Entry  *splits.Bill // nil when not split
+}
+
+// BillView is a bill as one person sees it. PaidFrom is the account it is paid
+// from now: the payer's pick while a group splits it. It is nil for someone who
+// cannot see that account. Next is the oldest due date not paid yet, nil when
+// there is none, and OverdueCount how many are overdue.
+//
+// With Rights.Anonymous the bill has only its ID, amount and account, and the
+// name Split bill, and its due dates have only their dates, amounts and status.
+type BillView struct {
+	bills.Bill
+	Kind         string // "bill", "loan", "card", "promotion"
+	PaidFromName string
+	Split        *splits.Split
+	GroupName    string
+	Next         *BillDue
+	OverdueCount int
+	Rights       BillRights
+}
+
+// ListBills returns the bills the actor can see, by the date of the oldest due
+// date not paid yet, then those with none left to pay, by name. A bill that does
+// not repeat and has no due date left is not in the list; GetBill still reads
+// it.
+func (s *Service) ListBills(ctx context.Context, actor money.PersonID) ([]BillView, error) {
+	if s.splits == nil {
+		return nil, errNoSplits
+	}
+	out := []BillView{}
+	err := s.snapshot(ctx, func(tx pgx.Tx) error {
+		if err := requirePerson(ctx, tx, actor); err != nil {
+			return err
+		}
+		var ids []int64
+		err := collect(ctx, tx, `select b.id from bills b
+			left join bill_splits sp on sp.bill_id = b.id and sp.ended_on is null
+			left join accounts a on a.id = case when sp.id is null then b.paid_from_account_id else sp.paid_from_account_id end
+			where b.owner_id = $1 or a.owner_id = $1
+			  or exists (select 1 from group_members m where m.group_id = sp.group_id and m.person_id = $1)
+			  or exists (select 1 from account_shares s where s.account_id = a.id and s.person_id = $1)
+			order by b.id`, int64(actor), func(r pgx.Rows) error {
+			var id int64
+			err := r.Scan(&id)
+			ids = append(ids, id)
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("list bills: %w", err)
+		}
+		for _, id := range ids {
+			b, sp, r, err := s.readBill(ctx, tx, actor, id)
+			if err != nil {
+				return err
+			}
+			if !r.See {
+				continue
+			}
+			dues, err := bills.AllDues(ctx, tx, b, s.today())
+			if err != nil {
+				return err
+			}
+			if b.Schedule.Repeat == bills.Never && len(dues) == 0 {
+				continue
+			}
+			v, _, err := s.billView(ctx, tx, actor, b, sp, r, dues)
+			if err != nil {
+				return err
+			}
+			out = append(out, v)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fromBills(err)
+	}
+	slices.SortStableFunc(out, func(a, b BillView) int {
+		if (a.Next == nil) != (b.Next == nil) {
+			if a.Next == nil {
+				return 1
+			}
+			return -1
+		}
+		if a.Next != nil {
+			if c := a.Next.On.Compare(b.Next.On); c != 0 {
+				return c
+			}
+		}
+		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
+	})
+	return out, nil
+}
+
+// GetBill returns a bill the actor can see and its due dates, oldest first:
+// every one so far, and the next. A member of the group that splits it, who
+// does not own it, sees those the split covers, and so does someone who sees it
+// without names. A bill the actor cannot see is ErrNotFound.
+func (s *Service) GetBill(ctx context.Context, actor money.PersonID, id int64) (BillView, []BillDue, error) {
+	if s.splits == nil {
+		return BillView{}, nil, errNoSplits
+	}
+	var v BillView
+	var dues []BillDue
+	err := s.snapshot(ctx, func(tx pgx.Tx) (err error) {
+		v, dues, err = s.viewBill(ctx, tx, actor, id)
+		return err
+	})
+	if err != nil {
+		return BillView{}, nil, fromBills(err)
+	}
+	return v, dues, nil
+}
+
+// readBill reads a bill, its running split and the actor's rights on it.
+func (s *Service) readBill(ctx context.Context, q querier, actor money.PersonID, id int64) (bills.Bill, *splits.Split, BillRights, error) {
+	b, err := bills.Load(ctx, q, id)
+	if err != nil {
+		return bills.Bill{}, nil, BillRights{}, err
+	}
+	sp, err := splits.SplitOf(ctx, q, id)
+	if err != nil {
+		return bills.Bill{}, nil, BillRights{}, err
+	}
+	r, err := s.billRights(ctx, q, actor, b, sp)
+	return b, sp, r, err
+}
+
+// viewBill is GetBill in a transaction.
+func (s *Service) viewBill(ctx context.Context, q querier, actor money.PersonID, id int64) (BillView, []BillDue, error) {
+	b, sp, r, err := s.readBill(ctx, q, actor, id)
+	if err != nil {
+		return BillView{}, nil, err
+	}
+	if !r.See {
+		return BillView{}, nil, ErrNotFound
+	}
+	dues, err := bills.AllDues(ctx, q, b, s.today())
+	if err != nil {
+		return BillView{}, nil, err
+	}
+	return s.billView(ctx, q, actor, b, sp, r, dues)
+}
+
+// seesDue reports whether the actor, who sees the bill, sees its due date
+// scheduled on on: the owner sees every one, and while a group splits the bill
+// everyone else only those the split covers.
+func seesDue(actor money.PersonID, b bills.Bill, sp *splits.Split, on time.Time) bool {
+	return sp == nil || actor == b.Owner || !on.Before(sp.FromOn)
+}
+
+// seenPaying returns the account a bill is paid from and its shown name, or nil
+// when there is none or the actor cannot see it.
+func seenPaying(ctx context.Context, q querier, actor money.PersonID, b bills.Bill, sp *splits.Split) (*int64, string, error) {
+	id := payingAccount(b, sp)
+	if id == nil {
+		return nil, "", nil
+	}
+	var name string
+	var seen bool
+	if err := q.QueryRow(ctx, `select coalesce(a.display_name, a.name), a.removed_at is null and (a.owner_id = $2 or (not a.hidden
+			and exists (select 1 from account_shares s where s.account_id = a.id and s.person_id = $2)))
+		from accounts a where a.id = $1`, *id, int64(actor)).Scan(&name, &seen); err != nil {
+		return nil, "", fmt.Errorf("read the paying account: %w", err)
+	}
+	if !seen {
+		return nil, "", nil
+	}
+	return id, name, nil
+}
+
+// billView returns the bill b and its due dates dues as the actor, with rights
+// r, sees them.
+func (s *Service) billView(ctx context.Context, q querier, actor money.PersonID, b bills.Bill, sp *splits.Split, r BillRights, dues []bills.Due) (
+	BillView, []BillDue, error) {
+	v := BillView{Bill: b, Kind: KindBill, Split: sp, Rights: r}
+	var err error
+	if v.PaidFrom, v.PaidFromName, err = seenPaying(ctx, q, actor, b, sp); err != nil {
+		return BillView{}, nil, err
+	}
+	links, err := splits.DueLinks(ctx, q, b.ID)
+	if err != nil {
+		return BillView{}, nil, err
+	}
+	var entries map[int64]splits.Bill
+	if r.Anonymous {
+		v.Bill = bills.Bill{ID: b.ID, Name: anonymousName, Expected: b.Expected, PaidFrom: v.PaidFrom}
+		v.Split = nil
+	} else {
+		if sp != nil {
+			if err := q.QueryRow(ctx, `select name from split_groups where id = $1`, sp.GroupID).Scan(&v.GroupName); err != nil {
+				return BillView{}, nil, fmt.Errorf("read the name of group %d: %w", sp.GroupID, err)
+			}
+		}
+		if entries, err = s.splits.EntriesOf(ctx, q, b.ID); err != nil {
+			return BillView{}, nil, err
+		}
+	}
+	member := map[int64]bool{}
+	out := []BillDue{}
+	for _, d := range dues {
+		if !seesDue(actor, b, sp, d.ScheduledOn) {
+			continue
+		}
+		x := BillDue{Due: d, Status: statusOf(d, len(links[d.ID]) > 0, s.today())}
+		if r.Anonymous {
+			x.Due = bills.Due{BillID: d.BillID, ScheduledOn: d.ScheduledOn, On: d.On, Expected: d.Expected, Actual: d.Actual}
+			out = append(out, x)
+			continue
+		}
+		x.Links = links[d.ID]
+		if err := hideTransactionIDs(ctx, q, actor, x.Links); err != nil {
+			return BillView{}, nil, err
+		}
+		if e, ok := entries[d.ID]; ok {
+			in, known := member[e.GroupID]
+			if !known {
+				if in, err = inGroup(ctx, q, actor, e.GroupID); err != nil {
+					return BillView{}, nil, err
+				}
+				member[e.GroupID] = in
+			}
+			if in || actor == b.Owner {
+				x.Entry = &e
+			}
+		}
+		out = append(out, x)
+	}
+	for i := range out {
+		if out[i].Status == BillOverdue {
+			v.OverdueCount++
+		}
+		if v.Next == nil && (out[i].Status == BillOverdue || out[i].Status == BillNotPaid) {
+			v.Next = &out[i]
+		}
+	}
+	return v, out, nil
+}
+
+// statusOf returns the status of a due date. linked says a transaction pays it.
+func statusOf(d bills.Due, linked bool, today time.Time) BillStatus {
+	switch {
+	case d.Closed && !linked:
+		return BillClosed
+	case linked || d.Actual != nil:
+		return BillPaid
+	case months.Overdue(d.On, today, false):
+		return BillOverdue
+	}
+	return BillNotPaid
+}

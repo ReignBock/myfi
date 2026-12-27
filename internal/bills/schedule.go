@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ReignBock/myfi/internal/budget"
+	"github.com/ReignBock/myfi/internal/months"
 )
 
 // Repeat is how often a bill is due.
@@ -47,6 +48,31 @@ func (r Repeat) period(d time.Time) time.Time {
 		return time.Date(d.Year(), time.January, 1, 0, 0, 0, 0, time.UTC)
 	}
 	return d
+}
+
+// dayIn returns the day of First in the month of d, or the last day of a month
+// that lacks it.
+func (s Schedule) dayIn(d time.Time) time.Time {
+	return months.DueDate(months.Of(d), s.First.Day())
+}
+
+// ShareStart returns the earliest dates this schedule may put in place of on,
+// the first due date a split covers, earliest first: the date of the same year
+// for a yearly bill, the day of the same month, and for Never its one date.
+func (s Schedule) ShareStart(on time.Time) []time.Time {
+	switch s.Repeat {
+	case Monthly:
+		return []time.Time{s.dayIn(on)}
+	case Yearly:
+		inYear := months.DueDate(months.Month{Year: on.Year(), Month: s.First.Month()}, s.First.Day())
+		if day := s.dayIn(on); day.Before(inYear) {
+			return []time.Time{day, inYear}
+		} else if day.After(inYear) {
+			return []time.Time{inYear, day}
+		}
+		return []time.Time{inYear}
+	}
+	return []time.Time{s.First}
 }
 
 // Dates returns the due dates from from to to, both included, in order.

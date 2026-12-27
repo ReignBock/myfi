@@ -171,7 +171,7 @@ func (s *Service) UpdateBill(ctx context.Context, actor money.PersonID, groupID,
 			return err
 		}
 		if n > 0 && (in.Actual == nil || *in.Actual != total) {
-			return &ConflictError{Reason: reasonLinkedActual}
+			return &ConflictError{Reason: ReasonLinkedActual}
 		}
 		switch {
 		case p != nil:
@@ -209,8 +209,9 @@ func (s *Service) UpdateBill(ctx context.Context, actor money.PersonID, groupID,
 }
 
 // setDue gives the due date of cur what a person entered for it. A bill that
-// does not repeat has only this one, so its first date, name and split change
-// too. On a repeating bill the change is for this due date alone.
+// does not repeat has only this one, so its first date and name change too, and
+// so does its split while that is with the entry's group. On a repeating bill
+// the change is for this due date alone.
 func (s *Service) setDue(ctx context.Context, tx pgx.Tx, cur Bill, in BillInput, v billValues, p []money.Portion) error {
 	var billID int64
 	var scheduledOn time.Time
@@ -239,7 +240,7 @@ func (s *Service) setDue(ctx context.Context, tx pgx.Tx, cur Bill, in BillInput,
 		if err != nil {
 			return err
 		}
-		if sp != nil {
+		if sp != nil && sp.GroupID == cur.GroupID {
 			if _, err := storeSplit(ctx, tx, billID, sp, SplitInput{GroupID: sp.GroupID, BillTypeID: in.BillTypeID, Payer: in.Payer,
 				Portions: p, FromOn: v.date}); err != nil {
 				return err

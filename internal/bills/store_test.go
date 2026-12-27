@@ -414,6 +414,49 @@ func TestRescheduleOneTimeBill(t *testing.T) {
 	}
 }
 
+// TestRescheduleToStopOneTimeBill: stopping a bill that does not repeat takes
+// its due date when that comes on or after the stop and holds nothing. One it
+// keeps has the same ID, and one it takes is never made again.
+func TestRescheduleToStopOneTimeBill(t *testing.T) {
+	for name, c := range map[string]struct {
+		first, stop, touch string
+		kept               bool
+	}{
+		"due after the stop":      {"2026-12-30", "2026-12-26", "", false},
+		"due before a later stop": {"2026-12-30", "2027-01-10", "", true},
+		"overdue":                 {"2026-12-20", "2026-12-26", "", true},
+		"with a comment":          {"2026-12-30", "2026-12-26", `comment = 'Sink'`, true},
+		"paid":                    {"2026-12-30", "2026-12-26", `actual_cents = 6500`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newStore(t)
+			b := s.insert(Bill{Expected: cents(6500), Schedule: Schedule{First: date(c.first), Repeat: Never}})
+			s.run(b.ID, "2026-12-26")
+			if c.touch != "" {
+				s.exec(`update bill_dues set `+c.touch+` where bill_id = $1`, b.ID)
+			}
+			ids := func() (out []int64) {
+				s.scan(&out, `select coalesce(array_agg(id), '{}') from bill_dues where bill_id = $1`, b.ID)
+				return out
+			}
+			want := ids()
+			if !c.kept {
+				want = []int64{}
+			}
+			next := b.Schedule
+			next.StoppedOn = dayPtr(c.stop)
+			if got := s.reschedule(b.ID, 6500, next, "2026-12-26"); got.Schedule.StoppedOn == nil {
+				t.Fatalf("bill = %+v, want it stopped", got)
+			}
+			s.run(b.ID, "2026-12-26")
+			s.run(b.ID, "2027-02-20")
+			if got := ids(); !slices.Equal(got, want) {
+				t.Fatalf("due dates = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
 // TestRescheduleOneTimeBillSameDate: a paid bill still takes a change that
 // leaves its date.
 func TestRescheduleOneTimeBillSameDate(t *testing.T) {
@@ -454,4 +497,78 @@ func TestRescheduleToAndFromNever(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+// TestAlignDues: a due date that holds something takes the new day inside its
+// own month, whatever the repeat. A bill that no longer repeats gives its day
+// only in the month of its one date.
+func TestAlignDues(t *testing.T) {
+	for name, c := range map[string]struct {
+		first  string
+		repeat Repeat
+		next   Schedule
+		want   string
+	}{
+		"monthly":             {"2026-12-28", Monthly, Schedule{First: date("2026-11-30"), Repeat: Monthly}, "2026-12-30 7000"},
+		"yearly, other month": {"2026-12-28", Yearly, Schedule{First: date("2026-11-30"), Repeat: Yearly}, "2026-12-30 7000"},
+		"short month":         {"2026-12-28", Monthly, Schedule{First: date("2026-12-31"), Repeat: Yearly}, "2026-12-31 7000"},
+		"to never, its month": {"2026-12-28", Monthly, Schedule{First: date("2026-12-30"), Repeat: Never}, "2026-12-30 7000"},
+		"to never, later":     {"2026-12-28", Monthly, Schedule{First: date("2027-02-15"), Repeat: Never}, "2026-12-28 7000"},
+		"from never":          {"2026-12-28", Never, Schedule{First: date("2026-12-29"), Repeat: Monthly}, "2026-12-29 7000"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newStore(t)
+			b := s.insert(Bill{Expected: cents(6500), Schedule: Schedule{First: date(c.first), Repeat: c.repeat}})
+			s.run(b.ID, "2026-12-26")
+			s.exec(`update bill_dues set comment = 'Call them' where bill_id = $1`, b.ID)
+			s.tx(func(tx pgx.Tx) error {
+				b, err := Lock(context.Background(), tx, b.ID)
+				if err != nil {
+					return err
+				}
+				ids, err := AlignDues(context.Background(), tx, b, cents(7000), c.next, date("2026-12-26"))
+				if len(ids) != 1 {
+					t.Errorf("%d due dates in line, want 1", len(ids))
+				}
+				return err
+			})
+			var got string
+			s.scan(&got, `select concat_ws(' ', scheduled_on, expected_cents) from bill_dues where bill_id = $1 and due_on = scheduled_on`, b.ID)
+			if got != c.want {
+				t.Fatalf("due date = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// TestAllDues: a bill has every due date up to today, stored or not, and the
+// next one, unless a stored one waits before it. A deleted date is passed over.
+func TestAllDues(t *testing.T) {
+	s := newStore(t)
+	b := s.monthly("2026-10-20")
+	s.run(b.ID, "2026-10-10")
+	all := func(today string, want ...string) {
+		t.Helper()
+		b, err := Load(context.Background(), s.db, b.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dues, err := AllDues(context.Background(), s.db, b, date(today))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := []string{}
+		for _, d := range dues {
+			got = append(got, d.On.Format(time.DateOnly))
+		}
+		s.want(got, want...)
+	}
+	all("2026-10-10", "2026-10-20")
+	all("2026-12-26", "2026-10-20", "2026-11-20", "2026-12-20", "2027-01-20")
+	s.exec(`insert into bill_dues (bill_id, scheduled_on, due_on, deleted_at) values ($1, '2027-01-20', '2027-01-20', now())`, b.ID)
+	all("2026-12-26", "2026-10-20", "2026-11-20", "2026-12-20", "2027-02-20")
+	s.exec(`insert into bill_dues (bill_id, scheduled_on, due_on, expected_cents) values ($1, '2027-04-20', '2027-04-20', 100)`, b.ID)
+	all("2026-12-26", "2026-10-20", "2026-11-20", "2026-12-20", "2027-02-20", "2027-04-20")
+	s.exec(`update bill_dues set scheduled_on = '2027-02-20', due_on = '2027-02-20' where bill_id = $1 and scheduled_on = '2027-04-20'`, b.ID)
+	all("2026-12-26", "2026-10-20", "2026-11-20", "2026-12-20", "2027-02-20")
 }

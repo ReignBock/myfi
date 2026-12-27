@@ -21,8 +21,8 @@ import (
 // row first, then the bill's, then the accounts' rows in ID order. The methods taking a
 // pgx.Tx run inside the caller's transaction and never commit it.
 
-// reasonLinkedActual is why a linked bill's amount cannot be typed over.
-const reasonLinkedActual = "This bill's amount comes from its linked transactions."
+// ReasonLinkedActual is why a linked bill's amount cannot be typed over.
+const ReasonLinkedActual = "This bill's amount comes from its linked transactions."
 
 // BillLink is a bank transaction linked to a bill, as the bill's group sees
 // it. This is all of the account the group sees: the date, amount and
@@ -49,32 +49,64 @@ func (s *Service) BillLinks(ctx context.Context, actor money.PersonID, groupID, 
 		if _, err := s.loadBillIn(ctx, tx, groupID, billID); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `
-			select l.snap_posted_on, l.snap_amount_cents, l.snap_description,
-				coalesce(a.display_name, a.name, l.snap_account_name), l.automatic, l.transaction_id
-			from bill_links l
-			left join transactions t on t.id = l.transaction_id
-			left join accounts a on a.id = t.account_id
-			where `+linkOfEntry+`
-			order by l.snap_posted_on, l.id`, billID)
+		got, err := readLinks(ctx, tx, linkOfEntry, billID)
 		if err != nil {
-			return fmt.Errorf("list bill links: %w", err)
+			return err
 		}
-		got, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (BillLink, error) {
-			var l BillLink
-			var amount int64
-			err := r.Scan(&l.PostedOn, &amount, &l.Description, &l.AccountName, &l.Automatic, &l.TransactionID)
-			l.Amount = money.Cents(amount)
-			return l, err
-		})
-		if err != nil {
-			return fmt.Errorf("list bill links: %w", err)
+		for _, l := range got {
+			out = append(out, l.BillLink)
 		}
-		out = append(out, got...)
 		return nil
 	})
 	if err != nil {
 		return nil, err
+	}
+	return out, nil
+}
+
+// DueLinks returns the transactions linked to each due date of a bill, by the
+// due date's ID, oldest first. It checks no rights.
+func DueLinks(ctx context.Context, q querier, billID int64) (map[int64][]BillLink, error) {
+	got, err := readLinks(ctx, q, `l.bill_due_id in (select id from bill_dues where bill_id = $1)`, billID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64][]BillLink{}
+	for _, l := range got {
+		out[*l.dueID] = append(out[*l.dueID], l.BillLink)
+	}
+	return out, nil
+}
+
+// dueLink is a link with the due date it pays, nil for a split transaction.
+type dueLink struct {
+	BillLink
+	dueID *int64
+}
+
+// readLinks returns the bill links l that where selects, with arg as its $1,
+// oldest first.
+func readLinks(ctx context.Context, q querier, where string, arg int64) ([]dueLink, error) {
+	rows, err := q.Query(ctx, `
+		select l.bill_due_id, l.snap_posted_on, l.snap_amount_cents, l.snap_description,
+			coalesce(a.display_name, a.name, l.snap_account_name), l.automatic, l.transaction_id
+		from bill_links l
+		left join transactions t on t.id = l.transaction_id
+		left join accounts a on a.id = t.account_id
+		where `+where+`
+		order by l.snap_posted_on, l.id`, arg)
+	if err != nil {
+		return nil, fmt.Errorf("list bill links: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (dueLink, error) {
+		var l dueLink
+		var amount int64
+		err := r.Scan(&l.dueID, &l.PostedOn, &amount, &l.Description, &l.AccountName, &l.Automatic, &l.TransactionID)
+		l.Amount = money.Cents(amount)
+		return l, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list bill links: %w", err)
 	}
 	return out, nil
 }

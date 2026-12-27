@@ -180,23 +180,28 @@ func (s *Service) writeAccount(ctx context.Context, actor money.PersonID, id int
 		return ErrNotFound
 	}
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		var locked int64
-		err := tx.QueryRow(ctx, `select id from accounts where id = $1 for update`, id).Scan(&locked)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("lock account %d: %w", id, err)
-		}
-		have, err := rightsOn(ctx, tx, actor, id)
-		if err != nil {
-			return err
-		}
-		if err := need(have, want); err != nil {
-			return err
-		}
-		return fn(tx, have)
+		return inAccount(ctx, tx, actor, id, want, fn)
 	})
+}
+
+// inAccount is writeAccount in tx.
+func inAccount(ctx context.Context, tx pgx.Tx, actor money.PersonID, id int64, want Rights, fn func(tx pgx.Tx, have Rights) error) error {
+	var locked int64
+	err := tx.QueryRow(ctx, `select id from accounts where id = $1 for update`, id).Scan(&locked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("lock account %d: %w", id, err)
+	}
+	have, err := rightsOn(ctx, tx, actor, id)
+	if err != nil {
+		return err
+	}
+	if err := need(have, want); err != nil {
+		return err
+	}
+	return fn(tx, have)
 }
 
 // readAccount runs fn in a read-only REPEATABLE READ transaction after
