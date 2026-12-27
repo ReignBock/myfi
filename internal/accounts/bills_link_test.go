@@ -2,14 +2,18 @@ package accounts_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/simplefin"
 	"github.com/ReignBock/myfi/internal/splits"
 )
 
@@ -740,4 +744,235 @@ func TestAnswerWithoutTheBill(t *testing.T) {
 		t.Fatalf("unlink: %v", err)
 	}
 	f.check(f.svc.AnswerDifference(f.ctx, f.jordan, paid, accounts.MatchUpdate{Amount: ptr(accounts.AmountChange)}))
+}
+
+// TestStoredDueBeforeTheFirstDate: a bill whose open due date is before its first
+// date is due on the dates an expected transaction with that date and anchor counts
+// on, once each.
+func TestStoredDueBeforeTheFirstDate(t *testing.T) {
+	for _, c := range []struct{ name, repeat, on, anchor, today string }{
+		{"overdue, before the anchor", accounts.RepeatMonthly, "2026-10-01", "2026-11-05", "2026-10-20"},
+		{"overdue, after the anchor", accounts.RepeatMonthly, "2026-10-01", "2026-11-05", "2026-11-20"},
+		{"still to come", accounts.RepeatMonthly, "2026-11-01", "2026-11-05", "2026-10-20"},
+		{"today", accounts.RepeatMonthly, "2026-10-01", "2026-11-30", "2026-10-01"},
+		{"yearly", accounts.RepeatYearly, "2026-10-01", "2027-02-28", "2026-10-20"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newLinkFixture(t)
+			f.moveTo(c.today)
+			id := f.scalar(`insert into bills (owner_id, name, expected_cents, repeat, first_on, paid_from_account_id)
+				values ($1, 'Rent', 90000, $2, $3, $4) returning id`, int64(f.jordan), c.repeat, day(c.anchor), f.everyday)
+			f.exec(`insert into bill_dues (bill_id, scheduled_on, due_on, expected_cents) values ($1, $2, $2, 90000)`, id, day(c.on))
+			to := day(c.today).AddDate(2, 0, 0)
+			anchor := day(c.anchor)
+			want := accounts.ExpectedDates(accounts.Transaction{PostedOn: day(c.on), Repeat: c.repeat, RepeatAnchor: &anchor}, day(c.today), to)
+			if len(want) < 3 {
+				t.Fatalf("too few dates to compare: %v", want)
+			}
+			check := func(when string) {
+				t.Helper()
+				b, err := bills.Load(f.ctx, f.db, id)
+				f.check(err)
+				dues, err := bills.Dues(f.ctx, f.db, b, day(c.today), time.Time{}, to)
+				f.check(err)
+				var got []time.Time
+				for _, d := range dues {
+					got = append(got, d.On)
+				}
+				if !slices.EqualFunc(got, want, time.Time.Equal) {
+					t.Fatalf("%s: due on %v, want %v", when, got, want)
+				}
+			}
+			check("before any are made")
+			if open := f.openOn(id); open[0] != c.on || len(open) != len(slices.Compact(slices.Clone(open))) {
+				t.Fatalf("on the bill = %v", open)
+			}
+			f.check(pgx.BeginFunc(f.ctx, f.db, func(tx pgx.Tx) error {
+				b, err := bills.Lock(f.ctx, tx, id)
+				if err != nil {
+					return err
+				}
+				_, err = bills.MakeDues(f.ctx, tx, b, day(c.today), to.AddDate(0, -3, 0))
+				return err
+			}))
+			check("after some are made")
+		})
+	}
+}
+
+// correctionFixture is a synced account whose charge "p1" of $40.00 pays the due
+// date of 2026-11-14 of a monthly $40.00 bill, linked by myFi.
+type correctionFixture struct {
+	*linkFixture
+	sync             *syncFixture
+	conn, acct, bill int64
+	charge           int64
+}
+
+func newCorrectionFixture(t *testing.T) *correctionFixture {
+	t.Helper()
+	y := newSyncFixture(t, time.UTC, start.Add(15*time.Hour))
+	sp := splits.NewService(y.db, time.UTC, y.clk.now).WithAccessGroups([]string{"family"}, []string{"admins"})
+	y.svc = y.svc.WithSplits(sp)
+	l := &linkFixture{dueFixture: &dueFixture{fixture: y.fixture, clk: y.clk}, sp: sp}
+	l.jordan, l.casey = l.person("Jordan"), l.person("Casey")
+	g, err := sp.CreateGroup(l.ctx, l.jordan, "House")
+	l.check(err)
+	_, err = sp.AddMember(l.ctx, l.jordan, g.ID, l.casey)
+	l.check(err)
+	l.group = g.ID
+	bt, err := sp.CreateBillType(l.ctx, l.jordan, g.ID, "Electric", []money.Portion{{Person: l.jordan, BP: 5000}, {Person: l.casey, BP: 5000}})
+	l.check(err)
+	l.electric = bt.ID
+	f := &correctionFixture{linkFixture: l, sync: y}
+	y.bankAccount("a1", "Everyday Checking", 100000)
+	f.conn = y.connect(f.jordan).ID
+	y.syncNow(f.jordan, f.conn)
+	f.acct = f.scalar(`select id from accounts where simplefin_id = 'a1'`)
+	f.everyday = f.acct
+	in := f.paidFrom(phone("2026-11-14"), f.acct)
+	in.Expected = 4000
+	f.bill = f.addBill(f.jordan, in).ID
+	f.bank.AddTransaction("a1", f.charged("p1", -4000))
+	f.syncAgain()
+	f.charge = f.scalar(`select id from transactions where simplefin_id = 'p1'`)
+	f.wantDues(f.jordan, f.bill, "2026-11-14 4000/4000 paid", "2026-12-14 4000 notPaid")
+	return f
+}
+
+func (f *correctionFixture) charged(id string, amount money.Cents) simplefin.Transaction {
+	return simplefin.Transaction{ID: id, Posted: start.Add(10 * time.Hour), Amount: amount, Description: "PHONE CO"}
+}
+
+func (f *correctionFixture) syncAgain() {
+	f.t.Helper()
+	f.sync.clk.add(15 * time.Minute)
+	f.sync.syncNow(f.jordan, f.conn)
+}
+
+// correct changes the charge at the bank, then syncs.
+func (f *correctionFixture) correct(to money.Cents) {
+	f.t.Helper()
+	f.bank.RemoveTransaction("a1", "p1")
+	f.bank.AddTransaction("a1", f.charged("p1", to))
+	f.syncAgain()
+}
+
+// TestCorrectedPayment: a bank's new amount for a payment of a private due date is
+// the due date's actual amount, and asks again for a difference already answered.
+func TestCorrectedPayment(t *testing.T) {
+	f := newCorrectionFixture(t)
+	answers := `select count(*) from bill_links where acknowledged_by is not null or acknowledged_at is not null or amount_answer is not null`
+	f.correct(-4800)
+	f.wantDues(f.jordan, f.bill, "2026-11-14 4000/4800 paid", "2026-12-14 4000 notPaid")
+	if m := f.matchOf(f.jordan, f.acct, f.charge); m.State != accounts.MatchDifferent || m.Actual != -4800 || m.Difference != -800 || !m.Automatic || !m.AmountOffer {
+		t.Fatalf("after the correction = %+v", m)
+	}
+	f.check(f.svc.AnswerDifference(f.ctx, f.jordan, f.charge, accounts.MatchUpdate{Acknowledge: true, Amount: ptr(accounts.AmountKeep)}))
+	f.syncAgain()
+	if m := f.matchOf(f.jordan, f.acct, f.charge); m.State != accounts.MatchDone || f.scalar(answers) != 1 {
+		t.Fatalf("a sync with the same amount = %+v", m)
+	}
+	f.correct(-5000)
+	if m := f.matchOf(f.jordan, f.acct, f.charge); m.State != accounts.MatchDifferent || m.Actual != -5000 || !m.AmountOffer || f.scalar(answers) != 0 {
+		t.Fatalf("a second correction = %+v", m)
+	}
+	f.correct(-4000)
+	f.wantDues(f.jordan, f.bill, "2026-11-14 4000/4000 paid", "2026-12-14 4000 notPaid")
+	if m := f.matchOf(f.jordan, f.acct, f.charge); m.State != accounts.MatchPaid {
+		t.Fatalf("corrected back = %+v", m)
+	}
+}
+
+// TestCorrectionOfOneOfSeveralPayments: the total follows, and the answer on the
+// newest payment was for the old total.
+func TestCorrectionOfOneOfSeveralPayments(t *testing.T) {
+	f := newCorrectionFixture(t)
+	second := f.tx(f.acct, "2026-11-14", -1000, "PHONE CO")
+	f.linkDue(f.jordan, second, f.bill, "2026-11-14")
+	f.check(f.svc.AnswerDifference(f.ctx, f.jordan, second, accounts.MatchUpdate{Acknowledge: true}))
+	f.correct(-4800)
+	f.wantDues(f.jordan, f.bill, "2026-11-14 4000/5800 paid", "2026-12-14 4000 notPaid")
+	if m := f.matchOf(f.jordan, f.acct, second); m.State != accounts.MatchDifferent || m.Actual != -5800 {
+		t.Fatalf("the newest payment = %+v", m)
+	}
+	f.correct(0)
+	f.wantDues(f.jordan, f.bill, "2026-11-14 4000/1000 paid", "2026-12-14 4000 notPaid")
+	if m := f.matchOf(f.jordan, f.acct, second); m.State != accounts.MatchDifferent || m.Actual != -1000 {
+		t.Fatalf("the payment left = %+v", m)
+	}
+}
+
+// TestCorrectionToMoneyInUnlinks: a payment that becomes 0 or money in pays
+// nothing, so its due date waits again.
+func TestCorrectionToMoneyInUnlinks(t *testing.T) {
+	for _, to := range []money.Cents{0, 4000} {
+		t.Run(fmt.Sprint(to), func(t *testing.T) {
+			f := newCorrectionFixture(t)
+			f.correct(to)
+			f.wantDues(f.jordan, f.bill, "2026-11-14 4000 overdue", "2026-12-14 4000 notPaid")
+			if n := f.count(`bill_links`); n != 0 {
+				t.Fatalf("%d links", n)
+			}
+			if m := f.matchOf(f.jordan, f.acct, f.charge); m != nil {
+				t.Fatalf("still compared: %+v", m)
+			}
+			h := f.history(f.acct)
+			if last := h[len(h)-1]; last.Action != accounts.ActionUnlink || last.ActorID != nil || rec(t, last.Before, "transactionId") != float64(f.charge) {
+				t.Fatalf("history = %+v", last)
+			}
+			f.bank.AddTransaction("a1", f.charged("p2", -4000))
+			f.syncAgain()
+			f.wantDues(f.jordan, f.bill, "2026-11-14 4000/4000 paid", "2026-12-14 4000 notPaid")
+		})
+	}
+}
+
+// TestSplitPaymentKeepsItsAmount: a correction does not reach a split due date.
+func TestSplitPaymentKeepsItsAmount(t *testing.T) {
+	f := newCorrectionFixture(t)
+	f.split(f.jordan, f.bill, f.halves("2026-11-14"))
+	before := f.scalar(`select revision from split_entries`)
+	f.correct(-4800)
+	if n := f.count(`bill_links where snap_amount_cents = -4000`); n != 1 {
+		t.Fatalf("%d links with the first amount", n)
+	}
+	if n := f.count(`bill_dues where actual_cents = 4000`); n != 1 || f.scalar(`select actual_cents from split_entries`) != 4000 || f.scalar(`select revision from split_entries`) != before {
+		t.Fatalf("the split entry changed")
+	}
+}
+
+// TestCorrectionFinishedByTheNextSync: a correction that failed after the account
+// was stored is made by the next sync, though the bank sends nothing new.
+func TestCorrectionFinishedByTheNextSync(t *testing.T) {
+	f := newCorrectionFixture(t)
+	f.exec(`alter table bill_links add constraint no_change check (snap_amount_cents <> -4800)`)
+	f.correct(-4800)
+	if got := f.scalar(`select amount_cents from transactions where id = $1`, f.charge); got != -4800 {
+		t.Fatalf("the sync stored %d", got)
+	}
+	f.wantDues(f.jordan, f.bill, "2026-11-14 4000/4000 paid", "2026-12-14 4000 notPaid")
+	f.exec(`alter table bill_links drop constraint no_change`)
+	f.syncAgain()
+	f.wantDues(f.jordan, f.bill, "2026-11-14 4000/4800 paid", "2026-12-14 4000 notPaid")
+}
+
+// TestCorrectionLockOrder: a correction takes the bill, then the account.
+func TestCorrectionLockOrder(t *testing.T) {
+	f := newCorrectionFixture(t)
+	f.exec(`update transactions set amount_cents = -4800 where id = $1`, f.charge)
+	tx, err := f.db.Begin(f.ctx)
+	f.check(err)
+	defer func() { _ = tx.Rollback(f.ctx) }()
+	_, err = tx.Exec(f.ctx, `select 1 from bills where id = $1 for update`, f.bill)
+	f.check(err)
+	done := make(chan error, 1)
+	go func() { done <- f.svc.FollowAmounts(f.ctx, f.conn) }()
+	f.waitForLock()
+	if _, err := tx.Exec(f.ctx, `select 1 from accounts where id = $1 for update nowait`, f.acct); err != nil {
+		t.Errorf("the account is taken: %v", err)
+	}
+	f.check(tx.Rollback(f.ctx))
+	f.check(<-done)
+	f.wantDues(f.jordan, f.bill, "2026-11-14 4000/4800 paid", "2026-12-14 4000 notPaid")
 }

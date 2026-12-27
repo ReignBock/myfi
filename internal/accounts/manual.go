@@ -338,8 +338,9 @@ func pairLinkedPayment(ctx context.Context, tx pgx.Tx, actor money.PersonID, in 
 // rights on its account. A synced transaction is never changed. A transaction
 // linked to a bill, a payment or a transfer, or matched to an expected
 // transaction, must be unlinked first: a ConflictError. An expected deposit does
-// not become money out, which is a bill: a ValidationError. The expected other
-// side of a manually added one changes with it.
+// not become money out, and expected money out does not start to repeat, since
+// either is a bill: a ValidationError. The expected other side of a manually added
+// one changes with it.
 func (s *Service) UpdateEntry(ctx context.Context, actor money.PersonID, txID int64, in EntryInput) (Transaction, error) {
 	var out Transaction
 	var other *Transaction
@@ -354,6 +355,9 @@ func (s *Service) UpdateEntry(ctx context.Context, actor money.PersonID, txID in
 		}
 		if cur.Source == SourceExpected && cur.Amount > 0 && v.Amount < 0 {
 			return &ValidationError{Field: "amountCents", Message: "Add money out as a new expected transaction."}
+		}
+		if cur.Source == SourceExpected && v.Amount < 0 && repeat != RepeatNone && cur.Repeat == RepeatNone {
+			return &ValidationError{Field: "repeat", Message: "To repeat money out, add it as a new expected transaction."}
 		}
 		out = cur
 		out.PostedOn, out.Amount, out.Description, out.Repeat = v.PostedOn, v.Amount, v.Description, repeat

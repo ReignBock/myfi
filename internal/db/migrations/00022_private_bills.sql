@@ -17,7 +17,8 @@ comment on column bill_links.amount_answer is 'The answer to "change the expecte
 comment on column bill_links.owner_sees is 'The bill''s owner could see the transaction''s account when it was removed.';
 
 -- An expected withdrawal becomes a bill of its account's owner, paid from that
--- account. The date it waits on is its one open due date. The other side of a
+-- account. The date it waits on is its one open due date. Its repeats count from
+-- the same day as before, which can come after that date. The other side of a
 -- transfer or payment stays an expected transaction.
 create temporary table withdrawal on commit drop as
 select t.id as transaction_id, nextval(pg_get_serial_sequence('bills', 'id')) as bill_id
@@ -28,7 +29,7 @@ order by t.id;
 insert into bills (id, owner_id, name, expected_cents, repeat, first_on, from_on, paid_from_account_id, created_at)
 select w.bill_id, a.owner_id, left(t.description, 80), -t.amount_cents,
     case t.repeat when 'none' then 'never' else t.repeat end,
-    least(t.repeat_anchor, t.posted_on),
+    coalesce(t.repeat_anchor, t.posted_on),
     case when t.posted_on > t.repeat_anchor then t.posted_on end,
     t.account_id, t.created_at
 from withdrawal w
@@ -68,7 +69,7 @@ from (
 insert into bills (id, owner_id, name, expected_cents, repeat, first_on, stopped_on, paid_from_account_id, created_at)
 select g.bill_id, a.owner_id, left(g.description, 80), g.expected_cents,
     case g.repeat when 'none' then 'never' else g.repeat end,
-    least(g.repeat_anchor, g.first_on),
+    coalesce(g.repeat_anchor, g.first_on),
     case when g.repeat <> 'none' then g.last_on + 1 end,
     case when a.removed_at is null then g.account_id end, g.at
 from gone g join accounts a on a.id = g.account_id;
@@ -79,7 +80,9 @@ from expected_matches m join gone g on (g.account_id, g.description, g.repeat) =
 where p.bill_id is null and m.transaction_id = p.transaction_id and g.one_time is not distinct from p.one_time;
 
 -- A due date is scheduled on its own day. When two matches of a bill have the
--- same one, the later match takes the nearest free day before it.
+-- same one, the later match takes the nearest free day before it. A transaction
+-- that is no longer money out pays nothing: its due date is marked Paid another
+-- way, and it gets no link.
 -- +goose StatementBegin
 do $$
 declare
@@ -101,6 +104,11 @@ begin
         while exists (select 1 from bill_dues d where d.bill_id = p.bill_id and d.scheduled_on = day) loop
             day := day - 1;
         end loop;
+        if p.amount_cents >= 0 then
+            insert into bill_dues (bill_id, scheduled_on, due_on, name, expected_cents, closed_at, closed_by)
+            values (p.bill_id, day, p.expected_on, nullif(left(p.description, 80), p.name), -p.expected_cents, p.at, p.matched_by);
+            continue;
+        end if;
         insert into bill_dues (bill_id, scheduled_on, due_on, name, expected_cents, actual_cents)
         values (p.bill_id, day, p.expected_on, nullif(left(p.description, 80), p.name), -p.expected_cents, -p.amount_cents)
         returning id into due;

@@ -26,6 +26,10 @@ import (
 // auto-confirm decide for a split one. Matching runs after each sync, and when a
 // bill is added or changed.
 //
+// A bank can correct the amount of a transaction that is linked. The payment of a
+// private due date follows after the sync (followAmounts). A split one keeps the
+// amount it was linked with.
+//
 // Someone who sees a private bill reads how the payments of a due date compare
 // with its expected amount, as an ExpectedMatch. A difference asks for an
 // answer: AnswerDifference.
@@ -302,6 +306,107 @@ func (s *Service) afterDueUnlink(ctx context.Context, tx pgx.Tx, actor money.Per
 		return err
 	}
 	return s.setPaid(ctx, tx, p, total)
+}
+
+// followAmounts brings the payments of private due dates from a connection's
+// accounts in line with the amounts the bank gives now. It looks for every payment
+// that differs, not only those of the last sync, so it also finishes what an
+// earlier run did not. A failure for one does not stop the others.
+func (s *Service) followAmounts(ctx context.Context, connID int64) error {
+	if s.splits == nil {
+		return nil
+	}
+	type payment struct{ tx, acct, due, bill int64 }
+	rows, err := s.db.Query(ctx, `select t.id, t.account_id, d.id, d.bill_id
+		from bill_links l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
+		join bill_dues d on d.id = l.bill_due_id
+		where a.connection_id = $1 and a.removed_at is null and t.amount_cents <> l.snap_amount_cents
+		  and d.deleted_at is null and not `+sharedDue+`
+		order by t.id`, connID)
+	if err != nil {
+		return fmt.Errorf("list corrected payments: %w", err)
+	}
+	ps, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (payment, error) {
+		var p payment
+		err := r.Scan(&p.tx, &p.acct, &p.due, &p.bill)
+		return p, err
+	})
+	if err != nil {
+		return fmt.Errorf("list corrected payments: %w", err)
+	}
+	var errs []error
+	for _, p := range ps {
+		unlinked := false
+		err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) (err error) {
+			unlinked, err = s.followAmount(ctx, tx, p.tx, p.acct, p.due)
+			return err
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("transaction %d: %w", p.tx, err))
+		} else if unlinked {
+			// Another charge may pay the due date.
+			s.matchBill(ctx, p.bill)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// followAmountsQuietly runs followAmounts and logs a failure: the next sync tries
+// again.
+func (s *Service) followAmountsQuietly(ctx context.Context, connID int64) {
+	if err := s.followAmounts(ctx, connID); err != nil && ctx.Err() == nil {
+		s.log.LogAttrs(ctx, slog.LevelError, "correcting payments failed",
+			slog.Int64("connection_id", connID), slog.Any("error", err))
+	}
+}
+
+// followAmount gives the link of txID, a transaction of acct, to a private due
+// date the transaction's amount, and the due date its new total. Answers to a
+// difference were for the old total, so they go from every payment of the due
+// date. A transaction that is no longer money out pays nothing: myFi unlinks it,
+// and it reports true. A link or a due date that is another now stays as it is.
+func (s *Service) followAmount(ctx context.Context, tx pgx.Tx, txID, acct, dueID int64) (bool, error) {
+	p, err := s.lockDue(ctx, tx, nil, dueID)
+	if err != nil {
+		return false, err
+	}
+	if p.group != 0 {
+		return false, nil
+	}
+	if err := lockAccount(ctx, tx, acct); err != nil {
+		return false, err
+	}
+	var amount money.Cents
+	var automatic bool
+	err = tx.QueryRow(ctx, `select t.amount_cents, l.automatic from bill_links l join transactions t on t.id = l.transaction_id
+		where t.id = $1 and l.bill_due_id = $2 and t.amount_cents <> l.snap_amount_cents`, txID, dueID).Scan(&amount, &automatic)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read a corrected payment: %w", err)
+	}
+	unlink := amount >= 0
+	if unlink {
+		_, err = tx.Exec(ctx, `delete from bill_links where transaction_id = $1`, txID)
+	} else {
+		_, err = tx.Exec(ctx, `update bill_links set snap_amount_cents = $2 where transaction_id = $1`, txID, int64(amount))
+	}
+	if err != nil {
+		return false, fmt.Errorf("correct a payment: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `update bill_links set acknowledged_by = null, acknowledged_at = null, amount_answer = null
+		where bill_due_id = $1`, dueID); err != nil {
+		return false, fmt.Errorf("clear the answers to a payment: %w", err)
+	}
+	total, err := splits.DueTotal(ctx, tx, dueID)
+	if err != nil {
+		return false, err
+	}
+	if err := s.setPaid(ctx, tx, p, total); err != nil || !unlink {
+		return false, err
+	}
+	return true, record(ctx, tx, acct, nil, ActionUnlink, p.link(txID, automatic), nil)
 }
 
 // CreateBillFromTransaction makes a bill of the actor's as CreateBill does, whose

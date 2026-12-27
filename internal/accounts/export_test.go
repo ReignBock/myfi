@@ -32,3 +32,11 @@ var CoverageOf = coverageOf
 
 // SuggestLinks suggests links for the transactions, as after a sync.
 func (s *Service) SuggestLinks(ctx context.Context, ids []int64) error { return s.suggestFor(ctx, ids) }
+
+// ExpectedDates is expectedDates, for tests.
+var ExpectedDates = expectedDates
+
+// FollowAmounts is the correction of payments that follows a sync of a connection.
+func (s *Service) FollowAmounts(ctx context.Context, connID int64) error {
+	return s.followAmounts(ctx, connID)
+}

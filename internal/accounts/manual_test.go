@@ -215,3 +215,22 @@ func TestExpectedChangesNoTotals(t *testing.T) {
 		t.Fatalf("checking transactions = %d, want 3 expected", n)
 	}
 }
+
+// TestExpectedMoneyOutDoesNotRepeat: expected money out that is left without its
+// other side cannot start to repeat, since money out that repeats is a bill.
+func TestExpectedMoneyOutDoesNotRepeat(t *testing.T) {
+	f := newDueFixture(t, "2026-11-15")
+	jordan := f.person("Jordan")
+	checking := f.manualOf(jordan, accounts.KindChecking, "Cash box", 100000, "2026-11-01")
+	id := f.expectedOut(checking, "2026-11-20", -40000, "Card")
+	in := accounts.EntryInput{PostedOn: day("2026-11-20"), Amount: -40000, Description: "Card", Repeat: accounts.RepeatMonthly}
+	var v *accounts.ValidationError
+	if _, err := f.svc.UpdateEntry(f.ctx, jordan, id, in); !errors.As(err, &v) || v.Field != "repeat" ||
+		v.Message != "To repeat money out, add it as a new expected transaction." {
+		t.Fatalf("a repeat = %v", err)
+	}
+	in.Repeat, in.Amount = accounts.RepeatNone, -41000
+	if got, err := f.svc.UpdateEntry(f.ctx, jordan, id, in); err != nil || got.Amount != -41000 {
+		t.Fatalf("a new amount = %+v, %v", got, err)
+	}
+}

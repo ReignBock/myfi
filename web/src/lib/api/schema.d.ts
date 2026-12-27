@@ -1084,7 +1084,7 @@ export interface paths {
         head?: never;
         /**
          * Change a manually added or expected transaction
-         * @description Replaces the date, amount and description of a manually added or expected transaction, and the repeat of an expected one. It needs edit rights on its account. A synced transaction answers 422, and so does a repeat on a manually added one, or an expected deposit changed to money out. A linked one answers 409: unlink it first.
+         * @description Replaces the date, amount and description of a manually added or expected transaction, and the repeat of an expected one. It needs edit rights on its account. A synced transaction answers 422, and so does a repeat on a manually added one, a new repeat on expected money out, or an expected deposit changed to money out. A linked one answers 409: unlink it first.
          */
         patch: operations["updateEntry"];
         trace?: never;

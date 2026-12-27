@@ -78,14 +78,21 @@ export function targetText(s: Pick<Suggestion, 'targetKind' | 'targetName'>): st
  * The suggestions left after one is accepted, as the server would list them:
  * none for that transaction, and none for a target it took. A bill, a
  * transfer's other half and an expected transaction take one link; a card,
- * loan or promotion takes many payments, and pay a deposit for each date.
+ * loan or promotion takes many payments, and pay a deposit for each date. A
+ * bill's target is a split entry with a group ID and a due date without one, and
+ * the two can have the same number.
  */
 export function afterAccept(list: Suggestion[], accepted: Suggestion): Suggestion[] {
 	const taken = accepted.targetKind !== 'payment' && accepted.targetKind !== 'pay';
 	return list.filter(
 		(s) =>
 			s.transactionId !== accepted.transactionId &&
-			!(taken && s.targetKind === accepted.targetKind && s.targetId === accepted.targetId)
+			!(
+				taken &&
+				s.targetKind === accepted.targetKind &&
+				s.targetId === accepted.targetId &&
+				s.groupId === accepted.groupId
+			)
 	);
 }
 

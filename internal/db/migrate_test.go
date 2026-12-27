@@ -570,7 +570,8 @@ func TestPrivateBillsMigration(t *testing.T) {
 		select v.id, 1, v.on_day::date, v.cents, 'Charge ' || v.id, 'manual', v.id <> 107
 		from (values (100, '2026-10-30', -6200), (101, '2026-11-30', -6500), (102, '2026-12-28', 40000), (103, '2026-10-05', -20100),
 			(104, '2026-08-01', -900), (105, '2026-09-02', -950), (106, '2026-11-02', 1050), (107, '2026-12-20', -5000),
-			(108, '2026-11-10', -1500), (109, '2026-11-11', -1500)) v(id, on_day, cents)`)
+			(108, '2026-11-10', -1500), (109, '2026-11-11', -1500), (110, '2026-10-01', -2500), (111, '2026-10-15', 0),
+			(112, '2026-11-15', 700)) v(id, on_day, cents)`)
 	exec(`insert into transactions (id, account_id, posted_on, amount_cents, description, source, repeat, repeat_anchor, other_side_id, created_by, created_at) values
 		(10, 1, '2026-12-20', -5000, 'Dentist', 'expected', 'none', null, null, 2, '2026-09-01T08:00:00Z'),
 		(11, 1, '2026-12-31', -6500, 'Phone', 'expected', 'monthly', '2026-08-31', null, 1, '2026-08-01T08:00:00Z'),
@@ -578,7 +579,9 @@ func TestPrivateBillsMigration(t *testing.T) {
 		(13, 1, '2026-12-15', 30000, 'Refund', 'expected', 'none', null, null, 1, now()),
 		(14, 1, '2026-12-28', -40000, 'Card payment', 'expected', 'none', null, 102, 1, now()),
 		(15, 3, '2027-01-05', -80000, repeat('Tires', 40), 'expected', 'none', null, null, 2, now()),
-		(16, 1, '2026-11-10', -1500, 'Streaming', 'expected', 'yearly', '2026-11-10', null, 1, now())`)
+		(16, 1, '2026-11-10', -1500, 'Streaming', 'expected', 'yearly', '2026-11-10', null, 1, now()),
+		(17, 1, '2026-10-01', -90000, 'Rent', 'expected', 'monthly', '2026-11-05', null, 1, now()),
+		(18, 1, '2026-12-15', -3000, 'Water', 'expected', 'monthly', '2026-10-15', null, 1, now())`)
 	exec(`insert into transaction_comments (transaction_id, person_id, body, at) values
 		(10, 2, 'Ask for a receipt', '2026-09-03'), (10, 1, 'Bring the card', '2026-09-02')`)
 	exec(`insert into expected_matches (transaction_id, account_id, expected_id, description, expected_on, expected_cents, repeat, repeat_anchor,
@@ -590,7 +593,10 @@ func TestPrivateBillsMigration(t *testing.T) {
 		(105, 1, null, 'Magazine', '2026-09-01', -940, 'monthly', '2026-07-01', true, null, '2026-09-03T09:00:00Z', 1, '2026-09-04T09:00:00Z', 'kept'),
 		(106, 1, null, 'Interest', '2026-11-01', 1000, 'none', null, false, 1, '2026-11-02T09:00:00Z', null, null, null),
 		(108, 1, 16, 'Streaming', '2026-11-10', -1500, 'yearly', '2026-11-10', true, null, '2026-11-10T09:00:00Z', null, null, null),
-		(109, 1, 16, 'Streaming', '2026-11-10', -1500, 'yearly', '2026-11-10', true, null, '2026-11-11T09:00:00Z', null, null, null)`)
+		(109, 1, 16, 'Streaming', '2026-11-10', -1500, 'yearly', '2026-11-10', true, null, '2026-11-11T09:00:00Z', null, null, null),
+		(110, 1, null, 'Club', '2026-10-01', -2500, 'monthly', '2026-11-05', false, 1, '2026-10-01T09:00:00Z', null, null, null),
+		(111, 1, 18, 'Water', '2026-10-15', -3000, 'monthly', '2026-10-15', true, null, '2026-10-16T09:00:00Z', null, null, null),
+		(112, 1, 18, 'Water', '2026-11-15', -3000, 'monthly', '2026-10-15', false, 2, '2026-11-16T09:00:00Z', 1, '2026-11-17T09:00:00Z', 'kept')`)
 	exec(`insert into suggestions (id, transaction_id, person_id, target_kind, target_id, score, state) values
 		(1, 107, 1, 'expected', 10, 90, 'open'), (2, 107, 1, 'expected', 11, 70, 'rejected'), (3, 107, 1, 'expected', 14, 60, 'open'),
 		(4, 107, 1, 'payment', 10, 60, 'open')`)
@@ -644,12 +650,18 @@ func TestPrivateBillsMigration(t *testing.T) {
 		{"its paid due dates", dues("Magazine"), "2026-08-01 2026-08-01 900 900, 2026-09-01 2026-09-01 940 950"},
 		{"same date matched twice", dues("Streaming"),
 			"2026-11-08 2026-11-10 1500 1500, 2026-11-09 2026-11-10 1500 1500, 2026-11-10 2026-11-10 1500"},
-		{"number of bills", `select count(*)::text from bills`, "7"},
+		{"waiting before its day", bill("Rent"), "1 90000 monthly 2026-11-05 from stopped made account paid 1"},
+		{"its waiting due date", dues("Rent"), "2026-10-01 2026-10-01 90000"},
+		{"deleted, matched before its day", bill("Club"), "1 2500 monthly 2026-11-05 from stopped 2026-10-02 made account paid 1"},
+		{"matched to no charge", dues("Water"), "2026-10-15 2026-10-15 3000, 2026-11-15 2026-11-15 3000, 2026-12-15 2026-12-15 3000"},
+		{"its due dates paid another way", `select string_agg(concat_ws(' ', d.due_on, d.closed_at at time zone 'UTC', 'by', d.closed_by), ', ' order by d.due_on)
+			from bill_dues d where d.closed_at is not null`, "2026-10-15 2026-10-16 09:00:00 by, 2026-11-15 2026-11-16 09:00:00 by 2"},
+		{"number of bills", `select count(*)::text from bills`, "10"},
 		{"answered match", link(100),
 			"Phone 2026-10-31 by 1 f 2026-10-30 -6200 Charge 100 Checking 2026-10-31 09:00:00 answer 2 2026-11-01 09:00:00 changed"},
 		{"match made by myFi", link(101), "Phone 2026-11-30 by t 2026-11-30 -6500 Charge 101 Checking 2026-12-01 09:00:00 answer"},
 		{"kept amount", link(105), "Magazine 2026-09-01 by t 2026-09-02 -950 Charge 105 Checking 2026-09-03 09:00:00 answer 1 2026-09-04 09:00:00 kept"},
-		{"number of links", `select count(*)::text from bill_links`, "7"},
+		{"number of links", `select count(*)::text from bill_links`, "8"},
 		{"matches left", `select string_agg(transaction_id::text, ',') from expected_matches`, "106"},
 		{"expected transactions left", `select string_agg(id::text, ',' order by id) from transactions where source = 'expected'`, "13,14"},
 		{"suggestions", `select string_agg(concat_ws(' ', s.id, s.target_kind, coalesce(b.name, s.target_id::text), d.due_on, s.state), ', ' order by s.id)

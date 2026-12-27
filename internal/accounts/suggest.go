@@ -362,8 +362,8 @@ func (s *Service) suggestOne(ctx context.Context, txID int64, cache *suggestCach
 	return nil
 }
 
-// readUndone reads the links a person removed from the transaction, whoever
-// made them. Any one sets *undone: the transaction never links automatically
+// readUndone reads the links removed from the transaction, whoever made or
+// removed them. Any one sets *undone: the transaction never links automatically
 // again. It returns the split entries among them, which stay candidates though they
 // keep the actual amount their link gave them.
 func readUndone(ctx context.Context, q querier, acct, txID int64, undone *bool) ([]int64, error) {

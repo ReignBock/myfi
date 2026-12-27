@@ -95,6 +95,15 @@ describe('afterAccept', () => {
 		expect(afterAccept(list, accepted).map((x) => x.id)).toEqual([2]);
 	});
 
+	it("keeps a private bill's suggestion when a split entry with the same number is taken", () => {
+		const split = s(1, 20, 'bill', 5);
+		const own = { ...s(2, 10, 'bill', 5), groupId: undefined, billId: 9 };
+		expect(afterAccept([split, own], split)).toEqual([own]);
+		expect(afterAccept([split, own], own)).toEqual([split]);
+		const again = { ...own, id: 3, transactionId: 30 };
+		expect(afterAccept([own, again], own)).toEqual([]);
+	});
+
 	it('drops a transfer or expected target once it is used', () => {
 		const t = s(1, 20, 'transfer', 9);
 		expect(afterAccept([t, s(2, 10, 'transfer', 9)], t)).toEqual([]);
