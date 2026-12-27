@@ -165,7 +165,8 @@ func (s *Service) lockDue(ctx context.Context, tx pgx.Tx, actor *money.PersonID,
 // LinkToDue links a transaction to the due date of a bill scheduled on a date.
 // It needs edit rights on the transaction's account. A due date that a group
 // shares needs membership of the group, a private one edit rights on the bill.
-// A due date the actor does not see is ErrNotFound.
+// A due date the actor does not see is ErrNotFound, and one too far away a
+// ValidationError.
 //
 // The due date's actual amount becomes the total of its links, whatever it was
 // before, and it is no longer Paid another way. The payments of a shared one all
@@ -183,7 +184,7 @@ func (s *Service) LinkToDue(ctx context.Context, actor money.PersonID, txID, bil
 		if b.AccountID != nil {
 			return &ConflictError{Reason: reasonPayAccount}
 		}
-		d, err := bills.StoreDue(ctx, tx, b, dateOf(scheduledOn))
+		d, err := s.storeDue(ctx, tx, b, dateOf(scheduledOn))
 		if err != nil {
 			return err
 		}

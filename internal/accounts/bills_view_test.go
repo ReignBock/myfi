@@ -43,24 +43,24 @@ func TestBillActions(t *testing.T) {
 		want  string
 		due   string // on the first due date
 	}{
-		"a private bill":              {private, "Jordan", "", everything, "Change"},
+		"a private bill":              {private, "Jordan", "", everything, "Change Handle"},
 		"its paying account's viewer": {private, "Riley", accounts.RightsView, "History", ""},
-		"its paying account's editor": {private, "Riley", accounts.RightsEdit, "Change PickPaidFrom Stop Delete MoveToAccount History", "Change"},
-		"a split bill's payer":        {split, "Jordan", "", "Change PickPaidFrom Stop Split EndSplit MoveToAccount AutoConfirm History", "Change Percentages"},
-		"another member":              {split, "Casey", "", "Change Stop Split EndSplit MoveToAccount AutoConfirm History", "Change Percentages"},
+		"its paying account's editor": {private, "Riley", accounts.RightsEdit, "Change PickPaidFrom Stop Delete MoveToAccount History", "Change Handle"},
+		"a split bill's payer":        {split, "Jordan", "", "Change PickPaidFrom Stop Split EndSplit MoveToAccount AutoConfirm History", "Change Percentages Handle"},
+		"another member":              {split, "Casey", "", "Change Stop Split EndSplit MoveToAccount AutoConfirm History", "Change Percentages Handle"},
 		"outside the group":           {split, "Riley", accounts.RightsEdit, "", ""},
 		"a stopped bill": {func(f *linkFixture) int64 {
 			b := f.addBill(f.jordan, phone("2026-11-10"))
 			f.check(f.svc.StopBill(f.ctx, f.jordan, b.ID))
 			return b.ID
-		}, "Jordan", "", "Delete Split History", "Change"},
+		}, "Jordan", "", "Delete Split History", "Change Handle"},
 		"a paid bill": {func(f *linkFixture) int64 {
 			in := phone("2026-11-10")
 			in.Actual = ptr[money.Cents](6500)
 			return f.addBill(f.jordan, in).ID
-		}, "Jordan", "", "Change PickPaidFrom Stop Split MoveToAccount History", "Change"},
+		}, "Jordan", "", "Change PickPaidFrom Stop Split MoveToAccount History", "Change Handle"},
 		"a split bill due once": {func(f *linkFixture) int64 { return f.addBill(f.jordan, f.shared(plumber("2026-11-20"))).ID }, "Casey", "",
-			"Change Stop Split EndSplit MoveToAccount History", "Change Percentages"},
+			"Change Stop Split EndSplit MoveToAccount History", "Change Percentages Handle"},
 		"a settled month": {func(f *linkFixture) int64 {
 			in := f.shared(phone("2026-10-20"))
 			in.Actual = ptr[money.Cents](6500)
@@ -108,12 +108,12 @@ func TestBillDueActionsAfterSplit(t *testing.T) {
 	in.Actual = ptr[money.Cents](6500)
 	id := f.addBill(f.jordan, in).ID
 	f.must(f.svc.EndBillSplit(f.ctx, f.jordan, id))
-	if _, dues := f.readBill(f.jordan, id); allowed(dues[0].Can) != "Change Percentages" || allowed(dues[1].Can) != "Change" {
+	if _, dues := f.readBill(f.jordan, id); allowed(dues[0].Can) != "Change Percentages Handle" || allowed(dues[1].Can) != "Change Handle" {
 		t.Fatalf("a member can %+v, %+v", dues[0].Can, dues[1].Can)
 	}
 	f.leave(f.jordan)
 	_, dues := f.readBill(f.jordan, id)
-	if allowed(dues[0].Can) != "" || allowed(dues[1].Can) != "Change" {
+	if allowed(dues[0].Can) != "" || allowed(dues[1].Can) != "Change Handle" {
 		t.Fatalf("after leaving can %+v, %+v", dues[0].Can, dues[1].Can)
 	}
 	var refused *accounts.ConflictError
@@ -146,7 +146,7 @@ func TestBillTotals(t *testing.T) {
 	f.pay(loan, "2026-12-05", 85000)
 	check(f.jordan, bill, 0, 100000)
 	_, dues := f.readBill(f.jordan, bill)
-	if d := dues[0]; d.AmountDue == nil || d.AmountDue.Paid != 85000 || d.Left() != 100000 || len(d.Links) != 0 {
+	if d := dues[0]; d.AmountDue == nil || d.AmountDue.Paid != 85000 || d.Left != 100000 || len(d.Links) != 1 || d.Links[0].Amount != -85000 {
 		t.Fatalf("a part payment = %+v", d)
 	}
 	f.split(f.jordan, bill, f.halves("2026-12-15"))
@@ -155,6 +155,12 @@ func TestBillTotals(t *testing.T) {
 		if _, dues := f.readBill(who, bill); dues[0].AmountDue != nil || len(dues[0].Links) != 1 {
 			t.Fatalf("a split part payment = %+v", dues[0])
 		}
+	}
+	f.check(f.svc.SetSplitPaidFrom(f.ctx, f.jordan, bill, &f.everyday))
+	f.share(f.everyday, f.riley, accounts.RightsView)
+	check(f.riley, bill, 0, 100000)
+	if _, dues := f.readBill(f.riley, bill); len(dues[0].Links) != 0 {
+		t.Fatalf("Riley reads the payment = %+v", dues[0])
 	}
 }
 

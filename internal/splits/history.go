@@ -379,6 +379,20 @@ func (s *Service) RecordDue(ctx context.Context, tx pgx.Tx, actor money.PersonID
 	return s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: KindSharedDue, Before: before, After: after})
 }
 
+// WasMember reports whether a person was in a group at a time, by the group's
+// history.
+func WasMember(ctx context.Context, q querier, groupID int64, p money.PersonID, at time.Time) (bool, error) {
+	var in bool
+	if err := q.QueryRow(ctx, `select coalesce((select kind <> 'member.removed' from history
+		where group_id = $1 and at <= $3 and (kind = 'group.created' and actor_id = $2
+			or kind = 'member.added' and (after->>'personId')::bigint = $2
+			or kind = 'member.removed' and (before->>'personId')::bigint = $2)
+		order by id desc limit 1), false)`, groupID, int64(p), at).Scan(&in); err != nil {
+		return false, fmt.Errorf("check who was in group %d: %w", groupID, err)
+	}
+	return in, nil
+}
+
 // memberRecordOf reads a person's name for a member record.
 func memberRecordOf(ctx context.Context, q querier, p money.PersonID) (memberRecord, error) {
 	r := memberRecord{PersonID: int64(p)}

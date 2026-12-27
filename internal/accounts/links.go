@@ -283,7 +283,15 @@ func clearSuggestions(ctx context.Context, tx pgx.Tx, txIDs ...int64) error {
 // transaction that pays a bill, or has any other link, is a ConflictError.
 func (s *Service) SplitTransaction(ctx context.Context, actor money.PersonID, txID int64, in splits.SplitInput) (splits.Bill, error) {
 	var out splits.Bill
+	var groups []int64
+	missing := checkGroup(in.GroupID)
+	if missing == nil {
+		groups = append(groups, in.GroupID)
+	}
 	err := s.changeTransactionSplit(ctx, actor, txID, func(tx pgx.Tx, acct int64, cur transactionSplit) error {
+		if missing != nil {
+			return missing
+		}
 		if cur.paysBill {
 			return &ConflictError{Reason: reasonPaysBill}
 		}
@@ -312,7 +320,7 @@ func (s *Service) SplitTransaction(ctx context.Context, actor money.PersonID, tx
 		out, err = s.createEntryFrom(ctx, tx, actor, t, in.GroupID, splits.BillInput{BillTypeID: in.BillTypeID,
 			Payee: entryName(t.Description), Payer: in.Payer, Portions: in.Portions})
 		return err
-	}, in.GroupID)
+	}, groups...)
 	if err != nil {
 		return splits.Bill{}, err
 	}

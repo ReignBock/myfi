@@ -3052,8 +3052,9 @@ paths:
         date, so its date and expected amount change with it. The split of the
         due date follows. Of a card, loan or promotion's payment only `portions`
         can change. A due date in a settled month, or with an actual amount that
-        comes from its linked transactions, answers 409. The bill's `revision`
-        can go up: read the bill again before you change it.
+        comes from its linked transactions, answers 409. A day too far from
+        today answers 422. The bill's `revision` can go up: read the bill again
+        before you change it.
       tags:
         - accounts
       security:
@@ -5510,7 +5511,8 @@ components:
         split:
           type: boolean
           description: >-
-            Split it, or change its split: `splitBill`.
+            Split it, or change its split: `splitBill`. False when no due date is
+            left that a group of the caller's can cover.
         endSplit:
           type: boolean
           description: >-
@@ -5518,19 +5520,24 @@ components:
         moveToAccount:
           type: boolean
           description: >-
-            Make it the payment of a loan: `moveBillToAccount`.
+            Make it the payment of a loan: `moveBillToAccount`. The caller also
+            needs an account to choose.
         autoConfirm:
           type: boolean
           description: >-
-            Turn auto-confirm on or off: `setAutoConfirm`, with `recurring` and
+            Read its auto-confirm switch: `getAutoConfirm`, with `recurring` and
             the bill's `id` when `kind` is bill, else `account` and `accountId`.
+            Show the switch once the answer has `offered`: until then
+            `setAutoConfirm` answers 409 to turning it on.
         history:
           type: boolean
           description: >-
             Read its changes: `listBillHistory`.
     BillSplit:
       type: object
-      description: How a group splits a bill.
+      description: >-
+        How a group splits a bill. Only the members of the group and the bill's
+        owner read it.
       required:
         - groupId
         - groupName
@@ -5634,7 +5641,7 @@ components:
       type: object
       description: >-
         A transaction that pays a due date. Its group sees this and nothing else
-        of the account.
+        of the account it is from.
       required:
         - postedOn
         - amountCents
@@ -5647,7 +5654,11 @@ components:
         amountCents:
           type: integer
           format: int64
-          description: What the transaction spent, in cents, as a positive number.
+          description: >-
+            What the transaction spent, in cents, as a positive number. On a due
+            date of a card, loan or promotion that no group splits it is the part
+            that counts there: one payment can cover two due dates, and is then
+            listed on both.
           example: 12450
         description:
           type: string
@@ -5670,17 +5681,25 @@ components:
             account is removed.
     BillDueCan:
       type: object
-      description: What the caller can change on a due date now, with `changeBillDue`.
+      description: What the caller can change on a due date now.
       required:
         - change
         - portions
+        - handled
       properties:
         change:
           type: boolean
-          description: Its date, amounts, comment and Paid another way.
+          description: "Its date, amounts and comment: `changeBillDue`."
         portions:
           type: boolean
-          description: The percentages of its `entry`.
+          description: "The percentages of its `entry`: `changeBillDue`."
+        handled:
+          type: boolean
+          description: >-
+            Paid another way. When the bill's `kind` is bill it is `handled` of
+            `changeBillDue`, true or false. Else it is `markDueHandled`, with the
+            bill's `accountId`, and `dueOn`, `payoff` and `promotionId` of the due
+            date. Nothing takes that back, so this is false once it is marked.
     BillDue:
       type: object
       description: One due date of a bill.
@@ -5739,9 +5758,7 @@ components:
         transactions:
           type: array
           description: >-
-            The transactions that pay it, oldest first. The payments of a card,
-            loan or promotion are listed only for a due date in a split: the
-            others are on the account.
+            The transactions that pay it, oldest first.
           items:
             $ref: "#/components/schemas/BillPayment"
         entry:
@@ -5757,7 +5774,9 @@ components:
             change it.
         payoff:
           type: boolean
-          description: True for a promotion's payoff. Left out for every other due date.
+          description: >-
+            True for a promotion's payoff, in a split too. Left out for every
+            other due date.
         promotionId:
           type: integer
           format: int64
@@ -5781,6 +5800,8 @@ components:
         - kind
         - name
         - nameHidden
+        - currency
+        - past
         - overdueCount
         - overdueCents
         - leftThisMonthCents
@@ -5815,6 +5836,17 @@ components:
             True when the caller sees only that an account of theirs pays a bill
             of a group they are not in. `name` is then Split bill, and `repeat`,
             `firstOn` and `split` are left out.
+        currency:
+          type: string
+          description: >-
+            The currency of every amount of the bill. A total over bills, such as
+            what is overdue or left this month, counts only those in USD.
+          example: USD
+        past:
+          type: boolean
+          description: >-
+            True for a bill that is stopped, or due once, with nothing left to
+            pay. A stopped bill with an overdue due date is not past.
         expectedCents:
           type: integer
           format: int64
@@ -5850,7 +5882,10 @@ components:
         split:
           allOf:
             - $ref: "#/components/schemas/BillSplit"
-          description: Left out when no group splits it now.
+          description: >-
+            Left out when no group splits it now, and for someone who sees it
+            without being a member of the group or its owner: with `nameHidden`,
+            or because they can see the loan or promotion whose payment it is.
         next:
           allOf:
             - $ref: "#/components/schemas/BillDue"
@@ -6080,7 +6115,11 @@ components:
             edit. Null clears it. Leaving it out answers 400.
     BillHistoryPage:
       type: object
-      description: A page of a bill's changes.
+      description: >-
+        A page of a bill's changes. `split` in `before` and `after` has the
+        `groupName` and `billTypeName` of that day. An owner who has left the
+        group reads only these two of it, and only from their time in the group:
+        a missing name is one to replace with a neutral word.
       required:
         - entries
         - people

@@ -157,17 +157,25 @@ func recordBudget(ctx context.Context, tx pgx.Tx, members []money.PersonID, acto
 }
 
 // billState is a bill with its running split, as history compares them. first is
-// the first date the split covers, zero without one.
+// the first date the split covers, and group and billType the names of what splits
+// it, all empty without a split.
 type billState struct {
-	bill  bills.Bill
-	split *splits.Split
-	first time.Time
+	bill            bills.Bill
+	split           *splits.Split
+	first           time.Time
+	group, billType string
 }
 
 // billState returns the state of a bill in tx.
 func (s *Service) billState(ctx context.Context, tx pgx.Tx, b bills.Bill, sp *splits.Split) (*billState, error) {
 	st := &billState{bill: b, split: sp}
 	var err error
+	if sp != nil {
+		if err := tx.QueryRow(ctx, `select g.name, t.name from split_groups g join bill_types t on t.group_id = g.id
+			where g.id = $1 and t.id = $2`, sp.GroupID, sp.BillTypeID).Scan(&st.group, &st.billType); err != nil {
+			return nil, fmt.Errorf("read the names of group %d: %w", sp.GroupID, err)
+		}
+	}
 	if b.AccountID != nil {
 		if st.bill, err = s.withFirst(ctx, tx, b); err == nil && sp != nil {
 			st.first = sp.FromOn
@@ -196,14 +204,17 @@ type billRecord struct {
 }
 
 // splitRecord is a split, or the split entry of one due date, inside a bill's
-// record. A record has one when a group split the bill then. BillTypeID, PayerID
-// and FirstOn, the first date the split covers, are a split's.
+// record. A record has one when a group split the bill then. The names are those of
+// that day. BillTypeID, PayerID and FirstOn, the first date the split covers, are a
+// split's.
 type splitRecord struct {
-	GroupID    int64           `json:"groupId"`
-	FirstOn    string          `json:"firstOn,omitempty"`
-	BillTypeID int64           `json:"billTypeId,omitempty"`
-	PayerID    int64           `json:"payerId,omitempty"`
-	Portions   []portionRecord `json:"portions,omitempty"`
+	GroupID      int64           `json:"groupId"`
+	GroupName    string          `json:"groupName,omitempty"`
+	FirstOn      string          `json:"firstOn,omitempty"`
+	BillTypeID   int64           `json:"billTypeId,omitempty"`
+	BillTypeName string          `json:"billTypeName,omitempty"`
+	PayerID      int64           `json:"payerId,omitempty"`
+	Portions     []portionRecord `json:"portions,omitempty"`
 }
 
 type portionRecord struct {
@@ -227,7 +238,8 @@ func (st *billState) record() *billRecord {
 	r := &billRecord{ID: b.ID, Name: b.Name, ExpectedCents: b.Expected, Repeat: b.Schedule.Repeat,
 		FirstOn: b.Schedule.First.Format("2006-01-02"), Stopped: b.Schedule.StoppedOn != nil, PaidFromAccountID: b.PaidFrom}
 	if sp := st.split; sp != nil {
-		r.Split = &splitRecord{GroupID: sp.GroupID, FirstOn: st.first.Format("2006-01-02"), BillTypeID: sp.BillTypeID, PayerID: int64(sp.Payer), Portions: portionRecords(sp.Portions)}
+		r.Split = &splitRecord{GroupID: sp.GroupID, GroupName: st.group, FirstOn: st.first.Format("2006-01-02"), BillTypeID: sp.BillTypeID,
+			BillTypeName: st.billType, PayerID: int64(sp.Payer), Portions: portionRecords(sp.Portions)}
 	}
 	return r
 }
@@ -291,12 +303,17 @@ func (s *Service) dueState(ctx context.Context, tx pgx.Tx, b bills.Bill, sp *spl
 	}
 	if e, ok := entries[d.ID]; ok {
 		r.shared, r.group = true, e.GroupID
-		r.Split = &splitRecord{GroupID: e.GroupID, Portions: portionRecords(e.Portions)}
+		r.Split = &splitRecord{GroupID: e.GroupID, BillTypeName: e.BillTypeName, Portions: portionRecords(e.Portions)}
 	} else if sp != nil {
 		if r.shared = !d.ScheduledOn.Before(sp.FromOn); r.shared {
 			r.group = sp.GroupID
 		}
 		r.Split = &splitRecord{GroupID: sp.GroupID}
+	}
+	if r.Split != nil {
+		if err := tx.QueryRow(ctx, `select name from split_groups where id = $1`, r.Split.GroupID).Scan(&r.Split.GroupName); err != nil {
+			return dueRecord{}, fmt.Errorf("read the name of group %d: %w", r.Split.GroupID, err)
+		}
 	}
 	return r, nil
 }
@@ -371,9 +388,10 @@ const hiddenPick = `((h.before - 'paidFromAccountId') = (h.after - 'paidFromAcco
 // one. A member of the group that splits it reads those made while the group
 // did, and of the start or end of a split only the side they shared. Anyone
 // else reads those made while no group did but one of theirs. Nobody reads that
-// an account they cannot see was picked. Someone who sees the bill without
-// names gets ErrForbidden, and a person who does not see it ErrNotFound. before
-// and limit page as in ProfileHistory.
+// an account they cannot see was picked. An owner who has left a group reads of its
+// split only the names it had while they were in it: see leftSplits. Someone who
+// sees the bill without names gets ErrBillForbidden, and a person who does not see
+// it ErrNotFound. before and limit page as in ProfileHistory.
 func (s *Service) BillHistory(ctx context.Context, actor money.PersonID, id, before int64, limit int) ([]HistoryEntry, error) {
 	if err := checkHistoryPage(before, limit); err != nil {
 		return nil, err
@@ -403,15 +421,88 @@ func (s *Service) BillHistory(ctx context.Context, actor money.PersonID, id, bef
 		if out, err = scanHistory(rows, out); err != nil {
 			return err
 		}
-		if err := s.hideHistoryDetails(ctx, tx, actor, out); err != nil || !part {
+		left := map[*json.RawMessage]json.RawMessage{}
+		if actor == b.Owner {
+			if left, err = leftSplits(ctx, tx, actor, out); err != nil {
+				return err
+			}
+		}
+		if err := s.hideHistoryDetails(ctx, tx, actor, out); err != nil {
 			return err
 		}
-		return showCovered(out)
+		if part {
+			return showCovered(out)
+		}
+		return setSplits(left)
 	})
 	if err != nil {
 		return nil, fromBills(err)
 	}
 	return out, nil
+}
+
+// leftSplits returns what the actor may read of the splits, in the records of a
+// bill of theirs, with a group they are not in now, by record: groupName and
+// billTypeName when they were in it at the time and the record has them, else an
+// empty object.
+func leftSplits(ctx context.Context, q querier, actor money.PersonID, entries []HistoryEntry) (map[*json.RawMessage]json.RawMessage, error) {
+	type names struct {
+		GroupID      int64  `json:"groupId,omitempty"`
+		GroupName    string `json:"groupName,omitempty"`
+		BillTypeName string `json:"billTypeName,omitempty"`
+	}
+	out := map[*json.RawMessage]json.RawMessage{}
+	for i := range entries {
+		for _, raw := range []*json.RawMessage{&entries[i].Before, &entries[i].After} {
+			var r struct {
+				Split *names `json:"split"`
+			}
+			if len(*raw) > 0 {
+				if err := json.Unmarshal(*raw, &r); err != nil {
+					return nil, fmt.Errorf("read history split: %w", err)
+				}
+			}
+			if r.Split == nil {
+				continue
+			}
+			if in, err := inGroup(ctx, q, actor, r.Split.GroupID); err != nil {
+				return nil, err
+			} else if in {
+				continue
+			}
+			was, err := splits.WasMember(ctx, q, r.Split.GroupID, actor, entries[i].At)
+			if err != nil {
+				return nil, err
+			}
+			r.Split.GroupID = 0
+			if !was {
+				r.Split = &names{}
+			}
+			b, err := json.Marshal(r.Split)
+			if err != nil {
+				return nil, fmt.Errorf("write history split: %w", err)
+			}
+			out[raw] = b
+		}
+	}
+	return out, nil
+}
+
+// setSplits puts each split into its record.
+func setSplits(of map[*json.RawMessage]json.RawMessage) error {
+	for raw, split := range of {
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(*raw, &m); err != nil {
+			return fmt.Errorf("read history value: %w", err)
+		}
+		m["split"] = split
+		b, err := json.Marshal(m)
+		if err != nil {
+			return fmt.Errorf("write history value: %w", err)
+		}
+		*raw = b
+	}
+	return nil
 }
 
 // HistoryPeople names the people that history entries, as their history gave them,

@@ -161,7 +161,7 @@ func TestLinkToDueRights(t *testing.T) {
 		"a member, from before the split":              {f.casey, caseys, b.ID, "2026-11-10", accounts.ErrNotFound},
 		"a member, a date the bill is not due":         {f.casey, caseys, b.ID, "2026-12-11", accounts.ErrNotFound},
 		"someone who sees the split without names":     {f.riley, rileys, b.ID, "2026-12-10", accounts.ErrForbidden},
-		"someone who sees it, from before the split":   {f.riley, rileys, b.ID, "2026-11-10", accounts.ErrNotFound},
+		"someone who sees it, from before the split":   {f.riley, rileys, b.ID, "2026-11-10", accounts.ErrForbidden},
 		"someone who only sees the paying account":     {f.jordan, f.everyday, private.ID, "2026-11-10", accounts.ErrForbidden},
 		"someone who does not see the bill":            {f.riley, rileys, private.ID, "2026-11-10", accounts.ErrNotFound},
 		"an account the person may only look at":       {f.jordan, caseys, b.ID, "2026-12-10", accounts.ErrForbidden},

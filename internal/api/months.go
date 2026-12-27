@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 
+	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/api/gen"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/months"
@@ -17,13 +18,19 @@ func toTransfers(t []money.Transfer) []gen.Transfer {
 	return out
 }
 
-// monthView returns a month as the caller sees it, each row with the bill or the
-// transaction it opens.
-func (s *Server) monthView(ctx context.Context, me money.PersonID, v splits.MonthView) (gen.MonthView, error) {
-	targets, err := s.Accounts.EntryTargets(ctx, me, v.Bills)
+// readMonth returns a month and what each of its rows opens for the caller.
+func (s *Server) readMonth(ctx context.Context, me money.PersonID, group int64, month string) (splits.MonthView, map[int64]accounts.EntryTarget, error) {
+	v, err := s.Splits.GetMonth(ctx, me, group, parseMonth(month))
 	if err != nil {
-		return gen.MonthView{}, err
+		return splits.MonthView{}, nil, err
 	}
+	targets, err := s.Accounts.EntryTargets(ctx, me, v.Bills)
+	return v, targets, err
+}
+
+// monthView returns a month as the caller sees it, each row with the bill or the
+// transaction it opens, from targets.
+func monthView(v splits.MonthView, targets map[int64]accounts.EntryTarget) gen.MonthView {
 	bills := make([]gen.Bill, 0, len(v.Bills))
 	for _, b := range v.Bills {
 		x := toBill(b)
@@ -41,7 +48,7 @@ func (s *Server) monthView(ctx context.Context, me money.PersonID, v splits.Mont
 	if v.Settled != nil {
 		out.Settled = &gen.Settlement{At: v.Settled.At, By: toPerson(v.Settled.By), Transfers: toTransfers(v.Settled.Transfers)}
 	}
-	return out, nil
+	return out
 }
 
 // GetMonth shows one month of a group.
@@ -50,15 +57,11 @@ func (s *Server) GetMonth(ctx context.Context, req gen.GetMonthRequestObject) (g
 	if err != nil {
 		return nil, err
 	}
-	v, err := s.Splits.GetMonth(ctx, me, req.GroupId, parseMonth(req.Month))
+	v, targets, err := s.readMonth(ctx, me, req.GroupId, req.Month)
 	if err != nil {
 		return nil, err
 	}
-	out, err := s.monthView(ctx, me, v)
-	if err != nil {
-		return nil, err
-	}
-	return gen.GetMonth200JSONResponse(out), nil
+	return gen.GetMonth200JSONResponse(monthView(v, targets)), nil
 }
 
 // ListMonths lists the months of a group that have bills or are settled.
@@ -102,15 +105,16 @@ func (s *Server) SettleMonth(ctx context.Context, req gen.SettleMonthRequestObje
 	if err != nil {
 		return nil, err
 	}
+	// Read first: once the month is saved, nothing may fail.
+	_, targets, err := s.readMonth(ctx, me, req.GroupId, req.Month)
+	if err != nil {
+		return nil, err
+	}
 	v, err := s.Splits.SettleMonth(ctx, me, req.GroupId, parseMonth(req.Month), req.Body.Version)
 	if err != nil {
 		return nil, err
 	}
-	out, err := s.monthView(ctx, me, v)
-	if err != nil {
-		return nil, err
-	}
-	return gen.SettleMonth200JSONResponse(out), nil
+	return gen.SettleMonth200JSONResponse(monthView(v, targets)), nil
 }
 
 // ReopenMonth reopens the latest settled month of a group.
@@ -119,13 +123,14 @@ func (s *Server) ReopenMonth(ctx context.Context, req gen.ReopenMonthRequestObje
 	if err != nil {
 		return nil, err
 	}
+	// Read first: once the month is saved, nothing may fail.
+	_, targets, err := s.readMonth(ctx, me, req.GroupId, req.Month)
+	if err != nil {
+		return nil, err
+	}
 	v, err := s.Splits.ReopenMonth(ctx, me, req.GroupId, parseMonth(req.Month))
 	if err != nil {
 		return nil, err
 	}
-	out, err := s.monthView(ctx, me, v)
-	if err != nil {
-		return nil, err
-	}
-	return gen.ReopenMonth200JSONResponse(out), nil
+	return gen.ReopenMonth200JSONResponse(monthView(v, targets)), nil
 }

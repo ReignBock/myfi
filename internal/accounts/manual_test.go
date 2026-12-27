@@ -193,7 +193,7 @@ func TestExpectedChangesNoTotals(t *testing.T) {
 		t.Fatalf("overview changed: before %+v, after %+v", before, after)
 	}
 	for i := range after.Due {
-		if after.Due[i] != before.Due[i] {
+		if !reflect.DeepEqual(after.Due[i], before.Due[i]) {
 			t.Fatalf("due item changed: %+v, was %+v", after.Due[i], before.Due[i])
 		}
 	}
@@ -207,7 +207,7 @@ func TestExpectedChangesNoTotals(t *testing.T) {
 	}
 	gotDue := f.dueFor(jordan, card)
 	for i := range gotDue {
-		if gotDue[i] != beforeDue[i] {
+		if !reflect.DeepEqual(gotDue[i], beforeDue[i]) {
 			t.Fatalf("card due changed: %+v, was %+v", gotDue[i], beforeDue[i])
 		}
 	}

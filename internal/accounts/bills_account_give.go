@@ -16,7 +16,6 @@ import (
 // accountPayment is a payment of an account whose bill a group splits. Its dueID is
 // the stored due date it names, 0 for none.
 type accountPayment struct {
-	id      int64
 	payer   int64 // the owner of the account it is from, 0 when that is gone
 	inGroup bool  // the payer is in the group, or nobody
 	paymentLink

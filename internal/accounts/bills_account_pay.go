@@ -84,7 +84,7 @@ func countPayments(items []Due, links []paymentLink, shared sharedDues, days fin
 	}
 	for i, k := range shared.pair(on) {
 		d := &items[i]
-		d.Paid, d.shared = 0, k >= 0 || shared.covers(d.DueOn)
+		d.Paid, d.counted, d.shared = 0, nil, k >= 0 || shared.covers(d.DueOn)
 		if k < 0 {
 			continue
 		}
@@ -122,9 +122,9 @@ func countPayments(items []Due, links []paymentLink, shared sharedDues, days fin
 			if d.shared || d.Handled || d.Paid == d.Amount {
 				break
 			}
-			if !free[k].on.Before(starts[i]) {
+			if free[k].amount > 0 && !free[k].on.Before(starts[i]) {
 				take := min(free[k].amount, d.Amount-d.Paid)
-				d.Paid += take
+				d.count(free[k], take)
 				free[k].amount -= take
 			}
 		}

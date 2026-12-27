@@ -2,6 +2,7 @@ package accounts_test
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -523,7 +524,7 @@ func TestTransferNotCountedTwice(t *testing.T) {
 		t.Fatalf("overview changed: before %+v, after %+v", before, after)
 	}
 	for i := range after.Due {
-		if after.Due[i] != before.Due[i] {
+		if !reflect.DeepEqual(after.Due[i], before.Due[i]) {
 			t.Fatalf("due changed: %+v, was %+v", after.Due[i], before.Due[i])
 		}
 	}

@@ -35,7 +35,9 @@ const KindBill = "bill"
 const anonymousName = "Split bill"
 
 // BillDue is one due date of a bill as one person sees it. A link keeps its
-// TransactionID only when they can edit that transaction's account.
+// TransactionID only when they can edit that transaction's account. On a due date
+// of an account's payment that nobody shares, a link has the part of the payment
+// that counts there.
 type BillDue struct {
 	bills.Due
 	Status BillStatus
@@ -46,22 +48,25 @@ type BillDue struct {
 	// AmountDue is the account's amount due that this is, for a due date of an
 	// account's payment that nobody shares. Two of one card can have the same date.
 	AmountDue *Due
+	Payoff    bool        // of a promotion
+	Left      money.Cents // to pay, 0 once it is paid
 	Can       DueActions
+
+	listed bool // among the amounts due of its account
 }
 
 // DueActions is what a person can change on a due date: Change covers its date,
-// amounts, comment and Paid another way, and Percentages those of its entry.
-type DueActions struct{ Change, Percentages bool }
+// amounts and comment, and Percentages those of its entry. Handle is Paid another
+// way: with UpdateDue, and with MarkHandled for the payment of an account, which
+// nothing takes back.
+type DueActions struct{ Change, Percentages, Handle bool }
 
-// Left returns what is left to pay of the due date: 0 once it is paid.
-func (d BillDue) Left() money.Cents {
+// left returns what is left to pay of the due date, from every link.
+func (d BillDue) left() money.Cents {
 	if d.Expected == nil || d.Status != BillNotPaid && d.Status != BillOverdue {
 		return 0
 	}
 	left := *d.Expected
-	if d.AmountDue != nil {
-		left -= d.AmountDue.Paid
-	}
 	for _, l := range d.Links {
 		left -= abs(l.Amount)
 	}
@@ -71,7 +76,7 @@ func (d BillDue) Left() money.Cents {
 // BillActions is what a person can do with a bill now: BillRights and the state
 // of the bill together. Change is for the bill itself, and PickPaidFrom for the
 // account it is paid from. AutoConfirm says that the person has a switch for it,
-// see SetAutoConfirm.
+// which AutoConfirmOf reads.
 type BillActions struct {
 	Change, PickPaidFrom, Stop, Delete, Split, EndSplit, MoveToAccount, AutoConfirm, History bool
 }
@@ -81,7 +86,9 @@ type BillActions struct {
 // cannot see that account. Next is the oldest due date not paid yet, nil when
 // there is none, and OverdueCount how many are overdue. Overdue is what is left to
 // pay of those, and LeftThisMonth of every one due by the end of this month. People
-// are those that Split and the entries name; only GetBill fills it in.
+// are those that Split and the entries name; only GetBill fills it in. Every amount
+// is in Currency. Past says that nothing is left to pay of a bill that is stopped
+// or due once.
 //
 // Someone who does not own the bill sees of a split one only what the split
 // covers: Schedule.First is then the first date it covers. A due date with an
@@ -93,6 +100,8 @@ type BillActions struct {
 type BillView struct {
 	bills.Bill
 	Kind         string // "bill", "loan", "card", "promotion"
+	Currency     string
+	Past         bool
 	PaidFromName string
 	Split        *splits.Split
 	GroupName    string
@@ -222,7 +231,7 @@ func peopleOf(ctx context.Context, q querier, v BillView, dues []BillDue) ([]spl
 
 // EntryTarget is what a split entry opens for one person: the bill it is a due
 // date of, or for a transaction split alone that transaction. Both are nil when
-// they cannot see it.
+// they cannot see it, or see the bill without names.
 type EntryTarget struct{ BillID, TransactionID *int64 }
 
 // EntryTargets returns what each of the split entries opens for the actor, by the
@@ -256,7 +265,7 @@ func (s *Service) EntryTargets(ctx context.Context, actor money.PersonID, entrie
 				if err != nil && !errors.Is(err, bills.ErrNotFound) {
 					return err
 				}
-				see = r.See
+				see = r.See && !r.Anonymous
 				sees[*e.BillID] = see
 			}
 			if see {
@@ -347,7 +356,12 @@ func (s *Service) billView(ctx context.Context, q querier, actor money.PersonID,
 	for _, d := range dues {
 		list = append(list, BillDue{Due: d, Status: statusOf(d, len(linked[d.ID]) > 0, s.today()), Links: linked[d.ID]})
 	}
-	v := BillView{Bill: b, Kind: KindBill, Rights: r}
+	v := BillView{Bill: b, Kind: KindBill, Currency: usd, Rights: r}
+	if sp == nil && b.PaidFrom != nil {
+		if err := q.QueryRow(ctx, `select currency from accounts where id = $1`, *b.PaidFrom).Scan(&v.Currency); err != nil {
+			return BillView{}, nil, fmt.Errorf("read the currency of account %d: %w", *b.PaidFrom, err)
+		}
+	}
 	if seesPart(actor, b, sp) && !r.Anonymous {
 		if v.Schedule.First, err = s.firstSeen(ctx, q, actor, b, sp); err != nil {
 			return BillView{}, nil, err
@@ -361,21 +375,38 @@ func (s *Service) billView(ctx context.Context, q querier, actor money.PersonID,
 }
 
 // commonActions returns what the actor, with rights r, can do with any bill.
-func commonActions(actor money.PersonID, sp *splits.Split, r BillRights) BillActions {
-	return BillActions{EndSplit: sp != nil && r.EditSplit, PickPaidFrom: sp != nil && r.EditSplit && sp.Payer == actor, History: r.See && !r.Anonymous}
+func (s *Service) commonActions(ctx context.Context, q querier, actor money.PersonID, b bills.Bill, sp *splits.Split, r BillRights) (BillActions, error) {
+	can := BillActions{EndSplit: sp != nil && r.EditSplit, PickPaidFrom: sp != nil && r.EditSplit && sp.Payer == actor, History: r.See && !r.Anonymous}
+	var err error
+	if r.EditSplit {
+		if can.Split, err = s.canSplit(ctx, q, actor, b, sp); err != nil {
+			return BillActions{}, err
+		}
+	}
+	kind, id := AutoBill, b.ID
+	if b.AccountID != nil {
+		kind, id = AutoAccount, *b.AccountID
+	}
+	err = checkAutoTarget(ctx, q, actor, kind, id)
+	if err != nil && !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrForbidden) {
+		return BillActions{}, err
+	}
+	can.AutoConfirm = err == nil
+	return can, nil
 }
 
 // enteredActions returns what the actor, with rights r, can do with the bill b
 // that a person entered.
 func (s *Service) enteredActions(ctx context.Context, q querier, actor money.PersonID, b bills.Bill, sp *splits.Split, r BillRights) (BillActions, error) {
-	can := commonActions(actor, sp, r)
+	can, err := s.commonActions(ctx, q, actor, b, sp, r)
+	if err != nil {
+		return BillActions{}, err
+	}
 	runs := b.Schedule.StoppedOn == nil
 	can.Change = r.Edit && runs
 	can.PickPaidFrom = can.PickPaidFrom || sp == nil && can.Change
 	can.Stop = r.End && (runs || b.Schedule.StoppedOn.After(s.today()))
-	can.Split = r.EditSplit
-	can.MoveToAccount = can.Change && r.End && (sp == nil || r.EditSplit)
-	can.AutoConfirm = can.EndSplit && b.Schedule.Repeat != bills.Never
+	can.MoveToAccount = checkMove(b, sp, r) == nil
 	if r.End {
 		refused, err := whyKept(ctx, q, actor, b, sp)
 		if err != nil {
@@ -401,13 +432,14 @@ func (s *Service) accountView(ctx context.Context, q querier, actor money.Person
 	}
 	sees := err == nil
 	v := BillView{Bill: b, Rights: r}
-	var currency string
-	if err := q.QueryRow(ctx, `select kind, currency from accounts where id = $1`, *b.AccountID).Scan(&v.Kind, &currency); err != nil {
-		return BillView{}, nil, fmt.Errorf("read account %d: %w", *b.AccountID, err)
+	acct, err := readLinkAccount(ctx, q, *b.AccountID)
+	if err != nil {
+		return BillView{}, nil, err
 	}
-	v.Can = commonActions(actor, sp, r)
-	v.Can.Split = r.EditSplit && v.Kind != KindCard && currency == usd
-	v.Can.AutoConfirm = have.atLeast(RightsEdit)
+	v.Kind, v.Currency = acct.kind, acct.currency
+	if v.Can, err = s.commonActions(ctx, q, actor, b, sp, r); err != nil {
+		return BillView{}, nil, err
+	}
 	if v.Bill, err = s.withFirst(ctx, q, v.Bill); err != nil {
 		return BillView{}, nil, err
 	}
@@ -429,13 +461,37 @@ func (s *Service) accountView(ctx context.Context, q querier, actor money.Person
 	if err != nil {
 		return BillView{}, nil, err
 	}
+	var terms dueTerms
+	if have.atLeast(RightsEdit) {
+		if terms, err = s.readDueTerms(ctx, q, *b.AccountID); err != nil {
+			return BillView{}, nil, err
+		}
+	}
 	for i := range dues {
-		dues[i].Links = links[dues[i].ID]
+		if dues[i].ID != 0 {
+			dues[i].Links = links[dues[i].ID]
+		}
+		dues[i].Can.Handle = have.atLeast(RightsEdit) && s.canHandle(terms, dues[i])
 		if v.Expected == nil && (dues[i].Status == BillOverdue || dues[i].Status == BillNotPaid) {
 			v.Expected = dues[i].Expected
 		}
 	}
 	return s.fillView(ctx, q, actor, b, sp, v, dues)
+}
+
+// canHandle reports whether MarkHandled changes the due date d of an account with
+// the terms t. A shared one that is paid stays paid.
+func (s *Service) canHandle(t dueTerms, d BillDue) bool {
+	item := DueItem{Payoff: d.Payoff}
+	if a := d.AmountDue; a != nil {
+		if a.Handled || a.OnFinanceDay {
+			return false
+		}
+		item.PromotionID = a.PromotionID
+	} else if !d.listed || d.Status != BillNotPaid && d.Status != BillOverdue {
+		return false
+	}
+	return t.checkHandled(d.On, s.today(), item) == nil
 }
 
 // fillView completes the view v of the bill b, and its due dates, each with its
@@ -476,10 +532,10 @@ func (s *Service) fillView(ctx context.Context, q querier, actor money.PersonID,
 	out := []BillDue{}
 	for _, x := range dues {
 		d := x.Due
+		x.Left = x.left()
 		if r.Anonymous {
-			x.Links, x.AmountDue = nil, nil
-			x.Due = bills.Due{BillID: d.BillID, ScheduledOn: d.ScheduledOn, On: d.On, Expected: d.Expected, Actual: d.Actual}
-			out = append(out, x)
+			out = append(out, BillDue{Status: x.Status, Left: x.Left,
+				Due: bills.Due{BillID: d.BillID, ScheduledOn: d.ScheduledOn, On: d.On, Expected: d.Expected, Actual: d.Actual}})
 			continue
 		}
 		in, shared := false, false // in the group that splits this due date
@@ -502,6 +558,11 @@ func (s *Service) fillView(ctx context.Context, q querier, actor money.PersonID,
 			in, shared = r.EditSplit, true
 		}
 		x.Can.Change = r.Edit && !slices.Contains(settled, d.ID) && !slices.Contains(closed, d.ID)
+		if b.AccountID == nil {
+			x.Can.Handle = x.Can.Change && len(x.Links) == 0
+		} else if slices.Contains(settled, d.ID) {
+			x.Can.Handle = false
+		}
 		if err := hideLinks(ctx, q, actor, x.Links, in, actor == b.Owner && !shared); err != nil {
 			return BillView{}, nil, err
 		}
@@ -509,18 +570,18 @@ func (s *Service) fillView(ctx context.Context, q querier, actor money.PersonID,
 	}
 	end := lastOfMonth(s.today())
 	for i := range out {
-		left := out[i].Left()
 		if out[i].Status == BillOverdue {
 			v.OverdueCount++
-			v.Overdue += left
+			v.Overdue += out[i].Left
 		}
 		if !out[i].On.After(end) {
-			v.LeftThisMonth += left
+			v.LeftThisMonth += out[i].Left
 		}
 		if v.Next == nil && (out[i].Status == BillOverdue || out[i].Status == BillNotPaid) {
 			v.Next = &out[i]
 		}
 	}
+	v.Past = v.Next == nil && (b.Schedule.StoppedOn != nil || b.Schedule.Repeat == bills.Never)
 	return v, out, nil
 }
 

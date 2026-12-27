@@ -1406,7 +1406,7 @@ export interface paths {
         head?: never;
         /**
          * Change a due date
-         * @description Changes one due date of a bill, and nothing else of the bill. What is left out stays as it is. A bill that does not repeat has only this due date, so its date and expected amount change with it. The split of the due date follows. Of a card, loan or promotion's payment only `portions` can change. A due date in a settled month, or with an actual amount that comes from its linked transactions, answers 409. The bill's `revision` can go up: read the bill again before you change it.
+         * @description Changes one due date of a bill, and nothing else of the bill. What is left out stays as it is. A bill that does not repeat has only this due date, so its date and expected amount change with it. The split of the due date follows. Of a card, loan or promotion's payment only `portions` can change. A due date in a settled month, or with an actual amount that comes from its linked transactions, answers 409. A day too far from today answers 422. The bill's `revision` can go up: read the bill again before you change it.
          */
         patch: operations["changeBillDue"];
         trace?: never;
@@ -2545,18 +2545,18 @@ export interface components {
             stop: boolean;
             /** @description Delete it: `removeBill`. False for a bill that can only be stopped. */
             remove: boolean;
-            /** @description Split it, or change its split: `splitBill`. */
+            /** @description Split it, or change its split: `splitBill`. False when no due date is left that a group of the caller's can cover. */
             split: boolean;
             /** @description End its split: `endBillSplit`. */
             endSplit: boolean;
-            /** @description Make it the payment of a loan: `moveBillToAccount`. */
+            /** @description Make it the payment of a loan: `moveBillToAccount`. The caller also needs an account to choose. */
             moveToAccount: boolean;
-            /** @description Turn auto-confirm on or off: `setAutoConfirm`, with `recurring` and the bill's `id` when `kind` is bill, else `account` and `accountId`. */
+            /** @description Read its auto-confirm switch: `getAutoConfirm`, with `recurring` and the bill's `id` when `kind` is bill, else `account` and `accountId`. Show the switch once the answer has `offered`: until then `setAutoConfirm` answers 409 to turning it on. */
             autoConfirm: boolean;
             /** @description Read its changes: `listBillHistory`. */
             history: boolean;
         };
-        /** @description How a group splits a bill. */
+        /** @description How a group splits a bill. Only the members of the group and the bill's owner read it. */
         BillSplit: {
             /**
              * Format: int64
@@ -2637,7 +2637,7 @@ export interface components {
             /** @description Its own percentages, by person ID. They add up to 10000. */
             portions: components["schemas"]["Portion"][];
         };
-        /** @description A transaction that pays a due date. Its group sees this and nothing else of the account. */
+        /** @description A transaction that pays a due date. Its group sees this and nothing else of the account it is from. */
         BillPayment: {
             /**
              * Format: date
@@ -2646,7 +2646,7 @@ export interface components {
             postedOn: string;
             /**
              * Format: int64
-             * @description What the transaction spent, in cents, as a positive number.
+             * @description What the transaction spent, in cents, as a positive number. On a due date of a card, loan or promotion that no group splits it is the part that counts there: one payment can cover two due dates, and is then listed on both.
              * @example 12450
              */
             amountCents: number;
@@ -2668,12 +2668,14 @@ export interface components {
              */
             transactionId?: number;
         };
-        /** @description What the caller can change on a due date now, with `changeBillDue`. */
+        /** @description What the caller can change on a due date now. */
         BillDueCan: {
-            /** @description Its date, amounts, comment and Paid another way. */
+            /** @description Its date, amounts and comment: `changeBillDue`. */
             change: boolean;
-            /** @description The percentages of its `entry`. */
+            /** @description The percentages of its `entry`: `changeBillDue`. */
             portions: boolean;
+            /** @description Paid another way. When the bill's `kind` is bill it is `handled` of `changeBillDue`, true or false. Else it is `markDueHandled`, with the bill's `accountId`, and `dueOn`, `payoff` and `promotionId` of the due date. Nothing takes that back, so this is false once it is marked. */
+            handled: boolean;
         };
         /** @description One due date of a bill. */
         BillDue: {
@@ -2717,13 +2719,13 @@ export interface components {
              * @example Cold month
              */
             comment: string;
-            /** @description The transactions that pay it, oldest first. The payments of a card, loan or promotion are listed only for a due date in a split: the others are on the account. */
+            /** @description The transactions that pay it, oldest first. */
             transactions: components["schemas"]["BillPayment"][];
             /** @description Its payment in the group's month. Left out for one that no group splits. */
             entry?: components["schemas"]["SplitEntry"];
             /** @description True when the month of `entry` is settled. Reopen the month to change it. */
             settled: boolean;
-            /** @description True for a promotion's payoff. Left out for every other due date. */
+            /** @description True for a promotion's payoff, in a split too. Left out for every other due date. */
             payoff?: boolean;
             /**
              * Format: int64
@@ -2760,6 +2762,13 @@ export interface components {
             /** @description True when the caller sees only that an account of theirs pays a bill of a group they are not in. `name` is then Split bill, and `repeat`, `firstOn` and `split` are left out. */
             nameHidden: boolean;
             /**
+             * @description The currency of every amount of the bill. A total over bills, such as what is overdue or left this month, counts only those in USD.
+             * @example USD
+             */
+            currency: string;
+            /** @description True for a bill that is stopped, or due once, with nothing left to pay. A stopped bill with an overdue due date is not past. */
+            past: boolean;
+            /**
              * Format: int64
              * @example 13840
              */
@@ -2792,7 +2801,7 @@ export interface components {
              * @example Everyday
              */
             paidFromName?: string;
-            /** @description Left out when no group splits it now. */
+            /** @description Left out when no group splits it now, and for someone who sees it without being a member of the group or its owner: with `nameHidden`, or because they can see the loan or promotion whose payment it is. */
             split?: components["schemas"]["BillSplit"];
             /** @description The oldest due date not paid yet. Left out when there is none. */
             next?: components["schemas"]["BillDue"];
@@ -2959,7 +2968,7 @@ export interface components {
              */
             paidFromAccountId: number | null;
         };
-        /** @description A page of a bill's changes. */
+        /** @description A page of a bill's changes. `split` in `before` and `after` has the `groupName` and `billTypeName` of that day. An owner who has left the group reads only these two of it, and only from their time in the group: a missing name is one to replace with a neutral word. */
         BillHistoryPage: {
             entries: components["schemas"]["AccountHistoryEntry"][];
             /** @description Every person the page's entries refer to, by person ID, including people who have left a group. */

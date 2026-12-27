@@ -3,6 +3,7 @@ package api_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"slices"
@@ -65,6 +66,8 @@ type oneBillBody struct {
 		PayerID   int64  `json:"payerId"`
 		FromOn    string `json:"fromOn"`
 	} `json:"split"`
+	Currency      string          `json:"currency"`
+	Past          bool            `json:"past"`
 	Next          *billDueBody    `json:"next"`
 	OverdueCount  int             `json:"overdueCount"`
 	Overdue       int64           `json:"overdueCents"`
@@ -158,7 +161,7 @@ func TestBillFlow(t *testing.T) {
 	}
 	one := at("/bills/%d", b.ID)
 	got := s.readBill(t, s.jordan, b.ID)
-	if len(got.Dues) != 1 || got.Dues[0].ScheduledOn != "2026-11-20" || got.Dues[0].Left != 6500 || canDo(got.Dues[0].Can) != "change" ||
+	if len(got.Dues) != 1 || got.Dues[0].ScheduledOn != "2026-11-20" || got.Dues[0].Left != 6500 || canDo(got.Dues[0].Can) != "change handled" ||
 		len(got.Dues[0].Transactions) != 0 || len(got.People) != 0 {
 		t.Fatalf("read = %+v", got)
 	}
@@ -619,12 +622,163 @@ func TestBillInputFields(t *testing.T) {
 		"a split's percentages":    {"PUT", one + "/split", with(map[string]any{"portions": half}), "portions"},
 		"a card as paid from":      {"PUT", two + "/split/paid-from", map[string]any{"paidFromAccountId": s.visa}, "paidFromAccountId"},
 		"no loan to move to":       {"POST", one + "/account", map[string]any{"accountId": s.everyday}, "accountId"},
+		"no account to move to":    {"POST", one + "/account", map[string]any{}, "accountId"},
+		"a new bill with no group": {"POST", at("/bills"), phoneBill(map[string]any{"split": with(map[string]any{"groupId": nil})}), "groupId"},
+		"a split with no group":    {"PUT", one + "/split", with(map[string]any{"groupId": nil}), "groupId"},
+		"a transaction, no group":  {"PUT", at("/transactions/%d/split", s.tx), map[string]any{"billTypeId": s.billType}, "groupId"},
+		"a due date never seen":    {"PATCH", one + "/dues/9999-11-20", map[string]any{"comment": "x"}, "scheduledOn"},
+		"a link to one never seen": {"POST", at("/transactions/%d/links", s.tx), map[string]any{"kind": "bill", "billId": b.ID, "scheduledOn": "9999-11-20"}, "scheduledOn"},
 	} {
-		if p := wantProblem(t, s.e.As(s.jordan).Do(c.method, c.path, c.body), 422); p.Field != c.field || p.Detail == "" {
-			t.Errorf("%s = %+v, want field %s", name, p, c.field)
-		}
+		t.Run(name, func(t *testing.T) {
+			if p := wantProblem(t, s.e.As(s.jordan).Do(c.method, c.path, c.body), 422); p.Field != c.field || p.Detail == "" {
+				t.Errorf("answer = %+v, want field %s", p, c.field)
+			}
+		})
 	}
 	wantProblem(t, s.e.As(s.jordan).Do("PATCH", one+"/dues/today", map[string]any{}), 400)
+}
+
+// TestBillDueUnchanged: a change of nothing stores nothing.
+func TestBillDueUnchanged(t *testing.T) {
+	s := newLinkSetup(t)
+	b := s.splitBill(t, nil)
+	stored := func() int64 { return scalar(t, s.e, `select count(*) from bill_dues where bill_id = $1`, b.ID) }
+	was := stored()
+	for _, body := range []map[string]any{{}, {"comment": ""}, {"dueOn": "2027-02-20", "expectedCents": 6500}} {
+		res := s.e.As(s.jordan).Do("PATCH", at("/bills/%d/dues/2027-02-20", b.ID), body)
+		wantStatus(t, res, 200)
+		var d billDueBody
+		res.Decode(&d)
+		if d.DueOn != "2027-02-20" || *d.Expected != 6500 || d.Entry != nil {
+			t.Errorf("%v = %s", body, res.Body)
+		}
+		if n := stored(); n != was {
+			t.Errorf("%v stored %d due dates, want %d", body, n, was)
+		}
+	}
+	wantProblem(t, s.e.As(s.jordan).Do("PATCH", at("/bills/%d/dues/9999-11-20", b.ID), map[string]any{}), 422)
+	if n := stored(); n != was {
+		t.Errorf("a far day stored %d due dates, want %d", n, was)
+	}
+}
+
+// billOf returns the bill of an account's payment.
+func (s linkSetup) billOf(t *testing.T, account int64) int64 {
+	t.Helper()
+	return scalar(t, s.e, `select id from bills where account_id = $1`, account)
+}
+
+// pay links a new charge on Everyday to an account as a payment.
+func (s linkSetup) pay(t *testing.T, account int64, on string, cents int64) int64 {
+	t.Helper()
+	tx := syncedTx(t, s.e, s.everyday, on, -cents, "HOME LENDER")
+	wantStatus(t, s.e.As(s.jordan).Do("POST", at("/transactions/%d/links", tx), map[string]any{"kind": "payment", "targetAccountId": account}), 204)
+	return tx
+}
+
+// TestAccountBillPayments: the bill of a loan lists the payments that count toward
+// each due date, with the part that counts there, and says which one the reader can
+// mark Paid another way.
+func TestAccountBillPayments(t *testing.T) {
+	s := newLinkSetup(t)
+	loan := createManual(t, s.e, s.jordan, "Mortgage", "loan", -25000000, "2026-11-01").ID
+	scalar(t, s.e, `update accounts set created_at = '2026-08-20T00:00:00Z' where id = $1 returning 0`, loan)
+	wantStatus(t, s.e.As(s.jordan).Do("PUT", at("/accounts/%d/details", loan), map[string]any{"dueDay": 10, "rateBp": 600, "paymentCents": 10000, "termMonths": 360}), 204)
+	id := s.billOf(t, loan)
+	tx := s.pay(t, loan, "2026-10-09", 15000)
+	paid := func(b oneBillBody) string {
+		var out []string
+		for _, d := range b.Dues {
+			text := d.DueOn + " " + d.Status + " " + fmt.Sprint(d.Left)
+			for _, p := range d.Transactions {
+				text += fmt.Sprintf(" paid %d on %s", p.Amount, p.PostedOn)
+				if p.Description != nil {
+					text += " " + *p.Description + " from " + *p.AccountName
+				}
+				if p.TransactionID != nil {
+					text += fmt.Sprintf(" tx%d", *p.TransactionID-tx)
+				}
+			}
+			if d.Can["handled"] {
+				text += " can"
+			}
+			out = append(out, text)
+		}
+		return strings.Join(out, "\n")
+	}
+	want := func(who money.PersonID, lines ...string) {
+		t.Helper()
+		if got := paid(s.readBill(t, who, id)); got != strings.Join(lines, "\n") {
+			t.Fatalf("reads\n%s\nwant\n%s", got, strings.Join(lines, "\n"))
+		}
+	}
+	const from = " HOME LENDER from Everyday"
+	want(s.jordan, "2026-09-10 paid 0 paid 10000 on 2026-10-09"+from+" tx0 can",
+		"2026-10-10 overdue 5000 paid 5000 on 2026-10-09"+from+" tx0 can", "2026-11-10 overdue 10000 can", "2026-12-10 notPaid 10000")
+	s.shareAccount(t, loan, s.riley, "view")
+	want(s.riley, "2026-09-10 paid 0 paid 10000 on 2026-10-09", "2026-10-10 overdue 5000 paid 5000 on 2026-10-09", "2026-11-10 overdue 10000", "2026-12-10 notPaid 10000")
+	s.shareAccount(t, s.everyday, s.riley, "view")
+	want(s.riley, "2026-09-10 paid 0 paid 10000 on 2026-10-09"+from, "2026-10-10 overdue 5000 paid 5000 on 2026-10-09"+from,
+		"2026-11-10 overdue 10000", "2026-12-10 notPaid 10000")
+
+	// The flag's operation is markDueHandled, which nothing takes back.
+	wantStatus(t, s.e.As(s.jordan).Do("POST", at("/accounts/%d/handled/2026-11-10", loan), map[string]any{}), 204)
+	want(s.jordan, "2026-09-10 paid 0 paid 10000 on 2026-10-09"+from+" tx0 can",
+		"2026-10-10 overdue 5000 paid 5000 on 2026-10-09"+from+" tx0 can", "2026-11-10 handled 0", "2026-12-10 notPaid 10000")
+}
+
+// TestAccountBillPayoff: a promotion's payoff is marked, in a split too.
+func TestAccountBillPayoff(t *testing.T) {
+	s := newLinkSetup(t)
+	setDays(t, s.e, s.jordan, 15)
+	promo := createManual(t, s.e, s.jordan, "Sofa", "promotion", -90000, "2026-11-01").ID
+	wantStatus(t, s.e.As(s.jordan).Do("PUT", at("/accounts/%d/details", promo), map[string]any{"dueDay": 25, "paymentCents": 10000,
+		"promoEndOn": "2026-11-23", "payoffDays": 3, "postPromoRateBp": 2499}), 204)
+	id := s.billOf(t, promo)
+	payoff := func(who money.PersonID) bool {
+		t.Helper()
+		d := s.readBill(t, who, id).Dues[0]
+		if d.DueOn != "2026-11-20" {
+			t.Fatalf("due = %+v", d)
+		}
+		return d.Payoff != nil && *d.Payoff
+	}
+	if !payoff(s.jordan) {
+		t.Error("the payoff is not marked")
+	}
+	wantStatus(t, s.e.As(s.jordan).Do("PUT", at("/bills/%d/split", id), s.splitBody("2026-11-20")), 200)
+	for _, who := range []money.PersonID{s.jordan, s.casey} {
+		if !payoff(who) {
+			t.Errorf("%d reads no payoff in the split", who)
+		}
+	}
+}
+
+// TestBillCurrencyAndPast: a bill says which currency its amounts are in, and
+// whether nothing is left to pay of it for good.
+func TestBillCurrencyAndPast(t *testing.T) {
+	s := newLinkSetup(t)
+	loan := carLoan(t, s.e, s.jordan)
+	scalar(t, s.e, `update accounts set currency = 'EUR' where id = $1 returning 0`, loan)
+	due := s.addBill(t, s.jordan, map[string]any{"name": "Due"})
+	late := s.addBill(t, s.jordan, map[string]any{"name": "Late, stopped", "firstOn": "2026-10-20"})
+	stopped := s.addBill(t, s.jordan, map[string]any{"name": "Stopped"})
+	for _, b := range []oneBillBody{late, stopped} {
+		wantStatus(t, s.e.As(s.jordan).Do("POST", at("/bills/%d/stop", b.ID), nil), 204)
+	}
+	once := s.addBill(t, s.jordan, map[string]any{"name": "Once, paid", "repeat": "never", "firstOn": "2026-11-10", "actualCents": 6500})
+	open := s.addBill(t, s.jordan, map[string]any{"name": "Once", "repeat": "never"})
+	var list []oneBillBody
+	s.e.As(s.jordan).Do("GET", at("/bills"), nil).Decode(&list)
+	got := map[int64]string{}
+	for _, b := range list {
+		got[b.ID] = fmt.Sprint(b.Currency, " ", b.Past)
+	}
+	delete(got, scalar(t, s.e, `select d.bill_id from bill_dues d join split_entries e on e.bill_due_id = d.id where e.id = $1`, s.bill.ID))
+	want := map[int64]string{s.billOf(t, loan): "EUR false", due.ID: "USD false", late.ID: "USD false", stopped.ID: "USD true", once.ID: "USD true", open.ID: "USD false"}
+	if !maps.Equal(got, want) {
+		t.Fatalf("list = %v, want %v", got, want)
+	}
 }
 
 // TestBillConflicts: each reason a bill, its split or its payment stays as it is.
@@ -738,4 +892,42 @@ func TestBillScopes(t *testing.T) {
 	wantStatus(t, e.AsToken(jordan, "read:accounts").Do("GET", at("/bills"), nil), 200)
 	wantStatus(t, e.AsToken(jordan, "read:splits").Do("GET", at("/bills"), nil), 403)
 	wantStatus(t, e.AsAdmin().Do("GET", at("/bills"), nil), 403)
+}
+
+// TestMonthReadBeforeSaving: a month whose rows cannot be read is not settled or
+// reopened, so an error always means that nothing changed.
+func TestMonthReadBeforeSaving(t *testing.T) {
+	s := newLinkSetup(t)
+	wantStatus(t, s.e.As(s.jordan).Do("PUT", at("/transactions/%d/split", s.tx), map[string]any{"groupId": s.group, "billTypeId": s.billType}), 200)
+	path := at("/groups/%d/months/2026-11", s.group)
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := s.e.DB.Exec(t.Context(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		does    string
+		settled int64 // months, after it works
+	}{{"settle", 1}, {"reopen", 0}} {
+		var m monthBody
+		s.e.As(s.jordan).Do("GET", path, nil).Decode(&m)
+		call := func() *apitest.Response {
+			return s.e.As(s.jordan).Do("POST", path+"/"+c.does, map[string]any{"version": m.Version})
+		}
+		settled := func() int64 {
+			return scalar(t, s.e, `select count(*) from settled_months where group_id = $1`, s.group)
+		}
+		was := settled()
+		exec(`alter table account_shares rename to away`)
+		wantStatus(t, call(), 500)
+		exec(`alter table away rename to account_shares`)
+		if n := settled(); n != was {
+			t.Fatalf("a failed %s leaves %d settled months, want %d", c.does, n, was)
+		}
+		wantStatus(t, call(), 200)
+		if n := settled(); n != c.settled {
+			t.Fatalf("%s leaves %d settled months, want %d", c.does, n, c.settled)
+		}
+	}
 }
