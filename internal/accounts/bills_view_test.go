@@ -217,17 +217,17 @@ func TestEntryTargets(t *testing.T) {
 			return fmt.Sprint(*id)
 		}
 		a, b := got[entry.ID], got[dinner.ID]
-		return strings.Join([]string{text(a.BillID), text(a.TransactionID), text(b.BillID), text(b.TransactionID)}, " ")
+		return strings.Join([]string{text(a.BillID), text(a.TransactionID), text(b.BillID), text(b.TransactionID), text(b.AccountID)}, " ")
 	}
-	if got, want := targets(f.jordan), fmt.Sprintf("%d - - %d", bill, tx); got != want {
+	if got, want := targets(f.jordan), fmt.Sprintf("%d - - %d %d", bill, tx, f.everyday); got != want {
 		t.Errorf("Jordan opens %s, want %s", got, want)
 	}
-	if got, want := targets(f.casey), fmt.Sprintf("%d - - -", bill); got != want {
+	if got, want := targets(f.casey), fmt.Sprintf("%d - - - -", bill); got != want {
 		t.Errorf("Casey opens %s, want %s", got, want)
 	}
 	f.share(f.everyday, f.casey, accounts.RightsView)
 	f.must(f.svc.EndBillSplit(f.ctx, f.jordan, bill))
-	if got, want := targets(f.casey), fmt.Sprintf("- - - %d", tx); got != want {
+	if got, want := targets(f.casey), fmt.Sprintf("- - - %d %d", tx, f.everyday); got != want {
 		t.Errorf("after the split Casey opens %s, want %s", got, want)
 	}
 }

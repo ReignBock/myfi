@@ -75,7 +75,7 @@ test('shows who pays whom for the month', async ({ page, browser }, info) => {
 	}
 	await expect(
 		page.getByRole('link', { name: 'Mortgage' }).filter({ visible: true })
-	).toHaveAttribute('href', new RegExp(`^/bills/\\d+\\?group=${s.groupId}&month=${month}$`));
+	).toHaveAttribute('href', /^\/bills\/\d+$/);
 
 	// The person is in other groups too, so Splits lists each one under it,
 	// open, with this one marked.

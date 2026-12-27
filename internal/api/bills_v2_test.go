@@ -457,31 +457,32 @@ func TestSplitTransactionEndpoint(t *testing.T) {
 		t.Fatalf("split = %s", res.Body)
 	}
 	bill := s.splitBill(t, nil)
-	rows := func(who money.PersonID) map[int64][2]*int64 {
+	rows := func(who money.PersonID) map[int64][3]*int64 {
 		var m struct {
 			Bills []struct {
 				ID            int64  `json:"id"`
 				BillID        *int64 `json:"billId"`
 				TransactionID *int64 `json:"transactionId"`
+				AccountID     *int64 `json:"accountId"`
 			} `json:"bills"`
 		}
 		s.e.As(who).Do("GET", at("/groups/%d/months/2026-11", s.group), nil).Decode(&m)
-		out := map[int64][2]*int64{}
+		out := map[int64][3]*int64{}
 		for _, b := range m.Bills {
-			out[b.ID] = [2]*int64{b.BillID, b.TransactionID}
+			out[b.ID] = [3]*int64{b.BillID, b.TransactionID, b.AccountID}
 		}
 		return out
 	}
 	due := s.readBill(t, s.jordan, bill.ID).Dues[0].Entry.EntryID
 	mine, theirs := rows(s.jordan), rows(s.casey)
-	if r := mine[entry.EntryID]; r[0] != nil || r[1] == nil || *r[1] != s.tx {
+	if r := mine[entry.EntryID]; r[0] != nil || r[1] == nil || *r[1] != s.tx || r[2] == nil || *r[2] != s.everyday {
 		t.Errorf("Jordan's transaction row = %v", r)
 	}
-	if r := theirs[entry.EntryID]; r[0] != nil || r[1] != nil {
+	if r := theirs[entry.EntryID]; r[0] != nil || r[1] != nil || r[2] != nil {
 		t.Errorf("Casey's transaction row = %v", r)
 	}
-	for _, r := range [][2]*int64{mine[due], theirs[due]} {
-		if r[0] == nil || *r[0] != bill.ID || r[1] != nil {
+	for _, r := range [][3]*int64{mine[due], theirs[due]} {
+		if r[0] == nil || *r[0] != bill.ID || r[1] != nil || r[2] != nil {
 			t.Errorf("bill row = %v", r)
 		}
 	}

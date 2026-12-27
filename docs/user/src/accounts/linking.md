@@ -28,7 +28,7 @@ The button shows on money out that is posted and not linked, when you share a sp
 
 Choose A shared bill, then the Group and the Bill. You must be in that group.
 
-To make a new bill from the transaction, choose A new shared bill and fill in the bill. A bill made from a transaction cannot take another transaction.
+To make a new bill from the transaction, choose A new shared bill and fill in the bill. This is the split of one transaction. It cannot take another.
 
 The bill's actual amount becomes the total of its linked transactions. Its amount cannot be typed while a link exists.
 
@@ -50,7 +50,7 @@ When both accounts sync, one payment shows twice: out of one account and into th
 
 Tap the transaction to open it, then tap Unlink on its Linked to line. On a bill, tap Unlink next to the link. The transaction goes back to Suggestions, and myFi does not link it automatically again.
 
-Unlinking the transaction a bill was made from deletes the bill.
+Unlinking a transaction that was split on its own deletes that split. myFi asks first when the split has a comment or its own percentages.
 
 ## Alerts and warnings
 

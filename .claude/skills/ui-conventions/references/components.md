@@ -82,6 +82,6 @@ All in `web/src/lib/components/` unless a path is given.
 
 ## Navigation
 
-- **Sidebar:** a link with sub-links has an arrow button. Sub-links are hidden until it is opened, or until one of them is the current page. A long name ends in an ellipsis. The current page is a raised row with a 3px accent edge. Groups are managed on Profile. With two or more, they also show under Splits.
-- **Phone:** a top bar with "myFi" and the person's initial, which opens Profile, Income, History and Help. A bottom bar with Overview, Accounts, Add, Finance day and Splits.
+- **Sidebar:** a link with sub-links has an arrow button. Sub-links are hidden until it is opened, or until one of them is the current page. Splits, under Bills, always shows until the arrow closes it. A long name ends in an ellipsis. The current page is a raised row with a 3px accent edge. Groups are managed on Profile. With two or more, they also show under Splits.
+- **Phone:** a top bar with "myFi" and the person's initial, which opens Profile, Income, History and Help. A bottom bar with Overview, Accounts, Add, Finance day and Bills. Tabs at the top of Bills and Splits switch between the two.
 - The number waiting shows on Overview in both, and in the sidebar while Overview is closed.

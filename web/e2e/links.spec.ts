@@ -1,6 +1,14 @@
 import type { APIRequestContext, Browser, BrowserContext, Page, TestInfo } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { openRow, rowAction, rowBelow, signIn, signInNew, transactionRow } from './helpers';
+import {
+	longDay,
+	openRow,
+	rowAction,
+	rowBelow,
+	signIn,
+	signInNew,
+	transactionRow
+} from './helpers';
 import { ok, origin } from './seed';
 
 // Each test signs in as an owner of its own, named for the test, the project
@@ -137,8 +145,9 @@ async function billIn(
 	return bill!;
 }
 
+/** The entry of a group's month, which goes on to its bill when it has one. */
 function billPath(f: Family, bill: { id: number; month: string }): string {
-	return `/bills/${bill.id}?group=${f.groupId}&month=${bill.month}`;
+	return `/splits/entries/${bill.id}?group=${f.groupId}&month=${bill.month}`;
 }
 
 test('accept a bill suggestion', async ({ page, browser }, info) => {
@@ -161,7 +170,7 @@ test('accept a bill suggestion', async ({ page, browser }, info) => {
 	await page.getByRole('button', { name: /^Details for CITY ELECTRIC/ }).click();
 	await expect(page.getByRole('link', { name: 'City Electric', exact: true })).toHaveAttribute(
 		'href',
-		new RegExp(`^/bills/\\d+\\?group=${f.groupId}$`)
+		/^\/bills\/\d+$/
 	);
 	await page.getByRole('button', { name: 'Review', exact: true }).click();
 	await page.waitForURL((u) => u.pathname === '/suggestions');
@@ -205,7 +214,7 @@ test('accept a bill suggestion', async ({ page, browser }, info) => {
 	// The bill's name opens the bill.
 	await item.getByRole('link', { name: 'City Electric', exact: true }).click();
 	await page.waitForURL((u) => /^\/bills\/\d+$/.test(u.pathname));
-	await expect(page.getByLabel('Payee')).toHaveValue('City Electric');
+	await expect(page.getByRole('heading', { name: 'City Electric' })).toBeVisible();
 	await page.goBack();
 	await expect(item.getByText(f.groupName, { exact: false })).toBeVisible();
 	await expect(item.getByText('Total $120', { exact: true })).toBeVisible();
@@ -228,21 +237,31 @@ test('accept a bill suggestion', async ({ page, browser }, info) => {
 	// The bill shows the transaction and its account, and keeps its amount.
 	const bill = await billIn(page.request, f, month, 'City Electric');
 	await page.goto(billPath(f, bill));
-	const links = page.getByRole('region', { name: 'Transactions' });
-	await expect(links.getByText('CITY ELECTRIC')).toBeVisible();
+	await page.waitForURL((u) => /^\/bills\/\d+$/.test(u.pathname));
+	const payments = page.getByRole('region', { name: 'Payments' });
+	const due = longDay(`${month}-01`);
+	await expect(transactionRow(payments, due)).toContainText('$120');
+	const links = (await openRow(payments, due)).getByRole('list', { name: 'Transactions' });
+	await expect(links).toContainText('CITY ELECTRIC');
 	await expect(links.getByText('Links checking')).toBeVisible();
-	await expect(links.getByRole('button', { name: 'Unlink' })).toBeVisible();
-	await expect(page.getByLabel('Actual amount')).toHaveValue('120.00');
-	await expect(page.getByLabel('Actual amount')).not.toBeEditable();
-	await expect(
-		page.getByText("This bill's amount comes from its linked transactions.")
-	).toBeVisible();
-	// One accepted suggestion does not offer the recurring bill's switch.
-	await expect(page.getByRole('region', { name: 'Auto-confirm' })).toHaveCount(0);
+	await expect(links.getByRole('button', { name: /^Unlink/ })).toBeVisible();
+	// A linked transaction holds the amount, so the form has none to type.
+	await rowAction(payments, due, 'Edit');
+	await expect(page.getByLabel('Expected amount')).toBeVisible();
+	await expect(page.getByLabel('Actual amount')).toHaveCount(0);
+	// One accepted suggestion does not offer the bill's switch.
+	await page.getByRole('button', { name: 'Bill menu' }).click();
+	const menu = page.getByRole('dialog', { name: 'Bill menu' });
+	await expect(menu.getByRole('button', { name: 'History' })).toBeVisible();
+	await expect(menu.getByRole('button', { name: 'Auto-confirm' })).toHaveCount(0);
 
 	// Casey sees the transaction on the bill, with no way into the account.
 	await f.casey.goto(billPath(f, bill));
-	const caseyLinks = f.casey.getByRole('region', { name: 'Transactions' });
+	await f.casey.waitForURL((u) => /^\/bills\/\d+$/.test(u.pathname));
+	const caseyPayments = f.casey.getByRole('region', { name: 'Payments' });
+	const caseyLinks = (await openRow(caseyPayments, due)).getByRole('list', {
+		name: 'Transactions'
+	});
 	await expect(caseyLinks.getByText('CITY ELECTRIC')).toBeVisible();
 	await expect(caseyLinks.getByText('Links checking')).toBeVisible();
 	await expect(caseyLinks.getByRole('link')).toHaveCount(0);
@@ -548,7 +567,7 @@ test('split a transaction from its row', async ({ page, browser }, info) => {
 	await expect(split('HARDWARE STORE')).toHaveCount(0);
 
 	// The second goes on a bill that is already there. The one made from the
-	// first transaction takes no other.
+	// first transaction is not on offer: it takes no other.
 	const made = await billIn(page.request, f, posted.slice(0, 7), 'Hardware Store');
 	const tools = await ok<{ id: number }>(
 		await page.request.post(`/api/v1/groups/${f.groupId}/bills`, {
@@ -565,17 +584,16 @@ test('split a transaction from its row', async ({ page, browser }, info) => {
 	await split('HARDWARE EXTRA').click();
 	await popup.getByLabel('Existing bill').check();
 	const choice = popup.getByLabel('Bill', { exact: true });
-	await choice.selectOption(String(made.id));
-	await popup.getByRole('button', { name: 'Link', exact: true }).click();
-	await expect(
-		popup.getByText('This is the split of one transaction. It cannot take another.')
-	).toBeVisible();
+	await expect(choice.getByRole('option', { name: /Hardware Store/ })).toHaveCount(0);
 	await choice.selectOption(String(tools.id));
 	await popup.getByRole('button', { name: 'Link', exact: true }).click();
 	await expect(popup).toBeHidden();
 	await expect(split('HARDWARE EXTRA')).toHaveCount(0);
 	await page.goto(billPath(f, { ...made, id: tools.id }));
-	await expect(page.getByLabel('Actual amount').or(page.getByLabel('Amount'))).toHaveValue('12.50');
+	await page.waitForURL((u) => /^\/bills\/\d+$/.test(u.pathname));
+	await expect(
+		transactionRow(page.getByRole('region', { name: 'Payments' }), longDay(posted))
+	).toContainText('$12.50');
 
 	// Without its transaction the first bill is gone.
 	await page.goto(billPath(f, made));

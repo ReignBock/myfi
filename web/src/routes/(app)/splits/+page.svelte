@@ -5,6 +5,7 @@
 	import { page } from '$app/state';
 	import { api, ApiError, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
+	import BillsTabs from '#lib/components/BillsTabs.svelte';
 	import ButtonLink from '#lib/components/ButtonLink.svelte';
 	import GroupPicker from '#lib/components/GroupPicker.svelte';
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
@@ -62,7 +63,7 @@
 		return e instanceof ApiError && (e.status === 403 || e.status === 404);
 	}
 
-	// The tab bar's Add link opens the group shown here.
+	// A form that splits a bill starts with the group shown here.
 	$effect(() => {
 		if (group) saveLastGroup(group.id);
 	});
@@ -205,6 +206,18 @@
 		}
 	}
 
+	/**
+	 * What a row opens: its bill, or for one transaction split alone that
+	 * transaction on its account. Someone who can open neither gets the entry.
+	 */
+	function rowHref(b: MonthView['bills'][number]): string {
+		if (b.billId != null) return resolve('/(app)/bills/[id]', { id: String(b.billId) });
+		if (b.accountId != null)
+			return `${resolve('/(app)/accounts/[id]', { id: String(b.accountId) })}?transaction=${b.transactionId}`;
+		const entry = resolve('/(app)/splits/entries/[id]', { id: String(b.id) });
+		return `${entry}?${query(b.groupId, b.month)}`;
+	}
+
 	const people = $derived(new Map((view?.people ?? []).map((p) => [p.id, p])));
 
 	// Overdue bills move to the first unsettled month after this one.
@@ -227,6 +240,7 @@
 	let menuButton = $state<HTMLButtonElement>();
 </script>
 
+<BillsTabs current="splits" />
 <Page title={group?.name ?? 'Splits'} actions={group && month ? headActions : undefined}>
 	{#if data.groupsError}
 		<LoadFailed
@@ -281,13 +295,8 @@
 								{const payer = $derived(people.get(b.payerId)?.name ?? 'Unknown')}
 								<tr>
 									<td class="desc">
-										<a
-											href="{resolve('/(app)/bills/[id]', {
-												id: String(b.id)
-											})}?group={b.groupId}&month={b.month}"
-										>
-											{b.payee}
-										</a><span class="note">
+										<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- rowHref resolves it -->
+										<a href={rowHref(b)}>{b.payee}</a><span class="note">
 											<Facts facts={[b.billTypeName, formatDate(b.date)]} />
 										</span><span class="note phone">
 											<Facts facts={[payer, formatSplit(b.portions)]} />

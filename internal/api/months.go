@@ -34,7 +34,8 @@ func monthView(v splits.MonthView, targets map[int64]accounts.EntryTarget) gen.M
 	bills := make([]gen.Bill, 0, len(v.Bills))
 	for _, b := range v.Bills {
 		x := toBill(b)
-		x.BillId, x.TransactionId = targets[b.ID].BillID, targets[b.ID].TransactionID
+		t := targets[b.ID]
+		x.BillId, x.TransactionId, x.AccountId = t.BillID, t.TransactionID, t.AccountID
 		bills = append(bills, x)
 	}
 	balances := make([]gen.Balance, 0, len(v.Balances))

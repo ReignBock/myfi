@@ -5,6 +5,7 @@
 	import { billLinkControl } from '#lib/links.ts';
 	import { formatCents } from '#lib/money.ts';
 	import Button from './Button.svelte';
+	import ConfirmDialog from './ConfirmDialog.svelte';
 	import Section from './Section.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
 
@@ -19,15 +20,31 @@
 	let {
 		links,
 		settled,
+		loses = null,
 		onchanged
 	}: {
 		links: BillLink[];
 		settled: boolean;
+		/** What unlinking deletes that a person typed, for the split of one transaction. It asks first. */
+		loses?: string | null;
 		onchanged: () => void | Promise<void>;
 	} = $props();
 
 	let busy = $state<number | null>(null);
 	let error = $state<{ id: number; text: string } | null>(null);
+
+	let asking = $state<number | null>(null);
+	let confirm = $state<ConfirmDialog>();
+
+	function ask(id: number, from: HTMLElement) {
+		if (busy !== null) return;
+		if (!loses) {
+			void unlink(id);
+			return;
+		}
+		asking = id;
+		void confirm?.show(from);
+	}
 
 	async function unlink(id: number) {
 		if (busy !== null) return;
@@ -76,7 +93,7 @@
 									variant="secondary"
 									needsConnection
 									disabled={busy !== null}
-									onclick={() => unlink(id)}
+									onclick={(e) => ask(id, e.currentTarget as HTMLElement)}
 								>
 									{busy === id ? (control === 'Undo' ? 'Undoing' : 'Unlinking') : control}
 								</Button>
@@ -93,6 +110,20 @@
 		</tbody>
 	</table>
 </Section>
+
+<ConfirmDialog
+	bind:this={confirm}
+	title="Unlink this transaction?"
+	confirmLabel="Unlink"
+	busyLabel="Unlinking"
+	onconfirm={async () => {
+		if (asking !== null) await unlink(asking);
+	}}
+>
+	{#snippet body()}
+		<p>This is the split of one transaction. The split is deleted, with {loses}.</p>
+	{/snippet}
+</ConfirmDialog>
 
 <style>
 	p {

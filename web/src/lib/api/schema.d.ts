@@ -1222,12 +1222,12 @@ export interface paths {
         put?: never;
         /**
          * Link a transaction
-         * @description Links a posted transaction whole: to a shared bill, whose actual amount becomes the total of its links; to a card, loan or promotion as a payment; or as a transfer, with this transaction as the money out and `inTransactionId` as the money in. It needs edit rights on each account involved, and for a bill membership of its group. A transaction already linked answers 409, as does a bill in a settled month. A bill made from a transaction takes no other one: 409. Each link is recorded in the history of each account involved. With `scheduledOn`, `billId` is a bill of `GET /bills`, split or not, and the transaction pays that due date. A due date that no group splits needs edit rights on the bill. A card, loan or promotion's bill answers 409: link a payment instead.
+         * @description Links a posted transaction whole: to a shared bill, whose actual amount becomes the total of its links; to a card, loan or promotion as a payment; or as a transfer, with this transaction as the money out and `inTransactionId` as the money in. It needs edit rights on each account involved, and for a bill membership of its group. A transaction already linked answers 409, as does a bill in a settled month. The split of one transaction takes no other: 409. Each link is recorded in the history of each account involved. With `scheduledOn`, `billId` is a bill of `GET /bills`, split or not, and the transaction pays that due date. A due date that no group splits needs edit rights on the bill. A card, loan or promotion's bill answers 409: link a payment instead.
          */
         post: operations["linkTransaction"];
         /**
          * Unlink a transaction
-         * @description Removes the transaction's bill link, its match to an expected transaction, or else its payment link and transfer pair. It needs edit rights on its account, and for a bill link membership of the bill's group. A bill in a settled month keeps its links: 409. A bill made from the transaction is deleted. A transaction with no link answers 409. The transaction returns to the suggestions and is not linked automatically again, whether myFi or a person made the link. A bill's due date that no group splits is unpaid again. This also undoes a match to an expected transaction, which comes back as it was. Only a match whose `undoable` is true can be undone, else 409.
+         * @description Removes the transaction's bill link, its match to an expected transaction, or else its payment link and transfer pair. It needs edit rights on its account, and for a bill link membership of the bill's group. A bill in a settled month keeps its links: 409. The split of the transaction alone is deleted. A transaction with no link answers 409. The transaction returns to the suggestions and is not linked automatically again, whether myFi or a person made the link. A bill's due date that no group splits is unpaid again. This also undoes a match to an expected transaction, which comes back as it was. Only a match whose `undoable` is true can be undone, else 409.
          */
         delete: operations["unlinkTransaction"];
         options?: never;
@@ -2478,6 +2478,11 @@ export interface components {
              * @description The transaction split alone that this is. Only in a month, and only when the caller can see its account.
              */
             transactionId?: number;
+            /**
+             * Format: int64
+             * @description The account of `transactionId`, and only with it.
+             */
+            accountId?: number;
             /** @description The bill's own percentages, by person ID. They add up to 10000. */
             portions: components["schemas"]["Portion"][];
             /** @description True when the bill has no amount yet and its date has passed. */

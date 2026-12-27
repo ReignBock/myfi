@@ -1,7 +1,7 @@
 import type { APIRequestContext, BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { changeLine } from './history';
-import { openRow, rowAction, rowBelow, signInNew, transactionRow } from './helpers';
+import { longDay, openRow, rowAction, rowBelow, signInNew, transactionRow } from './helpers';
 import { ok, origin } from './seed';
 
 // Each test signs in as people of its own, named for the test and the
@@ -494,10 +494,13 @@ test('an overdue bill is on the finance day and opens from its alert', async ({ 
 	await expect(alert).toContainText(`Due ${shownDay(due)}`);
 	await expect(alert).toContainText('$65 left to pay');
 	await alert.getByRole('link', { name: 'Review' }).click();
-	await expect(page).toHaveURL(new RegExp(`/accounts/${checking.id}$`));
-	await expect(
-		page.getByRole('row').filter({ hasText: 'Phone' }).filter({ visible: true })
-	).toHaveCount(1);
+	// The bill opens with the due date the alert is about.
+	await expect(page).toHaveURL(/\/bills\/\d+\?due=/);
+	await expect(page.getByRole('heading', { name: 'Phone', level: 1 })).toBeVisible();
+	await expect(page.getByRole('button', { name: `Details for ${longDay(due)}` })).toHaveAttribute(
+		'aria-expanded',
+		'true'
+	);
 });
 
 /** The same day a year later; Feb 29 becomes Feb 28. */

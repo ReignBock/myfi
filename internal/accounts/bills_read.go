@@ -230,9 +230,9 @@ func peopleOf(ctx context.Context, q querier, v BillView, dues []BillDue) ([]spl
 }
 
 // EntryTarget is what a split entry opens for one person: the bill it is a due
-// date of, or for a transaction split alone that transaction. Both are nil when
-// they cannot see it, or see the bill without names.
-type EntryTarget struct{ BillID, TransactionID *int64 }
+// date of, or for a transaction split alone that transaction and its account. All
+// are nil when they cannot see it, or see the bill without names.
+type EntryTarget struct{ BillID, TransactionID, AccountID *int64 }
 
 // EntryTargets returns what each of the split entries opens for the actor, by the
 // entry's ID.
@@ -256,7 +256,7 @@ func (s *Service) EntryTargets(ctx context.Context, actor money.PersonID, entrie
 				} else if err != nil {
 					return err
 				}
-				out[e.ID] = EntryTarget{TransactionID: &id}
+				out[e.ID] = EntryTarget{TransactionID: &id, AccountID: &acct}
 				continue
 			}
 			see, known := sees[*e.BillID]

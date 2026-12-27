@@ -248,6 +248,104 @@ function recurringFields(names: HistoryNames): Fields {
 	];
 }
 
+function yesNo(v: unknown): string | null {
+	return typeof v === 'boolean' ? (v ? 'Yes' : 'No') : null;
+}
+
+const repeats: Record<string, string> = { never: 'Never', monthly: 'Monthly', yearly: 'Yearly' };
+
+/** A bill's record with the fields of its split beside its own. */
+function withSplit(r: Rec, names: HistoryNames): Rec {
+	const { split: s, ...rest } = r;
+	if (!isRec(s))
+		return { ...rest, billType: isInt(r.billTypeId) ? names.types?.get(r.billTypeId) : null };
+	return {
+		...rest,
+		// The server leaves out the name of a group that the reader has left.
+		group: text(s.groupName) ?? 'a group',
+		billType: text(s.billTypeName),
+		payerId: s.payerId,
+		portions: s.portions,
+		splitFrom: s.firstOn
+	};
+}
+
+/** The change of a bill or of one of its due dates, or null when the record is malformed. */
+function billTold(
+	action: string,
+	before: Rec | null,
+	after: Rec | null,
+	names: HistoryNames
+): Told | null {
+	const what = text(after?.name) ?? text(before?.name);
+	if (!what) return null;
+	const from = before && withSplit(before, names);
+	const to = after && withSplit(after, names);
+	if (action === 'bill.due') {
+		const on = dateText(before?.dueOn ?? after?.dueOn);
+		if (!from || !to || !on) return null;
+		return {
+			action: 'Changed',
+			what,
+			kind: `Due ${on}`,
+			changes: diff(
+				[
+					['dueOn', 'Due date', dateText],
+					['expectedCents', 'Expected amount', money],
+					['actualCents', 'Actual amount', money],
+					['closed', 'Paid another way', yesNo],
+					['comment', 'Comment', text],
+					['portions', 'Percentages', split(names)]
+				],
+				from,
+				to
+			)
+		};
+	}
+	const fields: Fields = [
+		['name', 'Name', text],
+		['expectedCents', 'Expected amount', money],
+		['firstOn', 'First due date', dateText],
+		['repeat', 'Repeat', (v) => repeats[String(v)] ?? null],
+		['paidFromAccountId', 'Paid from', account(names)],
+		['group', 'Split with', text],
+		['billType', 'Bill type', text],
+		['payerId', 'Paid by', person(names)],
+		['portions', 'Percentages', split(names)],
+		['splitFrom', 'Split from', dateText]
+	];
+	if (action === 'bill.changed') {
+		if (!from || !to) return null;
+		return { action: 'Changed', what, kind: 'Bill', changes: diff(fields, from, to) };
+	}
+	if (action === 'bill.stopped') {
+		const repeat = repeats[String(before?.repeat)] ?? null;
+		return {
+			action: 'Changed',
+			what,
+			kind: 'Bill',
+			changes: [{ field: 'Repeat', from: repeat, to: 'Stopped' }]
+		};
+	}
+	const r = action === 'bill.added' ? to : action === 'bill.removed' ? (from ?? to) : null;
+	if (!r) return null;
+	return {
+		action: action === 'bill.added' ? 'Added' : 'Removed',
+		what,
+		kind: 'Bill',
+		changes: values(fields.slice(1), r),
+		values: true
+	};
+}
+
+const billActions = new Set([
+	'bill.added',
+	'bill.changed',
+	'bill.stopped',
+	'bill.removed',
+	'bill.due'
+]);
+
 /** The change of a group's record, or null when the record is malformed. */
 function groupTold(e: HistoryEntry, before: Rec | null, after: Rec | null, names: HistoryNames) {
 	const told = (t: Told): Told => t;
@@ -927,6 +1025,8 @@ function placeOf(e: HistoryEntry, names: HistoryNames): string {
 			const mine = members.length === 1;
 			return `Finance day, ${panelTitle({ mine, members }, names.selfId)}`;
 		}
+		case 'bill':
+			return e.bill?.name ?? 'Bills';
 		default:
 			return 'Profile';
 	}
@@ -937,7 +1037,9 @@ export function historyRow(e: HistoryEntry, names: HistoryNames): HistoryRow {
 	const before = isRec(e.before) ? e.before : null;
 	const after = isRec(e.after) ? e.after : null;
 	const read = e.source === 'group' ? groupTold : accountTold;
-	const told: Told = read(e, before, after, names) || {
+	const told: Told = (billActions.has(e.action)
+		? billTold(e.action, before, after, names)
+		: read(e, before, after, names)) || {
 		action: 'Changed',
 		what: 'Other details',
 		changes: []
@@ -977,10 +1079,10 @@ export function historyRows(entries: HistoryEntry[], names: HistoryNames): Histo
 	return out;
 }
 
-/** An account's, a panel's or a profile's own entry, as an entry of the whole history. */
+/** An account's, a panel's, a profile's or a bill's own entry, as an entry of the whole history. */
 export function withSource(
 	e: AccountHistoryEntry,
-	source: 'account' | 'panel' | 'profile',
+	source: 'account' | 'panel' | 'profile' | 'bill',
 	account?: HistoryEntry['account']
 ): HistoryEntry {
 	return { ...e, source, ...(account ? { account } : {}) };
@@ -1004,39 +1106,55 @@ export function byDay(
 	return out;
 }
 
-function isBillChange(e: HistoryEntry): boolean {
-	return e.source === 'group' && e.action.startsWith('bill.') && e.action !== 'bill.deleted';
+function isEntryChange(e: HistoryEntry): boolean {
+	return e.action === 'bill.created' || e.action === 'bill.updated';
 }
 
-/** The month a bill entry leaves its bill in, or null. */
+/** The month a split entry is in after a change, or null. */
 function entryMonth(e: HistoryEntry): string | null {
 	const recMonth = isRec(e.after) ? e.after.month : undefined;
 	const month = typeof recMonth === 'string' && isMonth(recMonth) ? recMonth : e.month;
 	return isMonth(month) ? month : null;
 }
 
-/** Where a bill entry's bill opens. */
-export type BillLink = { billId: number; groupId: number; month: string };
+/** What a line's name opens: a bill, or one entry of a group's month. */
+export type BillLink = { billId: number } | { entryId: number; groupId: number; month: string };
+
+/** The bill that a change to a bill is about, or null. */
+function changedBill(e: HistoryEntry): number | null {
+	if (!billActions.has(e.action)) return null;
+	if (e.bill) return e.bill.id;
+	const r = isRec(e.after) ? e.after : isRec(e.before) ? e.before : {};
+	const id = e.action === 'bill.due' ? r.billId : r.id;
+	return isInt(id) ? id : null;
+}
 
 /**
- * Where each entry's bill can be opened, by the entry's key. None for a month
- * change, a deleted bill, or a bill deleted later. A bill in a settled month
- * links too: its page shows it read-only. The month is the newest one seen
- * for the bill among entries, listed newest first: settling moves overdue
- * bills to a later month, so older entries name a month the bill has left.
+ * What each line's name opens, by the entry's key. Nothing for a month change,
+ * or a bill or split entry that is gone. An entry in a settled month links too:
+ * its page shows it read-only. The month is the newest one seen for the entry
+ * among entries, listed newest first: settling moves overdue bills to a later
+ * month, so older lines name a month the entry has left.
  */
 export function billLinks(entries: HistoryEntry[]): Map<string, BillLink> {
 	const out = new Map<string, BillLink>();
-	const deleted = new Set<number>();
+	const gone = new Set<string>();
 	const latest = new Map<number, string>();
 	for (const e of entries) {
+		const key = `${e.source}-${e.id}`;
+		const bill = changedBill(e);
+		if (bill != null) {
+			if (e.action === 'bill.removed') gone.add(`bill-${bill}`);
+			if (!gone.has(`bill-${bill}`)) out.set(key, { billId: bill });
+			continue;
+		}
 		if (e.source !== 'group' || e.billId == null || !e.group) continue;
-		if (e.action === 'bill.deleted') deleted.add(e.billId);
-		if (!isBillChange(e) || deleted.has(e.billId)) continue;
+		if (e.action === 'bill.deleted') gone.add(`entry-${e.billId}`);
+		if (!isEntryChange(e) || gone.has(`entry-${e.billId}`)) continue;
 		const month = latest.get(e.billId) ?? entryMonth(e);
 		if (!month) continue;
 		latest.set(e.billId, month);
-		out.set(`${e.source}-${e.id}`, { billId: e.billId, groupId: e.group.id, month });
+		out.set(key, { entryId: e.billId, groupId: e.group.id, month });
 	}
 	return out;
 }

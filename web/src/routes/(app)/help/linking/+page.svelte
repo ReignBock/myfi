@@ -38,8 +38,8 @@
 	<h2>Link to a shared bill</h2>
 	<p>Choose A shared bill, then the Group and the Bill. You must be in that group.</p>
 	<p>
-		To make a new bill from the transaction, choose A new shared bill and fill in the bill. A bill
-		made from a transaction cannot take another transaction.
+		To make a new bill from the transaction, choose A new shared bill and fill in the bill. This is
+		the split of one transaction. It cannot take another.
 	</p>
 	<p>
 		The bill's actual amount becomes the total of its linked transactions. Its amount cannot be
@@ -76,7 +76,10 @@
 		next to the link. The transaction goes back to Suggestions, and myFi does not link it
 		automatically again.
 	</p>
-	<p>Unlinking the transaction a bill was made from deletes the bill.</p>
+	<p>
+		Unlinking a transaction that was split on its own deletes that split. myFi asks first when the
+		split has a comment or its own percentages.
+	</p>
 
 	<h2>Alerts and warnings</h2>
 	<p>Suggestions lists everything that waits for you, alerts first.</p>

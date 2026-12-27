@@ -144,7 +144,7 @@ The confidence rules do not change. Only what a transaction links to does.
 Bills                                                   [Add bill]
 
 Left to pay this month        Overdue
-$2,482.17                     $187.50
+$252.50                       $187.50
 
 Bill            Due            Expected   Paid from        Split              Status
 Student loan    Dec 18, 2026    $187.50   Everyday                            Overdue

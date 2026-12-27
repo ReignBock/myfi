@@ -686,28 +686,6 @@ describe('who and where', () => {
 	});
 });
 
-describe('historyRow for a bill', () => {
-	const bill = {
-		id: 7,
-		name: 'Phone',
-		expectedCents: 6500,
-		repeat: 'monthly',
-		firstOn: '2026-11-20'
-	};
-
-	it.each(['bill.added', 'bill.changed', 'bill.stopped', 'bill.removed', 'bill.due', 'bill.new'])(
-		'reads %s as a change, from its group and on its own',
-		(action) => {
-			for (const over of [{}, { source: 'bill' as const, bill: { id: 7, name: 'Phone' } }]) {
-				const e = entry({ ...over, action, before: bill, after: bill });
-				expect(historyRow(e, names)).toMatchObject({ action: 'Changed', what: 'Other details' });
-				expect(historyRows([e], names)).toHaveLength(1);
-				expect(billLinks([e]).size).toBe(0);
-			}
-		}
-	);
-});
-
 describe('historyRows', () => {
 	const link = (id: number, shownName: string, transactionId: number, at?: string) =>
 		entry({
@@ -765,9 +743,9 @@ describe('billLinks', () => {
 			bill(2, 'bill.updated', '2026-11'),
 			bill(1, 'bill.created', '2026-10', 8)
 		]);
-		expect(links.get('group-3')).toEqual({ billId: 7, groupId: 5, month: '2026-12' });
-		expect(links.get('group-2')).toEqual({ billId: 7, groupId: 5, month: '2026-12' });
-		expect(links.get('group-1')).toEqual({ billId: 8, groupId: 5, month: '2026-10' });
+		expect(links.get('group-3')).toEqual({ entryId: 7, groupId: 5, month: '2026-12' });
+		expect(links.get('group-2')).toEqual({ entryId: 7, groupId: 5, month: '2026-12' });
+		expect(links.get('group-1')).toEqual({ entryId: 8, groupId: 5, month: '2026-10' });
 	});
 
 	it('opens no deleted bill, and nothing but bills', () => {
@@ -777,5 +755,125 @@ describe('billLinks', () => {
 			entry({ id: 1, action: 'month.settled', month: '2026-11' })
 		]);
 		expect(links.size).toBe(0);
+	});
+});
+
+describe('a bill', () => {
+	const power = {
+		id: 7,
+		name: 'Power',
+		expectedCents: 6500,
+		repeat: 'monthly',
+		firstOn: '2026-11-21',
+		stopped: false,
+		paidFromAccountId: 20
+	};
+	const shared = {
+		groupId: 5,
+		groupName: 'Home',
+		firstOn: '2026-12-21',
+		billTypeId: 11,
+		billTypeName: 'Household',
+		payerId: 2,
+		portions: [
+			{ personId: 1, bp: 4000 },
+			{ personId: 2, bp: 6000 }
+		]
+	};
+	const due = {
+		billId: 7,
+		name: 'Power',
+		scheduledOn: '2026-12-21',
+		dueOn: '2026-12-21',
+		expectedCents: 6500,
+		actualCents: null,
+		closed: false,
+		comment: ''
+	};
+	const line = (action: string, before?: Rec, after?: Rec) =>
+		say(
+			historyRow(
+				entry({ source: 'bill', bill: { id: 7, name: 'Power' }, action, before, after }),
+				names
+			)
+		);
+	const cases: Case[] = [
+		[
+			'bill.added',
+			undefined,
+			power,
+			'Added Power (Bill): Expected amount = $65; First due date = Nov 21, 2026; Repeat = Monthly; Paid from = Everyday'
+		],
+		[
+			'bill.changed',
+			power,
+			{ ...power, name: 'Electric', expectedCents: 7000, paidFromAccountId: undefined },
+			'Changed Electric (Bill): Name Power > Electric; Expected amount $65 > $70; Paid from Everyday > -'
+		],
+		[
+			'bill.changed',
+			power,
+			{ ...power, split: shared },
+			'Changed Power (Bill): Split with - > Home; Bill type - > Household; Paid by - > Casey; Percentages - > Jordan 40%, Casey 60%; Split from - > Dec 21, 2026'
+		],
+		[
+			'bill.changed',
+			{ ...power, split: { groupId: 9 } },
+			power,
+			'Changed Power (Bill): Split with a group > -'
+		],
+		[
+			'bill.stopped',
+			power,
+			{ ...power, stopped: true },
+			'Changed Power (Bill): Repeat Monthly > Stopped'
+		],
+		[
+			'bill.due',
+			due,
+			{ ...due, dueOn: '2026-12-28', actualCents: 6400, comment: 'Late' },
+			'Changed Power (Due Dec 21, 2026): Due date Dec 21, 2026 > Dec 28, 2026; Actual amount - > $64; Comment - > Late'
+		],
+		[
+			'bill.due',
+			due,
+			{ ...due, closed: true },
+			'Changed Power (Due Dec 21, 2026): Paid another way No > Yes'
+		],
+		['bill.due', undefined, due, generic],
+		['bill.added', undefined, {}, generic],
+		['bill.new', power, power, generic]
+	];
+	it.each(cases)('%s', (action, before, after, said) => {
+		expect(line(action, before, after)).toBe(said);
+	});
+
+	it('names the group in a record without a split of its own', () => {
+		const flat = { ...power, paidFromAccountId: undefined, billTypeId: 11, payerId: 2 };
+		const row = historyRow(entry({ action: 'bill.added', after: flat }), names);
+		expect(say(row)).toContain('Bill type = Household; Paid by = Casey');
+		expect(row.place).toBe('Home');
+	});
+
+	it('is a place of its own', () => {
+		const e = entry({ source: 'bill', bill: { id: 7, name: 'Power' }, action: 'bill.added' });
+		expect(historyRow(e, names).place).toBe('Power');
+	});
+
+	it('opens the bill until it is removed', () => {
+		const of = (id: number, action: string, over: Partial<HistoryEntry>) =>
+			entry({ id, action, after: power, ...over });
+		const links = billLinks([
+			of(5, 'bill.changed', { source: 'bill', bill: { id: 7, name: 'Power' } }),
+			of(4, 'bill.due', { after: due }),
+			of(3, 'bill.changed', {}),
+			of(2, 'bill.removed', { before: { ...power, id: 8 }, after: undefined }),
+			of(1, 'bill.added', { after: { ...power, id: 8 } })
+		]);
+		expect([...links]).toEqual([
+			['bill-5', { billId: 7 }],
+			['group-4', { billId: 7 }],
+			['group-3', { billId: 7 }]
+		]);
 	});
 });

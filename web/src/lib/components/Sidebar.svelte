@@ -59,11 +59,19 @@
 		count: number;
 	};
 
-	/**
-	 * The links under item: its fixed children, the accounts under Accounts,
-	 * or the groups under Splits when there are two or more to switch between
-	 * (groups are kept on Profile).
-	 */
+	// The groups sit under Splits when there are two or more to switch between
+	// (groups are kept on Profile).
+	const groupLinks = $derived(
+		groups.length < 2
+			? []
+			: groups.map((g) => ({
+					id: g.id,
+					label: g.name,
+					current: isActive(path, '/splits') && g.id === groupId
+				}))
+	);
+
+	/** The links under item: its fixed children, or the accounts under Accounts. */
 	function childrenOf(item: NavItem): Child[] {
 		if (item.path === '/accounts') {
 			return accounts.map((a) => {
@@ -71,30 +79,24 @@
 				return { key: String(a.id), href, label: a.shownName, current: path === href, count: 0 };
 			});
 		}
-		if (item.path === '/splits') {
-			if (groups.length < 2) return [];
-			return groups.map((g) => ({
-				key: String(g.id),
-				href: resolve(`/(app)/splits?group=${g.id}`),
-				label: g.name,
-				current: isActive(path, '/splits') && g.id === groupId,
-				count: 0
-			}));
-		}
 		return (item.children ?? []).map((c) => ({
 			key: c.path,
 			href: resolve(c.route),
 			label: c.label,
-			current: isActive(path, c.path),
+			current:
+				isActive(path, c.path) && !(c.path === '/splits' && groupLinks.some((g) => g.current)),
 			count: c.path === '/suggestions' ? waiting : 0
 		}));
 	}
 
 	// A link with children shows them only when expanded. Until its arrow is
-	// used, it is expanded while one of its children is the current page.
+	// used, it is expanded while one of its children is the current page. Bills
+	// starts expanded, so Splits is always one click away.
 	let expanded = $state<Record<string, boolean>>({});
 	function isOpen(item: NavItem): boolean {
-		return expanded[item.path] ?? childrenOf(item).some((c) => c.current);
+		return (
+			expanded[item.path] ?? (item.path === '/bills' || childrenOf(item).some((c) => c.current))
+		);
 	}
 </script>
 
@@ -156,6 +158,20 @@
 									{/if}
 								</a>
 								<!-- eslint-enable svelte/no-navigation-without-resolve -->
+								{#if child.key === '/splits' && groupLinks.length > 0}
+									<ul class="sub">
+										{#each groupLinks as g (g.id)}
+											<li>
+												<a
+													href={resolve(`/(app)/splits?group=${g.id}`)}
+													aria-current={g.current ? 'page' : undefined}
+												>
+													<span class="label">{g.label}</span>
+												</a>
+											</li>
+										{/each}
+									</ul>
+								{/if}
 							</li>
 						{/each}
 					</ul>

@@ -8,6 +8,7 @@ import {
 	canSplit,
 	linkGroups,
 	linkKinds,
+	splitLoss,
 	transferSince,
 	transferMatches
 } from './links.ts';
@@ -191,6 +192,27 @@ describe('billFromTransactionInput', () => {
 			date: '2026-12-03',
 			comment: ''
 		});
+	});
+});
+
+describe('splitLoss', () => {
+	const portions = [
+		{ personId: 1, bp: 5000 },
+		{ personId: 2, bp: 5000 }
+	];
+	const type = { portions } as Parameters<typeof splitLoss>[1];
+	const own = [{ personId: 1, bp: 10000 }];
+
+	it('names what a person typed on the split', () => {
+		expect(splitLoss({ comment: 'Dinner', portions }, type)).toBe('its comment');
+		expect(splitLoss({ comment: '', portions: own }, type)).toBe('its own percentages');
+		expect(splitLoss({ comment: 'Dinner', portions: own }, type)).toBe(
+			'its comment and its own percentages'
+		);
+	});
+
+	it('is nothing for a split as the bill type has it', () => {
+		expect(splitLoss({ comment: '', portions }, type)).toBeNull();
 	});
 });
 

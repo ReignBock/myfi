@@ -2574,7 +2574,7 @@ paths:
         out and `inTransactionId` as the money in. It needs edit rights on
         each account involved, and for a bill membership of its group. A
         transaction already linked answers 409, as does a bill in a settled
-        month. A bill made from a transaction takes no other one: 409. Each
+        month. The split of one transaction takes no other: 409. Each
         link is recorded in the history of each account involved. With
         `scheduledOn`, `billId` is a bill of `GET /bills`, split or not, and
         the transaction pays that due date. A due date that no group splits
@@ -2616,8 +2616,8 @@ paths:
         Removes the transaction's bill link, its match to an expected
         transaction, or else its payment link and transfer pair. It needs
         edit rights on its account, and for a bill link membership of the
-        bill's group. A bill in a settled month keeps its links: 409. A bill
-        made from the transaction is deleted. A transaction with no link
+        bill's group. A bill in a settled month keeps its links: 409. The
+        split of the transaction alone is deleted. A transaction with no link
         answers 409. The transaction returns to the suggestions and is not
         linked automatically again, whether myFi or a person made the link.
         A bill's due date that no group splits is unpaid again. This also
@@ -5390,6 +5390,10 @@ components:
           description: >-
             The transaction split alone that this is. Only in a month, and only
             when the caller can see its account.
+        accountId:
+          type: integer
+          format: int64
+          description: The account of `transactionId`, and only with it.
         portions:
           type: array
           description: The bill's own percentages, by person ID. They add up to 10000.

@@ -309,7 +309,6 @@ type AttentionTarget =
 	| { to: 'account'; id: number; query?: string }
 	| { to: 'finance-day'; query: string }
 	| { to: 'bill'; id: number; query: string }
-	| { to: 'splits'; query: string }
 	| { to: 'profile' };
 
 /**
@@ -319,9 +318,8 @@ type AttentionTarget =
  * promotion warning opens the account with the promotion, a rate warning
  * opens Change rate filled in), else Profile, where the connection is. The
  * shortfall warning opens the savings account the server names, in every
- * view; without one, the short payoff's account. An overdue bill opens where its
- * due date is: the split bill, its group's month until it is made, the account a
- * bill that no group splits is paid from, or the finance day without one.
+ * view; without one, the short payoff's account. An overdue bill opens its due
+ * date on the bill.
  */
 export function attentionHref(a: {
 	kind?: string;
@@ -335,19 +333,15 @@ export function attentionHref(a: {
 	panel?: string;
 	on?: string;
 	payoff?: boolean;
-	groupId?: number;
-	entryId?: number;
+	billId?: number;
+	scheduledOn?: string;
 }): AttentionTarget {
 	if (a.kind === 'latePay' || a.kind === 'link')
 		return { to: 'finance-day', query: `?tab=${encodeURIComponent(a.panel ?? 'mine')}` };
 	if (a.kind === 'shortfall' && a.savingsAccountId != null)
 		return { to: 'account', id: a.savingsAccountId };
-	if (a.kind === 'bill') {
-		const month = `?group=${a.groupId}`;
-		if (a.entryId != null) return { to: 'bill', id: a.entryId, query: month };
-		if (a.groupId != null) return { to: 'splits', query: `${month}&month=${a.on?.slice(0, 7)}` };
-		if (a.accountId == null) return { to: 'finance-day', query: '?tab=mine' };
-	}
+	if (a.kind === 'bill' && a.billId != null)
+		return { to: 'bill', id: a.billId, query: `?due=${a.scheduledOn ?? a.on}` };
 	if (a.accountId == null) return { to: 'profile' };
 	if (a.kind === 'rate') return { to: 'account', id: a.accountId, query: rateWarningQuery(a) };
 	if (a.kind === 'kind' || a.kind === 'details' || a.kind === 'predictions')

@@ -58,10 +58,7 @@ test('reopen latest month', async ({ page, browser }, info) => {
 	const groceries = changeLine(changes, 'Added Groceries', place).getByRole('link', {
 		name: 'Groceries'
 	});
-	await expect(groceries).toHaveAttribute(
-		'href',
-		new RegExp(`^/bills/\\d+\\?group=${s.groupId}&month=${last}$`)
-	);
+	await expect(groceries).toHaveAttribute('href', /^\/(bills\/\d+$|splits\/entries\/\d+\?)/);
 
 	const reopen = settled.getByRole('button', { name: `Reopen ${label(last)}` });
 	await reopen.click();

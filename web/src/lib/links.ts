@@ -7,6 +7,7 @@ import {
 	activeTypes,
 	centsToInput,
 	maxPayee,
+	splitChanged,
 	toInput,
 	typePortions,
 	type FormState
@@ -16,6 +17,7 @@ import { formatDate } from './dates.svelte.ts';
 
 type BillType = components['schemas']['BillType'];
 type BillLink = components['schemas']['BillLink'];
+type Portion = components['schemas']['Portion'];
 type BillFromTransactionInput = components['schemas']['BillFromTransactionInput'];
 type LinkSummary = components['schemas']['LinkSummary'];
 type Source = components['schemas']['Transaction']['source'];
@@ -147,6 +149,22 @@ export function billFromTransactionInput(
 	const body = toInput(f, types);
 	delete body.actualCents;
 	return { groupId, ...body };
+}
+
+/**
+ * What goes with the split of one transaction when that is unlinked, besides
+ * the split itself: "its comment and its own percentages". Null when it has
+ * neither, so nothing typed is lost.
+ */
+export function splitLoss(
+	entry: { comment: string; portions: Portion[] },
+	type: BillType | undefined
+): string | null {
+	const lost = [
+		entry.comment !== '' && 'its comment',
+		splitChanged(entry.portions, type) && 'its own percentages'
+	].filter(Boolean);
+	return lost.length > 0 ? lost.join(' and ') : null;
 }
 
 /**

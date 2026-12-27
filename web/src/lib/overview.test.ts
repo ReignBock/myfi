@@ -433,12 +433,11 @@ describe('attentionHref', () => {
 			query: '?tab=1-2'
 		});
 	});
-	it('opens where an overdue bill is', () => {
-		const at = (over: object) => attentionHref({ kind: 'bill', on: '2026-12-20', ...over });
-		expect(at({ accountId: 4 })).toEqual({ to: 'account', id: 4 });
-		expect(at({})).toEqual({ to: 'finance-day', query: '?tab=mine' });
-		expect(at({ groupId: 3, entryId: 31 })).toEqual({ to: 'bill', id: 31, query: '?group=3' });
-		expect(at({ groupId: 3 })).toEqual({ to: 'splits', query: '?group=3&month=2026-12' });
+	it('opens the due date of an overdue bill, whoever pays it from where', () => {
+		const about = { kind: 'bill', billId: 7, scheduledOn: '2026-12-20', on: '2026-12-22' };
+		const target = { to: 'bill', id: 7, query: '?due=2026-12-20' };
+		expect(attentionHref(about)).toEqual(target);
+		expect(attentionHref({ ...about, accountId: 4 })).toEqual(target);
 	});
 	it('opens Profile for an item about a connection', () => {
 		expect(attentionHref({ connectionId: 2 })).toEqual({ to: 'profile' });

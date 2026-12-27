@@ -150,7 +150,6 @@ test('a person in a group creates another from Profile', async ({ page, browser 
 		// With two groups, Splits lists each one under it.
 		const nav = page.getByRole('navigation', { name: 'Main' });
 		await expect(nav.getByRole('link', { name: 'New group' })).toHaveCount(0);
-		await nav.getByRole('button', { name: 'Splits links' }).click();
 		await expect(nav.getByRole('link', { name: s.name })).toBeVisible();
 		await nav.getByRole('link', { name }).click();
 		await expect(page).toHaveURL(/\/splits\?group=\d+/);

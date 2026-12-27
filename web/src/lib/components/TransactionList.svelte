@@ -26,7 +26,7 @@
 		undoLinkHelp,
 		type HelpPart
 	} from '#lib/account.ts';
-	import { canLink, canSplit } from '#lib/links.ts';
+	import { canLink, canSplit, splitLoss } from '#lib/links.ts';
 	import { formatCents } from '#lib/money.ts';
 	import Button from './Button.svelte';
 	import LevelIcon from './LevelIcon.svelte';
@@ -58,6 +58,7 @@
 	import { targetText } from '#lib/suggestions.ts';
 
 	type Transaction = components['schemas']['Transaction'];
+	type LinkSummary = components['schemas']['LinkSummary'];
 	type Suggestion = components['schemas']['Suggestion'];
 	type EntryInput = components['schemas']['EntryInput'];
 	type PaymentLink = components['schemas']['PaymentLink'];
@@ -472,6 +473,57 @@
 		onchanged();
 	}
 
+	// Unlinking a transaction that was split on its own deletes that split. When
+	// the split holds something a person typed, it asks first and says what goes.
+	let losing = $state<{ t: Transaction; what: string } | null>(null);
+	let loseConfirm = $state<ConfirmDialog>();
+
+	/** What goes with the split a bill link belongs to, or null for nothing typed. */
+	async function lossOf(t: Transaction, l: LinkSummary): Promise<string | null> {
+		if (l.kind !== 'bill' || l.groupId == null || l.billId == null) return null;
+		const group = { groupId: l.groupId };
+		const { month } = await call(
+			api.GET('/groups/{groupId}/bills/{billId}', {
+				params: { path: { ...group, billId: l.billId } }
+			})
+		);
+		const [view, types] = await Promise.all([
+			call(api.GET('/groups/{groupId}/months/{month}', { params: { path: { ...group, month } } })),
+			call(api.GET('/groups/{groupId}/bill-types', { params: { path: group } }))
+		]);
+		const entry = view.bills.find((b) => b.id === l.billId);
+		if (entry?.transactionId !== t.id) return null;
+		return splitLoss(
+			entry,
+			types.find((x) => x.id === entry.billTypeId)
+		);
+	}
+
+	async function askUnlink(t: Transaction, l: LinkSummary, from: HTMLElement) {
+		if (undoing !== null) return;
+		undoing = t.id;
+		rowError = null;
+		try {
+			const what = await lossOf(t, l);
+			if (what) {
+				losing = { t, what };
+				await loseConfirm?.show(from);
+				return;
+			}
+		} catch (e) {
+			rowError = { id: t.id, text: problemText(e, 'The link could not be removed. Try again.') };
+			return;
+		} finally {
+			undoing = null;
+		}
+		await unlink(t, l.automatic);
+	}
+
+	async function unlinkLosing(): Promise<string | void> {
+		if (!losing) return;
+		await unlink(losing.t, false);
+	}
+
 	// Undo link removes a match or an automatic link, Unlink a hand-made one:
 	// the same request, from the row's menu.
 	async function unlink(t: Transaction, automatic: boolean) {
@@ -805,7 +857,13 @@
 											<div>
 												<dt>Linked to</dt>
 												<dd>
-													{target.name}{#if l === removes}{const label = $derived(
+													{#if l.kind === 'bill' && l.billId != null && l.groupId != null}<a
+															href="{resolve('/(app)/splits/entries/[id]', {
+																id: String(l.billId)
+															})}?group={l.groupId}"
+														>
+															{target.name}
+														</a>{:else}{target.name}{/if}{#if l === removes}{const label = $derived(
 															l.automatic ? 'Undo link' : 'Unlink'
 														)}{const help = $derived(undoLinkHelp(t, editable))}<span class="undo">
 															{#snippet undoButton(tip?: string)}<Button
@@ -813,7 +871,8 @@
 																	describedby={tip}
 																	needsConnection
 																	disabled={undoing !== null}
-																	onclick={() => void unlink(t, l.automatic)}
+																	onclick={(e) =>
+																		void askUnlink(t, l, e.currentTarget as HTMLElement)}
 																>
 																	{#if undoing === t.id}{l.automatic
 																			? 'Undoing'
@@ -930,6 +989,23 @@
 				{removing.description}, {formatCents(removing.amountCents)} on {formatDate(
 					removing.postedOn
 				)}, leaves the account and its history keeps a record.
+			</p>
+		{/if}
+	{/snippet}
+</ConfirmDialog>
+
+<ConfirmDialog
+	bind:this={loseConfirm}
+	title="Unlink this transaction?"
+	confirmLabel="Unlink"
+	busyLabel="Unlinking"
+	onconfirm={unlinkLosing}
+	onclose={() => (losing = null)}
+>
+	{#snippet body()}
+		{#if losing}
+			<p>
+				{losing.t.description} is split on its own. Its split is deleted, with {losing.what}.
 			</p>
 		{/if}
 	{/snippet}

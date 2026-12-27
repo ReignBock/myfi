@@ -23,11 +23,18 @@
 		places = false
 	}: {
 		rows: HistoryRow[];
-		/** The bill each row's name opens, by the row's key. */
+		/** What each row's name opens, by the row's key. */
 		links?: ReadonlyMap<string, BillLink>;
 		/** Show the group, account or panel of each change. */
 		places?: boolean;
 	} = $props();
+
+	/** A bill, or an entry of a group's month, which goes on to its bill. */
+	function hrefOf(l: BillLink): string {
+		if ('billId' in l) return resolve('/(app)/bills/[id]', { id: String(l.billId) });
+		const entry = resolve('/(app)/splits/entries/[id]', { id: String(l.entryId) });
+		return `${entry}?group=${l.groupId}&month=${l.month}`;
+	}
 
 	const days = $derived(byDay(rows));
 	const open = new SvelteSet<string>();
@@ -95,13 +102,8 @@
 							<time datetime={row.at}>{formatTime(row.at)}</time>
 							<span class="action"><span class="tag {tones[row.action]}">{row.action}</span></span>
 							<span class="what">
-								{#if link}<a
-										href="{resolve('/(app)/bills/[id]', {
-											id: String(link.billId)
-										})}?group={link.groupId}&month={link.month}"
-									>
-										{row.what}
-									</a>{:else}<span class="name">
+								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- hrefOf resolves it -->
+								{#if link}<a href={hrefOf(link)}>{row.what}</a>{:else}<span class="name">
 										{row.what}
 									</span>{/if}
 								{#if row.kind}<span class="kind">{row.kind}</span>{/if}

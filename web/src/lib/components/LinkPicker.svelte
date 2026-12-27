@@ -160,7 +160,8 @@
 		}
 	}
 
-	// Every bill in the group's unsettled months, newest month first.
+	// Every bill in the group's unsettled months, newest month first. The split of
+	// one transaction is left out: it takes no other.
 	async function unsettledBills(id: number): Promise<Bill[]> {
 		const months = (
 			await call(api.GET('/groups/{groupId}/months', { params: { path: { groupId: id } } }))
@@ -174,7 +175,7 @@
 				)
 			)
 		);
-		return views.flatMap((v) => v.bills);
+		return views.flatMap((v) => v.bills).filter((b) => b.billId != null);
 	}
 
 	// The most pages read per account when looking for the other half.
