@@ -58,6 +58,12 @@ psql -q -v ON_ERROR_STOP=1 -d "$db" -f "$dump" >/dev/null
 # skip every connection.
 psql -q -v ON_ERROR_STOP=1 -d "$db" -c "insert into simplefin_requests (connection_id, kind, ok)
 	select id, 'manual', true from simplefin_connections, generate_series(1, 24)"
+# The demo gives only Jordan finance days. Casey gets the same ones, so Casey's
+# panels are compared too.
+psql -q -v ON_ERROR_STOP=1 -d "$db" -c "insert into finance_days (person_id, day)
+	select casey.id, f.day from finance_days f
+	join people jordan on jordan.id = f.person_id and jordan.sub = 'jordan'
+	cross join people casey where casey.sub = 'casey'"
 
 read -r app_port oidc_port < <(node -e '
 	const servers = [0, 1].map(() => require("net").createServer().listen(0, "127.0.0.1"));
