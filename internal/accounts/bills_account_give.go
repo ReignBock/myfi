@@ -170,16 +170,18 @@ func (p accountPlan) give(pays []accountPayment, added int64) (map[int64]int, er
 // target returns the index of the due date that the payment l goes to, -1 for none:
 // the oldest one open, else the oldest one it raises. With strict set, refused says
 // that another person pays the oldest one open. Any other due date of another
-// person takes none.
+// person takes none. The finance days can change after a payment was linked, so it
+// also counts for the due date it names already.
 func (p accountPlan) target(l accountPayment, strict bool) (i int, refused bool) {
 	other := func(d splitDue) bool { return d.payer != 0 && l.payer != 0 && d.payer != l.payer }
+	counts := func(d splitDue) bool { return !l.on.Before(d.start) || l.dueID != 0 && l.dueID == d.ID }
 	for i, d := range p.dues {
-		if d.covered && d.open() && !l.on.Before(d.start) && (strict || !other(d)) {
+		if d.covered && d.open() && counts(d) && (strict || !other(d)) {
 			return i, other(d)
 		}
 	}
 	for i, d := range p.dues {
-		if d.takes() && !l.on.Before(d.start) && !other(d) && p.raisedBy(i, l) > d.share.amount {
+		if d.takes() && counts(d) && !other(d) && p.raisedBy(i, l) > d.share.amount {
 			return i, false
 		}
 	}

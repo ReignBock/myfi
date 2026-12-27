@@ -258,3 +258,76 @@ func TestSharedLinkOrderKeeps(t *testing.T) {
 		f.wantEntries(bill, "2026-10-15 185000/185000 Jordan", "2026-11-15 185000/185000 Jordan", "2026-12-15 185000/185000 Jordan")
 	})
 }
+
+// TestSharedPaidMonthKeepsItsPayment: the finance days that decide change after a
+// month was paid. Its payment is now dated before the month's first day, and still
+// pays it when another payment is linked or unlinked.
+func TestSharedPaidMonthKeepsItsPayment(t *testing.T) {
+	const oct, nov, dec = "2026-10-15 185000/185000 Jordan", "2026-11-15 185000/185000 Jordan", "2026-12-15 185000/185000 Jordan"
+	settles := func(f *linkFixture, october, november, december money.Cents) {
+		f.t.Helper()
+		f.wantNet(2026, 10, october, -october)
+		f.wantNet(2026, 11, november, -november)
+		f.wantNet(2026, 12, december, -december)
+	}
+	t.Run("two months paid", func(t *testing.T) {
+		f := newLinkFixture(t)
+		loan, bill := f.autumnLoan()
+		f.pay(loan, "2026-10-03", mortgagePayment)
+		f.pay(loan, "2026-11-03", mortgagePayment)
+		f.days(f.jordan, 5, 20)
+		f.pay(loan, "2026-12-10", mortgagePayment)
+		f.wantPays(loan, "2026-10-03 for 2026-10-15", "2026-11-03 for 2026-11-15", "2026-12-10 for 2026-12-15")
+		f.wantEntries(bill, oct, nov, dec)
+		settles(f, 92500, 92500, 92500)
+	})
+	t.Run("a second finance day, October settled", func(t *testing.T) {
+		f := newLinkFixture(t)
+		loan, bill := f.autumnLoan()
+		f.days(f.jordan, 1)
+		f.pay(loan, "2026-10-05", mortgagePayment)
+		f.settleMonth(2026, time.October)
+		f.pay(loan, "2026-11-05", mortgagePayment)
+		f.days(f.jordan, 1, 10)
+		f.pay(loan, "2026-12-10", mortgagePayment)
+		f.wantPays(loan, "2026-10-05 for 2026-10-15", "2026-11-05 for 2026-11-15", "2026-12-10 for 2026-12-15")
+		f.wantEntries(bill, oct, nov, dec)
+		settles(f, 92500, 92500, 92500)
+	})
+	t.Run("an extra payment", func(t *testing.T) {
+		f := newLinkFixture(t)
+		loan, bill := f.splitHomeLoan()
+		f.pay(loan, "2026-12-03", mortgagePayment)
+		f.days(f.jordan, 5, 20)
+		f.pay(loan, "2026-12-10", 10000)
+		f.wantPays(loan, "2026-12-03 for 2026-12-15", "2026-12-10 for none")
+		f.wantEntries(bill, dec)
+		settles(f, 0, 0, 92500)
+	})
+	t.Run("another payer", func(t *testing.T) {
+		f := newLinkFixture(t)
+		loan, bill := f.autumnLoan()
+		f.days(f.casey, 5, 20)
+		f.pay(loan, "2026-10-03", mortgagePayment)
+		f.pay(loan, "2026-11-03", mortgagePayment)
+		in := f.halves("2026-10-15")
+		in.Payer = f.casey
+		f.split(f.jordan, bill, in)
+		f.pay(loan, "2026-12-10", mortgagePayment)
+		f.wantPays(loan, "2026-10-03 for 2026-10-15", "2026-11-03 for 2026-11-15", "2026-12-10 for 2026-12-15")
+		f.wantEntries(bill, oct, nov, dec)
+		settles(f, 92500, 92500, 92500)
+	})
+	t.Run("an unlink", func(t *testing.T) {
+		f := newLinkFixture(t)
+		loan, bill := f.autumnLoan()
+		f.pay(loan, "2026-10-03", mortgagePayment)
+		f.pay(loan, "2026-11-03", mortgagePayment)
+		last := f.pay(loan, "2026-12-03", mortgagePayment)
+		f.days(f.jordan, 5, 20)
+		f.check(f.svc.Unlink(f.ctx, f.jordan, last))
+		f.wantPays(loan, "2026-10-03 for 2026-10-15", "2026-11-03 for 2026-11-15")
+		f.wantEntries(bill, oct, nov, "2026-12-15 185000/- Jordan")
+		settles(f, 92500, 92500, 0)
+	})
+}
