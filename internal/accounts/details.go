@@ -341,14 +341,16 @@ func toCents(v *int64) *money.Cents {
 // SetDetails sets the details of a card, loan or promotion account. It needs
 // edit rights. A change writes a history row; the same values write nothing.
 func (s *Service) SetDetails(ctx context.Context, actor money.PersonID, accountID int64, in Details) error {
-	return s.writeAccount(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
-		return setDetailsTx(ctx, tx, actor, accountID, in)
+	return s.writePaying(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
+		return s.setDetailsTx(ctx, tx, actor, accountID, in)
 	})
 }
 
 // setDetailsTx is SetDetails inside the caller's transaction, after the
-// caller has checked the actor's rights.
-func setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID int64, in Details) error {
+// caller has checked the actor's rights. It makes the bill of the account's
+// payment, or brings it in line. The payer of a split one who changes Paid from
+// changes that of the split too.
+func (s *Service) setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID int64, in Details) error {
 	var kind string
 	if err := tx.QueryRow(ctx, `select kind from accounts where id = $1`, accountID).Scan(&kind); err != nil {
 		return fmt.Errorf("read account %d: %w", accountID, err)
@@ -437,7 +439,19 @@ func setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountI
 			return fmt.Errorf("clear dismissed warnings: %w", err)
 		}
 	}
-	return record(ctx, tx, accountID, &actor, ActionDetails, before, after)
+	if err := record(ctx, tx, accountID, &actor, ActionDetails, before, after); err != nil {
+		return err
+	}
+	if cur != nil && !equalID(cur.PaidFromAccountID, d.PaidFromAccountID) {
+		if _, sp, _, err := accountBill(ctx, tx, accountID); err != nil {
+			return err
+		} else if sp != nil && sp.Payer == actor {
+			if err := storePaying(ctx, tx, sp, d.PaidFromAccountID); err != nil {
+				return err
+			}
+		}
+	}
+	return s.followAccount(ctx, tx, actor, accountID)
 }
 
 // Details returns an account's details, or nil when none are set. Anyone who

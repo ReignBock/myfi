@@ -107,10 +107,6 @@ func serve(ctx, force context.Context, getenv func(string) string, stdout io.Wri
 	signIn.Logger = logger
 	svc := splits.NewService(pool, cfg.TimeZone, time.Now).WithAccessGroups(cfg.OIDC.UserGroups, cfg.OIDC.AdminGroups).
 		WithLogger(logger)
-	// Due dates and expected bills are made now, every hour, and after any
-	// recurring bill change. The job stops with the server context.
-	go svc.RunGenerator(ctx, time.Hour)
-
 	// Without an encryption key, bank sync is off and manual accounts still work.
 	var box *secret.Box
 	if cfg.EncryptionKey != nil {
@@ -121,6 +117,9 @@ func serve(ctx, force context.Context, getenv func(string) string, stdout io.Wri
 	}
 	accts := accounts.NewService(pool, box, &simplefin.Client{}, cfg.TimeZone, time.Now).WithLogger(logger).
 		WithSplits(svc)
+	// Due dates and expected bills are made now, every hour, and after any
+	// recurring bill change. The job stops with the server context.
+	go svc.RunGenerator(ctx, time.Hour)
 	// Bank sync: each connection's daily sync, and history backfill. The job
 	// stops with the server context.
 	go accts.RunScheduler(ctx, time.Minute)

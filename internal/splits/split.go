@@ -32,6 +32,8 @@ const (
 
 	// ReasonOneOwner is why a shared bill takes no payment of a second person.
 	ReasonOneOwner = "All of a bill's transactions must come from one person's accounts."
+	// ReasonAccountBill is why the payment of an account changes only with it.
+	ReasonAccountBill = "This bill follows its account. Change the account instead."
 )
 
 // ErrSplitChanged means a bill's split began while a change waited for the bill.
@@ -214,6 +216,13 @@ func (s *Service) FirstToShare(ctx context.Context, q querier, b bills.Bill, gro
 	}
 }
 
+// SplitAccountBill is SetSplit for the payment of a loan or promotion account:
+// the split starts on in.FromOn, which the caller has made one of its due dates,
+// and the caller checks the payments of the dates it covers.
+func (s *Service) SplitAccountBill(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, in SplitInput) (Split, error) {
+	return s.setSplit(ctx, tx, actor, b, in)
+}
+
 // setSplit is SetSplit for a split that starts on in.FromOn, whatever the bill's
 // due dates: the first day of a recurring bill's start month.
 func (s *Service) setSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, in SplitInput) (Split, error) {
@@ -300,10 +309,16 @@ func (s *Service) EndSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 	} else if !ok {
 		return ErrNotFound
 	}
+	return s.FinishSplit(ctx, tx, actor, *sp)
+}
+
+// FinishSplit is EndSplit for the running split sp, whoever the actor is. It is
+// for the owner of an account that has no payments any more.
+func (s *Service) FinishSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID, sp Split) error {
 	if _, err := tx.Exec(ctx, `update bill_splits set ended_on = $2 where id = $1`, sp.ID, s.today()); err != nil {
 		return fmt.Errorf("end split: %w", err)
 	}
-	return s.RemoveUnpaid(ctx, tx, actor, b.ID, sp.GroupID, time.Time{}, nil)
+	return s.RemoveUnpaid(ctx, tx, actor, sp.BillID, sp.GroupID, time.Time{}, nil)
 }
 
 // CheckUnsettled checks, before a locked bill becomes one due once or its one
@@ -355,28 +370,54 @@ func (s *Service) RemoveUnpaid(ctx context.Context, tx pgx.Tx, actor money.Perso
 		return fmt.Errorf("list unpaid entries: %w", err)
 	}
 	for _, id := range unpaid {
-		cur, err := s.loadBillIn(ctx, tx, groupID, id)
-		if err != nil {
+		if err := s.RemoveEntry(ctx, tx, &actor, groupID, id); err != nil {
 			return err
-		}
-		if err := s.deleteEntry(ctx, tx, actor, cur); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `update split_entries set bill_due_id = null where id = $1`, id); err != nil {
-			return fmt.Errorf("let go of a due date: %w", err)
 		}
 	}
 	return nil
 }
 
-// deleteEntry marks an entry deleted and records it.
-func (s *Service) deleteEntry(ctx context.Context, tx pgx.Tx, actor money.PersonID, cur Bill) error {
+// RemoveEntry deletes an entry of a group, which lets go of its due date. The
+// caller has checked that its month is not settled. actor is nil when no person
+// made the change.
+func (s *Service) RemoveEntry(ctx context.Context, tx pgx.Tx, actor *money.PersonID, groupID, id int64) error {
+	cur, err := s.loadBillIn(ctx, tx, groupID, id)
+	if err != nil {
+		return err
+	}
+	if err := s.deleteEntry(ctx, tx, actor, cur); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `update split_entries set bill_due_id = null where id = $1`, id); err != nil {
+		return fmt.Errorf("let go of a due date: %w", err)
+	}
+	return nil
+}
+
+// CheckOpen checks that the entry of a due date, if it has one, is not in a
+// settled month: a ConflictError.
+func CheckOpen(ctx context.Context, q querier, dueID int64) error {
+	var settled bool
+	if err := q.QueryRow(ctx, `select exists (select 1 from split_entries e
+		join settled_months m on m.group_id = e.group_id and m.month = e.month
+		where e.bill_due_id = $1 and e.deleted_at is null)`, dueID).Scan(&settled); err != nil {
+		return fmt.Errorf("check the month of due date %d: %w", dueID, err)
+	}
+	if settled {
+		return &ConflictError{Reason: reasonSettledEntry}
+	}
+	return nil
+}
+
+// deleteEntry marks an entry deleted and records it. actor is nil when no person
+// deleted it.
+func (s *Service) deleteEntry(ctx context.Context, tx pgx.Tx, actor *money.PersonID, cur Bill) error {
 	if _, err := tx.Exec(ctx, `
 		update split_entries set deleted_at = now(), revision = revision + 1, updated_at = now() where id = $1`,
 		cur.ID); err != nil {
 		return fmt.Errorf("delete bill: %w", err)
 	}
-	return s.record(ctx, tx, Event{GroupID: cur.GroupID, Actor: &actor, Kind: KindBillDeleted,
+	return s.record(ctx, tx, Event{GroupID: cur.GroupID, Actor: actor, Kind: KindBillDeleted,
 		BillID: &cur.ID, Month: &cur.Month, Before: recordOf(cur)})
 }
 
@@ -393,7 +434,7 @@ func (s *Service) deleteEntry(ctx context.Context, tx pgx.Tx, actor money.Person
 // each date it skipped. It also skips and logs a date with a payment that the
 // group cannot take: see LinkedToDue.
 func (s *Service) MakeEntries(ctx context.Context, tx pgx.Tx, b bills.Bill, sp Split) (int, error) {
-	rows, err := tx.Query(ctx, `select d.id, d.due_on, coalesce(d.name, b.name), d.expected_cents,
+	rows, err := tx.Query(ctx, `select d.id, d.due_on, coalesce(d.name, `+bills.NameSQL+`), d.expected_cents,
 			coalesce(d.actual_cents, case when d.closed_at is not null then d.expected_cents end), d.comment
 		from bill_dues d join bills b on b.id = d.bill_id
 		where d.bill_id = $1 and d.deleted_at is null and d.scheduled_on >= $2 and d.due_on < $3
@@ -823,7 +864,7 @@ func DropSplits(ctx context.Context, tx pgx.Tx, billID int64) error {
 // syncedValues returns the values of cur with what its due date says now.
 func syncedValues(ctx context.Context, tx pgx.Tx, cur Bill, settled map[months.Month]bool) (entryValues, error) {
 	v := valuesOf(cur)
-	if err := tx.QueryRow(ctx, `select coalesce(d.name, b.name), d.due_on, d.expected_cents, d.actual_cents, d.comment
+	if err := tx.QueryRow(ctx, `select coalesce(d.name, `+bills.NameSQL+`), d.due_on, d.expected_cents, d.actual_cents, d.comment
 		from bill_dues d join bills b on b.id = d.bill_id where d.id = $1`, *cur.DueID).
 		Scan(&v.payee, &v.date, &v.expected, &v.actual, &v.comment); err != nil {
 		return v, fmt.Errorf("read due date %d: %w", *cur.DueID, err)

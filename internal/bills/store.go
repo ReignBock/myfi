@@ -36,7 +36,10 @@ type Querier interface {
 }
 
 // Bill is why money moves. AccountID is set for the payment of a loan, card or
-// promotion. Expected is nil for a bill with no amount of its own.
+// promotion. Such a bill has the name and Paid from of its account, and its
+// schedule only says its day: the account's amounts due are its due dates, and
+// this package gives only those that are stored. Expected is nil for a bill with
+// no amount of its own.
 //
 // MadeThrough is the last date up to which due dates were made. Nil counts as
 // today: due dates missed before it are never made.
@@ -64,8 +67,13 @@ type Due struct {
 	Closed           bool // Paid another way
 }
 
-const billColumns = `id, owner_id, account_id, name, expected_cents, repeat, first_on, from_on, stopped_on, made_through,
-	paid_from_account_id, revision`
+// NameSQL is the name of bill b: the account's for the payment of an account,
+// as it is now, else its own.
+const NameSQL = `coalesce((select left(coalesce(a.display_name, a.name), 80) from accounts a where a.id = b.account_id), b.name)`
+
+const billColumns = `b.id, b.owner_id, b.account_id, ` + NameSQL + `, b.expected_cents, b.repeat, b.first_on, b.from_on, b.stopped_on, b.made_through,
+	case when b.account_id is null then b.paid_from_account_id
+		else (select x.paid_from_account_id from account_details x where x.account_id = b.account_id) end, b.revision`
 
 func scanBill(row pgx.Row) (Bill, error) {
 	var b Bill
@@ -81,7 +89,7 @@ func scanBill(row pgx.Row) (Bill, error) {
 
 // Load reads a bill. A missing one is ErrNotFound.
 func Load(ctx context.Context, q Querier, id int64) (Bill, error) {
-	b, err := scanBill(q.QueryRow(ctx, `select `+billColumns+` from bills where id = $1`, id))
+	b, err := scanBill(q.QueryRow(ctx, `select `+billColumns+` from bills b where b.id = $1`, id))
 	if err != nil {
 		return Bill{}, fmt.Errorf("load bill %d: %w", id, err)
 	}
@@ -91,7 +99,7 @@ func Load(ctx context.Context, q Querier, id int64) (Bill, error) {
 // Lock reads a bill and locks its row until tx ends. The lock comes after a
 // group's and before an account's.
 func Lock(ctx context.Context, tx pgx.Tx, id int64) (Bill, error) {
-	b, err := scanBill(tx.QueryRow(ctx, `select `+billColumns+` from bills where id = $1 for update`, id))
+	b, err := scanBill(tx.QueryRow(ctx, `select `+billColumns+` from bills b where b.id = $1 for update of b`, id))
 	if err != nil {
 		return Bill{}, fmt.Errorf("lock bill %d: %w", id, err)
 	}
@@ -106,7 +114,7 @@ func Insert(ctx context.Context, tx pgx.Tx, b Bill) (Bill, error) {
 		b.MadeThrough = &before
 	}
 	b, err := scanBill(tx.QueryRow(ctx, `
-		insert into bills (owner_id, account_id, name, expected_cents, repeat, first_on, from_on, stopped_on, made_through, paid_from_account_id)
+		insert into bills as b (owner_id, account_id, name, expected_cents, repeat, first_on, from_on, stopped_on, made_through, paid_from_account_id)
 		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning `+billColumns,
 		int64(b.Owner), b.AccountID, b.Name, b.Expected, b.Schedule.Repeat, b.Schedule.First, b.Schedule.From, b.Schedule.StoppedOn,
 		b.MadeThrough, b.PaidFrom))
@@ -121,8 +129,8 @@ func Insert(ctx context.Context, tx pgx.Tx, b Bill) (Bill, error) {
 // for a change that later due dates take.
 func Save(ctx context.Context, tx pgx.Tx, b Bill) (Bill, error) {
 	saved, err := scanBill(tx.QueryRow(ctx, `
-		update bills set name = $2, expected_cents = $3, repeat = $4, first_on = $5, from_on = $6, stopped_on = $7,
-			paid_from_account_id = $8, revision = revision + 1
+		update bills b set name = $2, expected_cents = $3, repeat = $4, first_on = $5, from_on = $6, stopped_on = $7,
+			paid_from_account_id = case when account_id is null then $8::bigint end, revision = revision + 1
 		where id = $1 returning `+billColumns,
 		b.ID, b.Name, b.Expected, b.Schedule.Repeat, b.Schedule.First, b.Schedule.From, b.Schedule.StoppedOn, b.PaidFrom))
 	if err != nil {
@@ -137,6 +145,15 @@ func scanDue(row pgx.CollectableRow) (Due, error) {
 	var d Due
 	err := row.Scan(&d.ID, &d.BillID, &d.ScheduledOn, &d.On, &d.Expected, &d.Actual, &d.Comment, &d.Closed)
 	return d, err
+}
+
+// dates is the schedule that gives the bill's due dates. That of an account's
+// payment gives none.
+func (b Bill) dates() Schedule {
+	if b.AccountID != nil {
+		return Schedule{First: b.Schedule.First, Repeat: b.Schedule.Repeat, StoppedOn: &b.Schedule.First}
+	}
+	return b.Schedule
 }
 
 // madeThrough returns b.MadeThrough, or today for a bill without one.
@@ -163,7 +180,7 @@ func Dues(ctx context.Context, q Querier, b Bill, today, from, to time.Time) ([]
 	if after := b.madeThrough(today).AddDate(0, 0, 1); after.After(from) {
 		from = after
 	}
-	if later := b.Schedule.Dates(from, to); len(later) > 0 {
+	if later := b.dates().Dates(from, to); len(later) > 0 {
 		taken, err := scheduled(ctx, q, b.ID)
 		if err != nil {
 			return nil, err
@@ -321,9 +338,9 @@ func nextFree(ctx context.Context, q Querier, b Bill, after time.Time) (time.Tim
 	if err != nil {
 		return time.Time{}, false, err
 	}
-	on, ok := b.Schedule.Next(after)
+	on, ok := b.dates().Next(after)
 	for ok && slices.ContainsFunc(taken, on.Equal) {
-		on, ok = b.Schedule.Next(on)
+		on, ok = b.dates().Next(on)
 	}
 	return on, ok, nil
 }
@@ -398,7 +415,7 @@ func MakeThrough(today time.Time) time.Time {
 func MakeDues(ctx context.Context, tx pgx.Tx, b Bill, today, through time.Time) (int, error) {
 	n := 0
 	made := b.madeThrough(today)
-	for _, on := range b.Schedule.Dates(made.AddDate(0, 0, 1), through) {
+	for _, on := range b.dates().Dates(made.AddDate(0, 0, 1), through) {
 		stored, err := insertDue(ctx, tx, b, on)
 		if err != nil {
 			return n, err
@@ -438,7 +455,7 @@ func insertDue(ctx context.Context, tx pgx.Tx, b Bill, on time.Time) (bool, erro
 // stores it first when only the schedule gives it. A date the bill is not due
 // on, or a deleted due date, is ErrNotFound.
 func StoreDue(ctx context.Context, tx pgx.Tx, b Bill, scheduledOn time.Time) (Due, error) {
-	if len(b.Schedule.Dates(scheduledOn, scheduledOn)) == 1 {
+	if len(b.dates().Dates(scheduledOn, scheduledOn)) == 1 {
 		if _, err := insertDue(ctx, tx, b, scheduledOn); err != nil {
 			return Due{}, err
 		}
@@ -464,7 +481,7 @@ func LoadDue(ctx context.Context, q Querier, id int64) (Due, string, error) {
 	var d Due
 	var name string
 	err := q.QueryRow(ctx, `select d.id, d.bill_id, d.scheduled_on, d.due_on, d.expected_cents, d.actual_cents, d.comment,
-			d.closed_at is not null, coalesce(d.name, b.name)
+			d.closed_at is not null, coalesce(d.name, `+NameSQL+`)
 		from bill_dues d join bills b on b.id = d.bill_id where d.id = $1 and d.deleted_at is null`, id).
 		Scan(&d.ID, &d.BillID, &d.ScheduledOn, &d.On, &d.Expected, &d.Actual, &d.Comment, &d.Closed, &name)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -774,7 +791,7 @@ func Delete(ctx context.Context, tx pgx.Tx, id int64) error {
 // HasDue reports whether the bill has a due date scheduled from from to to,
 // both included, stored or given by its schedule.
 func HasDue(ctx context.Context, q Querier, b Bill, from, to time.Time) (bool, error) {
-	if len(b.Schedule.Dates(from, to)) > 0 {
+	if len(b.dates().Dates(from, to)) > 0 {
 		return true, nil
 	}
 	var ok bool

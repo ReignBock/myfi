@@ -203,10 +203,9 @@ const datesAhead = `(b.repeat <> 'never' or b.made_through is null or b.made_thr
 // makesEntries returns the SQL test that bill b, with the running split sp, may
 // still have entries to make on the day today: it has due dates to make, or one
 // with no entry yet. A stopped bill has them until its stop, and only when the
-// split starts before that.
+// split starts before that. The payment of an account always may.
 func makesEntries(today time.Time) string {
-	return `b.account_id is null
-		and (b.stopped_on is null or b.stopped_on > sp.from_on
+	return `(b.stopped_on is null or b.stopped_on > sp.from_on
 			and (b.stopped_on > date '` + today.Format(time.DateOnly) + `' or b.made_through < b.stopped_on - 1))
 		and (` + datesAhead + `
 			or exists (select 1 from bill_dues d where d.bill_id = b.id and d.deleted_at is null
@@ -237,6 +236,13 @@ func (s *Service) GenerateDue(ctx context.Context) (int, error) {
 	}
 	created := 0
 	var errs []error
+	if s.accounts != nil {
+		n, err := s.accounts.MakeSplitDues(ctx)
+		created += n
+		if err != nil {
+			errs = append(errs, fmt.Errorf("payments of accounts: %w", err))
+		}
+	}
 	for _, g := range groups {
 		if ctx.Err() != nil {
 			return created, errors.Join(append(errs, ctx.Err())...)

@@ -92,7 +92,7 @@ func readLinks(ctx context.Context, q querier, where string, arg int64) ([]dueLi
 	rows, err := q.Query(ctx, `
 		select l.bill_due_id, l.snap_posted_on, l.snap_amount_cents, l.snap_description,
 			coalesce(a.display_name, a.name, l.snap_account_name), l.automatic, l.transaction_id, l.owner_sees
-		from bill_links l
+		from `+linkRows+` l
 		left join transactions t on t.id = l.transaction_id
 		left join accounts a on a.id = t.account_id
 		where `+where+`
@@ -181,17 +181,18 @@ func (s *Service) DeleteForLink(ctx context.Context, tx pgx.Tx, actor money.Pers
 // LinkedToDue returns what the transactions linked to a due date give its entry
 // in the group: the owner of their accounts as its payer, and their total as its
 // amount. Both are nil without a link, and the owner is once the accounts are
-// removed. Payments from two people's accounts, or from someone outside the
+// removed. The payments of a loan or promotion give no total: the due date has
+// its amount already. Payments from two people's accounts, or from someone outside the
 // group, are a ConflictError.
 func LinkedToDue(ctx context.Context, q querier, groupID, dueID int64) (*money.PersonID, *money.Cents, error) {
 	total, err := DueTotal(ctx, q, dueID)
-	if err != nil || total == nil {
+	if err != nil {
 		return nil, nil, err
 	}
 	var owners int
 	var owner *int64
 	if err := q.QueryRow(ctx, `select count(distinct a.owner_id), min(a.owner_id)
-		from bill_links l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
+		from `+linkRows+` l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
 		where l.bill_due_id = $1`, dueID).Scan(&owners, &owner); err != nil {
 		return nil, nil, fmt.Errorf("read who pays due date %d: %w", dueID, err)
 	}
@@ -270,6 +271,14 @@ func (s *Service) SetLinkedActual(ctx context.Context, tx pgx.Tx, actor money.Pe
 	// stay: the amount can be typed again.
 	return s.updateEntry(ctx, tx, &actor, cur, v, n == 0)
 }
+
+// linkRows are the transactions that pay due dates and split transactions, as
+// rows of bill_links: those, and the payments linked to an account whose payment
+// a group splits.
+const linkRows = `(select id, entry_id, bill_due_id, transaction_id, automatic, snap_posted_on, snap_amount_cents, snap_description,
+		snap_account_name, owner_sees from bill_links
+	union all select id, null, bill_due_id, transaction_id, automatic, snap_posted_on, snap_amount_cents, snap_description,
+		snap_account_name, false from payment_links where bill_due_id is not null)`
 
 // linkOfEntry is the SQL test that link l is one of entry $1: to its due date,
 // or to the entry itself for a split transaction.

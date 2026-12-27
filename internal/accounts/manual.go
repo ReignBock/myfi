@@ -212,7 +212,10 @@ func insertEntry(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID
 // stored, or none.
 func (s *Service) AddEntryBetween(ctx context.Context, actor money.PersonID, accountID, otherID int64, in EntryInput) (Transaction, error) {
 	var out, expected Transaction
-	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+	err := fromBills(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if err := lockAccountBills(ctx, tx, accountID, otherID); err != nil {
+			return err
+		}
 		if err := lockForEdit(ctx, tx, actor, accountID, otherID); err != nil {
 			return err
 		}
@@ -254,11 +257,11 @@ func (s *Service) AddEntryBetween(ctx context.Context, actor money.PersonID, acc
 			if err != nil {
 				return err
 			}
-			if err := linkSides(ctx, tx, actor, out, half, false); err != nil {
+			if err := s.linkSides(ctx, tx, actor, out, half, false); err != nil {
 				return err
 			}
 		case paymentKind(other.kind):
-			if err := linkPaymentTx(ctx, tx, actor, out.ID, accountID, otherID, false); err != nil {
+			if err := s.linkPaymentTx(ctx, tx, actor, out.ID, accountID, otherID, false); err != nil {
 				return err
 			}
 		default:
@@ -272,7 +275,7 @@ func (s *Service) AddEntryBetween(ctx context.Context, actor money.PersonID, acc
 		}
 		out = filled[0]
 		return nil
-	})
+	}))
 	if err != nil {
 		return Transaction{}, err
 	}

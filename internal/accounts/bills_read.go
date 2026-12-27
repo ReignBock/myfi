@@ -3,6 +3,7 @@ package accounts
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -84,7 +85,7 @@ func (s *Service) ListBills(ctx context.Context, actor money.PersonID) ([]BillVi
 			left join accounts a on a.id = case when sp.id is null then b.paid_from_account_id else sp.paid_from_account_id end
 			where b.owner_id = $1 or a.owner_id = $1
 			  or exists (select 1 from group_members m where m.group_id = sp.group_id and m.person_id = $1)
-			  or exists (select 1 from account_shares s where s.account_id = a.id and s.person_id = $1)
+			  or exists (select 1 from account_shares s where s.account_id in (a.id, b.account_id) and s.person_id = $1)
 			order by b.id`, int64(actor), func(r pgx.Rows) error {
 			var id int64
 			err := r.Scan(&id)
@@ -137,7 +138,8 @@ func (s *Service) ListBills(ctx context.Context, actor money.PersonID) ([]BillVi
 // every one so far, and the next. A member of the group that splits it, who
 // does not own it, sees those the split covers, except one with an entry of a
 // group they are not in. Someone who sees the bill without names sees every one
-// the split covers. A bill the actor cannot see is ErrNotFound.
+// the split covers. The bill of an account's payment has its account's amounts
+// due: see accountDues. A bill the actor cannot see is ErrNotFound.
 func (s *Service) GetBill(ctx context.Context, actor money.PersonID, id int64) (BillView, []BillDue, error) {
 	if s.splits == nil {
 		return BillView{}, nil, errNoSplits
@@ -207,6 +209,9 @@ func (s *Service) billView(ctx context.Context, q querier, actor money.PersonID,
 	var since time.Time
 	var held []int64
 	var err error
+	if b.AccountID != nil {
+		return s.accountView(ctx, q, actor, b, sp, r)
+	}
 	if seesPart(actor, b, sp) {
 		since = sp.FromOn
 		if !r.Anonymous {
@@ -219,25 +224,83 @@ func (s *Service) billView(ctx context.Context, q querier, actor money.PersonID,
 	if err != nil {
 		return BillView{}, nil, err
 	}
-	v := BillView{Bill: b, Kind: KindBill, Rights: r}
-	if v.PaidFrom, v.PaidFromName, err = seenPaying(ctx, q, actor, b, sp); err != nil {
+	list := make([]BillDue, 0, len(dues))
+	linked, err := splits.DueLinks(ctx, q, b.ID)
+	if err != nil {
 		return BillView{}, nil, err
+	}
+	for _, d := range dues {
+		list = append(list, BillDue{Due: d, Status: statusOf(d, len(linked[d.ID]) > 0, s.today()), Links: linked[d.ID]})
+	}
+	v := BillView{Bill: b, Kind: KindBill, Rights: r}
+	if seesPart(actor, b, sp) && !r.Anonymous {
+		if v.Schedule.First, err = s.firstSeen(ctx, q, actor, b, sp); err != nil {
+			return BillView{}, nil, err
+		}
+		v.Schedule.From, v.MadeThrough = nil, nil
+	}
+	return s.fillView(ctx, q, actor, b, sp, v, list)
+}
+
+// accountView is billView for the bill of an account's payment. Someone who does
+// not see the account, in the group that splits its payment, sees the due dates
+// the split covers and nothing of the account but its name.
+func (s *Service) accountView(ctx context.Context, q querier, actor money.PersonID, b bills.Bill, sp *splits.Split, r BillRights) (
+	BillView, []BillDue, error) {
+	dues, err := s.accountDues(ctx, q, actor, b, sp)
+	if err != nil {
+		return BillView{}, nil, err
+	}
+	_, err = rightsOn(ctx, q, actor, *b.AccountID)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return BillView{}, nil, err
+	}
+	sees := err == nil
+	v := BillView{Bill: b, Rights: r}
+	if err := q.QueryRow(ctx, `select kind from accounts where id = $1`, *b.AccountID).Scan(&v.Kind); err != nil {
+		return BillView{}, nil, fmt.Errorf("read account %d: %w", *b.AccountID, err)
+	}
+	if v.Bill, err = s.withFirst(ctx, q, v.Bill); err != nil {
+		return BillView{}, nil, err
+	}
+	v.MadeThrough = nil
+	if !sees && sp != nil {
+		v.AccountID, v.Schedule.First = nil, sp.FromOn
+		held, err := splits.HeldDues(ctx, q, actor, b.ID)
+		if err != nil {
+			return BillView{}, nil, err
+		}
+		dues = slices.DeleteFunc(dues, func(d BillDue) bool {
+			return d.ScheduledOn.Before(sp.FromOn) || !r.Anonymous && d.ID != 0 && slices.Contains(held, d.ID)
+		})
 	}
 	links, err := splits.DueLinks(ctx, q, b.ID)
 	if err != nil {
 		return BillView{}, nil, err
 	}
+	for i := range dues {
+		dues[i].Links = links[dues[i].ID]
+		if v.Expected == nil && (dues[i].Status == BillOverdue || dues[i].Status == BillNotPaid) {
+			v.Expected = dues[i].Expected
+		}
+	}
+	return s.fillView(ctx, q, actor, b, sp, v, dues)
+}
+
+// fillView completes the view v of the bill b, and its due dates, each with its
+// status and every link, for the actor.
+func (s *Service) fillView(ctx context.Context, q querier, actor money.PersonID, b bills.Bill, sp *splits.Split, v BillView, dues []BillDue) (
+	BillView, []BillDue, error) {
+	r := v.Rights
+	var err error
+	if v.PaidFrom, v.PaidFromName, err = seenPaying(ctx, q, actor, b, sp); err != nil {
+		return BillView{}, nil, err
+	}
 	var entries map[int64]splits.Bill
 	if r.Anonymous {
-		v.Bill = bills.Bill{ID: b.ID, Name: anonymousName, Expected: b.Expected, PaidFrom: v.PaidFrom}
+		v.Bill, v.Kind = bills.Bill{ID: b.ID, Name: anonymousName, Expected: v.Expected, PaidFrom: v.PaidFrom}, KindBill
 	} else {
-		if seesPart(actor, b, sp) {
-			if v.Schedule.First, err = s.firstSeen(ctx, q, actor, b, sp); err != nil {
-				return BillView{}, nil, err
-			}
-			v.Schedule.From, v.MadeThrough = nil, nil
-		}
-		if sp != nil {
+		if sp != nil && (r.EditSplit || actor == b.Owner) {
 			seen := *sp
 			seen.PaidFrom = v.PaidFrom
 			v.Split = &seen
@@ -251,9 +314,10 @@ func (s *Service) billView(ctx context.Context, q querier, actor money.PersonID,
 	}
 	member := map[int64]bool{}
 	out := []BillDue{}
-	for _, d := range dues {
-		x := BillDue{Due: d, Status: statusOf(d, len(links[d.ID]) > 0, s.today())}
+	for _, x := range dues {
+		d := x.Due
 		if r.Anonymous {
+			x.Links = nil
 			x.Due = bills.Due{BillID: d.BillID, ScheduledOn: d.ScheduledOn, On: d.On, Expected: d.Expected, Actual: d.Actual}
 			out = append(out, x)
 			continue
@@ -276,7 +340,6 @@ func (s *Service) billView(ctx context.Context, q querier, actor money.PersonID,
 		} else if sp != nil && !d.ScheduledOn.Before(sp.FromOn) {
 			in, shared = r.EditSplit, true
 		}
-		x.Links = links[d.ID]
 		if err := hideLinks(ctx, q, actor, x.Links, in, actor == b.Owner && !shared); err != nil {
 			return BillView{}, nil, err
 		}

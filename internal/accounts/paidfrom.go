@@ -161,7 +161,7 @@ const pickedAccount = `select paid_from_account_id from bill_splits where bill_i
 func requirePayer(ctx context.Context, tx pgx.Tx, actor money.PersonID, recurringID int64) error {
 	var payer, group int64
 	err := tx.QueryRow(ctx, `select sp.payer_id, sp.group_id from bills b join bill_splits sp on sp.bill_id = b.id and sp.ended_on is null
-		where b.id = $1 and b.repeat <> 'never'`, recurringID).Scan(&payer, &group)
+		where b.id = $1 and b.repeat <> 'never' and b.account_id is null`, recurringID).Scan(&payer, &group)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}

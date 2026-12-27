@@ -12,7 +12,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ReignBock/myfi/internal/accounts"
-	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/budget"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/simplefin"
@@ -434,8 +433,9 @@ func TestAttentionNamesADueDateOnce(t *testing.T) {
 	f.days(f.jordan, 1, 15)
 	card := f.card(f.jordan, "Visa", 10)
 	f.balance(card, "2026-12-01", -30000)
-	b := f.addBill(f.jordan, f.paidFrom(accounts.BillInput{Name: "Visa", Expected: 30000, FirstOn: day("2026-12-10"), Repeat: bills.Monthly}, f.everyday))
-	f.exec(`update bills set account_id = $2 where id = $1`, b.ID, card)
+	if f.billOf(card) == 0 {
+		t.Fatal("the card's payment has no bill")
+	}
 	f.today("2026-12-12")
 	if a := f.one(f.jordan, accounts.KindAttentionDue); a.Level != accounts.LevelAlert || *a.AccountID != card {
 		t.Fatalf("due alert = %+v", a)

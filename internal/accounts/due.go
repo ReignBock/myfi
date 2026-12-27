@@ -108,8 +108,8 @@ type dueAccount struct {
 // They start at the later of the day the account was created and 12 months
 // before today. They run through the first due date on or after today, and on
 // through every later one that belongs to a finance day on or before through,
-// so that finance day's items are all there. A zero through, without finance
-// days, adds none. extra are more dates, such
+// so that finance day's items are all there. Without finance days a due date
+// counts as its own. A zero through adds none. extra are more dates, such
 // as payoff dates, in any order. Each is listed once when it is on or after
 // that start and before today, on or before the first due date on or after
 // today, or in a finance day on or before through. Extra dates never change
@@ -120,7 +120,10 @@ func dueDates(dueDay int, created, today, through time.Time, days financeday.Day
 		floor = c
 	}
 	listed := func(d time.Time) bool {
-		fd, _ := financeday.For(d, days)
+		fd, ok := financeday.For(d, days)
+		if !ok {
+			fd = d
+		}
 		return !through.IsZero() && !fd.After(through)
 	}
 	year, month := floor.Year(), floor.Month()
@@ -644,9 +647,10 @@ type handledRecord struct {
 // handled, so it is no longer overdue for anyone who sees the account: the
 // regular payment due on dueOn, or the payoff item names. A payoff's mark is
 // apart from the regular payment's on the same day. It needs edit rights.
-// Marking it again changes nothing.
+// Marking it again changes nothing. The due date of a group that splits the
+// payment is then Paid another way.
 func (s *Service) MarkHandled(ctx context.Context, actor money.PersonID, accountID int64, dueOn time.Time, item DueItem) error {
-	return s.writeAccount(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
+	return s.writePaying(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
 		on := dateOf(dueOn)
 		var ok bool
 		var err error
@@ -672,7 +676,14 @@ func (s *Service) MarkHandled(ctx context.Context, actor money.PersonID, account
 		if tag.RowsAffected() == 0 {
 			return nil
 		}
-		return record(ctx, tx, accountID, &actor, ActionHandled, nil, handledRecord{on.Format("2006-01-02"), item.Payoff, item.PromotionID})
+		if err := record(ctx, tx, accountID, &actor, ActionHandled, nil, handledRecord{on.Format("2006-01-02"), item.Payoff, item.PromotionID}); err != nil {
+			return err
+		}
+		b, sp, _, err := accountBill(ctx, tx, accountID)
+		if err != nil || sp == nil {
+			return err
+		}
+		return s.syncSplit(ctx, tx, &actor, b, sp, false)
 	})
 }
 

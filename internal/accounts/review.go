@@ -86,6 +86,14 @@ func (s *Service) answers(ctx context.Context, q querier, actor money.PersonID, 
 	out := []Attention{}
 	names := map[int64]string{}
 	ids := []int64{}
+	var paid []int64
+	for _, a := range accts {
+		paid = append(paid, a.ID)
+	}
+	starts, err := splitStarts(ctx, q, paid)
+	if err != nil {
+		return nil, err
+	}
 	for _, a := range accts {
 		if !a.Rights.atLeast(RightsEdit) {
 			continue
@@ -110,7 +118,8 @@ func (s *Service) answers(ctx context.Context, q querier, actor money.PersonID, 
 			return nil, err
 		}
 		for _, d := range dues {
-			if !waitsForPerson(d, today) || (d.Payoff && warned(d)) {
+			// A shared due date alerts the payer alone (overdueBills).
+			if !waitsForPerson(d, today) || (d.Payoff && warned(d)) || coveredFrom(starts, a.ID, d.DueOn) {
 				continue
 			}
 			it := item
@@ -175,11 +184,12 @@ func (s *Service) answers(ctx context.Context, q querier, actor money.PersonID, 
 	return append(out, overdue...), nil
 }
 
-// overdueBills lists the overdue due dates of the bills people entered that the
+// overdueBills lists the overdue due dates of bills that the
 // actor is to pay, oldest first. A private one is for its owner and the people who
 // can edit the account it is paid from, and a split one for its payer alone. One
 // on a hidden account is left out, as everything about that account is. The
-// payments of cards, loans and promotions are amounts due, which answers lists.
+// payments of cards, loans and promotions are amounts due, which answers lists,
+// but for those a group splits.
 func (s *Service) overdueBills(ctx context.Context, q querier, actor money.PersonID) ([]Attention, error) {
 	if s.splits == nil {
 		return nil, nil
@@ -189,7 +199,7 @@ func (s *Service) overdueBills(ctx context.Context, q querier, actor money.Perso
 	// Only bills the actor owns, pays or can edit, with a due date that waits: a
 	// stored one, or one still to make since the bill was last made.
 	rows, err := q.Query(ctx, `select b.id, coalesce(a.hidden, false) from bills b left join accounts a on a.id = b.paid_from_account_id
-		where b.account_id is null
+		where (b.account_id is null or exists (select 1 from bill_splits sp where sp.bill_id = b.id and sp.ended_on is null))
 		  and (b.owner_id = $2 or a.owner_id = $2
 			or exists (select 1 from account_shares s where s.account_id = a.id and s.person_id = $2 and s.rights = $3)
 			or exists (select 1 from bill_splits sp where sp.bill_id = b.id and sp.ended_on is null and sp.payer_id = $2)
@@ -232,8 +242,14 @@ func (s *Service) overdueBills(ctx context.Context, q querier, actor money.Perso
 			return nil, err
 		}
 		for _, d := range dues {
+			var paid money.Cents
+			if b.AccountID != nil {
+				if err := q.QueryRow(ctx, `select coalesce(sum(abs(snap_amount_cents)), 0)::bigint from payment_links where bill_due_id = $1`, d.ID).Scan(&paid); err != nil {
+					return nil, fmt.Errorf("read the payments of due date %d: %w", d.ID, err)
+				}
+			}
 			a := Attention{Kind: KindAttentionBill, Level: LevelAlert, Message: "This bill is overdue.", Name: b.Name, On: &d.On, At: d.On,
-				Amount: *d.Expected, BillID: &b.ID, ScheduledOn: &d.ScheduledOn}
+				Amount: *d.Expected - paid, BillID: &b.ID, ScheduledOn: &d.ScheduledOn}
 			e, made := entries[d.ID]
 			switch {
 			case made:

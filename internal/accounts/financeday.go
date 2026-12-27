@@ -175,7 +175,8 @@ type BillCandidate struct {
 //   - PayBill: one due date of any other bill. BillID is the bill, nil for a
 //     transaction split alone. Expected means it has no actual amount yet, and
 //     Overdue that its date has passed without one. Covered means a transaction
-//     is linked to it.
+//     is linked to it, or that a loan or promotion payment is paid. The part of
+//     such a payment already made is not in Amount when the panel pays the whole.
 //     A split one has Bill. Amount is what this panel pays: the whole bill when
 //     its paying account is in the panel, else the viewer's share. Share is the
 //     panel members' share. One of a group the viewer is not in has no Bill, no
@@ -328,8 +329,11 @@ type dayBuilder struct {
 	// upcomingDue is dueByAcct on through the upcoming finance day, for its
 	// step 3 only: the look-ahead works out later payments itself.
 	upcomingDue map[int64][]Due
-	plans       map[int64][]PromoPlan
-	escrow      map[int64][]Escrow
+	// splitFrom is when the running split of an account's payment starts: from
+	// then on its due dates are among the bills, not the amounts due.
+	splitFrom map[int64]time.Time
+	plans     map[int64][]PromoPlan
+	escrow    map[int64][]Escrow
 	// pay is the pay still expected, and latePay what waits for an answer, by
 	// panel index.
 	pay     map[int][]payDate
@@ -422,6 +426,9 @@ func (b *dayBuilder) load(ctx context.Context, q querier, split, others []splits
 				}
 			}
 		}
+	}
+	if b.splitFrom, err = splitStarts(ctx, q, ids); err != nil {
+		return err
 	}
 	if err := b.loadTransactions(ctx, q, ids); err != nil {
 		return err
@@ -705,7 +712,7 @@ func (b *dayBuilder) possibleBillPayments(in func(int64) bool) []BillCandidate {
 			continue
 		}
 		for _, pl := range b.bills {
-			if pl.ID == 0 || pl.anon || pl.linked || daysBetween(t.PostedOn, pl.Date) > billPaymentDays {
+			if pl.ID == 0 || pl.anon || pl.linked || pl.loan || daysBetween(t.PostedOn, pl.Date) > billPaymentDays {
 				continue
 			}
 			if (pl.Actual != nil && *pl.Actual == -t.Amount) || (pl.Expected != nil && *pl.Expected == -t.Amount) {
@@ -734,7 +741,7 @@ func (b *dayBuilder) toPay(p Panel, i int) []PayItem {
 	for _, a := range p.Accounts {
 		for _, d := range dues[a.ID] {
 			listed := d.FinanceDay.Equal(b.fd.On) || (earlier && d.Overdue && d.FinanceDay.Before(b.fd.On))
-			if d.Handled || !listed {
+			if d.Handled || !listed || coveredFrom(b.splitFrom, a.ID, d.DueOn) {
 				continue
 			}
 			item := PayItem{Kind: PayDue, On: d.DueOn, Name: d.AccountName, Amount: d.Amount, Due: &d,
@@ -749,8 +756,15 @@ func (b *dayBuilder) toPay(p Panel, i int) []PayItem {
 		if pl.panel != i || pl.pays <= 0 {
 			continue
 		}
-		owing := b.owing(pl) && pl.Date.Before(b.fd.Next) && (earlier || b.inComing(pl.Date))
-		if !owing && (pl.anon || !pl.linked || !b.inComing(pl.Date)) {
+		// A loan or promotion payment due on a finance day belongs to the one
+		// before it, as amounts due do.
+		before, coming := pl.Date.Before(b.fd.Next), b.inComing(pl.Date)
+		if pl.loan {
+			day, _ := financeday.For(pl.Date, b.days)
+			before, coming = !day.After(b.fd.On), day.Equal(b.fd.On)
+		}
+		owing := b.owing(pl) && before && (earlier || coming)
+		if !owing && (pl.anon || !pl.linked || !coming) {
 			continue
 		}
 		item := PayItem{Kind: PayBill, On: pl.Date, Name: LabelSplitBill, Amount: pl.pays, Covered: pl.linked,

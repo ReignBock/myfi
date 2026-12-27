@@ -22,18 +22,18 @@ func TestMigrateFromEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Migrate: %v", err)
 	}
-	if v != 22 {
-		t.Fatalf("first Migrate version = %d, want 22", v)
+	if v != 23 {
+		t.Fatalf("first Migrate version = %d, want 23", v)
 	}
 	v, err = db.Migrate(ctx, pool)
 	if err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	if v != 22 {
-		t.Fatalf("second Migrate version = %d, want 22", v)
+	if v != 23 {
+		t.Fatalf("second Migrate version = %d, want 23", v)
 	}
 
-	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22} {
+	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23} {
 		var applied int
 		if err := pool.QueryRow(ctx, `select count(*) from goose_db_version where version_id = $1`, version).Scan(&applied); err != nil {
 			t.Fatal(err)
@@ -380,8 +380,8 @@ func TestStoppedConvertedBillMakesNothing(t *testing.T) {
 	if _, err := pool.Exec(ctx, `update recurring_bills set stopped_at = '2026-12-05T08:00:00Z' where id = 8`); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.MigrateTo(ctx, pool, 21); err != nil {
-		t.Fatalf("migrate to 21: %v", err)
+	if err := db.MigrateTo(ctx, pool, 23); err != nil {
+		t.Fatalf("migrate to 23: %v", err)
 	}
 	now := time.Date(2026, time.December, 26, 12, 0, 0, 0, time.UTC)
 	if _, err := splits.NewService(pool, time.UTC, func() time.Time { return now }).GenerateDue(ctx); err != nil {
@@ -404,8 +404,8 @@ func TestStoppedConvertedBillMakesNothing(t *testing.T) {
 func TestGenerateOnConvertedBills(t *testing.T) {
 	ctx := context.Background()
 	pool := beforeBills(t)
-	if err := db.MigrateTo(ctx, pool, 21); err != nil {
-		t.Fatalf("migrate to 21: %v", err)
+	if err := db.MigrateTo(ctx, pool, 23); err != nil {
+		t.Fatalf("migrate to 23: %v", err)
 	}
 	rows := func(where string) string {
 		t.Helper()
@@ -696,6 +696,51 @@ func TestPrivateBillsMigration(t *testing.T) {
 	} {
 		if got := value(c.sql); got != c.want {
 			t.Errorf("%s = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// TestMigrationAccountBills: every account with a payment gets its bill, under
+// the name it shows and with its due day, and its payments stay as they are.
+func TestMigrationAccountBills(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.Empty(t)
+	if err := db.MigrateTo(ctx, pool, 22); err != nil {
+		t.Fatalf("migrate to 22: %v", err)
+	}
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`insert into people (id, sub, display_name) values (1, 's1', 'Jordan'), (2, 's2', 'Casey')`)
+	exec(`insert into accounts (id, owner_id, bank_name, manual, kind, name, display_name, currency, created_at, removed_at) values
+		(1, 1, '', true, 'checking', 'Checking', null, 'USD', '2026-08-01', null),
+		(2, 1, '', true, 'loan', 'LN 100', 'Mortgage', 'USD', '2025-08-01', null),
+		(3, 2, '', true, 'card', repeat('Card ', 20), null, 'USD', '2026-08-01', null),
+		(4, 2, '', true, 'promotion', 'Sofa', null, 'USD', '2026-08-01', null),
+		(5, 1, '', true, 'loan', 'No details', null, 'USD', '2026-08-01', null),
+		(6, 1, '', true, 'loan', 'Paid off', null, 'USD', '2026-08-01', '2026-09-01')`)
+	exec(`insert into account_details (account_id, due_day, rate_bp) values (2, 31, 600), (3, 5, 2000), (4, 15, 0), (6, 9, 500)`)
+	exec(`insert into transactions (id, account_id, posted_on, amount_cents, description, source) values (10, 1, '2026-09-01', -185000, 'Lender', 'manual')`)
+	exec(`insert into payment_links (transaction_id, target_account_id, linked_by, automatic, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
+		values (10, 2, 1, false, '2026-09-01', -185000, 'Lender', 'Checking')`)
+	if err := db.MigrateTo(ctx, pool, 23); err != nil {
+		t.Fatalf("migrate to 23: %v", err)
+	}
+	for sql, want := range map[string]string{
+		`select string_agg(concat_ws(' ', account_id, 'of', owner_id, name, repeat, first_on, expected_cents, paid_from_account_id, stopped_on), '; ' order by account_id)
+			from bills`: "2 of 1 Mortgage monthly 2025-01-31; 3 of 2 " + strings.Repeat("Card ", 16) + " monthly 2026-01-05; 4 of 2 Sofa monthly 2026-01-15",
+		`select count(*)::text from bill_dues`: "0",
+		`select concat_ws(' ', target_account_id, snap_amount_cents, 'due', bill_due_id) from payment_links`: "2 -185000 due",
+	} {
+		var got string
+		if err := pool.QueryRow(ctx, sql).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s\n= %q, want %q", sql, got, want)
 		}
 	}
 }

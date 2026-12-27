@@ -167,10 +167,16 @@ type billState struct {
 // billState returns the state of a bill in tx.
 func (s *Service) billState(ctx context.Context, tx pgx.Tx, b bills.Bill, sp *splits.Split) (*billState, error) {
 	st := &billState{bill: b, split: sp}
+	var err error
+	if b.AccountID != nil {
+		if st.bill, err = s.withFirst(ctx, tx, b); err == nil && sp != nil {
+			st.first = sp.FromOn
+		}
+		return st, err
+	}
 	if sp == nil {
 		return st, nil
 	}
-	var err error
 	st.first, err = s.firstCovered(ctx, tx, b, *sp)
 	return st, err
 }
@@ -384,18 +390,20 @@ func (s *Service) BillHistory(ctx context.Context, actor money.PersonID, id, bef
 		if r.Anonymous {
 			return ErrForbidden
 		}
+		// Someone outside the group can see the bill of an account's payment.
+		part := seesPart(actor, b, sp) && r.EditSplit
 		rows, err := tx.Query(ctx, `select h.id, h.at, h.actor_id, coalesce(p.display_name, ''), h.action, h.via_ai, h.before, h.after
 			from bill_history h left join people p on p.id = h.actor_id
 			where h.bill_id = $2 and ($3 = 0 or h.id < $3) and not `+hiddenPick+`
 			  and case when $5 then true when $6 then `+inGroupHistory+` and `+tellsMembers+` else `+tellsOutsiders+` end
-			order by h.id desc limit $4`, int64(actor), id, before, limit, actor == b.Owner, seesPart(actor, b, sp))
+			order by h.id desc limit $4`, int64(actor), id, before, limit, actor == b.Owner, part)
 		if err != nil {
 			return fmt.Errorf("list bill history: %w", err)
 		}
 		if out, err = scanHistory(rows, out); err != nil {
 			return err
 		}
-		if err := s.hideHistoryDetails(ctx, tx, actor, out); err != nil || !seesPart(actor, b, sp) {
+		if err := s.hideHistoryDetails(ctx, tx, actor, out); err != nil || !part {
 			return err
 		}
 		return showCovered(out)

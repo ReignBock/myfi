@@ -171,7 +171,8 @@ func (s *Service) lockDue(ctx context.Context, tx pgx.Tx, actor *money.PersonID,
 // before, and it is no longer Paid another way. The payments of a shared one all
 // come from one person's accounts. The first makes that person its entry's
 // payer: a ConflictError when they are not in the group. So is a due date in a
-// settled month, and a transaction with any link.
+// settled month, a transaction with any link, and the bill of an account's
+// payment: LinkPayment links to that account instead.
 func (s *Service) LinkToDue(ctx context.Context, actor money.PersonID, txID, billID int64, scheduledOn time.Time) error {
 	acct, err := accountOfTransaction(ctx, s.db, txID)
 	if err != nil {
@@ -179,6 +180,9 @@ func (s *Service) LinkToDue(ctx context.Context, actor money.PersonID, txID, bil
 	}
 	see := func(r BillRights) bool { return r.See }
 	return s.changeBill(ctx, actor, billID, see, func(tx pgx.Tx, b bills.Bill, _ *splits.Split, _ BillRights) error {
+		if b.AccountID != nil {
+			return &ConflictError{Reason: reasonPayAccount}
+		}
 		d, err := bills.StoreDue(ctx, tx, b, dateOf(scheduledOn))
 		if err != nil {
 			return err
@@ -200,6 +204,9 @@ func (s *Service) linkToDueTx(ctx context.Context, tx pgx.Tx, actor *money.Perso
 	p, err := s.lockDue(ctx, tx, actor, dueID)
 	if err != nil {
 		return err
+	}
+	if p.bill.AccountID != nil {
+		return &ConflictError{Reason: reasonPayAccount}
 	}
 	var entry splits.Bill
 	switch {
@@ -673,7 +680,7 @@ func (s *Service) dueMatches(ctx context.Context, q querier, actor money.PersonI
 		dueMatch
 	}
 	rows, err := q.Query(ctx, `select l.transaction_id, b.id, l.automatic, l.acknowledged_at is not null, l.amount_answer,
-			coalesce(d.name, b.name), d.due_on, -d.expected_cents, (select sum(x.snap_amount_cents) from bill_links x where x.bill_due_id = d.id)::bigint,
+			coalesce(d.name, `+bills.NameSQL+`), d.due_on, -d.expected_cents, (select sum(x.snap_amount_cents) from bill_links x where x.bill_due_id = d.id)::bigint,
 			b.repeat, b.repeat <> 'never' and b.stopped_on is null,
 			not exists (select 1 from bill_links n where n.bill_due_id = d.id and (n.at, n.id) > (l.at, l.id)),
 			exists (select 1 from bill_links n join bill_dues o on o.id = n.bill_due_id where o.bill_id = b.id and (n.at, n.id) > (l.at, l.id))
@@ -859,7 +866,8 @@ func paidPrivately(ctx context.Context, q querier, txID int64) (int64, error) {
 }
 
 // dueCandidates returns the due dates of bills that wait for a payment and that
-// t may pay, for the editor p of t's account, whose owner is owner.
+// t may pay, for the editor p of t's account, whose owner is owner. The payments
+// of accounts are candidates of their own (paymentCandidates).
 //
 // One that a group shares needs both p and owner in the group and an unsettled
 // month, and its bill's earlier payments help to recognize t. Before it has a
@@ -879,7 +887,7 @@ func dueCandidates(ctx context.Context, q querier, p, owner money.PersonID, t Tr
 		left join bill_splits run on run.bill_id = b.id and run.ended_on is null
 		left join bill_splits sp on sp.id = run.id and sp.from_on <= d.scheduled_on
 		left join split_groups g on g.id = coalesce(e.group_id, sp.group_id)
-		where d.deleted_at is null and d.expected_cents is not null
+		where d.deleted_at is null and d.expected_cents is not null and b.account_id is null
 		  and not exists (select 1 from bill_links l where l.bill_due_id = d.id)
 		  and (d.closed_at is null and coalesce(e.actual_cents, d.actual_cents) is null or e.id = any($3))
 		  and case when g.id is not null then

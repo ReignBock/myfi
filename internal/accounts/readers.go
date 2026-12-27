@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/splits"
 )
@@ -75,7 +76,7 @@ func (s *Service) fillLinks(ctx context.Context, q querier, actor money.PersonID
 				null::bigint account_id, ''::text account_name, null::bigint own_bill, false shared, 1 ord
 			from bill_links l join split_entries e on `+linkOfEntry+` and e.deleted_at is null where l.transaction_id = any($1)
 			union all
-			select l.transaction_id, 'bill', l.automatic, null, null, coalesce(d.name, b.name),
+			select l.transaction_id, 'bill', l.automatic, null, null, coalesce(d.name, `+bills.NameSQL+`),
 				exists (select 1 from group_members m where m.group_id = sp.group_id and m.person_id = $2), null, '', b.id, sp.id is not null, 1
 			from bill_links l join bill_dues d on d.id = l.bill_due_id join bills b on b.id = d.bill_id
 			left join bill_splits sp on sp.bill_id = b.id and sp.ended_on is null and sp.from_on <= d.scheduled_on

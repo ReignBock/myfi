@@ -147,6 +147,8 @@ func (s *Service) newEntry(ctx context.Context, tx pgx.Tx, groupID int64, in Bil
 // ConflictError. The expected amount never changes here. A new date must
 // be in the window of CreateBill; an unchanged date need not be. A save that changes nothing writes nothing:
 // the revision, the month's version, and the history stay as they were.
+// For the payment of an account only the type, payer and percentages can change:
+// anything else is a ConflictError.
 func (s *Service) UpdateBill(ctx context.Context, actor money.PersonID, groupID, billID int64, in BillInput) (Bill, error) {
 	var b Bill
 	err := s.write(ctx, actor, groupID, func(tx pgx.Tx) (err error) {
@@ -160,6 +162,10 @@ func (s *Service) UpdateBill(ctx context.Context, actor money.PersonID, groupID,
 // membership checked.
 func (s *Service) updateBill(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID, billID int64, in BillInput) (Bill, error) {
 	cur, settled, err := s.editableBill(ctx, tx, groupID, billID)
+	if err != nil {
+		return Bill{}, err
+	}
+	pays, err := paysAccount(ctx, tx, cur)
 	if err != nil {
 		return Bill{}, err
 	}
@@ -178,6 +184,9 @@ func (s *Service) updateBill(ctx context.Context, tx pgx.Tx, actor money.PersonI
 	v, err := checkBillInput(ctx, tx, groupID, in, &cur, s.today())
 	if err != nil {
 		return Bill{}, err
+	}
+	if pays && (v.payee != cur.Payee || v.comment != cur.Comment || !v.date.Equal(cur.Date) || !sameCents(in.Actual, cur.Actual)) {
+		return Bill{}, &ConflictError{Reason: ReasonAccountBill}
 	}
 	n, total, err := linkedTotal(ctx, tx, billID)
 	if err != nil {
@@ -200,14 +209,14 @@ func (s *Service) updateBill(ctx context.Context, tx pgx.Tx, actor money.PersonI
 		return cur, nil
 	}
 	next := valuesOf(cur)
-	if cur.DueID != nil {
+	if cur.DueID != nil && !pays {
 		if err := s.setDue(ctx, tx, cur, in, v, p); err != nil {
 			return Bill{}, err
 		}
 		if next, err = syncedValues(ctx, tx, cur, settled); err != nil {
 			return Bill{}, err
 		}
-	} else {
+	} else if !pays {
 		next.payee, next.comment, next.date, next.actual = v.payee, v.comment, v.date, in.Actual
 		if !v.date.Equal(cur.Date) {
 			next.month = months.Assign(months.Of(v.date), settled)
@@ -215,6 +224,16 @@ func (s *Service) updateBill(ctx context.Context, tx pgx.Tx, actor money.PersonI
 	}
 	next.billTypeID, next.payer, next.portions = in.BillTypeID, in.Payer, p
 	return s.updateEntry(ctx, tx, &actor, cur, next, true)
+}
+
+// paysAccount reports whether an entry shares the payment of a loan or
+// promotion account, which sets all of it but its split.
+func paysAccount(ctx context.Context, q querier, cur Bill) (bool, error) {
+	if cur.BillID == nil {
+		return false, nil
+	}
+	b, err := bills.Load(ctx, q, *cur.BillID)
+	return b.AccountID != nil, err
 }
 
 // setDue gives the due date of cur what a person entered for it. A bill that
@@ -268,7 +287,8 @@ func (s *Service) setDue(ctx context.Context, tx pgx.Tx, cur Bill, in BillInput,
 // DeleteBill deletes a bill of the group. The row stays, marked deleted, and
 // so does its due date, so an expected bill is never made again. Its links go,
 // so their transactions can be linked again. The rules of UpdateBill for
-// missing bills and settled months apply.
+// missing bills and settled months apply. The payment of an account cannot be
+// deleted: a ConflictError.
 func (s *Service) DeleteBill(ctx context.Context, actor money.PersonID, groupID, billID int64) error {
 	return s.write(ctx, actor, groupID, func(tx pgx.Tx) error {
 		return s.deleteBill(ctx, tx, actor, groupID, billID)
@@ -282,6 +302,11 @@ func (s *Service) deleteBill(ctx context.Context, tx pgx.Tx, actor money.PersonI
 	if err != nil {
 		return err
 	}
+	if pays, err := paysAccount(ctx, tx, cur); err != nil {
+		return err
+	} else if pays {
+		return &ConflictError{Reason: ReasonAccountBill}
+	}
 	if err := dropBillLinks(ctx, tx, actor, groupID, billID); err != nil {
 		return err
 	}
@@ -290,7 +315,7 @@ func (s *Service) deleteBill(ctx context.Context, tx pgx.Tx, actor money.PersonI
 			return fmt.Errorf("delete due date %d: %w", *cur.DueID, err)
 		}
 	}
-	return s.deleteEntry(ctx, tx, actor, cur)
+	return s.deleteEntry(ctx, tx, &actor, cur)
 }
 
 // GetBill returns a bill of the group for any member. A missing or deleted
@@ -508,7 +533,7 @@ func (s *Service) loadBillIn(ctx context.Context, q querier, groupID, id int64) 
 			b.expected_cents, b.actual_cents, r.id, b.bill_due_id, d.bill_id, b.revision, b.updated_at
 		from split_entries b join bill_types bt on bt.id = b.bill_type_id
 		left join bill_dues d on d.id = b.bill_due_id
-		left join bills r on r.id = d.bill_id and r.repeat <> 'never'
+		left join bills r on r.id = d.bill_id and r.repeat <> 'never' and r.account_id is null
 		where b.id = $1 and b.group_id = $2 and b.deleted_at is null`, id, groupID,
 	).Scan(&b.ID, &b.GroupID, &b.BillTypeID, &b.BillTypeName, &b.Payee, &b.Comment, &payer, &b.Date, &month,
 		&expected, &actual, &b.RecurringBillID, &b.DueID, &b.BillID, &b.Revision, &b.UpdatedAt)

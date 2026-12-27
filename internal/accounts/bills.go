@@ -72,6 +72,11 @@ type BillRights struct{ See, Edit, EditSplit, End, Anonymous bool }
 // While a group splits the bill, its members have equal rights over it, and
 // anyone else who sees the account it is paid from sees it without names.
 // Otherwise the rights on the account it is paid from decide.
+//
+// The bill of an account's payment is for the people who see that account, and
+// for the members of the group that splits it. Nobody changes or ends it. Only
+// the account's owner splits it, and then the members change the split. One that
+// is stopped is only a record, which nobody sees.
 func (s *Service) billRights(ctx context.Context, q querier, actor money.PersonID, b bills.Bill, sp *splits.Split) (BillRights, error) {
 	if actor <= 0 {
 		return BillRights{}, nil
@@ -83,7 +88,21 @@ func (s *Service) billRights(ctx context.Context, q querier, actor money.PersonI
 			return BillRights{}, err
 		}
 	}
-	if actor == b.Owner || member {
+	if b.AccountID != nil && b.Schedule.StoppedOn != nil {
+		return BillRights{}, nil
+	}
+	if b.AccountID != nil {
+		have, err := rightsOn(ctx, q, actor, *b.AccountID)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return BillRights{}, err
+		}
+		if member || err == nil {
+			return BillRights{See: true, EditSplit: member || sp == nil && have == RightsOwner}, nil
+		}
+		if sp == nil {
+			return BillRights{}, nil
+		}
+	} else if actor == b.Owner || member {
 		return BillRights{See: true, Edit: true, EditSplit: sp == nil || member, End: true}, nil
 	}
 	account := payingAccount(b, sp)
@@ -302,7 +321,8 @@ func (s *Service) checkFirst(ctx context.Context, tx pgx.Tx, actor money.PersonI
 
 // changeBill runs fn in a transaction with the bill locked, after checking that
 // allowed accepts the actor's rights. A bill the actor cannot see is
-// ErrNotFound, and one they see with too few rights ErrForbidden. groups are
+// ErrNotFound, and one they see with too few rights ErrForbidden. What nobody may
+// do with the bill of an account's payment is a ConflictError. groups are
 // those it may be split with next, to lock with its own.
 func (s *Service) changeBill(ctx context.Context, actor money.PersonID, id int64, allowed func(BillRights) bool,
 	fn func(tx pgx.Tx, b bills.Bill, sp *splits.Split, r BillRights) error, groups ...int64) error {
@@ -322,6 +342,9 @@ func (s *Service) changeBill(ctx context.Context, actor money.PersonID, id int64
 			return ErrNotFound
 		}
 		if !allowed(r) {
+			if b.AccountID != nil && !allowed(BillRights{See: true, EditSplit: true}) {
+				return &ConflictError{Reason: splits.ReasonAccountBill}
+			}
 			return ErrForbidden
 		}
 		if changed != nil {
@@ -339,6 +362,12 @@ func (s *Service) changeBill(ctx context.Context, actor money.PersonID, id int64
 // makeDue makes the due dates of a locked bill that are due by now, and the
 // entries of its split.
 func (s *Service) makeDue(ctx context.Context, tx pgx.Tx, b bills.Bill, sp *splits.Split) error {
+	if b.AccountID != nil {
+		if sp == nil {
+			return nil
+		}
+		return s.syncSplit(ctx, tx, nil, b, sp, false)
+	}
 	if _, err := bills.MakeDues(ctx, tx, b, s.today(), bills.MakeThrough(s.today())); err != nil {
 		return err
 	}
@@ -836,9 +865,19 @@ func (s *Service) DeleteBill(ctx context.Context, actor money.PersonID, id int64
 // zero FromOn keeps the start. A start on a due date with another group's entry
 // moves to the next without one. The account the bill is paid from stays while its
 // payer does and a split can be paid from it.
+//
+// The payment of a card cannot be split: a ConflictError.
 func (s *Service) SplitBill(ctx context.Context, actor money.PersonID, billID int64, in splits.SplitInput) (BillView, error) {
 	var out BillView
 	err := s.changeBill(ctx, actor, billID, func(r BillRights) bool { return r.EditSplit }, func(tx pgx.Tx, b bills.Bill, sp *splits.Split, _ BillRights) error {
+		if b.AccountID != nil {
+			if err := s.splitAccount(ctx, tx, actor, b, sp, in); err != nil {
+				return err
+			}
+			var err error
+			out, _, err = s.viewBill(ctx, tx, actor, billID)
+			return err
+		}
 		in := in
 		switch {
 		case !in.FromOn.IsZero():
@@ -928,7 +967,10 @@ func (s *Service) endSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 	if err := s.makeDue(ctx, tx, b, sp); err != nil {
 		return err
 	}
-	return s.splits.EndSplit(ctx, tx, actor, b)
+	if err := s.splits.EndSplit(ctx, tx, actor, b); err != nil || b.AccountID == nil {
+		return err
+	}
+	return releaseDues(ctx, tx, b.ID)
 }
 
 // EndBillSplit ends a bill's running split, for a member of its group. The rules
@@ -1035,6 +1077,11 @@ func (in DueInput) check(d bills.Due, today time.Time) (DueInput, error) {
 	return in, nil
 }
 
+// onlySplits reports whether in changes no more than the entry's percentages.
+func (in DueInput) onlySplits() bool {
+	return in.Portions != nil && in.On == nil && in.Expected == nil && in.Actual == nil && in.ClearActual == nil && in.Closed == nil && in.Comment == nil
+}
+
 func (in DueInput) clears() bool { return in.ClearActual != nil && *in.ClearActual }
 
 // apply returns d with the changes of in. linked says that a transaction pays
@@ -1084,10 +1131,12 @@ func (in DueInput) apply(d bills.Due, linked, shared bool) (bills.Due, error) {
 // due date follows; one in a settled month is a ConflictError, and so is one of
 // a split that ended, for someone who is not in its group. An actual amount
 // other than the linked transactions' total is one too. A date the bill is not
-// due on, or one the actor does not see, is ErrNotFound.
+// due on, or one the actor does not see, is ErrNotFound. Of the payment of an
+// account only an entry's percentages can change.
 func (s *Service) UpdateDue(ctx context.Context, actor money.PersonID, id int64, scheduledOn time.Time, in DueInput) (BillDue, error) {
 	var out BillDue
-	err := s.changeBill(ctx, actor, id, func(r BillRights) bool { return r.Edit }, func(tx pgx.Tx, b bills.Bill, sp *splits.Split, r BillRights) error {
+	allowed := func(r BillRights) bool { return r.Edit || r.EditSplit && in.onlySplits() }
+	err := s.changeBill(ctx, actor, id, allowed, func(tx pgx.Tx, b bills.Bill, sp *splits.Split, r BillRights) error {
 		scheduledOn := dateOf(scheduledOn)
 		if seesPart(actor, b, sp) && scheduledOn.Before(sp.FromOn) {
 			return ErrNotFound

@@ -172,7 +172,7 @@ func (s *Service) unmadeBills(ctx context.Context, tx pgx.Tx, split []splitBill,
 			return nil, err
 		}
 		var recurring *int64
-		if x.bill.Schedule.Repeat != bills.Never {
+		if x.bill.Schedule.Repeat != bills.Never && x.bill.AccountID == nil {
 			recurring = &x.bill.ID
 		}
 		for _, d := range dues {
@@ -191,7 +191,14 @@ func (s *Service) unmadeBills(ctx context.Context, tx pgx.Tx, split []splitBill,
 // dueWithoutEntry returns the due dates from from to to that the split covers,
 // that have an amount and that never had an entry.
 func (s *Service) dueWithoutEntry(ctx context.Context, tx pgx.Tx, x splitBill, from, to time.Time) ([]bills.Due, error) {
-	dues, err := bills.Dues(ctx, tx, x.bill, s.today(), from, to)
+	var dues []bills.Due
+	var err error
+	if x.bill.AccountID == nil {
+		dues, err = bills.Dues(ctx, tx, x.bill, s.today(), from, to)
+	} else if s.accounts != nil {
+		dues, err = s.accounts.SplitDues(ctx, tx, x.bill, x.split, to)
+		dues = slices.DeleteFunc(dues, func(d bills.Due) bool { return d.On.Before(from) || d.On.After(to) })
+	}
 	if err != nil {
 		return nil, err
 	}

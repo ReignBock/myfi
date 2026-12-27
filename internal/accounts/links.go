@@ -74,6 +74,7 @@ type linkRecord struct {
 // returns s. Until then linking to a bill fails.
 func (s *Service) WithSplits(sp *splits.Service) *Service {
 	s.splits = sp
+	sp.SetAccountBills(s)
 	return s
 }
 
@@ -481,20 +482,30 @@ func (s *Service) CreateBillFrom(ctx context.Context, actor money.PersonID, txID
 // manually added on a manual one), the two are also paired as a transfer,
 // unless the payment already is in one. A manual target's balance then
 // counts the payment once.
+//
+// While a group splits the target's payment, the transaction pays the oldest due
+// date of the split not paid in full, whose entry gets the amount due once it is.
+// The first payment makes the owner of its account the entry's payer: a
+// ConflictError when they are not in the group, or when an earlier payment of
+// the due date came from another person's account.
 func (s *Service) LinkPayment(ctx context.Context, actor money.PersonID, txID, targetAccountID int64) error {
 	acct, err := accountOfTransaction(ctx, s.db, txID)
 	if err != nil {
 		return err
 	}
-	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		return linkPaymentTx(ctx, tx, actor, txID, acct, targetAccountID, false)
-	})
+	return fromBills(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		return s.linkPaymentTx(ctx, tx, actor, txID, acct, targetAccountID, false)
+	}))
 }
 
 // linkPaymentTx is LinkPayment in tx, for a transaction of acct. automatic
 // marks a link myFi makes by itself for the actor, and the transfer pair it
-// brings.
-func linkPaymentTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct, targetAccountID int64, automatic bool) error {
+// brings. A caller that holds the lock of an account has called lockAccountBills
+// for the target before it. Errors of the splits package come back as they are.
+func (s *Service) linkPaymentTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct, targetAccountID int64, automatic bool) error {
+	if err := lockAccountBills(ctx, tx, targetAccountID); err != nil {
+		return err
+	}
 	if err := lockForEdit(ctx, tx, actor, acct, targetAccountID); err != nil {
 		return err
 	}
@@ -534,9 +545,13 @@ func linkPaymentTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, a
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `insert into payment_links (transaction_id, target_account_id, linked_by, automatic, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
-		values ($1, $2, $3, $4, $5, $6, $7, $8)`, txID, targetAccountID, int64(actor), automatic, t.PostedOn, int64(t.Amount), t.Description, src.name); err != nil {
+	var linkID int64
+	if err := tx.QueryRow(ctx, `insert into payment_links (transaction_id, target_account_id, linked_by, automatic, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
+		values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`, txID, targetAccountID, int64(actor), automatic, t.PostedOn, int64(t.Amount), t.Description, src.name).Scan(&linkID); err != nil {
 		return fmt.Errorf("link payment: %w", err)
+	}
+	if err := s.paySplit(ctx, tx, actor, targetAccountID, linkID, paymentLink{on: t.PostedOn, amount: -t.Amount}); err != nil {
+		return err
 	}
 	if err := clearSuggestions(ctx, tx, txID); err != nil {
 		return err
@@ -663,7 +678,8 @@ func linkTransferTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, outTxI
 // payment link removes that payment link too, and needs edit rights on the
 // payment's account (else ErrForbidden). It needs edit rights on the transaction's
 // account, and for a bill link what LinkToDue needs, or membership of the group
-// of a transaction split alone. An entry in a settled month keeps its links. The
+// of a transaction split alone. An entry in a settled month keeps its links, also
+// those of a loan or promotion payment that a group splits. The
 // due date's actual amount becomes the total of its other links. Without any it
 // stays as it was and can be typed again when the due date has a split entry, and
 // any other due date is open again. The entry of a transaction split alone is
@@ -680,13 +696,21 @@ func (s *Service) Unlink(ctx context.Context, actor money.PersonID, txID int64) 
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("read bill link: %w", err)
 	}
+	// The account a payment, or the one paired with this money in, went to.
+	var target int64
+	if err := s.db.QueryRow(ctx, `select coalesce((select target_account_id from payment_links where transaction_id = $1),
+			(select pl.target_account_id from transfer_pairs p join payment_links pl on pl.transaction_id = p.out_transaction_id
+				where p.in_transaction_id = $1 and pl.target_account_id = $2), 0)`, txID, acct).Scan(&target); err != nil {
+		return fmt.Errorf("read payment link: %w", err)
+	}
 	if due+entry != 0 && s.splits == nil {
 		return errNoSplits
 	}
 	err = fromBills(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var p payable
 		var err error
-		if due != 0 {
+		switch {
+		case due != 0:
 			if p, err = s.lockDue(ctx, tx, &actor, due); err != nil {
 				return err
 			}
@@ -695,8 +719,12 @@ func (s *Service) Unlink(ctx context.Context, actor money.PersonID, txID int64) 
 					return err
 				}
 			}
-		} else if entry != 0 {
+		case entry != 0:
 			if _, err := s.splits.LockBillForLink(ctx, tx, actor, group, entry); err != nil {
+				return err
+			}
+		case target != 0:
+			if err := lockAccountBills(ctx, tx, target); err != nil {
 				return err
 			}
 		}
@@ -733,7 +761,7 @@ func (s *Service) Unlink(ctx context.Context, actor money.PersonID, txID int64) 
 		if err != nil || matched {
 			return err
 		}
-		return s.unlinkPaymentAndTransfer(ctx, tx, actor, txID, acct)
+		return s.unlinkPaymentAndTransfer(ctx, tx, actor, txID, acct, target)
 	}))
 	if err != nil {
 		return err
@@ -806,8 +834,10 @@ func lockForUnlink(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, a
 // unlinkPaymentAndTransfer removes a transaction's payment link and transfer
 // pair and records each on the accounts involved. Unlinking the money in of
 // a pair made from a payment link also removes that payment link, as
-// unlinking the payment does; lockForUnlink has checked the rights.
-func (s *Service) unlinkPaymentAndTransfer(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct int64) error {
+// unlinking the payment does; lockForUnlink has checked the rights. locked is the
+// account whose bill is locked. The due date the payment paid, if a group shares
+// it, follows; one in a settled month is a ConflictError.
+func (s *Service) unlinkPaymentAndTransfer(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct, locked int64) error {
 	found := false
 	src, err := pairedPaymentSource(ctx, tx, txID, acct)
 	if err != nil {
@@ -820,16 +850,27 @@ func (s *Service) unlinkPaymentAndTransfer(ctx context.Context, tx pgx.Tx, actor
 		}
 		payAcct = src
 	}
-	var target int64
+	var target, due int64
 	var automatic bool
-	err = tx.QueryRow(ctx, `delete from payment_links where transaction_id = $1 returning target_account_id, automatic`, payTx).
-		Scan(&target, &automatic)
+	err = tx.QueryRow(ctx, `delete from payment_links where transaction_id = $1 returning target_account_id, automatic, coalesce(bill_due_id, 0)`, payTx).
+		Scan(&target, &automatic, &due)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
 		return fmt.Errorf("unlink payment: %w", err)
 	default:
 		found = true
+		if target != locked {
+			return &ConflictError{Reason: reasonLinkChanged}
+		}
+		if due != 0 {
+			if err := splits.CheckOpen(ctx, tx, due); err != nil {
+				return err
+			}
+			if err := s.afterPaymentUnlink(ctx, tx, actor, target, due); err != nil {
+				return err
+			}
+		}
 		rec := linkRecord{Kind: linkPayment, TransactionID: payTx, TargetAccountID: &target, Automatic: automatic}
 		for _, id := range []int64{payAcct, target} {
 			if err := record(ctx, tx, id, &actor, ActionUnlink, rec, nil); err != nil {

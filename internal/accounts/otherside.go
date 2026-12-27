@@ -73,7 +73,7 @@ func halfOf(ctx context.Context, q querier, expID int64) (*Transaction, error) {
 // arrived links the synced transaction t, which is already checked to be
 // free of links, to the manually added transaction half in place of the
 // expected transaction e. It needs edit rights on both accounts.
-func arrived(ctx context.Context, tx pgx.Tx, actor money.PersonID, t, e, half Transaction, automatic bool) error {
+func (s *Service) arrived(ctx context.Context, tx pgx.Tx, actor money.PersonID, t, e, half Transaction, automatic bool) error {
 	if err := lockForEdit(ctx, tx, actor, t.AccountID, half.AccountID); err != nil {
 		return err
 	}
@@ -87,13 +87,14 @@ func arrived(ctx context.Context, tx pgx.Tx, actor money.PersonID, t, e, half Tr
 	if _, err := closeExpected(ctx, tx, e); err != nil {
 		return err
 	}
-	return linkSides(ctx, tx, actor, t, half, automatic)
+	return s.linkSides(ctx, tx, actor, t, half, automatic)
 }
 
 // linkSides links two real transactions of opposite amounts as a transfer,
 // and as a payment when the money goes into a card, loan or promotion. The
-// caller holds both accounts' locks and has checked edit rights.
-func linkSides(ctx context.Context, tx pgx.Tx, actor money.PersonID, a, b Transaction, automatic bool) error {
+// caller holds both accounts' locks, and before them those of lockAccountBills,
+// and has checked edit rights.
+func (s *Service) linkSides(ctx context.Context, tx pgx.Tx, actor money.PersonID, a, b Transaction, automatic bool) error {
 	out, in := a, b
 	if a.Amount > 0 {
 		out, in = b, a
@@ -110,7 +111,7 @@ func linkSides(ctx context.Context, tx pgx.Tx, actor money.PersonID, a, b Transa
 	if !paymentKind(to.kind) {
 		return nil
 	}
-	return linkPaymentTx(ctx, tx, actor, out.ID, out.AccountID, in.AccountID, automatic)
+	return s.linkPaymentTx(ctx, tx, actor, out.ID, out.AccountID, in.AccountID, automatic)
 }
 
 // autoArrived links the posted synced transaction t to the manually added one
@@ -122,7 +123,7 @@ func (s *Service) autoArrived(ctx context.Context, t Transaction) (bool, error) 
 		return false, nil
 	}
 	done := false
-	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+	err := fromBills(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		done = false
 		var expID, person int64
 		err := tx.QueryRow(ctx, `select e.id, e.created_by from transactions e join transactions h on h.id = e.other_side_id
@@ -134,12 +135,12 @@ func (s *Service) autoArrived(ctx context.Context, t Transaction) (bool, error) 
 		if err != nil {
 			return fmt.Errorf("find the expected side: %w", err)
 		}
-		if err := matchExpected(ctx, tx, money.PersonID(person), t.ID, t.AccountID, expID, true); err != nil {
+		if err := s.matchExpected(ctx, tx, money.PersonID(person), t.ID, t.AccountID, expID, true); err != nil {
 			return err
 		}
 		done = true
 		return nil
-	})
+	}))
 	if refused(err) || errors.Is(err, errNotAutomatic) {
 		s.log.LogAttrs(ctx, slog.LevelInfo, "automatic link refused",
 			slog.Int64("transaction_id", t.ID), slog.String("target_kind", TargetTransfer), slog.Any("error", err))

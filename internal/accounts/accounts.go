@@ -276,7 +276,7 @@ func (s *Service) CreateManual(ctx context.Context, actor money.PersonID, in Man
 			return err
 		}
 		if in.Details != nil {
-			if err := setDetailsTx(ctx, tx, actor, id, *in.Details); err != nil {
+			if err := s.setDetailsTx(ctx, tx, actor, id, *in.Details); err != nil {
 				return prefixField(err, "details.")
 			}
 		}
@@ -319,11 +319,7 @@ type createdRecord struct {
 // kind's history row names what went.
 func (s *Service) UpdateAccount(ctx context.Context, actor money.PersonID, id int64, in AccountUpdate) (Account, error) {
 	var out Account
-	write := s.writeAccount
-	if in.Hidden != nil && *in.Hidden {
-		write = s.writePaying
-	}
-	err := write(ctx, actor, id, RightsView, func(tx pgx.Tx, have Rights) error {
+	err := s.writePaying(ctx, actor, id, RightsView, func(tx pgx.Tx, have Rights) error {
 		if (in.DisplayName != nil || in.LoginLink != nil) && !have.atLeast(RightsEdit) {
 			return ErrForbidden
 		}
@@ -392,6 +388,11 @@ func (s *Service) UpdateAccount(ctx context.Context, actor money.PersonID, id in
 				}
 			}
 			if err := record(ctx, tx, id, &actor, ActionKind, before, kindRecord{Kind: *in.Kind, Confirmed: true}); err != nil {
+				return err
+			}
+		}
+		if in.Kind != nil && *in.Kind != cur.kind || in.DisplayName != nil && !equalPtr(cur.display, name) {
+			if err := s.followAccount(ctx, tx, actor, id); err != nil {
 				return err
 			}
 		}
@@ -525,9 +526,13 @@ func equalPtr(a, b *string) bool {
 // row stays as a tombstone, so a later sync does not make it again. Its
 // transactions, balances, shares, details, and the rest of its data go. A bill
 // or payment link keeps the record of its transaction: date, amount,
-// description, and the account's shown name at this moment.
+// description, and the account's shown name at this moment. The split of a loan's
+// or promotion's payment ends: its paid entries stay, with their payments.
 func (s *Service) RemoveAccount(ctx context.Context, actor money.PersonID, id int64) error {
 	remove := func(tx pgx.Tx, _ Rights) error {
+		if err := s.endAccountBill(ctx, tx, actor, id); err != nil {
+			return err
+		}
 		steps := []struct{ what, sql string }{
 			{"refresh bill links", `update bill_links set snap_account_name = (select coalesce(display_name, name) from accounts where id = $1),
 				owner_sees = exists (select 1 from bill_dues d join bills b on b.id = d.bill_id join accounts a on a.id = $1
@@ -536,7 +541,7 @@ func (s *Service) RemoveAccount(ctx context.Context, actor money.PersonID, id in
 				where transaction_id in (select id from transactions where account_id = $1)`},
 			{"refresh payment link names", `update payment_links set snap_account_name = (select coalesce(display_name, name) from accounts where id = $1)
 				where transaction_id in (select id from transactions where account_id = $1)`},
-			{"delete payment links to the account", `delete from payment_links where target_account_id = $1`},
+			{"delete payment links to the account", `delete from payment_links where target_account_id = $1 and bill_due_id is null`},
 			{"delete suggestions to the account", `delete from suggestions where (target_kind = 'payment' and target_id = $1)
 				or (target_kind in ('transfer', 'expected') and target_id in (select id from transactions where account_id = $1))`},
 			{"delete pay suggestions", `delete from suggestions where target_kind = 'pay' and target_id in (select id from pay_sources where account_id = $1)`},

@@ -723,7 +723,7 @@ func (s *Service) autoLink(ctx context.Context, p money.PersonID, t Transaction,
 		case TargetBill:
 			return s.linkToDueTx(ctx, tx, &p, t.ID, t.AccountID, c.ID, true)
 		case TargetPayment:
-			return linkPaymentTx(ctx, tx, p, t.ID, t.AccountID, c.ID, true)
+			return s.linkPaymentTx(ctx, tx, p, t.ID, t.AccountID, c.ID, true)
 		}
 		return fmt.Errorf("no automatic link for %s", c.Kind)
 	}))
@@ -1042,7 +1042,7 @@ func (s *Service) Accept(ctx context.Context, actor money.PersonID, suggestionID
 				key = &autoKey{AutoBill, p.bill.ID}
 			}
 		case TargetPayment:
-			if err := linkPaymentTx(ctx, tx, actor, txID, acct, target, false); err != nil {
+			if err := s.linkPaymentTx(ctx, tx, actor, txID, acct, target, false); err != nil {
 				return err
 			}
 			key = &autoKey{AutoAccount, target}
@@ -1058,7 +1058,7 @@ func (s *Service) Accept(ctx context.Context, actor money.PersonID, suggestionID
 				return err
 			}
 		case TargetExpected:
-			if err := matchExpected(ctx, tx, actor, txID, acct, target, false); err != nil {
+			if err := s.matchExpected(ctx, tx, actor, txID, acct, target, false); err != nil {
 				return err
 			}
 		case TargetPay:
@@ -1148,7 +1148,15 @@ func lockAccount(ctx context.Context, tx pgx.Tx, acct int64) error {
 // When expID is the other side of a manually added transaction and the amounts
 // agree, txID is linked to that one instead (arrived). That is all that automatic
 // allows: myFi matches nothing else by itself, so it is errNotAutomatic.
-func matchExpected(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct, expID int64, automatic bool) error {
+func (s *Service) matchExpected(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, acct, expID int64, automatic bool) error {
+	// The match can become a payment into the account of the manually added side.
+	if half, err := halfOf(ctx, tx, expID); err != nil {
+		return err
+	} else if half != nil {
+		if err := lockAccountBills(ctx, tx, half.AccountID); err != nil {
+			return err
+		}
+	}
 	if err := lockForEdit(ctx, tx, actor, acct); err != nil {
 		return err
 	}
@@ -1179,7 +1187,7 @@ func matchExpected(ctx context.Context, tx pgx.Tx, actor money.PersonID, txID, a
 		return err
 	}
 	if half != nil && t.Amount == -half.Amount {
-		return arrived(ctx, tx, actor, t, e, *half, automatic)
+		return s.arrived(ctx, tx, actor, t, e, *half, automatic)
 	}
 	if automatic {
 		// Another amount than the manually added side is for a person to answer.
@@ -1359,7 +1367,7 @@ func checkAutoTarget(ctx context.Context, q querier, actor money.PersonID, kind 
 		err := q.QueryRow(ctx, `select exists (select 1 from group_members m
 			where m.group_id = sp.group_id and m.person_id = $2)
 			from bills b join bill_splits sp on sp.bill_id = b.id and sp.ended_on is null
-			where b.id = $1 and b.repeat <> 'never'`, id, int64(actor)).Scan(&member)
+			where b.id = $1 and b.repeat <> 'never' and b.account_id is null`, id, int64(actor)).Scan(&member)
 		if errors.Is(err, pgx.ErrNoRows) || err == nil && !member {
 			return ErrNotFound
 		}

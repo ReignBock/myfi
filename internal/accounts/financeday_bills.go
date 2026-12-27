@@ -20,6 +20,9 @@ type placedBill struct {
 	// paidFrom is a private bill's Paid from, nil for none.
 	paidFrom *int64
 	linked   bool
+	// loan marks the split payment of a loan or promotion account. It is linked
+	// once it is paid: its payments can pay it in parts.
+	loan bool
 	// anon marks a bill of a group the viewer is not in, paid from an account
 	// they see: it shows without names.
 	anon bool
@@ -180,25 +183,45 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 		}
 		return target{entry: pl.ID}
 	}
-	linked, linkAccount := map[target]bool{}, map[target]int64{}
-	rows, err := q.Query(ctx, `select x.entry, x.due, t.account_id from (
-			select l.id, l.transaction_id, e.id as entry, 0::bigint as due from bill_links l join split_entries e on `+linkOfEntry+` where e.id = any($1)
+	linked, linkAccount, paid := map[target]bool{}, map[target]int64{}, map[target]money.Cents{}
+	rows, err := q.Query(ctx, `select x.entry, x.due, t.account_id, x.amount from (
+			select l.id, l.transaction_id, e.id as entry, 0::bigint as due, 0::bigint as amount from bill_links l join split_entries e on `+linkOfEntry+` where e.id = any($1)
 			union all
-			select l.id, l.transaction_id, 0, l.bill_due_id from bill_links l where l.bill_due_id = any($2)
+			select l.id, l.transaction_id, 0, l.bill_due_id, 0 from bill_links l where l.bill_due_id = any($2)
+			union all
+			select l.id, l.transaction_id, e.id, 0, abs(l.snap_amount_cents) from payment_links l join split_entries e on e.bill_due_id = l.bill_due_id
+				where e.id = any($1)
+			union all
+			select l.id, l.transaction_id, 0, l.bill_due_id, abs(l.snap_amount_cents) from payment_links l where l.bill_due_id = any($2)
 		) x left join transactions t on t.id = x.transaction_id order by x.id`, entryIDs, dueIDs)
 	if err != nil {
 		return fmt.Errorf("read bill links: %w", err)
 	}
 	var to target
 	var acct *int64
-	if _, err := pgx.ForEachRow(rows, []any{&to.entry, &to.due, &acct}, func() error {
+	var amount money.Cents
+	if _, err := pgx.ForEachRow(rows, []any{&to.entry, &to.due, &acct, &amount}, func() error {
 		linked[to] = true
+		paid[to] += amount
 		if _, ok := linkAccount[to]; !ok && acct != nil {
 			linkAccount[to] = *acct
 		}
 		return nil
 	}); err != nil {
 		return fmt.Errorf("read bill links: %w", err)
+	}
+	loans := map[int64]int64{} // the account of each bill that is a payment of one
+	if err := collect(ctx, q, `select id, account_id from bills where account_id is not null and id = any($1)`, billIDs, func(r pgx.Rows) error {
+		var id, acct int64
+		err := r.Scan(&id, &acct)
+		loans[id] = acct
+		return err
+	}); err != nil {
+		return fmt.Errorf("read the accounts of bills: %w", err)
+	}
+	onWay, err := newOnItsWay(ctx, q, loans)
+	if err != nil {
+		return err
 	}
 	// The running split of each bill, under entry 0, and the split of each entry:
 	// the one in its group that covers its due date, the running one first, then
@@ -271,7 +294,7 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 		}
 	}
 
-	for k, pl := range all {
+	for k, pl := range all { // oldest first within each bill
 		pl.linked, pl.panel, pl.kind = linked[targetOf(pl)], -1, budget.ItemBill
 		var whole money.Cents
 		shares := map[money.PersonID]money.Cents{}
@@ -279,10 +302,23 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 			whole += s.Amount
 			shares[s.Person] = s.Amount
 		}
+		// What is paid of a loan or promotion payment that still waits for the rest.
+		var less money.Cents
+		if pl.BillID != nil && loans[*pl.BillID] != 0 {
+			pl.loan, pl.linked = true, pl.Actual != nil
+			if !pl.linked {
+				less = min(paid[targetOf(pl)], whole)
+				got, err := onWay.take(ctx, q, loans[*pl.BillID], pl.Payer, pl.Date, whole-less)
+				if err != nil {
+					return err
+				}
+				less += got
+			}
+		}
 		switch acct := paying[k]; {
 		case acct != 0:
 			i := b.panelOf[acct]
-			pl.panel, pl.account, pl.pays = i, acct, whole
+			pl.panel, pl.account, pl.pays = i, acct, whole-less
 			if !pl.anon && !pl.private {
 				for _, m := range b.panels[i].Members {
 					pl.share += shares[m]
@@ -296,7 +332,7 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 				pl.share = shares[b.actor]
 			}
 			if pl.Payer == b.actor {
-				pl.pays = whole
+				pl.pays = whole - less
 			} else {
 				pl.kind = budget.ItemShare
 			}
