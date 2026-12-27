@@ -4,8 +4,12 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ReignBock/myfi/internal/db"
+	"github.com/ReignBock/myfi/internal/splits"
 	"github.com/ReignBock/myfi/internal/testdb"
 )
 
@@ -180,26 +184,10 @@ func TestSplitEntriesMigration(t *testing.T) {
 	}
 }
 
-// TestBillsMigration: shared bills become bills with due dates and splits, or
-// splits of a transaction, and every split entry keeps its values. The rows it
-// starts from:
-//
-//	recurring 5   Rent on the 31st from September, day 30 that month: running,
-//	              December not made yet
-//	  entry 10    September, paid and linked
-//	  entry 11    October, deleted
-//	  entry 12    November, unpaid, moved to December by settling, with an
-//	              older name and a comment
-//	recurring 6   Water, stopped, with entries 13 and 14
-//	recurring 7   Insurance from January, nothing made
-//	recurring 8   Trash with a gap in October
-//	entry 20      made from transaction 101
-//	entry 21      typed, linked to transaction 102 later
-//	entry 22      typed, never linked
-//	entry 23      typed and deleted
-//	entry 24      made from transaction 103, then linked to 104 too
-//	entry 25      made from transaction 107, unlinked and linked to it again
-func TestBillsMigration(t *testing.T) {
+// beforeBills returns a database at version 20 with a row for each kind of
+// shared bill that version 21 converts.
+func beforeBills(t *testing.T) *pgxpool.Pool {
+	t.Helper()
 	ctx := context.Background()
 	pool := testdb.Empty(t)
 	if err := db.MigrateTo(ctx, pool, 20); err != nil {
@@ -210,14 +198,6 @@ func TestBillsMigration(t *testing.T) {
 		if _, err := pool.Exec(ctx, sql); err != nil {
 			t.Fatalf("%s: %v", sql, err)
 		}
-	}
-	value := func(sql string) string {
-		t.Helper()
-		var v string
-		if err := pool.QueryRow(ctx, sql).Scan(&v); err != nil {
-			t.Fatalf("%s: %v", sql, err)
-		}
-		return v
 	}
 	exec(`insert into people (id, sub, display_name) values (1, 's1', 'Jordan'), (2, 's2', 'Casey')`)
 	exec(`insert into split_groups (id, name) values (1, 'Home')`)
@@ -270,7 +250,43 @@ func TestBillsMigration(t *testing.T) {
 	exec(`insert into suggestions (id, transaction_id, person_id, target_kind, target_id, score, state) values
 		(1, 105, 1, 'bill', 12, 90, 'open'), (2, 105, 1, 'bill', 14, 80, 'open'), (3, 106, 1, 'bill', 12, 70, 'rejected'),
 		(4, 105, 1, 'payment', 12, 60, 'open')`)
+	// These name no bill. The IDs are those the due dates of bills 10 to 16 get,
+	// so each would meet a converted suggestion.
+	exec(`insert into suggestions (id, transaction_id, person_id, target_kind, target_id, score, state)
+		select 10 + id, 105, 1, 'bill', id, 50, 'open' from generate_series(1, 7) id`)
+	return pool
+}
 
+// TestBillsMigration: shared bills become bills with due dates and splits, or
+// splits of a transaction, and every split entry keeps its values. The rows it
+// starts from:
+//
+//	recurring 5   Rent on the 31st from September, day 30 that month: running,
+//	              December not made yet
+//	  entry 10    September, paid and linked
+//	  entry 11    October, deleted
+//	  entry 12    November, unpaid, moved to December by settling, with an
+//	              older name and a comment
+//	recurring 6   Water, stopped, with entries 13 and 14
+//	recurring 7   Insurance from January, nothing made
+//	recurring 8   Trash with a gap in October
+//	entry 20      made from transaction 101
+//	entry 21      typed, linked to transaction 102 later
+//	entry 22      typed, never linked
+//	entry 23      typed and deleted
+//	entry 24      made from transaction 103, then linked to 104 too
+//	entry 25      made from transaction 107, unlinked and linked to it again
+func TestBillsMigration(t *testing.T) {
+	ctx := context.Background()
+	pool := beforeBills(t)
+	value := func(sql string) string {
+		t.Helper()
+		var v string
+		if err := pool.QueryRow(ctx, sql).Scan(&v); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+		return v
+	}
 	kept := map[string]string{
 		"entries": `select string_agg((id, group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, actual_cents, comment,
 			revision, created_at, updated_at, deleted_at)::text, E'\n' order by id) from split_entries`,
@@ -352,6 +368,79 @@ func TestBillsMigration(t *testing.T) {
 		if got := value(c.sql); got != c.want {
 			t.Errorf("%s = %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+// TestGenerateOnConvertedBills: the generator goes on from converted bills. It
+// makes each missing month once, and nothing for a stopped or one-time bill or
+// for the month whose entry was deleted.
+func TestGenerateOnConvertedBills(t *testing.T) {
+	ctx := context.Background()
+	pool := beforeBills(t)
+	if err := db.MigrateTo(ctx, pool, 21); err != nil {
+		t.Fatalf("migrate to 21: %v", err)
+	}
+	rows := func(where string) string {
+		t.Helper()
+		var v string
+		if err := pool.QueryRow(ctx, `select coalesce(string_agg(e::text || ' ' || (select string_agg(person_id || ':' || bp, ',' order by person_id)
+			from split_entry_portions where entry_id = e.id), E'\n' order by id), '') from split_entries e where `+where).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	made := func(bill int) string {
+		t.Helper()
+		var v string
+		if err := pool.QueryRow(ctx, `select coalesce(string_agg(e.bill_date || case when e.deleted_at is null then '' else ' deleted' end, ', ' order by d.scheduled_on), '')
+			from split_entries e join bill_dues d on d.id = e.bill_due_id where d.bill_id = $1`, bill).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	before := rows(`id <= 25`)
+	// New entries start after the converted ones.
+	if _, err := pool.Exec(ctx, `select setval('split_entries_id_seq', 100)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, run := range []struct {
+		today string
+		made  int
+	}{
+		// Rent's December, and Trash's October and December.
+		{"2026-12-26", 3}, {"2026-12-26", 0}, {"2027-01-01", 3}, {"2027-02-10", 3},
+	} {
+		now, err := time.Parse(time.DateOnly, run.today)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := splits.NewService(pool, time.UTC, func() time.Time { return now.Add(12 * time.Hour) }).GenerateDue(ctx)
+		if err != nil {
+			t.Fatalf("generate on %s: %v", run.today, err)
+		}
+		if n != run.made {
+			t.Errorf("made %d on %s, want %d", n, run.today, run.made)
+		}
+	}
+	for bill, want := range map[int]string{
+		5: "2026-09-30, 2026-10-31 deleted, 2026-11-28, 2026-12-31, 2027-01-31, 2027-02-28",
+		6: "2026-10-05, 2026-11-05",
+		7: "2027-01-12, 2027-02-12",
+		8: "2026-09-03, 2026-10-03, 2026-11-03, 2026-12-03, 2027-01-03, 2027-02-03",
+	} {
+		if got := made(bill); got != want {
+			t.Errorf("bill %d has entries on %s, want %s", bill, got, want)
+		}
+	}
+	if got := rows(`id <= 25`); got != before {
+		t.Errorf("converted entries changed:\n%s\nwant\n%s", got, before)
+	}
+	var oneTime int
+	if err := pool.QueryRow(ctx, `select count(*) from bill_dues d join bills b on b.id = d.bill_id where b.repeat = 'never'`).Scan(&oneTime); err != nil {
+		t.Fatal(err)
+	}
+	if oneTime != 4 {
+		t.Errorf("%d due dates of one-time bills, want 4", oneTime)
 	}
 }
 

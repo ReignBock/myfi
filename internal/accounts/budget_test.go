@@ -9,8 +9,10 @@ import (
 	"time"
 
 	"github.com/ReignBock/myfi/internal/accounts"
+	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/origin"
+	"github.com/ReignBock/myfi/internal/splits"
 )
 
 func (f *linkFixture) panels(who money.PersonID) []accounts.Panel {
@@ -899,5 +901,37 @@ func TestSetDetailsRefusesAGuessedPayingAccount(t *testing.T) {
 	f.check(err)
 	if got.DueDay != 22 || got.PaidFromAccountID == nil || *got.PaidFromAccountID != caseys {
 		t.Fatalf("details = %+v", got)
+	}
+}
+
+// TestRecurringPaidFromWaitsForPayerChange: a pick that waits for a change of
+// payer sees the new payer, and never puts the former one's account on the
+// new payer's split.
+func TestRecurringPaidFromWaitsForPayerChange(t *testing.T) {
+	f := newLinkFixture(t)
+	r := f.mortgage()
+	tx, err := f.db.Begin(f.ctx)
+	f.check(err)
+	defer func() { _ = tx.Rollback(f.ctx) }()
+	b, err := bills.Lock(f.ctx, tx, r.ID)
+	f.check(err)
+	_, err = f.sp.SetSplit(f.ctx, tx, f.jordan, b, splits.SplitInput{GroupID: f.group, BillTypeID: f.electric, Payer: f.casey,
+		FromOn: day("2026-11-01")})
+	f.check(err)
+
+	picked := make(chan error, 1)
+	go func() { picked <- f.svc.SetRecurringPaidFrom(f.ctx, f.jordan, r.ID, &f.everyday) }()
+	for i := 0; f.count(`pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`) == 0; i++ {
+		if i == 500 {
+			t.Fatal("the pick does not wait for the payer change")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	f.check(tx.Commit(f.ctx))
+	if err := <-picked; !errors.Is(err, accounts.ErrForbidden) {
+		t.Fatalf("pick by the former payer = %v, want ErrForbidden", err)
+	}
+	if n := f.count(`bill_splits where paid_from_account_id is not null`); n != 0 {
+		t.Fatal("Jordan's account is on Casey's split")
 	}
 }

@@ -16,6 +16,12 @@ import (
 // ErrNotFound means there is no such bill, or no such due date of it.
 var ErrNotFound = errors.New("not found")
 
+// ErrPaid means a one-time bill is paid, so its due date cannot move.
+var ErrPaid = errors.New("the bill is paid")
+
+// ErrDateTaken means the bill has another due date on that day.
+var ErrDateTaken = errors.New("the bill has another due date on that day")
+
 // Querier is what both a pool and a transaction offer for reads.
 type Querier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
@@ -263,7 +269,29 @@ func StoreDue(ctx context.Context, tx pgx.Tx, b Bill, scheduledOn time.Time) (Du
 // date of their own, and not Paid another way. Those go, and the schedule gives
 // them again. Every other due date stays, and its month or year gets no second
 // one. MakeDues then stores what is due.
+//
+// A bill that does not repeat, before and after, has one due date instead. It
+// keeps its ID and what it holds: unpaid, it moves to the new date and takes
+// the new amount unless it has its own. The caller brings its split entry in
+// line. A new date is ErrPaid once it has a link or an actual amount or is Paid
+// another way, ErrDateTaken on the day of another due date from when the bill
+// repeated, and any change is ErrNotFound when the due date is deleted.
 func Reschedule(ctx context.Context, tx pgx.Tx, b Bill, next Schedule, today time.Time) (Bill, error) {
+	if next.Repeat == Never {
+		moved, only, err := rescheduleOnly(ctx, tx, b, next, today)
+		if err != nil {
+			return Bill{}, err
+		}
+		if only && next.StoppedOn == nil {
+			made := *moved.MadeThrough
+			if b, err = Save(ctx, tx, moved); err != nil {
+				return Bill{}, err
+			}
+			b.MadeThrough = &made
+			return b, nil
+		}
+		b = moved
+	}
 	var firstGone *time.Time
 	if err := tx.QueryRow(ctx, `
 		with gone as (
@@ -322,5 +350,64 @@ func Reschedule(ctx context.Context, tx pgx.Tx, b Bill, next Schedule, today tim
 		return Bill{}, err
 	}
 	b.MadeThrough = &made
+	return b, setMadeThrough(ctx, tx, b.ID, made)
+}
+
+// rescheduleOnly gives the one due date of a bill that does not repeat its new
+// date and amount, and returns b with the schedule next. It reports false, with
+// b as it was, for a bill that repeats now or has no such due date yet.
+func rescheduleOnly(ctx context.Context, tx pgx.Tx, b Bill, next Schedule, today time.Time) (Bill, bool, error) {
+	var id int64
+	var on time.Time
+	var deleted, paid bool
+	err := tx.QueryRow(ctx, `select d.id, d.scheduled_on, d.deleted_at is not null,
+			d.actual_cents is not null or d.closed_at is not null or exists (select 1 from bill_links l where l.bill_due_id = d.id)
+		from bill_dues d join bills b on b.id = d.bill_id and b.repeat = 'never' and b.first_on = d.scheduled_on
+		where b.id = $1`, b.ID).Scan(&id, &on, &deleted, &paid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return b, false, nil
+	}
+	if err != nil {
+		return Bill{}, false, fmt.Errorf("read the due date of bill %d: %w", b.ID, err)
+	}
+	if deleted {
+		return Bill{}, false, ErrNotFound
+	}
+	if !paid {
+		if _, err := tx.Exec(ctx, `update bill_dues d set expected_cents = $2 from bills b
+			where d.id = $1 and b.id = d.bill_id and d.expected_cents is not distinct from b.expected_cents`, id, b.Expected); err != nil {
+			return Bill{}, false, fmt.Errorf("change the amount of due date %d: %w", id, err)
+		}
+	}
+	if paid && !next.First.Equal(on) {
+		return Bill{}, false, ErrPaid
+	}
+	if b, err = MoveDue(ctx, tx, b, id, next.First, today); err != nil {
+		return Bill{}, false, err
+	}
+	b.Schedule.StoppedOn = next.StoppedOn
+	return b, true, nil
+}
+
+// MoveDue moves the one due date of a locked bill that does not repeat, due
+// date dueID, to the day on. It returns b with that date as its first, for the
+// caller to Save. A day that another due date of the bill has is ErrDateTaken.
+func MoveDue(ctx context.Context, tx pgx.Tx, b Bill, dueID int64, on, today time.Time) (Bill, error) {
+	var taken bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from bill_dues where bill_id = $1 and scheduled_on = $2 and id <> $3)`,
+		b.ID, on, dueID).Scan(&taken); err != nil {
+		return Bill{}, fmt.Errorf("check the due dates of bill %d: %w", b.ID, err)
+	}
+	if taken {
+		return Bill{}, ErrDateTaken
+	}
+	if _, err := tx.Exec(ctx, `update bill_dues set scheduled_on = $2, due_on = $2 where id = $1`, dueID, on); err != nil {
+		return Bill{}, fmt.Errorf("move due date %d: %w", dueID, err)
+	}
+	made := b.madeThrough(today)
+	if on.After(made) {
+		made = on
+	}
+	b.Schedule.First, b.Schedule.From, b.MadeThrough = on, nil, &made
 	return b, setMadeThrough(ctx, tx, b.ID, made)
 }

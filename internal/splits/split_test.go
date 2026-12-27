@@ -369,7 +369,7 @@ func TestOneTimeBill(t *testing.T) {
 	stored := func() string {
 		t.Helper()
 		var out string
-		if err := r.f.db.QueryRow(r.f.ctx, `select concat_ws(' ', b.name, b.repeat, d.due_on, d.actual_cents, d.comment, sp.payer_id = $1, p.bp, d.deleted_at is not null)
+		if err := r.f.db.QueryRow(r.f.ctx, `select concat_ws(' ', b.name, b.repeat, b.first_on, d.scheduled_on, d.due_on, d.actual_cents, d.comment, sp.payer_id = $1, p.bp, d.deleted_at is not null)
 			from bills b join bill_dues d on d.bill_id = b.id join bill_splits sp on sp.bill_id = b.id
 			join bill_split_portions p on p.split_id = sp.id and p.person_id = $1`, int64(r.jordan)).Scan(&out); err != nil {
 			t.Fatal(err)
@@ -389,7 +389,7 @@ func TestOneTimeBill(t *testing.T) {
 	if b.RecurringBillID != nil || b.DueID == nil || *b.Actual != 12000 {
 		t.Fatalf("entry = %+v", b)
 	}
-	want("Utility Co never 2026-11-03 12000  t 6000 f")
+	want("Utility Co never 2026-11-03 2026-11-03 2026-11-03 12000  t 6000 f")
 
 	in := r.input(t, "2026-10-28")
 	in.Payee, in.Comment, in.Payer, in.Actual, in.Portions = "Plumber", "Sink", r.casey, cents(20000), halves(r.jordan, r.casey)
@@ -400,7 +400,7 @@ func TestOneTimeBill(t *testing.T) {
 	if got.Payee != "Plumber" || got.Month != oct || *got.Actual != 20000 || got.Payer != r.casey {
 		t.Fatalf("entry = %+v", got)
 	}
-	want("Plumber never 2026-10-28 20000 Sink f 5000 f")
+	want("Plumber never 2026-10-28 2026-10-28 2026-10-28 20000 Sink f 5000 f")
 
 	if n := r.generate(t); n != 0 {
 		t.Fatalf("made %d", n)
@@ -408,7 +408,7 @@ func TestOneTimeBill(t *testing.T) {
 	if err := r.svc.DeleteBill(r.f.ctx, r.jordan, r.group.ID, b.ID); err != nil {
 		t.Fatal(err)
 	}
-	want("Plumber never 2026-10-28 20000 Sink f 5000 t")
+	want("Plumber never 2026-10-28 2026-10-28 2026-10-28 20000 Sink f 5000 t")
 	if n := r.generate(t); n != 0 {
 		t.Fatalf("made %d after the delete", n)
 	}
@@ -429,5 +429,36 @@ func TestSplitTransactionHasNoDueDate(t *testing.T) {
 	}
 	if n := r.f.scalar(`select count(*) from bills`); b.DueID != nil || n != 0 {
 		t.Fatalf("entry %+v with %d bills, want no due date and no bill", b, n)
+	}
+}
+
+// TestOneTimeBillMovesItsEntry: a new date moves the entry with the due date.
+// It is never shared twice.
+func TestOneTimeBillMovesItsEntry(t *testing.T) {
+	r := newRecurGroup(t, "2026-12-26")
+	id := r.newBill(t, "Plumber", "2026-12-30", bills.Never)
+	if _, err := r.setSplit(t, id, r.splitInput(t, "2026-12-30")); err != nil {
+		t.Fatal(err)
+	}
+	r.generate(t)
+	made := r.bills(t, id)
+	due := r.dueOf(made[0].id)
+	if err := r.tx(t, id, func(tx pgx.Tx, b bills.Bill) error {
+		if _, err := bills.Reschedule(r.f.ctx, tx, b, bills.Schedule{First: day(t, "2027-01-02"), Repeat: bills.Never}, day(t, "2026-12-26")); err != nil {
+			return err
+		}
+		return r.svc.SyncEntry(r.f.ctx, tx, &r.jordan, due, nil)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r.generate(t)
+	r.setNow(t, "2027-01-05")
+	r.generate(t)
+	got := r.bills(t, id)
+	if len(got) != 1 || got[0].id != made[0].id || got[0].date != "2027-01-02" || got[0].mon != "2027-01" || got[0].expected != 90000 {
+		t.Fatalf("bills = %+v, want the one entry on 2027-01-02", got)
+	}
+	if n := r.f.scalar(`select count(*) from bill_dues where bill_id = $1`, id); n != 1 {
+		t.Fatalf("%d due dates, want 1", n)
 	}
 }

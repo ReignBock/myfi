@@ -189,7 +189,7 @@ func (s *Service) UpdateBill(ctx context.Context, actor money.PersonID, groupID,
 		}
 		next := valuesOf(cur)
 		if cur.DueID != nil {
-			if err := setDue(ctx, tx, cur, in, v, p); err != nil {
+			if err := s.setDue(ctx, tx, cur, in, v, p); err != nil {
 				return err
 			}
 			if next, err = syncedValues(ctx, tx, cur, settled); err != nil {
@@ -209,11 +209,12 @@ func (s *Service) UpdateBill(ctx context.Context, actor money.PersonID, groupID,
 }
 
 // setDue gives the due date of cur what a person entered for it. A bill that
-// does not repeat has only this one, so its name and split change too. On a
-// repeating bill the change is for this due date alone.
-func setDue(ctx context.Context, tx pgx.Tx, cur Bill, in BillInput, v billValues, p []money.Portion) error {
+// does not repeat has only this one, so its first date, name and split change
+// too. On a repeating bill the change is for this due date alone.
+func (s *Service) setDue(ctx context.Context, tx pgx.Tx, cur Bill, in BillInput, v billValues, p []money.Portion) error {
 	var billID int64
-	if err := tx.QueryRow(ctx, `select bill_id from bill_dues where id = $1`, *cur.DueID).Scan(&billID); err != nil {
+	var scheduledOn time.Time
+	if err := tx.QueryRow(ctx, `select bill_id, scheduled_on from bill_dues where id = $1`, *cur.DueID).Scan(&billID, &scheduledOn); err != nil {
 		return fmt.Errorf("read due date %d: %w", *cur.DueID, err)
 	}
 	b, err := bills.Load(ctx, tx, billID)
@@ -222,7 +223,14 @@ func setDue(ctx context.Context, tx pgx.Tx, cur Bill, in BillInput, v billValues
 	}
 	var name *string
 	switch {
-	case b.Schedule.Repeat == bills.Never:
+	case b.Schedule.Repeat == bills.Never && b.Schedule.First.Equal(scheduledOn):
+		b, err := bills.MoveDue(ctx, tx, b, *cur.DueID, v.date, s.today())
+		if errors.Is(err, bills.ErrDateTaken) {
+			return &ConflictError{Reason: "This bill has another due date on that day."}
+		}
+		if err != nil {
+			return err
+		}
 		b.Name = v.payee
 		if _, err := bills.Save(ctx, tx, b); err != nil {
 			return err
@@ -233,7 +241,7 @@ func setDue(ctx context.Context, tx pgx.Tx, cur Bill, in BillInput, v billValues
 		}
 		if sp != nil {
 			if _, err := storeSplit(ctx, tx, billID, sp, SplitInput{GroupID: sp.GroupID, BillTypeID: in.BillTypeID, Payer: in.Payer,
-				Portions: p, FromOn: sp.FromOn}); err != nil {
+				Portions: p, FromOn: v.date}); err != nil {
 				return err
 			}
 		}

@@ -351,3 +351,107 @@ func TestRescheduleToStop(t *testing.T) {
 	s.run(b.ID, "2027-03-01")
 	s.want(s.dues(b.ID, "2027-03-01", "2026-11-01", "2027-06-30"), "2026-11-28 6500")
 }
+
+// TestRescheduleOneTimeBill: a bill that does not repeat has one due date. A
+// new date moves it while it is unpaid, and is refused once it is paid.
+func TestRescheduleOneTimeBill(t *testing.T) {
+	const entry = `with g as (insert into split_groups (name) values ('Home') returning id), t as (insert into bill_types (group_id, name) select id, 'Repairs' from g returning id, group_id) insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, bill_due_id) select t.group_id, t.id, 'Plumber', b.owner_id, d.due_on, '2026-12-01', 6500, d.id from t, bill_dues d join bills b on b.id = d.bill_id where b.id = $1`
+	const link = `insert into bill_links (bill_due_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name) select d.id, b.owner_id, '2026-12-20', -6500, 'Plumber', 'Checking' from bill_dues d join bills b on b.id = d.bill_id where b.id = $1`
+	for name, c := range map[string]struct {
+		first, touch string
+		paid         bool
+	}{
+		"untouched":        {"2026-12-30", `select $1::bigint`, false},
+		"with an entry":    {"2026-12-30", entry, false},
+		"with a comment":   {"2026-12-30", `update bill_dues set comment = 'Sink' where bill_id = $1`, false},
+		"with its name":    {"2026-12-30", `update bill_dues set name = 'Drain' where bill_id = $1`, false},
+		"overdue":          {"2026-12-20", entry, false},
+		"paid":             {"2026-12-30", `update bill_dues set actual_cents = 6500 where bill_id = $1`, true},
+		"linked":           {"2026-12-30", link, true},
+		"paid another way": {"2026-12-20", `update bill_dues set closed_at = now() where bill_id = $1`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			for _, to := range []string{"2026-12-28", "2027-01-02", "2027-02-10"} {
+				s := newStore(t)
+				b := s.insert(Bill{Name: "Plumber", Expected: cents(6500), Schedule: Schedule{First: date(c.first), Repeat: Never}})
+				s.run(b.ID, "2026-12-26")
+				s.exec(c.touch, b.ID)
+				kept := func() string {
+					var out string
+					s.scan(&out, `select concat_ws(' ', id, name, comment) from bill_dues where bill_id = $1 and deleted_at is null`, b.ID)
+					return out
+				}
+				before := kept()
+				err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+					b, err := Lock(ctx, tx, b.ID)
+					if err != nil {
+						return err
+					}
+					b.Expected = cents(7000)
+					_, err = Reschedule(ctx, tx, b, Schedule{First: date(to), Repeat: Never}, date("2026-12-26"))
+					return err
+				})
+				want := to
+				if c.paid {
+					want = c.first
+				}
+				if c.paid != errors.Is(err, ErrPaid) || !c.paid && err != nil {
+					t.Fatalf("move to %s: %v", to, err)
+				}
+				s.run(b.ID, "2026-12-26")
+				s.run(b.ID, "2027-02-20")
+				s.want(s.stored(b.ID), want)
+				var on time.Time
+				var amount int64
+				s.scan(&on, `select due_on from bill_dues where bill_id = $1`, b.ID)
+				s.scan(&amount, `select expected_cents from bill_dues where bill_id = $1`, b.ID)
+				if after := kept(); after != before || !on.Equal(date(want)) || (amount == 7000) == c.paid {
+					t.Fatalf("due date = %q on %s of %d, want %q on %s", after, on, amount, before, want)
+				}
+			}
+		})
+	}
+}
+
+// TestRescheduleOneTimeBillSameDate: a paid bill still takes a change that
+// leaves its date.
+func TestRescheduleOneTimeBillSameDate(t *testing.T) {
+	s := newStore(t)
+	b := s.insert(Bill{Expected: cents(6500), Schedule: Schedule{First: date("2026-12-20"), Repeat: Never}})
+	s.run(b.ID, "2026-12-26")
+	s.exec(`update bill_dues set actual_cents = 6500 where bill_id = $1`, b.ID)
+	if got := s.reschedule(b.ID, 7000, b.Schedule, "2026-12-26"); *got.Expected != 7000 {
+		t.Fatalf("bill = %+v", got)
+	}
+	s.run(b.ID, "2026-12-26")
+	s.want(s.dues(b.ID, "2026-12-26", "2026-01-01", "2027-12-31"), "2026-12-20 6500")
+}
+
+// TestRescheduleToAndFromNever: a change of repeat keeps the due date that
+// holds something and goes on after it.
+func TestRescheduleToAndFromNever(t *testing.T) {
+	s := newStore(t)
+	b := s.insert(Bill{Expected: cents(6500), Schedule: Schedule{First: date("2026-12-30"), Repeat: Never}})
+	s.run(b.ID, "2026-12-26")
+	s.exec(`update bill_dues set comment = 'First' where bill_id = $1`, b.ID)
+	s.reschedule(b.ID, 6500, Schedule{First: date("2026-12-31"), Repeat: Monthly}, "2026-12-26")
+	s.run(b.ID, "2027-01-05")
+	s.want(s.stored(b.ID), "2026-12-30", "2027-01-31")
+	s.reschedule(b.ID, 6500, Schedule{First: date("2027-02-15"), Repeat: Never}, "2027-01-05")
+	s.run(b.ID, "2027-02-20")
+	s.want(s.stored(b.ID), "2026-12-30", "2027-02-15")
+	// Its one due date still to come moves. The kept one of December stays.
+	s.reschedule(b.ID, 6500, Schedule{First: date("2027-02-18"), Repeat: Never}, "2027-02-20")
+	s.want(s.stored(b.ID), "2026-12-30", "2027-02-18")
+	s.tx(func(tx pgx.Tx) error {
+		b, err := Lock(context.Background(), tx, b.ID)
+		if err != nil {
+			return err
+		}
+		if _, err := Reschedule(context.Background(), tx, b, Schedule{First: date("2026-12-30"), Repeat: Never}, date("2027-02-20")); !errors.Is(err, ErrDateTaken) {
+			t.Errorf("move onto another due date: %v", err)
+		}
+		return nil
+	})
+}

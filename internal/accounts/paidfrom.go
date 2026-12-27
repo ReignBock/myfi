@@ -119,13 +119,16 @@ const pickedAccount = `select paid_from_account_id from bill_splits where bill_i
 // there is no such bill or the actor is not in its group, ErrForbidden for
 // another member. lock takes the bill's row for an update.
 func requirePayer(ctx context.Context, tx pgx.Tx, actor money.PersonID, recurringID int64, lock bool) error {
-	sql := `select sp.payer_id, sp.group_id from bills b join bill_splits sp on sp.bill_id = b.id and sp.ended_on is null
-		where b.id = $1 and b.repeat <> 'never'`
 	if lock {
-		sql += ` for update of b`
+		// The split is read after the lock: a read in the same statement could
+		// name the payer from before a change it waited for.
+		if _, err := tx.Exec(ctx, `select 1 from bills where id = $1 for update`, recurringID); err != nil {
+			return fmt.Errorf("lock recurring bill %d: %w", recurringID, err)
+		}
 	}
 	var payer, group int64
-	err := tx.QueryRow(ctx, sql, recurringID).Scan(&payer, &group)
+	err := tx.QueryRow(ctx, `select sp.payer_id, sp.group_id from bills b join bill_splits sp on sp.bill_id = b.id and sp.ended_on is null
+		where b.id = $1 and b.repeat <> 'never'`, recurringID).Scan(&payer, &group)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}

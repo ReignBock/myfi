@@ -190,11 +190,14 @@ from split_entries e
 where e.id = l.entry_id and e.bill_due_id is not null;
 alter table bill_links add constraint bill_links_target_check check (num_nonnulls(bill_due_id, entry_id) = 1);
 
--- A bill suggestion names a due date. The two steps keep the new IDs apart
--- from the ones not changed yet.
+-- A bill suggestion names a due date. One whose bill is gone or has no due date
+-- goes. The two steps keep the new IDs apart from the ones not changed yet.
+delete from suggestions s
+where s.target_kind = 'bill'
+  and not exists (select 1 from split_entries e where e.id = s.target_id and e.bill_due_id is not null);
 update suggestions s set target_id = -e.bill_due_id
 from split_entries e
-where s.target_kind = 'bill' and e.id = s.target_id and e.bill_due_id is not null;
+where s.target_kind = 'bill' and e.id = s.target_id;
 update suggestions set target_id = -target_id where target_kind = 'bill' and target_id < 0;
 comment on column suggestions.target_id is 'For a bill, the ID of its due date.';
 
