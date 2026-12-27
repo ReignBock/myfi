@@ -100,17 +100,18 @@ create index bill_links_bill_due_id_idx on bill_links (bill_due_id) where bill_d
 -- A recurring bill becomes a monthly bill with the same ID, which history and
 -- auto-confirm name. When its start month lacks its day, the month before has
 -- it, and from_on holds the start. made_through ends before the first month
--- with no entry, so the months still to make are the same.
+-- with no entry, so the months still to make are the same. A stopped one has
+-- none, so it ends no earlier than the day before the stop.
 insert into bills (id, owner_id, name, expected_cents, repeat, first_on, from_on, stopped_on, made_through)
 select r.id, r.payer_id, r.payee, r.expected_cents, 'monthly',
     case when short then (r.start_month - interval '1 month')::date else r.start_month end + r.day_of_month - 1,
     case when short then r.start_month end,
     (r.stopped_at at time zone 'UTC')::date,
-    (select min(m)::date - 1
+    greatest((r.stopped_at at time zone 'UTC')::date - 1, (select min(m)::date - 1
      from generate_series(r.start_month::timestamp,
          greatest(r.start_month, (select max(period) from split_entries where recurring_bill_id = r.id)) + interval '1 month',
          interval '1 month') m
-     where not exists (select 1 from split_entries e where e.recurring_bill_id = r.id and e.period = m::date))
+     where not exists (select 1 from split_entries e where e.recurring_bill_id = r.id and e.period = m::date)))
 from recurring_bills r
 cross join lateral (
     select r.day_of_month > extract(day from r.start_month + interval '1 month' - interval '1 day') as short

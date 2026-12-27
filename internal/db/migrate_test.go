@@ -372,6 +372,32 @@ func TestBillsMigration(t *testing.T) {
 	}
 }
 
+// TestStoppedConvertedBillMakesNothing: a stopped recurring bill had no months
+// left to make, so its bill has none either, also when a month has no entry.
+func TestStoppedConvertedBillMakesNothing(t *testing.T) {
+	ctx := context.Background()
+	pool := beforeBills(t)
+	if _, err := pool.Exec(ctx, `update recurring_bills set stopped_at = '2026-12-05T08:00:00Z' where id = 8`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.MigrateTo(ctx, pool, 21); err != nil {
+		t.Fatalf("migrate to 21: %v", err)
+	}
+	now := time.Date(2026, time.December, 26, 12, 0, 0, 0, time.UTC)
+	if _, err := splits.NewService(pool, time.UTC, func() time.Time { return now }).GenerateDue(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var made string
+	var dues int
+	if err := pool.QueryRow(ctx, `select made_through::text, (select count(*) from bill_dues where bill_id = b.id) from bills b where id = 8`).
+		Scan(&made, &dues); err != nil {
+		t.Fatal(err)
+	}
+	if made != "2026-12-04" || dues != 2 {
+		t.Fatalf("made through %s with %d due dates, want 2026-12-04 and 2", made, dues)
+	}
+}
+
 // TestGenerateOnConvertedBills: the generator goes on from converted bills. It
 // makes each missing month once, and nothing for a stopped or one-time bill or
 // for the month whose entry was deleted.

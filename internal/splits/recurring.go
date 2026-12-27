@@ -152,7 +152,8 @@ func (s *Service) UpdateRecurring(ctx context.Context, actor money.PersonID, gro
 	return rb, nil
 }
 
-// StopRecurring stops a recurring bill of the group. Its bills stay.
+// StopRecurring stops a recurring bill of the group. Its bills stay, and those
+// due before today that were not made yet are made.
 // Stopping a stopped one changes nothing. A recurring bill missing or in
 // another group is ErrNotFound.
 func (s *Service) StopRecurring(ctx context.Context, actor money.PersonID, groupID, id int64) error {
@@ -170,7 +171,18 @@ func (s *Service) StopRecurring(ctx context.Context, actor money.PersonID, group
 		}
 		next, today := b.Schedule, s.today()
 		next.StoppedOn = &today
-		if _, err := bills.Reschedule(ctx, tx, b, next, today, time.Time{}, nil); err != nil {
+		if b, err = bills.Reschedule(ctx, tx, b, next, today, time.Time{}, nil); err != nil {
+			return err
+		}
+		// Dates before today that were not made yet are overdue.
+		if _, err := bills.MakeDues(ctx, tx, b, today, today.AddDate(0, 0, -1)); err != nil {
+			return err
+		}
+		sp, err := SplitOf(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if _, err := s.MakeEntries(ctx, tx, b, *sp); err != nil {
 			return err
 		}
 		after := recurringRecordOf(cur)
@@ -181,19 +193,27 @@ func (s *Service) StopRecurring(ctx context.Context, actor money.PersonID, group
 }
 
 // MakesDues is the SQL test that bill b may still have due dates to make: a
-// bill a person entered, not stopped, that repeats or has its one date ahead.
-const MakesDues = `b.account_id is null and b.stopped_on is null and ` + datesAhead
+// bill a person entered that repeats or has its one date ahead. A stopped one has
+// them until the day before its stop.
+const MakesDues = `b.account_id is null and (b.stopped_on is null or b.made_through < b.stopped_on - 1) and ` + datesAhead
 
 // datesAhead is the SQL test that bill b has dates no due date was made for.
 const datesAhead = `(b.repeat <> 'never' or b.made_through is null or b.made_through < b.first_on)`
 
-// makesEntries is the SQL test that bill b, with a running split, may still
-// have entries to make: MakesDues, or a due date with no entry yet.
-const makesEntries = `b.account_id is null and b.stopped_on is null and (` + datesAhead + `
-		or exists (select 1 from bill_dues d where d.bill_id = b.id and d.deleted_at is null
-			and not exists (select 1 from split_entries e where e.bill_due_id = d.id)))`
+// makesEntries returns the SQL test that bill b, with the running split sp, may
+// still have entries to make on the day today: it has due dates to make, or one
+// with no entry yet. A stopped bill has them until its stop, and only when the
+// split starts before that.
+func makesEntries(today time.Time) string {
+	return `b.account_id is null
+		and (b.stopped_on is null or b.stopped_on > sp.from_on
+			and (b.stopped_on > date '` + today.Format(time.DateOnly) + `' or b.made_through < b.stopped_on - 1))
+		and (` + datesAhead + `
+			or exists (select 1 from bill_dues d where d.bill_id = b.id and d.deleted_at is null
+				and not exists (select 1 from split_entries e where e.bill_due_id = d.id)))`
+}
 
-// GenerateDue makes the missing due dates of every active bill (see
+// GenerateDue makes the missing due dates of every bill until its stop (see
 // bills.MakeThrough), and the missing expected bills of those a group splits,
 // through the current month in the install time zone. It returns how many
 // expected bills it made. A due date that ever had an expected bill, even one
@@ -202,14 +222,16 @@ const makesEntries = `b.account_id is null and b.stopped_on is null and (` + dat
 // group or bill does not stop the others.
 func (s *Service) GenerateDue(ctx context.Context) (int, error) {
 	groups, err := s.listIDs(ctx, `select distinct sp.group_id from bill_splits sp join bills b on b.id = sp.bill_id
-		where sp.ended_on is null and `+makesEntries+` order by 1`)
+		where sp.ended_on is null and `+makesEntries(s.today())+` order by 1`)
 	if err != nil {
 		return 0, fmt.Errorf("list groups with bills to make: %w", err)
 	}
 	through := bills.MakeThrough(s.today())
+	// Those of a split that makes no entries are private.
 	private, err := s.listIDs(ctx, `select b.id from bills b where `+MakesDues+`
 		and (b.made_through is null or b.made_through < $1)
-		and not exists (select 1 from bill_splits sp where sp.bill_id = b.id and sp.ended_on is null) order by b.id`, through)
+		and not exists (select 1 from bill_splits sp where sp.bill_id = b.id and sp.ended_on is null and `+makesEntries(s.today())+`)
+		order by b.id`, through)
 	if err != nil {
 		return 0, fmt.Errorf("list bills with due dates to make: %w", err)
 	}
@@ -301,7 +323,7 @@ func (s *Service) generateFor(ctx context.Context, groupID int64) (int, error) {
 		} else if err != nil {
 			return err
 		}
-		active, err := splitBills(ctx, tx, `sp.group_id = $1`, groupID)
+		active, err := s.splitBills(ctx, tx, `sp.group_id = $1`, groupID)
 		if err != nil {
 			return err
 		}
@@ -336,9 +358,9 @@ type splitBill struct {
 // splitBills returns the bills with a running split that may still have
 // entries to make and that where selects, with arg as its $1, by bill ID. where
 // names the bill b and the split sp.
-func splitBills(ctx context.Context, tx pgx.Tx, where string, arg any) ([]splitBill, error) {
+func (s *Service) splitBills(ctx context.Context, tx pgx.Tx, where string, arg any) ([]splitBill, error) {
 	rows, err := tx.Query(ctx, `select b.id from bills b join bill_splits sp on sp.bill_id = b.id and sp.ended_on is null
-		where `+makesEntries+` and `+where+` order by b.id`, arg)
+		where `+makesEntries(s.today())+` and `+where+` order by b.id`, arg)
 	if err != nil {
 		return nil, fmt.Errorf("list split bills: %w", err)
 	}

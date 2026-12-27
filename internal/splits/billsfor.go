@@ -38,7 +38,7 @@ func (s *Service) BillsFor(ctx context.Context, person money.PersonID, from, to 
 			  and (b.payer_id = $3 or exists (select 1 from split_entry_portions p where p.entry_id = b.id and p.person_id = $3))
 			order by b.id`, int64(person),
 		func(ctx context.Context, tx pgx.Tx) ([]splitBill, error) {
-			return splitBills(ctx, tx, `sp.group_id in (select group_id from group_members where person_id = $1)`, int64(person))
+			return s.splitBills(ctx, tx, `sp.group_id in (select group_id from group_members where person_id = $1)`, int64(person))
 		},
 		func(sp Split, portions []money.Portion) bool {
 			return sp.Payer == person || slices.ContainsFunc(portions, func(p money.Portion) bool { return p.Person == person })
@@ -59,7 +59,7 @@ func (s *Service) EntriesOfBills(ctx context.Context, billIDs []int64, from, to 
 			  and b.bill_due_id in (select id from bill_dues where bill_id = any($3))
 			order by b.id`, billIDs,
 		func(ctx context.Context, tx pgx.Tx) ([]splitBill, error) {
-			return splitBills(ctx, tx, `b.id = any($1)`, billIDs)
+			return s.splitBills(ctx, tx, `b.id = any($1)`, billIDs)
 		},
 		func(Split, []money.Portion) bool { return true })
 }

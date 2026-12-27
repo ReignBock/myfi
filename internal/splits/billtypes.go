@@ -110,7 +110,7 @@ func (s *Service) UpdateBillType(ctx context.Context, actor money.PersonID, grou
 		if err := insertPortions(ctx, tx, id, p); err != nil {
 			return err
 		}
-		if err := followPortions(ctx, tx, id, cur.Portions, p); err != nil {
+		if err := s.followPortions(ctx, tx, id, cur.Portions, p); err != nil {
 			return err
 		}
 		bt, err = loadBillType(ctx, tx, id)
@@ -127,9 +127,9 @@ func (s *Service) UpdateBillType(ctx context.Context, actor money.PersonID, grou
 
 // followPortions gives the running splits of a bill type that have its old
 // percentages the new ones.
-func followPortions(ctx context.Context, tx pgx.Tx, billTypeID int64, old, p []money.Portion) error {
+func (s *Service) followPortions(ctx context.Context, tx pgx.Tx, billTypeID int64, old, p []money.Portion) error {
 	rows, err := tx.Query(ctx, `select sp.id from bill_splits sp join bills b on b.id = sp.bill_id
-		where sp.bill_type_id = $1 and sp.ended_on is null and `+makesEntries+` order by sp.id`, billTypeID)
+		where sp.bill_type_id = $1 and sp.ended_on is null and `+makesEntries(s.today())+` order by sp.id`, billTypeID)
 	if err != nil {
 		return fmt.Errorf("list splits of bill type: %w", err)
 	}
@@ -168,7 +168,7 @@ func (s *Service) ArchiveBillType(ctx context.Context, actor money.PersonID, gro
 		}
 		var used bool
 		if err := tx.QueryRow(ctx, `select exists (select 1 from bill_splits sp join bills b on b.id = sp.bill_id
-			where sp.bill_type_id = $1 and sp.ended_on is null and `+makesEntries+`)`, id).Scan(&used); err != nil {
+			where sp.bill_type_id = $1 and sp.ended_on is null and `+makesEntries(s.today())+`)`, id).Scan(&used); err != nil {
 			return fmt.Errorf("check recurring bills of bill type: %w", err)
 		}
 		if used {

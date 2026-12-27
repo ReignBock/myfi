@@ -2,6 +2,7 @@ package accounts_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -677,4 +678,154 @@ func TestBillCountsOnceAfterItsSplit(t *testing.T) {
 			t.Fatalf("Jordan's own panel = %+v", got)
 		}
 	})
+}
+
+// stoppedAhead is Jordan's monthly bill from 2026-12-20, split with House from
+// 2027-03-01 on. Casey, who sees only the split, stopped it on 2026-12-16, so it
+// stops on the split's first due date, 2027-03-20. December is closed.
+func stoppedAhead(t *testing.T) (*linkFixture, int64) {
+	f := newLinkFixture(t)
+	f.today("2026-12-16")
+	f.days(f.jordan, 1, 15)
+	b := f.addBill(f.jordan, f.paidFrom(phone("2026-12-20"), f.everyday))
+	f.split(f.jordan, b.ID, f.halves("2027-03-01"))
+	f.check(f.svc.StopBill(f.ctx, f.casey, b.ID))
+	_, err := f.changeDue(f.jordan, b.ID, "2026-12-20", accounts.DueInput{Closed: ptr(true)})
+	f.check(err)
+	return f, b.ID
+}
+
+// storedDues returns the scheduled dates of the bill's rows, deleted ones
+// too, each with " entry" when it has a split entry.
+func (f *linkFixture) storedDues(bill int64) []string {
+	f.t.Helper()
+	rows, err := f.db.Query(f.ctx, `select d.scheduled_on::text || case when e.id is null then '' else ' entry' end
+		from bill_dues d left join split_entries e on e.bill_due_id = d.id where d.bill_id = $1 order by d.scheduled_on`, bill)
+	f.check(err)
+	out, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	f.check(err)
+	return out
+}
+
+// TestAttentionUntilABillStops: the owner's due dates before a stop still to
+// come are overdue like any other, whether or not they are stored yet.
+func TestAttentionUntilABillStops(t *testing.T) {
+	f, id := stoppedAhead(t)
+	f.today("2027-01-22")
+	overdue := func(want ...string) {
+		t.Helper()
+		var got []string
+		for _, a := range f.billAlerts(f.jordan) {
+			got = append(got, a.On.Format(time.DateOnly))
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("alerts for %v, want %v", got, want)
+		}
+		got = nil
+		for _, it := range f.panelDay(f.financeDay(f.jordan, ""), f.jordan).ToPay {
+			if *it.BillID == id && it.Overdue {
+				got = append(got, it.On.Format(time.DateOnly))
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("overdue on the finance day %v, want %v", got, want)
+		}
+	}
+	overdue("2027-01-20")
+	f.moveTo("2027-01-22")
+	overdue("2027-01-20")
+	f.moveTo("2027-05-22")
+	overdue("2027-01-20", "2027-02-20")
+	if got := f.billAlerts(f.casey); len(got) != 0 {
+		t.Fatalf("Casey's = %+v", got)
+	}
+}
+
+// TestDueDatesUntilABillStops: the generator stores each due date before the stop
+// once, and no split entry.
+func TestDueDatesUntilABillStops(t *testing.T) {
+	december, january, february := "2026-12-20", "2027-01-20", "2027-02-20"
+	stored := func(f *linkFixture, id int64, today string, want ...string) {
+		f.t.Helper()
+		for range 2 {
+			f.moveTo(today)
+			if got := f.storedDues(id); !slices.Equal(got, want) {
+				f.t.Fatalf("on %s: %v, want %v", today, got, want)
+			}
+		}
+	}
+	t.Run("each month", func(t *testing.T) {
+		f, id := stoppedAhead(t)
+		stored(f, id, "2027-01-02", december, january)
+		stored(f, id, "2027-02-02", december, january, february)
+		stored(f, id, "2027-03-02", december, january, february)
+		// Nothing is left to make, so the generator leaves the bill alone.
+		made := f.scalar(`select made_through - date '2027-01-01' from bills where id = $1`, id)
+		stored(f, id, "2027-06-02", december, january, february)
+		if got := f.scalar(`select made_through - date '2027-01-01' from bills where id = $1`, id); got != made {
+			t.Fatalf("the generator still makes a bill that is over: %d, was %d", got, made)
+		}
+	})
+	t.Run("the server was down", func(t *testing.T) {
+		f, id := stoppedAhead(t)
+		stored(f, id, "2027-05-02", december, january, february)
+	})
+	t.Run("deleted", func(t *testing.T) {
+		f, id := stoppedAhead(t)
+		f.moveTo("2027-01-02")
+		f.exec(`update bill_dues set deleted_at = now() where bill_id = $1 and scheduled_on = '2027-01-20'`, id)
+		stored(f, id, "2027-02-02", december, january, february)
+		if n := f.count(`bill_dues where bill_id = $1 and deleted_at is not null`, id); n != 1 {
+			t.Fatalf("%d deleted due dates, want 1", n)
+		}
+	})
+	t.Run("the owner stops it too", func(t *testing.T) {
+		f, id := stoppedAhead(t)
+		f.moveTo("2027-01-10")
+		f.check(f.svc.StopBill(f.ctx, f.jordan, id))
+		stored(f, id, "2027-04-02", december)
+	})
+	t.Run("the split ends", func(t *testing.T) {
+		f, id := stoppedAhead(t)
+		f.endSplit(id)
+		stored(f, id, "2027-05-02", december, january, february)
+	})
+	t.Run("split again before the stop", func(t *testing.T) {
+		f, id := stoppedAhead(t)
+		f.endSplit(id)
+		f.split(f.jordan, id, f.halves("2027-01-20"))
+		stored(f, id, "2027-01-02", december, january+" entry")
+		// February's is stored in January's last week, and gets its entry in February.
+		stored(f, id, "2027-02-02", december, january+" entry", february+" entry")
+		stored(f, id, "2027-05-02", december, january+" entry", february+" entry")
+	})
+	t.Run("stored a week ahead of its month", func(t *testing.T) {
+		f := newLinkFixture(t)
+		f.today("2026-12-16")
+		b := f.addBill(f.jordan, phone("2027-01-03"))
+		f.split(f.jordan, b.ID, f.halves("2027-02-03"))
+		f.check(f.svc.StopBill(f.ctx, f.casey, b.ID))
+		f.endSplit(b.ID)
+		f.split(f.jordan, b.ID, f.halves("2027-01-03"))
+		stored(f, b.ID, "2026-12-30", "2027-01-03")
+		stored(f, b.ID, "2027-01-01", "2027-01-03 entry")
+		stored(f, b.ID, "2027-03-01", "2027-01-03 entry")
+	})
+}
+
+// TestStoppedSplitHoldsNothingBack: a bill that stops where its split starts
+// makes no entries, so its bill type can be archived. One that still makes some
+// holds it until the stop.
+func TestStoppedSplitHoldsNothingBack(t *testing.T) {
+	f, _ := stoppedAhead(t)
+	f.check(f.sp.ArchiveBillType(f.ctx, f.jordan, f.group, f.electric))
+
+	f, id := stoppedAhead(t)
+	f.endSplit(id)
+	f.split(f.jordan, id, f.halves("2027-01-20"))
+	if err := f.sp.ArchiveBillType(f.ctx, f.jordan, f.group, f.electric); !errors.As(err, new(*splits.ConflictError)) {
+		t.Fatalf("archive with two months to split = %v", err)
+	}
+	f.moveTo("2027-03-22")
+	f.check(f.sp.ArchiveBillType(f.ctx, f.jordan, f.group, f.electric))
 }

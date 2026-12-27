@@ -333,7 +333,9 @@ func TestRemoveLastBlockerThenSucceeds(t *testing.T) {
 			f.exec(`update bill_type_portions set bp = case when person_id = $2 then 10000 else 0 end where bill_type_id = $1`, mortgage, int64(jordan))
 		}},
 		{"unsettled month", func() { f.settle(g.ID, "2026-10-01", jordan) }},
-		{"recurring bill", func() { f.exec(`update bills set stopped_on = '2026-11-02' where id = $1`, recurring) }},
+		{"recurring bill", func() {
+			f.exec(`update bills set stopped_on = '2026-11-02', made_through = '2026-11-30' where id = $1`, recurring)
+		}},
 	}
 	for _, s := range steps {
 		_, err := f.svc.RemoveMember(f.ctx, jordan, g.ID, casey)

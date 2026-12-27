@@ -135,9 +135,10 @@ func (e *SyncLimitError) Error() string { return "Sync now is not available yet.
 // "difference" a matched charge of Amount against Expected; "predictions"
 // has Count balances to confirm; "details" is an account without details.
 // "latePay" and "link" wait on the finance day Panel ("mine", or the
-// members' IDs joined by "-"). "bill" is an overdue due date of BillID with Amount
-// to pay, which ScheduledOn tells from the bill's others: of a private one, with the account it is paid from when the actor sees it,
-// or of one that GroupID splits, with EntryID its split entry once it has one.
+// members' IDs joined by "-"). "bill" is an overdue due date of BillID with
+// Amount to pay, which ScheduledOn tells from the bill's others. A private one
+// has the account it is paid from when the actor sees it. One that GroupID
+// splits has EntryID, its split entry, once it is made.
 type Attention struct {
 	Kind          string
 	Level         string

@@ -268,6 +268,30 @@ func TestStoppedGeneratesNothing(t *testing.T) {
 	}
 }
 
+// TestStopRecurringMakesMissedBills: a month the generator missed gets its bill
+// at the stop, and nothing is made after it.
+func TestStopRecurringMakesMissedBills(t *testing.T) {
+	r := newRecurGroup(t, "2026-11-05")
+	rb := r.createRecurring(t, r.recurInput(t, "2026-11"))
+	r.setNow(t, "2027-01-20")
+	if err := r.svc.StopRecurring(r.f.ctx, r.casey, r.group.ID, rb.ID); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		var dates []string
+		for _, b := range r.bills(t, rb.ID) {
+			dates = append(dates, b.date)
+		}
+		if want := []string{"2026-11-12", "2026-12-12", "2027-01-12"}; !slices.Equal(dates, want) {
+			t.Fatalf("bills on %v, want %v", dates, want)
+		}
+		r.setNow(t, "2027-03-20")
+		if n := r.generate(t); n != 0 {
+			t.Fatalf("created %d after the stop", n)
+		}
+	}
+}
+
 func TestExpectedWithoutActualIsOverdueAfterDate(t *testing.T) {
 	r := newRecurGroup(t, "2026-11-12")
 	rb := r.createRecurring(t, r.recurInput(t, "2026-11"))
