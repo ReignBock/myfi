@@ -565,21 +565,27 @@ func (s *Service) matchBill(ctx context.Context, billID int64) {
 	}
 }
 
-// billRows returns the open due dates of private bills paid from the accounts,
-// as the actor sees them, each as an expected transaction with no ID that names
-// its bill and scheduled date. With a nil through they are every one so far and
-// the next, as GetBill has them, else every one due by then. What the owner's
-// bill has from before a split is for the owner alone.
-func (s *Service) billRows(ctx context.Context, q querier, actor money.PersonID, accounts []int64, through *time.Time) ([]Transaction, error) {
-	rows, err := q.Query(ctx, `select id from bills where paid_from_account_id = any($1) and account_id is null order by id`, accounts)
+// privateDue is a private due date that waits for a payment, with its bill.
+type privateDue struct {
+	bill bills.Bill
+	due  bills.Due
+}
+
+// privateDues returns the private due dates that wait for a payment, of those read
+// gives for each of the bills that where, a condition on bills b with args,
+// selects, as the actor sees them. The payments of accounts are no private bills.
+// What the owner's bill has from before a split is for the owner alone.
+func (s *Service) privateDues(ctx context.Context, q querier, actor money.PersonID, read func(bills.Bill) ([]bills.Due, error),
+	where string, args ...any) ([]privateDue, error) {
+	rows, err := q.Query(ctx, `select b.id from bills b where b.account_id is null and (`+where+`) order by b.id`, args...)
 	if err != nil {
-		return nil, fmt.Errorf("list the bills of accounts: %w", err)
+		return nil, fmt.Errorf("list private bills: %w", err)
 	}
 	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
 	if err != nil {
-		return nil, fmt.Errorf("list the bills of accounts: %w", err)
+		return nil, fmt.Errorf("list private bills: %w", err)
 	}
-	var out []Transaction
+	var out []privateDue
 	for _, id := range ids {
 		b, sp, _, err := s.readBill(ctx, q, actor, id)
 		if err != nil {
@@ -588,12 +594,7 @@ func (s *Service) billRows(ctx context.Context, q querier, actor money.PersonID,
 		if seesPart(actor, b, sp) {
 			continue
 		}
-		var dues []bills.Due
-		if through == nil {
-			dues, err = bills.AllDues(ctx, q, b, s.today(), time.Time{}, nil)
-		} else {
-			dues, err = bills.Dues(ctx, q, b, s.today(), time.Time{}, *through)
-		}
+		dues, err := read(b)
 		if err != nil {
 			return nil, err
 		}
@@ -605,8 +606,25 @@ func (s *Service) billRows(ctx context.Context, q querier, actor money.PersonID,
 			if shared[d.ID] || d.Actual != nil || d.Closed || d.Expected == nil || sp != nil && !d.ScheduledOn.Before(sp.FromOn) {
 				continue
 			}
-			out = append(out, billRow(b, d, *b.PaidFrom))
+			out = append(out, privateDue{b, d})
 		}
+	}
+	return out, nil
+}
+
+// billRows returns the open due dates of private bills paid from an account, as
+// the actor sees them, each as an expected transaction with no ID that names its
+// bill and scheduled date: every one so far and the next, as GetBill has them.
+func (s *Service) billRows(ctx context.Context, q querier, actor money.PersonID, account int64) ([]Transaction, error) {
+	dues, err := s.privateDues(ctx, q, actor, func(b bills.Bill) ([]bills.Due, error) {
+		return bills.AllDues(ctx, q, b, s.today(), time.Time{}, nil)
+	}, `b.paid_from_account_id = $1`, account)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Transaction, 0, len(dues))
+	for _, d := range dues {
+		out = append(out, billRow(d.bill, d.due, account))
 	}
 	return out, nil
 }

@@ -928,7 +928,8 @@ func TestCorrectionToMoneyInUnlinks(t *testing.T) {
 	}
 }
 
-// TestSplitPaymentKeepsItsAmount: a correction does not reach a split due date.
+// TestSplitPaymentKeepsItsAmount: a correction does not reach a split due date,
+// nor the entry the group keeps after the split ends.
 func TestSplitPaymentKeepsItsAmount(t *testing.T) {
 	f := newCorrectionFixture(t)
 	f.split(f.jordan, f.bill, f.halves("2026-11-14"))
@@ -939,6 +940,21 @@ func TestSplitPaymentKeepsItsAmount(t *testing.T) {
 	}
 	if n := f.count(`bill_dues where actual_cents = 4000`); n != 1 || f.scalar(`select actual_cents from split_entries`) != 4000 || f.scalar(`select revision from split_entries`) != before {
 		t.Fatalf("the split entry changed")
+	}
+
+	f.endSplit(f.bill)
+	f.correct(-5200)
+	if got := f.scalar(`select amount_cents from transactions where id = $1`, f.charge); got != -5200 {
+		t.Fatalf("the sync stored %d", got)
+	}
+	for what, where := range map[string]string{
+		"entry":    `split_entries where deleted_at is null and actual_cents = 4000`,
+		"due date": `bill_dues where actual_cents = 4000`,
+		"link":     `bill_links where snap_amount_cents = -4000`,
+	} {
+		if n := f.count(where); n != 1 {
+			t.Errorf("after the split ended: %d with the first amount, want the %s", n, what)
+		}
 	}
 }
 

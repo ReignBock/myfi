@@ -486,7 +486,7 @@ func TestGotItIsSharedAndNeedsEditRights(t *testing.T) {
 	stateFor := func(who money.PersonID) string {
 		t.Helper()
 		for _, it := range f.panelDay(f.financeDay(who, ""), members...).ToPay {
-			if it.Kind == accounts.PayMatched && it.Transaction != nil && it.Transaction.ID == tx {
+			if it.Match != nil && it.Transaction != nil && it.Transaction.ID == tx {
 				return it.Match.State
 			}
 		}

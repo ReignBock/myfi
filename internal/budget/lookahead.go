@@ -7,7 +7,7 @@ import (
 )
 
 // Item is one change the look-ahead applies to an account on a date: pay, an
-// expected transaction, a payment due, a split bill, or the spending amount.
+// expected transaction, a payment due, a bill, or the spending amount.
 // Amount is signed: positive adds to the balance. The caller decides the items.
 type Item struct {
 	AccountID int64
@@ -23,18 +23,18 @@ type Item struct {
 	// none. LookAhead reads neither.
 	Kind  string
 	RefID int64
-	// RecurringBillID is the bill an item is a due date of, 0 for none. A
-	// split bill not made yet and a private bill have RefID 0 and are named
-	// here. LookAhead does not read it.
-	RecurringBillID int64
+	// BillID is the bill an item is a due date of, 0 for none, and
+	// RecurringBillID the same for a split bill that repeats. A bill with RefID
+	// 0 is named here. LookAhead reads neither.
+	BillID, RecurringBillID int64
 }
 
 // The kinds of Item.
 const (
 	ItemDue      = "due"      // an amount due or a loan payment; RefID is its account
-	ItemBill     = "bill"     // a whole split bill; RefID is the bill
-	ItemShare    = "share"    // a person's share of a split bill; RefID is the bill
-	ItemExpected = "expected" // an expected transaction, whose ID is RefID, or a private bill
+	ItemBill     = "bill"     // a whole bill; RefID is the split entry, 0 for none yet and for a private bill
+	ItemShare    = "share"    // a person's share of a split bill; RefID is the split entry, 0 for none yet
+	ItemExpected = "expected" // an expected transaction, whose ID is RefID
 	ItemPay      = "pay"      // pay; RefID is the pay source
 	ItemSpending = "spending" // the spending amount; RefID is 0
 )

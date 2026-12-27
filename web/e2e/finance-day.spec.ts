@@ -459,6 +459,47 @@ test('adding a yearly expected bill moves the lowest point', async ({ page }, in
 	await expect(points.getByText('Car insurance')).toBeVisible();
 });
 
+test('an overdue bill is on the finance day and opens from its alert', async ({ page }, info) => {
+	await signInNew(page, info, 'Overdue bill');
+	const { today } = await me(page.request);
+	await setFinanceDays(page.request, [dayOf(today)]);
+	const due = addDays(today, -3);
+	const checking = await manualAccount(
+		page.request,
+		'Bill checking',
+		'checking',
+		100000,
+		addDays(today, -10)
+	);
+	await ok(
+		await page.request.post(`/api/v1/accounts/${checking.id}/expected`, {
+			headers: origin,
+			data: { postedOn: due, amountCents: -6500, description: 'Phone', repeat: 'none' }
+		})
+	);
+
+	await page.goto('/finance-day');
+	const mine = page.getByRole('region', { name: 'Personal', exact: true });
+	const row = mine.getByRole('row').filter({ has: page.getByRole('link', { name: 'Phone' }) });
+	await expect(row).toHaveCount(1);
+	await expect(row).toContainText('Overdue');
+	await expect(row).toContainText('$65');
+
+	await page.goto('/overview');
+	const alert = page
+		.getByRole('region', { name: 'Alerts' })
+		.locator('.prompt')
+		.filter({ hasText: 'Phone is overdue' });
+	await expect(alert).toHaveCount(1);
+	await expect(alert).toContainText(`Due ${shownDay(due)}`);
+	await expect(alert).toContainText('$65 left to pay');
+	await alert.getByRole('link', { name: 'Review' }).click();
+	await expect(page).toHaveURL(new RegExp(`/accounts/${checking.id}$`));
+	await expect(
+		page.getByRole('row').filter({ hasText: 'Phone' }).filter({ visible: true })
+	).toHaveCount(1);
+});
+
 /** The same day a year later; Feb 29 becomes Feb 28. */
 function nextYear(d: string): string {
 	const [y, m, day] = d.split('-').map(Number) as [number, number, number];

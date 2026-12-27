@@ -45,21 +45,21 @@ func (s *Service) BillsFor(ctx context.Context, person money.PersonID, from, to 
 		})
 }
 
-// BillsOfRecurring returns the bills of the given recurring bills, by the same
-// rules as BillsFor but whoever pays or has a portion in them. A finance day
+// EntriesOfBills returns the split bills that are due dates of the given bills, by
+// the same rules as BillsFor but whoever pays or has a portion in them. A finance day
 // uses it for bills paid from an account the viewer sees in a group the viewer
 // is not in; it shows them without names.
-func (s *Service) BillsOfRecurring(ctx context.Context, recurringIDs []int64, from, to time.Time) ([]PersonBill, error) {
-	if len(recurringIDs) == 0 {
+func (s *Service) EntriesOfBills(ctx context.Context, billIDs []int64, from, to time.Time) ([]PersonBill, error) {
+	if len(billIDs) == 0 {
 		return []PersonBill{}, nil
 	}
 	return s.personBills(ctx, from, to,
 		`select b.id, b.group_id from split_entries b
 			where b.deleted_at is null and (b.bill_date between $1 and $2 or (b.bill_date < $1 and b.actual_cents is null))
 			  and b.bill_due_id in (select id from bill_dues where bill_id = any($3))
-			order by b.id`, recurringIDs,
+			order by b.id`, billIDs,
 		func(ctx context.Context, tx pgx.Tx) ([]splitBill, error) {
-			return splitBills(ctx, tx, `b.id = any($1)`, recurringIDs)
+			return splitBills(ctx, tx, `b.id = any($1)`, billIDs)
 		},
 		func(Split, []money.Portion) bool { return true })
 }
@@ -178,7 +178,7 @@ func (s *Service) unmadeBills(ctx context.Context, tx pgx.Tx, split []splitBill,
 		for _, d := range dues {
 			b := Bill{GroupID: x.split.GroupID, BillTypeID: bt.ID, BillTypeName: bt.Name, Payee: x.bill.Name, Comment: d.Comment,
 				Payer: x.split.Payer, Date: d.On, Month: months.Assign(months.Of(d.On), settled), Expected: d.Expected, Actual: d.Actual,
-				RecurringBillID: recurring, Portions: portions}
+				RecurringBillID: recurring, BillID: &x.bill.ID, Portions: portions}
 			if d.ID != 0 {
 				b.DueID = &d.ID
 			}

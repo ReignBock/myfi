@@ -58,6 +58,8 @@ export function attentionWords(a: Attention): { text: string; facts?: string[] }
 			return { text: "Check this account's kind" };
 		case 'latePay':
 			return { text: `${a.name} of ${on} has not arrived`, facts: [amount] };
+		case 'bill':
+			return { text: `${a.name} is overdue`, facts: [`Due ${on}`, `${amount} left to pay`] };
 		case 'link':
 			return { text: a.message, facts: [a.name ?? '', on, amount].filter(Boolean) };
 		default:
@@ -77,6 +79,7 @@ export function attentionAction(a: Pick<Attention, 'kind'>): string {
 		case 'predictions':
 		case 'latePay':
 		case 'link':
+		case 'bill':
 			return 'Review';
 		default:
 			return 'Open';

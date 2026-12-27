@@ -176,7 +176,7 @@ func TestFinanceDayListsMatched(t *testing.T) {
 		t.Helper()
 		var out []payItemBody
 		for _, it := range panelWith(t, financeDay(t, e, jordan, ""), jordan).ToPay {
-			if it.Kind == "matched" {
+			if it.Kind == "bill" && it.BillID != nil && it.Match != nil {
 				out = append(out, it)
 			}
 		}

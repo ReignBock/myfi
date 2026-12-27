@@ -51,16 +51,17 @@ export function spendingInput(s: string): { cents: number } | { error: string } 
 }
 
 /**
- * Whether an item of step 3 is paid. A split bill of another group (no
- * bill named) shows only its name, date and amount.
+ * Whether an item of step 3 is paid. A split bill of another group names no
+ * bill and shows only its name, date and amount.
  */
 export function payStatus(item: {
 	kind: 'due' | 'bill' | 'expected' | 'matched';
 	covered: boolean;
 	overdue: boolean;
 	bill?: unknown;
+	billId?: number;
 }): 'Covered' | 'Overdue' | 'Not covered' | null {
-	if (item.kind === 'bill' && item.bill == null) return null;
+	if (item.kind === 'bill' && item.bill == null && item.billId == null) return null;
 	if (item.covered) return 'Covered';
 	if (item.overdue) return 'Overdue';
 	return 'Not covered';

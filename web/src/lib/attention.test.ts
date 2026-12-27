@@ -71,6 +71,20 @@ describe('attentionWords', () => {
 			facts: ['NORTHWIND FIBER', 'Dec 21, 2026', '$400']
 		});
 	});
+	it('names an overdue bill', () => {
+		expect(
+			attentionWords({
+				...alert,
+				kind: 'bill',
+				name: 'City Utilities',
+				on: '2026-12-20',
+				amountCents: 13840
+			})
+		).toEqual({
+			text: 'City Utilities is overdue',
+			facts: ['Due Dec 20, 2026', '$138.40 left to pay']
+		});
+	});
 	it('keeps the message of a bank error', () => {
 		expect(attentionWords({ ...alert, kind: 'error', message: 'Sign in again.' })).toEqual({
 			text: 'Sign in again.'
@@ -83,6 +97,7 @@ describe('the button and the counts', () => {
 		expect(attentionAction({ kind: 'kind' })).toBe('Check');
 		expect(attentionAction({ kind: 'details' })).toBe('Add details');
 		expect(attentionAction({ kind: 'due' })).toBe('Review');
+		expect(attentionAction({ kind: 'bill' })).toBe('Review');
 		expect(attentionAction({ kind: 'error' })).toBe('Open');
 	});
 	it('counts in words', () => {

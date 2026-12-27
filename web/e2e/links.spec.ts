@@ -173,11 +173,16 @@ test('accept a bill suggestion', async ({ page, browser }, info) => {
 	const nav = page.getByRole('navigation', { name: 'Main' });
 	if (desktop) {
 		// The number waiting shows beside Overview, then beside All Suggestions
-		// once Overview's arrow is open.
-		await expect(nav.getByRole('link', { name: 'Overview, 1 waiting', exact: true })).toBeVisible();
+		// once Overview's arrow is open. From the 2nd the bill is overdue too.
+		const waiting = f.today.endsWith('-01') ? '1 waiting' : '2 waiting, 1 alert';
+		await expect(
+			nav.getByRole('link', { name: `Overview, ${waiting}`, exact: true })
+		).toBeVisible();
 		await nav.getByRole('button', { name: 'Overview links' }).click();
 		await expect(nav.getByRole('link', { name: 'Overview', exact: true })).toBeVisible();
-		await expect(nav.getByRole('link', { name: /^All Suggestions, 1 waiting$/ })).toBeVisible();
+		await expect(
+			nav.getByRole('link', { name: `All Suggestions, ${waiting}`, exact: true })
+		).toBeVisible();
 	}
 	await card.getByRole('link', { name: 'Review', exact: true }).click();
 	await page.waitForURL((u) => u.pathname === '/suggestions');

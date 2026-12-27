@@ -14,8 +14,8 @@ import (
 // days.
 //
 // Pay counts while it is expected (expectedPayOf): what arrived is in today's
-// cash, and pay up to payLateDays days late comes in today. A split bill counts
-// only while the panel still owes it (placedBill.owing): an owing bill dated
+// cash, and pay up to payLateDays days late comes in today. A bill counts only
+// while the panel still owes it (placedBill.owing): an owing bill dated
 // before today, overdue, comes off today. Amounts due count what is still
 // unpaid; loan and promotion payments go on at each later due date from their
 // details, never more than is owed when the balance is known. A loan's payment
@@ -75,7 +75,7 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 		}
 		for _, d := range expectedDates(e, b.today, b.end) {
 			items = append(items, budget.Item{AccountID: paidFrom(e.AccountID), On: d, Amount: e.Amount, Label: e.Description, Expected: true,
-				Kind: budget.ItemExpected, RefID: e.ID, RecurringBillID: e.bill()})
+				Kind: budget.ItemExpected, RefID: e.ID})
 		}
 	}
 	for _, a := range p.Accounts {
@@ -150,16 +150,12 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 		if pl.panel != i || pl.pays <= 0 || !b.owing(pl) || pl.Date.After(b.end) {
 			continue
 		}
-		acct := pl.account
-		if acct == 0 {
-			acct = paidFrom(0)
-		}
 		label := pl.Payee
 		if pl.anon {
 			label = LabelSplitBill
 		}
-		items = append(items, budget.Item{AccountID: acct, On: pl.Date, Amount: -pl.pays, Label: label, Expected: true,
-			Kind: pl.kind, RefID: pl.ref(), RecurringBillID: pl.recurring()})
+		items = append(items, budget.Item{AccountID: paidFrom(pl.account), On: pl.Date, Amount: -pl.pays, Label: label, Expected: true,
+			Kind: pl.kind, RefID: pl.ref(), BillID: pl.billID(), RecurringBillID: pl.recurring()})
 	}
 	spend := func(on, at time.Time) {
 		if a := amountAt(amounts, at); a != nil && *a > 0 {

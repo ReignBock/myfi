@@ -87,7 +87,7 @@ type connectionOut struct {
 
 // attentionOut is one item that needs the person's attention.
 type attentionOut struct {
-	Kind         string    `json:"kind" jsonschema:"error, kind, disconnected, promotion (a 0% promotion near its payoff or end date, or ended, with a balance left), rate (the newest interest payment on a synced savings account suggests its rate changed), or shortfall (the savings do not cover every 0% payoff; it names the first short payoff in promotion_name, amount and payoff_on; dismiss it with save_savings dismiss_shortfall_warning), due (a past amount due is not covered), difference (a matched charge differs from its expected amount and has no answer), predictions (estimated balances to confirm), details (a card, loan or promotion has no details), latePay (pay has not arrived), or link (a transaction may be a transfer or pay a bill, and has no suggestion). Links with a suggestion are not here"`
+	Kind         string    `json:"kind" jsonschema:"error, kind, disconnected, promotion (a 0% promotion near its payoff or end date, or ended, with a balance left), rate (the newest interest payment on a synced savings account suggests its rate changed), or shortfall (the savings do not cover every 0% payoff; it names the first short payoff in promotion_name, amount and payoff_on; dismiss it with save_savings dismiss_shortfall_warning), due (a past amount due is not covered), difference (a matched charge differs from its expected amount and has no answer), predictions (estimated balances to confirm), details (a card, loan or promotion has no details), latePay (pay has not arrived), link (a transaction may be a transfer or pay a bill, and has no suggestion), or bill (a due date of a bill passed and it is not paid; for a split bill only its payer gets it). Links with a suggestion are not here"`
 	Level        string    `json:"level" jsonschema:"alert: something went wrong or a date passed; warning: anything else that waits on the person"`
 	ConnectionID *int64    `json:"connection_id,omitempty"`
 	AccountID    *int64    `json:"account_id,omitempty"`
@@ -121,20 +121,24 @@ type attentionOut struct {
 	SavingsChecked      bool   `json:"savings_checked,omitempty" jsonschema:"promotion: true when the coverage check counts this payoff with a known amount; savings_short then says what the savings lack for it"`
 	SavingsShort        string `json:"savings_short,omitempty" jsonschema:"promotion, with savings_checked: dollars the savings lack for this payoff; 0.00 when they cover it"`
 
-	Name     string `json:"name,omitempty" jsonschema:"due (a payoff inside a card), difference, latePay and link: what it is about"`
-	On       string `json:"on,omitempty" jsonschema:"due and latePay: when it was due; difference and link: when the transaction posted, YYYY-MM-DD"`
+	Name     string `json:"name,omitempty" jsonschema:"due (a payoff inside a card), difference, latePay, link and bill: what it is about"`
+	On       string `json:"on,omitempty" jsonschema:"due, latePay and bill: when it was due; difference and link: when the transaction posted, YYYY-MM-DD"`
 	Expected string `json:"expected,omitempty" jsonschema:"difference: dollars expected; amount is what the charge was"`
 	Payoff   bool   `json:"payoff,omitempty" jsonschema:"due: true for a 0% promotion's payoff"`
 	Count    int    `json:"count,omitempty" jsonschema:"predictions: how many balances to confirm"`
+	BillID   *int64 `json:"bill_id,omitempty" jsonschema:"bill: the bill"`
+	GroupID  *int64 `json:"group_id,omitempty" jsonschema:"bill: the group that splits it, missing when none does"`
 }
 
 func toAttentionOut(a accounts.Attention) attentionOut {
 	out := attentionOut{Kind: a.Kind, ConnectionID: a.ConnectionID, AccountID: a.AccountID, AccountName: a.AccountName,
 		Code: a.Code, Message: a.Message, At: a.At, Level: a.Level}
 	switch a.Kind {
-	case accounts.KindAttentionDue, accounts.KindAttentionDifference, accounts.KindAttentionLatePay, accounts.KindAttentionLink:
+	case accounts.KindAttentionDue, accounts.KindAttentionDifference, accounts.KindAttentionLatePay, accounts.KindAttentionLink,
+		accounts.KindAttentionBill:
 		out.Name, out.On, out.Amount = a.Name, dateOf(a.On), money.FormatDollars(a.Amount)
 		out.TransactionID, out.PromotionID, out.Payoff, out.Predicted = a.TransactionID, a.PromotionID, a.Payoff, a.Predicted
+		out.BillID, out.GroupID = a.BillID, a.GroupID
 		if a.Kind == accounts.KindAttentionDifference {
 			out.Expected = money.FormatDollars(a.Expected)
 		}

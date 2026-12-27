@@ -253,7 +253,7 @@ export function landingPath(
 
 /**
  * A key for a Needs attention item: its kind, its account (or connection),
- * promotion and interest payment, its code and its time. Two items never
+ * promotion, interest payment and bill, its code and its time. Two items never
  * share them all.
  */
 export function attentionKey(a: {
@@ -262,11 +262,12 @@ export function attentionKey(a: {
 	connectionId?: number;
 	promotionId?: number;
 	transactionId?: number;
+	billId?: number;
 	code: string;
 	at: string;
 }): string {
 	const about = a.accountId != null ? `a${a.accountId}` : `c${a.connectionId ?? ''}`;
-	return `${a.kind} ${about} p${a.promotionId ?? ''} t${a.transactionId ?? ''} ${a.code} ${a.at}`;
+	return `${a.kind} ${about} p${a.promotionId ?? ''} t${a.transactionId ?? ''} b${a.billId ?? ''} ${a.code} ${a.at}`;
 }
 
 /**
@@ -305,6 +306,8 @@ export function hiddenAccounts<T extends { hidden: boolean; rights: string }>(li
 type AttentionTarget =
 	| { to: 'account'; id: number; query?: string }
 	| { to: 'finance-day'; query: string }
+	| { to: 'bill'; id: number; query: string }
+	| { to: 'splits'; query: string }
 	| { to: 'profile' };
 
 /**
@@ -314,7 +317,9 @@ type AttentionTarget =
  * promotion warning opens the account with the promotion, a rate warning
  * opens Change rate filled in), else Profile, where the connection is. The
  * shortfall warning opens the savings account the server names, in every
- * view; without one, the short payoff's account.
+ * view; without one, the short payoff's account. An overdue bill opens where its
+ * due date is: the split bill, its group's month until it is made, the account a
+ * bill that no group splits is paid from, or the finance day without one.
  */
 export function attentionHref(a: {
 	kind?: string;
@@ -328,11 +333,19 @@ export function attentionHref(a: {
 	panel?: string;
 	on?: string;
 	payoff?: boolean;
+	groupId?: number;
+	entryId?: number;
 }): AttentionTarget {
 	if (a.kind === 'latePay' || a.kind === 'link')
 		return { to: 'finance-day', query: `?tab=${encodeURIComponent(a.panel ?? 'mine')}` };
 	if (a.kind === 'shortfall' && a.savingsAccountId != null)
 		return { to: 'account', id: a.savingsAccountId };
+	if (a.kind === 'bill') {
+		const month = `?group=${a.groupId}`;
+		if (a.entryId != null) return { to: 'bill', id: a.entryId, query: month };
+		if (a.groupId != null) return { to: 'splits', query: `${month}&month=${a.on?.slice(0, 7)}` };
+		if (a.accountId == null) return { to: 'finance-day', query: '?tab=mine' };
+	}
 	if (a.accountId == null) return { to: 'profile' };
 	if (a.kind === 'rate') return { to: 'account', id: a.accountId, query: rateWarningQuery(a) };
 	if (a.kind === 'kind' || a.kind === 'details' || a.kind === 'predictions')

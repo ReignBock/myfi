@@ -81,6 +81,7 @@ func toPayItem(it accounts.PayItem) gen.PayItem {
 	out := gen.PayItem{Kind: gen.PayItemKind(it.Kind), On: date(it.On), Name: it.Name, AmountCents: int64(it.Amount), AmountUnknown: it.AmountUnknown,
 		Covered: it.Covered, Overdue: it.Overdue, Predicted: it.Predicted, Expected: it.Expected,
 		RefKind: refKindOrNil(it.RefKind), RefId: idOrNil(it.RefID), RecurringBillId: idOrNil(it.RecurringBillID),
+		BillId: it.BillID, AccountId: idOrNil(it.AccountID),
 		Match: toExpectedMatch(it.Match)}
 	if it.Due != nil {
 		d := toDue(*it.Due)
@@ -118,7 +119,7 @@ func toPoints(pts []budget.Point) []gen.LookAheadPoint {
 func toLookAheadItem(it budget.Item) gen.LookAheadItem {
 	return gen.LookAheadItem{On: date(it.On), AccountId: it.AccountID, AmountCents: int64(it.Amount), Label: it.Label,
 		Kind: gen.LookAheadItemKind(it.Kind), RefId: idOrNil(it.RefID), RecurringBillId: idOrNil(it.RecurringBillID),
-		Expected: it.Expected, Predicted: it.Predicted}
+		BillId: idOrNil(it.BillID), Expected: it.Expected, Predicted: it.Predicted}
 }
 
 // toLookAhead shows a panel's look-ahead. The combined points carry the

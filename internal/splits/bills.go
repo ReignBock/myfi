@@ -31,8 +31,9 @@ const (
 // Bill is a shared bill. Date is the bill's calendar date (00:00 UTC). Month is
 // the month it counts in, which can be later than the month of Date. Expected
 // is set for a bill made from a recurring bill; Actual is nil until the real
-// amount is entered. RecurringBillID is the repeating bill it comes from, nil
-// for none. DueID is the due date it shares, nil for a transaction split alone.
+// amount is entered. DueID is the due date it shares and BillID the bill of that
+// due date, both nil for a transaction split alone. RecurringBillID is BillID when
+// the bill repeats, else nil.
 // Portions are ordered by person ID. Revision goes up by one with every change.
 type Bill struct {
 	ID, GroupID, BillTypeID      int64
@@ -42,6 +43,7 @@ type Bill struct {
 	Month                        months.Month
 	Expected, Actual             *money.Cents
 	RecurringBillID, DueID       *int64
+	BillID                       *int64
 	Portions                     []money.Portion
 	Overdue                      bool
 	Revision                     int64
@@ -503,13 +505,13 @@ func (s *Service) loadBillIn(ctx context.Context, q querier, groupID, id int64) 
 	)
 	err := q.QueryRow(ctx, `
 		select b.id, b.group_id, b.bill_type_id, bt.name, b.payee, b.comment, b.payer_id, b.bill_date, b.month,
-			b.expected_cents, b.actual_cents, r.id, b.bill_due_id, b.revision, b.updated_at
+			b.expected_cents, b.actual_cents, r.id, b.bill_due_id, d.bill_id, b.revision, b.updated_at
 		from split_entries b join bill_types bt on bt.id = b.bill_type_id
 		left join bill_dues d on d.id = b.bill_due_id
 		left join bills r on r.id = d.bill_id and r.repeat <> 'never'
 		where b.id = $1 and b.group_id = $2 and b.deleted_at is null`, id, groupID,
 	).Scan(&b.ID, &b.GroupID, &b.BillTypeID, &b.BillTypeName, &b.Payee, &b.Comment, &payer, &b.Date, &month,
-		&expected, &actual, &b.RecurringBillID, &b.DueID, &b.Revision, &b.UpdatedAt)
+		&expected, &actual, &b.RecurringBillID, &b.DueID, &b.BillID, &b.Revision, &b.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Bill{}, ErrNotFound
 	}

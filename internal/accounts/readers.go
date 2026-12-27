@@ -230,7 +230,7 @@ func (s *Service) TransactionPage(ctx context.Context, actor money.PersonID, acc
 		if err := s.fillLinks(ctx, tx, actor, got); err != nil {
 			return err
 		}
-		due, err := s.billRows(ctx, tx, actor, []int64{accountID}, nil)
+		due, err := s.billRows(ctx, tx, actor, accountID)
 		if err != nil {
 			return err
 		}

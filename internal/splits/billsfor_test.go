@@ -59,8 +59,8 @@ func TestBillsForIncludesFutureRecurringBills(t *testing.T) {
 	var rows []row
 	for _, b := range got {
 		rows = append(rows, row{b.ID, b.Date.Format("2006-01-02"), b.Payee, b.Payer, b.Expected != nil, b.Shares})
-		if b.ID == 0 && (b.RecurringBillID == nil || *b.RecurringBillID != rent.ID) {
-			t.Fatalf("future bill %+v does not name its recurring bill", b)
+		if b.ID == 0 && (b.RecurringBillID == nil || *b.RecurringBillID != rent.ID || b.BillID == nil || *b.BillID != rent.ID) {
+			t.Fatalf("future bill %+v does not name its bill", b)
 		}
 	}
 	want := []row{
@@ -121,16 +121,16 @@ func TestBillsForKeepsOlderExpectedBills(t *testing.T) {
 	}
 }
 
-// TestBillsOfRecurring: the bills of the given recurring bills, made and not
+// TestEntriesOfBills: the due dates of the given bills, made and not
 // yet made, whoever asks.
-func TestBillsOfRecurring(t *testing.T) {
+func TestEntriesOfBills(t *testing.T) {
 	r := newRecurGroup(t, "2026-12-16")
 	f := r.f
 	rent := r.createRecurring(t, r.recurInput(t, "2027-01"))
 	// Another recurring bill is left out.
 	r.createRecurring(t, splits.RecurringInput{BillTypeID: r.electric.ID, Payee: "Water Co", Payer: r.casey,
 		Expected: 4000, DayOfMonth: 5, StartMonth: month(t, "2027-01")})
-	got, err := r.svc.BillsOfRecurring(f.ctx, []int64{rent.ID}, day(t, "2026-12-01"), day(t, "2027-02-28"))
+	got, err := r.svc.EntriesOfBills(f.ctx, []int64{rent.ID}, day(t, "2026-12-01"), day(t, "2027-02-28"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,14 +140,14 @@ func TestBillsOfRecurring(t *testing.T) {
 	}
 	r.setNow(t, "2027-01-02")
 	r.generate(t)
-	got, err = r.svc.BillsOfRecurring(f.ctx, []int64{rent.ID}, day(t, "2026-12-01"), day(t, "2027-02-28"))
+	got, err = r.svc.EntriesOfBills(f.ctx, []int64{rent.ID}, day(t, "2026-12-01"), day(t, "2027-02-28"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 2 || got[0].ID == 0 || got[1].ID != 0 {
 		t.Fatalf("after January is made = %+v", got)
 	}
-	if got, err := r.svc.BillsOfRecurring(f.ctx, nil, day(t, "2026-12-01"), day(t, "2027-02-28")); err != nil || len(got) != 0 {
-		t.Fatalf("no recurring bills = %+v, %v", got, err)
+	if got, err := r.svc.EntriesOfBills(f.ctx, nil, day(t, "2026-12-01"), day(t, "2027-02-28")); err != nil || len(got) != 0 {
+		t.Fatalf("no bills = %+v, %v", got, err)
 	}
 }

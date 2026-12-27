@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"slices"
 	"testing"
@@ -11,8 +12,10 @@ import (
 
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/auth"
+	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/oidctest"
+	"github.com/ReignBock/myfi/internal/splits"
 )
 
 type fdPoint struct {
@@ -26,6 +29,7 @@ type fdPoint struct {
 		Label     string   `json:"label"`
 		AccountID int64    `json:"account_id"`
 		RefID     int64    `json:"ref_id"`
+		BillID    int64    `json:"bill_id"`
 		Dates     []string `json:"dates"`
 		Amount    string   `json:"amount"`
 		Expected  bool     `json:"expected"`
@@ -189,7 +193,7 @@ func TestGetFinanceDayTool(t *testing.T) {
 		sm.SpendingTransactions[0].Amount != "-25.00" || len(sm.InTransactions) != 1 {
 		t.Fatalf("summary = %+v", sm)
 	}
-	if len(p.ToPay) != 1 || p.ToPay[0].Kind != "expected" || p.ToPay[0].Amount != "120.00" || !p.ToPay[0].Expected ||
+	if len(p.ToPay) != 1 || p.ToPay[0].Kind != "bill" || p.ToPay[0].Amount != "120.00" || !p.ToPay[0].Expected ||
 		p.ToPay[0].BillID != s.insurance || p.ToPay[0].TransactionID != 0 || p.ToPay[0].Name != "Car insurance" {
 		t.Fatalf("to pay = %+v", p.ToPay)
 	}
@@ -212,7 +216,7 @@ func TestGetFinanceDayTool(t *testing.T) {
 			t.Errorf("change = %+v", c)
 		}
 	}
-	if slices.Sort(kinds); !slices.Equal(kinds, []string{"expected", "pay", "spending"}) {
+	if slices.Sort(kinds); !slices.Equal(kinds, []string{"bill", "pay", "spending"}) {
 		t.Errorf("second point changes = %v", kinds)
 	}
 	if la.Lowest.On == "" || la.Lowest.Balance == "" || la.Lowest.Cause == "" || !la.Lowest.Expected {
@@ -704,18 +708,121 @@ func TestGetFinanceDayListsMatched(t *testing.T) {
 	decode(t, callTool(t, cs, "get_finance_day", nil), &fd)
 	var found bool
 	for _, it := range fd.panel(t, s.jordan).ToPay {
-		if it.Kind != "matched" {
+		if it.Match == nil {
 			continue
 		}
 		found = true
 		m := it.Match
-		if it.On != "2026-11-20" || it.Name != "Car insurance" || it.Amount != "120.00" || it.TransactionID != paid ||
+		if it.Kind != "bill" || it.BillID != s.insurance || it.On != "2026-11-20" || it.Name != "Car insurance" || it.Amount != "120.00" || it.TransactionID != paid ||
 			!it.Covered || it.Expected || it.RefKind != "" || m == nil || m.State != "paid" || m.Expected != "-120.00" ||
 			m.Difference != "0.00" || m.Repeat != "yearly" || m.Automatic || m.Undoable == nil || !*m.Undoable {
-			t.Errorf("matched = %+v, match %+v", it, m)
+			t.Errorf("paid bill = %+v, match %+v", it, m)
 		}
 	}
 	if !found {
-		t.Errorf("step 3 lists no matched item: %+v", fd.panel(t, s.jordan).ToPay)
+		t.Errorf("step 3 lists no paid bill: %+v", fd.panel(t, s.jordan).ToPay)
+	}
+}
+
+// TestFinanceDayKeepsBillsApart: two private bills with one name are two changes
+// of the look-ahead, and both are named.
+func TestFinanceDayKeepsBillsApart(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	s := h.budgetSeed()
+	ids := []int64{s.insurance}
+	tx, err := h.Accounts.AddExpected(context.Background(), s.jordan, s.checking, accounts.EntryInput{PostedOn: day("2026-11-21"),
+		Amount: -9000, Description: "Car insurance", Repeat: accounts.RepeatYearly})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids = append(ids, *tx.BillID)
+	var fd fdResult
+	decode(t, callTool(t, h.connect(h.token(oidctest.Jordan, "read:accounts")), "get_finance_day", nil), &fd)
+	got := map[int64]string{}
+	for _, c := range fd.panel(t, s.jordan).LookAhead.Points[1].Changes {
+		if c.Kind == "bill" {
+			got[c.BillID] = c.Amount
+		}
+	}
+	if len(got) != 2 || got[ids[0]] != "-120.00" || got[ids[1]] != "-90.00" {
+		t.Fatalf("bills %v changed %v", ids, got)
+	}
+}
+
+// TestOverdueBillAlert: overview names an overdue bill to its owner, and a
+// split one to its payer alone.
+func TestOverdueBillAlert(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	ctx := context.Background()
+	s := h.budgetSeed()
+	in := accounts.BillInput{Name: "Phone", Expected: 6500, FirstOn: day("2026-11-10"), Repeat: bills.Never, PaidFrom: &s.joint}
+	private, err := h.Accounts.CreateBill(ctx, s.jordan, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.share(s.jordan, s.joint, s.riley, accounts.RightsEdit)
+	g, err := h.Splits.CreateGroup(ctx, s.jordan, "House")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Splits.AddMember(ctx, s.jordan, g.ID, s.casey); err != nil {
+		t.Fatal(err)
+	}
+	bt, err := h.Splits.CreateBillType(ctx, s.jordan, g.ID, "Water", []money.Portion{{Person: s.jordan, BP: 5000}, {Person: s.casey, BP: 5000}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Name, in.Split = "Water Co", &splits.SplitInput{GroupID: g.ID, BillTypeID: bt.ID, Payer: s.jordan}
+	split, err := h.Accounts.CreateBill(ctx, s.jordan, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		who  oidctest.User
+		want map[int64]int64
+	}{
+		{oidctest.Jordan, map[int64]int64{private.ID: 0, split.ID: g.ID}},
+		{oidctest.Casey, map[int64]int64{private.ID: 0}},
+		{oidctest.Riley, map[int64]int64{private.ID: 0}},
+	} {
+		var out struct {
+			NeedsAttention []attentionOut `json:"needs_attention"`
+		}
+		res := callTool(t, h.writer(c.who), "overview", nil)
+		decode(t, res, &out)
+		got := map[int64]int64{}
+		for _, a := range out.NeedsAttention {
+			if a.Kind != accounts.KindAttentionBill {
+				continue
+			}
+			got[*a.BillID] = 0
+			if a.GroupID != nil {
+				got[*a.BillID] = *a.GroupID
+			}
+			if a.Level != accounts.LevelAlert || a.On != "2026-11-10" || a.Amount != "65.00" || a.Name == "" {
+				t.Errorf("%s reads %+v", c.who.Name, a)
+			}
+		}
+		if !maps.Equal(got, c.want) {
+			t.Errorf("%s has alerts %v, want %v", c.who.Name, got, c.want)
+		}
+	}
+	// Riley sees the account, not the group.
+	var fd fdResult
+	if err := h.Accounts.SetFinanceDays(ctx, s.riley, []int{1, 15}); err != nil {
+		t.Fatal(err)
+	}
+	decode(t, callTool(t, h.connect(h.token(oidctest.Riley, "read:accounts")), "get_finance_day", nil), &fd)
+	var found bool
+	for _, it := range fd.panel(t, s.jordan, s.casey, s.riley).ToPay {
+		if it.Name == "Water Co" || it.BillID == split.ID {
+			t.Errorf("Riley reads %+v", it)
+		}
+		found = found || it.Name == accounts.LabelSplitBill && it.BillID == 0 && it.Amount == "65.00"
+	}
+	if !found {
+		t.Errorf("Riley has no Split bill: %+v", fd.Panels)
 	}
 }

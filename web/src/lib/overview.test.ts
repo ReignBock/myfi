@@ -321,6 +321,10 @@ describe('attentionKey', () => {
 			attentionKey({ kind: 'shortfall', ...about })
 		);
 	});
+	it('tells apart two bills overdue since one day', () => {
+		const about = { kind: 'bill', code: '', at };
+		expect(attentionKey({ ...about, billId: 5 })).not.toBe(attentionKey({ ...about, billId: 6 }));
+	});
 	it('tells apart the warnings of two promotions inside one card', () => {
 		const keys = [
 			attentionKey({ kind: 'promotion', accountId: 1, code: '', at }),
@@ -422,6 +426,13 @@ describe('attentionHref', () => {
 			to: 'finance-day',
 			query: '?tab=1-2'
 		});
+	});
+	it('opens where an overdue bill is', () => {
+		const at = (over: object) => attentionHref({ kind: 'bill', on: '2026-12-20', ...over });
+		expect(at({ accountId: 4 })).toEqual({ to: 'account', id: 4 });
+		expect(at({})).toEqual({ to: 'finance-day', query: '?tab=mine' });
+		expect(at({ groupId: 3, entryId: 31 })).toEqual({ to: 'bill', id: 31, query: '?group=3' });
+		expect(at({ groupId: 3 })).toEqual({ to: 'splits', query: '?group=3&month=2026-12' });
 	});
 	it('opens Profile for an item about a connection', () => {
 		expect(attentionHref({ connectionId: 2 })).toEqual({ to: 'profile' });

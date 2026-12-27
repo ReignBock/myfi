@@ -132,7 +132,8 @@ func toAttention(as []accounts.Attention) []gen.Attention {
 			g.CanEdit, g.Estimated = &canEdit, &estimated
 		}
 		switch a.Kind {
-		case accounts.KindAttentionDue, accounts.KindAttentionDifference, accounts.KindAttentionLatePay, accounts.KindAttentionLink:
+		case accounts.KindAttentionDue, accounts.KindAttentionDifference, accounts.KindAttentionLatePay, accounts.KindAttentionLink,
+			accounts.KindAttentionBill:
 			amount := int64(a.Amount)
 			g.AmountCents, g.On = &amount, datePtr(a.On)
 			if a.Name != "" {
@@ -144,6 +145,7 @@ func toAttention(as []accounts.Attention) []gen.Attention {
 				g.Panel = &panel
 			}
 			g.TransactionId, g.PromotionId = a.TransactionID, a.PromotionID
+			g.BillId, g.GroupId, g.EntryId = a.BillID, a.GroupID, a.EntryID
 			if a.Kind == accounts.KindAttentionDue {
 				payoff, predicted := a.Payoff, a.Predicted
 				g.Payoff, g.Predicted = &payoff, &predicted

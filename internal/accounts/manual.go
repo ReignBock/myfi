@@ -64,14 +64,6 @@ type Transaction struct {
 	ScheduledOn *time.Time
 }
 
-// bill is the bill of a due date of billRows, 0 for any other transaction.
-func (t Transaction) bill() int64 {
-	if t.BillID == nil {
-		return 0
-	}
-	return *t.BillID
-}
-
 // EntryInput is a manually added or expected transaction. Amount keeps the
 // bank's sign and is not 0.
 type EntryInput struct {
@@ -486,7 +478,7 @@ func (s *Service) Transactions(ctx context.Context, actor money.PersonID, accoun
 		if err := s.fillLinks(ctx, tx, actor, out); err != nil {
 			return err
 		}
-		due, err := s.billRows(ctx, tx, actor, []int64{accountID}, nil)
+		due, err := s.billRows(ctx, tx, actor, accountID)
 		if err != nil {
 			return err
 		}

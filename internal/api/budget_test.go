@@ -58,6 +58,8 @@ type payItemBody struct {
 	RefKind     string          `json:"refKind"`
 	RefID       *int64          `json:"refId"`
 	Recurring   *int64          `json:"recurringBillId"`
+	BillID      *int64          `json:"billId"`
+	AccountID   *int64          `json:"accountId"`
 }
 
 type lookAheadItemBody struct {
@@ -68,6 +70,7 @@ type lookAheadItemBody struct {
 	Kind      string `json:"kind"`
 	RefID     *int64 `json:"refId"`
 	Recurring *int64 `json:"recurringBillId"`
+	BillID    *int64 `json:"billId"`
 	Expected  *bool  `json:"expected"`
 	Predicted *bool  `json:"predicted"`
 }
@@ -234,10 +237,10 @@ func TestFinanceDayEndpoint(t *testing.T) {
 	if len(p.ToPay) != 1 {
 		t.Fatalf("to pay = %+v", p.ToPay)
 	}
-	if it := p.ToPay[0]; it.Kind != "expected" || it.On != "2026-11-20" || it.Name != "Car insurance" || it.Amount != 12000 ||
+	if it := p.ToPay[0]; it.Kind != "bill" || it.On != "2026-11-20" || it.Name != "Car insurance" || it.Amount != 12000 ||
 		!isTrue(it.Expected) || !isFalse(it.Predicted) || !isFalse(it.Covered) || !isFalse(it.Overdue) ||
-		it.RefKind != "expected" || it.RefID != nil || it.Recurring == nil || insurance.BillID == nil || *it.Recurring != *insurance.BillID ||
-		it.Transaction == nil || it.Transaction.Repeat != "yearly" || it.Share != nil || it.Bill != nil || it.Due != nil {
+		it.RefKind != "bill" || it.RefID != nil || it.Recurring != nil || insurance.BillID == nil || it.BillID == nil ||
+		*it.BillID != *insurance.BillID || it.AccountID == nil || *it.AccountID != checking || it.Transaction != nil || it.Share != nil || it.Bill != nil || it.Due != nil {
 		t.Fatalf("to pay = %+v", it)
 	}
 
@@ -265,7 +268,7 @@ func TestFinanceDayEndpoint(t *testing.T) {
 			t.Fatalf("item %+v is not labeled expected", it)
 		}
 	}
-	if slices.Sort(kinds); !slices.Equal(kinds, []string{"expected", "pay", "spending"}) {
+	if slices.Sort(kinds); !slices.Equal(kinds, []string{"bill", "pay", "spending"}) {
 		t.Fatalf("second point items = %v", kinds)
 	}
 	if la.Accounts[0].Points[1].Items != nil || la.Lowest.On == "" || !isTrue(la.Lowest.Expected) || la.Lowest.Items != nil {
@@ -629,7 +632,7 @@ func TestRecurringPaidFrom(t *testing.T) {
 	for _, pt := range panelWith(t, fd, jordan, casey).LookAhead.Points {
 		for _, it := range pt.Items {
 			if it.Kind == "bill" && it.On == "2026-12-20" {
-				found = it.RefID == nil && it.Recurring != nil && *it.Recurring == r.ID && it.Amount == -10000 &&
+				found = it.RefID == nil && it.Recurring != nil && *it.Recurring == r.ID && it.BillID != nil && *it.BillID == r.ID && it.Amount == -10000 &&
 					it.AccountID != nil && *it.AccountID == joint
 			}
 		}
@@ -753,5 +756,53 @@ func TestBudgetHistoryEndpoint(t *testing.T) {
 	res.Decode(&h)
 	if len(h.Entries) != 0 || h.Entries == nil {
 		t.Fatalf("Riley's history = %+v", h)
+	}
+}
+
+// TestOverdueBillAttention: the alert of an overdue bill names what its button
+// opens: the account of a private one, and the split bill of a shared one.
+func TestOverdueBillAttention(t *testing.T) {
+	e := apitest.New(t)
+	jordan, casey := e.Person("Jordan"), e.Person("Casey")
+	checking := syncedAccount(t, e, jordan, "Everyday", "checking", 100000)
+	res := e.As(jordan).Do("POST", at("/accounts/%d/expected", checking), map[string]any{"postedOn": "2026-11-10",
+		"amountCents": -6500, "description": "Phone", "repeat": "none"})
+	wantStatus(t, res, 201)
+	var phone fdTxBody
+	res.Decode(&phone)
+	g := createHouse(t, e, jordan, casey)
+	var bt billTypeBody
+	e.As(jordan).Do("POST", fmt.Sprintf("/api/v1/groups/%d/bill-types", g.ID), halfBody("Power", int64(jordan), int64(casey))).Decode(&bt)
+	res = e.As(jordan).Do("POST", fmt.Sprintf("/api/v1/groups/%d/recurring-bills", g.ID), map[string]any{"billTypeId": bt.ID,
+		"payee": "Power Co", "payerId": int64(casey), "expectedCents": 10000, "dayOfMonth": 5, "startMonth": "2026-11"})
+	wantStatus(t, res, 201)
+	var power recurringBody
+	res.Decode(&power)
+
+	type item struct {
+		Kind      string `json:"kind"`
+		Level     string `json:"level"`
+		Name      string `json:"name"`
+		On        string `json:"on"`
+		Amount    int64  `json:"amountCents"`
+		AccountID *int64 `json:"accountId"`
+		BillID    *int64 `json:"billId"`
+		GroupID   *int64 `json:"groupId"`
+		EntryID   *int64 `json:"entryId"`
+	}
+	bills := func(who money.PersonID) []item {
+		t.Helper()
+		var all []item
+		e.As(who).Do("GET", at("/attention"), nil).Decode(&all)
+		return slices.DeleteFunc(all, func(a item) bool { return a.Kind != "bill" })
+	}
+	if got := bills(jordan); len(got) != 1 || got[0].Level != "alert" || got[0].Name != "Phone" || got[0].On != "2026-11-10" ||
+		got[0].Amount != 6500 || got[0].AccountID == nil || *got[0].AccountID != checking || *got[0].BillID != *phone.BillID ||
+		got[0].GroupID != nil || got[0].EntryID != nil {
+		t.Fatalf("Jordan's = %+v", got)
+	}
+	if got := bills(casey); len(got) != 1 || got[0].Name != "Power Co" || got[0].On != "2026-11-05" || got[0].Amount != 10000 ||
+		got[0].AccountID != nil || *got[0].BillID != power.ID || got[0].GroupID == nil || *got[0].GroupID != g.ID || got[0].EntryID == nil {
+		t.Fatalf("Casey's = %+v", got)
 	}
 }

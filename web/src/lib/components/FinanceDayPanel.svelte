@@ -523,7 +523,7 @@
 			</thead>
 			<tbody>
 				{#each panel.toPay as item, i (i)}
-					{#if item.kind === 'matched' && item.match && item.transaction}
+					{#if item.match && item.transaction}
 						{const t = $derived(item.transaction)}
 						<tr>
 							<td class="desc">
@@ -562,10 +562,10 @@
 									>
 										{item.name}
 									</a>
-								{:else if item.kind === 'expected' && item.transaction}
+								{:else if item.accountId != null || item.transaction}
 									<a
 										href={resolve('/(app)/accounts/[id]', {
-											id: String(item.transaction.accountId)
+											id: String(item.accountId ?? item.transaction?.accountId)
 										})}
 									>
 										{item.name}

@@ -25,9 +25,10 @@ test('the shell shows a tab bar on phones and a sidebar on desktop', async ({ pa
 			await expect(links.nth(i)).toHaveAccessibleName(name);
 		}
 	} else {
-		// Groups live on Profile, not in the sidebar.
+		// Groups live on Profile, not in the sidebar. Overview carries the
+		// waiting count when there is one.
 		await expect(nav.locator('a:not([href*="/splits?group="])')).toHaveText([
-			'Overview',
+			/^Overview\s*\d*\s*$/,
 			'Accounts',
 			'Income',
 			'Finance day',

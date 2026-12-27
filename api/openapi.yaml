@@ -7702,6 +7702,7 @@ components:
             - details
             - latePay
             - link
+            - bill
           description: >-
             error: SimpleFIN or myFi could not sync. kind: confirm a synced
             account's guessed kind. disconnected: a disconnected connection
@@ -7716,7 +7717,8 @@ components:
             expected amount and has no answer. predictions: estimated
             balances to confirm. details: a card, loan or promotion has no
             details. latePay: pay has not arrived. link: a transaction may be
-            a transfer or pay a bill, and has no suggestion.
+            a transfer or pay a bill, and has no suggestion. bill: a due date
+            of a bill has passed and it is not paid.
         level:
           type: string
           enum:
@@ -7729,15 +7731,16 @@ components:
           type: string
           description: >-
             Kinds due (a payoff inside a card: the promotion), difference (the
-            expected transaction), latePay (the pay) and link (the
-            transaction's description). What the item is about.
+            expected transaction), latePay (the pay), link (the
+            transaction's description) and bill (the bill). What the item is
+            about.
           example: City Utilities
         on:
           type: string
           format: date
           description: >-
-            Kinds due and latePay: when it was due. Kinds difference and
-            link: when the transaction posted.
+            Kinds due, latePay and bill: when it was due. Kinds difference
+            and link: when the transaction posted.
           example: "2026-12-20"
         expectedCents:
           type: integer
@@ -7756,6 +7759,20 @@ components:
             Kinds latePay and link. The finance day panel it waits on: `mine`,
             or the members' IDs joined by `-`.
           example: mine
+        billId:
+          type: integer
+          format: int64
+          description: Kind bill only. The bill.
+        groupId:
+          type: integer
+          format: int64
+          description: Kind bill only. The group that splits it. Left out when none does.
+        entryId:
+          type: integer
+          format: int64
+          description: >-
+            Kind bill only. The ID of the split bill in its group's month.
+            Left out for a bill that no group splits or that is not made yet.
         connectionId:
           type: integer
           format: int64
@@ -7797,7 +7814,7 @@ components:
             Kind promotion: what to pay, positive cents: the payoff amount,
             or the remaining balance once the payoff date has passed or
             without one. Kind shortfall: what the savings lack for its first
-            short payoff, positive cents. Kind due: what is left to pay.
+            short payoff, positive cents. Kinds due and bill: what is left to pay.
             Kinds difference, latePay and link: the amount, positive cents.
           example: 130000
         amountUnknown:
@@ -8695,17 +8712,21 @@ components:
       type: object
       description: >-
         One thing to pay before the next finance day. due: a card, loan or
-        promotion amount due, in `due`. bill: a split bill, in `bill`;
-        `amountCents` is the whole bill when the panel pays it, else the
-        caller's share. A bill of a group the caller is not in, paid from an
-        account they see, has the name Split bill and no `bill` or
-        `shareCents`. expected: an expected transaction, or a due date of a
-        bill that no group splits, in `transaction`. matched: a real
-        transaction matched to either, in `transaction` and `match`; `on` is the expected date and
-        `amountCents` the actual amount. A matched item still different or
-        waiting on its offer stays listed on later finance days.
-        `refKind`, `refId` and `recurringBillId` match the look-ahead item
-        for the same thing; a matched item has none.
+        promotion amount due, in `due`. bill: one due date of any other
+        bill, named by `billId`. A split one is in `bill`; `amountCents` is
+        the whole bill when the panel pays it, else the caller's share. One
+        of a group the caller is not in, paid from an account they see, has
+        the name Split bill and no `bill`, `billId` or `shareCents`. One that
+        no group splits has `accountId`, the account it is paid from; once
+        paid it has its newest payment in `transaction`, `match`, and what
+        the panel paid in `amountCents`. expected: an expected transaction,
+        in `transaction`. matched: a real transaction matched to one, in
+        `transaction` and `match`; `on` is the expected date and
+        `amountCents` the actual amount. An item whose `match` is still
+        different or waits on its offer stays listed on later finance days.
+        `refKind`, `refId`, `billId` and `recurringBillId` match the
+        look-ahead item for the same thing; an item with a `match` has no
+        `refKind`.
       required:
         - kind
         - "on"
@@ -8771,9 +8792,21 @@ components:
           type: integer
           format: int64
           description: >-
-            The account of an amount due, the bill, or the expected
+            The account of an amount due, the split bill, or the expected
             transaction. Left out for a bill not made yet, a bill that no
             group splits, and a Split bill.
+        billId:
+          type: integer
+          format: int64
+          description: >-
+            The bill this is a due date of. Left out for a transaction split
+            alone and for a Split bill.
+        accountId:
+          type: integer
+          format: int64
+          description: >-
+            For a bill that no group splits and that is not paid yet, the
+            account it is paid from. Left out without one.
         recurringBillId:
           type: integer
           format: int64
@@ -8781,10 +8814,9 @@ components:
     LookAheadItemKind:
       type: string
       description: >-
-        due: an amount due or loan payment. bill: a whole split bill the
-        panel pays. share: the caller's share of a bill paid elsewhere.
-        expected: an expected transaction, or a bill that no group splits.
-        pay: pay. spending: the Spending Budget.
+        due: an amount due or loan payment. bill: a whole bill the panel
+        pays. share: the caller's share of a bill paid elsewhere. expected:
+        an expected transaction. pay: pay. spending: the Spending Budget.
       enum:
         - due
         - bill
@@ -8797,7 +8829,7 @@ components:
       description: >-
         Step 4: the panel's cash from today for a year. The balance starts
         at today's checking and savings balances, adds pay, and takes off
-        what is due, split bills, expected transactions, and the Spending
+        what is due, bills, expected transactions, and the Spending
         Budget on each finance day. Today takes off only what is left of the
         current period's Spending Budget, plus the period's card charges
         that no amount due holds yet. `points` holds today and each of the
@@ -8929,9 +8961,16 @@ components:
           type: integer
           format: int64
           description: >-
-            The account of an amount due, the bill, the expected transaction,
-            or the pay source. Left out for the Spending Budget, a bill not
-            made yet, a bill that no group splits, and a Split bill.
+            The account of an amount due, the split bill, the expected
+            transaction, or the pay source. Left out for the Spending Budget,
+            a bill not made yet, a bill that no group splits, and a Split
+            bill.
+        billId:
+          type: integer
+          format: int64
+          description: >-
+            The bill this is a due date of. Left out for a transaction split
+            alone and for a Split bill.
         recurringBillId:
           type: integer
           format: int64

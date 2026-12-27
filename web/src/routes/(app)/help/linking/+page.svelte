@@ -82,7 +82,7 @@
 	<p>Suggestions lists everything that waits for you, alerts first.</p>
 	<p>Alert, a red circle:</p>
 	<ul>
-		<li>A payment is overdue.</li>
+		<li>A payment or a bill is overdue. For a split bill, only its payer gets the alert.</li>
 		<li>A 0% promotion is past its payoff or end date with a balance left.</li>
 		<li>A bank did not sync, or is disconnected.</li>
 	</ul>

@@ -4154,23 +4154,23 @@ export interface components {
         };
         Attention: {
             /**
-             * @description error: SimpleFIN or myFi could not sync. kind: confirm a synced account's guessed kind. disconnected: a disconnected connection still has accounts. promotion: a 0% promotion is near its payoff or end date, or has ended, with a balance left. rate: the newest interest payment on a synced savings account suggests its rate changed. shortfall: the savings do not cover every 0% payoff; it names the first short payoff, with `promotionName`, `promotionId`, `payoffOn` and `predicted` of that payoff and `amountCents` what the savings lack for it. due: a past amount due is not paid. difference: a matched charge differs from its expected amount and has no answer. predictions: estimated balances to confirm. details: a card, loan or promotion has no details. latePay: pay has not arrived. link: a transaction may be a transfer or pay a bill, and has no suggestion.
+             * @description error: SimpleFIN or myFi could not sync. kind: confirm a synced account's guessed kind. disconnected: a disconnected connection still has accounts. promotion: a 0% promotion is near its payoff or end date, or has ended, with a balance left. rate: the newest interest payment on a synced savings account suggests its rate changed. shortfall: the savings do not cover every 0% payoff; it names the first short payoff, with `promotionName`, `promotionId`, `payoffOn` and `predicted` of that payoff and `amountCents` what the savings lack for it. due: a past amount due is not paid. difference: a matched charge differs from its expected amount and has no answer. predictions: estimated balances to confirm. details: a card, loan or promotion has no details. latePay: pay has not arrived. link: a transaction may be a transfer or pay a bill, and has no suggestion. bill: a due date of a bill has passed and it is not paid.
              * @enum {string}
              */
-            kind: "error" | "kind" | "disconnected" | "promotion" | "rate" | "shortfall" | "due" | "difference" | "predictions" | "details" | "latePay" | "link";
+            kind: "error" | "kind" | "disconnected" | "promotion" | "rate" | "shortfall" | "due" | "difference" | "predictions" | "details" | "latePay" | "link" | "bill";
             /**
              * @description alert: something went wrong or a date passed. warning: anything else that waits on the caller.
              * @enum {string}
              */
             level: "alert" | "warning";
             /**
-             * @description Kinds due (a payoff inside a card: the promotion), difference (the expected transaction), latePay (the pay) and link (the transaction's description). What the item is about.
+             * @description Kinds due (a payoff inside a card: the promotion), difference (the expected transaction), latePay (the pay), link (the transaction's description) and bill (the bill). What the item is about.
              * @example City Utilities
              */
             name?: string;
             /**
              * Format: date
-             * @description Kinds due and latePay: when it was due. Kinds difference and link: when the transaction posted.
+             * @description Kinds due, latePay and bill: when it was due. Kinds difference and link: when the transaction posted.
              * @example 2026-12-20
              */
             on?: string;
@@ -4189,6 +4189,21 @@ export interface components {
              * @example mine
              */
             panel?: string;
+            /**
+             * Format: int64
+             * @description Kind bill only. The bill.
+             */
+            billId?: number;
+            /**
+             * Format: int64
+             * @description Kind bill only. The group that splits it. Left out when none does.
+             */
+            groupId?: number;
+            /**
+             * Format: int64
+             * @description Kind bill only. The ID of the split bill in its group's month. Left out for a bill that no group splits or that is not made yet.
+             */
+            entryId?: number;
             /** Format: int64 */
             connectionId?: number;
             /** Format: int64 */
@@ -4216,7 +4231,7 @@ export interface components {
             promotionId?: number;
             /**
              * Format: int64
-             * @description Kind promotion: what to pay, positive cents: the payoff amount, or the remaining balance once the payoff date has passed or without one. Kind shortfall: what the savings lack for its first short payoff, positive cents. Kind due: what is left to pay. Kinds difference, latePay and link: the amount, positive cents.
+             * @description Kind promotion: what to pay, positive cents: the payoff amount, or the remaining balance once the payoff date has passed or without one. Kind shortfall: what the savings lack for its first short payoff, positive cents. Kinds due and bill: what is left to pay. Kinds difference, latePay and link: the amount, positive cents.
              * @example 130000
              */
             amountCents?: number;
@@ -4772,7 +4787,7 @@ export interface components {
             transaction: components["schemas"]["Transaction"];
             bill: components["schemas"]["BudgetBill"];
         };
-        /** @description One thing to pay before the next finance day. due: a card, loan or promotion amount due, in `due`. bill: a split bill, in `bill`; `amountCents` is the whole bill when the panel pays it, else the caller's share. A bill of a group the caller is not in, paid from an account they see, has the name Split bill and no `bill` or `shareCents`. expected: an expected transaction, or a due date of a bill that no group splits, in `transaction`. matched: a real transaction matched to either, in `transaction` and `match`; `on` is the expected date and `amountCents` the actual amount. A matched item still different or waiting on its offer stays listed on later finance days. `refKind`, `refId` and `recurringBillId` match the look-ahead item for the same thing; a matched item has none. */
+        /** @description One thing to pay before the next finance day. due: a card, loan or promotion amount due, in `due`. bill: one due date of any other bill, named by `billId`. A split one is in `bill`; `amountCents` is the whole bill when the panel pays it, else the caller's share. One of a group the caller is not in, paid from an account they see, has the name Split bill and no `bill`, `billId` or `shareCents`. One that no group splits has `accountId`, the account it is paid from; once paid it has its newest payment in `transaction`, `match`, and what the panel paid in `amountCents`. expected: an expected transaction, in `transaction`. matched: a real transaction matched to one, in `transaction` and `match`; `on` is the expected date and `amountCents` the actual amount. An item whose `match` is still different or waits on its offer stays listed on later finance days. `refKind`, `refId`, `billId` and `recurringBillId` match the look-ahead item for the same thing; an item with a `match` has no `refKind`. */
         PayItem: {
             /** @enum {string} */
             kind: "due" | "bill" | "expected" | "matched";
@@ -4811,9 +4826,19 @@ export interface components {
             refKind?: components["schemas"]["LookAheadItemKind"];
             /**
              * Format: int64
-             * @description The account of an amount due, the bill, or the expected transaction. Left out for a bill not made yet, a bill that no group splits, and a Split bill.
+             * @description The account of an amount due, the split bill, or the expected transaction. Left out for a bill not made yet, a bill that no group splits, and a Split bill.
              */
             refId?: number;
+            /**
+             * Format: int64
+             * @description The bill this is a due date of. Left out for a transaction split alone and for a Split bill.
+             */
+            billId?: number;
+            /**
+             * Format: int64
+             * @description For a bill that no group splits and that is not paid yet, the account it is paid from. Left out without one.
+             */
+            accountId?: number;
             /**
              * Format: int64
              * @description The recurring bill a bill comes from. Left out for none and for a Split bill.
@@ -4821,11 +4846,11 @@ export interface components {
             recurringBillId?: number;
         };
         /**
-         * @description due: an amount due or loan payment. bill: a whole split bill the panel pays. share: the caller's share of a bill paid elsewhere. expected: an expected transaction, or a bill that no group splits. pay: pay. spending: the Spending Budget.
+         * @description due: an amount due or loan payment. bill: a whole bill the panel pays. share: the caller's share of a bill paid elsewhere. expected: an expected transaction. pay: pay. spending: the Spending Budget.
          * @enum {string}
          */
         LookAheadItemKind: "due" | "bill" | "share" | "expected" | "pay" | "spending";
-        /** @description Step 4: the panel's cash from today for a year. The balance starts at today's checking and savings balances, adds pay, and takes off what is due, split bills, expected transactions, and the Spending Budget on each finance day. Today takes off only what is left of the current period's Spending Budget, plus the period's card charges that no amount due holds yet. `points` holds today and each of the caller's later finance days. `accounts` holds the same for each account. */
+        /** @description Step 4: the panel's cash from today for a year. The balance starts at today's checking and savings balances, adds pay, and takes off what is due, bills, expected transactions, and the Spending Budget on each finance day. Today takes off only what is left of the current period's Spending Budget, plus the period's card charges that no amount due holds yet. `points` holds today and each of the caller's later finance days. `accounts` holds the same for each account. */
         LookAhead: {
             after: components["schemas"]["AfterFinanceDay"];
             points: components["schemas"]["LookAheadPoint"][];
@@ -4889,9 +4914,14 @@ export interface components {
             kind: components["schemas"]["LookAheadItemKind"];
             /**
              * Format: int64
-             * @description The account of an amount due, the bill, the expected transaction, or the pay source. Left out for the Spending Budget, a bill not made yet, a bill that no group splits, and a Split bill.
+             * @description The account of an amount due, the split bill, the expected transaction, or the pay source. Left out for the Spending Budget, a bill not made yet, a bill that no group splits, and a Split bill.
              */
             refId?: number;
+            /**
+             * Format: int64
+             * @description The bill this is a due date of. Left out for a transaction split alone and for a Split bill.
+             */
+            billId?: number;
             /**
              * Format: int64
              * @description The recurring bill a bill comes from. Left out for none and for a Split bill.

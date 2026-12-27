@@ -204,7 +204,7 @@ func TestFinanceDayStepsFromSeed(t *testing.T) {
 	wantPay := []payRow{
 		{Kind: accounts.PayDue, On: "2026-12-20", Name: "Store card", Amount: 6500, Predicted: true},
 		{Kind: accounts.PayBill, On: "2026-12-22", Name: "Utility Co", Amount: 7200, Share: 7200},
-		{Kind: accounts.PayExpected, On: "2026-12-28", Name: "Car insurance", Amount: 120000, Expected: true},
+		{Kind: accounts.PayBill, On: "2026-12-28", Name: "Car insurance", Amount: 120000, Expected: true},
 	}
 	if got := payRows(p.ToPay); !slices.Equal(got, wantPay) {
 		t.Fatalf("to pay = %+v, want %+v", got, wantPay)
@@ -215,8 +215,8 @@ func TestFinanceDayStepsFromSeed(t *testing.T) {
 	if b := p.ToPay[1].Bill; b == nil || b.ID != electric.ID {
 		t.Fatalf("bill item = %+v", p.ToPay[1])
 	}
-	if e := p.ToPay[2].Transaction; e == nil || e.BillID == nil || *e.BillID != *insurance.BillID {
-		t.Fatalf("expected item = %+v", p.ToPay[2])
+	if it := p.ToPay[2]; it.BillID == nil || *it.BillID != *insurance.BillID || it.Bill != nil || it.AccountID != checking {
+		t.Fatalf("private bill item = %+v", it)
 	}
 
 	// Step 4 starts from checking's balance, on the finance days only.
@@ -411,7 +411,7 @@ func TestOverdueExpectedStaysInToPay(t *testing.T) {
 	f.balance(f.everyday, "2026-12-16", 100000)
 	vet := f.expected(f.everyday, "2026-12-10", -8000, "Vet", accounts.RepeatNone)
 
-	wantPay := []payRow{{Kind: accounts.PayExpected, On: "2026-12-10", Name: "Vet", Amount: 8000, Overdue: true, Expected: true}}
+	wantPay := []payRow{{Kind: accounts.PayBill, On: "2026-12-10", Name: "Vet", Amount: 8000, Overdue: true, Expected: true}}
 	mine := f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
 	if got := payRows(mine.ToPay); !slices.Equal(got, wantPay) {
 		t.Fatalf("to pay = %+v, want %+v", got, wantPay)
@@ -669,7 +669,7 @@ func TestMissedDuesEachCount(t *testing.T) {
 	mine := f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
 	var wantPay []payRow
 	for _, on := range []string{"2026-09-16", "2026-10-16", "2026-11-16", "2026-12-16"} {
-		wantPay = append(wantPay, payRow{Kind: accounts.PayExpected, On: on, Name: "Gym", Amount: 1000, Overdue: on != "2026-12-16", Expected: true})
+		wantPay = append(wantPay, payRow{Kind: accounts.PayBill, On: on, Name: "Gym", Amount: 1000, Overdue: on != "2026-12-16", Expected: true})
 	}
 	if got := payRows(mine.ToPay); !slices.Equal(got, wantPay) {
 		t.Fatalf("to pay = %+v, want %+v", got, wantPay)
@@ -696,12 +696,12 @@ func TestMissedRepeatsCountOnce(t *testing.T) {
 	f.exec(`update bills set made_through = null`)
 
 	mine := f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
-	wantPay := []payRow{{Kind: accounts.PayExpected, On: "2026-09-16", Name: "Gym", Amount: 1000, Overdue: true, Expected: true}}
+	wantPay := []payRow{{Kind: accounts.PayBill, On: "2026-09-16", Name: "Gym", Amount: 1000, Overdue: true, Expected: true}}
 	if got := payRows(mine.ToPay); !slices.Equal(got, wantPay) {
 		t.Fatalf("to pay = %+v, want %+v", got, wantPay)
 	}
-	if *mine.ToPay[0].Transaction.BillID != *gym.BillID {
-		t.Fatalf("to pay names %+v", mine.ToPay[0].Transaction)
+	if *mine.ToPay[0].BillID != *gym.BillID {
+		t.Fatalf("to pay names %+v", mine.ToPay[0])
 	}
 	// Today's Dec 16 repeat is the one the row waits for, not another.
 	for on, want := range map[string]money.Cents{"2026-12-16": 99000, "2027-01-01": 99000, "2027-01-15": 99000, "2027-02-01": 98000} {
@@ -748,12 +748,10 @@ func TestBillShareWithoutMinePanel(t *testing.T) {
 	agree(t, fd)
 }
 
-// itemKey names a step 3 or look-ahead item by what it stands for. A bill
-// not made yet has ref 0 and names its recurring bill.
+// itemKey names a step 3 or look-ahead item by what it stands for.
 type itemKey struct {
 	kind      string
-	ref       int64
-	recurring int64
+	ref, bill int64
 	on        string
 }
 
@@ -771,7 +769,7 @@ func agree(t *testing.T, fd accounts.FinanceDay) {
 		ahead, step3 := map[itemKey]bool{}, map[itemKey]bool{}
 		for _, g := range p.LookAheadItems {
 			for _, it := range g {
-				k := itemKey{it.Kind, it.RefID, it.RecurringBillID, it.On.Format("2006-01-02")}
+				k := itemKey{it.Kind, it.RefID, it.BillID, it.On.Format("2006-01-02")}
 				ahead[k] = true
 				if listed[it.Kind] && it.Amount < 0 && it.On.Before(fd.Next) {
 					step3[k] = false
@@ -779,7 +777,10 @@ func agree(t *testing.T, fd accounts.FinanceDay) {
 			}
 		}
 		for _, it := range p.ToPay {
-			k := itemKey{it.RefKind, it.RefID, it.RecurringBillID, it.On.Format("2006-01-02")}
+			k := itemKey{kind: it.RefKind, ref: it.RefID, on: it.On.Format("2006-01-02")}
+			if it.BillID != nil {
+				k.bill = *it.BillID
+			}
 			if _, ok := step3[k]; ok {
 				step3[k] = true
 			}
@@ -1028,17 +1029,17 @@ func TestAnonymousSplitBillInStepThree(t *testing.T) {
 	}
 	it := jc.ToPay[i]
 	if it.Kind != accounts.PayBill || it.Name != accounts.LabelSplitBill || it.Bill != nil || it.Share != 0 ||
-		it.Amount != 6000 || it.RefKind != budget.ItemBill || it.RefID != 0 || it.RecurringBillID != 0 {
+		it.Amount != 6000 || it.RefKind != budget.ItemBill || it.RefID != 0 || it.RecurringBillID != 0 || it.BillID != nil {
 		t.Fatalf("Jordan's split bill = %+v", it)
 	}
 	agree(t, fd)
 }
 
-// matchedItems returns the step 3 items of kind matched.
+// matchedItems returns the step 3 items with a match.
 func matchedItems(items []accounts.PayItem) []accounts.PayItem {
 	var out []accounts.PayItem
 	for _, it := range items {
-		if it.Kind == accounts.PayMatched {
+		if it.Match != nil {
 			out = append(out, it)
 		}
 	}
@@ -1091,7 +1092,7 @@ func TestStep3ListsMatches(t *testing.T) {
 	carOnly(f.financeDay(f.jordan, "2027-08-15"), accounts.MatchDifferent)
 	agree(t, fd)
 	// It sorts with the overdue items, ahead of the coming water bill.
-	if first := f.panelDay(fd, f.jordan).ToPay[0]; first.Kind != accounts.PayMatched {
+	if first := f.panelDay(fd, f.jordan).ToPay[0]; first.Match == nil {
 		t.Fatalf("first item on Sep 1 = %+v", first)
 	}
 
@@ -1159,7 +1160,7 @@ func TestUpcomingFinanceDay(t *testing.T) {
 	}
 	p := f.panelDay(fd, f.jordan)
 	want := []payRow{
-		{Kind: accounts.PayExpected, On: "2027-01-04", Name: "Phone", Amount: 6000, Expected: true},
+		{Kind: accounts.PayBill, On: "2027-01-04", Name: "Phone", Amount: 6000, Expected: true},
 		{Kind: accounts.PayDue, On: "2027-01-05", Name: "Car loan", Amount: 25000},
 		{Kind: accounts.PayDue, On: "2027-01-10", Name: "Store card", Amount: 12000},
 		{Kind: accounts.PayDue, On: "2027-01-10", Name: "Visa"},
@@ -1237,7 +1238,7 @@ func TestAfterThisFinanceDay(t *testing.T) {
 	f.check(err)
 	p = at()
 	want := []payRow{
-		{Kind: accounts.PayExpected, On: "2026-12-27", Name: "Phone", Amount: 6500, Expected: true},
+		{Kind: accounts.PayBill, On: "2026-12-27", Name: "Phone", Amount: 6500, Expected: true},
 		{Kind: accounts.PayDue, On: "2027-01-01", Name: "Visa", Amount: 5000},
 	}
 	if got := payRows(p.ToPay); !slices.Equal(got, want) {
