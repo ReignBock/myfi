@@ -44,6 +44,8 @@ const (
 	reasonPaidByLink  = "A linked transaction already pays this due date."
 	reasonStaleBill   = "This bill changed. Check it and save again."
 	billAccountNotice = "Choose an account that you can edit."
+	reasonPrivateDue  = "The next due date is not split and holds details of its own. Choose a day before the split starts."
+	reasonNotSplitDue = "This due date is not split. Choose a day before the split starts."
 	ownerAccount      = "Choose an account that the bill's owner can edit too."
 )
 
@@ -127,6 +129,8 @@ func fromBills(err error) error {
 		return &ConflictError{Reason: reasonBillPaid}
 	case errors.Is(err, bills.ErrDateTaken):
 		return &ConflictError{Reason: reasonDateTaken}
+	case errors.Is(err, bills.ErrPrivate):
+		return &ConflictError{Reason: reasonPrivateDue}
 	case errors.Is(err, bills.ErrKept):
 		return &ConflictError{Reason: reasonCannotChange}
 	}
@@ -317,7 +321,7 @@ func (s *Service) changeBill(ctx context.Context, actor money.PersonID, id int64
 			return changed
 		}
 		err = fn(tx, b, sp, r)
-		if errors.Is(err, bills.ErrDateTaken) && seesPart(actor, b, sp) {
+		if (errors.Is(err, bills.ErrDateTaken) || errors.Is(err, bills.ErrPrivate)) && seesPart(actor, b, sp) {
 			return &ConflictError{Reason: reasonCannotUseDay} // by a due date they may not see
 		}
 		return err
@@ -426,10 +430,15 @@ func (s *Service) CreateBill(ctx context.Context, actor money.PersonID, in BillI
 // date never becomes overdue, and after it nothing is due before the new first
 // date. A bill that has not started moves whole, as bills.MoveWhole says. Earlier
 // and paid due dates keep what they had, and so does the name of an entry already
-// made for one of them. When the bill stops repeating, its upcoming due date moves to the new
-// first date. The one due date of a bill that does not repeat moves while it is
-// unpaid; a new date for a paid one is a ConflictError, as is any change to a
-// stopped bill. The due dates of keptDues stay as they are.
+// made for one of them. A first date sent back as it was shown keeps the day the
+// bill repeats on, also when a short month shows an earlier one.
+//
+// When the bill stops repeating, its upcoming due date moves to the new first
+// date, and the other unpaid ones of today or later go with their entries. The
+// one due date of a bill that does not repeat moves while it is unpaid; a new
+// date for a paid one is a ConflictError, as is any change to a stopped bill, and
+// one to an entry in a settled month. The due dates of keptDues stay as they are.
+// One from before the split never moves into it: see bills.ToMove.
 //
 // PaidFrom replaces the account the view shows, and nil clears it. A person who
 // cannot see that account gives nil and changes nothing. While a group splits
@@ -461,6 +470,10 @@ func (s *Service) UpdateBill(ctx context.Context, actor money.PersonID, id int64
 		if in.FirstOn.Equal(shown.Schedule.First) && in.Repeat == b.Schedule.Repeat {
 			next = b.Schedule
 		} else {
+			if first := shown.Schedule.First; in.Repeat == bills.Monthly && in.FirstOn.Equal(first) && first.Day() < b.Schedule.First.Day() {
+				// The last day of a short month: the bill keeps its day.
+				next.First, next.From = b.Schedule.First, &first
+			}
 			if err := s.checkFirst(ctx, tx, actor, b, sp, in.FirstOn, "firstOn"); err != nil {
 				return err
 			}
@@ -564,7 +577,7 @@ func (s *Service) reschedule(ctx context.Context, tx pgx.Tx, actor money.PersonI
 		if err != nil {
 			return b, sp, err
 		}
-		now, err := splits.MoveStart(ctx, tx, old, next, s.today(), *sp)
+		now, err := splits.MoveStart(ctx, tx, old, next, s.today(), *sp, kept)
 		if err != nil {
 			return b, sp, err
 		}
@@ -573,6 +586,10 @@ func (s *Service) reschedule(ctx context.Context, tx pgx.Tx, actor money.PersonI
 		}
 		sp = &now
 	}
+	var shared time.Time // the start of the split
+	if sp != nil {
+		shared = sp.FromOn
+	}
 	if whole {
 		var made time.Time
 		if aligned, made, err = bills.MoveWhole(ctx, tx, old, &expected, next, s.today()); err != nil {
@@ -580,15 +597,20 @@ func (s *Service) reschedule(ctx context.Context, tx pgx.Tx, actor money.PersonI
 		}
 		b.MadeThrough = &made
 	} else if changed {
-		if today := s.today(); moved && next.Repeat != bills.Never && next.First.Before(today) {
+		if today := s.today(); moved && next.Repeat != bills.Never && next.First.Before(today) && (next.From == nil || next.From.Before(today)) {
 			next.From = &today // nothing new is due before today
 		}
-		if aligned, err = bills.AlignDues(ctx, tx, old, &expected, next, s.today(), kept); err != nil {
+		if aligned, err = bills.AlignDues(ctx, tx, old, &expected, next, s.today(), shared, kept); err != nil {
+			return b, sp, err
+		}
+	}
+	if changed && next.Repeat == bills.Never {
+		if err := s.dropOthers(ctx, tx, actor, old, sp, next, kept); err != nil {
 			return b, sp, err
 		}
 	}
 	if moved || changed && next.Repeat == bills.Never {
-		b, err = bills.Reschedule(ctx, tx, b, next, s.today(), append(aligned, kept...))
+		b, err = bills.Reschedule(ctx, tx, b, next, s.today(), shared, append(aligned, kept...))
 	} else {
 		b, err = bills.Save(ctx, tx, b)
 	}
@@ -596,6 +618,46 @@ func (s *Service) reschedule(ctx context.Context, tx pgx.Tx, actor money.PersonI
 		return b, sp, err
 	}
 	return b, sp, s.splits.FollowBill(ctx, tx, actor, b, old.Name, aligned, kept)
+}
+
+// dropOthers prepares the bill old for a change to next, which does not repeat:
+// the unpaid due dates of today or later that do not become its one date lose
+// their entries. An entry the actor may not change refuses it.
+func (s *Service) dropOthers(ctx context.Context, tx pgx.Tx, actor money.PersonID, old bills.Bill, sp *splits.Split, next bills.Schedule, kept []int64) error {
+	var shared, seen time.Time
+	if sp != nil {
+		shared = sp.FromOn
+	}
+	if seesPart(actor, old, sp) {
+		seen = sp.FromOn
+	}
+	if err := s.splits.CheckUnsettled(ctx, tx, actor, old.ID, seen, sp); err != nil || old.Schedule.Repeat == bills.Never {
+		return err
+	}
+	only, _, err := bills.ToMove(ctx, tx, old, next, s.today(), shared, kept)
+	if err != nil {
+		return err
+	}
+	return s.removeUnpaid(ctx, tx, actor, old.ID, append([]int64{only.ID}, kept...))
+}
+
+// removeUnpaid deletes the entries of a bill's unpaid due dates of today or
+// later, those in except aside, in every group and month that is not settled.
+func (s *Service) removeUnpaid(ctx context.Context, tx pgx.Tx, actor money.PersonID, billID int64, except []int64) error {
+	entries, err := s.splits.EntriesOf(ctx, tx, billID)
+	if err != nil {
+		return err
+	}
+	groups := map[int64]bool{}
+	for _, e := range entries {
+		groups[e.GroupID] = true
+	}
+	for _, g := range slices.Sorted(maps.Keys(groups)) {
+		if err := s.splits.RemoveUnpaid(ctx, tx, actor, billID, g, s.today(), except); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // changePaying gives a bill the account a person entered, when it is not the
@@ -643,18 +705,8 @@ func (s *Service) StopBill(ctx context.Context, actor money.PersonID, id int64) 
 		if err != nil {
 			return err
 		}
-		entries, err := s.splits.EntriesOf(ctx, tx, b.ID)
-		if err != nil {
+		if err := s.removeUnpaid(ctx, tx, actor, b.ID, kept); err != nil {
 			return err
-		}
-		groups := map[int64]bool{}
-		for _, e := range entries {
-			groups[e.GroupID] = true
-		}
-		for _, g := range slices.Sorted(maps.Keys(groups)) {
-			if err := s.splits.RemoveUnpaid(ctx, tx, actor, b.ID, g, s.today(), kept); err != nil {
-				return err
-			}
 		}
 		if b, err = bills.Stop(ctx, tx, b, on, s.today(), kept); err != nil {
 			return err
@@ -918,14 +970,18 @@ func equalCents(a, b *money.Cents) bool {
 }
 
 // moveOnly gives a bill that does not repeat the date and expected amount of
-// its one due date d, and starts its split no later than that date.
+// its one due date d, and starts its split no later than that date. A due date
+// from before the split does not move into it: a ConflictError.
 func (s *Service) moveOnly(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split, d bills.Due) (bills.Bill, *splits.Split, error) {
 	if !d.On.Equal(b.Schedule.First) {
 		if sp != nil {
 			if err := s.checkFirst(ctx, tx, actor, b, sp, d.On, "on"); err != nil {
 				return b, sp, err
 			}
-			now, err := splits.MoveStart(ctx, tx, b, bills.Schedule{First: d.On, Repeat: bills.Never}, s.today(), *sp)
+			if d.ScheduledOn.Before(sp.FromOn) && !d.On.Before(sp.FromOn) {
+				return b, sp, &ConflictError{Reason: reasonNotSplitDue}
+			}
+			now, err := splits.MoveStart(ctx, tx, b, bills.Schedule{First: d.On, Repeat: bills.Never}, s.today(), *sp, nil)
 			if err != nil {
 				return b, sp, err
 			}

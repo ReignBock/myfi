@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -444,7 +445,7 @@ func TestOneTimeBillMovesItsEntry(t *testing.T) {
 	made := r.bills(t, id)
 	due := r.dueOf(made[0].id)
 	if err := r.tx(t, id, func(tx pgx.Tx, b bills.Bill) error {
-		if _, err := bills.Reschedule(r.f.ctx, tx, b, bills.Schedule{First: day(t, "2027-01-02"), Repeat: bills.Never}, day(t, "2026-12-26"), nil); err != nil {
+		if _, err := bills.Reschedule(r.f.ctx, tx, b, bills.Schedule{First: day(t, "2027-01-02"), Repeat: bills.Never}, day(t, "2026-12-26"), time.Time{}, nil); err != nil {
 			return err
 		}
 		return r.svc.SyncEntry(r.f.ctx, tx, &r.jordan, due, nil)

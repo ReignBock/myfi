@@ -98,7 +98,7 @@ func (s store) reschedule(id int64, expected money.Cents, next Schedule, today s
 			return err
 		}
 		b.Expected = &expected
-		b, err = Reschedule(context.Background(), tx, b, next, date(today), nil)
+		b, err = Reschedule(context.Background(), tx, b, next, date(today), time.Time{}, nil)
 		return err
 	})
 	return b
@@ -389,7 +389,7 @@ func TestRescheduleOneTimeBill(t *testing.T) {
 						return err
 					}
 					b.Expected = cents(7000)
-					_, err = Reschedule(ctx, tx, b, Schedule{First: date(to), Repeat: Never}, date("2026-12-26"), nil)
+					_, err = Reschedule(ctx, tx, b, Schedule{First: date(to), Repeat: Never}, date("2026-12-26"), time.Time{}, nil)
 					return err
 				})
 				want := to
@@ -492,7 +492,7 @@ func TestRescheduleToAndFromNever(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if _, err := Reschedule(context.Background(), tx, b, Schedule{First: date("2026-12-30"), Repeat: Never}, date("2027-02-20"), nil); !errors.Is(err, ErrDateTaken) {
+		if _, err := Reschedule(context.Background(), tx, b, Schedule{First: date("2026-12-30"), Repeat: Never}, date("2027-02-20"), time.Time{}, nil); !errors.Is(err, ErrDateTaken) {
 			t.Errorf("move onto another due date: %v", err)
 		}
 		return nil
@@ -532,12 +532,12 @@ func TestAlignDues(t *testing.T) {
 					if err != nil {
 						return err
 					}
-					ids, err := AlignDues(ctx, tx, b, cents(7000), c.next, today, nil)
+					ids, err := AlignDues(ctx, tx, b, cents(7000), c.next, today, time.Time{}, nil)
 					if err != nil {
 						return err
 					}
 					b.Expected = cents(7000)
-					_, err = Reschedule(ctx, tx, b, c.next, today, ids)
+					_, err = Reschedule(ctx, tx, b, c.next, today, time.Time{}, ids)
 					return err
 				})
 				s.want(s.dues(b.ID, "2026-12-26", "2026-12-01", "2027-01-31"), c.want...)
@@ -560,11 +560,11 @@ func TestAlignDuesKeepsOne(t *testing.T) {
 			return err
 		}
 		next := Schedule{First: date("2026-12-30"), Repeat: Yearly}
-		ids, err := AlignDues(ctx, tx, b, cents(6500), next, today, nil)
+		ids, err := AlignDues(ctx, tx, b, cents(6500), next, today, time.Time{}, nil)
 		if err != nil {
 			return err
 		}
-		_, err = Reschedule(ctx, tx, b, next, today, ids)
+		_, err = Reschedule(ctx, tx, b, next, today, time.Time{}, ids)
 		return err
 	})
 	s.run(b.ID, "2026-12-26")

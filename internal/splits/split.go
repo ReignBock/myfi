@@ -133,8 +133,9 @@ func setSplitPortions(ctx context.Context, tx pgx.Tx, splitID int64, p []money.P
 
 // SetSplit splits a bill with a group the actor is a member of, or changes the
 // bill's running split with that group. Entries already made stay as they are.
-// The payer must be a member, and the bill type active unless the split keeps
-// it. A new payer starts with no paying account picked. While the bill is
+// The split starts with the bill's first due date on or after in.FromOn, or on
+// that day when there is none. The payer must be a member, and the bill type
+// active unless the split keeps it. A new payer starts with no paying account picked. While the bill is
 // split with another group it is a ConflictError.
 func (s *Service) SetSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, in SplitInput) (Split, error) {
 	if ok, err := isMember(ctx, tx, in.GroupID, actor); err != nil {
@@ -170,6 +171,11 @@ func (s *Service) SetSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 	}
 	if err := checkPortions(ctx, tx, in.GroupID, in.Portions); err != nil {
 		return Split{}, err
+	}
+	if on, ok, err := bills.FirstFrom(ctx, tx, b, s.today(), in.FromOn); err != nil {
+		return Split{}, err
+	} else if ok {
+		in.FromOn = on
 	}
 	return storeSplit(ctx, tx, b.ID, cur, in)
 }
@@ -224,6 +230,38 @@ func (s *Service) EndSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 		return fmt.Errorf("end split: %w", err)
 	}
 	return s.RemoveUnpaid(ctx, tx, actor, b.ID, sp.GroupID, time.Time{}, nil)
+}
+
+// CheckUnsettled checks, before a locked bill becomes one due once or its one
+// date changes, that the actor may change the entries of its unpaid due dates of
+// today or later scheduled from from on, or that of its one date. An entry in a
+// settled month is a ConflictError. For an actor outside its group it is
+// bills.ErrKept, and so is one that ClosedDues gives them.
+func (s *Service) CheckUnsettled(ctx context.Context, tx pgx.Tx, actor money.PersonID, billID int64, from time.Time, sp *Split) error {
+	closed, err := ClosedDues(ctx, tx, actor, billID, sp)
+	if err != nil {
+		return err
+	}
+	var settled, kept bool
+	if err := tx.QueryRow(ctx, `select coalesce(bool_or(x.settled and x.member), false),
+			coalesce(bool_or(x.settled and not x.member or x.id = any(coalesce($5::bigint[], '{}'))), false)
+		from (select d.id,
+				exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month) as settled,
+				exists (select 1 from group_members m where m.group_id = e.group_id and m.person_id = $2) as member
+			from bill_dues d join bills b on b.id = d.bill_id join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
+			where b.id = $1 and d.scheduled_on >= $3 and d.actual_cents is null and d.closed_at is null and d.deleted_at is null
+			  and not exists (select 1 from bill_links l where l.bill_due_id = d.id)
+			  and case when b.repeat = 'never' then d.scheduled_on = b.first_on else d.due_on >= $4 end) x`,
+		billID, int64(actor), from, s.today(), closed).Scan(&settled, &kept); err != nil {
+		return fmt.Errorf("check the settled months of bill %d: %w", billID, err)
+	}
+	switch {
+	case settled:
+		return &ConflictError{Reason: reasonSettledEntry}
+	case kept:
+		return bills.ErrKept
+	}
+	return nil
 }
 
 // RemoveUnpaid deletes a group's entries for a bill that have no actual amount
@@ -531,11 +569,25 @@ func ClosedDues(ctx context.Context, q querier, actor money.PersonID, billID int
 
 // MoveStart returns the running split sp of a bill whose schedule changes from
 // that of old to next by bills.AlignDues or to Never, and starts it earlier when
-// its first due date moves to before it. A due date that was not shared stays
-// so.
-func MoveStart(ctx context.Context, tx pgx.Tx, old bills.Bill, next bills.Schedule, today time.Time, sp Split) (Split, error) {
+// its first due date moves to before it. It never does so for a due date from
+// before the split, nor over one: those stay private. except are the due dates
+// that the change leaves as they are.
+func MoveStart(ctx context.Context, tx pgx.Tx, old bills.Bill, next bills.Schedule, today time.Time, sp Split, except []int64) (Split, error) {
 	on := next.First
-	if next.Repeat != bills.Never {
+	switch {
+	case old.Schedule.Repeat == bills.Never && next.Repeat == bills.Never:
+		if old.Schedule.First.Before(sp.FromOn) {
+			return sp, nil
+		}
+	case next.Repeat == bills.Never:
+		d, ok, err := bills.Upcoming(ctx, tx, old, today, time.Time{}, except)
+		if err != nil {
+			return Split{}, err
+		}
+		if !ok || d.ScheduledOn.Before(sp.FromOn) {
+			return sp, nil
+		}
+	default:
 		d, ok, err := bills.Upcoming(ctx, tx, old, today, sp.FromOn, nil)
 		if err != nil {
 			return Split{}, err
@@ -548,7 +600,7 @@ func MoveStart(ctx context.Context, tx pgx.Tx, old bills.Bill, next bills.Schedu
 	if !on.Before(sp.FromOn) {
 		return sp, nil
 	}
-	private, err := bills.HasDue(ctx, tx, old, on, sp.FromOn.AddDate(0, 0, -1))
+	private, err := bills.PrivateFrom(ctx, tx, old, next, on, today, sp.FromOn, except)
 	if err != nil {
 		return Split{}, err
 	}
