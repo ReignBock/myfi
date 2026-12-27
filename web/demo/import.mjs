@@ -273,14 +273,16 @@ async function fill(api, jordan, casey, today) {
 	}
 
 	// ---------- Pay, budgets and expected transactions ----------
-	// The bank has every Salary deposit up to today, so myFi links them.
+	// The bank has every Salary deposit up to today, so myFi links them. It posts
+	// on the 5th and 20th, weekends included, so the pay keeps its date.
 	await api.post(`/accounts/${everyday}/pay-sources`, {
 		name: 'Salary',
 		amountCents: 240000,
 		schedule: 'semimonthly',
 		day1: 5,
 		day2: 20,
-		startOn: onDay(-3, 5)
+		startOn: onDay(-3, 5),
+		closedDay: 'keep'
 	});
 	// Side work was due 2 days ago and has not arrived.
 	await api.post(`/accounts/${everyday}/pay-sources`, {
@@ -288,7 +290,8 @@ async function fill(api, jordan, casey, today) {
 		amountCents: 40000,
 		schedule: 'monthly',
 		day1: dueDay(-2),
-		startOn: inDays(-2) < onDay(0, 1) ? onDay(-1, dueDay(-2)) : onDay(0, dueDay(-2))
+		startOn: inDays(-2) < onDay(0, 1) ? onDay(-1, dueDay(-2)) : onDay(0, dueDay(-2)),
+		closedDay: 'keep'
 	});
 	await api.put('/budgets', {
 		members: [jordan],

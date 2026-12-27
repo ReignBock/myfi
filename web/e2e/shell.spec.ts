@@ -29,6 +29,7 @@ test('the shell shows a tab bar on phones and a sidebar on desktop', async ({ pa
 		await expect(nav.locator('a:not([href*="/splits?group="])')).toHaveText([
 			'Overview',
 			'Accounts',
+			'Income',
 			'Finance day',
 			'Splits',
 			'History',
@@ -54,12 +55,12 @@ test('the shell shows a tab bar on phones and a sidebar on desktop', async ({ pa
 		await expect(nav.getByRole('link', { name: /^All Suggestions/ })).toHaveCount(0);
 	}
 
-	// On a phone, Profile, History and Help open from the person's initial.
+	// On a phone, Profile, Income, History and Help open from the person's initial.
 	const me = page.getByRole('button', { name: 'Your menu' });
 	if (phone) {
 		await me.click();
 		const menu = page.getByRole('dialog', { name: 'Your menu' });
-		for (const name of ['Profile', 'History', 'Help']) {
+		for (const name of ['Profile', 'Income', 'History', 'Help']) {
 			await expect(menu.getByRole('link', { name, exact: true })).toBeVisible();
 		}
 		await menu.getByRole('link', { name: 'Profile', exact: true }).click();

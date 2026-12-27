@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import HelpTopic from '#lib/components/HelpTopic.svelte';
 </script>
 
@@ -58,23 +59,9 @@
 		A new Spending Budget counts from the current period on. Since the last finance day compares
 		against it from your next finance day.
 	</p>
-	<p>To add pay, tap the menu button, then Pay.</p>
-	<ol>
-		<li>Tap Add pay.</li>
-		<li>Choose the account it Arrives in, and enter a Name and Each payment.</li>
-		<li>Choose the Schedule: Every week, Every two weeks, Twice a month, or Once a month.</li>
-		<li>
-			Enter the days it needs and the First pay date. Enter the First day without pay when it stops.
-		</li>
-		<li>Tap Add pay.</li>
-	</ol>
+	<p>Pay is set up on <a href={resolve('/(app)/help/income')}>Income</a>.</p>
 	<p>
-		Pay shows Expected until it arrives. To change pay, tap ... on its row, then Edit. To stop
-		counting it, tap ... and Remove.
-	</p>
-	<p>
-		Tap the menu button, then History, to see each change to its settings and pay, who made it, and
-		when.
+		Tap the menu button, then History, to see each change to its settings, who made it, and when.
 	</p>
 
 	<h2>Work through a panel</h2>

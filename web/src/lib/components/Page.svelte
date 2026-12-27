@@ -1,12 +1,16 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import type { HelpPart } from '#lib/account.ts';
+	import HelpTip from './HelpTip.svelte';
 
 	// A page's one surface: centered, at most 1280px wide, lighter than the
 	// edge around it. Its header holds the title, one muted note line under
 	// it (or meta, richer lines such as tags), and the page's actions on the right. On a phone the surface fills
-	// the screen. A narrow page, for a short message, is at most 560px wide.
+	// the screen. help puts a "?" after the title that says what the page is
+	// for. A narrow page, for a short message, is at most 560px wide.
 	let {
 		title,
+		help,
 		note,
 		meta,
 		actions,
@@ -14,6 +18,7 @@
 		children
 	}: {
 		title: string;
+		help?: HelpPart[];
 		note?: string;
 		meta?: Snippet;
 		actions?: Snippet;
@@ -25,7 +30,14 @@
 <div class={['surface', { narrow }]}>
 	<header class="head">
 		<div class="name">
-			<h1>{title}</h1>
+			{#if help}
+				<div class="title">
+					<h1>{title}</h1>
+					<HelpTip label={title} parts={help} inline />
+				</div>
+			{:else}
+				<h1>{title}</h1>
+			{/if}
 			{#if meta}<div class="meta">{@render meta()}</div>
 			{:else if note}<p class="note">{note}</p>{/if}
 		</div>
@@ -54,6 +66,10 @@
 	.name {
 		flex: 1 1 12rem;
 		min-width: 0;
+	}
+	.title {
+		display: flex;
+		align-items: center;
 	}
 	h1 {
 		font-size: var(--text-xl);

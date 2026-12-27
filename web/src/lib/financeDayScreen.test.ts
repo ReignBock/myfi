@@ -13,13 +13,10 @@ import {
 	panelFigures,
 	panelTitle,
 	payStatus,
-	paySourceInput,
 	periodText,
 	pointItems,
-	scheduleText,
 	spendingInput,
-	upcomingFigures,
-	type PaySourceForm
+	upcomingFigures
 } from './financeDayScreen';
 
 describe('flags', () => {
@@ -134,98 +131,6 @@ describe('payStatus', () => {
 	});
 	it('gives a match as covered', () => {
 		expect(payStatus({ kind: 'matched', covered: true, overdue: false })).toBe('Covered');
-	});
-});
-
-describe('scheduleText', () => {
-	it('describes each schedule', () => {
-		expect(scheduleText({ schedule: 'weekly', startOn: '2026-11-06' })).toBe(
-			'Every week from Nov 6, 2026'
-		);
-		expect(scheduleText({ schedule: 'biweekly', startOn: '2026-11-06' })).toBe(
-			'Every two weeks from Nov 6, 2026'
-		);
-		expect(
-			scheduleText({ schedule: 'semimonthly', day1: 1, day2: 15, startOn: '2026-11-01' })
-		).toBe('On the 1st and 15th from Nov 1, 2026');
-		expect(scheduleText({ schedule: 'monthly', day1: 31, startOn: '2026-11-30' })).toBe(
-			'On the 31st from Nov 30, 2026'
-		);
-		expect(
-			scheduleText({
-				schedule: 'monthly',
-				day1: 1,
-				startOn: '2026-11-01',
-				stoppedOn: '2027-03-01'
-			})
-		).toBe('On the 1st from Nov 1, 2026, until Mar 1, 2027');
-	});
-});
-
-describe('paySourceInput', () => {
-	const form = (f: Partial<PaySourceForm>): PaySourceForm => ({
-		accountId: 5,
-		name: 'Salary',
-		amount: '2500',
-		schedule: 'biweekly',
-		day1: '',
-		day2: '',
-		startOn: '2026-11-06',
-		stoppedOn: '',
-		...f
-	});
-
-	it('builds the request for each schedule', () => {
-		expect(paySourceInput(form({}))).toEqual({
-			accountId: 5,
-			input: { name: 'Salary', amountCents: 250000, schedule: 'biweekly', startOn: '2026-11-06' }
-		});
-		expect(paySourceInput(form({ schedule: 'monthly', day1: '15' }))).toEqual({
-			accountId: 5,
-			input: {
-				name: 'Salary',
-				amountCents: 250000,
-				schedule: 'monthly',
-				day1: 15,
-				startOn: '2026-11-06'
-			}
-		});
-		expect(
-			paySourceInput(
-				form({ schedule: 'semimonthly', day1: '1', day2: '15', stoppedOn: '2027-01-01' })
-			)
-		).toEqual({
-			accountId: 5,
-			input: {
-				name: 'Salary',
-				amountCents: 250000,
-				schedule: 'semimonthly',
-				day1: 1,
-				day2: 15,
-				startOn: '2026-11-06',
-				stoppedOn: '2027-01-01'
-			}
-		});
-	});
-
-	it('marks each field that is wrong', () => {
-		expect(paySourceInput(form({ name: ' ', amount: '0', startOn: '', accountId: null }))).toEqual({
-			errors: {
-				accountId: 'Choose the account the pay arrives in.',
-				name: 'Enter a name.',
-				amount: 'The amount must be more than $0.',
-				startOn: 'Enter the first pay date.'
-			}
-		});
-		expect(paySourceInput(form({ schedule: 'monthly', day1: '32' }))).toEqual({
-			errors: { day1: 'Choose a day from 1 to 31.' }
-		});
-		expect(paySourceInput(form({ schedule: 'semimonthly', day1: '15', day2: '15' }))).toEqual({
-			errors: { day2: 'Choose a different second day.' }
-		});
-		expect(paySourceInput(form({ stoppedOn: '2026-11-06' }))).toEqual({
-			errors: { stoppedOn: 'The last day must be after the first pay date.' }
-		});
 	});
 });
 

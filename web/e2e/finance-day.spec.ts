@@ -139,10 +139,10 @@ test('finance day shows the four steps', async ({ page }, info) => {
 		mine.getByRole('region', { name: 'Pay before the next finance day' }).getByRole('table')
 	).toHaveCount(0);
 
-	// Panel settings, Pay and History open from the panel's menu.
+	// Panel settings and History open from the panel's menu.
 	await page.getByRole('button', { name: 'Panel menu' }).click();
 	const menu = page.getByRole('dialog', { name: 'Panel menu' });
-	for (const item of ['Panel settings', 'Pay', 'History']) {
+	for (const item of ['Panel settings', 'History']) {
 		await expect(menu.getByRole('button', { name: item, exact: true })).toBeVisible();
 	}
 	await menu.getByRole('button', { name: 'Panel settings', exact: true }).click();
@@ -390,10 +390,6 @@ test('a view-only person cannot edit a shared panel', async ({ page, browser }, 
 		(await menuItem(page, 'Panel settings')).getByRole('button', { name: 'Edit' })
 	).toBeVisible();
 	await page.keyboard.press('Escape');
-	await expect(
-		(await menuItem(page, 'Pay')).getByRole('button', { name: 'Add pay' })
-	).toBeVisible();
-	await page.keyboard.press('Escape');
 
 	// The viewer sees it, with no way to change it.
 	await viewer.page.goto('/finance-day');
@@ -414,10 +410,6 @@ test('a view-only person cannot edit a shared panel', async ({ page, browser }, 
 	await expect(viewersPanel.getByRole('button', { name: 'Link as a transfer' })).toHaveCount(0);
 	await expect(
 		(await menuItem(viewer.page, 'Panel settings')).getByRole('button', { name: 'Edit' })
-	).toHaveCount(0);
-	await viewer.page.keyboard.press('Escape');
-	await expect(
-		(await menuItem(viewer.page, 'Pay')).getByRole('button', { name: 'Add pay' })
 	).toHaveCount(0);
 });
 
@@ -672,7 +664,14 @@ test('late pay asks for its deposit, and a linked one moves into In', async ({ p
 		ok(
 			await page.request.post(`/api/v1/accounts/${account.id}/pay-sources`, {
 				headers: origin,
-				data: { name, amountCents, schedule: 'weekly', startOn: on, stoppedOn: addDays(on, 1) }
+				data: {
+					name,
+					amountCents,
+					schedule: 'weekly',
+					startOn: on,
+					stoppedOn: addDays(on, 1),
+					closedDay: 'keep'
+				}
 			})
 		);
 	await addPay('Salary', 250000, addDays(today, -2));

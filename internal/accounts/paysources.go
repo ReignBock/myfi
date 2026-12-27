@@ -19,7 +19,8 @@ import (
 // Schedule is weekly, biweekly, semimonthly or monthly. Day1 is the day of the
 // month for monthly and semimonthly pay and Day2 the second day of semimonthly
 // pay, Day1 before Day2; unused days are 0. StoppedOn, when set, is the first
-// day without pay. Amount is positive. AskFrom is the first pay date myFi asks
+// day without pay. ClosedDay is what a pay date on a weekend or bank holiday
+// does: budget.ClosedBefore, ClosedAfter or ClosedKeep. Amount is positive. AskFrom is the first pay date myFi asks
 // about when no deposit arrives.
 type PaySource struct {
 	ID         int64
@@ -30,16 +31,18 @@ type PaySource struct {
 	Day1, Day2 int
 	StartOn    time.Time
 	StoppedOn  *time.Time
+	ClosedDay  string
 	AskFrom    time.Time
 }
 
 // PayDates returns the schedule the pay source pays on.
 func (p PaySource) PayDates() budget.Schedule {
-	return budget.Schedule{Kind: p.Schedule, Day1: p.Day1, Day2: p.Day2, Start: p.StartOn, Stop: p.StoppedOn}
+	return budget.Schedule{Kind: p.Schedule, Day1: p.Day1, Day2: p.Day2, Start: p.StartOn, Stop: p.StoppedOn, ClosedDay: p.ClosedDay}
 }
 
 // PaySourceInput adds or changes a pay source. Its fields are those of
-// PaySource. Semimonthly days may come in either order.
+// PaySource. Semimonthly days may come in either order. An empty ClosedDay is
+// budget.ClosedBefore.
 type PaySourceInput struct {
 	Name       string
 	Amount     money.Cents
@@ -47,6 +50,7 @@ type PaySourceInput struct {
 	Day1, Day2 int
 	StartOn    time.Time
 	StoppedOn  *time.Time
+	ClosedDay  string
 }
 
 // minPayStart is the earliest first pay date. It keeps the schedule's day
@@ -102,6 +106,13 @@ func (in PaySourceInput) validate() (PaySourceInput, error) {
 	if in.StoppedOn != nil && !in.StoppedOn.After(in.StartOn) {
 		return bad("stoppedOn", "The stop date comes after the start date.")
 	}
+	switch in.ClosedDay {
+	case "":
+		in.ClosedDay = budget.ClosedBefore
+	case budget.ClosedBefore, budget.ClosedAfter, budget.ClosedKeep:
+	default:
+		return bad("closedDay", "Choose before, after, or keep.")
+	}
 	return in, nil
 }
 
@@ -116,10 +127,11 @@ type payRecord struct {
 	Day2      int         `json:"day2,omitempty"`
 	StartOn   string      `json:"startOn"`
 	StoppedOn *string     `json:"stoppedOn,omitempty"`
+	ClosedDay string      `json:"closedDay"`
 }
 
 func (p PaySource) record() payRecord {
-	return payRecord{p.ID, p.AccountID, p.Name, p.Amount, p.Schedule, p.Day1, p.Day2, p.StartOn.Format("2006-01-02"), dateString(p.StoppedOn)}
+	return payRecord{p.ID, p.AccountID, p.Name, p.Amount, p.Schedule, p.Day1, p.Day2, p.StartOn.Format("2006-01-02"), dateString(p.StoppedOn), p.ClosedDay}
 }
 
 // paySourcesOf returns the pay sources of the given accounts, by name.
@@ -135,12 +147,12 @@ func paySourcesOf(ctx context.Context, q querier, accountIDs []int64) ([]PaySour
 	return out, nil
 }
 
-const payColumns = `id, account_id, name, amount_cents, schedule, coalesce(day1, 0), coalesce(day2, 0), start_on, stopped_on, ask_from`
+const payColumns = `id, account_id, name, amount_cents, schedule, coalesce(day1, 0), coalesce(day2, 0), start_on, stopped_on, closed_day, ask_from`
 
 func scanPaySource(row pgx.Row) (PaySource, error) {
 	var p PaySource
 	var amount int64
-	err := row.Scan(&p.ID, &p.AccountID, &p.Name, &amount, &p.Schedule, &p.Day1, &p.Day2, &p.StartOn, &p.StoppedOn, &p.AskFrom)
+	err := row.Scan(&p.ID, &p.AccountID, &p.Name, &amount, &p.Schedule, &p.Day1, &p.Day2, &p.StartOn, &p.StoppedOn, &p.ClosedDay, &p.AskFrom)
 	p.Amount = money.Cents(amount)
 	return p, err
 }
@@ -158,9 +170,9 @@ func (s *Service) AddPaySource(ctx context.Context, actor money.PersonID, accoun
 		if err := checkPayAccount(ctx, tx, accountID); err != nil {
 			return err
 		}
-		out, err = scanPaySource(tx.QueryRow(ctx, `insert into pay_sources (account_id, name, amount_cents, schedule, day1, day2, start_on, stopped_on, ask_from)
-			values ($1, $2, $3, $4, nullif($5, 0), nullif($6, 0), $7, $8, $9) returning `+payColumns,
-			accountID, v.Name, int64(v.Amount), v.Schedule, v.Day1, v.Day2, v.StartOn, v.StoppedOn, s.today().AddDate(0, 0, -payLateDays)))
+		out, err = scanPaySource(tx.QueryRow(ctx, `insert into pay_sources (account_id, name, amount_cents, schedule, day1, day2, start_on, stopped_on, closed_day, ask_from)
+			values ($1, $2, $3, $4, nullif($5, 0), nullif($6, 0), $7, $8, $9, $10) returning `+payColumns,
+			accountID, v.Name, int64(v.Amount), v.Schedule, v.Day1, v.Day2, v.StartOn, v.StoppedOn, v.ClosedDay, s.today().AddDate(0, 0, -payLateDays)))
 		if err != nil {
 			return fmt.Errorf("add pay source: %w", err)
 		}
@@ -211,14 +223,14 @@ func (s *Service) UpdatePaySource(ctx context.Context, actor money.PersonID, id 
 			return err
 		}
 		out = PaySource{ID: cur.ID, AccountID: cur.AccountID, Name: v.Name, Amount: v.Amount, Schedule: v.Schedule,
-			Day1: v.Day1, Day2: v.Day2, StartOn: v.StartOn, StoppedOn: v.StoppedOn, AskFrom: cur.AskFrom}
+			Day1: v.Day1, Day2: v.Day2, StartOn: v.StartOn, StoppedOn: v.StoppedOn, ClosedDay: v.ClosedDay, AskFrom: cur.AskFrom}
 		if reflect.DeepEqual(out.record(), cur.record()) {
 			out = cur
 			return nil
 		}
 		out, err = scanPaySource(tx.QueryRow(ctx, `update pay_sources set name = $2, amount_cents = $3, schedule = $4,
-				day1 = nullif($5, 0), day2 = nullif($6, 0), start_on = $7, stopped_on = $8
-			where id = $1 returning `+payColumns, id, v.Name, int64(v.Amount), v.Schedule, v.Day1, v.Day2, v.StartOn, v.StoppedOn))
+				day1 = nullif($5, 0), day2 = nullif($6, 0), start_on = $7, stopped_on = $8, closed_day = $9
+			where id = $1 returning `+payColumns, id, v.Name, int64(v.Amount), v.Schedule, v.Day1, v.Day2, v.StartOn, v.StoppedOn, v.ClosedDay))
 		if err != nil {
 			return fmt.Errorf("change pay source: %w", err)
 		}

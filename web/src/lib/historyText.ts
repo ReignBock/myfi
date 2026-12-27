@@ -6,7 +6,8 @@
 import type { components } from './api/schema';
 import { formatDate } from './dates.svelte.ts';
 import { exactDollars } from './expectedMatch.ts';
-import { panelTitle, scheduleText } from './financeDayScreen.ts';
+import { panelTitle } from './financeDayScreen.ts';
+import { closedDayLabels, scheduleText } from './income.ts';
 import { formatBp, formatCents } from './money.ts';
 import { isMonth, monthLabel } from './months.ts';
 import { balanceText, kindLabel } from './overview.ts';
@@ -17,6 +18,7 @@ export type HistoryEntry = Schemas['AllHistoryEntry'];
 type AccountHistoryEntry = Schemas['AccountHistoryEntry'];
 type Kind = Schemas['AccountKind'];
 type PaySchedule = Schemas['PaySchedule'];
+type ClosedDay = components['schemas']['ClosedDay'];
 
 /** What a change did: the coloured tag at the start of its line. */
 export type HistoryAction =
@@ -517,7 +519,8 @@ function payDays(r: Rec): string | null {
 function payOf(r: Rec | null): Rec | null {
 	if (!r || !text(r.name) || !isInt(r.amountCents) || !isInt(r.accountId)) return null;
 	const days = payDays(r);
-	return days ? { ...r, days } : null;
+	const closed = closedDayLabels[r.closedDay as ClosedDay];
+	return days ? { ...r, days, closed } : null;
 }
 
 function payTold(action: string, before: Rec | null, after: Rec | null, names: HistoryNames) {
@@ -527,6 +530,7 @@ function payTold(action: string, before: Rec | null, after: Rec | null, names: H
 		['name', 'Name', text],
 		['amountCents', 'Each payment', money],
 		['days', 'Schedule', text],
+		['closed', 'On a weekend or holiday', text],
 		['accountId', 'Arrives in', account(names)]
 	];
 	if (action === 'pay.updated') {
@@ -910,6 +914,7 @@ function placeOf(e: HistoryEntry, names: HistoryNames): string {
 		case 'account':
 			return e.account?.shownName ?? 'Account';
 		case 'panel': {
+			if (['pay.added', 'pay.updated', 'pay.removed'].includes(e.action)) return 'Income';
 			const members = e.members ?? [];
 			const mine = members.length === 1;
 			return `Finance day, ${panelTitle({ mine, members }, names.selfId)}`;

@@ -29,24 +29,6 @@ type panelAccountOut struct {
 	Predicted bool   `json:"predicted" jsonschema:"true when the balance is a prediction"`
 }
 
-// paySourceOut is a pay source.
-type paySourceOut struct {
-	ID        int64  `json:"id"`
-	AccountID int64  `json:"account_id"`
-	Name      string `json:"name"`
-	Amount    string `json:"amount" jsonschema:"dollars each time, positive"`
-	Schedule  string `json:"schedule" jsonschema:"weekly, biweekly, semimonthly, or monthly"`
-	Day1      int    `json:"day1,omitempty" jsonschema:"monthly and semimonthly: the day of the month"`
-	Day2      int    `json:"day2,omitempty" jsonschema:"semimonthly: the second day of the month"`
-	StartOn   string `json:"start_on" jsonschema:"the first pay date, YYYY-MM-DD"`
-	StoppedOn string `json:"stopped_on,omitempty" jsonschema:"the first day without pay, YYYY-MM-DD"`
-}
-
-func toPaySourceOut(p accounts.PaySource) paySourceOut {
-	return paySourceOut{ID: p.ID, AccountID: p.AccountID, Name: p.Name, Amount: money.FormatDollars(p.Amount),
-		Schedule: p.Schedule, Day1: p.Day1, Day2: p.Day2, StartOn: p.StartOn.Format(dateOnly), StoppedOn: dateOf(p.StoppedOn)}
-}
-
 // confirmOut is a predicted balance waiting to be confirmed.
 type confirmOut struct {
 	AccountID   int64  `json:"account_id"`
@@ -310,7 +292,6 @@ type panelOut struct {
 	SpendingAmount       string            `json:"spending_amount,omitempty" jsonschema:"the Spending Budget: dollars planned for spending each period, from now on; missing when never set"`
 	PeriodSpendingAmount string            `json:"period_spending_amount,omitempty" jsonschema:"the Spending Budget in effect for the period reviewed"`
 	DefaultAccountID     *int64            `json:"default_account_id,omitempty" jsonschema:"the checking or savings account bills come from by default"`
-	PaySources           []paySourceOut    `json:"pay_sources"`
 	LatePay              []latePayOut      `json:"late_pay" jsonschema:"on the current finance day: pay whose date passed with no deposit matched; answer with save_budget action answer_pay"`
 	Confirm              []confirmOut      `json:"confirm" jsonschema:"step 1: predicted balances to confirm"`
 	Summary              summaryOut        `json:"summary" jsonschema:"step 2: the period reviewed"`
@@ -325,7 +306,7 @@ func toPanelOut(me money.PersonID, p accounts.PanelDay, lookAhead bool) panelOut
 	out := panelOut{Members: make([]personOut, 0, len(p.Members)), Mine: len(p.Members) == 1 && p.Members[0] == me,
 		CanEdit: p.CanEdit, Accounts: make([]panelAccountOut, 0, len(p.Accounts)),
 		SpendingAmount: dollarsOf(p.Panel.SpendingAmount), PeriodSpendingAmount: dollarsOf(p.SpendingAmount),
-		DefaultAccountID: p.DefaultAccountID, PaySources: make([]paySourceOut, 0, len(p.PaySources)),
+		DefaultAccountID:     p.DefaultAccountID,
 		Confirm:              make([]confirmOut, 0, len(p.Confirm)),
 		PossibleTransfers:    make([]transferPairOut, 0, len(p.PossibleTransfers)),
 		PossibleBillPayments: make([]billPaymentOut, 0, len(p.PossibleBillPayments)),
@@ -336,9 +317,6 @@ func toPanelOut(me money.PersonID, p accounts.PanelDay, lookAhead bool) panelOut
 	for _, a := range p.Accounts {
 		out.Accounts = append(out.Accounts, panelAccountOut{ID: a.ID, Name: a.ShownName(), Kind: a.Kind,
 			OwnerName: a.OwnerName, Balance: money.FormatDollars(a.Balance), Predicted: a.Predicted})
-	}
-	for _, ps := range p.PaySources {
-		out.PaySources = append(out.PaySources, toPaySourceOut(ps))
 	}
 	out.LatePay = make([]latePayOut, 0, len(p.LatePay))
 	for _, l := range p.LatePay {
@@ -415,7 +393,7 @@ func registerGetFinanceDay(s *sdk.Server, e env, t Tool) {
 			"and step 4, on the current finance day only, " +
 			"the look-ahead: the panel's expected cash today and on each finance day for a year, what changes it " +
 			"between them, and its lowest point with the cause. Give on (YYYY-MM-DD) for a past finance day or the upcoming one, which reviews the current period so far. " +
-			"Give history_members (a panel's member IDs) instead to list the panel's recorded changes. " +
+			"Give history_members (a panel's member IDs) instead to list the panel's recorded changes; get_income has those to pay. " +
 			"Amounts are dollar strings. Balances and changes keep the bank's sign: negative is money out. " +
 			"Totals and amounts to pay are positive. A value marked expected has not happened yet, and one marked " +
 			"predicted is myFi's estimate.",
@@ -494,7 +472,7 @@ type saveBudgetIn struct {
 	SpendingAmount   string  `json:"spending_amount,omitempty" jsonschema:"set: the Spending Budget: dollars planned for spending each period, such as 1200.00; leave out to keep it"`
 	DefaultAccountID *int64  `json:"default_account_id,omitempty" jsonschema:"set: the panel's checking or savings account bills come from by default; 0 for none; leave out to keep it"`
 	AccountID        *int64  `json:"account_id,omitempty" jsonschema:"add_pay: the checking or savings account pay arrives in; recurring_paid_from: the checking or savings account you pay the bill from, 0 for none"`
-	PaySourceID      int64   `json:"pay_source_id,omitempty" jsonschema:"update_pay, remove_pay and answer_pay: the pay source, from get_finance_day"`
+	PaySourceID      int64   `json:"pay_source_id,omitempty" jsonschema:"update_pay, remove_pay and answer_pay: the pay source, from get_income or late_pay in get_finance_day"`
 	PayOn            string  `json:"pay_on,omitempty" jsonschema:"answer_pay: the pay date, YYYY-MM-DD, from late_pay"`
 	TransactionID    *int64  `json:"transaction_id,omitempty" jsonschema:"answer_pay: the deposit the pay arrived as; leave out when it is not coming"`
 	Name             string  `json:"name,omitempty" jsonschema:"add_pay and update_pay: what the pay is, such as Salary"`
@@ -504,6 +482,7 @@ type saveBudgetIn struct {
 	Day2             *int    `json:"day2,omitempty" jsonschema:"add_pay and update_pay: semimonthly: the second day of the month, 1 to 31"`
 	StartOn          string  `json:"start_on,omitempty" jsonschema:"add_pay and update_pay: the first pay date, YYYY-MM-DD; weekly and biweekly pay counts from it"`
 	StoppedOn        string  `json:"stopped_on,omitempty" jsonschema:"add_pay and update_pay: the first day without pay, YYYY-MM-DD; none to clear it"`
+	ClosedDay        string  `json:"closed_day,omitempty" jsonschema:"add_pay and update_pay: when a pay date is a weekend or a Federal Reserve holiday: before pays the business day before (what add_pay uses when left out), after the business day after, keep the date itself"`
 	RecurringBillID  int64   `json:"recurring_bill_id,omitempty" jsonschema:"recurring_paid_from: the recurring bill you pay, from get_group"`
 }
 
@@ -524,8 +503,9 @@ type saveBudgetOut struct {
 }
 
 var saveBudgetSchema = enumSchema[saveBudgetIn](map[string][]string{
-	"action":   {"set", "add_pay", "update_pay", "remove_pay", "answer_pay", "recurring_paid_from"},
-	"schedule": {budget.Weekly, budget.Biweekly, budget.Semimonthly, budget.Monthly},
+	"action":     {"set", "add_pay", "update_pay", "remove_pay", "answer_pay", "recurring_paid_from"},
+	"schedule":   {budget.Weekly, budget.Biweekly, budget.Semimonthly, budget.Monthly},
+	"closed_day": {budget.ClosedBefore, budget.ClosedAfter, budget.ClosedKeep},
 })
 
 var saveBudgetTool = Tool{Name: "save_budget",
@@ -543,6 +523,7 @@ func registerSaveBudget(s *sdk.Server, e env, t Tool) {
 			"action add_pay adds pay to a checking or savings account (account_id): name, amount (dollars each " +
 			"time), schedule (weekly, biweekly, semimonthly or monthly), day1 for monthly, day1 and day2 for " +
 			"semimonthly, start_on (the first pay date) and an optional stopped_on (the first day without pay). " +
+			"closed_day says what pay due on a weekend or bank holiday does: before (the default), after or keep. " +
 			"action update_pay changes the fields given of a pay source (pay_source_id); stopped_on none clears " +
 			"the stop date, and a new schedule takes only the days given with it. action remove_pay removes a " +
 			"pay source. action answer_pay says what happened to a pay date with no deposit matched (pay_source_id and " +
@@ -703,7 +684,7 @@ func (e env) paySource(ctx context.Context, id int64) (accounts.PaySource, error
 // out keeps cur's value. A new schedule keeps none of cur's days.
 func (in saveBudgetIn) payInput(cur accounts.PaySource) (accounts.PaySourceInput, error) {
 	out := accounts.PaySourceInput{Name: cur.Name, Amount: cur.Amount, Schedule: cur.Schedule, Day1: cur.Day1,
-		Day2: cur.Day2, StartOn: cur.StartOn, StoppedOn: cur.StoppedOn}
+		Day2: cur.Day2, StartOn: cur.StartOn, StoppedOn: cur.StoppedOn, ClosedDay: cur.ClosedDay}
 	if in.Name != "" {
 		out.Name = in.Name
 	}
@@ -740,6 +721,9 @@ func (in saveBudgetIn) payInput(cur accounts.PaySource) (accounts.PaySourceInput
 			return accounts.PaySourceInput{}, err
 		}
 		out.StoppedOn = &d
+	}
+	if in.ClosedDay != "" {
+		out.ClosedDay = in.ClosedDay
 	}
 	return out, nil
 }

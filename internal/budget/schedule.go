@@ -17,6 +17,17 @@ const (
 	NoRepeat    = "none"
 )
 
+// What a pay date on a closed day does: a weekend or a Holiday. The names match
+// the database values.
+const (
+	ClosedBefore = "before"
+	ClosedAfter  = "after"
+	ClosedKeep   = "keep"
+)
+
+// maxMove is more days than a pay date ever moves off closed days.
+const maxMove = 7
+
 // Schedule says when a pay source pays.
 //
 // Weekly and Biweekly pay every 7 or 14 days counted from Start. Semimonthly
@@ -24,17 +35,64 @@ const (
 // the last day of a shorter month, like finance days. Nothing pays before
 // Start. Stop, when set, is the first day without pay: pay dates on or after
 // it are left out.
+//
+// ClosedDay moves a pay date that is not a BusinessDay to the one before it
+// (ClosedBefore) or after it (ClosedAfter). Any other value keeps it. Start and
+// Stop are compared with the date before it moves, and weekly pay keeps
+// counting from there.
 type Schedule struct {
 	Kind       string
 	Day1, Day2 int
 	Start      time.Time
 	Stop       *time.Time
+	ClosedDay  string
+}
+
+// Pay is one time pay arrives: the day it comes On, and the day it was Planned
+// for before it moved off a closed day.
+type Pay struct{ On, Planned time.Time }
+
+// Pays returns the pay that arrives from from to to, both included, in order.
+func (s Schedule) Pays(from, to time.Time) []Pay {
+	lo, hi := day(from), day(to)
+	var out []Pay
+	for _, d := range s.planned(lo.AddDate(0, 0, -maxMove), hi.AddDate(0, 0, maxMove)) {
+		if on := s.move(d); !on.Before(lo) && !on.After(hi) {
+			out = append(out, Pay{On: on, Planned: d})
+		}
+	}
+	return out
+}
+
+func (s Schedule) move(d time.Time) time.Time {
+	step := 0
+	switch s.ClosedDay {
+	case ClosedBefore:
+		step = -1
+	case ClosedAfter:
+		step = 1
+	default:
+		return d
+	}
+	for !BusinessDay(d) {
+		d = d.AddDate(0, 0, step)
+	}
+	return d
 }
 
 // Dates returns the pay dates from from to to, both included, in order. An
 // unknown Kind has no dates. Semimonthly days that fall on the same date in a
 // short month (30 and 31 in February) give that date twice: it is two pays.
 func (s Schedule) Dates(from, to time.Time) []time.Time {
+	var out []time.Time
+	for _, p := range s.Pays(from, to) {
+		out = append(out, p.On)
+	}
+	return out
+}
+
+// planned returns the pay dates before any moves off a closed day.
+func (s Schedule) planned(from, to time.Time) []time.Time {
 	lo, hi := day(from), day(to)
 	start := day(s.Start)
 	if lo.Before(start) {

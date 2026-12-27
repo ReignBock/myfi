@@ -3007,14 +3007,160 @@ paths:
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
+  /income:
+    get:
+      operationId: getIncome
+      summary: List my income
+      description: >-
+        Returns the pay sources on every US dollar account the caller can see
+        that is not hidden, the next to pay first, with what their schedules
+        pay in the current calendar month.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      responses:
+        "200":
+          description: The caller's income.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Income"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /income/history:
+    get:
+      operationId: listIncomeHistory
+      summary: List the changes to my income
+      description: >-
+        Returns each change to the pay sources of the panels the caller sees,
+        newest first. Paging works as in `GET /profile/history`.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      parameters:
+        - name: before
+          in: query
+          required: false
+          description: >-
+            The `id` of the last entry already read. Only older entries are
+            returned. 0 or no value starts at the newest.
+          schema:
+            type: integer
+            format: int64
+            example: 120
+        - name: limit
+          in: query
+          required: false
+          description: Most entries to return, from 1 to 100. The default is 50.
+          schema:
+            type: integer
+            example: 50
+      responses:
+        "200":
+          description: A page of the changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BudgetHistoryPage"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /income/dates:
+    get:
+      operationId: previewPayDates
+      summary: Show the next dates of a pay schedule
+      description: >-
+        Returns the next 3 dates of a schedule from today on, saving nothing.
+        Fewer come back when the pay stops first. The values are those of a
+        pay source, and a wrong one answers 422 with its `field`.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      parameters:
+        - name: schedule
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/PaySchedule"
+        - name: startOn
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+            example: "2026-11-06"
+        - name: day1
+          in: query
+          required: false
+          schema:
+            type: integer
+            example: 1
+        - name: day2
+          in: query
+          required: false
+          schema:
+            type: integer
+            example: 15
+        - name: stoppedOn
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+            example: "2027-06-01"
+        - name: closedDay
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ClosedDay"
+      responses:
+        "200":
+          description: The next dates, in order.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PayDate"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
   /budgets/history:
     get:
       operationId: listBudgetHistory
       summary: List a panel's history
       description: >-
         Returns a budget panel's recorded changes, newest first: Spending
-        Budget, default paying account, pay sources, and recurring bills'
-        paying accounts. The panel is named by its members. The caller reads
+        Budget, default paying account, pay dates marked not coming, and
+        recurring bills' paying accounts. Changes to pay sources are in
+        `GET /income/history`. The panel is named by its members. The caller reads
         their own Personal panel and any panel they see now; any other answers
         404. Paging works as in `GET /profile/history`.
       tags:
@@ -3082,8 +3228,7 @@ paths:
         Adds pay that arrives in a checking or savings account on a
         schedule. The account must be in US dollars and not hidden. It needs
         edit rights. Deposits of the last 45 days that fit the pay are
-        matched to it. The change is
-        recorded in the history of the account's panel.
+        matched to it. The change is recorded in `GET /income/history`.
       tags:
         - accounts
       security:
@@ -3168,8 +3313,8 @@ paths:
         Replaces a pay source's name, amount and schedule. It stays in its
         account. It needs edit rights on the account. An account that no
         longer takes pay, hidden or not in US dollars, answers 422: remove
-        the pay source instead. The change is recorded in the history of the
-        account's panel.
+        the pay source instead. The change is recorded in
+        `GET /income/history`.
       tags:
         - accounts
       security:
@@ -3206,7 +3351,7 @@ paths:
       summary: Remove a pay source
       description: >-
         Removes a pay source. It needs edit rights on the account. The
-        change is recorded in the history of the account's panel.
+        change is recorded in `GET /income/history`.
       tags:
         - accounts
       security:
@@ -7886,6 +8031,7 @@ components:
         - amountCents
         - schedule
         - startOn
+        - closedDay
       properties:
         id:
           type: integer
@@ -7927,6 +8073,82 @@ components:
           type: string
           format: date
           description: The first day without pay. Left out while it goes on.
+        closedDay:
+          $ref: "#/components/schemas/ClosedDay"
+    ClosedDay:
+      type: string
+      description: >-
+        What pay does when its date is a Saturday, a Sunday or a Federal
+        Reserve holiday. before pays the business day before, after the
+        business day after, and keep pays on the date itself. `startOn` and
+        `stoppedOn` are compared with the date before it moves. The default
+        is before.
+      enum:
+        - before
+        - after
+        - keep
+    PayDate:
+      type: object
+      required:
+        - "on"
+      properties:
+        "on":
+          type: string
+          format: date
+          description: The day the pay arrives.
+          example: "2026-12-24"
+        plannedOn:
+          type: string
+          format: date
+          description: >-
+            The date it moved from, a weekend or a holiday. Left out when it
+            did not move.
+          example: "2026-12-27"
+    IncomeSource:
+      type: object
+      description: A pay source with its account's name and its next pay date.
+      required:
+        - paySource
+        - accountName
+        - canEdit
+      properties:
+        paySource:
+          $ref: "#/components/schemas/PaySource"
+        accountName:
+          type: string
+          example: Everyday
+        canEdit:
+          type: boolean
+          description: True when the caller may change it.
+        next:
+          description: >-
+            The next pay date from today on with no deposit matched and not
+            marked not coming. Left out when the pay has ended.
+          allOf:
+            - $ref: "#/components/schemas/PayDate"
+    Income:
+      type: object
+      required:
+        - sources
+        - monthCents
+        - monthCount
+      properties:
+        sources:
+          type: array
+          description: The next to pay first, those that ended last.
+          items:
+            $ref: "#/components/schemas/IncomeSource"
+        monthCents:
+          type: integer
+          format: int64
+          description: >-
+            What the schedules pay in the current calendar month, arrived or
+            not, in positive cents.
+          example: 520000
+        monthCount:
+          type: integer
+          description: How many payments monthCents holds.
+          example: 3
     PaySchedule:
       type: string
       description: >-
@@ -8039,6 +8261,8 @@ components:
           type: string
           format: date
           description: The first day without pay, after `startOn`. Leave it out while it goes on.
+        closedDay:
+          $ref: "#/components/schemas/ClosedDay"
     BudgetInput:
       type: object
       description: >-
@@ -8174,7 +8398,6 @@ components:
         - mine
         - canEdit
         - accounts
-        - paySources
         - latePay
         - confirm
         - summary
@@ -8211,10 +8434,6 @@ components:
           type: integer
           format: int64
           description: The default paying account. Left out when none is set.
-        paySources:
-          type: array
-          items:
-            $ref: "#/components/schemas/PaySource"
         latePay:
           type: array
           description: >-

@@ -599,6 +599,12 @@ describe('historyRow for a panel and a profile', () => {
 			'Changed Salary (Pay): Each payment $2,500 > $2,600; Schedule On the 1st and 15th from Nov 1, 2026 > On the 1st and 15th from Nov 1, 2026, until Jan 1, 2027; Arrives in Everyday > Savings'
 		],
 		[
+			'pay.updated',
+			{ ...salary, closedDay: 'before' },
+			{ ...salary, closedDay: 'keep' },
+			'Changed Salary (Pay): On a weekend or holiday Pay the business day before > Keep the date'
+		],
+		[
 			'pay.missed',
 			undefined,
 			{ name: 'Salary', payOn: '2026-12-20' },
@@ -664,6 +670,7 @@ describe('who and where', () => {
 		expect(row({}).place).toBe('Home');
 		expect(row({ source: 'account', account: everyday }).place).toBe('Everyday');
 		expect(row({ source: 'panel', members: [jordan] }).place).toBe('Finance day, Personal');
+		expect(row({ source: 'panel', action: 'pay.added', members: [jordan] }).place).toBe('Income');
 		expect(row({ source: 'panel', members: [jordan, casey] }).place).toBe(
 			'Finance day, Shared with Casey'
 		);

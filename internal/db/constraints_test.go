@@ -355,6 +355,8 @@ func TestPaySourceDayChecks(t *testing.T) {
 		"biweekly with a day":        ins(100, "biweekly", "null", "5"),
 		"unknown schedule":           ins(100, "daily", "null", "null"),
 		"zero amount":                ins(0, "weekly", "null", "null"),
+		"unknown closed day": `insert into pay_sources (account_id, name, amount_cents, schedule, start_on, closed_day)
+			values (1, 'Pay', 100, 'weekly', '2026-01-02', 'never')`,
 	}
 	for name, q := range bad {
 		_, err := pool.Exec(ctx, q)

@@ -4,7 +4,7 @@ All in `web/src/lib/components/` unless a path is given.
 
 ## Page structure
 
-- **`Page`:** one surface per screen, centered, at most 1280px wide (`narrow`: 560px, for a short message). Its header holds the h1, one line under it (`note` or the `meta` snippet), and the actions at the right. On a phone the surface fills the screen.
+- **`Page`:** one surface per screen, centered, at most 1280px wide (`narrow`: 560px, for a short message). Its header holds the h1 (with `help`, a "?" after it that says what the page is for), one line under it (`note` or the `meta` snippet), and the actions at the right. On a phone the surface fills the screen.
 - **`Figures`, `Figure`:** the key figures in one bordered row. A figure is a label, a value with cents, and optionally a tag, a note, a link or action, and `help`.
 - **`Prompt`:** one line for what waits on the person: its level's icon, what is wrong ("The Dec 20, 2026 payment is overdue"), and its button. The button opens the thing itself. It is greyed when the person is already there. A count at zero stays as a quiet prompt with its button greyed.
 - **`PageTabs`:** each tab sets `?tab=`. The first tab sets none. Back returns to the previous tab. A single tab is not shown.
@@ -31,7 +31,7 @@ All in `web/src/lib/components/` unless a path is given.
 ## Buttons, links and tips
 
 - **`Button`, `ButtonLink`:** anything that acts or moves the person on. Names, words inside a sentence, and links that leave myFi are links. On an empty screen the main next step is the primary button.
-- **`HelpTip`:** a "?" beside a figure, heading or field. A button shows its own tip through `HelpTip`'s `control` snippet and `Button`'s `describedby`. On a touch screen a "?" shows beside the button. Hover or focus shows a tip. A click keeps it open until a click elsewhere or Escape.
+- **`HelpTip`:** a "?" beside a page title, figure, heading or field. A button shows its own tip through `HelpTip`'s `control` snippet and `Button`'s `describedby`. On a touch screen a "?" shows beside the button. Hover or focus shows a tip. A click keeps it open until a click elsewhere or Escape.
 - Tip texts are in `web/src/lib/help.ts`. Parts from the data are marked `value` and show in the accent colour. A figure has its "?" in one place.
 - **`TagTip`:** wraps a tag to give it its tip.
 
@@ -71,11 +71,17 @@ All in `web/src/lib/components/` unless a path is given.
 
 - `FinanceDayNav`: two arrow buttons left of the menu button. Back to current shows left of them, so the arrows keep their place. An arrow with nowhere to go is greyed. A Past, Current or Upcoming tag sits under the title.
 - One tab per panel, with its accounts under the tabs.
-- The menu button opens Panel settings, Pay and History for the open panel.
+- The menu button opens Panel settings and History for the open panel.
 - Balance at each finance day is a button at the right of the Look-ahead heading. It opens a table.
+
+## Income
+
+- `PaySourceForm` adds or edits income in a popup, with the next pay dates under its fields. The server works them out (`/income/dates`).
+- On a phone the schedule and the account go under the name.
+- The menu button opens the history of income. Late pay is asked about on the finance day.
 
 ## Navigation
 
 - **Sidebar:** a link with sub-links has an arrow button. Sub-links are hidden until it is opened, or until one of them is the current page. A long name ends in an ellipsis. The current page is a raised row with a 3px accent edge. Groups are managed on Profile. With two or more, they also show under Splits.
-- **Phone:** a top bar with "myFi" and the person's initial, which opens Profile, History and Help. A bottom bar with Overview, Accounts, Add, Finance day and Splits.
+- **Phone:** a top bar with "myFi" and the person's initial, which opens Profile, Income, History and Help. A bottom bar with Overview, Accounts, Add, Finance day and Splits.
 - The number waiting shows on Overview in both, and in the sidebar while Overview is closed.

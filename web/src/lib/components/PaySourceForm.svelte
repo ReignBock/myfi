@@ -3,22 +3,28 @@
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { centsToInput } from '#lib/billForm.ts';
+	import { formatDate } from '#lib/dates.svelte.ts';
+	import { closedDayHelp } from '#lib/help.ts';
 	import {
+		closedDayLabels,
 		payFormField,
 		paySourceInput,
+		previewQuery,
 		scheduleLabels,
 		type PaySourceForm
-	} from '#lib/financeDayScreen.ts';
+	} from '#lib/income.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 
 	type PaySource = components['schemas']['PaySource'];
 	type PaySchedule = components['schemas']['PaySchedule'];
+	type ClosedDay = components['schemas']['ClosedDay'];
+	type PayDate = components['schemas']['PayDate'];
 
 	// Adds a pay source, or changes one. A pay source stays in its account,
 	// so the account is chosen only when adding. Weekly and biweekly pay
 	// count from the first pay date; monthly pay takes a day and twice a
-	// month two days.
+	// month two days. The next pay dates show under the fields as they change.
 	let {
 		source,
 		cash,
@@ -28,7 +34,7 @@
 	}: {
 		/** The pay source to change; left out to add one. */
 		source?: PaySource;
-		/** The panel's checking and savings accounts. */
+		/** The checking and savings accounts pay can be added to. */
 		cash: { id: number; shownName: string }[];
 		today: string;
 		onsaved: () => Promise<void>;
@@ -46,7 +52,8 @@
 						day1: source.day1 != null ? String(source.day1) : '',
 						day2: source.day2 != null ? String(source.day2) : '',
 						startOn: source.startOn,
-						stoppedOn: source.stoppedOn ?? ''
+						stoppedOn: source.stoppedOn ?? '',
+						closedDay: source.closedDay
 					}
 				: {
 						accountId: cash[0]?.id ?? null,
@@ -56,7 +63,8 @@
 						day1: '',
 						day2: '',
 						startOn: today,
-						stoppedOn: ''
+						stoppedOn: '',
+						closedDay: 'before'
 					}
 		)
 	);
@@ -64,6 +72,29 @@
 	let busy = $state(false);
 
 	const schedules = Object.entries(scheduleLabels) as [PaySchedule, string][];
+
+	const closedDays = Object.entries(closedDayLabels) as [ClosedDay, string][];
+
+	// The next dates of the schedule as typed. The last ones stay while new ones
+	// load, and none show while a value is missing or wrong.
+	let dates = $state.raw<PayDate[]>([]);
+	const query = $derived(JSON.stringify(previewQuery(form)));
+	$effect(() => {
+		const q = JSON.parse(query) as ReturnType<typeof previewQuery>;
+		if (!q) {
+			dates = [];
+			return;
+		}
+		let stale = false;
+		const wait = setTimeout(async () => {
+			const got = await call(api.GET('/income/dates', { params: { query: q } })).catch(() => []);
+			if (!stale) dates = got;
+		}, 200);
+		return () => {
+			stale = true;
+			clearTimeout(wait);
+		};
+	});
 
 	async function save(e: SubmitEvent) {
 		e.preventDefault();
@@ -93,7 +124,7 @@
 			}
 			await onsaved();
 		} catch (err) {
-			const text = problemText(err, 'The pay could not be saved. Try again.');
+			const text = problemText(err, 'The income could not be saved. Try again.');
 			errors =
 				err instanceof ApiError && err.status === 422
 					? { [payFormField(err.problem.field)]: text }
@@ -212,11 +243,35 @@
 			{/snippet}
 		</Field>
 	</div>
+	<Field label="On a weekend or holiday" help={closedDayHelp} error={errors.closedDay}>
+		{#snippet input({ id })}
+			<select {id} bind:value={form.closedDay}>
+				{#each closedDays as [value, label] (value)}
+					<option {value}>{label}</option>
+				{/each}
+			</select>
+		{/snippet}
+	</Field>
+	{#if dates.length > 0}
+		<table class="data">
+			<thead>
+				<tr><th scope="col" colspan="2">Next pay dates</th></tr>
+			</thead>
+			<tbody>
+				{#each dates as d, i (i)}
+					<tr>
+						<td class="date">{formatDate(d.on)}</td>
+						<td class="moved">{d.plannedOn ? `Moved from ${formatDate(d.plannedOn)}` : ''}</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	{/if}
 	{#if errors.top}<p class="error" role="alert">{errors.top}</p>{/if}
 	<div class="buttons">
 		<Button variant="secondary" disabled={busy} onclick={oncancel}>Cancel</Button>
 		<Button type="submit" needsConnection disabled={busy}>
-			{busy ? 'Saving' : source ? 'Save pay' : 'Add pay'}
+			{busy ? 'Saving' : source ? 'Save income' : 'Add income'}
 		</Button>
 	</div>
 </form>
@@ -238,6 +293,10 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: var(--space-2);
+	}
+	.moved {
+		color: var(--muted);
+		font-size: var(--text-sm);
 	}
 	.error {
 		color: var(--attention);

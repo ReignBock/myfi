@@ -729,8 +729,8 @@ func TestWriteToolHints(t *testing.T) {
 		"set_month_settled", "create_account", "update_account", "share_account", "plan_payment", "save_entry",
 		"confirm_balance", "add_comment", "link_transaction", "answer_suggestion", "set_auto_confirm",
 		"set_finance_days", "sync_now", "save_budget", "save_savings"}
-	if len(registry) != 30 {
-		t.Errorf("%d tools in the registry, want 30", len(registry))
+	if len(registry) != 31 {
+		t.Errorf("%d tools in the registry, want 31", len(registry))
 	}
 	if len(res.Tools) != len(readTools)+len(writes) {
 		t.Errorf("%d tools listed, want %d", len(res.Tools), len(readTools)+len(writes))
@@ -769,7 +769,7 @@ func TestWriteToolHints(t *testing.T) {
 		"save_entry": {"action": {"add", "add_expected", "update", "delete", "handled"},
 			"repeat": {"none", "monthly", "yearly"}},
 		"save_budget": {"action": {"set", "add_pay", "update_pay", "remove_pay", "answer_pay", "recurring_paid_from"},
-			"schedule": {"weekly", "biweekly", "semimonthly", "monthly"}},
+			"schedule": {"weekly", "biweekly", "semimonthly", "monthly"}, "closed_day": {"before", "after", "keep"}},
 		"link_transaction":  {"action": {"bill", "payment", "transfer", "unlink", "create_bill", "match"}, "amount": {"change", "keep"}},
 		"answer_suggestion": {"action": {"accept", "reject"}},
 		"save_savings": {"action": {"set_rate", "remove_rate", "set_interest_pick", "clear_interest_pick", "mark_interest",
