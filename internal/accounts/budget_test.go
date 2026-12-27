@@ -967,6 +967,13 @@ func TestLockOrder(t *testing.T) {
 		"remove account, bill before account": {bill, account, func(f *linkFixture, _ int64) error {
 			return f.svc.RemoveAccount(f.ctx, f.jordan, f.everyday)
 		}},
+		"share, bill before account": {bill, account, func(f *linkFixture, _ int64) error {
+			return f.svc.Share(f.ctx, f.jordan, f.everyday, f.casey, accounts.RightsView)
+		}},
+		"hide, bill before account": {bill, account, func(f *linkFixture, _ int64) error {
+			_, err := f.svc.UpdateAccount(f.ctx, f.jordan, f.everyday, accounts.AccountUpdate{Hidden: ptr(true)})
+			return err
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newLinkFixture(t)

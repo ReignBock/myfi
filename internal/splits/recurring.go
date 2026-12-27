@@ -131,7 +131,7 @@ func (s *Service) UpdateRecurring(ctx context.Context, actor money.PersonID, gro
 			b.MadeThrough = &before
 		}
 		b.Name, b.Expected = payee, &in.Expected
-		if b, err = bills.Reschedule(ctx, tx, b, monthlyFrom(in.StartMonth, in.DayOfMonth), s.today()); err != nil {
+		if b, err = bills.Reschedule(ctx, tx, b, monthlyFrom(in.StartMonth, in.DayOfMonth), s.today(), nil); err != nil {
 			return err
 		}
 		if _, err := s.SetSplit(ctx, tx, actor, b, splitOfRecurring(groupID, in)); err != nil {
@@ -170,7 +170,7 @@ func (s *Service) StopRecurring(ctx context.Context, actor money.PersonID, group
 		}
 		next, today := b.Schedule, s.today()
 		next.StoppedOn = &today
-		if _, err := bills.Reschedule(ctx, tx, b, next, today); err != nil {
+		if _, err := bills.Reschedule(ctx, tx, b, next, today, nil); err != nil {
 			return err
 		}
 		after := recurringRecordOf(cur)

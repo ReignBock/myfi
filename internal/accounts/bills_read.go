@@ -47,6 +47,9 @@ type BillDue struct {
 // cannot see that account. Next is the oldest due date not paid yet, nil when
 // there is none, and OverdueCount how many are overdue.
 //
+// Someone who does not own the bill sees of a split one only what the split
+// covers: Schedule.First is then the first date it covers.
+//
 // With Rights.Anonymous the bill has only its ID, amount and account, and the
 // name Split bill, and its due dates have only their dates, amounts and status.
 type BillView struct {
@@ -62,8 +65,8 @@ type BillView struct {
 
 // ListBills returns the bills the actor can see, by the date of the oldest due
 // date not paid yet, then those with none left to pay, by name. A bill that does
-// not repeat and has no due date left is not in the list; GetBill still reads
-// it.
+// not repeat and has no due date left that the actor sees is not in the list;
+// GetBill still reads it.
 func (s *Service) ListBills(ctx context.Context, actor money.PersonID) ([]BillView, error) {
 	if s.splits == nil {
 		return nil, errNoSplits
@@ -97,16 +100,12 @@ func (s *Service) ListBills(ctx context.Context, actor money.PersonID) ([]BillVi
 			if !r.See {
 				continue
 			}
-			dues, err := bills.AllDues(ctx, tx, b, s.today())
+			v, dues, err := s.billView(ctx, tx, actor, b, sp, r)
 			if err != nil {
 				return err
 			}
 			if b.Schedule.Repeat == bills.Never && len(dues) == 0 {
 				continue
-			}
-			v, _, err := s.billView(ctx, tx, actor, b, sp, r, dues)
-			if err != nil {
-				return err
 			}
 			out = append(out, v)
 		}
@@ -175,18 +174,7 @@ func (s *Service) viewBill(ctx context.Context, q querier, actor money.PersonID,
 	if !r.See {
 		return BillView{}, nil, ErrNotFound
 	}
-	dues, err := bills.AllDues(ctx, q, b, s.today())
-	if err != nil {
-		return BillView{}, nil, err
-	}
-	return s.billView(ctx, q, actor, b, sp, r, dues)
-}
-
-// seesDue reports whether the actor, who sees the bill, sees its due date
-// scheduled on on: the owner sees every one, and while a group splits the bill
-// everyone else only those the split covers.
-func seesDue(actor money.PersonID, b bills.Bill, sp *splits.Split, on time.Time) bool {
-	return sp == nil || actor == b.Owner || !on.Before(sp.FromOn)
+	return s.billView(ctx, q, actor, b, sp, r)
 }
 
 // seenPaying returns the account a bill is paid from and its shown name, or nil
@@ -209,12 +197,19 @@ func seenPaying(ctx context.Context, q querier, actor money.PersonID, b bills.Bi
 	return id, name, nil
 }
 
-// billView returns the bill b and its due dates dues as the actor, with rights
-// r, sees them.
-func (s *Service) billView(ctx context.Context, q querier, actor money.PersonID, b bills.Bill, sp *splits.Split, r BillRights, dues []bills.Due) (
+// billView returns the bill b and its due dates as the actor, with rights r,
+// sees them.
+func (s *Service) billView(ctx context.Context, q querier, actor money.PersonID, b bills.Bill, sp *splits.Split, r BillRights) (
 	BillView, []BillDue, error) {
-	v := BillView{Bill: b, Kind: KindBill, Split: sp, Rights: r}
-	var err error
+	var since time.Time
+	if seesPart(actor, b, sp) {
+		since = sp.FromOn
+	}
+	dues, err := bills.AllDues(ctx, q, b, s.today(), since)
+	if err != nil {
+		return BillView{}, nil, err
+	}
+	v := BillView{Bill: b, Kind: KindBill, Rights: r}
 	if v.PaidFrom, v.PaidFromName, err = seenPaying(ctx, q, actor, b, sp); err != nil {
 		return BillView{}, nil, err
 	}
@@ -225,9 +220,17 @@ func (s *Service) billView(ctx context.Context, q querier, actor money.PersonID,
 	var entries map[int64]splits.Bill
 	if r.Anonymous {
 		v.Bill = bills.Bill{ID: b.ID, Name: anonymousName, Expected: b.Expected, PaidFrom: v.PaidFrom}
-		v.Split = nil
 	} else {
+		if seesPart(actor, b, sp) {
+			if v.Schedule.First, err = s.firstSeen(ctx, q, actor, b, sp); err != nil {
+				return BillView{}, nil, err
+			}
+			v.Schedule.From, v.MadeThrough = nil, nil
+		}
 		if sp != nil {
+			seen := *sp
+			seen.PaidFrom = v.PaidFrom
+			v.Split = &seen
 			if err := q.QueryRow(ctx, `select name from split_groups where id = $1`, sp.GroupID).Scan(&v.GroupName); err != nil {
 				return BillView{}, nil, fmt.Errorf("read the name of group %d: %w", sp.GroupID, err)
 			}
@@ -239,22 +242,16 @@ func (s *Service) billView(ctx context.Context, q querier, actor money.PersonID,
 	member := map[int64]bool{}
 	out := []BillDue{}
 	for _, d := range dues {
-		if !seesDue(actor, b, sp, d.ScheduledOn) {
-			continue
-		}
 		x := BillDue{Due: d, Status: statusOf(d, len(links[d.ID]) > 0, s.today())}
 		if r.Anonymous {
 			x.Due = bills.Due{BillID: d.BillID, ScheduledOn: d.ScheduledOn, On: d.On, Expected: d.Expected, Actual: d.Actual}
 			out = append(out, x)
 			continue
 		}
-		x.Links = links[d.ID]
-		if err := hideTransactionIDs(ctx, q, actor, x.Links); err != nil {
-			return BillView{}, nil, err
-		}
+		in := false // in the group that splits this due date
 		if e, ok := entries[d.ID]; ok {
-			in, known := member[e.GroupID]
-			if !known {
+			var known bool
+			if in, known = member[e.GroupID]; !known {
 				if in, err = inGroup(ctx, q, actor, e.GroupID); err != nil {
 					return BillView{}, nil, err
 				}
@@ -263,6 +260,12 @@ func (s *Service) billView(ctx context.Context, q querier, actor money.PersonID,
 			if in || actor == b.Owner {
 				x.Entry = &e
 			}
+		} else if sp != nil && !d.ScheduledOn.Before(sp.FromOn) {
+			in = r.EditSplit
+		}
+		x.Links = links[d.ID]
+		if err := hideLinks(ctx, q, actor, x.Links, in); err != nil {
+			return BillView{}, nil, err
 		}
 		out = append(out, x)
 	}

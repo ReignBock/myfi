@@ -319,7 +319,11 @@ type createdRecord struct {
 // kind's history row names what went.
 func (s *Service) UpdateAccount(ctx context.Context, actor money.PersonID, id int64, in AccountUpdate) (Account, error) {
 	var out Account
-	err := s.writeAccount(ctx, actor, id, RightsView, func(tx pgx.Tx, have Rights) error {
+	write := s.writeAccount
+	if in.Hidden != nil && *in.Hidden {
+		write = s.writePaying
+	}
+	err := write(ctx, actor, id, RightsView, func(tx pgx.Tx, have Rights) error {
 		if (in.DisplayName != nil || in.LoginLink != nil) && !have.atLeast(RightsEdit) {
 			return ErrForbidden
 		}
@@ -400,6 +404,9 @@ func (s *Service) UpdateAccount(ctx context.Context, actor money.PersonID, id in
 			}
 			if *in.Hidden {
 				if err := clearDefaults(ctx, tx, actor, id, nil); err != nil {
+					return err
+				}
+				if err := clearBillAccounts(ctx, tx, id); err != nil {
 					return err
 				}
 			}
@@ -520,9 +527,6 @@ func equalPtr(a, b *string) bool {
 // or payment link keeps the record of its transaction: date, amount,
 // description, and the account's shown name at this moment.
 func (s *Service) RemoveAccount(ctx context.Context, actor money.PersonID, id int64) error {
-	if actor <= 0 {
-		return ErrNotFound
-	}
 	remove := func(tx pgx.Tx, _ Rights) error {
 		steps := []struct{ what, sql string }{
 			{"refresh bill link names", `update bill_links set snap_account_name = (select coalesce(display_name, name) from accounts where id = $1)
@@ -549,7 +553,7 @@ func (s *Service) RemoveAccount(ctx context.Context, actor money.PersonID, id in
 			{"delete auto confirm", `delete from auto_confirm where target_kind = 'account' and target_id = $1`},
 			{"delete pay sources", `delete from pay_sources where account_id = $1`},
 			{"clear split paying accounts", `update bill_splits set paid_from_account_id = null where paid_from_account_id = $1`},
-			{"clear bill paying accounts", `update bills set paid_from_account_id = null where paid_from_account_id = $1`},
+			{"clear bill paying accounts", `update bills set paid_from_account_id = null, revision = revision + 1 where paid_from_account_id = $1`},
 			{"clear default paying accounts", `update budgets set default_account_id = null where default_account_id = $1`},
 			{"clear paid-from accounts", `update account_details set paid_from_account_id = null where paid_from_account_id = $1`},
 			{"delete history", `delete from account_history where account_id = $1`},
@@ -564,17 +568,5 @@ func (s *Service) RemoveAccount(ctx context.Context, actor money.PersonID, id in
 		}
 		return nil
 	}
-	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		// The bills paid from the account lose it, and lock before it does.
-		for _, sql := range []string{
-			`select 1 from split_groups where id in (select group_id from bill_splits where paid_from_account_id = $1) order by id for update`,
-			`select 1 from bills where paid_from_account_id = $1
-				or id in (select bill_id from bill_splits where paid_from_account_id = $1) order by id for update`,
-		} {
-			if _, err := tx.Exec(ctx, sql, id); err != nil {
-				return fmt.Errorf("lock the bills paid from account %d: %w", id, err)
-			}
-		}
-		return inAccount(ctx, tx, actor, id, RightsOwner, remove)
-	})
+	return s.writePaying(ctx, actor, id, RightsOwner, remove)
 }

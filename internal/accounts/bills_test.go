@@ -87,6 +87,13 @@ func (f *linkFixture) changeDue(who money.PersonID, id int64, on string, in acco
 	return f.svc.UpdateDue(f.ctx, who, id, day(on), in)
 }
 
+// update changes a bill as someone who has its latest revision.
+func (f *linkFixture) update(who money.PersonID, id int64, in accounts.BillInput) (accounts.BillView, error) {
+	f.t.Helper()
+	in.Revision = f.scalar(`select revision from bills where id = $1`, id)
+	return f.svc.UpdateBill(f.ctx, who, id, in)
+}
+
 // endSplit ends the bill's running split, as Jordan.
 func (f *linkFixture) endSplit(id int64) {
 	f.t.Helper()
@@ -173,7 +180,7 @@ func TestBillRights(t *testing.T) {
 			// A person who does not see the paying account is shown none.
 			in.PaidFrom = v.PaidFrom
 			in.Name = "Phones"
-			if _, err := f.svc.UpdateBill(f.ctx, who, b.ID, in); !errors.Is(err, c.change) {
+			if _, err := f.update(who, b.ID, in); !errors.Is(err, c.change) {
 				t.Fatalf("UpdateBill = %v, want %v", err, c.change)
 			}
 			if _, err := f.changeDue(who, b.ID, "2026-11-20", accounts.DueInput{Expected: cents(7000)}); !errors.Is(err, c.change) {
@@ -226,7 +233,7 @@ func TestBillOwnerOutsideTheGroup(t *testing.T) {
 		t.Fatalf("rights = %+v", v.Rights)
 	}
 	in.Split, in.Expected = nil, 7000
-	if _, err := f.svc.UpdateBill(f.ctx, f.jordan, b.ID, in); err != nil {
+	if _, err := f.update(f.jordan, b.ID, in); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.changeDue(f.jordan, b.ID, "2026-12-20", accounts.DueInput{Portions: []money.Portion{{Person: f.casey, BP: 10000}}}); !errors.Is(err, accounts.ErrForbidden) {
@@ -262,7 +269,7 @@ func TestBillChecks(t *testing.T) {
 			in := phone("2026-11-20")
 			c.change(&in)
 			_, create := f.svc.CreateBill(f.ctx, f.jordan, in)
-			_, update := f.svc.UpdateBill(f.ctx, f.jordan, b.ID, in)
+			_, update := f.update(f.jordan, b.ID, in)
 			for what, err := range map[string]error{"create": create, "update": update} {
 				if validationField(err) != c.field || (err == nil) != (c.field == "") {
 					t.Errorf("%s = %v, want field %q", what, err, c.field)
@@ -276,10 +283,10 @@ func TestBillChecks(t *testing.T) {
 		t.Fatalf("no actual amount = %v", err)
 	}
 	in.Actual = cents(6500)
-	if _, err := f.svc.UpdateBill(f.ctx, f.jordan, b.ID, in); validationField(err) != "actualCents" {
+	if _, err := f.update(f.jordan, b.ID, in); validationField(err) != "actualCents" {
 		t.Fatalf("actual amount on a change = %v", err)
 	}
-	if _, err := f.svc.UpdateBill(f.ctx, f.jordan, b.ID, f.shared(phone("2026-11-20"))); validationField(err) != "split" {
+	if _, err := f.update(f.jordan, b.ID, f.shared(phone("2026-11-20"))); validationField(err) != "split" {
 		t.Fatalf("split on a change = %v", err)
 	}
 	if _, err := f.svc.CreateBill(f.ctx, 0, phone("2026-11-20")); !isNotFound(err) {
@@ -389,7 +396,7 @@ func TestBillChangeReachesThisMonth(t *testing.T) {
 				f.check(err)
 			}
 			entries := f.count(`split_entries`)
-			_, err := f.svc.UpdateBill(f.ctx, f.jordan, b.ID, change)
+			_, err := f.update(f.jordan, b.ID, change)
 			f.check(err)
 			f.moveTo("2026-11-15")
 			f.wantDues(f.jordan, b.ID, c.want...)
@@ -422,7 +429,7 @@ func TestBillChangeOneTime(t *testing.T) {
 	b := f.addBill(f.jordan, f.shared(plumber("2026-11-10")))
 	in := plumber("2026-11-25")
 	in.Name, in.Expected = "Drain", 25000
-	_, err := f.svc.UpdateBill(f.ctx, f.casey, b.ID, in)
+	_, err := f.update(f.casey, b.ID, in)
 	f.check(err)
 	f.wantDues(f.casey, b.ID, "2026-11-25 25000 notPaid entry 2026-11-25 2026-11 25000")
 	if _, dues := f.readBill(f.casey, b.ID); dues[0].Entry.Payee != "Drain" {
@@ -432,7 +439,7 @@ func TestBillChangeOneTime(t *testing.T) {
 	_, err = f.changeDue(f.casey, b.ID, "2026-11-25", accounts.DueInput{Actual: cents(24000)})
 	f.check(err)
 	in.FirstOn = day("2026-11-28")
-	if _, err := f.svc.UpdateBill(f.ctx, f.casey, b.ID, in); conflictReason(err) != "This bill is already paid. Change the date on its due date instead." {
+	if _, err := f.update(f.casey, b.ID, in); conflictReason(err) != "This bill is already paid. Change the date on its due date instead." {
 		t.Fatalf("new date of a paid bill = %v", err)
 	}
 	// The due date itself takes a corrected date, and the bill goes with it.
@@ -454,11 +461,11 @@ func TestBillDateTaken(t *testing.T) {
 	b := f.addBill(f.jordan, phone("2026-11-10"))
 	in := phone("2026-12-10")
 	in.Repeat = bills.Never
-	_, err := f.svc.UpdateBill(f.ctx, f.jordan, b.ID, in)
+	_, err := f.update(f.jordan, b.ID, in)
 	f.check(err)
 	f.moveTo("2026-12-05")
 	in.FirstOn = day("2026-11-10")
-	if _, err := f.svc.UpdateBill(f.ctx, f.jordan, b.ID, in); conflictReason(err) != "This bill has another due date on that day. Choose another day." {
+	if _, err := f.update(f.jordan, b.ID, in); conflictReason(err) != "This bill has another due date on that day. Choose another day." {
 		t.Fatalf("taken date = %v", err)
 	}
 	if _, err := f.changeDue(f.jordan, b.ID, "2026-12-10", accounts.DueInput{On: ptr(day("2026-11-10"))}); conflictReason(err) == "" {
@@ -472,7 +479,7 @@ func TestBillMovesItsSplitStart(t *testing.T) {
 	t.Run("one-time", func(t *testing.T) {
 		f := newLinkFixture(t)
 		b := f.addBill(f.jordan, f.shared(plumber("2026-12-20")))
-		_, err := f.svc.UpdateBill(f.ctx, f.jordan, b.ID, plumber("2026-11-18"))
+		_, err := f.update(f.jordan, b.ID, plumber("2026-11-18"))
 		f.check(err)
 		f.wantDues(f.casey, b.ID, "2026-11-18 20000 notPaid entry 2026-11-18 2026-11 20000")
 	})
@@ -487,7 +494,7 @@ func TestBillMovesItsSplitStart(t *testing.T) {
 		f := newLinkFixture(t)
 		b := f.addBill(f.jordan, phone("2026-11-20"))
 		f.splitBill(b.ID, "2026-12-20")
-		_, err := f.svc.UpdateBill(f.ctx, f.jordan, b.ID, phone("2026-11-18"))
+		_, err := f.update(f.jordan, b.ID, phone("2026-11-18"))
 		f.check(err)
 		f.moveTo("2026-12-01")
 		f.wantDues(f.jordan, b.ID, "2026-11-18 6500 overdue", "2026-12-18 6500 notPaid entry 2026-12-18 2026-12 6500")
@@ -497,7 +504,7 @@ func TestBillMovesItsSplitStart(t *testing.T) {
 		f := newLinkFixture(t)
 		b := f.addBill(f.jordan, phone("2026-11-10"))
 		f.splitBill(b.ID, "2026-11-12")
-		_, err := f.svc.UpdateBill(f.ctx, f.jordan, b.ID, phone("2026-11-05"))
+		_, err := f.update(f.jordan, b.ID, phone("2026-11-05"))
 		f.check(err)
 		f.moveTo("2026-12-01")
 		f.wantDues(f.jordan, b.ID, "2026-11-10 6500 overdue", "2026-12-05 6500 notPaid entry 2026-12-05 2026-12 6500")
@@ -517,11 +524,11 @@ func TestBillPaidFrom(t *testing.T) {
 		t.Fatalf("paid from %d, want no pick of Casey's", *b.PaidFrom)
 	}
 	in.Split = nil
-	if _, err := f.svc.UpdateBill(f.ctx, f.jordan, b.ID, in); !errors.Is(err, accounts.ErrForbidden) {
+	if _, err := f.update(f.jordan, b.ID, in); !errors.Is(err, accounts.ErrForbidden) {
 		t.Fatalf("pick by the owner = %v, want ErrForbidden", err)
 	}
 	in.PaidFrom = &caseys
-	v, err := f.svc.UpdateBill(f.ctx, f.casey, b.ID, in)
+	v, err := f.update(f.casey, b.ID, in)
 	f.check(err)
 	if v.PaidFrom == nil || *v.PaidFrom != caseys || v.PaidFromName != "Casey checking" {
 		t.Fatalf("bill = %+v", v)
@@ -531,7 +538,7 @@ func TestBillPaidFrom(t *testing.T) {
 		t.Fatalf("Jordan sees %+v", v)
 	}
 	in.PaidFrom = nil
-	_, err = f.svc.UpdateBill(f.ctx, f.jordan, b.ID, in)
+	_, err = f.update(f.jordan, b.ID, in)
 	f.check(err)
 	if v, _ := f.readBill(f.casey, b.ID); v.PaidFrom == nil || *v.PaidFrom != caseys {
 		t.Fatalf("Casey's pick = %+v", v)
@@ -540,12 +547,7 @@ func TestBillPaidFrom(t *testing.T) {
 	if v, _ := f.readBill(f.jordan, b.ID); v.PaidFrom == nil || *v.PaidFrom != f.everyday {
 		t.Fatalf("after the split = %+v", v)
 	}
-	// An editor of the account cannot leave the bill with none.
-	f.share(f.everyday, f.riley, accounts.RightsEdit)
-	if _, err := f.svc.UpdateBill(f.ctx, f.riley, b.ID, in); validationField(err) != "paidFromAccountId" {
-		t.Fatalf("editor clears the account = %v", err)
-	}
-	_, err = f.svc.UpdateBill(f.ctx, f.jordan, b.ID, in)
+	_, err = f.update(f.jordan, b.ID, in)
 	f.check(err)
 	if v, _ := f.readBill(f.jordan, b.ID); v.PaidFrom != nil {
 		t.Fatalf("after the owner cleared it = %+v", v)
@@ -682,7 +684,7 @@ func TestBillInSettledMonth(t *testing.T) {
 	}
 	in := plumber("2026-11-10")
 	in.Name = "Drain"
-	_, err = f.svc.UpdateBill(f.ctx, f.jordan, b.ID, in)
+	_, err = f.update(f.jordan, b.ID, in)
 	f.check(err)
 	if v, dues := f.readBill(f.jordan, b.ID); v.Name != "Drain" || dues[0].Entry.Payee != "Plumber" {
 		t.Fatalf("bill %q, entry %q", v.Name, dues[0].Entry.Payee)
@@ -706,7 +708,7 @@ func TestBillStop(t *testing.T) {
 	if n := len(f.billHistory(f.jordan, b.ID)); n != history {
 		t.Fatal("stopping it again is recorded")
 	}
-	if _, err := f.svc.UpdateBill(f.ctx, f.jordan, b.ID, phone("2026-09-20")); conflictReason(err) == "" {
+	if _, err := f.update(f.jordan, b.ID, phone("2026-09-20")); conflictReason(err) == "" {
 		t.Fatalf("change of a stopped bill = %v", err)
 	}
 	// What is overdue can still be paid.
@@ -893,7 +895,7 @@ func TestBillHistory(t *testing.T) {
 	in := f.paidFrom(phone("2026-12-20"), f.everyday)
 	b := f.addBill(f.jordan, in)
 	in.Expected = 6600
-	_, err := f.svc.UpdateBill(f.ctx, f.jordan, b.ID, in)
+	_, err := f.update(f.jordan, b.ID, in)
 	f.check(err)
 	if got := f.groupKinds(); len(got) != 0 {
 		t.Fatalf("the group's history has %v from before the split", got)
@@ -901,19 +903,19 @@ func TestBillHistory(t *testing.T) {
 	f.splitBill(b.ID, "2026-12-20")
 	change := phone("2026-12-20")
 	change.Expected = 6700
-	_, err = f.svc.UpdateBill(f.ctx, f.casey, b.ID, change)
+	_, err = f.update(f.casey, b.ID, change)
 	f.check(err)
 	_, err = f.changeDue(f.casey, b.ID, "2026-12-20", accounts.DueInput{Comment: ptr("New plan")})
 	f.check(err)
-	// A save that changes nothing, and a pick of the account, are not the
-	// group's to read.
-	_, err = f.svc.UpdateBill(f.ctx, f.casey, b.ID, change)
+	// A save that changes nothing leaves no record. The payer's pick of an
+	// account is in the history of the account's panel alone.
+	_, err = f.update(f.casey, b.ID, change)
 	f.check(err)
 	change.PaidFrom = &f.everyday
-	_, err = f.svc.UpdateBill(f.ctx, f.jordan, b.ID, change)
+	_, err = f.update(f.jordan, b.ID, change)
 	f.check(err)
 
-	if got, want := historyActions(f.billHistory(f.jordan, b.ID)), []string{"bill.changed", "bill.due", "bill.changed", "bill.changed", "bill.added"}; !slices.Equal(got, want) {
+	if got, want := historyActions(f.billHistory(f.jordan, b.ID)), []string{"bill.due", "bill.changed", "bill.changed", "bill.added"}; !slices.Equal(got, want) {
 		t.Fatalf("Jordan reads %v, want %v", got, want)
 	}
 	casey := f.billHistory(f.casey, b.ID)

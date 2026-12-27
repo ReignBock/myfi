@@ -184,6 +184,26 @@ func (s *Service) writeAccount(ctx context.Context, actor money.PersonID, id int
 	})
 }
 
+// writePaying is writeAccount for a change that can take the account from the
+// bills paid from it. It locks their groups and the bills before the account.
+func (s *Service) writePaying(ctx context.Context, actor money.PersonID, id int64, want Rights, fn func(tx pgx.Tx, have Rights) error) error {
+	if actor <= 0 {
+		return ErrNotFound
+	}
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		for _, sql := range []string{
+			`select 1 from split_groups where id in (select group_id from bill_splits where paid_from_account_id = $1) order by id for update`,
+			`select 1 from bills where paid_from_account_id = $1
+				or id in (select bill_id from bill_splits where paid_from_account_id = $1) order by id for update`,
+		} {
+			if _, err := tx.Exec(ctx, sql, id); err != nil {
+				return fmt.Errorf("lock the bills paid from account %d: %w", id, err)
+			}
+		}
+		return inAccount(ctx, tx, actor, id, want, fn)
+	})
+}
+
 // inAccount is writeAccount in tx.
 func inAccount(ctx context.Context, tx pgx.Tx, actor money.PersonID, id int64, want Rights, fn func(tx pgx.Tx, have Rights) error) error {
 	var locked int64

@@ -292,34 +292,34 @@ func (s *Service) BillLinks(ctx context.Context, actor money.PersonID, groupID, 
 	if err != nil {
 		return nil, fromSplits(err)
 	}
-	if err := hideTransactionIDs(ctx, s.db, actor, links); err != nil {
+	if err := hideLinks(ctx, s.db, actor, links, true); err != nil {
 		return nil, err
 	}
 	return links, nil
 }
 
-// hideTransactionIDs clears the TransactionID of each link whose transaction is
-// on an account the actor cannot edit.
-func hideTransactionIDs(ctx context.Context, q querier, actor money.PersonID, links []splits.BillLink) error {
+// hideLinks removes from bill links what the actor may not see. The description
+// and the account's name stay for a member of the group that splits the due
+// date, as member says, and for someone who sees the transaction's account. The
+// TransactionID stays for someone who can edit that account.
+func hideLinks(ctx context.Context, q querier, actor money.PersonID, links []splits.BillLink, member bool) error {
 	for i := range links {
-		id := links[i].TransactionID
-		if id == nil {
-			continue
+		l := &links[i]
+		var have Rights
+		if l.TransactionID != nil {
+			acct, err := accountOfTransaction(ctx, q, *l.TransactionID)
+			if err == nil {
+				have, err = rightsOn(ctx, q, actor, acct)
+			}
+			if err != nil && !errors.Is(err, ErrNotFound) {
+				return err
+			}
 		}
-		links[i].TransactionID = nil
-		acct, err := accountOfTransaction(ctx, q, *id)
-		if errors.Is(err, ErrNotFound) {
-			continue
+		if !have.atLeast(RightsEdit) {
+			l.TransactionID = nil
 		}
-		if err != nil {
-			return err
-		}
-		ok, err := canEdit(ctx, q, actor, acct)
-		if err != nil {
-			return err
-		}
-		if ok {
-			links[i].TransactionID = id
+		if !member && !have.atLeast(RightsView) {
+			l.Description, l.AccountName = "", ""
 		}
 	}
 	return nil
@@ -334,7 +334,8 @@ func hideTransactionIDs(ctx context.Context, q querier, actor money.PersonID, li
 // paidFromHidden says that it did. In recurring.paidfrom records,
 // recurringBillId goes for someone outside the recurring bill's group. In the
 // records of a bill, split goes for someone outside its group, and
-// paidFromAccountId as in details records.
+// paidFromAccountId for someone who cannot see that account, with nothing in
+// its place.
 func hideHistoryDetails(ctx context.Context, q querier, actor money.PersonID, entries []HistoryEntry) error {
 	member := map[int64]bool{}
 	sees := map[int64]bool{}
@@ -401,6 +402,7 @@ func hideHistoryDetails(ctx context.Context, q querier, actor money.PersonID, en
 		}
 		return true, nil
 	}
+	ofBill := false // the entry being read is about a bill
 	var hide func(raw json.RawMessage) (json.RawMessage, error)
 	hide = func(raw json.RawMessage) (json.RawMessage, error) {
 		if len(raw) == 0 || string(raw) == "null" {
@@ -427,7 +429,7 @@ func hideHistoryDetails(ctx context.Context, q querier, actor money.PersonID, en
 			if err != nil {
 				return nil, err
 			}
-			if c && d.key == "paidFromAccountId" {
+			if c && d.key == "paidFromAccountId" && !ofBill {
 				m["paidFromHidden"] = json.RawMessage("true")
 			}
 			changed = changed || c
@@ -471,10 +473,13 @@ func hideHistoryDetails(ctx context.Context, q querier, actor money.PersonID, en
 	for i := range entries {
 		e := &entries[i]
 		named := false // the record has its own words, with no IDs to name
+		ofBill = false
 		switch e.Action {
 		case ActionLink, ActionUnlink, ActionRecurringPaidFrom:
-		case ActionDetails, ActionKind, splits.KindSharedAdded, splits.KindSharedChanged, splits.KindSharedStopped, splits.KindSharedDue:
+		case ActionDetails, ActionKind:
 			named = true
+		case splits.KindSharedAdded, splits.KindSharedChanged, splits.KindSharedStopped, splits.KindSharedDue:
+			named, ofBill = true, true
 		default:
 			continue
 		}

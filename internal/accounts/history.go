@@ -156,13 +156,27 @@ func recordBudget(ctx context.Context, tx pgx.Tx, members []money.PersonID, acto
 	return nil
 }
 
-// billState is a bill with its running split, as history compares them.
+// billState is a bill with its running split, as history compares them. first is
+// the first date the split covers, zero without one.
 type billState struct {
 	bill  bills.Bill
 	split *splits.Split
+	first time.Time
 }
 
-// billRecord is a bill as its history stores it. PaidFromAccountID and Split
+// billState returns the state of a bill in tx.
+func (s *Service) billState(ctx context.Context, tx pgx.Tx, b bills.Bill, sp *splits.Split) (*billState, error) {
+	st := &billState{bill: b, split: sp}
+	if sp == nil {
+		return st, nil
+	}
+	var err error
+	st.first, err = s.firstCovered(ctx, tx, b, *sp)
+	return st, err
+}
+
+// billRecord is a bill as its history stores it. PaidFromAccountID is the bill's
+// own pick: the panel of an account has the history of a split's. It and Split
 // are only for people who may see that account and that group.
 type billRecord struct {
 	ID                int64        `json:"id"`
@@ -176,12 +190,14 @@ type billRecord struct {
 }
 
 // splitRecord is a split, or the split entry of one due date, inside a bill's
-// record. BillTypeID and PayerID are a split's.
+// record. A record has one when a group split the bill then. BillTypeID, PayerID
+// and FirstOn, the first date the split covers, are a split's.
 type splitRecord struct {
 	GroupID    int64           `json:"groupId"`
+	FirstOn    string          `json:"firstOn,omitempty"`
 	BillTypeID int64           `json:"billTypeId,omitempty"`
 	PayerID    int64           `json:"payerId,omitempty"`
-	Portions   []portionRecord `json:"portions"`
+	Portions   []portionRecord `json:"portions,omitempty"`
 }
 
 type portionRecord struct {
@@ -203,16 +219,17 @@ func (st *billState) record() *billRecord {
 	}
 	b := st.bill
 	r := &billRecord{ID: b.ID, Name: b.Name, ExpectedCents: b.Expected, Repeat: b.Schedule.Repeat,
-		FirstOn: b.Schedule.First.Format("2006-01-02"), Stopped: b.Schedule.StoppedOn != nil, PaidFromAccountID: payingAccount(b, st.split)}
+		FirstOn: b.Schedule.First.Format("2006-01-02"), Stopped: b.Schedule.StoppedOn != nil, PaidFromAccountID: b.PaidFrom}
 	if sp := st.split; sp != nil {
-		r.Split = &splitRecord{GroupID: sp.GroupID, BillTypeID: sp.BillTypeID, PayerID: int64(sp.Payer), Portions: portionRecords(sp.Portions)}
+		r.Split = &splitRecord{GroupID: sp.GroupID, FirstOn: st.first.Format("2006-01-02"), BillTypeID: sp.BillTypeID, PayerID: int64(sp.Payer), Portions: portionRecords(sp.Portions)}
 	}
 	return r
 }
 
 // recordBill records a change to a bill in its history, and in that of the
-// group that splits it. before is nil for a new bill. A change that leaves the
-// record as it was is not recorded.
+// group that splits it, which reads the first date its split covers as the
+// bill's. before is nil for a new bill. A change that leaves the record as it
+// was is not recorded.
 func (s *Service) recordBill(ctx context.Context, tx pgx.Tx, actor money.PersonID, action string, before, after *billState) error {
 	if err := recordBillHistory(ctx, tx, after.bill.ID, actor, action, before.record(), after.record()); err != nil {
 		return err
@@ -220,24 +237,32 @@ func (s *Service) recordBill(ctx context.Context, tx pgx.Tx, actor money.PersonI
 	if after.split == nil {
 		return nil
 	}
-	var old *bills.Bill
-	if before != nil {
-		old = &before.bill
+	return s.splits.RecordBill(ctx, tx, actor, action, *after.split, before.shared(), after.shared())
+}
+
+// shared returns the bill as the group that splits it reads it.
+func (st *billState) shared() *bills.Bill {
+	if st == nil {
+		return nil
 	}
-	return s.splits.RecordBill(ctx, tx, actor, action, *after.split, old, &after.bill)
+	b := st.bill
+	if !st.first.IsZero() {
+		b.Schedule.First = st.first
+	}
+	return &b
 }
 
 // dueRecord is a due date as its bill's history stores it.
 type dueRecord struct {
 	splits.DueRecord
 	Split *splitRecord `json:"split,omitempty"`
-	// linked says a transaction pays it.
-	linked bool
+	// linked says a transaction pays it, and shared that a group splits it.
+	linked, shared bool
 }
 
 // dueState reads what the history and the rules of UpdateDue need to know
-// about the due date d.
-func (s *Service) dueState(ctx context.Context, tx pgx.Tx, b bills.Bill, d bills.Due) (dueRecord, error) {
+// about the due date d of b, whose running split is sp.
+func (s *Service) dueState(ctx context.Context, tx pgx.Tx, b bills.Bill, sp *splits.Split, d bills.Due) (dueRecord, error) {
 	r := dueRecord{DueRecord: splits.DueRecordOf(b, d)}
 	if err := tx.QueryRow(ctx, `select exists (select 1 from bill_links where bill_due_id = $1)`, d.ID).Scan(&r.linked); err != nil {
 		return dueRecord{}, fmt.Errorf("check links of due date %d: %w", d.ID, err)
@@ -247,7 +272,11 @@ func (s *Service) dueState(ctx context.Context, tx pgx.Tx, b bills.Bill, d bills
 		return dueRecord{}, err
 	}
 	if e, ok := entries[d.ID]; ok {
+		r.shared = true
 		r.Split = &splitRecord{GroupID: e.GroupID, Portions: portionRecords(e.Portions)}
+	} else if sp != nil {
+		r.shared = !d.ScheduledOn.Before(sp.FromOn)
+		r.Split = &splitRecord{GroupID: sp.GroupID}
 	}
 	return r, nil
 }
@@ -255,7 +284,7 @@ func (s *Service) dueState(ctx context.Context, tx pgx.Tx, b bills.Bill, d bills
 // recordDue records the change of a due date of b from before to d in the
 // bill's history, and in that of the group whose running split sp covers it.
 func (s *Service) recordDue(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split, before dueRecord, d bills.Due) error {
-	after, err := s.dueState(ctx, tx, b, d)
+	after, err := s.dueState(ctx, tx, b, sp, d)
 	if err != nil {
 		return err
 	}
@@ -297,10 +326,27 @@ const inGroupHistory = `exists (select 1 from history g
 	join group_members m on m.group_id = g.group_id and m.person_id = $1
 	where g.at = h.at)`
 
-// BillHistory returns a bill's changes, newest first. A member of the group
-// that splits it, who does not own it, reads those made while the group did.
-// Someone who sees the bill without names gets ErrForbidden, and a person who
-// does not see it ErrNotFound. before and limit page as in ProfileHistory.
+// seenAccount is the SQL test that the person $1 sees the account a.
+const seenAccount = `a.removed_at is null and (a.owner_id = $1 or (not a.hidden and exists (
+	select 1 from account_shares s where s.account_id = a.id and s.person_id = $1)))`
+
+// tellsOutsiders is the SQL test that row h of bill_history says nothing of a
+// split to the person $1: no group split the bill then but one they are in.
+const tellsOutsiders = `not exists (select 1 from (values (h.before), (h.after)) v (r)
+	where v.r->'split' is not null and not exists (select 1 from group_members m
+		where m.person_id = $1 and m.group_id = (v.r->'split'->>'groupId')::bigint))`
+
+// hiddenPick is the SQL test that row h of bill_history is only a new paying
+// account, and the person $1 sees neither the old one nor the new one.
+const hiddenPick = `((h.before - 'paidFromAccountId') = (h.after - 'paidFromAccountId') and not exists (
+	select 1 from accounts a where a.id in ((h.before->>'paidFromAccountId')::bigint, (h.after->>'paidFromAccountId')::bigint) and ` + seenAccount + `)) is true`
+
+// BillHistory returns a bill's changes, newest first. The owner reads every one.
+// A member of the group that splits it reads those made while the group did,
+// and anyone else those made while no group did but one of theirs. Nobody reads
+// that an account they cannot see was picked. Someone who sees the bill without
+// names gets ErrForbidden, and a person who does not see it ErrNotFound. before
+// and limit page as in ProfileHistory.
 func (s *Service) BillHistory(ctx context.Context, actor money.PersonID, id, before int64, limit int) ([]HistoryEntry, error) {
 	if err := checkHistoryPage(before, limit); err != nil {
 		return nil, err
@@ -319,13 +365,19 @@ func (s *Service) BillHistory(ctx context.Context, actor money.PersonID, id, bef
 		}
 		rows, err := tx.Query(ctx, `select h.id, h.at, h.actor_id, coalesce(p.display_name, ''), h.action, h.via_ai, h.before, h.after
 			from bill_history h left join people p on p.id = h.actor_id
-			where h.bill_id = $2 and ($3 = 0 or h.id < $3) and ($5 or `+inGroupHistory+`)
-			order by h.id desc limit $4`, int64(actor), id, before, limit, sp == nil || actor == b.Owner)
+			where h.bill_id = $2 and ($3 = 0 or h.id < $3) and not `+hiddenPick+`
+			  and case when $5 then true when $6 then `+inGroupHistory+` else `+tellsOutsiders+` end
+			order by h.id desc limit $4`, int64(actor), id, before, limit, actor == b.Owner, seesPart(actor, b, sp))
 		if err != nil {
 			return fmt.Errorf("list bill history: %w", err)
 		}
 		if out, err = scanHistory(rows, out); err != nil {
 			return err
+		}
+		if seesPart(actor, b, sp) {
+			if err := showCovered(out); err != nil {
+				return err
+			}
 		}
 		return hideHistoryDetails(ctx, tx, actor, out)
 	})
@@ -333,6 +385,37 @@ func (s *Service) BillHistory(ctx context.Context, actor money.PersonID, id, bef
 		return nil, fromBills(err)
 	}
 	return out, nil
+}
+
+// showCovered puts the first date the split covers in place of the bill's own in
+// the records of a bill, for a member of the group.
+func showCovered(entries []HistoryEntry) error {
+	for i := range entries {
+		for _, raw := range []*json.RawMessage{&entries[i].Before, &entries[i].After} {
+			var m map[string]json.RawMessage
+			if len(*raw) > 0 {
+				if err := json.Unmarshal(*raw, &m); err != nil {
+					return fmt.Errorf("read history value: %w", err)
+				}
+			}
+			var sp struct {
+				FirstOn json.RawMessage `json:"firstOn"`
+			}
+			if m["firstOn"] == nil || m["split"] == nil {
+				continue
+			}
+			if err := json.Unmarshal(m["split"], &sp); err != nil {
+				return fmt.Errorf("read history split: %w", err)
+			}
+			m["firstOn"] = sp.FirstOn
+			b, err := json.Marshal(m)
+			if err != nil {
+				return fmt.Errorf("write history value: %w", err)
+			}
+			*raw = b
+		}
+	}
+	return nil
 }
 
 // recordGroup writes a change record into a split group's history in tx. The

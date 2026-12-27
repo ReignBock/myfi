@@ -58,12 +58,15 @@ func (s *Service) SetRecurringPaidFrom(ctx context.Context, actor money.PersonID
 		if err := requirePerson(ctx, tx, actor); err != nil {
 			return err
 		}
-		_, sp, err := splits.LockBill(ctx, tx, recurringID)
-		if err != nil {
-			return fromBills(err)
+		_, sp, changed := splits.LockBill(ctx, tx, recurringID)
+		if changed != nil && !errors.Is(changed, splits.ErrSplitChanged) {
+			return fromBills(changed)
 		}
 		if err := requirePayer(ctx, tx, actor, recurringID); err != nil {
 			return err
+		}
+		if changed != nil {
+			return fromBills(changed)
 		}
 		return pickPaying(ctx, tx, actor, sp, accountID, "accountId")
 	})

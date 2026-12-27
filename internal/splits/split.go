@@ -28,9 +28,11 @@ const (
 	reasonSettledEntry = "This bill's month is settled. Reopen the month to change it."
 	reasonOtherGroup   = "This bill is already split with another group. End that split first."
 	reasonPayerOutside = "The account's owner must be a member of the group to pay this bill."
-	reasonSplitChanged = "This bill's split changed. Try again."
 	reasonNoEntry      = "This due date is not split yet, so it has no percentages of its own."
 )
+
+// ErrSplitChanged means a bill's split began while a change waited for the bill.
+var ErrSplitChanged error = &ConflictError{Reason: "This bill's split changed. Try again."}
 
 // Split is the agreement that a group shares a bill. It covers the due dates
 // scheduled on or after FromOn, until it ends. PaidFrom is the payer's pick of
@@ -75,7 +77,8 @@ func SplitOf(ctx context.Context, q querier, billID int64) (*Split, error) {
 // LockBill locks the bill for a change, after the group of each split it has or
 // had, whose entries the change may reach. It returns the bill with its running
 // split, nil when it has none. It checks no rights. A missing bill is
-// bills.ErrNotFound.
+// bills.ErrNotFound. ErrSplitChanged comes with the bill and its split, for the
+// caller to check first whether the person may know of them.
 func LockBill(ctx context.Context, tx pgx.Tx, billID int64) (bills.Bill, *Split, error) {
 	rows, err := tx.Query(ctx, `select id from split_groups where id in (select group_id from bill_splits where bill_id = $1)
 		order by id for update`, billID)
@@ -96,7 +99,7 @@ func LockBill(ctx context.Context, tx pgx.Tx, billID int64) (bills.Bill, *Split,
 	}
 	if sp != nil && !slices.Contains(groups, sp.GroupID) {
 		// The split began while this waited for the bill.
-		return bills.Bill{}, nil, &ConflictError{Reason: reasonSplitChanged}
+		return b, sp, ErrSplitChanged
 	}
 	return b, sp, nil
 }
@@ -220,17 +223,18 @@ func (s *Service) EndSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 	if _, err := tx.Exec(ctx, `update bill_splits set ended_on = $2 where id = $1`, sp.ID, s.today()); err != nil {
 		return fmt.Errorf("end split: %w", err)
 	}
-	return s.RemoveUnpaid(ctx, tx, actor, *sp, time.Time{})
+	return s.RemoveUnpaid(ctx, tx, actor, b.ID, sp.GroupID, time.Time{}, nil)
 }
 
-// RemoveUnpaid deletes the entries of a bill's split that have no actual amount
-// and are in a month that is not settled, for due dates due from from on. Each
-// lets go of its due date.
-func (s *Service) RemoveUnpaid(ctx context.Context, tx pgx.Tx, actor money.PersonID, sp Split, from time.Time) error {
+// RemoveUnpaid deletes a group's entries for a bill that have no actual amount
+// and are in a month that is not settled, for due dates due from from on and not
+// in except. Each lets go of its due date.
+func (s *Service) RemoveUnpaid(ctx context.Context, tx pgx.Tx, actor money.PersonID, billID, groupID int64, from time.Time, except []int64) error {
 	rows, err := tx.Query(ctx, `select e.id from split_entries e join bill_dues d on d.id = e.bill_due_id
 		where d.bill_id = $1 and e.group_id = $2 and e.actual_cents is null and e.deleted_at is null and d.due_on >= $3
+		  and d.id <> all(coalesce($4::bigint[], '{}'))
 		  and not exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month)
-		order by e.id`, sp.BillID, sp.GroupID, from)
+		order by e.id`, billID, groupID, from, except)
 	if err != nil {
 		return fmt.Errorf("list unpaid entries: %w", err)
 	}
@@ -239,7 +243,7 @@ func (s *Service) RemoveUnpaid(ctx context.Context, tx pgx.Tx, actor money.Perso
 		return fmt.Errorf("list unpaid entries: %w", err)
 	}
 	for _, id := range unpaid {
-		cur, err := s.loadBillIn(ctx, tx, sp.GroupID, id)
+		cur, err := s.loadBillIn(ctx, tx, groupID, id)
 		if err != nil {
 			return err
 		}
@@ -500,47 +504,78 @@ func (s *Service) EntriesOf(ctx context.Context, q querier, billID int64) (map[i
 	return out, nil
 }
 
+// ClosedDues returns the IDs of the bill's due dates with an entry that the actor
+// may not change, because they are not in its group and it does not belong to
+// the bill's running split sp, nil for none, or its month is settled.
+func ClosedDues(ctx context.Context, q querier, actor money.PersonID, billID int64, sp *Split) ([]int64, error) {
+	var group *int64
+	var from *time.Time
+	if sp != nil {
+		group, from = &sp.GroupID, &sp.FromOn
+	}
+	rows, err := q.Query(ctx, `select d.id from bill_dues d join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
+		where d.bill_id = $1
+		  and not exists (select 1 from group_members m where m.group_id = e.group_id and m.person_id = $2)
+		  and ((e.group_id = $3 and d.scheduled_on >= $4) is not true
+			or exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month))
+		order by d.id`, billID, int64(actor), group, from)
+	if err != nil {
+		return nil, fmt.Errorf("list closed due dates of bill %d: %w", billID, err)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, fmt.Errorf("list closed due dates of bill %d: %w", billID, err)
+	}
+	return out, nil
+}
+
 // MoveStart returns the running split sp of a bill whose schedule changes from
 // that of old to next, and starts it earlier when its first due date moves to
 // before it. A due date that was not shared stays so.
-func MoveStart(ctx context.Context, tx pgx.Tx, old bills.Bill, next bills.Schedule, sp Split) (Split, error) {
-	for _, on := range next.ShareStart(sp.FromOn) {
-		if !on.Before(sp.FromOn) {
-			break
-		}
-		private, err := bills.HasDue(ctx, tx, old, on, sp.FromOn.AddDate(0, 0, -1))
+func MoveStart(ctx context.Context, tx pgx.Tx, old bills.Bill, next bills.Schedule, today time.Time, sp Split) (Split, error) {
+	on := next.First
+	if next.Repeat != bills.Never {
+		d, ok, err := bills.Upcoming(ctx, tx, old, today, sp.FromOn, nil)
 		if err != nil {
 			return Split{}, err
 		}
-		if private {
-			continue
+		if !ok || !d.On.Equal(d.ScheduledOn) {
+			return sp, nil
 		}
-		if _, err := tx.Exec(ctx, `update bill_splits set from_on = $2 where id = $1`, sp.ID, on); err != nil {
-			return Split{}, fmt.Errorf("move the start of a split: %w", err)
-		}
-		sp.FromOn = on
-		break
+		on = next.Moves(d.ScheduledOn, today)
 	}
+	if !on.Before(sp.FromOn) {
+		return sp, nil
+	}
+	private, err := bills.HasDue(ctx, tx, old, on, sp.FromOn.AddDate(0, 0, -1))
+	if err != nil {
+		return Split{}, err
+	}
+	if private {
+		return sp, nil
+	}
+	if _, err := tx.Exec(ctx, `update bill_splits set from_on = $2 where id = $1`, sp.ID, on); err != nil {
+		return Split{}, fmt.Errorf("move the start of a split: %w", err)
+	}
+	sp.FromOn = on
 	return sp, nil
 }
 
-// FollowBill brings the entries of the bill's running split sp in line after
-// the bill changed: those of the due dates in dues, and the one of a bill that
-// does not repeat. Every other entry keeps the bill's old name, and so do those
-// of settled months. sp is nil when no group splits the bill.
-func (s *Service) FollowBill(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, oldName string, sp *Split, dues []int64) error {
-	ids := []int64{}
-	if sp != nil {
-		rows, err := tx.Query(ctx, `select d.id from bill_dues d join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
-			where d.bill_id = $1 and e.group_id = $2 and (d.id = any($3) or ($4 and d.scheduled_on = $5))
-			  and not exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month)
-			order by d.id`, b.ID, sp.GroupID, dues, b.Schedule.Repeat == bills.Never, b.Schedule.First)
-		if err != nil {
-			return fmt.Errorf("list entries to bring in line: %w", err)
-		}
-		if ids, err = pgx.CollectRows(rows, pgx.RowTo[int64]); err != nil {
-			return fmt.Errorf("list entries to bring in line: %w", err)
-		}
+// FollowBill brings a bill's entries in line after the bill changed: those of
+// the due dates in dues, and the one of a bill that does not repeat, but none in
+// except. Every other entry keeps the bill's old name, and so do those of
+// settled months.
+func (s *Service) FollowBill(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, oldName string, dues, except []int64) error {
+	rows, err := tx.Query(ctx, `select d.id from bill_dues d join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
+		where d.bill_id = $1 and (d.id = any($2) or ($3 and d.scheduled_on = $4)) and d.id <> all(coalesce($5::bigint[], '{}'))
+		  and not exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month)
+		order by d.id`, b.ID, dues, b.Schedule.Repeat == bills.Never, b.Schedule.First, except)
+	if err != nil {
+		return fmt.Errorf("list entries to bring in line: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return fmt.Errorf("list entries to bring in line: %w", err)
 	}
 	if b.Name != oldName {
 		if err := keepNames(ctx, tx, b.ID, oldName, ids); err != nil {
