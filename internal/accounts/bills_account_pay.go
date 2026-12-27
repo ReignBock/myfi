@@ -29,14 +29,18 @@ import (
 
 // sharedDues are the due dates of an account's payment that a group shares: the
 // stored ones, and with from set, those its running split covers from that day on.
+// waiting are payment links about to be given to one of them. With asStored their
+// amounts are the stored ones, which follow the payer's finance days for everyone.
 type sharedDues struct {
-	rows []splitDue
-	from *time.Time
+	rows     []splitDue
+	from     *time.Time
+	waiting  []int64
+	asStored bool
 }
 
 // readShared returns the shared due dates of an account's payment.
 func readShared(ctx context.Context, q querier, accountID int64) (sharedDues, error) {
-	var out sharedDues
+	out := sharedDues{asStored: true}
 	b, sp, ok, err := accountBill(ctx, q, accountID)
 	if err != nil || !ok {
 		return out, err
@@ -169,9 +173,14 @@ func (s *Service) sharedPaid(ctx context.Context, q querier, accountID int64, pa
 }
 
 // freePayment is a payment of an account that names no shared due date.
-type freePayment struct {
-	id int64
-	paymentLink
+type freePayment struct{ paymentLink }
+
+func idsOf(pays []freePayment) []int64 {
+	var out []int64
+	for _, p := range pays {
+		out = append(out, p.id)
+	}
+	return out
 }
 
 // freePayments returns the payments of an account that name no shared due date,
@@ -219,10 +228,10 @@ func (s *Service) paySplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 	if err != nil || !ok || sp == nil {
 		return err
 	}
-	if err := s.syncSplit(ctx, tx, &actor, b, sp); err != nil {
+	if err := s.syncSplitFor(ctx, tx, &actor, b, sp, []int64{linkID}, nil); err != nil {
 		return err
 	}
-	return s.placePayments(ctx, tx, &actor, b, sp, func(p accountPlan) (map[int64]int, error) {
+	return s.placePayments(ctx, tx, &actor, b, sp, []int64{linkID}, func(p accountPlan) (map[int64]int, error) {
 		return map[int64]int{linkID: p.next(l.on)}, nil
 	})
 }
@@ -231,11 +240,11 @@ func (s *Service) paySplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 // dates it covers. One stays with older due dates when these take as much of it
 // as the shared one would: they already count it.
 func (s *Service) startPayments(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split) error {
-	return s.placePayments(ctx, tx, &actor, b, sp, func(p accountPlan) (map[int64]int, error) {
-		pays, err := freePayments(ctx, tx, *b.AccountID)
-		if err != nil {
-			return nil, err
-		}
+	pays, err := freePayments(ctx, tx, *b.AccountID)
+	if err != nil {
+		return err
+	}
+	return s.placePayments(ctx, tx, &actor, b, sp, idsOf(pays), func(p accountPlan) (map[int64]int, error) {
 		left := make([]money.Cents, len(p.private))
 		for i, d := range p.private {
 			if !d.Handled {
@@ -264,11 +273,11 @@ func (s *Service) startPayments(ctx context.Context, tx pgx.Tx, actor money.Pers
 	})
 }
 
-// placePayments gives payments to the due dates of the running split sp, and
+// placePayments gives some of the payments waiting to the due dates of the running split sp, and
 // brings the entries in line. choose returns the index of each payment's due date
 // in the plan, -1 for none. A payment that the group cannot take is a
 // ConflictError: see splits.LinkedToDue.
-func (s *Service) placePayments(ctx context.Context, tx pgx.Tx, actor *money.PersonID, b bills.Bill, sp *splits.Split,
+func (s *Service) placePayments(ctx context.Context, tx pgx.Tx, actor *money.PersonID, b bills.Bill, sp *splits.Split, waiting []int64,
 	choose func(accountPlan) (map[int64]int, error)) error {
 	if s.splits == nil {
 		return errNoSplits
@@ -277,7 +286,7 @@ func (s *Service) placePayments(ctx context.Context, tx pgx.Tx, actor *money.Per
 	if err != nil {
 		return err
 	}
-	plan, err := s.planAccount(ctx, tx, b, sp, days, s.today().AddDate(0, 0, splitHorizon))
+	plan, err := s.planAccount(ctx, tx, b, sp, days, s.today().AddDate(0, 0, splitHorizon), waiting...)
 	if err != nil {
 		return err
 	}

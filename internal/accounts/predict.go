@@ -80,18 +80,22 @@ type move struct {
 // manually added one counts, by its own date. Coverage of amounts due still uses
 // the link. On a loan, each payment (a positive move) is less the escrow on its
 // day, never below 0: only the rest lowers the balance. escrow is nil for other
-// kinds.
-func readMoves(ctx context.Context, q querier, accountID int64, escrow []Escrow, after, through time.Time) ([]move, error) {
-	rows, err := q.Query(ctx, `select posted_on, amount_cents from transactions
+// kinds. The payments of x are left out.
+func readMoves(ctx context.Context, q querier, accountID int64, escrow []Escrow, after, through time.Time, x *apart) ([]move, error) {
+	rows, err := q.Query(ctx, `select posted_on, amount_cents from transactions h
 			where account_id = $1 and source = 'manual' and posted_on > $2 and posted_on <= $3
+			  and h.id <> all(coalesce($5::bigint[], '{}'))
+			  and not exists (select 1 from transfer_pairs p join payment_links l on l.transaction_id = p.out_transaction_id
+				where p.in_transaction_id = h.id and l.id = any($4::bigint[]))
 		union all
 		select l.snap_posted_on, abs(l.snap_amount_cents) from payment_links l
 			left join transactions t on t.id = l.transaction_id
 			where l.target_account_id = $1 and (t.id is null or t.source <> 'expected')
 			  and l.snap_posted_on > $2 and l.snap_posted_on <= $3
+			  and l.id <> all(coalesce($4::bigint[], '{}'))
 			  and not exists (select 1 from transfer_pairs p join transactions e on e.id = p.in_transaction_id
 				where p.out_transaction_id = l.transaction_id and e.account_id = $1 and e.source = 'manual')
-		order by 1`, accountID, after, through)
+		order by 1`, accountID, after, through, x.links, x.entries)
 	if err != nil {
 		return nil, fmt.Errorf("read changes of account %d: %w", accountID, err)
 	}
@@ -138,6 +142,8 @@ type manualBalance struct {
 	known     bool
 	predicted bool
 	steps     []Prediction
+	// confirmedOn is the day of the confirmed balance.
+	confirmedOn time.Time
 }
 
 // manualBalanceOn returns a manual account's balance on day.
@@ -151,9 +157,16 @@ type manualBalance struct {
 // loans with a rate above 0 accrue interest; a promotion account accrues none.
 // A card's interest leaves out what its promotions still owe on that due date.
 // Changes after the last due date are added after it. A loan's payments lower
-// it by the payment less escrow.
-func manualBalanceOn(ctx context.Context, q querier, accountID int64, kind string, det *Details, promos []promoInfo, day, today time.Time) (manualBalance, error) {
-	conf, confOn, ok, err := latestConfirmed(ctx, q, accountID, day)
+// it by the payment less escrow. Payments of a.apart count for nothing.
+func manualBalanceOn(ctx context.Context, q querier, a dueAccount, det *Details, promos []promoInfo, day, today time.Time) (manualBalance, error) {
+	accountID, kind := a.id, a.kind
+	from, x := day, a.apart
+	if x == nil {
+		x = &apart{}
+	} else if b := x.confirmedBefore; b != nil && !b.After(from) {
+		from = b.AddDate(0, 0, -1)
+	}
+	conf, confOn, ok, err := latestConfirmed(ctx, q, accountID, from)
 	if err != nil || !ok {
 		return manualBalance{}, err
 	}
@@ -163,11 +176,11 @@ func manualBalanceOn(ctx context.Context, q querier, accountID int64, kind strin
 			return manualBalance{}, err
 		}
 	}
-	moves, err := readMoves(ctx, q, accountID, escrow, confOn, day)
+	moves, err := readMoves(ctx, q, accountID, escrow, confOn, day, x)
 	if err != nil {
 		return manualBalance{}, err
 	}
-	out := manualBalance{balance: conf, on: confOn, known: true}
+	out := manualBalance{balance: conf, on: confOn, confirmedOn: confOn, known: true}
 	if predicts(true, kind, det) {
 		owed := -conf
 		accrues := kind != KindPromotion && det.RateBP > 0
@@ -368,7 +381,7 @@ func predictionsOf(ctx context.Context, q querier, accountID int64, today time.T
 		}
 	}
 	if predicts(manual, kind, det) {
-		mb, err := manualBalanceOn(ctx, q, accountID, kind, det, promos, today, today)
+		mb, err := manualBalanceOn(ctx, q, dueAccount{id: accountID, kind: kind}, det, promos, today, today)
 		if err != nil {
 			return nil, err
 		}
@@ -506,7 +519,7 @@ func fillManual(ctx context.Context, q querier, a *Account, today time.Time) err
 			return err
 		}
 	}
-	mb, err := manualBalanceOn(ctx, q, a.ID, a.Kind, det, promos, today, today)
+	mb, err := manualBalanceOn(ctx, q, dueAccount{id: a.ID, kind: a.Kind}, det, promos, today, today)
 	if err != nil || !mb.known {
 		return err
 	}

@@ -550,9 +550,6 @@ func (s *Service) linkPaymentTx(ctx context.Context, tx pgx.Tx, actor money.Pers
 		values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`, txID, targetAccountID, int64(actor), automatic, t.PostedOn, int64(t.Amount), t.Description, src.name).Scan(&linkID); err != nil {
 		return fmt.Errorf("link payment: %w", err)
 	}
-	if err := s.paySplit(ctx, tx, actor, targetAccountID, linkID, paymentLink{on: t.PostedOn, amount: -t.Amount}); err != nil {
-		return err
-	}
 	if err := clearSuggestions(ctx, tx, txID); err != nil {
 		return err
 	}
@@ -562,13 +559,22 @@ func (s *Service) linkPaymentTx(ctx context.Context, tx pgx.Tx, actor money.Pers
 			return err
 		}
 	}
-	if l.transfer {
-		return nil
+	if !l.transfer {
+		if err := pairIncoming(ctx, tx, actor, t, acct, target.manual, targetAccountID, automatic); err != nil {
+			return err
+		}
 	}
+	// Last: a payment typed on the account and paired with this one counts once.
+	return s.paySplit(ctx, tx, actor, targetAccountID, linkID, paymentLink{on: t.PostedOn, amount: -t.Amount})
+}
+
+// pairIncoming pairs the payment t of the account acct with the money in it makes
+// on the target account, when exactly one transaction there can be that.
+func pairIncoming(ctx context.Context, tx pgx.Tx, actor money.PersonID, t Transaction, acct int64, manual bool, targetAccountID int64, automatic bool) error {
 	// The money in is synced on a synced target and manually added on a manual
 	// one.
 	source := SourceSynced
-	if target.manual {
+	if manual {
 		source = SourceManual
 	}
 	rows, err := tx.Query(ctx, `select t.id from transactions t

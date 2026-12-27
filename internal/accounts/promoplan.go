@@ -200,14 +200,19 @@ func (p promoInfo) owedFrom(dueDay int, day, today time.Time) (owed money.Cents,
 
 // linkedIn sums the payments linked to an account from one day through
 // another, as positive cents. Links from expected transactions count for
-// nothing.
-func linkedIn(ctx context.Context, q querier, accountID int64, from, through time.Time) (money.Cents, error) {
+// nothing, and neither do those of a.apart.
+func linkedIn(ctx context.Context, q querier, a dueAccount, from, through time.Time) (money.Cents, error) {
 	var paid int64
+	apartLinks := []int64{}
+	if a.apart != nil {
+		apartLinks = a.apart.links
+	}
 	if err := q.QueryRow(ctx, `select coalesce(sum(abs(l.snap_amount_cents)), 0) from payment_links l
 		left join transactions t on t.id = l.transaction_id
 		where l.target_account_id = $1 and (t.id is null or t.source <> 'expected')
-		  and l.snap_posted_on >= $2 and l.snap_posted_on <= $3`, accountID, from, through).Scan(&paid); err != nil {
-		return 0, fmt.Errorf("read payments of account %d: %w", accountID, err)
+		  and l.snap_posted_on >= $2 and l.snap_posted_on <= $3
+		  and l.id <> all($4)`, a.id, from, through, apartLinks).Scan(&paid); err != nil {
+		return 0, fmt.Errorf("read payments of account %d: %w", a.id, err)
 	}
 	return money.Cents(paid), nil
 }
@@ -239,7 +244,7 @@ func promoAccountOwed(ctx context.Context, q querier, a dueAccount, det *Details
 	if det.PurchaseOn != nil {
 		from = *det.PurchaseOn
 	}
-	paid, err := linkedIn(ctx, q, a.id, from, day)
+	paid, err := linkedIn(ctx, q, a, from, day)
 	if err != nil {
 		return 0, false, false, time.Time{}, err
 	}
@@ -265,7 +270,7 @@ func promoAccountAhead(ctx context.Context, q querier, a dueAccount, det *Detail
 		start = dueDateBefore(t.dueDay, next[0])
 	}
 	if !asOf.Before(start) {
-		if paidAhead, err = linkedIn(ctx, q, a.id, start, asOf); err != nil {
+		if paidAhead, err = linkedIn(ctx, q, a, start, asOf); err != nil {
 			return 0, false, false, 0, err
 		}
 	}
