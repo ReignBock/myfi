@@ -458,7 +458,13 @@ func (s *Service) setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.Perso
 			}
 		}
 	}
-	if err := s.followAccount(ctx, tx, actor, accountID); err != nil || cur == nil {
+	anew := cur == nil
+	if cur != nil {
+		terms := *before
+		terms.PaidFromAccountID = after.PaidFromAccountID
+		anew = !reflect.DeepEqual(terms, after)
+	}
+	if err := s.followAccount(ctx, tx, actor, accountID, anew); err != nil || cur == nil {
 		return err
 	}
 	now, err := s.ownersDue(ctx, tx, accountID)

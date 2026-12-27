@@ -12,8 +12,8 @@ import (
 )
 
 // The last payment of a loan and the payoff of a promotion are what the account
-// owes on the payer's finance day. The money that pays them lowers that balance
-// too, and may never lower the amount the group shares.
+// owes. The money that pays them lowers the balance too, on another day than it is
+// linked, and may never lower the amount the group shares.
 
 // wantNet compares what each member of House gets back for a month, negative
 // when they owe.
@@ -86,12 +86,13 @@ func TestSharedPayoff(t *testing.T) {
 		f.wantNet(2026, 12, 45000, -45000)
 	})
 	t.Run("the day before", func(t *testing.T) {
-		// It counts toward no due date, so it lowers what is owed.
+		// It counts toward no due date, so it lowers what is owed, after 7 days.
 		f := newLinkFixture(t)
 		promo, bill := f.payoffPromo()
 		f.pay(promo, "2026-12-14", 50000)
-		f.wantEntries(bill, "2026-12-20 40000/- Jordan")
 		f.pay(promo, "2026-12-15", 40000)
+		f.wantEntries(bill, waits)
+		f.moveTo("2026-12-22")
 		f.wantEntries(bill, "2026-12-20 40000/40000 Jordan")
 		f.wantNet(2026, 12, 20000, -20000)
 	})
@@ -194,6 +195,9 @@ func (f *correctionFixture) lastPayment() (loan, bill int64) {
 	return loan, bill
 }
 
+// shareWait is how long a lower amount waits.
+const shareWait = 7 * 24 * time.Hour
+
 // owes sets what the bank says the loan owes, then syncs.
 func (f *correctionFixture) owes(amount money.Cents) {
 	f.t.Helper()
@@ -256,6 +260,9 @@ func TestSharedLastPayment(t *testing.T) {
 		f.sync.clk.add(24 * time.Hour)
 		f.pay(loan, "2026-11-16", 60000)
 		f.owes(40000)
+		f.wantEntries(bill, waits)
+		f.sync.clk.add(shareWait)
+		f.syncAgain()
 		f.wantEntries(bill, "2026-11-25 40000/- Jordan")
 	})
 	t.Run("the day after", func(t *testing.T) {
@@ -275,9 +282,12 @@ func TestSharedLastPayment(t *testing.T) {
 		loan, bill := f.lastPayment()
 		f.owes(105000)
 		f.wantEntries(bill, "2026-11-25 105000/- Jordan")
-		f.pay(loan, "2026-11-15", 60000)
-		f.owes(45000)
 		f.check(f.svc.SetEscrow(f.ctx, f.jordan, loan, day("2026-11-01"), 10000))
+		f.wantEntries(bill, "2026-11-25 115000/- Jordan")
+		f.pay(loan, "2026-11-15", 60000)
+		f.owes(55000) // $100 of the payment is escrow
+		f.sync.clk.add(shareWait)
+		f.syncAgain()
 		f.wantEntries(bill, "2026-11-25 115000/- Jordan")
 		terms := mortgageTerms
 		terms.DueDay, terms.PaymentCents = 25, cents(90000)
@@ -364,10 +374,14 @@ func TestSharedPayoffAndPayment(t *testing.T) {
 		entries(f.linkFixture, bill, "10000", "-")
 	})
 	t.Run("synced, all at once", func(t *testing.T) {
-		// Nothing is owed any more, and the bank says so.
+		// The $1,000 goes to the oldest due date, and money beyond it is not shared.
+		// The payoff goes once nothing has been owed for 7 days.
 		f, promo, bill := synced(t)
 		f.pay(promo, "2026-11-15", 100000)
 		f.owes(0)
+		entries(f.linkFixture, bill, "10000", "-")
+		f.sync.clk.add(shareWait)
+		f.syncAgain()
 		f.wantEntries(bill, fmt.Sprintf(sofa, "10000"))
 	})
 	t.Run("manual", func(t *testing.T) {

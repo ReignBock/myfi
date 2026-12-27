@@ -203,7 +203,8 @@ func TestAccountBillPaidAnotherWay(t *testing.T) {
 	}
 }
 
-// TestAccountBillFinanceDays: the payer's finance days decide for everyone.
+// TestAccountBillFinanceDays: each viewer's finance day decides the balance a private
+// amount comes from. A shared one comes from what the account owes now, for everyone.
 func TestAccountBillFinanceDays(t *testing.T) {
 	f := newLinkFixture(t)
 	loan := f.syncedAccount(f.jordan, accounts.KindLoan, "Car loan")
@@ -213,6 +214,7 @@ func TestAccountBillFinanceDays(t *testing.T) {
 	f.days(f.casey, 8)
 	f.balance(loan, "2026-12-01", -100000)
 	f.balance(loan, "2026-12-08", -40000)
+	f.balance(loan, "2026-12-09", -30000)
 	f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, mortgageTerms))
 	f.share(loan, f.casey, accounts.RightsView)
 	bill := f.billOf(loan)
@@ -225,10 +227,10 @@ func TestAccountBillFinanceDays(t *testing.T) {
 		t.Fatalf("private: Jordan %d, Casey %d", a, b)
 	}
 	f.split(f.jordan, bill, f.halves("2026-12-15"))
-	if a, b := amount(f.jordan), amount(f.casey); a != 100000 || b != 100000 {
+	if a, b := amount(f.jordan), amount(f.casey); a != 30000 || b != 30000 {
 		t.Fatalf("split: Jordan %d, Casey %d", a, b)
 	}
-	f.wantEntries(bill, "2026-12-15 100000/- Jordan")
+	f.wantEntries(bill, "2026-12-15 30000/- Jordan")
 }
 
 // TestAccountBillPromotion: a promotion account's payoff is a due date of its

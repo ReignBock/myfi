@@ -189,6 +189,19 @@ func (s *Service) writeAccount(ctx context.Context, actor money.PersonID, id int
 	return err
 }
 
+// writeOwed is writeAccount for a change by a person to what the account owes or
+// what its payment holds. fn reports whether it changed anything: the amounts a
+// group shares then start anew.
+func (s *Service) writeOwed(ctx context.Context, actor money.PersonID, id int64, want Rights, fn func(tx pgx.Tx) (bool, error)) error {
+	return s.writePaying(ctx, actor, id, want, func(tx pgx.Tx, _ Rights) error {
+		changed, err := fn(tx)
+		if err != nil || !changed {
+			return err
+		}
+		return s.followAccount(ctx, tx, actor, id, true)
+	})
+}
+
 // writePaying is writeAccount for a change that can reach the bill of the
 // account's own payment, or take the account from the bills paid from it. It
 // locks their groups and the bills before the account.

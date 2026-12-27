@@ -199,49 +199,71 @@ func (f *linkFixture) balanceLoan(owed money.Cents) (loan, bill int64) {
 }
 
 // TestSharedPaymentUsesTheAmountNow: a payment meets the amount due as it is when
-// the payment is linked, not as it was stored.
+// the payment is linked. A lower one waits for 7 days.
 func TestSharedPaymentUsesTheAmountNow(t *testing.T) {
-	for name, now := range map[string]money.Cents{"rises": 120000, "falls": 80000} {
-		t.Run(name, func(t *testing.T) {
-			f := newLinkFixture(t)
-			loan, bill := f.balanceLoan(100000)
-			f.exec(`update account_balances set balance_cents = $2 where account_id = $1`, loan, -int64(now))
-			f.pay(loan, "2026-12-10", now)
-			f.wantEntries(bill, fmt.Sprintf("2026-12-15 %d/%d Jordan", now, now))
-			f.wantDue(f.jordan, loan, fmt.Sprintf("2026-12-15 %d/%d covered", now, now))
-		})
+	setup := func(t *testing.T) (f *linkFixture, loan, bill int64, owes func(money.Cents)) {
+		f = newLinkFixture(t)
+		loan, bill = f.balanceLoan(100000)
+		return f, loan, bill, func(owed money.Cents) {
+			f.exec(`update account_balances set balance_cents = $2 where account_id = $1`, loan, -int64(owed))
+			f.generate()
+		}
 	}
+	t.Run("rises", func(t *testing.T) {
+		f, loan, bill, _ := setup(t)
+		f.exec(`update account_balances set balance_cents = -120000 where account_id = $1`, loan)
+		f.pay(loan, "2026-12-10", 120000)
+		f.wantEntries(bill, "2026-12-15 120000/120000 Jordan")
+		f.wantDue(f.jordan, loan, "2026-12-15 120000/120000 covered")
+	})
+	t.Run("falls", func(t *testing.T) {
+		f, loan, bill, owes := setup(t)
+		owes(80000)
+		f.pay(loan, "2026-12-10", 80000)
+		owes(0)
+		f.moveTo("2026-12-16")
+		f.wantEntries(bill, "2026-12-15 100000/- Jordan")
+		f.moveTo("2026-12-17")
+		f.wantEntries(bill, "2026-12-15 80000/80000 Jordan")
+		f.wantDue(f.jordan, loan, "2026-12-15 80000/80000 covered")
+	})
 	t.Run("a part, then a lower amount", func(t *testing.T) {
-		f := newLinkFixture(t)
-		loan, bill := f.balanceLoan(100000)
+		// The lender takes $200 off, then the $900: the account has $100 too much.
+		f, loan, bill, owes := setup(t)
 		f.pay(loan, "2026-12-10", 90000)
-		f.exec(`update account_balances set balance_cents = -80000 where account_id = $1`, loan)
-		f.generate()
+		owes(80000)
+		owes(-10000)
+		f.wantEntries(bill, "2026-12-15 100000/- Jordan")
+		f.moveTo("2026-12-17")
 		f.wantEntries(bill, "2026-12-15 80000/80000 Jordan")
 	})
-	t.Run("Paid another way", func(t *testing.T) {
-		f := newLinkFixture(t)
-		loan, bill := f.balanceLoan(100000)
+	t.Run("Paid another way, lower", func(t *testing.T) {
+		f, loan, bill, owes := setup(t)
+		f.pay(loan, "2026-12-10", 30000)
+		owes(40000)
+		f.today("2026-12-16")
+		f.check(f.svc.MarkHandled(f.ctx, f.jordan, loan, day("2026-12-15"), accounts.DueItem{}))
+		f.wantEntries(bill, "2026-12-15 70000/70000 Jordan")
+	})
+	t.Run("Paid another way, the balance not lower yet", func(t *testing.T) {
+		f, loan, bill, _ := setup(t)
 		f.pay(loan, "2026-12-10", 30000)
 		f.today("2026-12-16")
-		f.exec(`update account_balances set balance_cents = -120000 where account_id = $1`, loan)
 		f.check(f.svc.MarkHandled(f.ctx, f.jordan, loan, day("2026-12-15"), accounts.DueItem{}))
-		f.wantEntries(bill, "2026-12-15 120000/120000 Jordan")
+		f.wantEntries(bill, "2026-12-15 100000/100000 Jordan")
+	})
+	t.Run("Paid another way, nothing owed", func(t *testing.T) {
+		f, loan, bill, owes := setup(t)
+		owes(0)
+		f.today("2026-12-16")
+		f.check(f.svc.MarkHandled(f.ctx, f.jordan, loan, day("2026-12-15"), accounts.DueItem{}))
+		f.wantEntries(bill, "2026-12-15 100000/100000 Jordan")
 	})
 }
 
-// TestSharedEntryFollowsAtOnce: an unpaid entry follows what sets its amount, with
-// no run of the generator between.
+// TestSharedEntryFollowsAtOnce: an unpaid entry follows a change by a person, and a
+// balance that rises, with no run of the generator between.
 func TestSharedEntryFollowsAtOnce(t *testing.T) {
-	t.Run("finance days", func(t *testing.T) {
-		f := newLinkFixture(t)
-		loan, bill := f.balanceLoan(100000)
-		f.balance(loan, "2026-12-08", -40000)
-		f.days(f.jordan, 8)
-		f.wantEntries(bill, "2026-12-15 40000/- Jordan")
-		f.pay(loan, "2026-12-10", 40000)
-		f.wantEntries(bill, "2026-12-15 40000/40000 Jordan")
-	})
 	t.Run("escrow", func(t *testing.T) {
 		f := newLinkFixture(t)
 		loan, bill := f.balanceLoan(50000)
@@ -264,6 +286,8 @@ func TestSharedEntryFollowsAtOnce(t *testing.T) {
 		f.check(err)
 		f.wantEntries(bill, "2026-12-15 75000/- Jordan")
 		f.check(f.svc.DeleteEntry(f.ctx, f.jordan, e.ID))
+		f.wantEntries(bill, "2026-12-15 75000/- Jordan") // it can be a payment to link
+		f.moveTo("2026-12-17")
 		f.wantEntries(bill, "2026-12-15 70000/- Jordan")
 	})
 	t.Run("bank sync", func(t *testing.T) {

@@ -442,7 +442,7 @@ func balanceOnDay(ctx context.Context, q querier, a dueAccount, day time.Time) (
 // payments.
 func loanPaymentsIn(ctx context.Context, q querier, a dueAccount, after, through time.Time) ([]move, error) {
 	if a.manual {
-		moves, err := readMoves(ctx, q, a.id, nil, after, through, &apart{})
+		moves, err := readMoves(ctx, q, a.id, nil, after, through)
 		if err != nil {
 			return nil, err
 		}

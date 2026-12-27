@@ -21,7 +21,8 @@ import (
 //
 //   - One that names a stored due date (payment_links.bill_due_id) counts for that
 //     one alone. While the split runs, a new payment names the oldest due date the
-//     split covers that is not paid in full and counts payments of its day.
+//     split covers that is not paid in full and counts payments of its day. With
+//     none open, it names the newest one whose amount the balance lowered or ended.
 //   - Any other counts for the due dates nobody shares, oldest first.
 //
 // So each cent counts once, and an older due date from before the split waits
@@ -29,18 +30,14 @@ import (
 
 // sharedDues are the due dates of an account's payment that a group shares: the
 // stored ones, and with from set, those its running split covers from that day on.
-// waiting are payment links about to be given to one of them. With asStored their
-// amounts are the stored ones, which follow the payer's finance days for everyone.
 type sharedDues struct {
-	rows     []splitDue
-	from     *time.Time
-	waiting  []int64
-	asStored bool
+	rows []splitDue
+	from *time.Time
 }
 
 // readShared returns the shared due dates of an account's payment.
 func readShared(ctx context.Context, q querier, accountID int64) (sharedDues, error) {
-	out := sharedDues{asStored: true}
+	var out sharedDues
 	b, sp, ok, err := accountBill(ctx, q, accountID)
 	if err != nil || !ok {
 		return out, err
@@ -99,13 +96,15 @@ func countPayments(items []Due, links []paymentLink, shared sharedDues, days fin
 			d.Handled = true
 			fallthrough
 		case r.paidUp(): // it keeps the amount it was paid with
-			d.Amount = *r.Expected
+			if d.share == nil {
+				d.Amount = *r.Expected
+			}
 		}
 		d.Paid = min(r.paid, d.Amount)
 	}
 	var free []paymentLink
 	for _, l := range links {
-		if l.bound {
+		if l.dueID != 0 {
 			continue
 		}
 		i := -1
@@ -156,6 +155,9 @@ func (s *Service) sharedPaid(ctx context.Context, q querier, accountID int64, pa
 	}
 	out, dates := map[string]money.Cents{}, map[int64]string{}
 	for _, r := range stored.rows {
+		if r.gone {
+			continue
+		}
 		dates[r.ID] = r.On.Format(time.DateOnly)
 		out[dates[r.ID]] = r.paid
 	}
@@ -173,14 +175,9 @@ func (s *Service) sharedPaid(ctx context.Context, q querier, accountID int64, pa
 }
 
 // freePayment is a payment of an account that names no shared due date.
-type freePayment struct{ paymentLink }
-
-func idsOf(pays []freePayment) []int64 {
-	var out []int64
-	for _, p := range pays {
-		out = append(out, p.id)
-	}
-	return out
+type freePayment struct {
+	id int64
+	paymentLink
 }
 
 // freePayments returns the payments of an account that name no shared due date,
@@ -228,11 +225,18 @@ func (s *Service) paySplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 	if err != nil || !ok || sp == nil {
 		return err
 	}
-	if err := s.syncSplitFor(ctx, tx, &actor, b, sp, []int64{linkID}, nil); err != nil {
+	if err := s.syncSplit(ctx, tx, &actor, b, sp); err != nil {
 		return err
 	}
-	return s.placePayments(ctx, tx, &actor, b, sp, []int64{linkID}, func(p accountPlan) (map[int64]int, error) {
-		return map[int64]int{linkID: p.next(l.on)}, nil
+	return s.placePayments(ctx, tx, &actor, b, sp, func(p accountPlan) (map[int64]int, error) {
+		i := p.next(l.on)
+		if i < 0 {
+			var amount money.Cents
+			if i, amount = p.lowered(l); i >= 0 {
+				p.dues[i].share.amount, p.dues[i].raised = amount, true
+			}
+		}
+		return map[int64]int{linkID: i}, nil
 	})
 }
 
@@ -240,11 +244,11 @@ func (s *Service) paySplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 // dates it covers. One stays with older due dates when these take as much of it
 // as the shared one would: they already count it.
 func (s *Service) startPayments(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split) error {
-	pays, err := freePayments(ctx, tx, *b.AccountID)
-	if err != nil {
-		return err
-	}
-	return s.placePayments(ctx, tx, &actor, b, sp, idsOf(pays), func(p accountPlan) (map[int64]int, error) {
+	return s.placePayments(ctx, tx, &actor, b, sp, func(p accountPlan) (map[int64]int, error) {
+		pays, err := freePayments(ctx, tx, *b.AccountID)
+		if err != nil {
+			return nil, err
+		}
 		left := make([]money.Cents, len(p.private))
 		for i, d := range p.private {
 			if !d.Handled {
@@ -273,11 +277,11 @@ func (s *Service) startPayments(ctx context.Context, tx pgx.Tx, actor money.Pers
 	})
 }
 
-// placePayments gives some of the payments waiting to the due dates of the running split sp, and
+// placePayments gives payments to the due dates of the running split sp, and
 // brings the entries in line. choose returns the index of each payment's due date
 // in the plan, -1 for none. A payment that the group cannot take is a
 // ConflictError: see splits.LinkedToDue.
-func (s *Service) placePayments(ctx context.Context, tx pgx.Tx, actor *money.PersonID, b bills.Bill, sp *splits.Split, waiting []int64,
+func (s *Service) placePayments(ctx context.Context, tx pgx.Tx, actor *money.PersonID, b bills.Bill, sp *splits.Split,
 	choose func(accountPlan) (map[int64]int, error)) error {
 	if s.splits == nil {
 		return errNoSplits
@@ -286,7 +290,7 @@ func (s *Service) placePayments(ctx context.Context, tx pgx.Tx, actor *money.Per
 	if err != nil {
 		return err
 	}
-	plan, err := s.planAccount(ctx, tx, b, sp, days, s.today().AddDate(0, 0, splitHorizon), waiting...)
+	plan, err := s.planAccount(ctx, tx, b, sp, days, s.today().AddDate(0, 0, splitHorizon))
 	if err != nil {
 		return err
 	}
@@ -304,6 +308,11 @@ func (s *Service) placePayments(ctx context.Context, tx pgx.Tx, actor *money.Per
 			if err := tx.QueryRow(ctx, `insert into bill_dues (bill_id, scheduled_on, due_on, expected_cents) values ($1, $2, $2, $3) returning id`,
 				b.ID, d.ScheduledOn, d.Expected).Scan(&d.ID); err != nil {
 				return fmt.Errorf("make a due date of bill %d: %w", b.ID, err)
+			}
+		}
+		if d.raised {
+			if _, err := tx.Exec(ctx, `update bill_dues set expected_cents = $2, deleted_at = null where id = $1`, d.ID, d.share.amount); err != nil {
+				return fmt.Errorf("raise due date %d: %w", d.ID, err)
 			}
 		}
 		if _, err := tx.Exec(ctx, `update payment_links set bill_due_id = $2 where id = $1`, link, d.ID); err != nil {

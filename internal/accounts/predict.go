@@ -80,22 +80,18 @@ type move struct {
 // manually added one counts, by its own date. Coverage of amounts due still uses
 // the link. On a loan, each payment (a positive move) is less the escrow on its
 // day, never below 0: only the rest lowers the balance. escrow is nil for other
-// kinds. The payments of x are left out.
-func readMoves(ctx context.Context, q querier, accountID int64, escrow []Escrow, after, through time.Time, x *apart) ([]move, error) {
-	rows, err := q.Query(ctx, `select posted_on, amount_cents from transactions h
+// kinds.
+func readMoves(ctx context.Context, q querier, accountID int64, escrow []Escrow, after, through time.Time) ([]move, error) {
+	rows, err := q.Query(ctx, `select posted_on, amount_cents from transactions
 			where account_id = $1 and source = 'manual' and posted_on > $2 and posted_on <= $3
-			  and h.id <> all(coalesce($5::bigint[], '{}'))
-			  and not exists (select 1 from transfer_pairs p join payment_links l on l.transaction_id = p.out_transaction_id
-				where p.in_transaction_id = h.id and l.id = any($4::bigint[]))
 		union all
 		select l.snap_posted_on, abs(l.snap_amount_cents) from payment_links l
 			left join transactions t on t.id = l.transaction_id
 			where l.target_account_id = $1 and (t.id is null or t.source <> 'expected')
 			  and l.snap_posted_on > $2 and l.snap_posted_on <= $3
-			  and l.id <> all(coalesce($4::bigint[], '{}'))
 			  and not exists (select 1 from transfer_pairs p join transactions e on e.id = p.in_transaction_id
 				where p.out_transaction_id = l.transaction_id and e.account_id = $1 and e.source = 'manual')
-		order by 1`, accountID, after, through, x.links, x.entries)
+		order by 1`, accountID, after, through)
 	if err != nil {
 		return nil, fmt.Errorf("read changes of account %d: %w", accountID, err)
 	}
@@ -142,8 +138,6 @@ type manualBalance struct {
 	known     bool
 	predicted bool
 	steps     []Prediction
-	// confirmedOn is the day of the confirmed balance.
-	confirmedOn time.Time
 }
 
 // manualBalanceOn returns a manual account's balance on day.
@@ -157,16 +151,9 @@ type manualBalance struct {
 // loans with a rate above 0 accrue interest; a promotion account accrues none.
 // A card's interest leaves out what its promotions still owe on that due date.
 // Changes after the last due date are added after it. A loan's payments lower
-// it by the payment less escrow. Payments of a.apart count for nothing.
-func manualBalanceOn(ctx context.Context, q querier, a dueAccount, det *Details, promos []promoInfo, day, today time.Time) (manualBalance, error) {
-	accountID, kind := a.id, a.kind
-	from, x := day, a.apart
-	if x == nil {
-		x = &apart{}
-	} else if b := x.confirmedBefore; b != nil && !b.After(from) {
-		from = b.AddDate(0, 0, -1)
-	}
-	conf, confOn, ok, err := latestConfirmed(ctx, q, accountID, from)
+// it by the payment less escrow.
+func manualBalanceOn(ctx context.Context, q querier, accountID int64, kind string, det *Details, promos []promoInfo, day, today time.Time) (manualBalance, error) {
+	conf, confOn, ok, err := latestConfirmed(ctx, q, accountID, day)
 	if err != nil || !ok {
 		return manualBalance{}, err
 	}
@@ -176,11 +163,11 @@ func manualBalanceOn(ctx context.Context, q querier, a dueAccount, det *Details,
 			return manualBalance{}, err
 		}
 	}
-	moves, err := readMoves(ctx, q, accountID, escrow, confOn, day, x)
+	moves, err := readMoves(ctx, q, accountID, escrow, confOn, day)
 	if err != nil {
 		return manualBalance{}, err
 	}
-	out := manualBalance{balance: conf, on: confOn, confirmedOn: confOn, known: true}
+	out := manualBalance{balance: conf, on: confOn, known: true}
 	if predicts(true, kind, det) {
 		owed := -conf
 		accrues := kind != KindPromotion && det.RateBP > 0
@@ -381,7 +368,7 @@ func predictionsOf(ctx context.Context, q querier, accountID int64, today time.T
 		}
 	}
 	if predicts(manual, kind, det) {
-		mb, err := manualBalanceOn(ctx, q, dueAccount{id: accountID, kind: kind}, det, promos, today, today)
+		mb, err := manualBalanceOn(ctx, q, accountID, kind, det, promos, today, today)
 		if err != nil {
 			return nil, err
 		}
@@ -422,36 +409,36 @@ type confirmRecord struct {
 // With promotionID it is the remaining balance of that promotion, which must
 // be inside this account, and is 0 or owed. onDay must not be in the future.
 func (s *Service) Confirm(ctx context.Context, actor money.PersonID, accountID int64, promotionID *int64, onDay time.Time, balance money.Cents) error {
-	return s.writeAccount(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
+	return s.writeOwed(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx) (bool, error) {
 		var manual bool
 		if err := tx.QueryRow(ctx, `select manual from accounts where id = $1`, accountID).Scan(&manual); err != nil {
-			return fmt.Errorf("read account %d: %w", accountID, err)
+			return false, fmt.Errorf("read account %d: %w", accountID, err)
 		}
 		if promotionID == nil && !manual {
-			return &ValidationError{Field: "accountId", Message: "Synced balances come from the bank."}
+			return false, &ValidationError{Field: "accountId", Message: "Synced balances come from the bank."}
 		}
 		if promotionID != nil {
 			var ok bool
 			if err := tx.QueryRow(ctx, `select exists (select 1 from promotions where id = $1 and account_id = $2)`,
 				*promotionID, accountID).Scan(&ok); err != nil {
-				return fmt.Errorf("find promotion: %w", err)
+				return false, fmt.Errorf("find promotion: %w", err)
 			}
 			if !ok {
-				return ErrNotFound
+				return false, ErrNotFound
 			}
 		}
 		if onDay.IsZero() {
-			return &ValidationError{Field: "onDay", Message: "Enter the date of the balance."}
+			return false, &ValidationError{Field: "onDay", Message: "Enter the date of the balance."}
 		}
 		on := dateOf(onDay)
 		if on.After(s.today()) {
-			return &ValidationError{Field: "onDay", Message: "The date cannot be in the future."}
+			return false, &ValidationError{Field: "onDay", Message: "The date cannot be in the future."}
 		}
 		if balance < -money.MaxBillCents || balance > money.MaxBillCents {
-			return &ValidationError{Field: "balanceCents", Message: "Enter an amount up to $999,999,999.99."}
+			return false, &ValidationError{Field: "balanceCents", Message: "Enter an amount up to $999,999,999.99."}
 		}
 		if promotionID != nil && balance > 0 {
-			return &ValidationError{Field: "balanceCents", Message: "Enter what the promotion still owes."}
+			return false, &ValidationError{Field: "balanceCents", Message: "Enter what the promotion still owes."}
 		}
 		var before *confirmRecord
 		var prev int64
@@ -463,13 +450,13 @@ func (s *Service) Confirm(ctx context.Context, actor money.PersonID, accountID i
 		case err == nil:
 			before = &confirmRecord{promotionID, prevOn.Format("2006-01-02"), money.Cents(prev)}
 		case !errors.Is(err, pgx.ErrNoRows):
-			return fmt.Errorf("read confirmed balance: %w", err)
+			return false, fmt.Errorf("read confirmed balance: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `insert into confirmed_balances (account_id, promotion_id, on_day, balance_cents, confirmed_by)
 			values ($1, $2, $3, $4, $5)`, accountID, promotionID, on, int64(balance), int64(actor)); err != nil {
-			return fmt.Errorf("store confirmed balance: %w", err)
+			return false, fmt.Errorf("store confirmed balance: %w", err)
 		}
-		return record(ctx, tx, accountID, &actor, ActionConfirmed, before, confirmRecord{promotionID, on.Format("2006-01-02"), balance})
+		return true, record(ctx, tx, accountID, &actor, ActionConfirmed, before, confirmRecord{promotionID, on.Format("2006-01-02"), balance})
 	})
 }
 
@@ -519,7 +506,7 @@ func fillManual(ctx context.Context, q querier, a *Account, today time.Time) err
 			return err
 		}
 	}
-	mb, err := manualBalanceOn(ctx, q, dueAccount{id: a.ID, kind: a.Kind}, det, promos, today, today)
+	mb, err := manualBalanceOn(ctx, q, a.ID, a.Kind, det, promos, today, today)
 	if err != nil || !mb.known {
 		return err
 	}

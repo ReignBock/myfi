@@ -105,15 +105,15 @@ func checkLoan(ctx context.Context, tx pgx.Tx, accountID int64) error {
 // entry or replacing the amount of one on that date. It needs edit rights. A
 // change writes a history row; the same amount writes nothing.
 func (s *Service) SetEscrow(ctx context.Context, actor money.PersonID, accountID int64, fromOn time.Time, amount money.Cents) error {
-	return s.writeAccount(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
+	return s.writeOwed(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx) (bool, error) {
 		if fromOn.IsZero() {
-			return &ValidationError{Field: "fromOn", Message: "Enter the date the amount starts."}
+			return false, &ValidationError{Field: "fromOn", Message: "Enter the date the amount starts."}
 		}
 		if amount < 1 || amount > money.MaxBillCents {
-			return &ValidationError{Field: "amountCents", Message: "Enter an amount from $0.01 to $999,999,999.99."}
+			return false, &ValidationError{Field: "amountCents", Message: "Enter an amount from $0.01 to $999,999,999.99."}
 		}
 		if err := checkLoan(ctx, tx, accountID); err != nil {
-			return err
+			return false, err
 		}
 		on := dateOf(fromOn)
 		var before *escrowRecord
@@ -122,37 +122,37 @@ func (s *Service) SetEscrow(ctx context.Context, actor money.PersonID, accountID
 		switch {
 		case err == nil:
 			if money.Cents(cur) == amount {
-				return nil
+				return false, nil
 			}
 			r := Escrow{on, money.Cents(cur)}.record()
 			before = &r
 		case !errors.Is(err, pgx.ErrNoRows):
-			return fmt.Errorf("read escrow: %w", err)
+			return false, fmt.Errorf("read escrow: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `insert into loan_escrow (account_id, from_on, amount_cents) values ($1, $2, $3)
 			on conflict (account_id, from_on) do update set amount_cents = excluded.amount_cents`, accountID, on, int64(amount)); err != nil {
-			return fmt.Errorf("store escrow: %w", err)
+			return false, fmt.Errorf("store escrow: %w", err)
 		}
-		return record(ctx, tx, accountID, &actor, ActionEscrowSet, before, Escrow{on, amount}.record())
+		return true, record(ctx, tx, accountID, &actor, ActionEscrowSet, before, Escrow{on, amount}.record())
 	})
 }
 
 // RemoveEscrow removes a loan's escrow entry from fromOn. It needs edit
 // rights. ErrNotFound when there is no entry on that date.
 func (s *Service) RemoveEscrow(ctx context.Context, actor money.PersonID, accountID int64, fromOn time.Time) error {
-	return s.writeAccount(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx, _ Rights) error {
+	return s.writeOwed(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx) (bool, error) {
 		if err := checkLoan(ctx, tx, accountID); err != nil {
-			return err
+			return false, err
 		}
 		on := dateOf(fromOn)
 		var amount int64
 		err := tx.QueryRow(ctx, `delete from loan_escrow where account_id = $1 and from_on = $2 returning amount_cents`, accountID, on).Scan(&amount)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
+			return false, ErrNotFound
 		}
 		if err != nil {
-			return fmt.Errorf("remove escrow: %w", err)
+			return false, fmt.Errorf("remove escrow: %w", err)
 		}
-		return record(ctx, tx, accountID, &actor, ActionEscrowRemoved, Escrow{on, money.Cents(amount)}.record(), nil)
+		return true, record(ctx, tx, accountID, &actor, ActionEscrowRemoved, Escrow{on, money.Cents(amount)}.record(), nil)
 	})
 }
