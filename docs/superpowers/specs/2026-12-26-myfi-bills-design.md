@@ -1,6 +1,6 @@
 # myFi design: bills
 
-Date: 2026-12-26. The owner approved the model in sections 1 to 3. Waiting for the owner's approval of this document. Not built. It changes the app that `docs/design.md` describes. Section 13 lists the changes.
+Date: 2026-12-26. Approved by the owner. Not built. It changes the app that `docs/design.md` describes. Section 13 lists the changes.
 
 Items marked **(Claude's call)** or **(builder's call)** were not decided by the owner.
 
@@ -112,7 +112,7 @@ Due dates that hold something are stored, as is every one up to today. Later one
 - Settling fixes the entry's amount. A transaction linked to a due date in a settled month cannot be unlinked, and its money is not counted toward another entry.
 - When the account is removed, or its kind or details change so that it has no payments, the split ends. Its entries stay as a record under the bill's name.
 
-**Card payments cannot be split** (recommended, waiting for the owner). Split the purchase instead: the group shares what was bought, and the same money cannot be shared once as a purchase and again in the card's payment.
+**Card payments cannot be split** (owner decision). Split the purchase instead: the group shares what was bought, and the same money cannot be shared once as a purchase and again in the card's payment.
 
 **One debt, two records.** Today a mortgage can be a recurring shared bill and a loan account. Conversion cannot tell that they are the same, so it leaves two bills. An entered bill's menu has **This is a loan payment**, which picks a loan or promotion account. The bill's split moves to that account's bill from the next unpaid due date, and the entered bill stops. Past entries and links stay as they are **(Claude's call)**.
 
