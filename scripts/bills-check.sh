@@ -21,6 +21,10 @@ ref=$1
 out=$2
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Every command below, except the dump, uses this checkout's own PostgreSQL,
+# whatever the calling shell points at.
+export PGHOST="$root/.direnv/postgres" PGUSER=postgres
+unset PGHOSTADDR PGPORT PGDATABASE PGSERVICE
 dump="$root/.direnv/bills-check/demo.sql"
 db=myfi_bills_check
 commit="$(git -C "$root" rev-parse --verify "$ref^{commit}")"

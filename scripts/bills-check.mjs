@@ -76,13 +76,15 @@ function panelTotals({ members, summary, toPay, lookAhead }) {
 async function totals(sub) {
 	const get = await signIn(sub);
 	const groups = {};
-	for (const group of await get('/groups')) groups[group.id] = await groupMonths(get, group.id);
-	const financeDay = await get('/finance-day');
-	return {
-		today: (await get('/me')).today,
-		groups,
-		panels: (financeDay.panels ?? []).map(panelTotals)
-	};
+	for (const group of await get('/groups')) {
+		groups[group.id] = await groupMonths(get, group.id);
+		// Two empty results compare as equal, so an empty one is a failure.
+		if (groups[group.id].length === 0) throw new Error(`${sub}: group ${group.id} has no months`);
+	}
+	if (Object.keys(groups).length === 0) throw new Error(`${sub} has no groups`);
+	const panels = ((await get('/finance-day')).panels ?? []).map(panelTotals);
+	if (panels.length === 0) throw new Error(`${sub} has no finance day panels`);
+	return { today: (await get('/me')).today, groups, panels };
 }
 
 const sortKeys = (_, value) =>
