@@ -1,0 +1,247 @@
+# myFi design: bills
+
+Date: 2026-12-26. The owner approved the model in sections 1 to 3. Waiting for the owner's approval of this document. Not built. It changes the app that `docs/design.md` describes. Section 13 lists the changes.
+
+Items marked **(Claude's call)** or **(builder's call)** were not decided by the owner.
+
+## 1. Intent
+
+A bill is why money moves. Today myFi has no such thing. City Utilities exists only inside a split group, the phone bill is an expected transaction on an account, and a car loan payment is worked out from the account's details. A transaction can belong to only one of the three, so a mortgage that is both a loan account and a shared bill always leaves one side unpaid.
+
+This design makes the bill one record. The finance day, linking and Splits all read it.
+
+- A **bill** is the reason. It exists with or without a split or a transaction.
+- A **transaction** documents that a bill was paid. It never creates or defines a bill by itself.
+- A **split** is an agreement between people about a bill, or about one transaction.
+
+## 2. Goals, non-goals, anti-goals
+
+**Goals**
+
+- One Bills screen lists every bill a person has: entered bills, and the payments of cards, loans and promotions.
+- Every bill has its own page: what it costs, when it is due, who splits it, and every past payment.
+- Splitting a bill, or ending its split, never changes the bill itself.
+- One transaction can pay a loan and count in a split.
+- Existing data converts. Settled months keep every cent.
+
+**Non-goals**
+
+- Finding bills in past transactions. A person makes the bill; myFi links what arrives.
+- Repeats other than monthly and yearly.
+- More than one split on a bill at the same time.
+- Expected deposits and income. They stay as they are.
+
+**Anti-goals**
+
+- The same money counted twice: as a bill and as an expected transaction, or as a card payment and as a purchase on that card.
+- A group member learning more about a private account than the shared bill needs.
+- A finance day total that changes only because the data was converted.
+
+## 3. Terms
+
+| Term | Meaning |
+| --- | --- |
+| Bill | Something that has to be paid, once or on a repeat. |
+| Due date | One date a bill has to be paid by. A monthly bill has one each month. Each has its own expected amount, actual amount and status. |
+| Split | An agreement that a group shares a bill, or one transaction, by percentages. |
+| Entered bill | A bill a person typed. For this document and the code; screens do not use it. |
+| Account bill | The payment of a card, loan or promotion. For this document and the code; screens do not use it. |
+
+"Recurring bill" goes away: a bill has a Repeat of Never, Monthly or Yearly. "Expected transaction" stays only for deposits and transfers. Update the terms table in `ui-conventions`.
+
+## 4. Approaches
+
+1. **One bill record that everything reads (the owner's pick).** Splits and transactions attach to it. It changes the database, the finance day, linking, the API and the pages.
+2. **A Bills screen over today's three kinds.** Less work, and it looks similar. Splits and transactions stay the source underneath, which is what the owner asked to change.
+3. **Turn everything into split bills.** A private bill would be a split with one member. Every private bill would then need a group, a bill type and a month to settle. Rejected.
+
+## 5. The bill
+
+**An entered bill** has a name, an expected amount, a first due date, a Repeat (Never, Monthly, Yearly), an account it is paid from, and an owner, who is the person who made it. The name and amount are required. Paid from takes any account an expected withdrawal can be on today, cards included, and the finance day counts a bill on a card as it counts that withdrawal today. It may be empty; the finance day then uses the payer's default paying account, as today.
+
+**An account bill** exists for each card, loan and promotion account that has its details filled in. Nobody creates or deletes it. Its name is the account's name. Its amounts, due dates, Paid from and paid status come from the account, by the rules in `docs/design.md` section 8, unchanged. Its page links to the account's settings to change them. A promotion inside a card is part of that card's bill, payoff included.
+
+**An account bill's due dates** are its account's amounts due. For a private one each viewer sees them by their own finance days, as today. For a split one the payer's finance days decide, for everyone in the group **(Claude's call)**.
+
+**Due dates**
+
+- The 29th to the 31st fall on the last day of a shorter month and return to their day after it.
+- Each due date is separate. An unpaid one stays overdue until it is paid or marked Paid another way, while the next ones carry on. Today a repeating expected transaction waits on its oldest date.
+- Its status is one of: Not paid yet, Overdue, Paid, Paid another way.
+- A person can type an actual amount on a due date with no transaction. This covers a bill paid from an account myFi does not hold.
+- A changed amount, day or Repeat applies to due dates with no actual amount, no link and a date of today or later. Earlier ones keep what they had.
+- A person can change the expected amount or date of one due date alone.
+- Stopping a bill ends its later due dates. Paid and overdue ones stay. A bill with no payment, no actual amount and no split entry can be deleted; any other can only be stopped **(Claude's call)**.
+
+Due dates that hold something are stored, as is every one up to today. Later ones are worked out from the bill, and stored when something first attaches to them **(builder's call on the storage)**.
+
+## 6. Who sees and changes a bill
+
+| Person | Sees | Can change |
+| --- | --- | --- |
+| Owner of an entered bill | Everything | Everything |
+| Someone who can view the Paid from account, bill not split | The bill, its due dates and its payments | Nothing |
+| Someone who can edit the Paid from account, bill not split | The same | The bill and its due dates |
+| Someone outside the group who can see the account a split bill is paid from | "Split bill", the date and the amount, with no names, as today | Nothing |
+| Member of the group that splits it | Name, Repeat, due dates, amounts and split, from the split's first due date on. Its linked transactions as today: date, amount, description, account name | An entered bill: name, amount, Repeat, due dates and the split. An account bill: the split only |
+
+- Members have equal rights over a shared entered bill, as they have today over a recurring bill.
+- Paid from is shown only to people who can see that account. While a bill is split, the payer alone picks it, as today. A new payer starts from their own default paying account. When the split ends, the owner's own pick applies again **(Claude's call)**.
+- Splitting a loan or promotion bill shows the group the payment, never the balance, rate, term or other payments. The confirm step before its first split says so **(Claude's call)**.
+- Only the bill's owner, or a person with edit rights on the Paid from account, can end a bill that is no longer split. A member who leaves the group loses sight of the bill, unless another row gives it to them.
+
+## 7. The split
+
+**On a bill.** A split has a group, a bill type, a percentage per member that adds up to 100%, a payer, and the first due date it covers. The percentages start from the bill type and can be changed for this bill.
+
+- It makes one **split entry** for each due date it covers. Splits and settling count entries.
+- An entry copies the payer and percentages when it is made. Later changes to the split, the bill type or the members never change an entry already made. One entry's percentages can be changed alone, while its month is not settled.
+- Entries are made through the current month, as recurring bills are today.
+- Ending the split keeps every entry with an actual amount and removes the unpaid ones in months that are not settled. The bill goes on as a private bill of its owner.
+- The payer is a member. The first linked transaction makes its account's owner the entry's payer, as today, so the credit goes to the person whose money it was. The link is refused when that person is not in the group.
+
+**On a transaction.** A withdrawal or charge that pays no bill can be split alone, such as a dinner. It makes one entry with the transaction's amount and date, and no bill. A transaction that pays a bill cannot be split itself: its button reads Split this bill and opens the bill's split.
+
+**Settling** keeps every rule it has: fewest transfers, months in order, settled months locked, only the latest reopened, and unpaid entries moved to the next unsettled month. A settled entry keeps its amount whatever happens to the bill or account later. A transaction that pays an entry in a settled month cannot be unlinked from it, as today.
+
+**Loans and promotions in a split**
+
+- An entry's actual amount is the total of the transactions linked to its due date, up to the amount due. A link belongs to one due date and is never spread over two **(Claude's call)**. The account's own rules for what is paid and overdue stay as they are.
+- Money paid beyond the amount due, such as extra principal, is not shared **(Claude's call)**. It is the payer's choice, and the group agreed to share the payment.
+- An entry counts toward settling once its due date is paid in full or marked Paid another way. A part payment waits. Paid another way uses the amount due.
+- Settling fixes the entry's amount. A transaction linked to a due date in a settled month cannot be unlinked, and its money is not counted toward another entry.
+- When the account is removed, or its kind or details change so that it has no payments, the split ends. Its entries stay as a record under the bill's name.
+
+**Card payments cannot be split** (recommended, waiting for the owner). Split the purchase instead: the group shares what was bought, and the same money cannot be shared once as a purchase and again in the card's payment.
+
+**One debt, two records.** Today a mortgage can be a recurring shared bill and a loan account. Conversion cannot tell that they are the same, so it leaves two bills. An entered bill's menu has **This is a loan payment**, which picks a loan or promotion account. The bill's split moves to that account's bill from the next unpaid due date, and the entered bill stops. Past entries and links stay as they are **(Claude's call)**.
+
+## 8. Linking
+
+The confidence rules do not change. Only what a transaction links to does.
+
+| A transaction links to | On its own when | Otherwise |
+| --- | --- | --- |
+| A private entered bill | It is a synced charge, the only fit, within 7 days and 20% | Suggested |
+| A split entered bill | The person turned on auto-confirm for that bill, and it is the only fit | Suggested |
+| An account bill | The person turned on auto-confirm for that account, it is the only fit, and the amount is exact or the description was linked before | Suggested |
+
+- A link marks one due date. Several transactions can pay one due date. A split bill's payments all come from one person's accounts, as today.
+- A transaction still links whole, to one bill. For a split mortgage that one link pays the due date, lowers the loan and fills the entry.
+- The 1% rule, the question after a larger difference, undo, and rejected suggestions work as today for private bills. A split bill offers its new amount after any difference, as today.
+- The question reads "Is this your City Utilities bill?" for every entered bill. The name opens the bill's page. For an account bill it stays "Is this a payment to Car loan?".
+- A transaction that matches nothing offers **Make a bill**. The form opens with the name, amount, date and account filled in and Repeat on Monthly. Saving links the transaction to the first due date.
+
+**Expected transactions that stay:** deposits, and the expected side of a transfer or payment typed on another account. Typing a future withdrawal on an account makes a bill with Repeat on Never, unless it names another account as its other side **(Claude's call)**.
+
+## 9. Screens
+
+**Navigation (Claude's call).** Bills joins the sidebar between Income and Finance day, with Splits indented under it, as All Suggestions is under Overview. The phone tab bar has five places and is full: Bills takes the place of Splits, and tabs at the top of the screen switch between Bills and Splits.
+
+**Bills**
+
+```
+Bills                                                   [Add bill]
+
+Left to pay this month        Overdue
+$2,482.17                     $187.50
+
+Bill            Due            Expected   Paid from        Split              Status
+Student loan    Dec 18, 2026    $187.50   Everyday                            Overdue
+Phone           Dec 30, 2026        $65   Everyday                            Not paid yet
+Rent            Jan 1, 2027      $1,850   Everyday         Household 50/50    Not paid yet
+Car loan        Jan 5, 2027     $430.33   Everyday                            Not paid yet
+Car insurance   Dec 21, 2027     $1,200   Bills Checking                      Not paid yet
+```
+
+- One row per bill, on its oldest unpaid due date, overdue first and then by date. A bill with more than one overdue date shows how many.
+- Stopped bills and paid one-time bills are under Past bills, closed at first.
+- On a phone a row stacks: name and amount, then due date and status, then the split.
+
+**A bill**
+
+```
+City Utilities                                  [Split this bill] [...]
+Monthly on the 21st | Paid from Bills Checking
+
+Next due          Expected       Last paid
+Jan 21, 2027      $138.40        $138.40
+
+Split   Household, Jordan 50%, Casey 50%, Jordan pays         [Edit]
+
+Payments
+Due             Expected    Actual     Transaction                     Status
+Jan 21, 2027    $138.40                                                Not paid yet
+Dec 21, 2026    $138.40     $138.40    CITY UTILITIES, Dec 21, 2026    Paid
+```
+
+- The menu has Edit, Stop or Delete, Auto-confirm and History.
+- Opening a payment row shows its transactions, comments, actual amount, Paid another way, and this month's percentages when it is split.
+- An account bill shows the same page without Edit and Stop, and with a link to the account. A card's has no Split this bill.
+
+**Add bill** is one form: name, amount, due date, Repeat, Paid from, and Split with a group, which is off at first. When on, it shows group, bill type, payer and percentages. The phone's middle button opens it. "Already paid" adds an actual amount, so a shared cost paid in cash still takes one form. For a person who has no accounts in myFi, Split is on at first and Paid from is hidden **(Claude's call)**.
+
+**Splits** keeps its month view, totals and Settle up. Its rows are the entries. A row opens its bill, or its transaction for a transaction split. Recurring bills leave group settings; bill types stay there.
+
+**An account** still lists its upcoming bills with its transactions, dimmed and tagged Expected. A row opens the bill.
+
+## 10. Finance day, look-ahead and Overview
+
+- Amounts due, shared bills and expected withdrawals become one list, Bills to pay. Each due date appears once.
+- Which finance day a due date belongs to, whose panel pays, what counts as a person's share, and what counts as spending all stay as `docs/design.md` section 7 says.
+- An entered bill that is both split and paid from a visible account lands in that account's panel, as a shared bill does today.
+- A split loan or promotion bill takes the whole payment from the paying panel and counts each member's share under Bills, like any shared bill. The account still counts the payment toward its balance.
+- An overdue entered bill is an alert, like an overdue card payment, for the owner and people who can edit its account. For a split bill it goes to the payer alone. This settles the (open) item in `docs/design.md` section 10 that left overdue shared bills out **(Claude's call)**.
+
+## 11. API, AI apps and history
+
+- New operations: list, read, create, change, stop and delete a bill; change one due date; set and end a split on a bill; split a transaction and undo it. They replace the recurring bill, group bill and paid-from operations. The expected transaction operations accept deposits and transfers only.
+- Changing the API breaks its current shape. No instance is deployed, so no old shape is kept.
+- MCP: `list_bills`, `get_bill`, `save_bill` and `save_split` replace `save_recurring_bill` and the bill parts of `get_group` and `save_budget`. `get_month` and `set_month_settled` stay.
+- Each bill has its own history. The group's history shows changes made to a bill while it is split, and never earlier ones. Records made before this change stay readable where they are.
+
+## 12. Converting existing data
+
+| Today | Becomes |
+| --- | --- |
+| Recurring bill | A monthly bill owned by its payer, with a split from its start month. Stopped ones stay stopped. The payer's paid-from pick becomes Paid from |
+| Bill made by a recurring bill | A due date of that bill, and its split entry |
+| One-time shared bill made from a transaction and still linked to it alone | A split on that transaction. The history records which bills were made this way |
+| Any other one-time shared bill | A bill with Repeat Never, its due date and its entry |
+| Expected withdrawal with no other side | A private bill owned by the account's owner, paid from that account. Its past matches become paid due dates, with their expected and actual amounts. The date it waits on now becomes its one open due date, and dates it missed between then and today are not made, so no total changes. Dates once marked Paid another way stay in the account's history only |
+| Expected deposit, or one side of a transfer | Unchanged |
+| Card, loan and promotion payments | Account bills. Their links, planned payments and handled dates stay |
+| Auto-confirm for a recurring bill, comments, open and rejected suggestions | Move to the bill or due date they belong to |
+
+- Months, settlements, percentages, actual amounts and links keep their exact values. A deleted bill stays deleted, and its due date is not made again.
+- The migration is one forward step with a test on data that holds every row of the table.
+- **The check that decides it:** on the demo data, every month's totals and transfers, each panel's finance day totals, and the look-ahead's lowest point are the same before and after, apart from differences this document asks for. Each difference is listed in the pull request.
+
+## 13. Changes to `docs/design.md`
+
+- **Section 4, Shared bills,** is replaced by sections 5 to 7 here.
+- **Section 5:** a future withdrawal typed on an account makes a bill.
+- **Section 6:** what a split shows a group.
+- **Sections 7 and 8:** one list of bills on the finance day. An amount due is a card's, loan's or promotion's bill.
+- **Section 9:** the linking table.
+- **Section 10:** overdue bills are alerts.
+- **Section 2:** the non-goal on learning bills from past transactions stays.
+
+The approved savings deposits design still holds. Its "expected expenses" are bills, and a promotion's payoff is paid from its payoff account. Whichever is built second updates the other's wording.
+
+## 14. Order of work
+
+One branch and one pull request, in stages that each pass every check:
+
+1. The bill, due date and split records, the conversion and its tests. Splits works as before on top of them.
+2. Private bills, linking, and the finance day on the new records. Expected withdrawals go.
+3. Account bills, splitting loans and promotions, and This is a loan payment.
+4. The Bills screen, the bill page, Add bill, navigation, and links from every place that names a bill.
+5. MCP tools, in-app help, `docs/user`, the demo data and `docs/design.md`. Then delete this file and its plan.
+
+## 15. Left to the builder
+
+- Table and package names, and how due dates are stored, within section 5.
+- Whether bills live in `internal/splits`, `internal/accounts` or a package of their own.
+- Empty, loading and error states, and the exact words of messages.
+- Tests: money tests come before the screens. Cover the split mortgage from bank transaction to settled month, a payment larger than the amount due, a due date on the 31st, a split ended halfway through a month, and a viewer who may not see the paying account.
