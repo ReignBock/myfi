@@ -12,6 +12,7 @@
 	import Page from '#lib/components/Page.svelte';
 	import Prompt from '#lib/components/Prompt.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
+	import SuggestionQuestion from '#lib/components/SuggestionQuestion.svelte';
 	import { byLevel } from '#lib/attention.ts';
 	import { formatCents } from '#lib/money.ts';
 	import { attentionKey } from '#lib/overview.ts';
@@ -22,7 +23,6 @@
 		autoConfirmKey,
 		differenceText,
 		groupSuggestions,
-		questionParts,
 		targetText,
 		type SuggestionGroup
 	} from '#lib/suggestions.ts';
@@ -379,7 +379,6 @@
 		<tbody>
 			{#each groups as g (g.transactionId)}
 				{#each g.targets as s (s.id)}
-					{const q = $derived(questionParts(s))}
 					<tr aria-labelledby="s{s.id}-title">
 						<td class="desc tx">
 							<LevelIcon level="warning" />
@@ -397,7 +396,7 @@
 						<td class="amt">{formatCents(g.amountCents)}</td>
 						<td class="desc question">
 							<span id="s{s.id}-title" class="name">
-								{q.before}<span class="target">{q.name}</span>{q.after}
+								<SuggestionQuestion suggestion={s} />
 							</span><Facts facts={targetFacts(s, g)} block />
 						</td>
 						<td class="diff">{differenceText(s)}</td>
@@ -446,11 +445,6 @@
 	}
 	strong:focus {
 		outline: none;
-	}
-	/* The bill's or account's name, so it never reads as part of the question. */
-	.target {
-		color: var(--accent);
-		font-weight: 600;
 	}
 	.name {
 		font-weight: 500;

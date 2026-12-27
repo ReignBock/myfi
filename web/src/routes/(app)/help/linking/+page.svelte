@@ -126,7 +126,7 @@
 		is on the left and what it would link to is on the right. On a phone, the transaction is on top.
 	</p>
 	<ul>
-		<li>A bill shows its group, date, total, and your share.</li>
+		<li>A bill shows its group, date, total, and your share. Tap its name to open it.</li>
 		<li>
 			A payment shows the account, the due date it would count toward, the amount due, and what is
 			paid of it so far.

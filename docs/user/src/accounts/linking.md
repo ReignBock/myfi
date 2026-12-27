@@ -87,7 +87,7 @@ To find them:
 
 Each suggestion asks a question, such as Is this your City Utilities bill? The bank transaction is on the left and what it would link to is on the right. On a phone, the transaction is on top.
 
-- A bill shows its group, date, total, and your share.
+- A bill shows its group, date, total, and your share. Tap its name to open it.
 - A payment shows the account, the due date it would count toward, the amount due, and what is paid of it so far.
 - A transfer, an expected transaction, or pay shows its date and amount.
 

@@ -51,10 +51,11 @@
 	import LoadFailed from './LoadFailed.svelte';
 	import MatchRow from './MatchRow.svelte';
 	import Skeleton from './Skeleton.svelte';
+	import SuggestionQuestion from './SuggestionQuestion.svelte';
 	import TransactionViewPicker from './TransactionViewPicker.svelte';
 	import TransactionComments from './TransactionComments.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
-	import { questionParts, targetText } from '#lib/suggestions.ts';
+	import { targetText } from '#lib/suggestions.ts';
 
 	type Transaction = components['schemas']['Transaction'];
 	type Suggestion = components['schemas']['Suggestion'];
@@ -739,9 +740,8 @@
 							<td colspan="4">
 								{#if editable}
 									{#each waiting as x (x.id)}
-										{const q = $derived(questionParts(x))}
 										<div class="suggestion">
-											<p>{q.before}<strong>{q.name}</strong>{q.after}</p>
+											<p><SuggestionQuestion suggestion={x} /></p>
 											<div class="buttons">
 												<Button
 													variant="secondary"
@@ -1172,9 +1172,6 @@
 		flex-direction: column;
 		gap: var(--space-2);
 		font-size: var(--text-sm);
-	}
-	.suggestion strong {
-		color: var(--accent);
 	}
 	.buttons,
 	.actions {

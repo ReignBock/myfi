@@ -157,6 +157,12 @@ test('accept a bill suggestion', async ({ page, browser }, info) => {
 	// The account says so after its figures; Review opens the suggestions.
 	await page.goto(`/accounts/${checking.id}`);
 	await expect(page.getByText('1 suggestion waiting', { exact: true })).toBeVisible();
+	// The open row asks the same question, and the bill's name opens the bill.
+	await page.getByRole('button', { name: /^Details for CITY ELECTRIC/ }).click();
+	await expect(page.getByRole('link', { name: 'City Electric', exact: true })).toHaveAttribute(
+		'href',
+		new RegExp(`^/bills/\\d+\\?group=${f.groupId}$`)
+	);
 	await page.getByRole('button', { name: 'Review', exact: true }).click();
 	await page.waitForURL((u) => u.pathname === '/suggestions');
 
@@ -191,7 +197,11 @@ test('accept a bill suggestion', async ({ page, browser }, info) => {
 	await expect(tx.getByText('CITY ELECTRIC')).toBeVisible();
 	await expect(tx.getByText('Links checking')).toBeVisible();
 	await expect(item.getByText('-$120', { exact: true })).toBeVisible();
-	await expect(item.getByText('City Electric', { exact: true })).toBeVisible();
+	// The bill's name opens the bill.
+	await item.getByRole('link', { name: 'City Electric', exact: true }).click();
+	await page.waitForURL((u) => /^\/bills\/\d+$/.test(u.pathname));
+	await expect(page.getByLabel('Payee')).toHaveValue('City Electric');
+	await page.goBack();
 	await expect(item.getByText(f.groupName, { exact: false })).toBeVisible();
 	await expect(item.getByText('Total $120', { exact: true })).toBeVisible();
 	await expect(item.getByText('Your share $60', { exact: true })).toBeVisible();

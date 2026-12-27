@@ -40,8 +40,8 @@
 	type Person = components['schemas']['Person'];
 	type RecurringBill = components['schemas']['RecurringBill'];
 
-	// The bill comes from its month: the address names the bill, and ?group=
-	// and ?month= name where Splits found it.
+	// The bill comes from its month: the address names the bill, ?group= its
+	// group, and ?month= its month when the link knows it.
 	const billId = $derived(Number(page.params.id));
 	const groupId = $derived(Number(page.url.searchParams.get('group')));
 	const monthParam = $derived(page.url.searchParams.get('month'));
@@ -87,19 +87,27 @@
 		form = null;
 		offer = null;
 		errors = {};
-		if (!Number.isInteger(id) || !Number.isInteger(gid) || gid < 1 || !isMonth(m)) {
+		if (!Number.isInteger(id) || !Number.isInteger(gid) || gid < 1 || (m !== null && !isMonth(m))) {
 			status = 'missing';
 			return;
 		}
 		try {
 			const path = { groupId: gid };
+			const month =
+				m ??
+				(
+					await call(
+						api.GET('/groups/{groupId}/bills/{billId}', {
+							params: { path: { ...path, billId: id } }
+						})
+					)
+				).month;
+			if (s !== seq) return;
 			const [me, group, types, view] = await Promise.all([
 				loadMe(),
 				call(api.GET('/groups/{groupId}', { params: { path } })),
 				call(api.GET('/groups/{groupId}/bill-types', { params: { path } })),
-				call(
-					api.GET('/groups/{groupId}/months/{month}', { params: { path: { ...path, month: m } } })
-				)
+				call(api.GET('/groups/{groupId}/months/{month}', { params: { path: { ...path, month } } }))
 			]);
 			if (s !== seq) return;
 			const listed = view.bills.find((b) => b.id === id);
