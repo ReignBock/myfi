@@ -2674,7 +2674,7 @@ export interface components {
             change: boolean;
             /** @description The percentages of its `entry`: `changeBillDue`. */
             portions: boolean;
-            /** @description Paid another way. When the bill's `kind` is bill it is `handled` of `changeBillDue`, true or false. Else it is `markDueHandled`, with the bill's `accountId`, and `dueOn`, `payoff` and `promotionId` of the due date. Nothing takes that back, so this is false once it is marked. */
+            /** @description Paid another way. When the bill's `kind` is bill it is `handled` of `changeBillDue`, true or false. Else it is `markDueHandled`, with the bill's `accountId`, and `dueOn`, `payoff` and `promotionId` of the due date. Nothing takes that back, so it is true only for an overdue due date, and for a past payoff inside a card, paid or not, until it is marked. */
             handled: boolean;
         };
         /** @description One due date of a bill. */

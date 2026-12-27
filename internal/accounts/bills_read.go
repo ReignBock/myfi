@@ -58,7 +58,7 @@ type BillDue struct {
 // DueActions is what a person can change on a due date: Change covers its date,
 // amounts and comment, and Percentages those of its entry. Handle is Paid another
 // way: with UpdateDue, and with MarkHandled for the payment of an account, which
-// nothing takes back.
+// nothing takes back. See canHandle.
 type DueActions struct{ Change, Percentages, Handle bool }
 
 // left returns what is left to pay of the due date, from every link.
@@ -479,12 +479,16 @@ func (s *Service) accountView(ctx context.Context, q querier, actor money.Person
 	return s.fillView(ctx, q, actor, b, sp, v, dues)
 }
 
-// canHandle reports whether MarkHandled changes the due date d of an account with
-// the terms t. A shared one that is paid stays paid.
+// canHandle reports whether to offer Paid another way on the due date d of an
+// account with the terms t. It is stricter than MarkHandled, which takes a paid
+// date too: the payment would then count nowhere, and nothing takes the mark back.
+// Only a payoff inside a card is offered while it is paid, once it is past: a card
+// payment goes to the oldest due date first, so it may have been meant for the card.
 func (s *Service) canHandle(t dueTerms, d BillDue) bool {
 	item := DueItem{Payoff: d.Payoff}
 	if a := d.AmountDue; a != nil {
-		if a.Handled || a.OnFinanceDay {
+		ofCard := a.Payoff && a.PromotionID != nil && !a.Handled
+		if !a.Overdue && !ofCard {
 			return false
 		}
 		item.PromotionID = a.PromotionID

@@ -146,6 +146,9 @@ func TestBillFlagsMatchOperations(t *testing.T) {
 		"due once": {private(func(f *linkFixture) accounts.BillInput { return f.shared(plumber("2026-11-20")) }), []person{jordan, casey}},
 		"settled":  {func(f *linkFixture) int64 { id := split("2026-10-20")(f); f.settle("2026-10-01"); return id }, []person{jordan, casey}},
 		"a loan":   {lateLoan, []person{jordan, {"Riley", accounts.RightsView}, {"Riley", accounts.RightsEdit}}},
+		"a loan with a paid month": {func(f *linkFixture) int64 {
+			return f.billOf(f.oldLoan(map[string]money.Cents{"2026-09-10": mortgagePayment}))
+		}, []person{jordan}},
 		"a split loan": {func(f *linkFixture) int64 {
 			id := lateLoan(f)
 			f.split(f.jordan, id, f.halves("2026-11-15"))
@@ -275,6 +278,14 @@ func TestBillFlagsMatchOperations(t *testing.T) {
 						_, err := f.changeDue(who, id, on, accounts.DueInput{Portions: f.halves(on).Portions})
 						return err
 					})
+					if account != 0 && d.Status == accounts.BillPaid {
+						// MarkHandled takes it, but it is not offered: the payment would
+						// then count nowhere, and nothing takes the mark back.
+						if slices.Contains(can, "Handle") {
+							t.Errorf("%sHandle is offered on a paid date", at)
+						}
+						continue
+					}
 					check("Handle", slices.Contains(can, "Handle"), func(accounts.BillView, []accounts.BillDue) error {
 						if account != 0 {
 							return f.svc.MarkHandled(f.ctx, who, account, d.On, accounts.DueItem{})
@@ -344,4 +355,39 @@ func TestCountedPayments(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("due = %q, want %q", got, want)
 	}
+}
+
+// TestCardPayoffHandle: a payoff inside a card can be marked Paid another way once
+// it is past, paid or not, and the card's own payment only while it is overdue.
+func TestCardPayoffHandle(t *testing.T) {
+	f := newLinkFixture(t)
+	f.moveTo("2027-01-05")
+	f.days(f.jordan, 1)
+	card := f.card(f.jordan, "Card", 10)
+	promo, err := f.svc.AddPromotion(f.ctx, f.jordan, card, accounts.PromotionInput{Name: "Laptop", PurchaseOn: day("2026-06-15"),
+		EndOn: day("2027-04-20"), PaymentCents: 10000, PostPromoRateBP: 2699, Balance: 50000, PurchaseCents: 120000, PayoffDays: ptr(10)})
+	f.check(err)
+	f.balance(card, "2027-04-01", -60000)
+	want := func(want ...string) {
+		t.Helper()
+		_, dues := f.readBill(f.jordan, f.billOf(card))
+		var got []string
+		for _, d := range dues {
+			if d.On.Equal(day("2027-04-10")) {
+				got = append(got, fmt.Sprintf("payoff %v %s %v", d.Payoff, d.Status, d.Can.Handle))
+			}
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Fatalf("due on Apr 10 = %q, want %q", got, want)
+		}
+	}
+	f.moveTo("2027-04-10")
+	want("payoff false notPaid false", "payoff true notPaid false")
+	f.moveTo("2027-04-12")
+	want("payoff false overdue true", "payoff true overdue true")
+	f.pay(card, "2027-04-05", 100000)
+	want("payoff false paid false", "payoff true paid true")
+	f.check(f.svc.MarkHandled(f.ctx, f.jordan, card, day("2027-04-10"), accounts.DueItem{Payoff: true, PromotionID: &promo.ID}))
+	want("payoff false paid false", "payoff true closed false")
 }

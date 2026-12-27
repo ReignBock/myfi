@@ -712,8 +712,10 @@ func TestAccountBillPayments(t *testing.T) {
 			t.Fatalf("reads\n%s\nwant\n%s", got, strings.Join(lines, "\n"))
 		}
 	}
+	// markDueHandled takes the paid date too, but it is not offered there: the
+	// payment would then count nowhere, and nothing takes the mark back.
 	const from = " HOME LENDER from Everyday"
-	want(s.jordan, "2026-09-10 paid 0 paid 10000 on 2026-10-09"+from+" tx0 can",
+	want(s.jordan, "2026-09-10 paid 0 paid 10000 on 2026-10-09"+from+" tx0",
 		"2026-10-10 overdue 5000 paid 5000 on 2026-10-09"+from+" tx0 can", "2026-11-10 overdue 10000 can", "2026-12-10 notPaid 10000")
 	s.shareAccount(t, loan, s.riley, "view")
 	want(s.riley, "2026-09-10 paid 0 paid 10000 on 2026-10-09", "2026-10-10 overdue 5000 paid 5000 on 2026-10-09", "2026-11-10 overdue 10000", "2026-12-10 notPaid 10000")
@@ -723,7 +725,7 @@ func TestAccountBillPayments(t *testing.T) {
 
 	// The flag's operation is markDueHandled, which nothing takes back.
 	wantStatus(t, s.e.As(s.jordan).Do("POST", at("/accounts/%d/handled/2026-11-10", loan), map[string]any{}), 204)
-	want(s.jordan, "2026-09-10 paid 0 paid 10000 on 2026-10-09"+from+" tx0 can",
+	want(s.jordan, "2026-09-10 paid 0 paid 10000 on 2026-10-09"+from+" tx0",
 		"2026-10-10 overdue 5000 paid 5000 on 2026-10-09"+from+" tx0 can", "2026-11-10 handled 0", "2026-12-10 notPaid 10000")
 }
 
