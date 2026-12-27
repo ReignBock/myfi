@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
@@ -964,15 +966,20 @@ func TestBillPrivateDateStaysPrivate(t *testing.T) {
 	t.Run("a one-time bill", func(t *testing.T) {
 		for _, comment := range []string{"", "PRIVATE NOTE"} {
 			f := newLinkFixture(t)
-			b := f.addBill(f.jordan, plumber("2026-11-20"))
+			b := f.addBill(f.jordan, phone("2026-11-20"))
 			_, err := f.changeDue(f.jordan, b.ID, "2026-11-20", accounts.DueInput{Comment: &comment})
 			f.check(err)
-			f.splitBill(b.ID, "2026-11-22")
-			_, err = f.changeDue(f.jordan, b.ID, "2026-11-20", accounts.DueInput{On: ptr(day("2026-11-25"))})
+			f.splitBill(b.ID, "2026-12-20")
+			in := phone("2026-11-20")
+			in.Repeat = bills.Never
+			_, err = f.update(f.jordan, b.ID, in)
+			f.check(err)
+			_, err = f.changeDue(f.jordan, b.ID, "2026-11-20", accounts.DueInput{On: ptr(day("2026-12-25"))})
 			if conflictReason(err) == "" {
 				t.Fatalf("the due date moves into the split: %v", err)
 			}
-			_, err = f.update(f.jordan, b.ID, plumber("2026-11-25"))
+			in.FirstOn = day("2026-12-25")
+			_, err = f.update(f.jordan, b.ID, in)
 			if comment != "" {
 				if conflictReason(err) == "" {
 					t.Fatalf("the bill moves into the split with a comment: %v", err)
@@ -981,7 +988,7 @@ func TestBillPrivateDateStaysPrivate(t *testing.T) {
 				continue
 			}
 			f.check(err)
-			f.wantDues(f.casey, b.ID, "2026-11-25 20000 notPaid entry 2026-11-25 2026-11 20000")
+			f.wantDues(f.casey, b.ID, "2026-12-25 6500 notPaid")
 		}
 	})
 	t.Run("a day between two due dates", func(t *testing.T) {
@@ -996,6 +1003,104 @@ func TestBillPrivateDateStaysPrivate(t *testing.T) {
 		f.moveTo("2026-12-01")
 		f.wantDues(f.jordan, b.ID, "2026-10-20 6500 overdue", "2026-11-28 6500 overdue", "2026-12-28 6500 notPaid entry 2026-12-28 2026-12 6500")
 		f.wantDues(f.casey, b.ID, "2026-12-28 6500 notPaid entry 2026-12-28 2026-12 6500")
+	})
+}
+
+// TestBillSplitNeedsADueDate: a split starts with a due date of its bill, so one
+// that would never share anything is refused.
+func TestBillSplitNeedsADueDate(t *testing.T) {
+	split := func(f *linkFixture, id int64, from string) error {
+		return pgx.BeginFunc(f.ctx, f.db, func(tx pgx.Tx) error {
+			f.check(f.sp.LockGroupForLink(f.ctx, tx, f.jordan, f.group))
+			b, err := bills.Lock(f.ctx, tx, id)
+			f.check(err)
+			_, err = f.sp.SetSplit(f.ctx, tx, f.jordan, b, splits.SplitInput{GroupID: f.group, BillTypeID: f.electric, Payer: f.jordan, FromOn: day(from)})
+			return err
+		})
+	}
+	refused := func(t *testing.T, f *linkFixture, err error) {
+		t.Helper()
+		var bad *splits.ValidationError
+		if !errors.As(err, &bad) || bad.Field != "fromOn" {
+			t.Fatalf("a split with no due date = %v", err)
+		}
+		if n := f.count(`bill_splits`); n != 0 {
+			t.Fatal("the split is stored")
+		}
+	}
+	t.Run("stopped bill", func(t *testing.T) {
+		f := newLinkFixture(t)
+		b := f.addBill(f.jordan, phone("2026-10-20"))
+		f.check(f.svc.StopBill(f.ctx, f.jordan, b.ID))
+		refused(t, f, split(f, b.ID, "2026-11-01"))
+		f.check(split(f, b.ID, "2026-10-01"))
+	})
+	t.Run("one-time bill", func(t *testing.T) {
+		f := newLinkFixture(t)
+		b := f.addBill(f.jordan, plumber("2026-11-20"))
+		refused(t, f, split(f, b.ID, "2026-11-21"))
+		f.check(split(f, b.ID, "2026-11-20"))
+	})
+	t.Run("new one-time bill", func(t *testing.T) {
+		f := newLinkFixture(t)
+		in := f.shared(plumber("2026-11-20"))
+		in.Split.FromOn = day("2026-12-20")
+		_, err := f.svc.CreateBill(f.ctx, f.jordan, in)
+		if validationField(err) != "fromOn" {
+			t.Fatalf("CreateBill = %v", err)
+		}
+		if n := f.count(`bills`); n != 0 {
+			t.Fatal("the bill is stored")
+		}
+	})
+}
+
+// TestBillSharedDateStaysShared: a change does not take a due date with an entry
+// out of the split, when a private one keeps the split from starting earlier.
+func TestBillSharedDateStaysShared(t *testing.T) {
+	const reason = "This bill has a due date that is not split between that day and the start of the split. Choose a later day."
+	setup := func(t *testing.T, private string) (*linkFixture, int64) {
+		f := newLinkFixture(t)
+		b := f.addBill(f.jordan, phone("2026-11-20"))
+		_, err := f.changeDue(f.jordan, b.ID, "2026-11-20", accounts.DueInput{Actual: cents(6500)})
+		f.check(err)
+		f.splitBill(b.ID, "2026-12-20")
+		f.exec(`update bill_dues set scheduled_on = $2, due_on = $2 where bill_id = $1 and scheduled_on = '2026-11-20'`, b.ID, day(private))
+		f.moveTo("2026-12-01")
+		return f, b.ID
+	}
+	for name, c := range map[string]struct {
+		private, to string
+		repeat      bills.Repeat
+	}{
+		"never":   {"2026-11-20", "2026-11-15", bills.Never},
+		"monthly": {"2026-12-05", "2026-12-03", bills.Monthly},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, id := setup(t, c.private)
+			before := f.groupEntry()
+			in := phone(c.to)
+			in.Repeat = c.repeat
+			if _, err := f.update(f.jordan, id, in); conflictReason(err) != reason {
+				t.Fatalf("UpdateBill = %v, want a refusal", err)
+			}
+			if got := f.groupEntry(); got != before {
+				t.Fatalf("entry = %q, was %q", got, before)
+			}
+		})
+	}
+	t.Run("never, by its due date", func(t *testing.T) {
+		f, id := setup(t, "2026-11-20")
+		in := phone("2026-12-22")
+		in.Repeat = bills.Never
+		_, err := f.update(f.jordan, id, in)
+		f.check(err)
+		if _, err := f.changeDue(f.jordan, id, "2026-12-22", accounts.DueInput{On: ptr(day("2026-11-15"))}); conflictReason(err) != reason {
+			t.Fatalf("UpdateDue = %v, want a refusal", err)
+		}
+		_, err = f.changeDue(f.jordan, id, "2026-12-22", accounts.DueInput{On: ptr(day("2026-11-25"))})
+		f.check(err)
+		f.wantDues(f.casey, id, "2026-11-25 6500 overdue entry 2026-11-25 2026-11 6500")
 	})
 }
 
@@ -1114,6 +1219,29 @@ func TestBillKeepsItsDay(t *testing.T) {
 		f.moveTo("2029-03-01")
 		f.wantDues(f.jordan, b.ID, "2028-02-29 6500 overdue", "2029-02-28 6500 overdue entry 2029-02-28 2029-02 6500",
 			"2029-03-29 6500 notPaid entry 2029-03-29 2029-03 6500")
+	})
+	// The bill's day is 20, and the first due date Casey sees is a paid one on
+	// the 25th.
+	t.Run("repeat, a later day", func(t *testing.T) {
+		f := newLinkFixture(t)
+		in := phone("2026-11-25")
+		in.Repeat = bills.Yearly
+		b := f.addBill(f.jordan, f.shared(in))
+		_, err := f.changeDue(f.jordan, b.ID, "2026-11-25", accounts.DueInput{Actual: cents(6500)})
+		f.check(err)
+		in.FirstOn = day("2026-10-20")
+		_, err = f.update(f.jordan, b.ID, in)
+		f.check(err)
+		v, _ := f.readBill(f.casey, b.ID)
+		if !v.Schedule.First.Equal(day("2026-11-25")) {
+			t.Fatalf("Casey is shown %s", v.Schedule.First)
+		}
+		in.FirstOn, in.Repeat = v.Schedule.First, bills.Monthly
+		v, err = f.update(f.casey, b.ID, in)
+		f.check(err)
+		if v.Next == nil || !v.Next.On.Equal(day("2026-12-20")) {
+			t.Fatalf("next = %+v, want 2026-12-20", v.Next)
+		}
 	})
 	t.Run("repeat, a date of its own", func(t *testing.T) {
 		f := newLinkFixture(t)

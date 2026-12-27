@@ -493,7 +493,7 @@ func TestEntryOfAnEndedSplitLeavesTheNewSplit(t *testing.T) {
 			return err
 		}
 		_, err = r.svc.SetSplit(r.f.ctx, tx, r.jordan, b, splits.SplitInput{GroupID: cabin.ID, BillTypeID: repairs.ID, Payer: r.jordan,
-			FromOn: day(t, "2026-12-01")})
+			FromOn: day(t, "2026-11-03")})
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -508,7 +508,7 @@ func TestEntryOfAnEndedSplitLeavesTheNewSplit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sp.GroupID != cabin.ID || sp.BillTypeID != repairs.ID || sp.Payer != r.jordan || !sp.FromOn.Equal(day(t, "2026-12-01")) {
+	if sp.GroupID != cabin.ID || sp.BillTypeID != repairs.ID || sp.Payer != r.jordan || !sp.FromOn.Equal(day(t, "2026-11-03")) {
 		t.Fatalf("split = %+v, want it unchanged", sp)
 	}
 }

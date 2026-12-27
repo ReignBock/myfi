@@ -34,6 +34,10 @@ const (
 // ErrSplitChanged means a bill's split began while a change waited for the bill.
 var ErrSplitChanged error = &ConflictError{Reason: "This bill's split changed. Try again."}
 
+// ErrLeavesSplit means a change would move a due date that has an entry to
+// before its split.
+var ErrLeavesSplit = errors.New("a shared due date leaves its split")
+
 // Split is the agreement that a group shares a bill. It covers the due dates
 // scheduled on or after FromOn, until it ends. PaidFrom is the payer's pick of
 // a paying account.
@@ -133,11 +137,28 @@ func setSplitPortions(ctx context.Context, tx pgx.Tx, splitID int64, p []money.P
 
 // SetSplit splits a bill with a group the actor is a member of, or changes the
 // bill's running split with that group. Entries already made stay as they are.
-// The split starts with the bill's first due date on or after in.FromOn, or on
-// that day when there is none. The payer must be a member, and the bill type
+// The split starts with the bill's first due date on or after in.FromOn: a bill
+// with none is a ValidationError. The payer must be a member, and the bill type
 // active unless the split keeps it. A new payer starts with no paying account picked. While the bill is
 // split with another group it is a ConflictError.
 func (s *Service) SetSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, in SplitInput) (Split, error) {
+	sp, err := s.setSplit(ctx, tx, actor, b, in)
+	if err != nil {
+		return Split{}, err
+	}
+	on, ok, err := bills.FirstFrom(ctx, tx, b, s.today(), sp.FromOn)
+	if err != nil {
+		return Split{}, err
+	}
+	if !ok {
+		return Split{}, &ValidationError{Field: "fromOn", Message: "The bill has no due date on or after this day. Choose an earlier day."}
+	}
+	return StartOn(ctx, tx, sp, on)
+}
+
+// setSplit is SetSplit for a split that starts on in.FromOn, whatever the bill's
+// due dates: the first day of a recurring bill's start month.
+func (s *Service) setSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, in SplitInput) (Split, error) {
 	if ok, err := isMember(ctx, tx, in.GroupID, actor); err != nil {
 		return Split{}, err
 	} else if !ok {
@@ -171,11 +192,6 @@ func (s *Service) SetSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 	}
 	if err := checkPortions(ctx, tx, in.GroupID, in.Portions); err != nil {
 		return Split{}, err
-	}
-	if on, ok, err := bills.FirstFrom(ctx, tx, b, s.today(), in.FromOn); err != nil {
-		return Split{}, err
-	} else if ok {
-		in.FromOn = on
 	}
 	return storeSplit(ctx, tx, b.ID, cur, in)
 }
@@ -608,6 +624,36 @@ func MoveStart(ctx context.Context, tx pgx.Tx, old bills.Bill, next bills.Schedu
 		return sp, nil
 	}
 	return StartOn(ctx, tx, sp, on)
+}
+
+// SharedDues returns the IDs of the due dates that the running split sp covers
+// and that have an entry of its group.
+func SharedDues(ctx context.Context, q querier, sp Split) ([]int64, error) {
+	rows, err := q.Query(ctx, `select d.id from bill_dues d join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
+		where d.bill_id = $1 and e.group_id = $2 and d.scheduled_on >= $3 order by d.id`, sp.BillID, sp.GroupID, sp.FromOn)
+	if err != nil {
+		return nil, fmt.Errorf("list shared due dates of bill %d: %w", sp.BillID, err)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, fmt.Errorf("list shared due dates of bill %d: %w", sp.BillID, err)
+	}
+	return out, nil
+}
+
+// CheckShared checks, after a change of the bill, that the split sp still covers
+// those of the due dates dues, from SharedDues before it, that still have an
+// entry. Otherwise it is ErrLeavesSplit.
+func CheckShared(ctx context.Context, q querier, sp Split, dues []int64) error {
+	var left bool
+	if err := q.QueryRow(ctx, `select exists (select 1 from bill_dues d join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
+		where d.id = any(coalesce($1::bigint[], '{}')) and d.scheduled_on < $2)`, dues, sp.FromOn).Scan(&left); err != nil {
+		return fmt.Errorf("check the shared due dates of bill %d: %w", sp.BillID, err)
+	}
+	if left {
+		return ErrLeavesSplit
+	}
+	return nil
 }
 
 // StartOn starts the running split sp on the day on.

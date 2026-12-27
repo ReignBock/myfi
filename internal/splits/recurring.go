@@ -74,7 +74,7 @@ func (s *Service) CreateRecurring(ctx context.Context, actor money.PersonID, gro
 		if err != nil {
 			return err
 		}
-		if _, err := s.SetSplit(ctx, tx, actor, b, splitOfRecurring(groupID, in)); err != nil {
+		if _, err := s.setSplit(ctx, tx, actor, b, splitOfRecurring(groupID, in)); err != nil {
 			return err
 		}
 		if rb, err = loadRecurringIn(ctx, tx, groupID, b.ID); err != nil {
@@ -134,7 +134,7 @@ func (s *Service) UpdateRecurring(ctx context.Context, actor money.PersonID, gro
 		if b, err = bills.Reschedule(ctx, tx, b, monthlyFrom(in.StartMonth, in.DayOfMonth), s.today(), time.Time{}, nil); err != nil {
 			return err
 		}
-		if _, err := s.SetSplit(ctx, tx, actor, b, splitOfRecurring(groupID, in)); err != nil {
+		if _, err := s.setSplit(ctx, tx, actor, b, splitOfRecurring(groupID, in)); err != nil {
 			return err
 		}
 		if rb, err = loadRecurringIn(ctx, tx, groupID, id); err != nil {

@@ -623,3 +623,28 @@ func TestGenerateUsesInstallZone(t *testing.T) {
 		t.Fatalf("after local midnight: created %d, %v", n, err)
 	}
 }
+
+// TestRecurringKeepsItsStartMonth: a change keeps the start month given, also
+// when the first month's bill is deleted.
+func TestRecurringKeepsItsStartMonth(t *testing.T) {
+	r := newRecurGroup(t, "2026-11-05")
+	in := r.recurInput(t, "2026-11")
+	rb := r.createRecurring(t, in)
+	if rb.StartMonth != in.StartMonth {
+		t.Fatalf("created from %s", rb.StartMonth)
+	}
+	if err := r.svc.DeleteBill(r.f.ctx, r.jordan, r.group.ID, r.bills(t, rb.ID)[0].id); err != nil {
+		t.Fatal(err)
+	}
+	in.Expected = 95000
+	got, err := r.svc.UpdateRecurring(r.f.ctx, r.jordan, r.group.ID, rb.ID, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.StartMonth != in.StartMonth || got.Expected != 95000 {
+		t.Fatalf("changed = %+v, want the start month 2026-11", got)
+	}
+	if n := r.f.scalar(`select count(*) from history where kind = 'recurring.updated' and after::text like '%2026-12%'`); n != 0 {
+		t.Fatal("the history says 2026-12")
+	}
+}
