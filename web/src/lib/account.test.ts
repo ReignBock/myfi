@@ -98,6 +98,13 @@ describe('rowControls', () => {
 		});
 	});
 
+	it("gives a bill's due date no control", () => {
+		expect(rowControls({ source: 'expected', pending: false, billId: 7 }, true)).toEqual({
+			edit: false,
+			remove: false
+		});
+	});
+
 	it('gives view rights no control', () => {
 		expect(rowControls({ source: 'manual', pending: false }, false)).toEqual({
 			edit: false,
@@ -189,7 +196,7 @@ describe('linkText', () => {
 		expect(linkText({ kind: 'bill', targetName: 'Utility Co', automatic: false })).toBe(
 			'Utility Co (bill)'
 		);
-		expect(linkText({ kind: 'bill', automatic: false })).toBe('A shared bill');
+		expect(linkText({ kind: 'bill', automatic: false })).toBe('A bill');
 		expect(linkText({ kind: 'payment', targetName: 'Visa', automatic: false })).toBe(
 			'Visa (payment)'
 		);

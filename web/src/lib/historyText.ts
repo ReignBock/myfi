@@ -762,12 +762,20 @@ function accountTold(
 		case 'match.acknowledged':
 			return { action: 'Confirmed', what: 'Different amount', kind: 'Link', changes: [] };
 		case 'match.amount': {
+			const answer = after?.answer;
+			if (answer !== 'changed' && answer !== 'kept') return null;
 			const to = money(after?.amountCents);
-			if (!to) return null;
-			if (after?.answer === 'changed') {
+			// The server leaves out the amount of a bill that the reader does not see.
+			if (!to) {
+				return {
+					action: answer === 'changed' ? 'Changed' : 'Confirmed',
+					what: 'Expected amount',
+					changes: []
+				};
+			}
+			if (answer === 'changed') {
 				return setting('Expected amount', money(before?.amountCents), to);
 			}
-			if (after?.answer !== 'kept') return null;
 			return {
 				action: 'Confirmed',
 				what: 'Expected amount',

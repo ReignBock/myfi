@@ -61,6 +61,8 @@ type txBody struct {
 	Links       []linkSummaryBody `json:"links"`
 	Match       *matchBody        `json:"match"`
 	Interest    *bool             `json:"interest"`
+	BillID      *int64            `json:"billId"`
+	ScheduledOn string            `json:"scheduledOn"`
 }
 
 type txPageBody struct {
@@ -304,7 +306,7 @@ func TestEntriesAndTransactionPages(t *testing.T) {
 	var exp txBody
 	res = e.As(jordan).Do("POST", at("/accounts/%d/expected", a.ID), map[string]any{"postedOn": "2026-12-01", "amountCents": -9000, "description": "Rent"})
 	res.Decode(&exp)
-	if res.Status != 201 || exp.Source != "expected" {
+	if res.Status != 201 || exp.Source != "expected" || exp.ID != 0 || exp.BillID == nil || exp.ScheduledOn != "2026-12-01" {
 		t.Fatalf("expected: %d %s", res.Status, res.Body)
 	}
 	var acct accountBody
@@ -329,7 +331,16 @@ func TestEntriesAndTransactionPages(t *testing.T) {
 	wantProblem(t, e.As(casey).Do("POST", base, map[string]any{"postedOn": "2026-11-03", "amountCents": -1, "description": "X"}), 403)
 	wantProblem(t, e.As(casey).Do("DELETE", at("/entries/%d", tx.ID), nil), 403)
 
-	wantStatus(t, e.As(jordan).Do("DELETE", at("/entries/%d", exp.ID), nil), 204)
+	// A page can end with the bill's due date, which has ID 0.
+	var top, rest txPageBody
+	e.As(jordan).Do("GET", at("/accounts/%d/transactions?limit=1", a.ID), nil).Decode(&top)
+	if len(top.Transactions) != 1 || top.Transactions[0].BillID == nil || *top.Transactions[0].BillID != *exp.BillID || top.NextCursor == nil {
+		t.Fatalf("page of the due date: %+v", top)
+	}
+	e.As(jordan).Do("GET", at("/accounts/%d/transactions?cursor=%s", a.ID, *top.NextCursor), nil).Decode(&rest)
+	if len(rest.Transactions) != 1 || rest.Transactions[0].ID != tx.ID || rest.Transactions[0].BillID != nil || rest.NextCursor != nil {
+		t.Fatalf("page after the due date: %+v", rest)
+	}
 	wantStatus(t, e.As(jordan).Do("DELETE", at("/entries/%d", tx.ID), nil), 204)
 	wantProblem(t, e.As(jordan).Do("DELETE", at("/entries/%d", tx.ID), nil), 404)
 

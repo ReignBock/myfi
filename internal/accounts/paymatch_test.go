@@ -49,7 +49,7 @@ func TestDepositMatchesPayOnItsOwn(t *testing.T) {
 	if m := f.matchOf(f.jordan, f.everyday, late); !m.Automatic || m.Difference != -10000 {
 		t.Fatalf("match = %+v", m)
 	}
-	if f.budgetBill(late) || f.count(`suggestions`) != 0 {
+	if f.count(`transactions where id = $1 and budget_bill`, late) != 0 || f.count(`suggestions`) != 0 {
 		t.Fatal("a deposit is a budget bill, or kept a suggestion")
 	}
 	for _, tr := range f.transactions(f.jordan, f.everyday) {

@@ -353,8 +353,15 @@ func (s *Service) makeDue(ctx context.Context, tx pgx.Tx, b bills.Bill, sp *spli
 // edit. With Split a group shares it from the start: the rules of
 // splits.SetSplit apply. PaidFrom is then the owner's pick for when the split
 // ends, and also the split's when the actor is its payer, which takes the
-// accounts of SetRecurringPaidFrom only.
+// accounts of SetRecurringPaidFrom only. Afterwards myFi looks for payments of it
+// (matchBill), which the view does not have yet.
 func (s *Service) CreateBill(ctx context.Context, actor money.PersonID, in BillInput) (BillView, error) {
+	return s.createBill(ctx, actor, in, nil)
+}
+
+// createBill is CreateBill, with pay run on the new bill before it is stored. pay
+// is nil or links a transaction of the account from.
+func (s *Service) createBill(ctx context.Context, actor money.PersonID, in BillInput, pay func(tx pgx.Tx, b bills.Bill) error, from ...int64) (BillView, error) {
 	if s.splits == nil {
 		return BillView{}, errNoSplits
 	}
@@ -373,6 +380,9 @@ func (s *Service) CreateBill(ctx context.Context, actor money.PersonID, in BillI
 			}
 		}
 		if in.PaidFrom != nil {
+			if _, err := tx.Exec(ctx, `select id from accounts where id = any($1) order by id for update`, append(from, *in.PaidFrom)); err != nil {
+				return fmt.Errorf("lock the accounts of a new bill: %w", err)
+			}
 			if err := checkBillAccount(ctx, tx, actor, actor, *in.PaidFrom); err != nil {
 				return err
 			}
@@ -420,12 +430,18 @@ func (s *Service) CreateBill(ctx context.Context, actor money.PersonID, in BillI
 		if err := s.makeDue(ctx, tx, b, sp); err != nil {
 			return err
 		}
+		if pay != nil {
+			if err := pay(tx, b); err != nil {
+				return err
+			}
+		}
 		out, _, err = s.viewBill(ctx, tx, actor, b.ID)
 		return err
 	}))
 	if err != nil {
 		return BillView{}, err
 	}
+	s.matchBill(ctx, out.ID)
 	return out, nil
 }
 
@@ -536,6 +552,7 @@ func (s *Service) UpdateBill(ctx context.Context, actor money.PersonID, id int64
 	if err != nil {
 		return BillView{}, err
 	}
+	s.matchBill(ctx, id)
 	return out, nil
 }
 
@@ -1155,6 +1172,7 @@ func (s *Service) UpdateDue(ctx context.Context, actor money.PersonID, id int64,
 	if err != nil {
 		return BillDue{}, err
 	}
+	s.matchBill(ctx, id)
 	return out, nil
 }
 

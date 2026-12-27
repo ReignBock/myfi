@@ -515,8 +515,9 @@ func registerSaveEntry(s *sdk.Server, e env, t Tool) {
 		Title:       "Save a transaction manually",
 		InputSchema: saveEntrySchema,
 		Description: "action add enters a transaction in a manual account. With other_account_id it also enters the " +
-			"opposite amount in that manual account and links the two; a payment to a card, loan or 0% promotion is linked as one, a synced checking or savings account gets an expected transaction until the bank reports the real one, and a synced debt gets none. action add_expected enters a transaction " +
-			"you expect, in any account; it changes no total. Both need account_id, posted_on, amount and " +
+			"opposite amount in that manual account and links the two; a payment to a card, loan or 0% promotion is linked as one, a synced checking or savings account gets an expected transaction until the bank reports the real one, and a synced debt gets none. action add_expected enters money " +
+			"you expect, in any account. Money in becomes an expected transaction, which changes no total. Money out becomes your own bill, " +
+			"paid from that account: the answer is its first due date, with id 0 and its bill_id, and it changes only on the bill. Both need account_id, posted_on, amount and " +
 			"description. An expected transaction can repeat: repeat monthly or yearly. action update changes a " +
 			"manually added or expected transaction: transaction_id and all of posted_on, amount and description; " +
 			"repeat left out keeps it. action delete removes one: transaction_id. action handled marks an " +
@@ -647,7 +648,7 @@ type linkTransactionIn struct {
 	Comment         string      `json:"comment,omitempty" jsonschema:"create_bill: a comment"`
 	Portions        []portionIn `json:"portions,omitempty" jsonschema:"create_bill: each member's share in percent; leave out to use the bill type's"`
 	Acknowledge     bool        `json:"acknowledge,omitempty" jsonschema:"match: true for Got it: you saw that the amount is more than 1% off"`
-	Amount          string      `json:"amount,omitempty" jsonschema:"match: for a repeating expected transaction, after Got it: change sets its amount to this transaction's amount from now on, keep leaves it"`
+	Amount          string      `json:"amount,omitempty" jsonschema:"match: for a repeating bill, after Got it: change sets its expected amount to what was paid from now on, keep leaves it"`
 }
 
 type linkTransactionOut struct {
@@ -672,10 +673,10 @@ func registerLinkTransaction(s *sdk.Server, e env, t Tool) {
 			"of its links. A bill made from a transaction takes no other one. action payment links money out to the card, loan or promotion it paid: target_account_id. " +
 			"action transfer pairs money out with the money in on another account: in_transaction_id; the amounts " +
 			"must match and the dates be at most 3 days apart. action unlink removes the transaction's links, undoes " +
-			"a match to an expected transaction, and deletes a bill made from the transaction. " +
+			"a match to an expected transaction, makes a bill's due date unpaid again, and deletes a split made from the transaction. " +
 			"action create_bill makes a shared bill from money out and links it: group_id, bill_type_id and payee; " +
-			"payer_id, date, comment and portions are optional. action match answers the transaction's match to an " +
-			"expected transaction (match in list_transactions), for everyone who sees the account: acknowledge true " +
+			"payer_id, date, comment and portions are optional. action match answers the transaction's match to a " +
+			"bill's due date (match in list_transactions), for everyone who sees the account: acknowledge true " +
 			"is Got it for a match in state different; amount change or keep answers a match whose amount_offer is true, " +
 			"sent with acknowledge true while its state is different, as the app does. " +
 			"To say why an amount differs, use add_comment.",

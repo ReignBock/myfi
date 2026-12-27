@@ -529,7 +529,10 @@ func equalPtr(a, b *string) bool {
 func (s *Service) RemoveAccount(ctx context.Context, actor money.PersonID, id int64) error {
 	remove := func(tx pgx.Tx, _ Rights) error {
 		steps := []struct{ what, sql string }{
-			{"refresh bill link names", `update bill_links set snap_account_name = (select coalesce(display_name, name) from accounts where id = $1)
+			{"refresh bill links", `update bill_links set snap_account_name = (select coalesce(display_name, name) from accounts where id = $1),
+				owner_sees = exists (select 1 from bill_dues d join bills b on b.id = d.bill_id join accounts a on a.id = $1
+					where d.id = bill_due_id and (a.owner_id = b.owner_id or (not a.hidden
+						and exists (select 1 from account_shares s where s.account_id = a.id and s.person_id = b.owner_id))))
 				where transaction_id in (select id from transactions where account_id = $1)`},
 			{"refresh payment link names", `update payment_links set snap_account_name = (select coalesce(display_name, name) from accounts where id = $1)
 				where transaction_id in (select id from transactions where account_id = $1)`},

@@ -940,8 +940,8 @@ func (e env) getAccount(ctx context.Context, in getAccountIn) (getAccountOut, er
 }
 
 type linkOut struct {
-	Kind            string `json:"kind" jsonschema:"bill, payment, transfer, expected (a match to an expected transaction; see match), or pay (a deposit matched to a pay date; see match)"`
-	TargetName      string `json:"target_name,omitempty" jsonschema:"the bill's payee or the other account's name, when you can see it; the expected transaction's description, or the pay's name"`
+	Kind            string `json:"kind" jsonschema:"bill, payment, transfer, expected (a match to an expected transaction, or the payment of a bill that no group splits; see match), or pay (a deposit matched to a pay date; see match)"`
+	TargetName      string `json:"target_name,omitempty" jsonschema:"the bill's name or the other account's name, when you can see it; the expected transaction's description, or the pay's name"`
 	Automatic       bool   `json:"automatic"`
 	GroupID         *int64 `json:"group_id,omitempty"`
 	BillID          *int64 `json:"bill_id,omitempty"`
@@ -957,7 +957,9 @@ type commentOut struct {
 }
 
 type transactionOut struct {
-	ID          int64        `json:"id"`
+	ID          int64        `json:"id" jsonschema:"0 for a bill's unpaid due date, which bill_id and scheduled_on name"`
+	BillID      *int64       `json:"bill_id,omitempty" jsonschema:"an unpaid due date: its bill, which no group splits; it changes only on its bill"`
+	ScheduledOn string       `json:"scheduled_on,omitempty" jsonschema:"an unpaid due date: its date on the bill's schedule, YYYY-MM-DD; posted_on is the day it is due"`
 	AccountID   int64        `json:"account_id"`
 	PostedOn    string       `json:"posted_on" jsonschema:"YYYY-MM-DD"`
 	Amount      string       `json:"amount" jsonschema:"dollars with the bank's sign: negative is money out, positive is money in"`
@@ -997,6 +999,7 @@ func registerListTransactions(s *sdk.Server, e env, t Tool) {
 	readTool(s, e, t, &sdk.Tool{
 		Title: "Transactions",
 		Description: "Lists an account's transactions, newest first, 100 at a time, with what each is linked to. " +
+			"The unpaid due dates of bills that no group splits and that are paid from the account are among them, with id 0 and a bill_id. " +
 			"Pass next_cursor back as cursor for the next page. Amounts are dollar strings with the bank's sign: " +
 			"negative is money out, positive is money in. Set include_comments to add comments.",
 	}, e.listTransactions)
@@ -1038,7 +1041,7 @@ func (e env) listTransactions(ctx context.Context, in listTransactionsIn) (listT
 	}
 	for _, t := range page {
 		x := toTransactionOut(t)
-		if in.IncludeComments {
+		if in.IncludeComments && t.BillID == nil {
 			cs, err := e.d.Accounts.Comments(ctx, me, t.ID)
 			if err != nil {
 				return listTransactionsOut{}, err
@@ -1057,6 +1060,7 @@ func (e env) listTransactions(ctx context.Context, in listTransactionsIn) (listT
 func toTransactionOut(t accounts.Transaction) transactionOut {
 	x := transactionOut{ID: t.ID, AccountID: t.AccountID, PostedOn: t.PostedOn.Format(dateOnly),
 		Amount: money.FormatDollars(t.Amount), Description: t.Description, Source: t.Source, Pending: t.Pending,
+		BillID: t.BillID, ScheduledOn: dateOf(t.ScheduledOn),
 		Links: make([]linkOut, 0, len(t.Links))}
 	if t.Repeat != accounts.RepeatNone {
 		x.Repeat = t.Repeat
@@ -1070,17 +1074,18 @@ func toTransactionOut(t accounts.Transaction) transactionOut {
 	return x
 }
 
-// matchOut is a transaction's match to an expected transaction.
+// matchOut is a transaction's match to an expected transaction, or to the due
+// date it pays of a bill that no group splits.
 type matchOut struct {
-	Description string `json:"description" jsonschema:"the expected transaction's description when it matched"`
+	Description string `json:"description" jsonschema:"the bill's name, or the expected transaction's description when it matched"`
 	ExpectedOn  string `json:"expected_on" jsonschema:"the expected date, YYYY-MM-DD"`
 	Expected    string `json:"expected" jsonschema:"the expected dollars with the bank's sign"`
 	Difference  string `json:"difference" jsonschema:"the actual minus the expected dollars, with the bank's sign: on money out, negative means it cost more"`
 	Repeat      string `json:"repeat" jsonschema:"none, monthly, or yearly"`
 	Automatic   bool   `json:"automatic" jsonschema:"true when myFi made the match by itself"`
 	State       string `json:"state" jsonschema:"paid (within 1%), different (more than 1% off, not acknowledged), offer (acknowledged; answer change or keep with link_transaction action match), or done"`
-	Undoable    bool   `json:"undoable" jsonschema:"true when link_transaction action unlink can undo the match: a one-off match, or the newest match of a repeating expected transaction"`
-	AmountOffer bool   `json:"amount_offer" jsonschema:"true when the match offers change or keep for its repeating expected amount; while state is different, link_transaction action match may send acknowledge and the amount together"`
+	Undoable    bool   `json:"undoable" jsonschema:"true when link_transaction action unlink can undo the match: every payment of a bill, a one-off match, or the newest match of a repeating expected transaction"`
+	AmountOffer bool   `json:"amount_offer" jsonschema:"true when the match offers change or keep for its repeating bill's expected amount; while state is different, link_transaction action match may send acknowledge and the amount together"`
 	Pay         bool   `json:"pay,omitempty" jsonschema:"true for a deposit matched to a pay date: description is the pay's name, expected_on the pay date"`
 }
 
@@ -1102,7 +1107,8 @@ type suggestionOut struct {
 	Amount        string `json:"amount" jsonschema:"dollars with the bank's sign: negative is money out"`
 	Description   string `json:"description"`
 	TargetKind    string `json:"target_kind" jsonschema:"bill, payment, transfer, or expected"`
-	TargetID      int64  `json:"target_id" jsonschema:"the bill, the account paid, the money in of a transfer, the expected transaction, or the pay source"`
+	TargetID      int64  `json:"target_id" jsonschema:"the split in its group, or the bill's due date without a group_id; the account paid, the money in of a transfer, the expected transaction, or the pay source"`
+	BillID        *int64 `json:"bill_id,omitempty" jsonschema:"the bill whose due date is suggested; missing for a split made on a transaction"`
 	TargetName    string `json:"target_name"`
 	GroupID       *int64 `json:"group_id,omitempty" jsonschema:"the bill's group"`
 	GroupName     string `json:"group_name,omitempty" jsonschema:"the bill's group's name"`
@@ -1127,10 +1133,10 @@ func registerListSuggestions(s *sdk.Server, e env, t Tool) {
 	readTool(s, e, t, &sdk.Tool{
 		Title: "Link suggestions",
 		Description: "Lists your open suggestions, newest transaction first. A suggestion is myFi's guess that a bank " +
-			"transaction is one of your shared bills (target_kind bill), a payment on one of your cards, loans or " +
+			"transaction is a bill, split or not (target_kind bill), a payment on one of your cards, loans or " +
 			"promotions (payment), the money out of a transfer between your accounts (transfer), or an expected " +
 			"transaction you entered (expected). Each gives the transaction and what it would link to: the target's " +
-			"date and amount, and for a bill its group and your share. amount is a dollar string with the bank's " +
+			"date and amount, and for a split bill its group and your share. amount is a dollar string with the bank's " +
 			"sign: negative is money out. target_amount, share and paid are positive; for a payment, paid is how much of the amount due is paid already. Accept or reject one with " +
 			"answer_suggestion.",
 	}, e.listSuggestions)
@@ -1146,10 +1152,12 @@ func (e env) listSuggestions(ctx context.Context, _ struct{}) (listSuggestionsOu
 		s := suggestionOut{ID: g.ID, TransactionID: g.TransactionID,
 			AccountID: g.AccountID, AccountName: g.AccountName, PostedOn: g.PostedOn.Format(dateOnly),
 			Amount: money.FormatDollars(g.Amount), Description: g.Description, TargetKind: g.TargetKind,
-			TargetID: g.TargetID, TargetName: g.TargetName, GroupID: g.GroupID, TargetOn: dateOf(g.TargetOn),
+			TargetID: g.TargetID, TargetName: g.TargetName, BillID: g.BillID, GroupID: g.GroupID, TargetOn: dateOf(g.TargetOn),
 			TargetAmount: dollarsOf(g.TargetAmount), Share: dollarsOf(g.Share), Paid: dollarsOf(g.Paid), Score: g.Score}
 		if g.EntryID != nil {
 			s.TargetID = *g.EntryID
+		} else {
+			s.GroupID = nil
 		}
 		if g.GroupName != nil {
 			s.GroupName = *g.GroupName

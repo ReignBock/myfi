@@ -155,7 +155,7 @@ const hasDataSQL = `
 	    or exists (select 1 from finance_days where person_id = $1)
 	    or exists (select 1 from confirmed_balances where confirmed_by = $1)
 	    or exists (select 1 from due_handled where by_person = $1)
-	    or exists (select 1 from bill_links where linked_by = $1)
+	    or exists (select 1 from bill_links where linked_by = $1 or acknowledged_by = $1)
 	    or exists (select 1 from payment_links where linked_by = $1)
 	    or exists (select 1 from transfer_pairs where linked_by = $1)
 	    or exists (select 1 from suggestions where person_id = $1)

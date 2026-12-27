@@ -10,6 +10,7 @@ import (
 
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/bills"
+	"github.com/ReignBock/myfi/internal/budget"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/origin"
 	"github.com/ReignBock/myfi/internal/splits"
@@ -397,17 +398,17 @@ func TestPaySourceRightsAndHistory(t *testing.T) {
 
 func TestRepeatingExpectedMovesOnMatch(t *testing.T) {
 	f := newLinkFixture(t)
-	exp, err := f.svc.AddExpected(f.ctx, f.jordan, f.everyday, accounts.EntryInput{PostedOn: day("2026-10-31"), Amount: -5000,
-		Description: "Gym membership", Repeat: accounts.RepeatMonthly})
+	exp, err := f.svc.AddExpected(f.ctx, f.jordan, f.everyday, accounts.EntryInput{PostedOn: day("2026-10-31"), Amount: 5000,
+		Description: "Allowance", Repeat: accounts.RepeatMonthly})
 	f.check(err)
 	if exp.Repeat != accounts.RepeatMonthly {
 		t.Fatalf("repeat = %q", exp.Repeat)
 	}
-	// The synced charge matches it on its own.
-	tx := f.tx(f.everyday, "2026-11-02", -5200, "GYM CLUB")
+	tx := f.tx(f.everyday, "2026-11-02", 5200, "ALLOWANCE")
 	f.suggestRun(f.jordan)
+	f.check(f.svc.Accept(f.ctx, f.jordan, f.only(f.jordan, tx).ID))
 	got := f.txList(f.jordan, f.everyday)[exp.ID]
-	if got.ID != exp.ID || got.PostedOn.Format("2006-01-02") != "2026-11-30" || got.Repeat != accounts.RepeatMonthly || got.Amount != -5000 {
+	if got.ID != exp.ID || got.PostedOn.Format("2006-01-02") != "2026-11-30" || got.Repeat != accounts.RepeatMonthly || got.Amount != 5000 {
 		t.Fatalf("expected after the match = %+v", got)
 	}
 	h, err := f.svc.History(f.ctx, f.jordan, f.everyday)
@@ -432,13 +433,13 @@ func TestRepeatingExpectedMovesOnMatch(t *testing.T) {
 		t.Fatalf("a weekly repeat = %v", err)
 	}
 	// An update without a repeat keeps it; one with a repeat changes it.
-	up, err := f.svc.UpdateEntry(f.ctx, f.jordan, exp.ID, accounts.EntryInput{PostedOn: day("2026-11-30"), Amount: -5500, Description: "Gym membership"})
+	up, err := f.svc.UpdateEntry(f.ctx, f.jordan, exp.ID, accounts.EntryInput{PostedOn: day("2026-11-30"), Amount: 5500, Description: "Allowance"})
 	f.check(err)
 	if up.Repeat != accounts.RepeatMonthly {
 		t.Fatalf("update without a repeat = %q", up.Repeat)
 	}
-	up, err = f.svc.UpdateEntry(f.ctx, f.jordan, exp.ID, accounts.EntryInput{PostedOn: day("2026-11-30"), Amount: -5500,
-		Description: "Gym membership", Repeat: accounts.RepeatYearly})
+	up, err = f.svc.UpdateEntry(f.ctx, f.jordan, exp.ID, accounts.EntryInput{PostedOn: day("2026-11-30"), Amount: 5500,
+		Description: "Allowance", Repeat: accounts.RepeatYearly})
 	f.check(err)
 	if up.Repeat != accounts.RepeatYearly || f.txList(f.jordan, f.everyday)[exp.ID].Repeat != accounts.RepeatYearly {
 		t.Fatalf("update with a repeat = %+v", up)
@@ -450,13 +451,13 @@ func TestRepeatingExpectedMovesOnMatch(t *testing.T) {
 
 func TestHandledOneOffDeletesRepeatingMoves(t *testing.T) {
 	f := newLinkFixture(t)
-	oneOff, err := f.svc.AddExpected(f.ctx, f.jordan, f.everyday, accounts.EntryInput{PostedOn: day("2026-11-03"), Amount: -9000, Description: "Dentist"})
+	oneOff, err := f.svc.AddExpected(f.ctx, f.jordan, f.everyday, accounts.EntryInput{PostedOn: day("2026-11-03"), Amount: 9000, Description: "Refund"})
 	f.check(err)
 	if oneOff.Repeat != accounts.RepeatNone {
 		t.Fatalf("default repeat = %q", oneOff.Repeat)
 	}
-	yearly, err := f.svc.AddExpected(f.ctx, f.jordan, f.everyday, accounts.EntryInput{PostedOn: day("2028-02-29"), Amount: -120000,
-		Description: "Car insurance", Repeat: accounts.RepeatYearly})
+	yearly, err := f.svc.AddExpected(f.ctx, f.jordan, f.everyday, accounts.EntryInput{PostedOn: day("2028-02-29"), Amount: 120000,
+		Description: "Bonus", Repeat: accounts.RepeatYearly})
 	f.check(err)
 	f.share(f.everyday, f.casey, accounts.RightsView)
 	if err := f.svc.MarkExpectedHandled(f.ctx, f.casey, oneOff.ID); !errors.Is(err, accounts.ErrForbidden) {
@@ -486,7 +487,7 @@ func TestHandledOneOffDeletesRepeatingMoves(t *testing.T) {
 			handled = append(handled, e)
 		}
 	}
-	if len(handled) != 2 || !handled[0].ViaAI || handled[0].After != nil || rec(t, handled[0].Before, "description") != "Dentist" ||
+	if len(handled) != 2 || !handled[0].ViaAI || handled[0].After != nil || rec(t, handled[0].Before, "description") != "Refund" ||
 		rec(t, handled[1].After, "nextOn") != "2029-02-28" || rec(t, handled[1].Before, "repeat") != "yearly" {
 		t.Fatalf("handled records = %+v", handled)
 	}
@@ -499,20 +500,33 @@ func TestHandledOneOffDeletesRepeatingMoves(t *testing.T) {
 	}
 }
 
-func TestMatchSetsBudgetBill(t *testing.T) {
+func TestPaymentOfAPrivateBillIsABill(t *testing.T) {
 	f := newLinkFixture(t)
-	_, err := f.svc.AddExpected(f.ctx, f.jordan, f.everyday, accounts.EntryInput{PostedOn: day("2026-11-03"), Amount: -5000, Description: "Gym membership"})
-	f.check(err)
-	tx := f.tx(f.everyday, "2026-11-05", -5200, "GYM CLUB")
-	other := f.tx(f.everyday, "2026-11-05", -800, "Lunch")
-	// The synced charge matches it on its own.
+	f.days(f.jordan, 1, 15)
+	gym := *f.expected(f.everyday, "2026-11-03", -5000, "Gym membership", accounts.RepeatNone).BillID
+	paid := f.tx(f.everyday, "2026-11-05", -5200, "GYM CLUB")
+	f.tx(f.everyday, "2026-11-05", -800, "Lunch")
+	// The synced charge links on its own.
 	f.suggestRun(f.jordan)
-	if n := f.count(`transactions where id = $1 and budget_bill`, tx); n != 1 {
-		t.Fatal("the matched transaction is not a budget bill")
+	want := func(when string, w budget.Summary) {
+		t.Helper()
+		if got := f.panelDay(f.financeDay(f.jordan, ""), f.jordan).Summary; got != w {
+			t.Fatalf("%s: summary = %+v, want %+v", when, got, w)
+		}
 	}
-	if n := f.count(`transactions where id = $1 and budget_bill`, other); n != 0 {
-		t.Fatal("another transaction became a budget bill")
-	}
+	want("linked", budget.Summary{Out: 6000, Spending: 800, Bills: 5200})
+	f.check(f.svc.Unlink(f.ctx, f.jordan, paid))
+	f.wantOpen(gym, "2026-11-03")
+	want("unlinked", budget.Summary{Out: 6000, Spending: 6000})
+
+	// A payment ahead of a split bill's month counts by its due date, and in full
+	// once no group splits the bill.
+	b := f.addBill(f.jordan, utilities("2026-12-10"))
+	f.split(f.jordan, b.ID, f.halves("2026-12-10"))
+	f.linkDue(f.jordan, f.tx(f.everyday, "2026-11-06", -13840, "CITY UTIL"), b.ID, "2026-12-10")
+	want("split", budget.Summary{Out: 19840, Spending: 6000})
+	f.endSplit(b.ID)
+	want("not split", budget.Summary{Out: 19840, Spending: 6000, Bills: 13840})
 }
 
 func TestPaidFromMustBeEditableCash(t *testing.T) {

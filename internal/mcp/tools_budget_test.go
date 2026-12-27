@@ -74,6 +74,7 @@ type fdPanel struct {
 		RefID         int64        `json:"ref_id"`
 		Covered       bool         `json:"covered"`
 		TransactionID int64        `json:"transaction_id"`
+		BillID        int64        `json:"bill_id"`
 		Match         *matchResult `json:"match"`
 	} `json:"to_pay"`
 	LookAhead *struct {
@@ -143,7 +144,7 @@ func (h *harness) budgetSeed() budgetSeed {
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	s.insurance = tx.ID
+	s.insurance = *tx.BillID
 	// A joint account Jordan shares with Casey, not with Riley.
 	s.joint = h.manual(s.jordan, "Joint savings", accounts.KindSavings, 80000)
 	h.share(s.jordan, s.joint, s.casey, accounts.RightsEdit)
@@ -189,7 +190,7 @@ func TestGetFinanceDayTool(t *testing.T) {
 		t.Fatalf("summary = %+v", sm)
 	}
 	if len(p.ToPay) != 1 || p.ToPay[0].Kind != "expected" || p.ToPay[0].Amount != "120.00" || !p.ToPay[0].Expected ||
-		p.ToPay[0].RefID != s.insurance || p.ToPay[0].Name != "Car insurance" {
+		p.ToPay[0].BillID != s.insurance || p.ToPay[0].TransactionID != 0 || p.ToPay[0].Name != "Car insurance" {
 		t.Fatalf("to pay = %+v", p.ToPay)
 	}
 	la := p.LookAhead
@@ -573,23 +574,23 @@ func TestSaveEntryRepeatAndHandled(t *testing.T) {
 
 	var out result
 	decode(t, callTool(t, cs, "save_entry", map[string]any{"action": "add_expected", "account_id": checking,
-		"posted_on": "2026-11-12", "amount": "-80", "description": "Phone", "repeat": "monthly"}), &out)
+		"posted_on": "2026-11-12", "amount": "80", "description": "Refund", "repeat": "monthly"}), &out)
 	if out.Transaction == nil || out.Transaction.Repeat != "monthly" {
 		t.Fatalf("added = %+v", out.Transaction)
 	}
-	phone := out.Transaction.ID
+	refund := out.Transaction.ID
 	// Changing without repeat keeps it.
-	decode(t, callTool(t, cs, "save_entry", map[string]any{"action": "update", "transaction_id": phone,
-		"posted_on": "2026-11-12", "amount": "-85", "description": "Phone"}), &out)
+	decode(t, callTool(t, cs, "save_entry", map[string]any{"action": "update", "transaction_id": refund,
+		"posted_on": "2026-11-12", "amount": "85", "description": "Refund"}), &out)
 	if out.Transaction.Repeat != "monthly" {
 		t.Errorf("updated = %+v", out.Transaction)
 	}
-	decode(t, callTool(t, cs, "save_entry", map[string]any{"action": "handled", "transaction_id": phone}), &out)
+	decode(t, callTool(t, cs, "save_entry", map[string]any{"action": "handled", "transaction_id": refund}), &out)
 	if !out.Handled || out.Transaction != nil {
 		t.Errorf("handled = %+v", out)
 	}
 	var on string
-	if err := h.DB.QueryRow(context.Background(), `select posted_on::text from transactions where id = $1`, phone).Scan(&on); err != nil || on != "2026-12-12" {
+	if err := h.DB.QueryRow(context.Background(), `select posted_on::text from transactions where id = $1`, refund).Scan(&on); err != nil || on != "2026-12-12" {
 		t.Errorf("after handled: %q %v", on, err)
 	}
 	h.wantAI("account_history", "transaction.added", "transaction.changed", "expected.handled")
@@ -602,7 +603,7 @@ func TestSaveEntryRepeatAndHandled(t *testing.T) {
 	wantEnum(t, callTool(t, cs, "save_entry", map[string]any{"action": "add_expected", "account_id": checking,
 		"posted_on": "2026-11-12", "amount": "-1", "description": "Gum", "repeat": "weekly"}), "repeat", "weekly")
 	wantError(t, callTool(t, h.writer(oidctest.Casey), "save_entry", map[string]any{"action": "handled",
-		"transaction_id": phone}), noRights)
+		"transaction_id": refund}), noRights)
 }
 
 func TestUpdateAccountPaidFrom(t *testing.T) {
@@ -660,8 +661,8 @@ func TestUpdateAccountPaidFrom(t *testing.T) {
 }
 
 // matchInsurance enters Jordan's car insurance payment of amount cents on
-// 2026-11-18 and accepts the suggestion to match it to the expected car
-// insurance. It returns the payment.
+// 2026-11-18 and accepts the suggestion to link it to the car insurance
+// bill. It returns the payment.
 func (h *harness) matchInsurance(s budgetSeed, amount money.Cents) int64 {
 	h.t.Helper()
 	ctx := context.Background()
@@ -671,7 +672,7 @@ func (h *harness) matchInsurance(s budgetSeed, amount money.Cents) int64 {
 		h.t.Fatal(err)
 	}
 	for _, sg := range got {
-		if sg.TransactionID == paid && sg.TargetKind == accounts.TargetExpected && sg.TargetID == s.insurance {
+		if sg.TransactionID == paid && sg.TargetKind == accounts.TargetBill && sg.BillID != nil && *sg.BillID == s.insurance {
 			if err := h.Accounts.Accept(ctx, s.jordan, sg.ID); err != nil {
 				h.t.Fatal(err)
 			}

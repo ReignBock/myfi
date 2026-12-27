@@ -147,7 +147,7 @@ func setSplitPortions(ctx context.Context, tx pgx.Tx, splitID int64, p []money.P
 // active unless the split keeps it. A new payer starts with no paying account
 // picked. While the bill is split with another group it is a ConflictError, and
 // so is a payment that the group cannot take, on a due date with no entry that
-// the split did not cover before: see linkedToDue.
+// the split did not cover before: see LinkedToDue.
 func (s *Service) SetSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, in SplitInput) (Split, error) {
 	old, err := SplitOf(ctx, tx, b.ID)
 	if err != nil {
@@ -184,7 +184,7 @@ func (s *Service) SetSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 		return Split{}, fmt.Errorf("list paid due dates of bill %d: %w", b.ID, err)
 	}
 	for _, id := range paid {
-		if _, _, err := linkedToDue(ctx, tx, sp.GroupID, id); err != nil {
+		if _, _, err := LinkedToDue(ctx, tx, sp.GroupID, id); err != nil {
 			return Split{}, err
 		}
 	}
@@ -391,7 +391,7 @@ func (s *Service) deleteEntry(ctx context.Context, tx pgx.Tx, actor money.Person
 //
 // When the split's percentages do not fit the members, it makes none and logs
 // each date it skipped. It also skips and logs a date with a payment that the
-// group cannot take: see linkedToDue.
+// group cannot take: see LinkedToDue.
 func (s *Service) MakeEntries(ctx context.Context, tx pgx.Tx, b bills.Bill, sp Split) (int, error) {
 	rows, err := tx.Query(ctx, `select d.id, d.due_on, coalesce(d.name, b.name), d.expected_cents,
 			coalesce(d.actual_cents, case when d.closed_at is not null then d.expected_cents end), d.comment
@@ -431,7 +431,7 @@ func (s *Service) MakeEntries(ctx context.Context, tx pgx.Tx, b bills.Bill, sp S
 	}
 	made := 0
 	for _, v := range missing {
-		payer, total, err := linkedToDue(ctx, tx, sp.GroupID, *v.dueID)
+		payer, total, err := LinkedToDue(ctx, tx, sp.GroupID, *v.dueID)
 		if refused := (*ConflictError)(nil); errors.As(err, &refused) {
 			s.log.LogAttrs(ctx, slog.LevelWarn, "expected bill skipped: the group cannot take its payment",
 				slog.Int64("bill_id", b.ID), slog.String("due_on", v.date.Format(time.DateOnly)), slog.String("reason", refused.Reason))
@@ -551,7 +551,7 @@ func (s *Service) updateEntry(ctx context.Context, tx pgx.Tx, actor *money.Perso
 // nothing to bring in line, and an entry already in line stays as it is. actor
 // is nil when no person made the change.
 func (s *Service) SyncEntry(ctx context.Context, tx pgx.Tx, actor *money.PersonID, dueID int64, payer *money.PersonID) error {
-	groupID, id, err := entryOfDue(ctx, tx, dueID)
+	groupID, id, err := EntryOfDue(ctx, tx, dueID)
 	if err != nil || id == 0 {
 		return err
 	}
@@ -576,9 +576,9 @@ func (s *Service) SyncEntry(ctx context.Context, tx pgx.Tx, actor *money.PersonI
 	return err
 }
 
-// entryOfDue returns the entry of a due date and its group, or zeros when it has
+// EntryOfDue returns the entry of a due date and its group, or zeros when it has
 // none.
-func entryOfDue(ctx context.Context, q querier, dueID int64) (groupID, id int64, err error) {
+func EntryOfDue(ctx context.Context, q querier, dueID int64) (groupID, id int64, err error) {
 	err = q.QueryRow(ctx, `select group_id, id from split_entries where bill_due_id = $1 and deleted_at is null`, dueID).Scan(&groupID, &id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, 0, nil
@@ -593,7 +593,7 @@ func entryOfDue(ctx context.Context, q querier, dueID int64) (groupID, id int64,
 // member of its group. They must name every member once and add up to 100%. A
 // due date with no entry, or an entry in a settled month, is a ConflictError.
 func (s *Service) SetEntryPortions(ctx context.Context, tx pgx.Tx, actor money.PersonID, dueID int64, p []money.Portion) error {
-	groupID, id, err := entryOfDue(ctx, tx, dueID)
+	groupID, id, err := EntryOfDue(ctx, tx, dueID)
 	if err != nil {
 		return err
 	}

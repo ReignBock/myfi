@@ -258,8 +258,9 @@ func (s *Service) billView(ctx context.Context, q querier, actor money.PersonID,
 			out = append(out, x)
 			continue
 		}
-		in := false // in the group that splits this due date
+		in, shared := false, false // in the group that splits this due date
 		if e, ok := entries[d.ID]; ok {
+			shared = true
 			var known bool
 			if in, known = member[e.GroupID]; !known {
 				if in, err = inGroup(ctx, q, actor, e.GroupID); err != nil {
@@ -273,10 +274,10 @@ func (s *Service) billView(ctx context.Context, q querier, actor money.PersonID,
 				x.Comment = ""
 			}
 		} else if sp != nil && !d.ScheduledOn.Before(sp.FromOn) {
-			in = r.EditSplit
+			in, shared = r.EditSplit, true
 		}
 		x.Links = links[d.ID]
-		if err := hideLinks(ctx, q, actor, x.Links, in); err != nil {
+		if err := hideLinks(ctx, q, actor, x.Links, in, actor == b.Owner && !shared); err != nil {
 			return BillView{}, nil, err
 		}
 		out = append(out, x)

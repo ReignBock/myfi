@@ -3,6 +3,7 @@ package db_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,18 +22,18 @@ func TestMigrateFromEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Migrate: %v", err)
 	}
-	if v != 21 {
-		t.Fatalf("first Migrate version = %d, want 21", v)
+	if v != 22 {
+		t.Fatalf("first Migrate version = %d, want 22", v)
 	}
 	v, err = db.Migrate(ctx, pool)
 	if err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	if v != 21 {
-		t.Fatalf("second Migrate version = %d, want 21", v)
+	if v != 22 {
+		t.Fatalf("second Migrate version = %d, want 22", v)
 	}
 
-	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21} {
+	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22} {
 		var applied int
 		if err := pool.QueryRow(ctx, `select count(*) from goose_db_version where version_id = $1`, version).Scan(&applied); err != nil {
 			t.Fatal(err)
@@ -525,6 +526,139 @@ func TestMatchNoteMigration(t *testing.T) {
 		where table_name = 'expected_matches' and column_name = 'note')`).Scan(&gone))
 	if !gone {
 		t.Error("expected_matches.note still exists")
+	}
+}
+
+// TestPrivateBillsMigration: an expected withdrawal becomes a private bill of
+// its account's owner, and its matches become paid due dates. The expected
+// transactions it starts from:
+//
+//	10  Dentist, one time, with a comment
+//	11  Phone on the 31st, matched for October and November
+//	12  Gym, monthly, waiting since October 10
+//	13  a deposit
+//	14  the other side of a payment typed on the card
+//	15  Tires, one time, with a name of 200 characters
+//	16  Streaming, moved back to a date it was already matched for
+//
+// Two matched ones are gone: Plumber, one time, and Magazine, deleted after
+// two matches.
+func TestPrivateBillsMigration(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.Empty(t)
+	if err := db.MigrateTo(ctx, pool, 21); err != nil {
+		t.Fatalf("migrate to 21: %v", err)
+	}
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	value := func(sql string) string {
+		t.Helper()
+		var v string
+		if err := pool.QueryRow(ctx, sql).Scan(&v); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+		return v
+	}
+	exec(`insert into people (id, sub, display_name) values (1, 's1', 'Jordan'), (2, 's2', 'Casey')`)
+	exec(`insert into accounts (id, owner_id, bank_name, name, display_name, kind, manual)
+		values (1, 1, '', 'CHK 01', 'Checking', 'checking', true), (2, 1, '', 'Visa', null, 'card', true), (3, 2, '', 'Savings', null, 'savings', true)`)
+	exec(`insert into transactions (id, account_id, posted_on, amount_cents, description, source, budget_bill)
+		select v.id, 1, v.on_day::date, v.cents, 'Charge ' || v.id, 'manual', v.id <> 107
+		from (values (100, '2026-10-30', -6200), (101, '2026-11-30', -6500), (102, '2026-12-28', 40000), (103, '2026-10-05', -20100),
+			(104, '2026-08-01', -900), (105, '2026-09-02', -950), (106, '2026-11-02', 1050), (107, '2026-12-20', -5000),
+			(108, '2026-11-10', -1500), (109, '2026-11-11', -1500)) v(id, on_day, cents)`)
+	exec(`insert into transactions (id, account_id, posted_on, amount_cents, description, source, repeat, repeat_anchor, other_side_id, created_by, created_at) values
+		(10, 1, '2026-12-20', -5000, 'Dentist', 'expected', 'none', null, null, 2, '2026-09-01T08:00:00Z'),
+		(11, 1, '2026-12-31', -6500, 'Phone', 'expected', 'monthly', '2026-08-31', null, 1, '2026-08-01T08:00:00Z'),
+		(12, 1, '2026-10-10', -4000, 'Gym', 'expected', 'monthly', '2026-10-10', null, 1, '2026-10-01T08:00:00Z'),
+		(13, 1, '2026-12-15', 30000, 'Refund', 'expected', 'none', null, null, 1, now()),
+		(14, 1, '2026-12-28', -40000, 'Card payment', 'expected', 'none', null, 102, 1, now()),
+		(15, 3, '2027-01-05', -80000, repeat('Tires', 40), 'expected', 'none', null, null, 2, now()),
+		(16, 1, '2026-11-10', -1500, 'Streaming', 'expected', 'yearly', '2026-11-10', null, 1, now())`)
+	exec(`insert into transaction_comments (transaction_id, person_id, body, at) values
+		(10, 2, 'Ask for a receipt', '2026-09-03'), (10, 1, 'Bring the card', '2026-09-02')`)
+	exec(`insert into expected_matches (transaction_id, account_id, expected_id, description, expected_on, expected_cents, repeat, repeat_anchor,
+			automatic, matched_by, at, acknowledged_by, acknowledged_at, amount_answer) values
+		(100, 1, 11, 'Phone', '2026-10-31', -6000, 'monthly', '2026-08-31', false, 1, '2026-10-31T09:00:00Z', 2, '2026-11-01T09:00:00Z', 'changed'),
+		(101, 1, 11, 'Old phone', '2026-11-30', -6500, 'monthly', '2026-08-31', true, null, '2026-12-01T09:00:00Z', null, null, null),
+		(103, 1, null, 'Plumber', '2026-10-03', -20000, 'none', null, false, 2, '2026-10-06T09:00:00Z', null, null, null),
+		(104, 1, null, 'Magazine', '2026-08-01', -900, 'monthly', '2026-07-01', true, null, '2026-08-02T09:00:00Z', null, null, null),
+		(105, 1, null, 'Magazine', '2026-09-01', -940, 'monthly', '2026-07-01', true, null, '2026-09-03T09:00:00Z', 1, '2026-09-04T09:00:00Z', 'kept'),
+		(106, 1, null, 'Interest', '2026-11-01', 1000, 'none', null, false, 1, '2026-11-02T09:00:00Z', null, null, null),
+		(108, 1, 16, 'Streaming', '2026-11-10', -1500, 'yearly', '2026-11-10', true, null, '2026-11-10T09:00:00Z', null, null, null),
+		(109, 1, 16, 'Streaming', '2026-11-10', -1500, 'yearly', '2026-11-10', true, null, '2026-11-11T09:00:00Z', null, null, null)`)
+	exec(`insert into suggestions (id, transaction_id, person_id, target_kind, target_id, score, state) values
+		(1, 107, 1, 'expected', 10, 90, 'open'), (2, 107, 1, 'expected', 11, 70, 'rejected'), (3, 107, 1, 'expected', 14, 60, 'open'),
+		(4, 107, 1, 'payment', 10, 60, 'open')`)
+	kept := map[string]string{
+		"deposit and other side": `select string_agg(t::text, E'\n' order by id) from transactions t where id in (13, 14)`,
+		"deposit's match":        `select string_agg(m::text, E'\n') from expected_matches m where expected_cents > 0`,
+		"charges":                `select string_agg((to_jsonb(t) - 'budget_bill')::text, E'\n' order by id) from transactions t where source <> 'expected'`,
+	}
+	before := map[string]string{}
+	for name, q := range kept {
+		before[name] = value(q)
+	}
+
+	if err := db.MigrateTo(ctx, pool, 22); err != nil {
+		t.Fatalf("migrate to 22: %v", err)
+	}
+	for name, q := range kept {
+		if got := value(q); got != before[name] {
+			t.Errorf("%s changed:\n%s\nwant\n%s", name, got, before[name])
+		}
+	}
+	if got := value(`select string_agg(id::text, ' ' order by id) from transactions where budget_bill`); got != "102 106" {
+		t.Errorf("budget bills = %s, want those that pay no bill", got)
+	}
+	bill := func(name string) string {
+		return `select concat_ws(' ', owner_id, expected_cents, repeat, first_on, 'from', from_on, 'stopped', stopped_on, 'made', made_through,
+			'account', account_id, 'paid', paid_from_account_id) from bills where name = '` + name + `'`
+	}
+	dues := func(name string) string {
+		return `select string_agg(concat_ws(' ', d.scheduled_on, d.due_on, d.name, d.expected_cents, d.actual_cents), ', ' order by d.scheduled_on)
+			from bill_dues d join bills b on b.id = d.bill_id where b.name = '` + name + `'`
+	}
+	link := func(tx int) string {
+		return fmt.Sprintf(`select concat_ws(' ', b.name, d.due_on, 'by', l.linked_by, l.automatic, l.snap_posted_on, l.snap_amount_cents,
+				l.snap_description, l.snap_account_name, l.at at time zone 'UTC', 'answer', l.acknowledged_by,
+				l.acknowledged_at at time zone 'UTC', l.amount_answer)
+			from bill_links l join bill_dues d on d.id = l.bill_due_id join bills b on b.id = d.bill_id where l.transaction_id = %d`, tx)
+	}
+	for _, c := range []struct{ name, sql, want string }{
+		{"one-time", bill("Dentist"), "1 5000 never 2026-12-20 from stopped made account paid 1"},
+		{"its due date", dues("Dentist"), "2026-12-20 2026-12-20 5000"},
+		{"its comments", `select comment from bill_dues d join bills b on b.id = d.bill_id where b.name = 'Dentist'`, "Bring the card\nAsk for a receipt"},
+		{"monthly", bill("Phone"), "1 6500 monthly 2026-08-31 from 2026-12-31 stopped made account paid 1"},
+		{"its due dates", dues("Phone"), "2026-10-31 2026-10-31 6000 6200, 2026-11-30 2026-11-30 Old phone 6500 6500, 2026-12-31 2026-12-31 6500"},
+		{"late monthly", bill("Gym"), "1 4000 monthly 2026-10-10 from stopped made account paid 1"},
+		{"its one due date", dues("Gym"), "2026-10-10 2026-10-10 4000"},
+		{"another owner, long name", bill(strings.Repeat("Tires", 16)), "2 80000 never 2027-01-05 from stopped made account paid 3"},
+		{"matched one-time", bill("Plumber"), "1 20000 never 2026-10-03 from stopped made account paid 1"},
+		{"its paid due date", dues("Plumber"), "2026-10-03 2026-10-03 20000 20100"},
+		{"deleted after matches", bill("Magazine"), "1 940 monthly 2026-07-01 from stopped 2026-09-02 made account paid 1"},
+		{"its paid due dates", dues("Magazine"), "2026-08-01 2026-08-01 900 900, 2026-09-01 2026-09-01 940 950"},
+		{"same date matched twice", dues("Streaming"),
+			"2026-11-08 2026-11-10 1500 1500, 2026-11-09 2026-11-10 1500 1500, 2026-11-10 2026-11-10 1500"},
+		{"number of bills", `select count(*)::text from bills`, "7"},
+		{"answered match", link(100),
+			"Phone 2026-10-31 by 1 f 2026-10-30 -6200 Charge 100 Checking 2026-10-31 09:00:00 answer 2 2026-11-01 09:00:00 changed"},
+		{"match made by myFi", link(101), "Phone 2026-11-30 by t 2026-11-30 -6500 Charge 101 Checking 2026-12-01 09:00:00 answer"},
+		{"kept amount", link(105), "Magazine 2026-09-01 by t 2026-09-02 -950 Charge 105 Checking 2026-09-03 09:00:00 answer 1 2026-09-04 09:00:00 kept"},
+		{"number of links", `select count(*)::text from bill_links`, "7"},
+		{"matches left", `select string_agg(transaction_id::text, ',') from expected_matches`, "106"},
+		{"expected transactions left", `select string_agg(id::text, ',' order by id) from transactions where source = 'expected'`, "13,14"},
+		{"suggestions", `select string_agg(concat_ws(' ', s.id, s.target_kind, coalesce(b.name, s.target_id::text), d.due_on, s.state), ', ' order by s.id)
+			from suggestions s left join bill_dues d on s.target_kind = 'bill' and d.id = s.target_id left join bills b on b.id = d.bill_id`,
+			"1 bill Dentist 2026-12-20 open, 2 bill Phone 2026-12-31 rejected, 3 expected 14 open, 4 payment 10 open"},
+	} {
+		if got := value(c.sql); got != c.want {
+			t.Errorf("%s = %q, want %q", c.name, got, c.want)
+		}
 	}
 }
 

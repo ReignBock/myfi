@@ -30,7 +30,8 @@ const ReasonLinkedActual = "This bill's amount comes from its linked transaction
 // bank's sign, so it is negative: money out of the account. AccountName is
 // the account's current name, or its name when the account was removed.
 // TransactionID is nil once the account is removed; the rest stays as a
-// record. Automatic is true for a link myFi made by itself.
+// record. Automatic is true for a link myFi made by itself. OwnerSees is true
+// when the bill's owner could see the account at its removal.
 type BillLink struct {
 	PostedOn      time.Time
 	Amount        money.Cents
@@ -38,6 +39,7 @@ type BillLink struct {
 	AccountName   string
 	Automatic     bool
 	TransactionID *int64
+	OwnerSees     bool
 }
 
 // BillLinks lists the transactions linked to a bill of the group, oldest
@@ -89,7 +91,7 @@ type dueLink struct {
 func readLinks(ctx context.Context, q querier, where string, arg int64) ([]dueLink, error) {
 	rows, err := q.Query(ctx, `
 		select l.bill_due_id, l.snap_posted_on, l.snap_amount_cents, l.snap_description,
-			coalesce(a.display_name, a.name, l.snap_account_name), l.automatic, l.transaction_id
+			coalesce(a.display_name, a.name, l.snap_account_name), l.automatic, l.transaction_id, l.owner_sees
 		from bill_links l
 		left join transactions t on t.id = l.transaction_id
 		left join accounts a on a.id = t.account_id
@@ -101,7 +103,7 @@ func readLinks(ctx context.Context, q querier, where string, arg int64) ([]dueLi
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (dueLink, error) {
 		var l dueLink
 		var amount int64
-		err := r.Scan(&l.dueID, &l.PostedOn, &amount, &l.Description, &l.AccountName, &l.Automatic, &l.TransactionID)
+		err := r.Scan(&l.dueID, &l.PostedOn, &amount, &l.Description, &l.AccountName, &l.Automatic, &l.TransactionID, &l.OwnerSees)
 		l.Amount = money.Cents(amount)
 		return l, err
 	})
@@ -176,35 +178,47 @@ func (s *Service) DeleteForLink(ctx context.Context, tx pgx.Tx, actor money.Pers
 	return s.deleteBill(ctx, tx, actor, groupID, billID)
 }
 
-// linkedToDue returns what the transactions linked to a due date give its entry
+// LinkedToDue returns what the transactions linked to a due date give its entry
 // in the group: the owner of their accounts as its payer, and their total as its
 // amount. Both are nil without a link, and the owner is once the accounts are
 // removed. Payments from two people's accounts, or from someone outside the
 // group, are a ConflictError.
-func linkedToDue(ctx context.Context, q querier, groupID, dueID int64) (*money.PersonID, *money.Cents, error) {
-	var n, owners int
-	var sum int64
-	var owner *int64
-	if err := q.QueryRow(ctx, `select count(*), coalesce(sum(l.snap_amount_cents), 0), count(distinct a.owner_id), min(a.owner_id)
-		from bill_links l left join transactions t on t.id = l.transaction_id left join accounts a on a.id = t.account_id
-		where l.bill_due_id = $1`, dueID).Scan(&n, &sum, &owners, &owner); err != nil {
-		return nil, nil, fmt.Errorf("read the links of due date %d: %w", dueID, err)
-	}
-	if n == 0 {
-		return nil, nil, nil
-	}
-	total := money.Cents(-sum)
-	if err := checkLinkedTotal(total); err != nil {
+func LinkedToDue(ctx context.Context, q querier, groupID, dueID int64) (*money.PersonID, *money.Cents, error) {
+	total, err := DueTotal(ctx, q, dueID)
+	if err != nil || total == nil {
 		return nil, nil, err
+	}
+	var owners int
+	var owner *int64
+	if err := q.QueryRow(ctx, `select count(distinct a.owner_id), min(a.owner_id)
+		from bill_links l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
+		where l.bill_due_id = $1`, dueID).Scan(&owners, &owner); err != nil {
+		return nil, nil, fmt.Errorf("read who pays due date %d: %w", dueID, err)
 	}
 	if owners > 1 {
 		return nil, nil, &ConflictError{Reason: ReasonOneOwner}
 	}
 	if owner == nil {
-		return nil, &total, nil
+		return nil, total, nil
 	}
 	payer := money.PersonID(*owner)
-	return &payer, &total, checkOwnerInGroup(ctx, q, groupID, payer)
+	return &payer, total, checkOwnerInGroup(ctx, q, groupID, payer)
+}
+
+// DueTotal returns the total of the transactions linked to a due date, turned
+// positive, or nil without a link. A total no bill can have is a ConflictError.
+func DueTotal(ctx context.Context, q querier, dueID int64) (*money.Cents, error) {
+	var n int
+	var sum int64
+	if err := q.QueryRow(ctx, `select count(*), coalesce(sum(snap_amount_cents), 0) from bill_links where bill_due_id = $1`, dueID).
+		Scan(&n, &sum); err != nil {
+		return nil, fmt.Errorf("read the links of due date %d: %w", dueID, err)
+	}
+	if n == 0 {
+		return nil, nil
+	}
+	total := money.Cents(-sum)
+	return &total, checkLinkedTotal(total)
 }
 
 func checkLinkedTotal(total money.Cents) error {

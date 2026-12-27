@@ -135,32 +135,44 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 		all = append(all, placedBill{PersonBill: pb, anon: true})
 	}
 
-	var billIDs, recurringIDs, payers []int64
+	var billIDs, dueIDs, recurringIDs, payers []int64
 	for _, pl := range all {
 		if pl.ID != 0 {
 			billIDs = append(billIDs, pl.ID)
+		} else if pl.DueID != nil {
+			dueIDs = append(dueIDs, *pl.DueID)
 		}
 		if pl.RecurringBillID != nil {
 			recurringIDs = append(recurringIDs, *pl.RecurringBillID)
 		}
 		payers = append(payers, int64(pl.Payer))
 	}
-	linked, linkAccount := map[int64]bool{}, map[int64]int64{}
-	err := collect(ctx, q, `select e.id, t.account_id from bill_links l join split_entries e on `+linkOfEntry+`
-			left join transactions t on t.id = l.transaction_id
-		where e.id = any($1) order by l.id`, billIDs, func(r pgx.Rows) error {
-		var bill int64
-		var acct *int64
-		if err := r.Scan(&bill, &acct); err != nil {
-			return err
+	// A due date with no entry yet can have a payment too.
+	type target struct{ entry, due int64 }
+	targetOf := func(pl placedBill) target {
+		if pl.ID == 0 && pl.DueID != nil {
+			return target{due: *pl.DueID}
 		}
-		linked[bill] = true
-		if _, ok := linkAccount[bill]; !ok && acct != nil {
-			linkAccount[bill] = *acct
+		return target{entry: pl.ID}
+	}
+	linked, linkAccount := map[target]bool{}, map[target]int64{}
+	rows, err := q.Query(ctx, `select x.entry, x.due, t.account_id from (
+			select l.id, l.transaction_id, e.id as entry, 0::bigint as due from bill_links l join split_entries e on `+linkOfEntry+` where e.id = any($1)
+			union all
+			select l.id, l.transaction_id, 0, l.bill_due_id from bill_links l where l.bill_due_id = any($2)
+		) x left join transactions t on t.id = x.transaction_id order by x.id`, billIDs, dueIDs)
+	if err != nil {
+		return fmt.Errorf("read bill links: %w", err)
+	}
+	var to target
+	var acct *int64
+	if _, err := pgx.ForEachRow(rows, []any{&to.entry, &to.due, &acct}, func() error {
+		linked[to] = true
+		if _, ok := linkAccount[to]; !ok && acct != nil {
+			linkAccount[to] = *acct
 		}
 		return nil
-	})
-	if err != nil {
+	}); err != nil {
 		return fmt.Errorf("read bill links: %w", err)
 	}
 	type pickKey struct{ recurring, person int64 }
@@ -196,7 +208,7 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 	paying := make([]int64, len(all))
 	needMine := false
 	for k, pl := range all {
-		acct, ok := linkAccount[pl.ID]
+		acct, ok := linkAccount[targetOf(pl)]
 		if !ok && pl.RecurringBillID != nil {
 			acct, ok = picks[pickKey{*pl.RecurringBillID, int64(pl.Payer)}]
 		}
@@ -216,7 +228,7 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 	}
 
 	for k, pl := range all {
-		pl.linked, pl.panel, pl.kind = linked[pl.ID], -1, budget.ItemBill
+		pl.linked, pl.panel, pl.kind = linked[targetOf(pl)], -1, budget.ItemBill
 		var whole money.Cents
 		shares := map[money.PersonID]money.Cents{}
 		for _, s := range pl.Shares {

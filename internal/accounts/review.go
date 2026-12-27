@@ -129,9 +129,12 @@ func (s *Service) answers(ctx context.Context, q querier, actor money.PersonID, 
 	}
 	// The state of a match is derived, so the query only narrows the list.
 	rows, err := q.Query(ctx, `select t.id, t.account_id, t.posted_on
-		from expected_matches m join transactions t on t.id = m.transaction_id
-		where t.account_id = any($1) and m.expected_cents < 0
-		  and (m.acknowledged_at is null or m.amount_answer is null)
+		from (select transaction_id, acknowledged_at, amount_answer from expected_matches where expected_cents < 0
+			union all
+			select l.transaction_id, l.acknowledged_at, l.amount_answer from bill_links l join bill_dues d on d.id = l.bill_due_id
+			where not `+sharedDue+`) m
+		join transactions t on t.id = m.transaction_id
+		where t.account_id = any($1) and (m.acknowledged_at is null or m.amount_answer is null)
 		order by t.posted_on desc, t.id desc`, ids)
 	if err != nil {
 		return nil, fmt.Errorf("list open matches: %w", err)
@@ -151,12 +154,12 @@ func (s *Service) answers(ctx context.Context, q querier, actor money.PersonID, 
 	for i, a := range open {
 		txs[i] = *a.TransactionID
 	}
-	matches, err := readMatches(ctx, q, txs)
+	matches, err := s.readMatches(ctx, q, actor, txs)
 	if err != nil {
 		return nil, err
 	}
 	for _, a := range open {
-		if m := matches[*a.TransactionID]; matchOpen(&m) {
+		if m, ok := matches[*a.TransactionID]; ok && matchOpen(&m) {
 			a.Name, a.Amount, a.Expected = m.Description, abs(m.Actual), abs(m.Expected)
 			out = append(out, a)
 		}

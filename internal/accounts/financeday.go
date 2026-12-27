@@ -197,8 +197,8 @@ type BillCandidate struct {
 // Amounts are positive. Name is the account name, the payee or the
 // description. RefKind, RefID and RecurringBillID are the Kind, RefID and
 // RecurringBillID of the look-ahead item for the same thing (budget.Item),
-// so the two can be linked. A bill not made yet has RefID 0 and names its
-// recurring bill; an anonymous bill has neither.
+// so the two can be linked. A bill not made yet and a private bill have RefID 0
+// and are named by RecurringBillID; an anonymous bill has neither.
 type PayItem struct {
 	Kind            string
 	On              time.Time
@@ -253,7 +253,7 @@ func (s *Service) FinanceDay(ctx context.Context, actor money.PersonID, on *time
 		Upcoming: start.Equal(upcoming)}
 	fd.Period, _ = budget.PeriodOf(start.AddDate(0, 0, -1), days)
 
-	b := &dayBuilder{actor: actor, fd: fd, days: days, current: current, today: today, end: today.AddDate(0, 0, lookAheadDays), loc: s.loc}
+	b := &dayBuilder{svc: s, actor: actor, fd: fd, days: days, current: current, today: today, end: today.AddDate(0, 0, lookAheadDays), loc: s.loc}
 	// The bills are read in the splits service's own snapshots, before the
 	// accounts snapshot below. A bill changed between the two reads can show
 	// its old links or picks until the next read; at family scale that is
@@ -299,6 +299,7 @@ func (s *Service) FinanceDay(ctx context.Context, actor money.PersonID, on *time
 
 // dayBuilder holds what one finance day reads once for all its panels.
 type dayBuilder struct {
+	svc       *Service
 	actor     money.PersonID
 	fd        FinanceDay
 	days      financeday.Days
@@ -451,23 +452,25 @@ func (b *dayBuilder) loadPay(ctx context.Context, q querier) error {
 // days before the period to three days after it, enough to pair transfers, the
 // deposits matched to pay that counts in the period,
 // the current period through today for the look-ahead,
-// and all their expected transactions, and their matched transactions
-// with expected dates before the next finance day.
+// and all their expected transactions with the open due dates of private bills
+// (billRows), and their matched transactions, payments of private bills among
+// them, with expected dates before the next finance day.
 func (b *dayBuilder) loadTransactions(ctx context.Context, q querier, ids []int64) error {
 	through := b.fd.Period.End.AddDate(0, 0, transferDays)
 	if b.fd.LookAheadShown && b.today.After(through) {
 		through = b.today
 	}
 	rows, err := q.Query(ctx, `select t.id, t.account_id, t.posted_on, t.amount_cents, t.description, t.source, t.pending,
-			t.repeat, t.repeat_anchor, t.budget_bill,
-			exists (select 1 from payment_links l where l.transaction_id = t.id),
-			exists (select 1 from bill_links l where l.transaction_id = t.id),
+			t.repeat, t.repeat_anchor, t.budget_bill or bl.private is true,
+			exists (select 1 from payment_links l where l.transaction_id = t.id), bl.private is false,
 			exists (select 1 from transfer_pairs p where p.out_transaction_id = t.id),
 			coalesce((select o.account_id from transfer_pairs p join transactions o
 				on o.id = case when p.out_transaction_id = t.id then p.in_transaction_id else p.out_transaction_id end
 				where p.out_transaction_id = t.id or p.in_transaction_id = t.id limit 1), 0),
 			(select m.expected_on from expected_matches m where m.transaction_id = t.id and m.pay)
 		from transactions t
+		left join (select l.transaction_id, d.id is not null and not `+sharedDue+` as private
+			from bill_links l left join bill_dues d on d.id = l.bill_due_id) bl on bl.transaction_id = t.id
 		where t.account_id = any($1) and t.source <> 'expected' and not t.pending
 		  and (t.posted_on between $2 and $3
 			or exists (select 1 from expected_matches m where m.transaction_id = t.id and m.pay and m.expected_on between $4 and $5))
@@ -495,16 +498,29 @@ func (b *dayBuilder) loadTransactions(ctx context.Context, q querier, ids []int6
 	if b.expected, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Transaction, error) { return scanTransaction(r) }); err != nil {
 		return fmt.Errorf("list expected transactions: %w", err)
 	}
+	due, err := b.svc.billRows(ctx, q, b.actor, ids, &b.end)
+	if err != nil {
+		return err
+	}
+	b.expected = append(b.expected, due...)
 	// Matches dated before the next finance day; toPay picks those it lists.
 	rows, err = q.Query(ctx, `select `+transactionColumns+` from transactions where id in (select transaction_id from expected_matches
-		where account_id = any($1) and expected_cents < 0 and expected_on < $2) order by id`, ids, b.fd.Next)
+		where account_id = any($1) and expected_cents < 0 and expected_on < $2
+		union all
+		select l.transaction_id from bill_links l join transactions x on x.id = l.transaction_id join bill_dues d on d.id = l.bill_due_id
+		where x.account_id = any($1) and d.due_on < $2 and not `+sharedDue+`) order by id`, ids, b.fd.Next)
 	if err != nil {
 		return fmt.Errorf("list matched transactions: %w", err)
 	}
 	if b.matched, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Transaction, error) { return scanTransaction(r) }); err != nil {
 		return fmt.Errorf("list matched transactions: %w", err)
 	}
-	return fillMatches(ctx, q, b.matched)
+	if err := b.svc.fillMatches(ctx, q, b.actor, b.matched); err != nil {
+		return err
+	}
+	// A payment of a bill the viewer does not see says nothing of the bill.
+	b.matched = slices.DeleteFunc(b.matched, func(t Transaction) bool { return t.Match == nil })
+	return nil
 }
 
 // panelDay works through panel i.
@@ -711,7 +727,7 @@ func (b *dayBuilder) toPay(p Panel, i int) []PayItem {
 			overdue := d.Equal(e.PostedOn) && d.Before(b.today)
 			if (earlier && overdue) || b.inComing(d) {
 				out = append(out, PayItem{Kind: PayExpected, On: d, Name: e.Description, Amount: -e.Amount,
-					Transaction: &e, Overdue: overdue, Expected: true, RefKind: budget.ItemExpected, RefID: e.ID})
+					Transaction: &e, Overdue: overdue, Expected: true, RefKind: budget.ItemExpected, RefID: e.ID, RecurringBillID: e.bill()})
 			}
 		}
 	}
@@ -721,7 +737,7 @@ func (b *dayBuilder) toPay(p Panel, i int) []PayItem {
 		if b.panelOf[t.AccountID] != i || !listed {
 			continue
 		}
-		out = append(out, PayItem{Kind: PayMatched, On: m.ExpectedOn, Name: m.Description, Amount: -m.Actual,
+		out = append(out, PayItem{Kind: PayMatched, On: m.ExpectedOn, Name: m.Description, Amount: -t.Amount,
 			Transaction: &t, Match: m, Covered: true})
 	}
 	slices.SortStableFunc(out, func(a, b PayItem) int {

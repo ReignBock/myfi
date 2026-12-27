@@ -236,7 +236,7 @@ func TestFinanceDayEndpoint(t *testing.T) {
 	}
 	if it := p.ToPay[0]; it.Kind != "expected" || it.On != "2026-11-20" || it.Name != "Car insurance" || it.Amount != 12000 ||
 		!isTrue(it.Expected) || !isFalse(it.Predicted) || !isFalse(it.Covered) || !isFalse(it.Overdue) ||
-		it.RefKind != "expected" || it.RefID == nil || *it.RefID != insurance.ID || it.Recurring != nil ||
+		it.RefKind != "expected" || it.RefID != nil || it.Recurring == nil || insurance.BillID == nil || *it.Recurring != *insurance.BillID ||
 		it.Transaction == nil || it.Transaction.Repeat != "yearly" || it.Share != nil || it.Bill != nil || it.Due != nil {
 		t.Fatalf("to pay = %+v", it)
 	}
@@ -490,7 +490,7 @@ func TestExpectedRepeatRoundTrip(t *testing.T) {
 	jordan := e.Person("Jordan")
 	checking := syncedAccount(t, e, jordan, "Everyday", "checking", 100000)
 	res := e.As(jordan).Do("POST", at("/accounts/%d/expected", checking), map[string]any{"postedOn": "2026-12-01",
-		"amountCents": -150000, "description": "Rent", "repeat": "monthly"})
+		"amountCents": 150000, "description": "Allowance", "repeat": "monthly"})
 	wantStatus(t, res, 201)
 	var tx fdTxBody
 	res.Decode(&tx)
@@ -498,13 +498,13 @@ func TestExpectedRepeatRoundTrip(t *testing.T) {
 		t.Fatalf("added = %+v", tx)
 	}
 	one := at("/entries/%d", tx.ID)
-	res = e.As(jordan).Do("PATCH", one, map[string]any{"postedOn": "2026-12-02", "amountCents": -155000, "description": "Rent"})
+	res = e.As(jordan).Do("PATCH", one, map[string]any{"postedOn": "2026-12-02", "amountCents": 155000, "description": "Allowance"})
 	wantStatus(t, res, 200)
 	res.Decode(&tx)
-	if tx.Repeat != "monthly" || tx.Amount != -155000 {
+	if tx.Repeat != "monthly" || tx.Amount != 155000 {
 		t.Fatalf("changed without a repeat = %+v", tx)
 	}
-	res = e.As(jordan).Do("PATCH", one, map[string]any{"postedOn": "2026-12-02", "amountCents": -155000, "description": "Rent",
+	res = e.As(jordan).Do("PATCH", one, map[string]any{"postedOn": "2026-12-02", "amountCents": 155000, "description": "Allowance",
 		"repeat": "yearly"})
 	wantStatus(t, res, 200)
 	res.Decode(&tx)
@@ -544,7 +544,7 @@ func TestMarkExpectedHandled(t *testing.T) {
 	checking := syncedAccount(t, e, jordan, "Everyday", "checking", 100000)
 	add := func(on, repeat string) int64 {
 		res := e.As(jordan).Do("POST", at("/accounts/%d/expected", checking), map[string]any{"postedOn": on,
-			"amountCents": -4000, "description": "Gym", "repeat": repeat})
+			"amountCents": 4000, "description": "Refund", "repeat": repeat})
 		wantStatus(t, res, 201)
 		var tx fdTxBody
 		res.Decode(&tx)

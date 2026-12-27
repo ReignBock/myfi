@@ -143,7 +143,7 @@ func (s *Service) Feed(ctx context.Context, actor money.PersonID, after *FeedCur
 		for i, e := range entries {
 			plain[i] = e.HistoryEntry
 		}
-		if err := hideHistoryDetails(ctx, tx, actor, plain); err != nil {
+		if err := s.hideHistoryDetails(ctx, tx, actor, plain); err != nil {
 			return err
 		}
 		for i := range entries {

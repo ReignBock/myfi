@@ -161,13 +161,17 @@ func (s *Server) ListSuggestions(ctx context.Context, _ gen.ListSuggestionsReque
 	}
 	out := make(gen.ListSuggestions200JSONResponse, 0, len(gs))
 	for _, g := range gs {
-		target := g.TargetID
+		// groupId and targetId open a split together, so a due date without one
+		// yet gives its group's name only.
+		target, group := g.TargetID, g.GroupID
 		if g.EntryID != nil {
 			target = *g.EntryID
+		} else {
+			group = nil
 		}
 		out = append(out, gen.Suggestion{Id: g.ID, TransactionId: g.TransactionID, AccountId: g.AccountID, AccountName: g.AccountName,
 			PostedOn: date(g.PostedOn), AmountCents: int64(g.Amount), Description: g.Description,
-			TargetKind: gen.SuggestionTargetKind(g.TargetKind), TargetId: target, TargetName: g.TargetName, GroupId: g.GroupID,
+			TargetKind: gen.SuggestionTargetKind(g.TargetKind), TargetId: target, TargetName: g.TargetName, GroupId: group, BillId: g.BillID,
 			GroupName: g.GroupName, TargetOn: datePtr(g.TargetOn), TargetAmountCents: centsPtr(g.TargetAmount),
 			ShareCents: centsPtr(g.Share), PaidCents: centsPtr(g.Paid), Score: g.Score})
 	}

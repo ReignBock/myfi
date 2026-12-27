@@ -852,7 +852,7 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 	await add.getByRole('button', { name: 'Add expected transaction' }).click();
 	// Adding closes the + menu.
 	await expect(add).toBeHidden();
-	const expected = transactionRow(list, 'Rent');
+	const expected = list.getByRole('row').filter({ hasText: 'Rent' });
 	// An expected row is dimmed, and its tag sits before the amount.
 	await expect(expected.getByRole('cell').nth(1)).toHaveCSS('color', await mutedColor(page));
 	const amountCell = expected.getByRole('cell').nth(2);
@@ -877,33 +877,18 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 	await tag.click();
 	await expect(tip).toHaveText(means);
 	await expect(tag).toHaveAccessibleDescription(means);
-	// A tap on the tag shows the tip without opening the row.
-	await expect(expected.getByRole('button', { name: /^Details for Rent/ })).toHaveAttribute(
-		'aria-expanded',
-		'false'
-	);
 	await page.keyboard.press('Escape');
 	await expect(tip).toBeHidden();
 	await expect(expected.getByText('-$1,200', { exact: true })).toBeVisible();
-	// An expected row can be changed, marked paid another way, and removed.
-	const expectedOpen = await openRow(list, 'Rent');
-	await expect(expectedOpen.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
-	await expect(
-		expectedOpen.getByRole('button', { name: 'Paid another way', exact: true })
-	).toBeVisible();
-	// Its tip says when to use it.
-	if (info.project.name.startsWith('desktop')) {
-		await expectedOpen.getByRole('button', { name: 'Paid another way', exact: true }).hover();
-	} else {
-		await expectedOpen.getByRole('button', { name: 'About Paid another way' }).click();
-	}
-	await expect(tip).toHaveText(
-		'Use this when you paid it without a charge myFi can link: cash, or an account myFi does not track. A repeating one moves to its next date. A one-off one is removed.'
+	// It is a due date of a bill, which changes on the bill: the row does not open.
+	await expect(expected.getByRole('button', { name: /^Details for/ })).toHaveCount(0);
+	// The tag of a row that opens does not open it.
+	await pending.getByRole('button', { name: 'Pending', exact: true }).click();
+	await expect(tip).toBeVisible();
+	await expect(pending.getByRole('button', { name: /^Details for/ })).toHaveAttribute(
+		'aria-expanded',
+		'true'
 	);
-	await page.keyboard.press('Escape');
-	await expectedOpen.getByRole('button', { name: 'Delete', exact: true }).click();
-	await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
-	await expect(list.getByText('Rent', { exact: true })).toHaveCount(0);
 });
 
 test('a manual account lists when it was added to myFi, last', async ({ page }, info) => {
@@ -1095,10 +1080,11 @@ test('add a manual account and an entry', async ({ page }, info) => {
 	await expect(row.getByText('$40', { exact: true })).toBeVisible();
 	await expect(balance.getByText('$290.00', { exact: true })).toBeVisible();
 
-	// The same form dated after today adds an expected transaction instead.
+	// The same form dated after today adds an expected deposit instead.
 	await page.getByRole('button', { name: 'Add a transaction' }).click();
 	await add.getByLabel('Description').fill('Book fair');
 	await add.getByLabel('Amount').fill('15');
+	await add.getByLabel('Direction').selectOption('in');
 	await add.getByLabel('Date').fill(addDays(today, 5));
 	await add.getByRole('button', { name: 'Add transaction' }).click();
 	const later = transactionRow(list, 'Book fair');

@@ -125,7 +125,7 @@ func (s *Service) History(ctx context.Context, actor money.PersonID, accountID i
 			return err
 		}
 		rows.Close()
-		return hideHistoryDetails(ctx, tx, actor, out)
+		return s.hideHistoryDetails(ctx, tx, actor, out)
 	})
 	if err != nil {
 		return nil, err
@@ -395,7 +395,7 @@ func (s *Service) BillHistory(ctx context.Context, actor money.PersonID, id, bef
 		if out, err = scanHistory(rows, out); err != nil {
 			return err
 		}
-		if err := hideHistoryDetails(ctx, tx, actor, out); err != nil || !seesPart(actor, b, sp) {
+		if err := s.hideHistoryDetails(ctx, tx, actor, out); err != nil || !seesPart(actor, b, sp) {
 			return err
 		}
 		return showCovered(out)

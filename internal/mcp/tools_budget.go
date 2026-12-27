@@ -95,12 +95,12 @@ type summaryOut struct {
 	In                   string         `json:"in" jsonschema:"dollars in, positive"`
 	Out                  string         `json:"out" jsonschema:"dollars out, positive"`
 	Spending             string         `json:"spending" jsonschema:"dollars of spending, positive: money out that is not a payment, bill or transfer"`
-	Bills                string         `json:"bills" jsonschema:"dollars of bills, positive: split bill shares and matched expected transactions"`
+	Bills                string         `json:"bills" jsonschema:"dollars of bills, positive: split bill shares and payments of other bills"`
 	InTransactions       []budgetTxOut  `json:"in_transactions"`
 	OutTransactions      []budgetTxOut  `json:"out_transactions"`
 	SpendingTransactions []budgetTxOut  `json:"spending_transactions"`
 	BillShares           []billShareOut `json:"bill_shares"`
-	BillTransactions     []budgetTxOut  `json:"bill_transactions" jsonschema:"money out matched to expected transactions, counted in bills"`
+	BillTransactions     []budgetTxOut  `json:"bill_transactions" jsonschema:"payments of bills that no group splits, counted in bills"`
 }
 
 type transferPairOut struct {
@@ -115,14 +115,15 @@ type billPaymentOut struct {
 
 // payItemOut is one thing to pay before the next finance day.
 type payItemOut struct {
-	Kind            string         `json:"kind" jsonschema:"due (a card, loan or promotion), bill (a split bill), expected (an expected transaction), or matched (a real transaction matched to an expected transaction; on is the expected date, amount the actual)"`
+	Kind            string         `json:"kind" jsonschema:"due (a card, loan or promotion), bill (a split bill), expected (an expected transaction, or a bill that no group splits), or matched (a real transaction matched to one; on is the expected date, amount the actual)"`
 	On              string         `json:"on" jsonschema:"YYYY-MM-DD"`
 	Name            string         `json:"name"`
 	Amount          string         `json:"amount" jsonschema:"dollars this panel pays, positive; 0.00 when amount_unknown"`
 	AmountUnknown   bool           `json:"amount_unknown,omitempty" jsonschema:"the upcoming finance day: a card's amount comes from its balance that day, so it is not known yet"`
 	Share           string         `json:"share,omitempty" jsonschema:"bill: the panel members' share in dollars"`
 	AccountID       int64          `json:"account_id,omitempty" jsonschema:"due: the card, loan or promotion"`
-	TransactionID   int64          `json:"transaction_id,omitempty" jsonschema:"expected: the expected transaction; matched: the real transaction"`
+	TransactionID   int64          `json:"transaction_id,omitempty" jsonschema:"expected: the expected transaction, or 0 when bill_id names a bill; matched: the real transaction"`
+	BillID          *int64         `json:"bill_id,omitempty" jsonschema:"expected: the bill, for a due date that no group splits"`
 	Match           *matchOut      `json:"match,omitempty" jsonschema:"matched: the match; one still different or waiting on change or keep stays listed on later finance days"`
 	Bill            *budgetBillOut `json:"bill,omitempty"`
 	Covered         bool           `json:"covered"`
@@ -131,7 +132,7 @@ type payItemOut struct {
 	Expected        bool           `json:"expected"`
 	RefKind         string         `json:"ref_kind,omitempty" jsonschema:"the kind of the matching look-ahead change; none for matched"`
 	RefID           int64          `json:"ref_id,omitempty" jsonschema:"the ref_id of the matching look-ahead change"`
-	RecurringBillID int64          `json:"recurring_bill_id,omitempty" jsonschema:"a bill not made yet: its recurring bill"`
+	RecurringBillID int64          `json:"recurring_bill_id,omitempty" jsonschema:"a bill not made yet, or one that no group splits: the bill"`
 }
 
 func toPayItemOut(it accounts.PayItem) payItemOut {
@@ -142,7 +143,7 @@ func toPayItemOut(it accounts.PayItem) payItemOut {
 		out.AccountID = it.Due.AccountID
 	}
 	if it.Transaction != nil {
-		out.TransactionID = it.Transaction.ID
+		out.TransactionID, out.BillID = it.Transaction.ID, it.Transaction.BillID
 	}
 	if it.Bill != nil {
 		b := toBudgetBillOut(*it.Bill)
@@ -157,8 +158,8 @@ type changeOut struct {
 	Kind            string   `json:"kind" jsonschema:"pay, spending, expected, due, bill (a whole split bill), or share (a share of one)"`
 	Label           string   `json:"label"`
 	AccountID       int64    `json:"account_id" jsonschema:"the account line it moves; 0 when the panel has no checking or savings account"`
-	RefID           int64    `json:"ref_id,omitempty" jsonschema:"the pay source, expected transaction, account due, or bill"`
-	RecurringBillID int64    `json:"recurring_bill_id,omitempty" jsonschema:"a bill not made yet: its recurring bill"`
+	RefID           int64    `json:"ref_id,omitempty" jsonschema:"the pay source, expected transaction, account due, or split bill"`
+	RecurringBillID int64    `json:"recurring_bill_id,omitempty" jsonschema:"a bill not made yet, or one that no group splits: the bill"`
 	Dates           []string `json:"dates" jsonschema:"each date it falls on, YYYY-MM-DD"`
 	Amount          string   `json:"amount" jsonschema:"total dollars with the bank's sign: negative is money out"`
 	Expected        bool     `json:"expected"`

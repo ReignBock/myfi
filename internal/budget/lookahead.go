@@ -23,8 +23,8 @@ type Item struct {
 	// none. LookAhead reads neither.
 	Kind  string
 	RefID int64
-	// RecurringBillID is the recurring bill a split bill comes from, 0 for
-	// none. A bill not made yet has RefID 0 and names its recurring bill
+	// RecurringBillID is the bill an item is a due date of, 0 for none. A
+	// split bill not made yet and a private bill have RefID 0 and are named
 	// here. LookAhead does not read it.
 	RecurringBillID int64
 }
@@ -34,7 +34,7 @@ const (
 	ItemDue      = "due"      // an amount due or a loan payment; RefID is its account
 	ItemBill     = "bill"     // a whole split bill; RefID is the bill
 	ItemShare    = "share"    // a person's share of a split bill; RefID is the bill
-	ItemExpected = "expected" // an expected transaction; RefID is the transaction
+	ItemExpected = "expected" // an expected transaction, whose ID is RefID, or a private bill
 	ItemPay      = "pay"      // pay; RefID is the pay source
 	ItemSpending = "spending" // the spending amount; RefID is 0
 )

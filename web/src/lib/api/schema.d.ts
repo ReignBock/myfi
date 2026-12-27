@@ -1005,7 +1005,7 @@ export interface paths {
         };
         /**
          * List an account's transactions
-         * @description Returns a page of the account's transactions, newest first: synced, pending, manually added and expected, at most `limit` (100 when left out). To read the next page, send the page's `nextCursor` as `cursor`. `nextCursor` is left out on the last page. `since` keeps only transactions posted on or after that day, and `until` those posted on or before that day. A cursor that does not parse, or a limit outside 1 to 100, answers 422.
+         * @description Returns a page of the account's transactions, newest first: synced, pending, manually added and expected, at most `limit` (100 when left out). The unpaid due dates of the bills that no group splits and that are paid from the account are among them, each last on its day with `id` 0 and its bill in `billId`. A page that ends with some holds all of that day, so it can be longer than `limit`. To read the next page, send the page's `nextCursor` as `cursor`. `nextCursor` is left out on the last page. `since` keeps only transactions posted on or after that day, and `until` those posted on or before that day. A cursor that does not parse, or a limit outside 1 to 100, answers 422.
          */
         get: operations["listTransactions"];
         put?: never;
@@ -1053,7 +1053,7 @@ export interface paths {
         put?: never;
         /**
          * Add an expected transaction
-         * @description Adds an expected future transaction to any account, once or repeating monthly or yearly. It needs edit rights. It changes no total, amount due, coverage or prediction. The change is recorded in the account's history.
+         * @description Adds money expected on any account, once or repeating monthly or yearly. It needs edit rights. Money in becomes an expected transaction, which changes no total, amount due, coverage or prediction and is recorded in the account's history. Money out becomes a bill of the caller that no group splits, paid from this account, by the rules of `createBill`. The answer is then its first due date, with `id` 0 and the bill in `billId`.
          */
         post: operations["addExpected"];
         delete?: never;
@@ -1084,7 +1084,7 @@ export interface paths {
         head?: never;
         /**
          * Change a manually added or expected transaction
-         * @description Replaces the date, amount and description of a manually added or expected transaction, and the repeat of an expected one. It needs edit rights on its account. A synced transaction answers 422, and so does a repeat on a manually added one. A linked one answers 409: unlink it first.
+         * @description Replaces the date, amount and description of a manually added or expected transaction, and the repeat of an expected one. It needs edit rights on its account. A synced transaction answers 422, and so does a repeat on a manually added one, or an expected deposit changed to money out. A linked one answers 409: unlink it first.
          */
         patch: operations["updateEntry"];
         trace?: never;
@@ -1227,7 +1227,7 @@ export interface paths {
         post: operations["linkTransaction"];
         /**
          * Unlink a transaction
-         * @description Removes the transaction's bill link, its match to an expected transaction, or else its payment link and transfer pair. It needs edit rights on its account, and for a bill link membership of the bill's group. A bill in a settled month keeps its links: 409. A bill made from the transaction is deleted. A transaction with no link answers 409. The transaction returns to the suggestions and is not linked automatically again, whether myFi or a person made the link. This also undoes a match to an expected transaction, which comes back as it was. Only a match whose `undoable` is true can be undone, else 409.
+         * @description Removes the transaction's bill link, its match to an expected transaction, or else its payment link and transfer pair. It needs edit rights on its account, and for a bill link membership of the bill's group. A bill in a settled month keeps its links: 409. A bill made from the transaction is deleted. A transaction with no link answers 409. The transaction returns to the suggestions and is not linked automatically again, whether myFi or a person made the link. A bill's due date that no group splits is unpaid again. This also undoes a match to an expected transaction, which comes back as it was. Only a match whose `undoable` is true can be undone, else 409.
          */
         delete: operations["unlinkTransaction"];
         options?: never;
@@ -1610,8 +1610,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Answer a match to an expected transaction
-         * @description Records answers to the transaction's match, in this order: Got it, then the amount answer. An answer counts for everyone who sees the account. It needs edit rights on the account. Got it on a match paid as expected answers 422; on one already acknowledged it does nothing. The amount answer needs the match acknowledged, here or earlier, and the newest match of a repeating expected transaction that still exists, with no earlier answer: otherwise 409. change sets that expected transaction's amount to this transaction's amount; keep leaves it. A money-in match has nothing to answer: Got it or an amount answer on one answers 409, as does a transaction with no match. Undo a match with `unlinkTransaction`. Each answer is recorded in the account's history. To write about the transaction, add a comment with `addComment`.
+         * Answer a payment that differs from its expected amount
+         * @description Records answers to the transaction's match, in this order: Got it, then the amount answer. An answer counts for everyone who sees the account. It needs edit rights on the account. Got it on a match paid as expected answers 422; on one already acknowledged it does nothing. The amount answer needs the match acknowledged, here or earlier, and the newest payment of a repeating bill that has not stopped, with no earlier answer: otherwise 409. change sets that bill's expected amount to what was paid; keep leaves it. A money-in match has nothing to answer: Got it or an amount answer on one answers 409, as does a transaction with no match. Undo a match with `unlinkTransaction`. Each answer is recorded in the account's history. To write about the transaction, add a comment with `addComment`.
          */
         patch: operations["updateMatch"];
         trace?: never;
@@ -3594,12 +3594,12 @@ export interface components {
         /** @description One link of a transaction, as the caller sees it. A bill's payee, group and bill show only to members of its group. Another account's name and ID show only to people who can see that account. */
         LinkSummary: {
             /**
-             * @description bill: a shared bill. payment: a payment to a card, loan or promotion. transfer: the other half of a transfer between accounts. expected: a match to an expected transaction, in the transaction's `match`. pay: a deposit matched to a pay date, also in `match`.
+             * @description bill: a shared bill. payment: a payment to a card, loan or promotion. transfer: the other half of a transfer between accounts. expected: a match to an expected transaction, or the payment of a bill that no group splits, in the transaction's `match`. pay: a deposit matched to a pay date, also in `match`.
              * @enum {string}
              */
             kind: "bill" | "payment" | "transfer" | "expected" | "pay";
             /**
-             * @description The bill's payee, the other account's shown name, the expected transaction's description, or the pay's name.
+             * @description The bill's name, the other account's shown name, the expected transaction's description, or the pay's name.
              * @example Utility Co
              */
             targetName?: string;
@@ -3616,10 +3616,24 @@ export interface components {
             targetAccountId?: number;
         };
         Transaction: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description 0 for a bill's unpaid due date, which `billId` and `scheduledOn` name.
+             */
             id: number;
             /** Format: int64 */
             accountId: number;
+            /**
+             * Format: int64
+             * @description The bill, when this is an unpaid due date of a bill that no group splits. It changes only on its bill. Left out on any other transaction.
+             */
+            billId?: number;
+            /**
+             * Format: date
+             * @description The due date's date on the bill's schedule. `postedOn` is the day it is due. Only with `billId`.
+             * @example 2026-11-15
+             */
+            scheduledOn?: string;
             /**
              * Format: date
              * @example 2026-11-13
@@ -3647,7 +3661,7 @@ export interface components {
             interest: boolean;
             match?: components["schemas"]["ExpectedMatch"];
         };
-        /** @description A transaction's match to an expected transaction. The transaction's `amountCents` is the actual amount. `description`, `expectedOn`, `expectedCents` and `repeat` are what the expected transaction was when it matched. With `pay` true it is a deposit matched to a pay date: `description` is the pay's name, `expectedOn` the pay date and `expectedCents` the scheduled amount. */
+        /** @description A transaction's match to an expected transaction, or to the due date it pays of a bill that no group splits. The transaction's `amountCents` is the actual amount. `description`, `expectedOn`, `expectedCents` and `repeat` are the bill's name, date, amount and repeat, or what the expected transaction was when it matched. With `pay` true it is a deposit matched to a pay date: `description` is the pay's name, `expectedOn` the pay date and `expectedCents` the scheduled amount. */
         ExpectedMatch: {
             /** @example Water */
             description: string;
@@ -3672,13 +3686,13 @@ export interface components {
             /** @description True when myFi made the match by itself. */
             automatic: boolean;
             /**
-             * @description paid: within 1% of the expected amount. different: more than 1% off and not acknowledged. offer: acknowledged, and the newest match of a repeating expected transaction that waits for change or keep. done: nothing left to answer, and every money-in match.
+             * @description paid: within 1% of the expected amount. different: more than 1% off and not acknowledged. offer: acknowledged, and the newest payment of a repeating bill that waits for change or keep. done: nothing left to answer, and every money-in match.
              * @enum {string}
              */
             state: "paid" | "different" | "offer" | "done";
-            /** @description True when unlinkTransaction can undo the match: every match of a one-off expected transaction, and the newest match of a repeating one. An older match answers 409 until the later ones are undone. */
+            /** @description True when unlinkTransaction can undo the match: every payment of a bill, every match of a one-off expected transaction, and the newest match of a repeating one. An older match answers 409 until the later ones are undone. False on a bill's payment for someone who cannot edit the bill. */
             undoable: boolean;
-            /** @description True when the match offers change or keep for its repeating expected transaction: in state offer, and in state different, where the answer may come with acknowledge in one update. */
+            /** @description True when the match offers change or keep for its repeating bill's expected amount: in state offer, and in state different, where the answer may come with acknowledge in one update. False for someone who cannot edit the bill. */
             amountOffer: boolean;
             /** @description True for a deposit matched to a pay date. */
             pay: boolean;
@@ -3687,7 +3701,7 @@ export interface components {
             /** @description True records Got it. False or left out changes nothing. */
             acknowledge?: boolean;
             /**
-             * @description The answer for a repeating expected transaction: change sets its amount to this transaction's amount, keep leaves it. Left out changes nothing.
+             * @description The answer for a repeating bill: change sets its expected amount to what was paid, keep leaves it. Left out changes nothing.
              * @enum {string}
              */
             amount?: "change" | "keep";
@@ -3924,9 +3938,14 @@ export interface components {
             targetKind: "bill" | "payment" | "transfer" | "expected" | "pay";
             /**
              * Format: int64
-             * @description The bill, the card, loan or promotion account, the transfer's money in, the expected transaction, or the pay source.
+             * @description The split in its group, or the bill's due date when it has no `groupId`; the card, loan or promotion account, the transfer's money in, the expected transaction, or the pay source.
              */
             targetId: number;
+            /**
+             * Format: int64
+             * @description The bill whose due date is suggested. Left out for a split made on a transaction.
+             */
+            billId?: number;
             /**
              * @description The bill's payee, the account's name, the expected transaction's description, or the pay's name.
              * @example Utility Co
@@ -3934,11 +3953,11 @@ export interface components {
             targetName: string;
             /**
              * Format: int64
-             * @description The bill's group. Only for a bill.
+             * @description The bill's group. Only for a bill that has a split for this due date.
              */
             groupId?: number;
             /**
-             * @description The bill's group's name. Only for a bill.
+             * @description The bill's group's name. Only for a bill that a group splits.
              * @example House
              */
             groupName?: string;
@@ -4753,7 +4772,7 @@ export interface components {
             transaction: components["schemas"]["Transaction"];
             bill: components["schemas"]["BudgetBill"];
         };
-        /** @description One thing to pay before the next finance day. due: a card, loan or promotion amount due, in `due`. bill: a split bill, in `bill`; `amountCents` is the whole bill when the panel pays it, else the caller's share. A bill of a group the caller is not in, paid from an account they see, has the name Split bill and no `bill` or `shareCents`. expected: an expected transaction, in `transaction`. matched: a real transaction matched to an expected transaction, in `transaction` and `match`; `on` is the expected date and `amountCents` the actual amount. A matched item still different or waiting on its offer stays listed on later finance days. `refKind`, `refId` and `recurringBillId` match the look-ahead item for the same thing; a matched item has none. */
+        /** @description One thing to pay before the next finance day. due: a card, loan or promotion amount due, in `due`. bill: a split bill, in `bill`; `amountCents` is the whole bill when the panel pays it, else the caller's share. A bill of a group the caller is not in, paid from an account they see, has the name Split bill and no `bill` or `shareCents`. expected: an expected transaction, or a due date of a bill that no group splits, in `transaction`. matched: a real transaction matched to either, in `transaction` and `match`; `on` is the expected date and `amountCents` the actual amount. A matched item still different or waiting on its offer stays listed on later finance days. `refKind`, `refId` and `recurringBillId` match the look-ahead item for the same thing; a matched item has none. */
         PayItem: {
             /** @enum {string} */
             kind: "due" | "bill" | "expected" | "matched";
@@ -4792,7 +4811,7 @@ export interface components {
             refKind?: components["schemas"]["LookAheadItemKind"];
             /**
              * Format: int64
-             * @description The account of an amount due, the bill, or the expected transaction. Left out for a bill not made yet and for a Split bill.
+             * @description The account of an amount due, the bill, or the expected transaction. Left out for a bill not made yet, a bill that no group splits, and a Split bill.
              */
             refId?: number;
             /**
@@ -4802,7 +4821,7 @@ export interface components {
             recurringBillId?: number;
         };
         /**
-         * @description due: an amount due or loan payment. bill: a whole split bill the panel pays. share: the caller's share of a bill paid elsewhere. expected: an expected transaction. pay: pay. spending: the Spending Budget.
+         * @description due: an amount due or loan payment. bill: a whole split bill the panel pays. share: the caller's share of a bill paid elsewhere. expected: an expected transaction, or a bill that no group splits. pay: pay. spending: the Spending Budget.
          * @enum {string}
          */
         LookAheadItemKind: "due" | "bill" | "share" | "expected" | "pay" | "spending";
@@ -4870,7 +4889,7 @@ export interface components {
             kind: components["schemas"]["LookAheadItemKind"];
             /**
              * Format: int64
-             * @description The account of an amount due, the bill, the expected transaction, or the pay source. Left out for the Spending Budget, a bill not made yet, and a Split bill.
+             * @description The account of an amount due, the bill, the expected transaction, or the pay source. Left out for the Spending Budget, a bill not made yet, a bill that no group splits, and a Split bill.
              */
             refId?: number;
             /**

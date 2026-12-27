@@ -134,7 +134,7 @@ func (s *Service) autoArrived(ctx context.Context, t Transaction) (bool, error) 
 		if err != nil {
 			return fmt.Errorf("find the expected side: %w", err)
 		}
-		if err := matchExpected(ctx, tx, new(money.PersonID(person)), t.ID, t.AccountID, expID, true); err != nil {
+		if err := matchExpected(ctx, tx, money.PersonID(person), t.ID, t.AccountID, expID, true); err != nil {
 			return err
 		}
 		done = true

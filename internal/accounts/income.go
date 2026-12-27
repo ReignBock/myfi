@@ -168,7 +168,7 @@ func (s *Service) IncomeHistory(ctx context.Context, actor money.PersonID, befor
 		if out, err = scanHistory(rows, out); err != nil {
 			return err
 		}
-		return hideHistoryDetails(ctx, tx, actor, out)
+		return s.hideHistoryDetails(ctx, tx, actor, out)
 	})
 	if err != nil {
 		return nil, err

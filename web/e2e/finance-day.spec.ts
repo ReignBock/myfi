@@ -466,7 +466,7 @@ function nextYear(d: string): string {
 	return `${y + 1}-${String(m).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
 }
 
-test('a yearly expected transaction repeats after it is marked paid another way', async ({
+test('a yearly expected deposit repeats after it is marked paid another way', async ({
 	page
 }, info) => {
 	const who = await signInNew(page, info, 'Expected repeat');
@@ -483,47 +483,62 @@ test('a yearly expected transaction repeats after it is marked paid another way'
 	// On a manual account, a repeating one dated today goes in as expected.
 	await page.getByRole('button', { name: 'Add a transaction' }).click();
 	const add = page.getByRole('region', { name: 'Add a transaction' });
-	await add.getByLabel('Description').fill('Car insurance');
+	await add.getByLabel('Description').fill('Bonus');
 	await add.getByLabel('Amount').fill('1200');
+	await add.getByLabel('Direction').selectOption('in');
 	await add.getByLabel('Date').fill(today);
 	await add.getByLabel('Repeat').selectOption('yearly');
 	await add.getByRole('button', { name: 'Add transaction' }).click();
 
 	const list = page.getByRole('region', { name: 'Transactions' });
-	const row = transactionRow(list, 'Car insurance');
+	const row = transactionRow(list, 'Bonus');
 	const date = row.getByRole('cell').first();
 	await expect(date).toContainText(shownDay(today));
 	// How often it repeats shows when the row opens.
-	const opened = await openRow(list, 'Car insurance');
+	const opened = await openRow(list, 'Bonus');
 	await expect(opened.getByText('Every year', { exact: true })).toBeVisible();
+
+	// The tip of Paid another way says when to use it.
+	const tip = page.getByRole('tooltip');
+	if (info.project.name.startsWith('desktop')) {
+		await opened.getByRole('button', { name: 'Paid another way', exact: true }).hover();
+	} else {
+		await opened.getByRole('button', { name: 'About Paid another way' }).click();
+	}
+	await expect(tip).toHaveText(
+		'Use this when you paid it without a charge myFi can link: cash, or an account myFi does not track. A repeating one moves to its next date. A one-off one is removed.'
+	);
+	if (info.project.name.startsWith('desktop')) await page.mouse.move(0, 0);
+	else await page.keyboard.press('Escape');
+	await expect(tip).toBeHidden();
 
 	// Paid another way on today's row moves it to the same day next year at
 	// once, and history says so.
-	await rowAction(list, 'Car insurance', 'Paid another way');
+	await rowAction(list, 'Bonus', 'Paid another way');
 	await expect(date).toContainText(shownDay(nextYear(today)));
 	await expect(opened.getByText('Every year', { exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Account menu' }).click();
 	await page.getByRole('button', { name: 'Account History', exact: true }).click();
 	const history = page.getByRole('region', { name: 'Account History' });
 	const paid = history.getByRole('listitem').first();
-	await expect(paid).toContainText(/Paid\s+Car insurance\s+Expected transaction, paid another way/);
+	await expect(paid).toContainText(/Paid\s+Bonus\s+Expected transaction, paid another way/);
 	await expect(paid).toContainText(`Next date ${shownDay(nextYear(today))}`);
 	await expect(paid).toContainText(who);
 
 	await page.keyboard.press('Escape');
 
 	// Next year's row has not happened yet, so it asks first. Cancel keeps it.
-	await rowAction(list, 'Car insurance', 'Paid another way');
+	await rowAction(list, 'Bonus', 'Paid another way');
 	const ask = page.getByRole('dialog', { name: 'Paid another way?' });
 	await expect(ask).toContainText(
-		`Car insurance, -$1,200 on ${shownDay(nextYear(today))}, has not happened yet. It moves to its next date. This cannot be undone.`
+		`Bonus, $1,200 on ${shownDay(nextYear(today))}, has not happened yet. It moves to its next date. This cannot be undone.`
 	);
 	await ask.getByRole('button', { name: 'Cancel' }).click();
 	await expect(ask).toBeHidden();
 	await expect(date).toContainText(shownDay(nextYear(today)));
 
 	// Edit changes the repeat.
-	await rowAction(list, 'Car insurance', 'Edit');
+	await rowAction(list, 'Bonus', 'Edit');
 	const editing = rowBelow(row);
 	await expect(editing.getByLabel('Repeat')).toHaveValue('yearly');
 	await editing.getByLabel('Repeat').selectOption('monthly');

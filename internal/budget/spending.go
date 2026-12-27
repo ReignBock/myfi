@@ -17,7 +17,8 @@ type Tx struct {
 	Payment bool
 	// BillLinked: linked to a split bill (bill_links).
 	BillLinked bool
-	// BudgetBill: matched to an expected transaction (transactions.budget_bill).
+	// BudgetBill: pays a bill that no group splits, or matched to an expected
+	// transaction (transactions.budget_bill).
 	BudgetBill bool
 	// TransferInPanel: either side of a transfer pair whose two accounts are
 	// both in the panel.

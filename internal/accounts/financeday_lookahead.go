@@ -75,7 +75,7 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 		}
 		for _, d := range expectedDates(e, b.today, b.end) {
 			items = append(items, budget.Item{AccountID: paidFrom(e.AccountID), On: d, Amount: e.Amount, Label: e.Description, Expected: true,
-				Kind: budget.ItemExpected, RefID: e.ID})
+				Kind: budget.ItemExpected, RefID: e.ID, RecurringBillID: e.bill()})
 		}
 	}
 	for _, a := range p.Accounts {

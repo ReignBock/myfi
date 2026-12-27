@@ -116,13 +116,13 @@ func TestPromotionPastItsPayoffIsOneAlert(t *testing.T) {
 
 func TestDifferentChargeWaitsUntilAnswered(t *testing.T) {
 	f := newLinkFixture(t)
-	exp, tx := f.carInsurance()
+	_, tx := f.carInsurance()
 	a := f.one(f.jordan, accounts.KindAttentionDifference)
 	if a.Level != accounts.LevelWarning || a.TransactionID == nil || *a.TransactionID != tx || *a.AccountID != f.everyday ||
 		a.Name != "Car insurance" || a.Amount != 128400 || a.Expected != 120000 || a.On == nil || !a.On.Equal(day("2027-08-03")) {
-		t.Fatalf("difference item = %+v, expected transaction %d", a, exp.ID)
+		t.Fatalf("difference item = %+v", a)
 	}
-	f.exec(`update expected_matches set acknowledged_at = now(), amount_answer = 'kept' where transaction_id = $1`, tx)
+	f.check(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{Acknowledge: true, Amount: ptr(accounts.AmountKeep)}))
 	if got := kindsOf(f.attention(f.jordan)); slices.Contains(got, "difference warning") {
 		t.Fatalf("after the answer: %v", got)
 	}

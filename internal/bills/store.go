@@ -458,6 +458,24 @@ func StoreDue(ctx context.Context, tx pgx.Tx, b Bill, scheduledOn time.Time) (Du
 	return d, nil
 }
 
+// LoadDue reads a stored due date with the name it shows: its own, or the
+// bill's. A deleted one is ErrNotFound.
+func LoadDue(ctx context.Context, q Querier, id int64) (Due, string, error) {
+	var d Due
+	var name string
+	err := q.QueryRow(ctx, `select d.id, d.bill_id, d.scheduled_on, d.due_on, d.expected_cents, d.actual_cents, d.comment,
+			d.closed_at is not null, coalesce(d.name, b.name)
+		from bill_dues d join bills b on b.id = d.bill_id where d.id = $1 and d.deleted_at is null`, id).
+		Scan(&d.ID, &d.BillID, &d.ScheduledOn, &d.On, &d.Expected, &d.Actual, &d.Comment, &d.Closed, &name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Due{}, "", ErrNotFound
+	}
+	if err != nil {
+		return Due{}, "", fmt.Errorf("read due date %d: %w", id, err)
+	}
+	return d, name, nil
+}
+
 // SaveDue stores the date, amounts, comment and Paid another way of a stored
 // due date of a locked bill. by and at say who closed it and when, and stay as
 // they are on one closed already.

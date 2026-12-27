@@ -215,7 +215,7 @@ func TestFinanceDayStepsFromSeed(t *testing.T) {
 	if b := p.ToPay[1].Bill; b == nil || b.ID != electric.ID {
 		t.Fatalf("bill item = %+v", p.ToPay[1])
 	}
-	if e := p.ToPay[2].Transaction; e == nil || e.ID != insurance.ID {
+	if e := p.ToPay[2].Transaction; e == nil || e.BillID == nil || *e.BillID != *insurance.BillID {
 		t.Fatalf("expected item = %+v", p.ToPay[2])
 	}
 
@@ -429,7 +429,8 @@ func TestOverdueExpectedStaysInToPay(t *testing.T) {
 		t.Fatalf("to pay on Jan 1 = %+v, want %+v", got, wantPay)
 	}
 
-	f.check(f.svc.MarkExpectedHandled(f.ctx, f.jordan, vet.ID))
+	_, err := f.changeDue(f.jordan, *vet.BillID, "2026-12-10", accounts.DueInput{Closed: ptr(true)})
+	f.check(err)
 	mine = f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
 	if len(mine.ToPay) != 0 || mine.LookAhead.Points[0].Balance != 100000 {
 		t.Fatalf("after handled: to pay %+v, first point %+v", mine.ToPay, mine.LookAhead.Points[0])
@@ -485,7 +486,10 @@ func TestLookAheadRunsAYearFromToday(t *testing.T) {
 	f.days(f.jordan, 1, 15)
 	f.balance(f.everyday, "2026-12-16", 100000)
 	f.expected(f.everyday, "2027-12-16", -50000, "Last day", accounts.RepeatNone)
+	// The clock moves on a day for this one: a bill starts within a year.
+	f.today("2026-12-17")
 	f.expected(f.everyday, "2027-12-17", -30000, "After the end", accounts.RepeatNone)
+	f.today("2026-12-16")
 
 	mine := f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
 	if got := mine.LookAhead.Lowest; got != (budget.Point{On: day("2027-12-16"), Balance: 50000, Cause: "Last day", Expected: true}) {
@@ -653,22 +657,50 @@ func TestFinanceDayRefusesALaterDayAndCountsPayAfterToday(t *testing.T) {
 	}
 }
 
-// TestMissedRepeatsCountOnce: a monthly expected transaction unmatched since
-// three months ago counts once, as overdue, then each month after today. Step 3
-// lists what the look-ahead takes off.
+// TestMissedDuesEachCount: each unpaid due date of a monthly bill is overdue on
+// its own, and the look-ahead takes off all of them today.
+func TestMissedDuesEachCount(t *testing.T) {
+	f := newLinkFixture(t)
+	f.today("2026-12-16")
+	f.days(f.jordan, 1, 15)
+	f.balance(f.everyday, "2026-12-16", 100000)
+	f.expected(f.everyday, "2026-09-16", -1000, "Gym", accounts.RepeatMonthly)
+
+	mine := f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
+	var wantPay []payRow
+	for _, on := range []string{"2026-09-16", "2026-10-16", "2026-11-16", "2026-12-16"} {
+		wantPay = append(wantPay, payRow{Kind: accounts.PayExpected, On: on, Name: "Gym", Amount: 1000, Overdue: on != "2026-12-16", Expected: true})
+	}
+	if got := payRows(mine.ToPay); !slices.Equal(got, wantPay) {
+		t.Fatalf("to pay = %+v, want %+v", got, wantPay)
+	}
+	for on, want := range map[string]money.Cents{"2026-12-16": 96000, "2027-01-15": 96000, "2027-02-01": 95000} {
+		if got := pointAt(t, mine.LookAhead.Points, on); got.Balance != want {
+			t.Fatalf("on %s = %+v, want %d", on, got, want)
+		}
+	}
+	agree(t, f.financeDay(f.jordan, ""))
+}
+
+// TestMissedRepeatsCountOnce: a monthly bill made from an expected transaction
+// that waited since three months ago has no due dates for the months between. It
+// counts once, as overdue, then each month after today. Step 3 lists what the
+// look-ahead takes off.
 func TestMissedRepeatsCountOnce(t *testing.T) {
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
 	f.balance(f.everyday, "2026-12-16", 100000)
 	gym := f.expected(f.everyday, "2026-09-16", -1000, "Gym", accounts.RepeatMonthly)
+	f.exec(`delete from bill_dues where scheduled_on > '2026-09-16'`)
+	f.exec(`update bills set made_through = null`)
 
 	mine := f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
 	wantPay := []payRow{{Kind: accounts.PayExpected, On: "2026-09-16", Name: "Gym", Amount: 1000, Overdue: true, Expected: true}}
 	if got := payRows(mine.ToPay); !slices.Equal(got, wantPay) {
 		t.Fatalf("to pay = %+v, want %+v", got, wantPay)
 	}
-	if mine.ToPay[0].Transaction.ID != gym.ID {
+	if *mine.ToPay[0].Transaction.BillID != *gym.BillID {
 		t.Fatalf("to pay names %+v", mine.ToPay[0].Transaction)
 	}
 	// Today's Dec 16 repeat is the one the row waits for, not another.

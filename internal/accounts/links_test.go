@@ -338,12 +338,11 @@ func TestPendingCannotLink(t *testing.T) {
 	}
 	// Expected transactions never link either.
 	cash := f.manualOf(f.jordan, accounts.KindChecking, "Cash", 10000, "2026-11-01")
-	exp, err := f.svc.AddExpected(f.ctx, f.jordan, cash, accounts.EntryInput{PostedOn: day("2026-11-20"), Amount: -12000, Description: "Rent"})
-	f.check(err)
-	if err := f.svc.LinkToBill(f.ctx, f.jordan, exp.ID, f.group, b.ID); !isValidation(err) {
+	exp := f.expectedOut(cash, "2026-11-20", -12000, "Rent")
+	if err := f.svc.LinkToBill(f.ctx, f.jordan, exp, f.group, b.ID); !isValidation(err) {
 		t.Fatalf("expected to bill: %v", err)
 	}
-	if err := f.svc.LinkPayment(f.ctx, f.jordan, exp.ID, card); !isValidation(err) {
+	if err := f.svc.LinkPayment(f.ctx, f.jordan, exp, card); !isValidation(err) {
 		t.Fatalf("expected to payment: %v", err)
 	}
 	if n := f.scalar(`select (select count(*) from bill_links) + (select count(*) from payment_links) + (select count(*) from transfer_pairs)`); n != 0 {
@@ -702,13 +701,12 @@ func TestTransferNeedsEditOnBoth(t *testing.T) {
 func TestExpectedNeverLinks(t *testing.T) {
 	f := newLinkFixture(t)
 	savings := f.syncedAccount(f.jordan, accounts.KindSavings, "Savings")
-	expOut, err := f.svc.AddExpected(f.ctx, f.jordan, f.everyday, accounts.EntryInput{PostedOn: day("2026-11-20"), Amount: -20000, Description: "To savings"})
-	f.check(err)
+	expOut := f.expectedOut(f.everyday, "2026-11-20", -20000, "To savings")
 	expIn, err := f.svc.AddExpected(f.ctx, f.jordan, savings, accounts.EntryInput{PostedOn: day("2026-11-20"), Amount: 20000, Description: "From checking"})
 	f.check(err)
 	out := f.tx(f.everyday, "2026-11-20", -20000, "TO SAVINGS")
 	in := f.tx(savings, "2026-11-20", 20000, "FROM CHECKING")
-	if err := f.svc.LinkTransfer(f.ctx, f.jordan, expOut.ID, in); !isValidation(err) {
+	if err := f.svc.LinkTransfer(f.ctx, f.jordan, expOut, in); !isValidation(err) {
 		t.Fatalf("expected money out: %v", err)
 	}
 	if err := f.svc.LinkTransfer(f.ctx, f.jordan, out, expIn.ID); !isValidation(err) {
@@ -717,7 +715,7 @@ func TestExpectedNeverLinks(t *testing.T) {
 	if n := f.count(`transfer_pairs`); n != 0 {
 		t.Fatalf("%d pairs with an expected half", n)
 	}
-	if _, err := f.svc.CreateBillFrom(f.ctx, f.jordan, expOut.ID, f.group, splits.BillInput{BillTypeID: f.electric, Payee: "Savings"}); !isValidation(err) {
+	if _, err := f.svc.CreateBillFrom(f.ctx, f.jordan, expOut, f.group, splits.BillInput{BillTypeID: f.electric, Payee: "Savings"}); !isValidation(err) {
 		t.Fatalf("bill from an expected transaction: %v", err)
 	}
 	if n := f.count(`split_entries where payee = 'Savings'`); n != 0 {

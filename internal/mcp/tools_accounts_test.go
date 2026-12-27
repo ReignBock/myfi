@@ -363,6 +363,26 @@ func TestSaveEntryTool(t *testing.T) {
 		t.Errorf("deleted = %+v", out)
 	}
 	h.wantAI("account_history", "transaction.added", "transaction.changed", "transaction.removed")
+	// Money out becomes a bill, whose due date is in the list and has no comments.
+	decode(t, callTool(t, cs, "save_entry", map[string]any{"action": "add_expected", "account_id": checking,
+		"posted_on": "2026-11-20", "amount": "-80", "description": "Phone"}), &out)
+	if out.Transaction == nil || out.Transaction.ID != 0 || out.Transaction.Source != "expected" || out.Transaction.Amount != "-80.00" {
+		t.Fatalf("expected money out = %+v", out.Transaction)
+	}
+	h.wantAI("bill_history", "bill.added")
+	var list struct {
+		Transactions []struct {
+			ID          int64  `json:"id"`
+			BillID      int64  `json:"bill_id"`
+			ScheduledOn string `json:"scheduled_on"`
+			Comments    []any  `json:"comments"`
+		} `json:"transactions"`
+	}
+	decode(t, callTool(t, h.writer(oidctest.Jordan), "list_transactions", map[string]any{"account_id": checking, "include_comments": true}), &list)
+	if len(list.Transactions) != 2 || list.Transactions[0].ID != 0 || list.Transactions[0].BillID == 0 ||
+		list.Transactions[0].ScheduledOn != "2026-11-20" || list.Transactions[0].Comments != nil || list.Transactions[1].Comments == nil {
+		t.Fatalf("list = %+v", list.Transactions)
+	}
 
 	fund := h.manual(jordan, "Fund", accounts.KindSavings, 0)
 	decode(t, callTool(t, cs, "save_entry", map[string]any{"action": "add", "account_id": checking, "other_account_id": fund,
@@ -567,13 +587,13 @@ func TestLinkTransactionMatchAction(t *testing.T) {
 	wantEnum(t, link(map[string]any{"amount": "maybe"}), "amount", "maybe")
 	decode(t, link(map[string]any{"amount": "change"}), &out)
 	var n int64
-	if err := h.DB.QueryRow(context.Background(), `select amount_cents from transactions where id = $1`, s.insurance).Scan(&n); err != nil {
+	if err := h.DB.QueryRow(context.Background(), `select expected_cents from bills where id = $1`, s.insurance).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	if n != -13000 {
-		t.Errorf("expected amount = %d, want -13000", n)
+	if n != 13000 {
+		t.Errorf("expected amount = %d, want 13000", n)
 	}
-	wantError(t, link(map[string]any{"amount": "keep"}), "This match is already answered.")
+	wantError(t, link(map[string]any{"amount": "keep"}), "This payment is already answered.")
 	if m := matchOf(); m.State != "done" {
 		t.Fatalf("answered = %+v", m)
 	}

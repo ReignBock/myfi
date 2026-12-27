@@ -160,7 +160,8 @@ func toTransaction(t accounts.Transaction) gen.Transaction {
 	}
 	return gen.Transaction{Id: t.ID, AccountId: t.AccountID, PostedOn: date(t.PostedOn), AmountCents: int64(t.Amount),
 		Description: t.Description, Source: gen.TransactionSource(t.Source), Pending: t.Pending, Repeat: repeat, Links: links,
-		Match: toExpectedMatch(t.Match), Interest: t.Interest}
+		Match: toExpectedMatch(t.Match), Interest: t.Interest,
+		BillId: t.BillID, ScheduledOn: datePtr(t.ScheduledOn)}
 }
 
 // fromEntry reads an entry. A repeat left out is empty: none when adding,
@@ -207,7 +208,7 @@ func DecodeCursor(s *string) (*accounts.TxCursor, error) {
 		return nil, errBadCursor
 	}
 	n, err := strconv.ParseInt(id, 10, 64)
-	if err != nil || n <= 0 {
+	if err != nil || n < 0 {
 		return nil, errBadCursor
 	}
 	return &accounts.TxCursor{PostedOn: on, ID: n}, nil
@@ -575,7 +576,7 @@ func (s *Server) AddEntry(ctx context.Context, req gen.AddEntryRequestObject) (g
 	return gen.AddEntry201JSONResponse(toTransaction(t)), nil
 }
 
-// AddExpected adds an expected transaction.
+// AddExpected adds an expected transaction, or a bill for money out.
 func (s *Server) AddExpected(ctx context.Context, req gen.AddExpectedRequestObject) (gen.AddExpectedResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {

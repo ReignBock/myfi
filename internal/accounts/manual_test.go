@@ -5,10 +5,20 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/splits"
 )
+
+// expectedOut stores expected money out, as the other side of a manually added
+// transaction is, and returns its ID.
+func (f *dueFixture) expectedOut(acct int64, on string, amount money.Cents, desc string) int64 {
+	f.t.Helper()
+	return f.scalar(`insert into transactions (account_id, posted_on, amount_cents, description, source)
+		values ($1, $2, $3, $4, 'expected') returning id`, acct, day(on), int64(amount), desc)
+}
 
 func (f *dueFixture) transactions(who money.PersonID, acct int64) []accounts.Transaction {
 	f.t.Helper()
@@ -103,7 +113,7 @@ func TestEntriesRejectedOnSyncedAccount(t *testing.T) {
 	f := newDueFixture(t, "2026-11-15")
 	jordan := f.person("Jordan")
 	acct, synced := f.synced(jordan, "Checking")
-	in := accounts.EntryInput{PostedOn: day("2026-11-20"), Amount: -1000, Description: "Rent"}
+	in := accounts.EntryInput{PostedOn: day("2026-11-20"), Amount: 1000, Description: "Refund"}
 
 	var v *accounts.ValidationError
 	if _, err := f.svc.AddEntry(f.ctx, jordan, acct, in); !errors.As(err, &v) {
@@ -127,11 +137,11 @@ func TestEntriesRejectedOnSyncedAccount(t *testing.T) {
 	if exp.Source != "expected" || exp.Pending {
 		t.Fatalf("expected = %+v", exp)
 	}
-	if _, err := f.svc.UpdateEntry(f.ctx, jordan, exp.ID, accounts.EntryInput{PostedOn: day("2026-11-21"), Amount: -1100, Description: "Rent"}); err != nil {
+	if _, err := f.svc.UpdateEntry(f.ctx, jordan, exp.ID, accounts.EntryInput{PostedOn: day("2026-11-21"), Amount: 1100, Description: "Refund"}); err != nil {
 		t.Fatal(err)
 	}
 	got := f.transactions(jordan, acct)
-	if len(got) != 2 || got[0].ID != exp.ID || got[0].Amount != -1100 || got[1].ID != synced || got[1].Source != "synced" {
+	if len(got) != 2 || got[0].ID != exp.ID || got[0].Amount != 1100 || got[1].ID != synced || got[1].Source != "synced" {
 		t.Fatalf("transactions = %+v, want expected first then synced", got)
 	}
 	since, err := f.svc.Transactions(f.ctx, jordan, acct, ptr(day("2026-11-14")))
@@ -143,6 +153,7 @@ func TestEntriesRejectedOnSyncedAccount(t *testing.T) {
 
 func TestExpectedChangesNoTotals(t *testing.T) {
 	f := newDueFixture(t, "2026-11-15")
+	f.svc = f.svc.WithSplits(splits.NewService(f.db, time.UTC, f.clk.now))
 	jordan := f.person("Jordan")
 	f.days(jordan, 1, 15)
 	checking := f.manualOf(jordan, accounts.KindChecking, "Cash box", 100000, "2026-11-01")
@@ -173,12 +184,9 @@ func TestExpectedChangesNoTotals(t *testing.T) {
 		f.must(f.svc.AddExpected(f.ctx, jordan, e.acct, accounts.EntryInput{PostedOn: day(e.on), Amount: e.amount, Description: "Planned"}))
 	}
 	// A payment link from an expected transaction counts for nothing either.
-	exp, err := f.svc.AddExpected(f.ctx, jordan, checking, accounts.EntryInput{PostedOn: day("2026-11-16"), Amount: -40000, Description: "Card"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	exp := f.expectedOut(checking, "2026-11-16", -40000, "Card")
 	f.exec(`insert into payment_links (transaction_id, target_account_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name)
-		values ($1, $2, $3, '2026-11-16', -40000, 'Card', 'Cash box')`, exp.ID, card, int64(jordan))
+		values ($1, $2, $3, '2026-11-16', -40000, 'Card', 'Cash box')`, exp, card, int64(jordan))
 
 	after := f.overview(jordan, accounts.ViewMine)
 	if after.Cash != before.Cash || after.LeftAfter != before.LeftAfter || len(after.Due) != len(before.Due) {

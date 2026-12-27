@@ -31,15 +31,15 @@ export function sinceQuery(since: string | null): string {
 	return since ? `?since=${since}` : '';
 }
 
-type Row = { source: Source; pending: boolean; interest?: boolean };
+type Row = { source: Source; pending: boolean; interest?: boolean; billId?: number };
 
 /**
  * The controls a row gets. A synced row has none: the bank's data is never
- * writable. A manually added or expected row can be changed and removed, only
- * with edit rights.
+ * writable. Neither has a bill's due date, which changes on its bill. A manually
+ * added or expected row can be changed and removed, only with edit rights.
  */
 export function rowControls(t: Row, editable: boolean): { edit: boolean; remove: boolean } {
-	if (!editable || t.source === 'synced') return { edit: false, remove: false };
+	if (!editable || t.source === 'synced' || t.billId != null) return { edit: false, remove: false };
 	return { edit: true, remove: true };
 }
 
@@ -110,7 +110,7 @@ export function interestAction(
 export function linkTarget(l: LinkSummary): { name: string; kind: LinkSummary['kind'] | null } {
 	if (l.targetName) return { name: l.targetName, kind: l.kind };
 	const alone = {
-		bill: 'A shared bill',
+		bill: 'A bill',
 		payment: 'A payment',
 		transfer: 'A transfer',
 		expected: 'An expected transaction',

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -56,6 +57,19 @@ type Transaction struct {
 	// Interest is true for an interest payment of a savings account; only the
 	// list readers fill it in.
 	Interest bool
+	// BillID and ScheduledOn name a private due date that waits for a payment. It
+	// is shown among the account's transactions as an expected one with ID 0
+	// (billRows), and changes only on its bill.
+	BillID      *int64
+	ScheduledOn *time.Time
+}
+
+// bill is the bill of a due date of billRows, 0 for any other transaction.
+func (t Transaction) bill() int64 {
+	if t.BillID == nil {
+		return 0
+	}
+	return *t.BillID
 }
 
 // EntryInput is a manually added or expected transaction. Amount keeps the
@@ -261,7 +275,7 @@ func (s *Service) AddEntryBetween(ctx context.Context, actor money.PersonID, acc
 			}
 		}
 		filled := []Transaction{out}
-		if err := fillLinks(ctx, tx, actor, filled); err != nil {
+		if err := s.fillLinks(ctx, tx, actor, filled); err != nil {
 			return err
 		}
 		out = filled[0]
@@ -323,9 +337,9 @@ func pairLinkedPayment(ctx context.Context, tx pgx.Tx, actor money.PersonID, in 
 // UpdateEntry changes a manually added or expected transaction. It needs edit
 // rights on its account. A synced transaction is never changed. A transaction
 // linked to a bill, a payment or a transfer, or matched to an expected
-// transaction, must be unlinked first: a ConflictError. A changed expected
-// transaction may match a synced charge at once, as after AddExpected. The
-// expected other side of a manually added one changes with it.
+// transaction, must be unlinked first: a ConflictError. An expected deposit does
+// not become money out, which is a bill: a ValidationError. The expected other
+// side of a manually added one changes with it.
 func (s *Service) UpdateEntry(ctx context.Context, actor money.PersonID, txID int64, in EntryInput) (Transaction, error) {
 	var out Transaction
 	var other *Transaction
@@ -337,6 +351,9 @@ func (s *Service) UpdateEntry(ctx context.Context, actor money.PersonID, txID in
 		repeat, err := repeatFor(v.Repeat, cur.Repeat, cur.Source)
 		if err != nil {
 			return err
+		}
+		if cur.Source == SourceExpected && cur.Amount > 0 && v.Amount < 0 {
+			return &ValidationError{Field: "amountCents", Message: "Add money out as a new expected transaction."}
 		}
 		out = cur
 		out.PostedOn, out.Amount, out.Description, out.Repeat = v.PostedOn, v.Amount, v.Description, repeat
@@ -448,21 +465,32 @@ func scanTransaction(row pgx.Row) (Transaction, error) {
 
 // Transactions lists an account's transactions, newest first: synced,
 // pending, manually added and expected, each with its Source and its links as
-// the actor sees them. since, when set, keeps only those posted on or after
-// that day. Anyone who can see the account can read them.
+// the actor sees them. Among them are the due dates of billRows, each last on its
+// day. since, when set, keeps only those posted on or after that day. Anyone who can see the account can read them.
 func (s *Service) Transactions(ctx context.Context, actor money.PersonID, accountID int64, since *time.Time) ([]Transaction, error) {
 	var out []Transaction
 	err := s.readAccount(ctx, actor, accountID, RightsView, func(tx pgx.Tx, _ Rights) (err error) {
 		if out, err = listTransactions(ctx, tx, accountID, since, nil, nil, 0); err != nil {
 			return err
 		}
-		if err := fillMatches(ctx, tx, out); err != nil {
+		if err := s.fillMatches(ctx, tx, actor, out); err != nil {
 			return err
 		}
 		if err := fillInterest(ctx, tx, accountID, out); err != nil {
 			return err
 		}
-		return fillLinks(ctx, tx, actor, out)
+		if err := s.fillLinks(ctx, tx, actor, out); err != nil {
+			return err
+		}
+		due, err := s.billRows(ctx, tx, actor, []int64{accountID}, nil)
+		if err != nil {
+			return err
+		}
+		if since != nil {
+			due = slices.DeleteFunc(due, func(t Transaction) bool { return t.PostedOn.Before(dateOf(*since)) })
+		}
+		out = mergeRows(out, due)
+		return nil
 	})
 	if err != nil {
 		return nil, err

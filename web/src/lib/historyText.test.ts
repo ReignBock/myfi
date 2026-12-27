@@ -467,6 +467,8 @@ describe('historyRow for an account', () => {
 			{ answer: 'kept', amountCents: -120000 },
 			'Confirmed Expected amount: Expected amount = -$1,200'
 		],
+		['match.amount', {}, { answer: 'changed' }, 'Changed Expected amount'],
+		['match.amount', {}, { answer: 'kept' }, 'Confirmed Expected amount'],
 		['autoconfirm.set', undefined, { on: true }, 'Changed Auto-confirm: Auto-confirm Off > On'],
 		['comment.added', undefined, { description: 'Electric' }, 'Commented Electric (Transaction)'],
 		[

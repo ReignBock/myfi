@@ -70,7 +70,8 @@
 	// and removed, an expected row marked paid another way, a posted row with no link
 	// linked, an automatic link undone and another unlinked. Anyone who can see
 	// the account can comment. A match to an expected transaction shows in
-	// MatchRow. On a savings account, edit rights mark posted money in as
+	// MatchRow. An unpaid due date of a bill paid from the account is a row that
+	// does not open: it changes on its bill. On a savings account, edit rights mark posted money in as
 	// interest or not. onchanged runs after each change, so the page
 	// can reload the balance.
 	//
@@ -407,6 +408,11 @@
 		return t.match ? t.links.filter((l) => l.kind !== 'expected' && l.kind !== 'pay') : t.links;
 	}
 
+	/** A row's key: a bill's due date has no ID of its own. */
+	function rowKey(t: Transaction): number | string {
+		return t.billId != null ? `bill-${t.billId}-${t.scheduledOn}` : t.id;
+	}
+
 	function toggle(t: Transaction) {
 		if (expanded.has(t.id)) expanded.delete(t.id);
 		else expanded.add(t.id);
@@ -414,6 +420,7 @@
 
 	// A click anywhere on a row opens or closes it, except on a control in it.
 	function rowClick(e: MouseEvent, t: Transaction) {
+		if (t.billId != null) return;
 		if ((e.target as Element).closest('button, a, input, select, textarea')) return;
 		toggle(t);
 	}
@@ -621,7 +628,7 @@
 			</tr>
 		</thead>
 		<tbody>
-			{#each items as item, idx ('t' in item ? item.t.id : `p${idx}`)}
+			{#each items as item, idx ('t' in item ? rowKey(item.t) : `p${idx}`)}
 				{#if 'p' in item}
 					{const p = $derived(item.p)}
 					<!-- A payment linked from another account: read only, as it lives there. -->
@@ -655,7 +662,10 @@
 					<!-- An expected row is dimmed: it has not happened yet. Its tag sits
 					before the amount; other tags follow the name. -->
 					<tr
-						class={['line', { open: isOpen, expected: tag === 'Expected' }]}
+						class={[
+							'line',
+							{ open: isOpen, expected: tag === 'Expected', still: t.billId != null }
+						]}
 						onclick={(e) => rowClick(e, t)}
 					>
 						<td class="date">{formatDate(t.postedOn)}</td>
@@ -673,7 +683,15 @@
 									</TagTip>{/if}{#if promo === 'promotion'}<TagTip tag="Promotion">
 										<span class="tag {tagTone('Promotion')}">Promotion</span>
 									</TagTip>{/if}
-							</span>{#if paidTo}<span class="note">{paidTo}</span>{/if}
+							</span>{#if paidTo}<span class="note">
+									{paidTo}
+								</span>{/if}<!--
+							A bill's due date does not open: how it repeats sits on its line.
+							-->{#if t.billId != null && note}<span
+									class="note"
+								>
+									{note}
+								</span>{/if}
 						</td>
 						<td class="amt">
 							<span class="amount">
@@ -720,18 +738,18 @@
 												stroke-linejoin="round"
 											/>
 										</svg>
-									</TipButton>{/if}<button
-									type="button"
-									class="open-button"
-									aria-expanded={isOpen}
-									aria-controls="tx-{t.id}"
-									aria-label={`Details for ${name}, ${formatDate(t.postedOn)}`}
-									onclick={() => toggle(t)}
-								>
-									<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-										<path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" />
-									</svg>
-								</button>
+									</TipButton>{/if}{#if t.billId == null}<button
+										type="button"
+										class="open-button"
+										aria-expanded={isOpen}
+										aria-controls="tx-{t.id}"
+										aria-label={`Details for ${name}, ${formatDate(t.postedOn)}`}
+										onclick={() => toggle(t)}
+									>
+										<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+											<path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" />
+										</svg>
+									</button>{/if}
 							</div>
 						</td>
 					</tr>
@@ -1063,6 +1081,9 @@
 	/* One line per transaction; the whole line opens it. */
 	tr.line {
 		cursor: pointer;
+	}
+	tr.line.still {
+		cursor: default;
 	}
 	/* An open row and what shows under it share a shade, as one block. */
 	tr.line.open > td,

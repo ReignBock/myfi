@@ -3,13 +3,16 @@ package accounts_test
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ReignBock/myfi/internal/accounts"
+	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/simplefin"
+	"github.com/ReignBock/myfi/internal/splits"
 )
 
 // matchOf returns the match on a transaction as who reads the account, nil
@@ -23,20 +26,6 @@ func (f *linkFixture) matchOf(who money.PersonID, acct, txID int64) *accounts.Ex
 	}
 	f.t.Fatalf("transaction %d not found", txID)
 	return nil
-}
-
-func (f *linkFixture) postedOn(txID int64) string {
-	f.t.Helper()
-	var on string
-	if err := f.db.QueryRow(f.ctx, `select posted_on::text from transactions where id = $1`, txID).Scan(&on); err != nil {
-		f.t.Fatal(err)
-	}
-	return on
-}
-
-func (f *linkFixture) budgetBill(txID int64) bool {
-	f.t.Helper()
-	return f.scalar(`select count(*) from transactions where id = $1 and budget_bill`, txID) == 1
 }
 
 func (f *linkFixture) history(acct int64) []accounts.HistoryEntry {
@@ -54,21 +43,21 @@ func isConflict(err error) (string, bool) {
 	return "", false
 }
 
-// carInsurance gives Jordan's Everyday an expected car insurance payment of
+// carInsurance gives Jordan's Everyday an car insurance bill of
 // $1,200.00 every year on August 2 and a synced $1,284.00 charge the day
 // after, today 2027-08-05, then runs the after-sync suggestions.
-func (f *linkFixture) carInsurance() (exp accounts.Transaction, tx int64) {
+func (f *linkFixture) carInsurance() (bill, tx int64) {
 	f.t.Helper()
 	f.today("2027-08-05")
-	exp = f.expected(f.everyday, "2027-08-02", -120000, "Car insurance", accounts.RepeatYearly)
+	bill = *f.expected(f.everyday, "2027-08-02", -120000, "Car insurance", accounts.RepeatYearly).BillID
 	tx = f.tx(f.everyday, "2027-08-03", -128400, "STATE AUTO INS")
 	f.suggestRun(f.jordan)
-	return exp, tx
+	return bill, tx
 }
 
 func TestSyncedChargeMatchesOnItsOwn(t *testing.T) {
 	f := newLinkFixture(t)
-	exp, tx := f.carInsurance()
+	bill, tx := f.carInsurance()
 
 	m := f.matchOf(f.jordan, f.everyday, tx)
 	if m == nil {
@@ -76,27 +65,22 @@ func TestSyncedChargeMatchesOnItsOwn(t *testing.T) {
 	}
 	if !m.Automatic || m.State != accounts.MatchDifferent || m.Expected != -120000 || m.Actual != -128400 || m.Difference != -8400 ||
 		m.Description != "Car insurance" || !m.ExpectedOn.Equal(day("2027-08-02")) || m.Repeat != accounts.RepeatYearly ||
-		m.ExpectedID == nil || *m.ExpectedID != exp.ID || !m.AmountOffer {
+		m.ExpectedID != nil || !m.AmountOffer {
 		t.Fatalf("match = %+v", m)
 	}
-	if on := f.postedOn(exp.ID); on != "2028-08-02" {
-		t.Fatalf("the expected transaction is on %s, want 2028-08-02", on)
-	}
-	if !f.budgetBill(tx) {
-		t.Fatal("the charge is not a budget bill")
-	}
+	f.wantDues(f.jordan, bill, "2027-08-02 120000/128400 paid", "2028-08-02 120000 notPaid")
 	if n := f.count(`suggestions`); n != 0 {
 		t.Fatalf("%d suggestions after an automatic match", n)
 	}
 	h := f.history(f.everyday)
 	last := h[len(h)-1]
-	if last.Action != accounts.ActionExpectedMatched || last.ActorID != nil {
-		t.Fatalf("history = %+v, want expected.matched by myFi", last)
+	if last.Action != accounts.ActionLink || last.ActorID != nil || rec(t, last.After, "payee") != "Car insurance" || rec(t, last.After, "automatic") != true {
+		t.Fatalf("history = %+v (%s), want a link by myFi", last, last.After)
 	}
-	// The expected transaction for the matched date is no longer in the list.
+	// The paid due date is no longer in the list.
 	for _, tr := range f.transactions(f.jordan, f.everyday) {
 		if tr.Source == accounts.SourceExpected && tr.PostedOn.Equal(day("2027-08-02")) {
-			t.Fatal("the matched date is still expected")
+			t.Fatal("the paid due date is still expected")
 		}
 	}
 }
@@ -104,42 +88,40 @@ func TestSyncedChargeMatchesOnItsOwn(t *testing.T) {
 // Review Focus 1.
 func TestTwoChargesFitOneExpectedStaySuggestions(t *testing.T) {
 	f := newLinkFixture(t)
-	exp := f.expected(f.everyday, "2026-11-10", -5000, "Gym membership", accounts.RepeatNone)
+	bill := *f.expected(f.everyday, "2026-11-10", -5000, "Gym membership", accounts.RepeatNone).BillID
 	a := f.tx(f.everyday, "2026-11-09", -5000, "GYM CLUB")
 	b := f.tx(f.everyday, "2026-11-12", -5000, "GYM CLUB")
 	f.suggestRun(f.jordan)
-	if n := f.count(`expected_matches`); n != 0 {
-		t.Fatalf("%d matches with two charges for one expected transaction", n)
+	if n := f.count(`bill_links`); n != 0 {
+		t.Fatalf("%d links with two charges for one due date", n)
 	}
-	if n := f.count(`transactions where id = $1`, exp.ID); n != 1 {
-		t.Fatal("the expected transaction went")
-	}
+	f.wantOpen(bill, "2026-11-10")
 	for _, tx := range []int64{a, b} {
-		if s := f.only(f.jordan, tx); s.TargetKind != accounts.TargetExpected || s.TargetID != exp.ID {
+		if s := f.only(f.jordan, tx); s.TargetKind != accounts.TargetBill || s.TargetID != f.dueID(bill, "2026-11-10") {
 			t.Fatalf("suggestion for %d = %+v", tx, s)
 		}
 	}
 }
 
 // Review Focus 2.
-func TestChargeFittingBillAndExpectedStaysSuggestion(t *testing.T) {
+func TestChargeFittingTwoBillsStaysSuggestion(t *testing.T) {
 	f := newLinkFixture(t)
 	r := f.mortgage()
-	exp := f.expected(f.everyday, "2026-11-01", -150000, "Mortgage", accounts.RepeatMonthly)
+	own := *f.expected(f.everyday, "2026-11-01", -150000, "Mortgage", accounts.RepeatMonthly).BillID
 	tx := f.tx(f.everyday, "2026-11-01", -150000, "MORTGAGE PMT")
 	f.suggestRun(f.jordan)
-	if n := f.count(`expected_matches`) + f.count(`bill_links`); n != 0 {
+	if n := f.count(`bill_links`); n != 0 {
 		t.Fatal("a charge with two candidates linked on its own")
 	}
-	got := map[string]int64{}
+	got := map[int64]bool{}
 	for _, s := range f.suggestions(f.jordan) {
 		if s.TransactionID == tx {
-			got[s.TargetKind] = s.TargetID
+			got[s.TargetID] = s.GroupID != nil
 		}
 	}
-	due := f.scalar(`select bill_due_id from split_entries where id = $1`, f.billFor(r, "2026-11-01"))
-	if len(got) != 2 || got[accounts.TargetBill] != due || got[accounts.TargetExpected] != exp.ID {
-		t.Fatalf("suggestions = %v, want the bill and the expected transaction", got)
+	split := f.scalar(`select bill_due_id from split_entries where id = $1`, f.billFor(r, "2026-11-01"))
+	if want := map[int64]bool{split: true, f.dueID(own, "2026-11-01"): false}; !maps.Equal(got, want) {
+		t.Fatalf("suggestions = %v, want the split and the private due date, %v", got, want)
 	}
 }
 
@@ -156,14 +138,14 @@ func TestMoneyInAndHandEnteredStaySuggestions(t *testing.T) {
 	}
 
 	m := f.manual(f.jordan, "Cash Box")
-	lesson := f.expected(m.ID, "2026-11-10", -5000, "Piano lesson", accounts.RepeatNone)
+	lesson := *f.expected(m.ID, "2026-11-10", -5000, "Piano lesson", accounts.RepeatNone).BillID
 	entry, err := f.svc.AddEntry(f.ctx, f.jordan, m.ID, accounts.EntryInput{PostedOn: day("2026-11-10"), Amount: -5000, Description: "Piano lesson"})
 	f.check(err)
-	if n := f.count(`expected_matches`); n != 0 {
+	if n := f.count(`bill_links`); n != 0 {
 		t.Fatal("a manually added transaction matched on its own")
 	}
 	s := f.only(f.jordan, entry.ID)
-	if s.TargetKind != accounts.TargetExpected || s.TargetID != lesson.ID {
+	if s.TargetKind != accounts.TargetBill || s.TargetID != f.dueID(lesson, "2026-11-10") {
 		t.Fatalf("suggestion for the entry = %+v", s)
 	}
 	f.check(f.svc.Accept(f.ctx, f.jordan, s.ID))
@@ -171,19 +153,17 @@ func TestMoneyInAndHandEnteredStaySuggestions(t *testing.T) {
 	if got == nil || got.Automatic || got.State != accounts.MatchPaid || got.Difference != 0 || got.ExpectedID != nil {
 		t.Fatalf("match = %+v", got)
 	}
-	if by := f.scalar(`select matched_by from expected_matches where transaction_id = $1`, entry.ID); by != int64(f.jordan) {
-		t.Fatalf("matched_by = %d", by)
+	if by := f.scalar(`select linked_by from bill_links where transaction_id = $1`, entry.ID); by != int64(f.jordan) {
+		t.Fatalf("linked_by = %d", by)
 	}
-	if n := f.count(`transactions where id = $1`, lesson.ID); n != 0 {
-		t.Fatal("the one-off expected transaction is still listed")
-	}
+	f.wantDues(f.jordan, lesson, "2026-11-10 5000/5000 paid")
 	h := f.history(m.ID)
-	if last := h[len(h)-1]; last.Action != accounts.ActionExpectedMatched || last.ActorID == nil || *last.ActorID != f.jordan {
+	if last := h[len(h)-1]; last.Action != accounts.ActionLink || last.ActorID == nil || *last.ActorID != f.jordan {
 		t.Fatalf("history = %+v", last)
 	}
-	// A matched entry is linked: it cannot change until the match is undone.
+	// A linked entry cannot change until the link is removed.
 	if _, err := f.svc.UpdateEntry(f.ctx, f.jordan, entry.ID, accounts.EntryInput{PostedOn: day("2026-11-10"), Amount: -4000, Description: "Piano"}); err == nil {
-		t.Fatal("changed a matched entry")
+		t.Fatal("changed a linked entry")
 	}
 }
 
@@ -192,30 +172,38 @@ func TestAddingExpectedMatchesAnEarlierCharge(t *testing.T) {
 	tx := f.tx(f.everyday, "2026-11-12", -4500, "CITY WATER")
 	f.suggestRun(f.jordan)
 	if n := f.count(`suggestions`); n != 0 {
-		t.Fatalf("%d suggestions before the expected transaction", n)
+		t.Fatalf("%d suggestions before the bill", n)
 	}
-	exp := f.expected(f.everyday, "2026-11-14", -4500, "Water", accounts.RepeatNone)
+	water := *f.expected(f.everyday, "2026-11-14", -4500, "Water", accounts.RepeatNone).BillID
 	m := f.matchOf(f.jordan, f.everyday, tx)
 	if m == nil || !m.Automatic || m.State != accounts.MatchPaid || m.Expected != -4500 {
 		t.Fatalf("match = %+v", m)
 	}
-	if n := f.count(`transactions where id = $1`, exp.ID); n != 0 {
-		t.Fatal("the one-off expected transaction is still listed")
-	}
+	f.wantDues(f.jordan, water, "2026-11-14 4500/4500 paid")
 
-	// Changing an expected transaction so it fits matches too.
+	// Changing a bill so it fits links too.
 	late := f.tx(f.everyday, "2026-11-13", -9900, "CITY GAS")
-	gas := f.expected(f.everyday, "2026-11-30", -9900, "Gas", accounts.RepeatMonthly)
+	in := f.paidFrom(accounts.BillInput{Name: "Gas", Expected: 9900, FirstOn: day("2026-11-30"), Repeat: bills.Monthly}, f.everyday)
+	gas := f.addBill(f.jordan, in)
 	if f.matchOf(f.jordan, f.everyday, late) != nil {
-		t.Fatal("matched an expected transaction 17 days away")
+		t.Fatal("linked to a due date 17 days away")
 	}
-	_, err := f.svc.UpdateEntry(f.ctx, f.jordan, gas.ID, accounts.EntryInput{PostedOn: day("2026-11-14"), Amount: -9900, Description: "Gas"})
+	in.FirstOn = day("2026-11-15")
+	_, err := f.update(f.jordan, gas.ID, in)
 	f.check(err)
-	if m := f.matchOf(f.jordan, f.everyday, late); m == nil || !m.Automatic || m.ExpectedID == nil || *m.ExpectedID != gas.ID {
+	if m := f.matchOf(f.jordan, f.everyday, late); m == nil || !m.Automatic || m.Description != "Gas" {
 		t.Fatalf("match after the change = %+v", m)
 	}
-	if on := f.postedOn(gas.ID); on != "2026-12-14" {
-		t.Fatalf("gas is on %s, want 2026-12-14", on)
+	f.wantOpen(gas.ID, "2026-12-15")
+
+	// So does moving one due date.
+	early := f.tx(f.everyday, "2026-11-12", -20000, "PLUMBER")
+	plumbing := f.addBill(f.jordan, f.paidFrom(plumber("2026-11-28"), f.everyday))
+	on := day("2026-11-16")
+	_, err = f.changeDue(f.jordan, plumbing.ID, "2026-11-28", accounts.DueInput{On: &on})
+	f.check(err)
+	if m := f.matchOf(f.jordan, f.everyday, early); m == nil || !m.Automatic {
+		t.Fatalf("match after the move = %+v", m)
 	}
 }
 
@@ -223,84 +211,64 @@ func TestAddingExpectedMatchesAnEarlierCharge(t *testing.T) {
 func TestUndoAutomaticYearlyMatch(t *testing.T) {
 	f := newLinkFixture(t)
 	f.share(f.everyday, f.casey, accounts.RightsView)
-	exp, tx := f.carInsurance()
+	bill, tx := f.carInsurance()
 	if err := f.svc.Unlink(f.ctx, f.casey, tx); !errors.Is(err, accounts.ErrForbidden) {
 		t.Fatalf("undo with view rights: %v", err)
 	}
 	f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
 
-	if f.matchOf(f.jordan, f.everyday, tx) != nil || f.count(`expected_matches`) != 0 {
-		t.Fatal("the match is still there")
+	if f.matchOf(f.jordan, f.everyday, tx) != nil || f.count(`bill_links`) != 0 {
+		t.Fatal("the link is still there")
 	}
-	if on := f.postedOn(exp.ID); on != "2027-08-02" {
-		t.Fatalf("the expected transaction is on %s, want 2027-08-02", on)
-	}
-	if n := f.count(`transactions where id = $1 and amount_cents = -120000 and repeat = 'yearly'`, exp.ID); n != 1 {
-		t.Fatal("the expected transaction changed")
-	}
-	if f.budgetBill(tx) {
-		t.Fatal("the charge is still a budget bill")
-	}
-	if s := f.only(f.jordan, tx); s.TargetKind != accounts.TargetExpected || s.TargetID != exp.ID {
+	f.wantDues(f.jordan, bill, "2027-08-02 120000 overdue", "2028-08-02 120000 notPaid")
+	due := f.dueID(bill, "2027-08-02")
+	if s := f.only(f.jordan, tx); s.TargetKind != accounts.TargetBill || s.TargetID != due {
 		t.Fatalf("suggestion after undo = %+v", s)
 	}
-	// It never matches on its own again.
+	// It never links on its own again.
 	f.suggestRun(f.jordan)
-	if n := f.count(`expected_matches`); n != 0 {
-		t.Fatal("the charge matched on its own again")
+	if n := f.count(`bill_links`); n != 0 {
+		t.Fatal("the charge linked on its own again")
 	}
 	h := f.history(f.everyday)
-	matched, undone := h[len(h)-2], h[len(h)-1]
-	if matched.Action != accounts.ActionExpectedMatched || matched.ActorID != nil {
-		t.Fatalf("match history = %+v", matched)
+	linked, undone := h[len(h)-2], h[len(h)-1]
+	if linked.Action != accounts.ActionLink || linked.ActorID != nil {
+		t.Fatalf("link history = %+v", linked)
 	}
-	var before struct {
-		Kind          string `json:"kind"`
-		TransactionID int64  `json:"transactionId"`
-		Automatic     bool   `json:"automatic"`
-	}
-	f.check(json.Unmarshal(undone.Before, &before))
 	if undone.Action != accounts.ActionUnlink || undone.ActorID == nil || *undone.ActorID != f.jordan ||
-		before.Kind != "expected" || before.TransactionID != tx || !before.Automatic {
+		rec(t, undone.Before, "kind") != "bill" || rec(t, undone.Before, "transactionId") != float64(tx) || rec(t, undone.Before, "automatic") != true {
 		t.Fatalf("undo history = %+v (%s)", undone, undone.Before)
 	}
-	// Accepting the suggestion matches it again, manually.
+	// Accepting the suggestion links it again, manually.
 	f.check(f.svc.Accept(f.ctx, f.jordan, f.only(f.jordan, tx).ID))
-	if m := f.matchOf(f.jordan, f.everyday, tx); m == nil || m.Automatic || m.ExpectedID == nil || *m.ExpectedID != exp.ID {
+	if m := f.matchOf(f.jordan, f.everyday, tx); m == nil || m.Automatic {
 		t.Fatalf("match after accepting = %+v", m)
 	}
-	if by := f.scalar(`select matched_by from expected_matches where transaction_id = $1`, tx); by != int64(f.jordan) {
-		t.Fatalf("matched_by after accepting = %d", by)
+	if by := f.scalar(`select linked_by from bill_links where transaction_id = $1`, tx); by != int64(f.jordan) {
+		t.Fatalf("linked_by after accepting = %d", by)
 	}
-	if on := f.postedOn(exp.ID); on != "2028-08-02" {
-		t.Fatalf("after accepting the expected transaction is on %s, want 2028-08-02", on)
-	}
+	f.wantOpen(bill, "2028-08-02")
 }
 
 func TestUndoOneOffRestoresIt(t *testing.T) {
 	f := newLinkFixture(t)
-	exp := f.expected(f.everyday, "2026-11-10", -5000, "Gym membership", accounts.RepeatNone)
+	bill := *f.expected(f.everyday, "2026-11-10", -5000, "Gym membership", accounts.RepeatNone).BillID
 	tx := f.tx(f.everyday, "2026-11-11", -5200, "GYM CLUB")
 	f.suggestRun(f.jordan)
 	if m := f.matchOf(f.jordan, f.everyday, tx); m == nil || m.State != accounts.MatchDifferent || m.Difference != -200 || !m.Undoable {
 		t.Fatalf("match = %+v", m)
 	}
-	if n := f.count(`transactions where id = $1`, exp.ID); n != 0 {
-		t.Fatal("the one-off expected transaction is still listed")
-	}
+	f.wantDues(f.jordan, bill, "2026-11-10 5000/5200 paid")
 	if err := f.svc.Unlink(f.ctx, f.riley, tx); !isNotFound(err) {
 		t.Fatalf("undo with no rights: %v", err)
 	}
 	f.share(f.everyday, f.casey, accounts.RightsEdit)
 	f.check(f.svc.Unlink(f.ctx, f.casey, tx))
-	if n := f.count(`transactions where account_id = $1 and source = 'expected' and posted_on = '2026-11-10'
-		and amount_cents = -5000 and description = 'Gym membership' and repeat = 'none' and repeat_anchor is null`, f.everyday); n != 1 {
-		t.Fatal("the one-off expected transaction did not come back")
+	f.wantDues(f.jordan, bill, "2026-11-10 5000 overdue")
+	if f.count(`bill_links`) != 0 {
+		t.Fatal("the link is still there")
 	}
-	if f.count(`expected_matches`) != 0 || f.budgetBill(tx) {
-		t.Fatal("the match is still there")
-	}
-	if s := f.only(f.casey, tx); s.TargetKind != accounts.TargetExpected {
+	if s := f.only(f.casey, tx); s.TargetKind != accounts.TargetBill {
 		t.Fatalf("suggestion after undo = %+v", s)
 	}
 	if _, ok := isConflict(f.svc.Unlink(f.ctx, f.jordan, tx)); !ok {
@@ -308,66 +276,54 @@ func TestUndoOneOffRestoresIt(t *testing.T) {
 	}
 }
 
-func TestUndoOlderMatchIsAConflict(t *testing.T) {
+// Each due date stands alone: an older payment can be undone before a newer one.
+func TestUndoOlderPayment(t *testing.T) {
 	f := newLinkFixture(t)
-	exp := f.expected(f.everyday, "2026-10-10", -5000, "Gym membership", accounts.RepeatMonthly)
+	bill := *f.expected(f.everyday, "2026-10-10", -5000, "Gym membership", accounts.RepeatMonthly).BillID
 	october := f.tx(f.everyday, "2026-10-10", -5000, "GYM CLUB")
-	f.suggestRun(f.jordan)
 	november := f.tx(f.everyday, "2026-11-10", -5000, "GYM CLUB")
 	f.suggestRun(f.jordan)
-	if f.count(`expected_matches where expected_id = $1`, exp.ID) != 2 {
-		t.Fatal("both charges should match on their own")
-	}
-	if on := f.postedOn(exp.ID); on != "2026-12-10" {
-		t.Fatalf("the expected transaction is on %s, want 2026-12-10", on)
-	}
-	if m := f.matchOf(f.jordan, f.everyday, october); m == nil || m.Undoable {
-		t.Fatalf("the older match = %+v, want not undoable", m)
-	}
-	if m := f.matchOf(f.jordan, f.everyday, november); m == nil || !m.Undoable {
-		t.Fatalf("the newest match = %+v, want undoable", m)
-	}
-	if reason, ok := isConflict(f.svc.Unlink(f.ctx, f.jordan, october)); !ok || reason != "Undo the later match first." {
-		t.Fatalf("undo of the older match: %q", reason)
-	}
-	f.check(f.svc.Unlink(f.ctx, f.jordan, november))
-	if on := f.postedOn(exp.ID); on != "2026-11-10" {
-		t.Fatalf("after one undo the expected transaction is on %s", on)
+	f.wantDues(f.jordan, bill, "2026-10-10 5000/5000 paid", "2026-11-10 5000/5000 paid", "2026-12-10 5000 notPaid")
+	for _, tx := range []int64{october, november} {
+		if m := f.matchOf(f.jordan, f.everyday, tx); m == nil || !m.Automatic || !m.Undoable {
+			t.Fatalf("match of %d = %+v, want undoable", tx, m)
+		}
 	}
 	f.check(f.svc.Unlink(f.ctx, f.jordan, october))
-	if on := f.postedOn(exp.ID); on != "2026-10-10" {
-		t.Fatalf("after both undos the expected transaction is on %s", on)
-	}
-	if n := f.count(`transactions where source = 'expected'`); n != 1 {
-		t.Fatalf("%d expected transactions, want the one", n)
-	}
+	f.wantDues(f.jordan, bill, "2026-10-10 5000 overdue", "2026-11-10 5000/5000 paid", "2026-12-10 5000 notPaid")
+	f.check(f.svc.Unlink(f.ctx, f.jordan, november))
+	f.wantOpen(bill, "2026-10-10", "2026-11-10", "2026-12-10")
 }
 
-// A repeating expected transaction deleted after its match comes back with
-// its repeat and anchor when the match is undone.
-func TestUndoAfterRepeatingExpectedDeleted(t *testing.T) {
+// A bill stopped after a payment offers no new amount, and an undone payment
+// leaves its due date to pay.
+func TestUndoAfterTheBillStops(t *testing.T) {
 	f := newLinkFixture(t)
-	exp, tx := f.carInsurance()
-	f.check(f.svc.DeleteEntry(f.ctx, f.jordan, exp.ID))
-	if m := f.matchOf(f.jordan, f.everyday, tx); m == nil || m.ExpectedID != nil || m.State != accounts.MatchDifferent || m.AmountOffer {
-		t.Fatalf("match after the delete = %+v", m)
+	bill, tx := f.carInsurance()
+	if _, ok := isConflict(f.svc.DeleteBill(f.ctx, f.jordan, bill)); !ok {
+		t.Fatal("deleted a bill with a payment")
+	}
+	f.check(f.svc.StopBill(f.ctx, f.jordan, bill))
+	if m := f.matchOf(f.jordan, f.everyday, tx); m == nil || m.State != accounts.MatchDifferent || m.AmountOffer {
+		t.Fatalf("match after the stop = %+v", m)
+	}
+	if _, ok := isConflict(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{Acknowledge: true, Amount: ptr(accounts.AmountChange)})); !ok {
+		t.Fatal("changed the amount of a stopped bill")
 	}
 	f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
-	if n := f.count(`transactions where account_id = $1 and source = 'expected' and posted_on = '2027-08-02'
-		and amount_cents = -120000 and repeat = 'yearly' and repeat_anchor = '2027-08-02'`, f.everyday); n != 1 {
-		t.Fatal("the repeating expected transaction did not come back")
-	}
+	f.wantOpen(bill, "2027-08-02")
 }
 
 // A real sync through the fake SimpleFIN Bridge matches a charge on its own.
 func TestSyncMatchesOnItsOwn(t *testing.T) {
 	f := newSyncFixture(t, time.UTC, start.Add(15*time.Hour))
+	f.svc = f.svc.WithSplits(splits.NewService(f.db, time.UTC, f.clk.now))
 	jordan := f.person("Jordan")
 	f.bankAccount("a1", "Everyday Checking", 100000)
 	conn := f.connect(jordan)
 	f.syncNow(jordan, conn.ID)
 	acct := f.scalar(`select id from accounts where simplefin_id = 'a1'`)
-	exp, err := f.svc.AddExpected(f.ctx, jordan, acct, accounts.EntryInput{PostedOn: day("2026-11-14"), Amount: -4500,
+	_, err := f.svc.AddExpected(f.ctx, jordan, acct, accounts.EntryInput{PostedOn: day("2026-11-14"), Amount: -4500,
 		Description: "Water", Repeat: accounts.RepeatMonthly})
 	f.check(err)
 
@@ -384,7 +340,7 @@ func TestSyncMatchesOnItsOwn(t *testing.T) {
 			m = tr.Match
 		}
 	}
-	if m == nil || !m.Automatic || m.State != accounts.MatchPaid || m.Difference != -45 || m.ExpectedID == nil || *m.ExpectedID != exp.ID {
+	if m == nil || !m.Automatic || m.State != accounts.MatchPaid || m.Difference != -45 || m.Description != "Water" {
 		t.Fatalf("match after sync = %+v", m)
 	}
 	if got, err := f.svc.Suggestions(f.ctx, jordan); err != nil || len(got) != 0 {
@@ -402,7 +358,7 @@ func (f *linkFixture) updateMatch(who money.PersonID, txID int64, in accounts.Ma
 func TestMatchStates(t *testing.T) {
 	f := newLinkFixture(t)
 	f.today("2026-11-15")
-	phone := f.expected(f.everyday, "2026-11-10", -12000, "Phone", accounts.RepeatMonthly)
+	phone := *f.expected(f.everyday, "2026-11-10", -12000, "Phone", accounts.RepeatMonthly).BillID
 	charges := []struct {
 		on     string
 		amount money.Cents
@@ -415,11 +371,11 @@ func TestMatchStates(t *testing.T) {
 	}
 	ids := make([]int64, len(charges))
 	for i, c := range charges {
-		f.today(c.on)
+		f.moveTo(c.on)
 		ids[i] = f.tx(f.everyday, c.on, c.amount, "PHONE CO")
 		f.suggestRun(f.jordan)
 		m := f.matchOf(f.jordan, f.everyday, ids[i])
-		if m == nil || m.State != c.state || m.ExpectedID == nil || *m.ExpectedID != phone.ID {
+		if m == nil || m.State != c.state || m.Description != "Phone" {
 			t.Fatalf("match of %s = %+v, want %s", c.on, m, c.state)
 		}
 	}
@@ -442,7 +398,7 @@ func TestMatchStates(t *testing.T) {
 	if m := f.matchOf(f.jordan, f.everyday, ids[3]); m.State != accounts.MatchDone {
 		t.Fatalf("after Keep the state is %s, want done", m.State)
 	}
-	if n := f.count(`transactions where id = $1 and amount_cents = -12000`, phone.ID); n != 1 {
+	if v, _ := f.readBill(f.jordan, phone); *v.Expected != 12000 {
 		t.Fatal("Keep changed the expected amount")
 	}
 	h := f.history(f.everyday)
@@ -465,15 +421,13 @@ func TestMatchStates(t *testing.T) {
 
 func TestChangeSetsTheRepeatingAmount(t *testing.T) {
 	f := newLinkFixture(t)
-	exp, tx := f.carInsurance()
+	bill, tx := f.carInsurance()
 	// Change needs Got it first, or in the same answer.
 	if _, ok := isConflict(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{Amount: ptr("change")})); !ok {
 		t.Fatal("Change before Got it is not a conflict")
 	}
 	f.check(f.updateMatch(f.jordan, tx, accounts.MatchUpdate{Acknowledge: true, Amount: ptr("change")}))
-	if n := f.count(`transactions where id = $1 and posted_on = '2028-08-02' and amount_cents = -128400 and repeat = 'yearly'`, exp.ID); n != 1 {
-		t.Fatal("the 2028 expected transaction is not -$1,284.00")
-	}
+	f.wantDues(f.jordan, bill, "2027-08-02 120000/128400 paid", "2028-08-02 128400 notPaid")
 	m := f.matchOf(f.jordan, f.everyday, tx)
 	if m.State != accounts.MatchDone || m.Expected != -120000 || m.AmountOffer {
 		t.Fatalf("match after Change = %+v", m)
@@ -482,14 +436,14 @@ func TestChangeSetsTheRepeatingAmount(t *testing.T) {
 	last := h[len(h)-1]
 	var before, after struct {
 		TransactionID int64        `json:"transactionId"`
-		ExpectedID    int64        `json:"expectedId"`
+		BillID        int64        `json:"ownBillId"`
 		Answer        string       `json:"answer"`
 		Amount        *money.Cents `json:"amountCents"`
 	}
 	f.check(json.Unmarshal(last.Before, &before))
 	f.check(json.Unmarshal(last.After, &after))
 	if last.Action != accounts.ActionMatchAmount || last.ActorID == nil || *last.ActorID != f.jordan ||
-		before.TransactionID != tx || before.ExpectedID != exp.ID || before.Amount == nil || *before.Amount != -120000 ||
+		before.TransactionID != tx || before.BillID != bill || before.Amount == nil || *before.Amount != -120000 ||
 		after.Answer != "changed" || after.Amount == nil || *after.Amount != -128400 {
 		t.Fatalf("history = %+v (%s, %s)", last, last.Before, last.After)
 	}
@@ -500,7 +454,7 @@ func TestChangeSetsTheRepeatingAmount(t *testing.T) {
 		t.Fatal("a second answer is not a conflict")
 	}
 
-	// A one-off expected transaction gets no offer.
+	// A bill that does not repeat gets no offer.
 	f.expected(f.everyday, "2027-08-04", -5000, "Gym membership", accounts.RepeatNone)
 	gym := f.tx(f.everyday, "2027-08-04", -5200, "GYM CLUB")
 	f.suggestRun(f.jordan)
@@ -565,53 +519,42 @@ func TestGotItIsSharedAndNeedsEditRights(t *testing.T) {
 	}
 }
 
-func (f *linkFixture) gymTwice() (exp accounts.Transaction, october, november int64) {
+// gymTwice gives Jordan a $50 monthly gym bill from October 10, whose first two
+// due dates $53.00 charges paid, today 2026-11-20.
+func (f *linkFixture) gymTwice() (october, november int64) {
 	f.t.Helper()
 	f.today("2026-11-20")
-	exp = f.expected(f.everyday, "2026-10-10", -5000, "Gym membership", accounts.RepeatMonthly)
+	bill := *f.expected(f.everyday, "2026-10-10", -5000, "Gym membership", accounts.RepeatMonthly).BillID
 	october = f.tx(f.everyday, "2026-10-10", -5300, "GYM CLUB")
-	f.suggestRun(f.jordan)
 	november = f.tx(f.everyday, "2026-11-10", -5300, "GYM CLUB")
 	f.suggestRun(f.jordan)
-	if f.count(`expected_matches where expected_id = $1`, exp.ID) != 2 {
-		f.t.Fatal("both charges should match on their own")
-	}
-	return exp, october, november
+	f.wantOpen(bill, "2026-12-10")
+	return october, november
 }
 
-// The newest match is the one made last, not the one with the latest
-// expected date: moving the expected transaction back to an earlier date
-// and matching it again makes the earlier date the newest match.
-func TestNewestMatchIsByMatchOrder(t *testing.T) {
+// The newest payment is the one linked last, not the one for the latest date.
+func TestNewestPaymentIsByLinkOrder(t *testing.T) {
 	f := newLinkFixture(t)
-	f.today("2026-11-12")
-	exp := f.expected(f.everyday, "2026-11-10", -5000, "Gym membership", accounts.RepeatMonthly)
-	first := f.tx(f.everyday, "2026-11-10", -5000, "GYM CLUB")
+	bill := *f.expected(f.everyday, "2026-10-10", -5000, "Gym membership", accounts.RepeatMonthly).BillID
+	november := f.tx(f.everyday, "2026-11-10", -5300, "GYM CLUB")
 	f.suggestRun(f.jordan)
-	_, err := f.svc.UpdateEntry(f.ctx, f.jordan, exp.ID, accounts.EntryInput{PostedOn: day("2026-11-05"), Amount: -5000,
-		Description: "Gym membership", Repeat: accounts.RepeatMonthly})
-	f.check(err)
-	second := f.tx(f.everyday, "2026-11-06", -5000, "GYM CLUB")
+	october := f.tx(f.everyday, "2026-10-11", -5400, "GYM CLUB")
 	f.suggestRun(f.jordan)
-	if m := f.matchOf(f.jordan, f.everyday, second); m == nil || !m.ExpectedOn.Equal(day("2026-11-05")) {
-		t.Fatalf("second match = %+v", m)
+	f.wantOpen(bill, "2026-12-10")
+	if m := f.matchOf(f.jordan, f.everyday, october); !m.AmountOffer {
+		t.Fatalf("the payment linked last = %+v", m)
 	}
-	if reason, ok := isConflict(f.svc.Unlink(f.ctx, f.jordan, first)); !ok || reason != "Undo the later match first." {
-		t.Fatalf("undo of the first match: %q", reason)
-	}
-	f.check(f.svc.Unlink(f.ctx, f.jordan, second))
-	f.check(f.svc.Unlink(f.ctx, f.jordan, first))
-	if on := f.postedOn(exp.ID); on != "2026-11-10" {
-		t.Fatalf("after both undos the expected transaction is on %s, want 2026-11-10", on)
+	if m := f.matchOf(f.jordan, f.everyday, november); m.AmountOffer {
+		t.Fatalf("the payment linked first = %+v", m)
 	}
 }
 
 // An older acknowledged match has nothing left to answer: only the newest
-// match of a repeating expected transaction offers Change or Keep.
+// payment of a repeating bill offers Change or Keep.
 func TestOnlyTheNewestMatchOffers(t *testing.T) {
 	f := newLinkFixture(t)
 	f.days(f.jordan, 1, 15)
-	_, october, november := f.gymTwice()
+	october, november := f.gymTwice()
 	// Only the newest offers the amount, before Got it as after.
 	for _, tx := range []int64{october, november} {
 		if m := f.matchOf(f.jordan, f.everyday, tx); m.State != accounts.MatchDifferent || m.AmountOffer != (tx == november) {
@@ -675,44 +618,24 @@ func TestMoneyInMatchIsDone(t *testing.T) {
 	}
 }
 
-// Undoing both matches of a deleted repeating expected transaction brings
-// it back once, at the older match's date.
-func TestUndoTwoMatchesOfDeletedExpectedRestoresOnce(t *testing.T) {
-	f := newLinkFixture(t)
-	exp, october, november := f.gymTwice()
-	f.check(f.svc.DeleteEntry(f.ctx, f.jordan, exp.ID))
-	f.check(f.svc.Unlink(f.ctx, f.jordan, november))
-	f.check(f.svc.Unlink(f.ctx, f.jordan, october))
-	if n := f.count(`transactions where account_id = $1 and source = 'expected'`, f.everyday); n != 1 {
-		t.Fatalf("%d expected transactions after both undos, want 1", n)
-	}
-	if n := f.count(`transactions where account_id = $1 and source = 'expected' and posted_on = '2026-10-10'
-		and amount_cents = -5000 and description = 'Gym membership' and repeat = 'monthly' and repeat_anchor = '2026-10-10'`,
-		f.everyday); n != 1 {
-		t.Fatal("the expected transaction is not back at October 10")
-	}
-}
-
-// A Change answer runs matching again: a charge that fits only the new
-// amount matches on its own.
+// A Change answer runs matching again: a charge that fits only the new amount
+// links on its own. A due date before today keeps the amount it had.
 func TestChangeMatchesAgain(t *testing.T) {
 	f := newLinkFixture(t)
-	f.today("2026-11-12")
-	exp := f.expected(f.everyday, "2026-10-10", -5000, "Gym membership", accounts.RepeatMonthly)
+	f.today("2026-11-10")
+	bill := *f.expected(f.everyday, "2026-10-10", -5000, "Gym membership", accounts.RepeatMonthly).BillID
 	october := f.tx(f.everyday, "2026-10-10", -5900, "GYM CLUB")
 	f.suggestRun(f.jordan)
 	// $70.00 is more than 20% over $50.00, but not over $59.00.
 	november := f.tx(f.everyday, "2026-11-10", -7000, "GYM CLUB")
 	f.suggestRun(f.jordan)
 	if f.matchOf(f.jordan, f.everyday, november) != nil {
-		t.Fatal("November matched before the change")
+		t.Fatal("November linked before the change")
 	}
 	f.check(f.updateMatch(f.jordan, october, accounts.MatchUpdate{Acknowledge: true, Amount: ptr(accounts.AmountChange)}))
 	m := f.matchOf(f.jordan, f.everyday, november)
-	if m == nil || !m.Automatic || m.Expected != -5900 || m.ExpectedID == nil || *m.ExpectedID != exp.ID {
-		t.Fatalf("November match after the change = %+v", m)
+	if m == nil || !m.Automatic || m.Expected != -5900 {
+		t.Fatalf("November's match after the change = %+v", m)
 	}
-	if on := f.postedOn(exp.ID); on != "2026-12-10" {
-		t.Fatalf("the expected transaction is on %s, want 2026-12-10", on)
-	}
+	f.wantDues(f.jordan, bill, "2026-10-10 5000/5900 paid", "2026-11-10 5900/7000 paid", "2026-12-10 5900 notPaid")
 }
