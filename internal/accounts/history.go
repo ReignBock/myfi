@@ -388,7 +388,7 @@ func (s *Service) BillHistory(ctx context.Context, actor money.PersonID, id, bef
 			return ErrNotFound
 		}
 		if r.Anonymous {
-			return ErrForbidden
+			return ErrBillForbidden
 		}
 		// Someone outside the group can see the bill of an account's payment.
 		part := seesPart(actor, b, sp) && r.EditSplit
@@ -412,6 +412,19 @@ func (s *Service) BillHistory(ctx context.Context, actor money.PersonID, id, bef
 		return nil, fromBills(err)
 	}
 	return out, nil
+}
+
+// HistoryPeople names the people that history entries, as their history gave them,
+// refer to: who made each change and everyone in its records.
+func (s *Service) HistoryPeople(ctx context.Context, entries []HistoryEntry) (map[money.PersonID]string, error) {
+	page := FeedPage{People: map[money.PersonID]string{}}
+	for _, e := range entries {
+		page.Entries = append(page.Entries, FeedEntry{HistoryEntry: e})
+	}
+	if err := namePeople(ctx, s.db, page); err != nil {
+		return nil, err
+	}
+	return page.People, nil
 }
 
 // showCovered puts the first date the split covers in place of the bill's own in

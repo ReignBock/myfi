@@ -17,10 +17,18 @@ func toTransfers(t []money.Transfer) []gen.Transfer {
 	return out
 }
 
-func toMonthView(v splits.MonthView) gen.MonthView {
+// monthView returns a month as the caller sees it, each row with the bill or the
+// transaction it opens.
+func (s *Server) monthView(ctx context.Context, me money.PersonID, v splits.MonthView) (gen.MonthView, error) {
+	targets, err := s.Accounts.EntryTargets(ctx, me, v.Bills)
+	if err != nil {
+		return gen.MonthView{}, err
+	}
 	bills := make([]gen.Bill, 0, len(v.Bills))
 	for _, b := range v.Bills {
-		bills = append(bills, toBill(b))
+		x := toBill(b)
+		x.BillId, x.TransactionId = targets[b.ID].BillID, targets[b.ID].TransactionID
+		bills = append(bills, x)
 	}
 	balances := make([]gen.Balance, 0, len(v.Balances))
 	for _, b := range v.Balances {
@@ -33,7 +41,7 @@ func toMonthView(v splits.MonthView) gen.MonthView {
 	if v.Settled != nil {
 		out.Settled = &gen.Settlement{At: v.Settled.At, By: toPerson(v.Settled.By), Transfers: toTransfers(v.Settled.Transfers)}
 	}
-	return out
+	return out, nil
 }
 
 // GetMonth shows one month of a group.
@@ -46,7 +54,11 @@ func (s *Server) GetMonth(ctx context.Context, req gen.GetMonthRequestObject) (g
 	if err != nil {
 		return nil, err
 	}
-	return gen.GetMonth200JSONResponse(toMonthView(v)), nil
+	out, err := s.monthView(ctx, me, v)
+	if err != nil {
+		return nil, err
+	}
+	return gen.GetMonth200JSONResponse(out), nil
 }
 
 // ListMonths lists the months of a group that have bills or are settled.
@@ -94,7 +106,11 @@ func (s *Server) SettleMonth(ctx context.Context, req gen.SettleMonthRequestObje
 	if err != nil {
 		return nil, err
 	}
-	return gen.SettleMonth200JSONResponse(toMonthView(v)), nil
+	out, err := s.monthView(ctx, me, v)
+	if err != nil {
+		return nil, err
+	}
+	return gen.SettleMonth200JSONResponse(out), nil
 }
 
 // ReopenMonth reopens the latest settled month of a group.
@@ -107,5 +123,9 @@ func (s *Server) ReopenMonth(ctx context.Context, req gen.ReopenMonthRequestObje
 	if err != nil {
 		return nil, err
 	}
-	return gen.ReopenMonth200JSONResponse(toMonthView(v)), nil
+	out, err := s.monthView(ctx, me, v)
+	if err != nil {
+		return nil, err
+	}
+	return gen.ReopenMonth200JSONResponse(out), nil
 }

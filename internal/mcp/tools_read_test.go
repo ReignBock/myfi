@@ -14,6 +14,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/ReignBock/myfi/internal/accounts"
+	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/months"
 	"github.com/ReignBock/myfi/internal/oidctest"
@@ -654,6 +655,7 @@ type historyOut struct {
 		ActorID   int64          `json:"actor_id"`
 		ActorName string         `json:"actor_name"`
 		ViaAI     bool           `json:"via_ai"`
+		Where     string         `json:"where"`
 		Before    map[string]any `json:"before"`
 		After     map[string]any `json:"after"`
 	} `json:"entries"`
@@ -677,6 +679,10 @@ func TestGetHistoryTool(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := h.Accounts.SetFinanceDays(context.Background(), f.jordan, []int{5, 20}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Accounts.CreateBill(context.Background(), f.jordan, accounts.BillInput{Name: "Phone", Expected: 6500,
+		FirstOn: h.Splits.Now(), Repeat: bills.Monthly}); err != nil {
 		t.Fatal(err)
 	}
 	// R6: an AI access change is in Jordan's profile history, but only an
@@ -745,6 +751,9 @@ func TestGetHistoryTool(t *testing.T) {
 		if !slices.Contains(all.actions(), want) {
 			t.Errorf("everything = %v, want %s", all.actions(), want)
 		}
+	}
+	if i := slices.Index(all.actions(), "bill.added"); i < 0 || all.Entries[i].Where != "Phone" {
+		t.Errorf("everything has no bill.added on Phone: %+v", all.Entries)
 	}
 	if slices.Contains(all.actions(), "aiaccess.set") {
 		t.Error("everything shows aiaccess.set")

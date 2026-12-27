@@ -8,7 +8,7 @@ import type { Me } from './session.ts';
 type BillType = components['schemas']['BillType'];
 type Group = components['schemas']['Group'];
 type Portion = components['schemas']['Portion'];
-type BillInput = components['schemas']['BillInput'];
+type SharedBillInput = components['schemas']['SharedBillInput'];
 
 /**
  * One person's percentage as typed. former holds the name of someone who is
@@ -202,8 +202,8 @@ function keepsOwnSplit(s: FormState): boolean {
  * A split equal to the bill's own goes without portions, so the server keeps
  * it, former members' shares included.
  */
-export function toInput(s: FormState, types: BillType[]): BillInput {
-	const body: BillInput = {
+export function toInput(s: FormState, types: BillType[]): SharedBillInput {
+	const body: SharedBillInput = {
 		billTypeId: s.billTypeId!,
 		payee: s.payee.trim(),
 		payerId: s.payerId!,

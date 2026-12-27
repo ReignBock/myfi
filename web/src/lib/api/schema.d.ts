@@ -463,7 +463,7 @@ export interface paths {
         };
         /**
          * List history
-         * @description Returns the recorded changes of the group, newest first: bills created, changed, or deleted, months settled or reopened, and changes to the group, its members, bill types, and recurring bills. A page holds at most `limit` entries. To read the next page, send the `nextBefore` of the last page as `before`. `nextBefore` is null when the page holds fewer than `limit` entries. After a full last page the next page can be empty. A `limit` outside 1 to 100 (default 50), or a negative `before`, answers 422 with the field `limit` or `before`. `actor` is null for a change no person made, such as a bill the recurring schedule created. `before` and `after` hold the record as it was stored, or null when the change has none. A bill record has the fields `id`, `billTypeId`, `payee`, `payerId`, `date`, `month`, `expectedCents`, `actualCents`, `comment`, `recurringBillId`, and `portions` (a list of `personId` and `bp`). A settlement record has the fields `settledAt`, `settledBy` (a person ID), and `transfers` (a list of `fromPersonId`, `toPersonId`, and `cents`). A member record has `personId` and `name`. A bill type record has `id`, `name`, `portions` (a list of `personId` and `bp`), and `archived`. A recurring bill record has `id`, `billTypeId`, `payee`, `payerId`, `expectedCents`, `dayOfMonth`, `startMonth`, and `stopped`. An `autoconfirm.set` record has `on`, `recurringBillId`, and `payee`. A group record has `name`. `viaAi` is true when an AI client made the change.
+         * @description Returns the recorded changes of the group, newest first: bills created, changed, or deleted, months settled or reopened, and changes to the group, its members, bill types, and recurring bills. A page holds at most `limit` entries. To read the next page, send the `nextBefore` of the last page as `before`. `nextBefore` is null when the page holds fewer than `limit` entries. After a full last page the next page can be empty. A `limit` outside 1 to 100 (default 50), or a negative `before`, answers 422 with the field `limit` or `before`. `actor` is null for a change no person made, such as a bill the recurring schedule created. `before` and `after` hold the record as it was stored, or null when the change has none. A bill record has the fields `id`, `billTypeId`, `payee`, `payerId`, `date`, `month`, `expectedCents`, `actualCents`, `comment`, `recurringBillId`, and `portions` (a list of `personId` and `bp`). A settlement record has the fields `settledAt`, `settledBy` (a person ID), and `transfers` (a list of `fromPersonId`, `toPersonId`, and `cents`). A member record has `personId` and `name`. A bill type record has `id`, `name`, `portions` (a list of `personId` and `bp`), and `archived`. A recurring bill record has `id`, `billTypeId`, `payee`, `payerId`, `expectedCents`, `dayOfMonth`, `startMonth`, and `stopped`. An `autoconfirm.set` record has `on`, `recurringBillId`, and `payee`. The record of `bill.added`, `bill.changed`, `bill.stopped` and `bill.removed`, for a bill the group splits, has `id`, `name`, `expectedCents`, `repeat`, `firstOn`, `stopped`, `billTypeId`, `payerId` and `portions`. A `bill.due` record has `billId`, `name`, `scheduledOn`, `dueOn`, `expectedCents`, `actualCents`, `closed` (paid another way) and `comment`. A group record has `name`. `viaAi` is true when an AI client made the change.
          */
         get: operations["listHistory"];
         put?: never;
@@ -1222,7 +1222,7 @@ export interface paths {
         put?: never;
         /**
          * Link a transaction
-         * @description Links a posted transaction whole: to a shared bill, whose actual amount becomes the total of its links; to a card, loan or promotion as a payment; or as a transfer, with this transaction as the money out and `inTransactionId` as the money in. It needs edit rights on each account involved, and for a bill membership of its group. A transaction already linked answers 409, as does a bill in a settled month. A bill made from a transaction takes no other one: 409. Each link is recorded in the history of each account involved.
+         * @description Links a posted transaction whole: to a shared bill, whose actual amount becomes the total of its links; to a card, loan or promotion as a payment; or as a transfer, with this transaction as the money out and `inTransactionId` as the money in. It needs edit rights on each account involved, and for a bill membership of its group. A transaction already linked answers 409, as does a bill in a settled month. A bill made from a transaction takes no other one: 409. Each link is recorded in the history of each account involved. With `scheduledOn`, `billId` is a bill of `GET /bills`, split or not, and the transaction pays that due date. A due date that no group splits needs edit rights on the bill. A card, loan or promotion's bill answers 409: link a payment instead.
          */
         post: operations["linkTransaction"];
         /**
@@ -1252,6 +1252,255 @@ export interface paths {
          * @description Creates a bill in a group from a posted transaction and links the two. The bill's amount is what the transaction spent. Without `payerId` the payer is the account's owner; without `date` the bill is dated the day the transaction posted. The rules of `POST /groups/{groupId}/bills` and of linking apply.
          */
         post: operations["createBillFromTransaction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transactions/{transactionId}/bill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction. */
+                transactionId: components["parameters"]["TransactionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a bill from a transaction
+         * @description Adds a bill of the caller's whose first due date the transaction pays. It needs edit rights on the transaction's account. Without `paidFromAccountId` the bill is paid from that account. `actualCents` means nothing here: the transaction sets it. With `split`, `addBill`'s rules apply. A transaction with a link answers 409. The answer has no due dates: read the bill for those.
+         */
+        post: operations["addBillFromTransaction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transactions/{transactionId}/split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction. */
+                transactionId: components["parameters"]["TransactionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Split a transaction
+         * @description Splits a transaction that pays no bill with a group, or changes the split it has. The split has the transaction's amount, date and description, and makes no bill. It needs edit rights on the transaction's account and membership of the group, and of the group it was split with before. A settled month, a card payment, a transaction that pays a bill and one with another link answer 409.
+         */
+        put: operations["splitTransaction"];
+        post?: never;
+        /**
+         * End the split of a transaction
+         * @description Deletes the split of a transaction. It needs edit rights on the transaction's account and membership of the group. A settled month and a transaction that is not split answer 409.
+         */
+        delete: operations["unsplitTransaction"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List bills
+         * @description Returns every bill the caller can see: their own, those paid from an account they can see, those a group of theirs splits, and one for the payment of each card, loan and promotion account they can see. They come by the date of `next`, then those with nothing left to pay, by name. A bill that does not repeat and has no due date left that the caller sees is not in the list. A stopped bill has `stoppedOn`.
+         */
+        get: operations["listBills"];
+        put?: never;
+        /**
+         * Add a bill
+         * @description Adds a bill of the caller's. It needs no account: with `split` a person with no accounts shares a bill with a group. `actualCents` says that the first due date is paid already. With `split`, `paidFromAccountId` is also the account the split is paid from when the caller is its payer. Links that myFi then suggests or makes for the bill are not in the answer. The answer has no due dates: read the bill for those.
+         */
+        post: operations["addBill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bills/{billId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The bill, private or split. */
+                billId: components["parameters"]["OneBillId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Show a bill
+         * @description Returns a bill with its due dates, oldest first: every one so far, and the next. A caller who does not own a split bill sees only what the split covers. Of a card, loan or promotion that they cannot see, a member of the group that splits its payment sees the name and the due dates shared with the group, and nothing else of the account. Someone who sees only that an account of theirs pays a split bill gets `nameHidden` true, with dates, amounts and statuses.
+         */
+        get: operations["readBill"];
+        /**
+         * Change a bill
+         * @description Replaces what was entered for a bill. `revision` is that of the bill the caller was shown: 409 when the bill changed since. `split` answers 422, and so does `actualCents`: each has its own operation. A new amount, first due date or repeat applies to the unpaid due dates of today or later. Leaving out `paidFromAccountId` clears the account. A caller who is not shown the account leaves it out, and nothing changes. While a group splits the bill, only its payer changes the account: 403 for anyone else. A stopped bill, one that follows its account and one in a settled month answer 409. The answer has no due dates: read the bill for those. 204 means that the change was made and the caller does not see the bill any longer.
+         */
+        put: operations["changeBill"];
+        post?: never;
+        /**
+         * Delete a bill
+         * @description Deletes a bill that holds nothing, with its history. A bill with a payment, an actual amount, a due date paid another way or a month shared with a group answers 409: stop it instead. `can.remove` says whether the caller can.
+         */
+        delete: operations["removeBill"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bills/{billId}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The bill, private or split. */
+                billId: components["parameters"]["OneBillId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop a bill
+         * @description Stops a bill today, so nothing is due from today on. Paid and overdue due dates stay. Stopping a stopped bill changes nothing. For a caller who sees only the split part of the bill, it stops no earlier than the split starts. A bill that follows its account answers 409. The bill's `revision` can go up: read the bill again before you change it.
+         */
+        post: operations["stopBill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bills/{billId}/dues/{scheduledOn}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The bill, private or split. */
+                billId: components["parameters"]["OneBillId"];
+                /** @description The due date's `scheduledOn`. It names the due date also when its `dueOn` is another day. */
+                scheduledOn: components["parameters"]["ScheduledOn"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change a due date
+         * @description Changes one due date of a bill, and nothing else of the bill. What is left out stays as it is. A bill that does not repeat has only this due date, so its date and expected amount change with it. The split of the due date follows. Of a card, loan or promotion's payment only `portions` can change. A due date in a settled month, or with an actual amount that comes from its linked transactions, answers 409. The bill's `revision` can go up: read the bill again before you change it.
+         */
+        patch: operations["changeBillDue"];
+        trace?: never;
+    };
+    "/bills/{billId}/split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The bill, private or split. */
+                billId: components["parameters"]["OneBillId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Split a bill
+         * @description Splits a bill with a group from `fromOn` on, or changes the split it has. Only the owner splits a bill that no group splits. Any member of the group can change the split. The caller must be a member of the group in the body. Months already split stay as they are, and a split with another group ends the one before it. A card's payment cannot be split: 409. The answer has no due dates: read the bill for those.
+         */
+        put: operations["splitBill"];
+        post?: never;
+        /**
+         * End the split of a bill
+         * @description Ends the split. The bill goes on as its owner's. Payments with an actual amount and settled months stay split. The unpaid ones in other months do not. A bill that no group splits answers 404. The answer has no due dates: read the bill for those. 204 means that the change was made and the caller does not see the bill any longer.
+         */
+        delete: operations["endBillSplit"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bills/{billId}/split/paid-from": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The bill, private or split. */
+                billId: components["parameters"]["OneBillId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the account a split bill is paid from
+         * @description Picks the account the caller pays a split bill from. Only the payer of the split can: 403 for anyone else who sees the bill. A bill that no group splits answers 404: change the bill instead. The bill's `revision` can go up: read the bill again before you change it.
+         */
+        put: operations["setSplitPaidFrom"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bills/{billId}/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The bill, private or split. */
+                billId: components["parameters"]["OneBillId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a bill the payment of a loan
+         * @description Makes a bill the payment of a loan or promotion account, which then sets its amount and due dates. The entered bill stops, and keeps what is paid. Its split goes on with the account's bill, from the month of the first due date after the last paid one. It needs edit rights on the bill and on the account. An account that is no loan or promotion with its details filled in answers 422. The answer is the account's bill, which has another ID. The answer has no due dates: read the bill for those.
+         */
+        post: operations["moveBillToAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bills/{billId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The bill, private or split. */
+                billId: components["parameters"]["OneBillId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List the history of a bill
+         * @description Returns a bill's changes that the caller can read, newest first. To read the next page, send `nextBefore` as `before`. The actions are `bill.added`, `bill.changed`, `bill.stopped`, `bill.removed` and `bill.due`. A bill record has `id`, `name`, `expectedCents`, `repeat`, `firstOn`, `stopped`, `paidFromAccountId` when the caller can see that account, and `split` with `groupId`, `firstOn`, `billTypeId`, `payerId` and `portions`. A `bill.due` record has `billId`, `name`, `scheduledOn`, `dueOn`, `expectedCents`, `actualCents`, `closed` (paid another way), `comment` and `split`. A caller who sees the bill with `nameHidden` gets 403.
+         */
+        get: operations["listBillHistory"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1679,7 +1928,7 @@ export interface paths {
         };
         /**
          * List all my history
-         * @description Returns every recorded change the caller can read, newest first: the split groups they are in, the accounts they can see, the finance day panels they see, and their own profile. `source` says which, and the fields for that source name the group, the account or the panel's people. An entry holds what the group's, the account's, the panel's or the profile's own history shows the caller. A page holds at most `limit` entries. To read the next page, send the page's `nextCursor` as `cursor`. It is left out on the last page. A `limit` outside 1 to 100 (default 50), or a cursor that does not parse, answers 422. A bearer token never sees `aiaccess.set` records.
+         * @description Returns every recorded change the caller can read, newest first: the split groups they are in, the accounts they can see, their bills, the finance day panels they see, and their own profile. `source` says which, and the fields for that source name the group, the account, the bill or the panel's people. An entry holds what the group's, the account's, the panel's or the profile's own history shows the caller. A page holds at most `limit` entries. To read the next page, send the page's `nextCursor` as `cursor`. It is left out on the last page. A `limit` outside 1 to 100 (default 50), or a cursor that does not parse, answers 422. A bearer token never sees `aiaccess.set` records.
          */
         get: operations["listAllHistory"];
         put?: never;
@@ -2219,6 +2468,16 @@ export interface components {
              * @description The recurring bill this bill was made from.
              */
             recurringBillId?: number;
+            /**
+             * Format: int64
+             * @description The bill this is a due date of. Only in a month, and only when the caller can see that bill.
+             */
+            billId?: number;
+            /**
+             * Format: int64
+             * @description The transaction split alone that this is. Only in a month, and only when the caller can see its account.
+             */
+            transactionId?: number;
             /** @description The bill's own percentages, by person ID. They add up to 10000. */
             portions: components["schemas"]["Portion"][];
             /** @description True when the bill has no amount yet and its date has passed. */
@@ -2234,7 +2493,7 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
-        BillInput: {
+        SharedBillInput: {
             /**
              * Format: int64
              * @example 1
@@ -2270,6 +2529,459 @@ export interface components {
             comment?: string;
             /** @description Percentages for this bill only: every current member once, adding up to 10000. Leave it out to use the bill type's percentages, or on a change that keeps the type, the bill's own. */
             portions?: components["schemas"]["Portion"][];
+        };
+        /**
+         * @description How a bill repeats. A monthly one on the 29th to 31st is due on the last day of a shorter month, and a yearly one on February 29 on February 28.
+         * @enum {string}
+         */
+        BillRepeat: "never" | "monthly" | "yearly";
+        /** @description What the caller can do with a bill now. A page shows an action only when it is true. */
+        BillCan: {
+            /** @description Change its name, amount, dates and repeat: `changeBill`. */
+            change: boolean;
+            /** @description Choose the account it is paid from: `setSplitPaidFrom` when the bill has a `split`, else `changeBill`. */
+            pickPaidFrom: boolean;
+            /** @description Stop it: `stopBill`. */
+            stop: boolean;
+            /** @description Delete it: `removeBill`. False for a bill that can only be stopped. */
+            remove: boolean;
+            /** @description Split it, or change its split: `splitBill`. */
+            split: boolean;
+            /** @description End its split: `endBillSplit`. */
+            endSplit: boolean;
+            /** @description Make it the payment of a loan: `moveBillToAccount`. */
+            moveToAccount: boolean;
+            /** @description Turn auto-confirm on or off: `setAutoConfirm`, with `recurring` and the bill's `id` when `kind` is bill, else `account` and `accountId`. */
+            autoConfirm: boolean;
+            /** @description Read its changes: `listBillHistory`. */
+            history: boolean;
+        };
+        /** @description How a group splits a bill. */
+        BillSplit: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            groupId: number;
+            /** @example House */
+            groupName: string;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            billTypeId: number;
+            /**
+             * Format: int64
+             * @description The member who pays.
+             * @example 1
+             */
+            payerId: number;
+            /** @description The percentages of each due date that has none of its own. */
+            portions: components["schemas"]["Portion"][];
+            /**
+             * Format: date
+             * @description The first due date it covers.
+             * @example 2026-12-01
+             */
+            fromOn: string;
+        };
+        /** @description A payment in a group's month: one due date of a split bill, or a transaction split alone. */
+        SplitEntry: {
+            /**
+             * Format: int64
+             * @description The payment's ID in the group's month, where it is the `id` of a `Bill`. It is not a bill's ID.
+             * @example 12
+             */
+            entryId: number;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            groupId: number;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            billTypeId: number;
+            /** @example Electric */
+            billTypeName: string;
+            /** @example City Utilities */
+            name: string;
+            /**
+             * Format: int64
+             * @description The member who pays.
+             * @example 1
+             */
+            payerId: number;
+            /**
+             * Format: date
+             * @example 2026-11-20
+             */
+            date: string;
+            /**
+             * @description The month it counts in.
+             * @example 2026-11
+             */
+            month: string;
+            /**
+             * Format: int64
+             * @example 12000
+             */
+            expectedCents?: number;
+            /**
+             * Format: int64
+             * @description Left out until it is paid.
+             * @example 12450
+             */
+            actualCents?: number;
+            /** @description Its own percentages, by person ID. They add up to 10000. */
+            portions: components["schemas"]["Portion"][];
+        };
+        /** @description A transaction that pays a due date. Its group sees this and nothing else of the account. */
+        BillPayment: {
+            /**
+             * Format: date
+             * @example 2026-11-10
+             */
+            postedOn: string;
+            /**
+             * Format: int64
+             * @description What the transaction spent, in cents, as a positive number.
+             * @example 12450
+             */
+            amountCents: number;
+            /**
+             * @description Left out for someone who may not see it.
+             * @example CITY UTILITIES
+             */
+            description?: string;
+            /**
+             * @description The account's name, or its name when it was removed. Left out for someone who may not see it.
+             * @example Everyday
+             */
+            accountName?: string;
+            /** @description True when myFi made the link by itself (auto-confirm). */
+            automatic: boolean;
+            /**
+             * Format: int64
+             * @description Only for people who can edit its account, and left out once the account is removed.
+             */
+            transactionId?: number;
+        };
+        /** @description What the caller can change on a due date now, with `changeBillDue`. */
+        BillDueCan: {
+            /** @description Its date, amounts, comment and Paid another way. */
+            change: boolean;
+            /** @description The percentages of its `entry`. */
+            portions: boolean;
+        };
+        /** @description One due date of a bill. */
+        BillDue: {
+            /**
+             * Format: date
+             * @description The day the bill's schedule gives it. It names the due date in `changeBillDue` and `linkTransaction`. It stays when `dueOn` moves, except for a bill that does not repeat, where the two move together. A card can have two due dates on one day, its payment and a payoff.
+             * @example 2026-12-21
+             */
+            scheduledOn: string;
+            /**
+             * Format: date
+             * @description The day it is due, which is shown.
+             * @example 2026-12-21
+             */
+            dueOn: string;
+            /**
+             * Format: int64
+             * @example 13840
+             */
+            expectedCents?: number;
+            /**
+             * Format: int64
+             * @description What was paid, in cents.
+             * @example 13840
+             */
+            actualCents?: number;
+            /**
+             * Format: int64
+             * @description What is left to pay, less what is paid of it. 0 once it is paid.
+             * @example 0
+             */
+            leftCents: number;
+            /**
+             * @description `handled` is Paid another way.
+             * @example paid
+             * @enum {string}
+             */
+            status: "notPaid" | "overdue" | "paid" | "handled";
+            /**
+             * @description Empty when there is none, and when the caller may not read it.
+             * @example Cold month
+             */
+            comment: string;
+            /** @description The transactions that pay it, oldest first. The payments of a card, loan or promotion are listed only for a due date in a split: the others are on the account. */
+            transactions: components["schemas"]["BillPayment"][];
+            /** @description Its payment in the group's month. Left out for one that no group splits. */
+            entry?: components["schemas"]["SplitEntry"];
+            /** @description True when the month of `entry` is settled. Reopen the month to change it. */
+            settled: boolean;
+            /** @description True for a promotion's payoff. Left out for every other due date. */
+            payoff?: boolean;
+            /**
+             * Format: int64
+             * @description The promotion inside the card whose payoff it is.
+             */
+            promotionId?: number;
+            /** @example Sofa */
+            promotionName?: string;
+            /** @description True when myFi predicts the amount of a card, loan or promotion. Left out for every other due date. */
+            predicted?: boolean;
+            can: components["schemas"]["BillDueCan"];
+        };
+        /** @description A bill as the caller sees it. */
+        BillSummary: {
+            /**
+             * Format: int64
+             * @example 7
+             */
+            id: number;
+            /**
+             * Format: int64
+             * @description Goes up with every change. Send it with `changeBill`.
+             * @example 0
+             */
+            revision: number;
+            /**
+             * @description bill for one that a person entered. The others are the payment of that kind of account: the account sets the amount and due dates.
+             * @example bill
+             * @enum {string}
+             */
+            kind: "bill" | "loan" | "card" | "promotion";
+            /** @example City Utilities */
+            name: string;
+            /** @description True when the caller sees only that an account of theirs pays a bill of a group they are not in. `name` is then Split bill, and `repeat`, `firstOn` and `split` are left out. */
+            nameHidden: boolean;
+            /**
+             * Format: int64
+             * @example 13840
+             */
+            expectedCents?: number;
+            repeat?: components["schemas"]["BillRepeat"];
+            /**
+             * Format: date
+             * @description The first due date the caller sees. The bill repeats on its day.
+             * @example 2026-01-21
+             */
+            firstOn?: string;
+            /**
+             * Format: date
+             * @description The day it stopped. Nothing is due from then on.
+             * @example 2026-12-01
+             */
+            stoppedOn?: string;
+            /**
+             * Format: int64
+             * @description The card, loan or promotion whose payment it is. Only for people who can see that account.
+             */
+            accountId?: number;
+            /**
+             * Format: int64
+             * @description The account it is paid from now: the payer's while a group splits it. Only for people who can see that account.
+             */
+            paidFromAccountId?: number;
+            /**
+             * @description That account's name.
+             * @example Everyday
+             */
+            paidFromName?: string;
+            /** @description Left out when no group splits it now. */
+            split?: components["schemas"]["BillSplit"];
+            /** @description The oldest due date not paid yet. Left out when there is none. */
+            next?: components["schemas"]["BillDue"];
+            /**
+             * @description How many due dates are overdue.
+             * @example 0
+             */
+            overdueCount: number;
+            /**
+             * Format: int64
+             * @description What is left to pay of those.
+             * @example 0
+             */
+            overdueCents: number;
+            /**
+             * Format: int64
+             * @description What is left to pay by the end of this month, `overdueCents` included.
+             * @example 13840
+             */
+            leftThisMonthCents: number;
+            can: components["schemas"]["BillCan"];
+        };
+        /** @description A bill with its due dates. */
+        BillDetail: components["schemas"]["BillSummary"] & {
+            /** @description The due dates, oldest first. */
+            dues: components["schemas"]["BillDue"][];
+            /** @description Every person that `split` and the due dates name, by person ID, including people who have left the group. */
+            people: components["schemas"]["Person"][];
+        };
+        /** @description How a group splits a bill. */
+        BillSplitInput: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            groupId: number;
+            /**
+             * Format: int64
+             * @description An active bill type of the group.
+             * @example 1
+             */
+            billTypeId: number;
+            /**
+             * Format: int64
+             * @description The member who pays.
+             * @example 1
+             */
+            payerId: number;
+            /** @description Every current member once, adding up to 10000. Leave it out to use the bill type's percentages. */
+            portions?: components["schemas"]["Portion"][];
+            /**
+             * Format: date
+             * @description The first due date it covers. A bill that no group splits needs it, except when the bill is new. A split that runs keeps its start without it.
+             * @example 2026-12-01
+             */
+            fromOn?: string;
+        };
+        /** @description How a group splits a transaction. */
+        TransactionSplitInput: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            groupId: number;
+            /**
+             * Format: int64
+             * @description An active bill type of the group.
+             * @example 1
+             */
+            billTypeId: number;
+            /**
+             * Format: int64
+             * @description The member who paid. Defaults to the account's owner.
+             * @example 1
+             */
+            payerId?: number;
+            /** @description Every current member once, adding up to 10000. Leave it out to use the bill type's percentages. */
+            portions?: components["schemas"]["Portion"][];
+        };
+        /** @description What is entered for a bill. */
+        BillInput: {
+            /**
+             * @description 1 to 80 characters. Spaces around it are dropped.
+             * @example City Utilities
+             */
+            name: string;
+            /**
+             * Format: int64
+             * @description The expected amount in cents.
+             * @example 13840
+             */
+            expectedCents: number;
+            /**
+             * Format: date
+             * @description The first due date. The bill repeats on its day.
+             * @example 2026-12-21
+             */
+            firstOn: string;
+            repeat: components["schemas"]["BillRepeat"];
+            /**
+             * Format: int64
+             * @description An account that the caller can edit. Leave it out for none.
+             */
+            paidFromAccountId?: number;
+            /**
+             * Format: int64
+             * @description What was paid already on the first due date, in cents. Only for a new bill.
+             * @example 13840
+             */
+            actualCents?: number;
+            /** @description Splits the new bill with a group. Only for a new bill. */
+            split?: components["schemas"]["BillSplitInput"];
+            /**
+             * Format: int64
+             * @description Required to change a bill: the `revision` of the bill the caller was shown.
+             * @example 0
+             */
+            revision?: number;
+        };
+        /** @description What to change on a due date. */
+        BillDueInput: {
+            /**
+             * Format: date
+             * @example 2026-12-22
+             */
+            dueOn?: string;
+            /**
+             * Format: int64
+             * @example 13840
+             */
+            expectedCents?: number;
+            /**
+             * Format: int64
+             * @description What was paid, in cents.
+             * @example 13840
+             */
+            actualCents?: number;
+            /** @description True removes the actual amount, and Paid another way with it. */
+            clearActual?: boolean;
+            /** @description True marks the due date Paid another way. False makes it unpaid again. */
+            handled?: boolean;
+            /**
+             * @description Up to 500 characters. Empty removes it.
+             * @example Cold month
+             */
+            comment?: string;
+            /** @description Percentages for this due date only: every current member once, adding up to 10000. */
+            portions?: components["schemas"]["Portion"][];
+        };
+        /** @description The account whose payment the bill is. */
+        BillAccountInput: {
+            /**
+             * Format: int64
+             * @description A loan or promotion account.
+             * @example 4
+             */
+            accountId: number;
+        };
+        /** @description The account the caller pays a split bill from. */
+        SplitPaidFromInput: {
+            /**
+             * Format: int64
+             * @description A checking or savings account in US dollars that the caller can edit. Null clears it. Leaving it out answers 400.
+             */
+            paidFromAccountId: number | null;
+        };
+        /** @description A page of a bill's changes. */
+        BillHistoryPage: {
+            entries: components["schemas"]["AccountHistoryEntry"][];
+            /** @description Every person the page's entries refer to, by person ID, including people who have left a group. */
+            people: components["schemas"]["Person"][];
+            /**
+             * Format: int64
+             * @description The `before` value for the next page, or null.
+             */
+            nextBefore: number | null;
+        };
+        /** @description The bill a change belongs to. */
+        HistoryBill: {
+            /**
+             * Format: int64
+             * @example 7
+             */
+            id: number;
+            /**
+             * @description The bill's name now.
+             * @example City Utilities
+             */
+            name: string;
         };
         /** @description What one person paid and owes in a month, from bills with an actual amount. */
         Balance: {
@@ -2388,7 +3100,7 @@ export interface components {
             /** @description Who made the change. Null when no person did. */
             actor: components["schemas"]["Person"] | null;
             /** @enum {string} */
-            kind: "bill.created" | "bill.updated" | "bill.deleted" | "month.settled" | "month.reopened" | "group.created" | "group.renamed" | "member.added" | "member.removed" | "billtype.created" | "billtype.updated" | "billtype.archived" | "recurring.created" | "recurring.updated" | "recurring.stopped" | "autoconfirm.set";
+            kind: "bill.created" | "bill.updated" | "bill.deleted" | "bill.added" | "bill.changed" | "bill.stopped" | "bill.removed" | "bill.due" | "month.settled" | "month.reopened" | "group.created" | "group.renamed" | "member.added" | "member.removed" | "billtype.created" | "billtype.updated" | "billtype.archived" | "recurring.created" | "recurring.updated" | "recurring.stopped" | "autoconfirm.set";
             /**
              * Format: int64
              * @description The bill changed. Null for a month change.
@@ -3840,7 +4552,7 @@ export interface components {
             viaAi: boolean;
             actor?: components["schemas"]["Person"];
             /**
-             * @description What changed, for example account.renamed, account.loginlink, details.set, transaction.added, link, unlink, balance.confirmed, share.set, autoconfirm.set, comment.added, suggestion.rejected, financedays.set or aiaccess.set; for a budget panel budget.amount, budget.default, pay.added, pay.updated, pay.removed or recurring.paidfrom; and expected.handled. A comment record has `transactionId` and `description`, never the comment text. An `autoconfirm.set` record has `on`. A `financedays.set` record has `days`. An `aiaccess.set` record has `access` and `changes`. A `details.set` record has `paidFromHidden` in place of `paidFromAccountId` when the caller cannot see the paying account. A `link` or `unlink` record also has the transaction's `description` and `amountCents` and the bill's `payee`, and a `recurring.paidfrom` record the recurring bill's `payee`, as they are now and when the caller can see them.
+             * @description What changed, for example account.renamed, account.loginlink, details.set, transaction.added, link, unlink, balance.confirmed, share.set, autoconfirm.set, comment.added, suggestion.rejected, financedays.set or aiaccess.set; for a budget panel budget.amount, budget.default, pay.added, pay.updated, pay.removed or recurring.paidfrom; and expected.handled; and for a bill the actions of `listBillHistory`. A comment record has `transactionId` and `description`, never the comment text. An `autoconfirm.set` record has `on`. A `financedays.set` record has `days`. An `aiaccess.set` record has `access` and `changes`. A `details.set` record has `paidFromHidden` in place of `paidFromAccountId` when the caller cannot see the paying account. A `link` or `unlink` record also has the transaction's `description` and `amountCents` and the bill's `payee`, and a `recurring.paidfrom` record the recurring bill's `payee`, as they are now and when the caller can see them.
              * @example details.set
              */
             action: string;
@@ -3871,14 +4583,23 @@ export interface components {
              */
             body: string;
         };
-        /** @description What to link to. bill needs `groupId` and `billId`; payment needs `targetAccountId`; transfer needs `inTransactionId`. */
+        /** @description What to link to. bill needs `billId` with `scheduledOn` for a due date of a bill, or with `groupId` for a payment in a group's month; payment needs `targetAccountId`; transfer needs `inTransactionId`. */
         LinkInput: {
             /** @enum {string} */
             kind: "bill" | "payment" | "transfer";
             /** Format: int64 */
             groupId?: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description The bill with `scheduledOn`, or the payment's `id` in the month with `groupId`.
+             */
             billId?: number;
+            /**
+             * Format: date
+             * @description The `scheduledOn` of the due date that the transaction pays. Not with `groupId`.
+             * @example 2026-12-21
+             */
+            scheduledOn?: string;
             /**
              * Format: int64
              * @description The card, loan or promotion paid.
@@ -4056,7 +4777,7 @@ export interface components {
              * @description Which history the change belongs to. An `id` is unique within its source.
              * @enum {string}
              */
-            source: "group" | "account" | "panel" | "profile";
+            source: "group" | "account" | "panel" | "profile" | "bill";
             /** Format: int64 */
             id: number;
             /** Format: date-time */
@@ -4071,6 +4792,7 @@ export interface components {
             action: string;
             group?: components["schemas"]["HistoryGroup"];
             account?: components["schemas"]["HistoryAccount"];
+            bill?: components["schemas"]["HistoryBill"];
             /** @description The finance day panel's people, on a panel entry. */
             members?: components["schemas"]["Person"][];
             /**
@@ -4959,6 +5681,10 @@ export interface components {
         BillTypeId: number;
         /** @description The bill. */
         BillId: number;
+        /** @description The bill, private or split. */
+        OneBillId: number;
+        /** @description The due date's `scheduledOn`. It names the due date also when its `dueOn` is another day. */
+        ScheduledOn: string;
         /** @description The month, written YYYY-MM. */
         Month: string;
         /** @description The recurring bill. */
@@ -5356,7 +6082,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["BillInput"];
+                "application/json": components["schemas"]["SharedBillInput"];
             };
         };
         responses: {
@@ -5421,7 +6147,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["BillInput"];
+                "application/json": components["schemas"]["SharedBillInput"];
             };
         };
         responses: {
@@ -7089,6 +7815,487 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    addBillFromTransaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction. */
+                transactionId: components["parameters"]["TransactionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillInput"];
+            };
+        };
+        responses: {
+            /** @description The new bill. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillSummary"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    splitTransaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction. */
+                transactionId: components["parameters"]["TransactionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransactionSplitInput"];
+            };
+        };
+        responses: {
+            /** @description The split. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SplitEntry"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    unsplitTransaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction. */
+                transactionId: components["parameters"]["TransactionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The transaction is not split. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listBills: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bills. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillSummary"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    addBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillInput"];
+            };
+        };
+        responses: {
+            /** @description The new bill. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillSummary"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    readBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The bill, private or split. */
+                billId: components["parameters"]["OneBillId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bill. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillDetail"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    changeBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The bill, private or split. */
+                billId: components["parameters"]["OneBillId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillInput"];
+            };
+        };
+        responses: {
+            /** @description The changed bill. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillSummary"];
+                };
+            };
+            /** @description The bill is changed, and the caller does not see it any longer. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    removeBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The bill, private or split. */
+                billId: components["parameters"]["OneBillId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bill is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    stopBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The bill, private or split. */
+                billId: components["parameters"]["OneBillId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bill is stopped. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    changeBillDue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The bill, private or split. */
+                billId: components["parameters"]["OneBillId"];
+                /** @description The due date's `scheduledOn`. It names the due date also when its `dueOn` is another day. */
+                scheduledOn: components["parameters"]["ScheduledOn"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillDueInput"];
+            };
+        };
+        responses: {
+            /** @description The changed due date. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillDue"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    splitBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The bill, private or split. */
+                billId: components["parameters"]["OneBillId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillSplitInput"];
+            };
+        };
+        responses: {
+            /** @description The bill with its split. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillSummary"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    endBillSplit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The bill, private or split. */
+                billId: components["parameters"]["OneBillId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bill without its split. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillSummary"];
+                };
+            };
+            /** @description The split is ended, and the caller does not see the bill any longer. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    setSplitPaidFrom: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The bill, private or split. */
+                billId: components["parameters"]["OneBillId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SplitPaidFromInput"];
+            };
+        };
+        responses: {
+            /** @description The account is set. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    moveBillToAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The bill, private or split. */
+                billId: components["parameters"]["OneBillId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillAccountInput"];
+            };
+        };
+        responses: {
+            /** @description The account's bill. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillSummary"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listBillHistory: {
+        parameters: {
+            query?: {
+                /** @description The `id` of the last entry already read. Only older entries are returned. 0 or no value starts at the newest. */
+                before?: number;
+                /** @description Most entries to return, from 1 to 100. The default is 50. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The bill, private or split. */
+                billId: components["parameters"]["OneBillId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the bill's history. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillHistoryPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };

@@ -345,7 +345,7 @@ func (s *Service) changeBill(ctx context.Context, actor money.PersonID, id int64
 			if b.AccountID != nil && !allowed(BillRights{See: true, EditSplit: true}) {
 				return &ConflictError{Reason: splits.ReasonAccountBill}
 			}
-			return ErrForbidden
+			return ErrBillForbidden
 		}
 		if changed != nil {
 			return changed
@@ -736,7 +736,7 @@ func changePaying(ctx context.Context, tx pgx.Tx, actor money.PersonID, b *bills
 	}
 	if sp != nil {
 		if sp.Payer != actor {
-			return false, ErrForbidden
+			return false, ErrBillForbidden
 		}
 		return true, pickPaying(ctx, tx, actor, sp, account, "paidFromAccountId")
 	}
@@ -796,35 +796,10 @@ func (s *Service) StopBill(ctx context.Context, actor money.PersonID, id int64) 
 // keeps a record of it.
 func (s *Service) DeleteBill(ctx context.Context, actor money.PersonID, id int64) error {
 	return s.changeBill(ctx, actor, id, func(r BillRights) bool { return r.End }, func(tx pgx.Tx, b bills.Bill, sp *splits.Split, _ BillRights) error {
-		private, err := hasPrivatePart(ctx, tx, actor, b, sp)
-		if err != nil {
+		if refused, err := whyKept(ctx, tx, actor, b, sp); err != nil {
 			return err
-		}
-		var seen time.Time
-		if private {
-			seen = sp.FromOn
-		}
-		// A group's entry is named only to its members.
-		var paid, shared, others bool
-		if err := tx.QueryRow(ctx, `select
-				coalesce(bool_or((d.actual_cents is not null or d.closed_at is not null
-					or exists (select 1 from bill_links l where l.bill_due_id = d.id))
-					and not ($4 and e.id is not null and m.person_id is null)), false),
-				coalesce(bool_or(e.id is not null and m.person_id is not null), false),
-				coalesce(bool_or(e.id is not null and m.person_id is null), false)
-			from bill_dues d
-			left join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
-			left join group_members m on m.group_id = e.group_id and m.person_id = $2
-			where d.bill_id = $1 and d.deleted_at is null and d.scheduled_on >= $3`, id, int64(actor), seen, seesPart(actor, b, sp)).Scan(&paid, &shared, &others); err != nil {
-			return fmt.Errorf("check what bill %d holds: %w", id, err)
-		}
-		switch {
-		case paid:
-			return &ConflictError{Reason: reasonHasPayment}
-		case shared:
-			return &ConflictError{Reason: reasonHasEntry}
-		case others || private:
-			return &ConflictError{Reason: reasonCannotDelete}
+		} else if refused != "" {
+			return &ConflictError{Reason: refused}
 		}
 		if sp != nil {
 			before, err := s.billState(ctx, tx, b, sp)
@@ -848,6 +823,42 @@ func (s *Service) DeleteBill(ctx context.Context, actor money.PersonID, id int64
 		}
 		return bills.Delete(ctx, tx, id)
 	})
+}
+
+// whyKept returns why the actor, who may end the bill, cannot delete it, or "" when
+// they can: see DeleteBill.
+func whyKept(ctx context.Context, q querier, actor money.PersonID, b bills.Bill, sp *splits.Split) (string, error) {
+	private, err := hasPrivatePart(ctx, q, actor, b, sp)
+	if err != nil {
+		return "", err
+	}
+	var seen time.Time
+	if private {
+		seen = sp.FromOn
+	}
+	// A group's entry is named only to its members.
+	var paid, shared, others bool
+	if err := q.QueryRow(ctx, `select
+			coalesce(bool_or((d.actual_cents is not null or d.closed_at is not null
+				or exists (select 1 from bill_links l where l.bill_due_id = d.id))
+				and not ($4 and e.id is not null and m.person_id is null)), false),
+			coalesce(bool_or(e.id is not null and m.person_id is not null), false),
+			coalesce(bool_or(e.id is not null and m.person_id is null), false)
+		from bill_dues d
+		left join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
+		left join group_members m on m.group_id = e.group_id and m.person_id = $2
+		where d.bill_id = $1 and d.deleted_at is null and d.scheduled_on >= $3`, b.ID, int64(actor), seen, seesPart(actor, b, sp)).Scan(&paid, &shared, &others); err != nil {
+		return "", fmt.Errorf("check what bill %d holds: %w", b.ID, err)
+	}
+	switch {
+	case paid:
+		return reasonHasPayment, nil
+	case shared:
+		return reasonHasEntry, nil
+	case others || private:
+		return reasonCannotDelete, nil
+	}
+	return "", nil
 }
 
 // SplitBill splits a bill with a group from in.FromOn on, or changes its running
@@ -1025,7 +1036,7 @@ func (s *Service) SetSplitPaidFrom(ctx context.Context, actor money.PersonID, bi
 		case sp == nil:
 			return ErrNotFound
 		case sp.Payer != actor:
-			return ErrForbidden
+			return ErrBillForbidden
 		}
 		if err := pickPaying(ctx, tx, actor, sp, accountID, "paidFromAccountId"); err != nil {
 			return err
@@ -1053,7 +1064,7 @@ func (in DueInput) check(d bills.Due, today time.Time) (DueInput, error) {
 		on := dateOf(*in.On)
 		in.On = &on
 		if !on.Equal(d.On) {
-			if err := checkBillDate(on, today, "on"); err != nil {
+			if err := checkBillDate(on, today, "dueOn"); err != nil {
 				return in, err
 			}
 		}
@@ -1142,7 +1153,7 @@ func (s *Service) UpdateDue(ctx context.Context, actor money.PersonID, id int64,
 			return ErrNotFound
 		}
 		if in.Portions != nil && !r.EditSplit {
-			return ErrForbidden
+			return ErrBillForbidden
 		}
 		d, err := bills.StoreDue(ctx, tx, b, scheduledOn)
 		if err != nil {
@@ -1246,7 +1257,7 @@ func (s *Service) moveOnly(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 		var shared []int64
 		var err error
 		if sp != nil {
-			if err := s.checkFirst(ctx, tx, actor, b, sp, d.On, "on"); err != nil {
+			if err := s.checkFirst(ctx, tx, actor, b, sp, d.On, "dueOn"); err != nil {
 				return b, sp, err
 			}
 			if d.ScheduledOn.Before(sp.FromOn) && !d.On.Before(sp.FromOn) {

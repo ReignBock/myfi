@@ -909,7 +909,7 @@ func (s *Service) accountDues(ctx context.Context, q querier, viewer money.Perso
 	}
 	out := []BillDue{}
 	for _, d := range p.private {
-		x := BillDue{Due: bills.Due{BillID: b.ID, ScheduledOn: d.DueOn, On: d.DueOn, Expected: &d.Amount, Closed: d.Handled}, Status: BillNotPaid}
+		x := BillDue{Due: bills.Due{BillID: b.ID, ScheduledOn: d.DueOn, On: d.DueOn, Expected: &d.Amount, Closed: d.Handled}, Status: BillNotPaid, AmountDue: &d}
 		switch {
 		case d.Handled:
 			x.Status = BillClosed
@@ -1000,7 +1000,7 @@ func (s *Service) MoveBillToAccount(ctx context.Context, actor money.PersonID, b
 		case b.AccountID != nil:
 			return &ConflictError{Reason: splits.ReasonAccountBill}
 		case !r.Edit || !r.End || sp != nil && !r.EditSplit:
-			return ErrForbidden
+			return ErrBillForbidden
 		case changed != nil:
 			return changed
 		case b.Schedule.StoppedOn != nil:

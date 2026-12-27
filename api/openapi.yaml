@@ -481,7 +481,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/BillInput"
+              $ref: "#/components/schemas/SharedBillInput"
       responses:
         "201":
           description: The new bill.
@@ -559,7 +559,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/BillInput"
+              $ref: "#/components/schemas/SharedBillInput"
       responses:
         "200":
           description: The changed bill.
@@ -945,8 +945,13 @@ paths:
         recurring bill record has `id`, `billTypeId`, `payee`, `payerId`,
         `expectedCents`, `dayOfMonth`, `startMonth`, and `stopped`. An
         `autoconfirm.set` record has `on`, `recurringBillId`, and `payee`.
-        A group record has `name`. `viaAi` is true when an AI client made
-        the change.
+        The record of `bill.added`, `bill.changed`, `bill.stopped` and
+        `bill.removed`, for a bill the group splits, has `id`, `name`,
+        `expectedCents`, `repeat`, `firstOn`, `stopped`, `billTypeId`,
+        `payerId` and `portions`. A `bill.due` record has `billId`, `name`,
+        `scheduledOn`, `dueOn`, `expectedCents`, `actualCents`, `closed`
+        (paid another way) and `comment`. A group record has `name`. `viaAi`
+        is true when an AI client made the change.
       tags:
         - splits
       security:
@@ -2570,7 +2575,11 @@ paths:
         each account involved, and for a bill membership of its group. A
         transaction already linked answers 409, as does a bill in a settled
         month. A bill made from a transaction takes no other one: 409. Each
-        link is recorded in the history of each account involved.
+        link is recorded in the history of each account involved. With
+        `scheduledOn`, `billId` is a bill of `GET /bills`, split or not, and
+        the transaction pays that due date. A due date that no group splits
+        needs edit rights on the bill. A card, loan or promotion's bill
+        answers 409: link a payment instead.
       tags:
         - accounts
       security:
@@ -2677,6 +2686,633 @@ paths:
         "404":
           $ref: "#/components/responses/Problem"
         "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /transactions/{transactionId}/bill:
+    parameters:
+      - $ref: "#/components/parameters/TransactionId"
+    post:
+      operationId: addBillFromTransaction
+      summary: Add a bill from a transaction
+      description: >-
+        Adds a bill of the caller's whose first due date the transaction pays.
+        It needs edit rights on the transaction's account. Without
+        `paidFromAccountId` the bill is paid from that account. `actualCents`
+        means nothing here: the transaction sets it. With `split`, `addBill`'s
+        rules apply. A transaction with a link answers 409. The answer has no
+        due dates: read the bill for those.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BillInput"
+      responses:
+        "201":
+          description: The new bill.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillSummary"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /transactions/{transactionId}/split:
+    parameters:
+      - $ref: "#/components/parameters/TransactionId"
+    put:
+      operationId: splitTransaction
+      summary: Split a transaction
+      description: >-
+        Splits a transaction that pays no bill with a group, or changes the
+        split it has. The split has the transaction's amount, date and
+        description, and makes no bill. It needs edit rights on the
+        transaction's account and membership of the group, and of the group it
+        was split with before. A settled month, a card payment, a transaction
+        that pays a bill and one with another link answer 409.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransactionSplitInput"
+      responses:
+        "200":
+          description: The split.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SplitEntry"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: unsplitTransaction
+      summary: End the split of a transaction
+      description: >-
+        Deletes the split of a transaction. It needs edit rights on the
+        transaction's account and membership of the group. A settled month and a
+        transaction that is not split answer 409.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      responses:
+        "204":
+          description: The transaction is not split.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /bills:
+    get:
+      operationId: listBills
+      summary: List bills
+      description: >-
+        Returns every bill the caller can see: their own, those paid from an
+        account they can see, those a group of theirs splits, and one for the
+        payment of each card, loan and promotion account they can see. They come
+        by the date of `next`, then those with nothing left to pay, by name. A
+        bill that does not repeat and has no due date left that the caller sees
+        is not in the list. A stopped bill has `stoppedOn`.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      responses:
+        "200":
+          description: The bills.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BillSummary"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: addBill
+      summary: Add a bill
+      description: >-
+        Adds a bill of the caller's. It needs no account: with `split` a person
+        with no accounts shares a bill with a group. `actualCents` says that the
+        first due date is paid already. With `split`, `paidFromAccountId` is
+        also the account the split is paid from when the caller is its payer.
+        Links that myFi then suggests or makes for the bill are not in the
+        answer. The answer has no due dates: read the bill for those.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BillInput"
+      responses:
+        "201":
+          description: The new bill.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillSummary"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /bills/{billId}:
+    parameters:
+      - $ref: "#/components/parameters/OneBillId"
+    get:
+      operationId: readBill
+      summary: Show a bill
+      description: >-
+        Returns a bill with its due dates, oldest first: every one so far, and
+        the next. A caller who does not own a split bill sees only what the
+        split covers. Of a card, loan or promotion that they cannot see, a
+        member of the group that splits its payment sees the name and the due
+        dates shared with the group, and nothing else of the account. Someone
+        who sees only that an account of theirs pays a split bill gets
+        `nameHidden` true, with dates, amounts and statuses.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      responses:
+        "200":
+          description: The bill.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillDetail"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    put:
+      operationId: changeBill
+      summary: Change a bill
+      description: >-
+        Replaces what was entered for a bill. `revision` is that of the bill the
+        caller was shown: 409 when the bill changed since. `split` answers 422,
+        and so does `actualCents`: each has its own operation. A new amount,
+        first due date or repeat applies to the unpaid due dates of today or
+        later. Leaving out `paidFromAccountId` clears the account. A caller who
+        is not shown the account leaves it out, and nothing changes. While a
+        group splits the bill, only its payer changes the account: 403 for
+        anyone else. A stopped bill, one that follows its account and one in a
+        settled month answer 409. The answer has no due dates: read the bill for
+        those. 204 means that the change was made and the caller does not see
+        the bill any longer.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BillInput"
+      responses:
+        "200":
+          description: The changed bill.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillSummary"
+        "204":
+          description: The bill is changed, and the caller does not see it any longer.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: removeBill
+      summary: Delete a bill
+      description: >-
+        Deletes a bill that holds nothing, with its history. A bill with a
+        payment, an actual amount, a due date paid another way or a month shared
+        with a group answers 409: stop it instead. `can.remove` says whether the
+        caller can.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      responses:
+        "204":
+          description: The bill is deleted.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /bills/{billId}/stop:
+    parameters:
+      - $ref: "#/components/parameters/OneBillId"
+    post:
+      operationId: stopBill
+      summary: Stop a bill
+      description: >-
+        Stops a bill today, so nothing is due from today on. Paid and overdue
+        due dates stay. Stopping a stopped bill changes nothing. For a caller
+        who sees only the split part of the bill, it stops no earlier than the
+        split starts. A bill that follows its account answers 409. The bill's
+        `revision` can go up: read the bill again before you change it.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      responses:
+        "204":
+          description: The bill is stopped.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /bills/{billId}/dues/{scheduledOn}:
+    parameters:
+      - $ref: "#/components/parameters/OneBillId"
+      - $ref: "#/components/parameters/ScheduledOn"
+    patch:
+      operationId: changeBillDue
+      summary: Change a due date
+      description: >-
+        Changes one due date of a bill, and nothing else of the bill. What is
+        left out stays as it is. A bill that does not repeat has only this due
+        date, so its date and expected amount change with it. The split of the
+        due date follows. Of a card, loan or promotion's payment only `portions`
+        can change. A due date in a settled month, or with an actual amount that
+        comes from its linked transactions, answers 409. The bill's `revision`
+        can go up: read the bill again before you change it.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BillDueInput"
+      responses:
+        "200":
+          description: The changed due date.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillDue"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /bills/{billId}/split:
+    parameters:
+      - $ref: "#/components/parameters/OneBillId"
+    put:
+      operationId: splitBill
+      summary: Split a bill
+      description: >-
+        Splits a bill with a group from `fromOn` on, or changes the split it
+        has. Only the owner splits a bill that no group splits. Any member of
+        the group can change the split. The caller must be a member of the group
+        in the body. Months already split stay as they are, and a split with
+        another group ends the one before it. A card's payment cannot be split:
+        409. The answer has no due dates: read the bill for those.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BillSplitInput"
+      responses:
+        "200":
+          description: The bill with its split.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillSummary"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: endBillSplit
+      summary: End the split of a bill
+      description: >-
+        Ends the split. The bill goes on as its owner's. Payments with an actual
+        amount and settled months stay split. The unpaid ones in other months do
+        not. A bill that no group splits answers 404. The answer has no due
+        dates: read the bill for those. 204 means that the change was made and
+        the caller does not see the bill any longer.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      responses:
+        "200":
+          description: The bill without its split.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillSummary"
+        "204":
+          description: The split is ended, and the caller does not see the bill any longer.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /bills/{billId}/split/paid-from:
+    parameters:
+      - $ref: "#/components/parameters/OneBillId"
+    put:
+      operationId: setSplitPaidFrom
+      summary: Set the account a split bill is paid from
+      description: >-
+        Picks the account the caller pays a split bill from. Only the payer of
+        the split can: 403 for anyone else who sees the bill. A bill that no
+        group splits answers 404: change the bill instead. The bill's `revision`
+        can go up: read the bill again before you change it.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SplitPaidFromInput"
+      responses:
+        "204":
+          description: The account is set.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /bills/{billId}/account:
+    parameters:
+      - $ref: "#/components/parameters/OneBillId"
+    post:
+      operationId: moveBillToAccount
+      summary: Make a bill the payment of a loan
+      description: >-
+        Makes a bill the payment of a loan or promotion account, which then sets
+        its amount and due dates. The entered bill stops, and keeps what is
+        paid. Its split goes on with the account's bill, from the month of the
+        first due date after the last paid one. It needs edit rights on the bill
+        and on the account. An account that is no loan or promotion with its
+        details filled in answers 422. The answer is the account's bill, which
+        has another ID. The answer has no due dates: read the bill for those.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - write:accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BillAccountInput"
+      responses:
+        "200":
+          description: The account's bill.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillSummary"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
+  /bills/{billId}/history:
+    parameters:
+      - $ref: "#/components/parameters/OneBillId"
+    get:
+      operationId: listBillHistory
+      summary: List the history of a bill
+      description: >-
+        Returns a bill's changes that the caller can read, newest first. To read
+        the next page, send `nextBefore` as `before`. The actions are
+        `bill.added`, `bill.changed`, `bill.stopped`, `bill.removed` and
+        `bill.due`. A bill record has `id`, `name`, `expectedCents`, `repeat`,
+        `firstOn`, `stopped`, `paidFromAccountId` when the caller can see that
+        account, and `split` with `groupId`, `firstOn`, `billTypeId`, `payerId`
+        and `portions`. A `bill.due` record has `billId`, `name`, `scheduledOn`,
+        `dueOn`, `expectedCents`, `actualCents`, `closed` (paid another way),
+        `comment` and `split`. A caller who sees the bill with `nameHidden` gets
+        403.
+      tags:
+        - accounts
+      security:
+        - session: []
+        - bearer:
+            - read:accounts
+      parameters:
+        - name: before
+          in: query
+          required: false
+          description: >-
+            The `id` of the last entry already read. Only older entries are
+            returned. 0 or no value starts at the newest.
+          schema:
+            type: integer
+            format: int64
+            example: 120
+        - name: limit
+          in: query
+          required: false
+          description: Most entries to return, from 1 to 100. The default is 50.
+          schema:
+            type: integer
+            example: 50
+      responses:
+        "200":
+          description: A page of the bill's history.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillHistoryPage"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
           $ref: "#/components/responses/Problem"
         "422":
           $ref: "#/components/responses/Problem"
@@ -3605,10 +4241,10 @@ paths:
       summary: List all my history
       description: >-
         Returns every recorded change the caller can read, newest first: the
-        split groups they are in, the accounts they can see, the finance day
-        panels they see, and their own profile. `source` says which, and the
-        fields for that source name the group, the account or the panel's
-        people. An entry holds what the group's, the account's, the panel's or
+        split groups they are in, the accounts they can see, their bills, the
+        finance day panels they see, and their own profile. `source` says which, and the
+        fields for that source name the group, the account, the bill or the
+        panel's people. An entry holds what the group's, the account's, the panel's or
         the profile's own history shows the caller. A page holds at most
         `limit` entries. To read the next page, send the page's `nextCursor`
         as `cursor`. It is left out on the last page. A `limit` outside 1 to
@@ -4341,6 +4977,25 @@ components:
       schema:
         type: integer
         format: int64
+    OneBillId:
+      name: billId
+      in: path
+      required: true
+      description: The bill, private or split.
+      schema:
+        type: integer
+        format: int64
+    ScheduledOn:
+      name: scheduledOn
+      in: path
+      required: true
+      description: >-
+        The due date's `scheduledOn`. It names the due date also when its
+        `dueOn` is another day.
+      schema:
+        type: string
+        format: date
+        example: "2026-12-21"
     Month:
       name: month
       in: path
@@ -4722,6 +5377,18 @@ components:
           type: integer
           format: int64
           description: The recurring bill this bill was made from.
+        billId:
+          type: integer
+          format: int64
+          description: >-
+            The bill this is a due date of. Only in a month, and only when the
+            caller can see that bill.
+        transactionId:
+          type: integer
+          format: int64
+          description: >-
+            The transaction split alone that this is. Only in a month, and only
+            when the caller can see its account.
         portions:
           type: array
           description: The bill's own percentages, by person ID. They add up to 10000.
@@ -4746,7 +5413,7 @@ components:
         updatedAt:
           type: string
           format: date-time
-    BillInput:
+    SharedBillInput:
       type: object
       required:
         - billTypeId
@@ -4797,6 +5464,659 @@ components:
             a change that keeps the type, the bill's own.
           items:
             $ref: "#/components/schemas/Portion"
+    BillRepeat:
+      type: string
+      description: >-
+        How a bill repeats. A monthly one on the 29th to 31st is due on the
+        last day of a shorter month, and a yearly one on February 29 on
+        February 28.
+      enum:
+        - never
+        - monthly
+        - yearly
+    BillCan:
+      type: object
+      description: >-
+        What the caller can do with a bill now. A page shows an action only when
+        it is true.
+      required:
+        - change
+        - pickPaidFrom
+        - stop
+        - remove
+        - split
+        - endSplit
+        - moveToAccount
+        - autoConfirm
+        - history
+      properties:
+        change:
+          type: boolean
+          description: >-
+            Change its name, amount, dates and repeat: `changeBill`.
+        pickPaidFrom:
+          type: boolean
+          description: >-
+            Choose the account it is paid from: `setSplitPaidFrom` when the bill
+            has a `split`, else `changeBill`.
+        stop:
+          type: boolean
+          description: >-
+            Stop it: `stopBill`.
+        remove:
+          type: boolean
+          description: >-
+            Delete it: `removeBill`. False for a bill that can only be stopped.
+        split:
+          type: boolean
+          description: >-
+            Split it, or change its split: `splitBill`.
+        endSplit:
+          type: boolean
+          description: >-
+            End its split: `endBillSplit`.
+        moveToAccount:
+          type: boolean
+          description: >-
+            Make it the payment of a loan: `moveBillToAccount`.
+        autoConfirm:
+          type: boolean
+          description: >-
+            Turn auto-confirm on or off: `setAutoConfirm`, with `recurring` and
+            the bill's `id` when `kind` is bill, else `account` and `accountId`.
+        history:
+          type: boolean
+          description: >-
+            Read its changes: `listBillHistory`.
+    BillSplit:
+      type: object
+      description: How a group splits a bill.
+      required:
+        - groupId
+        - groupName
+        - billTypeId
+        - payerId
+        - portions
+        - fromOn
+      properties:
+        groupId:
+          type: integer
+          format: int64
+          example: 1
+        groupName:
+          type: string
+          example: House
+        billTypeId:
+          type: integer
+          format: int64
+          example: 1
+        payerId:
+          type: integer
+          format: int64
+          description: The member who pays.
+          example: 1
+        portions:
+          type: array
+          description: The percentages of each due date that has none of its own.
+          items:
+            $ref: "#/components/schemas/Portion"
+        fromOn:
+          type: string
+          format: date
+          description: The first due date it covers.
+          example: "2026-12-01"
+    SplitEntry:
+      type: object
+      description: >-
+        A payment in a group's month: one due date of a split bill, or a
+        transaction split alone.
+      required:
+        - entryId
+        - groupId
+        - billTypeId
+        - billTypeName
+        - name
+        - payerId
+        - date
+        - month
+        - portions
+      properties:
+        entryId:
+          type: integer
+          format: int64
+          description: >-
+            The payment's ID in the group's month, where it is the `id` of a
+            `Bill`. It is not a bill's ID.
+          example: 12
+        groupId:
+          type: integer
+          format: int64
+          example: 1
+        billTypeId:
+          type: integer
+          format: int64
+          example: 1
+        billTypeName:
+          type: string
+          example: Electric
+        name:
+          type: string
+          example: City Utilities
+        payerId:
+          type: integer
+          format: int64
+          description: The member who pays.
+          example: 1
+        date:
+          type: string
+          format: date
+          example: "2026-11-20"
+        month:
+          type: string
+          pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+          description: The month it counts in.
+          example: "2026-11"
+        expectedCents:
+          type: integer
+          format: int64
+          example: 12000
+        actualCents:
+          type: integer
+          format: int64
+          description: Left out until it is paid.
+          example: 12450
+        portions:
+          type: array
+          description: Its own percentages, by person ID. They add up to 10000.
+          items:
+            $ref: "#/components/schemas/Portion"
+    BillPayment:
+      type: object
+      description: >-
+        A transaction that pays a due date. Its group sees this and nothing else
+        of the account.
+      required:
+        - postedOn
+        - amountCents
+        - automatic
+      properties:
+        postedOn:
+          type: string
+          format: date
+          example: "2026-11-10"
+        amountCents:
+          type: integer
+          format: int64
+          description: What the transaction spent, in cents, as a positive number.
+          example: 12450
+        description:
+          type: string
+          description: Left out for someone who may not see it.
+          example: CITY UTILITIES
+        accountName:
+          type: string
+          description: >-
+            The account's name, or its name when it was removed. Left out for
+            someone who may not see it.
+          example: Everyday
+        automatic:
+          type: boolean
+          description: True when myFi made the link by itself (auto-confirm).
+        transactionId:
+          type: integer
+          format: int64
+          description: >-
+            Only for people who can edit its account, and left out once the
+            account is removed.
+    BillDueCan:
+      type: object
+      description: What the caller can change on a due date now, with `changeBillDue`.
+      required:
+        - change
+        - portions
+      properties:
+        change:
+          type: boolean
+          description: Its date, amounts, comment and Paid another way.
+        portions:
+          type: boolean
+          description: The percentages of its `entry`.
+    BillDue:
+      type: object
+      description: One due date of a bill.
+      required:
+        - scheduledOn
+        - dueOn
+        - status
+        - leftCents
+        - comment
+        - transactions
+        - settled
+        - can
+      properties:
+        scheduledOn:
+          type: string
+          format: date
+          description: >-
+            The day the bill's schedule gives it. It names the due date in
+            `changeBillDue` and `linkTransaction`. It stays when `dueOn` moves,
+            except for a bill that does not repeat, where the two move together.
+            A card can have two due dates on one day, its payment and a payoff.
+          example: "2026-12-21"
+        dueOn:
+          type: string
+          format: date
+          description: The day it is due, which is shown.
+          example: "2026-12-21"
+        expectedCents:
+          type: integer
+          format: int64
+          example: 13840
+        actualCents:
+          type: integer
+          format: int64
+          description: What was paid, in cents.
+          example: 13840
+        leftCents:
+          type: integer
+          format: int64
+          description: What is left to pay, less what is paid of it. 0 once it is paid.
+          example: 0
+        status:
+          type: string
+          enum:
+            - notPaid
+            - overdue
+            - paid
+            - handled
+          description: >-
+            `handled` is Paid another way.
+          example: paid
+        comment:
+          type: string
+          description: Empty when there is none, and when the caller may not read it.
+          example: Cold month
+        transactions:
+          type: array
+          description: >-
+            The transactions that pay it, oldest first. The payments of a card,
+            loan or promotion are listed only for a due date in a split: the
+            others are on the account.
+          items:
+            $ref: "#/components/schemas/BillPayment"
+        entry:
+          allOf:
+            - $ref: "#/components/schemas/SplitEntry"
+          description: >-
+            Its payment in the group's month. Left out for one that no group
+            splits.
+        settled:
+          type: boolean
+          description: >-
+            True when the month of `entry` is settled. Reopen the month to
+            change it.
+        payoff:
+          type: boolean
+          description: True for a promotion's payoff. Left out for every other due date.
+        promotionId:
+          type: integer
+          format: int64
+          description: The promotion inside the card whose payoff it is.
+        promotionName:
+          type: string
+          example: Sofa
+        predicted:
+          type: boolean
+          description: >-
+            True when myFi predicts the amount of a card, loan or promotion.
+            Left out for every other due date.
+        can:
+          $ref: "#/components/schemas/BillDueCan"
+    BillSummary:
+      type: object
+      description: A bill as the caller sees it.
+      required:
+        - id
+        - revision
+        - kind
+        - name
+        - nameHidden
+        - overdueCount
+        - overdueCents
+        - leftThisMonthCents
+        - can
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 7
+        revision:
+          type: integer
+          format: int64
+          description: Goes up with every change. Send it with `changeBill`.
+          example: 0
+        kind:
+          type: string
+          enum:
+            - bill
+            - loan
+            - card
+            - promotion
+          description: >-
+            bill for one that a person entered. The others are the payment of
+            that kind of account: the account sets the amount and due dates.
+          example: bill
+        name:
+          type: string
+          example: City Utilities
+        nameHidden:
+          type: boolean
+          description: >-
+            True when the caller sees only that an account of theirs pays a bill
+            of a group they are not in. `name` is then Split bill, and `repeat`,
+            `firstOn` and `split` are left out.
+        expectedCents:
+          type: integer
+          format: int64
+          example: 13840
+        repeat:
+          $ref: "#/components/schemas/BillRepeat"
+        firstOn:
+          type: string
+          format: date
+          description: The first due date the caller sees. The bill repeats on its day.
+          example: "2026-01-21"
+        stoppedOn:
+          type: string
+          format: date
+          description: The day it stopped. Nothing is due from then on.
+          example: "2026-12-01"
+        accountId:
+          type: integer
+          format: int64
+          description: >-
+            The card, loan or promotion whose payment it is. Only for people who
+            can see that account.
+        paidFromAccountId:
+          type: integer
+          format: int64
+          description: >-
+            The account it is paid from now: the payer's while a group splits
+            it. Only for people who can see that account.
+        paidFromName:
+          type: string
+          description: That account's name.
+          example: Everyday
+        split:
+          allOf:
+            - $ref: "#/components/schemas/BillSplit"
+          description: Left out when no group splits it now.
+        next:
+          allOf:
+            - $ref: "#/components/schemas/BillDue"
+          description: The oldest due date not paid yet. Left out when there is none.
+        overdueCount:
+          type: integer
+          description: How many due dates are overdue.
+          example: 0
+        overdueCents:
+          type: integer
+          format: int64
+          description: What is left to pay of those.
+          example: 0
+        leftThisMonthCents:
+          type: integer
+          format: int64
+          description: >-
+            What is left to pay by the end of this month, `overdueCents`
+            included.
+          example: 13840
+        can:
+          $ref: "#/components/schemas/BillCan"
+    BillDetail:
+      description: A bill with its due dates.
+      allOf:
+        - $ref: "#/components/schemas/BillSummary"
+        - type: object
+          required:
+            - dues
+            - people
+          properties:
+            dues:
+              type: array
+              description: The due dates, oldest first.
+              items:
+                $ref: "#/components/schemas/BillDue"
+            people:
+              type: array
+              description: >-
+                Every person that `split` and the due dates name, by person ID,
+                including people who have left the group.
+              items:
+                $ref: "#/components/schemas/Person"
+    BillSplitInput:
+      type: object
+      description: How a group splits a bill.
+      required:
+        - groupId
+        - billTypeId
+        - payerId
+      properties:
+        groupId:
+          type: integer
+          format: int64
+          example: 1
+        billTypeId:
+          type: integer
+          format: int64
+          description: An active bill type of the group.
+          example: 1
+        payerId:
+          type: integer
+          format: int64
+          description: The member who pays.
+          example: 1
+        portions:
+          type: array
+          description: >-
+            Every current member once, adding up to 10000. Leave it out to use
+            the bill type's percentages.
+          items:
+            $ref: "#/components/schemas/Portion"
+        fromOn:
+          type: string
+          format: date
+          description: >-
+            The first due date it covers. A bill that no group splits needs it,
+            except when the bill is new. A split that runs keeps its start
+            without it.
+          example: "2026-12-01"
+    TransactionSplitInput:
+      type: object
+      description: How a group splits a transaction.
+      required:
+        - groupId
+        - billTypeId
+      properties:
+        groupId:
+          type: integer
+          format: int64
+          example: 1
+        billTypeId:
+          type: integer
+          format: int64
+          description: An active bill type of the group.
+          example: 1
+        payerId:
+          type: integer
+          format: int64
+          description: The member who paid. Defaults to the account's owner.
+          example: 1
+        portions:
+          type: array
+          description: >-
+            Every current member once, adding up to 10000. Leave it out to use
+            the bill type's percentages.
+          items:
+            $ref: "#/components/schemas/Portion"
+    BillInput:
+      type: object
+      description: What is entered for a bill.
+      required:
+        - name
+        - expectedCents
+        - firstOn
+        - repeat
+      properties:
+        name:
+          type: string
+          description: 1 to 80 characters. Spaces around it are dropped.
+          example: City Utilities
+        expectedCents:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 99999999999
+          description: The expected amount in cents.
+          example: 13840
+        firstOn:
+          type: string
+          format: date
+          description: The first due date. The bill repeats on its day.
+          example: "2026-12-21"
+        repeat:
+          $ref: "#/components/schemas/BillRepeat"
+        paidFromAccountId:
+          type: integer
+          format: int64
+          description: An account that the caller can edit. Leave it out for none.
+        actualCents:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 99999999999
+          description: >-
+            What was paid already on the first due date, in cents. Only for a
+            new bill.
+          example: 13840
+        split:
+          allOf:
+            - $ref: "#/components/schemas/BillSplitInput"
+          description: Splits the new bill with a group. Only for a new bill.
+        revision:
+          type: integer
+          format: int64
+          description: >-
+            Required to change a bill: the `revision` of the bill the caller was
+            shown.
+          example: 0
+    BillDueInput:
+      type: object
+      description: What to change on a due date.
+      properties:
+        dueOn:
+          type: string
+          format: date
+          example: "2026-12-22"
+        expectedCents:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 99999999999
+          example: 13840
+        actualCents:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 99999999999
+          description: What was paid, in cents.
+          example: 13840
+        clearActual:
+          type: boolean
+          description: True removes the actual amount, and Paid another way with it.
+        handled:
+          type: boolean
+          description: >-
+            True marks the due date Paid another way. False makes it unpaid
+            again.
+        comment:
+          type: string
+          description: Up to 500 characters. Empty removes it.
+          example: Cold month
+        portions:
+          type: array
+          description: >-
+            Percentages for this due date only: every current member once,
+            adding up to 10000.
+          items:
+            $ref: "#/components/schemas/Portion"
+    BillAccountInput:
+      type: object
+      description: The account whose payment the bill is.
+      required:
+        - accountId
+      properties:
+        accountId:
+          type: integer
+          format: int64
+          description: A loan or promotion account.
+          example: 4
+    SplitPaidFromInput:
+      type: object
+      description: The account the caller pays a split bill from.
+      required:
+        - paidFromAccountId
+      properties:
+        paidFromAccountId:
+          type: integer
+          format: int64
+          nullable: true
+          x-go-type: present.Int64
+          x-go-type-skip-optional-pointer: true
+          x-go-type-import:
+            path: github.com/ReignBock/myfi/internal/api/present
+          description: >-
+            A checking or savings account in US dollars that the caller can
+            edit. Null clears it. Leaving it out answers 400.
+    BillHistoryPage:
+      type: object
+      description: A page of a bill's changes.
+      required:
+        - entries
+        - people
+        - nextBefore
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccountHistoryEntry"
+        people:
+          type: array
+          description: >-
+            Every person the page's entries refer to, by person ID, including
+            people who have left a group.
+          items:
+            $ref: "#/components/schemas/Person"
+        nextBefore:
+          type: integer
+          format: int64
+          nullable: true
+          description: The `before` value for the next page, or null.
+    HistoryBill:
+      type: object
+      description: The bill a change belongs to.
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 7
+        name:
+          type: string
+          description: The bill's name now.
+          example: City Utilities
     Balance:
       type: object
       description: What one person paid and owes in a month, from bills with an actual amount.
@@ -5014,6 +6334,11 @@ components:
             - bill.created
             - bill.updated
             - bill.deleted
+            - bill.added
+            - bill.changed
+            - bill.stopped
+            - bill.removed
+            - bill.due
             - month.settled
             - month.reopened
             - group.created
@@ -7189,7 +8514,8 @@ components:
             autoconfirm.set, comment.added, suggestion.rejected, financedays.set
             or aiaccess.set; for a budget panel budget.amount, budget.default,
             pay.added, pay.updated, pay.removed or recurring.paidfrom; and
-            expected.handled. A comment record has `transactionId` and
+            expected.handled; and for a bill the actions of `listBillHistory`.
+            A comment record has `transactionId` and
             `description`, never the comment text. An `autoconfirm.set` record
             has `on`. A `financedays.set` record has `days`. An `aiaccess.set`
             record has `access` and `changes`. A `details.set` record has
@@ -7242,8 +8568,9 @@ components:
     LinkInput:
       type: object
       description: >-
-        What to link to. bill needs `groupId` and `billId`; payment needs
-        `targetAccountId`; transfer needs `inTransactionId`.
+        What to link to. bill needs `billId` with `scheduledOn` for a due date
+        of a bill, or with `groupId` for a payment in a group's month; payment
+        needs `targetAccountId`; transfer needs `inTransactionId`.
       required:
         - kind
       properties:
@@ -7259,6 +8586,16 @@ components:
         billId:
           type: integer
           format: int64
+          description: >-
+            The bill with `scheduledOn`, or the payment's `id` in the month with
+            `groupId`.
+        scheduledOn:
+          type: string
+          format: date
+          description: >-
+            The `scheduledOn` of the due date that the transaction pays. Not
+            with `groupId`.
+          example: "2026-12-21"
         targetAccountId:
           type: integer
           format: int64
@@ -7529,6 +8866,7 @@ components:
             - account
             - panel
             - profile
+            - bill
           description: Which history the change belongs to. An `id` is unique within its source.
         id:
           type: integer
@@ -7551,6 +8889,8 @@ components:
           $ref: "#/components/schemas/HistoryGroup"
         account:
           $ref: "#/components/schemas/HistoryAccount"
+        bill:
+          $ref: "#/components/schemas/HistoryBill"
         members:
           type: array
           description: The finance day panel's people, on a panel entry.

@@ -1174,7 +1174,7 @@ func (e env) listSuggestions(ctx context.Context, _ struct{}) (listSuggestionsOu
 
 type historyEntryOut struct {
 	ID        int64          `json:"id"`
-	Where     string         `json:"where,omitempty" jsonschema:"with everything: the group, account or finance day panel changed, or Profile"`
+	Where     string         `json:"where,omitempty" jsonschema:"with everything: the group, account, bill or finance day panel changed, or Profile"`
 	At        time.Time      `json:"at"`
 	Action    string         `json:"action" jsonschema:"what changed, such as bill.created or details.set"`
 	ActorID   *int64         `json:"actor_id,omitempty" jsonschema:"the person who made the change; missing when myFi made it"`
@@ -1338,6 +1338,8 @@ func (e env) allHistory(ctx context.Context, cursor string, limit int) (getHisto
 				who[j] = page.People[m]
 			}
 			o.Where = "Finance day: " + strings.Join(who, ", ")
+		case accounts.FeedBill:
+			o.Where = x.BillName
 		default:
 			o.Where = "Profile"
 		}

@@ -126,7 +126,7 @@ func DecodeFeedCursor(s *string) (*accounts.FeedCursor, error) {
 		return nil, errBadCursor
 	}
 	source, err := strconv.Atoi(parts[1])
-	if err != nil || source < int(accounts.FeedProfile) || source > int(accounts.FeedGroup) {
+	if err != nil || source < int(accounts.FeedProfile) || source > int(accounts.FeedBill) {
 		return nil, errBadCursor
 	}
 	id, err := strconv.ParseInt(parts[2], 10, 64)
@@ -157,11 +157,8 @@ func (s *Server) ListAllHistory(ctx context.Context, req gen.ListAllHistoryReque
 	if err != nil {
 		return nil, err
 	}
-	page := gen.AllHistoryPage{Entries: make([]gen.AllHistoryEntry, 0, len(got.Entries)), People: []gen.Person{},
+	page := gen.AllHistoryPage{Entries: make([]gen.AllHistoryEntry, 0, len(got.Entries)), People: namedPeople(got.People),
 		NextCursor: EncodeFeedCursor(got.Next)}
-	for _, id := range slices.Sorted(maps.Keys(got.People)) {
-		page.People = append(page.People, gen.Person{Id: int64(id), Name: got.People[id]})
-	}
 	for _, e := range got.Entries {
 		x, err := toAllHistoryEntry(e, got.People)
 		if err != nil {
@@ -170,6 +167,15 @@ func (s *Server) ListAllHistory(ctx context.Context, req gen.ListAllHistoryReque
 		page.Entries = append(page.Entries, x)
 	}
 	return gen.ListAllHistory200JSONResponse(page), nil
+}
+
+// namedPeople returns the people named, by person ID.
+func namedPeople(names map[money.PersonID]string) []gen.Person {
+	out := make([]gen.Person, 0, len(names))
+	for _, id := range slices.Sorted(maps.Keys(names)) {
+		out = append(out, gen.Person{Id: int64(id), Name: names[id]})
+	}
+	return out
 }
 
 func toAllHistoryEntry(e accounts.FeedEntry, people map[money.PersonID]string) (gen.AllHistoryEntry, error) {
@@ -198,6 +204,9 @@ func toAllHistoryEntry(e accounts.FeedEntry, people map[money.PersonID]string) (
 			members = append(members, gen.Person{Id: int64(m), Name: people[m]})
 		}
 		out.Members = &members
+	case accounts.FeedBill:
+		out.Source = gen.AllHistoryEntrySourceBill
+		out.Bill = &gen.HistoryBill{Id: e.OwnBillID, Name: e.BillName}
 	default:
 		out.Source = gen.AllHistoryEntrySourceProfile
 	}

@@ -24,12 +24,19 @@ func (s *Server) LinkTransaction(ctx context.Context, req gen.LinkTransactionReq
 	switch b.Kind {
 	case gen.LinkInputKindBill:
 		switch {
+		case b.ScheduledOn != nil && b.GroupId != nil:
+			return nil, &accounts.ValidationError{Field: "groupId", Message: "Choose a due date of a bill or a payment in a group's month, not both."}
+		case b.ScheduledOn != nil && b.BillId == nil:
+			return nil, missing("billId", "bill")
+		case b.ScheduledOn != nil:
+			err = s.Accounts.LinkToDue(ctx, me, tx, *b.BillId, b.ScheduledOn.Time)
 		case b.GroupId == nil:
 			return nil, missing("groupId", "group")
 		case b.BillId == nil:
 			return nil, missing("billId", "bill")
+		default:
+			err = s.Accounts.LinkToBill(ctx, me, tx, *b.GroupId, *b.BillId)
 		}
-		err = s.Accounts.LinkToBill(ctx, me, tx, *b.GroupId, *b.BillId)
 	case gen.LinkInputKindPayment:
 		if b.TargetAccountId == nil {
 			return nil, missing("targetAccountId", "card, loan, or promotion")

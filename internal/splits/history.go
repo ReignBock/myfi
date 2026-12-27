@@ -204,7 +204,7 @@ func (s *Service) ListHistory(ctx context.Context, actor money.PersonID, groupID
 				ids = append(ids, in...)
 			}
 		}
-		people, err := loadPeople(ctx, tx, ids)
+		people, err := LoadPeople(ctx, tx, ids)
 		if err != nil {
 			return err
 		}

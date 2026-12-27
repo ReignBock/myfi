@@ -256,16 +256,16 @@ func (s *Service) monthViewIn(ctx context.Context, tx pgx.Tx, groupID int64, m m
 			ids = append(ids, t.From, t.To)
 		}
 	}
-	if v.People, err = loadPeople(ctx, tx, ids); err != nil {
+	if v.People, err = LoadPeople(ctx, tx, ids); err != nil {
 		return v, err
 	}
 	return v, nil
 }
 
-// loadPeople loads the people with the given IDs, whether or not they are
+// LoadPeople loads the people with the given IDs, whether or not they are
 // still in any group, ordered by ID. A repeated ID gives one entry. It never
 // returns nil.
-func loadPeople(ctx context.Context, q querier, ids []money.PersonID) ([]Member, error) {
+func LoadPeople(ctx context.Context, q querier, ids []money.PersonID) ([]Member, error) {
 	raw := make([]int64, 0, len(ids))
 	for _, id := range ids {
 		raw = append(raw, int64(id))
@@ -391,7 +391,7 @@ func (s *Service) ListMonths(ctx context.Context, actor money.PersonID, groupID 
 		if len(ids) == 0 {
 			return nil
 		}
-		people, err := loadPeople(ctx, tx, ids)
+		people, err := LoadPeople(ctx, tx, ids)
 		if err != nil {
 			return err
 		}

@@ -627,7 +627,7 @@ func TestBillDueChecks(t *testing.T) {
 		"expected of 0":      {accounts.DueInput{Expected: cents(0)}, "expectedCents"},
 		"actual of 0":        {accounts.DueInput{Actual: cents(0)}, "actualCents"},
 		"actual and clear":   {accounts.DueInput{Actual: cents(1), ClearActual: ptr(true)}, "actualCents"},
-		"mistyped year":      {accounts.DueInput{On: ptr(day("2062-11-20"))}, "on"},
+		"mistyped year":      {accounts.DueInput{On: ptr(day("2062-11-20"))}, "dueOn"},
 		"comment too long":   {accounts.DueInput{Comment: ptr(strings.Repeat("a", 501))}, "comment"},
 		"comment of 500":     {accounts.DueInput{Comment: ptr(strings.Repeat("a", 500))}, ""},
 		"clear, not set":     {accounts.DueInput{Actual: cents(1), ClearActual: ptr(false)}, ""},

@@ -701,6 +701,22 @@ func HeldDues(ctx context.Context, q querier, actor money.PersonID, billID int64
 	return out, nil
 }
 
+// SettledDues returns the IDs of the bill's due dates with an entry in a settled
+// month.
+func SettledDues(ctx context.Context, q querier, billID int64) ([]int64, error) {
+	rows, err := q.Query(ctx, `select d.id from bill_dues d join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
+		join settled_months m on m.group_id = e.group_id and m.month = e.month
+		where d.bill_id = $1 order by d.id`, billID)
+	if err != nil {
+		return nil, fmt.Errorf("list settled due dates of bill %d: %w", billID, err)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, fmt.Errorf("list settled due dates of bill %d: %w", billID, err)
+	}
+	return out, nil
+}
+
 // ClosedDues returns the IDs of the bill's due dates with an entry that the actor
 // may not change, because they are not in its group and it does not belong to
 // the bill's running split sp, nil for none, or its month is settled.

@@ -405,7 +405,7 @@ func TestBillPrivatePart(t *testing.T) {
 		f.moveTo("2027-02-01")
 		f.wantDues(f.jordan, id, october, "2026-11-20 6500 overdue", "2026-12-22 6500 overdue entry 2026-12-22 2026-12 6500")
 		_, err = f.changeDue(f.casey, id, "2026-12-22", accounts.DueInput{On: ptr(day("2026-11-20"))})
-		if conflictReason(err) != "" || validationField(err) != "on" {
+		if conflictReason(err) != "" || validationField(err) != "dueOn" {
 			t.Fatalf("onto a private due date = %v", err)
 		}
 	})

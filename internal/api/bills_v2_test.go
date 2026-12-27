@@ -1,0 +1,741 @@
+package api_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"maps"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/ReignBock/myfi/internal/api/apitest"
+	"github.com/ReignBock/myfi/internal/money"
+)
+
+type billDueBody struct {
+	ScheduledOn  string `json:"scheduledOn"`
+	DueOn        string `json:"dueOn"`
+	Expected     *int64 `json:"expectedCents"`
+	Actual       *int64 `json:"actualCents"`
+	Left         int64  `json:"leftCents"`
+	Status       string `json:"status"`
+	Comment      string `json:"comment"`
+	Transactions []struct {
+		PostedOn      string  `json:"postedOn"`
+		Amount        int64   `json:"amountCents"`
+		Description   *string `json:"description"`
+		AccountName   *string `json:"accountName"`
+		TransactionID *int64  `json:"transactionId"`
+	} `json:"transactions"`
+	Entry   *entryBody      `json:"entry"`
+	Settled bool            `json:"settled"`
+	Payoff  *bool           `json:"payoff"`
+	Can     map[string]bool `json:"can"`
+}
+
+type entryBody struct {
+	EntryID  int64  `json:"entryId"`
+	Name     string `json:"name"`
+	PayerID  int64  `json:"payerId"`
+	Month    string `json:"month"`
+	Actual   *int64 `json:"actualCents"`
+	Portions []struct {
+		PersonID int64 `json:"personId"`
+		BP       int   `json:"bp"`
+	} `json:"portions"`
+}
+
+type oneBillBody struct {
+	ID           int64   `json:"id"`
+	Revision     int64   `json:"revision"`
+	Kind         string  `json:"kind"`
+	Name         string  `json:"name"`
+	NameHidden   bool    `json:"nameHidden"`
+	Expected     *int64  `json:"expectedCents"`
+	Repeat       *string `json:"repeat"`
+	FirstOn      *string `json:"firstOn"`
+	StoppedOn    *string `json:"stoppedOn"`
+	AccountID    *int64  `json:"accountId"`
+	PaidFrom     *int64  `json:"paidFromAccountId"`
+	PaidFromName *string `json:"paidFromName"`
+	Split        *struct {
+		GroupID   int64  `json:"groupId"`
+		GroupName string `json:"groupName"`
+		PayerID   int64  `json:"payerId"`
+		FromOn    string `json:"fromOn"`
+	} `json:"split"`
+	Next          *billDueBody    `json:"next"`
+	OverdueCount  int             `json:"overdueCount"`
+	Overdue       int64           `json:"overdueCents"`
+	LeftThisMonth int64           `json:"leftThisMonthCents"`
+	Can           map[string]bool `json:"can"`
+	Dues          []billDueBody   `json:"dues"`
+	People        []struct {
+		Name string `json:"name"`
+	} `json:"people"`
+}
+
+// phoneBill returns the fields given over those of a $65 monthly bill due 2026-11-20.
+func phoneBill(over map[string]any) map[string]any {
+	out := map[string]any{"name": "Phone", "expectedCents": 6500, "firstOn": "2026-11-20", "repeat": "monthly"}
+	for k, v := range over {
+		if v == nil {
+			delete(out, k)
+		} else {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func (s linkSetup) splitBody(from string) map[string]any {
+	out := map[string]any{"groupId": s.group, "billTypeId": s.billType, "payerId": s.jordan}
+	if from != "" {
+		out["fromOn"] = from
+	}
+	return out
+}
+
+func (s linkSetup) addBill(t *testing.T, who money.PersonID, over map[string]any) oneBillBody {
+	t.Helper()
+	res := s.e.As(who).Do("POST", at("/bills"), phoneBill(over))
+	wantStatus(t, res, 201)
+	var b oneBillBody
+	res.Decode(&b)
+	return b
+}
+
+func (s linkSetup) readBill(t *testing.T, who money.PersonID, id int64) oneBillBody {
+	t.Helper()
+	res := s.e.As(who).Do("GET", at("/bills/%d", id), nil)
+	wantStatus(t, res, 200)
+	var b oneBillBody
+	res.Decode(&b)
+	return b
+}
+
+func (s linkSetup) shareAccount(t *testing.T, acct int64, who money.PersonID, rights string) {
+	t.Helper()
+	wantStatus(t, s.e.As(s.jordan).Do("PUT", at("/accounts/%d/shares/%d", acct, who), map[string]any{"rights": rights}), 204)
+}
+
+// settleMonth settles a month of House.
+func (s linkSetup) settleMonth(t *testing.T, month string) {
+	t.Helper()
+	var m monthBody
+	s.e.As(s.jordan).Do("GET", at("/groups/%d/months/%s", s.group, month), nil).Decode(&m)
+	wantStatus(t, s.e.As(s.jordan).Do("POST", at("/groups/%d/months/%s/settle", s.group, month), map[string]any{"version": m.Version}), 200)
+}
+
+// splitBill adds the $65 bill of Jordan's, paid from Everyday and split with House.
+func (s linkSetup) splitBill(t *testing.T, over map[string]any) oneBillBody {
+	t.Helper()
+	in := map[string]any{"paidFromAccountId": s.everyday, "split": s.splitBody("")}
+	maps.Copy(in, over)
+	return s.addBill(t, s.jordan, in)
+}
+
+// canDo names what a can object allows, in order.
+func canDo(can map[string]bool) string {
+	var out []string
+	for _, k := range slices.Sorted(maps.Keys(can)) {
+		if can[k] {
+			out = append(out, k)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+func TestBillFlow(t *testing.T) {
+	s := newLinkSetup(t)
+	b := s.addBill(t, s.jordan, map[string]any{"paidFromAccountId": s.everyday})
+	if b.Kind != "bill" || b.Name != "Phone" || *b.Expected != 6500 || *b.Repeat != "monthly" || *b.FirstOn != "2026-11-20" || b.StoppedOn != nil ||
+		b.AccountID != nil || *b.PaidFrom != s.everyday || *b.PaidFromName != "Everyday" || b.Split != nil || b.OverdueCount != 0 ||
+		b.LeftThisMonth != 6500 || b.Next == nil || b.Next.DueOn != "2026-11-20" || b.Next.Status != "notPaid" ||
+		canDo(b.Can) != "change history moveToAccount pickPaidFrom remove split stop" {
+		t.Fatalf("added = %+v", b)
+	}
+	one := at("/bills/%d", b.ID)
+	got := s.readBill(t, s.jordan, b.ID)
+	if len(got.Dues) != 1 || got.Dues[0].ScheduledOn != "2026-11-20" || got.Dues[0].Left != 6500 || canDo(got.Dues[0].Can) != "change" ||
+		len(got.Dues[0].Transactions) != 0 || len(got.People) != 0 {
+		t.Fatalf("read = %+v", got)
+	}
+
+	res := s.e.As(s.jordan).Do("PUT", one, phoneBill(map[string]any{"expectedCents": 7000, "revision": got.Revision, "paidFromAccountId": s.everyday}))
+	wantStatus(t, res, 200)
+	res.Decode(&b)
+	if *b.Expected != 7000 || b.Revision <= got.Revision || *b.PaidFrom != s.everyday || *b.Next.Expected != 7000 {
+		t.Fatalf("changed = %+v", b)
+	}
+	res = s.e.As(s.jordan).Do("PATCH", one+"/dues/2026-11-20", map[string]any{"dueOn": "2026-11-22", "actualCents": 6900, "comment": "Cold month"})
+	wantStatus(t, res, 200)
+	var d billDueBody
+	res.Decode(&d)
+	if d.ScheduledOn != "2026-11-20" || d.DueOn != "2026-11-22" || *d.Actual != 6900 || d.Status != "paid" || d.Left != 0 || d.Comment != "Cold month" {
+		t.Fatalf("due = %+v", d)
+	}
+	s.e.As(s.jordan).Do("PATCH", one+"/dues/2026-11-20", map[string]any{"clearActual": true}).Decode(&d)
+	if d.Status != "notPaid" {
+		t.Fatalf("cleared = %+v", d)
+	}
+	s.e.As(s.jordan).Do("PATCH", one+"/dues/2026-11-20", map[string]any{"handled": true}).Decode(&d)
+	if d.Status != "handled" {
+		t.Fatalf("handled = %+v", d)
+	}
+	wantStatus(t, s.e.As(s.jordan).Do("POST", one+"/stop", nil), 204)
+	if got = s.readBill(t, s.jordan, b.ID); got.StoppedOn == nil || *got.StoppedOn != "2026-11-15" {
+		t.Fatalf("stopped = %+v", got)
+	}
+
+	other := s.addBill(t, s.jordan, map[string]any{"name": "Water"})
+	var list []oneBillBody
+	s.e.As(s.jordan).Do("GET", at("/bills"), nil).Decode(&list)
+	if i := slices.IndexFunc(list, func(x oneBillBody) bool { return x.ID == other.ID }); i < 0 || list[i].Dues != nil {
+		t.Fatalf("list = %+v", list)
+	}
+	wantStatus(t, s.e.As(s.jordan).Do("DELETE", at("/bills/%d", other.ID), nil), 204)
+	wantStatus(t, s.e.As(s.jordan).Do("GET", at("/bills/%d", other.ID), nil), 404)
+}
+
+// TestBillSplitFlow: a person with no accounts shares a bill, and each member
+// reads who pays and how much.
+func TestBillSplitFlow(t *testing.T) {
+	s := newLinkSetup(t)
+	split := s.splitBody("")
+	split["payerId"] = s.casey
+	b := s.addBill(t, s.casey, map[string]any{"split": split, "firstOn": "2026-11-10", "actualCents": 6400})
+	if b.Split == nil || b.Split.GroupName != "House" || b.Split.PayerID != int64(s.casey) || b.Split.FromOn != "2026-11-10" || b.PaidFrom != nil {
+		t.Fatalf("added = %+v", b)
+	}
+	got := s.readBill(t, s.jordan, b.ID)
+	d := got.Dues[0]
+	if d.Entry == nil || d.Entry.Name != "Phone" || d.Entry.Month != "2026-11" || *d.Entry.Actual != 6400 || len(d.Entry.Portions) != 2 || len(got.People) != 2 {
+		t.Fatalf("Jordan reads %+v", got)
+	}
+	one := at("/bills/%d", b.ID)
+	res := s.e.As(s.jordan).Do("PATCH", one+"/dues/2026-11-10", map[string]any{"portions": []map[string]any{{"personId": s.jordan, "bp": 2500}, {"personId": s.casey, "bp": 7500}}})
+	wantStatus(t, res, 200)
+	res.Decode(&d)
+	if d.Entry.Portions[0].BP != 2500 {
+		t.Fatalf("portions = %+v", d.Entry)
+	}
+	// The owner's answer to an ended split is the bill, and that of a member who
+	// does not see it any longer has no body.
+	res = s.e.As(s.jordan).Do("DELETE", one+"/split", nil)
+	if res.Status != 204 || len(res.Body) != 0 {
+		t.Fatalf("Jordan ends the split: %d %s", res.Status, res.Body)
+	}
+	wantStatus(t, s.e.As(s.jordan).Do("GET", one, nil), 404)
+	var after oneBillBody
+	res = s.e.As(s.casey).Do("PUT", one+"/split", s.splitBody("2026-12-01"))
+	wantStatus(t, res, 200)
+	res.Decode(&after)
+	if after.Split == nil || after.Split.PayerID != int64(s.jordan) {
+		t.Fatalf("split again = %+v", after)
+	}
+	wantStatus(t, s.e.As(s.jordan).Do("PUT", one+"/split/paid-from", map[string]any{"paidFromAccountId": s.everyday}), 204)
+	if x := s.readBill(t, s.jordan, b.ID); x.PaidFrom == nil || *x.PaidFrom != s.everyday {
+		t.Fatalf("the payer reads %+v", x)
+	}
+	if x := s.readBill(t, s.casey, b.ID); x.PaidFrom != nil || x.PaidFromName != nil {
+		t.Fatalf("Casey reads Jordan's account: %+v", x)
+	}
+	wantStatus(t, s.e.As(s.jordan).Do("PUT", one+"/split/paid-from", map[string]any{"paidFromAccountId": nil}), 204)
+	wantProblem(t, s.e.As(s.jordan).Do("PUT", one+"/split/paid-from", map[string]any{}), 400)
+	res = s.e.As(s.casey).Do("DELETE", one+"/split", nil)
+	wantStatus(t, res, 200)
+	after = oneBillBody{}
+	res.Decode(&after)
+	if after.ID != b.ID || after.Split != nil || after.Name != "Phone" {
+		t.Fatalf("ended = %+v", after)
+	}
+}
+
+// TestBillChangeTakesSight: an editor of the paying account who picks another
+// account sees the bill no longer.
+func TestBillChangeTakesSight(t *testing.T) {
+	s := newLinkSetup(t)
+	b := s.addBill(t, s.jordan, map[string]any{"paidFromAccountId": s.everyday})
+	s.shareAccount(t, s.everyday, s.riley, "edit")
+	res := s.e.As(s.riley).Do("PUT", at("/bills/%d", b.ID), phoneBill(map[string]any{"revision": b.Revision}))
+	if res.Status != 204 || len(res.Body) != 0 {
+		t.Fatalf("change = %d %s", res.Status, res.Body)
+	}
+	wantStatus(t, s.e.As(s.riley).Do("GET", at("/bills/%d", b.ID), nil), 404)
+}
+
+// TestBillHiddenNames: someone outside the group who sees the paying account
+// reads dates and amounts only.
+func TestBillHiddenNames(t *testing.T) {
+	s := newLinkSetup(t)
+	b := s.splitBill(t, map[string]any{"firstOn": "2026-11-10"})
+	wantStatus(t, s.e.As(s.jordan).Do("PATCH", at("/bills/%d/dues/2026-11-10", b.ID), map[string]any{"comment": "Cold month"}), 200)
+	wantStatus(t, s.e.As(s.jordan).Do("POST", at("/transactions/%d/links", s.tx), map[string]any{"kind": "bill", "billId": b.ID, "scheduledOn": "2026-11-10"}), 204)
+	s.shareAccount(t, s.everyday, s.riley, "view")
+	res := s.e.As(s.riley).Do("GET", at("/bills/%d", b.ID), nil)
+	wantStatus(t, res, 200)
+	var got oneBillBody
+	res.Decode(&got)
+	if got.Name != "Split bill" || !got.NameHidden || got.Kind != "bill" || got.Repeat != nil || got.FirstOn != nil || got.Split != nil || got.Revision != 0 ||
+		canDo(got.Can) != "" || len(got.People) != 0 || len(got.Dues) == 0 || got.Dues[0].Entry != nil || len(got.Dues[0].Transactions) != 0 {
+		t.Fatalf("Riley reads %s", res.Body)
+	}
+	for _, hidden := range []string{"Phone", "House", "Jordan", "Casey", "Cold month", "Electric", "UTILITY"} {
+		if bytes.Contains(res.Body, []byte(hidden)) {
+			t.Errorf("Riley reads %q in %s", hidden, res.Body)
+		}
+	}
+	if p := wantProblem(t, s.e.As(s.riley).Do("GET", at("/bills/%d/history", b.ID), nil), 403); p.Detail != "Your rights on this bill do not allow this." {
+		t.Fatalf("history = %+v", p)
+	}
+}
+
+// TestBillOfLoan: a member who cannot see a split loan reads its name and the
+// shared payments only.
+func TestBillOfLoan(t *testing.T) {
+	s := newLinkSetup(t)
+	setDays(t, s.e, s.jordan, 1, 15)
+	loan := carLoan(t, s.e, s.jordan)
+	id := scalar(t, s.e, `select id from bills where account_id = $1`, loan)
+	mine := s.readBill(t, s.jordan, id)
+	if mine.Kind != "loan" || mine.AccountID == nil || *mine.AccountID != loan || canDo(mine.Can) != "autoConfirm history split" || mine.Name != "Car loan" {
+		t.Fatalf("Jordan reads %+v", mine)
+	}
+	wantStatus(t, s.e.As(s.casey).Do("GET", at("/bills/%d", id), nil), 404)
+	wantStatus(t, s.e.As(s.jordan).Do("PUT", at("/bills/%d/split", id), s.splitBody("2026-12-10")), 200)
+	res := s.e.As(s.casey).Do("GET", at("/bills/%d", id), nil)
+	wantStatus(t, res, 200)
+	var got oneBillBody
+	res.Decode(&got)
+	if got.Name != "Car loan" || got.AccountID != nil || got.Split == nil || *got.FirstOn != "2026-12-10" || got.Dues[0].DueOn != "2026-12-10" {
+		t.Fatalf("Casey reads %s", res.Body)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(res.Body, &raw); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"accountId", "balanceCents", "rateBp", "termMonths", "paidFromAccountId", "paidFromName"} {
+		if _, ok := raw[k]; ok {
+			t.Errorf("Casey reads %s in %s", k, res.Body)
+		}
+	}
+}
+
+func TestMoveBillToAccount(t *testing.T) {
+	s := newLinkSetup(t)
+	setDays(t, s.e, s.jordan, 1, 15)
+	loan := carLoan(t, s.e, s.jordan)
+	b := s.addBill(t, s.jordan, map[string]any{"name": "Car payment", "firstOn": "2026-12-10"})
+	move := at("/bills/%d/account", b.ID)
+	if p := wantProblem(t, s.e.As(s.jordan).Do("POST", move, map[string]any{"accountId": s.visa}), 422); p.Field != "accountId" {
+		t.Fatalf("a card = %+v", p)
+	}
+	res := s.e.As(s.jordan).Do("POST", move, map[string]any{"accountId": loan})
+	wantStatus(t, res, 200)
+	var got oneBillBody
+	res.Decode(&got)
+	if got.ID == b.ID || got.Kind != "loan" || *got.AccountID != loan {
+		t.Fatalf("moved = %+v", got)
+	}
+	if old := s.readBill(t, s.jordan, b.ID); old.StoppedOn == nil {
+		t.Fatalf("the entered bill = %+v", old)
+	}
+}
+
+func TestBillHistoryEndpoint(t *testing.T) {
+	s := newLinkSetup(t)
+	b := s.splitBill(t, nil)
+	wantStatus(t, s.e.As(s.casey).Do("PATCH", at("/bills/%d/dues/2026-11-20", b.ID), map[string]any{"comment": "Cold month"}), 200)
+	type page struct {
+		Entries []struct {
+			ID     int64          `json:"id"`
+			Action string         `json:"action"`
+			After  map[string]any `json:"after"`
+		} `json:"entries"`
+		People []struct {
+			Name string `json:"name"`
+		} `json:"people"`
+		NextBefore *int64 `json:"nextBefore"`
+	}
+	var one, two page
+	res := s.e.As(s.jordan).Do("GET", at("/bills/%d/history?limit=1", b.ID), nil)
+	wantStatus(t, res, 200)
+	res.Decode(&one)
+	if len(one.Entries) != 1 || one.Entries[0].Action != "bill.due" || one.NextBefore == nil || *one.NextBefore != one.Entries[0].ID {
+		t.Fatalf("page 1 = %s", res.Body)
+	}
+	res = s.e.As(s.jordan).Do("GET", at("/bills/%d/history?before=%d", b.ID, *one.NextBefore), nil)
+	res.Decode(&two)
+	if len(two.Entries) != 1 || two.Entries[0].Action != "bill.added" || two.Entries[0].After["paidFromAccountId"] != float64(s.everyday) ||
+		len(two.People) != 2 || two.NextBefore != nil {
+		t.Fatalf("page 2 = %s", res.Body)
+	}
+	res = s.e.As(s.casey).Do("GET", at("/bills/%d/history", b.ID), nil)
+	if bytes.Contains(res.Body, []byte("paidFromAccountId")) {
+		t.Fatalf("Casey reads Jordan's account: %s", res.Body)
+	}
+	for q, field := range map[string]string{"limit=0": "limit", "limit=101": "limit", "before=-1": "before"} {
+		if p := wantProblem(t, s.e.As(s.jordan).Do("GET", at("/bills/%d/history?%s", b.ID, q), nil), 422); p.Field != field {
+			t.Errorf("%s = %+v", q, p)
+		}
+	}
+	// The group's history has the change to its entry, and the new bill.
+	var group struct {
+		Entries []struct {
+			Kind string `json:"kind"`
+		} `json:"entries"`
+	}
+	s.e.As(s.casey).Do("GET", at("/groups/%d/history?limit=20", s.group), nil).Decode(&group)
+	if len(group.Entries) < 3 || group.Entries[0].Kind != "bill.updated" || group.Entries[2].Kind != "bill.added" {
+		t.Fatalf("group history = %+v", group)
+	}
+}
+
+// TestBillInAllHistory: a page that ends on a bill's change is read on from there.
+func TestBillInAllHistory(t *testing.T) {
+	s := newLinkSetup(t)
+	b := s.addBill(t, s.jordan, nil)
+	type page struct {
+		Entries []struct {
+			Source string `json:"source"`
+			ID     int64  `json:"id"`
+			Bill   *struct {
+				ID   int64  `json:"id"`
+				Name string `json:"name"`
+			} `json:"bill"`
+		} `json:"entries"`
+		NextCursor *string `json:"nextCursor"`
+	}
+	var one, two page
+	s.e.As(s.jordan).Do("GET", at("/history?limit=1"), nil).Decode(&one)
+	if len(one.Entries) != 1 || one.Entries[0].Source != "bill" || one.Entries[0].Bill == nil || one.Entries[0].Bill.ID != b.ID ||
+		one.Entries[0].Bill.Name != "Phone" || one.NextCursor == nil {
+		t.Fatalf("page 1 = %+v", one)
+	}
+	res := s.e.As(s.jordan).Do("GET", at("/history?limit=1&cursor=%s", *one.NextCursor), nil)
+	wantStatus(t, res, 200)
+	res.Decode(&two)
+	if len(two.Entries) != 1 || two.Entries[0].Source == "bill" {
+		t.Fatalf("page 2 = %s", res.Body)
+	}
+}
+
+func TestAddBillFromTransaction(t *testing.T) {
+	s := newLinkSetup(t)
+	path := at("/transactions/%d/bill", s.tx)
+	res := s.e.As(s.jordan).Do("POST", path, phoneBill(map[string]any{"firstOn": "2026-11-10"}))
+	wantStatus(t, res, 201)
+	var b oneBillBody
+	res.Decode(&b)
+	got := s.readBill(t, s.jordan, b.ID)
+	d := got.Dues[0]
+	if *got.PaidFrom != s.everyday || d.Status != "paid" || *d.Actual != 12000 || len(d.Transactions) != 1 || d.Transactions[0].Amount != 12000 ||
+		*d.Transactions[0].Description != "UTILITY CO" || *d.Transactions[0].AccountName != "Everyday" || *d.Transactions[0].TransactionID != s.tx {
+		t.Fatalf("bill = %+v", got)
+	}
+	if p := wantProblem(t, s.e.As(s.jordan).Do("POST", path, phoneBill(map[string]any{"firstOn": "2026-11-10"})), 409); p.Detail != "This transaction is already linked." {
+		t.Fatalf("again = %+v", p)
+	}
+}
+
+// TestSplitTransactionEndpoint: the month's row opens the transaction for those
+// who see its account, and a bill's row the bill.
+func TestSplitTransactionEndpoint(t *testing.T) {
+	s := newLinkSetup(t)
+	path := at("/transactions/%d/split", s.tx)
+	in := map[string]any{"groupId": s.group, "billTypeId": s.billType}
+	res := s.e.As(s.jordan).Do("PUT", path, in)
+	wantStatus(t, res, 200)
+	var entry entryBody
+	res.Decode(&entry)
+	if entry.Name != "UTILITY CO" || *entry.Actual != 12000 || entry.PayerID != int64(s.jordan) || entry.Month != "2026-11" || len(entry.Portions) != 2 {
+		t.Fatalf("split = %s", res.Body)
+	}
+	bill := s.splitBill(t, nil)
+	rows := func(who money.PersonID) map[int64][2]*int64 {
+		var m struct {
+			Bills []struct {
+				ID            int64  `json:"id"`
+				BillID        *int64 `json:"billId"`
+				TransactionID *int64 `json:"transactionId"`
+			} `json:"bills"`
+		}
+		s.e.As(who).Do("GET", at("/groups/%d/months/2026-11", s.group), nil).Decode(&m)
+		out := map[int64][2]*int64{}
+		for _, b := range m.Bills {
+			out[b.ID] = [2]*int64{b.BillID, b.TransactionID}
+		}
+		return out
+	}
+	due := s.readBill(t, s.jordan, bill.ID).Dues[0].Entry.EntryID
+	mine, theirs := rows(s.jordan), rows(s.casey)
+	if r := mine[entry.EntryID]; r[0] != nil || r[1] == nil || *r[1] != s.tx {
+		t.Errorf("Jordan's transaction row = %v", r)
+	}
+	if r := theirs[entry.EntryID]; r[0] != nil || r[1] != nil {
+		t.Errorf("Casey's transaction row = %v", r)
+	}
+	for _, r := range [][2]*int64{mine[due], theirs[due]} {
+		if r[0] == nil || *r[0] != bill.ID || r[1] != nil {
+			t.Errorf("bill row = %v", r)
+		}
+	}
+	wantStatus(t, s.e.As(s.jordan).Do("DELETE", path, nil), 204)
+	if p := wantProblem(t, s.e.As(s.jordan).Do("DELETE", path, nil), 409); p.Detail != "This transaction is not split." {
+		t.Fatalf("again = %+v", p)
+	}
+	for field, over := range map[string]any{"billTypeId": 999, "payerId": int64(s.riley)} {
+		body := maps.Clone(in)
+		body[field] = over
+		if p := wantProblem(t, s.e.As(s.jordan).Do("PUT", path, body), 422); p.Field != field {
+			t.Errorf("%s = %+v", field, p)
+		}
+	}
+}
+
+func TestLinkToBillDue(t *testing.T) {
+	s := newLinkSetup(t)
+	b := s.addBill(t, s.jordan, map[string]any{"firstOn": "2026-11-10"})
+	path := at("/transactions/%d/links", s.tx)
+	link := map[string]any{"kind": "bill", "billId": b.ID, "scheduledOn": "2026-11-10"}
+	wantStatus(t, s.e.As(s.jordan).Do("POST", path, map[string]any{"kind": "bill", "billId": b.ID, "scheduledOn": "2026-11-11"}), 404)
+	if p := wantProblem(t, s.e.As(s.jordan).Do("POST", path, map[string]any{"kind": "bill", "scheduledOn": "2026-11-10"}), 422); p.Field != "billId" {
+		t.Fatalf("no bill = %+v", p)
+	}
+	both := maps.Clone(link)
+	both["groupId"] = s.group
+	if p := wantProblem(t, s.e.As(s.jordan).Do("POST", path, both), 422); p.Field != "groupId" {
+		t.Fatalf("both = %+v", p)
+	}
+	wantStatus(t, s.e.As(s.jordan).Do("POST", path, link), 204)
+	if d := s.readBill(t, s.jordan, b.ID).Dues[0]; *d.Actual != 12000 || d.Status != "paid" {
+		t.Fatalf("due = %+v", d)
+	}
+}
+
+// billCalls are the calls on one bill, each with a body that is valid.
+func (s linkSetup) billCalls(b oneBillBody, loan int64) []struct {
+	method, path string
+	body         any
+} {
+	one := at("/bills/%d", b.ID)
+	return []struct {
+		method, path string
+		body         any
+	}{
+		{"PUT", one, phoneBill(map[string]any{"revision": b.Revision, "paidFromAccountId": s.everyday, "expectedCents": 6600})},
+		{"DELETE", one, nil},
+		{"POST", one + "/stop", nil},
+		{"PATCH", one + "/dues/2026-11-20", map[string]any{"comment": "Cold month"}},
+		{"PUT", one + "/split", s.splitBody("2026-12-01")},
+		{"POST", one + "/account", map[string]any{"accountId": loan}},
+		{"GET", one, nil},
+		{"GET", one + "/history", nil},
+		{"DELETE", one + "/split", nil},
+		{"PUT", one + "/split/paid-from", map[string]any{"paidFromAccountId": nil}},
+	}
+}
+
+func TestBillRightsEndpoint(t *testing.T) {
+	s := newLinkSetup(t)
+	b := s.addBill(t, s.jordan, map[string]any{"paidFromAccountId": s.everyday})
+	calls := s.billCalls(b, s.everyday)
+	for _, c := range calls {
+		if p := wantProblem(t, s.e.As(s.riley).Do(c.method, c.path, c.body), 404); p.Detail != "Not found, or not shared with you." {
+			t.Errorf("a stranger: %s %s = %+v", c.method, c.path, p)
+		}
+	}
+	s.shareAccount(t, s.everyday, s.casey, "view")
+	for _, c := range calls[:6] {
+		if p := wantProblem(t, s.e.As(s.casey).Do(c.method, c.path, c.body), 403); p.Detail != "Your rights on this bill do not allow this." {
+			t.Errorf("a viewer: %s %s = %+v", c.method, c.path, p)
+		}
+	}
+	for _, c := range calls[6:8] {
+		wantStatus(t, s.e.As(s.casey).Do(c.method, c.path, c.body), 200)
+	}
+	s.shareAccount(t, s.everyday, s.casey, "none")
+	split := s.splitBill(t, nil)
+	if p := wantProblem(t, s.e.As(s.casey).Do("PUT", at("/bills/%d/split/paid-from", split.ID), map[string]any{"paidFromAccountId": nil}), 403); p.Detail == "" {
+		t.Errorf("a member who does not pay = %+v", p)
+	}
+	var list []oneBillBody
+	s.e.As(s.casey).Do("GET", at("/bills"), nil).Decode(&list)
+	if !slices.ContainsFunc(list, func(x oneBillBody) bool { return x.ID == split.ID }) || slices.ContainsFunc(list, func(x oneBillBody) bool { return x.ID == b.ID }) {
+		t.Errorf("Casey lists %+v", list)
+	}
+	txCalls := []struct {
+		method, path string
+		body         any
+	}{
+		{"POST", at("/transactions/%d/bill", s.tx), phoneBill(map[string]any{"firstOn": "2026-11-10"})},
+		{"PUT", at("/transactions/%d/split", s.tx), map[string]any{"groupId": s.group, "billTypeId": s.billType}},
+		{"DELETE", at("/transactions/%d/split", s.tx), nil},
+	}
+	for _, c := range txCalls {
+		wantProblem(t, s.e.As(s.casey).Do(c.method, c.path, c.body), 404)
+	}
+	s.shareAccount(t, s.everyday, s.casey, "view")
+	for _, c := range txCalls {
+		wantProblem(t, s.e.As(s.casey).Do(c.method, c.path, c.body), 403)
+	}
+}
+
+func TestBillInputFields(t *testing.T) {
+	s := newLinkSetup(t)
+	b := s.addBill(t, s.jordan, nil)
+	split := s.splitBill(t, nil)
+	one, two := at("/bills/%d", b.ID), at("/bills/%d", split.ID)
+	with := func(over map[string]any) map[string]any {
+		in := s.splitBody("2026-12-01")
+		maps.Copy(in, over)
+		return in
+	}
+	half := []map[string]any{{"personId": s.jordan, "bp": 5000}}
+	for name, c := range map[string]struct {
+		method, path string
+		body         any
+		field        string
+	}{
+		"no name":                  {"POST", at("/bills"), phoneBill(map[string]any{"name": " "}), "name"},
+		"no amount":                {"POST", at("/bills"), phoneBill(map[string]any{"expectedCents": 0}), "expectedCents"},
+		"a mistyped year":          {"POST", at("/bills"), phoneBill(map[string]any{"firstOn": "2062-11-20"}), "firstOn"},
+		"an unknown repeat":        {"POST", at("/bills"), phoneBill(map[string]any{"repeat": "weekly"}), "repeat"},
+		"paid nothing":             {"POST", at("/bills"), phoneBill(map[string]any{"actualCents": 0}), "actualCents"},
+		"an account not seen":      {"POST", at("/bills"), phoneBill(map[string]any{"paidFromAccountId": 999}), "paidFromAccountId"},
+		"a new bill's bill type":   {"POST", at("/bills"), phoneBill(map[string]any{"split": with(map[string]any{"billTypeId": 999})}), "billTypeId"},
+		"no revision":              {"PUT", one, phoneBill(nil), "revision"},
+		"a change with a split":    {"PUT", one, phoneBill(map[string]any{"revision": b.Revision, "split": s.splitBody("")}), "split"},
+		"a change with a payment":  {"PUT", one, phoneBill(map[string]any{"revision": b.Revision, "actualCents": 5}), "actualCents"},
+		"a due date too far":       {"PATCH", one + "/dues/2026-11-20", map[string]any{"dueOn": "2062-11-20"}, "dueOn"},
+		"a due date's amount":      {"PATCH", one + "/dues/2026-11-20", map[string]any{"expectedCents": -1}, "expectedCents"},
+		"paid and cleared":         {"PATCH", one + "/dues/2026-11-20", map[string]any{"actualCents": 5, "clearActual": true}, "actualCents"},
+		"a long comment":           {"PATCH", one + "/dues/2026-11-20", map[string]any{"comment": strings.Repeat("x", 501)}, "comment"},
+		"a due date's percentages": {"PATCH", two + "/dues/2026-11-20", map[string]any{"portions": half}, "portions"},
+		"no start":                 {"PUT", one + "/split", s.splitBody(""), "fromOn"},
+		"a payer not in it":        {"PUT", one + "/split", with(map[string]any{"payerId": s.riley}), "payerId"},
+		"a split's percentages":    {"PUT", one + "/split", with(map[string]any{"portions": half}), "portions"},
+		"a card as paid from":      {"PUT", two + "/split/paid-from", map[string]any{"paidFromAccountId": s.visa}, "paidFromAccountId"},
+		"no loan to move to":       {"POST", one + "/account", map[string]any{"accountId": s.everyday}, "accountId"},
+	} {
+		if p := wantProblem(t, s.e.As(s.jordan).Do(c.method, c.path, c.body), 422); p.Field != c.field || p.Detail == "" {
+			t.Errorf("%s = %+v, want field %s", name, p, c.field)
+		}
+	}
+	wantProblem(t, s.e.As(s.jordan).Do("PATCH", one+"/dues/today", map[string]any{}), 400)
+}
+
+// TestBillConflicts: each reason a bill, its split or its payment stays as it is.
+func TestBillConflicts(t *testing.T) {
+	type call struct {
+		method, path string
+		body         any
+	}
+	paid := map[string]any{"firstOn": "2026-11-10", "actualCents": 6500}
+	for name, c := range map[string]struct {
+		make func(t *testing.T, s linkSetup) call
+		want string
+	}{
+		"changed since": {func(t *testing.T, s linkSetup) call {
+			b := s.addBill(t, s.jordan, nil)
+			wantStatus(t, s.e.As(s.jordan).Do("PATCH", at("/bills/%d/dues/2026-11-20", b.ID), map[string]any{"comment": "x"}), 200)
+			wantStatus(t, s.e.As(s.jordan).Do("PUT", at("/bills/%d", b.ID), phoneBill(map[string]any{"name": "Mobile", "revision": s.readBill(t, s.jordan, b.ID).Revision})), 200)
+			return call{"PUT", at("/bills/%d", b.ID), phoneBill(map[string]any{"revision": b.Revision})}
+		}, "This bill changed. Check it and save again."},
+		"stopped": {func(t *testing.T, s linkSetup) call {
+			b := s.addBill(t, s.jordan, nil)
+			wantStatus(t, s.e.As(s.jordan).Do("POST", at("/bills/%d/stop", b.ID), nil), 204)
+			return call{"PUT", at("/bills/%d", b.ID), phoneBill(map[string]any{"name": "Mobile", "revision": s.readBill(t, s.jordan, b.ID).Revision})}
+		}, "This bill is stopped, so it cannot change."},
+		"paid once": {func(t *testing.T, s linkSetup) call {
+			in := map[string]any{"repeat": "never"}
+			maps.Copy(in, paid)
+			b := s.addBill(t, s.jordan, in)
+			return call{"PUT", at("/bills/%d", b.ID), phoneBill(map[string]any{"repeat": "never", "firstOn": "2026-11-20", "revision": b.Revision})}
+		}, "This bill is already paid. Change the date on its due date instead."},
+		"two on one day": {func(t *testing.T, s linkSetup) call {
+			b := s.addBill(t, s.jordan, map[string]any{"firstOn": "2026-11-10"})
+			once := phoneBill(map[string]any{"firstOn": "2026-12-10", "repeat": "never", "revision": b.Revision})
+			wantStatus(t, s.e.As(s.jordan).Do("PUT", at("/bills/%d", b.ID), once), 200)
+			return call{"PATCH", at("/bills/%d/dues/2026-12-10", b.ID), map[string]any{"dueOn": "2026-11-10"}}
+		}, "This bill has another due date on that day. Choose another day."},
+		"delete a paid bill": {func(t *testing.T, s linkSetup) call {
+			return call{"DELETE", at("/bills/%d", s.addBill(t, s.jordan, paid).ID), nil}
+		}, "This bill has a payment, so it cannot be deleted. Stop it instead."},
+		"delete a split bill": {func(t *testing.T, s linkSetup) call {
+			return call{"DELETE", at("/bills/%d", s.splitBill(t, nil).ID), nil}
+		}, "This bill has a month shared with a group, so it cannot be deleted. Stop it instead."},
+		"linked and handled": {func(t *testing.T, s linkSetup) call {
+			b := s.addBill(t, s.jordan, map[string]any{"firstOn": "2026-11-10"})
+			wantStatus(t, s.e.As(s.jordan).Do("POST", at("/transactions/%d/links", s.tx), map[string]any{"kind": "bill", "billId": b.ID, "scheduledOn": "2026-11-10"}), 204)
+			return call{"PATCH", at("/bills/%d/dues/2026-11-10", b.ID), map[string]any{"handled": true}}
+		}, "A linked transaction already pays this due date."},
+		"a linked amount": {func(t *testing.T, s linkSetup) call {
+			b := s.addBill(t, s.jordan, map[string]any{"firstOn": "2026-11-10"})
+			wantStatus(t, s.e.As(s.jordan).Do("POST", at("/transactions/%d/links", s.tx), map[string]any{"kind": "bill", "billId": b.ID, "scheduledOn": "2026-11-10"}), 204)
+			return call{"PATCH", at("/bills/%d/dues/2026-11-10", b.ID), map[string]any{"actualCents": 5}}
+		}, "This bill's amount comes from its linked transactions."},
+		"a settled month": {func(t *testing.T, s linkSetup) call {
+			b := s.splitBill(t, map[string]any{"firstOn": "2026-10-10", "actualCents": 6500})
+			s.settleMonth(t, "2026-10")
+			return call{"PATCH", at("/bills/%d/dues/2026-10-10", b.ID), map[string]any{"comment": "late"}}
+		}, "This bill's month is settled. Reopen the month to change it."},
+		"percentages without a split": {func(t *testing.T, s linkSetup) call {
+			b := s.addBill(t, s.jordan, nil)
+			return call{"PATCH", at("/bills/%d/dues/2026-11-20", b.ID), map[string]any{"portions": []map[string]any{{"personId": s.jordan, "bp": 10000}}}}
+		}, "This due date is not split yet, so it has no percentages of its own."},
+		"a loan's bill": {func(t *testing.T, s linkSetup) call {
+			setDays(t, s.e, s.jordan, 1, 15)
+			id := scalar(t, s.e, `select id from bills where account_id = $1`, carLoan(t, s.e, s.jordan))
+			return call{"POST", at("/bills/%d/stop", id), nil}
+		}, "This bill follows its account. Change the account instead."},
+		"a card's split": {func(t *testing.T, s linkSetup) call {
+			setDays(t, s.e, s.jordan, 1, 15)
+			wantStatus(t, s.e.As(s.jordan).Do("PUT", at("/accounts/%d/details", s.visa), map[string]any{"dueDay": 20, "rateBp": 2499, "minPaymentCents": 3500}), 204)
+			id := scalar(t, s.e, `select id from bills where account_id = $1`, s.visa)
+			return call{"PUT", at("/bills/%d/split", id), s.splitBody("2026-12-01")}
+		}, "A card payment cannot be split. Split the purchase instead."},
+		"a loan's payment linked as a bill": {func(t *testing.T, s linkSetup) call {
+			setDays(t, s.e, s.jordan, 1, 15)
+			id := scalar(t, s.e, `select id from bills where account_id = $1`, carLoan(t, s.e, s.jordan))
+			return call{"POST", at("/transactions/%d/links", s.tx), map[string]any{"kind": "bill", "billId": id, "scheduledOn": "2026-12-10"}}
+		}, "Link this as a payment to the account instead."},
+		"a loan already split": {func(t *testing.T, s linkSetup) call {
+			setDays(t, s.e, s.jordan, 1, 15)
+			loan := carLoan(t, s.e, s.jordan)
+			id := scalar(t, s.e, `select id from bills where account_id = $1`, loan)
+			wantStatus(t, s.e.As(s.jordan).Do("PUT", at("/bills/%d/split", id), s.splitBody("2026-12-10")), 200)
+			return call{"POST", at("/bills/%d/account", s.splitBill(t, nil).ID), map[string]any{"accountId": loan}}
+		}, "This account's payment is already split. End that split first."},
+		"split a bill's payment": {func(t *testing.T, s linkSetup) call {
+			wantStatus(t, s.e.As(s.jordan).Do("POST", at("/transactions/%d/bill", s.tx), phoneBill(map[string]any{"firstOn": "2026-11-10"})), 201)
+			return call{"PUT", at("/transactions/%d/split", s.tx), map[string]any{"groupId": s.group, "billTypeId": s.billType}}
+		}, "This transaction pays a bill. Split the bill instead."},
+		"split a card payment": {func(t *testing.T, s linkSetup) call {
+			wantStatus(t, s.e.As(s.jordan).Do("POST", at("/transactions/%d/links", s.tx), map[string]any{"kind": "payment", "targetAccountId": s.visa}), 204)
+			return call{"PUT", at("/transactions/%d/split", s.tx), map[string]any{"groupId": s.group, "billTypeId": s.billType}}
+		}, "This transaction is already linked."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newLinkSetup(t)
+			x := c.make(t, s)
+			if p := wantProblem(t, s.e.As(s.jordan).Do(x.method, x.path, x.body), http.StatusConflict); p.Detail != c.want {
+				t.Fatalf("detail = %q, want %q", p.Detail, c.want)
+			}
+		})
+	}
+}
+
+// TestBillScopes: a token reads bills with read:accounts and changes them with
+// write:accounts.
+func TestBillScopes(t *testing.T) {
+	e := apitest.New(t)
+	jordan := e.Person("Jordan")
+	wantStatus(t, e.AsToken(jordan, "write:accounts").Do("POST", at("/bills"), phoneBill(nil)), 201)
+	wantStatus(t, e.AsToken(jordan, "read:accounts").Do("POST", at("/bills"), phoneBill(nil)), 403)
+	wantStatus(t, e.AsToken(jordan, "read:accounts").Do("GET", at("/bills"), nil), 200)
+	wantStatus(t, e.AsToken(jordan, "read:splits").Do("GET", at("/bills"), nil), 403)
+	wantStatus(t, e.AsAdmin().Do("GET", at("/bills"), nil), 403)
+}

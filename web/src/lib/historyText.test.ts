@@ -686,6 +686,28 @@ describe('who and where', () => {
 	});
 });
 
+describe('historyRow for a bill', () => {
+	const bill = {
+		id: 7,
+		name: 'Phone',
+		expectedCents: 6500,
+		repeat: 'monthly',
+		firstOn: '2026-11-20'
+	};
+
+	it.each(['bill.added', 'bill.changed', 'bill.stopped', 'bill.removed', 'bill.due', 'bill.new'])(
+		'reads %s as a change, from its group and on its own',
+		(action) => {
+			for (const over of [{}, { source: 'bill' as const, bill: { id: 7, name: 'Phone' } }]) {
+				const e = entry({ ...over, action, before: bill, after: bill });
+				expect(historyRow(e, names)).toMatchObject({ action: 'Changed', what: 'Other details' });
+				expect(historyRows([e], names)).toHaveLength(1);
+				expect(billLinks([e]).size).toBe(0);
+			}
+		}
+	);
+});
+
 describe('historyRows', () => {
 	const link = (id: number, shownName: string, transactionId: number, at?: string) =>
 		entry({

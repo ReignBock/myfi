@@ -59,6 +59,10 @@ var ErrNotFound = errors.New("not found")
 // owner-only action.
 var ErrForbidden = errors.New("forbidden")
 
+// ErrBillForbidden is the ErrForbidden of a bill: the actor sees the bill, but it
+// is not theirs to change this way.
+var ErrBillForbidden = fmt.Errorf("bill: %w", ErrForbidden)
+
 // ValidationError means a request value is not valid. Field names it as the
 // API does, for example "setupToken".
 type ValidationError struct {

@@ -30,6 +30,7 @@ func TestDescribeMatchesServiceError(t *testing.T) {
 		{"wrapped not found", fmt.Errorf("read: %w", accounts.ErrNotFound)},
 		{"admin not found", admin.ErrNotFound},
 		{"forbidden", accounts.ErrForbidden},
+		{"bill forbidden", fmt.Errorf("change: %w", accounts.ErrBillForbidden)},
 		{"splits validation", &splits.ValidationError{Field: "name", Message: "A name is required."}},
 		{"admin validation", &admin.ValidationError{Field: "group", Message: "Unknown group."}},
 		{"accounts validation", &accounts.ValidationError{Field: "details.dueDay", Message: "Choose a due day."}},
