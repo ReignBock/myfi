@@ -38,17 +38,9 @@ Tap the menu button at the top right, then Panel settings.
 
 A new Spending Budget counts from the current period on. Since the last finance day compares against it from your next finance day.
 
-To add pay, tap the menu button, then Pay.
+Pay is set up on [Income](income.md).
 
-1. Tap Add pay.
-2. Choose the account it Arrives in, and enter a Name and Each payment.
-3. Choose the Schedule: Every week, Every two weeks, Twice a month, or Once a month.
-4. Enter the days it needs and the First pay date. Enter the First day without pay when it stops.
-5. Tap Add pay.
-
-Pay shows Expected until it arrives. To change pay, tap ... on its row, then Edit. To stop counting it, tap ... and Remove.
-
-Tap the menu button, then History, to see each change to its settings and pay, who made it, and when.
+Tap the menu button, then History, to see each change to its settings, who made it, and when.
 
 ## Work through a panel
 

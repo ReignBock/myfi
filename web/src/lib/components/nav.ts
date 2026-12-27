@@ -8,6 +8,7 @@ export type NavItem = {
 		| '/(app)/splits'
 		| '/(app)/add'
 		| '/(app)/history'
+		| '/(app)/income'
 		| '/(app)/profile'
 		| '/(app)/suggestions';
 	path:
@@ -17,6 +18,7 @@ export type NavItem = {
 		| '/splits'
 		| '/add'
 		| '/history'
+		| '/income'
 		| '/profile'
 		| '/suggestions';
 	label: string;
@@ -28,7 +30,7 @@ export type NavItem = {
 
 export type IconName = 'overview' | 'accounts' | 'add' | 'finance-day' | 'splits';
 
-// The phone tab bar: four places and Add in the middle. Profile, History and Help open from the top bar's menu.
+// The phone tab bar: four places and Add in the middle. Profile, Income, History and Help open from the top bar's menu.
 export const tabs: NavItem[] = [
 	{ route: '/(app)/overview', path: '/overview', label: 'Overview', icon: 'overview' },
 	{ route: '/(app)/accounts', path: '/accounts', label: 'Accounts', icon: 'accounts' },
@@ -48,6 +50,7 @@ export const sidebarItems: NavItem[] = [
 		children: [{ route: '/(app)/suggestions', path: '/suggestions', label: 'All Suggestions' }]
 	},
 	{ route: '/(app)/accounts', path: '/accounts', label: 'Accounts' },
+	{ route: '/(app)/income', path: '/income', label: 'Income' },
 	{ route: '/(app)/finance-day', path: '/finance-day', label: 'Finance day' },
 	{ route: '/(app)/splits', path: '/splits', label: 'Splits' },
 	{ route: '/(app)/history', path: '/history', label: 'History' },

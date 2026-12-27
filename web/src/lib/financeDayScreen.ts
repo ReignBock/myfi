@@ -1,19 +1,16 @@
-// The finance-day screen: step titles, labels, settings forms, and the
-// look-ahead line. Display only: the server works out every amount, and
+// The finance-day screen: step titles, labels, the Spending Budget
+// form, and the look-ahead line. Display only: the server works out every amount, and
 // money stays in integer cents. Chart positions are pixels, not money.
 
 import type { Fact } from './facts.ts';
 import type { components } from './api/schema';
 import { afterFinanceDayHelp, lowestPointHelp } from './help.ts';
 import { formatCents, parseDollars } from './money.ts';
-import { ordinal } from './financeday.ts';
 import { formatDate } from './dates.svelte.ts';
 import { money, type FigureData } from './accountFigures.ts';
 
 type LookAhead = components['schemas']['LookAhead'];
 type LookAheadItem = components['schemas']['LookAheadItem'];
-type PaySchedule = components['schemas']['PaySchedule'];
-type PaySourceInput = components['schemas']['PaySourceInput'];
 
 /** "Dec 4 to Dec 17", with "so far" while the period runs. */
 export function periodText(start: string, end: string, running = false): string {
@@ -77,118 +74,6 @@ export function budgetNote(spentCents: number, budgetCents: number | null | unde
 	if (budgetCents == null) return 'Not set';
 	const left = budgetCents - spentCents;
 	return `of ${formatCents(budgetCents)}, ${left < 0 ? `${formatCents(-left)} over` : `${formatCents(left)} left`}`;
-}
-
-/** A pay source's schedule in words. */
-export function scheduleText(p: {
-	schedule: PaySchedule;
-	day1?: number;
-	day2?: number;
-	startOn: string;
-	stoppedOn?: string;
-}): string {
-	let text: string;
-	switch (p.schedule) {
-		case 'weekly':
-			text = 'Every week';
-			break;
-		case 'biweekly':
-			text = 'Every two weeks';
-			break;
-		case 'semimonthly':
-			text = `On the ${ordinal(p.day1 ?? 1)} and ${ordinal(p.day2 ?? 15)}`;
-			break;
-		case 'monthly':
-			text = `On the ${ordinal(p.day1 ?? 1)}`;
-			break;
-	}
-	text += ` from ${formatDate(p.startOn)}`;
-	return p.stoppedOn ? `${text}, until ${formatDate(p.stoppedOn)}` : text;
-}
-
-export const scheduleLabels: Record<PaySchedule, string> = {
-	weekly: 'Every week',
-	biweekly: 'Every two weeks',
-	semimonthly: 'Twice a month',
-	monthly: 'Once a month'
-};
-
-export type PaySourceForm = {
-	accountId: number | null;
-	name: string;
-	amount: string;
-	schedule: PaySchedule;
-	day1: string;
-	day2: string;
-	startOn: string;
-	stoppedOn: string;
-};
-
-function dayOf(s: string): number | null {
-	const t = s.trim();
-	if (!/^\d{1,2}$/.test(t)) return null;
-	const n = parseInt(t, 10);
-	return n >= 1 && n <= 31 ? n : null;
-}
-
-/** The request for a pay source, or a message for each field that is wrong. */
-export function paySourceInput(
-	f: PaySourceForm
-): { accountId: number; input: PaySourceInput } | { errors: Record<string, string> } {
-	const errors: Record<string, string> = {};
-	if (f.accountId == null) errors.accountId = 'Choose the account the pay arrives in.';
-	const name = f.name.trim();
-	if (name === '') errors.name = 'Enter a name.';
-	const amount = parseDollars(f.amount);
-	if ('error' in amount) errors.amount = amount.error;
-	let day1: number | null = null;
-	let day2: number | null = null;
-	if (f.schedule === 'monthly' || f.schedule === 'semimonthly') {
-		day1 = dayOf(f.day1);
-		if (day1 == null) errors.day1 = 'Choose a day from 1 to 31.';
-	}
-	if (f.schedule === 'semimonthly') {
-		day2 = dayOf(f.day2);
-		if (day2 == null) errors.day2 = 'Choose a day from 1 to 31.';
-		else if (day2 === day1) errors.day2 = 'Choose a different second day.';
-	}
-	if (f.startOn === '') errors.startOn = 'Enter the first pay date.';
-	else if (f.stoppedOn !== '' && f.stoppedOn <= f.startOn)
-		errors.stoppedOn = 'The last day must be after the first pay date.';
-	if (Object.keys(errors).length > 0 || 'error' in amount || f.accountId == null) {
-		return { errors };
-	}
-	return {
-		accountId: f.accountId,
-		input: {
-			name,
-			amountCents: amount.cents,
-			schedule: f.schedule,
-			...(day1 != null ? { day1 } : {}),
-			...(day2 != null ? { day2 } : {}),
-			startOn: f.startOn,
-			...(f.stoppedOn !== '' ? { stoppedOn: f.stoppedOn } : {})
-		}
-	};
-}
-
-/**
- * The form a 422 field goes on. A field the form does not show goes to
- * `top`, the message above the buttons.
- */
-export function payFormField(serverField: string | undefined): string {
-	switch (serverField) {
-		case 'amountCents':
-			return 'amount';
-		case 'name':
-		case 'day1':
-		case 'day2':
-		case 'startOn':
-		case 'stoppedOn':
-			return serverField;
-		default:
-			return 'top';
-	}
 }
 
 /** The look-ahead's line choices: all accounts, then each account's line. */

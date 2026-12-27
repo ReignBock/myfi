@@ -3,7 +3,7 @@
 	import Popup from './Popup.svelte';
 
 	// The phone top bar: the app's name, and the person's initial, which
-	// opens Profile, History and Help. The sidebar holds those on desktop.
+	// opens Profile, Income, History and Help. The sidebar holds those on desktop.
 	let { name }: { name: string | null } = $props();
 
 	let menu = $state<Popup>();
@@ -38,6 +38,7 @@
 >
 	<ul class="menu-list">
 		<li><a href={resolve('/(app)/profile')} onclick={() => menu?.close()}>Profile</a></li>
+		<li><a href={resolve('/(app)/income')} onclick={() => menu?.close()}>Income</a></li>
 		<li><a href={resolve('/(app)/history')} onclick={() => menu?.close()}>History</a></li>
 		<li><a href={resolve('/(app)/help')} onclick={() => menu?.close()}>Help</a></li>
 	</ul>

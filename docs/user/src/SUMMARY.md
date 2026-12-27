@@ -31,6 +31,7 @@
 
 # Budget
 
+- [Income](budget/income.md)
 - [The finance day](budget/finance-day.md)
 
 # More

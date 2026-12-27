@@ -68,9 +68,10 @@ func validationField(err error) string {
 	return ""
 }
 
-// pay is a monthly pay source of $2,500 on the 1st from 2026-11-01.
+// pay is a monthly pay source of $2,500 on the 1st from 2026-11-01, also when
+// that is a weekend.
 func pay(name string) accounts.PaySourceInput {
-	return accounts.PaySourceInput{Name: name, Amount: 250000, Schedule: "monthly", Day1: 1, StartOn: day("2026-11-01")}
+	return accounts.PaySourceInput{Name: name, Amount: 250000, Schedule: "monthly", Day1: 1, StartOn: day("2026-11-01"), ClosedDay: "keep"}
 }
 
 func TestPanelsGroupByMembers(t *testing.T) {
@@ -301,6 +302,7 @@ func TestPaySourceRightsAndHistory(t *testing.T) {
 		{"day1", accounts.PaySourceInput{Name: "Pay", Amount: 1, Schedule: "weekly", Day1: 3, StartOn: day("2026-11-01")}},
 		{"startOn", accounts.PaySourceInput{Name: "Pay", Amount: 1, Schedule: "weekly"}},
 		{"stoppedOn", accounts.PaySourceInput{Name: "Pay", Amount: 1, Schedule: "weekly", StartOn: day("2026-11-01"), StoppedOn: ptr(day("2026-11-01"))}},
+		{"closedDay", accounts.PaySourceInput{Name: "Pay", Amount: 1, Schedule: "weekly", StartOn: day("2026-11-01"), ClosedDay: "never"}},
 	} {
 		if _, err := f.svc.AddPaySource(f.ctx, f.jordan, joint, c.in); validationField(err) != c.field {
 			t.Fatalf("%+v = %v, want field %s", c.in, err, c.field)
@@ -329,7 +331,7 @@ func TestPaySourceRightsAndHistory(t *testing.T) {
 	in := accounts.PaySourceInput{Name: " Salary ", Amount: 210000, Schedule: "semimonthly", Day1: 31, Day2: 15, StartOn: day("2026-11-01")}
 	ps, err := f.svc.AddPaySource(origin.WithAI(f.ctx), f.jordan, joint, in)
 	f.check(err)
-	if ps.Name != "Salary" || ps.AccountID != joint || ps.Day1 != 15 || ps.Day2 != 31 || ps.Amount != 210000 || ps.StoppedOn != nil {
+	if ps.Name != "Salary" || ps.AccountID != joint || ps.Day1 != 15 || ps.Day2 != 31 || ps.Amount != 210000 || ps.StoppedOn != nil || ps.ClosedDay != "before" {
 		t.Fatalf("pay source = %+v", ps)
 	}
 	if got := f.panelOf(f.casey, f.jordan, f.casey).PaySources; len(got) != 1 || got[0] != ps {
@@ -375,7 +377,11 @@ func TestPaySourceRightsAndHistory(t *testing.T) {
 		t.Fatalf("remove twice = %v", err)
 	}
 
-	h := f.budgetHistory(f.casey, f.jordan, f.casey)
+	if h := f.budgetHistory(f.casey, f.jordan, f.casey); len(h) != 0 {
+		t.Fatalf("the panel's history = %v, want none: pay is on Income", historyActions(h))
+	}
+	h, err := f.svc.IncomeHistory(f.ctx, f.casey, 0, 50)
+	f.check(err)
 	if got := historyActions(h); !slices.Equal(got, []string{accounts.ActionPayRemoved, accounts.ActionPayUpdated, accounts.ActionPayAdded}) {
 		t.Fatalf("history = %v", got)
 	}

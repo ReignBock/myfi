@@ -1417,6 +1417,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/income": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List my income
+         * @description Returns the pay sources on every US dollar account the caller can see that is not hidden, the next to pay first, with what their schedules pay in the current calendar month.
+         */
+        get: operations["getIncome"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/income/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the changes to my income
+         * @description Returns each change to the pay sources of the panels the caller sees, newest first. Paging works as in `GET /profile/history`.
+         */
+        get: operations["listIncomeHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/income/dates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the next dates of a pay schedule
+         * @description Returns the next 3 dates of a schedule from today on, saving nothing. Fewer come back when the pay stops first. The values are those of a pay source, and a wrong one answers 422 with its `field`.
+         */
+        get: operations["previewPayDates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/budgets/history": {
         parameters: {
             query?: never;
@@ -1426,7 +1486,7 @@ export interface paths {
         };
         /**
          * List a panel's history
-         * @description Returns a budget panel's recorded changes, newest first: Spending Budget, default paying account, pay sources, and recurring bills' paying accounts. The panel is named by its members. The caller reads their own Personal panel and any panel they see now; any other answers 404. Paging works as in `GET /profile/history`.
+         * @description Returns a budget panel's recorded changes, newest first: Spending Budget, default paying account, pay dates marked not coming, and recurring bills' paying accounts. Changes to pay sources are in `GET /income/history`. The panel is named by its members. The caller reads their own Personal panel and any panel they see now; any other answers 404. Paging works as in `GET /profile/history`.
          */
         get: operations["listBudgetHistory"];
         put?: never;
@@ -1451,7 +1511,7 @@ export interface paths {
         put?: never;
         /**
          * Add a pay source
-         * @description Adds pay that arrives in a checking or savings account on a schedule. The account must be in US dollars and not hidden. It needs edit rights. Deposits of the last 45 days that fit the pay are matched to it. The change is recorded in the history of the account's panel.
+         * @description Adds pay that arrives in a checking or savings account on a schedule. The account must be in US dollars and not hidden. It needs edit rights. Deposits of the last 45 days that fit the pay are matched to it. The change is recorded in `GET /income/history`.
          */
         post: operations["addPaySource"];
         delete?: never;
@@ -1496,13 +1556,13 @@ export interface paths {
         get?: never;
         /**
          * Change a pay source
-         * @description Replaces a pay source's name, amount and schedule. It stays in its account. It needs edit rights on the account. An account that no longer takes pay, hidden or not in US dollars, answers 422: remove the pay source instead. The change is recorded in the history of the account's panel.
+         * @description Replaces a pay source's name, amount and schedule. It stays in its account. It needs edit rights on the account. An account that no longer takes pay, hidden or not in US dollars, answers 422: remove the pay source instead. The change is recorded in `GET /income/history`.
          */
         put: operations["updatePaySource"];
         post?: never;
         /**
          * Remove a pay source
-         * @description Removes a pay source. It needs edit rights on the account. The change is recorded in the history of the account's panel.
+         * @description Removes a pay source. It needs edit rights on the account. The change is recorded in `GET /income/history`.
          */
         delete: operations["removePaySource"];
         options?: never;
@@ -4345,6 +4405,51 @@ export interface components {
              * @description The first day without pay. Left out while it goes on.
              */
             stoppedOn?: string;
+            closedDay: components["schemas"]["ClosedDay"];
+        };
+        /**
+         * @description What pay does when its date is a Saturday, a Sunday or a Federal Reserve holiday. before pays the business day before, after the business day after, and keep pays on the date itself. `startOn` and `stoppedOn` are compared with the date before it moves. The default is before.
+         * @enum {string}
+         */
+        ClosedDay: "before" | "after" | "keep";
+        PayDate: {
+            /**
+             * Format: date
+             * @description The day the pay arrives.
+             * @example 2026-12-24
+             */
+            on: string;
+            /**
+             * Format: date
+             * @description The date it moved from, a weekend or a holiday. Left out when it did not move.
+             * @example 2026-12-27
+             */
+            plannedOn?: string;
+        };
+        /** @description A pay source with its account's name and its next pay date. */
+        IncomeSource: {
+            paySource: components["schemas"]["PaySource"];
+            /** @example Everyday */
+            accountName: string;
+            /** @description True when the caller may change it. */
+            canEdit: boolean;
+            /** @description The next pay date from today on with no deposit matched and not marked not coming. Left out when the pay has ended. */
+            next?: components["schemas"]["PayDate"];
+        };
+        Income: {
+            /** @description The next to pay first, those that ended last. */
+            sources: components["schemas"]["IncomeSource"][];
+            /**
+             * Format: int64
+             * @description What the schedules pay in the current calendar month, arrived or not, in positive cents.
+             * @example 520000
+             */
+            monthCents: number;
+            /**
+             * @description How many payments monthCents holds.
+             * @example 3
+             */
+            monthCount: number;
         };
         /**
          * @description weekly and biweekly count from the start date. semimonthly pays on two days of the month and monthly on one. A day past the end of a month falls on its last day.
@@ -4423,6 +4528,7 @@ export interface components {
              * @description The first day without pay, after `startOn`. Leave it out while it goes on.
              */
             stoppedOn?: string;
+            closedDay?: components["schemas"]["ClosedDay"];
         };
         /** @description A budget panel's settings, all replaced at once. `members` names the panel: the person IDs of everyone who can see its accounts. */
         BudgetInput: {
@@ -4526,7 +4632,6 @@ export interface components {
              * @description The default paying account. Left out when none is set.
              */
             defaultAccountId?: number;
-            paySources: components["schemas"]["PaySource"][];
             /** @description Pay that waits for an answer, oldest first. Empty on any finance day but the current one. */
             latePay: components["schemas"]["LatePay"][];
             /** @description Step 1, the predicted balances waiting on the panel's accounts. */
@@ -7185,6 +7290,91 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    getIncome: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's income. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Income"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    listIncomeHistory: {
+        parameters: {
+            query?: {
+                /** @description The `id` of the last entry already read. Only older entries are returned. 0 or no value starts at the newest. */
+                before?: number;
+                /** @description Most entries to return, from 1 to 100. The default is 50. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the changes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetHistoryPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    previewPayDates: {
+        parameters: {
+            query: {
+                schedule: components["schemas"]["PaySchedule"];
+                startOn: string;
+                day1?: number;
+                day2?: number;
+                stoppedOn?: string;
+                closedDay?: components["schemas"]["ClosedDay"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The next dates, in order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayDate"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };

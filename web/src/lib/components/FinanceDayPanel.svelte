@@ -14,7 +14,6 @@
 		panelTitle,
 		payStatus,
 		periodText,
-		scheduleText,
 		upcomingFigures
 	} from '#lib/financeDayScreen.ts';
 	import { balancesHelp, lookAheadHelp } from '#lib/help.ts';
@@ -32,23 +31,20 @@
 	import MatchRow from './MatchRow.svelte';
 	import { withSource } from '#lib/historyText.ts';
 	import PagedHistory from './PagedHistory.svelte';
-	import PaySourceForm from './PaySourceForm.svelte';
 	import Popup from './Popup.svelte';
 	import PredictionList from './PredictionList.svelte';
 	import Prompt from './Prompt.svelte';
-	import RowMenu from './RowMenu.svelte';
 	import Section from './Section.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type Panel = components['schemas']['BudgetPanel'];
-	type PaySource = components['schemas']['PaySource'];
 	type Transaction = components['schemas']['Transaction'];
 	type Prediction = components['schemas']['Prediction'];
 	type LatePay = components['schemas']['LatePay'];
 
 	// One budget panel on a finance day: its figures, prompts for balances
 	// to confirm and pay that has not arrived, the review since the last finance day, what to pay before
-	// the next one, and the look-ahead. Panel settings, Pay and History open
+	// the next one, and the look-ahead. Panel settings and History open
 	// from the panel's menu (openMenu). On any other finance day than the
 	// current one (current false) everything is read-only and there is no
 	// look-ahead. The upcoming one (panel.upcoming) has figures of its own and
@@ -64,7 +60,6 @@
 		period,
 		current,
 		selfId,
-		today,
 		accountNames,
 		onchanged
 	}: {
@@ -72,7 +67,6 @@
 		period: { periodStartOn?: string; periodEndOn?: string };
 		current: boolean;
 		selfId: number | undefined;
-		today: string;
 		accountNames: ReadonlyMap<number, string>;
 		onchanged: () => Promise<void>;
 	} = $props();
@@ -112,22 +106,12 @@
 
 	// One popup holds the menu and whatever it, a prompt or a review row opens.
 	type View =
-		| 'menu'
-		| 'settings'
-		| 'pay'
-		| 'history'
-		| 'confirm'
-		| 'deposit'
-		| 'in'
-		| 'out'
-		| 'spending'
-		| 'bills';
+		'menu' | 'settings' | 'history' | 'confirm' | 'deposit' | 'in' | 'out' | 'spending' | 'bills';
 	let popup = $state<Popup>();
 	let view = $state<View | null>(null);
 	const viewLabel: Record<View, string> = {
 		menu: 'Panel menu',
 		settings: 'Panel settings',
-		pay: 'Pay',
 		history: 'History',
 		confirm: 'Confirm balances',
 		deposit: 'Choose the deposit',
@@ -244,7 +228,7 @@
 	}
 
 	// The settings: which form is open, if any.
-	let editing = $state<'budget' | 'addPay' | number | null>(null);
+	let editing = $state<'budget' | null>(null);
 
 	// The panel's History: loaded once opened, and read again after a change.
 	let historyOpen = $state(false);
@@ -269,36 +253,6 @@
 
 	async function saved() {
 		editing = null;
-		historyVersion++;
-		await onchanged();
-	}
-
-	const payActions = (ps: PaySource) => [
-		{ label: `Edit ${ps.name}`, onclick: () => (editing = ps.id) },
-		{
-			label: `Remove ${ps.name}`,
-			needsConnection: true,
-			onclick: (from: HTMLElement) => {
-				removing = ps;
-				removeDialog?.show(from);
-			}
-		}
-	];
-
-	let removing = $state<PaySource | null>(null);
-	let removeDialog = $state<ConfirmDialog>();
-
-	async function removePay(): Promise<string | void> {
-		if (!removing) return;
-		try {
-			await call(
-				api.DELETE('/pay-sources/{paySourceId}', {
-					params: { path: { paySourceId: removing.id } }
-				})
-			);
-		} catch (e) {
-			return problemText(e, 'The pay could not be removed. Try again.');
-		}
 		historyVersion++;
 		await onchanged();
 	}
@@ -667,7 +621,6 @@
 	{#if view === 'menu'}
 		<ul class="menu-list">
 			<li><button type="button" onclick={() => show('settings')}>Panel settings</button></li>
-			<li><button type="button" onclick={() => show('pay')}>Pay</button></li>
 			<li><button type="button" onclick={() => show('history')}>History</button></li>
 		</ul>
 	{:else if view}
@@ -675,8 +628,6 @@
 			<h2 class="popup-title">{viewLabel[view]}</h2>
 			{#if view === 'settings'}
 				{@render settings()}
-			{:else if view === 'pay'}
-				{@render pay()}
 			{:else if view === 'history'}
 				{#if historyOpen}
 					<PagedHistory fetchPage={historyPage} version={historyVersion} label="history" />
@@ -808,69 +759,6 @@
 		{/if}
 	{/if}
 {/snippet}
-
-{#snippet pay()}
-	{#if typeof editing === 'number'}
-		{const ps = $derived(panel.paySources.find((x) => x.id === editing))}
-		{#if ps}
-			<PaySourceForm source={ps} {cash} {today} onsaved={saved} oncancel={() => (editing = null)} />
-		{/if}
-	{:else if editing === 'addPay'}
-		<PaySourceForm {cash} {today} onsaved={saved} oncancel={() => (editing = null)} />
-	{:else}
-		{#if panel.paySources.length === 0}
-			<p class="muted">No pay set up</p>
-		{:else}
-			<table class="data">
-				<thead>
-					<tr>
-						<th scope="col">Pay</th>
-						<th scope="col" class="amt">Amount</th>
-						{#if editable}<th scope="col" class="act">
-								<span class="visually-hidden">Actions</span>
-							</th>{/if}
-					</tr>
-				</thead>
-				<tbody>
-					{#each panel.paySources as ps (ps.id)}
-						<tr>
-							<td class="desc">
-								{ps.name}<span class="note">
-									<Facts facts={[scheduleText(ps), `Into ${accountName(ps.accountId)}`]} />
-								</span>
-							</td>
-							<td class="amt">
-								<WordTag tag="Expected" before />{formatCents(ps.amountCents)}
-							</td>
-							{#if editable}
-								<td class="act">
-									<RowMenu label="Actions for {ps.name}" items={payActions(ps)} />
-								</td>
-							{/if}
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		{/if}
-		{#if editable && cash.length > 0}
-			<div class="buttons">
-				<Button variant="secondary" onclick={() => (editing = 'addPay')}>Add pay</Button>
-			</div>
-		{/if}
-	{/if}
-{/snippet}
-
-<ConfirmDialog
-	bind:this={removeDialog}
-	title="Remove {removing?.name ?? 'pay'}?"
-	confirmLabel="Remove"
-	busyLabel="Removing"
-	onconfirm={removePay}
->
-	{#snippet body()}
-		<p>The look-ahead stops counting this pay.</p>
-	{/snippet}
-</ConfirmDialog>
 
 <ConfirmDialog
 	bind:this={missedDialog}

@@ -9,10 +9,10 @@ import (
 )
 
 // salary adds pay of $2,500 on the 1st and 15th into Jordan's Everyday, or
-// on another schedule when change is given.
+// on another schedule when change is given. Its dates stay on weekends.
 func (f *linkFixture) salary(change func(*accounts.PaySourceInput)) accounts.PaySource {
 	f.t.Helper()
-	in := accounts.PaySourceInput{Name: "Salary", Amount: 250000, Schedule: "semimonthly", Day1: 5, Day2: 20, StartOn: day("2026-11-05")}
+	in := accounts.PaySourceInput{Name: "Salary", Amount: 250000, Schedule: "semimonthly", Day1: 5, Day2: 20, StartOn: day("2026-11-05"), ClosedDay: "keep"}
 	if change != nil {
 		change(&in)
 	}

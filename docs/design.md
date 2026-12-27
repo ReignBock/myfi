@@ -84,10 +84,11 @@ Success means the family uses it. When a family member wants a change, the owner
 
 - A finance day is a day of the month on which a person does their finances. It is not a payday. Each person sets their own, and the viewer's own days decide, also on shared accounts.
 - An amount due belongs to the last finance day before its due date. Pay counts toward the first finance day on or after its date. Bills round down, pay rounds up.
+- Income is set up on its own screen, not on the finance day. Pay due on a weekend or a Federal Reserve holiday comes the business day before (the default) or after, or keeps its date. Employers differ, so this is a setting on each income. The holidays are worked out by rule for any year, so nobody has to import a calendar.
 - The current finance day is the latest one on or before today. Past days and the next one can be viewed, not changed. Later days are not shown, because most of their amounts would be guesses.
 - A past finance day is worked out from today's data. Nothing is stored per finance day, and nothing has to be marked done (open).
 
-**Panels.** A budget belongs to a group of accounts that exactly the same people can see: Personal, and one per set of people. A panel has a Spending Budget per period, pay, and a default paying account. Anyone with edit rights on all its accounts can change them.
+**Panels.** A budget belongs to a group of accounts that exactly the same people can see: Personal, and one per set of people. A panel has a Spending Budget per period, the pay into its accounts, and a default paying account. Anyone with edit rights on all its accounts can change them.
 
 **Spending** is money out of the panel's accounts and charges on its cards, on the day of the purchase. Transfers, card and loan payments, shared bills, and transactions linked to an expected one do not count. A possible transfer or bill payment that is not linked is listed for the person to link. A shared bill counts as each person's share, under Bills, whoever paid it. The look-ahead follows the cash instead: the panel that pays loses the whole amount, so its balances match the bank (open).
 

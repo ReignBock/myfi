@@ -452,7 +452,19 @@ func equalID(a, b *int64) bool {
 // call.
 const MaxBudgetHistoryLimit = 100
 
-// BudgetHistory returns a panel's history, newest first. The panel is named
+// checkHistoryPage checks the paging of BudgetHistory and IncomeHistory.
+func checkHistoryPage(before int64, limit int) error {
+	if before < 0 {
+		return &ValidationError{Field: "before", Message: "The before value cannot be negative."}
+	}
+	if limit < 1 || limit > MaxBudgetHistoryLimit {
+		return &ValidationError{Field: "limit", Message: "The limit must be from 1 to 100."}
+	}
+	return nil
+}
+
+// BudgetHistory returns a panel's history, newest first. Changes to its pay
+// sources are in IncomeHistory. The panel is named
 // by its members. The actor may read their own Mine panel's history and that
 // of any panel they see now; any other set is ErrNotFound. before and limit
 // page as in ProfileHistory.
@@ -461,11 +473,8 @@ func (s *Service) BudgetHistory(ctx context.Context, actor money.PersonID, membe
 	if err != nil {
 		return nil, err
 	}
-	if before < 0 {
-		return nil, &ValidationError{Field: "before", Message: "The before value cannot be negative."}
-	}
-	if limit < 1 || limit > MaxBudgetHistoryLimit {
-		return nil, &ValidationError{Field: "limit", Message: "The limit must be from 1 to 100."}
+	if err := checkHistoryPage(before, limit); err != nil {
+		return nil, err
 	}
 	if err := requirePerson(ctx, s.db, actor); err != nil {
 		return nil, err
@@ -483,8 +492,8 @@ func (s *Service) BudgetHistory(ctx context.Context, actor money.PersonID, membe
 		}
 		rows, err := tx.Query(ctx, `select h.id, h.at, h.actor_id, coalesce(p.display_name, ''), h.action, h.via_ai, h.before, h.after
 			from budget_history h join budgets b on b.id = h.budget_id left join people p on p.id = h.actor_id
-			where b.members = $1 and ($2 = 0 or h.id < $2)
-			order by h.id desc limit $3`, memberIDs(set), before, limit)
+			where b.members = $1 and ($2 = 0 or h.id < $2) and h.action <> all($4)
+			order by h.id desc limit $3`, memberIDs(set), before, limit, incomeActions)
 		if err != nil {
 			return fmt.Errorf("list budget history: %w", err)
 		}

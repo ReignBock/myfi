@@ -55,13 +55,7 @@ type fdPanel struct {
 	SpendingAmount       string `json:"spending_amount"`
 	PeriodSpendingAmount string `json:"period_spending_amount"`
 	DefaultAccountID     *int64 `json:"default_account_id"`
-	PaySources           []struct {
-		ID       int64  `json:"id"`
-		Name     string `json:"name"`
-		Amount   string `json:"amount"`
-		Schedule string `json:"schedule"`
-	} `json:"pay_sources"`
-	Summary struct {
+	Summary              struct {
 		In                   string `json:"in"`
 		Out                  string `json:"out"`
 		Spending             string `json:"spending"`
@@ -186,8 +180,7 @@ func TestGetFinanceDayTool(t *testing.T) {
 	}
 	p := fd.panel(t, s.jordan)
 	if !p.Mine || !p.CanEdit || len(p.Accounts) != 1 || p.Accounts[0].ID != s.checking || p.SpendingAmount != "500.00" ||
-		p.DefaultAccountID == nil || *p.DefaultAccountID != s.checking || len(p.PaySources) != 1 ||
-		p.PaySources[0].Amount != "2500.00" || p.PaySources[0].Schedule != "monthly" {
+		p.DefaultAccountID == nil || *p.DefaultAccountID != s.checking {
 		t.Fatalf("panel = %+v", p)
 	}
 	if sm := p.Summary; sm.In != "1000.00" || sm.Out != "25.00" || sm.Spending != "25.00" || sm.Bills != "0.00" ||
@@ -253,7 +246,7 @@ func TestGetFinanceDayTool(t *testing.T) {
 
 	// A panel's change history, newest first, with amounts as dollars.
 	decode(t, callTool(t, cs, "get_finance_day", map[string]any{"history_members": []int64{int64(s.jordan)}}), &fd)
-	if len(fd.Panels) != 0 || len(fd.History) < 3 || fd.History[0].ID < fd.History[len(fd.History)-1].ID {
+	if len(fd.Panels) != 0 || len(fd.History) < 2 || fd.History[0].ID < fd.History[len(fd.History)-1].ID {
 		t.Fatalf("history = %+v", fd)
 	}
 	var actions []string
@@ -263,7 +256,7 @@ func TestGetFinanceDayTool(t *testing.T) {
 			t.Errorf("budget.amount record = %v", e.After)
 		}
 	}
-	for _, a := range []string{"budget.amount", "budget.default", "pay.added"} {
+	for _, a := range []string{"budget.amount", "budget.default"} {
 		if !slices.Contains(actions, a) {
 			t.Errorf("history actions = %v, want %s", actions, a)
 		}
@@ -453,6 +446,20 @@ func TestSaveBudgetPaySources(t *testing.T) {
 		t.Fatalf("added = %+v", ps)
 	}
 	id := ps.ID
+	// Nov 20, 2026 is a Friday, and Dec 5 a Saturday.
+	var income struct {
+		Sources []struct {
+			ID     int64  `json:"id"`
+			Next   string `json:"next_on"`
+			Closed string `json:"closed_day"`
+		} `json:"sources"`
+		Month string `json:"month_amount"`
+	}
+	decode(t, callTool(t, cs, "get_income", nil), &income)
+	if len(income.Sources) != 1 || income.Sources[0].ID != id || income.Sources[0].Next != "2026-11-20" ||
+		income.Sources[0].Closed != "before" || income.Month != "5000.00" {
+		t.Errorf("income = %+v", income)
+	}
 	// R5: an omitted field keeps its value.
 	decode(t, call(cs, map[string]any{"action": "update_pay", "pay_source_id": id, "amount": "2600"}), &out)
 	if ps := out.PaySource; ps.Amount != "2600.00" || ps.Name != "Salary" || ps.Schedule != "semimonthly" || ps.Day1 != 5 ||
@@ -473,7 +480,7 @@ func TestSaveBudgetPaySources(t *testing.T) {
 		t.Errorf("biweekly = %+v", out.PaySource)
 	}
 	// The harness's today is 2026-11-15.
-	decode(t, call(cs, map[string]any{"action": "update_pay", "pay_source_id": id, "schedule": "weekly", "start_on": "2026-11-12"}), &out)
+	decode(t, call(cs, map[string]any{"action": "update_pay", "pay_source_id": id, "schedule": "weekly", "start_on": "2026-11-12", "closed_day": "keep"}), &out)
 	var answered struct {
 		Answered bool `json:"answered"`
 	}
@@ -485,6 +492,15 @@ func TestSaveBudgetPaySources(t *testing.T) {
 	decode(t, call(cs, map[string]any{"action": "remove_pay", "pay_source_id": id}), &out)
 	if !out.Removed {
 		t.Errorf("removed = %+v", out)
+	}
+	var changes struct {
+		History []struct {
+			Action string `json:"action"`
+		} `json:"history"`
+	}
+	decode(t, callTool(t, cs, "get_income", map[string]any{"history": true}), &changes)
+	if n := len(changes.History); n < 3 || changes.History[0].Action != "pay.removed" || changes.History[n-1].Action != "pay.added" {
+		t.Errorf("income history = %+v", changes)
 	}
 	h.wantAI("budget_history", "pay.added", "pay.updated", "pay.missed", "pay.removed")
 

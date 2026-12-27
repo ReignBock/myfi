@@ -9,7 +9,7 @@ test('every help link opens a page with a heading, no em-dash, no emoji', async 
 		.getByRole('main')
 		.getByRole('link')
 		.evaluateAll((links) => links.map((a) => a.getAttribute('href') ?? ''));
-	expect(hrefs.length).toBe(17);
+	expect(hrefs.length).toBe(18);
 
 	const pages = ['/help', ...hrefs];
 	for (const href of pages) {
@@ -45,6 +45,7 @@ test('each bank sync help page opens from the help index with its title', async 
 		'Connect your bank',
 		'Manual accounts and predictions',
 		'Finance days',
+		'Income',
 		'Link transactions and auto-confirm',
 		'Share an account',
 		'Savings',

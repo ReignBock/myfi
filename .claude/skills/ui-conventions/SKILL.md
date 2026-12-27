@@ -26,6 +26,7 @@ One term, one meaning, everywhere: pages, help pages, `docs/user`, API descripti
 | Allocated on finance day | Due by finance day | What belongs to the current finance day. |
 | Balance after allocation | Left after those | Current balance less what is allocated and unpaid. |
 | Spending Budget | Spending, Spending amount | What a panel plans to spend each period. The API and MCP use `spendingAmountCents`. |
+| Income | Pay source | What pays a person on a schedule, and its screen. One arrival of it is pay. The API and MCP use `paySource`. |
 | Bank sync | SimpleFIN Bank Sync | Reading the banks, and the name history gives to what it changed. |
 | Paid from | | The account a payment comes out of. |
 | Account Settings, Account History, Rate History | Settings, History | Items in an account's menu. |

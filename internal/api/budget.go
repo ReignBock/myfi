@@ -43,7 +43,8 @@ func toTransactions(ts []accounts.Transaction) []gen.Transaction {
 
 func toPaySource(p accounts.PaySource) gen.PaySource {
 	out := gen.PaySource{Id: p.ID, AccountId: p.AccountID, Name: p.Name, AmountCents: int64(p.Amount),
-		Schedule: gen.PaySchedule(p.Schedule), StartOn: date(p.StartOn), StoppedOn: datePtr(p.StoppedOn)}
+		Schedule: gen.PaySchedule(p.Schedule), StartOn: date(p.StartOn), StoppedOn: datePtr(p.StoppedOn),
+		ClosedDay: gen.ClosedDay(p.ClosedDay)}
 	if p.Day1 != 0 {
 		out.Day1 = &p.Day1
 	}
@@ -61,6 +62,9 @@ func fromPaySourceInput(in *gen.PaySourceInput) accounts.PaySourceInput {
 	}
 	if in.Day2 != nil {
 		out.Day2 = *in.Day2
+	}
+	if in.ClosedDay != nil {
+		out.ClosedDay = string(*in.ClosedDay)
 	}
 	return out
 }
@@ -166,15 +170,12 @@ func toBudgetPanel(me money.PersonID, p accounts.PanelDay, lookAhead bool) gen.B
 	out := gen.BudgetPanel{Members: make([]gen.Person, 0, len(p.Members)),
 		Mine: len(p.Members) == 1 && p.Members[0] == me, CanEdit: p.CanEdit, Accounts: toAccounts(p.Accounts),
 		SpendingAmountCents: centsPtr(p.Panel.SpendingAmount), PeriodSpendingAmountCents: centsPtr(p.SpendingAmount),
-		DefaultAccountId: p.DefaultAccountID, PaySources: make([]gen.PaySource, 0, len(p.PaySources)),
+		DefaultAccountId:  p.DefaultAccountID,
 		Confirm:           make([]gen.Prediction, 0, len(p.Confirm)),
 		PossibleTransfers: make([]gen.PossibleTransfer, 0, len(p.PossibleTransfers)), PossibleBillPayments: make([]gen.PossibleBillPayment, 0, len(p.PossibleBillPayments)),
 		ToPay: make([]gen.PayItem, 0, len(p.ToPay))}
 	for i, m := range p.Members {
 		out.Members = append(out.Members, gen.Person{Id: int64(m), Name: p.MemberNames[i]})
-	}
-	for _, ps := range p.PaySources {
-		out.PaySources = append(out.PaySources, toPaySource(ps))
 	}
 	out.LatePay = make([]gen.LatePay, 0, len(p.LatePay))
 	for _, l := range p.LatePay {
@@ -284,23 +285,38 @@ func (s *Server) ListBudgetHistory(ctx context.Context, req gen.ListBudgetHistor
 	if err != nil {
 		return nil, err
 	}
-	var before int64
-	if req.Params.Before != nil {
-		before = *req.Params.Before
-	}
-	limit := defaultHistoryLimit
-	if req.Params.Limit != nil {
-		limit = *req.Params.Limit
-	}
+	before, limit := historyPage(req.Params.Before, req.Params.Limit)
 	list, err := s.Accounts.BudgetHistory(ctx, me, toMembers(req.Params.Members), before, limit)
 	if err != nil {
 		return nil, err
 	}
+	page, err := toBudgetHistoryPage(list, limit)
+	if err != nil {
+		return nil, err
+	}
+	return gen.ListBudgetHistory200JSONResponse(page), nil
+}
+
+// historyPage reads the paging of a panel's or the income history.
+func historyPage(beforeID *int64, most *int) (before int64, limit int) {
+	limit = defaultHistoryLimit
+	if beforeID != nil {
+		before = *beforeID
+	}
+	if most != nil {
+		limit = *most
+	}
+	return before, limit
+}
+
+// toBudgetHistoryPage is a page of at most limit entries: a full one names the
+// next.
+func toBudgetHistoryPage(list []accounts.HistoryEntry, limit int) (gen.BudgetHistoryPage, error) {
 	page := gen.BudgetHistoryPage{Entries: make([]gen.AccountHistoryEntry, 0, len(list))}
 	for _, h := range list {
 		e, err := toAccountHistoryEntry(h)
 		if err != nil {
-			return nil, err
+			return page, err
 		}
 		page.Entries = append(page.Entries, e)
 	}
@@ -308,7 +324,7 @@ func (s *Server) ListBudgetHistory(ctx context.Context, req gen.ListBudgetHistor
 		next := list[len(list)-1].ID
 		page.NextBefore = &next
 	}
-	return gen.ListBudgetHistory200JSONResponse(page), nil
+	return page, nil
 }
 
 // AddPaySource adds a pay source to a checking or savings account.

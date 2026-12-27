@@ -42,6 +42,21 @@ export const availableHelp: HelpPart[] = [
 	}
 ];
 
+export const nextPayHelp: HelpPart[] = [
+	{ text: 'The next pay date with no deposit linked to it yet, and all the pay due that day.' }
+];
+
+export const incomeMonthHelp: HelpPart[] = [
+	{ text: 'All the pay your schedules bring this calendar month, arrived or not.' }
+];
+
+/** The pay form's On a weekend or holiday. */
+export const closedDayHelp: HelpPart[] = [
+	{
+		text: 'What happens to pay due on a Saturday, a Sunday, or a day US banks are closed: the 11 Federal Reserve holidays.'
+	}
+];
+
 /** Sync now; left is how many runs remain, when known. */
 export function syncNowHelp(left?: number): HelpPart[] {
 	const parts: HelpPart[] = [

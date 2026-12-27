@@ -119,6 +119,13 @@
 			</tr>
 			<tr>
 				<td class="desc">
+					<a href={resolve('/(app)/help/income')}>Income</a><span class="note">
+						Your pay, its schedule, and what weekends and holidays do to it.
+					</span>
+				</td>
+			</tr>
+			<tr>
+				<td class="desc">
 					<a href={resolve('/(app)/help/finance-day')}>The finance day</a><span class="note">
 						Budget panels, spending, pay, expected transactions, and the look-ahead.
 					</span>

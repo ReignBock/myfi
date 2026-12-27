@@ -21,6 +21,7 @@ type paySourceBody struct {
 	Day2      *int    `json:"day2"`
 	StartOn   string  `json:"startOn"`
 	StoppedOn *string `json:"stoppedOn"`
+	ClosedDay string  `json:"closedDay"`
 }
 
 type fdTxBody struct {
@@ -91,20 +92,19 @@ type lookAheadBody struct {
 }
 
 type panelBody struct {
-	Members        []personBody    `json:"members"`
-	Mine           bool            `json:"mine"`
-	CanEdit        bool            `json:"canEdit"`
-	Accounts       []accountBody   `json:"accounts"`
-	SpendingAmount *int64          `json:"spendingAmountCents"`
-	PeriodSpending *int64          `json:"periodSpendingAmountCents"`
-	DefaultAccount *int64          `json:"defaultAccountId"`
-	PaySources     []paySourceBody `json:"paySources"`
-	Confirm        []struct{}      `json:"confirm"`
-	Summary        summaryBody     `json:"summary"`
-	Transfers      []struct{}      `json:"possibleTransfers"`
-	BillPayments   []struct{}      `json:"possibleBillPayments"`
-	ToPay          []payItemBody   `json:"toPay"`
-	LookAhead      *lookAheadBody  `json:"lookAhead"`
+	Members        []personBody   `json:"members"`
+	Mine           bool           `json:"mine"`
+	CanEdit        bool           `json:"canEdit"`
+	Accounts       []accountBody  `json:"accounts"`
+	SpendingAmount *int64         `json:"spendingAmountCents"`
+	PeriodSpending *int64         `json:"periodSpendingAmountCents"`
+	DefaultAccount *int64         `json:"defaultAccountId"`
+	Confirm        []struct{}     `json:"confirm"`
+	Summary        summaryBody    `json:"summary"`
+	Transfers      []struct{}     `json:"possibleTransfers"`
+	BillPayments   []struct{}     `json:"possibleBillPayments"`
+	ToPay          []payItemBody  `json:"toPay"`
+	LookAhead      *lookAheadBody `json:"lookAhead"`
 	Upcoming       *struct {
 		Balance pointBody `json:"balance"`
 		ToPay   int64     `json:"toPayCents"`
@@ -207,7 +207,7 @@ func TestFinanceDayEndpoint(t *testing.T) {
 	wantStatus(t, e.As(jordan).Do("PUT", at("/budgets"), map[string]any{"members": []int64{int64(jordan)},
 		"spendingAmountCents": 50000, "defaultAccountId": checking}), 204)
 	wantStatus(t, e.As(jordan).Do("POST", at("/accounts/%d/pay-sources", checking), map[string]any{"name": "Salary",
-		"amountCents": 250000, "schedule": "monthly", "day1": 1, "startOn": "2026-11-01"}), 201)
+		"amountCents": 250000, "schedule": "monthly", "day1": 1, "startOn": "2026-11-01", "closedDay": "keep"}), 201)
 	res := e.As(jordan).Do("POST", at("/accounts/%d/expected", checking), map[string]any{"postedOn": "2026-11-20",
 		"amountCents": -12000, "description": "Car insurance", "repeat": "yearly"})
 	wantStatus(t, res, 201)
@@ -223,7 +223,7 @@ func TestFinanceDayEndpoint(t *testing.T) {
 	if !p.Mine || !p.CanEdit || len(p.Members) != 1 || p.Members[0] != (personBody{int64(jordan), "Jordan"}) ||
 		len(p.Accounts) != 1 || p.Accounts[0].ID != checking || p.SpendingAmount == nil || *p.SpendingAmount != 50000 ||
 		p.PeriodSpending != nil || p.DefaultAccount == nil || *p.DefaultAccount != checking ||
-		len(p.PaySources) != 1 || p.PaySources[0].Name != "Salary" || p.Confirm == nil || p.Transfers == nil || p.BillPayments == nil {
+		p.Confirm == nil || p.Transfers == nil || p.BillPayments == nil {
 		t.Fatalf("panel = %+v", p)
 	}
 	s := p.Summary
@@ -358,7 +358,7 @@ func TestPaySourceCRUD(t *testing.T) {
 	var ps paySourceBody
 	res.Decode(&ps)
 	if ps.ID == 0 || ps.AccountID != checking || ps.Name != "Salary" || ps.Amount != 250000 || ps.Schedule != "semimonthly" ||
-		ps.Day1 == nil || *ps.Day1 != 5 || ps.Day2 == nil || *ps.Day2 != 20 || ps.StartOn != "2026-11-05" || ps.StoppedOn != nil {
+		ps.Day1 == nil || *ps.Day1 != 5 || ps.Day2 == nil || *ps.Day2 != 20 || ps.StartOn != "2026-11-05" || ps.StoppedOn != nil || ps.ClosedDay != "before" {
 		t.Fatalf("added = %+v", ps)
 	}
 	wantProblem(t, e.As(casey).Do("POST", add, body), 403)
@@ -402,7 +402,7 @@ func TestPaySourceCRUD(t *testing.T) {
 	wantProblem(t, e.As(jordan).Do("DELETE", one, nil), 404)
 
 	var h budgetHistoryBody
-	e.As(jordan).Do("GET", at("/budgets/history?members=%d&members=%d", casey, jordan), nil).Decode(&h)
+	e.As(jordan).Do("GET", at("/income/history"), nil).Decode(&h)
 	var actions []string
 	for _, en := range h.Entries {
 		actions = append(actions, en.Action)
@@ -430,7 +430,7 @@ func TestAnswerPay(t *testing.T) {
 	}
 	ago := func(n int) string { return today.AddDate(0, 0, -n).Format("2006-01-02") }
 	res := e.As(jordan).Do("POST", at("/accounts/%d/pay-sources", checking), map[string]any{"name": "Salary", "amountCents": 250000,
-		"schedule": "weekly", "startOn": ago(9), "stoppedOn": today.AddDate(0, 0, 1).Format("2006-01-02")})
+		"schedule": "weekly", "closedDay": "keep", "startOn": ago(9), "stoppedOn": today.AddDate(0, 0, 1).Format("2006-01-02")})
 	wantStatus(t, res, 201)
 	var ps paySourceBody
 	res.Decode(&ps)

@@ -71,11 +71,17 @@ All in `web/src/lib/components/` unless a path is given.
 
 - `FinanceDayNav`: two arrow buttons left of the menu button. Back to current shows left of them, so the arrows keep their place. An arrow with nowhere to go is greyed. A Past, Current or Upcoming tag sits under the title.
 - One tab per panel, with its accounts under the tabs.
-- The menu button opens Panel settings, Pay and History for the open panel.
+- The menu button opens Panel settings and History for the open panel.
 - Balance at each finance day is a button at the right of the Look-ahead heading. It opens a table.
+
+## Income
+
+- `PaySourceForm` adds or edits income in a popup, with the next pay dates under its fields. The server works them out (`/income/dates`).
+- On a phone the schedule and the account go under the name.
+- The menu button opens the history of income. Late pay is asked about on the finance day.
 
 ## Navigation
 
 - **Sidebar:** a link with sub-links has an arrow button. Sub-links are hidden until it is opened, or until one of them is the current page. A long name ends in an ellipsis. The current page is a raised row with a 3px accent edge. Groups are managed on Profile. With two or more, they also show under Splits.
-- **Phone:** a top bar with "myFi" and the person's initial, which opens Profile, History and Help. A bottom bar with Overview, Accounts, Add, Finance day and Splits.
+- **Phone:** a top bar with "myFi" and the person's initial, which opens Profile, Income, History and Help. A bottom bar with Overview, Accounts, Add, Finance day and Splits.
 - The number waiting shows on Overview in both, and in the sidebar while Overview is closed.
