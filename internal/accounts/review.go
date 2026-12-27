@@ -12,6 +12,7 @@ import (
 
 	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/splits"
 )
 
 // How urgent an Attention is. An
@@ -185,12 +186,18 @@ func (s *Service) overdueBills(ctx context.Context, q querier, actor money.Perso
 	}
 	today := s.today()
 	yesterday := today.AddDate(0, 0, -1)
-	// Only bills with a due date that may be overdue. One made through an earlier
-	// day can have due dates that are not stored yet.
+	// Only bills the actor owns, pays or can edit, with a due date that waits: a
+	// stored one, or one still to make since the bill was last made.
 	rows, err := q.Query(ctx, `select b.id, coalesce(a.hidden, false) from bills b left join accounts a on a.id = b.paid_from_account_id
 		where b.account_id is null
-		  and (b.made_through < $1 or exists (select 1 from bill_dues d where d.bill_id = b.id and d.due_on <= $1 and `+waiting+`))
-		order by b.id`, yesterday)
+		  and (b.owner_id = $2 or a.owner_id = $2
+			or exists (select 1 from account_shares s where s.account_id = a.id and s.person_id = $2 and s.rights = $3)
+			or exists (select 1 from bill_splits sp where sp.bill_id = b.id and sp.ended_on is null and sp.payer_id = $2)
+			or exists (select 1 from split_entries e join bill_dues d on d.id = e.bill_due_id
+				where d.bill_id = b.id and e.deleted_at is null and e.payer_id = $2))
+		  and (`+splits.MakesDues+` and b.made_through < $1
+			or exists (select 1 from bill_dues d where d.bill_id = b.id and d.due_on <= $1 and `+waiting+`))
+		order by b.id`, yesterday, int64(actor), string(RightsEdit))
 	if err != nil {
 		return nil, fmt.Errorf("list overdue bills: %w", err)
 	}
@@ -226,7 +233,7 @@ func (s *Service) overdueBills(ctx context.Context, q querier, actor money.Perso
 		}
 		for _, d := range dues {
 			a := Attention{Kind: KindAttentionBill, Level: LevelAlert, Message: "This bill is overdue.", Name: b.Name, On: &d.On, At: d.On,
-				Amount: *d.Expected, BillID: &b.ID}
+				Amount: *d.Expected, BillID: &b.ID, ScheduledOn: &d.ScheduledOn}
 			e, made := entries[d.ID]
 			switch {
 			case made:

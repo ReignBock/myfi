@@ -79,13 +79,13 @@ func (b *dayBuilder) owing(pl placedBill) bool {
 	return !pl.linked && (!pl.Date.Before(from) || pl.Actual == nil)
 }
 
-// pickedBills returns the split bills whose payer picked an account the person
-// can see to pay them from. They may land in the person's panels though the person
-// is not in them.
+// pickedBills returns the bills for which the payer of a split, running or
+// ended, picked an account the person can see. Their due dates may land in the
+// person's panels though the person is not in them.
 func pickedBills(ctx context.Context, q querier, person money.PersonID) ([]int64, error) {
 	var out []int64
-	err := collect(ctx, q, `select sp.bill_id from bill_splits sp join accounts a on a.id = sp.paid_from_account_id
-		where sp.ended_on is null and a.removed_at is null
+	err := collect(ctx, q, `select distinct sp.bill_id from bill_splits sp join accounts a on a.id = sp.paid_from_account_id
+		where a.removed_at is null
 		  and (a.owner_id = $1 or exists (select 1 from account_shares s where s.account_id = a.id and s.person_id = $1))
 		order by 1`, int64(person), func(r pgx.Rows) error {
 		var id int64
@@ -112,10 +112,11 @@ func usablePaying(person string) string {
 // viewer.
 //
 // The paying account is the account of the bill's first linked transaction,
-// else the payer's pick for the bill, else the payer's Mine default
-// paying account. A pick or default that can no longer pay is read as none: the
-// account must be checking or savings the payer can still edit, and a default
-// must still be in the payer's Mine panel.
+// else the payer's pick for the split, else the payer's Mine default
+// paying account. A split entry made by a split that has ended keeps that split's
+// pick. A pick or default that can no longer pay is read as none: the account
+// must be checking or savings the payer can still edit, and a default must still
+// be in the payer's Mine panel.
 //
 // When the viewer sees the paying account, the bill lands in its panel: the
 // panel pays the whole bill, and its members' shares are its bills.
@@ -124,13 +125,13 @@ func usablePaying(person string) string {
 // panel gets one with no accounts for this (addMine). Other people's shares
 // then land in panels of theirs the viewer does not see.
 //
-// others are split bills whose payer picked an account the viewer sees. Those the viewer neither pays nor has a share in land in the panel of
-// that account without names; the rest are in bills.
+// others are split bills whose payer picked an account the viewer sees. Those the
+// viewer neither pays nor has a share in land in the panel of that account
+// without names; the rest are in bills.
 //
 // private are the open due dates of private bills. The payer is the owner, and
-// the pick is the bill's own Paid from, on any kind of account. A bill on an
-// account in no panel, hidden or in another currency, is left out as that account
-// is.
+// the pick is the bill's own Paid from, on any kind of account in the panels (load
+// reads no others).
 func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []splits.PersonBill, private []privateDue) error {
 	type unmade struct {
 		bill int64
@@ -154,11 +155,6 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 		all = append(all, placedBill{PersonBill: pb, anon: true})
 	}
 	for _, d := range private {
-		if from := d.bill.PaidFrom; from != nil {
-			if _, seen := b.panelOf[*from]; !seen {
-				continue
-			}
-		}
 		all = append(all, placedBill{private: true, paidFrom: d.bill.PaidFrom, PersonBill: splits.PersonBill{
 			Bill:   splits.Bill{Payee: d.bill.Name, Payer: d.bill.Owner, Date: d.due.On, Expected: d.due.Expected, BillID: &d.bill.ID},
 			Shares: []money.Share{{Person: d.bill.Owner, Amount: *d.due.Expected}}}})
@@ -204,19 +200,32 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 	}); err != nil {
 		return fmt.Errorf("read bill links: %w", err)
 	}
-	type pickKey struct{ bill, person int64 }
+	// The running split of each bill, under entry 0, and the split of each entry:
+	// the one in its group that covers its due date, the running one first, then
+	// the newest.
+	type pickKey struct{ entry, bill, person int64 }
 	picks := map[pickKey]int64{}
-	err = collect(ctx, q, `select sp.bill_id, sp.payer_id, sp.paid_from_account_id
-		from bill_splits sp join accounts a on a.id = sp.paid_from_account_id
-		where sp.ended_on is null and sp.bill_id = any($1) and `+usablePaying("sp.payer_id"), billIDs, func(r pgx.Rows) error {
+	readPick := func(r pgx.Rows) error {
 		var k pickKey
 		var acct int64
-		err := r.Scan(&k.bill, &k.person, &acct)
+		err := r.Scan(&k.entry, &k.bill, &k.person, &acct)
 		picks[k] = acct
 		return err
-	})
-	if err != nil {
+	}
+	if err := collect(ctx, q, `select 0::bigint, sp.bill_id, sp.payer_id, a.id
+		from bill_splits sp join accounts a on a.id = sp.paid_from_account_id
+		where sp.ended_on is null and sp.bill_id = any($1) and `+usablePaying("sp.payer_id"), billIDs, readPick); err != nil {
 		return fmt.Errorf("read picked paying accounts: %w", err)
+	}
+	if err := collect(ctx, q, `select x.entry, x.bill_id, x.payer_id, a.id
+		from (select distinct on (e.id) e.id as entry, sp.bill_id, sp.payer_id, sp.paid_from_account_id
+			from split_entries e join bill_dues d on d.id = e.bill_due_id
+			join bill_splits sp on sp.bill_id = d.bill_id and sp.group_id = e.group_id and sp.payer_id = e.payer_id
+			where e.id = any($1)
+			order by e.id, sp.from_on <= d.scheduled_on desc, sp.ended_on is null desc, sp.id desc) x
+		join accounts a on a.id = x.paid_from_account_id
+		where `+usablePaying("x.payer_id"), entryIDs, readPick); err != nil {
+		return fmt.Errorf("read picked paying accounts of split entries: %w", err)
 	}
 	defaults := map[money.PersonID]int64{}
 	err = collect(ctx, q, `select b.members[1], b.default_account_id
@@ -242,7 +251,7 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 		switch {
 		case !pl.private:
 			if acct, ok = linkAccount[targetOf(pl)]; !ok && pl.BillID != nil {
-				acct, ok = picks[pickKey{*pl.BillID, int64(pl.Payer)}]
+				acct, ok = picks[pickKey{pl.ID, *pl.BillID, int64(pl.Payer)}]
 			}
 		case pl.paidFrom != nil:
 			acct, ok = *pl.paidFrom, true

@@ -784,6 +784,7 @@ func TestOverdueBillAttention(t *testing.T) {
 		Level     string `json:"level"`
 		Name      string `json:"name"`
 		On        string `json:"on"`
+		Scheduled string `json:"scheduledOn"`
 		Amount    int64  `json:"amountCents"`
 		AccountID *int64 `json:"accountId"`
 		BillID    *int64 `json:"billId"`
@@ -796,7 +797,7 @@ func TestOverdueBillAttention(t *testing.T) {
 		e.As(who).Do("GET", at("/attention"), nil).Decode(&all)
 		return slices.DeleteFunc(all, func(a item) bool { return a.Kind != "bill" })
 	}
-	if got := bills(jordan); len(got) != 1 || got[0].Level != "alert" || got[0].Name != "Phone" || got[0].On != "2026-11-10" ||
+	if got := bills(jordan); len(got) != 1 || got[0].Level != "alert" || got[0].Name != "Phone" || got[0].On != "2026-11-10" || got[0].Scheduled != "2026-11-10" ||
 		got[0].Amount != 6500 || got[0].AccountID == nil || *got[0].AccountID != checking || *got[0].BillID != *phone.BillID ||
 		got[0].GroupID != nil || got[0].EntryID != nil {
 		t.Fatalf("Jordan's = %+v", got)

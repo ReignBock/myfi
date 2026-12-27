@@ -325,6 +325,12 @@ describe('attentionKey', () => {
 		const about = { kind: 'bill', code: '', at };
 		expect(attentionKey({ ...about, billId: 5 })).not.toBe(attentionKey({ ...about, billId: 6 }));
 	});
+	it('tells apart two due dates of one bill on one day', () => {
+		const about = { kind: 'bill', billId: 5, code: '', at };
+		expect(attentionKey({ ...about, scheduledOn: '2026-10-20' })).not.toBe(
+			attentionKey({ ...about, scheduledOn: '2026-11-20' })
+		);
+	});
 	it('tells apart the warnings of two promotions inside one card', () => {
 		const keys = [
 			attentionKey({ kind: 'promotion', accountId: 1, code: '', at }),

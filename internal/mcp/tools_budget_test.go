@@ -801,6 +801,17 @@ func TestOverdueBillAlert(t *testing.T) {
 			if a.GroupID != nil {
 				got[*a.BillID] = *a.GroupID
 			}
+			if (a.EntryID != nil) != (a.GroupID != nil) {
+				t.Errorf("%s reads %+v", c.who.Name, a)
+			}
+			if a.EntryID != nil {
+				// entry_id opens the bill in get_month; bill_id does not.
+				var view getMonthOut
+				decode(t, callTool(t, h.writer(c.who), "get_month", map[string]any{"group_id": *a.GroupID, "bill_id": *a.EntryID}), &view)
+				if view.Bill == nil || view.Bill.Payee != "Water Co" {
+					t.Errorf("get_month shows %+v", view.Bill)
+				}
+			}
 			if a.Level != accounts.LevelAlert || a.On != "2026-11-10" || a.Amount != "65.00" || a.Name == "" {
 				t.Errorf("%s reads %+v", c.who.Name, a)
 			}

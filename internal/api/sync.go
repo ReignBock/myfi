@@ -145,7 +145,7 @@ func toAttention(as []accounts.Attention) []gen.Attention {
 				g.Panel = &panel
 			}
 			g.TransactionId, g.PromotionId = a.TransactionID, a.PromotionID
-			g.BillId, g.GroupId, g.EntryId = a.BillID, a.GroupID, a.EntryID
+			g.BillId, g.GroupId, g.EntryId, g.ScheduledOn = a.BillID, a.GroupID, a.EntryID, datePtr(a.ScheduledOn)
 			if a.Kind == accounts.KindAttentionDue {
 				payoff, predicted := a.Payoff, a.Predicted
 				g.Payoff, g.Predicted = &payoff, &predicted

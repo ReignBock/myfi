@@ -1,13 +1,21 @@
 package accounts_test
 
 import (
+	"context"
 	"slices"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/budget"
 	"github.com/ReignBock/myfi/internal/money"
+	"github.com/ReignBock/myfi/internal/simplefin"
+	"github.com/ReignBock/myfi/internal/splits"
 )
 
 // Bills on the finance day and the look-ahead: private ones, split ones, and
@@ -434,4 +442,239 @@ func TestAttentionNamesADueDateOnce(t *testing.T) {
 	if got := f.billAlerts(f.jordan); len(got) != 0 {
 		t.Fatalf("a second alert: %+v", got)
 	}
+}
+
+// TestAttentionTellsDueDatesApart: two due dates of one bill moved to one day
+// are two alerts, each with its scheduled date.
+func TestAttentionTellsDueDatesApart(t *testing.T) {
+	f := newLinkFixture(t)
+	b := f.addBill(f.jordan, f.paidFrom(phone("2026-11-20"), f.everyday))
+	f.today("2026-12-22")
+	on := day("2026-12-20")
+	_, err := f.changeDue(f.jordan, b.ID, "2026-11-20", accounts.DueInput{On: &on})
+	f.check(err)
+	got := f.billAlerts(f.jordan)
+	if len(got) != 2 {
+		t.Fatalf("alerts = %+v", got)
+	}
+	for i, want := range []string{"2026-11-20", "2026-12-20"} {
+		if a := got[i]; !a.On.Equal(on) || a.ScheduledOn == nil || !a.ScheduledOn.Equal(day(want)) {
+			t.Fatalf("alert %d = %+v, want the one of %s", i, a, want)
+		}
+	}
+}
+
+// queryCount counts the statements a pool runs.
+type queryCount struct{ n atomic.Int64 }
+
+func (c *queryCount) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	c.n.Add(1)
+	return ctx
+}
+
+func (c *queryCount) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// TestAttentionReadsOnlyOpenBills: bills with nothing left to pay, and bills
+// of others, add no statements to a person's alerts.
+func TestAttentionReadsOnlyOpenBills(t *testing.T) {
+	f := newLinkFixture(t)
+	var c queryCount
+	cfg := f.db.Config()
+	cfg.ConnConfig.Tracer = &c
+	db, err := pgxpool.NewWithConfig(f.ctx, cfg)
+	f.check(err)
+	t.Cleanup(db.Close)
+	svc := accounts.NewService(db, f.box, &simplefin.Client{}, time.UTC, f.clk.now).
+		WithSplits(splits.NewService(db, time.UTC, f.clk.now))
+	statements := func(who money.PersonID) int64 {
+		t.Helper()
+		before := c.n.Load()
+		_, err := svc.NeedsAttention(f.ctx, who)
+		f.check(err)
+		return c.n.Load() - before
+	}
+	f.today("2027-03-01")
+	jordan, casey := statements(f.jordan), statements(f.casey)
+	f.today("2026-11-15")
+	once := f.addBill(f.jordan, f.paidFrom(plumber("2026-11-16"), f.everyday))
+	stopped := f.addBill(f.jordan, phone("2026-11-17"))
+	f.today("2026-11-20")
+	for id, on := range map[int64]string{once.ID: "2026-11-16", stopped.ID: "2026-11-17"} {
+		_, err := f.changeDue(f.jordan, id, on, accounts.DueInput{Closed: ptr(true)})
+		f.check(err)
+	}
+	f.check(f.svc.StopBill(f.ctx, f.jordan, stopped.ID))
+	f.today("2027-03-01")
+	if got := statements(f.jordan); got != jordan {
+		t.Errorf("%d statements with two bills that are over, want %d", got, jordan)
+	}
+	f.addBill(f.jordan, phone("2027-01-20"))
+	if got := f.billAlerts(f.jordan); len(got) != 2 {
+		t.Fatalf("Jordan's = %+v", got)
+	}
+	if got := statements(f.casey); got != casey {
+		t.Errorf("%d statements for Casey with Jordan's bill overdue, want %d", got, casey)
+	}
+}
+
+// jointDay is a panel of Jordan's and Riley's joint account, and Jordan's own.
+func (f *linkFixture) jointDay() (joint int64) {
+	f.t.Helper()
+	f.today("2026-12-16")
+	joint = f.syncedAccount(f.jordan, accounts.KindChecking, "Joint")
+	f.share(joint, f.riley, accounts.RightsEdit)
+	f.days(f.jordan, 1, 15)
+	f.days(f.riley, 1, 15)
+	f.balance(f.everyday, "2026-12-16", 100000)
+	f.balance(joint, "2026-12-16", 100000)
+	f.check(f.svc.SetBudget(f.ctx, f.jordan, []money.PersonID{f.jordan}, nil, &f.everyday))
+	return joint
+}
+
+// TestKeptEntryStaysOnItsPanel: an entry with an amount typed in stays, after
+// its split ends, on the account the payer picked for that split, also when
+// another split runs, until that account cannot pay any more.
+func TestKeptEntryStaysOnItsPanel(t *testing.T) {
+	f := newLinkFixture(t)
+	joint := f.jointDay()
+	b := f.addBill(f.jordan, f.shared(f.paidFrom(utilities("2026-12-21"), joint)))
+	_, err := f.changeDue(f.jordan, b.ID, "2026-12-21", accounts.DueInput{Actual: cents(14000)})
+	f.check(err)
+	onJoint := func(when string) {
+		t.Helper()
+		fd := f.financeDay(f.jordan, "")
+		want := []payRow{{Kind: accounts.PayBill, On: "2026-12-21", Name: "City Utilities", Amount: 14000, Share: 8400}}
+		if got := payRows(f.panelDay(fd, f.jordan, f.riley).ToPay); !slices.Equal(got, want) {
+			t.Fatalf("%s: the joint panel = %+v, want %+v", when, got, want)
+		}
+		if got := f.panelDay(fd, f.jordan).ToPay; len(got) != 0 {
+			t.Fatalf("%s: Jordan's own panel = %+v", when, payRows(got))
+		}
+		agree(t, fd)
+		// Riley is outside the group.
+		want = []payRow{{Kind: accounts.PayBill, On: "2026-12-21", Name: accounts.LabelSplitBill, Amount: 14000}}
+		if got := payRows(f.panelDay(f.financeDay(f.riley, ""), f.jordan, f.riley).ToPay); !slices.Equal(got, want) {
+			t.Fatalf("%s: Riley's = %+v, want %+v", when, got, want)
+		}
+	}
+	onJoint("while it is split")
+	_, err = f.svc.EndBillSplit(f.ctx, f.jordan, b.ID)
+	f.check(err)
+	onJoint("after the split")
+	f.split(f.jordan, b.ID, f.cabin("2027-01-21", f.jordan))
+	f.check(f.svc.SetSplitPaidFrom(f.ctx, f.jordan, b.ID, &f.everyday))
+	onJoint("with a later split on another account")
+
+	f.must(f.svc.UpdateAccount(f.ctx, f.jordan, joint, accounts.AccountUpdate{Hidden: ptr(true)}))
+	if got := payRows(f.panelDay(f.financeDay(f.jordan, ""), f.jordan).ToPay); len(got) != 1 || got[0].Amount != 14000 {
+		t.Fatalf("with the account hidden = %+v", got)
+	}
+}
+
+// billMoney is what a panel counts for one bill due on 2026-12-21: the items of
+// step 3 and the look-ahead's money out for it on 2026-12-16, and Bills and
+// Spending once that period is over.
+type billMoney struct {
+	Items              int
+	Ahead              money.Cents
+	Bills, Spending    money.Cents
+	Covered, PaysWhole bool
+}
+
+func (f *linkFixture) billMoney(bill int64, whole money.Cents, members ...money.PersonID) billMoney {
+	f.t.Helper()
+	fd := f.financeDay(f.jordan, "")
+	p := f.panelDay(fd, members...)
+	var m billMoney
+	for _, it := range p.ToPay {
+		if it.BillID == nil || *it.BillID != bill {
+			f.t.Fatalf("to pay = %+v", payRows(p.ToPay))
+		}
+		m.Items++
+		m.Covered, m.PaysWhole = it.Covered, it.Amount == whole
+	}
+	for _, it := range aheadOf(p, bill) {
+		if it.On.Before(day("2027-01-01")) {
+			m.Ahead += it.Amount
+		}
+	}
+	agree(f.t, fd)
+	f.today("2027-01-02")
+	sum := f.panelDay(f.financeDay(f.jordan, ""), members...).Summary
+	m.Bills, m.Spending = sum.Bills, sum.Spending
+	f.today("2026-12-16")
+	return m
+}
+
+// TestUnlinkedBillCountsOnce: a payment moves a due date from the look-ahead to
+// Bills, and an unlink moves it back, with the transaction as spending.
+func TestUnlinkedBillCountsOnce(t *testing.T) {
+	for name, c := range map[string]struct {
+		share         bool
+		before, after money.Cents // Bills in the period, unpaid and paid
+	}{
+		"private": {false, 0, 13840},
+		"split":   {true, 8304, 8304},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newLinkFixture(t)
+			joint := f.jointDay()
+			in := f.paidFrom(utilities("2026-12-21"), joint)
+			if c.share {
+				in = f.shared(in)
+			}
+			b := f.addBill(f.jordan, in)
+			tx := f.tx(joint, "2026-12-16", -13840, "CITY UTILITIES")
+			open := billMoney{Items: 1, Ahead: -13840, Bills: c.before, Spending: 13840, PaysWhole: true}
+			if got := f.billMoney(b.ID, 13840, f.jordan, f.riley); got != open {
+				t.Fatalf("before = %+v, want %+v", got, open)
+			}
+			f.linkDue(f.jordan, tx, b.ID, "2026-12-21")
+			paid := billMoney{Items: 1, Bills: c.after, Covered: true, PaysWhole: true}
+			if got := f.billMoney(b.ID, 13840, f.jordan, f.riley); got != paid {
+				t.Fatalf("paid = %+v, want %+v", got, paid)
+			}
+			f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
+			if got := f.billMoney(b.ID, 13840, f.jordan, f.riley); got != open {
+				t.Fatalf("after the unlink = %+v, want %+v", got, open)
+			}
+		})
+	}
+}
+
+// TestBillCountsOnceAfterItsSplit: when a split ends, an unpaid due date is the
+// owner's alone and a paid one stays the group's, each counted once.
+func TestBillCountsOnceAfterItsSplit(t *testing.T) {
+	setup := func(t *testing.T) (*linkFixture, int64, int64) {
+		f := newLinkFixture(t)
+		joint := f.jointDay()
+		return f, joint, f.addBill(f.jordan, f.shared(f.paidFrom(utilities("2026-12-21"), joint))).ID
+	}
+	end := func(f *linkFixture, id int64) {
+		f.t.Helper()
+		_, err := f.svc.EndBillSplit(f.ctx, f.jordan, id)
+		f.check(err)
+	}
+	t.Run("unpaid", func(t *testing.T) {
+		f, _, id := setup(t)
+		end(f, id)
+		// The owner's own pick is the joint account too.
+		if got, want := f.billMoney(id, 13840, f.jordan, f.riley), (billMoney{Items: 1, Ahead: -13840, PaysWhole: true}); got != want {
+			t.Fatalf("the joint panel = %+v, want %+v", got, want)
+		}
+		if got := f.billMoney(id, 13840, f.jordan); got != (billMoney{}) {
+			t.Fatalf("Jordan's own panel = %+v", got)
+		}
+	})
+	t.Run("paid", func(t *testing.T) {
+		f, joint, id := setup(t)
+		f.linkDue(f.jordan, f.tx(joint, "2026-12-16", -13840, "CITY UTILITIES"), id, "2026-12-21")
+		end(f, id)
+		if got, want := f.billMoney(id, 13840, f.jordan, f.riley), (billMoney{Items: 1, Bills: 8304, Covered: true, PaysWhole: true}); got != want {
+			t.Fatalf("the joint panel = %+v, want %+v", got, want)
+		}
+		if got := f.billMoney(id, 13840, f.jordan); got != (billMoney{}) {
+			t.Fatalf("Jordan's own panel = %+v", got)
+		}
+	})
 }

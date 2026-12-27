@@ -4191,9 +4191,14 @@ export interface components {
             panel?: string;
             /**
              * Format: int64
-             * @description Kind bill only. The bill.
+             * @description Kind bill only. The bill. `entryId`, not this, is the ID in a group's month.
              */
             billId?: number;
+            /**
+             * Format: date
+             * @description Kind bill only. The date the bill's repeat gives this due date, which tells it from the bill's others. `on` can be moved to another day.
+             */
+            scheduledOn?: string;
             /**
              * Format: int64
              * @description Kind bill only. The group that splits it. Left out when none does.

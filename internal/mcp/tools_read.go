@@ -126,8 +126,9 @@ type attentionOut struct {
 	Expected string `json:"expected,omitempty" jsonschema:"difference: dollars expected; amount is what the charge was"`
 	Payoff   bool   `json:"payoff,omitempty" jsonschema:"due: true for a 0% promotion's payoff"`
 	Count    int    `json:"count,omitempty" jsonschema:"predictions: how many balances to confirm"`
-	BillID   *int64 `json:"bill_id,omitempty" jsonschema:"bill: the bill"`
+	BillID   *int64 `json:"bill_id,omitempty" jsonschema:"bill: the bill; not the ID that get_month takes as bill_id, which is entry_id"`
 	GroupID  *int64 `json:"group_id,omitempty" jsonschema:"bill: the group that splits it, missing when none does"`
+	EntryID  *int64 `json:"entry_id,omitempty" jsonschema:"bill: the split of this due date in its group, which get_month takes as bill_id; missing when no group splits it or it is not made yet"`
 }
 
 func toAttentionOut(a accounts.Attention) attentionOut {
@@ -138,7 +139,7 @@ func toAttentionOut(a accounts.Attention) attentionOut {
 		accounts.KindAttentionBill:
 		out.Name, out.On, out.Amount = a.Name, dateOf(a.On), money.FormatDollars(a.Amount)
 		out.TransactionID, out.PromotionID, out.Payoff, out.Predicted = a.TransactionID, a.PromotionID, a.Payoff, a.Predicted
-		out.BillID, out.GroupID = a.BillID, a.GroupID
+		out.BillID, out.GroupID, out.EntryID = a.BillID, a.GroupID, a.EntryID
 		if a.Kind == accounts.KindAttentionDifference {
 			out.Expected = money.FormatDollars(a.Expected)
 		}

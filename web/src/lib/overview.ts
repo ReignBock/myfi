@@ -253,8 +253,9 @@ export function landingPath(
 
 /**
  * A key for a Needs attention item: its kind, its account (or connection),
- * promotion, interest payment and bill, its code and its time. Two items never
- * share them all.
+ * promotion, interest payment, and bill with the due date's scheduled date, its
+ * code and its time. Two items never share them all: two due dates of a bill can
+ * be moved to one day.
  */
 export function attentionKey(a: {
 	kind: string;
@@ -263,11 +264,12 @@ export function attentionKey(a: {
 	promotionId?: number;
 	transactionId?: number;
 	billId?: number;
+	scheduledOn?: string;
 	code: string;
 	at: string;
 }): string {
 	const about = a.accountId != null ? `a${a.accountId}` : `c${a.connectionId ?? ''}`;
-	return `${a.kind} ${about} p${a.promotionId ?? ''} t${a.transactionId ?? ''} b${a.billId ?? ''} ${a.code} ${a.at}`;
+	return `${a.kind} ${about} p${a.promotionId ?? ''} t${a.transactionId ?? ''} b${a.billId ?? ''} ${a.scheduledOn ?? ''} ${a.code} ${a.at}`;
 }
 
 /**

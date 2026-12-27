@@ -63,7 +63,7 @@ func toBudgetTxOuts(ts []accounts.Transaction) []budgetTxOut {
 
 // budgetBillOut is a split bill as the budget sees it.
 type budgetBillOut struct {
-	ID              int64  `json:"id,omitempty" jsonschema:"missing for a bill not made yet"`
+	ID              int64  `json:"id,omitempty" jsonschema:"the split in its group, which get_month takes as bill_id; missing for a bill not made yet"`
 	RecurringBillID *int64 `json:"recurring_bill_id,omitempty"`
 	GroupID         int64  `json:"group_id"`
 	BillType        string `json:"bill_type"`
@@ -123,7 +123,7 @@ type payItemOut struct {
 	Share           string         `json:"share,omitempty" jsonschema:"bill: the panel members' share in dollars"`
 	AccountID       int64          `json:"account_id,omitempty" jsonschema:"due: the card, loan or promotion; bill: the account chosen to pay it from, when no group splits it"`
 	TransactionID   int64          `json:"transaction_id,omitempty" jsonschema:"expected: the expected transaction; matched: the real transaction; bill: the newest payment of one that no group splits"`
-	BillID          *int64         `json:"bill_id,omitempty" jsonschema:"bill: the bill this is a due date of; missing for a transaction split alone and for a Split bill of a group you are not in"`
+	BillID          *int64         `json:"bill_id,omitempty" jsonschema:"bill: the bill this is a due date of; missing for a transaction split alone and for a Split bill of a group you are not in. Not the ID that get_month takes as bill_id: that is the id in bill"`
 	Match           *matchOut      `json:"match,omitempty" jsonschema:"matched, and bill with a payment when no group splits it: how the payment compares with what was expected; one still different or waiting on change or keep stays listed on later finance days"`
 	Bill            *budgetBillOut `json:"bill,omitempty"`
 	Covered         bool           `json:"covered"`
@@ -159,7 +159,7 @@ type changeOut struct {
 	Label           string   `json:"label"`
 	AccountID       int64    `json:"account_id" jsonschema:"the account line it moves; 0 when the panel has no checking or savings account"`
 	RefID           int64    `json:"ref_id,omitempty" jsonschema:"the pay source, expected transaction, account due, or split bill"`
-	BillID          int64    `json:"bill_id,omitempty" jsonschema:"the bill it is a due date of; missing for a transaction split alone and for a Split bill of a group you are not in"`
+	BillID          int64    `json:"bill_id,omitempty" jsonschema:"the bill it is a due date of; missing for a transaction split alone and for a Split bill of a group you are not in. Not the ID that get_month takes as bill_id: for kinds bill and share that is ref_id"`
 	RecurringBillID int64    `json:"recurring_bill_id,omitempty" jsonschema:"the recurring bill a split bill comes from"`
 	Dates           []string `json:"dates" jsonschema:"each date it falls on, YYYY-MM-DD"`
 	Amount          string   `json:"amount" jsonschema:"total dollars with the bank's sign: negative is money out"`
