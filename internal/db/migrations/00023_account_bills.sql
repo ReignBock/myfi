@@ -23,4 +23,4 @@ comment on column payment_links.bill_due_id is 'The shared due date this pays. N
 comment on column bills.first_on is 'The date whose day the repeats count from. It can be before from_on. For an account''s payment, a January date with its due day.';
 comment on column bill_dues.highest_cents is 'The most a shared due date of an account''s payment has come to. Null: work its amount out anew.';
 comment on column bill_dues.lower_on is 'The first day the account''s balance gave this due date a lower amount than it has.';
-comment on column bill_dues.owed_cents is 'What the account owed when the amount of this due date was last worked out. Negative when it was overpaid.';
+comment on column bill_dues.owed_cents is 'What the account owed when the amount of this due date was last worked out. Negative when it was overpaid. Null: do not compare with the next.';

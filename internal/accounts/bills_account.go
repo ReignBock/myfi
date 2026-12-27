@@ -136,9 +136,9 @@ func dayInJanuary(year, day int) time.Time { return financeday.OnDate(day, year,
 
 // followAccount brings the bill of an account's payment in line after the
 // account's details, kind or name changed. The caller has locked the bill with
-// lockAccountBills and then the account. anew says that the change sets what is
-// due: the amounts a group shares then start anew.
-func (s *Service) followAccount(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID int64, anew bool) error {
+// lockAccountBills and then the account. change is what it does to the amounts a
+// group shares, nil for nothing.
+func (s *Service) followAccount(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID int64, change shareChange) error {
 	det, err := readDetails(ctx, tx, accountID)
 	if err != nil {
 		return err
@@ -161,9 +161,9 @@ func (s *Service) followAccount(ctx context.Context, tx pgx.Tx, actor money.Pers
 	if a.kind == KindCard {
 		return s.finishSplit(ctx, tx, actor, b, sp)
 	}
-	if anew {
-		if err := startAnew(ctx, tx, b.ID); err != nil {
-			return fmt.Errorf("start the amounts of bill %d anew: %w", b.ID, err)
+	if change != nil {
+		if err := change(ctx, tx, b.ID); err != nil {
+			return fmt.Errorf("change the shared amounts of bill %d: %w", b.ID, err)
 		}
 	}
 	return s.syncSplit(ctx, tx, &actor, b, sp)
@@ -435,7 +435,7 @@ func readSplitDues(ctx context.Context, q querier, billID int64) ([]splitDue, er
 			exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month),
 			(select count(*) from payment_links l where l.bill_due_id = d.id),
 			(select coalesce(sum(abs(l.snap_amount_cents)), 0)::bigint from payment_links l where l.bill_due_id = d.id),
-			d.highest_cents, d.lower_on, coalesce(d.owed_cents, 0), d.deleted_at is not null
+			d.highest_cents, d.lower_on, d.owed_cents, d.deleted_at is not null
 		from bill_dues d left join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
 		where d.bill_id = $1 order by d.scheduled_on`, billID)
 	if err != nil {

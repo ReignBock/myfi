@@ -28,20 +28,26 @@ func (f *linkFixture) wantNet(y int, m time.Month, jordan, casey money.Cents) {
 	}
 }
 
-// payoffPromo makes a manual promotion of Jordan's that owes $900, with its
+// payoffPromo is payoffOf with $900.
+func (f *linkFixture) payoffPromo() (promo, bill int64) {
+	f.t.Helper()
+	return f.payoffOf(90000)
+}
+
+// payoffOf makes a manual promotion of Jordan's that owes an amount, with its
 // payoff on December 20 and nothing due before it. Jordan's finance day is
 // December 15, and it is that day. It is split with Casey.
-func (f *linkFixture) payoffPromo() (promo, bill int64) {
+func (f *linkFixture) payoffOf(owed money.Cents) (promo, bill int64) {
 	f.t.Helper()
 	f.moveTo("2026-12-10")
 	f.days(f.jordan, 15)
-	promo = f.manualOf(f.jordan, accounts.KindPromotion, "Sofa", -90000, "2026-12-01")
+	promo = f.manualOf(f.jordan, accounts.KindPromotion, "Sofa", -owed, "2026-12-01")
 	f.check(f.svc.SetDetails(f.ctx, f.jordan, promo, accounts.Details{DueDay: 25, PaymentCents: cents(10000), PromoEndOn: ptr(day("2026-12-23")),
 		PostPromoRateBP: ptr(money.RateBP(2499)), PayoffDays: ptr(3)}))
 	bill = f.billOf(promo)
 	f.split(f.jordan, bill, f.halves("2026-12-20"))
 	f.moveTo("2026-12-15")
-	f.wantEntries(bill, "2026-12-20 90000/- Jordan")
+	f.wantEntries(bill, fmt.Sprintf("2026-12-20 %d/- Jordan", owed))
 	return promo, bill
 }
 
@@ -142,6 +148,8 @@ func TestSharedPayoff(t *testing.T) {
 		f := newLinkFixture(t)
 		promo, bill := f.payoffPromo()
 		f.check(f.svc.Confirm(f.ctx, f.jordan, promo, nil, day("2026-12-15"), -80000))
+		f.wantEntries(bill, waits)
+		f.moveTo("2026-12-22")
 		f.wantEntries(bill, "2026-12-20 80000/- Jordan")
 	})
 	t.Run("split after a payment", func(t *testing.T) {

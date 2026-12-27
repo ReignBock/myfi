@@ -128,12 +128,14 @@ func latestConfirmed(ctx context.Context, q querier, accountID int64, day time.T
 }
 
 // manualBalance is a manual account's balance on one day. Balance keeps the
-// bank's sign. On is the day of the confirmed balance or the latest
-// prediction it builds on. Known is false when there is no confirmed balance
-// on or before the day. Steps are the predictions from the confirmed balance
-// through the day, never past today. Predicted is true when there are any.
+// bank's sign, and so does confirmed, the balance it starts from. On is the day of
+// the confirmed balance or the latest prediction it builds on. Known is false when
+// there is no confirmed balance on or before the day. Steps are the predictions from
+// the confirmed balance through the day, never past today. Predicted is true when
+// there are any.
 type manualBalance struct {
 	balance   money.Cents
+	confirmed money.Cents
 	on        time.Time
 	known     bool
 	predicted bool
@@ -167,7 +169,7 @@ func manualBalanceOn(ctx context.Context, q querier, accountID int64, kind strin
 	if err != nil {
 		return manualBalance{}, err
 	}
-	out := manualBalance{balance: conf, on: confOn, known: true}
+	out := manualBalance{balance: conf, confirmed: conf, on: confOn, known: true}
 	if predicts(true, kind, det) {
 		owed := -conf
 		accrues := kind != KindPromotion && det.RateBP > 0
@@ -409,7 +411,7 @@ type confirmRecord struct {
 // With promotionID it is the remaining balance of that promotion, which must
 // be inside this account, and is 0 or owed. onDay must not be in the future.
 func (s *Service) Confirm(ctx context.Context, actor money.PersonID, accountID int64, promotionID *int64, onDay time.Time, balance money.Cents) error {
-	return s.writeOwed(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx) (bool, error) {
+	return s.writeOwed(ctx, actor, accountID, RightsEdit, typedBalance, func(tx pgx.Tx) (bool, error) {
 		var manual bool
 		if err := tx.QueryRow(ctx, `select manual from accounts where id = $1`, accountID).Scan(&manual); err != nil {
 			return false, fmt.Errorf("read account %d: %w", accountID, err)

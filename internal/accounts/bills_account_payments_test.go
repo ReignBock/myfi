@@ -276,18 +276,24 @@ func TestSharedEntryFollowsAtOnce(t *testing.T) {
 		f := newLinkFixture(t)
 		loan, bill := f.splitHomeLoan()
 		f.check(f.svc.Confirm(f.ctx, f.jordan, loan, nil, day("2026-12-01"), -70000))
+		f.wantEntries(bill, "2026-12-15 185000/- Jordan") // a payment can still be linked
+		f.moveTo("2026-12-17")
 		f.wantEntries(bill, "2026-12-15 70000/- Jordan")
+		f.check(f.svc.Confirm(f.ctx, f.jordan, loan, nil, day("2026-12-02"), -80000))
+		f.wantEntries(bill, "2026-12-15 80000/- Jordan")
 	})
 	t.Run("typed transaction", func(t *testing.T) {
 		f := newLinkFixture(t)
 		loan, bill := f.splitHomeLoan()
 		f.check(f.svc.Confirm(f.ctx, f.jordan, loan, nil, day("2026-11-30"), -70000))
+		f.moveTo("2026-12-17")
+		f.wantEntries(bill, "2026-12-15 70000/- Jordan")
 		e, err := f.svc.AddEntry(f.ctx, f.jordan, loan, accounts.EntryInput{PostedOn: day("2026-12-01"), Amount: -5000, Description: "Fee"})
 		f.check(err)
 		f.wantEntries(bill, "2026-12-15 75000/- Jordan")
 		f.check(f.svc.DeleteEntry(f.ctx, f.jordan, e.ID))
 		f.wantEntries(bill, "2026-12-15 75000/- Jordan") // it can be a payment to link
-		f.moveTo("2026-12-17")
+		f.moveTo("2026-12-24")
 		f.wantEntries(bill, "2026-12-15 70000/- Jordan")
 	})
 	t.Run("bank sync", func(t *testing.T) {

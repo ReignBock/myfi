@@ -190,3 +190,110 @@ func TestSharedLastPaymentLate(t *testing.T) {
 	f.wantEntries(bill, "2026-12-15 100000/100000 Jordan")
 	f.wantNet(2026, 12, 50000, -50000)
 }
+
+// TestSharedTypedBalance: a person types what a manual account owes, and links its
+// payments before or after that. The payment of the 16th is dated before, on or after
+// the typed balance, and counts once.
+func TestSharedTypedBalance(t *testing.T) {
+	setup := func(t *testing.T) (f *linkFixture, promo, bill int64, types func(string, money.Cents)) {
+		f = newLinkFixture(t)
+		promo, bill = f.payoffOf(100000)
+		f.moveTo("2026-12-17")
+		return f, promo, bill, func(on string, owed money.Cents) {
+			f.check(f.svc.Confirm(f.ctx, f.jordan, promo, nil, day(on), -owed))
+		}
+	}
+	const waits = "2026-12-20 100000/- Jordan"
+	const paid = "2026-12-20 100000/100000 Jordan"
+	for _, typed := range []string{"2026-12-17", "2026-12-16", "2026-12-15"} {
+		for _, first := range []string{"type", "link"} {
+			for _, rest := range []string{"2026-12-18", "2026-12-28"} {
+				t.Run(fmt.Sprintf("$400 of %s, %s first, the rest on %s", typed, first, rest), func(t *testing.T) {
+					f, promo, bill, types := setup(t)
+					if first == "type" {
+						types(typed, 40000)
+						f.wantEntries(bill, waits)
+					}
+					f.pay(promo, "2026-12-16", 60000)
+					if first == "link" {
+						types(typed, 40000)
+					}
+					f.wantEntries(bill, waits)
+					f.wantNet(2026, 12, 0, 0)
+					f.moveTo(rest)
+					f.pay(promo, rest, 40000)
+					f.wantEntries(bill, paid)
+					f.wantNet(2026, 12, 50000, -50000)
+					f.moveTo("2026-12-31")
+					f.wantEntries(bill, paid)
+				})
+			}
+			t.Run(fmt.Sprintf("$0 of %s, %s first", typed, first), func(t *testing.T) {
+				f, promo, bill, types := setup(t)
+				if first == "type" {
+					types(typed, 0)
+					f.wantEntries(bill, waits)
+				}
+				f.pay(promo, "2026-12-16", 100000)
+				if first == "link" {
+					types(typed, 0)
+				}
+				f.wantEntries(bill, paid)
+				f.wantNet(2026, 12, 50000, -50000)
+				f.moveTo("2026-12-31")
+				f.wantEntries(bill, paid)
+			})
+		}
+	}
+	t.Run("$0, linked after 7 days", func(t *testing.T) {
+		f, promo, bill, types := setup(t)
+		types("2026-12-17", 0)
+		f.moveTo("2026-12-24")
+		f.wantEntries(bill)
+		f.pay(promo, "2026-12-16", 100000)
+		f.wantEntries(bill, paid)
+	})
+	t.Run("a correction", func(t *testing.T) {
+		f, promo, bill, types := setup(t)
+		types("2026-12-17", 80000)
+		f.moveTo("2026-12-23")
+		f.wantEntries(bill, waits)
+		f.moveTo("2026-12-24")
+		f.wantEntries(bill, "2026-12-20 80000/- Jordan")
+		f.pay(promo, "2026-12-24", 80000)
+		f.wantEntries(bill, "2026-12-20 80000/80000 Jordan")
+		f.wantNet(2026, 12, 40000, -40000)
+	})
+	t.Run("a correction, Paid another way", func(t *testing.T) {
+		f, promo, bill, types := setup(t)
+		types("2026-12-17", 80000)
+		f.moveTo("2026-12-21")
+		f.wantEntries(bill, waits)
+		f.check(f.svc.MarkHandled(f.ctx, f.jordan, promo, day("2026-12-20"), accounts.DueItem{Payoff: true}))
+		f.wantEntries(bill, "2026-12-20 80000/80000 Jordan")
+	})
+	t.Run("more, nothing linked", func(t *testing.T) {
+		f, _, bill, types := setup(t)
+		types("2026-12-17", 120000)
+		f.wantEntries(bill, "2026-12-20 120000/- Jordan")
+	})
+	t.Run("the payment is not in it yet", func(t *testing.T) {
+		f, promo, bill, types := setup(t)
+		f.pay(promo, "2026-12-16", 60000)
+		types("2026-12-17", 100000)
+		f.wantEntries(bill, waits)
+		types("2026-12-17", 40000)
+		f.pay(promo, "2026-12-17", 40000)
+		f.wantEntries(bill, paid)
+	})
+	t.Run("a credit", func(t *testing.T) {
+		// It owed $800: the $900 is $100 too much, and that is not shared.
+		f, promo, bill, types := setup(t)
+		f.pay(promo, "2026-12-16", 90000)
+		types("2026-12-17", -10000)
+		f.wantEntries(bill, waits)
+		f.moveTo("2026-12-24")
+		f.wantEntries(bill, "2026-12-20 80000/80000 Jordan")
+		f.wantNet(2026, 12, 40000, -40000)
+	})
+}

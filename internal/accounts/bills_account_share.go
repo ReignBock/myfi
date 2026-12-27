@@ -25,7 +25,7 @@ const shareWait = 7
 type shareAmount struct {
 	amount  money.Cents  // 0 when nothing is due
 	highest *money.Cents // the most it has come to, nil to work it out anew
-	owed    money.Cents  // what the account owed when it was last worked out
+	owed    *money.Cents // what the account owed when it was last worked out, nil to compare anew
 	lowerOn *time.Time   // the first day the result was lower than the amount
 	// after is the result once a payment of extra is linked too.
 	after func(extra money.Cents) money.Cents
@@ -45,8 +45,8 @@ type shareFacts struct {
 // there are none, or the balance is exact. A lower one counts after shareWait days,
 // and one of 0 then ends a due date without payments.
 func (a shareAmount) next(f shareFacts) shareAmount {
-	rose := f.owed > a.owed
-	a.owed = f.owed
+	rose := a.owed != nil && f.owed > *a.owed
+	a.owed = &f.owed
 	paid := a.amount > 0 && f.linked >= a.amount
 	result := max(0, f.result)
 	switch {
@@ -79,8 +79,7 @@ func (a shareAmount) next(f shareFacts) shareAmount {
 
 // same reports whether two amounts are stored alike.
 func (a shareAmount) same(b shareAmount) bool {
-	return a.amount == b.amount && a.owed == b.owed && equalDate(a.lowerOn, b.lowerOn) &&
-		(a.highest == nil) == (b.highest == nil) && (a.highest == nil || *a.highest == *b.highest)
+	return a.amount == b.amount && equalCents(a.owed, b.owed) && equalDate(a.lowerOn, b.lowerOn) && equalCents(a.highest, b.highest)
 }
 
 // runs reports whether the running split covers the due date on on, which the
@@ -111,10 +110,24 @@ func countShared(ctx context.Context, q querier, a dueAccount, items []Due, link
 // overpaid. It is what the due date due can have to pay, so the interest a manual
 // account's prediction adds from that day on is not in it. known is false when
 // nobody knows. exact says that every linked payment is in it.
+//
+// A balance a person typed can already have a payment in it that is dated later. So
+// payments take a manual account down to $0, and not on to a credit, which only
+// a person types.
 func owesNow(ctx context.Context, q querier, a dueAccount, det *Details, due, today time.Time) (owed money.Cents, known, predicted, exact bool, err error) {
-	balance, known, predicted, err := balanceAt(ctx, q, a, det, nil, today, earlier(today, due.AddDate(0, 0, -1)))
-	if err != nil || known || a.kind != KindPromotion {
-		return -balance, known, predicted, a.manual, err
+	if a.manual {
+		mb, err := manualBalanceOn(ctx, q, a.id, a.kind, det, nil, today, earlier(today, due.AddDate(0, 0, -1)))
+		if err != nil || mb.known {
+			return max(-mb.balance, min(0, -mb.confirmed)), mb.known, mb.predicted, true, err
+		}
+	} else {
+		balance, known, err := syncedBalanceOn(ctx, q, a.id, today)
+		if err != nil || known {
+			return -balance, known, false, false, err
+		}
+	}
+	if a.kind != KindPromotion {
+		return 0, false, false, a.manual, nil
 	}
 	owed, known, err = purchaseLeft(ctx, q, a, det, today)
 	return owed, known, true, true, err
@@ -184,7 +197,7 @@ func shareAmounts(ctx context.Context, q querier, a dueAccount, det *Details, it
 			}
 			return min(most, left+off+in)
 		}
-		now := shareAmount{owed: owed}
+		now := shareAmount{owed: &owed}
 		switch {
 		case k >= 0 && row.Closed:
 			now = row.share
@@ -212,8 +225,21 @@ func shareAmounts(ctx context.Context, q querier, a dueAccount, det *Details, it
 	return nil
 }
 
-// startAnew makes the next look at a split account take its amounts as they are
-// then: a person changed what sets them.
+// shareChange tells the shared due dates of a bill about a change by a person, before
+// their amounts are worked out again.
+type shareChange func(ctx context.Context, tx pgx.Tx, billID int64) error
+
+// typedBalance is the shareChange of a balance a person typed. It counts as the
+// bank's does. One that is higher can lack the payments linked, so it does not raise
+// a due date that has some.
+func typedBalance(ctx context.Context, tx pgx.Tx, billID int64) error {
+	_, err := tx.Exec(ctx, `update bill_dues d set owed_cents = null
+		where d.bill_id = $1 and exists (select 1 from payment_links l where l.bill_due_id = d.id)`, billID)
+	return err
+}
+
+// startAnew is the shareChange of the details and the escrow: the amounts become what
+// they come to now.
 func startAnew(ctx context.Context, tx pgx.Tx, billID int64) error {
 	_, err := tx.Exec(ctx, `update bill_dues set highest_cents = null, lower_on = null where bill_id = $1 and closed_at is null`, billID)
 	return err

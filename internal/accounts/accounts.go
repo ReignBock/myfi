@@ -392,7 +392,7 @@ func (s *Service) UpdateAccount(ctx context.Context, actor money.PersonID, id in
 			}
 		}
 		if in.Kind != nil && *in.Kind != cur.kind || in.DisplayName != nil && !equalPtr(cur.display, name) {
-			if err := s.followAccount(ctx, tx, actor, id, false); err != nil {
+			if err := s.followAccount(ctx, tx, actor, id, nil); err != nil {
 				return err
 			}
 		}

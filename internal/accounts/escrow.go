@@ -105,7 +105,7 @@ func checkLoan(ctx context.Context, tx pgx.Tx, accountID int64) error {
 // entry or replacing the amount of one on that date. It needs edit rights. A
 // change writes a history row; the same amount writes nothing.
 func (s *Service) SetEscrow(ctx context.Context, actor money.PersonID, accountID int64, fromOn time.Time, amount money.Cents) error {
-	return s.writeOwed(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx) (bool, error) {
+	return s.writeOwed(ctx, actor, accountID, RightsEdit, startAnew, func(tx pgx.Tx) (bool, error) {
 		if fromOn.IsZero() {
 			return false, &ValidationError{Field: "fromOn", Message: "Enter the date the amount starts."}
 		}
@@ -140,7 +140,7 @@ func (s *Service) SetEscrow(ctx context.Context, actor money.PersonID, accountID
 // RemoveEscrow removes a loan's escrow entry from fromOn. It needs edit
 // rights. ErrNotFound when there is no entry on that date.
 func (s *Service) RemoveEscrow(ctx context.Context, actor money.PersonID, accountID int64, fromOn time.Time) error {
-	return s.writeOwed(ctx, actor, accountID, RightsEdit, func(tx pgx.Tx) (bool, error) {
+	return s.writeOwed(ctx, actor, accountID, RightsEdit, startAnew, func(tx pgx.Tx) (bool, error) {
 		if err := checkLoan(ctx, tx, accountID); err != nil {
 			return false, err
 		}

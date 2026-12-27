@@ -18,6 +18,7 @@ func TestShareAmountNext(t *testing.T) {
 		result, linked  money.Cents
 		owed            money.Cents // it was 1000
 		exact, wasPaid  bool
+		typed           bool // a balance typed with payments linked
 
 		want, wantHighest money.Cents
 		wantLower         int
@@ -29,6 +30,7 @@ func TestShareAmountNext(t *testing.T) {
 		{name: "a payment the lender has not taken", amount: 1000, highest: 1000, result: 1600, linked: 600, owed: 1000, want: 1000, wantHighest: 1000},
 		{name: "owes more with a payment", amount: 1000, highest: 1000, result: 1200, linked: 100, owed: 1100, want: 1000, wantHighest: 1000},
 		{name: "owes more with a payment, exact", amount: 900, highest: 900, result: 950, linked: 100, owed: 1050, exact: true, want: 950, wantHighest: 950},
+		{name: "typed, without the payment", amount: 1000, highest: 1000, result: 1600, linked: 600, owed: 1000, exact: true, typed: true, want: 1000, wantHighest: 1000},
 		{name: "lower, the first day", amount: 1000, highest: 1000, result: 700, owed: 700, want: 1000, wantHighest: 1000, wantLower: 20},
 		{name: "lower, the sixth day after", amount: 1000, highest: 1000, lower: 14, result: 700, owed: 700, want: 1000, wantHighest: 1000, wantLower: 14},
 		{name: "lower, the seventh day after", amount: 1000, highest: 1000, lower: 13, result: 700, owed: 700, want: 700, wantHighest: 1000},
@@ -47,7 +49,11 @@ func TestShareAmountNext(t *testing.T) {
 		{name: "anew, a first payment", amount: 400, highest: -1, result: 900, linked: 500, owed: 400, want: 900, wantHighest: 900},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			a := shareAmount{amount: c.amount, owed: 1000}
+			before := money.Cents(1000)
+			a := shareAmount{amount: c.amount, owed: &before}
+			if c.typed {
+				a.owed = nil
+			}
 			if c.highest >= 0 {
 				a.highest = &c.highest
 			}
@@ -56,7 +62,7 @@ func TestShareAmountNext(t *testing.T) {
 				a.lowerOn = &d
 			}
 			got := a.next(shareFacts{result: c.result, linked: c.linked, owed: c.owed, exact: c.exact, wasPaid: c.wasPaid, today: today})
-			want := shareAmount{amount: c.want, owed: c.owed}
+			want := shareAmount{amount: c.want, owed: &c.owed}
 			if c.wantHighest >= 0 {
 				want.highest = &c.wantHighest
 			}

@@ -213,28 +213,28 @@ func owedOf(balance money.Cents) money.Cents { return max(0, -balance) }
 // uses a prediction. known is false when there is no such balance; owed is
 // then 0.
 func owedOn(ctx context.Context, q querier, a dueAccount, det *Details, promos []promoInfo, day, today time.Time) (owed money.Cents, known, predicted bool, err error) {
-	b, known, predicted, err := balanceAt(ctx, q, a, det, promos, day, today)
-	return owedOf(b), known, predicted, err
-}
-
-// balanceAt is owedOn with the balance as the bank gives it: positive when the
-// account is overpaid.
-func balanceAt(ctx context.Context, q querier, a dueAccount, det *Details, promos []promoInfo, day, today time.Time) (balance money.Cents, known, predicted bool, err error) {
 	if a.manual {
 		mb, err := manualBalanceOn(ctx, q, a.id, a.kind, det, promos, day, today)
-		return mb.balance, mb.known, mb.predicted, err
+		return owedOf(mb.balance), mb.known, mb.predicted, err
 	}
+	b, known, err := syncedBalanceOn(ctx, q, a.id, day)
+	return owedOf(b), known, false, err
+}
+
+// syncedBalanceOn returns a synced account's latest balance on or before day, with
+// the bank's sign. known is false when there is none.
+func syncedBalanceOn(ctx context.Context, q querier, accountID int64, day time.Time) (balance money.Cents, known bool, err error) {
 	sql := `select balance_cents from account_balances where account_id = $1 and day <= $2
 		order by day desc limit 1`
 	var b int64
-	err = q.QueryRow(ctx, sql, a.id, day).Scan(&b)
+	err = q.QueryRow(ctx, sql, accountID, day).Scan(&b)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, false, false, nil
+		return 0, false, nil
 	}
 	if err != nil {
-		return 0, false, false, fmt.Errorf("read balance of account %d: %w", a.id, err)
+		return 0, false, fmt.Errorf("read balance of account %d: %w", accountID, err)
 	}
-	return money.Cents(b), true, false, nil
+	return money.Cents(b), true, nil
 }
 
 // dueItems returns the account's amounts due for a viewer with finance days
