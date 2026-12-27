@@ -86,14 +86,6 @@ func (s *Service) answers(ctx context.Context, q querier, actor money.PersonID, 
 	out := []Attention{}
 	names := map[int64]string{}
 	ids := []int64{}
-	var paid []int64
-	for _, a := range accts {
-		paid = append(paid, a.ID)
-	}
-	starts, err := splitStarts(ctx, q, paid)
-	if err != nil {
-		return nil, err
-	}
 	for _, a := range accts {
 		if !a.Rights.atLeast(RightsEdit) {
 			continue
@@ -119,7 +111,7 @@ func (s *Service) answers(ctx context.Context, q querier, actor money.PersonID, 
 		}
 		for _, d := range dues {
 			// A shared due date alerts the payer alone (overdueBills).
-			if !waitsForPerson(d, today) || (d.Payoff && warned(d)) || coveredFrom(starts, a.ID, d.DueOn) {
+			if !waitsForPerson(d, today) || (d.Payoff && warned(d)) || d.shared {
 				continue
 			}
 			it := item
@@ -241,12 +233,16 @@ func (s *Service) overdueBills(ctx context.Context, q querier, actor money.Perso
 		if err != nil {
 			return nil, err
 		}
+		paidOn := map[string]money.Cents{}
+		if b.AccountID != nil && sp != nil {
+			if paidOn, err = s.sharedPaid(ctx, q, *b.AccountID, sp.Payer); err != nil {
+				return nil, err
+			}
+		}
 		for _, d := range dues {
-			var paid money.Cents
-			if b.AccountID != nil {
-				if err := q.QueryRow(ctx, `select coalesce(sum(abs(snap_amount_cents)), 0)::bigint from payment_links where bill_due_id = $1`, d.ID).Scan(&paid); err != nil {
-					return nil, fmt.Errorf("read the payments of due date %d: %w", d.ID, err)
-				}
+			paid := paidOn[d.On.Format(time.DateOnly)]
+			if b.AccountID != nil && paid >= *d.Expected {
+				continue // the rest is on its way, or nothing is owed
 			}
 			a := Attention{Kind: KindAttentionBill, Level: LevelAlert, Message: "This bill is overdue.", Name: b.Name, On: &d.On, At: d.On,
 				Amount: *d.Expected - paid, BillID: &b.ID, ScheduledOn: &d.ScheduledOn}

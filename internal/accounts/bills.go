@@ -366,7 +366,7 @@ func (s *Service) makeDue(ctx context.Context, tx pgx.Tx, b bills.Bill, sp *spli
 		if sp == nil {
 			return nil
 		}
-		return s.syncSplit(ctx, tx, nil, b, sp, false)
+		return s.syncSplit(ctx, tx, nil, b, sp)
 	}
 	if _, err := bills.MakeDues(ctx, tx, b, s.today(), bills.MakeThrough(s.today())); err != nil {
 		return err

@@ -349,7 +349,8 @@ func (s *Service) SetDetails(ctx context.Context, actor money.PersonID, accountI
 // setDetailsTx is SetDetails inside the caller's transaction, after the
 // caller has checked the actor's rights. It makes the bill of the account's
 // payment, or brings it in line. The payer of a split one who changes Paid from
-// changes that of the split too.
+// changes that of the split too. A past due date that the change alone makes
+// overdue is marked handled: nobody owed it before.
 func (s *Service) setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID int64, in Details) error {
 	var kind string
 	if err := tx.QueryRow(ctx, `select kind from accounts where id = $1`, accountID).Scan(&kind); err != nil {
@@ -413,6 +414,12 @@ func (s *Service) setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.Perso
 	if before != nil && reflect.DeepEqual(*before, after) {
 		return nil
 	}
+	var owed []Due
+	if cur != nil {
+		if owed, err = s.ownersDue(ctx, tx, accountID); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.Exec(ctx, `insert into account_details (account_id, due_day, rate_bp, min_payment_cents, min_payment_bp,
 				min_payment_floor_cents, payment_cents, term_months, payoff_on, promo_end_on, post_promo_rate_bp,
 				paid_from_account_id, purchase_on, purchase_cents, payoff_days,
@@ -451,7 +458,36 @@ func (s *Service) setDetailsTx(ctx context.Context, tx pgx.Tx, actor money.Perso
 			}
 		}
 	}
-	return s.followAccount(ctx, tx, actor, accountID)
+	if err := s.followAccount(ctx, tx, actor, accountID); err != nil || cur == nil {
+		return err
+	}
+	now, err := s.ownersDue(ctx, tx, accountID)
+	if err != nil {
+		return err
+	}
+	for _, d := range newlyOverdue(owed, now) {
+		if err := handleDue(ctx, tx, actor, accountID, d.DueOn, DueItem{Payoff: d.Payoff, PromotionID: d.PromotionID}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ownersDue returns an account's amounts due as its owner sees them.
+func (s *Service) ownersDue(ctx context.Context, tx pgx.Tx, accountID int64) ([]Due, error) {
+	a, err := s.readDueAccount(ctx, tx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	var owner int64
+	if err := tx.QueryRow(ctx, `select owner_id from accounts where id = $1`, accountID).Scan(&owner); err != nil {
+		return nil, fmt.Errorf("read the owner of account %d: %w", accountID, err)
+	}
+	days, err := financeDaysOf(ctx, tx, money.PersonID(owner))
+	if err != nil {
+		return nil, err
+	}
+	return dueItems(ctx, tx, a, days, s.today())
 }
 
 // Details returns an account's details, or nil when none are set. Anyone who

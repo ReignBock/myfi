@@ -12,13 +12,14 @@ import (
 )
 
 // SetFinanceDays replaces the actor's finance days. Each is 1 to 31 and
-// listed once. An empty list clears them.
+// listed once. An empty list clears them. The split loan and promotion payments
+// they pay follow at once.
 func (s *Service) SetFinanceDays(ctx context.Context, actor money.PersonID, days []int) error {
 	d, err := financeday.Parse(days)
 	if err != nil {
 		return &ValidationError{Field: "days", Message: "Choose days from 1 to 31, each once."}
 	}
-	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if err := requirePerson(ctx, tx, actor); err != nil {
 			return err
 		}
@@ -41,6 +42,10 @@ func (s *Service) SetFinanceDays(ctx context.Context, actor money.PersonID, days
 		}
 		return recordPerson(ctx, tx, actor, ActionFinanceDaysSet, financeDaysRecord{Days: old}, financeDaysRecord{Days: d})
 	})
+	if err == nil {
+		s.followSplitsQuietly(ctx, ofPayer, int64(actor))
+	}
+	return err
 }
 
 // FinanceDays returns the actor's finance days, sorted. It is empty, not nil,

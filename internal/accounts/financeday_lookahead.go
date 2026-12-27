@@ -33,7 +33,7 @@ import (
 // date, as a loan does, until today's balance outside promotions is paid.
 //
 // While a group splits an account's payment, the due dates the split covers come
-// off with the bills instead (splitFrom), and still lower what the account owes.
+// off with the bills instead (Due.shared), and still lower what the account owes.
 //
 // An item without its own cash account uses the card's paid-from account, else
 // the panel's default paying account, else its first checking or savings
@@ -102,7 +102,7 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 			}
 			left := d.Amount - d.Paid
 			owed -= toLoan(left, escrowOn(b.escrow[a.ID], d.DueOn))
-			if coveredFrom(b.splitFrom, a.ID, d.DueOn) {
+			if d.shared {
 				continue // among the bills
 			}
 			on := d.DueOn
@@ -120,8 +120,18 @@ func (b *dayBuilder) lookAhead(p Panel, i int, amounts []dated) (budget.Result, 
 		if !capped {
 			left = nil
 		}
-		for _, l := range laterPayments(det, b.plans[a.ID], b.escrow[a.ID], left, last, b.end) {
-			if coveredFrom(b.splitFrom, a.ID, l.on) {
+		later := laterPayments(det, b.plans[a.ID], b.escrow[a.ID], left, last, b.end)
+		// A due date a group shares is among the bills here too.
+		on := make([]time.Time, 0, len(dues)+len(later))
+		for _, d := range dues {
+			on = append(on, d.DueOn)
+		}
+		for _, l := range later {
+			on = append(on, l.on)
+		}
+		pair := b.shared[a.ID].pair(on)[len(dues):]
+		for i, l := range later {
+			if pair[i] >= 0 || b.shared[a.ID].covers(l.on) {
 				continue
 			}
 			items = append(items, budget.Item{AccountID: acct, On: l.on, Amount: -l.amount, Label: l.label(a.ShownName()), Predicted: l.predicted,

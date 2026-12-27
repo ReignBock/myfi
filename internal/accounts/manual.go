@@ -279,6 +279,7 @@ func (s *Service) AddEntryBetween(ctx context.Context, actor money.PersonID, acc
 	if err != nil {
 		return Transaction{}, err
 	}
+	s.followSplitsQuietly(ctx, ofAccounts, []int64{accountID, otherID})
 	if expected.ID != 0 {
 		// The bank may have reported it already.
 		s.matchAfterExpected(ctx, expected)

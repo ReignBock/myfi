@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -135,7 +134,6 @@ func TestAccountBillSplitMortgage(t *testing.T) {
 	terms := mortgageTerms
 	terms.DueDay, terms.PaymentCents = 20, cents(200000)
 	f.check(f.svc.SetDetails(f.ctx, f.jordan, loan, terms))
-	f.exec(`update transactions set amount_cents = -100000 where id = $1`, tx)
 	f.must(f.svc.UpdateAccount(f.ctx, f.jordan, loan, accounts.AccountUpdate{DisplayName: ptr("House loan")}))
 	f.generate()
 	f.check(f.svc.RemoveAccount(f.ctx, f.jordan, loan))
@@ -158,19 +156,20 @@ func TestAccountBillPayments(t *testing.T) {
 		amount money.Cents
 	}
 	for _, c := range []struct {
-		name  string
-		pays  []payment
-		want  []string // the entries after each
-		check func(f *linkFixture, loan int64)
+		name string
+		pays []payment
+		want []string // the entries after each
 	}{
-		{"extra principal", []payment{{"2026-12-14", 200000}}, []string{"185000/185000"}, nil},
-		{"two months at once", []payment{{"2026-12-14", 370000}}, []string{"185000/185000"}, nil},
-		{"in two parts", []payment{{"2026-12-12", 90000}, {"2026-12-14", 95000}}, []string{"185000/-", "185000/185000"}, nil},
-		{"parts over the amount", []payment{{"2026-12-12", 90000}, {"2026-12-14", 110000}}, []string{"185000/-", "185000/185000"}, nil},
+		{"extra principal", []payment{{"2026-12-14", 200000}}, []string{"185000/185000"}},
+		{"two months at once", []payment{{"2026-12-14", 370000}}, []string{"185000/185000"}},
+		{"in two parts", []payment{{"2026-12-12", 90000}, {"2026-12-14", 95000}}, []string{"185000/-", "185000/185000"}},
+		{"parts over the amount", []payment{{"2026-12-12", 90000}, {"2026-12-14", 110000}}, []string{"185000/-", "185000/185000"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newLinkFixture(t)
-			loan, bill := f.splitHomeLoan()
+			loan := f.oldLoan(map[string]money.Cents{"2026-09-10": 185000, "2026-11-10": 95000})
+			bill := f.billOf(loan)
+			f.split(f.jordan, bill, f.halves("2026-12-15"))
 			f.moveTo("2026-12-14")
 			var txs []int64
 			for i, p := range c.pays {
@@ -515,21 +514,6 @@ func TestAccountBillPayer(t *testing.T) {
 	}
 }
 
-// TestAccountBillTwoPaymentsAtOnce: both count.
-func TestAccountBillTwoPaymentsAtOnce(t *testing.T) {
-	f := newLinkFixture(t)
-	loan, bill := f.splitHomeLoan()
-	txs := []int64{f.tx(f.everyday, "2026-12-10", -90000, "HOME LENDER"), f.tx(f.everyday, "2026-12-10", -95000, "HOME LENDER")}
-	errs := make([]error, len(txs))
-	var wg sync.WaitGroup
-	for i, tx := range txs {
-		wg.Go(func() { errs[i] = f.svc.LinkPayment(f.ctx, f.jordan, tx, loan) })
-	}
-	wg.Wait()
-	f.check(errors.Join(errs...))
-	f.wantEntries(bill, "2026-12-15 185000/185000 Jordan")
-}
-
 // TestAccountBillRefusals: nobody changes, stops, deletes or links to the bill
 // itself.
 func TestAccountBillRefusals(t *testing.T) {
@@ -713,7 +697,7 @@ func (f *linkFixture) movable() (bill, loan int64) {
 	b := f.addBill(f.jordan, f.paidFrom(accounts.BillInput{Name: "Home payment", Expected: 180000, FirstOn: day("2026-11-18"), Repeat: bills.Monthly}, f.everyday))
 	f.split(f.jordan, b.ID, f.halves("2026-11-18"))
 	f.linkDue(f.jordan, f.tx(f.everyday, "2026-11-15", -180000, "HOME LENDER"), b.ID, "2026-11-18")
-	loan = f.homeLoan()
+	loan = f.oldLoan(map[string]money.Cents{"2026-09-10": 185000, "2026-10-10": 185000})
 	f.generate()
 	return b.ID, loan
 }

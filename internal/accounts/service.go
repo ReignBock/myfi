@@ -175,13 +175,18 @@ func need(have, want Rights) error {
 // writeAccount runs fn in a transaction that first locks the account's row
 // and checks that the actor has at least the rights need. No rights at all
 // gives ErrNotFound. Visible but too few rights gives ErrForbidden. fn gets the actor's rights.
+// Then the split of the account's payment follows the change, such as a new balance.
 func (s *Service) writeAccount(ctx context.Context, actor money.PersonID, id int64, want Rights, fn func(tx pgx.Tx, have Rights) error) error {
 	if actor <= 0 {
 		return ErrNotFound
 	}
-	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		return inAccount(ctx, tx, actor, id, want, fn)
 	})
+	if err == nil {
+		s.followSplitsQuietly(ctx, ofAccounts, []int64{id})
+	}
+	return err
 }
 
 // writePaying is writeAccount for a change that can reach the bill of the

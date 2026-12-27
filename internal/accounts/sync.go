@@ -287,11 +287,13 @@ func (s *Service) syncOnce(ctx context.Context, connID int64, kind string) error
 
 // runSync runs one sync under the connection's lock. After a response was
 // stored, and once the lock and its pool connection are released, it brings the
+// splits of loan and promotion payments in line with the new balances and the
 // payments of private bills in line with corrected amounts and makes link
 // suggestions. Those never fail the sync.
 func (s *Service) runSync(ctx context.Context, connID int64, kind string) (SyncResult, error) {
 	res, applied, err := s.runSyncLocked(ctx, connID, kind)
 	if err == nil && applied {
+		s.followSplitsQuietly(ctx, ofConnection, connID)
 		s.followAmountsQuietly(ctx, connID)
 		s.suggestAfterSyncQuietly(ctx, connID)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -183,26 +184,24 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 		}
 		return target{entry: pl.ID}
 	}
-	linked, linkAccount, paid := map[target]bool{}, map[target]int64{}, map[target]money.Cents{}
-	rows, err := q.Query(ctx, `select x.entry, x.due, t.account_id, x.amount from (
-			select l.id, l.transaction_id, e.id as entry, 0::bigint as due, 0::bigint as amount from bill_links l join split_entries e on `+linkOfEntry+` where e.id = any($1)
+	linked, linkAccount := map[target]bool{}, map[target]int64{}
+	rows, err := q.Query(ctx, `select x.entry, x.due, t.account_id from (
+			select l.id, l.transaction_id, e.id as entry, 0::bigint as due from bill_links l join split_entries e on `+linkOfEntry+` where e.id = any($1)
 			union all
-			select l.id, l.transaction_id, 0, l.bill_due_id, 0 from bill_links l where l.bill_due_id = any($2)
+			select l.id, l.transaction_id, 0, l.bill_due_id from bill_links l where l.bill_due_id = any($2)
 			union all
-			select l.id, l.transaction_id, e.id, 0, abs(l.snap_amount_cents) from payment_links l join split_entries e on e.bill_due_id = l.bill_due_id
+			select l.id, l.transaction_id, e.id, 0 from payment_links l join split_entries e on e.bill_due_id = l.bill_due_id
 				where e.id = any($1)
 			union all
-			select l.id, l.transaction_id, 0, l.bill_due_id, abs(l.snap_amount_cents) from payment_links l where l.bill_due_id = any($2)
+			select l.id, l.transaction_id, 0, l.bill_due_id from payment_links l where l.bill_due_id = any($2)
 		) x left join transactions t on t.id = x.transaction_id order by x.id`, entryIDs, dueIDs)
 	if err != nil {
 		return fmt.Errorf("read bill links: %w", err)
 	}
 	var to target
 	var acct *int64
-	var amount money.Cents
-	if _, err := pgx.ForEachRow(rows, []any{&to.entry, &to.due, &acct, &amount}, func() error {
+	if _, err := pgx.ForEachRow(rows, []any{&to.entry, &to.due, &acct}, func() error {
 		linked[to] = true
-		paid[to] += amount
 		if _, ok := linkAccount[to]; !ok && acct != nil {
 			linkAccount[to] = *acct
 		}
@@ -219,10 +218,12 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 	}); err != nil {
 		return fmt.Errorf("read the accounts of bills: %w", err)
 	}
-	onWay, err := newOnItsWay(ctx, q, loans)
-	if err != nil {
-		return err
+	// What is paid of their due dates, by their payer.
+	type payment struct {
+		account int64
+		payer   money.PersonID
 	}
+	paidOf := map[payment]map[string]money.Cents{}
 	// The running split of each bill, under entry 0, and the split of each entry:
 	// the one in its group that covers its due date, the running one first, then
 	// the newest.
@@ -294,7 +295,7 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 		}
 	}
 
-	for k, pl := range all { // oldest first within each bill
+	for k, pl := range all {
 		pl.linked, pl.panel, pl.kind = linked[targetOf(pl)], -1, budget.ItemBill
 		var whole money.Cents
 		shares := map[money.PersonID]money.Cents{}
@@ -307,12 +308,13 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 		if pl.BillID != nil && loans[*pl.BillID] != 0 {
 			pl.loan, pl.linked = true, pl.Actual != nil
 			if !pl.linked {
-				less = min(paid[targetOf(pl)], whole)
-				got, err := onWay.take(ctx, q, loans[*pl.BillID], pl.Payer, pl.Date, whole-less)
-				if err != nil {
-					return err
+				key := payment{loans[*pl.BillID], pl.Payer}
+				if paidOf[key] == nil {
+					if paidOf[key], err = b.svc.sharedPaid(ctx, q, key.account, key.payer); err != nil {
+						return err
+					}
 				}
-				less += got
+				less = min(paidOf[key][pl.Date.Format(time.DateOnly)], whole)
 			}
 		}
 		switch acct := paying[k]; {

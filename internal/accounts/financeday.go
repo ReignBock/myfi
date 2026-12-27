@@ -329,11 +329,11 @@ type dayBuilder struct {
 	// upcomingDue is dueByAcct on through the upcoming finance day, for its
 	// step 3 only: the look-ahead works out later payments itself.
 	upcomingDue map[int64][]Due
-	// splitFrom is when the running split of an account's payment starts: from
-	// then on its due dates are among the bills, not the amounts due.
-	splitFrom map[int64]time.Time
-	plans     map[int64][]PromoPlan
-	escrow    map[int64][]Escrow
+	// shared are the due dates of loan and promotion payments that a group shares:
+	// they are among the bills, not the amounts due.
+	shared map[int64]sharedDues
+	plans  map[int64][]PromoPlan
+	escrow map[int64][]Escrow
 	// pay is the pay still expected, and latePay what waits for an answer, by
 	// panel index.
 	pay     map[int][]payDate
@@ -393,6 +393,7 @@ func (b *dayBuilder) load(ctx context.Context, q querier, split, others []splits
 	b.panelOf, b.mine = map[int64]int{}, -1
 	b.details, b.editable, b.dueByAcct = map[int64]*Details{}, map[int64]bool{}, map[int64][]Due{}
 	b.upcomingDue = map[int64][]Due{}
+	b.shared = map[int64]sharedDues{}
 	b.plans, b.escrow = map[int64][]PromoPlan{}, map[int64][]Escrow{}
 	var ids []int64
 	for i, p := range b.panels {
@@ -420,15 +421,17 @@ func (b *dayBuilder) load(ctx context.Context, q querier, split, others []splits
 			if b.plans[a.ID], err = readPlans(ctx, q, dueAccountOf(a, b.loc), b.days, b.today); err != nil {
 				return err
 			}
+			if a.Kind != KindCard {
+				if b.shared[a.ID], err = readShared(ctx, q, a.ID); err != nil {
+					return err
+				}
+			}
 			if a.Kind == KindLoan {
 				if b.escrow[a.ID], err = readEscrow(ctx, q, a.ID); err != nil {
 					return err
 				}
 			}
 		}
-	}
-	if b.splitFrom, err = splitStarts(ctx, q, ids); err != nil {
-		return err
 	}
 	if err := b.loadTransactions(ctx, q, ids); err != nil {
 		return err
@@ -741,7 +744,7 @@ func (b *dayBuilder) toPay(p Panel, i int) []PayItem {
 	for _, a := range p.Accounts {
 		for _, d := range dues[a.ID] {
 			listed := d.FinanceDay.Equal(b.fd.On) || (earlier && d.Overdue && d.FinanceDay.Before(b.fd.On))
-			if d.Handled || !listed || coveredFrom(b.splitFrom, a.ID, d.DueOn) {
+			if d.Handled || !listed || d.shared {
 				continue
 			}
 			item := PayItem{Kind: PayDue, On: d.DueOn, Name: d.AccountName, Amount: d.Amount, Due: &d,

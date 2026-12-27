@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"slices"
 	"time"
 
@@ -31,14 +30,14 @@ import (
 //   - The due dates the split covers are stored, and have entries through this
 //     month. syncSplit keeps them in line with the account until they are paid.
 //   - A payment linked to the account names one due date it pays
-//     (payment_links.bill_due_id): the oldest one not paid in full. Money beyond
-//     the amount due stays with it and is not shared.
+//     (payment_links.bill_due_id): the oldest one the split covers that is not
+//     paid in full. Money beyond the amount due stays with it and is not shared.
 //   - A due date is paid once its payments reach the amount due, or it is marked
 //     Paid another way. It then keeps its name, date and amount.
 //
-// The account's own rules for what is paid and overdue do not change. The
-// finance day and the alerts list the due dates of the split in place of the
-// amounts due it covers (splitStarts).
+// The finance day and the alerts list the due dates of the split in place of the
+// amounts due they stand for (Due.shared). bills_account_pay.go says what each
+// payment counts for.
 //
 // Lock order: the groups' rows, the bills' rows, then the accounts' rows in ID
 // order. lockAccountBills takes the first two.
@@ -161,7 +160,7 @@ func (s *Service) followAccount(ctx context.Context, tx pgx.Tx, actor money.Pers
 	if a.kind == KindCard {
 		return s.finishSplit(ctx, tx, actor, b, sp)
 	}
-	return s.syncSplit(ctx, tx, &actor, b, sp, true)
+	return s.syncSplit(ctx, tx, &actor, b, sp)
 }
 
 // endAccountBill ends the bill of an account that has no payments any more, and
@@ -213,7 +212,7 @@ func (s *Service) finishSplit(ctx context.Context, tx pgx.Tx, actor money.Person
 	if err != nil {
 		return err
 	}
-	if err := s.syncSplit(ctx, tx, &actor, b, sp, false); err != nil {
+	if err := s.syncSplit(ctx, tx, &actor, b, sp); err != nil {
 		return err
 	}
 	if err := s.splits.FinishSplit(ctx, tx, actor, *sp); err != nil {
@@ -261,6 +260,12 @@ type splitDue struct {
 	gone    bool
 }
 
+// paidUp reports whether the due date is Paid another way, or its payments reach
+// its amount. It then keeps its date and amount.
+func (d splitDue) paidUp() bool {
+	return d.Closed || d.links > 0 && d.Expected != nil && d.paid >= *d.Expected
+}
+
 // open reports whether the due date still waits for money.
 func (d splitDue) open() bool { return !d.gone && !d.settled && d.Actual == nil && !d.Closed }
 
@@ -269,25 +274,27 @@ func (d splitDue) open() bool { return !d.gone && !d.settled && d.Actual == nil 
 func (d splitDue) kept() bool { return d.settled || d.links > 0 || d.was.Actual != nil || d.was.Closed }
 
 // accountPlan is what the bill of an account's payment is due: private are the
-// amounts due that no split covers, dues the rest. from is the start of the
+// amounts due nobody shares, dues the rest. privateStarts are the days whose
+// payments count toward private from then on. from is the start of the
 // split, which moves with the due day.
 type accountPlan struct {
-	private []Due
-	dues    []splitDue
-	from    time.Time
-	det     *Details
+	private       []Due
+	privateStarts []time.Time
+	dues          []splitDue
+	from          time.Time
+	det           *Details
 }
 
 // planAccount works out the due dates of an account's bill through a day, with
-// the finance days days. With no split all of them are private, as DueFor has
-// them. It changes nothing.
+// the finance days days. With no split all but the kept entries are private, as
+// DueFor has them. It changes nothing.
 //
-// Each amount due from the split's start on stands for one stored due date: the
-// one on its date, else one of its month. A due date with a payment keeps its
-// date, and the amount it had unless follow says that the account's details
-// changed. An unpaid one without a payment moves to the account's date and
-// amount, or goes when the account no longer has it.
-func (s *Service) planAccount(ctx context.Context, q querier, b bills.Bill, sp *splits.Split, days financeday.Days, through time.Time, follow bool) (accountPlan, error) {
+// Each amount due stands for one stored due date: see sharedDues.pair. One paid in
+// full keeps its date and amount. Any other has the account's amount as it is now,
+// and moves to the account's date while it has no payment, or goes when the
+// account no longer has it. The split's start moves with the due day, but never
+// past a due date it covers.
+func (s *Service) planAccount(ctx context.Context, q querier, b bills.Bill, sp *splits.Split, days financeday.Days, through time.Time) (accountPlan, error) {
 	var p accountPlan
 	stored, err := readSplitDues(ctx, q, b.ID)
 	if err != nil {
@@ -297,22 +304,7 @@ func (s *Service) planAccount(ctx context.Context, q querier, b bills.Bill, sp *
 		return p, err
 	}
 	today := s.today()
-	var items []Due
-	monthEnd := months.Of(today).Next().FirstDay().AddDate(0, 0, -1)
-	if p.det != nil {
-		a, err := s.readDueAccount(ctx, q, *b.AccountID)
-		if err != nil {
-			return p, err
-		}
-		if sp == nil {
-			items, err = dueItems(ctx, q, a, days, today)
-		} else {
-			items, err = s.paymentsThrough(ctx, q, b.Owner, a, p.det, days, monthEnd, through)
-		}
-		if err != nil {
-			return p, err
-		}
-	}
+	shared := sharedDues{rows: stored}
 	if sp != nil {
 		p.from = sp.FromOn
 		old := b.Schedule.First.Day()
@@ -321,27 +313,28 @@ func (s *Service) planAccount(ctx context.Context, q querier, b bills.Bill, sp *
 		}
 		for i := range stored {
 			stored[i].covered = !stored[i].was.ScheduledOn.Before(sp.FromOn)
-		}
-	}
-
-	// Pair each amount due with a stored due date.
-	pair := make([]int, len(items))
-	taken := make([]bool, len(stored))
-	for i := range pair {
-		pair[i] = -1
-	}
-	match := func(fits func(Due, splitDue) bool) {
-		for i, it := range items {
-			for k, d := range stored {
-				if pair[i] < 0 && !taken[k] && fits(it, d) {
-					pair[i], taken[k] = k, true
-				}
+			if stored[i].covered && stored[i].kept() && stored[i].was.ScheduledOn.Before(p.from) {
+				p.from = stored[i].was.ScheduledOn
 			}
 		}
+		shared.from = &p.from
 	}
-	match(func(it Due, d splitDue) bool { return it.DueOn.Equal(d.was.ScheduledOn) })
-	match(func(it Due, d splitDue) bool { return months.Of(it.DueOn) == months.Of(d.was.ScheduledOn) })
+	var items []Due
+	if p.det != nil {
+		a, err := s.readDueAccount(ctx, q, *b.AccountID)
+		if err != nil {
+			return p, err
+		}
+		if items, err = s.paymentsThrough(ctx, q, b.Owner, a, p.det, days, shared, through); err != nil {
+			return p, err
+		}
+	}
 
+	on := make([]time.Time, len(items))
+	for i, it := range items {
+		on[i] = it.DueOn
+	}
+	pair := shared.pair(on)
 	of := map[int]Due{}
 	for i, k := range pair {
 		if k >= 0 {
@@ -359,14 +352,11 @@ func (s *Service) planAccount(ctx context.Context, q querier, b bills.Bill, sp *
 			d.gone = true
 			continue
 		}
-		if paidUp := d.Closed || d.links > 0 && d.Expected != nil && d.paid >= *d.Expected; !paidUp && has {
+		if has && !d.paidUp() {
 			if d.links == 0 {
 				d.ScheduledOn, d.On = it.DueOn, it.DueOn
 			}
-			if d.links == 0 || follow {
-				d.Expected = &it.Amount
-			}
-			d.Closed = it.Handled
+			d.Expected, d.Closed = &it.now, it.Handled
 		}
 		d.settle(b.Name)
 		if d.ScheduledOn.Before(p.from) {
@@ -379,9 +369,10 @@ func (s *Service) planAccount(ctx context.Context, q querier, b bills.Bill, sp *
 		}
 		if sp == nil || it.DueOn.Before(p.from) {
 			p.private = append(p.private, it)
+			p.privateStarts = append(p.privateStarts, startOf(it.DueOn, days, p.det))
 			continue
 		}
-		d := splitDue{Due: bills.Due{BillID: b.ID, ScheduledOn: it.DueOn, On: it.DueOn, Expected: &it.Amount, Closed: it.Handled}, covered: true}
+		d := splitDue{Due: bills.Due{BillID: b.ID, ScheduledOn: it.DueOn, On: it.DueOn, Expected: &it.now, Closed: it.Handled}, covered: true}
 		d.settle(b.Name)
 		stored = append(stored, d)
 	}
@@ -397,7 +388,7 @@ func (s *Service) planAccount(ctx context.Context, q querier, b bills.Bill, sp *
 // another way or its payments reach that. It then keeps the name it has.
 func (d *splitDue) settle(name string) {
 	d.Actual = nil
-	if d.Closed || d.links > 0 && d.Expected != nil && d.paid >= *d.Expected {
+	if d.paidUp() {
 		d.Actual = d.Expected
 		if d.name == nil {
 			d.name = &name
@@ -442,16 +433,25 @@ func readSplitDues(ctx context.Context, q querier, billID int64) ([]splitDue, er
 }
 
 // paymentsThrough returns the amounts due of a loan or promotion account through
-// a day: those through monthEnd, and later ones as the look-ahead counts them.
+// a day, with what is paid of them: those the account lists, and later ones as
+// the look-ahead counts them. shared are the due dates a group shares.
 func (s *Service) paymentsThrough(ctx context.Context, q querier, owner money.PersonID, a dueAccount, det *Details, days financeday.Days,
-	monthEnd, through time.Time) ([]Due, error) {
+	shared sharedDues, through time.Time) ([]Due, error) {
 	today := s.today()
-	items, err := dueItemsThrough(ctx, q, a, days, today, monthEnd)
+	split := shared.from != nil
+	last, _ := financeday.Current(today, days)
+	if split {
+		last = lastOfMonth(today)
+	}
+	items, links, err := amountsDue(ctx, q, a, days, today, last)
 	if err != nil {
 		return nil, err
 	}
-	items = slices.DeleteFunc(items, func(d Due) bool { return d.DueOn.After(monthEnd) })
-	if !through.After(monthEnd) {
+	if split {
+		items = slices.DeleteFunc(items, func(d Due) bool { return d.DueOn.After(last) })
+	}
+	countPayments(items, links, shared, days, det, today)
+	if !split || !through.After(last) {
 		return items, nil
 	}
 	acct, err := getAccount(ctx, q, owner, a.id, today)
@@ -478,8 +478,8 @@ func (s *Service) paymentsThrough(ctx context.Context, q querier, owner money.Pe
 			owed -= toLoan(d.Amount-d.Paid, escrowOn(escrow, d.DueOn))
 		}
 	}
-	for _, l := range laterPayments(det, plans, escrow, left, monthEnd, through) {
-		items = append(items, Due{AccountID: a.id, AccountName: a.name, Kind: a.kind, DueOn: l.on, Amount: l.amount, Predicted: l.predicted, Payoff: l.payoff != ""})
+	for _, l := range laterPayments(det, plans, escrow, left, last, through) {
+		items = append(items, Due{AccountID: a.id, AccountName: a.name, Kind: a.kind, DueOn: l.on, Amount: l.amount, now: l.amount, Predicted: l.predicted, Payoff: l.payoff != ""})
 	}
 	slices.SortStableFunc(items, func(a, b Due) int { return a.DueOn.Compare(b.DueOn) })
 	return items, nil
@@ -487,11 +487,11 @@ func (s *Service) paymentsThrough(ctx context.Context, q querier, owner money.Pe
 
 // syncSplit brings the stored due dates of an account's bill and their entries in
 // line with the account, for its running split sp, and stores those of this
-// month. follow is as in planAccount. paid are the due dates that just got a payment,
-// whose account's owner becomes their entry's payer. A due date whose month is
-// settled never changes. actor is nil when no person made the change.
+// month. paid are the due dates that just got a payment, whose account's owner
+// becomes their entry's payer. A due date whose month is settled never changes.
+// actor is nil when no person made the change.
 // The caller has locked the group, the bill and the account.
-func (s *Service) syncSplit(ctx context.Context, tx pgx.Tx, actor *money.PersonID, b bills.Bill, sp *splits.Split, follow bool, paid ...int64) error {
+func (s *Service) syncSplit(ctx context.Context, tx pgx.Tx, actor *money.PersonID, b bills.Bill, sp *splits.Split, paid ...int64) error {
 	if s.splits == nil {
 		return errNoSplits
 	}
@@ -499,8 +499,12 @@ func (s *Service) syncSplit(ctx context.Context, tx pgx.Tx, actor *money.PersonI
 	if err != nil {
 		return err
 	}
-	monthEnd := months.Of(s.today()).Next().FirstDay().AddDate(0, 0, -1)
-	p, err := s.planAccount(ctx, tx, b, sp, days, monthEnd, follow)
+	// A later due date can be stored too, when it is paid ahead.
+	through := lastOfMonth(s.today())
+	if err := tx.QueryRow(ctx, `select greatest($2::date, max(scheduled_on)) from bill_dues where bill_id = $1 and deleted_at is null`, b.ID, through).Scan(&through); err != nil {
+		return fmt.Errorf("read the last due date of bill %d: %w", b.ID, err)
+	}
+	p, err := s.planAccount(ctx, tx, b, sp, days, through)
 	if err != nil {
 		return err
 	}
@@ -527,8 +531,11 @@ func (s *Service) syncSplit(ctx context.Context, tx pgx.Tx, actor *money.PersonI
 	return nil
 }
 
-// storePlan writes a plan's covered due dates, and the start of the split. New
-// ones get their IDs in p.
+// lastOfMonth is the last day of a day's month.
+func lastOfMonth(day time.Time) time.Time { return months.Of(day).Next().FirstDay().AddDate(0, 0, -1) }
+
+// storePlan writes a plan's covered due dates through this month, those stored
+// before, and the start of the split. New ones get their IDs in p.
 func (s *Service) storePlan(ctx context.Context, tx pgx.Tx, actor *money.PersonID, b bills.Bill, sp *splits.Split, p accountPlan) error {
 	for _, d := range p.dues {
 		if !d.gone {
@@ -547,6 +554,9 @@ func (s *Service) storePlan(ctx context.Context, tx pgx.Tx, actor *money.PersonI
 		d := &p.dues[i]
 		if !d.covered || d.settled || d.gone {
 			continue
+		}
+		if d.ID == 0 && d.On.After(lastOfMonth(s.today())) {
+			continue // not stored yet
 		}
 		if d.ID == 0 {
 			if err := tx.QueryRow(ctx, `insert into bill_dues (bill_id, scheduled_on, due_on, expected_cents) values ($1, $2, $2, $3) returning id`,
@@ -584,149 +594,6 @@ func (s *Service) storePlan(ctx context.Context, tx pgx.Tx, actor *money.PersonI
 	return nil
 }
 
-// freePayment is a payment of an account that pays no shared due date.
-type freePayment struct {
-	id int64
-	paymentLink
-}
-
-// freePayments returns the payments of an account that pay no shared due date,
-// oldest first, but the one with the ID except.
-func freePayments(ctx context.Context, q querier, accountID, except int64) ([]freePayment, error) {
-	rows, err := q.Query(ctx, `select l.id, l.snap_posted_on, abs(l.snap_amount_cents) from payment_links l
-		left join transactions t on t.id = l.transaction_id
-		where l.target_account_id = $1 and l.bill_due_id is null and l.id <> $2 and (t.id is null or t.source <> 'expected')
-		order by l.snap_posted_on, l.id`, accountID, except)
-	if err != nil {
-		return nil, fmt.Errorf("list the payments of account %d: %w", accountID, err)
-	}
-	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (freePayment, error) {
-		var f freePayment
-		err := r.Scan(&f.id, &f.on, &f.amount)
-		return f, err
-	})
-	if err != nil {
-		return nil, fmt.Errorf("list the payments of account %d: %w", accountID, err)
-	}
-	return out, nil
-}
-
-// payPlacer places payments on the due dates of an account's bill. left is what each
-// private amount due still needs, in the order of the plan.
-type payPlacer struct {
-	plan accountPlan
-	left []money.Cents
-	days financeday.Days
-}
-
-func newPayPlacer(p accountPlan, days financeday.Days) *payPlacer {
-	x := &payPlacer{plan: p, days: days, left: make([]money.Cents, len(p.private))}
-	for i, d := range p.private {
-		if !d.Handled {
-			x.left[i] = d.Amount
-		}
-	}
-	return x
-}
-
-// private gives a payment to the private amounts due it fits, oldest first, and
-// returns how much they take.
-func (x *payPlacer) private(l paymentLink) money.Cents {
-	rest := l.amount
-	for i, d := range x.plan.private {
-		if l.on.Before(startOf(d.DueOn, x.days, x.plan.det)) {
-			continue
-		}
-		take := min(rest, x.left[i])
-		x.left[i] -= take
-		rest -= take
-	}
-	return l.amount - rest
-}
-
-// place returns the index of the shared due date a payment pays, or -1 for none.
-// It is the oldest one that waits for money and counts payments of that day. A
-// payment that private amounts due take at least half of stays private.
-func (x *payPlacer) place(l paymentLink) int {
-	if took := x.private(l); took*2 >= l.amount {
-		return -1
-	}
-	for i := range x.plan.dues {
-		d := &x.plan.dues[i]
-		if d.covered && d.open() && !l.on.Before(d.start) {
-			d.paid += l.amount
-			d.links++
-			d.settle("")
-			return i
-		}
-	}
-	return -1
-}
-
-// paySplit gives the new payment linkID of a locked account to the due date it
-// pays, when a group splits the account's payment, and brings the entry in line.
-func (s *Service) paySplit(ctx context.Context, tx pgx.Tx, actor money.PersonID, accountID, linkID int64, l paymentLink) error {
-	b, sp, ok, err := accountBill(ctx, tx, accountID)
-	if err != nil || !ok || sp == nil {
-		return err
-	}
-	return s.placePayments(ctx, tx, &actor, b, sp, func(x *payPlacer) ([]freePayment, error) {
-		free, err := freePayments(ctx, tx, accountID, linkID)
-		for _, f := range free {
-			x.private(f.paymentLink)
-		}
-		return []freePayment{{linkID, l}}, err
-	})
-}
-
-// placePayments gives payments to the due dates of the running split sp that
-// they pay, and brings the entries in line. read lists them, after it has placed
-// those that stay private. A payment that the group cannot take is a
-// ConflictError: see splits.LinkedToDue.
-func (s *Service) placePayments(ctx context.Context, tx pgx.Tx, actor *money.PersonID, b bills.Bill, sp *splits.Split,
-	read func(*payPlacer) ([]freePayment, error)) error {
-	if s.splits == nil {
-		return errNoSplits
-	}
-	days, err := financeDaysOf(ctx, tx, sp.Payer)
-	if err != nil {
-		return err
-	}
-	plan, err := s.planAccount(ctx, tx, b, sp, days, s.today().AddDate(0, 0, splitHorizon), false)
-	if err != nil {
-		return err
-	}
-	x := newPayPlacer(plan, days)
-	pays, err := read(x)
-	if err != nil {
-		return err
-	}
-	var paid []int64
-	for _, l := range pays {
-		i := x.place(l.paymentLink)
-		if i < 0 {
-			continue
-		}
-		d := &x.plan.dues[i]
-		if d.ID == 0 {
-			if err := tx.QueryRow(ctx, `insert into bill_dues (bill_id, scheduled_on, due_on, expected_cents) values ($1, $2, $2, $3) returning id`,
-				b.ID, d.ScheduledOn, d.Expected).Scan(&d.ID); err != nil {
-				return fmt.Errorf("make a due date of bill %d: %w", b.ID, err)
-			}
-		}
-		if _, err := tx.Exec(ctx, `update payment_links set bill_due_id = $2 where id = $1`, l.id, d.ID); err != nil {
-			return fmt.Errorf("give payment %d its due date: %w", l.id, err)
-		}
-		paid = append(paid, d.ID)
-	}
-	for _, id := range paid {
-		if _, _, err := splits.LinkedToDue(ctx, tx, sp.GroupID, id); err != nil {
-			return err
-		}
-	}
-	return s.syncSplit(ctx, tx, actor, b, sp, false, paid...)
-}
-
 // afterPaymentUnlink brings the due date dueID, of an account's locked bill, in
 // line after it lost a payment. The entry of a split that has ended goes when it
 // is no longer paid.
@@ -749,7 +616,7 @@ func (s *Service) afterPaymentUnlink(ctx context.Context, tx pgx.Tx, actor money
 		return err
 	}
 	if sp != nil && !d.ScheduledOn.Before(sp.FromOn) && (entry == 0 || group == sp.GroupID) {
-		return s.syncSplit(ctx, tx, &actor, b, sp, false)
+		return s.syncSplit(ctx, tx, &actor, b, sp)
 	}
 	if d.settle(b.Name); d.Actual != nil || entry == 0 {
 		return nil
@@ -853,11 +720,9 @@ func (s *Service) splitAccount(ctx context.Context, tx pgx.Tx, actor money.Perso
 		return err
 	}
 	if !starts {
-		return s.syncSplit(ctx, tx, &actor, b, &now, false)
+		return s.syncSplit(ctx, tx, &actor, b, &now)
 	}
-	return s.placePayments(ctx, tx, &actor, b, &now, func(*payPlacer) ([]freePayment, error) {
-		return freePayments(ctx, tx, *b.AccountID, 0)
-	})
+	return s.startPayments(ctx, tx, actor, b, &now)
 }
 
 // lockWithPaying locks the account a bill is the payment of, and the one it is
@@ -880,7 +745,7 @@ func (s *Service) firstToSplit(ctx context.Context, tx pgx.Tx, b bills.Bill, in 
 	if in.FromOn.After(through) {
 		through = in.FromOn
 	}
-	p, err := s.planAccount(ctx, tx, b, &splits.Split{GroupID: in.GroupID, Payer: in.Payer, FromOn: in.FromOn}, days, through.AddDate(0, 0, splitHorizon), false)
+	p, err := s.planAccount(ctx, tx, b, &splits.Split{GroupID: in.GroupID, Payer: in.Payer, FromOn: in.FromOn}, days, through.AddDate(0, 0, splitHorizon))
 	if err != nil {
 		return time.Time{}, false, err
 	}
@@ -906,7 +771,7 @@ func (s *Service) SplitDues(ctx context.Context, tx pgx.Tx, b bills.Bill, sp spl
 	if err != nil {
 		return nil, err
 	}
-	p, err := s.planAccount(ctx, tx, b, &sp, days, through, false)
+	p, err := s.planAccount(ctx, tx, b, &sp, days, through)
 	if err != nil {
 		return nil, err
 	}
@@ -920,88 +785,54 @@ func (s *Service) SplitDues(ctx context.Context, tx pgx.Tx, b bills.Bill, sp spl
 }
 
 // MakeSplitDues brings the due dates and entries of every split account bill in
-// line with its account, for splits.AccountBills. Each is done in its own
-// transaction, and an error in one does not stop the others.
+// line with its account, for splits.AccountBills.
 func (s *Service) MakeSplitDues(ctx context.Context) (int, error) {
-	rows, err := s.db.Query(ctx, `select b.account_id from bills b join bill_splits sp on sp.bill_id = b.id and sp.ended_on is null
-		where b.account_id is not null order by b.id`)
-	if err != nil {
-		return 0, fmt.Errorf("list split accounts: %w", err)
-	}
-	accts, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-	if err != nil {
-		return 0, fmt.Errorf("list split accounts: %w", err)
-	}
-	made := 0
-	var errs []error
-	for _, id := range accts {
-		n := 0
-		err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-			n = 0
-			if err := lockAccountBills(ctx, tx, id); err != nil {
-				return err
-			}
-			if err := lockAccount(ctx, tx, id); err != nil {
-				return err
-			}
-			b, sp, ok, err := accountBill(ctx, tx, id)
-			if err != nil || !ok || sp == nil {
-				return err
-			}
-			count := func(n *int) error {
-				return tx.QueryRow(ctx, `select count(*) from split_entries e join bill_dues d on d.id = e.bill_due_id where d.bill_id = $1`, b.ID).Scan(n)
-			}
-			var was, is int
-			if err := count(&was); err != nil {
-				return fmt.Errorf("count the entries of bill %d: %w", b.ID, err)
-			}
-			if err := s.syncSplit(ctx, tx, nil, b, sp, false); err != nil {
-				return err
-			}
-			if err := count(&is); err != nil {
-				return fmt.Errorf("count the entries of bill %d: %w", b.ID, err)
-			}
-			n = max(0, is-was)
-			return nil
-		})
-		// A split or account that changed just now is done by that change.
-		if errors.Is(err, ErrNotFound) || errors.Is(err, splits.ErrSplitChanged) {
-			s.log.LogAttrs(ctx, slog.LevelInfo, "split account skipped", slog.Int64("account_id", id), slog.Any("error", err))
-			continue
-		}
-		if err != nil {
-			errs = append(errs, fmt.Errorf("account %d: %w", id, err))
-			continue
-		}
-		made += n
-	}
+	made, errs := s.followSplits(ctx, `b.id > $1`, 0)
 	return made, errors.Join(errs...)
 }
 
-// splitStarts returns when the running split of each account's payment starts,
-// of those that a group splits. From that day on the split's due dates stand for
-// the account's amounts due.
-func splitStarts(ctx context.Context, q querier, accounts []int64) (map[int64]time.Time, error) {
-	out := map[int64]time.Time{}
-	err := collect(ctx, q, `select b.account_id, sp.from_on from bills b join bill_splits sp on sp.bill_id = b.id and sp.ended_on is null
-		where b.account_id = any($1)`, accounts, func(r pgx.Rows) error {
-		var id int64
-		var from time.Time
-		err := r.Scan(&id, &from)
-		out[id] = from
-		return err
+// followSplit brings the running split of an account's payment, if it has one, in
+// line with the account, in its own transaction. It returns how many entries it
+// made.
+func (s *Service) followSplit(ctx context.Context, accountID int64) (int, error) {
+	made := 0
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		made = 0
+		if err := lockAccountBills(ctx, tx, accountID); err != nil {
+			return err
+		}
+		if err := lockAccount(ctx, tx, accountID); err != nil {
+			return err
+		}
+		b, sp, ok, err := accountBill(ctx, tx, accountID)
+		if err != nil || !ok || sp == nil {
+			return err
+		}
+		count := func(n *int) error {
+			if err := tx.QueryRow(ctx, `select count(*) from split_entries e join bill_dues d on d.id = e.bill_due_id where d.bill_id = $1`, b.ID).Scan(n); err != nil {
+				return fmt.Errorf("count the entries of bill %d: %w", b.ID, err)
+			}
+			return nil
+		}
+		var was, is int
+		if err := count(&was); err != nil {
+			return err
+		}
+		if err := s.syncSplit(ctx, tx, nil, b, sp); err != nil {
+			return err
+		}
+		if err := count(&is); err != nil {
+			return err
+		}
+		made = max(0, is-was)
+		return nil
 	})
-	if err != nil {
-		return nil, fmt.Errorf("read the splits of accounts: %w", err)
+	// A split or account that changed just now is done by that change.
+	if errors.Is(err, ErrNotFound) || errors.Is(err, splits.ErrSplitChanged) {
+		s.log.LogAttrs(ctx, slog.LevelInfo, "split account skipped", slog.Int64("account_id", accountID), slog.Any("error", err))
+		return 0, nil
 	}
-	return out, nil
-}
-
-// coveredFrom reports whether a split that starts on starts[account] stands for
-// the account's amount due on on.
-func coveredFrom(starts map[int64]time.Time, account int64, on time.Time) bool {
-	from, ok := starts[account]
-	return ok && !on.Before(from)
+	return made, err
 }
 
 // accountDues returns the due dates of the bill b of an account's payment, oldest
@@ -1018,7 +849,7 @@ func (s *Service) accountDues(ctx context.Context, q querier, viewer money.Perso
 		return nil, err
 	}
 	today := s.today()
-	p, err := s.planAccount(ctx, q, b, sp, days, today.AddDate(0, 0, splitHorizon), false)
+	p, err := s.planAccount(ctx, q, b, sp, days, today.AddDate(0, 0, splitHorizon))
 	if err != nil {
 		return nil, err
 	}
@@ -1056,53 +887,6 @@ func (s *Service) accountDues(ctx context.Context, q querier, viewer money.Perso
 	}), nil
 }
 
-// onItsWay are the payments typed on loan and promotion accounts whose other
-// side the bank has yet to report. That side is among the expected transactions,
-// so the panel does not owe the same money again (otherside.go).
-type onItsWay map[int64][]paymentLink
-
-func newOnItsWay(ctx context.Context, q querier, bills map[int64]int64) (onItsWay, error) {
-	out := onItsWay{}
-	if err := collect(ctx, q, `select h.account_id, h.posted_on, h.amount_cents from transactions h join transactions e on e.other_side_id = h.id
-		where h.account_id = any($1) and h.amount_cents > 0 order by h.posted_on, h.id`, slices.Collect(maps.Values(bills)), func(r pgx.Rows) error {
-		var id int64
-		var l paymentLink
-		err := r.Scan(&id, &l.on, &l.amount)
-		out[id] = append(out[id], l)
-		return err
-	}); err != nil {
-		return nil, fmt.Errorf("read payments on their way: %w", err)
-	}
-	return out, nil
-}
-
-// take takes up to need from the payments on their way that count toward the
-// account's due date on on, for the finance days of its payer.
-func (w onItsWay) take(ctx context.Context, q querier, account int64, payer money.PersonID, on time.Time, need money.Cents) (money.Cents, error) {
-	if len(w[account]) == 0 {
-		return 0, nil
-	}
-	days, err := financeDaysOf(ctx, q, payer)
-	if err != nil {
-		return 0, err
-	}
-	det, err := readDetails(ctx, q, account)
-	if err != nil {
-		return 0, err
-	}
-	start, got := startOf(on, days, det), money.Cents(0)
-	for i := range w[account] {
-		l := &w[account][i]
-		if l.on.Before(start) {
-			continue
-		}
-		x := min(l.amount, need-got)
-		l.amount -= x
-		got += x
-	}
-	return got, nil
-}
-
 // withFirst returns the bill of an account's payment with the first due date
 // since the account was added as its first.
 func (s *Service) withFirst(ctx context.Context, q querier, b bills.Bill) (bills.Bill, error) {
@@ -1121,9 +905,12 @@ func (s *Service) withFirst(ctx context.Context, q querier, b bills.Bill) (bills
 
 // MoveBillToAccount makes a bill a person entered the payment of a loan or
 // promotion account: This is a loan payment. The bill's split goes on with the
-// account's bill from the month of the next due date not paid yet, with the same
-// group, bill type, payer and percentages. The entered bill stops there. What is
-// paid stays as it is, with its entries and transactions.
+// account's bill from the month of the first due date after the last paid one, with
+// the same group, bill type, payer and percentages. The entered bill stops, and
+// its unpaid due dates go. What is paid stays as it is, with its entries and
+// transactions. The account's own due dates before the move are Paid another way
+// in the months the entered bill was. In a month neither paid, the account's
+// stays as it is.
 //
 // It needs edit rights on both, and membership of the group for a split bill. An
 // account that is no loan or promotion with details is a ValidationError on
@@ -1198,6 +985,9 @@ func (s *Service) MoveBillToAccount(ctx context.Context, actor money.PersonID, b
 		if err != nil {
 			return err
 		}
+		if err := s.closePaidMonths(ctx, tx, actor, a, billID, on, unpaid); err != nil {
+			return err
+		}
 		if sp != nil && unpaid {
 			if err := s.splitAccount(ctx, tx, actor, to, nil, splits.SplitInput{GroupID: sp.GroupID, BillTypeID: sp.BillTypeID,
 				Payer: sp.Payer, Portions: sp.Portions, FromOn: months.Of(on).FirstDay()}); err != nil {
@@ -1213,10 +1003,44 @@ func (s *Service) MoveBillToAccount(ctx context.Context, actor money.PersonID, b
 	return out, nil
 }
 
+// closePaidMonths marks the due dates of a loan or promotion account Paid another
+// way in the months that the bill billID paid or closed, before the month of on.
+// With unpaid false there is no such end.
+func (s *Service) closePaidMonths(ctx context.Context, tx pgx.Tx, actor money.PersonID, a dueAccount, billID int64, on time.Time, unpaid bool) error {
+	paid := map[months.Month]bool{}
+	if err := collect(ctx, tx, `select d.due_on from bill_dues d where d.bill_id = $1 and d.deleted_at is null
+		and (d.actual_cents is not null or d.closed_at is not null or exists (select 1 from bill_links l where l.bill_due_id = d.id))`, billID, func(r pgx.Rows) error {
+		var day time.Time
+		err := r.Scan(&day)
+		paid[months.Of(day)] = true
+		return err
+	}); err != nil {
+		return fmt.Errorf("read the paid due dates of bill %d: %w", billID, err)
+	}
+	days, err := financeDaysOf(ctx, tx, actor)
+	if err != nil {
+		return err
+	}
+	items, err := dueItems(ctx, tx, a, days, s.today())
+	if err != nil {
+		return err
+	}
+	for _, d := range items {
+		m := months.Of(d.DueOn)
+		if !paid[m] || d.shared || d.Payoff || d.Covered || d.Handled || unpaid && !m.Before(months.Of(on)) {
+			continue
+		}
+		if err := handleDue(ctx, tx, actor, a.id, d.DueOn, DueItem{}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // stopFromUnpaid ends the split sp of a locked bill and stops the bill on its
 // first due date not paid yet, in the split if it has one, overdue or not. That
-// due date and the unpaid ones after it go. It returns its date, or false when
-// nothing is left to pay.
+// due date and the unpaid ones after it go. It returns the date of the first
+// unpaid one after the last paid one, or false when nothing is left to pay.
 func (s *Service) stopFromUnpaid(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split) (time.Time, bool, error) {
 	before, err := s.billState(ctx, tx, b, sp)
 	if err != nil {
@@ -1237,7 +1061,12 @@ func (s *Service) stopFromUnpaid(ctx context.Context, tx pgx.Tx, actor money.Per
 	if err != nil {
 		return time.Time{}, false, err
 	}
-	i := slices.IndexFunc(dues, func(d bills.Due) bool { return d.Actual == nil && !d.Closed && len(linked[d.ID]) == 0 })
+	waits := func(d bills.Due) bool { return d.Actual == nil && !d.Closed && len(linked[d.ID]) == 0 }
+	i := slices.IndexFunc(dues, waits)
+	next := len(dues)
+	for next > 0 && waits(dues[next-1]) {
+		next--
+	}
 	if sp != nil {
 		if err := s.splits.EndSplit(ctx, tx, actor, b); err != nil {
 			return time.Time{}, false, err
@@ -1254,8 +1083,8 @@ func (s *Service) stopFromUnpaid(ctx context.Context, tx pgx.Tx, actor money.Per
 	if err != nil {
 		return time.Time{}, false, err
 	}
-	if err := s.recordBill(ctx, tx, actor, splits.KindSharedStopped, before, after); err != nil || i < 0 {
+	if err := s.recordBill(ctx, tx, actor, splits.KindSharedStopped, before, after); err != nil || next == len(dues) {
 		return time.Time{}, false, err
 	}
-	return dues[i].On, true, nil
+	return dues[next].On, true, nil
 }
