@@ -42,6 +42,13 @@ export const availableHelp: HelpPart[] = [
 	}
 ];
 
+/** What the Income page is for. */
+export const incomeHelp: HelpPart[] = [
+	{
+		text: 'Income that repeats, such as a salary. It is for planning: myFi counts it on your finance days and in the look-ahead.'
+	}
+];
+
 export const nextPayHelp: HelpPart[] = [
 	{ text: 'The next pay date with no deposit linked to it yet, and all the pay due that day.' }
 ];

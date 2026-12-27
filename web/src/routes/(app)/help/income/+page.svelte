@@ -5,8 +5,9 @@
 
 <HelpTopic title="Income">
 	<p>
-		Income holds the pay you expect: a name, an amount, a schedule, and the account it arrives in.
-		The finance day and the look-ahead count it on its dates.
+		Income is for money that repeats, such as a salary. It is for planning: myFi counts it on your
+		finance days and in the look-ahead. For money that comes once, add a transaction to the account
+		instead.
 	</p>
 	<p>Open it from the sidebar. On a phone, tap your initial at the top right, then Income.</p>
 	<p>

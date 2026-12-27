@@ -35,6 +35,9 @@ test('income is added, moved off a weekend, edited and removed', async ({ page }
 	}
 	await expect(page).toHaveURL(/\/income$/);
 	await expect(page.getByText('No income yet.')).toBeVisible();
+	await page.getByRole('button', { name: 'About Income', exact: true }).click();
+	await expect(page.getByRole('tooltip').filter({ hasText: 'Income that repeats' })).toBeVisible();
+	await page.keyboard.press('Escape');
 
 	// Feb 6, 2050 is a Sunday.
 	await page.getByRole('button', { name: 'Add income', exact: true }).click();

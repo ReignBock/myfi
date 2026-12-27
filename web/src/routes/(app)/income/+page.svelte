@@ -17,6 +17,7 @@
 	import RowMenu from '#lib/components/RowMenu.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
+	import { incomeHelp } from '#lib/help.ts';
 	import { withSource } from '#lib/historyText.ts';
 	import { incomeFigures, scheduleDays } from '#lib/income.ts';
 	import { formatCents } from '#lib/money.ts';
@@ -130,7 +131,7 @@
 	const accountHref = (id: number) => resolve('/(app)/accounts/[id]', { id: String(id) });
 </script>
 
-<Page title="Income" actions={income ? actions : undefined}>
+<Page title="Income" help={incomeHelp} actions={income ? actions : undefined}>
 	{#if failure}
 		<LoadFailed
 			text="The income could not be loaded."
