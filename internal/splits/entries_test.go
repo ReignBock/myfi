@@ -297,6 +297,15 @@ func TestEveryChangeRecorded(t *testing.T) {
 			t.Fatalf("row %d = %+v", i, r)
 		}
 	}
+	for i, raw := range [][]byte{got[0].after, got[1].before, got[1].after, got[2].before} {
+		var rec struct {
+			Date   string `json:"date"`
+			Actual int64  `json:"actualCents"`
+		}
+		if err := json.Unmarshal(raw, &rec); err != nil || rec.Date != "2026-11-05" || rec.Actual != int64(*bill.Actual) {
+			t.Fatalf("record %d has %+v, %v", i, rec, err)
+		}
+	}
 	if got[0].before != nil || got[2].after != nil {
 		t.Fatalf("create before %s, delete after %s, want null", got[0].before, got[2].after)
 	}
@@ -409,9 +418,8 @@ func TestAmountBounds(t *testing.T) {
 	for _, a := range []money.Cents{0, -1, money.MaxBillCents + 1} {
 		in := b.input(t, "2026-11-05")
 		in.Actual = a
-		if _, err := f.enter(b.jordan, b.group.ID, in); err == nil {
-			t.Fatalf("an entry of %d", a)
-		}
+		_, err := f.enter(b.jordan, b.group.ID, in)
+		wantConflict(t, err, "The linked transactions must total 1 cent to $999,999,999.99.")
 	}
 	for _, a := range []money.Cents{1, money.MaxBillCents} {
 		in := b.input(t, "2026-11-05")

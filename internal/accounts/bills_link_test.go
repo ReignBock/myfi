@@ -402,7 +402,7 @@ func TestAddExpectedTakesMoneyIn(t *testing.T) {
 }
 
 // TestBillRowsOnAnAccount: an account's list has the unpaid due dates of the
-// private bills paid from it: every one so far, then the next. A page never
+// bills paid from it: every one so far, then the next. A page never
 // repeats or drops one.
 func TestBillRowsOnAnAccount(t *testing.T) {
 	f := newLinkFixture(t)
@@ -429,7 +429,7 @@ func TestBillRowsOnAnAccount(t *testing.T) {
 		}
 		return out
 	}
-	all := []string{"12-10 gym", "11-10 tx", "11-10 gym", "11-10 once", "11-10 split", "10-12 tx"}
+	all := []string{"12-10 gym", "12-10 split", "11-10 tx", "11-10 gym", "11-10 once", "11-10 split", "10-12 tx"}
 	if got := read(f.transactions(f.jordan, f.everyday)); !slices.Equal(got, all) {
 		t.Fatalf("Jordan reads %v, want %v", got, all)
 	}
@@ -454,8 +454,8 @@ func TestBillRowsOnAnAccount(t *testing.T) {
 	}
 	page, _, err := f.svc.TransactionPage(f.ctx, f.jordan, f.everyday, ptr(day("2026-11-01")), ptr(day("2026-11-30")), nil, 100)
 	f.check(err)
-	if got := read(page); !slices.Equal(got, all[1:5]) {
-		t.Fatalf("November = %v, want %v", got, all[1:5])
+	if got := read(page); !slices.Equal(got, all[2:6]) {
+		t.Fatalf("November = %v, want %v", got, all[2:6])
 	}
 }
 
@@ -551,7 +551,7 @@ func TestPaymentOfABillOthersCannotSee(t *testing.T) {
 		return f.txList(who, f.everyday)[tx], text
 	}
 	row, text := read(f.jordan)
-	if len(row.Links) != 1 || row.Links[0].Kind != "expected" || row.Links[0].TargetName != "Secret gift" || row.Match == nil ||
+	if len(row.Links) != 1 || row.Links[0].Kind != "bill" || row.Links[0].TargetName != "Secret gift" || row.Match == nil || !row.Match.Bill ||
 		!strings.Contains(text, "Secret gift") || !strings.Contains(text, "8500") {
 		t.Fatalf("Jordan reads %+v and %s", row, text)
 	}

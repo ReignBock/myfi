@@ -59,7 +59,7 @@ func TestBillActions(t *testing.T) {
 			return f.addBill(f.jordan, in).ID
 		}, "Jordan", "", "Change PickPaidFrom Stop Split MoveToAccount History", "Change Handle"},
 		"a split bill due once": {func(f *linkFixture) int64 { return f.addBill(f.jordan, f.shared(plumber("2026-11-20"))).ID }, "Casey", "",
-			"Change Stop Split EndSplit MoveToAccount History", "Change Percentages Payer Handle"},
+			"Change Stop Delete Split EndSplit MoveToAccount History", "Change Percentages Payer Handle"},
 		"a settled month": {func(f *linkFixture) int64 {
 			in := f.shared(phone("2026-10-20"))
 			in.Actual = ptr[money.Cents](6500)

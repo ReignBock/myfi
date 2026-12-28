@@ -28,6 +28,14 @@ func (s *Server) LinkTransaction(ctx context.Context, req gen.LinkTransactionReq
 			return nil, missing("scheduledOn", "due date")
 		}
 		err = s.Accounts.LinkToDue(ctx, me, tx, *b.BillId, b.ScheduledOn.Time)
+	case gen.LinkInputKindEntry:
+		if b.GroupId == nil {
+			return nil, missing("groupId", "group")
+		}
+		if b.EntryId == nil {
+			return nil, missing("entryId", "payment")
+		}
+		err = s.Accounts.LinkToEntry(ctx, me, tx, *b.GroupId, *b.EntryId)
 	case gen.LinkInputKindPayment:
 		if b.TargetAccountId == nil {
 			return nil, missing("targetAccountId", "card, loan, or promotion")
@@ -39,7 +47,7 @@ func (s *Server) LinkTransaction(ctx context.Context, req gen.LinkTransactionReq
 		}
 		err = s.Accounts.LinkTransfer(ctx, me, tx, *b.InTransactionId)
 	default:
-		return nil, &accounts.ValidationError{Field: "kind", Message: "Choose bill, payment, or transfer."}
+		return nil, &accounts.ValidationError{Field: "kind", Message: "Choose bill, entry, payment, or transfer."}
 	}
 	if err != nil {
 		return nil, err

@@ -523,20 +523,22 @@ func TestAccountBillRefusals(t *testing.T) {
 	_, bill := f.splitHomeLoan()
 	tx := f.tx(f.everyday, "2026-12-10", -mortgagePayment, "HOME LENDER")
 	entry := f.entryAt(bill, "2026-12-15")
-	for name, err := range map[string]error{
-		"update":     second(f.update(f.jordan, bill, phone("2026-12-15"))),
-		"due date":   second(f.changeDue(f.casey, bill, "2026-12-15", accounts.DueInput{Closed: ptr(true)})),
-		"no due":     f.svc.RemoveDue(f.ctx, f.jordan, bill, day("2026-12-15")),
-		"stop":       f.svc.StopBill(f.ctx, f.casey, bill),
-		"delete":     f.svc.DeleteBill(f.ctx, f.jordan, bill),
-		"link":       f.svc.LinkToDue(f.ctx, f.jordan, tx, bill, day("2026-12-15")),
-		"link entry": f.linkEntry(f.jordan, tx, entry.ID),
-		"entry":      second(f.svc.ChangeEntry(f.ctx, f.casey, f.group, entry.ID, accounts.EntryUpdate{Actual: cents(100)})),
-		"no entry":   f.svc.RemoveEntry(f.ctx, f.casey, f.group, entry.ID),
+	for name, c := range map[string]struct {
+		err  error
+		want string
+	}{
+		"update":     {second(f.update(f.jordan, bill, phone("2026-12-15"))), splits.ReasonAccountBill},
+		"due date":   {second(f.changeDue(f.casey, bill, "2026-12-15", accounts.DueInput{Closed: ptr(true)})), splits.ReasonAccountBill},
+		"no due":     {f.svc.RemoveDue(f.ctx, f.jordan, bill, day("2026-12-15")), splits.ReasonAccountBill},
+		"stop":       {f.svc.StopBill(f.ctx, f.casey, bill), splits.ReasonAccountBill},
+		"delete":     {f.svc.DeleteBill(f.ctx, f.jordan, bill), splits.ReasonAccountBill},
+		"link":       {f.svc.LinkToDue(f.ctx, f.jordan, tx, bill, day("2026-12-15")), "Link this as a payment to the account instead."},
+		"link entry": {f.linkEntry(f.jordan, tx, entry.ID), "Link this as a payment to the account instead."},
+		"entry":      {second(f.svc.ChangeEntry(f.ctx, f.casey, f.group, entry.ID, accounts.EntryUpdate{Actual: cents(100)})), onItsBill},
+		"no entry":   {f.svc.RemoveEntry(f.ctx, f.casey, f.group, entry.ID), onItsBill},
 	} {
-		var c *splits.ConflictError
-		if r := conflictReason(err); !strings.Contains(r, "account") && r != onItsBill && (!errors.As(err, &c) || c.Reason != splits.ReasonAccountBill) {
-			t.Errorf("%s: %v", name, err)
+		if r := conflictReason(c.err); r != c.want {
+			t.Errorf("%s: %v, want %q", name, c.err, c.want)
 		}
 	}
 	// The split can change: this entry alone, and the next ones.

@@ -1039,7 +1039,7 @@ func (s *Service) Accept(ctx context.Context, actor money.PersonID, suggestionID
 			if err := s.linkToDueTx(ctx, tx, &actor, txID, acct, target, false); err != nil {
 				return err
 			}
-			if p.recurring() {
+			if p.repeats() {
 				key = &autoKey{AutoBill, p.bill.ID}
 			}
 		case TargetPayment:
@@ -1277,7 +1277,7 @@ func (s *Service) Reject(ctx context.Context, actor money.PersonID, suggestionID
 			if err != nil {
 				return err
 			}
-			if p.recurring() {
+			if p.repeats() {
 				key = &autoKey{AutoBill, bill}
 			}
 		case TargetPayment:

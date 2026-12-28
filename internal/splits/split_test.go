@@ -14,7 +14,7 @@ import (
 )
 
 // tx runs fn in a transaction with bill id locked after its group.
-func (r recurGroup) tx(t *testing.T, id int64, fn func(tx pgx.Tx, b bills.Bill) error) error {
+func (r movedGroup) tx(t *testing.T, id int64, fn func(tx pgx.Tx, b bills.Bill) error) error {
 	t.Helper()
 	return pgx.BeginFunc(r.f.ctx, r.f.db, func(tx pgx.Tx) error {
 		if err := r.svc.LockGroupForLink(r.f.ctx, tx, r.jordan, r.group.ID); err != nil {
@@ -29,7 +29,7 @@ func (r recurGroup) tx(t *testing.T, id int64, fn func(tx pgx.Tx, b bills.Bill) 
 }
 
 // newBill stores a $900 bill of Jordan's that no group splits.
-func (r recurGroup) newBill(t *testing.T, name, first string, repeat bills.Repeat) int64 {
+func (r movedGroup) newBill(t *testing.T, name, first string, repeat bills.Repeat) int64 {
 	t.Helper()
 	var id int64
 	if err := pgx.BeginFunc(r.f.ctx, r.f.db, func(tx pgx.Tx) error {
@@ -43,12 +43,12 @@ func (r recurGroup) newBill(t *testing.T, name, first string, repeat bills.Repea
 	return id
 }
 
-func (r recurGroup) splitInput(t *testing.T, from string) splits.SplitInput {
+func (r movedGroup) splitInput(t *testing.T, from string) splits.SplitInput {
 	t.Helper()
 	return splits.SplitInput{GroupID: r.group.ID, BillTypeID: r.electric.ID, Payer: r.jordan, FromOn: day(t, from)}
 }
 
-func (r recurGroup) setSplit(t *testing.T, id int64, in splits.SplitInput) (sp splits.Split, err error) {
+func (r movedGroup) setSplit(t *testing.T, id int64, in splits.SplitInput) (sp splits.Split, err error) {
 	t.Helper()
 	err = r.tx(t, id, func(tx pgx.Tx, b bills.Bill) (err error) {
 		sp, err = r.svc.SetSplit(r.f.ctx, tx, r.jordan, b, in)
@@ -57,12 +57,12 @@ func (r recurGroup) setSplit(t *testing.T, id int64, in splits.SplitInput) (sp s
 	return sp, err
 }
 
-func (r recurGroup) endSplit(t *testing.T, id int64, actor money.PersonID) error {
+func (r movedGroup) endSplit(t *testing.T, id int64, actor money.PersonID) error {
 	t.Helper()
 	return r.tx(t, id, func(tx pgx.Tx, b bills.Bill) error { return r.svc.EndSplit(r.f.ctx, tx, actor, b) })
 }
 
-func (r recurGroup) sync(t *testing.T, dueID int64, payer *money.PersonID) error {
+func (r movedGroup) sync(t *testing.T, dueID int64, payer *money.PersonID) error {
 	t.Helper()
 	return pgx.BeginFunc(r.f.ctx, r.f.db, func(tx pgx.Tx) error {
 		if err := r.svc.LockGroupForLink(r.f.ctx, tx, r.jordan, r.group.ID); err != nil {
@@ -72,11 +72,11 @@ func (r recurGroup) sync(t *testing.T, dueID int64, payer *money.PersonID) error
 	})
 }
 
-func (r recurGroup) dueOf(entryID int64) int64 {
+func (r movedGroup) dueOf(entryID int64) int64 {
 	return r.f.scalar(`select bill_due_id from split_entries where id = $1`, entryID)
 }
 
-func (r recurGroup) entry(t *testing.T, id int64) splits.Entry {
+func (r movedGroup) entry(t *testing.T, id int64) splits.Entry {
 	t.Helper()
 	b, err := r.svc.LoadEntry(r.f.ctx, r.f.db, r.group.ID, id)
 	if err != nil {
@@ -87,7 +87,7 @@ func (r recurGroup) entry(t *testing.T, id int64) splits.Entry {
 
 // remove takes the due date of an entry out of its bill, as the accounts service
 // does.
-func (r recurGroup) remove(t *testing.T, id int64) {
+func (r movedGroup) remove(t *testing.T, id int64) {
 	t.Helper()
 	if err := pgx.BeginFunc(r.f.ctx, r.f.db, func(tx pgx.Tx) error {
 		if err := r.svc.LockGroupForLink(r.f.ctx, tx, r.jordan, r.group.ID); err != nil {
@@ -104,7 +104,7 @@ func (r recurGroup) remove(t *testing.T, id int64) {
 }
 
 func TestSetSplit(t *testing.T) {
-	r := newRecurGroup(t, "2026-11-05")
+	r := newMovedGroup(t, "2026-11-05")
 	id := r.newBill(t, "Internet", "2026-11-10", bills.Monthly)
 	// Nil percentages are the type's.
 	sp, err := r.setSplit(t, id, r.splitInput(t, "2026-11-01"))
@@ -150,7 +150,7 @@ func TestSetSplit(t *testing.T) {
 }
 
 func TestSetSplitChecks(t *testing.T) {
-	r := newRecurGroup(t, "2026-11-05")
+	r := newMovedGroup(t, "2026-11-05")
 	id := r.newBill(t, "Internet", "2026-11-10", bills.Monthly)
 	riley := r.f.person("Riley")
 	in := r.splitInput(t, "2026-11-01")
@@ -175,7 +175,7 @@ func TestSetSplitChecks(t *testing.T) {
 }
 
 func TestSplitChangeKeepsEntriesMade(t *testing.T) {
-	r := newRecurGroup(t, "2026-11-05")
+	r := newMovedGroup(t, "2026-11-05")
 	rb := r.rent(t, "2026-11")
 	in := r.splitInput(t, "2026-11-01")
 	in.Payer, in.Portions = r.casey, halves(r.jordan, r.casey)
@@ -192,7 +192,7 @@ func TestSplitChangeKeepsEntriesMade(t *testing.T) {
 }
 
 func TestYearlyBillMakesItsEntryInItsMonth(t *testing.T) {
-	r := newRecurGroup(t, "2026-11-28")
+	r := newMovedGroup(t, "2026-11-28")
 	id := r.newBill(t, "Insurance", "2025-12-03", bills.Yearly)
 	if _, err := r.setSplit(t, id, r.splitInput(t, "2026-01-01")); err != nil {
 		t.Fatal(err)
@@ -214,7 +214,7 @@ func TestYearlyBillMakesItsEntryInItsMonth(t *testing.T) {
 }
 
 func TestSyncEntry(t *testing.T) {
-	r := newRecurGroup(t, "2026-11-05")
+	r := newMovedGroup(t, "2026-11-05")
 	rb := r.rent(t, "2026-11")
 	id := r.bills(t, rb)[0].id
 	due := r.dueOf(id)
@@ -253,7 +253,7 @@ func TestSyncEntry(t *testing.T) {
 // TestEndSplit: a paid entry and a settled month stay. The unpaid entry goes
 // and lets go of its due date, which a new split can cover.
 func TestEndSplit(t *testing.T) {
-	r := newRecurGroup(t, "2026-09-05")
+	r := newMovedGroup(t, "2026-09-05")
 	rb := r.rent(t, "2026-09")
 	r.setNow(t, "2026-11-05")
 	r.generate(t)
@@ -288,7 +288,7 @@ func TestEndSplit(t *testing.T) {
 // TestGenerateMakesDueDatesOfBillsNoGroupSplits: the hourly run stores them,
 // and they give no entries.
 func TestGenerateMakesDueDatesOfBillsNoGroupSplits(t *testing.T) {
-	r := newRecurGroup(t, "2026-11-05")
+	r := newMovedGroup(t, "2026-11-05")
 	id := r.newBill(t, "Phone", "2026-10-10", bills.Monthly)
 	if n := r.generate(t); n != 0 {
 		t.Fatalf("made %d entries", n)
@@ -301,7 +301,7 @@ func TestGenerateMakesDueDatesOfBillsNoGroupSplits(t *testing.T) {
 // TestRenameKeepsNamesOfEntriesMade: a new name of the bill, and one due date's
 // own name, leave the others alone.
 func TestRenameKeepsNamesOfEntriesMade(t *testing.T) {
-	r := newRecurGroup(t, "2026-10-05")
+	r := newMovedGroup(t, "2026-10-05")
 	rb := r.rent(t, "2026-10")
 	r.setNow(t, "2026-11-05")
 	r.generate(t)
@@ -335,7 +335,7 @@ func TestRenameKeepsNamesOfEntriesMade(t *testing.T) {
 // TestTypePercentagesReachRunningSplits: bills not made yet take a type's new
 // percentages, unless their split has its own.
 func TestTypePercentagesReachRunningSplits(t *testing.T) {
-	r := newRecurGroup(t, "2026-11-05")
+	r := newMovedGroup(t, "2026-11-05")
 	follows := r.rent(t, "2026-11")
 	own := r.rent(t, "2026-11")
 	in := r.splitInput(t, "2026-11-01")
@@ -361,7 +361,7 @@ func TestTypePercentagesReachRunningSplits(t *testing.T) {
 
 // TestSplitTransactionHasNoDueDate: a transaction split alone stays an entry.
 func TestSplitTransactionHasNoDueDate(t *testing.T) {
-	r := newRecurGroup(t, "2026-11-05")
+	r := newMovedGroup(t, "2026-11-05")
 	b := r.create(t, r.input(t, "2026-11-03"))
 	if n := r.f.scalar(`select count(*) from bills`); b.DueID != nil || b.BillID != nil || b.ScheduledOn != nil || n != 0 {
 		t.Fatalf("entry %+v with %d bills, want no due date and no bill", b, n)
@@ -371,7 +371,7 @@ func TestSplitTransactionHasNoDueDate(t *testing.T) {
 // TestOneTimeBillMovesItsEntry: a new date moves the entry with the due date.
 // It is never shared twice.
 func TestOneTimeBillMovesItsEntry(t *testing.T) {
-	r := newRecurGroup(t, "2026-12-26")
+	r := newMovedGroup(t, "2026-12-26")
 	id := r.newBill(t, "Plumber", "2026-12-30", bills.Never)
 	if _, err := r.setSplit(t, id, r.splitInput(t, "2026-12-30")); err != nil {
 		t.Fatal(err)

@@ -99,7 +99,7 @@ describe('rowControls', () => {
 	});
 
 	it("gives a bill's due date no control", () => {
-		expect(rowControls({ source: 'expected', pending: false, billId: 7 }, true)).toEqual({
+		expect(rowControls({ source: 'expected', pending: false, billDue: true }, true)).toEqual({
 			edit: false,
 			remove: false
 		});
@@ -134,6 +134,7 @@ describe('rowTag', () => {
 describe('kindTag', () => {
 	it('names each kind; a charge linked to an expected one was Planned', () => {
 		expect(kindTag('bill')).toBe('Bill');
+		expect(kindTag('split')).toBe('Split');
 		expect(kindTag('payment')).toBe('Payment');
 		expect(kindTag('transfer')).toBe('Transfer');
 		expect(kindTag('expected')).toBe('Planned');
@@ -152,7 +153,8 @@ describe('linkTags', () => {
 		automatic: true,
 		undoable: true,
 		amountOffer: false,
-		pay: false
+		pay: false,
+		bill: false
 	};
 	it('tags a row by what it is linked to, once per kind, then Automatic', () => {
 		expect(
@@ -884,7 +886,8 @@ describe('unlinkLabel', () => {
 		state: 'paid' as const,
 		undoable: true,
 		amountOffer: false,
-		pay: false
+		pay: false,
+		bill: false
 	};
 	const auto = { kind: 'payment' as const, automatic: true };
 	const manual = { kind: 'payment' as const, automatic: false };
@@ -1031,7 +1034,8 @@ describe('undoLinkHelp', () => {
 		state: 'different' as const,
 		undoable: true,
 		amountOffer: false,
-		pay: false
+		pay: false,
+		bill: false
 	};
 	const text = (parts: { text: string; value?: boolean }[] | null) =>
 		parts?.map((p) => (p.value ? `[${p.text}]` : p.text)).join('');
@@ -1040,6 +1044,14 @@ describe('undoLinkHelp', () => {
 		expect(text(undoLinkHelp({ description: 'STATE AUTO INS', match, links: [] }, true))).toBe(
 			'Removes the link between [STATE AUTO INS] and the expected transaction [Car insurance].'
 		);
+	});
+
+	it('names the bill a transaction pays', () => {
+		const bill = { ...match, bill: true };
+		expect(
+			text(undoLinkHelp({ description: 'STATE AUTO INS', match: bill, links: [] }, true))
+		).toBe('Removes the link between [STATE AUTO INS] and the bill [Car insurance].');
+		expect(linkTags({ match: bill, links: [] }).kinds).toEqual(['bill']);
 	});
 
 	it('names the pay a deposit is linked to', () => {
@@ -1075,7 +1087,8 @@ describe('shownDescription', () => {
 		state: 'different' as const,
 		undoable: true,
 		amountOffer: false,
-		pay: false
+		pay: false,
+		bill: false
 	};
 
 	it('names a matched charge by its expected transaction', () => {
@@ -1098,7 +1111,8 @@ describe('needsAction', () => {
 		state,
 		undoable: true,
 		amountOffer: false,
-		pay: false
+		pay: false,
+		bill: false
 	});
 
 	it('marks a row with a waiting suggestion, Got it, or the amount question', () => {

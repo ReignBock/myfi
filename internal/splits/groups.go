@@ -304,10 +304,10 @@ func (s *Service) removable(ctx context.Context, tx pgx.Tx, groupID int64, p mon
 				      select 1 from split_entry_portions bp where bp.entry_id = b.id and bp.person_id = $2 and bp.bp <> 0))),
 			exists (
 				select 1 from bill_splits sp join bills b on b.id = sp.bill_id
-				where sp.group_id = $1 and sp.payer_id = $2 and sp.ended_on is null and `+makesEntries(s.today())+`),
+				where sp.group_id = $1 and sp.payer_id = $2 and sp.ended_on is null and `+owesEntries(s.today())+`),
 			exists (
 				select 1 from bill_split_portions p join bill_splits sp on sp.id = p.split_id join bills b on b.id = sp.bill_id
-				where sp.group_id = $1 and p.person_id = $2 and p.bp <> 0 and sp.ended_on is null and `+makesEntries(s.today())+`)`,
+				where sp.group_id = $1 and p.person_id = $2 and p.bp <> 0 and sp.ended_on is null and `+owesEntries(s.today())+`)`,
 		groupID, int64(p)).Scan(&name, &members, &portion, &unsettled, &usualPayer, &shares)
 	if err != nil {
 		return fmt.Errorf("check removal: %w", err)

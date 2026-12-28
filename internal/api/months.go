@@ -47,6 +47,10 @@ func monthView(v splits.MonthView, targets map[int64]accounts.EntryTarget) gen.M
 	out := gen.MonthView{Month: v.Month.String(), Bills: bills, Balances: balances, Transfers: toTransfers(v.Transfers),
 		Version: v.Version, CanSettle: v.CanSettle, SettleBlocker: gen.MonthViewSettleBlocker(v.SettleBlocker), CanReopen: v.CanReopen,
 		People: toPeople(v.People)}
+	if v.MoveTo != nil {
+		to := v.MoveTo.String()
+		out.MoveTo = &to
+	}
 	if v.Settled != nil {
 		out.Settled = &gen.Settlement{At: v.Settled.At, By: toPerson(v.Settled.By), Transfers: toTransfers(v.Settled.Transfers)}
 	}

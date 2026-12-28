@@ -18,6 +18,7 @@ import (
 // History kinds.
 const (
 	KindBillCreated   = "bill.created"
+	KindBillPaid      = "bill.paid" // an entry made from a due date that is paid
 	KindBillUpdated   = "bill.updated"
 	KindBillDeleted   = "bill.deleted"
 	KindMonthSettled  = "month.settled"

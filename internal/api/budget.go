@@ -27,6 +27,14 @@ func idOrNil(id int64) *int64 {
 	return &id
 }
 
+// trueOrNil leaves a false out.
+func trueOrNil(v bool) *bool {
+	if !v {
+		return nil
+	}
+	return &v
+}
+
 func toPrediction(p accounts.Prediction) gen.Prediction {
 	return gen.Prediction{AccountId: p.AccountID, PromotionId: p.PromotionID, OnDay: date(p.OnDay),
 		BalanceCents: int64(p.Balance), Predicted: true, LastConfirmedCents: int64(p.LastConfirmed),
@@ -81,7 +89,7 @@ func toPayItem(it accounts.PayItem) gen.PayItem {
 	out := gen.PayItem{Kind: gen.PayItemKind(it.Kind), On: date(it.On), Name: it.Name, AmountCents: int64(it.Amount), AmountUnknown: it.AmountUnknown,
 		Covered: it.Covered, Overdue: it.Overdue, Predicted: it.Predicted, Expected: it.Expected,
 		RefKind: refKindOrNil(it.RefKind), RefId: idOrNil(it.RefID),
-		BillId: it.BillID, AccountId: idOrNil(it.AccountID),
+		BillId: it.BillID, ScheduledOn: datePtr(it.ScheduledOn), AccountId: idOrNil(it.AccountID),
 		Match: toExpectedMatch(it.Match)}
 	if it.Due != nil {
 		d := toDue(*it.Due)

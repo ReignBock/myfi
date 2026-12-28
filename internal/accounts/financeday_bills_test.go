@@ -305,7 +305,7 @@ func (f *linkFixture) billAlerts(who money.PersonID) []accounts.Attention {
 		if a.Kind != accounts.KindAttentionBill {
 			continue
 		}
-		if a.Level != accounts.LevelAlert || a.On == nil || a.BillID == nil {
+		if a.Level != accounts.LevelAlert || a.On == nil || a.BillID == nil && a.EntryID == nil {
 			f.t.Fatalf("item = %+v", a)
 		}
 		out = append(out, a)

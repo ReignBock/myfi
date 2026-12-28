@@ -22,6 +22,7 @@ import (
 const (
 	reasonRunningSplit = "Change this due date on its bill."
 	reasonFixedAmount  = "The amount and the date come from the linked transaction."
+	reasonPaidEntry    = "This is already paid. Clear the actual amount first."
 )
 
 // EntryView is a split entry as a member of its group sees it. Opens is what else
@@ -41,11 +42,13 @@ type EntryView struct {
 // and date.
 type EntryActions struct{ Change, Payer, Text, Amount, Remove bool }
 
-// EntryUpdate changes a split entry. A nil field stays as it is.
+// EntryUpdate changes a split entry. A nil field stays as it is. ClearActual true
+// removes the actual amount, so the entry waits to be paid.
 type EntryUpdate struct {
 	splits.EntryChange
-	On     *time.Time
-	Actual *money.Cents
+	On          *time.Time
+	Actual      *money.Cents
+	ClearActual bool
 }
 
 // entryState is a split entry in a transaction, with the bill of its due date and
@@ -188,7 +191,8 @@ func (s *Service) ChangeEntry(ctx context.Context, actor money.PersonID, groupID
 	var out EntryView
 	err := s.changeEntry(ctx, actor, groupID, id, func(tx pgx.Tx, st entryState) error {
 		e := st.entry
-		dated := in.On != nil && !dateOf(*in.On).Equal(e.Date) || in.Actual != nil && !equalCents(in.Actual, e.Actual)
+		dated := in.On != nil && !dateOf(*in.On).Equal(e.Date) || in.Actual != nil && !equalCents(in.Actual, e.Actual) ||
+			in.ClearActual && e.Actual != nil
 		if dated {
 			links, err := splits.EntryLinks(ctx, tx, id)
 			if err != nil {
@@ -231,7 +235,7 @@ func (s *Service) changeEntryDue(ctx context.Context, tx pgx.Tx, actor money.Per
 	if err != nil {
 		return err
 	}
-	changed, err := DueInput{On: in.On, Actual: in.Actual, Comment: in.Comment}.check(d, s.today())
+	changed, err := DueInput{On: in.On, Actual: in.Actual, ClearActual: &in.ClearActual, Comment: in.Comment}.check(d, s.today())
 	if err != nil {
 		return err
 	}
@@ -268,7 +272,8 @@ func (s *Service) changeEntryDue(ctx context.Context, tx pgx.Tx, actor money.Per
 
 // RemoveEntry takes an entry out of its group's month, for any member. The rules
 // of ChangeEntry say which. The due date of a split that ended goes on with its
-// bill, as its owner's alone, with what was paid. A transaction split alone is not
+// bill, as its owner's alone, with what was paid, in US dollars. No split that runs
+// takes it, only one that the owner starts later. A transaction split alone is not
 // split any more, and can be linked again.
 func (s *Service) RemoveEntry(ctx context.Context, actor money.PersonID, groupID, id int64) error {
 	var alone int64
@@ -293,6 +298,16 @@ func (s *Service) RemoveEntry(ctx context.Context, actor money.PersonID, groupID
 		if err := s.splits.RemoveEntry(ctx, tx, &actor, groupID, id); err != nil {
 			return err
 		}
+		if err := bills.Unshare(ctx, tx, d.ID); err != nil {
+			return err
+		}
+		d.Currency = usd
+		if err := bills.SaveDue(ctx, tx, d, actor, s.now()); err != nil {
+			return err
+		}
+		if d, _, err = bills.LoadDue(ctx, tx, d.ID); err != nil {
+			return err
+		}
 		return s.recordDue(ctx, tx, actor, *st.bill, st.split, before, d)
 	})
 	if err != nil {
@@ -303,4 +318,90 @@ func (s *Service) RemoveEntry(ctx context.Context, actor money.PersonID, groupID
 		s.suggestQuietly(ctx, alone)
 	}
 	return nil
+}
+
+// EntryToLink is an unpaid split entry that a member can link a transaction to by
+// itself: LinkToEntry. Name is the entry's own, not what its bill is called now.
+type EntryToLink struct {
+	GroupID, EntryID int64
+	GroupName, Name  string
+	On               time.Time
+	Expected         *money.Cents
+}
+
+// EntriesToLink lists the unpaid entries, of splits that ended, of the actor's
+// groups whose due date they do not see on its bill, by date. One in a settled month
+// takes no payment, and one of an account's payment is paid on that account.
+func (s *Service) EntriesToLink(ctx context.Context, actor money.PersonID) ([]EntryToLink, error) {
+	if s.splits == nil {
+		return nil, errNoSplits
+	}
+	out := []EntryToLink{}
+	err := s.snapshot(ctx, func(tx pgx.Tx) error {
+		if err := requirePerson(ctx, tx, actor); err != nil {
+			return err
+		}
+		type row struct {
+			EntryToLink
+			bill      int64
+			scheduled time.Time
+		}
+		rows, err := tx.Query(ctx, `select e.group_id, e.id, g.name, e.payee, e.bill_date, e.expected_cents, d.bill_id, d.scheduled_on
+			from split_entries e join split_groups g on g.id = e.group_id
+			join group_members m on m.group_id = e.group_id and m.person_id = $1
+			join bill_dues d on d.id = e.bill_due_id join bills b on b.id = d.bill_id and b.account_id is null
+			where e.deleted_at is null and `+waiting+`
+			  and not exists (select 1 from settled_months s where s.group_id = e.group_id and s.month = e.month)
+			order by e.bill_date, e.id`, int64(actor))
+		if err != nil {
+			return fmt.Errorf("list entries to link: %w", err)
+		}
+		got, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
+			var x row
+			err := r.Scan(&x.GroupID, &x.EntryID, &x.GroupName, &x.Name, &x.On, &x.Expected, &x.bill, &x.scheduled)
+			return x, err
+		})
+		if err != nil {
+			return fmt.Errorf("list entries to link: %w", err)
+		}
+		for _, x := range got {
+			b, sp, r, err := s.readBill(ctx, tx, actor, x.bill)
+			if err != nil {
+				return err
+			}
+			if r.See && !r.Anonymous && (!seesPart(actor, b, sp) || !x.scheduled.Before(sp.FromOn)) {
+				continue // LinkToDue takes it
+			}
+			out = append(out, x.EntryToLink)
+		}
+		return nil
+	})
+	return out, fromBills(err)
+}
+
+// LinkToEntry links a transaction to an unpaid entry of a split that ended, for a
+// member of its group, whether they see its bill or not. The entry pays its due date
+// by the rules of LinkToDue. A missing entry, or one of a group the actor is not in,
+// is ErrNotFound. One that is paid, in a settled month, or of a running split, whose
+// bill takes the link, is a ConflictError, and so is the payment of an account.
+func (s *Service) LinkToEntry(ctx context.Context, actor money.PersonID, txID, groupID, id int64) error {
+	acct, err := accountOfTransaction(ctx, s.db, txID)
+	if err != nil {
+		return err
+	}
+	return s.changeEntry(ctx, actor, groupID, id, func(tx pgx.Tx, st entryState) error {
+		links, err := splits.EntryLinks(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		switch {
+		case st.bill != nil && st.bill.AccountID != nil:
+			return &ConflictError{Reason: splits.ReasonAccountBill}
+		case st.bill == nil || linkedEntry(links):
+			return &ConflictError{Reason: reasonPaidByLink}
+		case st.entry.Actual != nil:
+			return &ConflictError{Reason: reasonPaidEntry}
+		}
+		return s.linkToDueTx(ctx, tx, &actor, txID, acct, *st.entry.DueID, false)
+	})
 }

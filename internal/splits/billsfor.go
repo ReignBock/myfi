@@ -207,6 +207,6 @@ func (s *Service) dueWithoutEntry(ctx context.Context, tx pgx.Tx, x splitBill, f
 		return nil, fmt.Errorf("list entries of bill %d: %w", x.bill.ID, err)
 	}
 	return slices.DeleteFunc(dues, func(d bills.Due) bool {
-		return d.ScheduledOn.Before(x.split.FromOn) || d.Expected == nil && d.Actual == nil || d.ID != 0 && slices.Contains(made, d.ID)
+		return !x.split.Covers(d) || d.Expected == nil && d.Actual == nil || d.ID != 0 && slices.Contains(made, d.ID)
 	}), nil
 }

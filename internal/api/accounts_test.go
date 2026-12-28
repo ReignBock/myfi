@@ -47,6 +47,7 @@ type linkSummaryBody struct {
 	Automatic       bool   `json:"automatic"`
 	GroupID         *int64 `json:"groupId"`
 	BillID          *int64 `json:"billId"`
+	CanSplit        *bool  `json:"canSplit"`
 	TargetAccountID *int64 `json:"targetAccountId"`
 }
 
@@ -61,6 +62,7 @@ type txBody struct {
 	Links       []linkSummaryBody `json:"links"`
 	Match       *matchBody        `json:"match"`
 	Interest    *bool             `json:"interest"`
+	BillDue     *bool             `json:"billDue"`
 	BillID      *int64            `json:"billId"`
 	ScheduledOn string            `json:"scheduledOn"`
 }
@@ -711,6 +713,84 @@ func TestSplitEntryEndpoints(t *testing.T) {
 	wantProblem(t, e.As(s.jordan).Do("DELETE", at("/transactions/%d/links", s.tx), nil), 409)
 }
 
+// TestEntriesToLinkEndpoint: a member clears the amount of an entry whose split ended,
+// finds it, and links a transaction to it, without a way to the bill.
+func TestEntriesToLinkEndpoint(t *testing.T) {
+	s := newLinkSetup(t)
+	e := s.e
+	entry := s.readBill(t, s.casey, s.bill.ID).Dues[0].Entry.EntryID
+	wantStatus(t, e.As(s.casey).Do("DELETE", at("/bills/%d/split", s.bill.ID), nil), 200)
+	one := at("/groups/%d/entries/%d", s.group, entry)
+	list := func(who money.PersonID) []map[string]any {
+		t.Helper()
+		var got []map[string]any
+		res := e.AsToken(who, "read:splits").Do("GET", at("/entries-to-link"), nil)
+		wantStatus(t, res, 200)
+		if res.Decode(&got); got == nil {
+			t.Fatalf("no list: %s", res.Body)
+		}
+		return got
+	}
+	if got := list(s.jordan); len(got) != 0 {
+		t.Fatalf("a paid one is listed: %v", got)
+	}
+	if p := wantProblem(t, e.As(s.jordan).Do("PATCH", one, map[string]any{"actualCents": 5, "clearActual": true}), 422); p.Field != "actualCents" {
+		t.Errorf("both = %+v", p)
+	}
+	res := e.As(s.jordan).Do("PATCH", one, map[string]any{"clearActual": true})
+	wantStatus(t, res, 200)
+	if strings.Contains(string(res.Body), "actualCents") {
+		t.Errorf("cleared = %s", res.Body)
+	}
+	got := list(s.jordan)
+	if len(got) != 1 || got[0]["entryId"] != float64(entry) || got[0]["groupId"] != float64(s.group) || got[0]["groupName"] != "House" ||
+		got[0]["name"] != "Utility Co" || got[0]["date"] != "2026-11-10" || got[0]["expectedCents"] != float64(10000) || len(got[0]) != 6 {
+		t.Fatalf("listed = %v", got)
+	}
+	if got := append(list(s.casey), list(s.riley)...); len(got) != 0 {
+		t.Errorf("the owner and an outsider are offered %v", got)
+	}
+	wantProblem(t, e.AsToken(s.jordan, "read:accounts").Do("GET", at("/entries-to-link"), nil), 403)
+	wantProblem(t, e.AsAdmin().Do("GET", at("/entries-to-link"), nil), 403)
+
+	links := at("/transactions/%d/links", s.tx)
+	for field, in := range map[string]map[string]any{"groupId": {"kind": "entry", "entryId": entry}, "entryId": {"kind": "entry", "groupId": s.group}} {
+		if p := wantProblem(t, e.As(s.jordan).Do("POST", links, in), 422); p.Field != field {
+			t.Errorf("without %s = %+v", field, p)
+		}
+	}
+	body := map[string]any{"kind": "entry", "groupId": s.group, "entryId": entry}
+	wantProblem(t, e.As(s.riley).Do("POST", links, body), 404)
+	wantStatus(t, e.As(s.jordan).Do("POST", links, body), 204)
+	tx := transactionOf(t, e, s.jordan, s.everyday, s.tx)
+	if len(tx.Links) != 1 || tx.Links[0].Kind != "bill" || tx.Links[0].TargetName != "Utility Co" || tx.Links[0].BillID != nil || tx.Links[0].CanSplit != nil {
+		t.Errorf("links = %+v", tx.Links)
+	}
+}
+
+// TestBillDueRows: an account's list marks the due dates of bills, and a link says when
+// its bill can be split.
+func TestBillDueRows(t *testing.T) {
+	s := newLinkSetup(t)
+	private := newBill(t, s.e, s.jordan, map[string]any{"name": "Phone", "expectedCents": 12000, "firstOn": "2026-11-10", "repeat": "monthly", "paidFromAccountId": s.everyday})
+	// myFi linked the charge by itself.
+	tx := transactionOf(t, s.e, s.jordan, s.everyday, s.tx)
+	if l := tx.Links[0]; l.Kind != "bill" || l.BillID == nil || *l.BillID != private.ID || !isTrue(l.CanSplit) || !isTrue(tx.Match.Bill) || tx.BillDue != nil {
+		t.Errorf("payment = %+v, %+v", tx, tx.Match)
+	}
+	wantStatus(t, s.e.As(s.jordan).Do("PUT", at("/accounts/%d/shares/%d", s.everyday, s.riley), map[string]any{"rights": "view"}), 204)
+	wantStatus(t, s.e.As(s.jordan).Do("PUT", at("/bills/%d/split", private.ID), map[string]any{"groupId": s.group, "billTypeId": s.billType, "payerId": s.jordan, "fromOn": "2026-12-10"}), 200)
+	for who, bill := range map[money.PersonID]*int64{s.jordan: &private.ID, s.riley: nil} {
+		var page txPageBody
+		s.e.As(who).Do("GET", at("/accounts/%d/transactions", s.everyday), nil).Decode(&page)
+		r := page.Transactions[0]
+		if r.ID != 0 || !isTrue(r.BillDue) || r.PostedOn != "2026-12-10" || (r.BillID == nil) != (bill == nil) || (r.ScheduledOn == "") != (bill == nil) ||
+			r.Description != map[bool]string{true: "Split bill", false: "Phone"}[bill == nil] {
+			t.Errorf("%d reads %+v", who, r)
+		}
+	}
+}
+
 // TestRemoveBillDueEndpoint: a due date nobody paid goes, and its day answers 404
 // after that.
 func TestRemoveBillDueEndpoint(t *testing.T) {
@@ -734,8 +814,8 @@ func TestRemoveBillDueEndpoint(t *testing.T) {
 func TestCentsAreWholeNumbers(t *testing.T) {
 	e := apitest.New(t)
 	jordan := e.Person("Jordan")
-	for _, cents := range []string{"12.5", "1e3"} {
-		raw := json.RawMessage(`{"name": "X", "repeat": "never", "firstOn": "2026-11-01", "expectedCents": ` + cents + `}`)
+	for _, amounts := range []string{`"expectedCents": 12.5`, `"expectedCents": 1e3`, `"expectedCents": 1, "actualCents": 12.5`, `"expectedCents": 1, "actualCents": 1e3`} {
+		raw := json.RawMessage(`{"name": "X", "repeat": "never", "firstOn": "2026-11-01", ` + amounts + `}`)
 		wantProblem(t, e.As(jordan).Do("POST", at("/bills"), raw), 400)
 	}
 }

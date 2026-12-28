@@ -9,7 +9,7 @@ import (
 )
 
 func TestBillsForIncludesFutureDueDates(t *testing.T) {
-	r := newRecurGroup(t, "2026-12-16")
+	r := newMovedGroup(t, "2026-12-16")
 	f := r.f
 	riley := f.person("Riley")
 
@@ -98,7 +98,7 @@ func TestBillsForIncludesFutureDueDates(t *testing.T) {
 // TestBillsForKeepsOlderExpectedBills: a bill still waiting for its amount
 // stays in, however old; one with an amount before the range does not.
 func TestBillsForKeepsOlderExpectedBills(t *testing.T) {
-	r := newRecurGroup(t, "2026-10-01")
+	r := newMovedGroup(t, "2026-10-01")
 	f := r.f
 	r.rent(t, "2026-10")
 	r.setNow(t, "2026-12-16")
@@ -123,7 +123,7 @@ func TestBillsForKeepsOlderExpectedBills(t *testing.T) {
 // TestEntriesOfBills: the due dates of the given bills, made and not
 // yet made, whoever asks.
 func TestEntriesOfBills(t *testing.T) {
-	r := newRecurGroup(t, "2026-12-16")
+	r := newMovedGroup(t, "2026-12-16")
 	f := r.f
 	rent := r.rent(t, "2027-01")
 	// Another bill is left out.

@@ -46,7 +46,8 @@ type BillDue struct {
 	// Settled says that the month of Entry is settled.
 	Settled bool
 	// Currency is what its amounts are in: US dollars when a group shares it, also
-	// after the split ended, else the bill's currency.
+	// after the split ended, else the bill's currency. A paid one keeps what it was
+	// paid in.
 	Currency string
 	// AmountDue is the account's amount due that this is, for a due date of an
 	// account's payment that nobody shares. Two of one card can have the same date.
@@ -363,17 +364,23 @@ func (s *Service) viewBill(ctx context.Context, q querier, actor money.PersonID,
 }
 
 // seenPaying returns the account a bill is paid from and its shown name, or nil
-// when there is none or the actor cannot see it.
+// when there is none or the actor cannot see it. A split's account that can no
+// longer pay for its payer is none, as placeBills reads it.
 func seenPaying(ctx context.Context, q querier, actor money.PersonID, b bills.Bill, sp *splits.Split) (*int64, string, error) {
 	id := payingAccount(b, sp)
 	if id == nil {
 		return nil, "", nil
 	}
+	var payer *int64 // of a split
+	if sp != nil {
+		payer = (*int64)(&sp.Payer)
+	}
 	var name string
 	var seen bool
 	if err := q.QueryRow(ctx, `select coalesce(a.display_name, a.name), a.removed_at is null and (a.owner_id = $2 or (not a.hidden
 			and exists (select 1 from account_shares s where s.account_id = a.id and s.person_id = $2)))
-		from accounts a where a.id = $1`, *id, int64(actor)).Scan(&name, &seen); err != nil {
+			and ($3::bigint is null or `+usablePaying("$3::bigint")+`)
+		from accounts a where a.id = $1`, *id, int64(actor), payer).Scan(&name, &seen); err != nil {
 		return nil, "", fmt.Errorf("read the paying account: %w", err)
 	}
 	if !seen {
@@ -394,10 +401,12 @@ func (s *Service) billView(ctx context.Context, q querier, actor money.PersonID,
 	}
 	if seesPart(actor, b, sp) {
 		since = sp.FromOn
-		if !r.Anonymous {
-			if held, err = splits.HeldDues(ctx, q, actor, b.ID); err != nil {
-				return BillView{}, nil, err
-			}
+		hidden := func() ([]int64, error) { return hiddenDues(ctx, q, actor, b, sp) }
+		if r.Anonymous {
+			hidden = func() ([]int64, error) { return splits.PrivateDues(ctx, q, *sp) }
+		}
+		if held, err = hidden(); err != nil {
+			return BillView{}, nil, err
 		}
 	}
 	dues, err := bills.AllDues(ctx, q, b, s.today(), since, held)
@@ -412,11 +421,9 @@ func (s *Service) billView(ctx context.Context, q querier, actor money.PersonID,
 	for _, d := range dues {
 		list = append(list, BillDue{Due: d, Status: statusOf(d, len(linked[d.ID]) > 0, s.today()), Links: linked[d.ID]})
 	}
-	v := BillView{Bill: b, Kind: KindBill, Currency: usd, Rights: r}
-	if sp == nil && b.PaidFrom != nil {
-		if err := q.QueryRow(ctx, `select currency from accounts where id = $1`, *b.PaidFrom).Scan(&v.Currency); err != nil {
-			return BillView{}, nil, fmt.Errorf("read the currency of account %d: %w", *b.PaidFrom, err)
-		}
+	v := BillView{Bill: b, Kind: KindBill, Rights: r}
+	if v.Currency, err = currencyOf(ctx, q, b, sp); err != nil {
+		return BillView{}, nil, err
 	}
 	if seesPart(actor, b, sp) && !r.Anonymous {
 		if v.Schedule.First, err = s.firstSeen(ctx, q, actor, b, sp); err != nil {
@@ -437,6 +444,46 @@ func (s *Service) billView(ctx context.Context, q querier, actor money.PersonID,
 		}
 	}
 	return s.fillView(ctx, q, actor, b, sp, v, list)
+}
+
+// currencyOf returns what the amounts of the bill b are in: US dollars while a
+// group splits it, else the currency of its account.
+func currencyOf(ctx context.Context, q querier, b bills.Bill, sp *splits.Split) (string, error) {
+	id := b.PaidFrom
+	if b.AccountID != nil {
+		id = b.AccountID
+	} else if sp != nil || id == nil {
+		return usd, nil
+	}
+	a, err := readLinkAccount(ctx, q, *id)
+	return a.currency, err
+}
+
+// dueCurrency returns what the amounts of a due date are in: US dollars when a
+// group shares it, else its own currency, or that of its bill.
+func dueCurrency(d bills.Due, shared bool, ofBill string) string {
+	switch {
+	case shared:
+		return usd
+	case d.Currency != "":
+		return d.Currency
+	}
+	return ofBill
+}
+
+// hiddenDues returns the stored due dates from the start of the bill's split sp on
+// that the actor does not see: the owner's alone, and those with an entry of a
+// group they are not in.
+func hiddenDues(ctx context.Context, q querier, actor money.PersonID, b bills.Bill, sp *splits.Split) ([]int64, error) {
+	if !seesPart(actor, b, sp) {
+		return nil, nil
+	}
+	private, err := splits.PrivateDues(ctx, q, *sp)
+	if err != nil {
+		return nil, err
+	}
+	held, err := splits.HeldDues(ctx, q, actor, b.ID)
+	return append(private, held...), err
 }
 
 // commonActions returns what the actor, with rights r, can do with any bill.
@@ -572,20 +619,18 @@ func (s *Service) fillView(ctx context.Context, q querier, actor money.PersonID,
 	if v.PaidFrom, v.PaidFromName, err = seenPaying(ctx, q, actor, b, sp); err != nil {
 		return BillView{}, nil, err
 	}
-	var entries map[int64]splits.Entry
+	entries, err := s.splits.EntriesOf(ctx, q, b.ID)
+	if err != nil {
+		return BillView{}, nil, err
+	}
 	if r.Anonymous {
 		v.Bill, v.Kind = bills.Bill{ID: b.ID, Name: anonymousName, Expected: v.Expected, PaidFrom: v.PaidFrom}, KindBill
-	} else {
-		if sp != nil && (r.EditSplit || actor == b.Owner) {
-			seen := *sp
-			seen.PaidFrom = v.PaidFrom
-			v.Split = &seen
-			if err := q.QueryRow(ctx, `select name from split_groups where id = $1`, sp.GroupID).Scan(&v.GroupName); err != nil {
-				return BillView{}, nil, fmt.Errorf("read the name of group %d: %w", sp.GroupID, err)
-			}
-		}
-		if entries, err = s.splits.EntriesOf(ctx, q, b.ID); err != nil {
-			return BillView{}, nil, err
+	} else if sp != nil && (r.EditSplit || actor == b.Owner) {
+		seen := *sp
+		seen.PaidFrom = v.PaidFrom
+		v.Split = &seen
+		if err := q.QueryRow(ctx, `select name from split_groups where id = $1`, sp.GroupID).Scan(&v.GroupName); err != nil {
+			return BillView{}, nil, fmt.Errorf("read the name of group %d: %w", sp.GroupID, err)
 		}
 	}
 	var settled, closed []int64
@@ -603,7 +648,8 @@ func (s *Service) fillView(ctx context.Context, q querier, actor money.PersonID,
 		d := x.Due
 		x.Left = x.left()
 		if r.Anonymous {
-			out = append(out, BillDue{Status: x.Status, Left: x.Left, Currency: v.Currency,
+			_, made := entries[d.ID]
+			out = append(out, BillDue{Status: x.Status, Left: x.Left, Currency: dueCurrency(d, made || sp.Covers(d), v.Currency),
 				Due: bills.Due{BillID: d.BillID, ScheduledOn: d.ScheduledOn, On: d.On, Expected: d.Expected, Actual: d.Actual}})
 			continue
 		}
@@ -624,12 +670,10 @@ func (s *Service) fillView(ctx context.Context, q querier, actor money.PersonID,
 			} else {
 				x.Comment = ""
 			}
-		} else if sp != nil && !d.ScheduledOn.Before(sp.FromOn) {
+		} else if sp.Covers(d) {
 			in, shared = r.EditSplit, true
 		}
-		if x.Currency = v.Currency; shared {
-			x.Currency = usd
-		}
+		x.Currency = dueCurrency(d, shared, v.Currency)
 		x.Can.Change = r.Edit && !slices.Contains(settled, d.ID) && !slices.Contains(closed, d.ID)
 		if b.AccountID == nil {
 			x.Can.Handle = x.Can.Change && len(x.Links) == 0

@@ -3,6 +3,7 @@ package accounts_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ import (
 
 const (
 	onItsBill   = "Change this due date on its bill."
+	linkedPayer = "The account that pays this bill decides who paid."
 	fixedAmount = "The amount and the date come from the linked transaction."
 	onlyDue     = "This is the bill's only due date. Stop or delete the bill instead."
 	paidDue     = "This due date is paid, so it cannot be removed."
@@ -72,6 +74,8 @@ func TestEntryActions(t *testing.T) {
 			f.must(f.svc.EndBillSplit(f.ctx, f.jordan, bill))
 			return e
 		}, can: accounts.EntryActions{Change: true, Text: true, Remove: true}},
+		"of an ended loan split": {make: func(f *linkFixture) int64 { return f.endedLoan() }, reason: splits.ReasonAccountBill,
+			can: accounts.EntryActions{Change: true}},
 		"in a settled month": {make: func(f *linkFixture) int64 {
 			_, e := f.endedPhone()
 			f.settle("2026-10-01")
@@ -98,18 +102,25 @@ func TestEntryActions(t *testing.T) {
 			} else if conflictReason(err) != c.reason {
 				t.Fatalf("change = %v, want %q", err, c.reason)
 			}
+			// What a refused change says: why nothing changes, or why this does not.
+			refused := func(what string, err error, can bool, why string) {
+				t.Helper()
+				if !c.can.Change {
+					why = c.reason
+				}
+				if can {
+					why = ""
+				}
+				if (err == nil) != can || conflictReason(err) != why {
+					t.Fatalf("%s = %v, want %q", what, err, why)
+				}
+			}
 			_, err = f.changeEntry(f.casey, id, accounts.EntryUpdate{EntryChange: splits.EntryChange{Name: ptr("Shared"), Comment: ptr("Ours")}})
-			if (err == nil) != c.can.Text {
-				t.Fatalf("name = %v", err)
-			}
+			refused("name", err, c.can.Text, splits.ReasonAccountBill)
 			_, err = f.changeEntry(f.casey, id, accounts.EntryUpdate{EntryChange: splits.EntryChange{Payer: &f.casey}})
-			if (err == nil) != c.can.Payer {
-				t.Fatalf("payer = %v", err)
-			}
+			refused("payer", err, c.can.Payer, linkedPayer)
 			_, err = f.changeEntry(f.casey, id, accounts.EntryUpdate{Actual: cents(6111)})
-			if (err == nil) != c.can.Amount || !c.can.Amount && c.can.Change && conflictReason(err) != fixedAmount {
-				t.Fatalf("amount = %v", err)
-			}
+			refused("amount", err, c.can.Amount, fixedAmount)
 			err = f.svc.RemoveEntry(f.ctx, f.casey, f.group, id)
 			if (err == nil) != c.can.Remove || !c.can.Remove && conflictReason(err) != c.reason {
 				t.Fatalf("remove = %v", err)
@@ -216,6 +227,19 @@ func TestRemoveEntryOfAnEndedSplit(t *testing.T) {
 	if n := f.count(`split_entries where deleted_at is null`); n != 0 {
 		t.Fatal("the generator made it again")
 	}
+
+	// A linked one keeps its payment too.
+	f = newLinkFixture(t)
+	bill = f.addBill(f.jordan, f.shared(phone("2026-10-10"))).ID
+	tx := f.tx(f.everyday, "2026-10-10", -6400, "PHONE CO")
+	f.linkDue(f.jordan, tx, bill, "2026-10-10")
+	id = f.entryAt(bill, "2026-10-10").ID
+	f.must(f.svc.EndBillSplit(f.ctx, f.jordan, bill))
+	f.check(f.svc.RemoveEntry(f.ctx, f.casey, f.group, id))
+	_, dues = f.readBill(f.jordan, bill)
+	if d := dues[0]; d.Entry != nil || d.Actual == nil || *d.Actual != 6400 || len(d.Links) != 1 || d.Links[0].TransactionID == nil || *d.Links[0].TransactionID != tx {
+		t.Fatalf("due date = %+v", d)
+	}
 }
 
 // TestEntryOfATransaction: the name and comment a person types are the entry's,
@@ -316,14 +340,14 @@ func TestDuePayerAndType(t *testing.T) {
 			t.Errorf("%s = %v", field, err)
 		}
 	}
-	if _, err := f.changeDue(f.casey, bill, "2026-12-10", accounts.DueInput{Split: splits.EntryChange{Payer: &f.casey}}); conflictReason(err) == "" {
+	if _, err := f.changeDue(f.casey, bill, "2026-12-10", accounts.DueInput{Split: splits.EntryChange{Payer: &f.casey}}); conflictReason(err) != "This due date is not split yet, so its split cannot change." {
 		t.Fatalf("one that is not split yet = %v", err)
 	}
 	f.payDue(bill, "2026-11-10", f.tx(f.everyday, "2026-11-10", -6500, "PHONE CO"))
 	if c := can("2026-11-10"); c.Payer || !c.Percentages {
 		t.Fatalf("once linked Casey can %+v", c)
 	}
-	if _, err := f.changeDue(f.casey, bill, "2026-11-10", accounts.DueInput{Split: splits.EntryChange{Payer: &f.casey}}); conflictReason(err) == "" {
+	if _, err := f.changeDue(f.casey, bill, "2026-11-10", accounts.DueInput{Split: splits.EntryChange{Payer: &f.casey}}); conflictReason(err) != linkedPayer {
 		t.Fatalf("the payer of a linked one = %v", err)
 	}
 
@@ -333,6 +357,26 @@ func TestDuePayerAndType(t *testing.T) {
 	f.check(err)
 	if d.Entry.Payer != f.casey || d.Entry.BillTypeID != water {
 		t.Fatalf("a loan's entry = %+v", d.Entry)
+	}
+	// So does a promotion's. Once one is paid, its payment names the payer.
+	loanBill, _ := f.readBill(f.jordan, loan)
+	f.pay(*loanBill.AccountID, "2026-12-15", 185000)
+	promo, chair := f.payoffPromo()
+	_, dues := f.readBill(f.casey, chair)
+	on := dues[0].ScheduledOn.Format(time.DateOnly)
+	d, err = f.changeDue(f.casey, chair, on, accounts.DueInput{Split: splits.EntryChange{Payer: &f.casey}})
+	f.check(err)
+	if d.Entry.Payer != f.casey {
+		t.Fatalf("a promotion's entry = %+v", d.Entry)
+	}
+	f.pay(promo, on, *d.Expected)
+	for name, c := range map[string]struct {
+		bill int64
+		on   string
+	}{"loan": {loan, "2026-12-15"}, "promotion": {chair, on}} {
+		if _, err := f.changeDue(f.casey, c.bill, c.on, accounts.DueInput{Split: splits.EntryChange{Payer: &f.casey}}); conflictReason(err) != linkedPayer {
+			t.Errorf("the payer of a paid %s = %v", name, err)
+		}
 	}
 }
 
@@ -367,6 +411,7 @@ func TestRemovedDueStaysGone(t *testing.T) {
 			f.must(f.update(f.jordan, bill, in))
 			f.must(f.update(f.jordan, bill, phone("2026-10-10")))
 		},
+		"a stop": func(f *linkFixture, bill int64) { f.check(f.svc.StopBill(f.ctx, f.jordan, bill)) },
 		"a sync": func(f *linkFixture, _ int64) {
 			f.tx(f.everyday, "2026-10-10", -6500, "PHONE")
 			f.suggestRun(f.jordan)
@@ -416,10 +461,101 @@ func TestRemovedDueStaysGone(t *testing.T) {
 			}
 			after(f, bill)
 			gone("after")
-			if err := f.svc.RemoveDue(f.ctx, f.casey, bill, day("2026-10-10")); err == nil {
-				t.Fatal("removed twice")
+			if err := f.svc.RemoveDue(f.ctx, f.casey, bill, day("2026-10-10")); !isNotFound(err) {
+				t.Fatalf("removed twice = %v", err)
 			}
 		})
+	}
+}
+
+// TestRemovedComingDueStaysGone: a removed date of this month or the next one does
+// not come back when the bill changes, on a private and on a split bill. The new day
+// is checked before it changes back.
+func TestRemovedComingDueStaysGone(t *testing.T) {
+	for _, shared := range []bool{false, true} {
+		for name, c := range map[string]struct {
+			gone  string
+			after func(f *linkFixture, bill int64)
+			want  []string // by January 25
+		}{
+			"this month": {"2026-11-20", nil, []string{"2026-10-20", "2026-12-20", "2027-01-20"}},
+			"next month": {"2026-12-20", nil, []string{"2026-10-20", "2026-11-20", "2027-01-20"}},
+			"then a new amount": {"2026-11-20", func(f *linkFixture, bill int64) {
+				in := phone("2026-10-20")
+				in.Expected = 7000
+				f.must(f.update(f.jordan, bill, in))
+			}, []string{"2026-10-20", "2026-12-20", "2027-01-20"}},
+			"then another day": {"2026-11-20", func(f *linkFixture, bill int64) {
+				f.must(f.update(f.jordan, bill, phone("2026-10-22")))
+			}, []string{"2026-10-20", "2026-12-22", "2027-01-22"}},
+			"next month, then another day": {"2026-12-20", func(f *linkFixture, bill int64) {
+				f.must(f.update(f.jordan, bill, phone("2026-10-22")))
+			}, []string{"2026-10-20", "2026-11-22", "2027-01-22"}},
+			"then another day and back": {"2026-11-20", func(f *linkFixture, bill int64) {
+				f.must(f.update(f.jordan, bill, phone("2026-10-22")))
+				f.must(f.update(f.jordan, bill, phone("2026-10-20")))
+			}, []string{"2026-10-20", "2026-12-20", "2027-01-20"}},
+			// The one already to come keeps its date.
+			"then every year": {"2026-11-20", func(f *linkFixture, bill int64) {
+				in := phone("2026-10-20")
+				in.Repeat = bills.Yearly
+				f.must(f.update(f.jordan, bill, in))
+			}, []string{"2026-10-20", "2026-12-20"}},
+			"then a stop": {"2026-11-20", func(f *linkFixture, bill int64) {
+				f.check(f.svc.StopBill(f.ctx, f.jordan, bill))
+			}, []string{"2026-10-20"}},
+		} {
+			t.Run(fmt.Sprintf("%s, split %v", name, shared), func(t *testing.T) {
+				f := newLinkFixture(t)
+				in := f.paidFrom(phone("2026-10-20"), f.everyday)
+				if shared {
+					in = f.shared(in)
+				}
+				bill := f.addBill(f.jordan, in).ID
+				f.days(f.jordan, 1, 15)
+				f.balance(f.everyday, "2026-11-15", 100000)
+				f.check(f.svc.RemoveDue(f.ctx, f.jordan, bill, day(c.gone)))
+				if c.after != nil {
+					c.after(f, bill)
+				}
+				check := func(when string) {
+					t.Helper()
+					got := f.scheduled(f.jordan, bill)
+					if slices.Contains(got, c.gone) {
+						t.Fatalf("%s the bill has %v", when, got)
+					}
+					for _, it := range aheadOf(f.panelDay(f.financeDay(f.jordan, ""), f.jordan), bill) {
+						if it.On.Equal(day(c.gone)) {
+							t.Fatalf("%s the look-ahead has %+v", when, it)
+						}
+					}
+				}
+				check("at once")
+				f.moveTo("2027-01-25")
+				check("in January")
+				got := slices.DeleteFunc(f.scheduled(f.jordan, bill), func(on string) bool { return on > "2027-01-31" })
+				if !slices.Equal(got, c.want) {
+					t.Fatalf("by January 25 the bill has %v, want %v", got, c.want)
+				}
+			})
+		}
+	}
+}
+
+// TestRemovedDueTakesNoCharge: a charge that comes on the day of a removed due date
+// of a private bill does not link to it, nor to another one.
+func TestRemovedDueTakesNoCharge(t *testing.T) {
+	for _, removed := range []bool{false, true} {
+		f := newLinkFixture(t)
+		bill := f.addBill(f.jordan, f.paidFrom(phone("2026-11-10"), f.everyday)).ID
+		if removed {
+			f.check(f.svc.RemoveDue(f.ctx, f.jordan, bill, day("2026-11-10")))
+		}
+		f.tx(f.everyday, "2026-11-10", -6500, "PHONE")
+		f.suggestRun(f.jordan)
+		if n := len(f.linkedTo(bill)); (n == 0) != removed {
+			t.Errorf("removed %v: %d links", removed, n)
+		}
 	}
 }
 

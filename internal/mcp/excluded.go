@@ -29,8 +29,9 @@ var Excluded = map[string]string{
 	"listBillHistory":        "No tool yet.",
 	"addBillFromTransaction": "No tool yet.",
 	"splitTransaction":       "No tool yet.",
-	"unsplitTransaction":     "No tool yet.",
+	"unsplitTransaction":     "link_transaction with action unlink deletes the split of a transaction alone.",
 	"removeBillDue":          "No tool yet.",
+	"listEntriesToLink":      "No tool yet.",
 	"changeSplitEntry":       "No tool yet.",
 	"removeSplitEntry":       "No tool yet.",
 

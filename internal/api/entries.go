@@ -49,7 +49,7 @@ func (s *Server) ChangeSplitEntry(ctx context.Context, req gen.ChangeSplitEntryR
 		return nil, err
 	}
 	b := req.Body
-	in := accounts.EntryUpdate{On: timePtr(b.Date), Actual: toCentsPtr(b.ActualCents),
+	in := accounts.EntryUpdate{On: timePtr(b.Date), Actual: toCentsPtr(b.ActualCents), ClearActual: b.ClearActual != nil && *b.ClearActual,
 		EntryChange: splits.EntryChange{BillTypeID: b.BillTypeId, Payer: toPersonPtr(b.PayerId), Name: b.Name, Comment: b.Comment}}
 	if b.Portions != nil {
 		in.Portions = fromPortions(*b.Portions)
@@ -72,4 +72,21 @@ func (s *Server) RemoveSplitEntry(ctx context.Context, req gen.RemoveSplitEntryR
 		return nil, err
 	}
 	return gen.RemoveSplitEntry204Response{}, nil
+}
+
+// ListEntriesToLink lists the payments a member links a transaction to by themselves.
+func (s *Server) ListEntriesToLink(ctx context.Context, _ gen.ListEntriesToLinkRequestObject) (gen.ListEntriesToLinkResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	got, err := s.Accounts.EntriesToLink(ctx, me)
+	if err != nil {
+		return nil, err
+	}
+	out := make(gen.ListEntriesToLink200JSONResponse, 0, len(got))
+	for _, e := range got {
+		out = append(out, gen.EntryToLink{GroupId: e.GroupID, GroupName: e.GroupName, EntryId: e.EntryID, Name: e.Name, Date: date(e.On), ExpectedCents: centsPtr(e.Expected)})
+	}
+	return out, nil
 }

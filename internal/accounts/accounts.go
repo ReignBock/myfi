@@ -533,6 +533,9 @@ func (s *Service) RemoveAccount(ctx context.Context, actor money.PersonID, id in
 		if err := s.endAccountBill(ctx, tx, actor, id); err != nil {
 			return err
 		}
+		if err := keepBillCurrency(ctx, tx, id); err != nil {
+			return err
+		}
 		steps := []struct{ what, sql string }{
 			{"refresh bill links", `update bill_links set snap_account_name = (select coalesce(display_name, name) from accounts where id = $1),
 				owner_sees = exists (select 1 from bill_dues d join bills b on b.id = d.bill_id join accounts a on a.id = $1

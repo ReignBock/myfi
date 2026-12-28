@@ -828,6 +828,12 @@ func TestSplitPaidFromReadsThePayersPick(t *testing.T) {
 	if got != nil {
 		t.Fatalf("a stale pick = %d", *got)
 	}
+	// A pick that was hidden later reads as none too, also for Jordan.
+	f.check(f.svc.SetSplitPaidFrom(f.ctx, f.jordan, r, &savings))
+	f.exec(`update accounts set hidden = true where id = $1`, savings)
+	if got := pick(f.jordan); got != nil {
+		t.Fatalf("a hidden pick = %d", *got)
+	}
 }
 
 // TestDefaultOnlySaveKeepsTheAmount: a save that resends the amount in

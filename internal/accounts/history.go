@@ -207,8 +207,7 @@ type billRecord struct {
 
 // splitRecord is a split, or the split entry of one due date, inside a bill's
 // record. A record has one when a group split the bill then. The names are those of
-// that day. BillTypeID, PayerID and FirstOn, the first date the split covers, are a
-// split's.
+// that day. FirstOn, the first date the split covers, is a split's alone.
 type splitRecord struct {
 	GroupID      int64           `json:"groupId"`
 	GroupName    string          `json:"groupName,omitempty"`
@@ -285,7 +284,8 @@ func (st *billState) shared() *splits.SharedBill {
 // dueRecord is a due date as its bill's history stores it.
 type dueRecord struct {
 	splits.DueRecord
-	Split *splitRecord `json:"split,omitempty"`
+	Currency string       `json:"currency"` // of its amounts
+	Split    *splitRecord `json:"split,omitempty"`
 	// linked says a transaction pays it, and shared that a group splits it. group
 	// is that of its entry, or the one whose running split covers it, or 0.
 	linked, shared bool
@@ -305,9 +305,9 @@ func (s *Service) dueState(ctx context.Context, tx pgx.Tx, b bills.Bill, sp *spl
 	}
 	if e, ok := entries[d.ID]; ok {
 		r.shared, r.group = true, e.GroupID
-		r.Split = &splitRecord{GroupID: e.GroupID, BillTypeName: e.BillTypeName, Portions: portionRecords(e.Portions)}
+		r.Split = &splitRecord{GroupID: e.GroupID, BillTypeID: e.BillTypeID, BillTypeName: e.BillTypeName, PayerID: int64(e.Payer), Portions: portionRecords(e.Portions)}
 	} else if sp != nil {
-		if r.shared = !d.ScheduledOn.Before(sp.FromOn); r.shared {
+		if r.shared = sp.Covers(d); r.shared {
 			r.group = sp.GroupID
 		}
 		r.Split = &splitRecord{GroupID: sp.GroupID}
@@ -317,7 +317,9 @@ func (s *Service) dueState(ctx context.Context, tx pgx.Tx, b bills.Bill, sp *spl
 			return dueRecord{}, fmt.Errorf("read the name of group %d: %w", r.Split.GroupID, err)
 		}
 	}
-	return r, nil
+	ofBill, err := currencyOf(ctx, tx, b, sp)
+	r.Currency = dueCurrency(d, r.shared, ofBill)
+	return r, err
 }
 
 // recordDue records the change of a due date of b from before to d in the

@@ -83,18 +83,10 @@ describe('canMakeBill', () => {
 });
 
 describe('billToSplit', () => {
-	const own = [{ kind: 'expected' as const, billId: 7 }];
-
-	it('is the private bill a row pays', () => {
-		expect(billToSplit(own, true, 1, 'USD')).toBe(7);
-	});
-
-	it('is none without a group, edit rights or US dollars, or when a group splits it', () => {
-		expect(billToSplit(own, true, 0, 'USD')).toBeNull();
-		expect(billToSplit(own, false, 1, 'USD')).toBeNull();
-		expect(billToSplit(own, true, 1, 'EUR')).toBeNull();
-		expect(billToSplit([{ kind: 'bill', billId: 7, groupId: 3 }], true, 1, 'USD')).toBeNull();
-		expect(billToSplit([{ kind: 'expected' }], true, 1, 'USD')).toBeNull();
+	it('is the bill that the server says can be split', () => {
+		expect(billToSplit([{}, { billId: 7, canSplit: true }])).toBe(7);
+		expect(billToSplit([{ billId: 7 }])).toBeNull();
+		expect(billToSplit([])).toBeNull();
 	});
 });
 

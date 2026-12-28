@@ -101,7 +101,7 @@ func (s *Service) Feed(ctx context.Context, actor money.PersonID, after *FeedCur
 			select h.source, h.id, h.at, h.actor_id, coalesce(p.display_name, ''), h.action, h.via_ai, h.before, h.after,
 				coalesce(h.group_id, 0), coalesce(g.name, ''), coalesce(h.account_id, 0),
 				coalesce(a.display_name, a.name, ''), coalesce(a.kind, ''),
-				coalesce(a.currency, `+billCurrency+`, ''),
+				coalesce(a.currency, case when h.source = 5 then coalesce(h.after->>'currency', h.before->>'currency') end, `+billCurrency+`, ''),
 				coalesce(b.members, '{}'), h.entry_id, h.month, coalesce(h.bill_id, 0), coalesce(bi.name, '')
 			from (
 				select 1 source, id, at, actor_id, action, via_ai, before, after,
@@ -237,12 +237,11 @@ func (s *Service) fillOpens(ctx context.Context, q querier, actor money.PersonID
 		return err
 	}
 	for _, c := range changes {
+		key, ok := billKeys[c.action]
 		if c.entry != nil {
 			*c.opens = targets[*c.entry]
-			continue
-		}
-		key, ok := billKeys[c.action]
-		if !ok {
+			key = "recurringBillId" // older rows name the bill that made the entry
+		} else if !ok {
 			continue
 		}
 		for _, raw := range []*json.RawMessage{c.before, c.after} {
@@ -267,7 +266,9 @@ func (s *Service) fillOpens(ctx context.Context, q querier, actor money.PersonID
 			}
 			delete(m, key)
 			if seen {
-				c.opens.BillID = &id
+				if c.entry == nil {
+					c.opens.BillID = &id
+				}
 				if key == "id" {
 					m[key] = v
 				} else {

@@ -216,6 +216,7 @@ func (s *Service) overdueBills(ctx context.Context, q querier, actor money.Perso
 		return nil, fmt.Errorf("list overdue bills: %w", err)
 	}
 	out := []Attention{}
+	opens := s.billOpener(q, actor)
 	for _, x := range list {
 		b, sp, r, err := s.readBill(ctx, q, actor, x.id)
 		if err != nil {
@@ -244,8 +245,15 @@ func (s *Service) overdueBills(ctx context.Context, q querier, actor money.Perso
 			if b.AccountID != nil && paid >= *d.Expected {
 				continue // the rest is on its way, or nothing is owed
 			}
+			open, err := opens(ctx, b.ID)
+			if err != nil {
+				return nil, err
+			}
 			a := Attention{Kind: KindAttentionBill, Level: LevelAlert, Message: "This bill is overdue.", Name: b.Name, On: &d.On, At: d.On,
-				Amount: *d.Expected - paid, BillID: &b.ID, ScheduledOn: &d.ScheduledOn}
+				Amount: *d.Expected - paid}
+			if open {
+				a.BillID, a.ScheduledOn = &b.ID, &d.ScheduledOn
+			}
 			e, made := entries[d.ID]
 			switch {
 			case made:
@@ -253,7 +261,7 @@ func (s *Service) overdueBills(ctx context.Context, q querier, actor money.Perso
 					continue
 				}
 				a.Name, a.GroupID, a.EntryID = e.Payee, &e.GroupID, &e.ID
-			case sp != nil && !d.ScheduledOn.Before(sp.FromOn):
+			case sp.Covers(d):
 				if sp.Payer != actor {
 					continue
 				}

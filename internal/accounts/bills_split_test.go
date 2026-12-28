@@ -19,7 +19,6 @@ const (
 	oneOwner     = "All of a bill's transactions must come from one person's accounts."
 	paysABill    = "This transaction pays a bill. Split the bill instead."
 	notSplit     = "This transaction is not split."
-	onlyOne      = "This is the split of one transaction. It cannot take another."
 )
 
 // utilities is a $138.40 monthly bill due from first.
@@ -1243,9 +1242,9 @@ func TestSplitChangeAfterAPayerLeft(t *testing.T) {
 	}
 }
 
-// TestSplitTransactionTakesNoOther: the entry of a transaction split alone is
-// that transaction's.
-func TestSplitTransactionTakesNoOther(t *testing.T) {
+// TestSplitTransactionIsNotSuggested: no other transaction is suggested for the
+// entry of a transaction split alone.
+func TestSplitTransactionIsNotSuggested(t *testing.T) {
 	f := newLinkFixture(t)
 	dinner := f.dinner()
 	b := f.splitTx(f.jordan, dinner, f.halves("2026-11-12"))

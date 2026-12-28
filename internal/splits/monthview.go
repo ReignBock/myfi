@@ -31,7 +31,8 @@ const (
 // Balances count only bills with an actual amount. Version changes when any
 // bill of the month changes or the month is settled or reopened.
 // SettleBlocker is "" when CanSettle is true. CanReopen is true only for the
-// latest settled month. People names every person the view refers to: the
+// latest settled month. MoveTo is where its bills without an actual amount go when
+// it is settled, nil for a settled month. People names every person the view refers to: the
 // current members and anyone in the balances, transfers, bills, or
 // settlement, including people who have left the group. It is ordered by ID.
 type MonthView struct {
@@ -44,6 +45,7 @@ type MonthView struct {
 	CanSettle     bool
 	SettleBlocker string
 	CanReopen     bool
+	MoveTo        *months.Month
 	People        []Member
 }
 
@@ -235,6 +237,14 @@ func (s *Service) monthViewIn(ctx context.Context, tx pgx.Tx, groupID int64, m m
 	}
 	v.CanSettle = v.SettleBlocker == ""
 	v.CanReopen = settled && !later
+	if !settled {
+		all, err := settledMonths(ctx, tx, groupID)
+		if err != nil {
+			return v, err
+		}
+		to := nextOpen(m, all)
+		v.MoveTo = &to
+	}
 	v.Version = monthVersion(m, settled, bills)
 
 	ids := slices.Clone(people)

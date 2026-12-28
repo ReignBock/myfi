@@ -57,9 +57,10 @@ type Transaction struct {
 	// Interest is true for an interest payment of a savings account; only the
 	// list readers fill it in.
 	Interest bool
-	// BillID and ScheduledOn name a private due date that waits for a payment. It
-	// is shown among the account's transactions as an expected one with ID 0
-	// (billRows), and changes only on its bill.
+	// BillDue marks a bill's due date that waits for a payment. It is shown among
+	// the account's transactions as an expected one with ID 0 (billRows), and changes
+	// only on its bill, which BillID and ScheduledOn name for people who can open it.
+	BillDue     bool
 	BillID      *int64
 	ScheduledOn *time.Time
 }

@@ -235,8 +235,7 @@
 
 	/** The split of the transaction alone that a link is, or null for any other link. */
 	function splitOf(l: LinkSummary): { groupId: number; entryId: number } | null {
-		if (l.kind !== 'bill' || l.billId != null || l.groupId == null || l.entryId == null)
-			return null;
+		if (l.kind !== 'split' || l.groupId == null || l.entryId == null) return null;
 		return { groupId: l.groupId, entryId: l.entryId };
 	}
 
@@ -451,7 +450,7 @@
 				disabled: preparing !== null,
 				onclick: (from) => void editSplit(t, split, from)
 			});
-		const bill = billToSplit(t.links, editable, groups.length, currency);
+		const bill = billToSplit(t.links);
 		if (bill != null)
 			items.push({
 				label: 'Split this bill',
@@ -486,12 +485,14 @@
 
 	/** A row's link lines: a match shows in MatchRow, not as a link line. */
 	function linkLines(t: Transaction) {
-		return t.match ? t.links.filter((l) => l.kind !== 'expected' && l.kind !== 'pay') : t.links;
+		const matched = t.match?.bill ? 'bill' : t.match?.pay ? 'pay' : 'expected';
+		return t.match ? t.links.filter((l) => l.kind !== matched) : t.links;
 	}
 
 	/** A row's key: a bill's due date has no ID of its own. */
-	function rowKey(t: Transaction): number | string {
-		return t.billId != null ? `bill-${t.billId}-${t.scheduledOn}` : t.id;
+	function rowKey(t: Transaction, i: number): number | string {
+		if (!t.billDue) return t.id;
+		return t.billId != null ? `bill-${t.billId}-${t.scheduledOn}` : `bill-row-${i}`;
 	}
 
 	function toggle(t: Transaction) {
@@ -506,18 +507,18 @@
 
 	/** The bill that a match pays, for someone who can open it. */
 	function matchedBill(t: Transaction): string | undefined {
-		const l = t.links.find((x) => x.kind === 'expected' && x.billId != null);
+		const l = t.links.find((x) => x.kind === 'bill' && x.billId != null);
 		return l && billHref(l.billId!, l.scheduledOn);
 	}
 
 	// A click anywhere on a row opens or closes it, except on a control in it. The
-	// row of a bill's due date opens the bill.
+	// row of a bill's due date opens the bill, for someone who can open it.
 	function rowClick(e: MouseEvent, t: Transaction) {
 		if ((e.target as Element).closest('button, a, input, select, textarea')) return;
 		if (window.getSelection()?.toString()) return;
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- billHref resolves it
 		if (t.billId != null) void goto(billHref(t.billId, t.scheduledOn));
-		else toggle(t);
+		else if (!t.billDue) toggle(t);
 	}
 
 	const suggestedFor = (t: Transaction) => suggestions.filter((x) => x.transactionId === t.id);
@@ -770,7 +771,7 @@
 			</tr>
 		</thead>
 		<tbody>
-			{#each items as item, idx ('t' in item ? rowKey(item.t) : `p${idx}`)}
+			{#each items as item, idx ('t' in item ? rowKey(item.t, idx) : `p${idx}`)}
 				{#if 'p' in item}
 					{const p = $derived(item.p)}
 					<!-- A payment linked from another account: read only, as it lives there. -->
@@ -829,7 +830,7 @@
 									{paidTo}
 								</span>{/if}<!--
 							A bill's due date opens its bill: how it repeats sits on its line.
-							-->{#if t.billId != null && note}<span
+							-->{#if t.billDue && note}<span
 									class="note"
 								>
 									{note}
@@ -880,7 +881,7 @@
 												stroke-linejoin="round"
 											/>
 										</svg>
-									</TipButton>{/if}{#if t.billId == null}<button
+									</TipButton>{/if}{#if !t.billDue}<button
 										type="button"
 										class="open-button"
 										aria-expanded={isOpen}

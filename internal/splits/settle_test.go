@@ -439,3 +439,30 @@ func TestConcurrentSettleAndAdd(t *testing.T) {
 		}
 	}
 }
+
+// TestMonthSaysWhereBillsMove: an open month names the month that its unpaid bills go
+// to, past the settled ones, and settling moves them there.
+func TestMonthSaysWhereBillsMove(t *testing.T) {
+	r := newMovedGroup(t, "2026-11-05")
+	r.insertRepeating("2026-10", 12)
+	r.generate(t)
+	oct := months.Month{Year: 2026, Month: time.October}
+	r.f.exec(`insert into settled_months (group_id, month, settled_at, settled_by, transfers) values ($1, '2026-11-01', now(), $2, '[]')`, r.group.ID, int64(r.jordan))
+	v, err := r.svc.GetMonth(r.f.ctx, r.jordan, r.group.ID, oct)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.MoveTo == nil || v.MoveTo.String() != "2026-12" {
+		t.Fatalf("October moves to %v", v.MoveTo)
+	}
+	settled, err := r.svc.SettleMonth(r.f.ctx, r.jordan, r.group.ID, oct, v.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settled.MoveTo != nil {
+		t.Fatalf("a settled month moves to %v", settled.MoveTo)
+	}
+	if n := r.f.scalar(`select count(*) from split_entries where bill_date = '2026-10-12' and month = '2026-12-01'`); n != 1 {
+		t.Fatalf("%d of October's bills are in December", n)
+	}
+}

@@ -682,7 +682,7 @@ func TestGetHistoryTool(t *testing.T) {
 	}
 	found := false
 	for _, e := range group.Entries {
-		if e.After != nil && e.After["payee"] == "Power Co" && e.Action == "bill.created" {
+		if e.After != nil && e.After["payee"] == "Power Co" && e.Action == "bill.paid" {
 			found = true
 			if e.After["actualDollars"] != "123.45" {
 				t.Errorf("bill record = %+v", e)
@@ -693,10 +693,16 @@ func TestGetHistoryTool(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Errorf("no bill.created record for Power Co: %+v", group.Entries)
+		t.Errorf("no bill.paid record for Power Co: %+v", group.Entries)
 	}
-	if i := slices.Index(group.actions(), "bill.added"); i < 0 || group.Entries[i].ActorName == "" {
-		t.Errorf("no bill.added record with who added it: %+v", group.Entries)
+	for name, who := range map[string]string{"Power Co": "Jordan", "Water Co": "Casey"} {
+		added := false
+		for _, e := range group.Entries {
+			added = added || e.Action == "bill.added" && e.After["name"] == name && e.ActorName == who
+		}
+		if !added {
+			t.Errorf("no bill.added record of %s by %s: %+v", name, who, group.Entries)
+		}
 	}
 
 	var limited historyOut

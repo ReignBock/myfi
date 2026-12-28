@@ -129,7 +129,7 @@ func (s *Service) UpdateBillType(ctx context.Context, actor money.PersonID, grou
 // percentages the new ones.
 func (s *Service) followPortions(ctx context.Context, tx pgx.Tx, billTypeID int64, old, p []money.Portion) error {
 	rows, err := tx.Query(ctx, `select sp.id from bill_splits sp join bills b on b.id = sp.bill_id
-		where sp.bill_type_id = $1 and sp.ended_on is null and `+makesEntries(s.today())+` order by sp.id`, billTypeID)
+		where sp.bill_type_id = $1 and sp.ended_on is null and `+owesEntries(s.today())+` order by sp.id`, billTypeID)
 	if err != nil {
 		return fmt.Errorf("list splits of bill type: %w", err)
 	}
@@ -154,7 +154,7 @@ func (s *Service) followPortions(ctx context.Context, tx pgx.Tx, billTypeID int6
 
 // ArchiveBillType archives a bill type. Archiving an archived type changes
 // nothing. A type that a split bill that repeats and is not stopped uses is a
-// ConflictError: its expected bills would otherwise copy percentages that
+// ConflictError: its entries would otherwise copy percentages that
 // no longer fit the members. A type in a group the actor is not a member of
 // is ErrNotFound.
 func (s *Service) ArchiveBillType(ctx context.Context, actor money.PersonID, groupID, id int64) error {
@@ -168,7 +168,7 @@ func (s *Service) ArchiveBillType(ctx context.Context, actor money.PersonID, gro
 		}
 		var used bool
 		if err := tx.QueryRow(ctx, `select exists (select 1 from bill_splits sp join bills b on b.id = sp.bill_id
-			where sp.bill_type_id = $1 and sp.ended_on is null and `+makesEntries(s.today())+`)`, id).Scan(&used); err != nil {
+			where sp.bill_type_id = $1 and sp.ended_on is null and `+owesEntries(s.today())+`)`, id).Scan(&used); err != nil {
 			return fmt.Errorf("check the bills of bill type: %w", err)
 		}
 		if used {

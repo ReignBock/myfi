@@ -488,7 +488,7 @@ test('make a bill from a transaction', async ({ page, browser }, info) => {
 
 	// The row names the bill it pays, and its next due date shows as Expected.
 	const row = transactionRow(transactions, 'Tool club');
-	await expect(row).toContainText('Planned');
+	await expect(row).toContainText('Bill');
 	const next = transactions.getByRole('row').filter({ hasText: 'Every month' });
 	await expect(next.getByRole('link', { name: 'Tool club' })).toHaveAttribute(
 		'href',
@@ -532,7 +532,7 @@ test('split a transaction from its row', async ({ page, browser }, info) => {
 	await popup.getByLabel('Comment').fill('For the hall');
 	await popup.getByRole('button', { name: 'Save' }).click();
 	await expect(popup).toBeHidden();
-	await expect(transactionRow(transactions, 'HARDWARE STORE')).toContainText('Bill');
+	await expect(transactionRow(transactions, 'HARDWARE STORE')).toContainText('Split');
 	await expect(split('HARDWARE STORE')).toHaveCount(0);
 
 	// The second pays a bill that is already there.

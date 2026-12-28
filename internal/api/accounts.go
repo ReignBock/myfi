@@ -147,7 +147,7 @@ func toTransaction(t accounts.Transaction) gen.Transaction {
 	links := make([]gen.LinkSummary, 0, len(t.Links))
 	for _, l := range t.Links {
 		s := gen.LinkSummary{Kind: gen.LinkSummaryKind(l.Kind), Automatic: l.Automatic, GroupId: l.GroupID, EntryId: l.EntryID, BillId: l.BillID, ScheduledOn: datePtr(l.ScheduledOn),
-			TargetAccountId: l.TargetAccountID}
+			TargetAccountId: l.TargetAccountID, CanSplit: trueOrNil(l.CanSplit)}
 		if l.TargetName != "" {
 			name := l.TargetName
 			s.TargetName = &name
@@ -161,7 +161,7 @@ func toTransaction(t accounts.Transaction) gen.Transaction {
 	return gen.Transaction{Id: t.ID, AccountId: t.AccountID, PostedOn: date(t.PostedOn), AmountCents: int64(t.Amount),
 		Description: t.Description, Source: gen.TransactionSource(t.Source), Pending: t.Pending, Repeat: repeat, Links: links,
 		Match: toExpectedMatch(t.Match), Interest: t.Interest,
-		BillId: t.BillID, ScheduledOn: datePtr(t.ScheduledOn)}
+		BillDue: trueOrNil(t.BillDue), BillId: t.BillID, ScheduledOn: datePtr(t.ScheduledOn)}
 }
 
 // fromEntry reads an entry. A repeat left out is empty: none when adding,

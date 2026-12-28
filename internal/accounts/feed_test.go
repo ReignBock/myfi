@@ -52,7 +52,7 @@ func TestFeedHoldsEveryPlace(t *testing.T) {
 	if got := feedActions(p, accounts.FeedBudget); len(got) != 2 {
 		t.Errorf("panels = %v", got)
 	}
-	if got := feedActions(p, accounts.FeedGroup); !slices.Contains(got, "bill.created") {
+	if got := feedActions(p, accounts.FeedGroup); !slices.Contains(got, "bill.paid") {
 		t.Errorf("group = %v", got)
 	}
 	i := slices.IndexFunc(p.Entries, func(e accounts.FeedEntry) bool { return e.Action == accounts.ActionShareSet })

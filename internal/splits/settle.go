@@ -82,8 +82,7 @@ func (s *Service) moveUnpaid(ctx context.Context, tx pgx.Tx, actor money.PersonI
 	if err != nil {
 		return err
 	}
-	settled[m] = true
-	target := months.Assign(m.Next(), settled)
+	target := nextOpen(m, settled)
 	for _, b := range bills {
 		if b.Actual != nil {
 			continue
@@ -102,6 +101,11 @@ func (s *Service) moveUnpaid(ctx context.Context, tx pgx.Tx, actor money.PersonI
 		}
 	}
 	return nil
+}
+
+// nextOpen returns the first month after m that is not settled.
+func nextOpen(m months.Month, settled map[months.Month]bool) months.Month {
+	return months.Assign(m.Next(), settled)
 }
 
 // ReopenMonth removes the settlement of month m of the group and returns

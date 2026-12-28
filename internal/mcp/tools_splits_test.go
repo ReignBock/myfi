@@ -9,6 +9,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/months"
 	"github.com/ReignBock/myfi/internal/oidctest"
@@ -238,11 +239,18 @@ func TestSetMonthSettledTool(t *testing.T) {
 	type monthResult struct {
 		MonthView *struct {
 			Month   string `json:"month"`
+			MoveTo  string `json:"move_to"`
 			Settled *struct {
 				ByID int64 `json:"by_id"`
 			} `json:"settled"`
 			CanReopen bool `json:"can_reopen"`
 		} `json:"month_view"`
+	}
+
+	var open monthResult
+	decode(t, callTool(t, h.connect(h.token(oidctest.Jordan, "read:splits")), "get_month", map[string]any{"group_id": f.group, "month": "2026-11"}), &open)
+	if open.MonthView.MoveTo != "2026-12" {
+		t.Errorf("open month = %+v", open.MonthView)
 	}
 
 	wantError(t, callTool(t, cs, "set_month_settled", map[string]any{"group_id": f.group, "month": "2026-11",
@@ -256,7 +264,7 @@ func TestSetMonthSettledTool(t *testing.T) {
 	decode(t, callTool(t, cs, "set_month_settled", map[string]any{"group_id": f.group, "month": "2026-11",
 		"action": "settle", "version": v.Version}), &out)
 	if out.MonthView == nil || out.MonthView.Month != "2026-11" || out.MonthView.Settled == nil ||
-		out.MonthView.Settled.ByID != int64(f.jordan) || !out.MonthView.CanReopen {
+		out.MonthView.Settled.ByID != int64(f.jordan) || !out.MonthView.CanReopen || out.MonthView.MoveTo != "" {
 		t.Fatalf("settled = %+v", out.MonthView)
 	}
 	decode(t, callTool(t, cs, "set_month_settled", map[string]any{"group_id": f.group, "month": "2026-11",
@@ -271,6 +279,52 @@ func TestSetMonthSettledTool(t *testing.T) {
 	}
 	wantEnum(t, callTool(t, cs, "set_month_settled", map[string]any{"group_id": f.group, "month": "2026-11",
 		"action": "close"}), "action", "close")
+}
+
+// TestMonthReadBeforeSaving: set_month_settled saves nothing when it cannot answer
+// with the month.
+func TestMonthReadBeforeSaving(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	f := h.splitsFixture()
+	h.setAI(f.jordan, true, true)
+	tx := h.entry(f.jordan, h.manual(f.jordan, "Everyday", accounts.KindChecking, 0), "2026-11-12", -6000, "THAI PALACE")
+	if _, err := h.Accounts.SplitTransaction(t.Context(), f.jordan, tx, accounts.TransactionSplit{GroupID: f.group, BillTypeID: f.billType}); err != nil {
+		t.Fatal(err)
+	}
+	cs := h.writer(oidctest.Jordan)
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := h.DB.Exec(t.Context(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	settled := func() (n int) {
+		t.Helper()
+		if err := h.DB.QueryRow(t.Context(), `select count(*) from settled_months`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for i, action := range []string{"settle", "reopen"} {
+		v, err := h.Splits.GetMonth(t.Context(), f.jordan, f.group, months.Month{Year: 2026, Month: time.November})
+		if err != nil {
+			t.Fatal(err)
+		}
+		args := map[string]any{"group_id": f.group, "month": "2026-11", "action": action, "version": v.Version}
+		if action == "reopen" {
+			delete(args, "version")
+		}
+		exec(`alter table account_shares rename to away`)
+		res := callTool(t, cs, "set_month_settled", args)
+		exec(`alter table away rename to account_shares`)
+		if !res.IsError || settled() != i {
+			t.Fatalf("a failed %s leaves %d settled months, want %d", action, settled(), i)
+		}
+		if res := callTool(t, cs, "set_month_settled", args); res.IsError || settled() != 1-i {
+			t.Fatalf("%s leaves %d settled months", action, settled())
+		}
+	}
 }
 
 // wantEnum fails unless res is the SDK's refusal of value for argument arg,

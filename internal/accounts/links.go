@@ -41,6 +41,7 @@ const (
 // Link kinds, as the history records them.
 const (
 	linkBill     = "bill"
+	linkSplit    = "split" // only in a LinkSummary
 	linkPayment  = "payment"
 	linkTransfer = "transfer"
 )
@@ -52,7 +53,6 @@ const (
 	reasonLinked      = "This transaction is already linked."
 	reasonLinkChanged = "This transaction's link changed. Try again."
 	reasonPaysBill    = "This transaction pays a bill. Split the bill instead."
-	reasonOnlyOne     = "This is the split of one transaction. It cannot take another."
 	reasonCurrency    = "The transaction and the bill must be in the same currency."
 )
 
@@ -268,7 +268,8 @@ func (s *Service) SplitTransaction(ctx context.Context, actor money.PersonID, tx
 			return &ConflictError{Reason: reasonPaysBill}
 		}
 		if cur.entry != 0 && cur.group == in.GroupID {
-			change := splits.EntryChange{BillTypeID: &in.BillTypeID, Payer: &in.Payer, Portions: in.Portions, Name: in.Name, Comment: in.Comment}
+			change := splits.EntryChange{BillTypeID: &in.BillTypeID, Payer: &in.Payer, Portions: in.Portions, TypePortions: true,
+				Name: in.Name, Comment: in.Comment}
 			if in.Payer == 0 {
 				a, err := readLinkAccount(ctx, tx, acct)
 				if err != nil {

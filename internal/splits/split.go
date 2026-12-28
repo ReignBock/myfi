@@ -63,6 +63,17 @@ type SplitInput struct {
 	FromOn              time.Time
 }
 
+// Covers reports whether the running split sp, nil for none, shares the due date d:
+// one scheduled from its start on that is in US dollars, unless a member took its
+// entry out.
+func (sp *Split) Covers(d bills.Due) bool {
+	return sp != nil && !d.ScheduledOn.Before(sp.FromOn) && !d.Unshared && (d.Currency == "" || d.Currency == "USD")
+}
+
+// CoversSQL is the SQL test that a split, sp of bill_splits, covers the due date d of
+// its bill. See Covers.
+const CoversSQL = `(sp.from_on <= d.scheduled_on and not d.unshared and coalesce(d.currency, 'USD') = 'USD')`
+
 // SplitOf returns the bill's running split, or nil when it has none.
 func SplitOf(ctx context.Context, q querier, billID int64) (*Split, error) {
 	var sp Split
@@ -173,11 +184,12 @@ func (s *Service) SetSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 	if old != nil {
 		covered = &old.FromOn
 	}
-	rows, err := tx.Query(ctx, `select d.id from bill_dues d where d.bill_id = $1 and d.deleted_at is null and d.scheduled_on >= $2
+	rows, err := tx.Query(ctx, `select d.id from bill_dues d join bill_splits sp on sp.id = $2
+		where d.bill_id = $1 and d.deleted_at is null and `+CoversSQL+`
 		  and ($3::date is null or d.scheduled_on < $3)
 		  and exists (select 1 from bill_links l where l.bill_due_id = d.id)
 		  and not exists (select 1 from split_entries e where e.bill_due_id = d.id)
-		order by d.id`, b.ID, sp.FromOn, covered)
+		order by d.id`, b.ID, sp.ID, covered)
 	if err != nil {
 		return Split{}, fmt.Errorf("list paid due dates of bill %d: %w", b.ID, err)
 	}
@@ -197,17 +209,20 @@ func (s *Service) SetSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID,
 const MessageNoDueDate = "The bill has no due date on or after this day. Choose an earlier day."
 
 // FirstToShare returns the first date from from on that a split of the bill with
-// the group can cover: one with a due date that no other group has an entry for.
-func (s *Service) FirstToShare(ctx context.Context, q querier, b bills.Bill, groupID int64, from time.Time) (time.Time, bool, error) {
+// the group can cover: one with a due date in US dollars that no other group has an
+// entry for. One whose entry a member took out is only for a split that the bill's
+// owner starts, which starts says.
+func (s *Service) FirstToShare(ctx context.Context, q querier, b bills.Bill, groupID int64, from time.Time, starts bool) (time.Time, bool, error) {
 	for {
 		on, ok, err := bills.FirstFrom(ctx, q, b, s.today(), from)
 		if err != nil || !ok {
 			return time.Time{}, false, err
 		}
 		var taken bool
-		if err := q.QueryRow(ctx, `select exists (select 1 from bill_dues d join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
-			where d.bill_id = $1 and d.scheduled_on = $2 and e.group_id <> $3)`, b.ID, on, groupID).Scan(&taken); err != nil {
-			return time.Time{}, false, fmt.Errorf("check the entries of bill %d: %w", b.ID, err)
+		if err := q.QueryRow(ctx, `select exists (select 1 from bill_dues d left join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
+			where d.bill_id = $1 and d.scheduled_on = $2 and (e.group_id <> $3 or d.unshared and not $4 or coalesce(d.currency, 'USD') <> 'USD'))`,
+			b.ID, on, groupID, starts).Scan(&taken); err != nil {
+			return time.Time{}, false, fmt.Errorf("check the due dates of bill %d: %w", b.ID, err)
 		}
 		if !taken {
 			return on, true, nil
@@ -428,7 +443,8 @@ func (s *Service) deleteEntry(ctx context.Context, tx pgx.Tx, actor *money.Perso
 //
 // A due date paid before counts as one split all along. With linked transactions
 // the entry has their total, and their account's owner as its payer. One marked
-// Paid another way has the expected amount as its actual one.
+// Paid another way has the expected amount as its actual one. The history has the
+// entry of one paid before as a payment.
 //
 // When the split's percentages do not fit the members, it makes none and logs
 // each date it skipped. It also skips and logs a date with a payment that the
@@ -436,11 +452,11 @@ func (s *Service) deleteEntry(ctx context.Context, tx pgx.Tx, actor *money.Perso
 func (s *Service) MakeEntries(ctx context.Context, tx pgx.Tx, b bills.Bill, sp Split) (int, error) {
 	rows, err := tx.Query(ctx, `select d.id, d.due_on, coalesce(d.name, `+bills.NameSQL+`), d.expected_cents,
 			coalesce(d.actual_cents, case when d.closed_at is not null then d.expected_cents end), d.comment
-		from bill_dues d join bills b on b.id = d.bill_id
-		where d.bill_id = $1 and d.deleted_at is null and d.scheduled_on >= $2 and d.due_on < $3
+		from bill_dues d join bills b on b.id = d.bill_id join bill_splits sp on sp.id = $2
+		where d.bill_id = $1 and d.deleted_at is null and `+CoversSQL+` and d.due_on < $3
 		  and (d.expected_cents is not null or d.actual_cents is not null)
 		  and not exists (select 1 from split_entries e where e.bill_due_id = d.id)
-		order by d.scheduled_on`, b.ID, sp.FromOn, s.thisMonth().Next().FirstDay())
+		order by d.scheduled_on`, b.ID, sp.ID, s.thisMonth().Next().FirstDay())
 	if err != nil {
 		return 0, fmt.Errorf("list due dates to split: %w", err)
 	}
@@ -461,7 +477,7 @@ func (s *Service) MakeEntries(ctx context.Context, tx pgx.Tx, b bills.Bill, sp S
 	}
 	if !ok {
 		for _, v := range missing {
-			s.log.LogAttrs(ctx, slog.LevelWarn, "expected bill skipped: the split's percentages do not fit the members",
+			s.log.LogAttrs(ctx, slog.LevelWarn, "split entry skipped: the split's percentages do not fit the members",
 				slog.Int64("bill_id", b.ID), slog.String("due_on", v.date.Format(time.DateOnly)))
 		}
 		return 0, nil
@@ -474,7 +490,7 @@ func (s *Service) MakeEntries(ctx context.Context, tx pgx.Tx, b bills.Bill, sp S
 	for _, v := range missing {
 		payer, total, err := LinkedToDue(ctx, tx, sp.GroupID, *v.dueID)
 		if refused := (*ConflictError)(nil); errors.As(err, &refused) {
-			s.log.LogAttrs(ctx, slog.LevelWarn, "expected bill skipped: the group cannot take its payment",
+			s.log.LogAttrs(ctx, slog.LevelWarn, "split entry skipped: the group cannot take its payment",
 				slog.Int64("bill_id", b.ID), slog.String("due_on", v.date.Format(time.DateOnly)), slog.String("reason", refused.Reason))
 			continue
 		}
@@ -491,7 +507,15 @@ func (s *Service) MakeEntries(ctx context.Context, tx pgx.Tx, b bills.Bill, sp S
 			return made, fmt.Errorf("set the amount of due date %d: %w", *v.dueID, err)
 		}
 		v.portions, v.month = portions, months.Assign(months.Of(v.date), settled)
-		if _, err := s.insertEntry(ctx, tx, nil, sp.GroupID, v); err != nil {
+		kind := KindBillCreated
+		if v.actual != nil {
+			kind = KindBillPaid
+		}
+		e, err := s.insertEntry(ctx, tx, nil, sp.GroupID, v, kind)
+		if err != nil {
+			return made, err
+		}
+		if err := followOnly(ctx, tx, e); err != nil {
 			return made, err
 		}
 		made++
@@ -533,9 +557,9 @@ func valuesOf(b Entry) entryValues {
 		month: b.Month, expected: b.Expected, actual: b.Actual, portions: b.Portions}
 }
 
-// insertEntry stores a new entry of the group and records it. actor is nil
+// insertEntry stores a new entry of the group and records it as kind. actor is nil
 // when no person made it.
-func (s *Service) insertEntry(ctx context.Context, tx pgx.Tx, actor *money.PersonID, groupID int64, v entryValues) (Entry, error) {
+func (s *Service) insertEntry(ctx context.Context, tx pgx.Tx, actor *money.PersonID, groupID int64, v entryValues, kind string) (Entry, error) {
 	var id int64
 	if err := tx.QueryRow(ctx, `
 		insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, actual_cents, comment, bill_due_id)
@@ -551,7 +575,7 @@ func (s *Service) insertEntry(ctx context.Context, tx pgx.Tx, actor *money.Perso
 	if err != nil {
 		return Entry{}, err
 	}
-	return b, s.record(ctx, tx, Event{GroupID: groupID, Actor: actor, Kind: KindBillCreated,
+	return b, s.record(ctx, tx, Event{GroupID: groupID, Actor: actor, Kind: kind,
 		EntryID: &id, Month: &b.Month, After: recordOf(b)})
 }
 
@@ -572,6 +596,11 @@ func (s *Service) updateEntry(ctx context.Context, tx pgx.Tx, actor *money.Perso
 	if err != nil {
 		return Entry{}, err
 	}
+	if b.BillTypeID != cur.BillTypeID || b.Payer != cur.Payer || !slices.Equal(b.Portions, cur.Portions) {
+		if err := followOnly(ctx, tx, b); err != nil {
+			return Entry{}, err
+		}
+	}
 	before, after := recordOf(cur), recordOf(b)
 	same, err := sameJSON(before, after)
 	if err != nil {
@@ -582,6 +611,28 @@ func (s *Service) updateEntry(ctx context.Context, tx pgx.Tx, actor *money.Perso
 	}
 	return b, s.record(ctx, tx, Event{GroupID: cur.GroupID, Actor: actor, Kind: KindBillUpdated,
 		EntryID: &cur.ID, Month: &b.Month, Before: before, After: after})
+}
+
+// followOnly gives the running split of a bill that does not repeat the type, payer
+// and percentages of e, the entry of its one due date. Any other entry changes no
+// split.
+func followOnly(ctx context.Context, tx pgx.Tx, e Entry) error {
+	if e.DueID == nil {
+		return nil
+	}
+	var id int64
+	err := tx.QueryRow(ctx, `update bill_splits sp set bill_type_id = $3, payer_id = $4,
+			paid_from_account_id = case when sp.payer_id = $4 then sp.paid_from_account_id end
+		from bills b join bill_dues d on d.bill_id = b.id and d.scheduled_on = b.first_on
+		where sp.bill_id = b.id and sp.ended_on is null and sp.group_id = $2 and b.repeat = 'never' and b.account_id is null and d.id = $1
+		returning sp.id`, *e.DueID, e.GroupID, e.BillTypeID, int64(e.Payer)).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("bring the split of entry %d in line: %w", e.ID, err)
+	}
+	return setSplitPortions(ctx, tx, id, e.Portions)
 }
 
 // SyncEntry brings the entry of a due date in line with it: its name, date,
@@ -671,6 +722,24 @@ func (s *Service) EntriesOf(ctx context.Context, q querier, billID int64) (map[i
 			return nil, err
 		}
 		out[*e.DueID] = e
+	}
+	return out, nil
+}
+
+// PrivateDues returns the IDs of the bill's stored due dates from the start of its
+// running split sp on that are its owner's alone: they have no entry, and the split
+// does not cover them.
+func PrivateDues(ctx context.Context, q querier, sp Split) ([]int64, error) {
+	rows, err := q.Query(ctx, `select d.id from bill_dues d join bill_splits sp on sp.id = $1
+		where d.bill_id = sp.bill_id and d.scheduled_on >= sp.from_on and d.deleted_at is null and not `+CoversSQL+`
+		  and not exists (select 1 from split_entries e where e.bill_due_id = d.id and e.deleted_at is null)
+		order by d.id`, sp.ID)
+	if err != nil {
+		return nil, fmt.Errorf("list private due dates of bill %d: %w", sp.BillID, err)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, fmt.Errorf("list private due dates of bill %d: %w", sp.BillID, err)
 	}
 	return out, nil
 }

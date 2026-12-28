@@ -102,17 +102,18 @@ func (s *Service) CreateEntry(ctx context.Context, tx pgx.Tx, actor money.Person
 		return Entry{}, err
 	}
 	v.month = months.Assign(months.Of(v.date), settled)
-	return s.insertEntry(ctx, tx, &actor, groupID, v)
+	return s.insertEntry(ctx, tx, &actor, groupID, v, KindBillCreated)
 }
 
 // EntryChange is what a member of the group can correct on an entry. A nil field
-// stays as it is. BillTypeID with Portions nil gives the entry the type's
-// percentages. Name and Comment are only for a transaction split alone: any other
+// stays as it is. Another BillTypeID with Portions nil gives the entry that type's
+// percentages, and with TypePortions so does the type it has. Name and Comment are only for a transaction split alone: any other
 // entry has those of its due date.
 type EntryChange struct {
 	BillTypeID    *int64
 	Payer         *money.PersonID
 	Portions      []money.Portion
+	TypePortions  bool
 	Name, Comment *string
 }
 
@@ -133,7 +134,7 @@ func (s *Service) ChangeEntry(ctx context.Context, tx pgx.Tx, actor money.Person
 		return Entry{}, err
 	}
 	v := valuesOf(cur)
-	if in.BillTypeID != nil {
+	if in.BillTypeID != nil && (in.TypePortions || *in.BillTypeID != cur.BillTypeID) {
 		var bt BillType
 		if *in.BillTypeID == cur.BillTypeID {
 			bt, err = loadBillTypeIn(ctx, tx, groupID, cur.BillTypeID)

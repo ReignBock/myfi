@@ -76,7 +76,8 @@ var errNotAutomatic = errors.New("accounts: not an automatic link")
 // repeating expected transaction (laterMatchSQL), or a payment of a bill that the
 // actor can edit. Pay is true for a deposit
 // matched to a pay date (paymatch.go): Description is then the pay's name and
-// ExpectedOn the pay date. AmountOffer is true when
+// ExpectedOn the pay date. Bill is true for the payment of a bill's due date.
+// AmountOffer is true when
 // the match offers Change or Keep: in state offer, and in state different
 // when the answer may come with Got it.
 type ExpectedMatch struct {
@@ -92,6 +93,7 @@ type ExpectedMatch struct {
 	Undoable    bool
 	AmountOffer bool
 	Pay         bool
+	Bill        bool
 }
 
 // matchState derives a match's state. open is whether the match still has the

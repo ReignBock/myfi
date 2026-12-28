@@ -636,7 +636,7 @@ func registerAddComment(s *sdk.Server, e env, t Tool) {
 type linkTransactionIn struct {
 	TransactionID   int64  `json:"transaction_id" jsonschema:"the transaction; for transfer, the money out"`
 	Action          string `json:"action" jsonschema:"bill, payment, transfer, unlink, or match"`
-	BillID          *int64 `json:"bill_id,omitempty" jsonschema:"bill: the bill, from get_month, get_finance_day or overview"`
+	BillID          *int64 `json:"bill_id,omitempty" jsonschema:"bill: the bill, from get_month, get_finance_day, overview, list_transactions or list_suggestions"`
 	ScheduledOn     string `json:"scheduled_on,omitempty" jsonschema:"bill: the due date it pays, by its scheduled_on, YYYY-MM-DD"`
 	TargetAccountID *int64 `json:"target_account_id,omitempty" jsonschema:"payment: the card, loan or promotion paid"`
 	InTransactionID *int64 `json:"in_transaction_id,omitempty" jsonschema:"transfer: the money in on the other account"`
@@ -661,7 +661,7 @@ func registerLinkTransaction(s *sdk.Server, e env, t Tool) {
 		Title:       "Link a transaction",
 		InputSchema: linkTransactionSchema,
 		Description: "Links a transaction (transaction_id from list_transactions) to what it paid. " +
-			"action bill links money out to one due date of a bill: bill_id and scheduled_on, both from the same answer; " +
+			"action bill links money out to one due date of a bill: bill_id and scheduled_on, both from the same answer of get_month, get_finance_day, overview, list_transactions or list_suggestions; " +
 			"what was paid becomes the total of its links. A bill that a group splits is in US dollars and takes a " +
 			"transaction in US dollars only. action payment links money out to the card, loan or promotion it paid: target_account_id. " +
 			"action transfer pairs money out with the money in on another account: in_transaction_id; the amounts " +

@@ -22,18 +22,18 @@ func TestMigrateFromEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Migrate: %v", err)
 	}
-	if v != 23 {
-		t.Fatalf("first Migrate version = %d, want 23", v)
+	if v != 24 {
+		t.Fatalf("first Migrate version = %d, want 24", v)
 	}
 	v, err = db.Migrate(ctx, pool)
 	if err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	if v != 23 {
-		t.Fatalf("second Migrate version = %d, want 23", v)
+	if v != 24 {
+		t.Fatalf("second Migrate version = %d, want 24", v)
 	}
 
-	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23} {
+	for _, version := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24} {
 		var applied int
 		if err := pool.QueryRow(ctx, `select count(*) from goose_db_version where version_id = $1`, version).Scan(&applied); err != nil {
 			t.Fatal(err)
@@ -380,8 +380,8 @@ func TestStoppedConvertedBillMakesNothing(t *testing.T) {
 	if _, err := pool.Exec(ctx, `update recurring_bills set stopped_at = '2026-12-05T08:00:00Z' where id = 8`); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.MigrateTo(ctx, pool, 23); err != nil {
-		t.Fatalf("migrate to 23: %v", err)
+	if err := db.MigrateTo(ctx, pool, 24); err != nil {
+		t.Fatalf("migrate to 24: %v", err)
 	}
 	now := time.Date(2026, time.December, 26, 12, 0, 0, 0, time.UTC)
 	if _, err := splits.NewService(pool, time.UTC, func() time.Time { return now }).GenerateDue(ctx); err != nil {
@@ -404,8 +404,8 @@ func TestStoppedConvertedBillMakesNothing(t *testing.T) {
 func TestGenerateOnConvertedBills(t *testing.T) {
 	ctx := context.Background()
 	pool := beforeBills(t)
-	if err := db.MigrateTo(ctx, pool, 23); err != nil {
-		t.Fatalf("migrate to 23: %v", err)
+	if err := db.MigrateTo(ctx, pool, 24); err != nil {
+		t.Fatalf("migrate to 24: %v", err)
 	}
 	rows := func(where string) string {
 		t.Helper()
@@ -742,6 +742,61 @@ func TestMigrationAccountBills(t *testing.T) {
 		if got != want {
 			t.Errorf("%s\n= %q, want %q", sql, got, want)
 		}
+	}
+}
+
+// TestRemovedEntriesStayWithTheOwner: a due date whose entry a member removed is
+// marked, in dollars when something was paid. One with its entry, and one that lost
+// its entry when a split ended, stay as they are.
+func TestRemovedEntriesStayWithTheOwner(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.Empty(t)
+	if err := db.MigrateTo(ctx, pool, 23); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`insert into people (id, sub, display_name) values (1, 's1', 'Jordan')`)
+	exec(`insert into split_groups (id, name) values (1, 'Household')`)
+	exec(`insert into bill_types (id, group_id, name) values (1, 1, 'Phone')`)
+	exec(`insert into accounts (id, owner_id, bank_name, manual, kind, name, currency) values
+		(1, 1, '', true, 'checking', 'Euros', 'EUR'), (2, 1, '', true, 'checking', 'Dollars', 'USD')`)
+	exec(`insert into bills (id, owner_id, name, repeat, first_on, from_on, paid_from_account_id) values
+		(1, 1, 'Phone', 'monthly', '2026-08-10', '2026-08-10', 1), (2, 1, 'Plumber', 'never', '2026-09-02', '2026-09-02', null),
+		(3, 1, 'Water', 'monthly', '2026-08-10', '2026-08-10', 1)`)
+	exec(`insert into bill_dues (id, bill_id, scheduled_on, due_on, expected_cents, actual_cents) values
+		(1, 1, '2026-08-10', '2026-08-10', 6500, 6400), (2, 1, '2026-09-10', '2026-09-10', 6500, null),
+		(3, 1, '2026-10-10', '2026-10-10', 6500, 6300), (4, 1, '2026-11-10', '2026-11-10', 6500, null),
+		(5, 2, '2026-09-02', '2026-09-02', 9000, 9000), (6, 3, '2026-08-10', '2026-08-10', 4000, 4000)`)
+	exec(`insert into split_entries (id, group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, bill_due_id, deleted_at) values
+		(1, 1, 1, 'Phone', 1, '2026-10-10', '2026-10-01', 6500, 3, null)`)
+	exec(`insert into transactions (id, account_id, posted_on, amount_cents, description, source) values (1, 2, '2026-08-10', -4000, 'WATER CO', 'manual')`)
+	exec(`insert into bill_links (transaction_id, linked_by, snap_posted_on, snap_amount_cents, snap_description, snap_account_name, bill_due_id)
+		values (1, 1, '2026-08-10', -4000, 'WATER CO', 'Dollars', 6)`)
+	for i, x := range []struct{ bill, on, kind, action string }{
+		{"1", "2026-08-10", "bill.deleted", "bill.due"},
+		{"1", "2026-09-10", "bill.deleted", "bill.due"},
+		{"1", "2026-11-10", "bill.removed", "bill.updated"}, // the split ended
+		{"2", "2026-08-30", "bill.deleted", "bill.due"},     // its one date moved since
+	} {
+		at := fmt.Sprintf("2026-12-0%dT10:00:00Z", i+1)
+		exec(`insert into history (group_id, actor_id, kind, at) values (1, 1, '` + x.kind + `', '` + at + `')`)
+		exec(`insert into bill_history (bill_id, actor_id, action, at, before, after) values (` + x.bill + `, 1, '` + x.action + `', '` + at + `',
+			'{"scheduledOn": "` + x.on + `", "split": {"groupId": 1, "billTypeName": "Phone"}}', '{"scheduledOn": "` + x.on + `"}')`)
+	}
+	if err := db.MigrateTo(ctx, pool, 24); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	if err := pool.QueryRow(ctx, `select string_agg(concat_ws(' ', id, unshared, coalesce(currency, '-')), '; ' order by id) from bill_dues`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "1 t USD; 2 t -; 3 f -; 4 f -; 5 t USD; 6 f USD"; got != want {
+		t.Errorf("due dates = %s, want %s", got, want)
 	}
 }
 

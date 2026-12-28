@@ -46,15 +46,9 @@ export function canMakeBill(t: Omit<Row, 'id' | 'postedOn'>, editable: boolean):
 	return t.amountCents < 0 && canLink(t, editable);
 }
 
-/** The private bill that a row pays, for Split this bill, or null. */
-export function billToSplit(
-	links: Pick<LinkSummary, 'kind' | 'billId' | 'groupId'>[],
-	editable: boolean,
-	groups: number,
-	currency: string
-): number | null {
-	if (!editable || groups === 0 || currency !== 'USD') return null;
-	return links.find((l) => l.kind === 'expected' && l.groupId == null)?.billId ?? null;
+/** The bill that a row pays and no group splits yet, for Split this bill, or null. */
+export function billToSplit(links: Pick<LinkSummary, 'billId' | 'canSplit'>[]): number | null {
+	return links.find((l) => l.canSplit)?.billId ?? null;
 }
 
 /**
@@ -102,7 +96,7 @@ export function transferMatches<R extends Row>(t: Row, rows: R[]): R[] {
 			!r.pending &&
 			r.source !== 'expected' &&
 			Math.abs(day(r.postedOn) - day(t.postedOn)) <= transferDays * 86_400_000 &&
-			!r.links.some((l) => l.kind === 'transfer' || l.kind === 'bill')
+			!r.links.some((l) => l.kind === 'transfer' || l.kind === 'bill' || l.kind === 'split')
 	);
 }
 

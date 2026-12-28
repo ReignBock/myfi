@@ -18,6 +18,7 @@ type matchBody struct {
 	State       string `json:"state"`
 	Undoable    *bool  `json:"undoable"`
 	AmountOffer *bool  `json:"amountOffer"`
+	Bill        *bool  `json:"bill"`
 }
 
 // matchSeed is Jordan's synced checking, shared with Casey (edit) and Riley
@@ -78,7 +79,7 @@ func TestTransactionShowsMatch(t *testing.T) {
 	if m := transactionOf(t, e, s.jordan, s.checking, s.waterCharge).Match; m == nil || !isTrue(m.Undoable) || !isTrue(m.AmountOffer) {
 		t.Fatalf("water match for Jordan = %+v", m)
 	}
-	if tx.Amount != -5340 || len(tx.Links) != 1 || tx.Links[0].Kind != "expected" || tx.Links[0].TargetName != "Water" ||
+	if tx.Amount != -5340 || len(tx.Links) != 1 || tx.Links[0].Kind != "bill" || tx.Links[0].TargetName != "Water" ||
 		!tx.Links[0].Automatic || tx.Links[0].GroupID != nil || tx.Links[0].TargetAccountID != nil {
 		t.Fatalf("water charge = %+v", tx)
 	}

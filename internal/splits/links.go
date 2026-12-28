@@ -120,14 +120,14 @@ func (s *Service) LockGroupForLink(ctx context.Context, tx pgx.Tx, actor money.P
 }
 
 // LockEntryForLink locks the group as LockGroupForLink does and returns the
-// bill, which may then gain or lose a link. A missing or deleted bill is
-// ErrNotFound. A bill in a settled month is a ConflictError.
-func (s *Service) LockEntryForLink(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID, billID int64) (Entry, error) {
+// entry, which may then gain or lose a link. A missing or deleted entry is
+// ErrNotFound. One in a settled month is a ConflictError.
+func (s *Service) LockEntryForLink(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID, entryID int64) (Entry, error) {
 	if err := s.LockGroupForLink(ctx, tx, actor, groupID); err != nil {
 		return Entry{}, err
 	}
-	b, _, err := s.editableEntry(ctx, tx, groupID, billID)
-	return b, err
+	e, _, err := s.editableEntry(ctx, tx, groupID, entryID)
+	return e, err
 }
 
 // LinkedToDue returns what the transactions linked to a due date give its entry
@@ -188,20 +188,20 @@ func checkLinkedTotal(total money.Cents) error {
 	return nil
 }
 
-// SetLinkedActual brings a bill in line with its links after one was added
+// SetLinkedActual brings an entry in line with its links after one was added
 // or removed, in tx. The caller has called LockEntryForLink. With links, the
 // actual amount is the total of the links' amounts, turned positive. With
 // none, the actual amount stays as it was and can be typed again. payer,
-// when set, becomes the bill's payer and must be a member of the group:
-// otherwise a ConflictError. The revision goes up, because the bill's links
-// changed. A changed bill is recorded in the history, and so is a bill that
+// when set, becomes the entry's payer and must be a member of the group:
+// otherwise a ConflictError. The revision goes up, because the entry's links
+// changed. A changed entry is recorded in the history, and so is one that
 // lost its last link.
-func (s *Service) SetLinkedActual(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID, billID int64, payer *money.PersonID) (Entry, error) {
-	cur, settled, err := s.editableEntry(ctx, tx, groupID, billID)
+func (s *Service) SetLinkedActual(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID, entryID int64, payer *money.PersonID) (Entry, error) {
+	cur, settled, err := s.editableEntry(ctx, tx, groupID, entryID)
 	if err != nil {
 		return Entry{}, err
 	}
-	n, total, err := linkedTotal(ctx, tx, billID)
+	n, total, err := linkedTotal(ctx, tx, entryID)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -226,7 +226,7 @@ func (s *Service) SetLinkedActual(ctx context.Context, tx pgx.Tx, actor money.Pe
 		}
 		v.payer = *payer
 	}
-	// Losing its last link changes the bill even when its amount and payer
+	// Losing its last link changes the entry even when its amount and payer
 	// stay: the amount can be typed again.
 	return s.updateEntry(ctx, tx, &actor, cur, v, n == 0)
 }
@@ -243,13 +243,13 @@ const linkRows = `(select id, entry_id, bill_due_id, transaction_id, automatic, 
 // or to the entry itself for a split transaction.
 const linkOfEntry = `(l.entry_id = $1 or l.bill_due_id = (select bill_due_id from split_entries where id = $1))`
 
-// linkedTotal returns how many links a bill has and their total amount,
-// turned positive: a bill is paid by money out of an account.
-func linkedTotal(ctx context.Context, q querier, billID int64) (int, money.Cents, error) {
+// linkedTotal returns how many links an entry has and their total amount,
+// turned positive: an entry is paid by money out of an account.
+func linkedTotal(ctx context.Context, q querier, entryID int64) (int, money.Cents, error) {
 	var n int
 	var sum int64
 	if err := q.QueryRow(ctx, `select count(*), coalesce(sum(snap_amount_cents), 0) from bill_links l where `+linkOfEntry,
-		billID).Scan(&n, &sum); err != nil {
+		entryID).Scan(&n, &sum); err != nil {
 		return 0, 0, fmt.Errorf("read bill links: %w", err)
 	}
 	return n, money.Cents(-sum), nil
@@ -267,8 +267,9 @@ func sameJSON(a, b any) (bool, error) {
 	return string(x) == string(y), nil
 }
 
-// unlinkRecord is a removed bill link as account_history stores it, in the
-// shape the accounts service uses for its own link records.
+// unlinkRecord is a removed link of an entry as account_history stores it, in the
+// shape the accounts service uses for its own link records, whose billId is the
+// entry's ID.
 type unlinkRecord struct {
 	Kind          string `json:"kind"`
 	TransactionID int64  `json:"transactionId"`
@@ -277,18 +278,18 @@ type unlinkRecord struct {
 	Automatic     bool   `json:"automatic"`
 }
 
-// dropEntryLinks removes a bill's links, so their transactions can be linked
+// dropEntryLinks removes an entry's links, so their transactions can be linked
 // again. It locks the transactions' accounts in ID order, after the group
 // the caller locked, and records an unlink on each account. Links whose
 // account was removed only go.
-func dropEntryLinks(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID, billID int64) error {
+func dropEntryLinks(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID, entryID int64) error {
 	if _, err := tx.Exec(ctx, `select a.id from accounts a
 		where a.id in (select t.account_id from bill_links l join transactions t on t.id = l.transaction_id where `+linkOfEntry+`)
-		order by a.id for update`, billID); err != nil {
+		order by a.id for update`, entryID); err != nil {
 		return fmt.Errorf("lock linked accounts: %w", err)
 	}
 	rows, err := tx.Query(ctx, `delete from bill_links l where `+linkOfEntry+`
-		returning l.transaction_id, l.automatic, (select account_id from transactions where id = l.transaction_id)`, billID)
+		returning l.transaction_id, l.automatic, (select account_id from transactions where id = l.transaction_id)`, entryID)
 	if err != nil {
 		return fmt.Errorf("delete bill links: %w", err)
 	}
@@ -308,7 +309,7 @@ func dropEntryLinks(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupI
 		if d.tx == nil {
 			continue
 		}
-		before, err := json.Marshal(unlinkRecord{Kind: "bill", TransactionID: *d.tx, GroupID: groupID, BillID: billID, Automatic: d.automatic})
+		before, err := json.Marshal(unlinkRecord{Kind: "bill", TransactionID: *d.tx, GroupID: groupID, BillID: entryID, Automatic: d.automatic})
 		if err != nil {
 			return fmt.Errorf("history value: %w", err)
 		}

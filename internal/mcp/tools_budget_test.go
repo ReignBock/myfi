@@ -79,6 +79,7 @@ type fdPanel struct {
 		Covered       bool         `json:"covered"`
 		TransactionID int64        `json:"transaction_id"`
 		BillID        int64        `json:"bill_id"`
+		ScheduledOn   string       `json:"scheduled_on"`
 		Match         *matchResult `json:"match"`
 	} `json:"to_pay"`
 	LookAhead *struct {
@@ -680,7 +681,7 @@ func TestGetFinanceDayListsMatched(t *testing.T) {
 		}
 		found = true
 		m := it.Match
-		if it.Kind != "bill" || it.BillID != s.insurance || it.On != "2026-11-20" || it.Name != "Car insurance" || it.Amount != "120.00" || it.TransactionID != paid ||
+		if it.Kind != "bill" || it.BillID != s.insurance || it.ScheduledOn != "2026-11-20" || it.On != "2026-11-20" || it.Name != "Car insurance" || it.Amount != "120.00" || it.TransactionID != paid ||
 			!it.Covered || it.Expected || it.RefKind != "" || m == nil || m.State != "paid" || m.Expected != "-120.00" ||
 			m.Difference != "0.00" || m.Repeat != "yearly" || m.Automatic || m.Undoable == nil || !*m.Undoable {
 			t.Errorf("paid bill = %+v, match %+v", it, m)
@@ -688,6 +689,38 @@ func TestGetFinanceDayListsMatched(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("step 3 lists no paid bill: %+v", fd.panel(t, s.jordan).ToPay)
+	}
+}
+
+// TestFinanceDayNamesAMovedDueDate: the finance day gives the two values that
+// link_transaction takes, also for a due date that moved to another day.
+func TestFinanceDayNamesAMovedDueDate(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	s := h.budgetSeed()
+	h.setAI(s.jordan, true, true)
+	if _, err := h.Accounts.UpdateDue(context.Background(), s.jordan, s.insurance, day("2026-11-20"), accounts.DueInput{On: ptr(day("2026-11-23"))}); err != nil {
+		t.Fatal(err)
+	}
+	cs := h.writer(oidctest.Jordan)
+	var fd fdResult
+	decode(t, callTool(t, cs, "get_finance_day", nil), &fd)
+	items := fd.panel(t, s.jordan).ToPay
+	i := 0
+	for i < len(items) && items[i].BillID != s.insurance {
+		i++
+	}
+	if i == len(items) || items[i].On != "2026-11-23" || items[i].ScheduledOn != "2026-11-20" {
+		t.Fatalf("to pay = %+v", items)
+	}
+	paid := h.entry(s.jordan, s.checking, "2026-11-23", -12000, "INSURANCE CO")
+	args := map[string]any{"action": "bill", "transaction_id": paid, "bill_id": items[i].BillID, "scheduled_on": items[i].ScheduledOn}
+	var out struct {
+		Linked bool `json:"linked"`
+	}
+	decode(t, callTool(t, cs, "link_transaction", args), &out)
+	if !out.Linked {
+		t.Error("not linked")
 	}
 }
 

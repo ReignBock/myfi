@@ -172,8 +172,8 @@ type BillCandidate struct {
 //
 //   - PayDue: a card, loan or promotion amount due, in Due. Amount is Due.Amount;
 //     Covered, Overdue and Predicted are the Due's.
-//   - PayBill: one due date of any other bill. BillID is the bill, nil for a
-//     transaction split alone. Expected means it has no actual amount yet, and
+//   - PayBill: one due date of any other bill. BillID is the bill and ScheduledOn the due date's
+//     day on its schedule, both nil for a transaction split alone. Expected means it has no actual amount yet, and
 //     Overdue that its date has passed without one. Covered means a transaction
 //     is linked to it, or that a loan or promotion payment is paid. The part of
 //     such a payment already made is not in Amount when the panel pays the whole.
@@ -220,6 +220,7 @@ type PayItem struct {
 	RefKind       string
 	RefID         int64
 	BillID        *int64
+	ScheduledOn   *time.Time
 	AccountID     int64
 	Match         *ExpectedMatch
 	AmountUnknown bool
@@ -352,7 +353,8 @@ type dayTx struct {
 // paidBill is a payment of a private bill's due date.
 type paidBill struct {
 	Transaction
-	bill, due int64
+	bill, due   int64
+	scheduledOn time.Time
 }
 
 func (t dayTx) unlinked() bool {
@@ -554,7 +556,7 @@ func (b *dayBuilder) takePaid(ctx context.Context, q querier) error {
 		at[t.ID] = t
 		ids = append(ids, t.ID)
 	}
-	rows, err := q.Query(ctx, `select l.transaction_id, d.bill_id, d.id from bill_links l join bill_dues d on d.id = l.bill_due_id
+	rows, err := q.Query(ctx, `select l.transaction_id, d.bill_id, d.id, d.scheduled_on from bill_links l join bill_dues d on d.id = l.bill_due_id
 		where l.transaction_id = any($1) order by l.at desc, l.id desc`, ids)
 	if err != nil {
 		return fmt.Errorf("list payments of bills: %w", err)
@@ -562,7 +564,7 @@ func (b *dayBuilder) takePaid(ctx context.Context, q querier) error {
 	b.paid, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (paidBill, error) {
 		var tx int64
 		var p paidBill
-		err := r.Scan(&tx, &p.bill, &p.due)
+		err := r.Scan(&tx, &p.bill, &p.due, &p.scheduledOn)
 		p.Transaction = at[tx]
 		delete(at, tx)
 		return p, err
@@ -774,7 +776,7 @@ func (b *dayBuilder) toPay(p Panel, i int) []PayItem {
 			item.Name = pl.Payee
 		}
 		if id := pl.billID(); id != 0 {
-			item.BillID = &id
+			item.BillID, item.ScheduledOn = &id, pl.ScheduledOn
 		}
 		switch {
 		case pl.private && pl.paidFrom != nil:
@@ -813,7 +815,7 @@ func (b *dayBuilder) toPay(p Panel, i int) []PayItem {
 		}
 		at[t.due] = len(out)
 		out = append(out, PayItem{Kind: PayBill, On: t.Match.ExpectedOn, Name: t.Match.Description, Amount: -t.Amount,
-			BillID: &t.bill, Transaction: &t.Transaction, Match: t.Match, Covered: true})
+			BillID: &t.bill, ScheduledOn: &t.scheduledOn, Transaction: &t.Transaction, Match: t.Match, Covered: true})
 	}
 	for _, t := range b.matched {
 		m := t.Match

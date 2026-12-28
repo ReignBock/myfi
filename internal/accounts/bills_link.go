@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"time"
 
@@ -46,7 +47,7 @@ const (
 // sharedDue is the SQL test that a group shares due date d: it has a split
 // entry, or the bill's running split covers it and its entry is still to come.
 const sharedDue = `(exists (select 1 from split_entries e where e.bill_due_id = d.id and e.deleted_at is null)
-	or exists (select 1 from bill_splits sp where sp.bill_id = d.bill_id and sp.ended_on is null and sp.from_on <= d.scheduled_on))`
+	or exists (select 1 from bill_splits sp where sp.bill_id = d.bill_id and sp.ended_on is null and ` + splits.CoversSQL + `))`
 
 // waiting is the SQL test that due date d waits for a payment.
 const waiting = `d.deleted_at is null and d.actual_cents is null and d.closed_at is null
@@ -76,24 +77,20 @@ type payable struct {
 	group, entry int64
 }
 
-// recurring reports whether the running split covers the due date of a bill that
+// repeats reports whether the running split covers the due date of a bill that
 // repeats, which has an auto-confirm switch.
-func (p payable) recurring() bool {
+func (p payable) repeats() bool {
 	return p.split != nil && p.bill.Schedule.Repeat != bills.Never && p.group == p.split.GroupID && !p.due.ScheduledOn.Before(p.split.FromOn)
 }
 
 // checkCurrency checks that the due date is in the currency of a transaction: a
-// ConflictError. One that a group shares is in US dollars. So is any other of a
-// bill with a running split or without a paying account.
+// ConflictError. See dueCurrency.
 func (p payable) checkCurrency(ctx context.Context, q querier, currency string) error {
-	want := usd
-	if p.group == 0 && p.split == nil && p.bill.PaidFrom != nil {
-		a, err := readLinkAccount(ctx, q, *p.bill.PaidFrom)
-		if err != nil {
-			return err
-		}
-		want = a.currency
+	ofBill, err := currencyOf(ctx, q, p.bill, p.split)
+	if err != nil {
+		return err
 	}
+	want := dueCurrency(p.due, p.group != 0, ofBill)
 	if currency != want {
 		return &ConflictError{Reason: reasonCurrency}
 	}
@@ -127,7 +124,7 @@ func (s *Service) readDue(ctx context.Context, q querier, actor *money.PersonID,
 	if p.group, p.entry, err = splits.EntryOfDue(ctx, q, dueID); err != nil {
 		return p, err
 	}
-	if p.entry == 0 && sp != nil && !p.due.ScheduledOn.Before(sp.FromOn) {
+	if p.entry == 0 && sp.Covers(p.due) {
 		p.group = sp.GroupID
 	}
 	if actor == nil {
@@ -151,7 +148,7 @@ func (s *Service) mayPay(ctx context.Context, q querier, actor money.PersonID, p
 		return err
 	}
 	switch {
-	case !r.See, seesPart(actor, p.bill, p.split) && (p.group != p.split.GroupID || p.due.ScheduledOn.Before(p.split.FromOn)):
+	case !r.See, seesPart(actor, p.bill, p.split) && (p.group != p.split.GroupID || !p.split.Covers(p.due)):
 		return ErrNotFound
 	case p.group != 0 || !r.Edit:
 		return ErrForbidden
@@ -640,7 +637,7 @@ func (s *Service) privateDues(ctx context.Context, q querier, actor money.Person
 			return nil, err
 		}
 		for _, d := range dues {
-			if shared[d.ID] || d.Actual != nil || d.Closed || d.Expected == nil || sp != nil && !d.ScheduledOn.Before(sp.FromOn) {
+			if shared[d.ID] || d.Actual != nil || d.Closed || d.Expected == nil || sp.Covers(d) {
 				continue
 			}
 			out = append(out, privateDue{b, d})
@@ -649,9 +646,14 @@ func (s *Service) privateDues(ctx context.Context, q querier, actor money.Person
 	return out, nil
 }
 
-// billRows returns the open due dates of private bills paid from an account, as
-// the actor sees them, each as an expected transaction with no ID that names its
-// bill and scheduled date: every one so far and the next, as GetBill has them.
+// billRows returns the open due dates of bills paid from an account, as the actor
+// sees them, each as an expected transaction with no ID: every one so far and the
+// next, as GetBill has them. It names its bill and scheduled date for people who can
+// open the bill and see that due date.
+//
+// A split one is among them when its payer picked the account for the split it is
+// of (entryPicks) and can still pay from it. Anyone who cannot open the bill reads
+// LabelSplitBill. The payments of accounts are not among them.
 func (s *Service) billRows(ctx context.Context, q querier, actor money.PersonID, account int64) ([]Transaction, error) {
 	dues, err := s.privateDues(ctx, q, actor, func(b bills.Bill) ([]bills.Due, error) {
 		return bills.AllDues(ctx, q, b, s.today(), time.Time{}, nil)
@@ -663,14 +665,79 @@ func (s *Service) billRows(ctx context.Context, q querier, actor money.PersonID,
 	for _, d := range dues {
 		out = append(out, billRow(d.bill, d.due, account))
 	}
+	shared, err := s.splitRows(ctx, q, actor, account)
+	return append(out, shared...), err
+}
+
+// splitRows returns the rows of billRows that a group splits.
+func (s *Service) splitRows(ctx context.Context, q querier, actor money.PersonID, account int64) ([]Transaction, error) {
+	if s.splits == nil {
+		return nil, nil
+	}
+	ids, err := collectIDs(ctx, q, `select sp.bill_id from bill_splits sp join bills b on b.id = sp.bill_id
+		where sp.paid_from_account_id = $1 and b.account_id is null`, account)
+	if err != nil {
+		return nil, err
+	}
+	out := []Transaction{}
+	for _, id := range slices.Sorted(maps.Keys(ids)) {
+		b, sp, r, err := s.readBill(ctx, q, actor, id)
+		if err != nil {
+			return nil, err
+		}
+		dues, err := bills.AllDues(ctx, q, b, s.today(), time.Time{}, nil)
+		if err != nil {
+			return nil, err
+		}
+		entries, err := s.splits.EntriesOf(ctx, q, id)
+		if err != nil {
+			return nil, err
+		}
+		made := make([]int64, 0, len(entries))
+		for _, e := range entries {
+			made = append(made, e.ID)
+		}
+		picks, err := entryPicks(ctx, q, made)
+		if err != nil {
+			return nil, err
+		}
+		running, err := splitPicks(ctx, q, []int64{id})
+		if err != nil {
+			return nil, err
+		}
+		hidden, err := hiddenDues(ctx, q, actor, b, sp)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range dues {
+			if d.Actual != nil || d.Closed || d.Expected == nil {
+				continue
+			}
+			name, from := b.Name, int64(0)
+			if e, ok := entries[d.ID]; ok && d.ID != 0 {
+				name, from = e.Payee, picks[e.ID]
+			} else if sp.Covers(d) {
+				from = running[id]
+			}
+			if from != account {
+				continue
+			}
+			row := billRow(b, d, account)
+			row.Description = name
+			if !r.See || r.Anonymous || d.ID != 0 && slices.Contains(hidden, d.ID) {
+				row.Description, row.BillID, row.ScheduledOn, row.Repeat = LabelSplitBill, nil, nil, RepeatNone
+			}
+			out = append(out, row)
+		}
+	}
 	return out, nil
 }
 
-// billRow is a due date of a private bill as an expected transaction of the
+// billRow is a due date of a bill as an expected transaction of the
 // account it is paid from.
 func billRow(b bills.Bill, d bills.Due, account int64) Transaction {
 	return Transaction{AccountID: account, PostedOn: d.On, Amount: -*d.Expected, Description: b.Name, Source: SourceExpected,
-		Repeat: repeatOf(b.Schedule.Repeat), Links: []LinkSummary{}, BillID: &b.ID, ScheduledOn: &d.ScheduledOn}
+		Repeat: repeatOf(b.Schedule.Repeat), Links: []LinkSummary{}, BillDue: true, BillID: &b.ID, ScheduledOn: &d.ScheduledOn}
 }
 
 // repeatOf is a bill's repeat as an expected transaction has it.
@@ -724,6 +791,7 @@ func (s *Service) dueMatches(ctx context.Context, q querier, actor money.PersonI
 		var repeat bills.Repeat
 		err := r.Scan(&x.tx, &x.bill, &x.Automatic, &x.acknowledged, &x.answer, &x.Description, &x.ExpectedOn, &x.Expected, &x.Actual,
 			&repeat, &x.repeats, &x.asks, &x.later)
+		x.Bill = true
 		x.Repeat, x.Difference = repeatOf(repeat), x.Actual-x.Expected
 		return x, err
 	})
@@ -909,14 +977,14 @@ func paidPrivately(ctx context.Context, q querier, txID int64) (int64, error) {
 //
 // A private one needs t to fit it (fitsDue) and p to be able to edit the bill. A
 // bill paid from an account takes charges of that account alone. One without an
-// account is for its owner, and so is what is due before a running split starts.
+// account is for its owner, and so is what a running split does not cover.
 func dueCandidates(ctx context.Context, q querier, p, owner money.PersonID, t Transaction, undone []int64, cache *suggestCache) ([]candidate, error) {
 	rows, err := q.Query(ctx, `select d.id, d.bill_id, coalesce(e.payee, d.name, b.name), d.due_on, d.expected_cents,
 			g.id is not null, b.repeat <> 'never' and sp.group_id is not null and sp.group_id = g.id
 		from bill_dues d join bills b on b.id = d.bill_id
 		left join split_entries e on e.bill_due_id = d.id and e.deleted_at is null
 		left join bill_splits run on run.bill_id = b.id and run.ended_on is null
-		left join bill_splits sp on sp.id = run.id and sp.from_on <= d.scheduled_on
+		left join bill_splits sp on sp.id = run.id and `+splits.CoversSQL+`
 		left join split_groups g on g.id = coalesce(e.group_id, sp.group_id)
 		where d.deleted_at is null and d.expected_cents is not null and b.account_id is null
 		  and (select a.currency from accounts a where a.id = $4) = case when g.id is not null or run.id is not null or b.paid_from_account_id is null then 'USD'
@@ -939,8 +1007,8 @@ func dueCandidates(ctx context.Context, q querier, p, owner money.PersonID, t Tr
 	}
 	type dueRow struct {
 		candidate
-		bill      int64
-		recurring bool
+		bill    int64
+		repeats bool
 	}
 	got, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (dueRow, error) {
 		var x dueRow
@@ -948,7 +1016,7 @@ func dueCandidates(ctx context.Context, q querier, p, owner money.PersonID, t Tr
 		var name string
 		var on time.Time
 		var expected money.Cents
-		err := r.Scan(&id, &x.bill, &name, &on, &expected, &x.shared, &x.recurring)
+		err := r.Scan(&id, &x.bill, &name, &on, &expected, &x.shared, &x.repeats)
 		x.Candidate = dueCandidate(id, name, on, expected)
 		return x, err
 	})
@@ -974,7 +1042,7 @@ func dueCandidates(ctx context.Context, q querier, p, owner money.PersonID, t Tr
 			cache.past[key] = past
 		}
 		x.PastDescriptions = past
-		if x.recurring {
+		if x.repeats {
 			x.key = &key
 		}
 		out = append(out, x.candidate)

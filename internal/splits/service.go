@@ -32,7 +32,7 @@ type Service struct {
 	userGroups, adminGroups []string
 	// accounts gives the due dates of the payments of accounts, nil for none.
 	accounts AccountBills
-	// log receives what background work, such as making expected bills,
+	// log receives what background work, such as making split entries,
 	// cannot return to a caller.
 	log *slog.Logger
 }

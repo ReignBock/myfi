@@ -28,7 +28,7 @@ func makesEntries(today time.Time) string {
 	return `(b.stopped_on is null or b.stopped_on > sp.from_on
 			and (b.stopped_on > date '` + today.Format(time.DateOnly) + `' or b.made_through < b.stopped_on - 1))
 		and (` + datesAhead + `
-			or exists (select 1 from bill_dues d where d.bill_id = b.id and d.deleted_at is null
+			or exists (select 1 from bill_dues d where d.bill_id = b.id and d.deleted_at is null and ` + CoversSQL + `
 				and not exists (select 1 from split_entries e where e.bill_due_id = d.id)))`
 }
 
@@ -37,13 +37,13 @@ func makesEntries(today time.Time) string {
 // still has none, because the split's percentages did not fit the members.
 func owesEntries(today time.Time) string {
 	return `(` + makesEntries(today) + ` or exists (select 1 from bill_dues d where d.bill_id = b.id and d.deleted_at is null
-		and d.scheduled_on >= sp.from_on and not exists (select 1 from split_entries e where e.bill_due_id = d.id)))`
+		and ` + CoversSQL + ` and not exists (select 1 from split_entries e where e.bill_due_id = d.id)))`
 }
 
 // GenerateDue makes the missing due dates of every bill until its stop (see
-// bills.MakeThrough), and the missing expected bills of those a group splits,
+// bills.MakeThrough), and the missing entries of those a group splits,
 // through the current month in the install time zone. It returns how many
-// expected bills it made. A due date that ever had an expected bill, even one
+// entries it made. A due date that ever had an entry, even one
 // deleted since, gets none. Each group is done in its own transaction under the
 // group's lock, so runs at the same time make each bill once. An error in one
 // group or bill does not stop the others.
@@ -108,7 +108,7 @@ func (s *Service) listIDs(ctx context.Context, sql string, args ...any) ([]int64
 }
 
 // RunGenerator runs GenerateDue at once and then every interval, until ctx
-// is done. It logs errors, and how many bills it made when that is more
+// is done. It logs errors, and how many entries it made when that is more
 // than none.
 func (s *Service) RunGenerator(ctx context.Context, every time.Duration) {
 	tick := time.NewTicker(every)
@@ -117,9 +117,9 @@ func (s *Service) RunGenerator(ctx context.Context, every time.Duration) {
 		n, err := s.GenerateDue(ctx)
 		switch {
 		case err != nil && ctx.Err() == nil:
-			s.log.LogAttrs(ctx, slog.LevelError, "make expected bills", slog.Int("created", n), slog.Any("error", err))
+			s.log.LogAttrs(ctx, slog.LevelError, "make split entries", slog.Int("created", n), slog.Any("error", err))
 		case n > 0:
-			s.log.LogAttrs(ctx, slog.LevelInfo, "made expected bills", slog.Int("created", n))
+			s.log.LogAttrs(ctx, slog.LevelInfo, "made split entries", slog.Int("created", n))
 		}
 		select {
 		case <-ctx.Done():
@@ -129,7 +129,7 @@ func (s *Service) RunGenerator(ctx context.Context, every time.Duration) {
 	}
 }
 
-// generateFor makes the missing expected bills of one group, in one
+// generateFor makes the missing entries of one group, in one
 // transaction under the group's lock. No person acts, so there is no
 // membership check. A group that no longer exists has nothing to make.
 func (s *Service) generateFor(ctx context.Context, groupID int64) (int, error) {

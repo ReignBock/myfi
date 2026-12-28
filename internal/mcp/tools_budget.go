@@ -125,6 +125,7 @@ type payItemOut struct {
 	AccountID     int64          `json:"account_id,omitempty" jsonschema:"due: the card, loan or promotion; bill: the account chosen to pay it from, when no group splits it"`
 	TransactionID int64          `json:"transaction_id,omitempty" jsonschema:"expected: the expected transaction; matched: the real transaction; bill: the newest payment of one that no group splits"`
 	BillID        *int64         `json:"bill_id,omitempty" jsonschema:"bill: the bill this is a due date of; missing for a transaction split alone, for a Split bill of a group you are not in, and for a bill you cannot see"`
+	ScheduledOn   string         `json:"scheduled_on,omitempty" jsonschema:"with bill_id: the due date's day on the bill's schedule, YYYY-MM-DD, which names it for link_transaction; on is the day it is due"`
 	Match         *matchOut      `json:"match,omitempty" jsonschema:"matched, and bill with a payment when no group splits it: how the payment compares with what was expected; one still different or waiting on change or keep stays listed on later finance days"`
 	Bill          *budgetBillOut `json:"bill,omitempty"`
 	Covered       bool           `json:"covered"`
@@ -138,7 +139,7 @@ type payItemOut struct {
 func toPayItemOut(it accounts.PayItem) payItemOut {
 	out := payItemOut{Kind: it.Kind, On: it.On.Format(dateOnly), Name: it.Name, Amount: money.FormatDollars(it.Amount),
 		AmountUnknown: it.AmountUnknown, Covered: it.Covered, Overdue: it.Overdue, Predicted: it.Predicted, Expected: it.Expected, RefKind: it.RefKind,
-		RefID: it.RefID, BillID: it.BillID, AccountID: it.AccountID, Match: toMatchOut(it.Match)}
+		RefID: it.RefID, BillID: it.BillID, ScheduledOn: dateOf(it.ScheduledOn), AccountID: it.AccountID, Match: toMatchOut(it.Match)}
 	if it.Due != nil {
 		out.AccountID = it.Due.AccountID
 	}

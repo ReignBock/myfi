@@ -49,10 +49,11 @@ export function tagHelp(tag: string): HelpPart[] | null {
 	return text ? [{ text }] : null;
 }
 
-// A link's kind tag on the transaction's line: Bill, Payment, Transfer, or
-// Planned for a charge linked to an expected transaction.
+// A link's kind tag on the transaction's line: Bill, Split, Payment, Transfer, or
+// Planned for a transaction linked to an expected transaction.
 const byLink: Record<components['schemas']['LinkSummary']['kind'], string> = {
-	bill: 'This transaction pays a shared bill. The bill takes its amount.',
+	bill: 'This transaction pays a bill. The bill takes its amount.',
+	split: 'A group splits this transaction. It counts in a month of the group.',
 	payment: 'This transaction pays a card, loan or promotion. It counts toward the amount due.',
 	transfer: 'This transaction and one on another account are the same money, moved between them.',
 	expected:

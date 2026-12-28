@@ -58,6 +58,7 @@ type payItemBody struct {
 	RefKind     string          `json:"refKind"`
 	RefID       *int64          `json:"refId"`
 	BillID      *int64          `json:"billId"`
+	ScheduledOn string          `json:"scheduledOn"`
 	AccountID   *int64          `json:"accountId"`
 }
 
@@ -619,7 +620,7 @@ func TestSplitPaidFrom(t *testing.T) {
 	for _, pt := range panelWith(t, fd, jordan, casey).LookAhead.Points {
 		for _, it := range pt.Items {
 			if it.Kind == "bill" && it.On == "2026-12-20" {
-				found = it.BillID != nil && *it.BillID == r.ID && it.Amount == -10000 &&
+				found = it.BillID != nil && *it.BillID == r.ID && it.RefID == nil && it.Amount == -10000 &&
 					it.AccountID != nil && *it.AccountID == joint
 			}
 		}

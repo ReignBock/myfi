@@ -96,7 +96,7 @@ func TestHistoryHidesOtherGroups(t *testing.T) {
 }
 
 func TestSystemEntriesHaveNoActor(t *testing.T) {
-	r := newRecurGroup(t, "2026-11-15")
+	r := newMovedGroup(t, "2026-11-15")
 	r.insertRepeating("2026-11", 5)
 	if n := r.generate(t); n == 0 {
 		t.Fatal("no bills generated")

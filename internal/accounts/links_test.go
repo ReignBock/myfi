@@ -294,7 +294,7 @@ func TestActualLockedWhileLinked(t *testing.T) {
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
 	f.check(f.linkEntry(f.jordan, f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO"), b.ID))
-	if _, err := f.changeEntryDue(f.jordan, b.ID, accounts.DueInput{Actual: cents(9999)}); conflictReason(err) == "" {
+	if _, err := f.changeEntryDue(f.jordan, b.ID, accounts.DueInput{Actual: cents(9999)}); conflictReason(err) != splits.ReasonLinkedActual {
 		t.Fatalf("typed over a linked actual: %v", err)
 	}
 	if got := f.getBill(b.ID); actual(got) != 12000 {

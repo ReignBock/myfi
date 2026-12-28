@@ -73,6 +73,7 @@ This design makes the bill one record. The finance day, linking and Splits all r
 - A person can change the expected amount or date of one due date alone.
 - One due date of an entered bill can be removed, such as a month that is skipped. It must have no link and no actual amount, not be marked Paid another way, and not count in a settled month. It takes its split entry with it, does not come back, and cannot be undone, so a confirm step says what goes. A bill that does not repeat has one due date: it is stopped or deleted instead **(Claude's call)**.
 - Stopping a bill ends its later due dates. Paid and overdue ones stay. A bill with no payment, no actual amount and no split entry can be deleted; any other can only be stopped **(Claude's call)**.
+- A bill that does not repeat can be deleted while it is unpaid, and its split entry goes with it if the entry's month is not settled. While it is paid, Delete is refused, and the refusal says what to undo first: unlink the transaction, clear the actual amount, or both. Then Delete works, for a private bill and for any member of a split one **(Claude's call)**.
 
 Due dates that hold something are stored, as is every one up to today. Later ones are worked out from the bill, and stored when something first attaches to them **(builder's call on the storage)**.
 
@@ -87,7 +88,8 @@ Due dates that hold something are stored, as is every one up to today. Later one
 | Member of the group that splits it | Name, Repeat, due dates, amounts and split, from the split's first due date on. Its linked transactions as today: date, amount, description, account name | An entered bill: name, amount, Repeat, due dates and the split. An account bill: the split only |
 
 - Members have equal rights over a shared entered bill, as they have today over a recurring bill.
-- They have the same rights over a split entry that no running split governs: the split of a transaction, and a due date of a split that ended. Any member reads, changes and removes it from Splits while its month is not settled, also a member who cannot open the account or the bill behind it **(Claude's call)**.
+- They have the same rights over a split entry that no running split governs: the split of a transaction, and a due date of a split that ended. Any member reads, changes and removes it from Splits while its month is not settled, also a member who cannot open the account or the bill behind it. A change can also clear the typed actual amount, and then the entry is unpaid again **(Claude's call)**.
+- An alert, a link or a history line that would name a bill the reader cannot open names the entry instead, or says "Split bill". It holds no ID of the bill **(Claude's call)**.
 - Paid from is shown only to people who can see that account. While a bill is split, the payer alone picks it, as today. A new payer starts from their own default paying account. When the split ends, the owner's own pick applies again **(Claude's call)**.
 - Splitting a loan or promotion bill shows the group the payment, never the balance, rate, term or other payments. The confirm step before its first split says so **(Claude's call)**.
 - Only the bill's owner, or a person with edit rights on the Paid from account, can end a bill that is no longer split. A member who leaves the group loses sight of the bill, unless another row gives it to them.
@@ -100,6 +102,8 @@ Due dates that hold something are stored, as is every one up to today. Later one
 - An entry copies the payer and percentages when it is made. Later changes to the split, the bill type or the members never change an entry already made. One entry's bill type, percentages and payer can be changed alone, while its month is not settled. A linked transaction decides the payer, so then the payer cannot be typed. Another bill type brings its own percentages **(Claude's call)**.
 - Entries are made through the current month, as recurring bills are today.
 - Ending the split keeps every entry with an actual amount and removes the unpaid ones in months that are not settled. The bill goes on as a private bill of its owner.
+- A due date whose entry a member removed is the owner's alone. No split that is running takes it, of this group or another. A split that the owner starts later takes it when its start covers the date. What refuses or skips such a date never names the other group **(Claude's call)**.
+- A bill that does not repeat has one due date, and its split follows it. When the date moves, the split's start moves with it **(Claude's call)**.
 - The payer is a member. The first linked transaction makes its account's owner the entry's payer, as today, so the credit goes to the person whose money it was. The link is refused when that person is not in the group.
 
 **On a transaction.** A withdrawal or charge that pays no bill can be split alone, such as a dinner. It makes one entry with the transaction's amount and date, and no bill. The entry has a name and a comment that a person can type. The name starts as the bank's description and the comment starts empty. The transaction on the account keeps the bank's words **(Claude's call)**. A transaction that pays a bill cannot be split itself: its button reads Split this bill and opens the bill's split.
@@ -118,7 +122,7 @@ Due dates that hold something are stored, as is every one up to today. Later one
 
 **Only US dollars can be split** **(Claude's call)**. Groups count in US dollars, so a new split of a bill, a transaction or a loan in another currency is refused. A split that a group already has can still change.
 
-**A transaction links to a bill only in the same currency** **(Claude's call)**. This holds by hand, for a suggestion and for auto-confirm. A bill with a running split is in US dollars, with all its due dates, and so is a bill with no Paid from account. A due date that a group shares stays in US dollars after the split ends. Any other bill is in the currency of its Paid from account. Links that exist stay and can be removed.
+**A transaction links to a bill only in the same currency** **(Claude's call)**. This holds by hand, for a suggestion and for auto-confirm. A bill with a running split is in US dollars, with all its due dates, and so is a bill with no Paid from account. A due date keeps the currency its amounts were entered in. One that a group shared stays in US dollars after its entry goes, when it has a payment, a link or a typed amount. One with no amount of its own goes back to the bill's currency. Any other bill is in the currency of its Paid from account. Links that exist stay and can be removed.
 
 **One debt, two records.** Today a mortgage can be a recurring shared bill and a loan account. Conversion cannot tell that they are the same, so it leaves two bills. An entered bill's menu has **This is a loan payment**, which picks a loan or promotion account. The bill's split moves to that account's bill from the next unpaid due date, and the entered bill stops. Past entries and links stay as they are **(Claude's call)**.
 
@@ -134,6 +138,8 @@ The confidence rules do not change. Only what a transaction links to does.
 
 - A link marks one due date. Several transactions can pay one due date. A split bill's payments all come from one person's accounts, as today.
 - A transaction still links whole, to one bill. For a split mortgage that one link pays the due date, lowers the loan and fills the entry.
+- A member can link a transaction of their own account by hand to an unpaid entry of a split that ended, though they cannot open its bill. Link offers the entry by its name and its group. The bill's present name stays hidden **(Claude's call)**.
+- A linked transaction carries the kind of what it pays: a bill, private or split, has the bill's words and tag. A transaction split alone is a split. "Expected transaction" is only for deposits and transfers. The link says whether its bill can be split, and never says so for a card **(Claude's call)**.
 - The 1% rule, the question after a larger difference, undo, and rejected suggestions work as today for private bills. A split bill offers its new amount after any difference, as today.
 - The question reads "Is this your City Utilities bill?" for every entered bill. The name opens the bill's page. For an account bill it stays "Is this a payment to Car loan?".
 - A transaction that matches nothing offers **Make a bill**. The form opens with the name, amount, date and account filled in and Repeat on Monthly. Saving links the transaction to the first due date.
@@ -187,9 +193,9 @@ Dec 21, 2026    $138.40     $138.40    CITY UTILITIES, Dec 21, 2026    Paid
 
 **Add bill** is one form: name, amount, due date, Repeat, Paid from, and Split with a group, which is off at first. When on, it shows group, bill type, payer and percentages. The phone's middle button opens it. "Already paid" adds an actual amount, so a shared cost paid in cash still takes one form. For a person who has a group and no accounts in myFi, Split is on at first and Paid from is hidden **(Claude's call)**.
 
-**Splits** keeps its month view, totals and Settle up. Its rows are the entries. A row opens its bill, or its transaction for a transaction split. Recurring bills leave group settings; bill types stay there.
+**Splits** keeps its month view, totals and Settle up. Its rows are the entries. A row opens its bill, or its transaction for a transaction split. Recurring bills leave group settings; bill types stay there. The month says to which month Settle up moves its unpaid entries **(Claude's call)**.
 
-**An account** still lists its upcoming bills with its transactions, dimmed and tagged Expected. A row opens the bill.
+**An account** still lists its upcoming bills with its transactions, dimmed and tagged Expected. A row opens the bill. The due dates of a split bill are listed too, on the account that its payer picked to pay them from. A person who sees the account and cannot open the bill reads "Split bill", the date and the amount, with no link. These rows are for reading: they change no balance, total or look-ahead **(Claude's call)**.
 
 ## 10. Finance day, look-ahead and Overview
 
@@ -204,7 +210,7 @@ Dec 21, 2026    $138.40     $138.40    CITY UTILITIES, Dec 21, 2026    Paid
 - New operations: list, read, create, change, stop and delete a bill; change one due date; set and end a split on a bill; split a transaction and undo it. They replace the recurring bill, group bill and paid-from operations. The expected transaction operations accept deposits and transfers only.
 - Changing the API breaks its current shape. No instance is deployed, so no old shape is kept.
 - MCP: `list_bills`, `get_bill`, `save_bill` and `save_split` replace `save_recurring_bill` and the bill parts of `get_group` and `save_budget`. `get_month` and `set_month_settled` stay.
-- Each bill has its own history. The group's history shows changes made to a bill while it is split, and never earlier ones. Records made before this change stay readable where they are.
+- Each bill has its own history. The group's history shows changes made to a bill while it is split, and never earlier ones. A bill split with a due date already paid gives two lines there: one for the bill, and one that reads as its payment **(Claude's call)**. Records made before this change stay readable where they are.
 
 ## 12. Converting existing data
 

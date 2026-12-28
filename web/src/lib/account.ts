@@ -37,7 +37,7 @@ export function sinceQuery(since: string | null): string {
 	return since ? `?since=${since}` : '';
 }
 
-type Row = { source: Source; pending: boolean; interest?: boolean; billId?: number };
+type Row = { source: Source; pending: boolean; interest?: boolean; billDue?: boolean };
 
 /**
  * The controls a row gets. A synced row has none: the bank's data is never
@@ -45,7 +45,7 @@ type Row = { source: Source; pending: boolean; interest?: boolean; billId?: numb
  * added or expected row can be changed and removed, only with edit rights.
  */
 export function rowControls(t: Row, editable: boolean): { edit: boolean; remove: boolean } {
-	if (!editable || t.source === 'synced' || t.billId != null) return { edit: false, remove: false };
+	if (!editable || t.source === 'synced' || t.billDue) return { edit: false, remove: false };
 	return { edit: true, remove: true };
 }
 
@@ -117,6 +117,7 @@ export function linkTarget(l: LinkSummary): { name: string; kind: LinkSummary['k
 	if (l.targetName) return { name: l.targetName, kind: l.kind };
 	const alone = {
 		bill: 'Split bill',
+		split: 'A split',
 		payment: 'A payment',
 		transfer: 'A transfer',
 		expected: 'An expected transaction',
@@ -126,13 +127,14 @@ export function linkTarget(l: LinkSummary): { name: string; kind: LinkSummary['k
 }
 
 /**
- * A link kind's tag word on the transaction's line. A charge linked to an
- * expected transaction was Planned; Expected is the tag of an expected
+ * A link kind's tag word on the transaction's line. A transaction linked to an
+ * expected one was Planned; Expected is the tag of an expected
  * transaction itself, one that has not happened.
  */
 export function kindTag(kind: LinkSummary['kind']): string {
 	return {
 		bill: 'Bill',
+		split: 'Split',
 		payment: 'Payment',
 		transfer: 'Transfer',
 		expected: 'Planned',
@@ -150,7 +152,7 @@ export function linkTags(t: {
 }): { kinds: LinkSummary['kind'][]; automatic: boolean } {
 	const kinds: LinkSummary['kind'][] = [];
 	for (const l of t.links) if (!kinds.includes(l.kind)) kinds.push(l.kind);
-	const matched = t.match?.pay ? 'pay' : 'expected';
+	const matched = t.match?.pay ? 'pay' : t.match?.bill ? 'bill' : 'expected';
 	if (t.match && !kinds.includes(matched)) kinds.push(matched);
 	const automatic = (t.match?.automatic ?? false) || t.links.some((l) => l.automatic);
 	return { kinds, automatic };
@@ -363,7 +365,7 @@ export function undoLinkHelp(
 		return [
 			p('Removes the link between '),
 			v(t.description),
-			p(m.pay ? ' and the pay ' : ' and the expected transaction '),
+			p(m.pay ? ' and the pay ' : m.bill ? ' and the bill ' : ' and the expected transaction '),
 			v(m.description),
 			p('.')
 		];
@@ -381,7 +383,7 @@ export function undoLinkHelp(
 
 function removable(l: LinkSummary, links: LinkSummary[], editable: boolean): boolean {
 	if (!editable) return false;
-	if (l.kind === 'bill') return l.groupId != null;
+	if (l.kind === 'bill' || l.kind === 'split') return l.groupId != null;
 	return !links.some((x) => x.kind === 'bill');
 }
 

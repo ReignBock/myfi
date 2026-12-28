@@ -4,6 +4,7 @@
 import type { components } from './api/schema';
 import { formatCents } from './money.ts';
 import { rateWarningQuery } from './savings.ts';
+import { entryQuery } from './splitEntry.ts';
 import { formatDate } from './dates.svelte.ts';
 
 type Kind = components['schemas']['AccountKind'];
@@ -309,6 +310,7 @@ type AttentionTarget =
 	| { to: 'account'; id: number; query?: string }
 	| { to: 'finance-day'; query: string }
 	| { to: 'bill'; id: number; query: string }
+	| { to: 'splits'; query: string }
 	| { to: 'profile' };
 
 /**
@@ -319,7 +321,7 @@ type AttentionTarget =
  * opens Change rate filled in), else Profile, where the connection is. The
  * shortfall warning opens the savings account the server names, in every
  * view; without one, the short payoff's account. An overdue bill opens its due
- * date on the bill.
+ * date on the bill, or its payment in Splits when the person cannot open the bill.
  */
 export function attentionHref(a: {
 	kind?: string;
@@ -335,6 +337,8 @@ export function attentionHref(a: {
 	payoff?: boolean;
 	billId?: number;
 	scheduledOn?: string;
+	groupId?: number;
+	entryId?: number;
 }): AttentionTarget {
 	if (a.kind === 'latePay' || a.kind === 'link')
 		return { to: 'finance-day', query: `?tab=${encodeURIComponent(a.panel ?? 'mine')}` };
@@ -342,6 +346,8 @@ export function attentionHref(a: {
 		return { to: 'account', id: a.savingsAccountId };
 	if (a.kind === 'bill' && a.billId != null)
 		return { to: 'bill', id: a.billId, query: `?due=${a.scheduledOn ?? a.on}` };
+	if (a.kind === 'bill' && a.groupId != null && a.entryId != null)
+		return { to: 'splits', query: entryQuery(a.groupId, a.entryId) };
 	if (a.accountId == null) return { to: 'profile' };
 	if (a.kind === 'rate') return { to: 'account', id: a.accountId, query: rateWarningQuery(a) };
 	if (a.kind === 'kind' || a.kind === 'details' || a.kind === 'predictions')

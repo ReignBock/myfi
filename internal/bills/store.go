@@ -68,6 +68,12 @@ type Due struct {
 	Expected, Actual *money.Cents
 	Comment          string
 	Closed           bool // Paid another way
+	// Currency is what its amounts are in, empty for the bill's. A paid one keeps
+	// its own when the bill gets another.
+	Currency string
+	// Unshared says a member took its split entry out. It is the owner's alone
+	// until they start another split that covers it.
+	Unshared bool
 }
 
 // NameSQL is the name of bill b: the account's for the payment of an account,
@@ -142,11 +148,11 @@ func Save(ctx context.Context, tx pgx.Tx, b Bill) (Bill, error) {
 	return saved, nil
 }
 
-const dueColumns = `id, bill_id, scheduled_on, due_on, expected_cents, actual_cents, comment, closed_at is not null`
+const dueColumns = `id, bill_id, scheduled_on, due_on, expected_cents, actual_cents, comment, closed_at is not null, coalesce(currency, ''), unshared`
 
 func scanDue(row pgx.CollectableRow) (Due, error) {
 	var d Due
-	err := row.Scan(&d.ID, &d.BillID, &d.ScheduledOn, &d.On, &d.Expected, &d.Actual, &d.Comment, &d.Closed)
+	err := row.Scan(&d.ID, &d.BillID, &d.ScheduledOn, &d.On, &d.Expected, &d.Actual, &d.Comment, &d.Closed, &d.Currency, &d.Unshared)
 	return d, err
 }
 
@@ -378,7 +384,7 @@ func unpaidDues(ctx context.Context, q Querier, billID int64, today, since time.
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (openDue, error) {
 		var o openDue
 		d := &o.Due
-		err := r.Scan(&d.ID, &d.BillID, &d.ScheduledOn, &d.On, &d.Expected, &d.Actual, &d.Comment, &d.Closed, &o.empty)
+		err := r.Scan(&d.ID, &d.BillID, &d.ScheduledOn, &d.On, &d.Expected, &d.Actual, &d.Comment, &d.Closed, &d.Currency, &d.Unshared, &o.empty)
 		return o, err
 	})
 	if err != nil {
@@ -484,9 +490,9 @@ func LoadDue(ctx context.Context, q Querier, id int64) (Due, string, error) {
 	var d Due
 	var name string
 	err := q.QueryRow(ctx, `select d.id, d.bill_id, d.scheduled_on, d.due_on, d.expected_cents, d.actual_cents, d.comment,
-			d.closed_at is not null, coalesce(d.name, `+NameSQL+`)
+			d.closed_at is not null, coalesce(d.currency, ''), d.unshared, coalesce(d.name, `+NameSQL+`)
 		from bill_dues d join bills b on b.id = d.bill_id where d.id = $1 and d.deleted_at is null`, id).
-		Scan(&d.ID, &d.BillID, &d.ScheduledOn, &d.On, &d.Expected, &d.Actual, &d.Comment, &d.Closed, &name)
+		Scan(&d.ID, &d.BillID, &d.ScheduledOn, &d.On, &d.Expected, &d.Actual, &d.Comment, &d.Closed, &d.Currency, &d.Unshared, &name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Due{}, "", ErrNotFound
 	}
@@ -498,11 +504,13 @@ func LoadDue(ctx context.Context, q Querier, id int64) (Due, string, error) {
 
 // SaveDue stores the date, amounts, comment and Paid another way of a stored
 // due date of a locked bill. by and at say who closed it and when, and stay as
-// they are on one closed already.
+// they are on one closed already. One that is not paid now is in the bill's
+// currency.
 func SaveDue(ctx context.Context, tx pgx.Tx, d Due, by money.PersonID, at time.Time) error {
 	if _, err := tx.Exec(ctx, `update bill_dues set due_on = $2, expected_cents = $3, actual_cents = $4, comment = $5,
-			closed_at = case when $6 then coalesce(closed_at, $7) end, closed_by = case when $6 then coalesce(closed_by, $8) end
-		where id = $1`, d.ID, d.On, d.Expected, d.Actual, d.Comment, d.Closed, at, int64(by)); err != nil {
+			closed_at = case when $6 then coalesce(closed_at, $7) end, closed_by = case when $6 then coalesce(closed_by, $8) end,
+			currency = case when $4::bigint is not null or $6 or exists (select 1 from bill_links l where l.bill_due_id = $1) then nullif($9, '') end
+		where id = $1`, d.ID, d.On, d.Expected, d.Actual, d.Comment, d.Closed, at, int64(by), d.Currency); err != nil {
 		return fmt.Errorf("save due date %d: %w", d.ID, err)
 	}
 	return nil
@@ -516,14 +524,42 @@ func NameDue(ctx context.Context, tx pgx.Tx, id int64, name string) error {
 	return nil
 }
 
+// Unshare marks a stored due date of a locked bill, whose split entry a member
+// took out, as the owner's alone.
+func Unshare(ctx context.Context, tx pgx.Tx, id int64) error {
+	if _, err := tx.Exec(ctx, `update bill_dues set unshared = true where id = $1`, id); err != nil {
+		return fmt.Errorf("unshare due date %d: %w", id, err)
+	}
+	return nil
+}
+
+// ShareFrom takes the mark of Unshare off the due dates of a locked bill scheduled
+// on or after from, for a split that its owner starts.
+func ShareFrom(ctx context.Context, tx pgx.Tx, billID int64, from time.Time) error {
+	if _, err := tx.Exec(ctx, `update bill_dues set unshared = false where bill_id = $1 and scheduled_on >= $2 and unshared`, billID, from); err != nil {
+		return fmt.Errorf("share the due dates of bill %d: %w", billID, err)
+	}
+	return nil
+}
+
+// KeepCurrency gives the paid due dates of locked bills that have no currency of
+// their own the one the bills had until now. One with a split entry needs none.
+func KeepCurrency(ctx context.Context, tx pgx.Tx, currency string, billIDs ...int64) error {
+	if _, err := tx.Exec(ctx, `update bill_dues d set currency = $2 where d.bill_id = any($1) and d.currency is null and not (`+unpaid+`)
+		and not exists (select 1 from split_entries e where e.bill_due_id = d.id and e.deleted_at is null)`, billIDs, currency); err != nil {
+		return fmt.Errorf("keep the currency of due dates: %w", err)
+	}
+	return nil
+}
+
 // unpaid is the SQL test that due date d is not paid: no link, no actual amount
 // and not Paid another way.
 const unpaid = `d.actual_cents is null and d.closed_at is null and not exists (select 1 from bill_links l where l.bill_due_id = d.id)`
 
 // empty is the SQL test that due date d of bill b, with the amount the bill has
 // in the database, holds nothing: it is unpaid, with no comment, split entry,
-// or amount or date of its own.
-const empty = unpaid + ` and d.comment = '' and d.deleted_at is null
+// or amount or date of its own, and no member took its entry out.
+const empty = unpaid + ` and d.comment = '' and d.deleted_at is null and not d.unshared
 	and d.due_on = d.scheduled_on and d.expected_cents is not distinct from b.expected_cents
 	and not exists (select 1 from split_entries e where e.bill_due_id = d.id)`
 
@@ -664,15 +700,14 @@ func Started(ctx context.Context, q Querier, b Bill, today time.Time) (bool, err
 // bill that has not started: the first for its first due date, the second for
 // its second, and so on. A date between two due dates counts as the later one.
 func InPlace(ctx context.Context, q Querier, b Bill, next Schedule, on time.Time) (time.Time, error) {
-	var stored, deleted []time.Time
-	if err := q.QueryRow(ctx, `select coalesce(array_agg(scheduled_on) filter (where deleted_at is null), '{}'),
-			coalesce(array_agg(scheduled_on) filter (where deleted_at is not null), '{}')
-		from bill_dues where bill_id = $1 and scheduled_on < $2`, b.ID, on).Scan(&stored, &deleted); err != nil {
+	var stored []time.Time
+	if err := q.QueryRow(ctx, `select coalesce(array_agg(scheduled_on), '{}') from bill_dues where bill_id = $1 and scheduled_on < $2`,
+		b.ID, on).Scan(&stored); err != nil {
 		return time.Time{}, fmt.Errorf("read the due dates of bill %d: %w", b.ID, err)
 	}
 	place := len(stored)
 	for _, d := range b.Schedule.Dates(b.Schedule.start(), on.AddDate(0, 0, -1)) {
-		if !slices.ContainsFunc(stored, d.Equal) && !slices.ContainsFunc(deleted, d.Equal) {
+		if !slices.ContainsFunc(stored, d.Equal) {
 			place++
 		}
 	}
@@ -693,7 +728,7 @@ func InPlace(ctx context.Context, q Querier, b Bill, next Schedule, on time.Time
 // of InPlace, and keeps a date of its own. The others go, and the schedule gives
 // them again. b is the bill as it was. Reschedule comes after, with the returned
 // IDs of the due dates that stay and the returned MadeThrough, from which even
-// dates before today are made. A day that a deleted due date has is ErrDateTaken.
+// dates before today are made.
 func MoveWhole(ctx context.Context, tx pgx.Tx, b Bill, expected *money.Cents, next Schedule, today time.Time) ([]int64, time.Time, error) {
 	made := b.madeThrough(today)
 	if before := next.First.AddDate(0, 0, -1); before.Before(made) {
@@ -830,9 +865,9 @@ func HasDue(ctx context.Context, q Querier, b Bill, from, to time.Time) (bool, e
 
 // Reschedule changes a locked bill's dates to next and stores the rest of b as
 // Save does. The new dates and amount apply to due dates of today or later
-// that hold nothing: no link, actual amount, comment, split entry, or amount or
-// date of their own, and not Paid another way. Those go, and the schedule gives
-// them again. Every other due date stays, and its month or year gets no second
+// that hold nothing: no link, actual amount, comment, split entry, entry taken
+// out, or amount or date of their own, and not Paid another way. Those go, and
+// the schedule gives them again. Every other due date stays, and its month or year gets no second
 // one. MakeDues then stores what is due. Due dates in keep stay as they are.
 //
 // A bill that stops repeating keeps its overdue and paid due dates. Its upcoming

@@ -568,6 +568,39 @@ paths:
           $ref: "#/components/responses/Problem"
         "500":
           $ref: "#/components/responses/Problem"
+  /entries-to-link:
+    get:
+      operationId: listEntriesToLink
+      summary: List payments to link by themselves
+      description: >-
+        Returns the unpaid payments in the months of the caller's groups that a
+        transaction links to by `linkTransaction` with kind `entry`, by date. They
+        are due dates of splits that ended, which the caller does not see on a
+        bill. `name` is the name the payment has in the group. A payment in a
+        settled month, and that of a card, loan or promotion, is not listed.
+      tags:
+        - splits
+      security:
+        - session: []
+        - bearer:
+            - read:splits
+      responses:
+        "200":
+          description: The payments.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EntryToLink"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "500":
+          $ref: "#/components/responses/Problem"
   /groups/{groupId}/months:
     parameters:
       - $ref: "#/components/parameters/GroupId"
@@ -746,8 +779,9 @@ paths:
         negative `before`, answers 422 with the field `limit` or `before`.
         `actor` is null for a change no person made, such as a payment
         that myFi added to a month. `before` and `after` hold the record as
-        it was stored, or null when the change has none. The record of
-        `bill.created`, `bill.updated` and `bill.deleted`, for a payment in a
+        it was stored, or null when the change has none. `bill.paid` is a payment
+        added to a month for a due date that was paid before a group split it. The record of
+        `bill.created`, `bill.paid`, `bill.updated` and `bill.deleted`, for a payment in a
         month, has `id`, `billTypeId`, `payee` (its name), `payerId`, `date`,
         `month`, `expectedCents`, `actualCents`, `comment` and `portions` (a
         list of `personId` and `bp`). A settlement record has
@@ -2383,7 +2417,8 @@ paths:
       summary: Link a transaction
       description: >-
         Links a posted transaction whole: to a due date of a bill, whose actual
-        amount becomes the total of its links; to a card, loan or promotion
+        amount becomes the total of its links; to an unpaid payment of a group's
+        month from `listEntriesToLink`, by the same rules; to a card, loan or promotion
         as a payment; or as a transfer, with this transaction as the money
         out and `inTransactionId` as the money in. It needs edit rights on
         each account involved. A due date that a group splits also needs
@@ -2870,8 +2905,7 @@ paths:
         date again. A due date that is paid, linked to a transaction, Paid
         another way or in a settled month answers 409. So does the only due date
         of a bill that does not repeat, and the bill of a card, loan or
-        promotion. The bill's `revision` can go up: read the bill again before
-        you change it.
+        promotion.
       tags:
         - accounts
       security:
@@ -3083,7 +3117,8 @@ paths:
         account, and `split` with `groupId`, `firstOn`, `billTypeId`, `payerId`
         and `portions`. A record of a due date has `billId`, `name`, `scheduledOn`,
         `dueOn`, `expectedCents`, `actualCents`, `closed` (paid another way),
-        `comment` and `split`. A caller who sees the bill with `nameHidden` gets
+        `comment`, `currency` (of its amounts) and `split` with
+        `groupId`, `billTypeId`, `payerId` and `portions`. A caller who sees the bill with `nameHidden` gets
         403.
       tags:
         - accounts
@@ -5309,8 +5344,9 @@ components:
           type: integer
           format: int64
           description: >-
-            An active bill type of the group. Without `portions` the type's
-            percentages apply.
+            An active bill type of the group. Another type than the payment has
+            brings its percentages, unless `portions` is there too. The same type
+            changes nothing.
           example: 1
         payerId:
           type: integer
@@ -5326,13 +5362,51 @@ components:
           format: int64
           minimum: 1
           maximum: 99999999999
-          description: What was paid, in cents.
+          description: What was paid, in cents. Not with `clearActual`.
           example: 12450
+        clearActual:
+          type: boolean
+          description: >-
+            True removes the actual amount, and Paid another way with it, so the
+            payment waits to be paid again.
         portions:
           type: array
           description: Every current member once, adding up to 10000.
           items:
             $ref: "#/components/schemas/Portion"
+    EntryToLink:
+      type: object
+      description: An unpaid payment of a group's month that a transaction can link to by itself.
+      required:
+        - groupId
+        - groupName
+        - entryId
+        - name
+        - date
+      properties:
+        groupId:
+          type: integer
+          format: int64
+        groupName:
+          type: string
+          example: House
+        entryId:
+          type: integer
+          format: int64
+        name:
+          type: string
+          description: The payment's name in the group.
+          example: City Utilities
+        date:
+          type: string
+          format: date
+          description: The day it is due.
+          example: "2026-10-10"
+        expectedCents:
+          type: integer
+          format: int64
+          description: What it is expected to cost, in cents.
+          example: 6500
     BillPayment:
       type: object
       description: >-
@@ -5881,8 +5955,10 @@ components:
           type: integer
           format: int64
           description: >-
-            Bill type for this due date only, an active one of its group.
-            Without `portions` the type's percentages apply.
+            Bill type for this due date only, an active one of its group. Another
+            type than the due date has brings its percentages, unless `portions`
+            is there too. The same type changes nothing. The split of a bill that
+            does not repeat takes the type, the payer and the percentages too.
           example: 1
         payerId:
           type: integer
@@ -6083,6 +6159,13 @@ components:
         canReopen:
           type: boolean
           description: True only for the latest settled month.
+        moveTo:
+          type: string
+          pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+          description: >-
+            The month that the bills without an actual amount move to when this one
+            is settled. Left out for a settled month.
+          example: "2026-12"
         people:
           type: array
           description: >-
@@ -6181,6 +6264,7 @@ components:
           description: The kinds that start with `recurring` are in older changes only.
           enum:
             - bill.created
+            - bill.paid
             - bill.updated
             - bill.deleted
             - bill.added
@@ -7837,16 +7921,18 @@ components:
           type: string
           enum:
             - bill
+            - split
             - payment
             - transfer
             - expected
             - pay
           description: >-
-            bill: what a group splits. payment: a payment to a card, loan or
-            promotion. transfer: the other half of a transfer between
-            accounts. expected: a match to an expected transaction, or the
-            payment of a bill that no group splits, in the transaction's
-            `match`. pay: a deposit matched to a pay date, also
+            bill: the payment of a bill's due date, split or not; `match` has how
+            the payment of one that no group splits compares with it. split: a
+            transaction that a group splits alone, with no bill. payment: a payment to
+            a card, loan or promotion. transfer: the other half of a transfer
+            between accounts. expected: a match to an expected transaction, in
+            the transaction's `match`. pay: a deposit matched to a pay date, also
             in `match`.
         targetName:
           type: string
@@ -7871,13 +7957,21 @@ components:
           type: integer
           format: int64
           description: >-
-            The bill it pays, when the caller can open that bill. Left out for a
+            The bill it pays, when the caller can open that bill. A payment to a
+            card, loan or promotion has the bill of that account. Left out for a
             transaction split alone.
         scheduledOn:
           type: string
           format: date
-          description: The due date it pays, and only with `billId`.
+          description: >-
+            The due date it pays, and only with `billId`. Left out when a payment
+            to a card, loan or promotion pays no due date of a split.
           example: "2026-11-15"
+        canSplit:
+          type: boolean
+          description: >-
+            True when no group splits the bill in `billId` and the caller can
+            split it. Left out otherwise, as for every payment to a card.
         targetAccountId:
           type: integer
           format: int64
@@ -7899,17 +7993,22 @@ components:
         id:
           type: integer
           format: int64
-          description: 0 for a bill's unpaid due date, which `billId` and `scheduledOn` name.
+          description: 0 for a bill's unpaid due date, for which `billDue` is true.
         accountId:
           type: integer
           format: int64
+        billDue:
+          type: boolean
+          description: >-
+            True for an unpaid due date of a bill that is paid from this account:
+            by its Paid from, or by that of its split. It changes only on its
+            bill. Left out on any other transaction.
         billId:
           type: integer
           format: int64
           description: >-
-            The bill, when this is an unpaid due date of a bill that no group
-            splits. It changes only on its bill. Left out on any other
-            transaction.
+            With `billDue`, the bill. Left out when the caller cannot open it:
+            `description` is then Split bill.
         scheduledOn:
           type: string
           format: date
@@ -7986,7 +8085,11 @@ components:
         - undoable
         - amountOffer
         - pay
+        - bill
       properties:
+        bill:
+          type: boolean
+          description: True for the payment of a bill's due date, false for a match to an expected transaction or a pay date.
         description:
           type: string
           example: Water
@@ -8308,7 +8411,8 @@ components:
     LinkInput:
       type: object
       description: >-
-        What to link to. bill needs `billId` and `scheduledOn`; payment
+        What to link to. bill needs `billId` and `scheduledOn`; entry needs
+        `groupId` and `entryId`; payment
         needs `targetAccountId`; transfer needs `inTransactionId`.
       required:
         - kind
@@ -8317,8 +8421,17 @@ components:
           type: string
           enum:
             - bill
+            - entry
             - payment
             - transfer
+        groupId:
+          type: integer
+          format: int64
+          description: The group of the payment, with `entryId`.
+        entryId:
+          type: integer
+          format: int64
+          description: The payment of a split that ended, from `listEntriesToLink`.
         billId:
           type: integer
           format: int64
@@ -9845,6 +9958,13 @@ components:
             The account of an amount due, the payment in a group's month, or the expected
             transaction. Left out for a bill not made yet, a bill that no
             group splits, and a Split bill.
+        scheduledOn:
+          type: string
+          format: date
+          description: >-
+            The due date's day on the bill's schedule, which names it with
+            `billId`. `on` is the day it is due. Only with `billId`.
+          example: "2026-12-21"
         billId:
           type: integer
           format: int64

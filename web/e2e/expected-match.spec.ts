@@ -114,7 +114,7 @@ test('a different amount waits for one answer', async ({ page }, info) => {
 	await expect(row.getByRole('button', { name: /^(Expect|Keep|Got it|Undo link)/ })).toHaveCount(0);
 	await expect(figures.nth(3)).toBeFocused();
 
-	// The account screen shows the charge by its expected transaction's name,
+	// The account screen shows the charge by its bill's name,
 	// answered, so with no "!". Opened, it shows the match and the bank's
 	// description. The next one is due in a year, with its amount kept.
 	await page.goto(`/accounts/${account.id}`);
@@ -138,13 +138,13 @@ test('a different amount waits for one answer', async ({ page }, info) => {
 		'$1,284.00',
 		'$84.00 more than expected'
 	]);
-	// The charge's own line says what it is linked as: Planned, then
+	// The charge's own line says what it is linked as: Bill, then
 	// Automatic. The Linked to line holds only the name.
 	const line = transactionRow(list, paidOn);
-	await expect(match.getByRole('button', { name: 'Planned', exact: true })).toHaveCount(0);
-	await line.getByRole('button', { name: 'Planned', exact: true }).click();
+	await expect(match.getByRole('button', { name: 'Bill', exact: true })).toHaveCount(0);
+	await line.getByRole('button', { name: 'Bill', exact: true }).click();
 	await expect(page.getByRole('tooltip')).toHaveText(
-		'This transaction was planned: it is linked to an expected transaction. myFi compares what was paid with what you expected.'
+		'This transaction pays a bill. The bill takes its amount.'
 	);
 	await page.keyboard.press('Escape');
 	await line.getByRole('button', { name: 'Automatic', exact: true }).click();
@@ -237,7 +237,7 @@ test('a paid match needs no tap', async ({ page }, info) => {
 	const undo = matchedTo.getByRole('button', { name: `Undo link ${charge.description}` });
 	const about = menu.getByRole('button', { name: 'About Undo link' });
 	const tip = page.getByRole('tooltip');
-	const said = `Removes the link between ${charge.description} and the expected transaction Water.`;
+	const said = `Removes the link between ${charge.description} and the bill Water.`;
 	if (info.project.name.startsWith('desktop')) {
 		await expect(about).toBeHidden();
 		await undo.hover();

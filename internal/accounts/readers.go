@@ -21,13 +21,16 @@ import (
 // person's connections, and an account's shares.
 
 // LinkSummary is one link of a transaction as one person sees it. Kind is
-// bill, payment, transfer or expected. For what a group splits, TargetName is its
-// name and GroupID and EntryID name its split entry, only for members of the group;
-// a due date with no entry yet has no IDs of one. A payment of a private due date
-// has kind expected and the bill's name for people who see that due date, and
-// kind bill without a name for anyone else. BillID and ScheduledOn name the due
-// date, for people who can open the bill and see that due date.
-// For a payment, the target is the card, loan or promotion; for a transfer,
+// bill, split, payment, transfer, expected or pay. A bill link pays a due date of a
+// bill, private or split; a split one is a transaction split alone. For what a
+// group splits, TargetName is its name and GroupID and EntryID name its split
+// entry, only for members of the group; a due date with no entry yet has no IDs of
+// one. A private due date has its bill's name only for people who see that due
+// date. BillID and ScheduledOn name the due date, for people who can open the bill
+// and see that due date, and CanSplit says that they can split the bill, which
+// no group splits yet.
+// For a payment, the target is the card, loan or promotion, BillID its bill, and
+// ScheduledOn a due date that a group splits; for a transfer,
 // the account of the other half. TargetName is that account's shown name and
 // TargetAccountID its ID, both only for people who can see that account.
 // For a match to an expected transaction, TargetName is the expected
@@ -43,6 +46,7 @@ type LinkSummary struct {
 	BillID          *int64
 	ScheduledOn     *time.Time
 	TargetAccountID *int64
+	CanSplit        bool
 }
 
 // linkRow is one link of a transaction before the privacy filter.
@@ -76,7 +80,7 @@ func (s *Service) fillLinks(ctx context.Context, q querier, actor money.PersonID
 		at[ts[i].ID] = i
 	}
 	rows, err := q.Query(ctx, `select transaction_id, kind, automatic, group_id, entry_id, payee, in_group, owner or in_group, account_id, account_name, bill_id, scheduled_on, private from (
-			select l.transaction_id, 'bill' kind, l.automatic, e.group_id, e.id entry_id, e.payee,
+			select l.transaction_id, case when d.id is null then 'split' else 'bill' end kind, l.automatic, e.group_id, e.id entry_id, e.payee,
 				exists (select 1 from group_members m where m.group_id = e.group_id and m.person_id = $2) in_group,
 				coalesce(b.owner_id = $2, false) owner,
 				null::bigint account_id, ''::text account_name, b.id bill_id, d.scheduled_on, false private, 1 ord
@@ -88,11 +92,13 @@ func (s *Service) fillLinks(ctx context.Context, q querier, actor money.PersonID
 				exists (select 1 from group_members m where m.group_id = sp.group_id and m.person_id = $2), b.owner_id = $2, null, '', b.id, d.scheduled_on,
 				sp.id is null, 1
 			from bill_links l join bill_dues d on d.id = l.bill_due_id join bills b on b.id = d.bill_id
-			left join bill_splits sp on sp.bill_id = b.id and sp.ended_on is null and sp.from_on <= d.scheduled_on
+			left join bill_splits sp on sp.bill_id = b.id and sp.ended_on is null and `+splits.CoversSQL+`
 			where l.transaction_id = any($1) and not exists (select 1 from split_entries e where e.bill_due_id = d.id and e.deleted_at is null)
 			union all
-			select l.transaction_id, 'payment', l.automatic, null, null, '', false, false, a.id, coalesce(a.display_name, a.name), null, null, false, 2
-			from payment_links l join accounts a on a.id = l.target_account_id where l.transaction_id = any($1)
+			select l.transaction_id, 'payment', l.automatic, null, null, '', false, false, a.id, coalesce(a.display_name, a.name), b.id, d.scheduled_on, false, 2
+			from payment_links l join accounts a on a.id = l.target_account_id
+			left join bills b on b.account_id = a.id and b.stopped_on is null left join bill_dues d on d.id = l.bill_due_id and d.bill_id = b.id
+			where l.transaction_id = any($1)
 			union all
 			select p.out_transaction_id, 'transfer', p.automatic, null, null, '', false, false, a.id, coalesce(a.display_name, a.name), null, null, false, 3
 			from transfer_pairs p join transactions t on t.id = p.in_transaction_id join accounts a on a.id = t.account_id
@@ -128,30 +134,50 @@ func (s *Service) fillLinks(ctx context.Context, q querier, actor money.PersonID
 		seen[acct] = err == nil
 		return err == nil, nil
 	}
-	opens := s.billOpener(q, actor)
+	type bill struct{ opens, private, split bool }
+	var grouped bool
+	if err := q.QueryRow(ctx, `select exists (select 1 from group_members where person_id = $1)`, int64(actor)).Scan(&grouped); err != nil {
+		return fmt.Errorf("check the groups of person %d: %w", actor, err)
+	}
+	known := map[int64]bill{}
+	read := func(id int64) (bill, error) {
+		if v, ok := known[id]; ok {
+			return v, nil
+		}
+		b, sp, r, err := s.readBill(ctx, q, actor, id)
+		if err != nil {
+			return bill{}, err
+		}
+		v := bill{opens: r.See && !r.Anonymous, private: r.See && !seesPart(actor, b, sp)}
+		if v.opens && r.EditSplit && sp == nil && grouped {
+			if v.split, err = s.canSplit(ctx, q, actor, b, sp); err != nil {
+				return bill{}, err
+			}
+		}
+		known[id] = v
+		return v, nil
+	}
 	for _, l := range links {
 		sum := LinkSummary{Kind: l.kind, Automatic: l.automatic}
-		switch {
-		case l.private:
-			ok, err := s.seesPrivate(ctx, q, actor, *l.billID)
-			if err != nil {
+		var of bill
+		if l.billID != nil {
+			var err error
+			if of, err = read(*l.billID); err != nil {
 				return err
 			}
-			if ok {
-				sum.Kind, sum.TargetName, sum.BillID, sum.ScheduledOn = linkExpected, l.payee, l.billID, l.on
+		}
+		if of.opens && (l.member || l.private && of.private || l.kind == linkPayment) {
+			sum.BillID, sum.ScheduledOn, sum.CanSplit = l.billID, l.on, of.split
+		}
+		switch {
+		case l.private:
+			if of.private {
+				sum.TargetName = l.payee
 			}
-		case l.kind == linkBill && l.member:
+		case (l.kind == linkBill || l.kind == linkSplit) && l.member:
 			sum.TargetName = l.payee
 			if l.inGroup {
 				sum.GroupID, sum.EntryID = l.groupID, l.entryID
-			}
-			if l.billID == nil {
-				break
-			}
-			if ok, err := opens(ctx, *l.billID); err != nil {
-				return err
-			} else if ok {
-				sum.BillID, sum.ScheduledOn = l.billID, l.on
 			}
 		case l.kind == linkExpected || l.kind == linkPay:
 			sum.TargetName = l.payee
@@ -389,7 +415,7 @@ func hideLinks(ctx context.Context, q querier, actor money.PersonID, links []spl
 // transaction's account. In details records, and the details a kind change
 // removed, paidFromAccountId goes for someone who cannot see that account, and
 // paidFromHidden says that it did. In recurring.paidfrom records,
-// recurringBillId, the bill, goes for someone outside its group. In the
+// recurringBillId, the bill, goes for someone who cannot open it. In the
 // records of a bill, split goes for someone outside its group, and
 // paidFromAccountId for someone who cannot see that account, with nothing in
 // its place. What is left is named as the API names it: billId becomes entryId, and
@@ -429,17 +455,8 @@ func (s *Service) hideHistoryDetails(ctx context.Context, q querier, actor money
 		member[group] = in
 		return in, nil
 	}
-	inBillGroup := func(bill int64) (bool, error) {
-		var group int64
-		err := q.QueryRow(ctx, `select group_id from bill_splits where bill_id = $1 order by ended_on is not null, id desc limit 1`, bill).Scan(&group)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return false, nil
-		}
-		if err != nil {
-			return false, fmt.Errorf("read the group of bill %d: %w", bill, err)
-		}
-		return isMember(group)
-	}
+	opens := s.billOpener(q, actor)
+	openBill := func(bill int64) (bool, error) { return opens(ctx, bill) }
 	ownBill := func(bill int64) (bool, error) { return s.seesPrivate(ctx, q, actor, bill) }
 	// drop removes the keys when keep says the ID in m[key] is not visible.
 	drop := func(m map[string]json.RawMessage, key string, keep func(int64) (bool, error), also ...string) (bool, error) {
@@ -483,7 +500,7 @@ func (s *Service) hideHistoryDetails(ctx context.Context, q querier, actor money
 			{"transactionId", canSeeTx, nil},
 			{"inTransactionId", canSeeTx, nil},
 			{"paidFromAccountId", canSee, nil},
-			{"recurringBillId", inBillGroup, nil},
+			{"recurringBillId", openBill, nil},
 		} {
 			c, err := drop(m, d.key, d.keep, d.also...)
 			if err != nil {

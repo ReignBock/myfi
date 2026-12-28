@@ -100,6 +100,7 @@ describe('historyRow for a group', () => {
 
 	it.each<Case>([
 		['bill.created', undefined, electric, `Added Electric (Bill): ${electricValues}`],
+		['bill.paid', undefined, electric, `Paid Electric (Bill): ${electricValues}`],
 		['bill.deleted', electric, undefined, `Removed Electric (Bill): ${electricValues}`],
 		[
 			'bill.updated',

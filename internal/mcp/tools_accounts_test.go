@@ -533,7 +533,7 @@ func TestLinkTransactionMatchAction(t *testing.T) {
 			map[string]any{"account_id": s.checking}), &out)
 		for _, x := range out.Transactions {
 			if x.ID == paid {
-				if len(x.Links) != 1 || x.Links[0].Kind != "expected" || x.Links[0].TargetName != "Car insurance" {
+				if len(x.Links) != 1 || x.Links[0].Kind != "bill" || x.Links[0].TargetName != "Car insurance" {
 					t.Errorf("links = %+v", x.Links)
 				}
 				return x.Match

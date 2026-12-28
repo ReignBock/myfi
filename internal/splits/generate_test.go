@@ -15,20 +15,20 @@ import (
 	"github.com/ReignBock/myfi/internal/splits"
 )
 
-// recurGroup is a billGroup with its own service whose clock the test
+// movedGroup is a billGroup with its own service whose clock the test
 // moves. The clock starts at noon UTC on the given date.
-type recurGroup struct {
+type movedGroup struct {
 	billGroup
 	mu    *sync.Mutex
 	clock *time.Time
 	svc   *splits.Service
 }
 
-func newRecurGroup(t *testing.T, now string) recurGroup {
+func newMovedGroup(t *testing.T, now string) movedGroup {
 	t.Helper()
 	b := newBillGroup(t)
 	clock := day(t, now).Add(12 * time.Hour)
-	r := recurGroup{billGroup: b, mu: &sync.Mutex{}, clock: &clock}
+	r := movedGroup{billGroup: b, mu: &sync.Mutex{}, clock: &clock}
 	r.svc = splits.NewService(b.f.db, time.UTC, func() time.Time {
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -38,7 +38,7 @@ func newRecurGroup(t *testing.T, now string) recurGroup {
 	return r
 }
 
-func (r recurGroup) setNow(t *testing.T, date string) {
+func (r movedGroup) setNow(t *testing.T, date string) {
 	t.Helper()
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -47,7 +47,7 @@ func (r recurGroup) setNow(t *testing.T, date string) {
 
 // rent stores a rent of $900 paid by Jordan on day 12 from start, split 60/40,
 // and makes what is due.
-func (r recurGroup) rent(t *testing.T, start string) int64 {
+func (r movedGroup) rent(t *testing.T, start string) int64 {
 	t.Helper()
 	id := r.insertRepeating(start, 12)
 	r.generate(t)
@@ -55,11 +55,11 @@ func (r recurGroup) rent(t *testing.T, start string) int64 {
 }
 
 // insertRepeating adds a monthly bill with SQL, so no entries are made yet.
-func (r recurGroup) insertRepeating(start string, day int) int64 {
+func (r movedGroup) insertRepeating(start string, day int) int64 {
 	return r.f.repeating(r.group.ID, r.electric.ID, "Landlord", r.jordan, fmt.Sprintf("%s-%02d", start, day))
 }
 
-func (r recurGroup) generate(t *testing.T) int {
+func (r movedGroup) generate(t *testing.T) int {
 	t.Helper()
 	n, err := r.svc.GenerateDue(r.f.ctx)
 	if err != nil {
@@ -81,7 +81,7 @@ type genBill struct {
 }
 
 // bills returns the entries of a bill by period, deleted ones too.
-func (r recurGroup) bills(t *testing.T, billID int64) []genBill {
+func (r movedGroup) bills(t *testing.T, billID int64) []genBill {
 	t.Helper()
 	rows, err := r.f.db.Query(r.f.ctx, `
 		select e.id, to_char(d.scheduled_on, 'YYYY-MM'), to_char(e.bill_date, 'YYYY-MM-DD'), to_char(e.month, 'YYYY-MM'),
@@ -130,7 +130,7 @@ func dates(bs []genBill) []string {
 }
 
 func TestGenerateCreatesEachPeriodThroughCurrentMonth(t *testing.T) {
-	r := newRecurGroup(t, "2026-11-05")
+	r := newMovedGroup(t, "2026-11-05")
 	id := r.insertRepeating("2026-09", 12)
 	if n := r.generate(t); n != 3 {
 		t.Fatalf("created %d, want 3", n)
@@ -150,7 +150,7 @@ func TestGenerateCreatesEachPeriodThroughCurrentMonth(t *testing.T) {
 }
 
 func TestGenerateIsIdempotent(t *testing.T) {
-	r := newRecurGroup(t, "2026-11-05")
+	r := newMovedGroup(t, "2026-11-05")
 	id := r.insertRepeating("2026-09", 12)
 	if n := r.generate(t); n != 3 {
 		t.Fatalf("first run created %d", n)
@@ -164,7 +164,7 @@ func TestGenerateIsIdempotent(t *testing.T) {
 }
 
 func TestDeletedExpectedBillNotRecreated(t *testing.T) {
-	r := newRecurGroup(t, "2026-11-05")
+	r := newMovedGroup(t, "2026-11-05")
 	id := r.insertRepeating("2026-09", 12)
 	r.generate(t)
 	oct := r.bills(t, id)[1]
@@ -179,7 +179,7 @@ func TestDeletedExpectedBillNotRecreated(t *testing.T) {
 }
 
 func TestDay31InFebruary(t *testing.T) {
-	r := newRecurGroup(t, "2027-03-05")
+	r := newMovedGroup(t, "2027-03-05")
 	id := r.insertRepeating("2027-01", 31)
 	r.generate(t)
 	if got, want := dates(r.bills(t, id)), []string{"2027-01-31", "2027-02-28", "2027-03-31"}; !slices.Equal(got, want) {
@@ -188,7 +188,7 @@ func TestDay31InFebruary(t *testing.T) {
 }
 
 func TestNewAmountReachesOnlyNewPeriods(t *testing.T) {
-	r := newRecurGroup(t, "2026-11-05")
+	r := newMovedGroup(t, "2026-11-05")
 	id := r.rent(t, "2026-11")
 	r.f.exec(`update bills set expected_cents = 95000 where id = $1`, id)
 	r.setNow(t, "2026-12-03")
@@ -205,7 +205,7 @@ func TestNewAmountReachesOnlyNewPeriods(t *testing.T) {
 }
 
 func TestExpectedWithoutActualIsOverdueAfterDate(t *testing.T) {
-	r := newRecurGroup(t, "2026-11-12")
+	r := newMovedGroup(t, "2026-11-12")
 	id := r.rent(t, "2026-11")
 	entry := r.bills(t, id)[0].id
 	if got := r.entry(t, entry); got.Overdue || got.Expected == nil || *got.Expected != 90000 || got.Actual != nil ||
@@ -227,7 +227,7 @@ func TestExpectedWithoutActualIsOverdueAfterDate(t *testing.T) {
 }
 
 func TestConcurrentGenerateCreatesEachBillOnce(t *testing.T) {
-	r := newRecurGroup(t, "2026-11-05")
+	r := newMovedGroup(t, "2026-11-05")
 	id := r.insertRepeating("2026-01", 12)
 	var (
 		wg    sync.WaitGroup
@@ -256,7 +256,7 @@ func TestConcurrentGenerateCreatesEachBillOnce(t *testing.T) {
 }
 
 func TestGeneratedBillInSettledPeriodGoesToNextUnsettled(t *testing.T) {
-	r := newRecurGroup(t, "2026-11-05")
+	r := newMovedGroup(t, "2026-11-05")
 	r.f.settle(r.group.ID, "2026-09-01", r.jordan)
 	id := r.insertRepeating("2026-09", 12)
 	r.generate(t)
@@ -268,19 +268,19 @@ func TestGeneratedBillInSettledPeriodGoesToNextUnsettled(t *testing.T) {
 }
 
 func TestGeneratedBillHistoryHasNoActor(t *testing.T) {
-	r := newRecurGroup(t, "2026-11-05")
+	r := newMovedGroup(t, "2026-11-05")
 	id := r.insertRepeating("2026-10", 12)
 	r.generate(t)
 	if n := r.f.scalar(`select count(*) from history h join split_entries b on b.id = h.entry_id join bill_dues d on d.id = b.bill_due_id
 		where d.bill_id = $1 and h.kind = 'bill.created' and h.actor_id is null and h.before is null
 			and (h.after->>'expectedCents')::bigint = 90000 and h.after->'actualCents' = 'null'::jsonb
-			and h.month = b.month`, id); n != 2 {
+			and h.month = b.month and (h.after->>'id')::bigint = b.id and (h.after->>'date')::date = b.bill_date`, id); n != 2 {
 		t.Fatalf("%d history rows with no actor, want 2", n)
 	}
 }
 
 func TestRunGeneratorStopsWithContext(t *testing.T) {
-	r := newRecurGroup(t, "2026-11-05")
+	r := newMovedGroup(t, "2026-11-05")
 	id := r.insertRepeating("2026-10", 12)
 	ctx, cancel := context.WithCancel(r.f.ctx)
 	done := make(chan struct{})
@@ -305,7 +305,7 @@ func TestRunGeneratorStopsWithContext(t *testing.T) {
 }
 
 func TestArchiveTypeOfARunningBillIs409(t *testing.T) {
-	r := newRecurGroup(t, "2026-11-05")
+	r := newMovedGroup(t, "2026-11-05")
 	id := r.rent(t, "2026-11")
 	water := r.billType(t, "Water", halves(r.jordan, r.casey))
 	archive := func(id int64) error { return r.svc.ArchiveBillType(r.f.ctx, r.jordan, r.group.ID, id) }
@@ -340,7 +340,7 @@ func TestGenerateUsesInstallZone(t *testing.T) {
 	now := time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC)
 	svc := splits.NewService(b.f.db, la, func() time.Time { return now }).
 		WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil)))
-	r := recurGroup{billGroup: b}
+	r := movedGroup{billGroup: b}
 	id := r.insertRepeating("2026-11", 1)
 	n, err := svc.GenerateDue(b.f.ctx)
 	if err != nil {

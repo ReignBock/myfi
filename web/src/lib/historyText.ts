@@ -357,15 +357,17 @@ function groupTold(e: HistoryEntry, before: Rec | null, after: Rec | null, names
 
 	switch (e.action) {
 		case 'bill.created':
+		case 'bill.paid':
 		case 'bill.deleted': {
-			const r = e.action === 'bill.created' ? after : before;
+			const r = e.action === 'bill.deleted' ? before : after;
 			if (!r || !text(r.payee)) return null;
 			// An expected amount says nothing more once the actual one is known.
 			const fields = billFields(names).filter(
 				([key]) => key !== 'payee' && !(key === 'expectedCents' && isInt(r.actualCents))
 			);
 			return told({
-				action: e.action === 'bill.created' ? 'Added' : 'Removed',
+				action:
+					e.action === 'bill.deleted' ? 'Removed' : e.action === 'bill.paid' ? 'Paid' : 'Added',
 				what: r.payee as string,
 				kind: 'Bill',
 				changes: values(fields, r),
@@ -1111,7 +1113,7 @@ export function byDay(
 }
 
 function isEntryChange(e: HistoryEntry): boolean {
-	return e.action === 'bill.created' || e.action === 'bill.updated';
+	return ['bill.created', 'bill.paid', 'bill.updated'].includes(e.action);
 }
 
 /** The month a split entry is in after a change, or null. */

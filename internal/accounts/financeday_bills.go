@@ -116,6 +116,48 @@ func usablePaying(person string) string {
 			where s.account_id = a.id and s.person_id = ` + person + ` and s.rights = 'edit'))`
 }
 
+// splitPicks returns the account that the payer of the running split of each of the
+// bills picked for it, by bill, without those that can no longer pay.
+func splitPicks(ctx context.Context, q querier, billIDs []int64) (map[int64]int64, error) {
+	out, err := readPicks(ctx, q, `select sp.bill_id, a.id from bill_splits sp join accounts a on a.id = sp.paid_from_account_id
+		where sp.ended_on is null and sp.bill_id = any($1) and `+usablePaying("sp.payer_id"), billIDs)
+	if err != nil {
+		return nil, fmt.Errorf("read picked paying accounts: %w", err)
+	}
+	return out, nil
+}
+
+// entryPicks returns the account that the payer of each of the split entries picked
+// for its split, by entry, without those that can no longer pay. The split is the one
+// in the entry's group that covers its due date, the running one first, then the
+// newest.
+func entryPicks(ctx context.Context, q querier, entryIDs []int64) (map[int64]int64, error) {
+	out, err := readPicks(ctx, q, `select x.entry, a.id
+		from (select distinct on (e.id) e.id as entry, sp.payer_id, sp.paid_from_account_id
+			from split_entries e join bill_dues d on d.id = e.bill_due_id
+			join bill_splits sp on sp.bill_id = d.bill_id and sp.group_id = e.group_id and sp.payer_id = e.payer_id
+			where e.id = any($1)
+			order by e.id, sp.from_on <= d.scheduled_on desc, sp.ended_on is null desc, sp.id desc) x
+		join accounts a on a.id = x.paid_from_account_id
+		where `+usablePaying("x.payer_id"), entryIDs)
+	if err != nil {
+		return nil, fmt.Errorf("read picked paying accounts of split entries: %w", err)
+	}
+	return out, nil
+}
+
+// readPicks reads rows of an ID and an account.
+func readPicks(ctx context.Context, q querier, sql string, ids []int64) (map[int64]int64, error) {
+	out := map[int64]int64{}
+	err := collect(ctx, q, sql, ids, func(r pgx.Rows) error {
+		var id, acct int64
+		err := r.Scan(&id, &acct)
+		out[id] = acct
+		return err
+	})
+	return out, err
+}
+
 // placeBills finds each bill's paying account and the panel it lands in for the
 // viewer.
 //
@@ -173,7 +215,7 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 	}
 	for _, d := range private {
 		all = append(all, placedBill{private: true, paidFrom: d.bill.PaidFrom, PersonBill: splits.PersonBill{
-			Entry:  splits.Entry{Payee: d.bill.Name, Payer: d.bill.Owner, Date: d.due.On, Expected: d.due.Expected, BillID: &d.bill.ID},
+			Entry:  splits.Entry{Payee: d.bill.Name, Payer: d.bill.Owner, Date: d.due.On, Expected: d.due.Expected, BillID: &d.bill.ID, ScheduledOn: &d.due.ScheduledOn},
 			Shares: []money.Share{{Person: d.bill.Owner, Amount: *d.due.Expected}}}})
 	}
 
@@ -237,32 +279,13 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 		payer   money.PersonID
 	}
 	paidOf := map[payment]map[string]money.Cents{}
-	// The running split of each bill, under entry 0, and the split of each entry:
-	// the one in its group that covers its due date, the running one first, then
-	// the newest.
-	type pickKey struct{ entry, bill, person int64 }
-	picks := map[pickKey]int64{}
-	readPick := func(r pgx.Rows) error {
-		var k pickKey
-		var acct int64
-		err := r.Scan(&k.entry, &k.bill, &k.person, &acct)
-		picks[k] = acct
+	billPicks, err := splitPicks(ctx, q, billIDs)
+	if err != nil {
 		return err
 	}
-	if err := collect(ctx, q, `select 0::bigint, sp.bill_id, sp.payer_id, a.id
-		from bill_splits sp join accounts a on a.id = sp.paid_from_account_id
-		where sp.ended_on is null and sp.bill_id = any($1) and `+usablePaying("sp.payer_id"), billIDs, readPick); err != nil {
-		return fmt.Errorf("read picked paying accounts: %w", err)
-	}
-	if err := collect(ctx, q, `select x.entry, x.bill_id, x.payer_id, a.id
-		from (select distinct on (e.id) e.id as entry, sp.bill_id, sp.payer_id, sp.paid_from_account_id
-			from split_entries e join bill_dues d on d.id = e.bill_due_id
-			join bill_splits sp on sp.bill_id = d.bill_id and sp.group_id = e.group_id and sp.payer_id = e.payer_id
-			where e.id = any($1)
-			order by e.id, sp.from_on <= d.scheduled_on desc, sp.ended_on is null desc, sp.id desc) x
-		join accounts a on a.id = x.paid_from_account_id
-		where `+usablePaying("x.payer_id"), entryIDs, readPick); err != nil {
-		return fmt.Errorf("read picked paying accounts of split entries: %w", err)
+	picks, err := entryPicks(ctx, q, entryIDs)
+	if err != nil {
+		return err
 	}
 	defaults := map[money.PersonID]int64{}
 	err = collect(ctx, q, `select b.members[1], b.default_account_id
@@ -288,7 +311,11 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 		switch {
 		case !pl.private:
 			if acct, ok = linkAccount[targetOf(pl)]; !ok && pl.BillID != nil {
-				acct, ok = picks[pickKey{pl.ID, *pl.BillID, int64(pl.Payer)}]
+				if pl.ID != 0 {
+					acct, ok = picks[pl.ID]
+				} else {
+					acct, ok = billPicks[*pl.BillID]
+				}
 			}
 		case pl.paidFrom != nil:
 			acct, ok = *pl.paidFrom, true
