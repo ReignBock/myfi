@@ -28,6 +28,9 @@
 		overdue?: boolean;
 		help?: HelpPart[];
 	} = $props();
+
+	// The "?" stays on the line of the label's last word.
+	const cut = $derived(label.lastIndexOf(' ') + 1);
 </script>
 
 <li class="figure">
@@ -36,7 +39,12 @@
 				{href}
 			>
 				{label}
-			</a>{:else}{label}{/if}{#if help}<HelpTip {label} parts={help} inline />{/if}
+			</a>{#if help}<HelpTip {label} parts={help} inline />{/if}{:else if help}{label.slice(
+				0,
+				cut
+			)}<span class="last">
+				{label.slice(cut)}<HelpTip {label} parts={help} inline />
+			</span>{:else}{label}{/if}
 	</dfn>
 	<p class="value">
 		{#if overdue}<span class="needs" role="img" aria-label="Overdue">!</span>{/if}<span>
@@ -86,6 +94,9 @@
 		color: var(--muted);
 		font-size: var(--text-xs);
 	}
+	.last {
+		white-space: nowrap;
+	}
 	.label a {
 		color: inherit;
 		text-decoration: none;
@@ -121,7 +132,15 @@
 	.link:hover {
 		text-decoration: underline;
 	}
+	/* Figures side by side share their lines, so the values line up when one
+	   label takes two. */
 	@media (max-width: 767px) {
+		.figure {
+			display: grid;
+			grid-row: span 3;
+			grid-template-rows: subgrid;
+			row-gap: 0;
+		}
 		.value {
 			font-size: var(--text-lg);
 		}

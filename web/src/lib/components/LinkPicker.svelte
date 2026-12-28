@@ -33,10 +33,10 @@
 	// Links one transaction manually: to a bill of a group the person shares
 	// with the account's owner, to a card, loan or promotion the person can
 	// edit as a payment, as a transfer with the matching transaction on
-	// another account the person can edit, or to a new shared bill made from
-	// it. The lists offer only what the person may link; the server checks
-	// again and its refusal shows as it is. onlinked runs after a link.
-	// With split it only adds the transaction to a split: as a new bill,
+	// another account the person can edit, or to a split of its own. The lists
+	// offer only what the person may link; the server checks again and its
+	// refusal shows as it is. onlinked runs after a link.
+	// With split it only adds the transaction to a split: as a split of its own,
 	// chosen first, or on a bill already there.
 	let {
 		transaction: t,

@@ -83,16 +83,18 @@
 	}
 </script>
 
-{#snippet table(list: BillRow[])}
+{#snippet table(list: BillRow[], past: boolean)}
 	{const sources = $derived(list.some((r) => r.paidFrom))}
-	{const amounts = $derived(list.some((r) => r.expectedCents != null))}
+	{const amounts = $derived(list.some((r) => r.amountCents != null))}
 	<table class="data">
 		<thead>
 			<tr>
 				<th scope="col">Bill</th>
 				<th scope="col" class="wide">Due</th>
 				{#if amounts}<th scope="col" class="amt">
-						<span class="wide">Expected</span><span class="phone">Amount</span>
+						<span class="wide">{past ? 'Amount' : 'Expected'}</span><span class="phone">
+							Amount
+						</span>
 					</th>{/if}
 				{#if sources}<th scope="col" class="wide">Paid from</th>{/if}
 				<th scope="col" class="wide">Split</th>
@@ -117,9 +119,9 @@
 					</td>
 					<td class="date wide">{r.dueOn ? formatDate(r.dueOn) : ''}</td>
 					{#if amounts}<td class="amt">
-							{#if r.expectedCents != null}
+							{#if r.amountCents != null}
 								{#if r.predicted}<WordTag tag="Estimate" before />{/if}{formatMoney(
-									r.expectedCents,
+									r.amountCents,
 									r.currency
 								)}
 							{/if}
@@ -188,7 +190,7 @@
 			/>
 		</Figures>
 		{#if rows.current.length > 0}
-			<div class="list">{@render table(rows.current)}</div>
+			<div class="list">{@render table(rows.current, false)}</div>
 		{:else}
 			<p class="muted">Every bill is paid or stopped.</p>
 		{/if}
@@ -199,7 +201,7 @@
 						{showPast ? 'Hide' : `Show ${rows.past.length}`}
 					</Button>
 				{/snippet}
-				{#if showPast}{@render table(rows.past)}{/if}
+				{#if showPast}{@render table(rows.past, true)}{/if}
 			</Section>
 		{/if}
 	{/if}
@@ -269,13 +271,13 @@
 		}
 		.lines {
 			display: grid;
-			gap: 2px;
+			gap: var(--space-1);
 			margin-top: var(--space-1);
 		}
 		tbody td {
 			vertical-align: top;
 		}
-		/* The name's link is the row's touch target, so it is as tall as a finger. */
+		/* A tap anywhere on the row opens it. The link alone is 24px tall, the least for a target. */
 		td.desc a {
 			display: inline-flex;
 			align-items: center;

@@ -136,7 +136,7 @@ The confidence rules do not change. Only what a transaction links to does.
 
 ## 9. Screens
 
-**Navigation (Claude's call).** Bills joins the sidebar between Income and Finance day, with Splits indented under it, as All Suggestions is under Overview. The phone tab bar has five places and is full: Bills takes the place of Splits, and tabs at the top of the screen switch between Bills and Splits.
+**Navigation (Claude's call).** Bills joins the sidebar between Income and Finance day, with Splits indented under it. Splits is a screen of daily use, so it shows until the person closes the arrow. The phone tab bar has five places and is full: Bills takes the place of Splits, and tabs at the top of the screen switch between Bills and Splits.
 
 **Bills**
 
@@ -164,7 +164,7 @@ Car insurance   Dec 21, 2027     $1,200   Bills Checking                      No
 City Utilities                                  [Split this bill] [...]
 Monthly on the 21st | Paid from Bills Checking
 
-Next due          Expected       Last paid
+Due               Expected       Last paid
 Jan 21, 2027      $138.40        $138.40
 
 Split   Household, Jordan 50%, Casey 50%, Jordan pays         [Edit]
@@ -179,7 +179,7 @@ Dec 21, 2026    $138.40     $138.40    CITY UTILITIES, Dec 21, 2026    Paid
 - Opening a payment row shows its transactions, comments, actual amount, Paid another way, and this month's percentages when it is split.
 - An account bill shows the same page without Edit and Stop, and with a link to the account. A card's has no Split this bill.
 
-**Add bill** is one form: name, amount, due date, Repeat, Paid from, and Split with a group, which is off at first. When on, it shows group, bill type, payer and percentages. The phone's middle button opens it. "Already paid" adds an actual amount, so a shared cost paid in cash still takes one form. For a person who has no accounts in myFi, Split is on at first and Paid from is hidden **(Claude's call)**.
+**Add bill** is one form: name, amount, due date, Repeat, Paid from, and Split with a group, which is off at first. When on, it shows group, bill type, payer and percentages. The phone's middle button opens it. "Already paid" adds an actual amount, so a shared cost paid in cash still takes one form. For a person who has a group and no accounts in myFi, Split is on at first and Paid from is hidden **(Claude's call)**.
 
 **Splits** keeps its month view, totals and Settle up. Its rows are the entries. A row opens its bill, or its transaction for a transaction split. Recurring bills leave group settings; bill types stay there.
 

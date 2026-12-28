@@ -7,8 +7,8 @@
 	// The input goes in the snippet. It receives the ids to put on the input:
 	// `id` for the label and `describedby` for the error text. `inline` puts
 	// the label on the left of the input, in a fixed column, so a list of
-	// fields reads like the label and value rows of a details list. A "$"
-	// field fills in the cents when it loses focus: "12" becomes "12.00".
+	// fields reads like the label and value rows of a details list. A field for
+	// an amount fills in the cents when it loses focus: "12" becomes "12.00".
 	let {
 		label,
 		error = '',
@@ -21,8 +21,11 @@
 		label: string;
 		error?: string;
 		inline?: boolean;
-		/** The unit the value is in: "$" shows before it, "%", "days" and "months" after it. */
-		unit?: '$' | '%' | 'days' | 'months';
+		/**
+		 * The unit the value is in: "$" shows before it. "%", "days", "months" and
+		 * the code of another currency show after it.
+		 */
+		unit?: string;
 		/** What the field is for, in a "?" beside its label. */
 		help?: HelpPart[];
 		/** A line under the box, read out with the field. */
@@ -37,6 +40,8 @@
 	const describedby = $derived(
 		[note && noteId, error && errorId].filter(Boolean).join(' ') || undefined
 	);
+
+	const amount = $derived(unit !== undefined && !['%', 'days', 'months'].includes(unit));
 
 	// The input's own input event carries the new value to its bind:value.
 	function fillCents(e: FocusEvent) {
@@ -63,10 +68,11 @@
 					dollar: unit === '$',
 					percent: unit === '%',
 					days: unit === 'days',
-					months: unit === 'months'
+					months: unit === 'months',
+					code: amount && unit !== '$'
 				}
 			]}
-			onfocusout={unit === '$' ? fillCents : undefined}
+			onfocusout={amount ? fillCents : undefined}
 		>
 			{@render input({ id, describedby, invalid: !!error })}
 			<span class="mark" aria-hidden="true">{unit}</span>
@@ -171,8 +177,16 @@
 		padding-right: calc(var(--space-3) + 1.5ch + var(--space-1));
 	}
 	.days .mark,
-	.months .mark {
+	.months .mark,
+	.code .mark {
 		right: var(--space-3);
+	}
+	.code .mark {
+		max-width: 5ch;
+		overflow: hidden;
+	}
+	.code :global(input) {
+		padding-right: calc(var(--space-3) + 5ch + var(--space-1));
 	}
 	.days :global(input) {
 		padding-right: calc(var(--space-3) + 4ch + var(--space-1));

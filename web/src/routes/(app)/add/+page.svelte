@@ -10,6 +10,7 @@
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import Page from '#lib/components/Page.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
+	import { onScreen } from '#lib/onScreen.ts';
 	import { loadMe, type Me } from '#lib/session.ts';
 
 	// Adds a bill. ?group= names the group whose Splits the person came from: the
@@ -22,6 +23,7 @@
 
 	let loaded = $state.raw<{ me: Me; accounts: components['schemas']['Account'][] } | null>(null);
 	let failure = $state<unknown>(null);
+	const here = onScreen();
 
 	$effect(() => {
 		untrack(() => void load());
@@ -48,10 +50,11 @@
 				.then((b) => b.dues.find((d) => d.entry)?.entry?.month)
 				.catch(() => undefined);
 			const query = month ? `&month=${month}` : '';
+			if (!here()) return;
 			await goto(resolve(`/(app)/splits?group=${named.id}${query}`));
 			return;
 		}
-		await goto(resolve('/(app)/bills/[id]', { id }));
+		if (here()) await goto(resolve('/(app)/bills/[id]', { id }));
 	}
 </script>
 

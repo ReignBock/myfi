@@ -5,10 +5,12 @@ import {
 	billRows,
 	dueForm,
 	dueId,
+	dueNamed,
 	hasUncounted,
 	lastPaid,
 	leftToPayThisMonth,
 	mergeBillForm,
+	moneyUnit,
 	newSplit,
 	offersAmount,
 	overdueTotal,
@@ -119,7 +121,7 @@ describe('billRows', () => {
 	it('shows the overdue bill first, then the others by date', () => {
 		const { current, past } = billRows(sketch);
 		expect(
-			current.map((r) => [r.name, r.dueOn, r.expectedCents, r.paidFrom, r.split, r.status])
+			current.map((r) => [r.name, r.dueOn, r.amountCents, r.paidFrom, r.split, r.status])
 		).toEqual([
 			['Student loan', '2026-12-18', 18750, 'Everyday', '', 'overdue'],
 			['Phone', '2026-12-30', 6500, 'Everyday', '', 'notPaid'],
@@ -138,12 +140,12 @@ describe('billRows', () => {
 		];
 		const rows = billRows(list).current;
 		expect(rows.map((r) => r.name)).toEqual(['Internet', 'Water', 'Card']);
-		expect(rows[2]).toMatchObject({ dueOn: null, status: null, expectedCents: null });
+		expect(rows[2]).toMatchObject({ dueOn: null, status: null, amountCents: null });
 	});
 
 	it('puts the amount of the due date before that of the bill', () => {
 		const b = bill('Power', '2027-01-01', 9900, 0, { expectedCents: 9000 });
-		expect(billRows([b]).current[0]!.expectedCents).toBe(9900);
+		expect(billRows([b]).current[0]!.amountCents).toBe(9900);
 	});
 
 	it('counts the overdue dates and what is paid of the oldest', () => {
@@ -160,20 +162,32 @@ describe('billRows', () => {
 				past: true,
 				next: undefined,
 				repeat: 'never',
-				overdueCount: 0
+				overdueCount: 0,
+				lastStatus: 'paid',
+				lastPaidCents: 9450
+			}),
+			bill('Chimney', '2026-09-02', 7000, 0, {
+				past: true,
+				next: undefined,
+				repeat: 'never',
+				overdueCount: 0,
+				lastStatus: 'handled'
 			}),
 			bill('Gym', '2025-01-05', 4000, 0, {
 				past: true,
 				next: undefined,
 				stoppedOn: '2026-12-01',
-				overdueCount: 0
+				overdueCount: 0,
+				lastStatus: 'paid',
+				lastPaidCents: 3900
 			})
 		];
 		const { current, past } = billRows(list);
 		expect(current).toEqual([]);
-		expect(past.map((r) => [r.name, r.dueOn, r.status, r.stopped])).toEqual([
-			['Gym', '2026-12-01', null, true],
-			['Dentist', '2026-10-02', 'paid', false]
+		expect(past.map((r) => [r.name, r.dueOn, r.status, r.stopped, r.amountCents])).toEqual([
+			['Gym', '2026-12-01', null, true, 3900],
+			['Dentist', '2026-10-02', 'paid', false, 9450],
+			['Chimney', '2026-09-02', 'handled', false, 7000]
 		]);
 	});
 });
@@ -312,7 +326,7 @@ const group = { id: 5, members };
 
 describe('billForm', () => {
 	it('starts monthly and private for a person with accounts', () => {
-		expect(billForm(null, today, true)).toMatchObject({
+		expect(billForm(null, today)).toMatchObject({
 			name: '',
 			amount: '',
 			date: today,
@@ -323,11 +337,11 @@ describe('billForm', () => {
 	});
 
 	it('starts split and paid once for a person with no accounts', () => {
-		expect(billForm(null, today, false)).toMatchObject({ splitOn: true, repeat: 'never' });
+		expect(billForm(null, today, true)).toMatchObject({ splitOn: true, repeat: 'never' });
 	});
 
 	it('shows a bill with its next due date', () => {
-		expect(billForm(detail(), today, true)).toMatchObject({
+		expect(billForm(detail(), today)).toMatchObject({
 			name: 'City Utilities',
 			amount: '138.40',
 			date: '2027-01-21',
@@ -339,7 +353,7 @@ describe('billForm', () => {
 
 	it('shows the one date of a bill that does not repeat', () => {
 		const b = detail({ repeat: 'never', firstOn: '2026-12-21', dues: [due('2026-12-21', 13840)] });
-		expect(billForm(b, today, true).date).toBe('2026-12-21');
+		expect(billForm(b, today).date).toBe('2026-12-21');
 	});
 
 	it('shows what was paid of a bill with no expected amount', () => {
@@ -349,19 +363,19 @@ describe('billForm', () => {
 			actualCents: 9120
 		});
 		const b = detail({ repeat: 'never', expectedCents: undefined, dues: [paid] });
-		expect(billForm(b, today, true).amount).toBe('91.20');
+		expect(billForm(b, today).amount).toBe('91.20');
 	});
 
 	it('keeps what was typed over a bill that changed meanwhile', () => {
-		const shown = billForm(detail(), today, true);
+		const shown = billForm(detail(), today);
 		const typed = { ...shown, amount: '150' };
-		const fresh = billForm(detail({ name: 'Utilities', revision: 4 }), today, true);
+		const fresh = billForm(detail({ name: 'Utilities', revision: 4 }), today);
 		expect(mergeBillForm(typed, shown, fresh)).toEqual({ ...fresh, amount: '150' });
 	});
 });
 
 describe('validateBill', () => {
-	const good = { ...billForm(null, today, true), name: 'Phone', amount: '65' };
+	const good = { ...billForm(null, today), name: 'Phone', amount: '65' };
 
 	it('accepts a name and an amount', () => {
 		expect(validateBill(good)).toEqual({});
@@ -373,8 +387,8 @@ describe('validateBill', () => {
 			'actual',
 			'amount',
 			'date',
-			'groupId',
-			'name'
+			'name',
+			'split'
 		]);
 	});
 
@@ -386,7 +400,7 @@ describe('validateBill', () => {
 
 	it('takes the date a bill has, however old', () => {
 		const b = detail({ repeat: 'never', firstOn: '2020-01-01', dues: [] });
-		expect(validateBill(billForm(b, today, true))).toEqual({});
+		expect(validateBill(billForm(b, today))).toEqual({});
 	});
 
 	it('checks own percentages only', () => {
@@ -403,7 +417,7 @@ describe('validateBill', () => {
 
 describe('toBillInput', () => {
 	it('sends a private bill', () => {
-		const f = { ...billForm(null, today, true), name: ' Phone ', amount: '65' };
+		const f = { ...billForm(null, today), name: ' Phone ', amount: '65' };
 		expect(toBillInput({ ...f, paidFromAccountId: 20 })).toEqual({
 			name: 'Phone',
 			expectedCents: 6500,
@@ -415,7 +429,7 @@ describe('toBillInput', () => {
 
 	it('sends an already paid bill with its split', () => {
 		const f = {
-			...billForm(null, today, false),
+			...billForm(null, today, true),
 			name: 'Groceries',
 			amount: '80',
 			paid: true,
@@ -433,12 +447,12 @@ describe('toBillInput', () => {
 	});
 
 	it('leaves out a split that is off', () => {
-		const f = { ...billForm(null, today, true), name: 'Phone', amount: '65' };
+		const f = { ...billForm(null, today), name: 'Phone', amount: '65' };
 		expect(toBillInput({ ...f, split: newSplit(group, types, 1) }).split).toBeUndefined();
 	});
 
 	it('keeps the first due date while the date and repeat stay', () => {
-		const f = billForm(detail(), today, true);
+		const f = billForm(detail(), today);
 		expect(toBillInput({ ...f, amount: '150' })).toEqual({
 			name: 'City Utilities',
 			expectedCents: 15000,
@@ -450,7 +464,7 @@ describe('toBillInput', () => {
 	});
 
 	it('sends the date shown once the date or the repeat changes', () => {
-		const f = billForm(detail(), today, true);
+		const f = billForm(detail(), today);
 		expect(toBillInput({ ...f, date: '2027-01-25' }).firstOn).toBe('2027-01-25');
 		expect(toBillInput({ ...f, repeat: 'never' })).toMatchObject({
 			firstOn: '2027-01-21',
@@ -596,5 +610,30 @@ describe('offersAmount', () => {
 		expect(offersAmount(detail({ repeat: 'never' }), 20000)).toBe(false);
 		expect(offersAmount(detail({ can: none }), 20000)).toBe(false);
 		expect(offersAmount(detail(), undefined)).toBe(false);
+	});
+});
+
+describe('dueNamed', () => {
+	it('finds the overdue one of two on one day', () => {
+		const paid = due('2026-12-10', 5000, { status: 'paid' });
+		const payoff = due('2026-12-10', 80000, { payoff: true, promotionId: 2 });
+		const next = due('2027-01-10', 5000);
+		expect(dueNamed([paid, payoff, next], '2026-12-10')).toBe(payoff);
+		expect(dueNamed([paid, payoff, next], '2027-01-10')).toBe(next);
+		expect(dueNamed([paid], '2026-11-10')).toBeNull();
+	});
+});
+
+describe('moneyUnit', () => {
+	it('is a dollar sign for US dollars only', () => {
+		expect([moneyUnit('USD'), moneyUnit('EUR')]).toEqual(['$', 'EUR']);
+	});
+});
+
+describe('validateSplit', () => {
+	it('refuses a split without a group or a bill type', () => {
+		expect(validateSplit(null)).toEqual({ split: 'Choose the group.' });
+		const alone = { id: 1, members: [{ id: 1, name: 'Jordan' }] };
+		expect(validateSplit(newSplit(alone, [], 1))).toEqual({ billTypeId: 'Choose a bill type.' });
 	});
 });

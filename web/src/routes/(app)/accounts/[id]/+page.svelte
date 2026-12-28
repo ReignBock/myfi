@@ -511,11 +511,11 @@
 		const a = loaded?.account;
 		const waits =
 			(open === 'kind' && owner && !a?.kindConfirmed) ||
-			(open === 'details' && editable && !loaded?.details) ||
+			(open === 'details' && a && owedKinds.has(a.kind) && (editable || loaded?.details)) ||
 			(open === 'predictions' && editable && (loaded?.predictions.length ?? 0) > 0);
 		if (waits && menuButton) {
 			panel = open as 'kind' | 'details' | 'predictions';
-			detailsEdit = open === 'details';
+			detailsEdit = open === 'details' && !loaded?.details;
 			menu?.open(menuButton);
 		}
 		const here = resolve('/(app)/accounts/[id]', { id: String(data.id) });

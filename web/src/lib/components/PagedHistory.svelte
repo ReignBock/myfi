@@ -31,6 +31,8 @@
 		label,
 		version = 0,
 		places = false,
+		linked = true,
+		currency,
 		types
 	}: {
 		fetchPage: (next: string | number | null) => Promise<HistoryPage>;
@@ -39,6 +41,10 @@
 		version?: number;
 		/** Show where each change was made. */
 		places?: boolean;
+		/** Names open the bill or entry they are about. Off in a bill's own history. */
+		linked?: boolean;
+		/** What a bill's amounts are in. */
+		currency?: string;
 		/** Bill type names by ID. */
 		types?: ReadonlyMap<number, string>;
 	} = $props();
@@ -53,9 +59,9 @@
 	let selfId = $state<number>();
 	let seq = 0;
 
-	const names = $derived<HistoryNames>({ people, accounts, types, selfId });
+	const names = $derived<HistoryNames>({ people, accounts, types, selfId, currency });
 	const rows = $derived(historyRows(entries ?? [], names));
-	const links = $derived(billLinks(entries ?? []));
+	const links = $derived(billLinks(linked ? (entries ?? []) : []));
 
 	function named(list: { id: number; name: string }[]): [number, string][] {
 		return list.map((p) => [p.id, p.name]);

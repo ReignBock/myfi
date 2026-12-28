@@ -30,6 +30,7 @@
 	import { formatBp, formatCents } from '#lib/money.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
 	import { isMonth, monthName } from '#lib/months.ts';
+	import { onScreen } from '#lib/onScreen.ts';
 	import { loadMe } from '#lib/session.ts';
 	import { online } from '#lib/offline.ts';
 
@@ -65,6 +66,7 @@
 	let errors = $state<Record<string, string>>({});
 	let formEl = $state<HTMLElement>();
 	let seq = 0;
+	const here = onScreen();
 
 	$effect(() => {
 		const args = [billId, groupId, monthParam] as const;
@@ -110,7 +112,10 @@
 				return;
 			}
 			if (listed.billId != null) {
-				await goto(resolve('/(app)/bills/[id]', { id: String(listed.billId) }), { replace: true });
+				if (here())
+					await goto(resolve('/(app)/bills/[id]', { id: String(listed.billId) }), {
+						replace: true
+					});
 				return;
 			}
 			// The bill on its own lists its linked transactions. Offline, a bill
@@ -208,6 +213,7 @@
 		}
 		saving = true;
 		const before = loaded.bill;
+		const [id, gid] = [billId, groupId];
 		try {
 			const saved = await call(
 				api.PUT('/groups/{groupId}/bills/{billId}', {
@@ -215,8 +221,10 @@
 					body: toInput(form, loaded.types)
 				})
 			);
-			await goto(resolve(`/(app)/splits?group=${groupId}&month=${saved.month}`));
+			if (id !== billId || !here()) return;
+			await goto(resolve(`/(app)/splits?group=${gid}&month=${saved.month}`));
 		} catch (e) {
+			if (id !== billId) return;
 			if (e instanceof ApiError && e.status === 422) {
 				errors = problemErrors(e.problem);
 				void showErrors();
@@ -257,11 +265,15 @@
 					params: { path: { groupId, billId: b.id } }
 				})
 			);
-			afterDelete = () => void goto(splits);
+			afterDelete = () => {
+				if (here()) void goto(splits);
+			};
 		} catch (e) {
 			if (gone(e)) {
 				// Already deleted: the result is the same.
-				afterDelete = () => void goto(splits);
+				afterDelete = () => {
+					if (here()) void goto(splits);
+				};
 			} else if (e instanceof ApiError && e.status === 409) {
 				// The month was settled meanwhile: the reload shows it read-only.
 				afterDelete = () => void load(billId, groupId, monthParam);
@@ -279,7 +291,7 @@
 	async function reloadBill() {
 		const splits = splitsHref;
 		await load(billId, groupId, monthParam);
-		if (status === 'missing') await goto(splits);
+		if (status === 'missing' && here()) await goto(splits);
 	}
 
 	function nameOf(id: number): string {

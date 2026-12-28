@@ -55,6 +55,15 @@ type BillDue struct {
 	listed bool // among the amounts due of its account
 }
 
+// PaidAmount returns what a paid due date cost: what was paid, else what it
+// expected. It is nil when nobody knows, as for one Paid another way.
+func (d BillDue) PaidAmount() *money.Cents {
+	if d.Actual == nil && d.Status == BillPaid {
+		return d.Expected
+	}
+	return d.Actual
+}
+
 // DueActions is what a person can change on a due date: Change covers its date,
 // amounts and comment, and Percentages those of its entry. Handle is Paid another
 // way: with UpdateDue, and with MarkHandled for the payment of an account, which
@@ -84,11 +93,13 @@ type BillActions struct {
 // BillView is a bill as one person sees it. PaidFrom is the account it is paid
 // from now: the payer's pick while a group splits it. It is nil for someone who
 // cannot see that account. Next is the oldest due date not paid yet, nil when
+// there is none, Last the newest one that is paid or Paid another way, nil when
 // there is none, and OverdueCount how many are overdue. Overdue is what is left to
 // pay of those, and LeftThisMonth of every one due by the end of this month. People
 // are those that Split and the entries name; only GetBill fills it in. Every amount
 // is in Currency. Past says that nothing is left to pay of a bill that is stopped
-// or due once.
+// or due once. OwnerName names the owner, whose default paying account pays the
+// bill without PaidFrom, for someone else who can pick that account.
 //
 // Someone who does not own the bill sees of a split one only what the split
 // covers: Schedule.First is then the first date it covers. A due date with an
@@ -105,7 +116,8 @@ type BillView struct {
 	PaidFromName string
 	Split        *splits.Split
 	GroupName    string
-	Next         *BillDue
+	OwnerName    string
+	Next, Last   *BillDue
 	OverdueCount int
 	Overdue      money.Cents
 	// LeftThisMonth includes Overdue.
@@ -371,6 +383,15 @@ func (s *Service) billView(ctx context.Context, q querier, actor money.PersonID,
 	if v.Can, err = s.enteredActions(ctx, q, actor, b, sp, r); err != nil {
 		return BillView{}, nil, err
 	}
+	if v.Can.PickPaidFrom && sp == nil && actor != b.Owner {
+		owner, err := splits.LoadPeople(ctx, q, []money.PersonID{b.Owner})
+		if err != nil {
+			return BillView{}, nil, err
+		}
+		if len(owner) == 1 {
+			v.OwnerName = owner[0].Name
+		}
+	}
 	return s.fillView(ctx, q, actor, b, sp, v, list)
 }
 
@@ -583,6 +604,9 @@ func (s *Service) fillView(ctx context.Context, q querier, actor money.PersonID,
 		}
 		if v.Next == nil && (out[i].Status == BillOverdue || out[i].Status == BillNotPaid) {
 			v.Next = &out[i]
+		}
+		if out[i].Status == BillPaid || out[i].Status == BillClosed {
+			v.Last = &out[i]
 		}
 	}
 	v.Past = v.Next == nil && (b.Schedule.StoppedOn != nil || b.Schedule.Repeat == bills.Never)

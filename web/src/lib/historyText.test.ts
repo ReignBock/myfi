@@ -860,6 +860,17 @@ describe('a bill', () => {
 		expect(historyRow(e, names).place).toBe('Power');
 	});
 
+	it('shows the amounts of a bill in its own currency', () => {
+		const e = entry({
+			id: 1,
+			action: 'bill.changed',
+			before: power,
+			after: { ...power, expectedCents: 7000 }
+		});
+		const row = historyRow(e, { ...names, currency: 'EUR' });
+		expect(row.changes[0]).toMatchObject({ from: '65 EUR', to: '70 EUR' });
+	});
+
 	it('opens the bill until it is removed', () => {
 		const of = (id: number, action: string, over: Partial<HistoryEntry>) =>
 			entry({ id, action, after: power, ...over });

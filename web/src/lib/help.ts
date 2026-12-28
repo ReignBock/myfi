@@ -113,3 +113,32 @@ export const balancesHelp: HelpPart[] = [
 		text: 'Lists the balance expected on each finance day in the chart. Open a day to see what changed it since the one before.'
 	}
 ];
+
+/** The oldest unpaid due date of a bill. */
+export const billDueHelp: HelpPart[] = [
+	{ text: 'The oldest due date that is not paid yet. Later ones are under Payments.' }
+];
+
+/** What a bill expects: its own amount, or what its account asks for. */
+export function billExpectedHelp(ofAccount: boolean): HelpPart[] {
+	return [
+		{
+			text: ofAccount
+				? "What is due that day, from the account's details and balance."
+				: 'What that due date should cost. Edit in the menu changes it from now on, and Edit under Payments for one date.'
+		}
+	];
+}
+
+export const billLastPaidHelp: HelpPart[] = [
+	{
+		text: 'What the newest paid due date cost: its linked transactions, or the amount someone typed.'
+	}
+];
+
+/** The account of a bill. */
+export const paidFromHelp: HelpPart[] = [
+	{
+		text: 'The account this bill comes out of. Finance day counts the bill in the panel that holds the account. Each panel has its own default paying account.'
+	}
+];

@@ -2806,10 +2806,27 @@ export interface components {
              * @example Everyday
              */
             paidFromName?: string;
+            /**
+             * @description Whose bill it is, for someone else who can pick the account it is paid from. Without a pick, this person's default paying account pays it. Left out on the caller's own bill and while a group splits it.
+             * @example Jordan
+             */
+            ownerName?: string;
             /** @description Left out when no group splits it now, and for someone who sees it without being a member of the group or its owner: with `nameHidden`, or because they can see the loan or promotion whose payment it is. */
             split?: components["schemas"]["BillSplit"];
             /** @description The oldest due date not paid yet. Left out when there is none. */
             next?: components["schemas"]["BillDue"];
+            /**
+             * @description How the newest paid due date was paid. `handled` is Paid another way. Left out when none is paid.
+             * @example paid
+             * @enum {string}
+             */
+            lastStatus?: "paid" | "handled";
+            /**
+             * Format: int64
+             * @description What was paid on that due date. Left out when nothing says how much, as for one Paid another way.
+             * @example 13840
+             */
+            lastPaidCents?: number;
             /**
              * @description How many due dates are overdue.
              * @example 0

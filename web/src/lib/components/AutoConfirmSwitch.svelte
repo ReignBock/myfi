@@ -19,12 +19,15 @@
 		targetKind,
 		targetId,
 		noun,
-		preload
+		preload,
+		onchanged
 	}: {
 		targetKind: 'recurring' | 'account';
 		targetId: number;
 		noun: string;
 		preload?: Promise<AutoConfirm>;
+		/** Runs with the switch and its target after the person turned it on or off. */
+		onchanged?: (sw: AutoConfirm, targetId: number) => void;
 	} = $props();
 
 	const uid = $props.id();
@@ -64,13 +67,15 @@
 		if (busy) return;
 		busy = true;
 		error = '';
+		const id = targetId;
 		try {
 			sw = await call(
 				api.PUT('/auto-confirm/{targetKind}/{targetId}', {
-					params: { path: { targetKind, targetId } },
+					params: { path: { targetKind, targetId: id } },
 					body: { on }
 				})
 			);
+			onchanged?.(sw, id);
 		} catch (e) {
 			error = problemText(
 				e,

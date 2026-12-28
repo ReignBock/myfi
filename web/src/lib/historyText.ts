@@ -10,7 +10,7 @@ import { panelTitle } from './financeDayScreen.ts';
 import { closedDayLabels, scheduleText } from './income.ts';
 import { formatBp, formatCents } from './money.ts';
 import { isMonth, monthLabel } from './months.ts';
-import { balanceText, kindLabel } from './overview.ts';
+import { balanceText, formatMoney, kindLabel } from './overview.ts';
 import { formatApy } from './savings.ts';
 
 type Schemas = components['schemas'];
@@ -73,6 +73,8 @@ export type HistoryNames = {
 	/** The accounts the reader can see. */
 	accounts?: ReadonlyMap<number, string>;
 	selfId?: number;
+	/** What a bill's amounts are in. US dollars when left out. */
+	currency?: string;
 };
 
 type Rec = Record<string, unknown>;
@@ -279,6 +281,7 @@ function billTold(
 ): Told | null {
 	const what = text(after?.name) ?? text(before?.name);
 	if (!what) return null;
+	const money: Read = (v) => (isInt(v) ? formatMoney(v, names.currency ?? 'USD') : null);
 	const from = before && withSplit(before, names);
 	const to = after && withSplit(after, names);
 	if (action === 'bill.due') {

@@ -17,6 +17,8 @@
 		toSplitInput,
 		validateSplit,
 		type BillDetail,
+		type BillDue,
+		type BillFormState,
 		type SplitFormState
 	} from '#lib/bills.ts';
 	import AutoConfirmSwitch from '#lib/components/AutoConfirmSwitch.svelte';
@@ -40,8 +42,11 @@
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
 	import type { Fact } from '#lib/facts.ts';
+	import { focusProblem } from '#lib/formProblems.ts';
+	import { billDueHelp, billExpectedHelp, billLastPaidHelp, paidFromHelp } from '#lib/help.ts';
 	import { withSource } from '#lib/historyText.ts';
-	import { formatBp, formatCents } from '#lib/money.ts';
+	import { formatBp } from '#lib/money.ts';
+	import { onScreen } from '#lib/onScreen.ts';
 	import { formatMoney } from '#lib/overview.ts';
 	import { loadMe, type Me } from '#lib/session.ts';
 	import { autoConfirmShown } from '#lib/suggestions.ts';
@@ -61,10 +66,17 @@
 	let me = $state.raw<Me | null>(null);
 	let accounts = $state.raw<Account[]>([]);
 	let auto = $state.raw<AutoConfirm | null>(null);
+	/** The accounts this bill can be the payment of. */
+	let loans = $state.raw<Account[]>([]);
 	let status = $state<'loading' | 'ready' | 'failed' | 'missing'>('loading');
 	let failure = $state<unknown>(null);
 	let version = $state(0);
 	let seq = 0;
+
+	// An answer can come after the person has moved on to another bill, on this
+	// same page, or to another screen. Every action keeps the ID of the bill it
+	// started on, and drops what comes back once the page shows another.
+	const here = onScreen();
 
 	$effect(() => {
 		const id = billId;
@@ -93,10 +105,41 @@
 			: { targetKind: 'recurring' as const, targetId: b.id };
 	}
 
+	/**
+	 * The loans and promotions this bill can go on as: those the person can edit
+	 * that have their details filled in. A split goes on only where none runs yet,
+	 * and in US dollars.
+	 */
+	async function readLoans(b: BillDetail, list: Account[]): Promise<Account[]> {
+		if (!b.can.moveToAccount) return [];
+		const fit = list.filter(
+			(a) =>
+				(a.kind === 'loan' || a.kind === 'promotion') &&
+				canEdit(a.rights) &&
+				(!b.split || a.currency === 'USD')
+		);
+		if (fit.length === 0) return [];
+		const all = b.split ? await call(api.GET('/bills')).catch(() => []) : [];
+		const split = all.filter((x) => x.split).map((x) => x.accountId);
+		const ready = await Promise.all(
+			fit.map((a) =>
+				call(
+					api.GET('/accounts/{accountId}/details', { params: { path: { accountId: a.id } } })
+				).then(
+					(v) => v.details != null,
+					() => false
+				)
+			)
+		);
+		return fit.filter((a, i) => ready[i] && !split.includes(a.id));
+	}
+
 	async function load(id: number) {
 		const s = ++seq;
 		status = 'loading';
 		bill = null;
+		busy = false;
+		errors = {};
 		if (!Number.isInteger(id) || id < 1) {
 			status = 'missing';
 			return;
@@ -107,9 +150,9 @@
 				loadMe(),
 				call(api.GET('/accounts')).catch(() => [])
 			]);
-			const sw = await readAuto(b);
+			const [sw, fit] = await Promise.all([readAuto(b), readLoans(b, list)]);
 			if (s !== seq) return;
-			[bill, me, accounts, auto] = [b, who, list, sw];
+			[bill, me, accounts, auto, loans] = [b, who, list, sw, fit];
 			status = 'ready';
 		} catch (e) {
 			if (s !== seq) return;
@@ -118,30 +161,50 @@
 		}
 	}
 
-	/** Reads the bill again after a change, with the page as it is until then. */
-	async function reload() {
+	/**
+	 * Reads bill id again after a change, with the page as it is until then. A bill
+	 * the person no longer sees sends them to Bills. Says whether the page still
+	 * shows the bill.
+	 */
+	async function reload(id: number): Promise<boolean> {
+		if (id !== billId) return false;
 		const s = ++seq;
 		try {
-			const b = await read(billId);
-			const sw = await readAuto(b);
-			if (s !== seq) return;
-			[bill, auto] = [b, sw];
+			const b = await read(id);
+			const [sw, fit] = await Promise.all([readAuto(b), readLoans(b, accounts)]);
+			if (s !== seq) return id === billId;
+			[bill, auto, loans] = [b, sw, fit];
 			version++;
+			return true;
 		} catch (e) {
-			if (s !== seq) return;
-			if (gone(e)) leave(`You no longer see ${bill?.name ?? 'the bill'}.`);
+			if (s !== seq) return id === billId;
+			if (gone(e)) leave(id, `You no longer see ${bill?.name ?? 'the bill'}.`);
 			else {
 				failure = e;
 				status = 'failed';
 			}
+			return false;
 		}
 	}
 
-	/** Goes back to Bills, which says why. */
-	function leave(text: string) {
+	/** Goes from bill id back to Bills, which says why. */
+	function leave(id: number, text: string) {
+		if (id !== billId || !here()) return;
 		billNotice.text = text;
 		void goto(resolve('/(app)/bills'));
 	}
+
+	/**
+	 * What to say of an action on bill id that failed. Nothing when the bill is
+	 * gone: the person is on the way to Bills, which says so.
+	 */
+	async function failed(id: number, e: unknown, fallback: string): Promise<string | undefined> {
+		const missing = e instanceof ApiError && e.status === 404;
+		if (missing && !(await reload(id))) return undefined;
+		return problemText(e, fallback);
+	}
+
+	const at = (id: number) => ({ params: { path: { billId: id } } });
 
 	const amount = (cents: number) => formatMoney(cents, bill?.currency ?? 'USD');
 
@@ -152,7 +215,7 @@
 		if (line) out.push(line);
 		if (bill.accountId != null) {
 			const href = resolve('/(app)/accounts/[id]', { id: String(bill.accountId) });
-			out.push({ text: 'Open the account', href });
+			out.push({ text: `${bill.name} details`, href: `${href}?open=details` });
 		}
 		if (bill.paidFromAccountId != null && bill.paidFromName) {
 			const href = resolve('/(app)/accounts/[id]', { id: String(bill.paidFromAccountId) });
@@ -178,6 +241,8 @@
 	let popup = $state<Popup>();
 	let panel = $state<Panel>('menu');
 	let menuButton = $state<HTMLButtonElement>();
+	// Goes up with each opening, so every form starts afresh.
+	let opening = $state(0);
 
 	const panelTitles: Record<Exclude<Panel, 'menu'>, string> = {
 		edit: 'Edit bill',
@@ -195,9 +260,6 @@
 				: panelTitles[panel]
 	);
 
-	const loans = $derived(
-		accounts.filter((a) => (a.kind === 'loan' || a.kind === 'promotion') && canEdit(a.rights))
-	);
 	const showsAuto = $derived(auto != null && autoConfirmShown(auto));
 
 	type Item = { label: string; run: () => void };
@@ -217,12 +279,23 @@
 		return out;
 	});
 
+	/** Takes the focus to the first of these that shows, when nothing has it. */
+	async function keepFocus(...places: (() => HTMLElement | null | undefined)[]) {
+		await tick();
+		if (document.activeElement !== document.body) return;
+		for (const place of places) {
+			const el = place();
+			if (el) return el.focus();
+		}
+	}
+
 	/** Shows a part in the popup, opened under from unless it is open already. */
 	async function openPanel(p: Panel, from?: HTMLElement) {
 		if (p === 'split') startSplit();
 		if (p === 'paidFrom') startPaidFrom();
 		if (p === 'move') startMove();
 		panel = p;
+		opening++;
 		if (from) {
 			await tick();
 			popup?.open(from);
@@ -243,34 +316,32 @@
 	let moveDialog = $state<ConfirmDialog>();
 	let offerDialog = $state<ConfirmDialog>();
 
-	const path = $derived({ params: { path: { billId } } });
-
 	async function remove(): Promise<string | void> {
-		const name = bill?.name;
+		const [id, name] = [billId, bill?.name];
 		try {
-			await call(api.DELETE('/bills/{billId}', path));
+			await call(api.DELETE('/bills/{billId}', at(id)));
 		} catch (e) {
-			return problemText(e, 'The bill could not be deleted. Try again.');
+			return failed(id, e, 'The bill could not be deleted. Try again.');
 		}
-		leave(`${name} is deleted.`);
+		leave(id, `${name} is deleted.`);
 	}
 
 	async function stop(): Promise<string | void> {
+		const id = billId;
 		try {
-			await call(api.POST('/bills/{billId}/stop', path));
+			await call(api.POST('/bills/{billId}/stop', at(id)));
 		} catch (e) {
-			return problemText(e, 'The bill could not be stopped. Try again.');
+			return failed(id, e, 'The bill could not be stopped. Try again.');
 		}
-		await reload();
+		await reload(id);
 	}
 
-	async function edited(saved: unknown) {
+	async function edited(saved: unknown, form: BillFormState, id = billId) {
 		if (!saved) {
-			leave(`${bill?.name} is saved. You no longer see it.`);
+			leave(id, `${form.name.trim()} is saved. You no longer see it.`);
 			return;
 		}
-		popup?.close();
-		await reload();
+		if (await reload(id)) popup?.close();
 	}
 
 	// The split's form. A group that would see a loan's payment for the first time
@@ -279,6 +350,7 @@
 	let errors = $state<Record<string, string>>({});
 	let busy = $state(false);
 	let formEl = $state<HTMLFormElement>();
+	let splitButton = $state<HTMLElement>();
 
 	function startSplit() {
 		split = null;
@@ -294,13 +366,15 @@
 	);
 
 	async function showErrors() {
-		await tick();
-		formEl?.querySelector<HTMLElement>('[aria-invalid="true"], .top')?.focus();
+		const text = await focusProblem(formEl, errors);
+		if (text === undefined || errors.top) return;
+		errors = { ...errors, top: text };
+		await focusProblem(formEl, errors);
 	}
 
 	async function saveSplit(e: SubmitEvent) {
 		e.preventDefault();
-		if (busy || !split) return;
+		if (busy) return;
 		errors = validateSplit(split);
 		if (Object.keys(errors).length > 0) {
 			void showErrors();
@@ -311,36 +385,45 @@
 			return;
 		}
 		await putSplit();
+		void splitDone();
 	}
 
 	async function putSplit(): Promise<void> {
 		if (!split) return;
+		const id = billId;
 		busy = true;
 		try {
-			await call(api.PUT('/bills/{billId}/split', { ...path, body: toSplitInput(split) }));
-			await reload();
-			popup?.close();
+			await call(api.PUT('/bills/{billId}/split', { ...at(id), body: toSplitInput(split) }));
+			if (await reload(id)) popup?.close();
 		} catch (e) {
-			errors =
-				e instanceof ApiError && e.status === 422
-					? billProblem(e.problem)
-					: { top: problemText(e, 'The split could not be saved. Try again.') };
-			void showErrors();
+			const text = await failed(id, e, 'The split could not be saved. Try again.');
+			if (id !== billId || !text) return;
+			errors = e instanceof ApiError && e.status === 422 ? billProblem(e.problem) : { top: text };
 		} finally {
-			busy = false;
+			if (id === billId) busy = false;
 		}
 	}
 
+	/** After Save and its question: to the problem, or to the split that is there now. */
+	async function splitDone() {
+		if (Object.keys(errors).length > 0) return showErrors();
+		await keepFocus(() => {
+			const heading = document.getElementById('split-title');
+			if (heading) heading.tabIndex = -1;
+			return heading;
+		});
+	}
+
 	async function endSplit(): Promise<string | void> {
-		const name = bill?.name;
+		const [id, name] = [billId, bill?.name];
 		let left: unknown;
 		try {
-			left = await call(api.DELETE('/bills/{billId}/split', path));
+			left = await call(api.DELETE('/bills/{billId}/split', at(id)));
 		} catch (e) {
-			return problemText(e, 'The split could not be ended. Try again.');
+			return failed(id, e, 'The split could not be ended. Try again.');
 		}
-		if (left) await reload();
-		else leave(`${name} is not split any more. You no longer see it.`);
+		if (left) await reload(id);
+		else leave(id, `${name} is not split any more. You no longer see it.`);
 	}
 
 	// Paid from alone, for the payer of a split loan.
@@ -357,22 +440,24 @@
 	async function savePaidFrom(e: SubmitEvent) {
 		e.preventDefault();
 		if (busy) return;
+		const id = billId;
 		busy = true;
 		errors = {};
 		try {
 			await call(
 				api.PUT('/bills/{billId}/split/paid-from', {
-					...path,
+					...at(id),
 					body: { paidFromAccountId: paidFrom }
 				})
 			);
-			await reload();
-			popup?.close();
+			if (await reload(id)) popup?.close();
 		} catch (err) {
-			errors = { paidFromAccountId: problemText(err, 'It could not be saved. Try again.') };
+			const text = await failed(id, err, 'It could not be saved. Try again.');
+			if (id !== billId || !text) return;
+			errors = { paidFromAccountId: text };
 			void showErrors();
 		} finally {
-			busy = false;
+			if (id === billId) busy = false;
 		}
 	}
 
@@ -391,14 +476,16 @@
 
 	async function move(): Promise<string | void> {
 		if (loanId == null) return;
+		const id = billId;
 		let moved: { id: number };
 		try {
 			moved = await call(
-				api.POST('/bills/{billId}/account', { ...path, body: { accountId: loanId } })
+				api.POST('/bills/{billId}/account', { ...at(id), body: { accountId: loanId } })
 			);
 		} catch (e) {
-			return problemText(e, 'The bill could not be moved. Try again.');
+			return failed(id, e, 'The bill could not be moved. Try again.');
 		}
+		if (id !== billId || !here()) return;
 		popup?.close();
 		await goto(resolve('/(app)/bills/[id]', { id: String(moved.id) }));
 	}
@@ -406,18 +493,19 @@
 	// After an actual amount that differs: the bill can expect it from now on.
 	let offered = $state(0);
 
-	async function offer(cents: number, from: HTMLElement | null) {
-		if (!bill || !offersAmount(bill, cents)) return;
+	async function offer(id: number, cents: number, from: HTMLElement | null) {
+		if (bill?.id !== id || !offersAmount(bill, cents)) return;
 		offered = cents;
 		await offerDialog?.show(from);
 	}
 
 	async function takeOffer(): Promise<string | void> {
 		if (!bill?.firstOn || !bill.repeat) return;
+		const id = bill.id;
 		try {
 			await call(
 				api.PUT('/bills/{billId}', {
-					...path,
+					...at(id),
 					body: {
 						name: bill.name,
 						expectedCents: offered,
@@ -429,15 +517,18 @@
 				})
 			);
 		} catch (e) {
-			return problemText(e, 'The expected amount could not be changed. Try again.');
+			// Someone else changed the bill: the question shows what it expects now.
+			if (e instanceof ApiError && e.status === 409) await reload(id);
+			return failed(id, e, 'The expected amount could not be changed. Try again.');
 		}
-		await reload();
+		await reload(id);
 	}
 
 	async function historyPage(next: string | number | null) {
+		const id = billId;
 		const query = next == null ? {} : { before: Number(next) };
 		const p = await call(
-			api.GET('/bills/{billId}/history', { params: { path: { billId }, query } })
+			api.GET('/bills/{billId}/history', { params: { path: { billId: id }, query } })
 		);
 		return {
 			entries: p.entries.map((e) => withSource(e, 'bill')),
@@ -459,13 +550,15 @@
 
 {#snippet actions()}
 	{#if bill?.can.split && !bill.split}
-		<Button
-			variant="secondary"
-			popup
-			onclick={(e) => openPanel('split', e.currentTarget as HTMLElement)}
-		>
-			Split this bill
-		</Button>
+		<span bind:this={splitButton}>
+			<Button
+				variant="secondary"
+				popup
+				onclick={(e) => openPanel('split', e.currentTarget as HTMLElement)}
+			>
+				Split this bill
+			</Button>
+		</span>
 	{/if}
 	{#if items.length > 0}
 		<button
@@ -509,24 +602,27 @@
 		{const expected = $derived(next?.expectedCents ?? bill.expectedCents)}
 		<Figures>
 			<Figure
-				label="Next due"
+				label="Due"
+				help={billDueHelp}
 				value={next ? formatDate(next.dueOn) : 'Nothing due'}
 				overdue={next?.status === 'overdue'}
 			/>
 			<Figure
 				label="Expected"
+				help={billExpectedHelp(bill.kind !== 'bill')}
 				value={expected != null ? amount(expected) : 'None'}
 				tag={next?.predicted ? 'Estimate' : undefined}
 			/>
 			<Figure
 				label="Last paid"
+				help={billLastPaidHelp}
 				value={last ? (lastCents != null ? amount(lastCents) : 'Paid another way') : 'Not yet'}
 				note={last ? formatDate(last.dueOn) : undefined}
 			/>
 		</Figures>
 
 		{#if waiting}
-			{const on = $derived(waiting.scheduledOn)}
+			{const due: BillDue = $derived(waiting)}
 			<div class="prompt">
 				<Prompt
 					tone="alert"
@@ -534,7 +630,7 @@
 						? `${bill.overdueCount} due dates are overdue.`
 						: `The payment due ${formatDate(waiting.dueOn)} is overdue.`}
 					action="Review"
-					onclick={() => payments?.show(on)}
+					onclick={() => payments?.show(due)}
 				/>
 			</div>
 		{/if}
@@ -583,16 +679,18 @@
 			</Section>
 		{/if}
 
-		<Section title="Payments" id="payments-title">
-			<BillPayments
-				bind:this={payments}
-				{bill}
-				today={me.today}
-				{openOn}
-				onchanged={reload}
-				onactual={offer}
-			/>
-		</Section>
+		{#if bill.dues.length > 0}
+			<Section title="Payments" id="payments-title">
+				<BillPayments
+					bind:this={payments}
+					{bill}
+					today={me.today}
+					{openOn}
+					onchanged={reload}
+					onactual={offer}
+				/>
+			</Section>
+		{/if}
 
 		<Popup
 			bind:this={popup}
@@ -609,35 +707,65 @@
 			{:else}
 				<div class="menu-body">
 					<h2 class="popup-title">{panelTitle}</h2>
-					{#if panel === 'edit'}
-						<BillEditor
-							{bill}
-							{me}
-							{accounts}
-							groups={data.groups}
-							onsaved={edited}
-							oncancel={() => popup?.close()}
-						/>
-					{:else if panel === 'split' && data.groupsError}
-						<LoadFailed
-							text="Groups could not be loaded."
-							error={data.groupsError}
-							onretry={() => refreshAll()}
-						/>
-					{:else if panel === 'split'}
-						<form novalidate onsubmit={saveSplit} bind:this={formEl}>
-							{#if errors.top}<p class="error top" role="alert" tabindex="-1">{errors.top}</p>{/if}
-							{#if bill.split}<p class="muted">Group: {bill.split.groupName}</p>{/if}
-							<BillSplitForm
-								bind:split
+					{#key opening}
+						{#if panel === 'edit'}
+							<BillEditor
+								{bill}
+								{me}
+								{accounts}
 								groups={data.groups}
-								meId={me.person?.id}
-								current={bill.split}
-								dues={starts}
-								{errors}
-								disabled={busy}
+								onsaved={edited}
+								onstale={reload}
+								oncancel={() => popup?.close()}
 							/>
-							{#if split}
+						{:else if panel === 'split' && data.groupsError}
+							<LoadFailed
+								text="Groups could not be loaded."
+								error={data.groupsError}
+								onretry={() => refreshAll()}
+							/>
+						{:else if panel === 'split'}
+							<form novalidate onsubmit={saveSplit} bind:this={formEl}>
+								{#if errors.top}<p class="error top" role="alert" data-problem tabindex="-1">
+										{errors.top}
+									</p>{/if}
+								<BillSplitForm
+									bind:split
+									groups={data.groups}
+									meId={me.person?.id}
+									current={bill.split}
+									dues={starts}
+									{errors}
+									disabled={busy}
+								/>
+								{#if data.groups.length > 0}
+									<div class="buttons">
+										<Button variant="secondary" disabled={busy} onclick={() => popup?.close()}>
+											Cancel
+										</Button>
+										<Button type="submit" needsConnection disabled={busy}>
+											{busy ? 'Saving' : 'Save'}
+										</Button>
+									</div>
+								{/if}
+							</form>
+						{:else if panel === 'paidFrom'}
+							<form novalidate onsubmit={savePaidFrom} bind:this={formEl}>
+								<Field label="Paid from" help={paidFromHelp} error={errors.paidFromAccountId}>
+									{#snippet input({ id, describedby, invalid })}
+										<select
+											{id}
+											bind:value={paidFrom}
+											aria-describedby={describedby}
+											aria-invalid={invalid}
+										>
+											<option value={null}>Your default paying account</option>
+											{#each sources as a (a.id)}
+												<option value={a.id}>{a.shownName}</option>
+											{/each}
+										</select>
+									{/snippet}
+								</Field>
 								<div class="buttons">
 									<Button variant="secondary" disabled={busy} onclick={() => popup?.close()}>
 										Cancel
@@ -646,62 +774,45 @@
 										{busy ? 'Saving' : 'Save'}
 									</Button>
 								</div>
-							{/if}
-						</form>
-					{:else if panel === 'paidFrom'}
-						<form novalidate onsubmit={savePaidFrom} bind:this={formEl}>
-							<Field label="Paid from" error={errors.paidFromAccountId}>
-								{#snippet input({ id, describedby, invalid })}
-									<select
-										{id}
-										bind:value={paidFrom}
-										aria-describedby={describedby}
-										aria-invalid={invalid}
-									>
-										<option value={null}>Your default paying account</option>
-										{#each sources as a (a.id)}
-											<option value={a.id}>{a.shownName}</option>
-										{/each}
-									</select>
-								{/snippet}
-							</Field>
-							<div class="buttons">
-								<Button variant="secondary" disabled={busy} onclick={() => popup?.close()}>
-									Cancel
-								</Button>
-								<Button type="submit" needsConnection disabled={busy}>
-									{busy ? 'Saving' : 'Save'}
-								</Button>
-							</div>
-						</form>
-					{:else if panel === 'move'}
-						<form novalidate onsubmit={askMove}>
-							<p>The account then sets the amount and the due dates, and this bill stops.</p>
-							<Field label="Account">
-								{#snippet input({ id })}
-									<select {id} bind:value={loanId}>
-										{#each loans as a (a.id)}
-											<option value={a.id}>{a.shownName}</option>
-										{/each}
-									</select>
-								{/snippet}
-							</Field>
-							<div class="buttons">
-								<Button variant="secondary" onclick={() => popup?.close()}>Cancel</Button>
-								<Button type="submit" needsConnection>Continue</Button>
-							</div>
-						</form>
-					{:else if panel === 'auto' && auto}
-						{const target = $derived(autoTarget(bill))}
-						<AutoConfirmSwitch
-							targetKind={target.targetKind}
-							targetId={target.targetId}
-							noun="this bill"
-							preload={Promise.resolve(auto)}
-						/>
-					{:else if panel === 'history'}
-						<PagedHistory fetchPage={historyPage} {version} label="history" />
-					{/if}
+							</form>
+						{:else if panel === 'move'}
+							<form novalidate onsubmit={askMove}>
+								<p>The account then sets the amount and the due dates.</p>
+								<Field label="Account">
+									{#snippet input({ id })}
+										<select {id} bind:value={loanId}>
+											{#each loans as a (a.id)}
+												<option value={a.id}>{a.shownName}</option>
+											{/each}
+										</select>
+									{/snippet}
+								</Field>
+								<div class="buttons">
+									<Button variant="secondary" onclick={() => popup?.close()}>Cancel</Button>
+									<Button type="submit" needsConnection>Continue</Button>
+								</div>
+							</form>
+						{:else if panel === 'auto' && auto}
+							{const target = $derived(autoTarget(bill))}
+							<AutoConfirmSwitch
+								targetKind={target.targetKind}
+								targetId={target.targetId}
+								noun="this bill"
+								preload={Promise.resolve(auto)}
+								onchanged={(sw, id) => {
+									if (bill && autoTarget(bill).targetId === id) auto = sw;
+								}}
+							/>
+						{:else if panel === 'history'}
+							<PagedHistory
+								fetchPage={historyPage}
+								{version}
+								label="history"
+								linked={false}
+								currency={bill.currency}
+							/>
+						{/if}
+					{/key}
 				</div>
 			{/if}
 		</Popup>
@@ -739,6 +850,11 @@
 			confirmLabel="End split"
 			busyLabel="Ending"
 			onconfirm={endSplit}
+			onclose={() =>
+				keepFocus(
+					() => splitButton?.querySelector('button'),
+					() => menuButton
+				)}
 		>
 			{#snippet body()}
 				<p>
@@ -754,6 +870,7 @@
 			confirmLabel="Split"
 			busyLabel="Saving"
 			onconfirm={putSplit}
+			onclose={splitDone}
 		>
 			{#snippet body()}
 				<p>
@@ -783,8 +900,8 @@
 
 		<ConfirmDialog
 			bind:this={offerDialog}
-			title="Use {formatCents(offered)} as the expected amount from now on?"
-			confirmLabel="Use {formatCents(offered)}"
+			title="Use {amount(offered)} as the expected amount from now on?"
+			confirmLabel="Use {amount(offered)}"
 			busyLabel="Saving"
 			onconfirm={takeOffer}
 		>
@@ -805,9 +922,6 @@
 	}
 	.lead {
 		margin-bottom: var(--space-3);
-	}
-	.muted {
-		color: var(--muted);
 	}
 	.stack {
 		display: grid;

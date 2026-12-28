@@ -3,15 +3,19 @@
 	import type { StatusWord } from '#lib/overview.ts';
 	import HelpTip from './HelpTip.svelte';
 
-	// A coloured bubble for a word about an amount: Estimate, Expected, or
-	// where an amount due stands. It says what it means on hover, focus or tap.
+	// A coloured bubble for a word about an amount: Estimate, Expected, where
+	// an amount due stands, or Automatic on a payment that myFi linked. It says what it means on hover, focus or tap.
 	// text shows in place of the word ("$50 paid" for Part paid). before puts
 	// it left of the amount, so right-aligned amounts line up.
 	let {
 		tag,
 		text = tag,
 		before = false
-	}: { tag: StatusWord | 'Estimate' | 'Expected'; text?: string; before?: boolean } = $props();
+	}: {
+		tag: StatusWord | 'Estimate' | 'Expected' | 'Automatic';
+		text?: string;
+		before?: boolean;
+	} = $props();
 
 	const tones = {
 		Estimate: 'estimate',
@@ -19,7 +23,8 @@
 		Overdue: 'overdue',
 		'Not paid yet': 'open',
 		'Part paid': 'part',
-		Covered: 'covered'
+		Covered: 'covered',
+		Automatic: 'automatic'
 	} as const;
 </script>
 
@@ -56,5 +61,8 @@
 	}
 	.covered {
 		--c: var(--tag-kind);
+	}
+	.automatic {
+		--c: var(--tag-hidden);
 	}
 </style>

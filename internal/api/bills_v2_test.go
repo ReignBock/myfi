@@ -48,19 +48,22 @@ type entryBody struct {
 }
 
 type oneBillBody struct {
-	ID           int64   `json:"id"`
-	Revision     int64   `json:"revision"`
-	Kind         string  `json:"kind"`
-	Name         string  `json:"name"`
-	NameHidden   bool    `json:"nameHidden"`
-	Expected     *int64  `json:"expectedCents"`
-	Repeat       *string `json:"repeat"`
-	FirstOn      *string `json:"firstOn"`
-	StoppedOn    *string `json:"stoppedOn"`
-	AccountID    *int64  `json:"accountId"`
-	PaidFrom     *int64  `json:"paidFromAccountId"`
-	PaidFromName *string `json:"paidFromName"`
-	Split        *struct {
+	OwnerName     string  `json:"ownerName"`
+	LastStatus    string  `json:"lastStatus"`
+	LastPaidCents *int64  `json:"lastPaidCents"`
+	ID            int64   `json:"id"`
+	Revision      int64   `json:"revision"`
+	Kind          string  `json:"kind"`
+	Name          string  `json:"name"`
+	NameHidden    bool    `json:"nameHidden"`
+	Expected      *int64  `json:"expectedCents"`
+	Repeat        *string `json:"repeat"`
+	FirstOn       *string `json:"firstOn"`
+	StoppedOn     *string `json:"stoppedOn"`
+	AccountID     *int64  `json:"accountId"`
+	PaidFrom      *int64  `json:"paidFromAccountId"`
+	PaidFromName  *string `json:"paidFromName"`
+	Split         *struct {
 		GroupID   int64  `json:"groupId"`
 		GroupName string `json:"groupName"`
 		PayerID   int64  `json:"payerId"`
@@ -262,6 +265,11 @@ func TestBillChangeTakesSight(t *testing.T) {
 	s := newLinkSetup(t)
 	b := s.addBill(t, s.jordan, map[string]any{"paidFromAccountId": s.everyday})
 	s.shareAccount(t, s.everyday, s.riley, "edit")
+	var seen oneBillBody
+	s.e.As(s.riley).Do("GET", at("/bills/%d", b.ID), nil).Decode(&seen)
+	if seen.OwnerName != "Jordan" {
+		t.Errorf("Riley picks the account for %q", seen.OwnerName)
+	}
 	res := s.e.As(s.riley).Do("PUT", at("/bills/%d", b.ID), phoneBill(map[string]any{"revision": b.Revision}))
 	if res.Status != 204 || len(res.Body) != 0 {
 		t.Fatalf("change = %d %s", res.Status, res.Body)
@@ -776,6 +784,15 @@ func TestBillCurrencyAndPast(t *testing.T) {
 	got := map[int64]string{}
 	for _, b := range list {
 		got[b.ID] = fmt.Sprint(b.Currency, " ", b.Past)
+	}
+	i := slices.IndexFunc(list, func(b oneBillBody) bool { return b.ID == once.ID })
+	if b := list[i]; b.LastStatus != "paid" || b.LastPaidCents == nil || *b.LastPaidCents != 6500 {
+		t.Errorf("a paid bill was last %s, %v", b.LastStatus, b.LastPaidCents)
+	}
+	var whole oneBillBody
+	s.e.As(s.jordan).Do("GET", at("/bills/%d", once.ID), nil).Decode(&whole)
+	if whole.LastStatus != "paid" || whole.LastPaidCents == nil || *whole.LastPaidCents != 6500 {
+		t.Errorf("alone it was last %s, %v", whole.LastStatus, whole.LastPaidCents)
 	}
 	delete(got, scalar(t, s.e, `select d.bill_id from bill_dues d join split_entries e on e.bill_due_id = d.id where e.id = $1`, s.bill.ID))
 	want := map[int64]string{s.billOf(t, loan): "EUR false", due.ID: "USD false", late.ID: "USD false", stopped.ID: "USD true", once.ID: "USD true", open.ID: "USD false"}

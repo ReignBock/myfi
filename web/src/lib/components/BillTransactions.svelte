@@ -1,5 +1,4 @@
 <script lang="ts">
-	import TagTip from './TagTip.svelte';
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { billLinkControl } from '#lib/links.ts';
@@ -7,6 +6,7 @@
 	import Button from './Button.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import Section from './Section.svelte';
+	import WordTag from './WordTag.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type BillLink = components['schemas']['BillLink'];
@@ -84,13 +84,11 @@
 					<td class="amt">{formatCents(l.amountCents)}</td>
 					<td class="act">
 						<span class="controls">
-							{#if l.automatic}<TagTip tag="Automatic">
-									<span class="tag">Automatic</span>
-								</TagTip>{/if}
+							{#if l.automatic}<WordTag tag="Automatic" />{/if}
 							{#if control && l.transactionId != null}
 								{const id = $derived(l.transactionId)}
 								<Button
-									variant="secondary"
+									variant="quiet"
 									needsConnection
 									disabled={busy !== null}
 									onclick={(e) => ask(id, e.currentTarget as HTMLElement)}
@@ -135,11 +133,6 @@
 		justify-content: flex-end;
 		align-items: center;
 		gap: var(--space-2);
-	}
-	.tag {
-		color: var(--attention);
-		font-size: var(--text-xs);
-		font-weight: 600;
 	}
 	tr.below > td {
 		padding-top: 0;

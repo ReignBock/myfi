@@ -32,6 +32,7 @@
 		dues,
 		firstGroup,
 		errors,
+		optional = false,
 		disabled = false
 	}: {
 		split: SplitFormState | null;
@@ -45,6 +46,8 @@
 		firstGroup?: number | null;
 		/** Messages by field, as validateSplit names them. */
 		errors: Record<string, string>;
+		/** The form can be saved with Split off. */
+		optional?: boolean;
 		disabled?: boolean;
 	} = $props();
 
@@ -76,6 +79,8 @@
 		groupId = id;
 		loaded = null;
 		failure = null;
+		// What another group's split holds is never saved for this one.
+		if (split?.groupId !== id) split = null;
 		try {
 			const path = { params: { path: { groupId: id } } };
 			const [group, types] = await Promise.all([
@@ -104,6 +109,10 @@
 		return list;
 	});
 
+	// Save cannot go on without what these states miss, so it says so here.
+	const refused = $derived(!!(errors.split ?? errors.billTypeId));
+	const orOff = $derived(optional ? ', or turn off Split.' : '.');
+
 	// The percentages follow the bill type until the person changes them.
 	function followType() {
 		if (!split || !loaded || split.own) return;
@@ -112,14 +121,22 @@
 	}
 </script>
 
+{#snippet missing(text: string)}
+	{#if refused}<p class="missing" role="alert" data-problem tabindex="-1">{text}</p>{/if}
+{/snippet}
+
 {#if groups.length === 0}
 	<div class="none">
 		<p>You are in no group yet. A group holds the people you split bills with.</p>
 		<ButtonLink variant="secondary" href={resolve('/(app)/groups/new')}>Create a group</ButtonLink>
+		{@render missing(`Create a group first${orOff}`)}
 	</div>
 {:else}
-	{#if groups.length === 1 && dues && !current}
-		<p class="group">Group: {groups[0]!.name}</p>
+	{#if current || (dues && groups.length === 1)}
+		<dl>
+			<dt>Group</dt>
+			<dd>{current?.groupName ?? groups[0]!.name}</dd>
+		</dl>
 	{/if}
 	{#if !current && groups.length > 1}
 		<Field label="Group" error={errors.groupId}>
@@ -146,11 +163,13 @@
 			error={failure}
 			onretry={() => groupId != null && pick(groupId)}
 		/>
+		{@render missing(`The group is not loaded. Try again${orOff}`)}
 	{:else if !loaded || !split}
 		<div class="loading" role="status" aria-label="Loading the group">
 			<Skeleton class="sk-field" />
 			<Skeleton class="sk-field" />
 		</div>
+		{@render missing('The group is still loading. Save again in a moment.')}
 	{:else if choices.length === 0}
 		<div class="none">
 			<p>{loaded.group.name} has no bill types yet. A bill type holds the usual percentages.</p>
@@ -160,6 +179,7 @@
 			>
 				Group settings
 			</ButtonLink>
+			{@render missing(`Add a bill type in Group settings first${orOff}`)}
 		</div>
 	{:else}
 		<Field label="Bill type" error={errors.billTypeId}>
@@ -228,8 +248,23 @@
 	p {
 		margin: 0;
 	}
-	.group {
+	dl {
+		display: grid;
+		gap: var(--space-1);
+		margin: 0;
+	}
+	dt {
 		color: var(--muted);
+		font-size: var(--text-xs);
+	}
+	dd {
+		margin: 0;
+		overflow-wrap: anywhere;
+	}
+	.missing {
+		padding-left: var(--space-2);
+		border-left: 2px solid var(--attention);
+		color: var(--attention);
 	}
 	.none {
 		display: grid;

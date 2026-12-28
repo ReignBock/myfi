@@ -144,6 +144,7 @@ func toBillDue(d accounts.BillDue) gen.BillDue {
 func toBillSummary(v accounts.BillView) gen.BillSummary {
 	out := gen.BillSummary{Id: v.ID, Revision: v.Revision, Kind: gen.BillSummaryKind(v.Kind), Name: v.Name, NameHidden: v.Rights.Anonymous,
 		Currency: v.Currency, Past: v.Past, ExpectedCents: centsPtr(v.Expected), AccountId: v.AccountID, PaidFromAccountId: v.PaidFrom, PaidFromName: textPtr(v.PaidFromName),
+		OwnerName:    textPtr(v.OwnerName),
 		OverdueCount: v.OverdueCount, OverdueCents: int64(v.Overdue), LeftThisMonthCents: int64(v.LeftThisMonth),
 		Can: gen.BillCan{Change: v.Can.Change, PickPaidFrom: v.Can.PickPaidFrom, Stop: v.Can.Stop, Remove: v.Can.Delete, Split: v.Can.Split,
 			EndSplit: v.Can.EndSplit, MoveToAccount: v.Can.MoveToAccount, AutoConfirm: v.Can.AutoConfirm, History: v.Can.History}}
@@ -159,6 +160,10 @@ func toBillSummary(v accounts.BillView) gen.BillSummary {
 		next := toBillDue(*v.Next)
 		out.Next = &next
 	}
+	if v.Last != nil {
+		status := gen.BillSummaryLastStatus(toBillDueStatus(v.Last.Status))
+		out.LastStatus, out.LastPaidCents = &status, centsPtr(v.Last.PaidAmount())
+	}
 	return out
 }
 
@@ -166,9 +171,13 @@ func toBillDetail(v accounts.BillView, dues []accounts.BillDue) gen.BillDetail {
 	b := toBillSummary(v)
 	out := gen.BillDetail{Id: b.Id, Revision: b.Revision, Kind: gen.BillDetailKind(b.Kind), Name: b.Name, NameHidden: b.NameHidden,
 		Currency: b.Currency, Past: b.Past, ExpectedCents: b.ExpectedCents, Repeat: b.Repeat, FirstOn: b.FirstOn, StoppedOn: b.StoppedOn, AccountId: b.AccountId,
-		PaidFromAccountId: b.PaidFromAccountId, PaidFromName: b.PaidFromName, Split: b.Split, Next: b.Next, OverdueCount: b.OverdueCount,
+		PaidFromAccountId: b.PaidFromAccountId, PaidFromName: b.PaidFromName, OwnerName: b.OwnerName, Split: b.Split, Next: b.Next, LastPaidCents: b.LastPaidCents, OverdueCount: b.OverdueCount,
 		OverdueCents: b.OverdueCents, LeftThisMonthCents: b.LeftThisMonthCents, Can: b.Can,
 		Dues: make([]gen.BillDue, 0, len(dues)), People: toPeople(v.People)}
+	if b.LastStatus != nil {
+		status := gen.BillDetailLastStatus(*b.LastStatus)
+		out.LastStatus = &status
+	}
 	for _, d := range dues {
 		out.Dues = append(out.Dues, toBillDue(d))
 	}

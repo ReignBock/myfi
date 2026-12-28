@@ -46,8 +46,8 @@ All in `web/src/lib/components/` unless a path is given.
 
 ## Fields (`Field`)
 
-- `unit` shows `$` before the value, and `%`, `days` or `months` after it. The label does not repeat the unit. A day of the month has none.
-- A `$` field fills in the cents when it loses focus. Forms fill amounts with `centsToInput`.
+- `unit` shows `$` before the value, and `%`, `days`, `months` or another currency's code after it. `moneyUnit` gives the unit of an amount. The label does not repeat the unit. A day of the month has none.
+- A field for an amount fills in the cents when it loses focus. Forms fill amounts with `centsToInput`.
 
 ## History (`HistoryList`, through `PagedHistory`)
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { dateWindow } from '#lib/billForm.ts';
@@ -8,6 +8,7 @@
 		billProblem,
 		maxName,
 		mergeBillForm,
+		moneyUnit,
 		payingAccounts,
 		toBillInput,
 		validateBill,
@@ -15,6 +16,8 @@
 		type BillFormState,
 		type BillSummary
 	} from '#lib/bills.ts';
+	import { focusProblem } from '#lib/formProblems.ts';
+	import { paidFromHelp } from '#lib/help.ts';
 	import type { Me } from '#lib/session.ts';
 	import BillSplitForm from './BillSplitForm.svelte';
 	import Button from './Button.svelte';
@@ -31,6 +34,7 @@
 		startSplit = false,
 		firstGroup = null,
 		onsaved,
+		onstale,
 		oncancel
 	}: {
 		/** The bill to change. Without one the form adds a bill. */
@@ -41,14 +45,26 @@
 		/** A new bill opens with Split on. */
 		startSplit?: boolean;
 		firstGroup?: number | null;
-		/** saved is undefined when the change took the person's sight of the bill. */
-		onsaved: (saved: BillSummary | undefined, form: BillFormState) => Promise<void> | void;
+		/**
+		 * saved is undefined when the change took the person's sight of the bill. id
+		 * is the bill that was changed, and undefined for a new one.
+		 */
+		onsaved: (
+			saved: BillSummary | undefined,
+			form: BillFormState,
+			id: number | undefined
+		) => Promise<void> | void;
+		/** The bill was changed or deleted elsewhere: runs before the form goes on with what it is now. */
+		onstale?: (id: number) => Promise<unknown>;
 		oncancel?: () => void;
 	} = $props();
 
 	// The bill the form shows: a newer one after someone else changed it.
 	let base = $state.raw(untrack(() => bill));
-	const start = untrack(() => billForm(bill ?? null, me.today, accounts.length > 0 && !startSplit));
+	// Someone with no accounts is here to share a bill, once they have a group.
+	const start = untrack(() =>
+		billForm(bill ?? null, me.today, startSplit || (accounts.length === 0 && groups.length > 0))
+	);
 	let shown = $state.raw<BillFormState>(start);
 	let form = $state<BillFormState>({ ...start });
 	let errors = $state<Record<string, string>>({});
@@ -70,6 +86,11 @@
 		choices.some((a) => a.id === form.paidFromAccountId) ? form.paidFromAccountId : null
 	);
 
+	// The account that pays sets the currency. A split bill is in US dollars.
+	const currency = $derived(
+		picks ? (choices.find((a) => a.id === picked)?.currency ?? 'USD') : (base?.currency ?? 'USD')
+	);
+
 	// What was paid follows the amount until the person types another.
 	function typeAmount(value: string) {
 		if (form.actual === form.amount) form.actual = value;
@@ -77,8 +98,10 @@
 	}
 
 	async function showErrors() {
-		await tick();
-		formEl?.querySelector<HTMLElement>('[aria-invalid="true"], .top')?.focus();
+		const text = await focusProblem(formEl, errors);
+		if (text === undefined || errors.top) return;
+		errors = { ...errors, top: text };
+		await focusProblem(formEl, errors);
 	}
 
 	async function save(e: SubmitEvent) {
@@ -97,7 +120,7 @@
 			const saved = base
 				? await call(api.PUT('/bills/{billId}', { params: { path: { billId: base.id } }, body }))
 				: await call(api.POST('/bills', { body }));
-			await onsaved(saved, form);
+			await onsaved(saved, form, base?.id);
 		} catch (err) {
 			await fail(err);
 			void showErrors();
@@ -112,7 +135,9 @@
 			return;
 		}
 		errors = { top: problemText(err, 'The bill could not be saved. Try again.') };
-		if (base && err instanceof ApiError && err.status === 409) await takeNew(base);
+		if (!base || !(err instanceof ApiError)) return;
+		if (err.status === 409) await takeNew(base);
+		else if (err.status === 404) await onstale?.(base.id);
 	}
 
 	// Someone else changed the bill: the form takes the new values and keeps what
@@ -123,10 +148,11 @@
 				api.GET('/bills/{billId}', { params: { path: { billId: old.id } } })
 			);
 			if (fresh.revision === old.revision) return;
-			const next = billForm(fresh, me.today, accounts.length > 0);
+			const next = billForm(fresh, me.today);
 			form = mergeBillForm(form, shown, next);
 			shown = next;
 			base = fresh;
+			await onstale?.(old.id);
 		} catch {
 			// The message above still says what happened.
 		}
@@ -138,7 +164,7 @@
 </script>
 
 <form novalidate onsubmit={save} aria-busy={saving} bind:this={formEl}>
-	{#if errors.top}<p class="top" role="alert" tabindex="-1">{errors.top}</p>{/if}
+	{#if errors.top}<p class="top" role="alert" data-problem tabindex="-1">{errors.top}</p>{/if}
 
 	<Field label="Name" error={errors.name}>
 		{#snippet input({ id, describedby, invalid })}
@@ -155,7 +181,7 @@
 		{/snippet}
 	</Field>
 
-	<Field label="Amount" unit="$" error={errors.amount}>
+	<Field label="Amount" unit={moneyUnit(currency)} error={errors.amount}>
 		{#snippet input({ id, describedby, invalid })}
 			<input
 				{id}
@@ -195,7 +221,7 @@
 	</div>
 
 	{#if picks}
-		<Field label="Paid from" error={errors.paidFromAccountId}>
+		<Field label="Paid from" help={paidFromHelp} error={errors.paidFromAccountId}>
 			{#snippet input({ id, describedby, invalid })}
 				<select
 					{id}
@@ -203,7 +229,9 @@
 					aria-describedby={describedby}
 					aria-invalid={invalid}
 				>
-					<option value={null}>Your default paying account</option>
+					<option value={null}>
+						{base?.ownerName ? `${base.ownerName}'s` : 'Your'} default paying account
+					</option>
 					{#each choices as a (a.id)}
 						<option value={a.id}>{a.shownName}</option>
 					{/each}
@@ -222,7 +250,7 @@
 			Already paid
 		</label>
 		{#if form.paid}
-			<Field label="Actual amount" unit="$" error={errors.actual}>
+			<Field label="Actual amount" unit={moneyUnit(currency)} error={errors.actual}>
 				{#snippet input({ id, describedby, invalid })}
 					<input
 						{id}
@@ -248,6 +276,7 @@
 				{meId}
 				{firstGroup}
 				{errors}
+				optional
 				disabled={saving}
 			/>
 		{/if}

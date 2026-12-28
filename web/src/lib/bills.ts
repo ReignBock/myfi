@@ -37,7 +37,8 @@ export type BillRow = {
 	name: string;
 	/** Null when nothing is due. A past bill has the day it was due or stopped. */
 	dueOn: string | null;
-	expectedCents: number | null;
+	/** What it expects. A past bill has what was paid last, when that is known. */
+	amountCents: number | null;
 	currency: string;
 	/** myFi predicts the amount. */
 	predicted: boolean;
@@ -64,12 +65,12 @@ function rowOf(b: BillSummary): BillRow {
 		id: b.id,
 		name: b.name,
 		dueOn: b.next?.dueOn ?? (b.past ? (b.stoppedOn ?? b.firstOn ?? null) : null),
-		expectedCents: b.next?.expectedCents ?? b.expectedCents ?? null,
+		amountCents: (b.past ? b.lastPaidCents : b.next?.expectedCents) ?? b.expectedCents ?? null,
 		currency: b.currency,
 		predicted: b.next?.predicted ?? false,
 		paidFrom: b.paidFromName ?? '',
 		split: b.split ? splitText(b.split) : '',
-		status: b.next?.status ?? (b.past && !stopped ? 'paid' : null),
+		status: b.next?.status ?? (b.past && !stopped ? (b.lastStatus ?? null) : null),
 		paidCents: b.next ? partPaid(b.next) : 0,
 		overdueCount: b.overdueCount,
 		stopped
@@ -155,6 +156,17 @@ export function statusText(status: BillStatus, paidCents: number, currency = 'US
 /** Tells a bill's due dates apart: a card can have two on one day. */
 export function dueId(d: Pick<BillDue, 'scheduledOn' | 'payoff' | 'promotionId'>): string {
 	return [d.scheduledOn, d.payoff ? 'payoff' : '', d.promotionId ?? ''].join('-');
+}
+
+/** The due date an address names by its scheduledOn: the overdue one of two on one day. */
+export function dueNamed(dues: BillDue[], scheduledOn: string): BillDue | null {
+	const on = dues.filter((d) => d.scheduledOn === scheduledOn);
+	return on.find((d) => d.status === 'overdue') ?? on[0] ?? null;
+}
+
+/** The unit in the box of an amount: "$", or another currency's code. */
+export function moneyUnit(currency: string): string {
+	return currency === 'USD' ? '$' : currency;
 }
 
 /** The newest due date that was paid, or null. */
@@ -263,7 +275,9 @@ function portionsInput(portions: PortionText[]): { personId: number; bp: number 
 	});
 }
 
-export function validateSplit(s: SplitFormState): Record<string, string> {
+/** The split's problems, by field. split is for one whose group is not there to choose from. */
+export function validateSplit(s: SplitFormState | null): Record<string, string> {
+	if (!s) return { split: 'Choose the group.' };
 	const errors: Record<string, string> = s.own ? portionErrors(s.portions) : {};
 	if (s.groupId == null) errors.groupId = 'Choose the group.';
 	if (s.billTypeId == null) errors.billTypeId = 'Choose a bill type.';
@@ -307,18 +321,18 @@ function formDate(b: BillDetail, today: string): string {
 	return b.repeat === 'never' ? first : (next?.scheduledOn ?? first);
 }
 
-/** The form for a bill, or for a new one. Without accounts a new bill starts split. */
-export function billForm(b: BillDetail | null, today: string, hasAccounts: boolean): BillFormState {
+/** The form for a bill, or for a new one, which can start split. */
+export function billForm(b: BillDetail | null, today: string, splitOn = false): BillFormState {
 	if (!b) {
 		return {
 			name: '',
 			amount: '',
 			date: today,
-			repeat: hasAccounts ? 'monthly' : 'never',
+			repeat: splitOn ? 'never' : 'monthly',
 			paidFromAccountId: null,
 			paid: false,
 			actual: '',
-			splitOn: !hasAccounts,
+			splitOn,
 			split: null,
 			today,
 			was: null
@@ -375,7 +389,7 @@ function dateError(date: string, today: string): string | null {
 
 /**
  * The form's problems, by field: name, amount, date, paidFromAccountId, actual,
- * and the split's: groupId, billTypeId, payerId, portions and
+ * and the split's: split, groupId, billTypeId, payerId, portions and
  * portion-<personId>. Empty when the form can be sent.
  */
 export function validateBill(f: BillFormState): Record<string, string> {
@@ -393,10 +407,7 @@ export function validateBill(f: BillFormState): Record<string, string> {
 		const actual = parseDollars(f.actual);
 		if ('error' in actual) errors.actual = actual.error;
 	}
-	if (f.splitOn) {
-		if (f.split) Object.assign(errors, validateSplit(f.split));
-		else errors.groupId = 'Choose the group.';
-	}
+	if (f.splitOn) Object.assign(errors, validateSplit(f.split));
 	return errors;
 }
 

@@ -1,5 +1,5 @@
 // Linking a transaction manually: which rows may be linked and to what, the
-// choices the picker offers, and the bill made from a transaction. The
+// choices the picker offers, and the form that splits a transaction. The
 // server checks every rule again and its refusal is what the person reads.
 
 import type { components } from './api/schema';
@@ -114,7 +114,7 @@ export function billChoiceText(b: {
 }
 
 /**
- * The bill form for a new bill made from a transaction: what it spent as the
+ * The form for the split of a transaction alone: what it spent as the
  * amount, its date, its description as the payee, and the account's owner
  * as the payer.
  */
