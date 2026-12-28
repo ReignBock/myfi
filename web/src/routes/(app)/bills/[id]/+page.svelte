@@ -5,7 +5,7 @@
 	import { page } from '$app/state';
 	import { api, ApiError, call, lateProblem, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { billNotice } from '#lib/billNotice.svelte.ts';
+	import { noteBill } from '#lib/billNotice.svelte.ts';
 	import {
 		billProblem,
 		lastPaid,
@@ -76,8 +76,8 @@
 	const here = onScreen();
 	let visit = $state(0);
 	let reads = 0;
-	// The name of the bill of each visit, for what fails after the person left it.
-	const names: Record<number, string> = {};
+	// The bill of each visit, for what fails after the person left it.
+	const visited: Record<number, { id: number; name: string }> = {};
 
 	// A line on top of the page: a save that failed after its form went away.
 	let line = $state('');
@@ -128,7 +128,7 @@
 			const sw = await readAuto(b);
 			if (v !== visit) return;
 			[bill, me, accounts, auto] = [b, who, list, sw];
-			names[v] = b.name;
+			visited[v] = { id: b.id, name: b.name };
 			status = 'ready';
 		} catch (e) {
 			if (v !== visit) return;
@@ -171,7 +171,7 @@
 		if (v !== visit || !here()) return;
 		// The notice says it on the screen that shows, so Bills has to show first.
 		await goto(resolve('/(app)/bills'));
-		billNotice.text = text;
+		noteBill(visited[v]!.id, text);
 	}
 
 	/**
@@ -181,13 +181,17 @@
 	 */
 	async function failed(v: number, e: unknown, fallback: string): Promise<string | undefined> {
 		if (v !== visit || !here()) {
-			billNotice.text = `${names[v]}: ${lateProblem(e, fallback)}`;
+			const { id, name } = visited[v]!;
+			noteBill(id, `${name}: ${lateProblem(e, fallback)}`);
 			return undefined;
 		}
 		const missing = e instanceof ApiError && e.status === 404;
 		if (missing && !(await reload(v))) return undefined;
 		return problemText(e, fallback);
 	}
+
+	/** Says what failed for a part of the page that was opened in visit v. */
+	const failing = (v: number) => (e: unknown, fallback: string) => failed(v, e, fallback);
 
 	const at = (id: number) => ({ params: { path: { billId: id } } });
 
@@ -330,12 +334,14 @@
 
 	/**
 	 * What to say in the form of opening o when its save in visit v failed. When the
-	 * form went away, the page says it instead.
+	 * form went away, the page says it instead, and shows the bill as it is now when
+	 * someone else changed it.
 	 */
 	async function refused(v: number, o: number, e: unknown, fallback: string) {
 		const text = await failed(v, e, fallback);
 		if (!text || shows(o)) return text;
 		line = lateProblem(e, fallback);
+		if (e instanceof ApiError && e.status === 409) await reload(v);
 		return undefined;
 	}
 
@@ -349,7 +355,7 @@
 	/** What follows a save of the form of opening o, in visit v. */
 	const edited = (v: number, o: number) => async (saved: unknown, form: BillFormState) => {
 		if (saved) await showSaved(v, o);
-		else leave(v, `${form.name.trim()} is saved. You no longer see it.`);
+		else void leave(v, `${form.name.trim()} is saved. You no longer see it.`);
 	};
 
 	/** Reads the bill again and closes the form of opening o that changed it. */
@@ -432,7 +438,7 @@
 			return failed(v, e, 'The split could not be ended. Try again.');
 		}
 		if (left) await reload(v);
-		else leave(v, `${name} is not split any more. You no longer see it.`);
+		else void leave(v, `${name} is not split any more. You no longer see it.`);
 	}
 
 	// Paid from alone, for the payer of a split loan.
@@ -583,7 +589,7 @@
 	meta={facts.length > 0 ? meta : undefined}
 	actions={bill ? actions : undefined}
 >
-	{#key visit}<BillNotice />{/key}
+	{#key billId}<BillNotice />{/key}
 	{#if line}<p class="line" role="alert">{line}</p>{/if}
 	{#if status === 'loading'}
 		<div class="stack" role="status" aria-label="Loading">
@@ -690,6 +696,7 @@
 					{openOn}
 					onchanged={reloading(visit)}
 					onactual={offer(visit)}
+					onfailed={failing(visit)}
 				/>
 			</Section>
 		{/if}

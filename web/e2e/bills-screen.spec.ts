@@ -820,6 +820,7 @@ async function twoBills(page: Page, info: TestInfo, base: string) {
 	const editing = page.getByRole('dialog', { name: 'Edit bill' });
 	return {
 		alpha,
+		beta,
 		alphaTitle: heading('Alpha bill'),
 		betaTitle: heading('Beta bill'),
 		toBeta,
@@ -974,6 +975,126 @@ test('a save that fails after the person left says so where they are', async ({ 
 	await follow(page, '/bills');
 	await expect(billRow(page, 'Alpha bill')).toBeVisible();
 	await expect(notice).toHaveCount(0);
+});
+
+test('a save that fails on another screen is said on the next bill', async ({ page }, info) => {
+	const t = await twoBills(page, info, 'Bill travellers');
+	const main = page.getByRole('main');
+	const said = (name: string) =>
+		main.getByRole('status').getByText(`${name}: The bill could not be saved. Try again.`);
+	const saving = async (id: number) => {
+		await menuItem(page, 'Edit');
+		const held = await hold(page, 'PUT', new RegExp(`/api/v1/bills/${id}$`), true);
+		await t.editing.getByRole('button', { name: 'Save' }).click();
+		await held.answered;
+		return held;
+	};
+	const alpha = await saving(t.alpha.id);
+	await t.toBeta();
+	const beta = await saving(t.beta.id);
+	await follow(page, '/profile');
+	await expect(page).toHaveURL(/\/profile/);
+	await expect(t.betaTitle).toHaveCount(0);
+	await alpha.release();
+	await beta.release();
+
+	// One line for each bill, and only once.
+	await follow(page, `/bills/${t.beta.id}`);
+	await expect(page.getByRole('heading', { name: 'Beta bill', level: 1 })).toBeVisible();
+	await expect(said('Alpha bill')).toBeVisible();
+	await expect(said('Beta bill')).toBeVisible();
+	await follow(page, '/bills');
+	await expect(billRow(page, 'Alpha bill')).toBeVisible();
+	await expect(said('Alpha bill')).toHaveCount(0);
+});
+
+test('a due date that fails to save after a move names its bill', async ({ page }, info) => {
+	const t = await twoBills(page, info, 'Bill dues');
+	const today = await todayOf(page.request);
+	const cash = await addCash(page.request, 'Dues cash', addDays(today, -5));
+	const tx = await ok<{ id: number }>(
+		await page.request.post(`/api/v1/accounts/${cash.id}/entries`, {
+			headers: origin,
+			data: { postedOn: today, amountCents: -1200, description: 'ALPHA CO' }
+		})
+	);
+	const notice = page.getByRole('main').getByRole('status');
+	const dues = new RegExp(`/api/v1/bills/${t.alpha.id}/dues/`);
+	const fails = async (method: string, path: RegExp, act: () => Promise<void>, text: string) => {
+		const held = await hold(page, method, path, true);
+		await act();
+		await held.answered;
+		await t.toBeta();
+		await held.release();
+		await expect(notice.getByText(`Alpha bill: ${text}`)).toBeVisible();
+		await page.goBack();
+		await expect(t.alphaTitle).toBeVisible();
+	};
+	await fails(
+		'PATCH',
+		dues,
+		async () => {
+			await rowAction(t.payments, longDay(today), 'Edit');
+			await t.payments.getByLabel('Comment').fill('Late');
+			await t.payments.getByRole('button', { name: 'Save' }).click();
+		},
+		'The due date could not be saved. Try again.'
+	);
+	await fails(
+		'PATCH',
+		dues,
+		() => rowAction(t.payments, longDay(today), 'Paid another way'),
+		'Paid another way could not be saved. Try again.'
+	);
+	const linked = await page.request.post(`/api/v1/transactions/${tx.id}/links`, {
+		headers: origin,
+		data: { kind: 'bill', billId: t.alpha.id, scheduledOn: today }
+	});
+	expect(linked.ok(), await linked.text()).toBe(true);
+	await page.reload();
+	await fails(
+		'DELETE',
+		new RegExp(`/api/v1/transactions/${tx.id}/links$`),
+		async () => {
+			await openRow(t.payments, longDay(today));
+			await t.payments.getByRole('button', { name: /^Unlink/ }).click();
+		},
+		'The link could not be removed. Try again.'
+	);
+});
+
+test('a stale save whose popup closed shows the bill as it is now', async ({ page }, info) => {
+	const t = await twoBills(page, info, 'Bill stale');
+	const now = await ok<{ revision: number; firstOn: string }>(
+		await page.request.get(`/api/v1/bills/${t.alpha.id}`)
+	);
+	await menuItem(page, 'Edit');
+	await t.editing.getByLabel('Amount').fill('14');
+	await ok(
+		await page.request.put(`/api/v1/bills/${t.alpha.id}`, {
+			headers: origin,
+			data: {
+				name: 'Alpha bill',
+				expectedCents: 7700,
+				firstOn: now.firstOn,
+				repeat: 'monthly',
+				revision: now.revision
+			}
+		})
+	);
+	const held = await hold(page, 'PUT', new RegExp(`/api/v1/bills/${t.alpha.id}$`));
+	await t.editing.getByRole('button', { name: 'Save' }).click();
+	await held.answered;
+	await page.keyboard.press('Escape');
+	await held.release();
+	await expect(page.getByRole('main').getByRole('alert')).toContainText('could not be saved');
+	await expect(t.payments).toContainText('$77');
+	await menuItem(page, 'Edit');
+	await expect(t.editing.getByLabel('Amount')).toHaveValue('77.00');
+	await t.editing.getByLabel('Amount').fill('78');
+	await t.editing.getByRole('button', { name: 'Save' }).click();
+	await expect(t.editing).toBeHidden();
+	await expect(t.payments).toContainText('$78');
 });
 
 test('a new amount is not offered over an open popup', async ({ page }, info) => {

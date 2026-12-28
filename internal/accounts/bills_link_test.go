@@ -1041,6 +1041,28 @@ func TestLinkOneCurrency(t *testing.T) {
 	}
 }
 
+// TestDueBeforeSplitInDollars: while a split runs, the whole bill is in US dollars,
+// also what was due before the split, whatever its account is in.
+func TestDueBeforeSplitInDollars(t *testing.T) {
+	f := newLinkFixture(t)
+	euros := f.syncedAccount(f.jordan, accounts.KindChecking, "Euros")
+	bill := f.addBill(f.jordan, f.paidFrom(phone("2026-11-10"), euros)).ID
+	f.split(f.jordan, bill, f.halves("2026-12-10"))
+	f.exec(`update accounts set currency = 'EUR' where id = $1`, euros)
+	if v, _ := f.readBill(f.jordan, bill); v.Currency != "USD" {
+		t.Fatalf("the bill is in %s", v.Currency)
+	}
+	tx := f.tx(euros, "2026-11-10", -6500, "PHONE CO")
+	f.suggestRun(f.jordan)
+	if n := f.count(`suggestions`) + f.count(`bill_links`); n != 0 {
+		t.Errorf("%d suggestions and links", n)
+	}
+	if err := f.svc.LinkToDue(f.ctx, f.jordan, tx, bill, day("2026-11-10")); conflictReason(err) != oneCurrency {
+		t.Errorf("euros = %v", err)
+	}
+	f.linkDue(f.jordan, f.tx(f.everyday, "2026-11-10", -6500, "PHONE CO"), bill, "2026-11-10")
+}
+
 // TestLinkEntryOneCurrency: so does a link to a group's entry, and one of a new bill.
 func TestLinkEntryOneCurrency(t *testing.T) {
 	f := newLinkFixture(t)

@@ -1,16 +1,21 @@
 // A popup drops down from under the button that opened it, its right edge on
 // the button's. Its width stops 16px short of the screen's left edge, so it
-// never runs off a narrow screen.
+// never runs off a narrow screen. A button too far left for a whole form moves
+// the popup to the right, as far as the screen has room.
+
+/** The width of a form in a popup. */
+const formWidth = 480;
 
 /** Where a popup opened from button sits, in pixels of the viewport. */
 export function popupPosition(
 	button: { right: number; bottom: number },
 	viewportWidth: number
 ): { top: number; right: number; maxWidth: number } {
+	const maxWidth = Math.max(button.right - 16, Math.min(formWidth, viewportWidth - 32));
 	return {
 		top: button.bottom + 4,
-		right: viewportWidth - button.right,
-		maxWidth: button.right - 16
+		right: Math.min(viewportWidth - button.right, viewportWidth - 16 - maxWidth),
+		maxWidth
 	};
 }
 

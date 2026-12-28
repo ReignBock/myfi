@@ -83,11 +83,11 @@ func (p payable) recurring() bool {
 }
 
 // checkCurrency checks that the due date is in the currency of a transaction: a
-// ConflictError. One that a group shares, or whose bill has no paying account, is
-// in US dollars.
+// ConflictError. One that a group shares is in US dollars. So is any other of a
+// bill with a running split or without a paying account.
 func (p payable) checkCurrency(ctx context.Context, q querier, currency string) error {
 	want := usd
-	if p.group == 0 && p.bill.PaidFrom != nil {
+	if p.group == 0 && p.split == nil && p.bill.PaidFrom != nil {
 		a, err := readLinkAccount(ctx, q, *p.bill.PaidFrom)
 		if err != nil {
 			return err
@@ -919,7 +919,7 @@ func dueCandidates(ctx context.Context, q querier, p, owner money.PersonID, t Tr
 		left join bill_splits sp on sp.id = run.id and sp.from_on <= d.scheduled_on
 		left join split_groups g on g.id = coalesce(e.group_id, sp.group_id)
 		where d.deleted_at is null and d.expected_cents is not null and b.account_id is null
-		  and (select a.currency from accounts a where a.id = $4) = case when g.id is not null or b.paid_from_account_id is null then 'USD'
+		  and (select a.currency from accounts a where a.id = $4) = case when g.id is not null or run.id is not null or b.paid_from_account_id is null then 'USD'
 			else (select a.currency from accounts a where a.id = b.paid_from_account_id) end
 		  and not exists (select 1 from bill_links l where l.bill_due_id = d.id)
 		  and (d.closed_at is null and coalesce(e.actual_cents, d.actual_cents) is null or e.id = any($3))

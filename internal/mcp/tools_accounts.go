@@ -670,7 +670,8 @@ func registerLinkTransaction(s *sdk.Server, e env, t Tool) {
 		InputSchema: linkTransactionSchema,
 		Description: "Links a transaction (transaction_id from list_transactions) to what it paid. " +
 			"action bill links money out to a shared bill: group_id and bill_id; the bill's amount becomes the total " +
-			"of its links. The split of one transaction takes no other. action payment links money out to the card, loan or promotion it paid: target_account_id. " +
+			"of its links. A shared bill is in US dollars and takes a transaction in US dollars only. " +
+			"The split of one transaction takes no other. action payment links money out to the card, loan or promotion it paid: target_account_id. " +
 			"action transfer pairs money out with the money in on another account: in_transaction_id; the amounts " +
 			"must match and the dates be at most 3 days apart. action unlink removes the transaction's links, undoes " +
 			"a match to an expected transaction, makes a bill's due date unpaid again, and deletes the split of the transaction alone. " +

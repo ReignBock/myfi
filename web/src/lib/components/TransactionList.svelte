@@ -1120,6 +1120,7 @@
 	}
 	tr.below > td {
 		padding-top: 0;
+		overflow-wrap: anywhere;
 	}
 	/* Tags are coloured pills, like an account's tags: one colour per word. */
 	.tag {
@@ -1213,13 +1214,8 @@
 		text-align: right;
 		white-space: nowrap;
 	}
-	/* A narrow phone: the year goes under the day, a tag above its amount, and a
-	   long word breaks. */
-	@media (max-width: 389px) {
-		.transactions .date {
-			min-width: 4rem;
-			white-space: normal;
-		}
+	/* A phone: a tag goes above its amount, and a long word breaks. */
+	@media (max-width: 767px) {
 		.amount {
 			flex-wrap: wrap;
 			justify-content: flex-end;
@@ -1227,6 +1223,13 @@
 		.transactions .desc {
 			min-width: 5.5rem;
 			overflow-wrap: anywhere;
+		}
+	}
+	/* A narrow phone: the year goes under the day too. */
+	@media (max-width: 389px) {
+		.transactions .date {
+			min-width: 4rem;
+			white-space: normal;
 		}
 	}
 	.quick {

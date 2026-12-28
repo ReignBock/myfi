@@ -330,6 +330,12 @@
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: var(--space-3);
 	}
+	/* A narrow phone has no room for a whole date beside a list. */
+	@media (max-width: 389px) {
+		.pair {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
 	.switch {
 		display: flex;
 		align-items: center;

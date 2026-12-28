@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
-	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
+	import { api, ApiError, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { dateWindow, maxComment } from '#lib/billForm.ts';
 	import {
@@ -28,7 +28,7 @@
 		today,
 		onsaved,
 		oncancel,
-		ongone
+		onfailed
 	}: {
 		bill: BillDetail;
 		due: BillDue;
@@ -38,8 +38,8 @@
 		/** Runs with the saved due date and the actual amount, when one was typed. */
 		onsaved: (saved: BillDue, actualCents: number | undefined) => Promise<void>;
 		oncancel: () => void;
-		/** The bill or its due date was deleted elsewhere. */
-		ongone: () => Promise<unknown>;
+		/** Gives what to say here of a save that failed, or nothing when the page has said it. */
+		onfailed: (err: unknown, fallback: string) => Promise<string | undefined>;
 	} = $props();
 
 	const was = untrack(() => dueForm(due, members, today, bill.people));
@@ -83,11 +83,10 @@
 			);
 			await onsaved(saved, body.actualCents ?? undefined);
 		} catch (err) {
+			const text = await onfailed(err, 'The due date could not be saved. Try again.');
+			if (!text) return;
 			errors =
-				err instanceof ApiError && err.status === 422
-					? billProblem(err.problem)
-					: { top: problemText(err, 'The due date could not be saved. Try again.') };
-			if (err instanceof ApiError && err.status === 404) await ongone();
+				err instanceof ApiError && err.status === 422 ? billProblem(err.problem) : { top: text };
 			void showErrors();
 		} finally {
 			saving = false;

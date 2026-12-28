@@ -279,33 +279,80 @@ test('Overview fits a narrow phone', async ({ page }, info) => {
 	}
 });
 
-test("an account's transactions fit a narrow phone", async ({ page }, info) => {
+test("an account's transactions fit every phone", async ({ page }, info) => {
 	await signInNew(page, info, 'Account narrow');
 	const { today } = await ok<{ today: string }>(await page.request.get('/api/v1/me'));
-	const cash = await ok<{ id: number }>(
-		await page.request.post('/api/v1/accounts', {
-			headers: origin,
-			data: { name: 'Pantry cash', kind: 'checking', startingBalanceCents: 1, startingOn: today }
-		})
-	);
-	await ok(
-		await page.request.post('/api/v1/bills', {
-			headers: origin,
-			data: {
-				name: 'Homeowners insurance',
-				expectedCents: 1234567,
-				firstOn: today,
-				repeat: 'yearly',
-				paidFromAccountId: cash.id
-			}
-		})
-	);
-	await page.setViewportSize({ width: 320, height: 800 });
-	await page.goto(`/accounts/${cash.id}`);
+	const add = async (path: string, data: object) =>
+		ok<{ id: number }>(await page.request.post(path, { headers: origin, data }));
+	// Each row is on an account of its own, and all are on one: a wide row can
+	// make room for another.
+	const bill = { name: 'Homeowners insurance', expectedCents: 1234567, repeat: 'yearly' };
+	const names = ['PAYPAL*STREAMCO', 'WWW.EXAMPLESHOP.COM'];
+	const paths: string[] = [];
+	const accounts: number[] = [];
+	for (const [i, rows] of [[], [names[0]!], [names[1]!], names].entries()) {
+		const account = await add('/api/v1/accounts', {
+			name: `Pantry cash ${i}`,
+			kind: 'checking',
+			startingBalanceCents: 1,
+			startingOn: today
+		});
+		if (i !== 2)
+			await add('/api/v1/bills', { ...bill, firstOn: today, paidFromAccountId: account.id });
+		for (const description of rows)
+			await add(`/api/v1/accounts/${account.id}/entries`, {
+				postedOn: today,
+				amountCents: -1234567,
+				description
+			});
+		paths.push(`/accounts/${account.id}`);
+		accounts.push(account.id);
+	}
 	const transactions = page.getByRole('region', { name: 'Transactions' });
-	await expect(transactions.getByText('Expected').first()).toBeVisible();
-	const box = (await transactions.getByRole('table').boundingBox())!;
-	expect(box.x + box.width).toBeLessThanOrEqual(320 - 16);
+	for (const width of [320, 390, 430]) {
+		await page.setViewportSize({ width, height: 800 });
+		for (const path of paths) {
+			await page.goto(path);
+			await expect(transactions.getByText('-$12,345.67').first()).toBeVisible();
+			const box = (await transactions.getByRole('table').boundingBox())!;
+			expect.soft(box.x + box.width, `${path} at ${width}`).toBeLessThanOrEqual(width - 16);
+		}
+	}
+
+	// An open row with a match to a long name, and the form of the + button.
+	const long = await add('/api/v1/bills', {
+		...bill,
+		name: 'WWW.EXAMPLESUMMERHOUSE.COM insurance',
+		firstOn: today,
+		paidFromAccountId: accounts[2]
+	});
+	const rows = await ok<{ transactions: { id: number }[] }>(
+		await page.request.get(`/api/v1/accounts/${accounts[2]}/transactions`)
+	);
+	const link = await page.request.post(`/api/v1/transactions/${rows.transactions[0]!.id}/links`, {
+		headers: origin,
+		data: { kind: 'bill', billId: long.id, scheduledOn: today }
+	});
+	expect(link.ok(), await link.text()).toBe(true);
+	const wide = () => page.evaluate(() => document.documentElement.scrollWidth);
+	for (const width of [320, 390]) {
+		await page.setViewportSize({ width, height: 800 });
+		await page.goto(`/accounts/${accounts[2]}`);
+		await openRow(transactions, 'WWW.EXAMPLESUMMERHOUSE.COM insurance');
+		await expect(transactions.getByText('Linked to', { exact: true })).toBeVisible();
+		expect.soft(await wide(), `an open row at ${width}`).toBeLessThanOrEqual(width);
+		await page.goto('/bills');
+		await expect(page.getByRole('link', { name: /EXAMPLESUMMERHOUSE/ })).toBeVisible();
+		expect.soft(await wide(), `Bills at ${width}`).toBeLessThanOrEqual(width);
+	}
+	await page.setViewportSize({ width: 320, height: 800 });
+	await page.goto(`/accounts/${accounts[0]}`);
+	await page.getByRole('button', { name: /^Add/ }).first().click();
+	const popup = page.locator('dialog[open]');
+	await expect(popup.getByLabel('Amount')).toBeVisible();
+	const amount = (await popup.getByLabel('Amount').boundingBox())!;
+	const around = (await popup.boundingBox())!;
+	expect.soft(amount.x + amount.width).toBeLessThanOrEqual(around.x + around.width);
 });
 
 test('hidden accounts, alerts and warnings', async ({ page }, info) => {

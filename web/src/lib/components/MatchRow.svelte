@@ -250,15 +250,22 @@
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		column-gap: var(--space-2);
+		gap: var(--space-1) var(--space-2);
 	}
 	.matched :global(.tag) {
 		margin-left: 0;
 	}
+	/* The button's own side space stays out, so its words line up when they wrap. */
 	.undo {
 		display: inline-flex;
 		align-items: center;
-		margin-left: var(--space-2);
+		margin-left: calc(-1 * var(--space-1));
+	}
+	/* On a phone a long name breaks, so the row stays on the screen. */
+	@media (max-width: 767px) {
+		.match {
+			overflow-wrap: anywhere;
+		}
 	}
 	.buttons {
 		display: flex;

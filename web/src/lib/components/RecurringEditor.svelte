@@ -476,6 +476,9 @@
 		gap: var(--space-2);
 		font-weight: 600;
 	}
+	.name {
+		overflow-wrap: anywhere;
+	}
 	.row-actions,
 	.buttons {
 		display: flex;

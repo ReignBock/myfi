@@ -115,6 +115,7 @@
 		overflow-wrap: anywhere;
 	}
 	.note {
+		overflow-wrap: anywhere;
 		margin-top: var(--space-1);
 		color: var(--muted);
 		font-size: var(--text-xs);

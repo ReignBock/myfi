@@ -1,23 +1,37 @@
 <script lang="ts">
-	import { billNotice } from '#lib/billNotice.svelte.ts';
+	import { untrack } from 'svelte';
+	import { billNotice, withLine, type BillLine } from '#lib/billNotice.svelte.ts';
 
-	// Says a notice about a bill on the screen that shows, once: the next screen
-	// starts without it.
-	let said = $state('');
+	// Says what there is to say about other bills on the screen that shows, once:
+	// the next screen starts without it.
+	let said = $state.raw<BillLine[]>([]);
 
 	$effect(() => {
-		if (!billNotice.text) return;
-		said = billNotice.text;
-		billNotice.text = '';
+		const lines = billNotice.lines;
+		if (lines.length === 0) return;
+		said = lines.reduce(
+			withLine,
+			untrack(() => said)
+		);
+		billNotice.lines = [];
 	});
 </script>
 
-{#if said}<p role="status">{said}</p>{/if}
+{#if said.length > 0}
+	<div role="status">
+		{#each said as line (line.bill)}<p>{line.text}</p>{/each}
+	</div>
+{/if}
 
 <style>
-	p {
-		margin: 0 0 var(--space-3);
+	div {
+		display: grid;
+		gap: var(--space-1);
+		margin-bottom: var(--space-3);
 		padding-left: var(--space-2);
 		border-left: 2px solid var(--attention);
+	}
+	p {
+		margin: 0;
 	}
 </style>

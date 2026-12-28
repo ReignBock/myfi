@@ -3,7 +3,7 @@
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { resolve } from '$app/paths';
 	import { paidAnotherWayHelp } from '#lib/account.ts';
-	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
+	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import {
 		dueId,
@@ -38,7 +38,8 @@
 		today,
 		openOn = null,
 		onchanged,
-		onactual
+		onactual,
+		onfailed
 	}: {
 		bill: BillDetail;
 		today: string;
@@ -48,11 +49,13 @@
 		onchanged: () => Promise<unknown>;
 		/** Runs after an actual amount was typed, with the button to return to. */
 		onactual: (cents: number, from: HTMLElement | null) => void;
+		/** Gives what to say here of a change that failed, or nothing when the page has said it. */
+		onfailed: (err: unknown, fallback: string) => Promise<string | undefined>;
 	} = $props();
 
 	// An answer can come after the person left the bill. It goes to the callbacks
 	// of the visit it was asked in, not to those of the bill that shows by then.
-	const told = untrack(() => ({ changed: onchanged, actual: onactual }));
+	const told = untrack(() => ({ changed: onchanged, actual: onactual, failed: onfailed }));
 
 	const uid = $props.id();
 	const newest = $derived([...bill.dues].reverse());
@@ -128,8 +131,8 @@
 			await fn();
 			await told.changed();
 		} catch (e) {
-			failed = { id, text: problemText(e, fallback) };
-			if (e instanceof ApiError && e.status === 404) await told.changed();
+			const text = await told.failed(e, fallback);
+			if (text) failed = { id, text };
 		} finally {
 			busy = null;
 		}
@@ -142,6 +145,7 @@
 	// payment of an account nothing takes it back, so it asks first.
 	let marking = $state<BillDue | null>(null);
 	let markDialog = $state<ConfirmDialog>();
+	const unmarked = 'Paid another way could not be saved. Try again.';
 
 	function markHandled(d: BillDue, from: HTMLElement) {
 		if (bill.kind !== 'bill') {
@@ -151,7 +155,7 @@
 		}
 		const path = { billId: bill.id, scheduledOn: d.scheduledOn };
 		const handled = d.status !== 'handled';
-		void act(dueId(d), 'It could not be saved. Try again.', () =>
+		void act(dueId(d), unmarked, () =>
 			call(api.PATCH('/bills/{billId}/dues/{scheduledOn}', { params: { path }, body: { handled } }))
 		);
 	}
@@ -167,7 +171,7 @@
 				})
 			);
 		} catch (e) {
-			return problemText(e, 'It could not be saved. Try again.');
+			return told.failed(e, unmarked);
 		}
 		await told.changed();
 	}
@@ -382,7 +386,7 @@
 									{today}
 									onsaved={(due, actual) => saved(id, due, actual)}
 									oncancel={() => closeForm(id)}
-									ongone={told.changed}
+									onfailed={told.failed}
 								/>
 							{:else if changes(d) || marks(d)}
 								<div class="buttons" role="group" aria-label="Actions">

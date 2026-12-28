@@ -29,8 +29,8 @@ import (
 //
 // Candidates, all scored by package match:
 //   - bill: a due date of a bill that waits for a payment (dueCandidates).
-//     Money out only, and only in the bill's currency. A private one is at most 7 days away, with the amount
-//     within 20% of it.
+//     Money out only, and only in the bill's currency. A private one is at
+//     most 7 days away, with the amount within 20% of it.
 //   - payment: a card, loan or promotion the person can edit, with an amount
 //     due that is not covered or handled. Money out only, and only with the
 //     exact amount due or a description signal.

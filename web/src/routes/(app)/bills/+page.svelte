@@ -273,6 +273,9 @@
 		tbody td {
 			vertical-align: top;
 		}
+		td.desc {
+			overflow-wrap: anywhere;
+		}
 		/* A tap anywhere on the row opens it. The link alone is 24px tall, the least for a target. */
 		td.desc a {
 			display: inline-flex;

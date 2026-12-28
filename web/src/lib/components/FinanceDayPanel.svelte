@@ -838,4 +838,15 @@
 	p {
 		margin: 0;
 	}
+	/* On a phone a long name breaks and a tag goes above its amount, so the amount
+	   stays on the screen. */
+	@media (max-width: 767px) {
+		.desc {
+			min-width: 6rem;
+			overflow-wrap: anywhere;
+		}
+		table .amt {
+			white-space: normal;
+		}
+	}
 </style>

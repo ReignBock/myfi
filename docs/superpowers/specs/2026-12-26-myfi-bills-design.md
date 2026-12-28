@@ -116,7 +116,7 @@ Due dates that hold something are stored, as is every one up to today. Later one
 
 **Only US dollars can be split** **(Claude's call)**. Groups count in US dollars, so a new split of a bill, a transaction or a loan in another currency is refused. A split that a group already has can still change.
 
-**A transaction links to a bill only in the same currency** **(Claude's call)**. This holds by hand, for a suggestion and for auto-confirm. A split bill and a bill with no Paid from account are in US dollars. Any other bill is in the currency of its Paid from account. Links that exist stay and can be removed.
+**A transaction links to a bill only in the same currency** **(Claude's call)**. This holds by hand, for a suggestion and for auto-confirm. A bill with a running split is in US dollars, with all its due dates, and so is a bill with no Paid from account. A due date that a group shares stays in US dollars after the split ends. Any other bill is in the currency of its Paid from account. Links that exist stay and can be removed.
 
 **One debt, two records.** Today a mortgage can be a recurring shared bill and a loan account. Conversion cannot tell that they are the same, so it leaves two bills. An entered bill's menu has **This is a loan payment**, which picks a loan or promotion account. The bill's split moves to that account's bill from the next unpaid due date, and the entered bill stops. Past entries and links stay as they are **(Claude's call)**.
 
