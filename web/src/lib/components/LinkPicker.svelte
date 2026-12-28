@@ -41,12 +41,15 @@
 	let {
 		transaction: t,
 		ownerId,
+		currency,
 		split = false,
 		onlinked,
 		oncancel
 	}: {
 		transaction: Transaction;
 		ownerId: number;
+		/** What the transaction's account is in. */
+		currency: string;
 		split?: boolean;
 		onlinked: () => void | Promise<void>;
 		oncancel: () => void;
@@ -60,7 +63,9 @@
 	});
 
 	const uid = $props.id();
-	const kinds: LinkKind[] = $derived(split ? ['newBill', 'bill'] : linkKinds(t.amountCents));
+	const kinds: LinkKind[] = $derived(
+		split ? ['newBill', 'bill'] : linkKinds(t.amountCents, currency)
+	);
 	let kind = $state<LinkKind>(untrack(() => kinds[0]!));
 
 	// What the lists hold, loaded when a kind first needs them. null while loading.

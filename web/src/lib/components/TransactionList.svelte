@@ -85,6 +85,7 @@
 	let {
 		accountId,
 		ownerId,
+		currency,
 		since,
 		title = false,
 		editable,
@@ -103,6 +104,8 @@
 	}: {
 		accountId: number;
 		ownerId: number;
+		/** What the account is in. Only US dollars go to a group. */
+		currency: string;
 		since: string | null;
 		/** Shows the Transactions heading beside the picker, on a screen without a tab for it. */
 		title?: boolean;
@@ -775,7 +778,7 @@
 												<path d="M8 5c1.2-2.4 3.8-2.6 3.6-1.1C11.4 5 9 5 8 5z" />
 											</g>
 										</svg>
-									</TipButton>{/if}{#if canSplit(t, editable, splitGroups)}<TipButton
+									</TipButton>{/if}{#if canSplit(t, editable, splitGroups, currency)}<TipButton
 										label="Split this transaction"
 										onclick={(e) => openSplit(e, t)}
 									>
@@ -905,6 +908,7 @@
 									<LinkPicker
 										transaction={t}
 										{ownerId}
+										{currency}
 										onlinked={linked}
 										oncancel={() => (linking = null)}
 									/>
@@ -1043,6 +1047,7 @@
 			<LinkPicker
 				transaction={splitting}
 				{ownerId}
+				{currency}
 				split
 				onlinked={splitDone}
 				oncancel={() => splitPopup?.close()}
@@ -1207,6 +1212,22 @@
 		padding-inline: 0 var(--space-1);
 		text-align: right;
 		white-space: nowrap;
+	}
+	/* A narrow phone: the year goes under the day, a tag above its amount, and a
+	   long word breaks. */
+	@media (max-width: 389px) {
+		.transactions .date {
+			min-width: 4rem;
+			white-space: normal;
+		}
+		.amount {
+			flex-wrap: wrap;
+			justify-content: flex-end;
+		}
+		.transactions .desc {
+			min-width: 5.5rem;
+			overflow-wrap: anywhere;
+		}
 	}
 	.quick {
 		display: flex;

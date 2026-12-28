@@ -164,6 +164,13 @@ func TestBillFlagsMatchOperations(t *testing.T) {
 			f.split(f.jordan, id, f.halves("2026-11-15"))
 			return id
 		}, []person{jordan, casey, {"Riley", accounts.RightsEdit}}},
+		"a split loan, now in another currency": {func(f *linkFixture) int64 {
+			loan := f.oldLoan(nil)
+			id := f.billOf(loan)
+			f.split(f.jordan, id, f.halves("2026-11-15"))
+			f.exec(`update accounts set currency = 'EUR' where id = $1`, loan)
+			return id
+		}, []person{jordan, casey}},
 		"a loan paid off": {func(f *linkFixture) int64 {
 			f.moveTo("2026-12-10")
 			loan := f.syncedAccount(f.jordan, accounts.KindLoan, "Car loan")

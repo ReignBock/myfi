@@ -279,6 +279,35 @@ test('Overview fits a narrow phone', async ({ page }, info) => {
 	}
 });
 
+test("an account's transactions fit a narrow phone", async ({ page }, info) => {
+	await signInNew(page, info, 'Account narrow');
+	const { today } = await ok<{ today: string }>(await page.request.get('/api/v1/me'));
+	const cash = await ok<{ id: number }>(
+		await page.request.post('/api/v1/accounts', {
+			headers: origin,
+			data: { name: 'Pantry cash', kind: 'checking', startingBalanceCents: 1, startingOn: today }
+		})
+	);
+	await ok(
+		await page.request.post('/api/v1/bills', {
+			headers: origin,
+			data: {
+				name: 'Homeowners insurance',
+				expectedCents: 1234567,
+				firstOn: today,
+				repeat: 'yearly',
+				paidFromAccountId: cash.id
+			}
+		})
+	);
+	await page.setViewportSize({ width: 320, height: 800 });
+	await page.goto(`/accounts/${cash.id}`);
+	const transactions = page.getByRole('region', { name: 'Transactions' });
+	await expect(transactions.getByText('Expected').first()).toBeVisible();
+	const box = (await transactions.getByRole('table').boundingBox())!;
+	expect(box.x + box.width).toBeLessThanOrEqual(320 - 16);
+});
+
 test('hidden accounts, alerts and warnings', async ({ page }, info) => {
 	await signInNew(page, info, 'Hidden');
 	const conn = await connect(page, true);

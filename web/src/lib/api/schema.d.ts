@@ -1222,7 +1222,7 @@ export interface paths {
         put?: never;
         /**
          * Link a transaction
-         * @description Links a posted transaction whole: to a shared bill, whose actual amount becomes the total of its links; to a card, loan or promotion as a payment; or as a transfer, with this transaction as the money out and `inTransactionId` as the money in. It needs edit rights on each account involved, and for a bill membership of its group. A transaction already linked answers 409, as does a bill in a settled month. The split of one transaction takes no other: 409. Each link is recorded in the history of each account involved. With `scheduledOn`, `billId` is a bill of `GET /bills`, split or not, and the transaction pays that due date. A due date that no group splits needs edit rights on the bill. A card, loan or promotion's bill answers 409: link a payment instead.
+         * @description Links a posted transaction whole: to a shared bill, whose actual amount becomes the total of its links; to a card, loan or promotion as a payment; or as a transfer, with this transaction as the money out and `inTransactionId` as the money in. It needs edit rights on each account involved, and for a bill membership of its group. A transaction already linked answers 409, as does a bill in a settled month. The split of one transaction takes no other: 409. Each link is recorded in the history of each account involved. With `scheduledOn`, `billId` is a bill of `GET /bills`, split or not, and the transaction pays that due date. A due date that no group splits needs edit rights on the bill. A card, loan or promotion's bill answers 409: link a payment instead. So does a bill in another currency than the transaction's account: a bill that a group splits or that names no paying account is in US dollars.
          */
         post: operations["linkTransaction"];
         /**
@@ -1424,7 +1424,7 @@ export interface paths {
         get?: never;
         /**
          * Split a bill
-         * @description Splits a bill with a group from `fromOn` on, or changes the split it has. Only the owner splits a bill that no group splits. Any member of the group can change the split. The caller must be a member of the group in the body. Months already split stay as they are, and a split with another group ends the one before it. A card's payment and a bill in another currency than US dollars cannot be split: 409. The answer has no due dates: read the bill for those.
+         * @description Splits a bill with a group from `fromOn` on, or changes the split it has. Only the owner splits a bill that no group splits. Any member of the group can change the split. The caller must be a member of the group in the body. Months already split stay as they are, and a split with another group ends the one before it. A card's payment cannot be split, nor can a split with another group start on a bill in another currency than US dollars: 409. The answer has no due dates: read the bill for those.
          */
         put: operations["splitBill"];
         post?: never;
@@ -1516,7 +1516,7 @@ export interface paths {
         };
         /**
          * List link suggestions
-         * @description Returns the caller's open link suggestions, newest transaction first, then best first. Only transactions of accounts the caller can edit get suggestions.
+         * @description Returns the caller's open link suggestions, newest transaction first, then best first. Only transactions of accounts the caller can edit get suggestions, and only for bills in the account's currency.
          */
         get: operations["listSuggestions"];
         put?: never;
@@ -2852,7 +2852,7 @@ export interface components {
             dues: components["schemas"]["BillDue"][];
             /** @description Every person that `split` and the due dates name, by person ID, including people who have left the group. */
             people: components["schemas"]["Person"][];
-            /** @description The loan and promotion accounts that `moveBillToAccount` takes for this bill now. Empty when the caller cannot move it. */
+            /** @description The loan and promotion accounts that `moveBillToAccount` takes for this bill now, without the caller's hidden ones. Empty when the caller cannot move it. */
             moveTo: components["schemas"]["BillAccountChoice"][];
         };
         /** @description An account to choose for a bill. */

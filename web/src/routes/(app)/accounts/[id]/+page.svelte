@@ -1083,6 +1083,7 @@
 		bind:this={list}
 		accountId={a.id}
 		ownerId={a.ownerId}
+		currency={a.currency}
 		since={data.since}
 		title={a.kind === 'checking' || a.kind === 'savings'}
 		{editable}

@@ -35,6 +35,7 @@
 		firstGroup = null,
 		onsaved,
 		onstale,
+		onlost,
 		oncancel
 	}: {
 		/** The bill to change. Without one the form adds a bill. */
@@ -49,6 +50,11 @@
 		onsaved: (saved: BillSummary | undefined, form: BillFormState) => Promise<void> | void;
 		/** The bill was changed or deleted elsewhere: runs before the form goes on with what it is now. */
 		onstale?: () => Promise<unknown>;
+		/**
+		 * Runs when the save failed. True says that the form no longer shows and the
+		 * screen has said so.
+		 */
+		onlost?: (err: unknown, fallback: string) => Promise<boolean>;
 		oncancel?: () => void;
 	} = $props();
 
@@ -56,7 +62,7 @@
 
 	// An answer can come after the form is gone. It goes to the callbacks of the
 	// screen the form was opened on, not to those of the one that shows by then.
-	const told = untrack(() => ({ saved: onsaved, stale: onstale }));
+	const told = untrack(() => ({ saved: onsaved, stale: onstale, lost: onlost }));
 
 	// The bill the form shows: a newer one after someone else changed it.
 	let base = $state.raw(untrack(() => bill));
@@ -85,9 +91,11 @@
 		choices.some((a) => a.id === form.paidFromAccountId) ? form.paidFromAccountId : null
 	);
 
-	// The account that pays sets the currency. A split bill is in US dollars.
+	// The account that pays sets the currency, except of a bill that a group splits.
 	const currency = $derived(
-		picks ? (choices.find((a) => a.id === picked)?.currency ?? 'USD') : (base?.currency ?? 'USD')
+		picks && !base?.split
+			? (choices.find((a) => a.id === picked)?.currency ?? 'USD')
+			: (base?.currency ?? 'USD')
 	);
 
 	// Groups count in US dollars.
@@ -124,6 +132,7 @@
 				: await call(api.POST('/bills', { body }));
 			await told.saved(saved, form);
 		} catch (err) {
+			if (await told.lost?.(err, unsaved)) return;
 			await fail(err);
 			void showErrors();
 		} finally {
@@ -131,12 +140,14 @@
 		}
 	}
 
+	const unsaved = 'The bill could not be saved. Try again.';
+
 	async function fail(err: unknown) {
 		if (err instanceof ApiError && err.status === 422) {
 			errors = billProblem(err.problem);
 			return;
 		}
-		errors = { top: problemText(err, 'The bill could not be saved. Try again.') };
+		errors = { top: problemText(err, unsaved) };
 		if (!base || !(err instanceof ApiError)) return;
 		if (err.status === 409) await takeNew(base);
 		else if (err.status === 404) await told.stale?.();

@@ -48,21 +48,29 @@ describe('canLink', () => {
 
 describe('canSplit', () => {
 	it('offers it on unlinked money out when there is a group to split with', () => {
-		expect(canSplit(row(1, -500), true, 1)).toBe(true);
-		expect(canSplit(row(1, -500), true, 0)).toBe(false);
+		expect(canSplit(row(1, -500), true, 1, 'USD')).toBe(true);
+		expect(canSplit(row(1, -500), true, 0, 'USD')).toBe(false);
+	});
+
+	it('never offers it on another currency: groups count in US dollars', () => {
+		expect(canSplit(row(1, -500), true, 1, 'EUR')).toBe(false);
 	});
 
 	it('never offers it on money in, or on a row that cannot be linked', () => {
-		expect(canSplit(row(1, 500), true, 1)).toBe(false);
-		expect(canSplit(row(1, -500), false, 1)).toBe(false);
-		expect(canSplit(row(1, -500, '2026-12-05', 'synced', true), true, 1)).toBe(false);
+		expect(canSplit(row(1, 500), true, 1, 'USD')).toBe(false);
+		expect(canSplit(row(1, -500), false, 1, 'USD')).toBe(false);
+		expect(canSplit(row(1, -500, '2026-12-05', 'synced', true), true, 1, 'USD')).toBe(false);
 	});
 });
 
 describe('linkKinds', () => {
 	it('offers money out every kind of link, money in only a transfer', () => {
-		expect(linkKinds(-500)).toEqual(['bill', 'newBill', 'payment', 'transfer']);
-		expect(linkKinds(500)).toEqual(['transfer']);
+		expect(linkKinds(-500, 'USD')).toEqual(['bill', 'newBill', 'payment', 'transfer']);
+		expect(linkKinds(500, 'USD')).toEqual(['transfer']);
+	});
+
+	it('offers no shared bill to another currency', () => {
+		expect(linkKinds(-500, 'EUR')).toEqual(['payment', 'transfer']);
 	});
 });
 

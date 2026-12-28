@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, call, isSignedOut, problemText } from './client';
+import { ApiError, call, isSignedOut, lateProblem, problemText } from './client';
 
 function answer<T>(status: number, body: { data?: T; error?: unknown }, statusText = '') {
 	return Promise.resolve({ ...body, response: new Response(null, { status, statusText }) });
@@ -126,6 +126,15 @@ describe('isSignedOut', () => {
 		expect(isSignedOut(new ApiError(403, { title: 'Forbidden' }))).toBe(false);
 		expect(isSignedOut(new TypeError('Failed to fetch'))).toBe(false);
 		expect(isSignedOut(null)).toBe(false);
+	});
+});
+
+describe('lateProblem', () => {
+	const fallback = 'The bill could not be saved. Try again.';
+	it('keeps what failed, and gives the reason when there is one', () => {
+		const err = new ApiError(409, { title: 'Conflict', detail: 'The bill changed.' });
+		expect(lateProblem(err, fallback)).toBe('The bill could not be saved. The bill changed.');
+		expect(lateProblem(new TypeError('Failed to fetch'), fallback)).toBe(fallback);
 	});
 });
 

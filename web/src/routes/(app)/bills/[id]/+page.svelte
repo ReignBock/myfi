@@ -3,7 +3,7 @@
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
+	import { api, ApiError, call, lateProblem, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { billNotice } from '#lib/billNotice.svelte.ts';
 	import {
@@ -20,6 +20,7 @@
 		type BillFormState,
 		type SplitFormState
 	} from '#lib/bills.ts';
+	import BillNotice from '#lib/components/BillNotice.svelte';
 	import AutoConfirmSwitch from '#lib/components/AutoConfirmSwitch.svelte';
 	import BillEditor from '#lib/components/BillEditor.svelte';
 	import BillPayments from '#lib/components/BillPayments.svelte';
@@ -75,6 +76,11 @@
 	const here = onScreen();
 	let visit = $state(0);
 	let reads = 0;
+	// The name of the bill of each visit, for what fails after the person left it.
+	const names: Record<number, string> = {};
+
+	// A line on top of the page: a save that failed after its form went away.
+	let line = $state('');
 
 	$effect(() => {
 		const id = billId;
@@ -106,6 +112,7 @@
 	async function load(id: number) {
 		const v = ++visit;
 		opening++;
+		line = '';
 		status = 'loading';
 		bill = null;
 		if (!Number.isInteger(id) || id < 1) {
@@ -121,6 +128,7 @@
 			const sw = await readAuto(b);
 			if (v !== visit) return;
 			[bill, me, accounts, auto] = [b, who, list, sw];
+			names[v] = b.name;
 			status = 'ready';
 		} catch (e) {
 			if (v !== visit) return;
@@ -146,7 +154,7 @@
 			return true;
 		} catch (e) {
 			if (v !== visit || r !== reads) return v === visit;
-			if (gone(e)) leave(v, `You no longer see ${bill?.name ?? 'the bill'}.`);
+			if (gone(e)) void leave(v, `You no longer see ${bill?.name ?? 'the bill'}.`);
 			else {
 				failure = e;
 				status = 'failed';
@@ -159,18 +167,23 @@
 	const reloading = (v: number) => () => reload(v);
 
 	/** Goes from the bill of visit v back to Bills, which says why. */
-	function leave(v: number, text: string) {
+	async function leave(v: number, text: string) {
 		if (v !== visit || !here()) return;
+		// The notice says it on the screen that shows, so Bills has to show first.
+		await goto(resolve('/(app)/bills'));
 		billNotice.text = text;
-		void goto(resolve('/(app)/bills'));
 	}
 
 	/**
-	 * What to say of an action of visit v that failed. Nothing in another visit, nor
-	 * when the bill is gone: the person is on the way to Bills, which says so.
+	 * What to say of an action of visit v that failed. Nothing in another visit,
+	 * where the notice says it with the name of the bill, nor when the bill is gone:
+	 * the person is on the way to Bills, which says so.
 	 */
 	async function failed(v: number, e: unknown, fallback: string): Promise<string | undefined> {
-		if (v !== visit) return undefined;
+		if (v !== visit || !here()) {
+			billNotice.text = `${names[v]}: ${lateProblem(e, fallback)}`;
+			return undefined;
+		}
 		const missing = e instanceof ApiError && e.status === 404;
 		if (missing && !(await reload(v))) return undefined;
 		return problemText(e, fallback);
@@ -266,6 +279,7 @@
 	async function openPanel(p: Panel, from?: HTMLElement) {
 		errors = {};
 		busy = false;
+		line = '';
 		if (p === 'split') split = null;
 		if (p === 'paidFrom') paidFrom = bill?.paidFromAccountId ?? null;
 		if (p === 'move') loanId = bill?.moveTo[0]?.id ?? null;
@@ -298,7 +312,7 @@
 		} catch (e) {
 			return failed(v, e, 'The bill could not be deleted. Try again.');
 		}
-		leave(v, `${name} is deleted.`);
+		void leave(v, `${name} is deleted.`);
 	}
 
 	async function stop(): Promise<string | void> {
@@ -310,6 +324,27 @@
 		}
 		await reload(v);
 	}
+
+	/** Whether the form of opening o still shows. */
+	const shows = (o: number) => o === opening && !!popup?.isOpen();
+
+	/**
+	 * What to say in the form of opening o when its save in visit v failed. When the
+	 * form went away, the page says it instead.
+	 */
+	async function refused(v: number, o: number, e: unknown, fallback: string) {
+		const text = await failed(v, e, fallback);
+		if (!text || shows(o)) return text;
+		line = lateProblem(e, fallback);
+		return undefined;
+	}
+
+	/** Says that a save of the form failed when it no longer shows, and whether it did. */
+	const lost = (v: number, o: number) => async (e: unknown, fallback: string) => {
+		if (shows(o)) return false;
+		await refused(v, o, e, fallback);
+		return true;
+	};
 
 	/** What follows a save of the form of opening o, in visit v. */
 	const edited = (v: number, o: number) => async (saved: unknown, form: BillFormState) => {
@@ -370,8 +405,8 @@
 			await call(api.PUT('/bills/{billId}/split', { ...at(billId), body: toSplitInput(split) }));
 			await showSaved(v, o);
 		} catch (e) {
-			const text = await failed(v, e, 'The split could not be saved. Try again.');
-			if (o !== opening || !text) return;
+			const text = await refused(v, o, e, 'The split could not be saved. Try again.');
+			if (!text) return;
 			errors = e instanceof ApiError && e.status === 422 ? billProblem(e.problem) : { top: text };
 		} finally {
 			if (o === opening) busy = false;
@@ -421,8 +456,8 @@
 			);
 			await showSaved(v, o);
 		} catch (err) {
-			const text = await failed(v, err, 'It could not be saved. Try again.');
-			if (o !== opening || !text) return;
+			const text = await refused(v, o, err, 'Paid from could not be saved. Try again.');
+			if (!text) return;
 			errors = { paidFromAccountId: text };
 			void showErrors();
 		} finally {
@@ -459,7 +494,7 @@
 	let offered = $state(0);
 
 	const offer = (v: number) => async (cents: number, from: HTMLElement | null) => {
-		if (v !== visit || !bill || !offersAmount(bill, cents)) return;
+		if (v !== visit || !bill || !offersAmount(bill, cents) || popup?.isOpen()) return;
 		offered = cents;
 		await offerDialog?.show(from);
 	};
@@ -548,6 +583,8 @@
 	meta={facts.length > 0 ? meta : undefined}
 	actions={bill ? actions : undefined}
 >
+	{#key visit}<BillNotice />{/key}
+	{#if line}<p class="line" role="alert">{line}</p>{/if}
 	{#if status === 'loading'}
 		<div class="stack" role="status" aria-label="Loading">
 			<Skeleton class="figures" />
@@ -681,6 +718,7 @@
 								groups={data.groups}
 								onsaved={edited(visit, opening)}
 								onstale={reloading(visit)}
+								onlost={lost(visit, opening)}
 								oncancel={() => popup?.close()}
 							/>
 						{:else if panel === 'split' && data.groupsError}
@@ -887,6 +925,12 @@
 	}
 	.lead {
 		margin-bottom: var(--space-3);
+	}
+	.line {
+		margin-bottom: var(--space-3);
+		padding-left: var(--space-2);
+		border-left: 2px solid var(--attention);
+		color: var(--attention);
 	}
 	.stack {
 		display: grid;

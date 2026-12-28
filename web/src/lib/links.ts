@@ -46,23 +46,27 @@ export function canLink(
 }
 
 /**
- * The links a row can make. Only money out pays a bill or a card; money in
- * can only be the other half of a transfer.
+ * The links a row of an account in currency can make. Only money out pays a bill
+ * or a card, and only US dollars a shared bill; money in can only be the other
+ * half of a transfer.
  */
-export function linkKinds(amountCents: number): LinkKind[] {
-	return amountCents < 0 ? ['bill', 'newBill', 'payment', 'transfer'] : ['transfer'];
+export function linkKinds(amountCents: number, currency: string): LinkKind[] {
+	if (amountCents >= 0) return ['transfer'];
+	return currency === 'USD' ? ['bill', 'newBill', 'payment', 'transfer'] : ['payment', 'transfer'];
 }
 
 /**
  * Whether a row gets the Split this transaction button: money out that may be
- * linked, when the person shares a split group with the account's owner.
+ * linked, in US dollars, when the person shares a split group with the account's
+ * owner.
  */
 export function canSplit(
 	t: Omit<Row, 'id' | 'postedOn'>,
 	editable: boolean,
-	groups: number
+	groups: number,
+	currency: string
 ): boolean {
-	return groups > 0 && t.amountCents < 0 && canLink(t, editable);
+	return groups > 0 && currency === 'USD' && t.amountCents < 0 && canLink(t, editable);
 }
 
 /** The person's groups that the account's owner is in: a bill there may take the row. */

@@ -904,8 +904,8 @@ func whyKept(ctx context.Context, q querier, actor money.PersonID, b bills.Bill,
 // moves to the next without one. The account the bill is paid from stays while its
 // payer does and a split can be paid from it.
 //
-// The payment of a card and a bill in another currency cannot be split: a
-// ConflictError.
+// The payment of a card cannot be split, nor can a split with another group start
+// on a bill in another currency: a ConflictError.
 func (s *Service) SplitBill(ctx context.Context, actor money.PersonID, billID int64, in splits.SplitInput) (BillView, error) {
 	var out BillView
 	err := s.changeBill(ctx, actor, billID, func(r BillRights) bool { return r.EditSplit }, func(tx pgx.Tx, b bills.Bill, sp *splits.Split, _ BillRights) error {
@@ -920,7 +920,7 @@ func (s *Service) SplitBill(ctx context.Context, actor money.PersonID, billID in
 			out, _, err = s.viewBill(ctx, tx, actor, billID)
 			return err
 		}
-		if err := checkSplittable(ctx, tx, b, sp); err != nil {
+		if err := checkSplittable(ctx, tx, b, sp, in.GroupID); err != nil {
 			return err
 		}
 		in := in
@@ -1007,19 +1007,30 @@ func (s *Service) SplitBill(ctx context.Context, actor money.PersonID, billID in
 }
 
 // checkSplittable checks that a group can split the bill b, whose running split
-// is sp. Groups count in US dollars, so a split does not start on a bill paid from
-// an account in another currency.
-func checkSplittable(ctx context.Context, q querier, b bills.Bill, sp *splits.Split) error {
+// is sp. Groups count in US dollars, so a split with a group does not start on a
+// bill in another currency. The one that a group has can still change.
+func checkSplittable(ctx context.Context, q querier, b bills.Bill, sp *splits.Split, group int64) error {
+	if sp != nil && sp.GroupID == group {
+		return nil
+	}
 	if b.AccountID != nil {
 		return checkSplitAccount(ctx, q, *b.AccountID)
 	}
-	if sp != nil || b.PaidFrom == nil {
-		return nil
+	paying := []*int64{b.PaidFrom}
+	if sp != nil {
+		paying = append(paying, sp.PaidFrom)
 	}
-	if ok, err := inDollars(ctx, q, *b.PaidFrom); err != nil || ok {
-		return err
+	for _, id := range paying {
+		if id == nil {
+			continue
+		}
+		if ok, err := inDollars(ctx, q, *id); err != nil {
+			return err
+		} else if !ok {
+			return &ConflictError{Reason: reasonBillDollars}
+		}
 	}
-	return &ConflictError{Reason: reasonBillDollars}
+	return nil
 }
 
 // inDollars reports whether an account is in US dollars.
@@ -1033,7 +1044,11 @@ func inDollars(ctx context.Context, q querier, accountID int64) (bool, error) {
 // the split's start on that a group of theirs can cover, or one that they make.
 func (s *Service) canSplit(ctx context.Context, q querier, actor money.PersonID, b bills.Bill, sp *splits.Split) (bool, error) {
 	var refused *ConflictError
-	if err := checkSplittable(ctx, q, b, sp); errors.As(err, &refused) {
+	var group int64
+	if sp != nil {
+		group = sp.GroupID
+	}
+	if err := checkSplittable(ctx, q, b, sp, group); errors.As(err, &refused) {
 		return false, nil
 	} else if err != nil {
 		return false, err

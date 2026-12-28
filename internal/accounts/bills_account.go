@@ -701,7 +701,7 @@ func (s *Service) afterPaymentUnlink(ctx context.Context, tx pgx.Tx, actor money
 // account for the due dates it covers. Groups count US dollars, so the payment of
 // an account in another currency cannot be split.
 func (s *Service) splitAccount(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, sp *splits.Split, in splits.SplitInput) error {
-	if err := checkSplitAccount(ctx, tx, *b.AccountID); err != nil {
+	if err := checkSplittable(ctx, tx, b, sp, in.GroupID); err != nil {
 		return err
 	}
 	if err := lockWithPaying(ctx, tx, b); err != nil {

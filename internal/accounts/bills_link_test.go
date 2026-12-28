@@ -992,3 +992,141 @@ func TestCorrectionLockOrder(t *testing.T) {
 	f.check(<-done)
 	f.wantDues(f.jordan, f.bill, "2026-11-14 4000/4800 paid", "2026-12-14 4000 notPaid")
 }
+
+const oneCurrency = "The transaction and the bill must be in the same currency."
+
+// inEuros makes a checking account of Jordan's in euros.
+func (f *linkFixture) inEuros() int64 {
+	f.t.Helper()
+	id := f.syncedAccount(f.jordan, accounts.KindChecking, "Euros")
+	f.exec(`update accounts set currency = 'EUR' where id = $1`, id)
+	return id
+}
+
+// TestLinkOneCurrency: a transaction links by hand only to a bill in its currency.
+// A group's due dates and a bill with no account are in US dollars.
+func TestLinkOneCurrency(t *testing.T) {
+	const on = "2026-11-20"
+	for name, c := range map[string]struct {
+		bill func(f *linkFixture, euros int64) accounts.BillInput
+		euro bool // the transaction is in euros
+		want string
+	}{
+		"euros to a split bill":              {func(f *linkFixture, _ int64) accounts.BillInput { return f.shared(phone(on)) }, true, oneCurrency},
+		"euros to a bill without an account": {func(*linkFixture, int64) accounts.BillInput { return phone(on) }, true, oneCurrency},
+		"euros to a bill paid from dollars":  {func(f *linkFixture, _ int64) accounts.BillInput { return f.paidFrom(phone(on), f.everyday) }, true, oneCurrency},
+		"euros to a bill paid from euros":    {func(f *linkFixture, euros int64) accounts.BillInput { return f.paidFrom(phone(on), euros) }, true, ""},
+		"dollars to a bill paid from euros":  {func(f *linkFixture, euros int64) accounts.BillInput { return f.paidFrom(phone(on), euros) }, false, oneCurrency},
+		"dollars to a split bill":            {func(f *linkFixture, _ int64) accounts.BillInput { return f.shared(phone(on)) }, false, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newLinkFixture(t)
+			euros := f.inEuros()
+			bill := f.addBill(f.jordan, c.bill(f, euros)).ID
+			acct := f.everyday
+			if c.euro {
+				acct = euros
+			}
+			tx := f.tx(acct, on, -6500, "PHONE CO")
+			if err := f.svc.LinkToDue(f.ctx, f.jordan, tx, bill, day(on)); conflictReason(err) != c.want || c.want == "" && err != nil {
+				t.Errorf("link = %v, want %q", err, c.want)
+			}
+			if n := f.count(`bill_links`); (n == 1) != (c.want == "") {
+				t.Errorf("%d links", n)
+			}
+			if n := f.count(`bill_dues where actual_cents is not null`); (n == 1) != (c.want == "") {
+				t.Errorf("%d paid due dates", n)
+			}
+		})
+	}
+}
+
+// TestLinkEntryOneCurrency: so does a link to a group's entry, and one of a new bill.
+func TestLinkEntryOneCurrency(t *testing.T) {
+	f := newLinkFixture(t)
+	euros := f.inEuros()
+	f.addBill(f.jordan, f.shared(phone("2026-11-10")))
+	entry := f.scalar(`select id from split_entries`)
+	if err := f.svc.LinkToBill(f.ctx, f.jordan, f.tx(euros, "2026-11-10", -6500, "PHONE CO"), f.group, entry); conflictReason(err) != oneCurrency {
+		t.Errorf("link to an entry = %v", err)
+	}
+	if _, err := f.svc.CreateBillFromTransaction(f.ctx, f.jordan, f.tx(euros, "2026-11-12", -9000, "CAFE"), f.paidFrom(plumber("2026-11-12"), f.everyday)); conflictReason(err) != oneCurrency {
+		t.Errorf("a new bill = %v", err)
+	}
+	if n := f.count(`bills`) + f.count(`bill_links`); n != 1 {
+		t.Errorf("%d bills and links", n)
+	}
+}
+
+// TestLinkStaysInAnotherCurrency: a link made before an account changed its currency
+// stays, and can be removed.
+func TestLinkStaysInAnotherCurrency(t *testing.T) {
+	f := newLinkFixture(t)
+	bill := f.addBill(f.jordan, f.shared(phone("2026-11-10"))).ID
+	tx := f.tx(f.everyday, "2026-11-10", -6500, "PHONE CO")
+	f.linkDue(f.jordan, tx, bill, "2026-11-10")
+	f.exec(`update accounts set currency = 'EUR' where id = $1`, f.everyday)
+	if _, d := f.readBill(f.jordan, bill); d[0].Actual == nil || *d[0].Actual != 6500 || len(d[0].Links) != 1 {
+		t.Errorf("due = %+v", d[0])
+	}
+	f.check(f.svc.Unlink(f.ctx, f.jordan, tx))
+	if n := f.count(`bill_links`); n != 0 {
+		t.Errorf("%d links", n)
+	}
+	if got := f.suggestions(f.jordan); len(got) != 0 {
+		t.Errorf("suggested again: %+v", got)
+	}
+}
+
+// TestSuggestOneCurrency: no transaction is suggested for a bill in another currency
+// or linked to it by itself, and a suggestion from before is not offered.
+func TestSuggestOneCurrency(t *testing.T) {
+	bill := map[string]func(f *linkFixture) accounts.BillInput{
+		"split":   func(f *linkFixture) accounts.BillInput { return f.shared(phone("2026-11-10")) },
+		"private": func(*linkFixture) accounts.BillInput { return phone("2026-11-10") },
+	}
+	for name, in := range bill {
+		t.Run(name, func(t *testing.T) {
+			f := newLinkFixture(t)
+			euros := f.inEuros()
+			id := f.addBill(f.jordan, in(f)).ID
+			if name == "split" {
+				f.trust(f.jordan, accounts.AutoBill, id)
+			}
+			f.tx(euros, "2026-11-10", -6500, "PHONE CO")
+			f.suggestRun(f.jordan)
+			if n := f.count(`suggestions`) + f.count(`bill_links`); n != 0 {
+				t.Errorf("%d suggestions and links", n)
+			}
+		})
+	}
+	t.Run("from before", func(t *testing.T) {
+		f := newLinkFixture(t)
+		f.addBill(f.jordan, bill["split"](f))
+		tx := f.tx(f.everyday, "2026-11-10", -6500, "PHONE CO")
+		f.suggestRun(f.jordan)
+		old := f.only(f.jordan, tx)
+		f.exec(`update accounts set currency = 'EUR' where id = $1`, f.everyday)
+		if got := f.suggestions(f.jordan); len(got) != 0 {
+			t.Errorf("offered %+v", got)
+		}
+		if err := f.svc.Accept(f.ctx, f.jordan, old.ID); conflictReason(err) != oneCurrency {
+			t.Errorf("accept = %v", err)
+		}
+		if n := f.count(`bill_links`); n != 0 {
+			t.Errorf("%d links", n)
+		}
+	})
+}
+
+// TestChargeInAnotherCurrencyBlocksNoLink: a charge in euros does not keep the one
+// in dollars from linking to a private bill by itself.
+func TestChargeInAnotherCurrencyBlocksNoLink(t *testing.T) {
+	f := newLinkFixture(t)
+	f.tx(f.inEuros(), "2026-11-10", -6500, "PHONE EU")
+	tx := f.tx(f.everyday, "2026-11-10", -6500, "PHONE CO")
+	f.addBill(f.jordan, phone("2026-11-10"))
+	if n := f.count(`bill_links where transaction_id = $1 and automatic`, tx); n != 1 {
+		t.Errorf("%d links", n)
+	}
+}

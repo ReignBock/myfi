@@ -59,12 +59,12 @@ const noLinks = `not exists (select 1 from bill_links l where l.transaction_id =
 	and not exists (select 1 from expected_matches m where m.transaction_id = t.id)`
 
 // paysPrivate is the SQL test that a charge on transaction t's account may pay
-// bill b on its own: the account it is paid from, or without one any account its
-// owner can edit.
+// bill b on its own: the account it is paid from, or without one any account in US
+// dollars its owner can edit.
 const paysPrivate = `t.account_id in (select a.id from accounts a where a.removed_at is null
 	and case when b.paid_from_account_id is not null then a.id = b.paid_from_account_id
-		else a.owner_id = b.owner_id or (not a.hidden and exists (select 1 from account_shares s
-			where s.account_id = a.id and s.person_id = b.owner_id and s.rights = 'edit')) end)`
+		else a.currency = 'USD' and (a.owner_id = b.owner_id or (not a.hidden and exists (select 1 from account_shares s
+			where s.account_id = a.id and s.person_id = b.owner_id and s.rights = 'edit'))) end)`
 
 // payable is a due date with what a payment of it needs. group is the group that
 // shares it, 0 for a private one, and entry its split entry, 0 for none yet.
@@ -80,6 +80,24 @@ type payable struct {
 // repeats, which has an auto-confirm switch.
 func (p payable) recurring() bool {
 	return p.split != nil && p.bill.Schedule.Repeat != bills.Never && p.group == p.split.GroupID && !p.due.ScheduledOn.Before(p.split.FromOn)
+}
+
+// checkCurrency checks that the due date is in the currency of a transaction: a
+// ConflictError. One that a group shares, or whose bill has no paying account, is
+// in US dollars.
+func (p payable) checkCurrency(ctx context.Context, q querier, currency string) error {
+	want := usd
+	if p.group == 0 && p.bill.PaidFrom != nil {
+		a, err := readLinkAccount(ctx, q, *p.bill.PaidFrom)
+		if err != nil {
+			return err
+		}
+		want = a.currency
+	}
+	if currency != want {
+		return &ConflictError{Reason: reasonCurrency}
+	}
+	return nil
 }
 
 // billOfDue returns the bill a due date is of. One that is gone is a
@@ -172,8 +190,8 @@ func (s *Service) lockDue(ctx context.Context, tx pgx.Tx, actor *money.PersonID,
 // before, and it is no longer Paid another way. The payments of a shared one all
 // come from one person's accounts. The first makes that person its entry's
 // payer: a ConflictError when they are not in the group. So is a due date in a
-// settled month, a transaction with any link, and the bill of an account's
-// payment: LinkPayment links to that account instead.
+// settled month, a transaction with any link or in another currency than the bill,
+// and the bill of an account's payment: LinkPayment links to that account instead.
 func (s *Service) LinkToDue(ctx context.Context, actor money.PersonID, txID, billID int64, scheduledOn time.Time) error {
 	acct, err := accountOfTransaction(ctx, s.db, txID)
 	if err != nil {
@@ -233,6 +251,13 @@ func (s *Service) linkToDueTx(ctx context.Context, tx pgx.Tx, actor *money.Perso
 	if err := billSource(ctx, tx, t); err != nil {
 		return err
 	}
+	a, err := readLinkAccount(ctx, tx, acct)
+	if err != nil {
+		return err
+	}
+	if err := p.checkCurrency(ctx, tx, a.currency); err != nil {
+		return err
+	}
 	var first bool
 	if err := tx.QueryRow(ctx, `select not exists (select 1 from bill_links where bill_due_id = $1)`, dueID).Scan(&first); err != nil {
 		return fmt.Errorf("read the links of due date %d: %w", dueID, err)
@@ -246,10 +271,6 @@ func (s *Service) linkToDueTx(ctx context.Context, tx pgx.Tx, actor *money.Perso
 				return err
 			}
 		}
-	}
-	a, err := readLinkAccount(ctx, tx, acct)
-	if err != nil {
-		return err
 	}
 	if err := insertBillLink(ctx, tx, actor, &dueID, nil, t, a, automatic); err != nil {
 		return err
@@ -438,7 +459,7 @@ func (s *Service) CreateBillFromTransaction(ctx context.Context, actor money.Per
 		in.PaidFrom = &acct
 	}
 	in.Actual = nil
-	if in.Split != nil && *in.PaidFrom != acct {
+	if in.Split != nil {
 		if ok, err := inDollars(ctx, s.db, acct); err != nil {
 			return BillView{}, err
 		} else if !ok {
@@ -875,8 +896,9 @@ func paidPrivately(ctx context.Context, q querier, txID int64) (int64, error) {
 }
 
 // dueCandidates returns the due dates of bills that wait for a payment and that
-// t may pay, for the editor p of t's account, whose owner is owner. The payments
-// of accounts are candidates of their own (paymentCandidates).
+// t may pay, for the editor p of t's account, whose owner is owner. Each is in the
+// currency of that account. The payments of accounts are candidates of their own
+// (paymentCandidates).
 //
 // One that a group shares needs both p and owner in the group and an unsettled
 // month, and its bill's earlier payments help to recognize t. Before it has a
@@ -897,6 +919,8 @@ func dueCandidates(ctx context.Context, q querier, p, owner money.PersonID, t Tr
 		left join bill_splits sp on sp.id = run.id and sp.from_on <= d.scheduled_on
 		left join split_groups g on g.id = coalesce(e.group_id, sp.group_id)
 		where d.deleted_at is null and d.expected_cents is not null and b.account_id is null
+		  and (select a.currency from accounts a where a.id = $4) = case when g.id is not null or b.paid_from_account_id is null then 'USD'
+			else (select a.currency from accounts a where a.id = b.paid_from_account_id) end
 		  and not exists (select 1 from bill_links l where l.bill_due_id = d.id)
 		  and (d.closed_at is null and coalesce(e.actual_cents, d.actual_cents) is null or e.id = any($3))
 		  and case when g.id is not null then
@@ -980,6 +1004,15 @@ func (s *Service) describeBill(ctx context.Context, q querier, actor money.Perso
 		return false, nil
 	}
 	if err != nil {
+		return false, err
+	}
+	a, err := readLinkAccount(ctx, q, g.AccountID)
+	if err != nil {
+		return false, err
+	}
+	if err := p.checkCurrency(ctx, q, a.currency); errors.As(err, &gone) {
+		return false, nil
+	} else if err != nil {
 		return false, err
 	}
 	var open bool

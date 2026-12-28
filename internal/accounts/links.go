@@ -52,6 +52,7 @@ const (
 	reasonLinkChanged = "This transaction's link changed. Try again."
 	reasonPaysBill    = "This transaction pays a bill. Split the bill instead."
 	reasonOnlyOne     = "This is the split of one transaction. It cannot take another."
+	reasonCurrency    = "The transaction and the bill must be in the same currency."
 )
 
 // linkRecord is a link as account_history stores it: in After for a link, in

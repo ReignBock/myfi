@@ -60,6 +60,10 @@
 		dialog?.close();
 	}
 
+	export function isOpen(): boolean {
+		return dialog?.open ?? false;
+	}
+
 	/** Moves the focus to the popup itself, when the control that had it goes away. */
 	export function focus() {
 		dialog?.focus();

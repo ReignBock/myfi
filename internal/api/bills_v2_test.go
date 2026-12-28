@@ -533,6 +533,23 @@ func TestLinkToBillDue(t *testing.T) {
 	}
 }
 
+// TestLinkToBillInOneCurrency: a transaction links to a bill only in its
+// currency, by the bill or by the group's entry.
+func TestLinkToBillInOneCurrency(t *testing.T) {
+	s := newLinkSetup(t)
+	own := s.addBill(t, s.jordan, map[string]any{"firstOn": "2026-11-10"})
+	scalar(t, s.e, `update accounts set currency = 'EUR' where id = $1 returning 0`, s.everyday)
+	for _, link := range []map[string]any{
+		{"kind": "bill", "billId": own.ID, "scheduledOn": "2026-11-10"},
+		{"kind": "bill", "groupId": s.group, "billId": s.bill.ID},
+	} {
+		p := wantProblem(t, s.e.As(s.jordan).Do("POST", at("/transactions/%d/links", s.tx), link), 409)
+		if p.Detail != "The transaction and the bill must be in the same currency." {
+			t.Errorf("link %v = %+v", link, p)
+		}
+	}
+}
+
 // billCalls are the calls on one bill, each with a body that is valid.
 func (s linkSetup) billCalls(b oneBillBody, loan int64) []struct {
 	method, path string
@@ -827,8 +844,7 @@ func TestSplitNeedsDollars(t *testing.T) {
 		{"PUT", at("/bills/%d", dollars.ID), phoneBill(map[string]any{"revision": dollars.Revision, "paidFromAccountId": s.everyday}), 422, "paidFromAccountId",
 			"Choose a visible checking or savings account in US dollars that you can edit."},
 		{"PUT", at("/transactions/%d/split", s.tx), map[string]any{"groupId": s.group, "billTypeId": s.billType}, 409, "", "Only a payment in US dollars can be split."},
-		{"POST", at("/transactions/%d/bill", s.tx), phoneBill(map[string]any{"firstOn": "2026-11-10", "split": split}), 422, "paidFromAccountId",
-			"Only a bill in US dollars can be split. Choose an account in US dollars."},
+		{"POST", at("/transactions/%d/bill", s.tx), phoneBill(map[string]any{"firstOn": "2026-11-10", "split": split}), 409, "", "Only a payment in US dollars can be split."},
 	} {
 		if p := wantProblem(t, s.e.As(s.jordan).Do(c.method, c.path, c.body), c.status); p.Field != c.field || p.Detail != c.want {
 			t.Errorf("%s %s = %+v", c.method, c.path, p)

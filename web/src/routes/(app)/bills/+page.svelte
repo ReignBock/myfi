@@ -3,7 +3,6 @@
 	import { resolve } from '$app/paths';
 	import type { HelpPart } from '#lib/account.ts';
 	import { api, call } from '#lib/api/client.ts';
-	import { billNotice } from '#lib/billNotice.svelte.ts';
 	import {
 		billRows,
 		leftToPayThisMonth,
@@ -13,6 +12,7 @@
 		type BillRow,
 		type BillSummary
 	} from '#lib/bills.ts';
+	import BillNotice from '#lib/components/BillNotice.svelte';
 	import BillsTabs from '#lib/components/BillsTabs.svelte';
 	import Button from '#lib/components/Button.svelte';
 	import ButtonLink from '#lib/components/ButtonLink.svelte';
@@ -36,10 +36,6 @@
 	let hasAccounts = $state(true);
 	let failure = $state<unknown>(null);
 	let showPast = $state(false);
-
-	// Said once: the next visit starts without it.
-	const notice = billNotice.text;
-	billNotice.text = '';
 
 	$effect(() => {
 		void load();
@@ -148,7 +144,7 @@
 
 <BillsTabs current="bills" />
 <Page title="Bills" actions={bills && bills.length > 0 ? add : undefined}>
-	{#if notice}<p class="notice" role="status">{notice}</p>{/if}
+	<BillNotice />
 
 	{#if failure != null}
 		<LoadFailed text="The bills could not be loaded." error={failure} onretry={load} />
@@ -215,11 +211,6 @@
 <style>
 	p {
 		margin: 0;
-	}
-	.notice {
-		margin-bottom: var(--space-3);
-		padding-left: var(--space-2);
-		border-left: 2px solid var(--attention);
 	}
 	.stack {
 		display: grid;

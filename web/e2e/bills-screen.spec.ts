@@ -898,6 +898,160 @@ test('a save that fails late says so in no other form', async ({ page }, info) =
 	await expect(t.splitting.getByRole('alert')).toHaveCount(0);
 });
 
+test('a save that fails after its popup closed says so on the page', async ({ page }, info) => {
+	const t = await twoBills(page, info, 'Bill lines');
+	const main = page.getByRole('main');
+	const splitPath = new RegExp(`/api/v1/bills/${t.alpha.id}/split$`);
+	await t.openSplit();
+	const split = await hold(page, 'PUT', splitPath, true);
+	await t.splitting.getByRole('button', { name: 'Save' }).click();
+	await split.answered;
+	await page.keyboard.press('Escape');
+	await expect(t.splitting).toBeHidden();
+	await split.release();
+	await expect(main.getByRole('alert')).toHaveText('The split could not be saved. Try again.');
+
+	// The next form starts without it, and says its own.
+	await menuItem(page, 'Edit');
+	await expect(main.getByRole('alert')).toHaveCount(0);
+	const edit = await hold(page, 'PUT', new RegExp(`/api/v1/bills/${t.alpha.id}$`), true);
+	await t.editing.getByRole('button', { name: 'Save' }).click();
+	await edit.answered;
+	await page.keyboard.press('Escape');
+	await expect(t.editing).toBeHidden();
+	await edit.release();
+	await expect(main.getByRole('alert')).toHaveText('The bill could not be saved. Try again.');
+});
+
+test('a save that fails after a move names its bill on the next one', async ({ page }, info) => {
+	const t = await twoBills(page, info, 'Bill names');
+	const main = page.getByRole('main');
+	const fails = async (path: RegExp, save: () => Promise<void>, text: string) => {
+		const held = await hold(page, 'PUT', path, true);
+		await save();
+		await held.answered;
+		await t.toBeta();
+		await held.release();
+		await expect(main.getByRole('status').filter({ hasText: text })).toBeVisible();
+		await expect(main.getByRole('alert')).toHaveCount(0);
+		await page.goBack();
+		await expect(t.alphaTitle).toBeVisible();
+		await expect(main.getByText(text)).toHaveCount(0);
+	};
+	await t.openSplit();
+	await fails(
+		new RegExp(`/api/v1/bills/${t.alpha.id}/split$`),
+		() => t.splitting.getByRole('button', { name: 'Save' }).click(),
+		'Alpha bill: The split could not be saved.'
+	);
+	await menuItem(page, 'Edit');
+	await fails(
+		new RegExp(`/api/v1/bills/${t.alpha.id}$`),
+		() => t.editing.getByRole('button', { name: 'Save' }).click(),
+		'Alpha bill: The bill could not be saved.'
+	);
+});
+
+test('a save that fails after the person left says so where they are', async ({ page }, info) => {
+	const t = await twoBills(page, info, 'Bill leavers');
+	const text = 'Alpha bill: The bill could not be saved. Try again.';
+	const notice = page.getByRole('main').getByRole('status').filter({ hasText: text });
+	for (const on of ['list', 'other bill']) {
+		await page.goto('/bills');
+		await billRow(page, 'Alpha bill').getByRole('link', { name: 'Alpha bill' }).click();
+		await expect(t.alphaTitle).toBeVisible();
+		await menuItem(page, 'Edit');
+		const held = await hold(page, 'PUT', new RegExp(`/api/v1/bills/${t.alpha.id}$`), true);
+		await t.editing.getByRole('button', { name: 'Save' }).click();
+		await held.answered;
+		await page.goBack();
+		await expect(billRow(page, 'Alpha bill')).toBeVisible();
+		if (on === 'other bill') await t.toBeta();
+		await held.release();
+		await expect(notice).toBeVisible();
+	}
+	// Said once.
+	await follow(page, '/bills');
+	await expect(billRow(page, 'Alpha bill')).toBeVisible();
+	await expect(notice).toHaveCount(0);
+});
+
+test('a new amount is not offered over an open popup', async ({ page }, info) => {
+	const t = await twoBills(page, info, 'Bill offers');
+	const today = await todayOf(page.request);
+	await rowAction(t.payments, longDay(today), 'Edit');
+	await t.payments.getByLabel('Actual amount').fill('12');
+	const due = await hold(page, 'PATCH', new RegExp(`/api/v1/bills/${t.alpha.id}/dues/`));
+	await t.payments.getByRole('button', { name: 'Save' }).click();
+	await due.answered;
+	await menuItem(page, 'Edit');
+	await expect(t.editing).toBeVisible();
+	await due.release();
+	await expect(t.payments).toContainText('$12');
+	await page.waitForTimeout(300);
+	await expect(page.getByRole('dialog', { name: /as the expected amount/ })).toHaveCount(0);
+	await expect(t.editing).toBeVisible();
+});
+
+test('money in another currency goes to no group', async ({ page }, info) => {
+	const name = await signInNew(page, info, 'Bill euro links');
+	const today = await todayOf(page.request);
+	const group = await ownGroup(page.request, name);
+	const cash = await addCash(page.request, 'Lisbon cash', addDays(today, -5));
+	await ok(
+		await page.request.post(`/api/v1/accounts/${cash.id}/entries`, {
+			headers: origin,
+			data: { postedOn: addDays(today, -1), amountCents: -1200, description: 'CAFE' }
+		})
+	);
+	const types = await ok<{ id: number }[]>(
+		await page.request.get(`/api/v1/groups/${group.id}/bill-types`)
+	);
+	const me = await ok<{ person: { id: number } }>(await page.request.get('/api/v1/me'));
+	const shared = await ok<{ id: number }>(
+		await page.request.post('/api/v1/bills', {
+			headers: origin,
+			data: {
+				name: 'Lisbon power',
+				expectedCents: 5000,
+				firstOn: today,
+				repeat: 'monthly',
+				paidFromAccountId: cash.id,
+				split: {
+					groupId: group.id,
+					billTypeId: types[0]!.id,
+					payerId: me.person.id,
+					fromOn: today
+				}
+			}
+		})
+	);
+	const transactions = page.getByRole('region', { name: 'Transactions' });
+	const button = transactions.getByRole('button', { name: 'Split this transaction' });
+	await page.goto(`/accounts/${cash.id}`);
+	await expect(button).toBeVisible();
+
+	// The bank sets an account's currency, so the answers are changed here.
+	await page.context().route(/\/api\/v1\/accounts(\/\d+)?$/, async (route) => {
+		if (route.request().method() !== 'GET') return route.fallback();
+		const response = await route.fetch();
+		const text = (await response.text()).replaceAll('"currency":"USD"', '"currency":"EUR"');
+		await route.fulfill({ response, body: text });
+	});
+	await page.goto(`/accounts/${cash.id}`);
+	await rowAction(transactions, 'CAFE', 'Link');
+	await expect(button).toHaveCount(0);
+	await expect(transactions.getByRole('radio')).toHaveCount(2);
+	await expect(transactions.getByRole('radio', { name: /shared bill/ })).toHaveCount(0);
+
+	// The split of a bill stays in dollars, whatever its account is in.
+	await page.goto(`/bills/${shared.id}`);
+	await menuItem(page, 'Edit');
+	const edit = page.getByRole('dialog', { name: 'Edit bill' });
+	await expect(edit.getByLabel('Paid from', { exact: true })).toContainText('Lisbon cash');
+	await expect(edit).not.toContainText('EUR');
+});
+
 test('the end of a save takes no focus on another bill', async ({ page }, info) => {
 	const t = await twoBills(page, info, 'Bill focus');
 	await t.openSplit();
