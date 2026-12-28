@@ -49,8 +49,6 @@ var registry = []Tool{
 	createGroupTool,
 	updateGroupTool,
 	saveBillTypeTool,
-	saveRecurringBillTool,
-	saveBillTool,
 	setMonthSettledTool,
 
 	createAccountTool,

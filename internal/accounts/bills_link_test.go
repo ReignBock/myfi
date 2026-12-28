@@ -366,53 +366,30 @@ func TestRejectedDueStaysRejected(t *testing.T) {
 	}
 }
 
-// TestAddExpectedMakesABill: money out typed ahead is a bill, and the other side
-// of a manually added transaction stays an expected one.
-func TestAddExpectedMakesABill(t *testing.T) {
+// TestAddExpectedTakesMoneyIn: money to pay is a bill, and the other side of a
+// manually added transaction is an expected one.
+func TestAddExpectedTakesMoneyIn(t *testing.T) {
 	f := newLinkFixture(t)
 	f.share(f.everyday, f.casey, accounts.RightsEdit)
-	e, err := f.svc.AddExpected(f.ctx, f.casey, f.everyday, accounts.EntryInput{PostedOn: day("2026-11-20"), Amount: -20000, Description: " Plumber "})
-	f.check(err)
-	if e.ID != 0 || e.BillID == nil || e.ScheduledOn == nil || !e.ScheduledOn.Equal(day("2026-11-20")) || !e.PostedOn.Equal(day("2026-11-20")) ||
-		e.Amount != -20000 || e.Description != "Plumber" || e.Source != accounts.SourceExpected || e.Repeat != accounts.RepeatNone || e.AccountID != f.everyday {
-		t.Fatalf("answer = %+v", e)
+	out := accounts.EntryInput{PostedOn: day("2026-11-20"), Amount: -20000, Description: "Plumber"}
+	if _, err := f.svc.AddExpected(f.ctx, f.casey, f.everyday, out); validationField(err) != "amountCents" {
+		t.Fatalf("money out: %v", err)
 	}
-	v, _ := f.readBill(f.casey, *e.BillID)
-	if v.Owner != f.casey || v.Schedule.Repeat != bills.Never || *v.PaidFrom != f.everyday || *v.Expected != 20000 {
-		t.Fatalf("bill = %+v", v.Bill)
-	}
-	f.wantDues(f.jordan, *e.BillID, "2026-11-20 20000 notPaid")
-	if n := f.count(`transactions`); n != 0 {
-		t.Fatalf("%d transactions", n)
-	}
-	if rows := f.transactions(f.jordan, f.everyday); len(rows) != 1 || rows[0].ID != 0 || *rows[0].BillID != *e.BillID || rows[0].Amount != -20000 {
-		t.Fatalf("rows = %+v", rows)
-	}
-
-	for _, c := range []struct {
-		field string
-		in    accounts.EntryInput
-	}{
-		{"postedOn", accounts.EntryInput{PostedOn: day("2036-11-20"), Amount: -100, Description: "Far"}},
-		{"description", accounts.EntryInput{PostedOn: day("2026-11-20"), Amount: -100, Description: strings.Repeat("a", 81)}},
-		{"repeat", accounts.EntryInput{PostedOn: day("2026-11-20"), Amount: -100, Description: "Odd", Repeat: "weekly"}},
-	} {
-		if _, err := f.svc.AddExpected(f.ctx, f.jordan, f.everyday, c.in); validationField(err) != c.field {
-			t.Errorf("%+v: %v, want %s", c.in, err, c.field)
-		}
+	if n := f.count(`transactions`) + f.count(`bills`); n != 0 {
+		t.Fatalf("%d rows from a refused one", n)
 	}
 	f.share(f.everyday, f.riley, accounts.RightsView)
-	if _, err := f.svc.AddExpected(f.ctx, f.riley, f.everyday, accounts.EntryInput{}); !errors.Is(err, accounts.ErrForbidden) {
+	if _, err := f.svc.AddExpected(f.ctx, f.riley, f.everyday, out); !errors.Is(err, accounts.ErrForbidden) {
 		t.Errorf("with view rights: %v", err)
 	}
-	if _, err := f.svc.AddExpected(f.ctx, f.riley, f.manual(f.jordan, "Cash").ID, accounts.EntryInput{}); !isNotFound(err) {
+	if _, err := f.svc.AddExpected(f.ctx, f.riley, f.manual(f.jordan, "Cash").ID, out); !isNotFound(err) {
 		t.Errorf("with no rights: %v", err)
 	}
 
 	card := f.manualOf(f.jordan, accounts.KindCard, "Store card", -50000, "2026-11-01")
-	_, err = f.svc.AddEntryBetween(f.ctx, f.jordan, card, f.everyday, accounts.EntryInput{PostedOn: day("2026-11-14"), Amount: 5000, Description: "Payment"})
+	_, err := f.svc.AddEntryBetween(f.ctx, f.jordan, card, f.everyday, accounts.EntryInput{PostedOn: day("2026-11-14"), Amount: 5000, Description: "Payment"})
 	f.check(err)
-	if n := f.count(`transactions where source = 'expected' and amount_cents = -5000 and other_side_id is not null`); n != 1 || f.count(`bills`) != 1 {
+	if n := f.count(`transactions where source = 'expected' and amount_cents = -5000 and other_side_id is not null`); n != 1 || f.count(`bills`) != 0 {
 		t.Fatal("the other side of a payment is not an expected transaction")
 	}
 	deposit := f.expected(f.everyday, "2026-11-25", 5000, "Refund", accounts.RepeatNone)
@@ -1102,7 +1079,7 @@ func TestLinkEntryOneCurrency(t *testing.T) {
 	euros := f.inEuros()
 	f.addBill(f.jordan, f.shared(phone("2026-11-10")))
 	entry := f.scalar(`select id from split_entries`)
-	if err := f.svc.LinkToBill(f.ctx, f.jordan, f.tx(euros, "2026-11-10", -6500, "PHONE CO"), f.group, entry); conflictReason(err) != oneCurrency {
+	if err := f.linkEntry(f.jordan, f.tx(euros, "2026-11-10", -6500, "PHONE CO"), entry); conflictReason(err) != oneCurrency {
 		t.Errorf("link to an entry = %v", err)
 	}
 	if _, err := f.svc.CreateBillFromTransaction(f.ctx, f.jordan, f.tx(euros, "2026-11-12", -9000, "CAFE"), f.paidFrom(plumber("2026-11-12"), f.everyday)); conflictReason(err) != oneCurrency {

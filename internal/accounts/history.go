@@ -34,12 +34,14 @@ const (
 // Budget history actions. They go to a panel's history, budget_history, not to
 // an account's history.
 const (
-	ActionBudgetAmount      = "budget.amount"
-	ActionBudgetDefault     = "budget.default"
-	ActionPayAdded          = "pay.added"
-	ActionPayUpdated        = "pay.updated"
-	ActionPayRemoved        = "pay.removed"
-	ActionRecurringPaidFrom = "recurring.paidfrom"
+	ActionBudgetAmount  = "budget.amount"
+	ActionBudgetDefault = "budget.default"
+	ActionPayAdded      = "pay.added"
+	ActionPayUpdated    = "pay.updated"
+	ActionPayRemoved    = "pay.removed"
+	// ActionBillPaidFrom is a new paying account of a split bill. Its name is
+	// recurring.paidfrom, as in older rows.
+	ActionBillPaidFrom = "recurring.paidfrom"
 )
 
 // HistoryEntry is one recorded change. ActorID is nil for a change no person
@@ -332,7 +334,7 @@ func (s *Service) recordDue(ctx context.Context, tx pgx.Tx, actor money.PersonID
 	if after.group == 0 || before.DueRecord == after.DueRecord {
 		return nil
 	}
-	return s.splits.RecordDue(ctx, tx, actor, after.group, before.DueRecord, after.DueRecord)
+	return s.splits.RecordDue(ctx, tx, actor, splits.KindSharedDue, after.group, &before.DueRecord, &after.DueRecord)
 }
 
 // recordBillHistory writes a record into a bill's history in tx, unless before
@@ -555,7 +557,7 @@ func showCovered(entries []HistoryEntry) error {
 }
 
 // recordGroup writes a change record into a split group's history in tx. The
-// accounts service uses it for the one group change it makes: a recurring
+// accounts service uses it for the one group change it makes: a
 // bill's auto-confirm switch. The mark comes from the context, as in record.
 func recordGroup(ctx context.Context, tx pgx.Tx, groupID int64, actor money.PersonID, kind string, before, after any) error {
 	b, err := jsonOrNull(before)

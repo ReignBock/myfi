@@ -96,12 +96,13 @@ async function fill(api, jordan, casey, today) {
 		for (const [name, payee, payerId, day, cents] of bills) {
 			const date = onDay(n, day);
 			if (cents[n + 3] == null || date > today) continue;
-			const bill = await api.post(`/groups/${group}/bills`, {
-				billTypeId: type[name],
-				payee,
-				payerId,
-				date,
-				actualCents: cents[n + 3]
+			const bill = await api.post('/bills', {
+				name: payee,
+				expectedCents: cents[n + 3],
+				actualCents: cents[n + 3],
+				firstOn: date,
+				repeat: 'never',
+				split: { groupId: group, billTypeId: type[name], payerId }
 			});
 			billIds[`${payee} ${date}`] = bill.id;
 		}
@@ -111,28 +112,26 @@ async function fill(api, jordan, casey, today) {
 		await api.post(`${path}/settle`, { version: (await api.get(path)).version });
 	}
 
-	// Recurring bills start with the first one the list above does not have.
-	const recurring = async (name, payee, expectedCents, dayOfMonth, startMonth) =>
+	// Monthly bills start with the first one the list above does not have.
+	const monthly = async (name, payee, expectedCents, firstOn) =>
 		(
-			await api.post(`/groups/${group}/recurring-bills`, {
-				billTypeId: type[name],
-				payee,
-				payerId: jordan,
+			await api.post('/bills', {
+				name: payee,
 				expectedCents,
-				dayOfMonth,
-				startMonth
+				firstOn,
+				repeat: 'monthly',
+				split: { groupId: group, billTypeId: type[name], payerId: jordan }
 			})
 		).id;
-	const nextOf = (day) => onDay(onDay(0, day) > today ? 0 : 1, 1).slice(0, 7);
-	const rent = await recurring('Rent', 'Maple Court Apartments', 185000, 1, nextOf(1));
-	await recurring('Utilities', 'County Water', 6000, 20, nextOf(20));
+	const nextOf = (day) => onDay(onDay(0, day) > today ? 0 : 1, day);
+	const rent = await monthly('Rent', 'Maple Court Apartments', 185000, nextOf(1));
+	await monthly('Utilities', 'County Water', 6000, nextOf(20));
 	// The bank has this one's payment, 2 days ago: a suggestion to accept.
-	const utilities = await recurring(
+	const utilities = await monthly(
 		'Utilities',
 		'City Utilities',
 		13840,
-		dueDay(-2),
-		inDays(-2).slice(0, 7)
+		`${inDays(-2).slice(0, 7)}-${String(dueDay(-2)).padStart(2, '0')}`
 	);
 
 	await api.put('/me/finance-days', { days: [1, 15] });
@@ -258,7 +257,8 @@ async function fill(api, jordan, casey, today) {
 			(r) => r.description === description && r.postedOn === date
 		);
 		const billId = billIds[`${payee} ${date}`];
-		if (t) await api.post(`/transactions/${t.id}/links`, { kind: 'bill', groupId: group, billId });
+		if (t)
+			await api.post(`/transactions/${t.id}/links`, { kind: 'bill', billId, scheduledOn: date });
 	}
 	await pay(everyday, 'AUTO LOAN PMT', car);
 	await pay(shared, 'APPLIANCE STORE PMT', appliance);
@@ -272,7 +272,7 @@ async function fill(api, jordan, casey, today) {
 		await api.post(`/transactions/${t.id}/links`, { kind: 'transfer', inTransactionId: row.id });
 	}
 
-	// ---------- Pay, budgets and expected transactions ----------
+	// ---------- Pay, budgets and bills paid from an account ----------
 	// The bank has every Salary deposit up to today, so myFi links them. It posts
 	// on the 5th and 20th, weekends included, so the pay keeps its date.
 	await api.post(`/accounts/${everyday}/pay-sources`, {
@@ -304,20 +304,22 @@ async function fill(api, jordan, casey, today) {
 		defaultAccountId: shared
 	});
 	// The bank charged more than this 2 days ago: a match that asks.
-	await api.post(`/accounts/${shared}/expected`, {
-		postedOn: inDays(-2),
-		amountCents: -120000,
-		description: 'Car insurance',
-		repeat: 'yearly'
+	await api.post('/bills', {
+		name: 'Car insurance',
+		expectedCents: 120000,
+		firstOn: inDays(-2),
+		repeat: 'yearly',
+		paidFromAccountId: shared
 	});
-	await api.post(`/accounts/${everyday}/expected`, {
-		postedOn: inDays(4),
-		amountCents: -6500,
-		description: 'Phone bill',
-		repeat: 'monthly'
+	await api.post('/bills', {
+		name: 'Phone bill',
+		expectedCents: 6500,
+		firstOn: inDays(4),
+		repeat: 'monthly',
+		paidFromAccountId: everyday
 	});
-	await api.put(`/recurring-bills/${utilities}/paid-from`, { accountId: shared });
-	await api.put(`/recurring-bills/${rent}/paid-from`, { accountId: everyday });
+	await api.put(`/bills/${utilities}/split/paid-from`, { paidFromAccountId: shared });
+	await api.put(`/bills/${rent}/split/paid-from`, { paidFromAccountId: everyday });
 
 	const shop = (await rowsOf(everyday)).find((t) => t.description === 'CORNER BAKERY');
 	await api.post(`/transactions/${shop.id}/comments`, { body: 'Birthday cake' });

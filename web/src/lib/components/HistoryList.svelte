@@ -4,11 +4,12 @@
 	import { formatTime } from '#lib/dates.svelte.ts';
 	import {
 		byDay,
-		type BillLink,
+		type HistoryLink,
 		type FieldChange,
 		type HistoryAction,
 		type HistoryRow
 	} from '#lib/historyText.ts';
+	import { entryQuery } from '#lib/splitEntry.ts';
 	import { tagHelp } from '#lib/tagHelp.ts';
 	import HelpTip from './HelpTip.svelte';
 
@@ -24,16 +25,16 @@
 	}: {
 		rows: HistoryRow[];
 		/** What each row's name opens, by the row's key. */
-		links?: ReadonlyMap<string, BillLink>;
+		links?: ReadonlyMap<string, HistoryLink>;
 		/** Show the group, account or panel of each change. */
 		places?: boolean;
 	} = $props();
 
-	/** A bill, or an entry of a group's month, which goes on to its bill. */
-	function hrefOf(l: BillLink): string {
+	function hrefOf(l: HistoryLink): string {
 		if ('billId' in l) return resolve('/(app)/bills/[id]', { id: String(l.billId) });
-		const entry = resolve('/(app)/splits/entries/[id]', { id: String(l.entryId) });
-		return `${entry}?group=${l.groupId}&month=${l.month}`;
+		if ('accountId' in l)
+			return `${resolve('/(app)/accounts/[id]', { id: String(l.accountId) })}?transaction=${l.transactionId}`;
+		return resolve(`/(app)/splits?${entryQuery(l.groupId, l.entryId, l.month)}`);
 	}
 
 	const days = $derived(byDay(rows));

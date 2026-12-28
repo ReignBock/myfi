@@ -103,8 +103,10 @@ func TestManualEntries(t *testing.T) {
 		if _, err := f.svc.AddEntry(f.ctx, jordan, checking, b.in); !errors.As(err, &v) || v.Field != b.field {
 			t.Errorf("AddEntry(%+v) = %v, want %s", b.in, err, b.field)
 		}
-		if _, err := f.svc.AddExpected(f.ctx, jordan, checking, b.in); !errors.As(err, &v) || v.Field != b.field {
-			t.Errorf("AddExpected(%+v) = %v, want %s", b.in, err, b.field)
+		in := b.in
+		in.Amount = max(in.Amount, -in.Amount)
+		if _, err := f.svc.AddExpected(f.ctx, jordan, checking, in); !errors.As(err, &v) || v.Field != b.field {
+			t.Errorf("AddExpected(%+v) = %v, want %s", in, err, b.field)
 		}
 	}
 }
@@ -175,10 +177,8 @@ func TestExpectedChangesNoTotals(t *testing.T) {
 		on     string
 		amount money.Cents
 	}{
-		{checking, "2026-11-10", -50000},
 		{checking, "2026-11-20", 70000},
 		{loan, "2026-11-06", 33430},
-		{loan, "2026-11-07", -90000},
 		{card, "2026-11-16", 40000},
 	} {
 		f.must(f.svc.AddExpected(f.ctx, jordan, e.acct, accounts.EntryInput{PostedOn: day(e.on), Amount: e.amount, Description: "Planned"}))
@@ -211,8 +211,8 @@ func TestExpectedChangesNoTotals(t *testing.T) {
 			t.Fatalf("card due changed: %+v, was %+v", gotDue[i], beforeDue[i])
 		}
 	}
-	if n := len(f.transactions(jordan, checking)); n != 3 {
-		t.Fatalf("checking transactions = %d, want 3 expected", n)
+	if n := len(f.transactions(jordan, checking)); n != 2 {
+		t.Fatalf("checking transactions = %d, want 2 expected", n)
 	}
 }
 

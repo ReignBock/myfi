@@ -151,7 +151,7 @@ type SummaryItems struct {
 
 // BillShare is a split bill and the panel members' share of it.
 type BillShare struct {
-	Bill  splits.Bill
+	Bill  splits.Entry
 	Share money.Cents
 }
 
@@ -165,7 +165,7 @@ type TxPair struct {
 // amount matches an unlinked split bill the viewer is in.
 type BillCandidate struct {
 	Transaction Transaction
-	Bill        splits.Bill
+	Bill        splits.Entry
 }
 
 // PayItem is one thing to pay before the next finance day.
@@ -200,31 +200,29 @@ type BillCandidate struct {
 // happened. Amount is then 0.
 //
 // Amounts are positive. Name is the account name, the payee or the
-// description. RefKind, RefID, BillID and RecurringBillID are the Kind, RefID,
-// BillID and RecurringBillID of the look-ahead item for the same thing
-// (budget.Item), so the two can be linked. A bill not made yet and a private bill
+// description. RefKind, RefID and BillID are the Kind, RefID and BillID of the
+// look-ahead item for the same thing (budget.Item), so the two can be linked. A bill not made yet and a private bill
 // have RefID 0 and are named by BillID; an anonymous bill has neither. An item with
 // a Match has no RefKind: it is not in the look-ahead.
 type PayItem struct {
-	Kind            string
-	On              time.Time
-	Name            string
-	Amount          money.Cents
-	Share           money.Cents
-	Due             *Due
-	Bill            *splits.Bill
-	Transaction     *Transaction
-	Covered         bool
-	Overdue         bool
-	Predicted       bool
-	Expected        bool
-	RefKind         string
-	RefID           int64
-	RecurringBillID int64
-	BillID          *int64
-	AccountID       int64
-	Match           *ExpectedMatch
-	AmountUnknown   bool
+	Kind          string
+	On            time.Time
+	Name          string
+	Amount        money.Cents
+	Share         money.Cents
+	Due           *Due
+	Bill          *splits.Entry
+	Transaction   *Transaction
+	Covered       bool
+	Overdue       bool
+	Predicted     bool
+	Expected      bool
+	RefKind       string
+	RefID         int64
+	BillID        *int64
+	AccountID     int64
+	Match         *ExpectedMatch
+	AmountUnknown bool
 }
 
 // FinanceDay builds the actor's finance day on the finance day on, or on the
@@ -621,7 +619,7 @@ func (b *dayBuilder) panelDay(ctx context.Context, q querier, i int) (PanelDay, 
 	for _, pl := range b.bills {
 		if pl.panel == i && b.inPeriod(pl.Date) && pl.share > 0 {
 			shares += pl.share
-			si.Bills = append(si.Bills, BillShare{Bill: pl.Bill, Share: pl.share})
+			si.Bills = append(si.Bills, BillShare{Bill: pl.shown(), Share: pl.share})
 		}
 	}
 	pd.Summary = budget.Summarize(period, shares)
@@ -707,7 +705,7 @@ func (b *dayBuilder) possibleTransfers(in func(int64) bool) []TxPair {
 // possibleBillPayments matches each unlinked money out of the panel in the
 // period with the unlinked bills whose expected or actual amount is its size,
 // dated at most billPaymentDays apart, on accounts the viewer can edit (only
-// they can link it). Bills of groups the viewer is not in are never offered.
+// they can link it). Bills that the viewer cannot open are never offered.
 func (b *dayBuilder) possibleBillPayments(in func(int64) bool) []BillCandidate {
 	out := []BillCandidate{}
 	for _, t := range b.txs {
@@ -715,11 +713,11 @@ func (b *dayBuilder) possibleBillPayments(in func(int64) bool) []BillCandidate {
 			continue
 		}
 		for _, pl := range b.bills {
-			if pl.ID == 0 || pl.anon || pl.linked || pl.loan || daysBetween(t.PostedOn, pl.Date) > billPaymentDays {
+			if pl.ID == 0 || pl.billID() == 0 || pl.linked || pl.loan || daysBetween(t.PostedOn, pl.Date) > billPaymentDays {
 				continue
 			}
 			if (pl.Actual != nil && *pl.Actual == -t.Amount) || (pl.Expected != nil && *pl.Expected == -t.Amount) {
-				out = append(out, BillCandidate{Transaction: t.Transaction, Bill: pl.Bill})
+				out = append(out, BillCandidate{Transaction: t.Transaction, Bill: pl.shown()})
 			}
 		}
 	}
@@ -771,16 +769,18 @@ func (b *dayBuilder) toPay(p Panel, i int) []PayItem {
 			continue
 		}
 		item := PayItem{Kind: PayBill, On: pl.Date, Name: LabelSplitBill, Amount: pl.pays, Covered: pl.linked,
-			Overdue: pl.Actual == nil && pl.Date.Before(b.today), Expected: pl.Actual == nil, RefKind: pl.kind, RefID: pl.ref(),
-			RecurringBillID: pl.recurring()}
+			Overdue: pl.Actual == nil && pl.Date.Before(b.today), Expected: pl.Actual == nil, RefKind: pl.kind, RefID: pl.ref()}
 		if !pl.anon {
-			item.Name, item.BillID = pl.Payee, pl.BillID
+			item.Name = pl.Payee
+		}
+		if id := pl.billID(); id != 0 {
+			item.BillID = &id
 		}
 		switch {
 		case pl.private && pl.paidFrom != nil:
 			item.AccountID = *pl.paidFrom
 		case !pl.private && !pl.anon:
-			bill := pl.Bill
+			bill := pl.shown()
 			item.Share, item.Bill = pl.share, &bill
 		}
 		out = append(out, item)

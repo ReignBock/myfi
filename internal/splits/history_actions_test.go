@@ -4,10 +4,8 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
-	"time"
 
 	"github.com/ReignBock/myfi/internal/money"
-	"github.com/ReignBock/myfi/internal/months"
 	"github.com/ReignBock/myfi/internal/origin"
 	"github.com/ReignBock/myfi/internal/splits"
 )
@@ -138,45 +136,6 @@ func TestBillTypeChangesRecordHistory(t *testing.T) {
 	}
 	if f.count(g.ID) != n {
 		t.Fatal("archiving an archived type wrote a record")
-	}
-}
-
-func TestRecurringChangesRecordHistory(t *testing.T) {
-	f := newFixture(t)
-	jordan, casey := f.person("Jordan"), f.person("Casey")
-	g := f.house(jordan, casey)
-	bt := f.billType(g.ID, "Rent", map[money.PersonID]int{jordan: 5000, casey: 5000})
-	in := splits.RecurringInput{BillTypeID: bt, Payee: "Landlord", Payer: jordan, Expected: 100000, DayOfMonth: 1,
-		StartMonth: months.Month{Year: 2026, Month: time.December}}
-	r, err := f.svc.CreateRecurring(f.ctx, jordan, g.ID, in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	e := f.last(g.ID, jordan, "recurring.created")
-	if e.Before != nil || field(t, e.After, "payee") != "Landlord" || field(t, e.After, "payerId") != float64(jordan) {
-		t.Fatalf("created: before %s after %s", e.Before, e.After)
-	}
-	in.Expected = 110000
-	if _, err := f.svc.UpdateRecurring(f.ctx, jordan, g.ID, r.ID, in); err != nil {
-		t.Fatal(err)
-	}
-	e = f.last(g.ID, jordan, "recurring.updated")
-	if field(t, e.Before, "expectedCents") != float64(100000) || field(t, e.After, "expectedCents") != float64(110000) {
-		t.Fatalf("updated: before %s after %s", e.Before, e.After)
-	}
-	if err := f.svc.StopRecurring(f.ctx, jordan, g.ID, r.ID); err != nil {
-		t.Fatal(err)
-	}
-	e = f.last(g.ID, jordan, "recurring.stopped")
-	if field(t, e.Before, "stopped") != false || field(t, e.After, "stopped") != true {
-		t.Fatalf("stopped: before %s after %s", e.Before, e.After)
-	}
-	n := f.count(g.ID)
-	if err := f.svc.StopRecurring(f.ctx, jordan, g.ID, r.ID); err != nil {
-		t.Fatal(err)
-	}
-	if f.count(g.ID) != n {
-		t.Fatal("stopping a stopped bill wrote a record")
 	}
 }
 

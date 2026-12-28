@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	centsToInput,
 	formatBp,
 	formatCents,
 	formatDifference,
@@ -135,5 +136,13 @@ describe('formatSplit', () => {
 		expect(formatSplit([{ bp: 5000 }, { bp: 5000 }])).toBe('50/50');
 		expect(formatSplit([{ bp: 3333 }, { bp: 3333 }, { bp: 3334 }])).toBe('33.33/33.33/33.34');
 		expect(formatSplit([{ bp: 10000 }, { bp: 0 }])).toBe('100/0');
+	});
+});
+
+describe('centsToInput', () => {
+	it('gives text that parseDollars reads back', () => {
+		for (const cents of [5, 100, 13840, 123456789])
+			expect(parseDollars(centsToInput(cents))).toEqual({ cents });
+		expect(centsToInput(13840)).toBe('138.40');
 	});
 });

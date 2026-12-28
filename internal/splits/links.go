@@ -42,26 +42,16 @@ type BillLink struct {
 	OwnerSees     bool
 }
 
-// BillLinks lists the transactions linked to a bill of the group, oldest
-// first, for any member of the group. A missing or deleted bill, or a
-// non-member, is ErrNotFound.
-func (s *Service) BillLinks(ctx context.Context, actor money.PersonID, groupID, billID int64) ([]BillLink, error) {
-	out := []BillLink{}
-	err := s.read(ctx, actor, groupID, func(tx pgx.Tx) error {
-		if _, err := s.loadBillIn(ctx, tx, groupID, billID); err != nil {
-			return err
-		}
-		got, err := readLinks(ctx, tx, linkOfEntry, billID)
-		if err != nil {
-			return err
-		}
-		for _, l := range got {
-			out = append(out, l.BillLink)
-		}
-		return nil
-	})
+// EntryLinks returns the transactions linked to an entry, oldest first. It checks
+// no rights.
+func EntryLinks(ctx context.Context, q querier, entryID int64) ([]BillLink, error) {
+	got, err := readLinks(ctx, q, linkOfEntry, entryID)
 	if err != nil {
 		return nil, err
+	}
+	out := make([]BillLink, 0, len(got))
+	for _, l := range got {
+		out = append(out, l.BillLink)
 	}
 	return out, nil
 }
@@ -129,53 +119,15 @@ func (s *Service) LockGroupForLink(ctx context.Context, tx pgx.Tx, actor money.P
 	return nil
 }
 
-// LockBillForLink locks the group as LockGroupForLink does and returns the
+// LockEntryForLink locks the group as LockGroupForLink does and returns the
 // bill, which may then gain or lose a link. A missing or deleted bill is
 // ErrNotFound. A bill in a settled month is a ConflictError.
-func (s *Service) LockBillForLink(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID, billID int64) (Bill, error) {
+func (s *Service) LockEntryForLink(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID, billID int64) (Entry, error) {
 	if err := s.LockGroupForLink(ctx, tx, actor, groupID); err != nil {
-		return Bill{}, err
+		return Entry{}, err
 	}
-	b, _, err := s.editableBill(ctx, tx, groupID, billID)
+	b, _, err := s.editableEntry(ctx, tx, groupID, billID)
 	return b, err
-}
-
-// CreateBillForLink splits a transaction alone, in tx: it makes an entry by the
-// rules of CreateBill, with no due date behind it. The caller has called
-// LockGroupForLink, and links the transaction.
-func (s *Service) CreateBillForLink(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID int64, in BillInput) (Bill, error) {
-	v, err := s.newEntry(ctx, tx, groupID, in)
-	if err != nil {
-		return Bill{}, err
-	}
-	return s.insertEntry(ctx, tx, &actor, groupID, v)
-}
-
-// ChangeForLink changes the split of a transaction split alone, in tx: the bill
-// type, payer and percentages of its entry, which keeps the rest. Nil portions
-// are the bill type's. The rules of UpdateBill apply. The caller has called
-// LockGroupForLink.
-func (s *Service) ChangeForLink(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID, billID int64, in SplitInput) (Bill, error) {
-	cur, _, err := s.editableBill(ctx, tx, groupID, billID)
-	if err != nil {
-		return Bill{}, err
-	}
-	if in.Portions == nil && in.BillTypeID == cur.BillTypeID {
-		bt, err := loadBillTypeIn(ctx, tx, groupID, in.BillTypeID)
-		if err != nil {
-			return Bill{}, err
-		}
-		if in.Portions, err = memberPortions(ctx, tx, groupID, bt.Portions); err != nil {
-			return Bill{}, err
-		}
-	}
-	return s.updateBill(ctx, tx, actor, groupID, billID, BillInput{BillTypeID: in.BillTypeID, Payee: cur.Payee, Payer: in.Payer,
-		Date: cur.Date, Actual: cur.Actual, Comment: cur.Comment, Portions: in.Portions})
-}
-
-// DeleteForLink is DeleteBill in tx. The caller has called LockGroupForLink.
-func (s *Service) DeleteForLink(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID, billID int64) error {
-	return s.deleteBill(ctx, tx, actor, groupID, billID)
 }
 
 // LinkedToDue returns what the transactions linked to a due date give its entry
@@ -189,21 +141,28 @@ func LinkedToDue(ctx context.Context, q querier, groupID, dueID int64) (*money.P
 	if err != nil {
 		return nil, nil, err
 	}
+	owner, err := payingOwner(ctx, q, dueID)
+	if err != nil || owner == nil {
+		return nil, total, err
+	}
+	return owner, total, checkOwnerInGroup(ctx, q, groupID, *owner)
+}
+
+// payingOwner returns the owner of the accounts whose transactions pay a due
+// date, or nil without a link or once those accounts are removed. Accounts of two
+// people are a ConflictError.
+func payingOwner(ctx context.Context, q querier, dueID int64) (*money.PersonID, error) {
 	var owners int
 	var owner *int64
 	if err := q.QueryRow(ctx, `select count(distinct a.owner_id), min(a.owner_id)
 		from `+linkRows+` l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
 		where l.bill_due_id = $1`, dueID).Scan(&owners, &owner); err != nil {
-		return nil, nil, fmt.Errorf("read who pays due date %d: %w", dueID, err)
+		return nil, fmt.Errorf("read who pays due date %d: %w", dueID, err)
 	}
 	if owners > 1 {
-		return nil, nil, &ConflictError{Reason: ReasonOneOwner}
+		return nil, &ConflictError{Reason: ReasonOneOwner}
 	}
-	if owner == nil {
-		return nil, total, nil
-	}
-	payer := money.PersonID(*owner)
-	return &payer, total, checkOwnerInGroup(ctx, q, groupID, payer)
+	return (*money.PersonID)(owner), nil
 }
 
 // DueTotal returns the total of the transactions linked to a due date, turned
@@ -230,40 +189,40 @@ func checkLinkedTotal(total money.Cents) error {
 }
 
 // SetLinkedActual brings a bill in line with its links after one was added
-// or removed, in tx. The caller has called LockBillForLink. With links, the
+// or removed, in tx. The caller has called LockEntryForLink. With links, the
 // actual amount is the total of the links' amounts, turned positive. With
 // none, the actual amount stays as it was and can be typed again. payer,
 // when set, becomes the bill's payer and must be a member of the group:
 // otherwise a ConflictError. The revision goes up, because the bill's links
 // changed. A changed bill is recorded in the history, and so is a bill that
 // lost its last link.
-func (s *Service) SetLinkedActual(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID, billID int64, payer *money.PersonID) (Bill, error) {
-	cur, settled, err := s.editableBill(ctx, tx, groupID, billID)
+func (s *Service) SetLinkedActual(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID, billID int64, payer *money.PersonID) (Entry, error) {
+	cur, settled, err := s.editableEntry(ctx, tx, groupID, billID)
 	if err != nil {
-		return Bill{}, err
+		return Entry{}, err
 	}
 	n, total, err := linkedTotal(ctx, tx, billID)
 	if err != nil {
-		return Bill{}, err
+		return Entry{}, err
 	}
 	v := valuesOf(cur)
 	if n > 0 {
 		if err := checkLinkedTotal(total); err != nil {
-			return Bill{}, err
+			return Entry{}, err
 		}
 		v.actual = &total
 	}
 	if cur.DueID != nil {
 		if _, err := tx.Exec(ctx, `update bill_dues set actual_cents = $2 where id = $1`, *cur.DueID, v.actual); err != nil {
-			return Bill{}, fmt.Errorf("set linked actual: %w", err)
+			return Entry{}, fmt.Errorf("set linked actual: %w", err)
 		}
 		if v, err = syncedValues(ctx, tx, cur, settled); err != nil {
-			return Bill{}, err
+			return Entry{}, err
 		}
 	}
 	if payer != nil {
 		if err := checkLinkPayer(ctx, tx, cur, *payer); err != nil {
-			return Bill{}, err
+			return Entry{}, err
 		}
 		v.payer = *payer
 	}
@@ -318,11 +277,11 @@ type unlinkRecord struct {
 	Automatic     bool   `json:"automatic"`
 }
 
-// dropBillLinks removes a bill's links, so their transactions can be linked
+// dropEntryLinks removes a bill's links, so their transactions can be linked
 // again. It locks the transactions' accounts in ID order, after the group
 // the caller locked, and records an unlink on each account. Links whose
 // account was removed only go.
-func dropBillLinks(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID, billID int64) error {
+func dropEntryLinks(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID, billID int64) error {
 	if _, err := tx.Exec(ctx, `select a.id from accounts a
 		where a.id in (select t.account_id from bill_links l join transactions t on t.id = l.transaction_id where `+linkOfEntry+`)
 		order by a.id for update`, billID); err != nil {

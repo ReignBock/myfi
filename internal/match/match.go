@@ -1,7 +1,6 @@
 // Package match scores how well a bank transaction fits a link target: a
-// recurring bill's expected bill, a payment to a card or loan, a transfer,
-// or an expected transaction. It
-// is pure: the accounts service gathers the candidates and decides what to
+// bill's due date, a payment to a card or loan, a transfer, or an expected
+// transaction. It is pure: the accounts service gathers the candidates and decides what to
 // store or link.
 //
 // A score is 0 to 100 and adds three signals:

@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures';
 import {
 	addBill,
-	addRecurring,
+	addMonthlyBill,
 	closeSeeds,
 	monthBefore,
 	monthName,
@@ -16,8 +16,9 @@ import { longDay, openRow, rowAction, transactionRow } from './helpers';
 test.afterEach(closeSeeds);
 
 type Bill = {
-	id: number;
-	payee: string;
+	billTypeId: number;
+	payerId: number;
+	name: string;
 	portions: { personId: number; bp: number }[];
 	expectedCents?: number;
 	actualCents?: number;
@@ -89,7 +90,7 @@ test('override split for one bill', async ({ page, browser }, info) => {
 
 	await expect(page).toHaveURL(splitsURL(s, month));
 	await expect(page.getByText('Casey pays Jordan $75')).toBeVisible();
-	const bill = (await billsOf(s, page.request, month)).find((b) => b.payee === 'Hardware Store');
+	const bill = (await billsOf(s, page.request, month)).find((b) => b.name === 'Hardware Store');
 	expect(bill?.portions).toHaveLength(2);
 	expect(bill?.portions).toEqual(
 		expect.arrayContaining([
@@ -113,7 +114,7 @@ test('override split for one bill', async ({ page, browser }, info) => {
 test('record actual and accept new expected amount', async ({ page, browser }, info) => {
 	const s = await seedGroup(page, browser, info, 'Actual');
 	const month = s.today.slice(0, 7);
-	await addRecurring(page.request, s, 'Electric', s.jordanId, 18000, month);
+	await addMonthlyBill(page.request, s, 'Electric', s.jordanId, 18000, month);
 	await page.goto(`/splits?group=${s.groupId}&month=${month}`);
 	await page
 		.getByRole('link', { name: /Electric/ })
@@ -140,7 +141,7 @@ test('record actual and accept new expected amount', async ({ page, browser }, i
 	await expect(page.getByText('Casey pays Jordan $106')).toBeVisible();
 
 	const list = await ok<Listed[]>(await page.request.get('/api/v1/bills'));
-	const electric = (await billsOf(s, page.request, month)).find((b) => b.payee === 'Electric');
+	const electric = (await billsOf(s, page.request, month)).find((b) => b.name === 'Electric');
 	expect(list.find((b) => b.id === electric?.billId)?.expectedCents).toBe(21200);
 	// The paid due date keeps the amount that was expected of it.
 	expect(electric?.expectedCents).toBe(18000);
@@ -196,19 +197,7 @@ test('edit keeps a former member share', async ({ page, browser }, info) => {
 		{ personId: s.caseyId, bp: 2500 },
 		{ personId: riley.id, bp: 2500 }
 	];
-	await ok(
-		await jordan.post(`/api/v1/groups/${s.groupId}/bills`, {
-			headers: origin,
-			data: {
-				billTypeId: s.billTypeId,
-				payee: 'Cabin rental',
-				payerId: s.jordanId,
-				date: `${last}-15`,
-				actualCents: 40000,
-				portions: split
-			}
-		})
-	);
+	await addBill(jordan, s, 'Cabin rental', s.jordanId, 40000, `${last}-15`, split);
 	const view = await ok<{ version: string }>(
 		await jordan.get(`/api/v1/groups/${s.groupId}/months/${last}`)
 	);
@@ -241,7 +230,7 @@ test('edit keeps a former member share', async ({ page, browser }, info) => {
 	await page.getByLabel('Comment').fill('Shared with Riley');
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(payments.getByText('Shared with Riley')).toBeVisible();
-	const bill = (await billsOf(s, jordan, last)).find((b) => b.payee === 'Cabin rental');
+	const bill = (await billsOf(s, jordan, last)).find((b) => b.name === 'Cabin rental');
 	expect(bill?.portions).toHaveLength(3);
 	expect(bill?.portions).toEqual(expect.arrayContaining(split));
 });
@@ -249,10 +238,8 @@ test('edit keeps a former member share', async ({ page, browser }, info) => {
 test('a change in a month settled meanwhile is refused', async ({ page, browser }, info) => {
 	const s = await seedGroup(page, browser, info, 'Late change');
 	const last = monthBefore(s.today);
-	const entry = await addBill(page.request, s, 'Groceries', s.jordanId, 10000, `${last}-15`);
-	// The entry's own address goes on to its bill.
-	await page.goto(`/splits/entries/${entry.id}?group=${s.groupId}&month=${last}`);
-	await expect(page).toHaveURL(/\/bills\/\d+$/);
+	const { id } = await addBill(page.request, s, 'Groceries', s.jordanId, 10000, `${last}-15`);
+	await page.goto(`/bills/${id}`);
 	const payments = page.getByRole('region', { name: 'Payments' });
 	await rowAction(payments, longDay(`${last}-15`), 'Edit');
 
@@ -271,4 +258,49 @@ test('a change in a month settled meanwhile is refused', async ({ page, browser 
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(payments.getByRole('alert')).toContainText('settled');
 	await expect(page.getByLabel('Actual amount')).toHaveValue('120.00');
+});
+
+test('change who paid one due date, and remove a skipped one', async ({ page, browser }, info) => {
+	const s = await seedGroup(page, browser, info, 'One due date');
+	const last = monthBefore(s.today);
+	const month = s.today.slice(0, 7);
+	const { id } = await addMonthlyBill(page.request, s, 'Lawn care', s.jordanId, 4000, last);
+	const gifts = await ok<{ id: number }>(
+		await page.request.post(`/api/v1/groups/${s.groupId}/bill-types`, {
+			headers: origin,
+			data: {
+				name: 'Gifts',
+				portions: [
+					{ personId: s.jordanId, bp: 2000 },
+					{ personId: s.caseyId, bp: 8000 }
+				]
+			}
+		})
+	);
+	await page.goto(`/bills/${id}`);
+	const payments = page.getByRole('region', { name: 'Payments' });
+	const due = longDay(`${last}-01`);
+	await rowAction(payments, due, 'Edit');
+	// Another bill type brings its percentages.
+	await page.getByLabel('Bill type').selectOption({ label: 'Gifts' });
+	const split = page.getByRole('group', { name: 'Split for this due date' });
+	await expect(split.getByLabel('Casey')).toHaveValue('80');
+	await page.getByLabel('Paid by').selectOption({ label: 'Casey' });
+	await page.getByLabel('Actual amount').fill('40');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(transactionRow(payments, due)).toContainText('Paid');
+	const paid = (await billsOf(s, page.request, last)).find((b) => b.name === 'Lawn care');
+	expect(paid).toMatchObject({ billTypeId: gifts.id, payerId: s.caseyId, actualCents: 4000 });
+
+	// A paid due date stays. An unpaid one can go, with its split.
+	const below = await openRow(payments, due);
+	await expect(below.getByRole('button', { name: /^Remove/ })).toHaveCount(0);
+	const skipped = longDay(`${month}-01`);
+	await rowAction(payments, skipped, 'Remove');
+	const ask = page.getByRole('dialog', { name: 'Remove this due date?' });
+	await expect(ask).toContainText(`leaves Lawn care and ${monthName(month)} in Splits`);
+	await ask.getByRole('button', { name: 'Remove' }).click();
+	await expect(ask).toBeHidden();
+	await expect(transactionRow(payments, skipped)).toHaveCount(0);
+	expect(await billsOf(s, page.request, month)).toEqual([]);
 });

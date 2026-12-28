@@ -1,18 +1,19 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import type { components } from '#lib/api/schema.d.ts';
+	import { entryQuery } from '#lib/splitEntry.ts';
 	import { questionParts } from '#lib/suggestions.ts';
 
 	// The question a suggestion asks, such as "Is this your City Electric
 	// bill?". The target's name is set apart, so it never reads as part of the
-	// sentence. A bill's name opens the bill, and the name of a split made on a
-	// transaction opens that split.
+	// sentence. A bill's name opens the bill, on the due date. A payment in a group
+	// whose bill the person cannot open opens on Splits.
 	let {
 		suggestion
 	}: {
 		suggestion: Pick<
 			components['schemas']['Suggestion'],
-			'targetKind' | 'targetId' | 'targetName' | 'groupId' | 'billId'
+			'targetKind' | 'targetName' | 'groupId' | 'billId' | 'scheduledOn' | 'entryId'
 		>;
 	} = $props();
 
@@ -20,10 +21,9 @@
 	const href = $derived.by(() => {
 		if (suggestion.targetKind !== 'bill') return null;
 		if (suggestion.billId != null)
-			return resolve('/(app)/bills/[id]', { id: String(suggestion.billId) });
-		if (suggestion.groupId == null) return null;
-		const id = String(suggestion.targetId);
-		return `${resolve('/(app)/splits/entries/[id]', { id })}?group=${suggestion.groupId}`;
+			return `${resolve('/(app)/bills/[id]', { id: String(suggestion.billId) })}?due=${suggestion.scheduledOn}`;
+		if (suggestion.groupId == null || suggestion.entryId == null) return null;
+		return resolve(`/(app)/splits?${entryQuery(suggestion.groupId, suggestion.entryId)}`);
 	});
 </script>
 

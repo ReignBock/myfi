@@ -27,7 +27,9 @@
 	import WordTag from './WordTag.svelte';
 
 	type Payment = components['schemas']['BillPayment'];
-	type Person = components['schemas']['Person'];
+	type Sharing = Pick<components['schemas']['Group'], 'members'> & {
+		types: components['schemas']['BillType'][];
+	};
 
 	// A bill's due dates, newest first, each with what was paid and where it
 	// stands. A row opens to its transactions, comment and split, and to what the
@@ -64,9 +66,9 @@
 	const rows = $derived(newest.slice(0, count));
 
 	const open = new SvelteSet<string>();
-	// The due dates with a form, by dueId, and the members each form needs. A
+	// The due dates with a form, by dueId, and what each form needs of its group. A
 	// closed row keeps its form, so nothing typed is lost.
-	const editing = new SvelteMap<string, Person[]>();
+	const editing = new SvelteMap<string, Sharing>();
 	let busy = $state<string | null>(null);
 	let failed = $state<{ id: string; text: string } | null>(null);
 
@@ -102,7 +104,7 @@
 	}
 
 	function changes(d: BillDue): boolean {
-		return d.can.change || d.can.portions;
+		return d.can.change || d.can.portions || d.can.payer;
 	}
 
 	function toggle(id: string) {
@@ -181,6 +183,39 @@
 		marking = null;
 	}
 
+	// One due date taken out of the bill does not come back, so it asks first.
+	let removing = $state<BillDue | null>(null);
+	let removeDialog = $state<ConfirmDialog>();
+
+	function askRemove(d: BillDue, from: HTMLElement) {
+		removing = d;
+		void removeDialog?.show(from);
+	}
+
+	async function remove(): Promise<string | void> {
+		const d = removing;
+		if (!d) return;
+		try {
+			await call(
+				api.DELETE('/bills/{billId}/dues/{scheduledOn}', {
+					params: { path: { billId: bill.id, scheduledOn: d.scheduledOn } }
+				})
+			);
+		} catch (e) {
+			return told.failed(e, 'The due date could not be removed. Try again.');
+		}
+		await told.changed();
+	}
+
+	/** The row is gone after a removal: the focus goes to the newest one left. */
+	function removeClosed() {
+		removing = null;
+		void tick().then(() => {
+			if (document.activeElement === document.body && newest[0])
+				rowButton(dueId(newest[0]))?.focus();
+		});
+	}
+
 	function unlink(d: BillDue, p: Payment) {
 		void act(dueId(d), 'The link could not be removed. Try again.', () =>
 			call(
@@ -191,18 +226,21 @@
 		);
 	}
 
-	/** Opens the form of a due date. Its percentages need the members of its group. */
+	/** Opens the form of a due date. Its split needs the members and types of its group. */
 	async function edit(d: BillDue) {
 		const id = dueId(d);
 		if (busy) return;
 		failed = null;
-		let members: Person[] = [];
-		if (d.can.portions && d.entry) {
+		let sharing: Sharing = { members: [], types: [] };
+		if ((d.can.portions || d.can.payer) && d.entry) {
 			busy = id;
 			try {
-				const groupId = d.entry.groupId;
-				members = (await call(api.GET('/groups/{groupId}', { params: { path: { groupId } } })))
-					.members;
+				const path = { params: { path: { groupId: d.entry.groupId } } };
+				const [group, types] = await Promise.all([
+					call(api.GET('/groups/{groupId}', path)),
+					call(api.GET('/groups/{groupId}/bill-types', path))
+				]);
+				sharing = { members: group.members, types };
 			} catch (e) {
 				failed = { id, text: problemText(e, 'The form could not be loaded. Try again.') };
 				return;
@@ -210,7 +248,7 @@
 				busy = null;
 			}
 		}
-		editing.set(id, members);
+		editing.set(id, sharing);
 	}
 
 	async function closeForm(id: string) {
@@ -295,8 +333,8 @@
 					</button>
 				</td>
 			</tr>
-			{const members = $derived(changes(d) ? editing.get(id) : undefined)}
-			{#if isOpen || members}
+			{const sharing = $derived(changes(d) ? editing.get(id) : undefined)}
+			{#if isOpen || sharing}
 				<tr class="below" id="{uid}-{id}" hidden={!isOpen}>
 					<td colspan="6">
 						<div class="inside">
@@ -361,6 +399,10 @@
 											</dd>
 										</div>
 										<div>
+											<dt>Bill type</dt>
+											<dd>{d.entry.billTypeName}</dd>
+										</div>
+										<div>
 											<dt>Paid by</dt>
 											<dd>{nameOf(d.entry.payerId)}</dd>
 										</div>
@@ -380,17 +422,18 @@
 								</dl>
 							{/if}
 
-							{#if members}
+							{#if sharing}
 								<BillDueForm
 									{bill}
 									due={d}
-									{members}
+									members={sharing.members}
+									types={sharing.types}
 									{today}
 									onsaved={(due, actual) => saved(id, due, actual)}
 									oncancel={() => closeForm(id)}
 									onfailed={told.failed}
 								/>
-							{:else if changes(d) || marks(d)}
+							{:else if changes(d) || marks(d) || d.can.remove}
 								<div class="buttons" role="group" aria-label="Actions">
 									{#if changes(d)}
 										<span id="{uid}-{id}-edit" class="keep">
@@ -423,6 +466,16 @@
 												control={mark}
 											/>{/if}
 									{/if}
+									{#if d.can.remove}
+										<Button
+											variant="secondary"
+											needsConnection
+											disabled={busy !== null}
+											onclick={(e) => askRemove(d, e.currentTarget as HTMLElement)}
+										>
+											Remove
+										</Button>
+									{/if}
 								</div>
 							{/if}
 							{#if failed?.id === id}<p class="error" role="alert">{failed.text}</p>{/if}
@@ -452,6 +505,28 @@
 					? `${amount(marking, marking.expectedCents)} due`
 					: 'The payment due'}
 				{formatDate(marking.dueOn)} counts as paid. This cannot be undone.
+			</p>
+		{/if}
+	{/snippet}
+</ConfirmDialog>
+
+<ConfirmDialog
+	bind:this={removeDialog}
+	title="Remove this due date?"
+	confirmLabel="Remove"
+	busyLabel="Removing"
+	onconfirm={remove}
+	onclose={removeClosed}
+>
+	{#snippet body()}
+		{#if removing}
+			<p>
+				{removing.expectedCents != null
+					? `${amount(removing, removing.expectedCents)} due`
+					: 'The payment due'}
+				{formatDate(removing.dueOn)} leaves {bill.name}{removing.entry
+					? ` and ${monthName(removing.entry.month)} in Splits`
+					: ''}. The other due dates stay. This cannot be undone.
 			</p>
 		{/if}
 	{/snippet}

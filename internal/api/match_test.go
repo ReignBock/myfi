@@ -40,14 +40,8 @@ func newMatchSeed(t *testing.T, e *apitest.Env) matchSeed {
 	wantStatus(t, e.As(s.jordan).Do("PUT", at("/accounts/%d/shares/%d", s.checking, s.riley), map[string]any{"rights": "view"}), 204)
 	s.waterCharge = syncedTx(t, e, s.checking, "2026-11-14", -5340, "CITY WATER")
 	s.internetCharge = syncedTx(t, e, s.checking, "2026-11-13", -20000, "FIBER NET")
-	var water txBody
-	res := e.As(s.jordan).Do("POST", at("/accounts/%d/expected", s.checking), map[string]any{"postedOn": "2026-11-16",
-		"amountCents": -4500, "description": "Water", "repeat": "monthly"})
-	wantStatus(t, res, 201)
-	res.Decode(&water)
-	s.water = *water.BillID
-	wantStatus(t, e.As(s.jordan).Do("POST", at("/accounts/%d/expected", s.checking), map[string]any{"postedOn": "2026-11-17",
-		"amountCents": -20000, "description": "Internet", "repeat": "monthly"}), 201)
+	s.water = newBill(t, e, s.jordan, billFrom(s.checking, "Water", "2026-11-16", 4500, "monthly")).ID
+	newBill(t, e, s.jordan, billFrom(s.checking, "Internet", "2026-11-17", 20000, "monthly"))
 	if n := scalar(t, e, `select count(*) from bill_links where automatic`); n != 2 {
 		t.Fatalf("%d automatic links, want 2", n)
 	}
@@ -166,12 +160,8 @@ func TestFinanceDayListsMatched(t *testing.T) {
 	water := syncedTx(t, e, checking, "2026-11-14", -4500, "CITY WATER")
 	// Internet was due in the last period and cost 5% more: still listed.
 	internet := syncedTx(t, e, checking, "2026-11-09", -21000, "FIBER NET")
-	for _, x := range []map[string]any{
-		{"postedOn": "2026-11-16", "amountCents": -4500, "description": "Water", "repeat": "monthly"},
-		{"postedOn": "2026-11-10", "amountCents": -20000, "description": "Internet", "repeat": "monthly"},
-	} {
-		wantStatus(t, e.As(jordan).Do("POST", at("/accounts/%d/expected", checking), x), 201)
-	}
+	newBill(t, e, jordan, billFrom(checking, "Water", "2026-11-16", 4500, "monthly"))
+	newBill(t, e, jordan, billFrom(checking, "Internet", "2026-11-10", 20000, "monthly"))
 	matched := func() []payItemBody {
 		t.Helper()
 		var out []payItemBody

@@ -1189,8 +1189,9 @@ test('money in another currency goes to no group', async ({ page }, info) => {
 	await page.goto(`/accounts/${cash.id}`);
 	await rowAction(transactions, 'CAFE', 'Link');
 	await expect(button).toHaveCount(0);
-	await expect(transactions.getByRole('radio')).toHaveCount(2);
-	await expect(transactions.getByRole('radio', { name: /shared bill/ })).toHaveCount(0);
+	await expect(
+		transactions.getByText('You have no bill that this transaction can pay.')
+	).toBeVisible();
 
 	// The split of a bill stays in dollars, whatever its account is in.
 	await page.goto(`/bills/${shared.id}`);
@@ -1609,9 +1610,13 @@ test('a late save of a split transaction leaves the next screen alone', async ({
 			data: { groupId: group.id, billTypeId: types[0]!.id, payerId: me.person.id }
 		})
 	);
-	await page.goto(`/splits/entries/${entry.entryId}?group=${group.id}`);
+	await page.goto(`/splits?group=${group.id}&entry=${entry.entryId}`);
 	await page.getByLabel('Comment').fill('Lunch');
-	const saved = await hold(page, 'PUT', new RegExp(`/groups/${group.id}/bills/${entry.entryId}$`));
+	const saved = await hold(
+		page,
+		'PATCH',
+		new RegExp(`/groups/${group.id}/entries/${entry.entryId}$`)
+	);
 	await page.getByRole('button', { name: 'Save' }).click();
 	await staysOnIncome(page, saved);
 });

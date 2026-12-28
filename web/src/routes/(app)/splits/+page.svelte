@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -16,10 +16,12 @@
 	import Section from '#lib/components/Section.svelte';
 	import Settlement from '#lib/components/Settlement.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
+	import SplitEntryForm, { readEntry, type OpenEntry } from '#lib/components/SplitEntryForm.svelte';
 	import { formatCents, formatDifference, formatSplit } from '#lib/money.ts';
 	import { isMonth, monthName, nextMonth } from '#lib/months.ts';
 	import { saveLastGroup } from '#lib/lastGroup.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
+	import { entryQuery } from '#lib/splitEntry.ts';
 
 	type MonthView = components['schemas']['MonthView'];
 	type MonthSummary = components['schemas']['MonthSummary'];
@@ -35,8 +37,11 @@
 	const monthParam = $derived(page.url.searchParams.get('month'));
 	const group = $derived(groups.find((g) => String(g.id) === groupParam));
 	const month = $derived(isMonth(monthParam) ? monthParam : null);
+	const entryId = $derived(Number(page.url.searchParams.get('entry')) || null);
 
 	let view = $state<MonthView | null>(null);
+	// The group that view is of.
+	let viewGroup = $state<number | null>(null);
 	// The error of the last failed load, or null.
 	let failure = $state<unknown>(null);
 	let months = $state<MonthSummary[] | null>(null);
@@ -104,10 +109,28 @@
 		view = null;
 		failure = null;
 		try {
+			// An address that names a payment may leave its month out.
+			const id = entryId;
+			const shown = id
+				? await call(
+						api.GET('/groups/{groupId}/entries/{entryId}', {
+							params: { path: { groupId: g.id, entryId: id } }
+						})
+					).catch(() => null)
+				: null;
+			if (s !== seq) return;
+			if (id && shown) {
+				void goto(resolve(`/(app)/splits?${entryQuery(g.id, id, shown.entry.month)}`), {
+					replace: true,
+					reset: false
+				});
+				return;
+			}
 			const full = await call(
 				api.GET('/groups/{groupId}', { params: { path: { groupId: g.id } } })
 			);
 			if (s !== seq) return;
+			if (id) notice = { groupId: g.id, text: gonePayment };
 			replace(g.id, full.currentMonth);
 		} catch (e) {
 			if (s !== seq) return;
@@ -143,7 +166,9 @@
 		void loadMonths(g.id, s);
 		try {
 			const v = await fetchView(g.id, m);
-			if (s === seq) view = v;
+			if (s !== seq) return;
+			viewGroup = g.id;
+			view = v;
 		} catch (e) {
 			if (s !== seq) return;
 			if (gone(e)) await lose(g);
@@ -208,14 +233,74 @@
 
 	/**
 	 * What a row opens: its bill, or for one transaction split alone that
-	 * transaction on its account. Someone who can open neither gets the entry.
+	 * transaction on its account. Someone who can open neither gets a form for the
+	 * payment, over this page.
 	 */
 	function rowHref(b: MonthView['bills'][number]): string {
 		if (b.billId != null) return resolve('/(app)/bills/[id]', { id: String(b.billId) });
 		if (b.accountId != null)
 			return `${resolve('/(app)/accounts/[id]', { id: String(b.accountId) })}?transaction=${b.transactionId}`;
-		const entry = resolve('/(app)/splits/entries/[id]', { id: String(b.id) });
-		return `${entry}?${query(b.groupId, b.month)}`;
+		return resolve(`/(app)/splits?${entryQuery(b.groupId, b.entryId, b.month)}`);
+	}
+
+	// The payment that ?entry= names, in a popup under its row. Closing it takes it
+	// out of the address.
+	const gonePayment = 'That bill is no longer split.';
+	let entryPopup = $state<Popup>();
+	let opened = $state.raw<OpenEntry | null>(null);
+	/** The month to show once the popup is closed. */
+	let nextMonthShown: string | null = null;
+
+	const shownView = $derived(view !== null && viewGroup === group?.id && view.month === month);
+	$effect(() => {
+		const [g, id, ready] = [group, entryId, shownView];
+		if (g && id && ready) untrack(() => void openEntry(g.id, id));
+	});
+
+	async function openEntry(groupId: number, id: number) {
+		if (entryPopup?.isOpen()) return;
+		const still = () => group?.id === groupId && entryId === id;
+		let read: OpenEntry;
+		try {
+			read = await readEntry(groupId, id);
+		} catch (e) {
+			if (!still()) return;
+			notice = {
+				groupId,
+				text: gone(e) ? gonePayment : 'The bill could not be loaded. Try again.'
+			};
+			replace(groupId, month ?? undefined);
+			return;
+		}
+		if (!still()) return;
+		const bill = read.detail.entry.billId;
+		if (bill != null) {
+			void goto(resolve('/(app)/bills/[id]', { id: String(bill) }), { replace: true });
+			return;
+		}
+		notice = null;
+		opened = read;
+		await tick();
+		const from = document.getElementById(`entry-${id}`) ?? document.getElementById('bills-title');
+		from?.scrollIntoView({ block: 'nearest' });
+		if (from) entryPopup?.open(from);
+	}
+
+	async function entrySaved(m: string) {
+		nextMonthShown = m;
+		if (group && m === month) {
+			const s = seq;
+			void loadMonths(group.id, s);
+			const fresh = await fetchView(group.id, m).catch(() => null);
+			if (fresh && s === seq) view = fresh;
+		}
+		entryPopup?.close();
+	}
+
+	function entryClosed() {
+		opened = null;
+		if (group && entryId) replace(group.id, nextMonthShown ?? month ?? undefined);
+		nextMonthShown = null;
 	}
 
 	const people = $derived(new Map((view?.people ?? []).map((p) => [p.id, p])));
@@ -290,13 +375,13 @@
 							</tr>
 						</thead>
 						<tbody>
-							{#each view.bills as b (b.id)}
+							{#each view.bills as b (b.entryId)}
 								{const difference = $derived(formatDifference(b.actualCents, b.expectedCents))}
 								{const payer = $derived(people.get(b.payerId)?.name ?? 'Unknown')}
 								<tr>
 									<td class="desc">
 										<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- rowHref resolves it -->
-										<a href={rowHref(b)}>{b.payee}</a><span class="note">
+										<a id="entry-{b.entryId}" href={rowHref(b)}>{b.name}</a><span class="note">
 											<Facts facts={[b.billTypeName, formatDate(b.date)]} />
 										</span><span class="note phone">
 											<Facts facts={[payer, formatSplit(b.portions)]} />
@@ -335,6 +420,15 @@
 		{/if}
 	{/if}
 </Page>
+
+<Popup bind:this={entryPopup} label="Edit split" onclose={entryClosed}>
+	{#if opened}
+		<div class="menu-body">
+			<h2 class="popup-title">{opened.detail.entry.name}</h2>
+			<SplitEntryForm open={opened} onsaved={entrySaved} oncancel={() => entryPopup?.close()} />
+		</div>
+	{/if}
+</Popup>
 
 {#snippet headActions()}
 	{#if group && month}

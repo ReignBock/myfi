@@ -41,14 +41,15 @@ func TestTransactionLinkSummaries(t *testing.T) {
 	payTx := f.tx(f.everyday, "2026-11-11", -5000, "VISA PAYMENT")
 	inTx := f.tx(visa, "2026-11-12", 5000, "PAYMENT THANK YOU")
 	plain := f.tx(f.everyday, "2026-11-12", -300, "COFFEE")
-	f.check(f.svc.LinkToBill(f.ctx, f.jordan, billTx, f.group, b.ID))
+	f.check(f.linkEntry(f.jordan, billTx, b.ID))
 	f.check(f.svc.LinkPayment(f.ctx, f.jordan, payTx, visa))
 	f.share(f.everyday, f.casey, accounts.RightsView)
 	f.share(f.everyday, f.riley, accounts.RightsView)
 
 	mine := f.txList(f.jordan, f.everyday)
 	if l, ok := summary(mine[billTx], "bill"); !ok || l.TargetName != "Utility Co" || l.GroupID == nil || *l.GroupID != f.group ||
-		l.BillID == nil || *l.BillID != b.ID || l.Automatic {
+		l.EntryID == nil || *l.EntryID != b.ID || l.BillID == nil || *l.BillID != *b.BillID ||
+		l.ScheduledOn == nil || !l.ScheduledOn.Equal(day("2026-11-10")) || l.Automatic {
 		t.Fatalf("owner bill summary = %+v", mine[billTx].Links)
 	}
 	if l, ok := summary(mine[payTx], "payment"); !ok || l.TargetName != "Visa" || l.TargetAccountID == nil || *l.TargetAccountID != visa {
@@ -69,7 +70,7 @@ func TestTransactionLinkSummaries(t *testing.T) {
 		t.Fatalf("member bill summary = %+v", casey[billTx].Links)
 	}
 	riley := f.txList(f.riley, f.everyday)
-	if l, ok := summary(riley[billTx], "bill"); !ok || l.TargetName != "" || l.GroupID != nil || l.BillID != nil {
+	if l, ok := summary(riley[billTx], "bill"); !ok || l.TargetName != "" || l.GroupID != nil || l.EntryID != nil || l.BillID != nil || l.ScheduledOn != nil {
 		t.Fatalf("non-member bill summary = %+v", riley[billTx].Links)
 	}
 	for _, kind := range []string{"payment", "transfer"} {
@@ -150,31 +151,28 @@ func TestPaymentLinks(t *testing.T) {
 	}
 }
 
-// TestBillLinksTransactionIDOnlyForEditors: a group member sees a bill's
-// links, but the transaction ID only when they can edit its account.
-func TestBillLinksTransactionIDOnlyForEditors(t *testing.T) {
+// TestEntryLinksTransactionIDOnlyForEditors: a group member sees an
+// entry's links, but the transaction ID only when they can edit its account.
+func TestEntryLinksTransactionIDOnlyForEditors(t *testing.T) {
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
 	tx := f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO")
-	f.check(f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, b.ID))
+	f.check(f.linkEntry(f.jordan, tx, b.ID))
 
-	got, err := f.svc.BillLinks(f.ctx, f.jordan, f.group, b.ID)
-	f.check(err)
+	got := f.links(f.jordan, b.ID)
 	if len(got) != 1 || got[0].TransactionID == nil || *got[0].TransactionID != tx || got[0].Amount != -12000 {
 		t.Fatalf("owner = %+v", got)
 	}
-	got, err = f.svc.BillLinks(f.ctx, f.casey, f.group, b.ID)
-	f.check(err)
+	got = f.links(f.casey, b.ID)
 	if len(got) != 1 || got[0].TransactionID != nil || got[0].AccountName != "Everyday" {
 		t.Fatalf("member = %+v", got)
 	}
 	f.share(f.everyday, f.casey, accounts.RightsView)
-	got, err = f.svc.BillLinks(f.ctx, f.casey, f.group, b.ID)
-	f.check(err)
+	got = f.links(f.casey, b.ID)
 	if len(got) != 1 || got[0].TransactionID != nil {
 		t.Fatalf("member with view rights = %+v", got)
 	}
-	if _, err := f.svc.BillLinks(f.ctx, f.riley, f.group, b.ID); !isNotFound(err) {
+	if _, err := f.svc.ReadEntry(f.ctx, f.riley, f.group, b.ID); !isNotFound(err) {
 		t.Fatalf("non-member: %v", err)
 	}
 }
@@ -185,7 +183,7 @@ func TestHistoryHidesGroupFromNonMembers(t *testing.T) {
 	f := newLinkFixture(t)
 	b := f.bill(f.jordan, "2026-11-10", 10000)
 	tx := f.tx(f.everyday, "2026-11-10", -12000, "UTILITY CO")
-	f.check(f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, b.ID))
+	f.check(f.linkEntry(f.jordan, tx, b.ID))
 	f.share(f.everyday, f.casey, accounts.RightsView)
 	f.share(f.everyday, f.riley, accounts.RightsView)
 
@@ -202,10 +200,10 @@ func TestHistoryHidesGroupFromNonMembers(t *testing.T) {
 		t.Fatalf("no link row for %d", who)
 		return nil
 	}
-	if m := linkAfter(f.casey); m["groupId"] == nil || m["billId"] == nil || m["payee"] == nil || m["kind"] != "bill" {
+	if m := linkAfter(f.casey); m["groupId"] == nil || m["entryId"] == nil || m["payee"] == nil || m["kind"] != "bill" {
 		t.Fatalf("member sees %v", m)
 	}
-	if m := linkAfter(f.riley); m["groupId"] != nil || m["billId"] != nil || m["payee"] != nil || m["kind"] != "bill" {
+	if m := linkAfter(f.riley); m["groupId"] != nil || m["billId"] != nil || m["entryId"] != nil || m["payee"] != nil || m["kind"] != "bill" {
 		t.Fatalf("non-member sees %v", m)
 	}
 }

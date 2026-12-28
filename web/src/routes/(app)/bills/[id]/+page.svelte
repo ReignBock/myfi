@@ -55,7 +55,8 @@
 	type AutoConfirm = components['schemas']['AutoConfirm'];
 
 	// One bill: when it is due, how it is split, and every payment. ?due= names a
-	// due date to show open. What the person can do comes with the bill.
+	// due date to show open, and ?open=split the form that splits it. What the person
+	// can do comes with the bill.
 	let { data }: { data: { groups: { id: number; name: string }[]; groupsError: unknown } } =
 		$props();
 
@@ -106,7 +107,7 @@
 	function autoTarget(b: BillDetail) {
 		return b.accountId != null
 			? { targetKind: 'account' as const, targetId: b.accountId }
-			: { targetKind: 'recurring' as const, targetId: b.id };
+			: { targetKind: 'bill' as const, targetId: b.id };
 	}
 
 	async function load(id: number) {
@@ -165,6 +166,20 @@
 
 	/** Reads the bill again for a part of the page that was opened in visit v. */
 	const reloading = (v: number) => () => reload(v);
+
+	// ?open=split comes from Split this bill on a transaction. It leaves the address
+	// once the form is open, so a reload or Back does not open it again.
+	$effect(() => {
+		if (page.url.searchParams.get('open') !== 'split' || status !== 'ready') return;
+		const button = splitButton?.querySelector('button');
+		untrack(() => {
+			if (button) void openPanel('split', button);
+			void goto(resolve('/(app)/bills/[id]', { id: String(billId) }), {
+				replace: true,
+				reset: false
+			});
+		});
+	});
 
 	/** Goes from the bill of visit v back to Bills, which says why. */
 	async function leave(v: number, text: string) {

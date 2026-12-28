@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-	billLinks,
+	historyLinks,
 	byDay,
 	historyRow,
 	historyRows,
@@ -189,25 +189,25 @@ describe('historyRow for a group', () => {
 			'recurring.created',
 			undefined,
 			mortgage,
-			'Added Mortgage (Recurring bill): Expected amount = $1,500; Paid by = Jordan; Day of the month = 1; Starts = December 2026'
+			'Added Mortgage (Bill): Expected amount = $1,500; Paid by = Jordan; Day of the month = 1; Starts = December 2026'
 		],
 		[
 			'recurring.updated',
 			mortgage,
 			{ ...mortgage, expectedCents: 152550, payerId: 2 },
-			'Changed Mortgage (Recurring bill): Expected amount $1,500 > $1,525.50; Paid by Jordan > Casey'
+			'Changed Mortgage (Bill): Expected amount $1,500 > $1,525.50; Paid by Jordan > Casey'
 		],
 		[
 			'recurring.stopped',
 			mortgage,
 			{ ...mortgage, stopped: true },
-			'Changed Mortgage (Recurring bill): Repeats Every month > Stopped'
+			'Changed Mortgage (Bill): Repeats Every month > Stopped'
 		],
 		[
 			'autoconfirm.set',
 			{ on: false, payee: 'Mortgage' },
 			{ on: true, payee: 'Mortgage' },
-			'Changed Mortgage (Recurring bill): Auto-confirm Off > On'
+			'Changed Mortgage (Bill): Auto-confirm Off > On'
 		],
 		// Anything unexpected reads as a generic change.
 		['bill.archived', undefined, electric, generic],
@@ -616,7 +616,7 @@ describe('historyRow for a panel and a profile', () => {
 			'recurring.paidfrom',
 			{ recurringBillId: 7, accountId: 20 },
 			{ recurringBillId: 7, accountId: 9 },
-			'Changed Recurring bill: Paid from Everyday > another account'
+			'Changed Bill: Paid from Everyday > another account'
 		],
 		[
 			'financedays.set',
@@ -733,25 +733,40 @@ describe('byDay', () => {
 	});
 });
 
-describe('billLinks', () => {
-	const bill = (id: number, action: string, month: string, billId = 7) =>
-		entry({ id, action, billId, month, after: { ...electric, month } });
+describe('historyLinks', () => {
+	const paid = (id: number, action: string, month: string, entryId = 7, over = {}) =>
+		entry({ id, action, entryId, month, after: { ...electric, month }, ...over });
 
-	it('opens a bill in the newest month seen for it', () => {
-		const links = billLinks([
-			bill(3, 'bill.updated', '2026-12'),
-			bill(2, 'bill.updated', '2026-11'),
-			bill(1, 'bill.created', '2026-10', 8)
+	it('opens a payment in the newest month seen for it', () => {
+		const links = historyLinks([
+			paid(3, 'bill.updated', '2026-12'),
+			paid(2, 'bill.updated', '2026-11'),
+			paid(1, 'bill.created', '2026-10', 8)
 		]);
 		expect(links.get('group-3')).toEqual({ entryId: 7, groupId: 5, month: '2026-12' });
 		expect(links.get('group-2')).toEqual({ entryId: 7, groupId: 5, month: '2026-12' });
 		expect(links.get('group-1')).toEqual({ entryId: 8, groupId: 5, month: '2026-10' });
 	});
 
-	it('opens no deleted bill, and nothing but bills', () => {
-		const links = billLinks([
-			bill(3, 'bill.deleted', '2026-11'),
-			bill(2, 'bill.created', '2026-11'),
+	it('opens the bill or the transaction that the server names', () => {
+		const links = historyLinks([
+			paid(3, 'bill.updated', '2026-12', 7, { billId: 40 }),
+			paid(2, 'bill.updated', '2026-12', 8, { accountId: 20, transactionId: 300 })
+		]);
+		expect(links.get('group-3')).toEqual({ billId: 40 });
+		expect(links.get('group-2')).toEqual({ accountId: 20, transactionId: 300 });
+	});
+
+	it('opens the bill whose payer picked an account', () => {
+		const pick = (id: number, billId?: number) =>
+			entry({ id, source: 'panel', action: 'recurring.paidfrom', after: { accountId: 9, billId } });
+		expect([...historyLinks([pick(2, 7), pick(1)])]).toEqual([['panel-2', { billId: 7 }]]);
+	});
+
+	it('opens no deleted payment, and no month change', () => {
+		const links = historyLinks([
+			paid(3, 'bill.deleted', '2026-11'),
+			paid(2, 'bill.created', '2026-11'),
 			entry({ id: 1, action: 'month.settled', month: '2026-11' })
 		]);
 		expect(links.size).toBe(0);
@@ -846,6 +861,12 @@ describe('a bill', () => {
 			{ ...due, closed: true },
 			'Changed Power (Due Dec 21, 2026): Paid another way No > Yes'
 		],
+		[
+			'bill.dueremoved',
+			{ ...due, comment: 'Skipped' },
+			undefined,
+			'Removed Power (Due Dec 21, 2026): Expected amount = $65; Comment = Skipped'
+		],
 		['bill.due', undefined, due, generic],
 		['bill.added', undefined, {}, generic],
 		['bill.new', power, power, generic]
@@ -890,12 +911,12 @@ describe('a bill', () => {
 	it('opens the bill until it is removed', () => {
 		const of = (id: number, action: string, over: Partial<HistoryEntry>) =>
 			entry({ id, action, after: power, ...over });
-		const links = billLinks([
+		const links = historyLinks([
 			of(5, 'bill.changed', { source: 'bill', bill: { id: 7, name: 'Power', currency: 'USD' } }),
-			of(4, 'bill.due', { after: due }),
-			of(3, 'bill.changed', {}),
-			of(2, 'bill.removed', { before: { ...power, id: 8 }, after: undefined }),
-			of(1, 'bill.added', { after: { ...power, id: 8 } })
+			of(4, 'bill.due', { billId: 7, after: due }),
+			of(3, 'bill.changed', { billId: 7 }),
+			of(2, 'bill.removed', { billId: 8, before: { ...power, id: 8 }, after: undefined }),
+			of(1, 'bill.added', { billId: 8, after: { ...power, id: 8 } })
 		]);
 		expect([...links]).toEqual([
 			['bill-5', { billId: 7 }],

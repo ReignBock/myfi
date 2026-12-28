@@ -1,48 +1,41 @@
 <script lang="ts">
-	import { tick, untrack } from 'svelte';
-	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
+	import { untrack } from 'svelte';
+	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { canEdit, owedKinds } from '#lib/account.ts';
-	import { activeTypes, problemErrors, validate, type FormState } from '#lib/billForm.ts';
+	import type { BillDue, BillSummary } from '#lib/bills.ts';
 	import {
 		billChoiceText,
-		billFormFromTransaction,
-		billFromTransactionInput,
-		linkGroups,
+		dueChoiceText,
+		linkBills,
+		linkDues,
 		linkKinds,
+		nearestBill,
+		nearestDue,
 		transferDays,
 		transferMatches,
 		transferSince,
 		type LinkKind
 	} from '#lib/links.ts';
 	import { formatCents } from '#lib/money.ts';
-	import { loadMe } from '#lib/session.ts';
-	import BillForm from './BillForm.svelte';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 	import Skeleton from './Skeleton.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type Transaction = components['schemas']['Transaction'];
-	type Group = components['schemas']['Group'];
-	type Bill = components['schemas']['Bill'];
-	type BillType = components['schemas']['BillType'];
 	type Account = components['schemas']['Account'];
 	type LinkInput = components['schemas']['LinkInput'];
 
-	// Links one transaction manually: to a bill of a group the person shares
-	// with the account's owner, to a card, loan or promotion the person can
-	// edit as a payment, as a transfer with the matching transaction on
-	// another account the person can edit, or to a split of its own. The lists
-	// offer only what the person may link; the server checks again and its
-	// refusal shows as it is. onlinked runs after a link.
-	// With split it only adds the transaction to a split: as a split of its own,
-	// chosen first, or on a bill already there.
+	// Links one transaction manually: to a due date of a bill, to a card, loan or
+	// promotion the person can edit as a payment, or as a transfer with the matching
+	// transaction on another account the person can edit. The lists offer only what
+	// the person may link; the server checks again and its refusal shows as it is.
+	// onlinked runs after a link.
 	let {
 		transaction: t,
 		ownerId,
 		currency,
-		split = false,
 		onlinked,
 		oncancel
 	}: {
@@ -50,42 +43,34 @@
 		ownerId: number;
 		/** What the transaction's account is in. */
 		currency: string;
-		split?: boolean;
 		onlinked: () => void | Promise<void>;
 		oncancel: () => void;
 	} = $props();
 
-	const labels: Record<LinkKind, string> = $derived({
-		bill: split ? 'Existing bill' : 'A shared bill',
-		newBill: split ? 'New bill' : 'A new shared bill',
+	const labels: Record<LinkKind, string> = {
+		bill: 'A bill',
 		payment: 'A payment to a card, loan or promotion',
 		transfer: 'A transfer'
-	});
+	};
 
 	const uid = $props.id();
-	const kinds: LinkKind[] = $derived(
-		split ? ['newBill', 'bill'] : linkKinds(t.amountCents, currency)
-	);
+	const kinds = $derived(linkKinds(t.amountCents));
 	let kind = $state<LinkKind>(untrack(() => kinds[0]!));
 
 	// What the lists hold, loaded when a kind first needs them. null while loading.
-	let groups = $state<Group[] | null>(null);
+	let bills = $state.raw<BillSummary[] | null>(null);
+	let dues = $state.raw<BillDue[] | null>(null);
 	let accounts = $state<Account[] | null>(null);
-	let bills = $state<Bill[] | null>(null);
 	let matches = $state<{ row: Transaction; account: Account }[] | null>(null);
-	let newBill = $state<{ group: Group; types: BillType[] } | null>(null);
 	let loadError = $state('');
 
-	let groupId = $state<number | null>(null);
 	let billId = $state<number | null>(null);
+	let scheduledOn = $state<string | null>(null);
 	let targetAccountId = $state<number | null>(null);
 	let otherId = $state<number | null>(null);
-	let form = $state<FormState | null>(null);
 
 	let busy = $state(false);
 	let error = $state('');
-	let formErrors = $state<Record<string, string>>({});
-	let formEl = $state<HTMLElement>();
 
 	let seq = 0;
 
@@ -95,13 +80,6 @@
 
 	function fail(e: unknown) {
 		loadError = problemText(e, 'The choices could not be loaded. Try again.');
-	}
-
-	async function loadGroups(): Promise<Group[]> {
-		if (groups) return groups;
-		const list = linkGroups(await call(api.GET('/groups')), ownerId);
-		groups = list;
-		return list;
 	}
 
 	async function loadAccounts(): Promise<Account[]> {
@@ -117,13 +95,18 @@
 		const s = ++seq;
 		loadError = '';
 		error = '';
-		formErrors = {};
 		try {
-			if (k === 'bill' || k === 'newBill') {
-				const list = await loadGroups();
-				if (s !== seq) return;
-				const first = groupId ?? list[0]?.id ?? null;
-				if (first != null) await pickGroup(first, k, s);
+			if (k === 'bill') {
+				if (!bills) {
+					const [all, groups] = await Promise.all([
+						call(api.GET('/bills')),
+						call(api.GET('/groups'))
+					]);
+					if (s !== seq) return;
+					bills = linkBills(all, groups, ownerId, currency);
+				}
+				const first = billId ?? nearestBill(t, bills)?.id;
+				if (first != null && !dues) await pickBill(first, s);
 			} else if (k === 'payment') {
 				const list = (await loadAccounts()).filter((a) => owedKinds.has(a.kind));
 				if (s !== seq) return;
@@ -136,51 +119,19 @@
 		}
 	}
 
-	async function pickGroup(id: number, k: LinkKind = kind, s = ++seq) {
-		groupId = id;
+	async function pickBill(id: number, s = ++seq) {
+		billId = id;
 		loadError = '';
+		dues = null;
+		scheduledOn = null;
 		try {
-			if (k === 'bill') {
-				bills = null;
-				billId = null;
-				const list = await unsettledBills(id);
-				if (s !== seq) return;
-				bills = list;
-				billId = list[0]?.id ?? null;
-			} else {
-				newBill = null;
-				form = null;
-				const path = { params: { path: { groupId: id } } };
-				const [group, types, me] = await Promise.all([
-					call(api.GET('/groups/{groupId}', path)),
-					call(api.GET('/groups/{groupId}/bill-types', path)),
-					loadMe()
-				]);
-				if (s !== seq) return;
-				newBill = { group, types };
-				form = billFormFromTransaction(t, group, types, ownerId, me.today);
-			}
+			const b = await call(api.GET('/bills/{billId}', { params: { path: { billId: id } } }));
+			if (s !== seq) return;
+			dues = linkDues(b.dues);
+			scheduledOn = nearestDue(t, dues)?.scheduledOn ?? null;
 		} catch (e) {
 			if (s === seq) fail(e);
 		}
-	}
-
-	// Every bill in the group's unsettled months, newest month first. The split of
-	// one transaction is left out: it takes no other.
-	async function unsettledBills(id: number): Promise<Bill[]> {
-		const months = (
-			await call(api.GET('/groups/{groupId}/months', { params: { path: { groupId: id } } }))
-		).filter((m) => !m.settled);
-		const views = await Promise.all(
-			months.map((m) =>
-				call(
-					api.GET('/groups/{groupId}/months/{month}', {
-						params: { path: { groupId: id, month: m.month } }
-					})
-				)
-			)
-		);
-		return views.flatMap((v) => v.bills).filter((b) => b.billId != null);
 	}
 
 	// The most pages read per account when looking for the other half.
@@ -215,15 +166,12 @@
 	}
 
 	const payTargets = $derived((accounts ?? []).filter((a) => owedKinds.has(a.kind)));
-	const typeChoices = $derived(
-		newBill ? activeTypes(newBill.types).map((type) => ({ type, label: type.name })) : []
-	);
 
 	function linkBody(): { id: number; body: LinkInput } | null {
 		switch (kind) {
 			case 'bill':
-				if (groupId == null || billId == null) return null;
-				return { id: t.id, body: { kind: 'bill', groupId, billId } };
+				if (billId == null || scheduledOn == null) return null;
+				return { id: t.id, body: { kind: 'bill', billId, scheduledOn } };
 			case 'payment':
 				if (targetAccountId == null) return null;
 				return { id: t.id, body: { kind: 'payment', targetAccountId } };
@@ -260,38 +208,6 @@
 		}
 	}
 
-	async function showErrors() {
-		await tick();
-		formEl?.querySelector<HTMLElement>('[aria-invalid="true"], .top')?.focus();
-	}
-
-	async function makeBill() {
-		if (busy || !form || !newBill || groupId == null) return;
-		formErrors = validate(form);
-		if (Object.keys(formErrors).length > 0) {
-			void showErrors();
-			return;
-		}
-		busy = true;
-		try {
-			await call(
-				api.POST('/transactions/{transactionId}/bills', {
-					params: { path: { transactionId: t.id } },
-					body: billFromTransactionInput(form, newBill.types, groupId)
-				})
-			);
-			await onlinked();
-		} catch (err) {
-			formErrors =
-				err instanceof ApiError && err.status === 422
-					? problemErrors(err.problem)
-					: { top: problemText(err, 'The bill could not be made. Try again.') };
-			void showErrors();
-		} finally {
-			busy = false;
-		}
-	}
-
 	function matchText(m: { row: Transaction; account: Account }): string {
 		return `${m.account.shownName}: ${m.row.description}, ${formatDate(m.row.postedOn)}, ${formatCents(m.row.amountCents)}`;
 	}
@@ -299,7 +215,7 @@
 
 <div class="picker">
 	<fieldset>
-		<legend>{split ? 'Add as' : 'Link to'}</legend>
+		<legend>Link to</legend>
 		{#each kinds as k (k)}
 			<label class="choice">
 				<input
@@ -314,68 +230,40 @@
 		{/each}
 	</fieldset>
 
-	{#if kind === 'bill' || kind === 'newBill'}
-		{#if groups && groups.length === 0}
-			<p class="muted">You share no split group with this account's owner.</p>
-		{:else if groups}
-			<Field label="Group">
-				{#snippet input({ id })}
-					<select {id} value={groupId} onchange={(e) => pickGroup(Number(e.currentTarget.value))}>
-						{#each groups ?? [] as g (g.id)}
-							<option value={g.id}>{g.name}</option>
-						{/each}
-					</select>
-				{/snippet}
-			</Field>
-		{/if}
-	{/if}
-
 	{#if loadError}
 		<p class="error" role="alert">{loadError}</p>
-	{:else if kind === 'newBill'}
-		{#if groups && groups.length > 0}
-			{#if !form || !newBill}
-				<div role="status" aria-label="Loading"><Skeleton class="line" /></div>
-			{:else}
-				<div bind:this={formEl}>
-					<BillForm
-						bind:form={() => form!, (v) => (form = v)}
-						members={newBill.group.members}
-						payers={newBill.group.members}
-						types={typeChoices}
-						errors={formErrors}
-						saving={busy}
-						lockedAmount="This bill's amount comes from its linked transactions."
-						onsave={makeBill}
-					>
-						{#snippet actions()}
-							<Button variant="secondary" disabled={busy} onclick={oncancel}>Cancel</Button>
-						{/snippet}
-					</BillForm>
-				</div>
-			{/if}
-		{/if}
 	{:else}
 		<form onsubmit={link} novalidate>
 			{#if kind === 'bill'}
-				{#if groups && groups.length > 0}
-					{#if !bills}
+				{#if !bills}
+					<div role="status" aria-label="Loading"><Skeleton class="line" /></div>
+				{:else if bills.length === 0}
+					<p class="muted">You have no bill that this transaction can pay.</p>
+				{:else}
+					<Field label="Bill">
+						{#snippet input({ id })}
+							<select {id} value={billId} onchange={(e) => pickBill(Number(e.currentTarget.value))}>
+								{#each bills ?? [] as b (b.id)}
+									<option value={b.id}>{billChoiceText(b, bills ?? [])}</option>
+								{/each}
+							</select>
+						{/snippet}
+					</Field>
+					{#if !dues}
 						<div role="status" aria-label="Loading"><Skeleton class="line" /></div>
-					{:else if bills.length === 0}
-						<p class="muted">This group has no bills in an unsettled month.</p>
+					{:else if dues.length === 0}
+						<p class="muted">Every due date of this bill is in a settled month.</p>
 					{:else}
-						<Field label="Bill">
+						<Field label="Due date">
 							{#snippet input({ id })}
-								<select {id} bind:value={billId}>
-									{#each bills ?? [] as b (b.id)}
-										<option value={b.id}>{billChoiceText(b)}</option>
+								<select {id} bind:value={scheduledOn}>
+									{#each dues ?? [] as d (d.scheduledOn)}
+										<option value={d.scheduledOn}>{dueChoiceText(d)}</option>
 									{/each}
 								</select>
 							{/snippet}
 						</Field>
 					{/if}
-				{:else if !groups}
-					<div role="status" aria-label="Loading"><Skeleton class="line" /></div>
 				{/if}
 			{:else if kind === 'payment'}
 				{#if !accounts}
@@ -458,7 +346,9 @@
 		margin: 0;
 		accent-color: var(--accent);
 	}
+	/* A percentage, so a long choice does not widen the table on a phone. */
 	select {
+		width: 100%;
 		min-height: 44px;
 	}
 	.picker :global(.line) {

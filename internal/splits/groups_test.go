@@ -96,9 +96,9 @@ func (f *fixture) bill(group, billType int64, payer money.PersonID, month string
 	return id
 }
 
-// recurring adds a $900 monthly bill, split with the type's percentages, with
+// repeating adds a $900 monthly bill, split with the type's percentages, with
 // SQL, so no due dates or entries are made yet. first is its first date.
-func (f *fixture) recurring(group, billType int64, payee string, payer money.PersonID, first string) int64 {
+func (f *fixture) repeating(group, billType int64, payee string, payer money.PersonID, first string) int64 {
 	f.t.Helper()
 	id := f.scalar(`insert into bills (owner_id, name, expected_cents, repeat, first_on, made_through)
 		values ($1, $2, 90000, 'monthly', $3::date, $3::date - 1) returning id`, int64(payer), payee, first)
@@ -286,20 +286,20 @@ func TestRemoveMemberBlocked(t *testing.T) {
 			},
 			reason: "has bills in an unsettled month",
 		},
-		"share of a recurring bill": {
+		"share of a bill that repeats": {
 			seed: func(f *fixture, g int64, jordan, casey money.PersonID) {
 				bt := f.billType(g, "Mortgage", map[money.PersonID]int{jordan: 10000, casey: 0})
-				bill := f.recurring(g, bt, "Bank", jordan, "2026-11-01")
+				bill := f.repeating(g, bt, "Bank", jordan, "2026-11-01")
 				f.exec(`update bill_split_portions set bp = 5000 where split_id = (select id from bill_splits where bill_id = $1)`, bill)
 			},
-			reason: "has a share in an active recurring bill",
+			reason: "has a share in a bill that repeats",
 		},
 		"usual payer": {
 			seed: func(f *fixture, g int64, jordan, casey money.PersonID) {
 				bt := f.billType(g, "Mortgage", map[money.PersonID]int{jordan: 10000, casey: 0})
-				f.recurring(g, bt, "Bank", casey, "2026-11-01")
+				f.repeating(g, bt, "Bank", casey, "2026-11-01")
 			},
-			reason: "is the usual payer of an active recurring bill",
+			reason: "pays a bill that repeats",
 		},
 	}
 	for name, c := range cases {
@@ -323,7 +323,7 @@ func TestRemoveLastBlockerThenSucceeds(t *testing.T) {
 	g := f.house(jordan, casey)
 	mortgage := f.billType(g.ID, "Mortgage", map[money.PersonID]int{jordan: 5000, casey: 5000})
 	bill := f.bill(g.ID, mortgage, casey, "2026-10-01", map[money.PersonID]int{jordan: 5000, casey: 5000})
-	recurring := f.recurring(g.ID, mortgage, "Bank", casey, "2026-11-01")
+	repeating := f.repeating(g.ID, mortgage, "Bank", casey, "2026-11-01")
 
 	steps := []struct {
 		reason string
@@ -333,8 +333,8 @@ func TestRemoveLastBlockerThenSucceeds(t *testing.T) {
 			f.exec(`update bill_type_portions set bp = case when person_id = $2 then 10000 else 0 end where bill_type_id = $1`, mortgage, int64(jordan))
 		}},
 		{"unsettled month", func() { f.settle(g.ID, "2026-10-01", jordan) }},
-		{"recurring bill", func() {
-			f.exec(`update bills set stopped_on = '2026-11-02', made_through = '2026-11-30' where id = $1`, recurring)
+		{"a bill that repeats", func() {
+			f.exec(`update bills set stopped_on = '2026-11-02', made_through = '2026-11-30' where id = $1`, repeating)
 		}},
 	}
 	for _, s := range steps {

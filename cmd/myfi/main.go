@@ -117,8 +117,7 @@ func serve(ctx, force context.Context, getenv func(string) string, stdout io.Wri
 	}
 	accts := accounts.NewService(pool, box, &simplefin.Client{}, cfg.TimeZone, time.Now).WithLogger(logger).
 		WithSplits(svc)
-	// Due dates and expected bills are made now, every hour, and after any
-	// recurring bill change. The job stops with the server context.
+	// Due dates and split entries are made now and every hour. The job stops with the server context.
 	go svc.RunGenerator(ctx, time.Hour)
 	// Bank sync: each connection's daily sync, and history backfill. The job
 	// stops with the server context.

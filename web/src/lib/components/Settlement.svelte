@@ -136,9 +136,9 @@
 		{#if overdue.length > 0}
 			<h3>These move to {moveTo}</h3>
 			<ul>
-				{#each overdue as b (b.id)}
+				{#each overdue as b (b.entryId)}
 					<li>
-						<span>{b.payee}</span>
+						<span>{b.name}</span>
 						{#if b.expectedCents != null}
 							<span class="muted">expected {formatCents(b.expectedCents)}</span>
 						{/if}

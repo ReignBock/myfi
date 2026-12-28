@@ -143,12 +143,12 @@ func (h *harness) budgetSeed() budgetSeed {
 		Amount: 250000, Schedule: "monthly", Day1: 1, StartOn: day("2026-11-01")}); err != nil {
 		h.t.Fatal(err)
 	}
-	tx, err := h.Accounts.AddExpected(ctx, s.jordan, s.checking, accounts.EntryInput{PostedOn: day("2026-11-20"),
-		Amount: -12000, Description: "Car insurance", Repeat: accounts.RepeatYearly})
+	insurance, err := h.Accounts.CreateBill(ctx, s.jordan, accounts.BillInput{Name: "Car insurance", Expected: 12000, FirstOn: day("2026-11-20"),
+		Repeat: bills.Yearly, PaidFrom: &s.checking})
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	s.insurance = *tx.BillID
+	s.insurance = insurance.ID
 	// A joint account Jordan shares with Casey, not with Riley.
 	s.joint = h.manual(s.jordan, "Joint savings", accounts.KindSavings, 80000)
 	h.share(s.jordan, s.joint, s.casey, accounts.RightsEdit)
@@ -377,9 +377,7 @@ type budgetResult struct {
 		StartOn   string `json:"start_on"`
 		StoppedOn string `json:"stopped_on"`
 	} `json:"pay_source"`
-	Removed         bool   `json:"removed"`
-	RecurringBillID int64  `json:"recurring_bill_id"`
-	AccountID       *int64 `json:"account_id"`
+	Removed bool `json:"removed"`
 }
 
 func TestSaveBudgetSet(t *testing.T) {
@@ -525,37 +523,6 @@ func TestSaveBudgetPaySources(t *testing.T) {
 	wantError(t, call(h.writer(oidctest.Casey), add(nil)), noRights)
 	wantError(t, call(cs, map[string]any{"action": "update_pay", "pay_source_id": id, "amount": "1"}), notFound)
 	wantError(t, call(cs, map[string]any{"action": "remove_pay"}), "pay_source_id: Choose the pay source.")
-}
-
-func TestSaveBudgetRecurringPaidFrom(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	f := h.splitsFixture()
-	h.setAI(f.jordan, true, true)
-	h.setAI(f.casey, true, true)
-	// Casey pays the recurring water bill.
-	checking := h.manual(f.casey, "Casey checking", accounts.KindChecking, 100000)
-	cs := h.writer(oidctest.Casey)
-	call := func(cs *sdk.ClientSession, account int64) *sdk.CallToolResult {
-		return callTool(t, cs, "save_budget", map[string]any{"action": "recurring_paid_from",
-			"recurring_bill_id": f.recur, "account_id": account})
-	}
-
-	var out budgetResult
-	decode(t, call(cs, checking), &out)
-	if out.RecurringBillID != f.recur || out.AccountID == nil || *out.AccountID != checking {
-		t.Errorf("picked = %+v", out)
-	}
-	decode(t, call(cs, 0), &out)
-	if out.RecurringBillID != f.recur || out.AccountID != nil {
-		t.Errorf("cleared = %+v", out)
-	}
-	h.wantAI("budget_history", "recurring.paidfrom")
-
-	wantError(t, call(h.writer(oidctest.Jordan), checking), noRights)
-	wantError(t, call(cs, h.card(f.casey)), "account_id: Choose a visible checking or savings account in US dollars that you can edit.")
-	wantError(t, callTool(t, cs, "save_budget", map[string]any{"action": "recurring_paid_from", "account_id": checking}),
-		"recurring_bill_id: Choose the recurring bill.")
 }
 
 func TestSaveEntryRepeatAndHandled(t *testing.T) {
@@ -731,12 +698,12 @@ func TestFinanceDayKeepsBillsApart(t *testing.T) {
 	h := newHarness(t)
 	s := h.budgetSeed()
 	ids := []int64{s.insurance}
-	tx, err := h.Accounts.AddExpected(context.Background(), s.jordan, s.checking, accounts.EntryInput{PostedOn: day("2026-11-21"),
-		Amount: -9000, Description: "Car insurance", Repeat: accounts.RepeatYearly})
+	second, err := h.Accounts.CreateBill(context.Background(), s.jordan, accounts.BillInput{Name: "Car insurance", Expected: 9000,
+		FirstOn: day("2026-11-21"), Repeat: bills.Yearly, PaidFrom: &s.checking})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ids = append(ids, *tx.BillID)
+	ids = append(ids, second.ID)
 	var fd fdResult
 	decode(t, callTool(t, h.connect(h.token(oidctest.Jordan, "read:accounts")), "get_finance_day", nil), &fd)
 	got := map[int64]string{}
@@ -805,11 +772,11 @@ func TestOverdueBillAlert(t *testing.T) {
 				t.Errorf("%s reads %+v", c.who.Name, a)
 			}
 			if a.EntryID != nil {
-				// entry_id opens the bill in get_month; bill_id does not.
+				// entry_id opens the payment in get_month.
 				var view getMonthOut
-				decode(t, callTool(t, h.writer(c.who), "get_month", map[string]any{"group_id": *a.GroupID, "bill_id": *a.EntryID}), &view)
-				if view.Bill == nil || view.Bill.Payee != "Water Co" {
-					t.Errorf("get_month shows %+v", view.Bill)
+				decode(t, callTool(t, h.writer(c.who), "get_month", map[string]any{"group_id": *a.GroupID, "entry_id": *a.EntryID}), &view)
+				if view.Entry == nil || view.Entry.Name != "Water Co" {
+					t.Errorf("get_month shows %+v", view.Entry)
 				}
 			}
 			if a.Level != accounts.LevelAlert || a.On != "2026-11-10" || a.Amount != "65.00" || a.Name == "" {

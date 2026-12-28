@@ -20,7 +20,7 @@ import (
 func (f *linkFixture) billOps(who money.PersonID, bill, loan, tx int64, on string) map[string]error {
 	_, change := f.update(who, bill, phone(on))
 	_, due := f.changeDue(who, bill, on, accounts.DueInput{Comment: ptr("late")})
-	_, portions := f.changeDue(who, bill, on, accounts.DueInput{Portions: f.halves(on).Portions})
+	_, portions := f.changeDue(who, bill, on, accounts.DueInput{Split: splits.EntryChange{Portions: f.halves(on).Portions}})
 	_, handled := f.changeDue(who, bill, on, accounts.DueInput{Closed: ptr(true)})
 	_, split := f.svc.SplitBill(f.ctx, who, bill, f.halves(on))
 	_, end := f.svc.EndBillSplit(f.ctx, who, bill)
@@ -72,7 +72,7 @@ func TestEntryTargetHiddenName(t *testing.T) {
 		t.Fatalf("Casey sees %+v", v)
 	}
 	for who, opens := range map[money.PersonID]bool{f.jordan: true, f.casey: false} {
-		got, err := f.svc.EntryTargets(f.ctx, who, []splits.Bill{*entry})
+		got, err := f.svc.EntryTargets(f.ctx, who, []int64{entry.ID})
 		f.check(err)
 		if (got[entry.ID].BillID != nil) != opens {
 			t.Errorf("%d opens %+v", who, got[entry.ID])
@@ -307,7 +307,7 @@ func TestBillFlagsMatchOperations(t *testing.T) {
 						return err
 					})
 					check("Percentages", slices.Contains(can, "Percentages"), func(accounts.BillView, []accounts.BillDue) error {
-						_, err := f.changeDue(who, id, on, accounts.DueInput{Portions: f.halves(on).Portions})
+						_, err := f.changeDue(who, id, on, accounts.DueInput{Split: splits.EntryChange{Portions: f.halves(on).Portions}})
 						return err
 					})
 					if account != 0 && d.Status == accounts.BillPaid {

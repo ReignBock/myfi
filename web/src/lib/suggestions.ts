@@ -78,21 +78,14 @@ export function targetText(s: Pick<Suggestion, 'targetKind' | 'targetName'>): st
  * The suggestions left after one is accepted, as the server would list them:
  * none for that transaction, and none for a target it took. A bill, a
  * transfer's other half and an expected transaction take one link; a card,
- * loan or promotion takes many payments, and pay a deposit for each date. A
- * bill's target is a split entry with a group ID and a due date without one, and
- * the two can have the same number.
+ * loan or promotion takes many payments, and pay a deposit for each date.
  */
 export function afterAccept(list: Suggestion[], accepted: Suggestion): Suggestion[] {
 	const taken = accepted.targetKind !== 'payment' && accepted.targetKind !== 'pay';
 	return list.filter(
 		(s) =>
 			s.transactionId !== accepted.transactionId &&
-			!(
-				taken &&
-				s.targetKind === accepted.targetKind &&
-				s.targetId === accepted.targetId &&
-				s.groupId === accepted.groupId
-			)
+			!(taken && s.targetKind === accepted.targetKind && s.targetId === accepted.targetId)
 	);
 }
 
@@ -102,17 +95,14 @@ export function afterReject(list: Suggestion[], rejected: Suggestion): Suggestio
 }
 
 /**
- * The auto-confirm switch an accepted suggestion counts toward: a bill's
- * recurring bill, or the card, loan or promotion paid. A one-off bill, a
- * transfer and an expected transaction have none.
+ * The auto-confirm switch an accepted suggestion counts toward: the bill's, or
+ * that of the card, loan or promotion paid. A bill that the person cannot open,
+ * a transfer and an expected transaction have none.
  */
 export function autoConfirmKey(
-	s: Pick<Suggestion, 'targetKind' | 'targetId'>,
-	recurringBillId?: number
-): { kind: 'recurring' | 'account'; id: number } | null {
-	if (s.targetKind === 'bill') {
-		return recurringBillId != null ? { kind: 'recurring', id: recurringBillId } : null;
-	}
+	s: Pick<Suggestion, 'targetKind' | 'targetId' | 'billId'>
+): { kind: 'bill' | 'account'; id: number } | null {
+	if (s.targetKind === 'bill') return s.billId != null ? { kind: 'bill', id: s.billId } : null;
 	if (s.targetKind === 'payment') return { kind: 'account', id: s.targetId };
 	return null;
 }

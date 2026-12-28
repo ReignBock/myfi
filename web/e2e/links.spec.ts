@@ -9,7 +9,7 @@ import {
 	signInNew,
 	transactionRow
 } from './helpers';
-import { ok, origin } from './seed';
+import { addMonthlyBill, ok, origin } from './seed';
 
 // Each test signs in as an owner of its own, named for the test, the project
 // and the retry, so suggestions and auto-confirm streaks never meet another
@@ -114,46 +114,14 @@ async function entry(
 }
 
 /** A monthly City Electric bill of 120 dollars on day 1, from a month on. */
-async function electric(page: Page, f: Family, startMonth: string): Promise<{ id: number }> {
-	return ok(
-		await page.request.post(`/api/v1/groups/${f.groupId}/recurring-bills`, {
-			headers: origin,
-			data: {
-				billTypeId: f.billTypeId,
-				payee: 'City Electric',
-				payerId: f.ownerId,
-				expectedCents: 12000,
-				dayOfMonth: 1,
-				startMonth
-			}
-		})
-	);
-}
-
-/** The group's bill for a payee in a month. */
-async function billIn(
-	request: APIRequestContext,
-	f: Family,
-	month: string,
-	payee: string
-): Promise<{ id: number; month: string }> {
-	const view = await ok<{ bills: { id: number; payee: string; month: string }[] }>(
-		await request.get(`/api/v1/groups/${f.groupId}/months/${month}`)
-	);
-	const bill = view.bills.find((b) => b.payee === payee);
-	expect(bill, `no ${payee} bill in ${month}`).toBeTruthy();
-	return bill!;
-}
-
-/** The entry of a group's month, which goes on to its bill when it has one. */
-function billPath(f: Family, bill: { id: number; month: string }): string {
-	return `/splits/entries/${bill.id}?group=${f.groupId}&month=${bill.month}`;
+function electric(page: Page, f: Family, startMonth: string): Promise<{ id: number }> {
+	return addMonthlyBill(page.request, f, 'City Electric', f.ownerId, 12000, startMonth);
 }
 
 test('accept a bill suggestion', async ({ page, browser }, info) => {
 	const f = await family(page, browser, info, 'Accept');
 	const month = f.today.slice(0, 7);
-	await electric(page, f, month);
+	const bill = await electric(page, f, month);
 	const checking = await manualAccount(
 		page.request,
 		'Links checking',
@@ -170,7 +138,7 @@ test('accept a bill suggestion', async ({ page, browser }, info) => {
 	await page.getByRole('button', { name: /^Details for CITY ELECTRIC/ }).click();
 	await expect(page.getByRole('link', { name: 'City Electric', exact: true })).toHaveAttribute(
 		'href',
-		/^\/bills\/\d+$/
+		`/bills/${bill.id}?due=${month}-01`
 	);
 	await page.getByRole('button', { name: 'Review', exact: true }).click();
 	await page.waitForURL((u) => u.pathname === '/suggestions');
@@ -235,9 +203,7 @@ test('accept a bill suggestion', async ({ page, browser }, info) => {
 	await expect(card.getByRole('button', { name: 'Review', exact: true })).toBeDisabled();
 
 	// The bill shows the transaction and its account, and keeps its amount.
-	const bill = await billIn(page.request, f, month, 'City Electric');
-	await page.goto(billPath(f, bill));
-	await page.waitForURL((u) => /^\/bills\/\d+$/.test(u.pathname));
+	await page.goto(`/bills/${bill.id}`);
 	const payments = page.getByRole('region', { name: 'Payments' });
 	const due = longDay(`${month}-01`);
 	await expect(transactionRow(payments, due)).toContainText('$120');
@@ -256,8 +222,7 @@ test('accept a bill suggestion', async ({ page, browser }, info) => {
 	await expect(menu.getByRole('button', { name: 'Auto-confirm' })).toHaveCount(0);
 
 	// Casey sees the transaction on the bill, with no way into the account.
-	await f.casey.goto(billPath(f, bill));
-	await f.casey.waitForURL((u) => /^\/bills\/\d+$/.test(u.pathname));
+	await f.casey.goto(`/bills/${bill.id}`);
 	const caseyPayments = f.casey.getByRole('region', { name: 'Payments' });
 	const caseyLinks = (await openRow(caseyPayments, due)).getByRole('list', {
 		name: 'Transactions'
@@ -499,41 +464,47 @@ test('link a card payment', async ({ page }, info) => {
 	await expect(transactions.getByText('Payment to Paid card')).toHaveCount(0);
 });
 
-test('create a bill from a transaction', async ({ page, browser }, info) => {
+test('make a bill from a transaction', async ({ page, browser }, info) => {
 	const f = await family(page, browser, info, 'New bill');
-	const checking = await manualAccount(
-		page.request,
-		'Bill checking',
-		'checking',
-		300000,
-		addDays(f.today, -30)
-	);
+	const start = addDays(f.today, -30);
+	const checking = await manualAccount(page.request, 'Bill checking', 'checking', 300000, start);
 	const posted = addDays(f.today, -2);
 	await entry(page.request, checking.id, posted, -4567, 'HARDWARE STORE');
 
 	await page.goto(`/accounts/${checking.id}`);
 	const transactions = page.getByRole('region', { name: 'Transactions' });
-	await rowAction(transactions, 'HARDWARE STORE', 'Link');
-	const below = rowBelow(transactionRow(transactions, 'HARDWARE STORE'));
-	await below.getByLabel('A new shared bill').check();
-	await below.getByLabel('Group').selectOption({ label: f.groupName });
-	await expect(below.getByLabel('Amount')).toHaveValue('45.67');
-	await expect(below.getByLabel('Amount')).not.toBeEditable();
-	await expect(below.getByLabel('Payee')).toHaveValue('HARDWARE STORE');
-	await expect(below.getByLabel('Date')).toHaveValue(posted);
-	await below.getByLabel('Payee').fill('Hardware Store');
-	await below.getByRole('button', { name: 'Save' }).click();
-	await expect(below.getByRole('definition').filter({ hasText: /^Hardware Store/ })).toBeVisible();
+	await rowAction(transactions, 'HARDWARE STORE', 'Make a bill');
+	// The form is filled in from the transaction, which is the first payment.
+	const popup = page.getByRole('dialog', { name: 'Make a bill' });
+	await expect(popup.getByLabel('Name')).toHaveValue('HARDWARE STORE');
+	await expect(popup.getByLabel('Amount', { exact: true })).toHaveValue('45.67');
+	await expect(popup.getByLabel('Due date')).toHaveValue(posted);
+	await expect(popup.getByLabel('Repeat')).toHaveValue('monthly');
+	await expect(popup.getByLabel('Paid from').locator('option:checked')).toHaveText('Bill checking');
+	await expect(popup.getByLabel('Already paid')).toHaveCount(0);
+	await popup.getByLabel('Name').fill('Tool club');
+	await popup.getByRole('button', { name: 'Save' }).click();
+	await expect(popup).toBeHidden();
 
-	// The bill holds the transaction, and Casey sees it.
-	const bill = await billIn(page.request, f, posted.slice(0, 7), 'Hardware Store');
-	await f.casey.goto(billPath(f, bill));
-	const links = f.casey.getByRole('region', { name: 'Transactions' });
-	await expect(links.getByText('HARDWARE STORE')).toBeVisible();
-	await expect(links.getByText('Bill checking')).toBeVisible();
-	await expect(f.casey.getByLabel('Actual amount').or(f.casey.getByLabel('Amount'))).toHaveValue(
-		'45.67'
+	// The row names the bill it pays, and its next due date shows as Expected.
+	const row = transactionRow(transactions, 'Tool club');
+	await expect(row).toContainText('Planned');
+	const next = transactions.getByRole('row').filter({ hasText: 'Every month' });
+	await expect(next.getByRole('link', { name: 'Tool club' })).toHaveAttribute(
+		'href',
+		/^\/bills\/\d+\?due=/
 	);
+
+	// Split this bill opens the bill's own split.
+	await rowAction(transactions, 'Tool club', 'Split this bill');
+	await page.waitForURL((u) => /^\/bills\/\d+$/.test(u.pathname) && u.search === '');
+	await expect(page.getByRole('heading', { name: 'Tool club' })).toBeVisible();
+	const split = page.getByRole('dialog', { name: 'Split' });
+	await expect(split.getByLabel('Bill type')).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(split).toBeHidden();
+	const paid = await openRow(page.getByRole('region', { name: 'Payments' }), longDay(posted));
+	await expect(paid).toContainText('HARDWARE STORE');
 });
 
 test('split a transaction from its row', async ({ page, browser }, info) => {
@@ -553,55 +524,93 @@ test('split a transaction from its row', async ({ page, browser }, info) => {
 	// Money in is never split.
 	await expect(split('REFUND')).toHaveCount(0);
 
-	// A new bill, filled in from the transaction.
+	// The bank's words are the first name. The split keeps the one typed.
 	await split('HARDWARE STORE').click();
 	const popup = page.getByRole('dialog', { name: 'Split this transaction' });
-	await expect(popup.getByLabel('New bill')).toBeChecked();
-	await popup.getByLabel('Group').selectOption({ label: f.groupName });
-	await expect(popup.getByLabel('Amount')).toHaveValue('45.67');
-	await expect(popup.getByLabel('Date')).toHaveValue(posted);
-	await popup.getByLabel('Payee').fill('Hardware Store');
+	await expect(popup.getByLabel('Name')).toHaveValue('HARDWARE STORE');
+	await popup.getByLabel('Name').fill('Shelf brackets');
+	await popup.getByLabel('Comment').fill('For the hall');
 	await popup.getByRole('button', { name: 'Save' }).click();
 	await expect(popup).toBeHidden();
 	await expect(transactionRow(transactions, 'HARDWARE STORE')).toContainText('Bill');
 	await expect(split('HARDWARE STORE')).toHaveCount(0);
 
-	// The second goes on a bill that is already there. The one made from the
-	// first transaction is not on offer: it takes no other.
-	const made = await billIn(page.request, f, posted.slice(0, 7), 'Hardware Store');
+	// The second pays a bill that is already there.
 	const tools = await ok<{ id: number }>(
-		await page.request.post(`/api/v1/groups/${f.groupId}/bills`, {
+		await page.request.post('/api/v1/bills', {
 			headers: origin,
 			data: {
-				billTypeId: f.billTypeId,
-				payee: 'Tools',
-				payerId: f.ownerId,
-				date: posted,
-				actualCents: 1000
+				name: 'Tools',
+				expectedCents: 1000,
+				firstOn: posted,
+				repeat: 'never',
+				split: { groupId: f.groupId, billTypeId: f.billTypeId, payerId: f.ownerId }
 			}
 		})
 	);
-	await split('HARDWARE EXTRA').click();
-	await popup.getByLabel('Existing bill').check();
-	const choice = popup.getByLabel('Bill', { exact: true });
-	await expect(choice.getByRole('option', { name: /Hardware Store/ })).toHaveCount(0);
-	await choice.selectOption(String(tools.id));
-	await popup.getByRole('button', { name: 'Link', exact: true }).click();
-	await expect(popup).toBeHidden();
+	await rowAction(transactions, 'HARDWARE EXTRA', 'Link');
+	const picker = rowBelow(transactionRow(transactions, 'HARDWARE EXTRA'));
+	await picker.getByLabel('Bill', { exact: true }).selectOption({ label: 'Tools' });
+	await expect(picker.getByLabel('Due date').locator('option:checked')).toContainText('$10');
+	await picker.getByRole('button', { name: 'Link', exact: true }).click();
 	await expect(split('HARDWARE EXTRA')).toHaveCount(0);
-	await page.goto(billPath(f, { ...made, id: tools.id }));
-	await page.waitForURL((u) => /^\/bills\/\d+$/.test(u.pathname));
+	await page.goto(`/bills/${tools.id}`);
 	await expect(
 		transactionRow(page.getByRole('region', { name: 'Payments' }), longDay(posted))
 	).toContainText('$12.50');
 
-	// Without its transaction the first bill is gone.
-	await page.goto(billPath(f, made));
-	const links = page.getByRole('region', { name: 'Transactions' });
-	await links.getByRole('button', { name: 'Unlink' }).click();
-	await expect(page).toHaveURL(/\/splits\?/);
-	const view = await ok<{ bills: { payee: string }[] }>(
-		await page.request.get(`/api/v1/groups/${f.groupId}/months/${posted.slice(0, 7)}`)
+	// Casey cannot open the account, so the row on Splits opens the split itself.
+	const month = posted.slice(0, 7);
+	const splits = `/splits?group=${f.groupId}&month=${month}`;
+	await f.casey.goto(splits);
+	const brackets = f.casey.getByRole('link', { name: 'Shelf brackets' }).filter({ visible: true });
+	await brackets.click();
+	const edit = f.casey.getByRole('dialog', { name: 'Edit split' });
+	await expect(edit).toContainText('HARDWARE STORE');
+	await edit.getByLabel('Name').fill('Hall shelf');
+	await edit.getByLabel('Comment').fill('Two of them');
+	await edit.getByRole('button', { name: 'Save' }).click();
+	await expect(edit).toBeHidden();
+	await expect(f.casey).toHaveURL(new RegExp(`month=${month}$`));
+	const row = f.casey.getByRole('row', { name: /Hall shelf/ }).filter({ visible: true });
+	await expect(row).toContainText('Two of them');
+
+	// Unlinking says that the split goes, with what was typed on it.
+	await page.goto(`/accounts/${checking.id}`);
+	const below = await openRow(transactions, 'HARDWARE STORE');
+	await below.getByRole('button', { name: /^Unlink/ }).click();
+	const ask = page.getByRole('dialog').filter({ hasText: 'its name and its comment' });
+	await ask.getByRole('button', { name: 'Unlink' }).click();
+	await expect(split('HARDWARE STORE')).toBeVisible();
+	const view = await ok<{ bills: { name: string }[] }>(
+		await page.request.get(`/api/v1/groups/${f.groupId}/months/${month}`)
 	);
-	expect(view.bills.map((b) => b.payee)).toEqual(['Tools']);
+	expect(view.bills.map((b) => b.name)).toEqual(['Tools']);
+});
+
+test('any member removes the split of a transaction', async ({ page, browser }, info) => {
+	const f = await family(page, browser, info, 'Remove split');
+	const start = addDays(f.today, -30);
+	const cash = await manualAccount(page.request, 'Remove cash', 'checking', 50000, start);
+	const spent = await entry(page.request, cash.id, f.today, -3000, 'PIZZA PLACE');
+	const made = await ok<{ entryId: number }>(
+		await page.request.put(`/api/v1/transactions/${spent.id}/split`, {
+			headers: origin,
+			data: { groupId: f.groupId, billTypeId: f.billTypeId, payerId: f.ownerId }
+		})
+	);
+	// An address without a month finds the month.
+	await f.casey.goto(`/splits?group=${f.groupId}&entry=${made.entryId}`);
+	const edit = f.casey.getByRole('dialog', { name: 'Edit split' });
+	await edit.getByRole('button', { name: 'Remove' }).click();
+	const ask = f.casey.getByRole('dialog', { name: /^Remove this from/ });
+	await expect(ask).toContainText('PIZZA PLACE, $30, is no longer split.');
+	await ask.getByRole('button', { name: 'Remove' }).click();
+	await expect(edit).toBeHidden();
+	await expect(f.casey).toHaveURL(new RegExp(`month=${f.today.slice(0, 7)}$`));
+	await expect(f.casey.getByRole('link', { name: 'PIZZA PLACE' })).toHaveCount(0);
+
+	// The address of a payment that is gone says so.
+	await f.casey.goto(`/splits?group=${f.groupId}&entry=${made.entryId}`);
+	await expect(f.casey.getByText('That bill is no longer split.')).toBeVisible();
 });

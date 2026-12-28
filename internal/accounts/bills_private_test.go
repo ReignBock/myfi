@@ -97,7 +97,7 @@ func TestBillEntryOfEndedSplit(t *testing.T) {
 		f, id := ended(t, phone("2026-11-10"))
 		f.leave(f.jordan)
 		refused(t, f, f.jordan, id)
-		if _, err := f.changeDue(f.jordan, id, "2026-11-10", accounts.DueInput{Portions: []money.Portion{{Person: f.casey, BP: 10000}}}); conflictReason(err) != cannotChangeDue {
+		if _, err := f.changeDue(f.jordan, id, "2026-11-10", accounts.DueInput{Split: splits.EntryChange{Portions: []money.Portion{{Person: f.casey, BP: 10000}}}}); conflictReason(err) != cannotChangeDue {
 			t.Fatalf("portions = %v, want a refusal", err)
 		}
 	})
@@ -496,7 +496,7 @@ func TestBillLinksHidden(t *testing.T) {
 	b := f.addBill(f.jordan, in)
 	caseys := f.syncedAccount(f.casey, accounts.KindChecking, "Casey private")
 	_, dues := f.readBill(f.casey, b.ID)
-	f.check(f.svc.LinkToBill(f.ctx, f.casey, f.tx(caseys, "2026-11-10", -6500, "CASEY MEMO"), f.group, dues[0].Entry.ID))
+	f.check(f.linkEntry(f.casey, f.tx(caseys, "2026-11-10", -6500, "CASEY MEMO"), dues[0].Entry.ID))
 	reads := func(who money.PersonID, want string) {
 		t.Helper()
 		_, dues := f.readBill(who, b.ID)

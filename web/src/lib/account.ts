@@ -4,9 +4,15 @@
 // person types.
 
 import type { components } from './api/schema';
-import { centsToInput } from './billForm.ts';
 import { exactDollars, showsUndo } from './expectedMatch.ts';
-import { formatBp, formatCents, parseDollars, parseDollarsOrZero, parsePercent } from './money.ts';
+import {
+	centsToInput,
+	formatBp,
+	formatCents,
+	parseDollars,
+	parseDollarsOrZero,
+	parsePercent
+} from './money.ts';
 import { formatDate } from './dates.svelte.ts';
 import { ordinal } from './financeday.ts';
 
@@ -110,7 +116,7 @@ export function interestAction(
 export function linkTarget(l: LinkSummary): { name: string; kind: LinkSummary['kind'] | null } {
 	if (l.targetName) return { name: l.targetName, kind: l.kind };
 	const alone = {
-		bill: 'A bill',
+		bill: 'Split bill',
 		payment: 'A payment',
 		transfer: 'A transfer',
 		expected: 'An expected transaction',
@@ -429,18 +435,18 @@ export function entryInput(
 /**
  * Where a transaction typed on an account goes: a manual account takes one
  * dated today or earlier that does not repeat as a transaction (entries);
- * a later or repeating one, and every one on a synced account, is expected.
+ * a later or repeating one, and every one on a synced account, has not happened
+ * yet. Money in is then expected, and money out is a bill paid from the account.
  * today is the viewer's, as YYYY-MM-DD.
  */
 export function entryTarget(
 	input: EntryInput,
 	today: string,
 	manual: boolean
-): 'entries' | 'expected' {
-	if (!manual) return 'expected';
-	if (input.postedOn > today) return 'expected';
-	if (input.repeat && input.repeat !== 'none') return 'expected';
-	return 'entries';
+): 'entries' | 'expected' | 'bills' {
+	const repeats = input.repeat != null && input.repeat !== 'none';
+	if (manual && !repeats && input.postedOn <= today) return 'entries';
+	return input.amountCents < 0 ? 'bills' : 'expected';
 }
 
 /** What an entry form reads about an account that may be on the other side. */
@@ -837,7 +843,7 @@ type PaidFromCandidate = {
 };
 
 /**
- * The accounts a card, loan, promotion or recurring bill can be paid from:
+ * The accounts a card, loan or promotion can be paid from:
  * US dollar checking and savings accounts the person can edit, not hidden.
  */
 export function paidFromChoices<T extends PaidFromCandidate>(list: T[]): T[] {

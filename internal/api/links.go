@@ -5,15 +5,13 @@ import (
 
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/api/gen"
-	"github.com/ReignBock/myfi/internal/money"
-	"github.com/ReignBock/myfi/internal/splits"
 )
 
 func missing(field, what string) error {
 	return &accounts.ValidationError{Field: field, Message: "Choose the " + what + "."}
 }
 
-// LinkTransaction links a transaction to a bill, a payment target, or the
+// LinkTransaction links a transaction to a due date, a payment target, or the
 // other half of a transfer.
 func (s *Server) LinkTransaction(ctx context.Context, req gen.LinkTransactionRequestObject) (gen.LinkTransactionResponseObject, error) {
 	me, err := actor(ctx)
@@ -23,20 +21,13 @@ func (s *Server) LinkTransaction(ctx context.Context, req gen.LinkTransactionReq
 	b, tx := req.Body, req.TransactionId
 	switch b.Kind {
 	case gen.LinkInputKindBill:
-		switch {
-		case b.ScheduledOn != nil && b.GroupId != nil:
-			return nil, &accounts.ValidationError{Field: "groupId", Message: "Choose a due date of a bill or a payment in a group's month, not both."}
-		case b.ScheduledOn != nil && b.BillId == nil:
+		if b.BillId == nil {
 			return nil, missing("billId", "bill")
-		case b.ScheduledOn != nil:
-			err = s.Accounts.LinkToDue(ctx, me, tx, *b.BillId, b.ScheduledOn.Time)
-		case b.GroupId == nil:
-			return nil, missing("groupId", "group")
-		case b.BillId == nil:
-			return nil, missing("billId", "bill")
-		default:
-			err = s.Accounts.LinkToBill(ctx, me, tx, *b.GroupId, *b.BillId)
 		}
+		if b.ScheduledOn == nil {
+			return nil, missing("scheduledOn", "due date")
+		}
+		err = s.Accounts.LinkToDue(ctx, me, tx, *b.BillId, b.ScheduledOn.Time)
 	case gen.LinkInputKindPayment:
 		if b.TargetAccountId == nil {
 			return nil, missing("targetAccountId", "card, loan, or promotion")
@@ -66,59 +57,6 @@ func (s *Server) UnlinkTransaction(ctx context.Context, req gen.UnlinkTransactio
 		return nil, err
 	}
 	return gen.UnlinkTransaction204Response{}, nil
-}
-
-// CreateBillFromTransaction makes a shared bill from a transaction and links
-// the two.
-func (s *Server) CreateBillFromTransaction(ctx context.Context, req gen.CreateBillFromTransactionRequestObject) (gen.CreateBillFromTransactionResponseObject, error) {
-	me, err := actor(ctx)
-	if err != nil {
-		return nil, err
-	}
-	b := req.Body
-	in := splits.BillInput{BillTypeID: b.BillTypeId, Payee: b.Payee}
-	if b.PayerId != nil {
-		in.Payer = money.PersonID(*b.PayerId)
-	}
-	if b.Date != nil {
-		in.Date = b.Date.Time
-	}
-	if b.Comment != nil {
-		in.Comment = *b.Comment
-	}
-	if b.Portions != nil {
-		in.Portions = fromPortions(*b.Portions)
-	}
-	bill, err := s.Accounts.CreateBillFrom(ctx, me, req.TransactionId, b.GroupId, in)
-	if err != nil {
-		return nil, err
-	}
-	return gen.CreateBillFromTransaction201JSONResponse(toBill(bill)), nil
-}
-
-// GetBill shows a bill with its linked transactions. A link's amount is
-// what it spent, positive.
-func (s *Server) GetBill(ctx context.Context, req gen.GetBillRequestObject) (gen.GetBillResponseObject, error) {
-	me, err := actor(ctx)
-	if err != nil {
-		return nil, err
-	}
-	b, err := s.Splits.GetBill(ctx, me, req.GroupId, req.BillId)
-	if err != nil {
-		return nil, err
-	}
-	links, err := s.Accounts.BillLinks(ctx, me, req.GroupId, req.BillId)
-	if err != nil {
-		return nil, err
-	}
-	out := toBill(b)
-	list := make([]gen.BillLink, 0, len(links))
-	for _, l := range links {
-		list = append(list, gen.BillLink{PostedOn: date(l.PostedOn), AmountCents: -int64(l.Amount), Description: l.Description,
-			AccountName: l.AccountName, Automatic: l.Automatic, TransactionId: l.TransactionID})
-	}
-	out.Links = &list
-	return gen.GetBill200JSONResponse(out), nil
 }
 
 func toComment(c accounts.Comment) gen.Comment {
@@ -168,17 +106,10 @@ func (s *Server) ListSuggestions(ctx context.Context, _ gen.ListSuggestionsReque
 	}
 	out := make(gen.ListSuggestions200JSONResponse, 0, len(gs))
 	for _, g := range gs {
-		// groupId and targetId open a split together, so a due date without one
-		// yet gives its group's name only.
-		target, group := g.TargetID, g.GroupID
-		if g.EntryID != nil {
-			target = *g.EntryID
-		} else {
-			group = nil
-		}
 		out = append(out, gen.Suggestion{Id: g.ID, TransactionId: g.TransactionID, AccountId: g.AccountID, AccountName: g.AccountName,
 			PostedOn: date(g.PostedOn), AmountCents: int64(g.Amount), Description: g.Description,
-			TargetKind: gen.SuggestionTargetKind(g.TargetKind), TargetId: target, TargetName: g.TargetName, GroupId: group, BillId: g.BillID,
+			TargetKind: gen.SuggestionTargetKind(g.TargetKind), TargetId: g.TargetID, TargetName: g.TargetName, GroupId: g.GroupID, BillId: g.BillID,
+			ScheduledOn: datePtr(g.ScheduledOn), EntryId: g.EntryID,
 			GroupName: g.GroupName, TargetOn: datePtr(g.TargetOn), TargetAmountCents: centsPtr(g.TargetAmount),
 			ShareCents: centsPtr(g.Share), PaidCents: centsPtr(g.Paid), Score: g.Score})
 	}
@@ -213,25 +144,13 @@ func toAutoConfirm(a accounts.AutoConfirm) gen.AutoConfirm {
 	return gen.AutoConfirm{On: a.On, Streak: a.Streak, Offered: a.Offered}
 }
 
-// autoKind returns the service's target kind for the API's: "recurring" is a
-// bill, and the service refuses what the API does not know.
-func autoKind(kind string) string {
-	switch kind {
-	case "recurring":
-		return accounts.AutoBill
-	case accounts.AutoBill:
-		return ""
-	}
-	return kind
-}
-
 // GetAutoConfirm shows the caller's auto-confirm switch for a target.
 func (s *Server) GetAutoConfirm(ctx context.Context, req gen.GetAutoConfirmRequestObject) (gen.GetAutoConfirmResponseObject, error) {
 	me, err := actor(ctx)
 	if err != nil {
 		return nil, err
 	}
-	a, err := s.Accounts.AutoConfirmOf(ctx, me, autoKind(req.TargetKind), req.TargetId)
+	a, err := s.Accounts.AutoConfirmOf(ctx, me, req.TargetKind, req.TargetId)
 	if err != nil {
 		return nil, err
 	}
@@ -244,10 +163,10 @@ func (s *Server) SetAutoConfirm(ctx context.Context, req gen.SetAutoConfirmReque
 	if err != nil {
 		return nil, err
 	}
-	if err := s.Accounts.SetAutoConfirm(ctx, me, autoKind(req.TargetKind), req.TargetId, req.Body.On); err != nil {
+	if err := s.Accounts.SetAutoConfirm(ctx, me, req.TargetKind, req.TargetId, req.Body.On); err != nil {
 		return nil, err
 	}
-	a, err := s.Accounts.AutoConfirmOf(ctx, me, autoKind(req.TargetKind), req.TargetId)
+	a, err := s.Accounts.AutoConfirmOf(ctx, me, req.TargetKind, req.TargetId)
 	if err != nil {
 		return nil, err
 	}

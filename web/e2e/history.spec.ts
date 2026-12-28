@@ -55,10 +55,10 @@ test('reopen latest month', async ({ page, browser }, info) => {
 	);
 	// The bill is in a settled month: its entry still links to the bill,
 	// whose page shows it read-only.
-	const groceries = changeLine(changes, 'Added Groceries', place).getByRole('link', {
-		name: 'Groceries'
-	});
-	await expect(groceries).toHaveAttribute('href', /^\/(bills\/\d+$|splits\/entries\/\d+\?)/);
+	const groceries = changeLine(changes, 'Added Groceries', place)
+		.getByRole('link', { name: 'Groceries' })
+		.first();
+	await expect(groceries).toHaveAttribute('href', /^\/bills\/\d+$/);
 
 	const reopen = settled.getByRole('button', { name: `Reopen ${label(last)}` });
 	await reopen.click();

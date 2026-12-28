@@ -302,169 +302,6 @@ func registerSaveBillType(s *sdk.Server, e env, t Tool) {
 	})
 }
 
-type saveRecurringBillIn struct {
-	GroupID         int64  `json:"group_id"`
-	Action          string `json:"action" jsonschema:"create, update, or stop"`
-	RecurringBillID int64  `json:"recurring_bill_id,omitempty" jsonschema:"update and stop: the recurring bill"`
-	BillTypeID      int64  `json:"bill_type_id,omitempty" jsonschema:"create and update: the bill type"`
-	Payee           string `json:"payee,omitempty" jsonschema:"create and update: who is paid, such as Water Co"`
-	PayerID         int64  `json:"payer_id,omitempty" jsonschema:"create and update: the member who pays it"`
-	Expected        string `json:"expected,omitempty" jsonschema:"create and update: dollars expected each month, positive, such as 45.50"`
-	DayOfMonth      int    `json:"day_of_month,omitempty" jsonschema:"create and update: the day of the month it is due, 1 to 31"`
-	StartMonth      string `json:"start_month,omitempty" jsonschema:"create and update: the first month, YYYY-MM"`
-}
-
-type saveRecurringBillOut struct {
-	RecurringBill *recurringOut `json:"recurring_bill,omitempty"`
-	Stopped       bool          `json:"stopped,omitempty"`
-}
-
-var saveRecurringBillSchema = enumSchema[saveRecurringBillIn](map[string][]string{"action": {"create", "update", "stop"}})
-
-var saveRecurringBillTool = Tool{Name: "save_recurring_bill",
-	Ops: []string{"createRecurringBill", "updateRecurringBill", "stopRecurringBill"}, Write: true,
-	Register: registerSaveRecurringBill}
-
-func registerSaveRecurringBill(s *sdk.Server, e env, t Tool) {
-	writeTool(s, e, t, &sdk.Tool{
-		Title:       "Save a recurring bill",
-		InputSchema: saveRecurringBillSchema,
-		Description: "Creates, changes or stops a bill that repeats every month in a group (group_id from get_group). " +
-			"action create needs bill_type_id, payee, payer_id, expected, day_of_month and start_month. " +
-			"action update needs recurring_bill_id and all of those again. action stop needs recurring_bill_id. " +
-			"expected is a positive dollar string such as \"45.50\"; start_month is YYYY-MM.",
-	}, func(ctx context.Context, in saveRecurringBillIn) (saveRecurringBillOut, error) {
-		me := e.p.PersonID
-		if in.Action == "stop" {
-			if err := e.d.Splits.StopRecurring(ctx, me, in.GroupID, in.RecurringBillID); err != nil {
-				return saveRecurringBillOut{}, err
-			}
-			return saveRecurringBillOut{Stopped: true}, nil
-		}
-		if in.Action != "create" && in.Action != "update" {
-			return saveRecurringBillOut{}, badAction("create, update, or stop")
-		}
-		expected, err := dollarsArg("expected", in.Expected)
-		if err != nil {
-			return saveRecurringBillOut{}, err
-		}
-		start, err := monthArg("start_month", in.StartMonth)
-		if err != nil {
-			return saveRecurringBillOut{}, err
-		}
-		ri := splits.RecurringInput{BillTypeID: in.BillTypeID, Payee: in.Payee, Payer: money.PersonID(in.PayerID),
-			Expected: expected, DayOfMonth: in.DayOfMonth, StartMonth: start}
-		var r splits.RecurringBill
-		if in.Action == "create" {
-			r, err = e.d.Splits.CreateRecurring(ctx, me, in.GroupID, ri)
-		} else {
-			r, err = e.d.Splits.UpdateRecurring(ctx, me, in.GroupID, in.RecurringBillID, ri)
-		}
-		if err != nil {
-			return saveRecurringBillOut{}, err
-		}
-		return saveRecurringBillOut{RecurringBill: &recurringOut{ID: r.ID, Payee: r.Payee, BillTypeID: r.BillTypeID,
-			PayerID: int64(r.Payer), Expected: money.FormatDollars(r.Expected), DayOfMonth: r.DayOfMonth,
-			StartMonth: r.StartMonth.String(), Stopped: r.Stopped}}, nil
-	})
-}
-
-// billIn is what a bill takes, in save_bill and in link_transaction's
-// create_bill. Each tool lists the arguments itself, so its schema is flat.
-type billIn struct {
-	BillTypeID int64
-	Payee      string
-	PayerID    int64
-	Date       string
-	Comment    string
-	Portions   []portionIn
-}
-
-// input reads b, with actual as given.
-func (b billIn) input(actual *money.Cents) (splits.BillInput, error) {
-	date, err := dateArg("date", b.Date)
-	if err != nil {
-		return splits.BillInput{}, err
-	}
-	p, err := portionsArg(b.Portions)
-	if err != nil {
-		return splits.BillInput{}, err
-	}
-	return splits.BillInput{BillTypeID: b.BillTypeID, Payee: b.Payee, Payer: money.PersonID(b.PayerID), Date: date,
-		Actual: actual, Comment: b.Comment, Portions: p}, nil
-}
-
-type saveBillIn struct {
-	GroupID    int64       `json:"group_id"`
-	Action     string      `json:"action" jsonschema:"create, update, or delete"`
-	BillID     int64       `json:"bill_id,omitempty" jsonschema:"update and delete: the bill"`
-	BillTypeID int64       `json:"bill_type_id,omitempty" jsonschema:"create and update: the bill type"`
-	Payee      string      `json:"payee,omitempty" jsonschema:"create and update: who was paid, such as Power Co"`
-	PayerID    int64       `json:"payer_id,omitempty" jsonschema:"create and update: the member who paid"`
-	Date       string      `json:"date,omitempty" jsonschema:"create and update: the bill's date, YYYY-MM-DD"`
-	Actual     string      `json:"actual,omitempty" jsonschema:"create and update: dollars paid, positive, such as 123.45"`
-	Comment    string      `json:"comment,omitempty"`
-	Portions   []portionIn `json:"portions,omitempty" jsonschema:"each member's share in percent, adding up to 100; leave out to use the bill type's"`
-}
-
-func (in saveBillIn) bill() billIn {
-	return billIn{BillTypeID: in.BillTypeID, Payee: in.Payee, PayerID: in.PayerID, Date: in.Date, Comment: in.Comment,
-		Portions: in.Portions}
-}
-
-type saveBillOut struct {
-	Bill    *billOut `json:"bill,omitempty"`
-	Deleted bool     `json:"deleted,omitempty"`
-}
-
-var saveBillSchema = enumSchema[saveBillIn](map[string][]string{"action": {"create", "update", "delete"}})
-
-var saveBillTool = Tool{Name: "save_bill", Ops: []string{"createBill", "updateBill", "deleteBill"}, Write: true,
-	Register: registerSaveBill}
-
-func registerSaveBill(s *sdk.Server, e env, t Tool) {
-	writeTool(s, e, t, &sdk.Tool{
-		Title:       "Save a bill",
-		InputSchema: saveBillSchema,
-		Description: "Enters, changes or deletes a shared bill in a group (group_id from get_group). " +
-			"action create needs bill_type_id, payee, payer_id, date and actual; comment and portions are optional. " +
-			"action update needs bill_id and all of the bill's fields again. action delete needs bill_id. " +
-			"actual is a positive dollar string such as \"123.45\"; date is YYYY-MM-DD. portions give each member's " +
-			"share as a percent string such as \"50\"; leave them out to use the bill type's split. " +
-			"The bill counts in the first unsettled month on or after its date.",
-	}, func(ctx context.Context, in saveBillIn) (saveBillOut, error) {
-		me := e.p.PersonID
-		if in.Action == "delete" {
-			if err := e.d.Splits.DeleteBill(ctx, me, in.GroupID, in.BillID); err != nil {
-				return saveBillOut{}, err
-			}
-			return saveBillOut{Deleted: true}, nil
-		}
-		if in.Action != "create" && in.Action != "update" {
-			return saveBillOut{}, badAction("create, update, or delete")
-		}
-		actual, err := optDollarsArg("actual", in.Actual)
-		if err != nil {
-			return saveBillOut{}, err
-		}
-		bi, err := in.bill().input(actual)
-		if err != nil {
-			return saveBillOut{}, err
-		}
-		var b splits.Bill
-		if in.Action == "create" {
-			b, err = e.d.Splits.CreateBill(ctx, me, in.GroupID, bi)
-		} else {
-			b, err = e.d.Splits.UpdateBill(ctx, me, in.GroupID, in.BillID, bi)
-		}
-		if err != nil {
-			return saveBillOut{}, err
-		}
-		out := toBillOut(b, nil)
-		return saveBillOut{Bill: &out}, nil
-	})
-}
-
 type setMonthSettledIn struct {
 	GroupID int64  `json:"group_id"`
 	Month   string `json:"month" jsonschema:"the month, YYYY-MM"`
@@ -494,18 +331,27 @@ func registerSetMonthSettled(s *sdk.Server, e env, t Tool) {
 		if err != nil {
 			return setMonthSettledOut{}, err
 		}
-		var v splits.MonthView
+		if in.Action != "settle" && in.Action != "reopen" {
+			return setMonthSettledOut{}, badAction("settle or reopen")
+		}
+		// Read first: once the month is saved, nothing may fail.
+		v, err := e.d.Splits.GetMonth(ctx, me, in.GroupID, m)
+		if err != nil {
+			return setMonthSettledOut{}, err
+		}
+		targets, err := e.entryTargets(ctx, v)
+		if err != nil {
+			return setMonthSettledOut{}, err
+		}
 		switch in.Action {
 		case "settle":
 			v, err = e.d.Splits.SettleMonth(ctx, me, in.GroupID, m, in.Version)
 		case "reopen":
 			v, err = e.d.Splits.ReopenMonth(ctx, me, in.GroupID, m)
-		default:
-			return setMonthSettledOut{}, badAction("settle or reopen")
 		}
 		if err != nil {
 			return setMonthSettledOut{}, err
 		}
-		return setMonthSettledOut{MonthView: toMonthOut(v)}, nil
+		return setMonthSettledOut{MonthView: toMonthOut(v, targets)}, nil
 	})
 }

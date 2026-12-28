@@ -143,9 +143,8 @@ func TestFinanceDayQuestionsAreWarnings(t *testing.T) {
 	// A possible bill payment without a suggestion is listed; one with a
 	// suggestion, open or turned down, is not.
 	internet := f.billType("Internet", money.Portion{Person: f.jordan, BP: 5000}, money.Portion{Person: f.casey, BP: 5000})
-	_, err := f.sp.CreateBill(f.ctx, f.jordan, f.group, splits.BillInput{BillTypeID: internet, Payee: "Internet Co",
-		Payer: f.casey, Date: day("2026-12-06"), Actual: ptr[money.Cents](9000)})
-	f.check(err)
+	f.oneTime(f.casey, accounts.BillInput{Name: "Internet Co", Expected: 9000, FirstOn: day("2026-12-06"), Actual: ptr[money.Cents](9000)},
+		splits.SplitInput{GroupID: f.group, BillTypeID: internet, Payer: f.casey})
 	tx := f.tx(f.everyday, "2026-12-08", -9000, "INTERNET CO")
 	if a := f.one(f.jordan, accounts.KindAttentionLink); a.Level != accounts.LevelWarning || *a.TransactionID != tx ||
 		a.Name != "INTERNET CO" || a.Amount != 9000 || a.Panel != "mine" {

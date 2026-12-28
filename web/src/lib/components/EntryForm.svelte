@@ -28,7 +28,8 @@
 		oncancel
 	}: {
 		initial: EntryForm;
-		submitLabel: string;
+		/** The button's words, which can follow what is typed. */
+		submitLabel: string | ((form: EntryForm) => string);
 		busyLabel: string;
 		clearOnSave?: boolean;
 		payoff?: { fill: NonNullable<ReturnType<typeof payoffEntry>>; owed: string } | null;
@@ -158,7 +159,9 @@
 		{#if oncancel}
 			<Button variant="secondary" disabled={busy} onclick={oncancel}>Cancel</Button>
 		{/if}
-		<Button type="submit" needsConnection disabled={busy}>{busy ? busyLabel : submitLabel}</Button>
+		<Button type="submit" needsConnection disabled={busy}>
+			{busy ? busyLabel : typeof submitLabel === 'string' ? submitLabel : submitLabel(form)}
+		</Button>
 	</div>
 </form>
 

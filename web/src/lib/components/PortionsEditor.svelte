@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { portionsTotal, type PortionText } from '#lib/billForm.ts';
+	import { portionsTotal, type PortionText } from '#lib/portions.ts';
 	import { formatBp } from '#lib/money.ts';
 	import Field from './Field.svelte';
 

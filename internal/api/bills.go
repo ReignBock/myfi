@@ -3,8 +3,6 @@ package api
 import (
 	"context"
 
-	openapi_types "github.com/oapi-codegen/runtime/types"
-
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/api/gen"
 	"github.com/ReignBock/myfi/internal/bills"
@@ -20,76 +18,6 @@ func toPortions(in []money.Portion) []gen.Portion {
 	return out
 }
 
-func toBill(b splits.Bill) gen.Bill {
-	out := gen.Bill{Id: b.ID, GroupId: b.GroupID, BillTypeId: b.BillTypeID, BillTypeName: b.BillTypeName,
-		Payee: b.Payee, PayerId: int64(b.Payer), Date: openapi_types.Date{Time: b.Date}, Month: b.Month.String(),
-		Comment: b.Comment, RecurringBillId: b.RecurringBillID, Portions: toPortions(b.Portions), Overdue: b.Overdue,
-		Revision: b.Revision, UpdatedAt: b.UpdatedAt}
-	if b.Expected != nil {
-		e := int64(*b.Expected)
-		out.ExpectedCents = &e
-	}
-	if b.Actual != nil {
-		a := int64(*b.Actual)
-		out.ActualCents = &a
-	}
-	return out
-}
-
-func fromBillInput(in *gen.SharedBillInput) splits.BillInput {
-	out := splits.BillInput{BillTypeID: in.BillTypeId, Payee: in.Payee, Payer: money.PersonID(in.PayerId),
-		Date: in.Date.Time}
-	if in.ActualCents != nil {
-		a := money.Cents(*in.ActualCents)
-		out.Actual = &a
-	}
-	if in.Comment != nil {
-		out.Comment = *in.Comment
-	}
-	if in.Portions != nil {
-		out.Portions = fromPortions(*in.Portions)
-	}
-	return out
-}
-
-// CreateBill enters a bill in a group.
-func (s *Server) CreateBill(ctx context.Context, req gen.CreateBillRequestObject) (gen.CreateBillResponseObject, error) {
-	me, err := actor(ctx)
-	if err != nil {
-		return nil, err
-	}
-	b, err := s.Splits.CreateBill(ctx, me, req.GroupId, fromBillInput(req.Body))
-	if err != nil {
-		return nil, err
-	}
-	return gen.CreateBill201JSONResponse(toBill(b)), nil
-}
-
-// UpdateBill changes a bill.
-func (s *Server) UpdateBill(ctx context.Context, req gen.UpdateBillRequestObject) (gen.UpdateBillResponseObject, error) {
-	me, err := actor(ctx)
-	if err != nil {
-		return nil, err
-	}
-	b, err := s.Splits.UpdateBill(ctx, me, req.GroupId, req.BillId, fromBillInput(req.Body))
-	if err != nil {
-		return nil, err
-	}
-	return gen.UpdateBill200JSONResponse(toBill(b)), nil
-}
-
-// DeleteBill deletes a bill.
-func (s *Server) DeleteBill(ctx context.Context, req gen.DeleteBillRequestObject) (gen.DeleteBillResponseObject, error) {
-	me, err := actor(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.Splits.DeleteBill(ctx, me, req.GroupId, req.BillId); err != nil {
-		return nil, err
-	}
-	return gen.DeleteBill204Response{}, nil
-}
-
 // textPtr returns nil for no text.
 func textPtr(s string) *string {
 	if s == "" {
@@ -98,10 +26,10 @@ func textPtr(s string) *string {
 	return &s
 }
 
-func toSplitEntry(b splits.Bill) gen.SplitEntry {
+func toSplitEntry(b splits.Entry) gen.SplitEntry {
 	return gen.SplitEntry{EntryId: b.ID, GroupId: b.GroupID, BillTypeId: b.BillTypeID, BillTypeName: b.BillTypeName, Name: b.Payee,
 		PayerId: int64(b.Payer), Date: date(b.Date), Month: b.Month.String(), ExpectedCents: centsPtr(b.Expected),
-		ActualCents: centsPtr(b.Actual), Portions: toPortions(b.Portions)}
+		ActualCents: centsPtr(b.Actual), Portions: toPortions(b.Portions), Comment: b.Comment, Overdue: b.Overdue}
 }
 
 // toBillPayments gives each amount as what it spent, positive.
@@ -124,7 +52,7 @@ func toBillDueStatus(s accounts.BillStatus) gen.BillDueStatus {
 func toBillDue(d accounts.BillDue) gen.BillDue {
 	out := gen.BillDue{ScheduledOn: date(d.ScheduledOn), DueOn: date(d.On), ExpectedCents: centsPtr(d.Expected), ActualCents: centsPtr(d.Actual),
 		LeftCents: int64(d.Left), Currency: d.Currency, Status: toBillDueStatus(d.Status), Comment: d.Comment, Transactions: toBillPayments(d.Links), Settled: d.Settled,
-		Can: gen.BillDueCan{Change: d.Can.Change, Portions: d.Can.Percentages, Handled: d.Can.Handle}}
+		Can: gen.BillDueCan{Change: d.Can.Change, Portions: d.Can.Percentages, Payer: d.Can.Payer, Handled: d.Can.Handle, Remove: d.Can.Remove}}
 	if d.Entry != nil {
 		e := toSplitEntry(*d.Entry)
 		out.Entry = &e
@@ -326,15 +254,28 @@ func (s *Server) ChangeBillDue(ctx context.Context, req gen.ChangeBillDueRequest
 	}
 	b := req.Body
 	in := accounts.DueInput{On: timePtr(b.DueOn), Expected: toCentsPtr(b.ExpectedCents), Actual: toCentsPtr(b.ActualCents),
-		ClearActual: b.ClearActual, Closed: b.Handled, Comment: b.Comment}
+		ClearActual: b.ClearActual, Closed: b.Handled, Comment: b.Comment,
+		Split: splits.EntryChange{BillTypeID: b.BillTypeId, Payer: toPersonPtr(b.PayerId)}}
 	if b.Portions != nil {
-		in.Portions = fromPortions(*b.Portions)
+		in.Split.Portions = fromPortions(*b.Portions)
 	}
 	d, err := s.Accounts.UpdateDue(ctx, me, req.BillId, req.ScheduledOn.Time, in)
 	if err != nil {
 		return nil, err
 	}
 	return gen.ChangeBillDue200JSONResponse(toBillDue(d)), nil
+}
+
+// RemoveBillDue takes one due date out of a bill.
+func (s *Server) RemoveBillDue(ctx context.Context, req gen.RemoveBillDueRequestObject) (gen.RemoveBillDueResponseObject, error) {
+	me, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Accounts.RemoveDue(ctx, me, req.BillId, req.ScheduledOn.Time); err != nil {
+		return nil, err
+	}
+	return gen.RemoveBillDue204Response{}, nil
 }
 
 // SplitBill splits a bill with a group, or changes its split.
@@ -439,7 +380,7 @@ func (s *Server) SplitTransaction(ctx context.Context, req gen.SplitTransactionR
 		return nil, err
 	}
 	b := req.Body
-	in := splits.SplitInput{GroupID: b.GroupId, BillTypeID: b.BillTypeId}
+	in := accounts.TransactionSplit{GroupID: b.GroupId, BillTypeID: b.BillTypeId, Name: b.Name, Comment: b.Comment}
 	if b.PayerId != nil {
 		in.Payer = money.PersonID(*b.PayerId)
 	}

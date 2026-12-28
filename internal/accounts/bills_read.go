@@ -42,7 +42,7 @@ type BillDue struct {
 	bills.Due
 	Status BillStatus
 	Links  []splits.BillLink
-	Entry  *splits.Bill // nil when not split
+	Entry  *splits.Entry // nil when not split
 	// Settled says that the month of Entry is settled.
 	Settled bool
 	// Currency is what its amounts are in: US dollars when a group shares it, also
@@ -71,7 +71,11 @@ func (d BillDue) PaidAmount() *money.Cents {
 // amounts and comment, and Percentages those of its entry. Handle is Paid another
 // way: with UpdateDue, and with MarkHandled for the payment of an account, which
 // nothing takes back. See canHandle.
-type DueActions struct{ Change, Percentages, Handle bool }
+//
+// Percentages covers the bill type of its entry too, and Payer who paid it, which
+// a linked transaction decides. Remove takes the due date out of the bill:
+// RemoveDue.
+type DueActions struct{ Change, Percentages, Payer, Handle, Remove bool }
 
 // left returns what is left to pay of the due date, from every link.
 func (d BillDue) left() money.Cents {
@@ -256,53 +260,80 @@ func peopleOf(ctx context.Context, q querier, v BillView, dues []BillDue) ([]spl
 
 // EntryTarget is what a split entry opens for one person: the bill it is a due
 // date of, or for a transaction split alone that transaction and its account. All
-// are nil when they cannot see it, or see the bill without names.
-type EntryTarget struct{ BillID, TransactionID, AccountID *int64 }
+// are nil when they cannot see it, or see the bill without names. ScheduledOn is
+// the due date, with BillID.
+type EntryTarget struct {
+	BillID, TransactionID, AccountID *int64
+	ScheduledOn                      *time.Time
+}
 
-// EntryTargets returns what each of the split entries opens for the actor, by the
-// entry's ID.
-func (s *Service) EntryTargets(ctx context.Context, actor money.PersonID, entries []splits.Bill) (map[int64]EntryTarget, error) {
-	out := make(map[int64]EntryTarget, len(entries))
-	sees := map[int64]bool{}
-	err := s.snapshot(ctx, func(tx pgx.Tx) error {
-		for _, e := range entries {
-			if e.BillID == nil {
-				var id, acct int64
-				err := tx.QueryRow(ctx, `select t.id, t.account_id from bill_links l join transactions t on t.id = l.transaction_id
-					where l.entry_id = $1`, e.ID).Scan(&id, &acct)
-				if errors.Is(err, pgx.ErrNoRows) {
-					continue
-				}
-				if err != nil {
-					return fmt.Errorf("read the transaction of entry %d: %w", e.ID, err)
-				}
-				if _, err := rightsOn(ctx, tx, actor, acct); errors.Is(err, ErrNotFound) {
-					continue
-				} else if err != nil {
-					return err
-				}
-				out[e.ID] = EntryTarget{TransactionID: &id, AccountID: &acct}
-				continue
+// EntryTargets returns what each of the split entries, named by their IDs, opens
+// for the actor. One that opens nothing is not in the answer.
+func (s *Service) EntryTargets(ctx context.Context, actor money.PersonID, entries []int64) (map[int64]EntryTarget, error) {
+	var out map[int64]EntryTarget
+	err := s.snapshot(ctx, func(tx pgx.Tx) (err error) {
+		out, err = s.entryTargets(ctx, tx, actor, entries, s.billOpener(tx, actor))
+		return err
+	})
+	return out, err
+}
+
+func (s *Service) entryTargets(ctx context.Context, q querier, actor money.PersonID, entries []int64, opens billOpener) (map[int64]EntryTarget, error) {
+	type row struct {
+		entry          int64
+		bill, tx, acct *int64
+		on             *time.Time
+	}
+	var rows []row
+	if err := collect(ctx, q, `select e.id, d.bill_id, t.id, t.account_id, d.scheduled_on from split_entries e
+		left join bill_dues d on d.id = e.bill_due_id
+		left join bill_links l on l.entry_id = e.id left join transactions t on t.id = l.transaction_id
+		where e.id = any($1) order by e.id`, entries, func(r pgx.Rows) error {
+		var x row
+		err := r.Scan(&x.entry, &x.bill, &x.tx, &x.acct, &x.on)
+		rows = append(rows, x)
+		return err
+	}); err != nil {
+		return nil, fmt.Errorf("read what split entries open: %w", err)
+	}
+	out := make(map[int64]EntryTarget, len(rows))
+	for _, x := range rows {
+		switch {
+		case x.bill != nil:
+			if ok, err := opens(ctx, *x.bill); err != nil {
+				return nil, err
+			} else if ok {
+				out[x.entry] = EntryTarget{BillID: x.bill, ScheduledOn: x.on}
 			}
-			see, known := sees[*e.BillID]
-			if !known {
-				_, _, r, err := s.readBill(ctx, tx, actor, *e.BillID)
-				if err != nil && !errors.Is(err, bills.ErrNotFound) {
-					return err
-				}
-				see = r.See && !r.Anonymous
-				sees[*e.BillID] = see
-			}
-			if see {
-				out[e.ID] = EntryTarget{BillID: e.BillID}
+		case x.acct != nil:
+			if _, err := rightsOn(ctx, q, actor, *x.acct); err == nil {
+				out[x.entry] = EntryTarget{TransactionID: x.tx, AccountID: x.acct}
+			} else if !errors.Is(err, ErrNotFound) {
+				return nil, err
 			}
 		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
 	}
 	return out, nil
+}
+
+// billOpener reports whether one person can open a bill: see it, and with its
+// name.
+type billOpener func(ctx context.Context, bill int64) (bool, error)
+
+// billOpener returns a billOpener for the actor that reads each bill once.
+func (s *Service) billOpener(q querier, actor money.PersonID) billOpener {
+	known := map[int64]bool{}
+	return func(ctx context.Context, bill int64) (bool, error) {
+		if ok, read := known[bill]; read {
+			return ok, nil
+		}
+		_, _, r, err := s.readBill(ctx, q, actor, bill)
+		if err != nil && !errors.Is(err, bills.ErrNotFound) {
+			return false, err
+		}
+		known[bill] = r.See && !r.Anonymous
+		return known[bill], nil
+	}
 }
 
 // readBill reads a bill, its running split and the actor's rights on it.
@@ -541,7 +572,7 @@ func (s *Service) fillView(ctx context.Context, q querier, actor money.PersonID,
 	if v.PaidFrom, v.PaidFromName, err = seenPaying(ctx, q, actor, b, sp); err != nil {
 		return BillView{}, nil, err
 	}
-	var entries map[int64]splits.Bill
+	var entries map[int64]splits.Entry
 	if r.Anonymous {
 		v.Bill, v.Kind = bills.Bill{ID: b.ID, Name: anonymousName, Expected: v.Expected, PaidFrom: v.PaidFrom}, KindBill
 	} else {
@@ -589,6 +620,7 @@ func (s *Service) fillView(ctx context.Context, q querier, actor money.PersonID,
 			if in || actor == b.Owner {
 				x.Entry, x.Settled = &e, slices.Contains(settled, d.ID)
 				x.Can.Percentages = in && r.EditSplit && !x.Settled
+				x.Can.Payer = x.Can.Percentages && !slices.ContainsFunc(x.Links, func(l splits.BillLink) bool { return l.TransactionID != nil })
 			} else {
 				x.Comment = ""
 			}
@@ -601,6 +633,7 @@ func (s *Service) fillView(ctx context.Context, q querier, actor money.PersonID,
 		x.Can.Change = r.Edit && !slices.Contains(settled, d.ID) && !slices.Contains(closed, d.ID)
 		if b.AccountID == nil {
 			x.Can.Handle = x.Can.Change && len(x.Links) == 0
+			x.Can.Remove = x.Can.Handle && d.Actual == nil && !d.Closed && !b.IsOnly(d)
 		} else if slices.Contains(settled, d.ID) {
 			x.Can.Handle = false
 		}

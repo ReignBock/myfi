@@ -85,6 +85,9 @@
 		return names.get(id) ?? accountNames.get(id) ?? 'another account';
 	}
 
+	const billHref = (id: number, due?: string) =>
+		`${resolve('/(app)/bills/[id]', { id: String(id) })}${due ? `?due=${due}` : ''}`;
+
 	const accountHref = (id: number) => resolve('/(app)/accounts/[id]', { id: String(id) });
 
 	function canChange(accountId: number): boolean {
@@ -100,9 +103,14 @@
 		return current && ok(outId) && ok(inId);
 	}
 
-	// A bill not made yet cannot be linked; the server does not offer one,
-	// and the page leaves out any that comes.
-	const billPayments = $derived(panel.possibleBillPayments.filter((pb) => pb.bill.id != null));
+	// Only a due date of a bill that the person can open can be linked.
+	const billPayments = $derived(
+		panel.possibleBillPayments.flatMap(({ transaction, bill }) =>
+			bill.billId != null && bill.scheduledOn != null
+				? [{ transaction, bill, due: { billId: bill.billId, scheduledOn: bill.scheduledOn } }]
+				: []
+		)
+	);
 
 	// One popup holds the menu and whatever it, a prompt or a review row opens.
 	type View =
@@ -341,9 +349,8 @@
 					{/snippet}
 				</Prompt>
 			{/each}
-			{#each billPayments as pb (`${pb.transaction.id} ${pb.bill.id}`)}
-				{const key = $derived(`b ${pb.transaction.id} ${pb.bill.id}`)}
-				{const billId = $derived(pb.bill.id)}
+			{#each billPayments as pb (`${pb.transaction.id} ${pb.due.billId} ${pb.due.scheduledOn}`)}
+				{const key = $derived(`b ${pb.transaction.id} ${pb.due.billId} ${pb.due.scheduledOn}`)}
 				<Prompt>
 					{#snippet body()}
 						<p>
@@ -358,20 +365,22 @@
 									text: accountName(pb.transaction.accountId),
 									href: accountHref(pb.transaction.accountId)
 								},
-								`${pb.bill.payee} bill of ${formatDate(pb.bill.date)}`
+								{
+									text: `${pb.bill.payee} bill of ${formatDate(pb.bill.date)}`,
+									href: billHref(pb.due.billId, pb.due.scheduledOn)
+								}
 							]}
 							block
 						/>
 						{#if linkError?.key === key}<p class="error" role="alert">{linkError.text}</p>{/if}
 					{/snippet}
 					{#snippet actions()}
-						{#if canChange(pb.transaction.accountId) && billId != null}
+						{#if canChange(pb.transaction.accountId)}
 							<Button
 								variant="secondary"
 								needsConnection
 								disabled={linkBusy !== null}
-								onclick={() =>
-									link(key, pb.transaction.id, { kind: 'bill', groupId: pb.bill.groupId, billId })}
+								onclick={() => link(key, pb.transaction.id, { kind: 'bill', ...pb.due })}
 							>
 								{linkBusy === key ? 'Linking' : 'Link to the bill'}
 							</Button>
@@ -494,7 +503,12 @@
 					{#each s.bills as b, i (i)}
 						<tr>
 							<td class="date">{formatDate(b.bill.date)}</td>
-							<td class="desc">{b.bill.payee}<span class="note">{b.bill.billTypeName}</span></td>
+							<td class="desc">
+								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- billHref resolves it -->
+								{#if b.bill.billId != null}<a href={billHref(b.bill.billId, b.bill.scheduledOn)}>
+										{b.bill.payee}
+									</a>{:else}{b.bill.payee}{/if}<span class="note">{b.bill.billTypeName}</span>
+							</td>
 							<td class="amt">
 								{#each flags(b.bill) as f (f)}<WordTag tag={f} before />{/each}{formatCents(
 									b.shareCents
@@ -562,6 +576,9 @@
 									>
 										{item.name}
 									</a>
+								{:else if item.kind === 'bill' && item.billId != null}
+									<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- billHref resolves it -->
+									<a href={billHref(item.billId, item.bill?.scheduledOn)}>{item.name}</a>
 								{:else if item.accountId != null || item.transaction}
 									<a
 										href={resolve('/(app)/accounts/[id]', {

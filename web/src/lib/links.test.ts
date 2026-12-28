@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
 	billChoiceText,
-	billFormFromTransaction,
-	billFromTransactionInput,
-	billLinkControl,
+	billToSplit,
 	canLink,
+	canMakeBill,
 	canSplit,
 	linkGroups,
+	dueChoiceText,
+	linkBills,
+	linkDues,
 	linkKinds,
-	splitLoss,
+	nearestBill,
+	nearestDue,
 	transferSince,
 	transferMatches
 } from './links.ts';
@@ -65,12 +68,113 @@ describe('canSplit', () => {
 
 describe('linkKinds', () => {
 	it('offers money out every kind of link, money in only a transfer', () => {
-		expect(linkKinds(-500, 'USD')).toEqual(['bill', 'newBill', 'payment', 'transfer']);
-		expect(linkKinds(500, 'USD')).toEqual(['transfer']);
+		expect(linkKinds(-500)).toEqual(['bill', 'payment', 'transfer']);
+		expect(linkKinds(500)).toEqual(['transfer']);
+	});
+});
+
+describe('canMakeBill', () => {
+	it('offers it on unlinked money out', () => {
+		expect(canMakeBill(row(1, -500), true)).toBe(true);
+		expect(canMakeBill(row(1, 500), true)).toBe(false);
+		expect(canMakeBill(row(1, -500), false)).toBe(false);
+		expect(canMakeBill(row(1, -500, '2026-12-05', 'expected'), true)).toBe(false);
+	});
+});
+
+describe('billToSplit', () => {
+	const own = [{ kind: 'expected' as const, billId: 7 }];
+
+	it('is the private bill a row pays', () => {
+		expect(billToSplit(own, true, 1, 'USD')).toBe(7);
 	});
 
-	it('offers no shared bill to another currency', () => {
-		expect(linkKinds(-500, 'EUR')).toEqual(['payment', 'transfer']);
+	it('is none without a group, edit rights or US dollars, or when a group splits it', () => {
+		expect(billToSplit(own, true, 0, 'USD')).toBeNull();
+		expect(billToSplit(own, false, 1, 'USD')).toBeNull();
+		expect(billToSplit(own, true, 1, 'EUR')).toBeNull();
+		expect(billToSplit([{ kind: 'bill', billId: 7, groupId: 3 }], true, 1, 'USD')).toBeNull();
+		expect(billToSplit([{ kind: 'expected' }], true, 1, 'USD')).toBeNull();
+	});
+});
+
+describe('the bills a transaction can pay', () => {
+	type Bill = Parameters<typeof linkBills>[0][number];
+	type Due = Parameters<typeof linkDues>[0][number];
+	const bill = (id: number, name: string, over: object = {}) =>
+		({
+			id,
+			name,
+			kind: 'bill',
+			currency: 'USD',
+			can: { change: true },
+			...over
+		}) as unknown as Bill;
+	const due = (on: string, status: string, over: object = {}) =>
+		({
+			scheduledOn: on,
+			dueOn: on,
+			currency: 'USD',
+			status,
+			settled: false,
+			...over
+		}) as unknown as Due;
+	const groups = [
+		{ id: 1, members: [{ id: 10 }, { id: 11 }] },
+		{ id: 2, members: [{ id: 11 }] }
+	];
+
+	it('lists by name those the person can change, or that a group with the owner splits', () => {
+		const list = [
+			bill(1, 'Water'),
+			bill(2, 'Phone'),
+			bill(3, 'Shared', { split: { groupId: 1 }, can: { change: false } }),
+			bill(4, 'Other group', { split: { groupId: 2 } }),
+			bill(5, 'Seen only', { can: { change: false } }),
+			bill(6, 'Split bill', { nameHidden: true }),
+			bill(7, 'Loan', { kind: 'loan' }),
+			bill(8, 'Euro', { currency: 'EUR' })
+		];
+		expect(linkBills(list, groups, 10, 'USD').map((b) => b.id)).toEqual([2, 3, 1]);
+	});
+
+	it('starts on the bill nearest in amount and its unpaid due date nearest in time', () => {
+		const list = [bill(1, 'A', { expectedCents: 9000 }), bill(2, 'B', { expectedCents: 5100 })];
+		expect(nearestBill({ amountCents: -5000 }, list)?.id).toBe(2);
+		expect(nearestBill({ amountCents: -5000 }, [])).toBeNull();
+		// One with something left to pay comes before a nearer one that is paid.
+		const open = bill(3, 'C', { expectedCents: 9000, next: { expectedCents: 8000 } });
+		expect(nearestBill({ amountCents: -5000 }, [...list, open])?.id).toBe(3);
+		expect(linkBills([...list, open], groups, 10, 'USD').map((b) => b.id)).toEqual([3, 1, 2]);
+		const dues = [
+			due('2026-10-05', 'overdue', { settled: true }),
+			due('2026-11-05', 'overdue'),
+			due('2026-12-05', 'paid'),
+			due('2027-01-05', 'notPaid')
+		];
+		expect(linkDues(dues).map((d) => d.dueOn)).toEqual(['2027-01-05', '2026-12-05', '2026-11-05']);
+		expect(nearestDue({ postedOn: '2026-12-06' }, linkDues(dues))?.dueOn).toBe('2027-01-05');
+		expect(nearestDue({ postedOn: '2026-12-06' }, [dues[2]!])?.dueOn).toBe('2026-12-05');
+	});
+
+	it('tells bills of one name apart by when they are due', () => {
+		const once = bill(1, 'Water', { repeat: 'never', firstOn: '2026-11-20' });
+		const monthly = bill(2, 'Water', { repeat: 'monthly', firstOn: '2026-12-20' });
+		const list = [once, monthly, bill(3, 'Phone')];
+		expect(list.map((b) => billChoiceText(b, list))).toEqual([
+			'Water, Nov 20, 2026',
+			'Water, monthly on the 20th',
+			'Phone'
+		]);
+	});
+
+	it('names a due date by its day, amount and status', () => {
+		expect(dueChoiceText(due('2026-12-05', 'overdue', { expectedCents: 12000 }))).toBe(
+			'Dec 5, 2026, expected $120, overdue'
+		);
+		expect(dueChoiceText(due('2026-12-05', 'paid', { actualCents: 12450 }))).toBe(
+			'Dec 5, 2026, $124.50, paid'
+		);
 	});
 });
 
@@ -122,115 +226,6 @@ describe('transferMatches', () => {
 
 	it('works from the money in side too', () => {
 		expect(transferMatches(row(1, 700), [row(2, -700)]).map((r) => r.id)).toEqual([2]);
-	});
-});
-
-describe('billChoiceText', () => {
-	it('names the payee, date, and amount or expected amount', () => {
-		const base = { payee: 'City Electric', date: '2026-12-01' };
-		expect(billChoiceText({ ...base, actualCents: 12450 })).toBe(
-			'City Electric, Dec 1, 2026, $124.50'
-		);
-		expect(billChoiceText({ ...base, expectedCents: 12000 })).toBe(
-			'City Electric, Dec 1, 2026, expected $120'
-		);
-		expect(billChoiceText(base)).toBe('City Electric, Dec 1, 2026');
-	});
-});
-
-describe('billFormFromTransaction', () => {
-	const group = {
-		id: 3,
-		name: 'House',
-		currentMonth: '2026-12',
-		members: [
-			{ id: 10, name: 'A' },
-			{ id: 11, name: 'B' }
-		]
-	};
-	const types = [
-		{
-			id: 5,
-			groupId: 3,
-			name: 'Household',
-			archived: false,
-			useCount: 2,
-			portions: [
-				{ personId: 10, bp: 5000 },
-				{ personId: 11, bp: 5000 }
-			]
-		}
-	];
-
-	it('fills the amount, date and payee from the transaction, the owner as payer', () => {
-		const t = { amountCents: -4567, postedOn: '2026-12-03', description: '  HARDWARE STORE ' };
-		const f = billFormFromTransaction(t, group, types, 11, '2026-12-14');
-		expect(f.amount).toBe('45.67');
-		expect(f.date).toBe('2026-12-03');
-		expect(f.payee).toBe('HARDWARE STORE');
-		expect(f.payerId).toBe(11);
-		expect(f.billTypeId).toBe(5);
-		expect(f.today).toBe('2026-12-14');
-	});
-
-	it('cuts a long description to the longest payee', () => {
-		const t = { amountCents: -100, postedOn: '2026-12-03', description: 'x'.repeat(100) };
-		expect(billFormFromTransaction(t, group, types, 10, '2026-12-14').payee).toHaveLength(80);
-	});
-});
-
-describe('billFromTransactionInput', () => {
-	it('sends the form without an amount: the transaction sets it', () => {
-		const form = {
-			amount: '45.67',
-			payee: ' Hardware ',
-			billTypeId: 5,
-			payerId: 10,
-			date: '2026-12-03',
-			comment: '',
-			overrideSplit: false,
-			portions: [],
-			today: '2026-12-14'
-		};
-		expect(billFromTransactionInput(form, [], 3)).toEqual({
-			groupId: 3,
-			billTypeId: 5,
-			payee: 'Hardware',
-			payerId: 10,
-			date: '2026-12-03',
-			comment: ''
-		});
-	});
-});
-
-describe('splitLoss', () => {
-	const portions = [
-		{ personId: 1, bp: 5000 },
-		{ personId: 2, bp: 5000 }
-	];
-	const type = { portions } as Parameters<typeof splitLoss>[1];
-	const own = [{ personId: 1, bp: 10000 }];
-
-	it('names what a person typed on the split', () => {
-		expect(splitLoss({ comment: 'Dinner', portions }, type)).toBe('its comment');
-		expect(splitLoss({ comment: '', portions: own }, type)).toBe('its own percentages');
-		expect(splitLoss({ comment: 'Dinner', portions: own }, type)).toBe(
-			'its comment and its own percentages'
-		);
-	});
-
-	it('is nothing for a split as the bill type has it', () => {
-		expect(splitLoss({ comment: '', portions }, type)).toBeNull();
-	});
-});
-
-describe('billLinkControl', () => {
-	it('gives Undo on an automatic link and Unlink on another, only with the transaction', () => {
-		const base = { postedOn: '2026-12-01', amountCents: 100, description: 'X', accountName: 'A' };
-		expect(billLinkControl({ ...base, automatic: true, transactionId: 4 })).toBe('Undo');
-		expect(billLinkControl({ ...base, automatic: false, transactionId: 4 })).toBe('Unlink');
-		expect(billLinkControl({ ...base, automatic: true })).toBeNull();
-		expect(billLinkControl({ ...base, automatic: false })).toBeNull();
 	});
 });
 

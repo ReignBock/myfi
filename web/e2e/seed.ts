@@ -102,34 +102,50 @@ export async function seedGroup(
 	};
 }
 
+/** A bill of the group that is paid once, already, on date. */
 export async function addBill(
 	request: APIRequestContext,
 	s: Seed,
-	payee: string,
+	name: string,
 	payerId: number,
 	cents: number,
-	date: string
+	date: string,
+	portions?: { personId: number; bp: number }[]
 ) {
 	return ok<{ id: number }>(
-		await request.post(`/api/v1/groups/${s.groupId}/bills`, {
+		await request.post('/api/v1/bills', {
 			headers: origin,
-			data: { billTypeId: s.billTypeId, payee, payerId, date, actualCents: cents }
+			data: {
+				name,
+				expectedCents: cents,
+				actualCents: cents,
+				firstOn: date,
+				repeat: 'never',
+				split: { groupId: s.groupId, billTypeId: s.billTypeId, payerId, portions }
+			}
 		})
 	);
 }
 
-export async function addRecurring(
+/** A bill of the group that comes on the 1st of each month, from a month on. */
+export async function addMonthlyBill(
 	request: APIRequestContext,
-	s: Seed,
-	payee: string,
+	s: Pick<Seed, 'groupId' | 'billTypeId'>,
+	name: string,
 	payerId: number,
 	expectedCents: number,
 	startMonth: string
 ) {
 	return ok<{ id: number }>(
-		await request.post(`/api/v1/groups/${s.groupId}/recurring-bills`, {
+		await request.post('/api/v1/bills', {
 			headers: origin,
-			data: { billTypeId: s.billTypeId, payee, payerId, expectedCents, dayOfMonth: 1, startMonth }
+			data: {
+				name,
+				expectedCents,
+				firstOn: `${startMonth}-01`,
+				repeat: 'monthly',
+				split: { groupId: s.groupId, billTypeId: s.billTypeId, payerId }
+			}
 		})
 	);
 }

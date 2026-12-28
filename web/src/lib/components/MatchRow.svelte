@@ -33,6 +33,7 @@
 		name,
 		charge,
 		match,
+		href,
 		place,
 		editable,
 		onchanged
@@ -42,6 +43,8 @@
 		/** The matched transaction's own description, from the bank. */
 		charge: string;
 		match: ExpectedMatch;
+		/** The bill it pays, for someone who can open it. */
+		href?: string;
 		place: MatchPlace;
 		editable: boolean;
 		onchanged: () => void | Promise<void>;
@@ -119,7 +122,8 @@
 			<dd class="matched">
 				{#if place === 'account'}
 					<!-- The account screen tags the transaction's own line. -->
-					{match.description}
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller resolves it -->
+					{#if href}<a {href}>{match.description}</a>{:else}{match.description}{/if}
 				{:else}
 					{charge}
 					{#if match.automatic}<WordTag tag="Automatic" />{/if}

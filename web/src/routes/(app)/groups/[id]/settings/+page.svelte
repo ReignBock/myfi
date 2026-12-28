@@ -12,13 +12,11 @@
 	import LoadFailed from '#lib/components/LoadFailed.svelte';
 	import MemberList from '#lib/components/MemberList.svelte';
 	import Page from '#lib/components/Page.svelte';
-	import RecurringEditor from '#lib/components/RecurringEditor.svelte';
 	import Section from '#lib/components/Section.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { maxName, nameError } from '#lib/groupSettings.ts';
 	import { loadMe, type Me } from '#lib/session.ts';
 
-	type BillType = components['schemas']['BillType'];
 	type Group = components['schemas']['Group'];
 
 	const groupId = $derived(Number(page.params.id));
@@ -28,7 +26,6 @@
 	let status = $state<'loading' | 'ready' | 'failed' | 'missing'>('loading');
 	// The error of the last failed load, or null.
 	let failure = $state<unknown>(null);
-	let types = $state<BillType[] | null>(null);
 
 	let seq = 0;
 
@@ -41,7 +38,6 @@
 		const s = ++seq;
 		status = 'loading';
 		group = null;
-		types = null;
 		if (!Number.isInteger(id) || id < 1) {
 			status = 'missing';
 			return;
@@ -163,18 +159,7 @@
 			</div>
 
 			<div class="part">
-				<BillTypeEditor groupId={group.id} members={group.members} bind:types />
-			</div>
-
-			<div class="part">
-				<RecurringEditor
-					groupId={group.id}
-					members={group.members}
-					{types}
-					currentMonth={group.currentMonth}
-					today={me?.today ?? `${group.currentMonth}-01`}
-					meId={me?.person?.id}
-				/>
+				<BillTypeEditor groupId={group.id} members={group.members} />
 			</div>
 		</div>
 	{/if}
@@ -209,8 +194,8 @@
 	.saved {
 		color: var(--muted);
 	}
-	/* The member, bill type and recurring bill editors bring their own
-	   section and heading; each sits like a Section, after a divider. */
+	/* The member and bill type editors bring their own section and
+	   heading; each sits like a Section, after a divider. */
 	.part {
 		padding: var(--space-4) 0;
 		border-top: 1px solid var(--border);

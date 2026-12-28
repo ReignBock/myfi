@@ -23,10 +23,9 @@ type Item struct {
 	// none. LookAhead reads neither.
 	Kind  string
 	RefID int64
-	// BillID is the bill an item is a due date of, 0 for none, and
-	// RecurringBillID the same for a split bill that repeats. A bill with RefID
-	// 0 is named here. LookAhead reads neither.
-	BillID, RecurringBillID int64
+	// BillID is the bill an item is a due date of, 0 for none. A bill with RefID
+	// 0 is named here. LookAhead does not read it.
+	BillID int64
 }
 
 // The kinds of Item.

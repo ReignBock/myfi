@@ -7,7 +7,7 @@
 
 	type AutoConfirm = components['schemas']['AutoConfirm'];
 
-	// The person's own auto-confirm switch for a recurring bill, or for a card,
+	// The person's own auto-confirm switch for a bill, or for a card,
 	// loan or promotion. It shows only when it is on or offered, so it stays
 	// after Not now on Suggestions. Turning it off is always allowed. A switch
 	// the person cannot read, such as on an account they cannot edit, does not
@@ -22,7 +22,7 @@
 		preload,
 		onchanged
 	}: {
-		targetKind: 'recurring' | 'account';
+		targetKind: 'bill' | 'account';
 		targetId: number;
 		noun: string;
 		preload?: Promise<AutoConfirm>;
@@ -43,7 +43,7 @@
 		untrack(() => void load(kind, id, early));
 	});
 
-	async function load(kind: 'recurring' | 'account', id: number, early?: Promise<AutoConfirm>) {
+	async function load(kind: 'bill' | 'account', id: number, early?: Promise<AutoConfirm>) {
 		if (early) {
 			try {
 				sw = await early;

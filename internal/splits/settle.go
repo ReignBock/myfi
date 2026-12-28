@@ -77,7 +77,7 @@ func (s *Service) SettleMonth(ctx context.Context, actor money.PersonID, groupID
 
 // moveUnpaid moves the bills of month m that have no actual amount to the
 // first unsettled month after m. Each move is recorded as bill.updated.
-func (s *Service) moveUnpaid(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID int64, m months.Month, bills []Bill) error {
+func (s *Service) moveUnpaid(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID int64, m months.Month, bills []Entry) error {
 	settled, err := settledMonths(ctx, tx, groupID)
 	if err != nil {
 		return err
@@ -92,12 +92,12 @@ func (s *Service) moveUnpaid(ctx context.Context, tx pgx.Tx, actor money.PersonI
 			b.ID, target.FirstDay()); err != nil {
 			return fmt.Errorf("move bill %d: %w", b.ID, err)
 		}
-		after, err := s.loadBillIn(ctx, tx, groupID, b.ID)
+		after, err := s.loadEntryIn(ctx, tx, groupID, b.ID)
 		if err != nil {
 			return err
 		}
 		if err := s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: KindBillUpdated,
-			BillID: &b.ID, Month: &after.Month, Before: recordOf(b), After: recordOf(after)}); err != nil {
+			EntryID: &b.ID, Month: &after.Month, Before: recordOf(b), After: recordOf(after)}); err != nil {
 			return err
 		}
 	}

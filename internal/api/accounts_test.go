@@ -304,10 +304,14 @@ func TestEntriesAndTransactionPages(t *testing.T) {
 		t.Fatalf("update: %d %s", res.Status, res.Body)
 	}
 	var exp txBody
-	res = e.As(jordan).Do("POST", at("/accounts/%d/expected", a.ID), map[string]any{"postedOn": "2026-12-01", "amountCents": -9000, "description": "Rent"})
+	res = e.As(jordan).Do("POST", at("/accounts/%d/expected", a.ID), map[string]any{"postedOn": "2026-12-01", "amountCents": 9000, "description": "Refund"})
 	res.Decode(&exp)
-	if res.Status != 201 || exp.Source != "expected" || exp.ID != 0 || exp.BillID == nil || exp.ScheduledOn != "2026-12-01" {
+	if res.Status != 201 || exp.Source != "expected" || exp.ID == 0 || exp.BillID != nil {
 		t.Fatalf("expected: %d %s", res.Status, res.Body)
+	}
+	if p := wantProblem(t, e.As(jordan).Do("POST", at("/accounts/%d/expected", a.ID), map[string]any{"postedOn": "2026-12-01", "amountCents": -9000,
+		"description": "Rent"}), 422); p.Field != "amountCents" || p.Detail != "Money out is a bill. Add a bill for it." {
+		t.Fatalf("expected money out: %+v", p)
 	}
 	var acct accountBody
 	e.As(jordan).Do("GET", at("/accounts/%d", a.ID), nil).Decode(&acct)
@@ -332,13 +336,14 @@ func TestEntriesAndTransactionPages(t *testing.T) {
 	wantProblem(t, e.As(casey).Do("DELETE", at("/entries/%d", tx.ID), nil), 403)
 
 	// A page can end with the bill's due date, which has ID 0.
+	rent := newBill(t, e, jordan, billFrom(a.ID, "Rent", "2026-12-02", 9000, "monthly"))
 	var top, rest txPageBody
 	e.As(jordan).Do("GET", at("/accounts/%d/transactions?limit=1", a.ID), nil).Decode(&top)
-	if len(top.Transactions) != 1 || top.Transactions[0].BillID == nil || *top.Transactions[0].BillID != *exp.BillID || top.NextCursor == nil {
+	if len(top.Transactions) != 1 || top.Transactions[0].BillID == nil || *top.Transactions[0].BillID != rent.ID || top.NextCursor == nil {
 		t.Fatalf("page of the due date: %+v", top)
 	}
 	e.As(jordan).Do("GET", at("/accounts/%d/transactions?cursor=%s", a.ID, *top.NextCursor), nil).Decode(&rest)
-	if len(rest.Transactions) != 1 || rest.Transactions[0].ID != tx.ID || rest.Transactions[0].BillID != nil || rest.NextCursor != nil {
+	if len(rest.Transactions) != 2 || rest.Transactions[0].ID != exp.ID || rest.Transactions[1].ID != tx.ID || rest.Transactions[0].BillID != nil || rest.NextCursor != nil {
 		t.Fatalf("page after the due date: %+v", rest)
 	}
 	wantStatus(t, e.As(jordan).Do("DELETE", at("/entries/%d", tx.ID), nil), 204)
@@ -540,7 +545,7 @@ type linkSetup struct {
 	e                    *apitest.Env
 	jordan, casey, riley money.PersonID
 	group, billType      int64
-	bill                 billBody
+	bill                 oneBillBody
 	everyday, visa       int64
 	tx                   int64
 }
@@ -554,68 +559,79 @@ func newLinkSetup(t *testing.T) linkSetup {
 	var bt billTypeBody
 	e.As(s.jordan).Do("POST", at("/groups/%d/bill-types", g.ID), halfBody("Electric", int64(s.jordan), int64(s.casey))).Decode(&bt)
 	s.billType = bt.ID
-	res := e.As(s.jordan).Do("POST", at("/groups/%d/bills", g.ID), map[string]any{"billTypeId": bt.ID, "payee": "Utility Co",
-		"payerId": int64(s.casey), "date": "2026-11-10", "actualCents": 10000})
-	wantStatus(t, res, 201)
-	res.Decode(&s.bill)
+	s.bill = newBill(t, e, s.casey, paidBill(g.ID, bt.ID, s.casey, "Utility Co", "2026-11-10", 10000))
 	s.everyday = syncedAccount(t, e, s.jordan, "Everyday", "checking", 100000)
 	s.visa = syncedAccount(t, e, s.jordan, "Visa", "card", -50000)
 	s.tx = syncedTx(t, e, s.everyday, "2026-11-10", -12000, "UTILITY CO")
 	return s
 }
 
-type billWithLinks struct {
-	billBody
-	Links []struct {
+type entryDetailBody struct {
+	Entry struct {
+		entryBody
+		Date          string  `json:"date"`
+		Comment       string  `json:"comment"`
+		BillTypeID    int64   `json:"billTypeId"`
+		BillID        *int64  `json:"billId"`
+		ScheduledOn   *string `json:"scheduledOn"`
+		TransactionID *int64  `json:"transactionId"`
+		AccountID     *int64  `json:"accountId"`
+	} `json:"entry"`
+	Transactions []struct {
 		PostedOn      string `json:"postedOn"`
 		Amount        int64  `json:"amountCents"`
 		Description   string `json:"description"`
 		AccountName   string `json:"accountName"`
-		Automatic     bool   `json:"automatic"`
 		TransactionID *int64 `json:"transactionId"`
-	} `json:"links"`
+	} `json:"transactions"`
+	Settled bool            `json:"settled"`
+	Can     map[string]bool `json:"can"`
 }
 
-func TestLinkToBillAndBillLinks(t *testing.T) {
+func TestLinkToBillAndEntryLinks(t *testing.T) {
 	s := newLinkSetup(t)
 	e := s.e
 	links := at("/transactions/%d/links", s.tx)
-	billPath := at("/groups/%d/bills/%d", s.group, s.bill.ID)
-
-	var b billWithLinks
-	res := e.As(s.casey).Do("GET", billPath, nil)
-	res.Decode(&b)
-	if res.Status != 200 || b.ID != s.bill.ID || b.Links == nil || len(b.Links) != 0 {
-		t.Fatalf("bill before: %d %s", res.Status, res.Body)
+	link := map[string]any{"kind": "bill", "billId": s.bill.ID, "scheduledOn": "2026-11-10"}
+	entryPath := at("/groups/%d/entries/%d", s.group, s.readBill(t, s.casey, s.bill.ID).Dues[0].Entry.EntryID)
+	read := func(who money.PersonID) entryDetailBody {
+		t.Helper()
+		var b entryDetailBody
+		res := e.As(who).Do("GET", entryPath, nil)
+		wantStatus(t, res, 200)
+		res.Decode(&b)
+		if b.Transactions == nil {
+			t.Fatalf("entry without its list: %s", res.Body)
+		}
+		return b
 	}
-	if p := wantProblem(t, e.As(s.jordan).Do("POST", links, map[string]any{"kind": "bill", "groupId": s.group}), 422); p.Field != "billId" {
-		t.Fatalf("no bill: %+v", p)
+	if b := read(s.casey); len(b.Transactions) != 0 || b.Entry.BillID == nil || *b.Entry.BillID != s.bill.ID || *b.Entry.ScheduledOn != "2026-11-10" || canDo(b.Can) != "" {
+		t.Fatalf("entry before = %+v", b)
 	}
 	if p := wantProblem(t, e.As(s.jordan).Do("POST", links, map[string]any{"kind": "loan"}), 422); p.Field != "kind" {
 		t.Fatalf("bad kind: %+v", p)
 	}
 	// Casey is in the group but cannot edit Jordan's account.
-	wantProblem(t, e.As(s.casey).Do("POST", links, map[string]any{"kind": "bill", "groupId": s.group, "billId": s.bill.ID}), 404)
-	wantStatus(t, e.As(s.jordan).Do("POST", links, map[string]any{"kind": "bill", "groupId": s.group, "billId": s.bill.ID}), 204)
-	wantProblem(t, e.As(s.jordan).Do("POST", links, map[string]any{"kind": "bill", "groupId": s.group, "billId": s.bill.ID}), 409)
+	wantProblem(t, e.As(s.casey).Do("POST", links, link), 404)
+	wantStatus(t, e.As(s.jordan).Do("POST", links, link), 204)
+	wantProblem(t, e.As(s.jordan).Do("POST", links, link), 409)
 
-	e.As(s.casey).Do("GET", billPath, nil).Decode(&b)
-	if b.ActualCents() != 12000 || b.PayerID != int64(s.jordan) || len(b.Links) != 1 || b.Links[0].Amount != 12000 ||
-		b.Links[0].AccountName != "Everyday" || b.Links[0].Description != "UTILITY CO" || b.Links[0].PostedOn != "2026-11-10" ||
-		b.Links[0].TransactionID != nil {
-		t.Fatalf("bill seen by Casey = %+v", b)
+	b := read(s.casey)
+	if *b.Entry.Actual != 12000 || b.Entry.PayerID != int64(s.jordan) || len(b.Transactions) != 1 || b.Transactions[0].Amount != 12000 ||
+		b.Transactions[0].AccountName != "Everyday" || b.Transactions[0].Description != "UTILITY CO" || b.Transactions[0].PostedOn != "2026-11-10" ||
+		b.Transactions[0].TransactionID != nil {
+		t.Fatalf("entry seen by Casey = %+v", b)
 	}
-	e.As(s.jordan).Do("GET", billPath, nil).Decode(&b)
-	if len(b.Links) != 1 || b.Links[0].TransactionID == nil || *b.Links[0].TransactionID != s.tx {
-		t.Fatalf("bill seen by Jordan = %+v", b)
+	if b := read(s.jordan); len(b.Transactions) != 1 || b.Transactions[0].TransactionID == nil || *b.Transactions[0].TransactionID != s.tx {
+		t.Fatalf("entry seen by Jordan = %+v", b)
 	}
-	wantProblem(t, e.As(s.riley).Do("GET", billPath, nil), 404)
-	wantStatus(t, e.AsToken(s.casey, "read:splits").Do("GET", billPath, nil), 200)
+	wantProblem(t, e.As(s.riley).Do("GET", entryPath, nil), 404)
+	wantStatus(t, e.AsToken(s.casey, "read:splits").Do("GET", entryPath, nil), 200)
 
 	var page txPageBody
 	e.As(s.jordan).Do("GET", at("/accounts/%d/transactions", s.everyday), nil).Decode(&page)
 	if len(page.Transactions) != 1 || len(page.Transactions[0].Links) != 1 || page.Transactions[0].Links[0].Kind != "bill" ||
-		page.Transactions[0].Links[0].TargetName != "Utility Co" || page.Transactions[0].Links[0].BillID == nil {
+		page.Transactions[0].Links[0].TargetName != "Utility Co" || page.Transactions[0].Links[0].BillID == nil || *page.Transactions[0].Links[0].BillID != s.bill.ID {
 		t.Fatalf("transactions = %+v", page)
 	}
 	// Riley sees the account but is not in the group: no bill name or IDs.
@@ -625,26 +641,106 @@ func TestLinkToBillAndBillLinks(t *testing.T) {
 	if l := page.Transactions[0].Links[0]; l.Kind != "bill" || l.TargetName != "" || l.GroupID != nil || l.BillID != nil {
 		t.Fatalf("Riley's link summary = %+v", l)
 	}
-	if strings.Contains(string(e.As(s.riley).Do("GET", at("/accounts/%d/history", s.everyday), nil).Body), "groupId") {
-		t.Fatal("history shows the group to a non-member")
+	if h := string(e.As(s.riley).Do("GET", at("/accounts/%d/history", s.everyday), nil).Body); strings.Contains(h, "groupId") || strings.Contains(h, "billId") {
+		t.Fatal("history shows the group or the bill to a non-member")
 	}
 
 	wantStatus(t, e.As(s.jordan).Do("DELETE", links, nil), 204)
 	wantProblem(t, e.As(s.jordan).Do("DELETE", links, nil), 409)
-	e.As(s.casey).Do("GET", billPath, nil).Decode(&b)
-	if len(b.Links) != 0 {
-		t.Fatalf("links after unlink = %+v", b.Links)
+	if b := read(s.casey); len(b.Transactions) != 0 {
+		t.Fatalf("links after unlink = %+v", b.Transactions)
 	}
 }
 
-func (b billWithLinks) ActualCents() int64 {
-	if b.Actual == nil {
-		return -1
+// TestSplitEntryEndpoints: a member who does not see the account reads, changes
+// and removes the split of a transaction, with write:splits.
+func TestSplitEntryEndpoints(t *testing.T) {
+	s := newLinkSetup(t)
+	e := s.e
+	res := e.As(s.jordan).Do("PUT", at("/transactions/%d/split", s.tx), map[string]any{"groupId": s.group, "billTypeId": s.billType,
+		"name": "Power Co", "comment": "Two months"})
+	wantStatus(t, res, 200)
+	var made entryBody
+	res.Decode(&made)
+	if made.Name != "Power Co" {
+		t.Fatalf("split = %s", res.Body)
 	}
-	return *b.Actual
+	one := at("/groups/%d/entries/%d", s.group, made.EntryID)
+	var b entryDetailBody
+	e.As(s.casey).Do("GET", one, nil).Decode(&b)
+	if b.Entry.Comment != "Two months" || b.Entry.TransactionID != nil || b.Entry.AccountID != nil || canDo(b.Can) != "change payer remove text" {
+		t.Fatalf("Casey reads %+v", b)
+	}
+	e.As(s.jordan).Do("GET", one, nil).Decode(&b)
+	if b.Entry.TransactionID == nil || *b.Entry.TransactionID != s.tx || *b.Entry.AccountID != s.everyday {
+		t.Fatalf("Jordan reads %+v", b)
+	}
+	third := []map[string]any{{"personId": s.jordan, "bp": 3000}, {"personId": s.casey, "bp": 7000}}
+	res = e.AsToken(s.casey, "write:splits").Do("PATCH", one, map[string]any{"name": "City Power", "comment": "", "payerId": s.casey, "portions": third})
+	wantStatus(t, res, 200)
+	res.Decode(&b)
+	if b.Entry.Name != "City Power" || b.Entry.Comment != "" || b.Entry.PayerID != int64(s.casey) || b.Entry.Portions[0].BP != 3000 {
+		t.Fatalf("changed = %s", res.Body)
+	}
+	for field, bad := range map[string]map[string]any{
+		"name":       {"name": ""},
+		"payerId":    {"payerId": s.riley},
+		"billTypeId": {"billTypeId": 999},
+		"portions":   {"portions": []map[string]any{{"personId": s.jordan, "bp": 4294977296}, {"personId": s.casey, "bp": 0}}},
+	} {
+		if p := wantProblem(t, e.As(s.casey).Do("PATCH", one, bad), 422); p.Field != field {
+			t.Errorf("%s: %+v", field, p)
+		}
+	}
+	if p := wantProblem(t, e.As(s.casey).Do("PATCH", one, map[string]any{"actualCents": 5}), 409); p.Detail != "The amount and the date come from the linked transaction." {
+		t.Errorf("amount: %+v", p)
+	}
+	governed := at("/groups/%d/entries/%d", s.group, s.readBill(t, s.casey, s.bill.ID).Dues[0].Entry.EntryID)
+	for _, m := range []string{"PATCH", "DELETE"} {
+		if p := wantProblem(t, e.As(s.casey).Do(m, governed, map[string]any{"comment": "x"}), 409); p.Detail != "Change this due date on its bill." {
+			t.Errorf("%s one of a bill: %+v", m, p)
+		}
+	}
+	for _, m := range []string{"PATCH", "DELETE"} {
+		wantProblem(t, e.AsToken(s.casey, "read:splits").Do(m, one, map[string]any{}), 403)
+		wantProblem(t, e.As(s.riley).Do(m, one, map[string]any{}), 404)
+		wantProblem(t, e.AsAdmin().Do(m, one, map[string]any{}), 403)
+	}
+	wantStatus(t, e.As(s.casey).Do("DELETE", one, nil), 204)
+	wantProblem(t, e.As(s.casey).Do("GET", one, nil), 404)
+	wantProblem(t, e.As(s.jordan).Do("DELETE", at("/transactions/%d/links", s.tx), nil), 409)
 }
 
-func TestPaymentTransferAndBillFromTransaction(t *testing.T) {
+// TestRemoveBillDueEndpoint: a due date nobody paid goes, and its day answers 404
+// after that.
+func TestRemoveBillDueEndpoint(t *testing.T) {
+	s := newLinkSetup(t)
+	b := s.splitBill(t, map[string]any{"firstOn": "2026-11-10"})
+	one := at("/bills/%d/dues/2026-11-10", b.ID)
+	wantProblem(t, s.e.As(s.riley).Do("DELETE", one, nil), 404)
+	wantProblem(t, s.e.AsToken(s.casey, "read:accounts").Do("DELETE", one, nil), 403)
+	wantStatus(t, s.e.AsToken(s.casey, "write:accounts").Do("DELETE", one, nil), 204)
+	wantProblem(t, s.e.As(s.casey).Do("PATCH", one, map[string]any{"comment": "x"}), 404)
+	if dues := s.readBill(t, s.jordan, b.ID).Dues; dues[0].ScheduledOn != "2026-12-10" {
+		t.Fatalf("due dates = %+v", dues)
+	}
+	once := at("/bills/%d/dues/2026-11-10", s.bill.ID)
+	if p := wantProblem(t, s.e.As(s.casey).Do("DELETE", once, nil), 409); p.Detail != "This is the bill's only due date. Stop or delete the bill instead." {
+		t.Fatalf("the only one = %+v", p)
+	}
+}
+
+// TestCentsAreWholeNumbers: a fraction or an exponent does not decode.
+func TestCentsAreWholeNumbers(t *testing.T) {
+	e := apitest.New(t)
+	jordan := e.Person("Jordan")
+	for _, cents := range []string{"12.5", "1e3"} {
+		raw := json.RawMessage(`{"name": "X", "repeat": "never", "firstOn": "2026-11-01", "expectedCents": ` + cents + `}`)
+		wantProblem(t, e.As(jordan).Do("POST", at("/bills"), raw), 400)
+	}
+}
+
+func TestPaymentAndTransferLinks(t *testing.T) {
 	s := newLinkSetup(t)
 	e := s.e
 	pay := syncedTx(t, e, s.everyday, "2026-11-11", -5000, "VISA PAYMENT")
@@ -680,20 +776,6 @@ func TestPaymentTransferAndBillFromTransaction(t *testing.T) {
 	if p := wantProblem(t, e.As(s.jordan).Do("POST", at("/transactions/%d/links", s.tx), map[string]any{"kind": "transfer"}), 422); p.Field != "inTransactionId" {
 		t.Fatalf("transfer without the money in: %+v", p)
 	}
-
-	var b billBody
-	res := e.As(s.jordan).Do("POST", at("/transactions/%d/bills", s.tx), map[string]any{"groupId": s.group, "billTypeId": s.billType,
-		"payee": "Power Co"})
-	res.Decode(&b)
-	if res.Status != 201 || b.Actual == nil || *b.Actual != 12000 || b.PayerID != int64(s.jordan) || b.Date != "2026-11-10" || b.Payee != "Power Co" {
-		t.Fatalf("bill from transaction: %d %s", res.Status, res.Body)
-	}
-	if p := wantProblem(t, e.As(s.jordan).Do("POST", at("/transactions/%d/bills", syncedTx(t, e, s.everyday, "2026-11-13", -800, "LUNCH")), map[string]any{"groupId": s.group,
-		"billTypeId": s.billType, "payee": ""}), 422); p.Field != "payee" {
-		t.Fatalf("empty payee: %+v", p)
-	}
-	wantProblem(t, e.As(s.riley).Do("POST", at("/transactions/%d/bills", s.tx), map[string]any{"groupId": s.group,
-		"billTypeId": s.billType, "payee": "X"}), 404)
 }
 
 func TestComments(t *testing.T) {

@@ -3,20 +3,23 @@
 // states come from the server's answer. Amounts stay text until they are parsed.
 
 import type { components } from './api/schema';
-import {
-	activeTypes,
-	centsToInput,
-	dateWindow,
-	maxComment,
-	portionsTotal,
-	splitChanged,
-	typePortions,
-	type PortionText
-} from './billForm.ts';
 import { formatDate } from './dates.svelte.ts';
-import { formatBp, formatSplit, parseDollars, parsePercent } from './money.ts';
+import { centsToInput, formatSplit, parseDollars } from './money.ts';
 import { monthName } from './months.ts';
 import { formatMoney } from './overview.ts';
+import {
+	activeTypes,
+	entrySplit,
+	entrySplitErrors,
+	entrySplitInput,
+	portionErrors,
+	portionsInput,
+	portionTexts,
+	splitChanged,
+	typePortions,
+	type EntrySplitState,
+	type PortionText
+} from './portions.ts';
 
 type Schemas = components['schemas'];
 export type BillSummary = Schemas['BillSummary'];
@@ -264,35 +267,6 @@ export function splitFormOf(
 	};
 }
 
-/** Percentages as text, one for each member. */
-export function portionTexts(
-	portions: { personId: number; bp: number }[],
-	members: { id: number }[]
-): PortionText[] {
-	return members.map((m) => {
-		const bp = portions.find((p) => p.personId === m.id)?.bp ?? 0;
-		return { personId: m.id, percent: formatBp(bp).slice(0, -1) };
-	});
-}
-
-function portionErrors(portions: PortionText[]): Record<string, string> {
-	const errors: Record<string, string> = {};
-	for (const p of portions) {
-		const r = parsePercent(p.percent);
-		if ('error' in r) errors[`portion-${p.personId}`] = r.error;
-	}
-	if (Object.keys(errors).length === 0 && portionsTotal(portions) !== 10000)
-		errors.portions = 'The percentages must add up to 100%.';
-	return errors;
-}
-
-function portionsInput(portions: PortionText[]): { personId: number; bp: number }[] {
-	return portions.map((p) => {
-		const r = parsePercent(p.percent);
-		return { personId: p.personId, bp: 'bp' in r ? r.bp : 0 };
-	});
-}
-
 /** The split's problems, by field. split is for one whose group is not there to choose from. */
 export function validateSplit(s: SplitFormState | null): Record<string, string> {
 	if (!s) return { split: 'Choose the group.' };
@@ -375,6 +349,25 @@ export function billForm(b: BillDetail | null, today: string, splitOn = false): 
 	};
 }
 
+/** The name a split or a bill of a transaction starts with. */
+export function transactionName(description: string): string {
+	return [...description.trim()].slice(0, maxName).join('').trim();
+}
+
+/** The form for a new bill that a transaction pays first. */
+export function billOfTransaction(
+	t: { accountId: number; amountCents: number; postedOn: string; description: string },
+	today: string
+): BillFormState {
+	return {
+		...billForm(null, today),
+		name: transactionName(t.description),
+		amount: centsToInput(Math.abs(t.amountCents)),
+		date: t.postedOn,
+		paidFromAccountId: t.accountId
+	};
+}
+
 /**
  * The form after someone else changed the bill: what the person typed stays,
  * and the rest takes the new values. shown is the form as it opened.
@@ -394,10 +387,24 @@ export function mergeBillForm(
 	return out;
 }
 
-/** The longest name the server takes. */
+/** The longest name and comment the server takes. */
 export const maxName = 80;
+export const maxComment = 500;
 
-function dateError(date: string, today: string): string | null {
+// Adds months to a YYYY-MM-DD date the way Go's AddDate does: a day past the
+// end of the month rolls into the next one.
+function addMonths(date: string, months: number): string {
+	const [y, m, d] = date.split('-').map(Number) as [number, number, number];
+	return new Date(Date.UTC(y, m - 1 + months, d)).toISOString().slice(0, 10);
+}
+
+/** The dates a bill may take: 24 months before today to 12 months after. */
+export function dateWindow(today: string): { first: string; last: string } {
+	return { first: addMonths(today, -24), last: addMonths(today, 12) };
+}
+
+/** What is wrong with a due date, or null. */
+export function dateError(date: string, today: string): string | null {
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return 'Enter the due date.';
 	const { first, last } = dateWindow(today);
 	if (date < first || date > last)
@@ -429,7 +436,8 @@ export function validateBill(f: BillFormState): Record<string, string> {
 	return errors;
 }
 
-function cents(text: string): number {
+/** The cents of an amount that was checked. */
+export function cents(text: string): number {
 	const r = parseDollars(text);
 	return 'cents' in r ? r.cents : 0;
 }
@@ -482,41 +490,29 @@ export function billProblem(problem: {
 	return { [at]: problem.detail ?? problem.title };
 }
 
-/** The form for one due date. */
-export type DueFormState = {
+/** The form for one due date. Its split is empty when no group splits it. */
+export type DueFormState = EntrySplitState & {
 	date: string;
 	amount: string;
 	/** What was paid. Empty while it is not paid. */
 	actual: string;
 	comment: string;
-	portions: PortionText[];
 	today: string;
 };
 
-/**
- * members are the current ones of the entry's group. Someone in the split who
- * left keeps a row with their name from people, until a percentage is typed.
- */
+/** members are the current ones of the entry's group. */
 export function dueForm(
 	d: BillDue,
 	members: { id: number }[],
 	today: string,
 	people: Member[] = []
 ): DueFormState {
-	const left = (d.entry?.portions ?? []).filter(
-		(p) => p.bp > 0 && !members.some((m) => m.id === p.personId)
-	);
-	const former = left.map((p) => ({
-		personId: p.personId,
-		percent: formatBp(p.bp).slice(0, -1),
-		former: people.find((x) => x.id === p.personId)?.name ?? 'Someone'
-	}));
 	return {
+		...entrySplit(d.entry, members, people),
 		date: d.dueOn,
 		amount: d.expectedCents != null ? centsToInput(d.expectedCents) : '',
 		actual: d.actualCents != null ? centsToInput(d.actualCents) : '',
 		comment: d.comment,
-		portions: d.entry ? [...portionTexts(d.entry.portions, members), ...former] : [],
 		today
 	};
 }
@@ -537,18 +533,7 @@ export function validateDue(f: DueFormState, was: DueFormState): Record<string, 
 	}
 	if ([...f.comment.trim()].length > maxComment)
 		errors.comment = `A comment is at most ${maxComment} characters.`;
-	if (portionsChanged(f, was)) Object.assign(errors, portionErrors(f.portions));
-	return errors;
-}
-
-function portionsChanged(f: DueFormState, was: DueFormState): boolean {
-	if (f.portions.length !== was.portions.length) return true;
-	return f.portions.some((p, i) => p.percent.trim() !== was.portions[i]?.percent);
-}
-
-/** The rows without anyone who left: a new split is only for current members. */
-export function currentPortions(portions: PortionText[]): PortionText[] {
-	return portions.filter((p) => !p.former);
+	return { ...errors, ...entrySplitErrors(f, was) };
 }
 
 /** Only what the person changed, so nothing else of the due date moves. */
@@ -561,8 +546,7 @@ export function toDueInput(f: DueFormState, was: DueFormState): BillDueInput {
 		else out.actualCents = cents(f.actual);
 	}
 	if (f.comment.trim() !== was.comment) out.comment = f.comment.trim();
-	if (portionsChanged(f, was)) out.portions = portionsInput(f.portions);
-	return out;
+	return { ...out, ...entrySplitInput(f, was) };
 }
 
 /**

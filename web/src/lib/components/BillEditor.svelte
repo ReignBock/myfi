@@ -2,10 +2,11 @@
 	import { untrack } from 'svelte';
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { dateWindow } from '#lib/billForm.ts';
 	import {
 		billForm,
+		billOfTransaction,
 		billProblem,
+		dateWindow,
 		maxName,
 		mergeBillForm,
 		moneyUnit,
@@ -33,6 +34,7 @@
 		groups,
 		startSplit = false,
 		firstGroup = null,
+		transaction,
 		onsaved,
 		onstale,
 		onlost,
@@ -46,6 +48,8 @@
 		/** A new bill opens with Split on. */
 		startSplit?: boolean;
 		firstGroup?: number | null;
+		/** A new bill's first payment. It sets the actual amount, and the form starts on it. */
+		transaction?: components['schemas']['Transaction'];
 		/** saved is undefined when the change took the person's sight of the bill. */
 		onsaved: (saved: BillSummary | undefined, form: BillFormState) => Promise<void> | void;
 		/** The bill was changed or deleted elsewhere: runs before the form goes on with what it is now. */
@@ -68,7 +72,9 @@
 	let base = $state.raw(untrack(() => bill));
 	// Someone with no accounts is here to share a bill, once they have a group.
 	const start = untrack(() =>
-		billForm(bill ?? null, me.today, startSplit || (accounts.length === 0 && groups.length > 0))
+		transaction
+			? billOfTransaction(transaction, me.today)
+			: billForm(bill ?? null, me.today, startSplit || (accounts.length === 0 && groups.length > 0))
 	);
 	let shown = $state.raw<BillFormState>(start);
 	let form = $state<BillFormState>({ ...start });
@@ -129,7 +135,14 @@
 		try {
 			const saved = base
 				? await call(api.PUT('/bills/{billId}', { params: { path: { billId: base.id } }, body }))
-				: await call(api.POST('/bills', { body }));
+				: transaction
+					? await call(
+							api.POST('/transactions/{transactionId}/bill', {
+								params: { path: { transactionId: transaction.id } },
+								body
+							})
+						)
+					: await call(api.POST('/bills', { body }));
 			await told.saved(saved, form);
 		} catch (err) {
 			if (await told.lost?.(err, unsaved)) return;
@@ -253,7 +266,7 @@
 		</Field>
 	{/if}
 
-	{#if !base}
+	{#if !base && !transaction}
 		<label class="switch">
 			<input
 				type="checkbox"
@@ -277,7 +290,9 @@
 				{/snippet}
 			</Field>
 		{/if}
+	{/if}
 
+	{#if !base}
 		<div>
 			<label class="switch">
 				<input

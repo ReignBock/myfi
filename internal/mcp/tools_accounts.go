@@ -10,7 +10,6 @@ import (
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/api"
 	"github.com/ReignBock/myfi/internal/money"
-	"github.com/ReignBock/myfi/internal/splits"
 )
 
 // detailsIn is a card, loan or promotion's terms. Each kind takes only its
@@ -516,8 +515,8 @@ func registerSaveEntry(s *sdk.Server, e env, t Tool) {
 		InputSchema: saveEntrySchema,
 		Description: "action add enters a transaction in a manual account. With other_account_id it also enters the " +
 			"opposite amount in that manual account and links the two; a payment to a card, loan or 0% promotion is linked as one, a synced checking or savings account gets an expected transaction until the bank reports the real one, and a synced debt gets none. action add_expected enters money " +
-			"you expect, in any account. Money in becomes an expected transaction, which changes no total. Money out becomes your own bill, " +
-			"paid from that account: the answer is its first due date, with id 0 and its bill_id, and it changes only on the bill. Both need account_id, posted_on, amount and " +
+			"you expect to come in, in any account: an expected transaction, which changes no total. Money you expect to pay is a bill, which a person " +
+			"adds in the app. Both need account_id, posted_on, amount and " +
 			"description. An expected transaction can repeat: repeat monthly or yearly. action update changes a " +
 			"manually added or expected transaction: transaction_id and all of posted_on, amount and description; " +
 			"repeat left out keeps it. action delete removes one: transaction_id. action handled marks an " +
@@ -635,33 +634,26 @@ func registerAddComment(s *sdk.Server, e env, t Tool) {
 }
 
 type linkTransactionIn struct {
-	TransactionID   int64       `json:"transaction_id" jsonschema:"the transaction; for transfer, the money out"`
-	Action          string      `json:"action" jsonschema:"bill, payment, transfer, unlink, create_bill, or match"`
-	GroupID         *int64      `json:"group_id,omitempty" jsonschema:"bill and create_bill: the group"`
-	BillID          *int64      `json:"bill_id,omitempty" jsonschema:"bill: the bill"`
-	TargetAccountID *int64      `json:"target_account_id,omitempty" jsonschema:"payment: the card, loan or promotion paid"`
-	InTransactionID *int64      `json:"in_transaction_id,omitempty" jsonschema:"transfer: the money in on the other account"`
-	BillTypeID      int64       `json:"bill_type_id,omitempty" jsonschema:"create_bill: the bill type"`
-	Payee           string      `json:"payee,omitempty" jsonschema:"create_bill: who was paid"`
-	PayerID         int64       `json:"payer_id,omitempty" jsonschema:"create_bill: the member who paid; leave out for the account's owner"`
-	Date            string      `json:"date,omitempty" jsonschema:"create_bill: the bill's date, YYYY-MM-DD; leave out for the transaction's"`
-	Comment         string      `json:"comment,omitempty" jsonschema:"create_bill: a comment"`
-	Portions        []portionIn `json:"portions,omitempty" jsonschema:"create_bill: each member's share in percent; leave out to use the bill type's"`
-	Acknowledge     bool        `json:"acknowledge,omitempty" jsonschema:"match: true for Got it: you saw that the amount is more than 1% off"`
-	Amount          string      `json:"amount,omitempty" jsonschema:"match: for a repeating bill, after Got it: change sets its expected amount to what was paid from now on, keep leaves it"`
+	TransactionID   int64  `json:"transaction_id" jsonschema:"the transaction; for transfer, the money out"`
+	Action          string `json:"action" jsonschema:"bill, payment, transfer, unlink, or match"`
+	BillID          *int64 `json:"bill_id,omitempty" jsonschema:"bill: the bill, from get_month, get_finance_day or overview"`
+	ScheduledOn     string `json:"scheduled_on,omitempty" jsonschema:"bill: the due date it pays, by its scheduled_on, YYYY-MM-DD"`
+	TargetAccountID *int64 `json:"target_account_id,omitempty" jsonschema:"payment: the card, loan or promotion paid"`
+	InTransactionID *int64 `json:"in_transaction_id,omitempty" jsonschema:"transfer: the money in on the other account"`
+	Acknowledge     bool   `json:"acknowledge,omitempty" jsonschema:"match: true for Got it: you saw that the amount is more than 1% off"`
+	Amount          string `json:"amount,omitempty" jsonschema:"match: for a repeating bill, after Got it: change sets its expected amount to what was paid from now on, keep leaves it"`
 }
 
 type linkTransactionOut struct {
-	TransactionID int64    `json:"transaction_id"`
-	Linked        bool     `json:"linked" jsonschema:"true when the transaction is now linked"`
-	Bill          *billOut `json:"bill,omitempty" jsonschema:"create_bill: the bill made"`
+	TransactionID int64 `json:"transaction_id"`
+	Linked        bool  `json:"linked" jsonschema:"true when the transaction is now linked"`
 }
 
 var linkTransactionSchema = enumSchema[linkTransactionIn](map[string][]string{
-	"action": {"bill", "payment", "transfer", "unlink", "create_bill", "match"}, "amount": {accounts.AmountChange, accounts.AmountKeep}})
+	"action": {"bill", "payment", "transfer", "unlink", "match"}, "amount": {accounts.AmountChange, accounts.AmountKeep}})
 
 var linkTransactionTool = Tool{Name: "link_transaction",
-	Ops: []string{"linkTransaction", "unlinkTransaction", "createBillFromTransaction", "updateMatch"}, Write: true,
+	Ops: []string{"linkTransaction", "unlinkTransaction", "updateMatch"}, Write: true,
 	Register: registerLinkTransaction}
 
 func registerLinkTransaction(s *sdk.Server, e env, t Tool) {
@@ -669,14 +661,13 @@ func registerLinkTransaction(s *sdk.Server, e env, t Tool) {
 		Title:       "Link a transaction",
 		InputSchema: linkTransactionSchema,
 		Description: "Links a transaction (transaction_id from list_transactions) to what it paid. " +
-			"action bill links money out to a shared bill: group_id and bill_id; the bill's amount becomes the total " +
-			"of its links. A shared bill is in US dollars and takes a transaction in US dollars only. " +
-			"The split of one transaction takes no other. action payment links money out to the card, loan or promotion it paid: target_account_id. " +
+			"action bill links money out to one due date of a bill: bill_id and scheduled_on, both from the same answer; " +
+			"what was paid becomes the total of its links. A bill that a group splits is in US dollars and takes a " +
+			"transaction in US dollars only. action payment links money out to the card, loan or promotion it paid: target_account_id. " +
 			"action transfer pairs money out with the money in on another account: in_transaction_id; the amounts " +
 			"must match and the dates be at most 3 days apart. action unlink removes the transaction's links, undoes " +
 			"a match to an expected transaction, makes a bill's due date unpaid again, and deletes the split of the transaction alone. " +
-			"action create_bill makes a shared bill from money out and links it: group_id, bill_type_id and payee; " +
-			"payer_id, date, comment and portions are optional. action match answers the transaction's match to a " +
+			"action match answers the transaction's match to a " +
 			"bill's due date (match in list_transactions), for everyone who sees the account: acknowledge true " +
 			"is Got it for a match in state different; amount change or keep answers a match whose amount_offer is true, " +
 			"sent with acknowledge true while its state is different, as the app does. " +
@@ -688,12 +679,16 @@ func registerLinkTransaction(s *sdk.Server, e env, t Tool) {
 		switch in.Action {
 		case "bill":
 			switch {
-			case in.GroupID == nil:
-				return out, toolMessage("group_id: Choose the group.")
 			case in.BillID == nil:
 				return out, toolMessage("bill_id: Choose the bill.")
+			case in.ScheduledOn == "":
+				return out, toolMessage("scheduled_on: Choose the due date.")
 			}
-			err = e.d.Accounts.LinkToBill(ctx, me, tx, *in.GroupID, *in.BillID)
+			var on time.Time
+			if on, err = dateArg("scheduled_on", in.ScheduledOn); err != nil {
+				return out, err
+			}
+			err = e.d.Accounts.LinkToDue(ctx, me, tx, *in.BillID, on)
 		case "payment":
 			if in.TargetAccountID == nil {
 				return out, toolMessage("target_account_id: Choose the card, loan, or promotion.")
@@ -707,25 +702,10 @@ func registerLinkTransaction(s *sdk.Server, e env, t Tool) {
 		case "unlink":
 			err = e.d.Accounts.Unlink(ctx, me, tx)
 			out.Linked = false
-		case "create_bill":
-			if in.GroupID == nil {
-				return out, toolMessage("group_id: Choose the group.")
-			}
-			var bi splits.BillInput
-			bi, err = billIn{BillTypeID: in.BillTypeID, Payee: in.Payee, PayerID: in.PayerID, Date: in.Date,
-				Comment: in.Comment, Portions: in.Portions}.input(nil)
-			if err != nil {
-				return out, err
-			}
-			var b splits.Bill
-			if b, err = e.d.Accounts.CreateBillFrom(ctx, me, tx, *in.GroupID, bi); err == nil {
-				bill := toBillOut(b, nil)
-				out.Bill = &bill
-			}
 		case "match":
 			err = e.d.Accounts.UpdateMatch(ctx, me, tx, in.matchUpdate())
 		default:
-			return out, badAction("bill, payment, transfer, unlink, create_bill, or match")
+			return out, badAction("bill, payment, transfer, unlink, or match")
 		}
 		if err != nil {
 			return linkTransactionOut{}, err
@@ -774,9 +754,9 @@ func registerAnswerSuggestion(s *sdk.Server, e env, t Tool) {
 }
 
 type setAutoConfirmIn struct {
-	AccountID       *int64 `json:"account_id,omitempty" jsonschema:"a card, loan or promotion: confirm payments to it"`
-	RecurringBillID *int64 `json:"recurring_bill_id,omitempty" jsonschema:"a recurring bill: confirm links to its bills"`
-	On              bool   `json:"on"`
+	AccountID *int64 `json:"account_id,omitempty" jsonschema:"a card, loan or promotion: confirm payments to it"`
+	BillID    *int64 `json:"bill_id,omitempty" jsonschema:"a split bill that repeats: confirm links to its due dates"`
+	On        bool   `json:"on"`
 }
 
 var setAutoConfirmTool = Tool{Name: "set_auto_confirm", Ops: []string{"setAutoConfirm"}, Write: true,
@@ -786,19 +766,19 @@ func registerSetAutoConfirm(s *sdk.Server, e env, t Tool) {
 	writeTool(s, e, t, &sdk.Tool{
 		Title: "Turn auto-confirm on or off",
 		Description: "Turns your auto-confirm switch on or off for a card, loan or promotion (account_id) or for a " +
-			"recurring bill (recurring_bill_id). Give exactly one. While on, myFi makes the links it suggests for " +
+			"split bill that repeats (bill_id). Give exactly one. While on, myFi makes the links it suggests for " +
 			"that target without asking. It can be turned on only after you accept three suggestions for the " +
 			"target in a row. Returns the switch.",
 	}, func(ctx context.Context, in setAutoConfirmIn) (autoConfirmOut, error) {
 		var kind, arg string
 		var id int64
 		switch {
-		case (in.AccountID == nil) == (in.RecurringBillID == nil):
-			return autoConfirmOut{}, toolMessage("Give account_id or recurring_bill_id, exactly one.")
+		case (in.AccountID == nil) == (in.BillID == nil):
+			return autoConfirmOut{}, toolMessage("Give account_id or bill_id, exactly one.")
 		case in.AccountID != nil:
 			kind, arg, id = accounts.AutoAccount, "account_id", *in.AccountID
 		default:
-			kind, arg, id = accounts.AutoBill, "recurring_bill_id", *in.RecurringBillID
+			kind, arg, id = accounts.AutoBill, "bill_id", *in.BillID
 		}
 		me := e.p.PersonID
 		if err := e.d.Accounts.SetAutoConfirm(ctx, me, kind, id, in.On); err != nil {

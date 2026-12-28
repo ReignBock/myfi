@@ -236,7 +236,7 @@ func (s *Service) addMember(ctx context.Context, tx pgx.Tx, groupID int64, p mon
 // RemoveMember removes member p, who may be the actor. It is a
 // ConflictError when p is the last member, has a non-zero portion in an
 // active bill type, has a share or a payment in a bill of an unsettled month,
-// or pays or has a share in an active recurring bill. A non-member is
+// or pays or has a share in a split bill that repeats and is not stopped. A non-member is
 // ErrNotFound.
 func (s *Service) RemoveMember(ctx context.Context, actor money.PersonID, groupID int64, p money.PersonID) (Group, error) {
 	var g Group
@@ -320,9 +320,9 @@ func (s *Service) removable(ctx context.Context, tx pgx.Tx, groupID int64, p mon
 	case unsettled:
 		return &ConflictError{Reason: name + " has bills in an unsettled month."}
 	case usualPayer:
-		return &ConflictError{Reason: name + " is the usual payer of an active recurring bill."}
+		return &ConflictError{Reason: name + " pays a bill that repeats. Change its split or stop it first."}
 	case shares:
-		return &ConflictError{Reason: name + " has a share in an active recurring bill."}
+		return &ConflictError{Reason: name + " has a share in a bill that repeats. Change its split or stop it first."}
 	}
 	return nil
 }

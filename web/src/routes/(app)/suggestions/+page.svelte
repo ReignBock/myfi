@@ -31,7 +31,6 @@
 
 	type Suggestion = components['schemas']['Suggestion'];
 	type Attention = components['schemas']['Attention'];
-	type Bill = components['schemas']['Bill'];
 
 	// Everything waiting for the person: the alerts, then the warnings, each
 	// with a button that opens where it is handled. The links waiting are the
@@ -45,7 +44,7 @@
 	type Offer = {
 		kind: 'offer';
 		key: string;
-		target: { kind: 'recurring' | 'account'; id: number };
+		target: { kind: 'bill' | 'account'; id: number };
 		name: string;
 		on: boolean;
 		busy: boolean;
@@ -59,8 +58,6 @@
 	let today = $state<string | undefined>(undefined);
 	let items = $state<Item[]>([]);
 	let failure = $state<unknown>(null);
-	// The bills accepted, for their recurring bills, by ID.
-	let bills = $state<Record<number, Bill>>({});
 	// The suggestion being accepted or rejected, and the last refusal.
 	let busy = $state<number | null>(null);
 	let rejecting = $state(false);
@@ -114,18 +111,6 @@
 		}
 	}
 
-	async function getBill(s: Suggestion): Promise<Bill | undefined> {
-		if (s.targetKind !== 'bill' || s.groupId == null) return undefined;
-		if (bills[s.targetId]) return bills[s.targetId];
-		const b = await call(
-			api.GET('/groups/{groupId}/bills/{billId}', {
-				params: { path: { groupId: s.groupId, billId: s.targetId } }
-			})
-		);
-		bills[b.id] = b;
-		return b;
-	}
-
 	// The items after the list changed: each transaction keeps its place with
 	// what is left of its targets, the accepted one turns into its offer or
 	// goes, and offers stay.
@@ -149,8 +134,7 @@
 	// offered and still off. A failure to read it only skips the offer.
 	async function offerFor(s: Suggestion): Promise<Offer | null> {
 		try {
-			const bill = await getBill(s);
-			const target = autoConfirmKey(s, bill?.recurringBillId);
+			const target = autoConfirmKey(s);
 			if (!target) return null;
 			const sw = await call(
 				api.GET('/auto-confirm/{targetKind}/{targetId}', {

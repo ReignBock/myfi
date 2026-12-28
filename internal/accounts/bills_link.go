@@ -227,12 +227,12 @@ func (s *Service) linkToDueTx(ctx context.Context, tx pgx.Tx, actor *money.Perso
 	if p.bill.AccountID != nil {
 		return &ConflictError{Reason: reasonPayAccount}
 	}
-	var entry splits.Bill
+	var entry splits.Entry
 	switch {
 	case actor == nil && p.group != 0:
 		return errNotAutomatic
 	case p.entry != 0:
-		if entry, err = s.splits.LockBillForLink(ctx, tx, *actor, p.group, p.entry); err != nil {
+		if entry, err = s.splits.LockEntryForLink(ctx, tx, *actor, p.group, p.entry); err != nil {
 			return err
 		}
 	}
@@ -1033,7 +1033,12 @@ func (s *Service) describeBill(ctx context.Context, q querier, actor money.Perso
 	case p.due.Expected != nil:
 		amount = *p.due.Expected
 	}
-	g.BillID, g.TargetName, g.TargetOn, g.TargetAmount = &p.bill.ID, p.name, &p.due.On, &amount
+	g.TargetName, g.TargetOn, g.TargetAmount = p.name, &p.due.On, &amount
+	if ok, err := s.billOpener(q, actor)(ctx, p.bill.ID); err != nil {
+		return false, err
+	} else if ok {
+		g.BillID, g.ScheduledOn = &p.bill.ID, &p.due.ScheduledOn
+	}
 	if p.group == 0 {
 		return true, nil
 	}

@@ -37,7 +37,7 @@ const (
 type MonthView struct {
 	Month         months.Month
 	Settled       *Settlement
-	Bills         []Bill
+	Bills         []Entry
 	Balances      []money.Balance
 	Transfers     []money.Transfer
 	Version       string
@@ -124,9 +124,9 @@ func decodeTransfers(b []byte) ([]money.Transfer, error) {
 // version it had when first settled. That is accepted: the bills and the
 // recorded figures are the same, so a person who reviewed that version saw
 // what is there now.
-func monthVersion(m months.Month, settled bool, bills []Bill) string {
+func monthVersion(m months.Month, settled bool, bills []Entry) string {
 	sorted := slices.Clone(bills)
-	slices.SortFunc(sorted, func(a, b Bill) int { return cmpInt64(a.ID, b.ID) })
+	slices.SortFunc(sorted, func(a, b Entry) int { return cmpInt64(a.ID, b.ID) })
 	parts := make([]string, 0, len(sorted))
 	for _, b := range sorted {
 		parts = append(parts, strconv.FormatInt(b.ID, 10)+":"+strconv.FormatInt(b.Revision, 10))
@@ -165,7 +165,7 @@ func (s *Service) GetMonth(ctx context.Context, actor money.PersonID, groupID in
 // snapshot; SettleMonth and ReopenMonth call it in their write transaction,
 // so what they check and record is what the view shows.
 func (s *Service) monthViewIn(ctx context.Context, tx pgx.Tx, groupID int64, m months.Month) (MonthView, error) {
-	v := MonthView{Month: m, Bills: []Bill{}, Balances: []money.Balance{}, Transfers: []money.Transfer{}}
+	v := MonthView{Month: m, Bills: []Entry{}, Balances: []money.Balance{}, Transfers: []money.Transfer{}}
 	bills, err := s.monthBills(ctx, tx, groupID, m)
 	if err != nil {
 		return v, err
@@ -289,7 +289,7 @@ func LoadPeople(ctx context.Context, q querier, ids []money.PersonID) ([]Member,
 
 // monthBills loads the bills of a month that are not deleted: overdue
 // first, then by date descending, then by ID.
-func (s *Service) monthBills(ctx context.Context, q querier, groupID int64, m months.Month) ([]Bill, error) {
+func (s *Service) monthBills(ctx context.Context, q querier, groupID int64, m months.Month) ([]Entry, error) {
 	rows, err := q.Query(ctx, `select id from split_entries where group_id = $1 and month = $2 and deleted_at is null order by id`,
 		groupID, m.FirstDay())
 	if err != nil {
@@ -299,15 +299,15 @@ func (s *Service) monthBills(ctx context.Context, q querier, groupID int64, m mo
 	if err != nil {
 		return nil, fmt.Errorf("list month bills: %w", err)
 	}
-	out := make([]Bill, 0, len(ids))
+	out := make([]Entry, 0, len(ids))
 	for _, id := range ids {
-		b, err := s.loadBillIn(ctx, q, groupID, id)
+		b, err := s.loadEntryIn(ctx, q, groupID, id)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, b)
 	}
-	slices.SortStableFunc(out, func(a, b Bill) int {
+	slices.SortStableFunc(out, func(a, b Entry) int {
 		switch {
 		case a.Overdue != b.Overdue:
 			if a.Overdue {

@@ -53,7 +53,7 @@ func TestPrivateAndSharedBillOnOneAccount(t *testing.T) {
 	if got := payRows(p.ToPay); !slices.Equal(got, want) {
 		t.Fatalf("to pay = %+v, want %+v", got, want)
 	}
-	if a, b := p.ToPay[0], p.ToPay[1]; *a.BillID != private.ID || *b.BillID != shared.ID || a.Bill != nil || a.RecurringBillID != 0 || b.Bill == nil {
+	if a, b := p.ToPay[0], p.ToPay[1]; *a.BillID != private.ID || *b.BillID != shared.ID || a.Bill != nil || b.Bill == nil {
 		t.Fatalf("to pay = %+v", p.ToPay)
 	}
 	if got := pointAt(t, p.LookAhead.Points, "2027-01-01"); got.Balance != 100000-6500-13840 {
@@ -256,7 +256,7 @@ func TestOneTimeSplitBillOnItsAccount(t *testing.T) {
 	if got := payRows(p.ToPay); !slices.Equal(got, want) {
 		t.Fatalf("Riley's to pay = %+v, want %+v", got, want)
 	}
-	if it := p.ToPay[0]; it.Bill != nil || it.BillID != nil || it.RefID != 0 || it.RecurringBillID != 0 || it.AccountID != 0 {
+	if it := p.ToPay[0]; it.Bill != nil || it.BillID != nil || it.RefID != 0 || it.AccountID != 0 {
 		t.Fatalf("Riley's item = %+v", it)
 	}
 	if got := pointAt(t, p.LookAhead.Points, "2027-03-01"); got.Balance != 100000-40000 {

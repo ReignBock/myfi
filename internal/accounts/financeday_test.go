@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/ReignBock/myfi/internal/accounts"
+	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/budget"
 	"github.com/ReignBock/myfi/internal/money"
-	"github.com/ReignBock/myfi/internal/months"
 	"github.com/ReignBock/myfi/internal/splits"
 )
 
@@ -52,8 +52,16 @@ func (f *linkFixture) billType(name string, p ...money.Portion) int64 {
 	return bt.ID
 }
 
+// expected adds what a person expects on an account: money in as an expected
+// transaction, and money out as a private bill of Jordan's, whose due date the
+// answer then names.
 func (f *linkFixture) expected(acct int64, on string, amount money.Cents, desc, repeat string) accounts.Transaction {
 	f.t.Helper()
+	if amount < 0 {
+		every := map[string]bills.Repeat{accounts.RepeatNone: bills.Never, accounts.RepeatMonthly: bills.Monthly, accounts.RepeatYearly: bills.Yearly}[repeat]
+		b := f.addBill(f.jordan, f.paidFrom(accounts.BillInput{Name: desc, Expected: -amount, FirstOn: day(on), Repeat: every}, acct))
+		return accounts.Transaction{BillID: &b.ID, ScheduledOn: ptr(day(on)), PostedOn: day(on), Amount: amount, Description: desc}
+	}
 	e, err := f.svc.AddExpected(f.ctx, f.jordan, acct, accounts.EntryInput{PostedOn: day(on), Amount: amount, Description: desc, Repeat: repeat})
 	f.check(err)
 	return e
@@ -128,10 +136,9 @@ func TestFinanceDayStepsFromSeed(t *testing.T) {
 	f.check(f.svc.LinkPayment(f.ctx, f.jordan, payTx, card))
 
 	rentType := f.billType("Rent", money.Portion{Person: f.jordan, BP: 5000}, money.Portion{Person: f.casey, BP: 5000})
-	rent, err := f.sp.CreateBill(f.ctx, f.jordan, f.group, splits.BillInput{BillTypeID: rentType, Payee: "Landlord",
-		Payer: f.jordan, Date: day("2026-12-03"), Actual: ptr[money.Cents](200000)})
-	f.check(err)
-	f.check(f.svc.LinkToBill(f.ctx, f.jordan, rentTx, f.group, rent.ID))
+	rent := f.oneTime(f.jordan, accounts.BillInput{Name: "Landlord", Expected: 200000, FirstOn: day("2026-12-03"), Actual: cents(200000)},
+		splits.SplitInput{GroupID: f.group, BillTypeID: rentType, Payer: f.jordan})
+	f.check(f.linkEntry(f.jordan, rentTx, rent.ID))
 	// Casey pays the electric bill; Jordan's 60% is $72.
 	electric := f.bill(f.casey, "2026-12-22", 12000)
 	insurance := f.expected(checking, "2026-12-28", -120000, "Car insurance", accounts.RepeatYearly)
@@ -296,9 +303,8 @@ func TestPanelsArePrivate(t *testing.T) {
 
 	internet := f.billType("Internet", money.Portion{Person: f.jordan, BP: 4000}, money.Portion{Person: f.casey, BP: 3000},
 		money.Portion{Person: f.riley, BP: 3000})
-	bill, err := f.sp.CreateBill(f.ctx, f.jordan, f.group, splits.BillInput{BillTypeID: internet, Payee: "Internet Co",
-		Payer: f.casey, Date: day("2026-12-06"), Actual: ptr[money.Cents](9000)})
-	f.check(err)
+	bill := f.oneTime(f.casey, accounts.BillInput{Name: "Internet Co", Expected: 9000, FirstOn: day("2026-12-06"), Actual: cents(9000)},
+		splits.SplitInput{GroupID: f.group, BillTypeID: internet, Payer: f.casey})
 	jointTx := f.tx(joint, "2026-12-08", -9000, "INTERNET CO")
 	rileyTx := f.tx(rileys, "2026-12-09", -9000, "INTERNET CO SHARE")
 
@@ -334,9 +340,8 @@ func TestPossibleBillPaymentOnlyOnEditableAccounts(t *testing.T) {
 	joint := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint")
 	f.share(joint, f.casey, accounts.RightsView)
 	internet := f.billType("Internet", money.Portion{Person: f.jordan, BP: 5000}, money.Portion{Person: f.casey, BP: 5000})
-	bill, err := f.sp.CreateBill(f.ctx, f.jordan, f.group, splits.BillInput{BillTypeID: internet, Payee: "Internet Co",
-		Payer: f.casey, Date: day("2026-12-06"), Actual: ptr[money.Cents](9000)})
-	f.check(err)
+	bill := f.oneTime(f.casey, accounts.BillInput{Name: "Internet Co", Expected: 9000, FirstOn: day("2026-12-06"), Actual: cents(9000)},
+		splits.SplitInput{GroupID: f.group, BillTypeID: internet, Payer: f.casey})
 	jointTx := f.tx(joint, "2026-12-08", -9000, "INTERNET CO")
 
 	jp := f.panelDay(f.financeDay(f.jordan, ""), f.jordan, f.casey)
@@ -397,7 +402,7 @@ func TestPossibleBillPaymentListed(t *testing.T) {
 		t.Fatalf("spending = %d, want every one still counted", mine.Summary.Spending)
 	}
 
-	f.check(f.svc.LinkToBill(f.ctx, f.jordan, near, f.group, bill.ID))
+	f.check(f.linkEntry(f.jordan, near, bill.ID))
 	mine = f.panelDay(f.financeDay(f.jordan, ""), f.jordan)
 	if len(mine.PossibleBillPayments) != 0 || mine.Summary.Spending != 9000+8999 {
 		t.Fatalf("after linking: bill payments %+v, spending %d", mine.PossibleBillPayments, mine.Summary.Spending)
@@ -510,10 +515,9 @@ func TestLookAheadPaysSplitBillPerB10(t *testing.T) {
 	caseys := f.syncedAccount(f.casey, accounts.KindChecking, "Casey checking")
 	f.balance(caseys, "2026-12-16", 300000)
 	rentType := f.billType("Rent", money.Portion{Person: f.jordan, BP: 5000}, money.Portion{Person: f.casey, BP: 5000})
-	rent, err := f.sp.CreateRecurring(f.ctx, f.jordan, f.group, splits.RecurringInput{BillTypeID: rentType, Payee: "Rent",
-		Payer: f.jordan, Expected: 200000, DayOfMonth: 1, StartMonth: months.Month{Year: 2027, Month: time.January}})
-	f.check(err)
-	f.check(f.svc.SetRecurringPaidFrom(f.ctx, f.jordan, rent.ID, &f.everyday))
+	rent := f.monthly(f.jordan, "Rent", 200000, "2027-01-01",
+		splits.SplitInput{GroupID: f.group, BillTypeID: rentType, Payer: f.jordan})
+	f.check(f.svc.SetSplitPaidFrom(f.ctx, f.jordan, rent, &f.everyday))
 
 	// Jordan pays the $2,000 rent from checking; Casey's panel takes off
 	// Casey's $1,000 share.
@@ -879,10 +883,9 @@ func TestOtherGroupsBillOnASharedAccount(t *testing.T) {
 	water, err := f.sp.CreateBillType(f.ctx, f.casey, flat.ID, "Water",
 		[]money.Portion{{Person: f.casey, BP: 5000}, {Person: f.riley, BP: 5000}})
 	f.check(err)
-	rec, err := f.sp.CreateRecurring(f.ctx, f.casey, flat.ID, splits.RecurringInput{BillTypeID: water.ID, Payee: "Water Co",
-		Payer: f.casey, Expected: 6000, DayOfMonth: 20, StartMonth: months.Month{Year: 2027, Month: time.January}})
-	f.check(err)
-	f.check(f.svc.SetRecurringPaidFrom(f.ctx, f.casey, rec.ID, &joint))
+	rec := f.monthly(f.casey, "Water Co", 6000, "2027-01-20",
+		splits.SplitInput{GroupID: flat.ID, BillTypeID: water.ID, Payer: f.casey})
+	f.check(f.svc.SetSplitPaidFrom(f.ctx, f.casey, rec, &joint))
 
 	jc := []money.PersonID{f.jordan, f.casey}
 	jordanFD, caseyFD := f.financeDay(f.jordan, ""), f.financeDay(f.casey, "")
@@ -919,7 +922,7 @@ func TestOtherGroupsBillOnASharedAccount(t *testing.T) {
 
 // TestStalePicksAreAbsent: a pick that can no longer pay is read as no pick. A
 // default paying account that became a card no longer takes items, and a
-// recurring pick on an account its payer can no longer edit no longer places
+// split's pick on an account its payer can no longer edit no longer places
 // the bill there.
 func TestStalePicksAreAbsent(t *testing.T) {
 	f := newLinkFixture(t)
@@ -933,10 +936,9 @@ func TestStalePicksAreAbsent(t *testing.T) {
 
 	joint := f.syncedAccount(f.jordan, accounts.KindChecking, "Joint")
 	f.share(joint, f.casey, accounts.RightsEdit)
-	rec, err := f.sp.CreateRecurring(f.ctx, f.jordan, f.group, splits.RecurringInput{BillTypeID: f.electric, Payee: "Power Co",
-		Payer: f.casey, Expected: 10000, DayOfMonth: 20, StartMonth: months.Month{Year: 2027, Month: time.January}})
-	f.check(err)
-	f.check(f.svc.SetRecurringPaidFrom(f.ctx, f.casey, rec.ID, &joint))
+	rec := f.monthly(f.casey, "Power Co", 10000, "2027-01-20",
+		splits.SplitInput{GroupID: f.group, BillTypeID: f.electric, Payer: f.casey})
+	f.check(f.svc.SetSplitPaidFrom(f.ctx, f.casey, rec, &joint))
 	f.share(joint, f.casey, accounts.RightsView)
 
 	fd := f.financeDay(f.jordan, "")
@@ -964,21 +966,18 @@ func TestStalePicksAreAbsent(t *testing.T) {
 	agree(t, fd)
 }
 
-// TestUnmadeBillsNameTheirRecurringBill: a bill not made yet has no bill ID,
-// so its items name the recurring bill it will come from. Two on one date
+// TestDueDatesNotStoredNameTheirBill: a due date that is not stored has
+// no ID, so its items name the bill. Two on one date
 // stay apart, and an anonymous bill is the only one with no reference.
-func TestUnmadeBillsNameTheirRecurringBill(t *testing.T) {
+func TestDueDatesNotStoredNameTheirBill(t *testing.T) {
 	f := newLinkFixture(t)
 	f.today("2026-12-16")
 	f.days(f.jordan, 1, 15)
 	f.balance(f.everyday, "2026-12-16", 100000)
-	start := months.Month{Year: 2027, Month: time.January}
-	power, err := f.sp.CreateRecurring(f.ctx, f.jordan, f.group, splits.RecurringInput{BillTypeID: f.electric, Payee: "Power Co",
-		Payer: f.jordan, Expected: 10000, DayOfMonth: 20, StartMonth: start})
-	f.check(err)
-	water, err := f.sp.CreateRecurring(f.ctx, f.jordan, f.group, splits.RecurringInput{BillTypeID: f.electric, Payee: "Water Co",
-		Payer: f.jordan, Expected: 6000, DayOfMonth: 20, StartMonth: start})
-	f.check(err)
+	power := f.monthly(f.jordan, "Power Co", 10000, "2027-01-20",
+		splits.SplitInput{GroupID: f.group, BillTypeID: f.electric, Payer: f.jordan})
+	water := f.monthly(f.jordan, "Water Co", 6000, "2027-01-20",
+		splits.SplitInput{GroupID: f.group, BillTypeID: f.electric, Payer: f.jordan})
 
 	fd := f.financeDay(f.jordan, "")
 	got := map[string]budget.Item{}
@@ -989,11 +988,11 @@ func TestUnmadeBillsNameTheirRecurringBill(t *testing.T) {
 			}
 		}
 	}
-	if it := got["Power Co"]; it.RefID != 0 || it.RecurringBillID != power.ID || it.Amount != -10000 {
-		t.Fatalf("Power Co item = %+v, want recurring bill %d", it, power.ID)
+	if it := got["Power Co"]; it.RefID != 0 || it.BillID != power || it.Amount != -10000 {
+		t.Fatalf("Power Co item = %+v, want bill %d", it, power)
 	}
-	if it := got["Water Co"]; it.RefID != 0 || it.RecurringBillID != water.ID || it.Amount != -6000 {
-		t.Fatalf("Water Co item = %+v, want recurring bill %d", it, water.ID)
+	if it := got["Water Co"]; it.RefID != 0 || it.BillID != water || it.Amount != -6000 {
+		t.Fatalf("Water Co item = %+v, want bill %d", it, water)
 	}
 	agree(t, fd)
 }
@@ -1016,10 +1015,9 @@ func TestAnonymousSplitBillInStepThree(t *testing.T) {
 	water, err := f.sp.CreateBillType(f.ctx, f.casey, flat.ID, "Water",
 		[]money.Portion{{Person: f.casey, BP: 5000}, {Person: f.riley, BP: 5000}})
 	f.check(err)
-	rec, err := f.sp.CreateRecurring(f.ctx, f.casey, flat.ID, splits.RecurringInput{BillTypeID: water.ID, Payee: "Water Co",
-		Payer: f.casey, Expected: 6000, DayOfMonth: 20, StartMonth: months.Month{Year: 2026, Month: time.December}})
-	f.check(err)
-	f.check(f.svc.SetRecurringPaidFrom(f.ctx, f.casey, rec.ID, &joint))
+	rec := f.monthly(f.casey, "Water Co", 6000, "2026-12-20",
+		splits.SplitInput{GroupID: flat.ID, BillTypeID: water.ID, Payer: f.casey})
+	f.check(f.svc.SetSplitPaidFrom(f.ctx, f.casey, rec, &joint))
 
 	fd := f.financeDay(f.jordan, "")
 	jc := f.panelDay(fd, f.jordan, f.casey)
@@ -1029,7 +1027,7 @@ func TestAnonymousSplitBillInStepThree(t *testing.T) {
 	}
 	it := jc.ToPay[i]
 	if it.Kind != accounts.PayBill || it.Name != accounts.LabelSplitBill || it.Bill != nil || it.Share != 0 ||
-		it.Amount != 6000 || it.RefKind != budget.ItemBill || it.RefID != 0 || it.RecurringBillID != 0 || it.BillID != nil {
+		it.Amount != 6000 || it.RefKind != budget.ItemBill || it.RefID != 0 || it.BillID != nil {
 		t.Fatalf("Jordan's split bill = %+v", it)
 	}
 	agree(t, fd)

@@ -76,13 +76,31 @@ func (r recurGroup) dueOf(entryID int64) int64 {
 	return r.f.scalar(`select bill_due_id from split_entries where id = $1`, entryID)
 }
 
-func (r recurGroup) entry(t *testing.T, id int64) splits.Bill {
+func (r recurGroup) entry(t *testing.T, id int64) splits.Entry {
 	t.Helper()
-	b, err := r.svc.GetBill(r.f.ctx, r.jordan, r.group.ID, id)
+	b, err := r.svc.LoadEntry(r.f.ctx, r.f.db, r.group.ID, id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// remove takes the due date of an entry out of its bill, as the accounts service
+// does.
+func (r recurGroup) remove(t *testing.T, id int64) {
+	t.Helper()
+	if err := pgx.BeginFunc(r.f.ctx, r.f.db, func(tx pgx.Tx) error {
+		if err := r.svc.LockGroupForLink(r.f.ctx, tx, r.jordan, r.group.ID); err != nil {
+			return err
+		}
+		due := r.dueOf(id)
+		if err := r.svc.RemoveEntry(r.f.ctx, tx, &r.jordan, r.group.ID, id); err != nil {
+			return err
+		}
+		return bills.RemoveDue(r.f.ctx, tx, due)
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestSetSplit(t *testing.T) {
@@ -158,15 +176,15 @@ func TestSetSplitChecks(t *testing.T) {
 
 func TestSplitChangeKeepsEntriesMade(t *testing.T) {
 	r := newRecurGroup(t, "2026-11-05")
-	rb := r.createRecurring(t, r.recurInput(t, "2026-11"))
+	rb := r.rent(t, "2026-11")
 	in := r.splitInput(t, "2026-11-01")
 	in.Payer, in.Portions = r.casey, halves(r.jordan, r.casey)
-	if _, err := r.setSplit(t, rb.ID, in); err != nil {
+	if _, err := r.setSplit(t, rb, in); err != nil {
 		t.Fatal(err)
 	}
 	r.setNow(t, "2026-12-01")
 	r.generate(t)
-	got := r.bills(t, rb.ID)
+	got := r.bills(t, rb)
 	if len(got) != 2 || got[0].payer != int64(r.jordan) || got[0].portions[0].BP != 6000 ||
 		got[1].payer != int64(r.casey) || got[1].portions[0].BP != 5000 {
 		t.Fatalf("bills = %+v", got)
@@ -197,8 +215,8 @@ func TestYearlyBillMakesItsEntryInItsMonth(t *testing.T) {
 
 func TestSyncEntry(t *testing.T) {
 	r := newRecurGroup(t, "2026-11-05")
-	rb := r.createRecurring(t, r.recurInput(t, "2026-11"))
-	id := r.bills(t, rb.ID)[0].id
+	rb := r.rent(t, "2026-11")
+	id := r.bills(t, rb)[0].id
 	due := r.dueOf(id)
 	before := r.entry(t, id)
 
@@ -236,16 +254,16 @@ func TestSyncEntry(t *testing.T) {
 // and lets go of its due date, which a new split can cover.
 func TestEndSplit(t *testing.T) {
 	r := newRecurGroup(t, "2026-09-05")
-	rb := r.createRecurring(t, r.recurInput(t, "2026-09"))
+	rb := r.rent(t, "2026-09")
 	r.setNow(t, "2026-11-05")
 	r.generate(t)
-	made := r.bills(t, rb.ID)
+	made := r.bills(t, rb)
 	r.f.settle(r.group.ID, "2026-09-01", r.jordan)
 	r.f.exec(`update split_entries set actual_cents = 90000 where id = $1`, made[1].id)
-	if err := r.endSplit(t, rb.ID, r.casey); err != nil {
+	if err := r.endSplit(t, rb, r.casey); err != nil {
 		t.Fatal(err)
 	}
-	kept := r.bills(t, rb.ID)
+	kept := r.bills(t, rb)
 	if len(kept) != 2 || kept[0].id != made[0].id || kept[1].id != made[1].id || kept[0].deleted || kept[1].deleted {
 		t.Fatalf("bills after the end = %+v", kept)
 	}
@@ -256,10 +274,10 @@ func TestEndSplit(t *testing.T) {
 	if n := r.generate(t); n != 0 {
 		t.Fatalf("made %d after the end", n)
 	}
-	if n := r.f.scalar(`select count(*) from bill_dues where bill_id = $1`, rb.ID); n != 4 {
+	if n := r.f.scalar(`select count(*) from bill_dues where bill_id = $1`, rb); n != 4 {
 		t.Fatalf("%d due dates, want 4: the bill goes on", n)
 	}
-	if _, err := r.setSplit(t, rb.ID, r.splitInput(t, "2026-11-01")); err != nil {
+	if _, err := r.setSplit(t, rb, r.splitInput(t, "2026-11-01")); err != nil {
 		t.Fatal(err)
 	}
 	if n := r.generate(t); n != 2 {
@@ -280,33 +298,33 @@ func TestGenerateMakesDueDatesOfBillsNoGroupSplits(t *testing.T) {
 	}
 }
 
-// TestRenameKeepsNamesOfBillsMade: a renamed recurring bill, and a change to
-// one bill's own name, leave the others alone.
-func TestRenameKeepsNamesOfBillsMade(t *testing.T) {
+// TestRenameKeepsNamesOfEntriesMade: a new name of the bill, and one due date's
+// own name, leave the others alone.
+func TestRenameKeepsNamesOfEntriesMade(t *testing.T) {
 	r := newRecurGroup(t, "2026-10-05")
-	rb := r.createRecurring(t, r.recurInput(t, "2026-10"))
+	rb := r.rent(t, "2026-10")
 	r.setNow(t, "2026-11-05")
 	r.generate(t)
-	in := r.recurInput(t, "2026-10")
-	in.Payee = "New landlord"
-	if _, err := r.svc.UpdateRecurring(r.f.ctx, r.jordan, r.group.ID, rb.ID, in); err != nil {
+	if err := r.tx(t, rb, func(tx pgx.Tx, b bills.Bill) error {
+		b.Name = "New landlord"
+		b, err := bills.Save(r.f.ctx, tx, b)
+		if err != nil {
+			return err
+		}
+		return r.svc.FollowBill(r.f.ctx, tx, r.jordan, b, "Landlord", nil, nil)
+	}); err != nil {
 		t.Fatal(err)
 	}
-	one := r.input(t, "2026-11-12")
-	one.Payee = "Deposit"
-	made := r.bills(t, rb.ID)
-	if _, err := r.svc.UpdateBill(r.f.ctx, r.jordan, r.group.ID, made[1].id, one); err != nil {
-		t.Fatal(err)
-	}
+	r.f.exec(`update bill_dues set name = 'Deposit' where bill_id = $1 and scheduled_on = '2026-11-12'`, rb)
 	r.setNow(t, "2026-12-05")
 	r.generate(t)
-	for _, b := range r.bills(t, rb.ID) {
+	for _, b := range r.bills(t, rb) {
 		if err := r.sync(t, r.dueOf(b.id), nil); err != nil {
 			t.Fatal(err)
 		}
 	}
 	var names []string
-	for _, b := range r.bills(t, rb.ID) {
+	for _, b := range r.bills(t, rb) {
 		names = append(names, b.payee)
 	}
 	if want := []string{"Landlord", "Deposit", "New landlord"}; !slices.Equal(names, want) {
@@ -314,37 +332,15 @@ func TestRenameKeepsNamesOfBillsMade(t *testing.T) {
 	}
 }
 
-// TestChangedDayGivesEachMonthOneBill: moving the day leaves the bills made
-// and gives no month a second one. An earlier start gives the months before.
-func TestChangedDayGivesEachMonthOneBill(t *testing.T) {
-	r := newRecurGroup(t, "2026-11-05")
-	r.create(t, r.input(t, "2026-09-10")) // September is the current month.
-	rb := r.createRecurring(t, r.recurInput(t, "2026-10"))
-	in := r.recurInput(t, "2026-09")
-	in.DayOfMonth = 31
-	got, err := r.svc.UpdateRecurring(r.f.ctx, r.jordan, r.group.ID, rb.ID, in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.DayOfMonth != 31 || got.StartMonth.String() != "2026-09" {
-		t.Fatalf("recurring bill = %+v", got)
-	}
-	r.setNow(t, "2026-12-05")
-	r.generate(t)
-	if got, want := dates(r.bills(t, rb.ID)), []string{"2026-09-30", "2026-10-12", "2026-11-12", "2026-12-31"}; !slices.Equal(got, want) {
-		t.Fatalf("dates = %v, want %v", got, want)
-	}
-}
-
 // TestTypePercentagesReachRunningSplits: bills not made yet take a type's new
 // percentages, unless their split has its own.
 func TestTypePercentagesReachRunningSplits(t *testing.T) {
 	r := newRecurGroup(t, "2026-11-05")
-	follows := r.createRecurring(t, r.recurInput(t, "2026-11"))
-	own := r.createRecurring(t, r.recurInput(t, "2026-11"))
+	follows := r.rent(t, "2026-11")
+	own := r.rent(t, "2026-11")
 	in := r.splitInput(t, "2026-11-01")
 	in.Portions = []money.Portion{{Person: r.jordan, BP: 9000}, {Person: r.casey, BP: 1000}}
-	if _, err := r.setSplit(t, own.ID, in); err != nil {
+	if _, err := r.setSplit(t, own, in); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.svc.UpdateBillType(r.f.ctx, r.jordan, r.group.ID, r.electric.ID, "Electric", halves(r.jordan, r.casey)); err != nil {
@@ -352,7 +348,7 @@ func TestTypePercentagesReachRunningSplits(t *testing.T) {
 	}
 	r.setNow(t, "2026-12-05")
 	r.generate(t)
-	for id, want := range map[int64][]money.BasisPoints{follows.ID: {6000, 5000}, own.ID: {6000, 9000}} {
+	for id, want := range map[int64][]money.BasisPoints{follows: {6000, 5000}, own: {6000, 9000}} {
 		var got []money.BasisPoints
 		for _, b := range r.bills(t, id) {
 			got = append(got, b.portions[0].BP)
@@ -363,72 +359,11 @@ func TestTypePercentagesReachRunningSplits(t *testing.T) {
 	}
 }
 
-// TestOneTimeBill: a shared bill typed by hand is a bill that never repeats,
-// with one due date and a split. Its entry and those three stay in line.
-func TestOneTimeBill(t *testing.T) {
-	r := newRecurGroup(t, "2026-11-05")
-	stored := func() string {
-		t.Helper()
-		var out string
-		if err := r.f.db.QueryRow(r.f.ctx, `select concat_ws(' ', b.name, b.repeat, b.first_on, d.scheduled_on, d.due_on, d.actual_cents, d.comment, sp.payer_id = $1, p.bp, d.deleted_at is not null)
-			from bills b join bill_dues d on d.bill_id = b.id join bill_splits sp on sp.bill_id = b.id
-			join bill_split_portions p on p.split_id = sp.id and p.person_id = $1`, int64(r.jordan)).Scan(&out); err != nil {
-			t.Fatal(err)
-		}
-		return out
-	}
-	want := func(want string) {
-		t.Helper()
-		if got := stored(); got != want {
-			t.Fatalf("bill = %q, want %q", got, want)
-		}
-	}
-	b, err := r.svc.CreateBill(r.f.ctx, r.jordan, r.group.ID, r.input(t, "2026-11-03"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if b.RecurringBillID != nil || b.DueID == nil || *b.Actual != 12000 {
-		t.Fatalf("entry = %+v", b)
-	}
-	want("Utility Co never 2026-11-03 2026-11-03 2026-11-03 12000  t 6000 f")
-
-	in := r.input(t, "2026-10-28")
-	in.Payee, in.Comment, in.Payer, in.Actual, in.Portions = "Plumber", "Sink", r.casey, cents(20000), halves(r.jordan, r.casey)
-	got, err := r.svc.UpdateBill(r.f.ctx, r.jordan, r.group.ID, b.ID, in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Payee != "Plumber" || got.Month != oct || *got.Actual != 20000 || got.Payer != r.casey {
-		t.Fatalf("entry = %+v", got)
-	}
-	want("Plumber never 2026-10-28 2026-10-28 2026-10-28 20000 Sink f 5000 f")
-
-	if n := r.generate(t); n != 0 {
-		t.Fatalf("made %d", n)
-	}
-	if err := r.svc.DeleteBill(r.f.ctx, r.jordan, r.group.ID, b.ID); err != nil {
-		t.Fatal(err)
-	}
-	want("Plumber never 2026-10-28 2026-10-28 2026-10-28 20000 Sink f 5000 t")
-	if n := r.generate(t); n != 0 {
-		t.Fatalf("made %d after the delete", n)
-	}
-}
-
 // TestSplitTransactionHasNoDueDate: a transaction split alone stays an entry.
 func TestSplitTransactionHasNoDueDate(t *testing.T) {
 	r := newRecurGroup(t, "2026-11-05")
-	var b splits.Bill
-	if err := pgx.BeginFunc(r.f.ctx, r.f.db, func(tx pgx.Tx) (err error) {
-		if err = r.svc.LockGroupForLink(r.f.ctx, tx, r.jordan, r.group.ID); err != nil {
-			return err
-		}
-		b, err = r.svc.CreateBillForLink(r.f.ctx, tx, r.jordan, r.group.ID, r.input(t, "2026-11-03"))
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if n := r.f.scalar(`select count(*) from bills`); b.DueID != nil || n != 0 {
+	b := r.create(t, r.input(t, "2026-11-03"))
+	if n := r.f.scalar(`select count(*) from bills`); b.DueID != nil || b.BillID != nil || b.ScheduledOn != nil || n != 0 {
 		t.Fatalf("entry %+v with %d bills, want no due date and no bill", b, n)
 	}
 }
@@ -461,54 +396,5 @@ func TestOneTimeBillMovesItsEntry(t *testing.T) {
 	}
 	if n := r.f.scalar(`select count(*) from bill_dues where bill_id = $1`, id); n != 1 {
 		t.Fatalf("%d due dates, want 1", n)
-	}
-}
-
-// TestEntryOfAnEndedSplitLeavesTheNewSplit: a change to an entry made under a
-// split that ended does not touch the bill's split with another group.
-func TestEntryOfAnEndedSplitLeavesTheNewSplit(t *testing.T) {
-	r := newRecurGroup(t, "2026-11-05")
-	b, err := r.svc.CreateBill(r.f.ctx, r.jordan, r.group.ID, r.input(t, "2026-11-03"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := r.f.scalar(`select bill_id from bill_dues where id = $1`, *b.DueID)
-	if err := r.endSplit(t, id, r.jordan); err != nil {
-		t.Fatal(err)
-	}
-	cabin, err := r.svc.CreateGroup(r.f.ctx, r.jordan, "Cabin")
-	if err != nil {
-		t.Fatal(err)
-	}
-	repairs, err := r.svc.CreateBillType(r.f.ctx, r.jordan, cabin.ID, "Repairs", []money.Portion{{Person: r.jordan, BP: 10000}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := pgx.BeginFunc(r.f.ctx, r.f.db, func(tx pgx.Tx) error {
-		if err := r.svc.LockGroupForLink(r.f.ctx, tx, r.jordan, cabin.ID); err != nil {
-			return err
-		}
-		b, err := bills.Lock(r.f.ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		_, err = r.svc.SetSplit(r.f.ctx, tx, r.jordan, b, splits.SplitInput{GroupID: cabin.ID, BillTypeID: repairs.ID, Payer: r.jordan,
-			FromOn: day(t, "2026-11-03")})
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	in := r.input(t, "2026-11-04")
-	in.Payer = r.casey
-	if _, err := r.svc.UpdateBill(r.f.ctx, r.jordan, r.group.ID, b.ID, in); err != nil {
-		t.Fatal(err)
-	}
-	sp, err := splits.SplitOf(r.f.ctx, r.f.db, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if sp.GroupID != cabin.ID || sp.BillTypeID != repairs.ID || sp.Payer != r.jordan || !sp.FromOn.Equal(day(t, "2026-11-03")) {
-		t.Fatalf("split = %+v, want it unchanged", sp)
 	}
 }

@@ -980,7 +980,8 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 	await add.getByLabel('Amount').fill('1200');
 	await add.getByLabel('Direction').selectOption('out');
 	await add.getByLabel('Date').fill(addDays(today, 3));
-	await add.getByRole('button', { name: 'Add expected transaction' }).click();
+	// Money out that has not happened is a bill.
+	await add.getByRole('button', { name: 'Add bill' }).click();
 	// Adding closes the + menu.
 	await expect(add).toBeHidden();
 	const expected = list.getByRole('row').filter({ hasText: 'Rent' });
@@ -1217,7 +1218,7 @@ test('add a manual account and an entry', async ({ page }, info) => {
 	await add.getByLabel('Amount').fill('15');
 	await add.getByLabel('Direction').selectOption('in');
 	await add.getByLabel('Date').fill(addDays(today, 5));
-	await add.getByRole('button', { name: 'Add transaction' }).click();
+	await add.getByRole('button', { name: 'Add expected transaction' }).click();
 	const later = transactionRow(list, 'Book fair');
 	await expect(later.getByText('Expected', { exact: true })).toBeVisible();
 	await expect(balance.getByText('$290.00', { exact: true })).toBeVisible();

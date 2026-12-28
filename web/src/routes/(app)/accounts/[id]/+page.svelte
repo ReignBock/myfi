@@ -78,7 +78,7 @@
 	}: {
 		data: {
 			id: number;
-			groups: { members: { id: number }[] }[];
+			groups: { id: number; name: string; members: { id: number }[] }[];
 			since: string | null;
 			rateForm: { rate: string; from: string; hint: string } | null;
 		};
@@ -327,15 +327,17 @@
 		}>;
 	};
 	let settingsData = $state<SettingsData | null>(null);
+	/** Only an account that takes payments has an auto-confirm switch. */
+	const hasAuto = $derived(!!account && editable && owedKinds.has(account.kind));
 	function quiet<T>(p: Promise<T>): Promise<T> {
 		p.catch(() => {});
 		return p;
 	}
-	function fetchSettings(id: number, canEdit: boolean, isOwner: boolean): SettingsData {
+	function fetchSettings(id: number, hasAuto: boolean, isOwner: boolean): SettingsData {
 		const path = { params: { path: { accountId: id } } };
 		return {
-			key: `${id}-${canEdit}-${isOwner}`,
-			auto: canEdit
+			key: `${id}-${hasAuto}-${isOwner}`,
+			auto: hasAuto
 				? quiet(
 						call(
 							api.GET('/auto-confirm/{targetKind}/{targetId}', {
@@ -356,7 +358,7 @@
 	}
 	$effect(() => {
 		const id = account?.id;
-		const e = editable;
+		const e = hasAuto;
 		const o = owner;
 		untrack(() => {
 			if (id === undefined) settingsData = null;
@@ -575,18 +577,21 @@
 	}
 	// A transaction added from the + menu goes in as typed or as expected
 	// (entryTarget), then closes the menu, so the new row shows in the list.
-	// A typed one never repeats.
+	// A typed one never repeats. Money out that has not happened is a bill.
 	async function addFromMenu(input: EntryInput, otherAccountId?: number): Promise<string | void> {
 		if (!account || !today) return;
+		const target = entryTarget(input, today, account.manual);
 		const failed =
-			entryTarget(input, today, account.manual) === 'entries'
+			target === 'entries'
 				? await addTo('/accounts/{accountId}/entries', {
 						description: input.description,
 						amountCents: input.amountCents,
 						postedOn: input.postedOn,
 						otherAccountId
 					})
-				: await addTo('/accounts/{accountId}/expected', input);
+				: target === 'bills'
+					? await addBill(account.id, input)
+					: await addTo('/accounts/{accountId}/expected', input);
 		if (!failed) menu?.close();
 		return failed;
 	}
@@ -606,6 +611,37 @@
 			return problemText(e, 'The account could not be removed. Try again.');
 		}
 		await goto(resolve('/(app)/overview'));
+	}
+
+	async function addBill(accountId: number, input: EntryInput): Promise<string | void> {
+		const body = {
+			name: input.description,
+			expectedCents: -input.amountCents,
+			firstOn: input.postedOn,
+			repeat: input.repeat === 'monthly' || input.repeat === 'yearly' ? input.repeat : 'never',
+			paidFromAccountId: accountId
+		} as const;
+		try {
+			await call(api.POST('/bills', { body }));
+		} catch (e) {
+			return problemText(e, 'The bill could not be added. Try again.');
+		}
+		await Promise.all([list?.reload(), reload()]);
+	}
+
+	/** What the form's button adds, by what is typed so far. */
+	function addLabel(form: EntryFields): string {
+		const typed = {
+			description: '',
+			amountCents: form.direction === 'out' ? -1 : 1,
+			postedOn: form.date,
+			repeat: form.repeat
+		};
+		return {
+			entries: 'Add transaction',
+			expected: 'Add expected transaction',
+			bills: 'Add bill'
+		}[entryTarget(typed, today, !!account?.manual)];
 	}
 
 	// A new manually added or expected transaction.
@@ -672,7 +708,7 @@
 		heading={panel === 'list' ? account.shownName : undefined}
 		onclose={() => {
 			if (panel === 'settings' && account) {
-				settingsData = fetchSettings(account.id, editable, owner);
+				settingsData = fetchSettings(account.id, hasAuto, owner);
 			}
 			panel = null;
 		}}
@@ -810,7 +846,7 @@
 							date: today,
 							repeat: 'none'
 						}}
-						submitLabel={account.manual ? 'Add transaction' : 'Add expected transaction'}
+						submitLabel={addLabel}
 						busyLabel="Adding"
 						clearOnSave
 						{payoff}
@@ -1093,7 +1129,7 @@
 		{suggestions}
 		savings={a.kind === 'savings' ? { manual: a.manual } : null}
 		promotable={a.kind === 'card' && editable}
-		splitGroups={linkGroups(data.groups, a.ownerId).length}
+		groups={linkGroups(data.groups, a.ownerId)}
 		promotions={loaded?.promotions ?? []}
 		payments={a.manual ? (loaded?.payments ?? []) : []}
 		openId={openTransaction}

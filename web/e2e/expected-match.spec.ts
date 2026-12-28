@@ -8,7 +8,7 @@ import { ok, origin } from './seed';
 // Each test signs in as someone new, named for the test and the project, and
 // connects the fake Bridge, so its synced accounts are its own. The seed's
 // Bills Checking holds two charges posted two days ago: STATE AUTO INS for
-// $1,284.00 and CITY UTILITIES for $45.30. Money out expected on the same day
+// $1,284.00 and CITY UTILITIES for $45.30. A bill due on the same day
 // links to its charge on its own.
 
 type Account = { id: number; name: string };
@@ -54,12 +54,17 @@ async function financeDayOn(request: APIRequestContext, day: string) {
 	);
 }
 
-async function addExpected(
+async function addBill(
 	request: APIRequestContext,
-	accountId: number,
-	data: { postedOn: string; amountCents: number; description: string; repeat: string }
+	paidFromAccountId: number,
+	bill: { firstOn: string; expectedCents: number; name: string; repeat: string }
 ) {
-	await ok(await request.post(`/api/v1/accounts/${accountId}/expected`, { headers: origin, data }));
+	await ok(
+		await request.post('/api/v1/bills', {
+			headers: origin,
+			data: { ...bill, paidFromAccountId }
+		})
+	);
 }
 
 function stepThree(page: Page) {
@@ -72,10 +77,10 @@ test('a different amount waits for one answer', async ({ page }, info) => {
 	const who = await signInNew(page, info, 'Match different');
 	const { account, charge } = await billsCharge(page, -128400);
 	await financeDayOn(page.request, charge.postedOn);
-	await addExpected(page.request, account.id, {
-		postedOn: charge.postedOn,
-		amountCents: -120000,
-		description: 'Car insurance',
+	await addBill(page.request, account.id, {
+		firstOn: charge.postedOn,
+		expectedCents: 120000,
+		name: 'Car insurance',
 		repeat: 'yearly'
 	});
 
@@ -190,11 +195,11 @@ test('a paid match needs no tap', async ({ page }, info) => {
 	await signInNew(page, info, 'Match paid');
 	const { account, charge } = await billsCharge(page, -4530);
 	await financeDayOn(page.request, charge.postedOn);
-	await addExpected(page.request, account.id, {
-		postedOn: charge.postedOn,
-		amountCents: -4500,
-		description: 'Water',
-		repeat: 'none'
+	await addBill(page.request, account.id, {
+		firstOn: charge.postedOn,
+		expectedCents: 4500,
+		name: 'Water',
+		repeat: 'never'
 	});
 
 	// Within 1%: paid, with both amounts and nothing to answer.
@@ -260,11 +265,11 @@ test('a paid match needs no tap', async ({ page }, info) => {
 test('Got it on a one-off match keeps the focus on its row', async ({ page }, info) => {
 	await signInNew(page, info, 'Match one-off');
 	const { account, charge } = await billsCharge(page, -4530);
-	await addExpected(page.request, account.id, {
-		postedOn: charge.postedOn,
-		amountCents: -4000,
-		description: 'Water',
-		repeat: 'none'
+	await addBill(page.request, account.id, {
+		firstOn: charge.postedOn,
+		expectedCents: 4000,
+		name: 'Water',
+		repeat: 'never'
 	});
 
 	// A one-off match has no amount to choose, so it asks for Got it; the

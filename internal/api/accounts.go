@@ -146,7 +146,7 @@ func toDues(ds []accounts.Due) []gen.Due {
 func toTransaction(t accounts.Transaction) gen.Transaction {
 	links := make([]gen.LinkSummary, 0, len(t.Links))
 	for _, l := range t.Links {
-		s := gen.LinkSummary{Kind: gen.LinkSummaryKind(l.Kind), Automatic: l.Automatic, GroupId: l.GroupID, BillId: l.BillID,
+		s := gen.LinkSummary{Kind: gen.LinkSummaryKind(l.Kind), Automatic: l.Automatic, GroupId: l.GroupID, EntryId: l.EntryID, BillId: l.BillID, ScheduledOn: datePtr(l.ScheduledOn),
 			TargetAccountId: l.TargetAccountID}
 		if l.TargetName != "" {
 			name := l.TargetName

@@ -95,13 +95,11 @@ describe('afterAccept', () => {
 		expect(afterAccept(list, accepted).map((x) => x.id)).toEqual([2]);
 	});
 
-	it("keeps a private bill's suggestion when a split entry with the same number is taken", () => {
-		const split = s(1, 20, 'bill', 5);
-		const own = { ...s(2, 10, 'bill', 5), groupId: undefined, billId: 9 };
-		expect(afterAccept([split, own], split)).toEqual([own]);
-		expect(afterAccept([split, own], own)).toEqual([split]);
-		const again = { ...own, id: 3, transactionId: 30 };
-		expect(afterAccept([own, again], own)).toEqual([]);
+	it('drops a due date once it is paid, and keeps another of the same bill', () => {
+		const paid = { ...s(1, 20, 'bill', 5), billId: 9 };
+		const same = { ...s(2, 10, 'bill', 5), billId: 9 };
+		const next = { ...s(3, 10, 'bill', 6), billId: 9 };
+		expect(afterAccept([paid, same, next], paid)).toEqual([next]);
 	});
 
 	it('drops a transfer or expected target once it is used', () => {
@@ -124,12 +122,13 @@ describe('afterReject', () => {
 });
 
 describe('autoConfirmKey', () => {
-	it("uses a bill's recurring bill and a payment's account", () => {
-		expect(autoConfirmKey(s(1, 1, 'bill', 5), 44)).toEqual({ kind: 'recurring', id: 44 });
+	it("uses the bill, or a payment's account", () => {
+		const bill = { ...s(1, 1, 'bill', 5), billId: 44 };
+		expect(autoConfirmKey(bill)).toEqual({ kind: 'bill', id: 44 });
 		expect(autoConfirmKey(s(1, 1, 'payment', 8))).toEqual({ kind: 'account', id: 8 });
 	});
 
-	it('has none for a one-off bill, a transfer or an expected transaction', () => {
+	it('has none for a bill that does not open, a transfer or an expected transaction', () => {
 		expect(autoConfirmKey(s(1, 1, 'bill', 5))).toBeNull();
 		expect(autoConfirmKey(s(1, 1, 'transfer', 9))).toBeNull();
 		expect(autoConfirmKey(s(1, 1, 'expected', 11))).toBeNull();

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { api, call, problemText } from '#lib/api/client.ts';
-	import { centsToInput } from '#lib/billForm.ts';
+	import { centsToInput } from '#lib/money.ts';
 	import { spendingInput } from '#lib/financeDayScreen.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';

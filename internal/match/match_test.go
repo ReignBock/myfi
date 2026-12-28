@@ -17,7 +17,7 @@ func day(s string) time.Time {
 	return d
 }
 
-// mortgage is a recurring bill candidate: $1,500 due on 2026-11-01, range
+// mortgage is a bill candidate: $1,500 due on 2026-11-01, range
 // plus or minus 20%.
 func mortgage() match.Candidate {
 	low, high := match.Around(150000, 2000)

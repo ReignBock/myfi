@@ -27,6 +27,9 @@ type placedBill struct {
 	// anon marks a bill of a group the viewer is not in, paid from an account
 	// they see: it shows without names.
 	anon bool
+	// closed marks a bill that the viewer cannot open, though their group has this
+	// due date: it shows without the bill.
+	closed bool
 	// panel is the index of the panel the bill lands in, -1 for none.
 	panel int
 	// account is the bill's paying account when the panel holds it, else 0. A
@@ -51,22 +54,23 @@ func (pl placedBill) ref() int64 {
 	return pl.ID
 }
 
-// recurring is the recurring bill the bill comes from as items name it: 0
-// for none or for a bill shown without names.
-func (pl placedBill) recurring() int64 {
-	if pl.anon || pl.RecurringBillID == nil {
-		return 0
-	}
-	return *pl.RecurringBillID
-}
-
 // billID is the bill the due date is of as items name it: 0 for a transaction
-// split alone or a bill shown without names.
+// split alone, and for a bill that the viewer cannot open.
 func (pl placedBill) billID() int64 {
-	if pl.anon || pl.BillID == nil {
+	if pl.anon || pl.closed || pl.BillID == nil {
 		return 0
 	}
 	return *pl.BillID
+}
+
+// shown is the split entry as items show it: with the bill only for a viewer who
+// can open it.
+func (pl placedBill) shown() splits.Entry {
+	e := pl.Entry
+	if pl.closed {
+		e.BillID, e.DueID, e.ScheduledOn = nil, nil, nil
+	}
+	return e
 }
 
 // owing reports whether the panel still owes the bill: nothing is linked to it,
@@ -144,8 +148,17 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 	unmadeOf := func(pb splits.PersonBill) unmade { return unmade{*pb.BillID, pb.Date.Format("2006-01-02")} }
 	have, haveUnmade := map[int64]bool{}, map[unmade]bool{}
 	all := make([]placedBill, 0, len(bills)+len(others)+len(private))
+	opens := b.svc.billOpener(q, b.actor)
 	for _, pb := range bills {
-		all = append(all, placedBill{PersonBill: pb})
+		pl := placedBill{PersonBill: pb}
+		if pb.BillID != nil {
+			ok, err := opens(ctx, *pb.BillID)
+			if err != nil {
+				return err
+			}
+			pl.closed = !ok
+		}
+		all = append(all, pl)
 		if pb.ID != 0 {
 			have[pb.ID] = true
 		} else {
@@ -160,7 +173,7 @@ func (b *dayBuilder) placeBills(ctx context.Context, q querier, bills, others []
 	}
 	for _, d := range private {
 		all = append(all, placedBill{private: true, paidFrom: d.bill.PaidFrom, PersonBill: splits.PersonBill{
-			Bill:   splits.Bill{Payee: d.bill.Name, Payer: d.bill.Owner, Date: d.due.On, Expected: d.due.Expected, BillID: &d.bill.ID},
+			Entry:  splits.Entry{Payee: d.bill.Name, Payer: d.bill.Owner, Date: d.due.On, Expected: d.due.Expected, BillID: &d.bill.ID},
 			Shares: []money.Share{{Person: d.bill.Owner, Amount: *d.due.Expected}}}})
 	}
 

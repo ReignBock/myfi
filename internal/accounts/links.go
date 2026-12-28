@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -21,7 +22,7 @@ import (
 // each once.
 //
 // Privacy: a transaction linked to a bill is visible to the bill's group
-// through splits.BillLinks: its date, amount, description and the account's
+// through EntryView and BillDue: its date, amount, description and the account's
 // name. Nothing else of the account is. Linking needs edit rights on the
 // transaction's account, so no one publishes another person's private
 // transaction; a bill link also needs membership of the bill's group, or for a
@@ -205,47 +206,6 @@ func billSource(ctx context.Context, q querier, t Transaction) error {
 	return nil
 }
 
-// LinkToBill links a transaction to the due date of a split entry, by the rules
-// of LinkToDue. It needs membership of the group. The entry of a transaction
-// split alone takes no other: a ConflictError.
-func (s *Service) LinkToBill(ctx context.Context, actor money.PersonID, txID, groupID, billID int64) error {
-	if s.splits == nil {
-		return errNoSplits
-	}
-	acct, err := accountOfTransaction(ctx, s.db, txID)
-	if err != nil {
-		return err
-	}
-	var due *int64
-	err = s.db.QueryRow(ctx, `select e.bill_due_id from split_entries e join group_members m on m.group_id = e.group_id and m.person_id = $3
-		where e.id = $1 and e.group_id = $2 and e.deleted_at is null`, billID, groupID, int64(actor)).Scan(&due)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrNotFound
-	}
-	if err != nil {
-		return fmt.Errorf("read split entry %d: %w", billID, err)
-	}
-	return fromBills(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		if due != nil {
-			return s.linkToDueTx(ctx, tx, &actor, txID, acct, *due, false)
-		}
-		if _, err := s.splits.LockBillForLink(ctx, tx, actor, groupID, billID); err != nil {
-			return err
-		}
-		if err := lockForEdit(ctx, tx, actor, acct); err != nil {
-			return err
-		}
-		t, err := linkable(ctx, tx, txID, acct, "transactionId")
-		if err != nil {
-			return err
-		}
-		if err := billSource(ctx, tx, t); err != nil {
-			return err
-		}
-		return &ConflictError{Reason: reasonOnlyOne}
-	}))
-}
-
 // linkOfEntry is the SQL test that link l is one of split entry e: to its due
 // date, or to the entry itself when a transaction was split alone.
 const linkOfEntry = `(l.entry_id = e.id or l.bill_due_id = e.bill_due_id)`
@@ -273,18 +233,28 @@ func clearSuggestions(ctx context.Context, tx pgx.Tx, txIDs ...int64) error {
 	return nil
 }
 
+// TransactionSplit is how a group splits a transaction. A zero Payer means the
+// account's owner, and nil Portions the bill type's percentages. Name nil means the
+// name the split has, at first the transaction's description, and Comment nil the
+// comment it has. Neither changes the transaction.
+type TransactionSplit struct {
+	GroupID, BillTypeID int64
+	Payer               money.PersonID
+	Portions            []money.Portion
+	Name, Comment       *string
+}
+
 // SplitTransaction splits a transaction that pays no bill with a group, or
-// changes the split it has. It makes one entry with the transaction's amount,
-// date and description, and no bill. in.FromOn means nothing here, a zero
-// in.Payer means the account's owner, and nil in.Portions the bill type's.
+// changes the split it has. It makes one entry with the transaction's amount and
+// date, and no bill.
 //
 // It needs edit rights on the transaction's account and membership of the group,
 // and to move the split to another group, membership of both. The first group's
-// entry is then deleted. An entry in a settled month does not change. A
+// entry is then deleted, and the new one keeps its name and comment. An entry in a settled month does not change. A
 // transaction that pays a bill, or has any other link, is a ConflictError, and so
 // is a new split of one in another currency: groups count in US dollars.
-func (s *Service) SplitTransaction(ctx context.Context, actor money.PersonID, txID int64, in splits.SplitInput) (splits.Bill, error) {
-	var out splits.Bill
+func (s *Service) SplitTransaction(ctx context.Context, actor money.PersonID, txID int64, in TransactionSplit) (splits.Entry, error) {
+	var out splits.Entry
 	var groups []int64
 	missing := checkGroup(in.GroupID)
 	if missing == nil {
@@ -298,20 +268,26 @@ func (s *Service) SplitTransaction(ctx context.Context, actor money.PersonID, tx
 			return &ConflictError{Reason: reasonPaysBill}
 		}
 		if cur.entry != 0 && cur.group == in.GroupID {
-			change := in
-			if change.Payer == 0 {
+			change := splits.EntryChange{BillTypeID: &in.BillTypeID, Payer: &in.Payer, Portions: in.Portions, Name: in.Name, Comment: in.Comment}
+			if in.Payer == 0 {
 				a, err := readLinkAccount(ctx, tx, acct)
 				if err != nil {
 					return err
 				}
-				change.Payer = a.owner
+				change.Payer = &a.owner
 			}
 			var err error
-			out, err = s.splits.ChangeForLink(ctx, tx, actor, cur.group, cur.entry, change)
+			out, err = s.splits.ChangeEntry(ctx, tx, actor, cur.group, cur.entry, change)
 			return err
 		}
+		name, comment := in.Name, in.Comment
 		if cur.entry != 0 {
-			if err := s.splits.DeleteForLink(ctx, tx, actor, cur.group, cur.entry); err != nil {
+			old, err := s.splits.LoadEntry(ctx, tx, cur.group, cur.entry)
+			if err != nil {
+				return err
+			}
+			name, comment = cmp.Or(name, &old.Payee), cmp.Or(comment, &old.Comment)
+			if err := s.splits.DeleteEntry(ctx, tx, actor, cur.group, cur.entry); err != nil {
 				return err
 			}
 		}
@@ -319,12 +295,18 @@ func (s *Service) SplitTransaction(ctx context.Context, actor money.PersonID, tx
 		if err != nil {
 			return err
 		}
-		out, err = s.createEntryFrom(ctx, tx, actor, t, in.GroupID, splits.BillInput{BillTypeID: in.BillTypeID,
-			Payee: entryName(t.Description), Payer: in.Payer, Portions: in.Portions})
+		entry := splits.EntryInput{BillTypeID: in.BillTypeID, Name: entryName(t.Description), Payer: in.Payer, Portions: in.Portions}
+		if name != nil {
+			entry.Name = *name
+		}
+		if comment != nil {
+			entry.Comment = *comment
+		}
+		out, err = s.createEntryFrom(ctx, tx, actor, t, in.GroupID, entry)
 		return err
 	}, groups...)
 	if err != nil {
-		return splits.Bill{}, err
+		return splits.Entry{}, err
 	}
 	return out, nil
 }
@@ -338,7 +320,7 @@ func (s *Service) UnsplitTransaction(ctx context.Context, actor money.PersonID, 
 		if cur.entry == 0 {
 			return &ConflictError{Reason: "This transaction is not split."}
 		}
-		return s.splits.DeleteForLink(ctx, tx, actor, cur.group, cur.entry)
+		return s.splits.DeleteEntry(ctx, tx, actor, cur.group, cur.entry)
 	})
 	if err != nil {
 		return err
@@ -419,72 +401,35 @@ func entryName(description string) string {
 }
 
 // createEntryFrom makes the entry of a transaction split alone in a locked
-// group, and links it. Its actual amount is the transaction's, whatever in.Actual
-// says. A zero in.Payer means the account's owner; a zero in.Date means the day
-// the transaction posted. The caller has checked the actor's rights and locked
+// group, and links it, with the transaction's amount and date. A zero in.Payer means
+// the account's owner. The caller has checked the actor's rights and locked
 // the account.
-func (s *Service) createEntryFrom(ctx context.Context, tx pgx.Tx, actor money.PersonID, t Transaction, groupID int64, in splits.BillInput) (splits.Bill, error) {
+func (s *Service) createEntryFrom(ctx context.Context, tx pgx.Tx, actor money.PersonID, t Transaction, groupID int64, in splits.EntryInput) (splits.Entry, error) {
 	if err := billSource(ctx, tx, t); err != nil {
-		return splits.Bill{}, err
+		return splits.Entry{}, err
 	}
 	a, err := readLinkAccount(ctx, tx, t.AccountID)
 	if err != nil {
-		return splits.Bill{}, err
+		return splits.Entry{}, err
 	}
 	if a.currency != usd {
-		return splits.Bill{}, &ConflictError{Reason: reasonNotDollars}
+		return splits.Entry{}, &ConflictError{Reason: reasonNotDollars}
 	}
-	amount := -t.Amount
-	in.Actual = &amount
+	in.Actual, in.Date = -t.Amount, t.PostedOn
 	if in.Payer == 0 {
 		in.Payer = a.owner
 	}
-	if in.Date.IsZero() {
-		in.Date = t.PostedOn
-	}
-	b, err := s.splits.CreateBillForLink(ctx, tx, actor, groupID, in)
+	b, err := s.splits.CreateEntry(ctx, tx, actor, groupID, in)
 	if err != nil {
-		return splits.Bill{}, err
+		return splits.Entry{}, err
 	}
 	if err := insertBillLink(ctx, tx, &actor, nil, &b.ID, t, a, false); err != nil {
-		return splits.Bill{}, err
+		return splits.Entry{}, err
 	}
 	if err := clearSuggestions(ctx, tx, t.ID); err != nil {
-		return splits.Bill{}, err
+		return splits.Entry{}, err
 	}
 	return b, record(ctx, tx, t.AccountID, &actor, ActionLink, nil, linkRecord{Kind: linkBill, TransactionID: t.ID, GroupID: &groupID, BillID: &b.ID})
-}
-
-// CreateBillFrom splits a transaction in no link, with a name, date and comment
-// of its own, by the rules of createEntryFrom and splits CreateBill. It needs the
-// rights of LinkToBill.
-func (s *Service) CreateBillFrom(ctx context.Context, actor money.PersonID, txID, groupID int64, in splits.BillInput) (splits.Bill, error) {
-	if s.splits == nil {
-		return splits.Bill{}, errNoSplits
-	}
-	acct, err := accountOfTransaction(ctx, s.db, txID)
-	if err != nil {
-		return splits.Bill{}, err
-	}
-	var b splits.Bill
-	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		if err := s.splits.LockGroupForLink(ctx, tx, actor, groupID); err != nil {
-			return err
-		}
-		if err := lockForEdit(ctx, tx, actor, acct); err != nil {
-			return err
-		}
-		t, err := linkable(ctx, tx, txID, acct, "transactionId")
-		if err != nil {
-			return err
-		}
-		b, err = s.createEntryFrom(ctx, tx, actor, t, groupID, in)
-		return err
-	})
-	if err != nil {
-		return splits.Bill{}, fromSplits(err)
-	}
-	return b, nil
 }
 
 // LinkPayment records a transaction as a payment to a card, loan or
@@ -734,12 +679,12 @@ func (s *Service) Unlink(ctx context.Context, actor money.PersonID, txID int64) 
 				return err
 			}
 			if p.entry != 0 {
-				if _, err := s.splits.LockBillForLink(ctx, tx, actor, p.group, p.entry); err != nil {
+				if _, err := s.splits.LockEntryForLink(ctx, tx, actor, p.group, p.entry); err != nil {
 					return err
 				}
 			}
 		case entry != 0:
-			if _, err := s.splits.LockBillForLink(ctx, tx, actor, group, entry); err != nil {
+			if _, err := s.splits.LockEntryForLink(ctx, tx, actor, group, entry); err != nil {
 				return err
 			}
 		case target != 0:
@@ -799,7 +744,7 @@ func (s *Service) afterEntryUnlink(ctx context.Context, tx pgx.Tx, actor money.P
 		return fmt.Errorf("read bill links: %w", err)
 	}
 	if !left {
-		return s.splits.DeleteForLink(ctx, tx, actor, groupID, entryID)
+		return s.splits.DeleteEntry(ctx, tx, actor, groupID, entryID)
 	}
 	_, err := s.splits.SetLinkedActual(ctx, tx, actor, groupID, entryID, nil)
 	return err

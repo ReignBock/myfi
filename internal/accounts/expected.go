@@ -2,13 +2,11 @@ package accounts
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/budget"
 	"github.com/ReignBock/myfi/internal/money"
 )
@@ -25,28 +23,12 @@ const (
 const ActionExpectedHandled = "expected.handled"
 
 // AddExpected adds money expected on any account, synced or manual. It needs edit
-// rights. Money in becomes an expected transaction. It shows in the account's
-// list, marked by its Source, and changes no total, amount due, coverage or
-// prediction. UpdateEntry and DeleteEntry change and remove it.
+// rights. It shows in the account's list, marked by its Source, and changes no
+// total, amount due, coverage or prediction. UpdateEntry and DeleteEntry change and remove it.
 //
-// Money out becomes a private bill of the actor's, paid from the account, by the
-// rules of CreateBill. The answer is its first due date as billRows shows it:
-// with ID 0, and the bill in BillID. The other side of a manually added
-// transaction stays an expected one (AddEntryBetween).
+// Money out is a ValidationError: it is a bill (CreateBill). Only the other side of
+// a manually added transaction is expected money out (AddEntryBetween).
 func (s *Service) AddExpected(ctx context.Context, actor money.PersonID, accountID int64, in EntryInput) (Transaction, error) {
-	if in.Amount < 0 {
-		return s.addExpectedBill(ctx, actor, accountID, in)
-	}
-	t, err := s.addEntry(ctx, actor, accountID, in, SourceExpected)
-	if err != nil {
-		return Transaction{}, err
-	}
-	s.matchAfterExpected(ctx, t)
-	return t, nil
-}
-
-// addExpectedBill is AddExpected for money out.
-func (s *Service) addExpectedBill(ctx context.Context, actor money.PersonID, accountID int64, in EntryInput) (Transaction, error) {
 	have, err := rightsOn(ctx, s.db, actor, accountID)
 	if err != nil {
 		return Transaction{}, err
@@ -54,28 +36,15 @@ func (s *Service) addExpectedBill(ctx context.Context, actor money.PersonID, acc
 	if err := need(have, RightsEdit); err != nil {
 		return Transaction{}, err
 	}
-	if in, err = in.validate(); err != nil {
-		return Transaction{}, err
+	if in.Amount < 0 {
+		return Transaction{}, &ValidationError{Field: "amountCents", Message: "Money out is a bill. Add a bill for it."}
 	}
-	if in.Repeat, err = repeatFor(in.Repeat, RepeatNone, SourceExpected); err != nil {
-		return Transaction{}, err
-	}
-	repeat := bills.Repeat(in.Repeat)
-	if in.Repeat == RepeatNone {
-		repeat = bills.Never
-	}
-	v, err := s.CreateBill(ctx, actor, BillInput{Name: in.Description, Expected: -in.Amount, FirstOn: in.PostedOn, Repeat: repeat, PaidFrom: &accountID})
-	var bad *ValidationError
-	if errors.As(err, &bad) {
-		if field, ok := map[string]string{"name": "description", "expectedCents": "amountCents", "firstOn": "postedOn"}[bad.Field]; ok {
-			return Transaction{}, &ValidationError{Field: field, Message: bad.Message}
-		}
-	}
+	t, err := s.addEntry(ctx, actor, accountID, in, SourceExpected)
 	if err != nil {
 		return Transaction{}, err
 	}
-	first := in.PostedOn
-	return billRow(v.Bill, bills.Due{ScheduledOn: first, On: first, Expected: v.Expected}, accountID), nil
+	s.matchAfterExpected(ctx, t)
+	return t, nil
 }
 
 // expectedHandledRecord is what expected.handled records after the change:

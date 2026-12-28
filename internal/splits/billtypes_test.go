@@ -118,8 +118,8 @@ func TestArchivedHiddenFromActiveOrder(t *testing.T) {
 	deleted := f.bill(g.ID, rent.ID, jordan, "2026-11-01", map[money.PersonID]int{jordan: 5000, casey: 5000})
 	f.exec(`update split_entries set deleted_at = now() where id = $1`, deleted)
 	f.bill(g.ID, power.ID, jordan, "2026-11-01", map[money.PersonID]int{jordan: 5000, casey: 5000})
-	// Bills a recurring bill made do not count: Rent would lead with them.
-	rentPlan := f.recurring(g.ID, rent.ID, "Landlord", jordan, "2026-09-01")
+	// Entries of a bill that repeats do not count: Rent would lead with them.
+	rentPlan := f.repeating(g.ID, rent.ID, "Landlord", jordan, "2026-09-01")
 	if _, err := f.svc.GenerateDue(f.ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestArchivedHiddenFromActiveOrder(t *testing.T) {
 		got = append(got, bt.Name)
 	}
 	// Water has 2 uses, Power 1, Rent 0 (its own bill is deleted and its
-	// recurring bills do not count), then archived Cable.
+	// bills that repeat do not count), then archived Cable.
 	if want := []string{"Water", "Power", "Rent", "Cable"}; !slices.Equal(got, want) {
 		t.Fatalf("order = %v, want %v", got, want)
 	}

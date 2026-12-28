@@ -11,6 +11,7 @@ import (
 
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/months"
+	"github.com/ReignBock/myfi/internal/splits"
 )
 
 // FeedSource says which history an entry of the whole feed belongs to. The
@@ -28,9 +29,9 @@ const (
 
 // FeedEntry is one recorded change with the place it belongs to: the group,
 // the account, the panel's members, or the bill, as Source says. A profile
-// entry has none. BillID and Month are a group entry's, whose BillID is a split
-// entry. OwnBillID and BillName are a bill entry's. Currency is that of the
-// amounts of an account or bill entry.
+// entry has none. EntryID, a split entry, Month and Opens, what the change opens for
+// the reader, are a group entry's. BillID and BillName are a bill entry's. Currency
+// is that of the amounts of an account or bill entry.
 type FeedEntry struct {
 	HistoryEntry
 	Source      FeedSource
@@ -41,9 +42,10 @@ type FeedEntry struct {
 	AccountKind string
 	Currency    string
 	Members     []money.PersonID
-	BillID      *int64
+	EntryID     *int64
 	Month       *months.Month
-	OwnBillID   int64
+	Opens       EntryTarget
+	BillID      int64
 	BillName    string
 }
 
@@ -156,6 +158,15 @@ func (s *Service) Feed(ctx context.Context, actor money.PersonID, after *FeedCur
 		for i := range entries {
 			entries[i].HistoryEntry = plain[i]
 		}
+		var group []groupChange
+		for i := range entries {
+			if e := &entries[i]; e.Source == FeedGroup {
+				group = append(group, groupChange{action: e.Action, entry: e.EntryID, before: &e.Before, after: &e.After, opens: &e.Opens})
+			}
+		}
+		if err := s.fillOpens(ctx, tx, actor, group); err != nil {
+			return err
+		}
 		page.Entries = append(page.Entries, entries...)
 		return namePeople(ctx, tx, page)
 	})
@@ -165,14 +176,120 @@ func (s *Service) Feed(ctx context.Context, actor money.PersonID, after *FeedCur
 	return page, nil
 }
 
+// GroupHistoryPage is a page of a group's history, with what each change opens
+// for the reader, in the order of its entries.
+type GroupHistoryPage struct {
+	splits.HistoryPage
+	Opens []EntryTarget
+}
+
+// GroupHistory is splits.ListHistory with what each change opens for the actor. The
+// records name no bill that they cannot open.
+func (s *Service) GroupHistory(ctx context.Context, actor money.PersonID, groupID, before int64, limit int) (GroupHistoryPage, error) {
+	if s.splits == nil {
+		return GroupHistoryPage{}, errNoSplits
+	}
+	got, err := s.splits.ListHistory(ctx, actor, groupID, before, limit)
+	if err != nil {
+		return GroupHistoryPage{}, fromSplits(err)
+	}
+	page := GroupHistoryPage{HistoryPage: got, Opens: make([]EntryTarget, len(got.Entries))}
+	changes := make([]groupChange, len(got.Entries))
+	for i := range got.Entries {
+		e := &got.Entries[i]
+		changes[i] = groupChange{action: e.Kind, entry: e.EntryID, before: &e.Before, after: &e.After, opens: &page.Opens[i]}
+	}
+	err = s.snapshot(ctx, func(tx pgx.Tx) error { return s.fillOpens(ctx, tx, actor, changes) })
+	return page, err
+}
+
+// groupChange is one row of a group's history, for fillOpens to complete.
+type groupChange struct {
+	action        string
+	entry         *int64
+	before, after *json.RawMessage
+	opens         *EntryTarget
+}
+
+// billKeys are the names under which the records of a group's history have the
+// bill they are about, by the kind of change.
+var billKeys = map[string]string{
+	splits.KindSharedAdded: "id", splits.KindSharedChanged: "id", splits.KindSharedStopped: "id", splits.KindSharedRemoved: "id",
+	splits.KindSharedDue: "billId", splits.KindSharedDueRemoved: "billId",
+	splits.KindAutoConfirmSet: "recurringBillId", // the name that older rows have too
+	// Rows from before a bill could be private. The bill has kept its ID.
+	"recurring.created": "id", "recurring.updated": "id", "recurring.stopped": "id",
+}
+
+// fillOpens sets what each change opens for the actor: its split entry, or the
+// bill its records name. A record keeps the ID of a bill only while the actor can
+// open that bill, and then as id or billId.
+func (s *Service) fillOpens(ctx context.Context, q querier, actor money.PersonID, changes []groupChange) error {
+	entries := []int64{}
+	for _, c := range changes {
+		if c.entry != nil {
+			entries = append(entries, *c.entry)
+		}
+	}
+	opens := s.billOpener(q, actor)
+	targets, err := s.entryTargets(ctx, q, actor, entries, opens)
+	if err != nil {
+		return err
+	}
+	for _, c := range changes {
+		if c.entry != nil {
+			*c.opens = targets[*c.entry]
+			continue
+		}
+		key, ok := billKeys[c.action]
+		if !ok {
+			continue
+		}
+		for _, raw := range []*json.RawMessage{c.before, c.after} {
+			if len(*raw) == 0 || string(*raw) == "null" {
+				continue
+			}
+			var m map[string]json.RawMessage
+			if err := json.Unmarshal(*raw, &m); err != nil {
+				return fmt.Errorf("read history value: %w", err)
+			}
+			v, named := m[key]
+			if !named {
+				continue
+			}
+			var id int64
+			if err := json.Unmarshal(v, &id); err != nil {
+				return fmt.Errorf("read history %s: %w", key, err)
+			}
+			seen, err := opens(ctx, id)
+			if err != nil {
+				return err
+			}
+			delete(m, key)
+			if seen {
+				c.opens.BillID = &id
+				if key == "id" {
+					m[key] = v
+				} else {
+					m["billId"] = v
+				}
+			}
+			if *raw, err = json.Marshal(m); err != nil {
+				return fmt.Errorf("write history value: %w", err)
+			}
+		}
+	}
+	return nil
+}
+
 func scanFeedEntry(r pgx.CollectableRow) (FeedEntry, error) {
 	var e FeedEntry
 	var actorID *int64
 	var month *time.Time
 	var members []int64
 	err := r.Scan(&e.Source, &e.ID, &e.At, &actorID, &e.ActorName, &e.Action, &e.ViaAI, &e.Before, &e.After,
-		&e.GroupID, &e.GroupName, &e.AccountID, &e.AccountName, &e.AccountKind, &e.Currency, &members, &e.BillID, &month,
-		&e.OwnBillID, &e.BillName)
+		&e.GroupID, &e.GroupName, &e.AccountID, &e.AccountName, &e.AccountKind, &e.Currency, &members, &e.EntryID, &month,
+		&e.BillID, &e.BillName)
 	if err != nil {
 		return FeedEntry{}, err
 	}

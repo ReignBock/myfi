@@ -3,7 +3,6 @@
 	import { resolve } from '$app/paths';
 	import { api, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { activeTypes, typePortions } from '#lib/billForm.ts';
 	import {
 		newSplit,
 		splitFormOf,
@@ -14,14 +13,15 @@
 	} from '#lib/bills.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
 	import { loadLastGroup } from '#lib/lastGroup.ts';
+	import { typeChoices, typePortions } from '#lib/portions.ts';
 	import ButtonLink from './ButtonLink.svelte';
 	import Field from './Field.svelte';
 	import LoadFailed from './LoadFailed.svelte';
 	import PortionsEditor from './PortionsEditor.svelte';
 	import Skeleton from './Skeleton.svelte';
 
-	// The fields that split a bill: the group, the bill type, who pays and the
-	// percentages, for a new bill's form and a bill's own Split. The owner of
+	// The fields that split a bill or a transaction: the group, the bill type, who
+	// pays and the percentages. The owner of
 	// the form checks and sends them. Choosing a group reads its members and
 	// bill types and starts its split over. A split that runs keeps its group.
 	let {
@@ -32,11 +32,13 @@
 		dues,
 		firstGroup,
 		errors,
+		thing = 'bill',
 		optional = false,
 		disabled = false
 	}: {
 		split: SplitFormState | null;
 		groups: { id: number; name: string }[];
+		/** Who pays until the person picks another. */
 		meId: number | undefined;
 		/** The split the bill has now. */
 		current?: BillSplit;
@@ -46,6 +48,8 @@
 		firstGroup?: number | null;
 		/** Messages by field, as validateSplit names them. */
 		errors: Record<string, string>;
+		/** What is split: a bill, or a transaction alone. */
+		thing?: 'bill' | 'transaction';
 		/** The form can be saved with Split off. */
 		optional?: boolean;
 		disabled?: boolean;
@@ -101,13 +105,7 @@
 	}
 
 	// The bill's own type stays on offer when it is archived: the split may keep it.
-	const choices = $derived.by(() => {
-		if (!loaded) return [];
-		const list = activeTypes(loaded.types).map((t) => ({ id: t.id, label: t.name }));
-		const own = loaded.types.find((t) => t.id === current?.billTypeId);
-		if (own?.archived) list.push({ id: own.id, label: `${own.name} (archived)` });
-		return list;
-	});
+	const choices = $derived(loaded ? typeChoices(loaded.types, current?.billTypeId) : []);
 
 	// Save cannot go on without what these states miss, so it says so here.
 	const refused = $derived(!!(errors.split ?? errors.billTypeId));
@@ -231,14 +229,14 @@
 		{/if}
 		<label class="switch">
 			<input type="checkbox" bind:checked={split.own} onchange={followType} />
-			Change split for this bill
+			Change split for this {thing}
 		</label>
 		{#if split.own}
 			<PortionsEditor
 				members={loaded.group.members}
 				bind:portions={split.portions}
 				{errors}
-				legend="Split for this bill"
+				legend="Split for this {thing}"
 			/>
 		{/if}
 	{/if}

@@ -109,9 +109,7 @@ func TestVersionChangesOnEdit(t *testing.T) {
 	if v := b.month(t, b.casey, nov).Version; v != v1 {
 		t.Fatal("a read changed the version")
 	}
-	in := b.input(t, "2026-11-03")
-	in.Actual = cents(13000)
-	if _, err := b.f.svc.UpdateBill(b.f.ctx, b.jordan, b.group.ID, bill.ID, in); err != nil {
+	if _, err := b.f.change(b.jordan, b.group.ID, bill.ID, splits.EntryChange{Payer: &b.casey}); err != nil {
 		t.Fatal(err)
 	}
 	v2 := b.month(t, b.jordan, nov).Version
@@ -132,7 +130,7 @@ func TestVersionChangesOnEdit(t *testing.T) {
 	if v := b.month(t, b.jordan, nov).Version; v != v3 {
 		t.Fatal("reopening did not restore the version")
 	}
-	if err := b.f.svc.DeleteBill(b.f.ctx, b.jordan, b.group.ID, bill.ID); err != nil {
+	if err := b.f.drop(b.jordan, b.group.ID, bill.ID); err != nil {
 		t.Fatal(err)
 	}
 	if v := b.month(t, b.jordan, nov).Version; v == v3 {
@@ -167,7 +165,7 @@ func TestSettleBlockedByEarlierMonth(t *testing.T) {
 	b2 := newBillGroup(t)
 	gone := b2.create(t, b2.input(t, "2026-10-03"))
 	b2.create(t, b2.input(t, "2026-11-03"))
-	if err := b2.f.svc.DeleteBill(b2.f.ctx, b2.jordan, b2.group.ID, gone.ID); err != nil {
+	if err := b2.f.drop(b2.jordan, b2.group.ID, gone.ID); err != nil {
 		t.Fatal(err)
 	}
 	if v := b2.month(t, b2.jordan, nov); !v.CanSettle {
@@ -260,7 +258,7 @@ func TestListMonthsNewestFirst(t *testing.T) {
 	b.expectedBill(t, bt, b.jordan, "2026-11-02", 5000, nil)
 	b.expectedBill(t, bt, b.jordan, "2026-12-20", 5000, nil)
 	gone := b.create(t, b.input(t, "2026-11-04"))
-	if err := b.f.svc.DeleteBill(b.f.ctx, b.jordan, b.group.ID, gone.ID); err != nil {
+	if err := b.f.drop(b.jordan, b.group.ID, gone.ID); err != nil {
 		t.Fatal(err)
 	}
 	b.settleSQL("2026-09-01")
@@ -302,7 +300,7 @@ func TestMonthViewNonMemberGets404(t *testing.T) {
 // rileyLeaves adds Riley to the group, enters a November bill Riley paid
 // and shares with Jordan, has Riley settle November, and then removes
 // Riley. It returns Riley and the bill.
-func rileyLeaves(t *testing.T) (billGroup, money.PersonID, splits.Bill) {
+func rileyLeaves(t *testing.T) (billGroup, money.PersonID, splits.Entry) {
 	t.Helper()
 	b := newBillGroup(t)
 	riley := b.f.person("Riley")

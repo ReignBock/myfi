@@ -30,11 +30,8 @@ const (
 	KindBillTypeCreated  = "billtype.created"
 	KindBillTypeUpdated  = "billtype.updated"
 	KindBillTypeArchived = "billtype.archived"
-	KindRecurringCreated = "recurring.created"
-	KindRecurringUpdated = "recurring.updated"
-	KindRecurringStopped = "recurring.stopped"
 	// KindAutoConfirmSet is written by the accounts service, in the group of
-	// the recurring bill whose switch changed.
+	// the bill whose switch changed.
 	KindAutoConfirmSet = "autoconfirm.set"
 
 	// These are changes to a bill while the group splits it. A bill's own
@@ -44,6 +41,8 @@ const (
 	KindSharedStopped = "bill.stopped"
 	KindSharedRemoved = "bill.removed"
 	KindSharedDue     = "bill.due"
+	// KindSharedDueRemoved is one due date taken out of a bill.
+	KindSharedDueRemoved = "bill.dueremoved"
 )
 
 // Event is one change record. Actor is nil for a change no person made, such
@@ -53,7 +52,7 @@ type Event struct {
 	GroupID       int64
 	Actor         *money.PersonID
 	Kind          string
-	BillID        *int64
+	EntryID       *int64
 	Month         *months.Month
 	Before, After any
 }
@@ -80,7 +79,7 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, e Event) error {
 	}
 	if _, err := tx.Exec(ctx, `insert into history (group_id, actor_id, kind, entry_id, month, before, after, via_ai)
 		values ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8)`,
-		e.GroupID, actor, e.Kind, e.BillID, month, before, after, origin.IsAI(ctx)); err != nil {
+		e.GroupID, actor, e.Kind, e.EntryID, month, before, after, origin.IsAI(ctx)); err != nil {
 		return fmt.Errorf("record %s: %w", e.Kind, err)
 	}
 	return nil
@@ -110,18 +109,18 @@ func jsonOrNull(v any) (*string, error) {
 const MaxHistoryLimit = 100
 
 // HistoryEntry is one recorded change as ListHistory returns it. Actor is nil
-// for a change no person made, such as a bill the recurring schedule created.
-// Actor is set even when that person later left the group. BillID and Month
+// for a change no person made, such as a payment myFi added to a month.
+// Actor is set even when that person later left the group. EntryID and Month
 // are nil when the change has none. ViaAI is true when the change came
 // through the AI endpoint. Before and After are the stored JSON, nil
-// when the record has none: a bill as billRecord shows it, or a settlement as
+// when the record has none: a bill as entryRecord shows it, or a settlement as
 // settlementRecord shows it.
 type HistoryEntry struct {
 	ID            int64
 	At            time.Time
 	Actor         *Member
 	Kind          string
-	BillID        *int64
+	EntryID       *int64
 	Month         *months.Month
 	ViaAI         bool
 	Before, After json.RawMessage
@@ -240,7 +239,7 @@ func listHistory(ctx context.Context, tx pgx.Tx, groupID, before int64, limit in
 			pid       *int64
 			name, pic *string
 		)
-		if err := rows.Scan(&e.ID, &e.At, &e.Kind, &e.BillID, &month, &e.ViaAI, &e.Before, &e.After, &pid, &name, &pic); err != nil {
+		if err := rows.Scan(&e.ID, &e.At, &e.Kind, &e.EntryID, &month, &e.ViaAI, &e.Before, &e.After, &pid, &name, &pic); err != nil {
 			return nil, fmt.Errorf("list history: %w", err)
 		}
 		if month != nil {
@@ -283,23 +282,6 @@ func billTypeRecordOf(bt BillType) billTypeRecord {
 		r.Portions = append(r.Portions, portionEntry{PersonID: int64(p.Person), BP: int(p.BP)})
 	}
 	return r
-}
-
-// recurringRecord is what a recurring bill record shows.
-type recurringRecord struct {
-	ID            int64  `json:"id"`
-	BillTypeID    int64  `json:"billTypeId"`
-	Payee         string `json:"payee"`
-	PayerID       int64  `json:"payerId"`
-	ExpectedCents int64  `json:"expectedCents"`
-	DayOfMonth    int    `json:"dayOfMonth"`
-	StartMonth    string `json:"startMonth"`
-	Stopped       bool   `json:"stopped"`
-}
-
-func recurringRecordOf(r RecurringBill) recurringRecord {
-	return recurringRecord{ID: r.ID, BillTypeID: r.BillTypeID, Payee: r.Payee, PayerID: int64(r.Payer),
-		ExpectedCents: int64(r.Expected), DayOfMonth: r.DayOfMonth, StartMonth: r.StartMonth.String(), Stopped: r.Stopped}
 }
 
 // sharedRecord is what a change to a bill shows the group that splits it. It
@@ -368,7 +350,8 @@ func DueRecordOf(b bills.Bill, d bills.Due) DueRecord {
 
 // RecordDue records a change to a due date in the history of the group that
 // splits it, unless tx already recorded there what it did to the entry.
-func (s *Service) RecordDue(ctx context.Context, tx pgx.Tx, actor money.PersonID, groupID int64, before, after DueRecord) error {
+// after is nil for a due date taken out of the bill.
+func (s *Service) RecordDue(ctx context.Context, tx pgx.Tx, actor money.PersonID, kind string, groupID int64, before, after *DueRecord) error {
 	var done bool
 	if err := tx.QueryRow(ctx, `select exists (select 1 from history where group_id = $1 and at = now())`, groupID).Scan(&done); err != nil {
 		return fmt.Errorf("check history: %w", err)
@@ -376,7 +359,7 @@ func (s *Service) RecordDue(ctx context.Context, tx pgx.Tx, actor money.PersonID
 	if done {
 		return nil
 	}
-	return s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: KindSharedDue, Before: before, After: after})
+	return s.record(ctx, tx, Event{GroupID: groupID, Actor: &actor, Kind: kind, Before: before, After: after})
 }
 
 // WasMember reports whether a person was in a group at a time, by the group's

@@ -3,7 +3,6 @@ package mcp
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"reflect"
 	"regexp"
 	"slices"
@@ -16,7 +15,6 @@ import (
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
-	"github.com/ReignBock/myfi/internal/months"
 	"github.com/ReignBock/myfi/internal/oidctest"
 	"github.com/ReignBock/myfi/internal/splits"
 )
@@ -216,11 +214,12 @@ func day(s string) time.Time {
 }
 
 // splitsFixture is a group "House" of Jordan and Casey, with a bill type
-// "Electric" split 50/50, a $123.45 bill Jordan paid on Nov 5, and a
-// recurring "Water Co" bill Casey pays, expected at $45.50 on the 20th.
+// "Electric" split 50/50, a $123.45 bill Jordan paid on Nov 5 with its
+// entry, and a monthly "Water Co" bill Casey pays, expected at $45.50 on the
+// 20th.
 type splitsFixture struct {
-	jordan, casey                money.PersonID
-	group, billType, bill, recur int64
+	jordan, casey                       money.PersonID
+	group, billType, bill, entry, water int64
 }
 
 func (h *harness) splitsFixture() splitsFixture {
@@ -241,18 +240,24 @@ func (h *harness) splitsFixture() splitsFixture {
 		h.t.Fatal(err)
 	}
 	f.billType = bt.ID
-	b, err := h.Splits.CreateBill(ctx, f.jordan, f.group, splits.BillInput{BillTypeID: bt.ID, Payee: "Power Co",
-		Payer: f.jordan, Date: day("2026-11-05"), Actual: ptr(money.Cents(12345))})
+	split := func(payer money.PersonID) *splits.SplitInput {
+		return &splits.SplitInput{GroupID: f.group, BillTypeID: bt.ID, Payer: payer}
+	}
+	b, err := h.Accounts.CreateBill(ctx, f.jordan, accounts.BillInput{Name: "Power Co", Expected: 12345, FirstOn: day("2026-11-05"),
+		Repeat: bills.Never, Actual: ptr(money.Cents(12345)), Split: split(f.jordan)})
 	if err != nil {
 		h.t.Fatal(err)
 	}
 	f.bill = b.ID
-	r, err := h.Splits.CreateRecurring(ctx, f.jordan, f.group, splits.RecurringInput{BillTypeID: bt.ID, Payee: "Water Co",
-		Payer: f.casey, Expected: 4550, DayOfMonth: 20, StartMonth: months.Month{Year: 2026, Month: time.November}})
+	if err := h.DB.QueryRow(ctx, `select e.id from split_entries e join bill_dues d on d.id = e.bill_due_id where d.bill_id = $1`, b.ID).Scan(&f.entry); err != nil {
+		h.t.Fatal(err)
+	}
+	r, err := h.Accounts.CreateBill(ctx, f.casey, accounts.BillInput{Name: "Water Co", Expected: 4550, FirstOn: day("2026-11-20"),
+		Repeat: bills.Monthly, Split: split(f.casey)})
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	f.recur = r.ID
+	f.water = r.ID
 	return f
 }
 
@@ -290,17 +295,6 @@ func TestGetGroupTool(t *testing.T) {
 				Percent    string `json:"percent"`
 			} `json:"portions"`
 		} `json:"bill_types"`
-		RecurringBills []struct {
-			ID           int64  `json:"id"`
-			Payee        string `json:"payee"`
-			BillTypeID   int64  `json:"bill_type_id"`
-			BillTypeName string `json:"bill_type_name"`
-			PayerID      int64  `json:"payer_id"`
-			PayerName    string `json:"payer_name"`
-			Expected     string `json:"expected"`
-			DayOfMonth   int    `json:"day_of_month"`
-			StartMonth   string `json:"start_month"`
-		} `json:"recurring_bills"`
 	}
 	decode(t, callTool(t, cs, "get_group", map[string]any{"group_id": f.group}), &one)
 	if one.Group.ID != f.group || one.Group.Name != "House" {
@@ -315,18 +309,6 @@ func TestGetGroupTool(t *testing.T) {
 			t.Errorf("portion = %+v, want 50.00 with a name", p)
 		}
 	}
-	want := []string{fmt.Sprint(f.recur), "Water Co", fmt.Sprint(f.billType), "Electric", fmt.Sprint(f.casey), "Casey",
-		"45.50", "20", "2026-11"}
-	if len(one.RecurringBills) != 1 {
-		t.Fatalf("recurring = %+v", one.RecurringBills)
-	}
-	r := one.RecurringBills[0]
-	got := []string{fmt.Sprint(r.ID), r.Payee, fmt.Sprint(r.BillTypeID), r.BillTypeName, fmt.Sprint(r.PayerID), r.PayerName,
-		r.Expected, fmt.Sprint(r.DayOfMonth), r.StartMonth}
-	if !slices.Equal(got, want) {
-		t.Errorf("recurring = %v, want %v", got, want)
-	}
-
 	if text := toolText(t, callTool(t, cs, "get_group", map[string]any{"group_id": f.group + 100})); text != "Not found, or not shared with you." {
 		t.Errorf("missing group: %q", text)
 	}
@@ -351,8 +333,10 @@ func TestGetMonthTool(t *testing.T) {
 	}
 
 	type bill struct {
-		ID           int64  `json:"id"`
-		Payee        string `json:"payee"`
+		ID           int64  `json:"entry_id"`
+		BillID       int64  `json:"bill_id"`
+		ScheduledOn  string `json:"scheduled_on"`
+		Payee        string `json:"name"`
 		BillTypeName string `json:"bill_type_name"`
 		PayerName    string `json:"payer_name"`
 		Date         string `json:"date"`
@@ -391,17 +375,17 @@ func TestGetMonthTool(t *testing.T) {
 	if month.Month != "2026-11" || month.Version == "" {
 		t.Errorf("month = %q version %q", month.Month, month.Version)
 	}
-	i := slices.IndexFunc(month.Bills, func(b bill) bool { return b.ID == f.bill })
+	i := slices.IndexFunc(month.Bills, func(b bill) bool { return b.ID == f.entry })
 	if i < 0 {
 		t.Fatalf("bills = %+v", month.Bills)
 	}
-	if b := month.Bills[i]; b.Payee != "Power Co" || b.Actual != "123.45" || b.BillTypeName != "Electric" ||
+	if b := month.Bills[i]; b.Payee != "Power Co" || b.BillID != f.bill || b.ScheduledOn != "2026-11-05" || b.Actual != "123.45" || b.BillTypeName != "Electric" ||
 		b.PayerName != "Jordan" || b.Date != "2026-11-05" || len(b.Portions) != 2 || b.Portions[0].Percent != "50.00" {
 		t.Errorf("bill = %+v", b)
 	}
 	for _, b := range month.Bills {
 		if b.Payee == "Water Co" && b.Expected != "45.50" {
-			t.Errorf("recurring bill = %+v, want expected 45.50", b)
+			t.Errorf("water bill = %+v, want expected 45.50", b)
 		}
 	}
 	if len(month.Balances) != 2 {
@@ -421,10 +405,10 @@ func TestGetMonthTool(t *testing.T) {
 	checkDollars(t, "transfer", month.Transfers[0].Amount)
 
 	var one struct {
-		Bill bill `json:"bill"`
+		Bill bill `json:"entry"`
 	}
-	decode(t, callTool(t, cs, "get_month", map[string]any{"group_id": f.group, "bill_id": f.bill}), &one)
-	if one.Bill.ID != f.bill || one.Bill.Actual != "123.45" || one.Bill.Links == nil ||
+	decode(t, callTool(t, cs, "get_month", map[string]any{"group_id": f.group, "entry_id": f.entry}), &one)
+	if one.Bill.ID != f.entry || one.Bill.Actual != "123.45" || one.Bill.Links == nil ||
 		one.Bill.PayerName != "Jordan" || len(one.Bill.Portions) != 2 || one.Bill.Portions[0].PersonName == "" {
 		t.Errorf("bill = %+v", one.Bill)
 	}
@@ -700,7 +684,7 @@ func TestGetHistoryTool(t *testing.T) {
 	for _, e := range group.Entries {
 		if e.After != nil && e.After["payee"] == "Power Co" && e.Action == "bill.created" {
 			found = true
-			if e.After["actualDollars"] != "123.45" || e.ActorName != "Jordan" {
+			if e.After["actualDollars"] != "123.45" {
 				t.Errorf("bill record = %+v", e)
 			}
 			if _, ok := e.After["actualCents"]; ok {
@@ -710,6 +694,9 @@ func TestGetHistoryTool(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("no bill.created record for Power Co: %+v", group.Entries)
+	}
+	if i := slices.Index(group.actions(), "bill.added"); i < 0 || group.Entries[i].ActorName == "" {
+		t.Errorf("no bill.added record with who added it: %+v", group.Entries)
 	}
 
 	var limited historyOut
@@ -802,8 +789,8 @@ func newestFirst(t *testing.T, what string, o historyOut) {
 	}
 }
 
-// get_account reads a recurring bill's auto-confirm switch.
-func TestGetAccountRecurringAutoConfirm(t *testing.T) {
+// get_account reads the auto-confirm switch of a bill that repeats.
+func TestGetAccountBillAutoConfirm(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	f := h.splitsFixture()
@@ -817,22 +804,22 @@ func TestGetAccountRecurringAutoConfirm(t *testing.T) {
 			Offered bool `json:"offered"`
 		} `json:"auto_confirm"`
 	}
-	decode(t, callTool(t, cs, "get_account", map[string]any{"recurring_bill_id": f.recur}), &out)
+	decode(t, callTool(t, cs, "get_account", map[string]any{"bill_id": f.water}), &out)
 	if out.Account != nil || out.AutoConfirm == nil || out.AutoConfirm.On || out.AutoConfirm.Offered {
 		t.Errorf("fresh switch = %+v %+v", out.Account, out.AutoConfirm)
 	}
 	h.exec(`insert into auto_confirm (person_id, target_kind, target_id, "on", streak) values ($1, 'bill', $2, true, 3)`,
-		int64(f.jordan), f.recur)
-	decode(t, callTool(t, cs, "get_account", map[string]any{"recurring_bill_id": f.recur}), &out)
+		int64(f.jordan), f.water)
+	decode(t, callTool(t, cs, "get_account", map[string]any{"bill_id": f.water}), &out)
 	if out.AutoConfirm == nil || !out.AutoConfirm.On || out.AutoConfirm.Streak != 3 || !out.AutoConfirm.Offered {
 		t.Errorf("switch on = %+v", out.AutoConfirm)
 	}
 
-	if text := toolText(t, callTool(t, cs, "get_account", map[string]any{"recurring_bill_id": f.recur + 100})); text != "Not found, or not shared with you." {
-		t.Errorf("missing recurring bill: %q", text)
+	if text := toolText(t, callTool(t, cs, "get_account", map[string]any{"bill_id": f.water + 100})); text != "Not found, or not shared with you." {
+		t.Errorf("missing bill: %q", text)
 	}
-	for _, args := range []map[string]any{nil, {"account_id": 1, "recurring_bill_id": f.recur}} {
-		if text := toolText(t, callTool(t, cs, "get_account", args)); text != "Give account_id or recurring_bill_id, exactly one." {
+	for _, args := range []map[string]any{nil, {"account_id": 1, "bill_id": f.water}} {
+		if text := toolText(t, callTool(t, cs, "get_account", args)); text != "Give account_id or bill_id, exactly one." {
 			t.Errorf("%v: %q", args, text)
 		}
 	}

@@ -13,7 +13,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { api, call } from '#lib/api/client.ts';
-	import { billLinks, historyRows, type HistoryNames } from '#lib/historyText.ts';
+	import { historyLinks, historyRows, type HistoryNames } from '#lib/historyText.ts';
 	import { loadMe } from '#lib/session.ts';
 	import HistoryList from './HistoryList.svelte';
 	import LoadFailed from './LoadFailed.svelte';
@@ -61,7 +61,7 @@
 
 	const names = $derived<HistoryNames>({ people, accounts, types, selfId, currency });
 	const rows = $derived(historyRows(entries ?? [], names));
-	const links = $derived(billLinks(linked ? (entries ?? []) : []));
+	const links = $derived(historyLinks(linked ? (entries ?? []) : []));
 
 	function named(list: { id: number; name: string }[]): [number, string][] {
 		return list.map((p) => [p.id, p.name]);

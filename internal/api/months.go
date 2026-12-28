@@ -24,19 +24,20 @@ func (s *Server) readMonth(ctx context.Context, me money.PersonID, group int64, 
 	if err != nil {
 		return splits.MonthView{}, nil, err
 	}
-	targets, err := s.Accounts.EntryTargets(ctx, me, v.Bills)
+	ids := make([]int64, 0, len(v.Bills))
+	for _, e := range v.Bills {
+		ids = append(ids, e.ID)
+	}
+	targets, err := s.Accounts.EntryTargets(ctx, me, ids)
 	return v, targets, err
 }
 
 // monthView returns a month as the caller sees it, each row with the bill or the
 // transaction it opens, from targets.
 func monthView(v splits.MonthView, targets map[int64]accounts.EntryTarget) gen.MonthView {
-	bills := make([]gen.Bill, 0, len(v.Bills))
-	for _, b := range v.Bills {
-		x := toBill(b)
-		t := targets[b.ID]
-		x.BillId, x.TransactionId, x.AccountId = t.BillID, t.TransactionID, t.AccountID
-		bills = append(bills, x)
+	bills := make([]gen.SplitEntry, 0, len(v.Bills))
+	for _, e := range v.Bills {
+		bills = append(bills, toOpenedEntry(e, targets[e.ID]))
 	}
 	balances := make([]gen.Balance, 0, len(v.Balances))
 	for _, b := range v.Balances {

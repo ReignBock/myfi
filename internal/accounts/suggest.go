@@ -108,8 +108,8 @@ const (
 // Suggestion is a suggested link for one of the actor's transactions.
 // Amount keeps the bank's sign. TargetID is a bill's due date for a bill, an
 // account for a payment, the money in for a transfer, the expected transaction
-// for an expected one, and the pay source for pay. BillID is the bill of a due
-// date. GroupID is the group that shares it, nil for a private one, and EntryID
+// for an expected one, and the pay source for pay. BillID and ScheduledOn
+// name a due date, nil when the actor cannot open its bill. GroupID is the group that shares it, nil for a private one, and EntryID
 // its split entry, nil until it has one. All are nil for other kinds.
 // TargetName is the bill's name, the account's shown name, or the expected
 // transaction's description.
@@ -135,6 +135,7 @@ type Suggestion struct {
 	TargetKind    string
 	TargetID      int64
 	BillID        *int64
+	ScheduledOn   *time.Time
 	EntryID       *int64
 	TargetName    string
 	GroupID       *int64
@@ -1118,13 +1119,13 @@ type commentedRecord struct {
 	Description   string `json:"description"`
 }
 
-// autoConfirmRecord is what an auto-confirm change records. The recurring
-// bill's payee shows in the group's history; an account's own history leaves
-// the field out.
+// autoConfirmRecord is what an auto-confirm change records. The bill and its
+// name show in the group's history; an account's own history leaves them out. The
+// bill is under recurringBillId, the name that older rows have too.
 type autoConfirmRecord struct {
-	On              bool   `json:"on"`
-	RecurringBillID int64  `json:"recurringBillId,omitempty"`
-	Payee           string `json:"payee,omitempty"`
+	On     bool   `json:"on"`
+	BillID int64  `json:"recurringBillId,omitempty"`
+	Payee  string `json:"payee,omitempty"`
 }
 
 // lockAccount locks an account for a change myFi makes by itself.
@@ -1293,10 +1294,10 @@ func (s *Service) Reject(ctx context.Context, actor money.PersonID, suggestionID
 	})
 }
 
-// SetAutoConfirm turns the actor's auto-confirm switch for a recurring bill
+// SetAutoConfirm turns the actor's auto-confirm switch for a split bill that repeats
 // (kind "bill") or a card, loan or promotion (kind "account") on or
 // off. Turning it on needs a streak of three: a ConflictError before then.
-// Turning it off is always allowed and keeps the streak. A recurring bill
+// Turning it off is always allowed and keeps the streak. A bill
 // needs membership of its group; an account needs edit rights on it.
 func (s *Service) SetAutoConfirm(ctx context.Context, actor money.PersonID, targetKind string, targetID int64, on bool) error {
 	if err := checkAutoTarget(ctx, s.db, actor, targetKind, targetID); err != nil {
@@ -1329,10 +1330,10 @@ func (s *Service) SetAutoConfirm(ctx context.Context, actor money.PersonID, targ
 		var payee string
 		if err := tx.QueryRow(ctx, `select sp.group_id, b.name from bills b join bill_splits sp on sp.bill_id = b.id and sp.ended_on is null
 			where b.id = $1`, targetID).Scan(&group, &payee); err != nil {
-			return fmt.Errorf("read recurring bill: %w", err)
+			return fmt.Errorf("read bill: %w", err)
 		}
-		before.RecurringBillID, before.Payee = targetID, payee
-		after.RecurringBillID, after.Payee = targetID, payee
+		before.BillID, before.Payee = targetID, payee
+		after.BillID, after.Payee = targetID, payee
 		return recordGroup(ctx, tx, group, actor, splits.KindAutoConfirmSet, before, after)
 	})
 }
@@ -1354,7 +1355,7 @@ func (s *Service) AutoConfirmOf(ctx context.Context, actor money.PersonID, targe
 }
 
 // checkAutoTarget checks that the actor may have a switch for the target: a
-// member of a recurring bill's group, or an editor of a card, loan or
+// member of the group that splits a repeating bill, or an editor of a card, loan or
 // promotion. A target the actor cannot see is ErrNotFound; an account they
 // can only view is ErrForbidden.
 func checkAutoTarget(ctx context.Context, q querier, actor money.PersonID, kind string, id int64) error {
@@ -1372,7 +1373,7 @@ func checkAutoTarget(ctx context.Context, q querier, actor money.PersonID, kind 
 			return ErrNotFound
 		}
 		if err != nil {
-			return fmt.Errorf("read recurring bill: %w", err)
+			return fmt.Errorf("read bill: %w", err)
 		}
 		return nil
 	case AutoAccount:
@@ -1392,5 +1393,5 @@ func checkAutoTarget(ctx context.Context, q querier, actor money.PersonID, kind 
 		}
 		return nil
 	}
-	return &ValidationError{Field: "targetKind", Message: "Auto-confirm is for a recurring bill or an account."}
+	return &ValidationError{Field: "targetKind", Message: "Auto-confirm is for a split bill that repeats, or an account."}
 }

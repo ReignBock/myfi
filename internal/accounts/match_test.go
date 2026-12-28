@@ -323,8 +323,7 @@ func TestSyncMatchesOnItsOwn(t *testing.T) {
 	conn := f.connect(jordan)
 	f.syncNow(jordan, conn.ID)
 	acct := f.scalar(`select id from accounts where simplefin_id = 'a1'`)
-	_, err := f.svc.AddExpected(f.ctx, jordan, acct, accounts.EntryInput{PostedOn: day("2026-11-14"), Amount: -4500,
-		Description: "Water", Repeat: accounts.RepeatMonthly})
+	_, err := f.svc.CreateBill(f.ctx, jordan, accounts.BillInput{Name: "Water", Expected: 4500, FirstOn: day("2026-11-14"), Repeat: bills.Monthly, PaidFrom: &acct})
 	f.check(err)
 
 	// $45.45 against $45.00 is exactly 1% off: paid as expected.
@@ -436,7 +435,7 @@ func TestChangeSetsTheRepeatingAmount(t *testing.T) {
 	last := h[len(h)-1]
 	var before, after struct {
 		TransactionID int64        `json:"transactionId"`
-		BillID        int64        `json:"ownBillId"`
+		BillID        int64        `json:"billId"`
 		Answer        string       `json:"answer"`
 		Amount        *money.Cents `json:"amountCents"`
 	}

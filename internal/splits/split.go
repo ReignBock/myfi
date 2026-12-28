@@ -17,8 +17,7 @@ import (
 
 // Splitting a bill. A split is the agreement that a group shares a bill. Each
 // due date it covers gets one entry, which copies the payer and percentages
-// when it is made: later changes to the split never change it. This package's
-// Bill is an entry.
+// when it is made: later changes to the split never change it.
 //
 // Lock order: the group's row, then the bill's row, then account rows in ID
 // order. The methods taking a pgx.Tx run inside the caller's transaction, and
@@ -28,7 +27,8 @@ const (
 	reasonSettledEntry = "This bill's month is settled. Reopen the month to change it."
 	reasonOtherGroup   = "This bill is already split with another group. End that split first."
 	reasonPayerOutside = "The account's owner must be a member of the group to pay this bill."
-	reasonNoEntry      = "This due date is not split yet, so it has no percentages of its own."
+	reasonNoEntry      = "This due date is not split yet, so its split cannot change."
+	reasonLinkedPayer  = "The account that pays this bill decides who paid."
 
 	// ReasonOneOwner is why a shared bill takes no payment of a second person.
 	ReasonOneOwner = "All of a bill's transactions must come from one person's accounts."
@@ -224,7 +224,7 @@ func (s *Service) SplitAccountBill(ctx context.Context, tx pgx.Tx, actor money.P
 }
 
 // setSplit is SetSplit for a split that starts on in.FromOn, whatever the bill's
-// due dates: the first day of a recurring bill's start month.
+// due dates.
 func (s *Service) setSplit(ctx context.Context, tx pgx.Tx, actor money.PersonID, b bills.Bill, in SplitInput) (Split, error) {
 	if ok, err := isMember(ctx, tx, in.GroupID, actor); err != nil {
 		return Split{}, err
@@ -381,7 +381,7 @@ func (s *Service) RemoveUnpaid(ctx context.Context, tx pgx.Tx, actor money.Perso
 // caller has checked that its month is not settled. actor is nil when no person
 // made the change.
 func (s *Service) RemoveEntry(ctx context.Context, tx pgx.Tx, actor *money.PersonID, groupID, id int64) error {
-	cur, err := s.loadBillIn(ctx, tx, groupID, id)
+	cur, err := s.loadEntryIn(ctx, tx, groupID, id)
 	if err != nil {
 		return err
 	}
@@ -411,14 +411,14 @@ func CheckOpen(ctx context.Context, q querier, dueID int64) error {
 
 // deleteEntry marks an entry deleted and records it. actor is nil when no person
 // deleted it.
-func (s *Service) deleteEntry(ctx context.Context, tx pgx.Tx, actor *money.PersonID, cur Bill) error {
+func (s *Service) deleteEntry(ctx context.Context, tx pgx.Tx, actor *money.PersonID, cur Entry) error {
 	if _, err := tx.Exec(ctx, `
 		update split_entries set deleted_at = now(), revision = revision + 1, updated_at = now() where id = $1`,
 		cur.ID); err != nil {
 		return fmt.Errorf("delete bill: %w", err)
 	}
 	return s.record(ctx, tx, Event{GroupID: cur.GroupID, Actor: actor, Kind: KindBillDeleted,
-		BillID: &cur.ID, Month: &cur.Month, Before: recordOf(cur)})
+		EntryID: &cur.ID, Month: &cur.Month, Before: recordOf(cur)})
 }
 
 // MakeEntries makes the missing entries of the bill's running split sp: one
@@ -528,49 +528,49 @@ type entryValues struct {
 }
 
 // valuesOf returns the values an entry has now.
-func valuesOf(b Bill) entryValues {
+func valuesOf(b Entry) entryValues {
 	return entryValues{dueID: b.DueID, billTypeID: b.BillTypeID, payee: b.Payee, comment: b.Comment, payer: b.Payer, date: b.Date,
 		month: b.Month, expected: b.Expected, actual: b.Actual, portions: b.Portions}
 }
 
 // insertEntry stores a new entry of the group and records it. actor is nil
 // when no person made it.
-func (s *Service) insertEntry(ctx context.Context, tx pgx.Tx, actor *money.PersonID, groupID int64, v entryValues) (Bill, error) {
+func (s *Service) insertEntry(ctx context.Context, tx pgx.Tx, actor *money.PersonID, groupID int64, v entryValues) (Entry, error) {
 	var id int64
 	if err := tx.QueryRow(ctx, `
 		insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents, actual_cents, comment, bill_due_id)
 		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
 		groupID, v.billTypeID, v.payee, int64(v.payer), v.date, v.month.FirstDay(), v.expected, v.actual, v.comment, v.dueID,
 	).Scan(&id); err != nil {
-		return Bill{}, fmt.Errorf("insert bill: %w", err)
+		return Entry{}, fmt.Errorf("insert bill: %w", err)
 	}
-	if err := setBillPortions(ctx, tx, id, v.portions); err != nil {
-		return Bill{}, err
+	if err := setEntryPortions(ctx, tx, id, v.portions); err != nil {
+		return Entry{}, err
 	}
-	b, err := s.loadBillIn(ctx, tx, groupID, id)
+	b, err := s.loadEntryIn(ctx, tx, groupID, id)
 	if err != nil {
-		return Bill{}, err
+		return Entry{}, err
 	}
 	return b, s.record(ctx, tx, Event{GroupID: groupID, Actor: actor, Kind: KindBillCreated,
-		BillID: &id, Month: &b.Month, After: recordOf(b)})
+		EntryID: &id, Month: &b.Month, After: recordOf(b)})
 }
 
 // updateEntry gives an entry the values v, raises its revision and records the
 // change. always records it even when no value changed.
-func (s *Service) updateEntry(ctx context.Context, tx pgx.Tx, actor *money.PersonID, cur Bill, v entryValues, always bool) (Bill, error) {
+func (s *Service) updateEntry(ctx context.Context, tx pgx.Tx, actor *money.PersonID, cur Entry, v entryValues, always bool) (Entry, error) {
 	if _, err := tx.Exec(ctx, `
 		update split_entries set bill_type_id = $2, payee = $3, payer_id = $4, bill_date = $5, month = $6,
 			expected_cents = $7, actual_cents = $8, comment = $9, revision = revision + 1, updated_at = now()
 		where id = $1`,
 		cur.ID, v.billTypeID, v.payee, int64(v.payer), v.date, v.month.FirstDay(), v.expected, v.actual, v.comment); err != nil {
-		return Bill{}, fmt.Errorf("update bill: %w", err)
+		return Entry{}, fmt.Errorf("update bill: %w", err)
 	}
-	if err := setBillPortions(ctx, tx, cur.ID, v.portions); err != nil {
-		return Bill{}, err
+	if err := setEntryPortions(ctx, tx, cur.ID, v.portions); err != nil {
+		return Entry{}, err
 	}
-	b, err := s.loadBillIn(ctx, tx, cur.GroupID, cur.ID)
+	b, err := s.loadEntryIn(ctx, tx, cur.GroupID, cur.ID)
 	if err != nil {
-		return Bill{}, err
+		return Entry{}, err
 	}
 	before, after := recordOf(cur), recordOf(b)
 	same, err := sameJSON(before, after)
@@ -581,7 +581,7 @@ func (s *Service) updateEntry(ctx context.Context, tx pgx.Tx, actor *money.Perso
 		return b, nil
 	}
 	return b, s.record(ctx, tx, Event{GroupID: cur.GroupID, Actor: actor, Kind: KindBillUpdated,
-		BillID: &cur.ID, Month: &b.Month, Before: before, After: after})
+		EntryID: &cur.ID, Month: &b.Month, Before: before, After: after})
 }
 
 // SyncEntry brings the entry of a due date in line with it: its name, date,
@@ -596,7 +596,7 @@ func (s *Service) SyncEntry(ctx context.Context, tx pgx.Tx, actor *money.PersonI
 	if err != nil || id == 0 {
 		return err
 	}
-	cur, settled, err := s.editableBill(ctx, tx, groupID, id)
+	cur, settled, err := s.editableEntry(ctx, tx, groupID, id)
 	if err != nil {
 		return err
 	}
@@ -630,10 +630,9 @@ func EntryOfDue(ctx context.Context, q querier, dueID int64) (groupID, id int64,
 	return groupID, id, nil
 }
 
-// SetEntryPortions gives the entry of a due date its own percentages, for a
-// member of its group. They must name every member once and add up to 100%. A
-// due date with no entry, or an entry in a settled month, is a ConflictError.
-func (s *Service) SetEntryPortions(ctx context.Context, tx pgx.Tx, actor money.PersonID, dueID int64, p []money.Portion) error {
+// SetEntrySplit changes the entry of a due date by the rules of ChangeEntry, for
+// a member of its group. A due date with no entry is a ConflictError.
+func (s *Service) SetEntrySplit(ctx context.Context, tx pgx.Tx, actor money.PersonID, dueID int64, in EntryChange) error {
 	groupID, id, err := EntryOfDue(ctx, tx, dueID)
 	if err != nil {
 		return err
@@ -646,22 +645,13 @@ func (s *Service) SetEntryPortions(ctx context.Context, tx pgx.Tx, actor money.P
 	} else if !ok {
 		return ErrNotFound
 	}
-	cur, _, err := s.editableBill(ctx, tx, groupID, id)
-	if err != nil {
-		return err
-	}
-	if err := checkPortions(ctx, tx, groupID, p); err != nil {
-		return err
-	}
-	v := valuesOf(cur)
-	v.portions = p
-	_, err = s.updateEntry(ctx, tx, &actor, cur, v, false)
+	_, err = s.ChangeEntry(ctx, tx, actor, groupID, id, in)
 	return err
 }
 
 // EntriesOf returns the entries of a bill's due dates, by the due date's ID. It
 // checks no rights.
-func (s *Service) EntriesOf(ctx context.Context, q querier, billID int64) (map[int64]Bill, error) {
+func (s *Service) EntriesOf(ctx context.Context, q querier, billID int64) (map[int64]Entry, error) {
 	rows, err := q.Query(ctx, `select e.group_id, e.id from split_entries e join bill_dues d on d.id = e.bill_due_id
 		where d.bill_id = $1 and e.deleted_at is null order by e.id`, billID)
 	if err != nil {
@@ -674,9 +664,9 @@ func (s *Service) EntriesOf(ctx context.Context, q querier, billID int64) (map[i
 	if err != nil {
 		return nil, fmt.Errorf("list entries of bill %d: %w", billID, err)
 	}
-	out := make(map[int64]Bill, len(keys))
+	out := make(map[int64]Entry, len(keys))
 	for _, k := range keys {
-		e, err := s.loadBillIn(ctx, q, k.group, k.id)
+		e, err := s.loadEntryIn(ctx, q, k.group, k.id)
 		if err != nil {
 			return nil, err
 		}
@@ -878,7 +868,7 @@ func DropSplits(ctx context.Context, tx pgx.Tx, billID int64) error {
 }
 
 // syncedValues returns the values of cur with what its due date says now.
-func syncedValues(ctx context.Context, tx pgx.Tx, cur Bill, settled map[months.Month]bool) (entryValues, error) {
+func syncedValues(ctx context.Context, tx pgx.Tx, cur Entry, settled map[months.Month]bool) (entryValues, error) {
 	v := valuesOf(cur)
 	if err := tx.QueryRow(ctx, `select coalesce(d.name, `+bills.NameSQL+`), d.due_on, d.expected_cents, d.actual_cents, d.comment
 		from bill_dues d join bills b on b.id = d.bill_id where d.id = $1`, *cur.DueID).
@@ -903,7 +893,7 @@ func sameCents(a, b *money.Cents) bool {
 
 // checkLinkPayer checks that payer, the owner of an account a transaction
 // comes from, may pay an entry.
-func checkLinkPayer(ctx context.Context, tx pgx.Tx, cur Bill, payer money.PersonID) error {
+func checkLinkPayer(ctx context.Context, tx pgx.Tx, cur Entry, payer money.PersonID) error {
 	if payer == cur.Payer {
 		return nil
 	}

@@ -1,24 +1,12 @@
-// Linking a transaction manually: which rows may be linked and to what, the
-// choices the picker offers, and the form that splits a transaction. The
-// server checks every rule again and its refusal is what the person reads.
+// Linking a transaction manually: which rows may be linked and to what, and the
+// choices the picker offers. The server checks every rule again and its refusal
+// is what the person reads.
 
 import type { components } from './api/schema';
-import {
-	activeTypes,
-	centsToInput,
-	maxPayee,
-	splitChanged,
-	toInput,
-	typePortions,
-	type FormState
-} from './billForm.ts';
-import { formatCents } from './money.ts';
+import { repeatLine, statusWords, type BillDue, type BillSummary } from './bills.ts';
 import { formatDate } from './dates.svelte.ts';
+import { formatMoney } from './overview.ts';
 
-type BillType = components['schemas']['BillType'];
-type BillLink = components['schemas']['BillLink'];
-type Portion = components['schemas']['Portion'];
-type BillFromTransactionInput = components['schemas']['BillFromTransactionInput'];
 type LinkSummary = components['schemas']['LinkSummary'];
 type Source = components['schemas']['Transaction']['source'];
 
@@ -31,8 +19,8 @@ type Row = {
 	links: Pick<LinkSummary, 'kind'>[];
 };
 
-/** What the picker can link a row to. newBill makes a shared bill from it. */
-export type LinkKind = 'bill' | 'newBill' | 'payment' | 'transfer';
+/** What the picker can link a row to. */
+export type LinkKind = 'bill' | 'payment' | 'transfer';
 
 /**
  * Whether a row gets Link: edit rights on its account, posted, not
@@ -46,13 +34,27 @@ export function canLink(
 }
 
 /**
- * The links a row of an account in currency can make. Only money out pays a bill
- * or a card, and only US dollars a shared bill; money in can only be the other
- * half of a transfer.
+ * The links a row can make. Only money out pays a bill or a card; money in can
+ * only be the other half of a transfer.
  */
-export function linkKinds(amountCents: number, currency: string): LinkKind[] {
-	if (amountCents >= 0) return ['transfer'];
-	return currency === 'USD' ? ['bill', 'newBill', 'payment', 'transfer'] : ['payment', 'transfer'];
+export function linkKinds(amountCents: number): LinkKind[] {
+	return amountCents < 0 ? ['bill', 'payment', 'transfer'] : ['transfer'];
+}
+
+/** Whether a row gets Make a bill: money out that may be linked. */
+export function canMakeBill(t: Omit<Row, 'id' | 'postedOn'>, editable: boolean): boolean {
+	return t.amountCents < 0 && canLink(t, editable);
+}
+
+/** The private bill that a row pays, for Split this bill, or null. */
+export function billToSplit(
+	links: Pick<LinkSummary, 'kind' | 'billId' | 'groupId'>[],
+	editable: boolean,
+	groups: number,
+	currency: string
+): number | null {
+	if (!editable || groups === 0 || currency !== 'USD') return null;
+	return links.find((l) => l.kind === 'expected' && l.groupId == null)?.billId ?? null;
 }
 
 /**
@@ -104,81 +106,74 @@ export function transferMatches<R extends Row>(t: Row, rows: R[]): R[] {
 	);
 }
 
-/** A bill as the picker lists it: payee, date, and its amount when known. */
-export function billChoiceText(b: {
-	payee: string;
-	date: string;
-	actualCents?: number;
-	expectedCents?: number;
-}): string {
-	const parts = [b.payee, formatDate(b.date)];
-	if (b.actualCents != null) parts.push(formatCents(b.actualCents));
-	else if (b.expectedCents != null) parts.push(`expected ${formatCents(b.expectedCents)}`);
-	return parts.join(', ');
-}
-
 /**
- * The form for the split of a transaction alone: what it spent as the
- * amount, its date, its description as the payee, and the account's owner
- * as the payer.
+ * The bills a transaction of ownerId's account can pay: entered ones in its
+ * currency that the person can change, or that a group with the owner splits.
+ * Those with something left to pay come first, then by name.
  */
-export function billFormFromTransaction(
-	t: { amountCents: number; postedOn: string; description: string },
-	group: { members: { id: number }[] },
-	types: BillType[],
+export function linkBills(
+	bills: BillSummary[],
+	groups: { id: number; members: { id: number }[] }[],
 	ownerId: number,
-	today: string
-): FormState {
-	const type = activeTypes(types)[0];
-	const payer = group.members.find((m) => m.id === ownerId) ?? group.members[0];
-	return {
-		amount: centsToInput(Math.abs(t.amountCents)),
-		payee: [...t.description.trim()].slice(0, maxPayee).join(''),
-		billTypeId: type?.id ?? null,
-		payerId: payer?.id ?? null,
-		date: t.postedOn,
-		comment: '',
-		overrideSplit: false,
-		portions: typePortions(type, group.members),
-		today
-	};
+	currency: string
+): BillSummary[] {
+	const shared = new Set(linkGroups(groups, ownerId).map((g) => g.id));
+	return bills
+		.filter((b) => b.kind === 'bill' && !b.nameHidden && b.currency === currency)
+		.filter((b) => (b.split ? shared.has(b.split.groupId) : b.can.change))
+		.sort(
+			(a, b) => Number(!a.next) - Number(!b.next) || a.name.localeCompare(b.name) || b.id - a.id
+		);
 }
 
-/** The request that makes the bill: the transaction sets its amount. */
-export function billFromTransactionInput(
-	f: FormState,
-	types: BillType[],
-	groupId: number
-): BillFromTransactionInput {
-	const body = toInput(f, types);
-	delete body.actualCents;
-	return { groupId, ...body };
+/** A bill as the picker lists it: its name, and when it is due where others share the name. */
+export function billChoiceText(b: BillSummary, bills: BillSummary[]): string {
+	if (!bills.some((x) => x.id !== b.id && x.name === b.name)) return b.name;
+	const line = b.repeat === 'never' ? null : repeatLine(b);
+	const when = line
+		? line.charAt(0).toLowerCase() + line.slice(1)
+		: b.firstOn && formatDate(b.firstOn);
+	return when ? `${b.name}, ${when}` : b.name;
 }
 
 /**
- * What goes with the split of one transaction when that is unlinked, besides
- * the split itself: "its comment and its own percentages". Null when it has
- * neither, so nothing typed is lost.
+ * The bill to start with: of those with something left to pay, else of all, the
+ * one whose expected amount is nearest to what t spent.
  */
-export function splitLoss(
-	entry: { comment: string; portions: Portion[] },
-	type: BillType | undefined
-): string | null {
-	const lost = [
-		entry.comment !== '' && 'its comment',
-		splitChanged(entry.portions, type) && 'its own percentages'
-	].filter(Boolean);
-	return lost.length > 0 ? lost.join(' and ') : null;
+export function nearestBill(t: { amountCents: number }, bills: BillSummary[]): BillSummary | null {
+	const off = (b: BillSummary) =>
+		Math.abs((b.next?.expectedCents ?? b.expectedCents ?? 0) + t.amountCents);
+	const open = bills.filter((b) => b.next);
+	return (open.length > 0 ? open : bills).reduce<BillSummary | null>(
+		(x, b) => (x && off(x) <= off(b) ? x : b),
+		null
+	);
 }
 
-/**
- * The control a bill's linked transaction gets: Undo for an automatic link,
- * Unlink for another, and none for people who cannot edit its account (the
- * server gives them no transaction ID).
- */
-export function billLinkControl(
-	l: Pick<BillLink, 'automatic' | 'transactionId'>
-): 'Undo' | 'Unlink' | null {
-	if (l.transactionId == null) return null;
-	return l.automatic ? 'Undo' : 'Unlink';
+/** The due dates that can still take a payment, newest first. */
+export function linkDues(dues: BillDue[]): BillDue[] {
+	return dues.filter((d) => !d.settled).reverse();
+}
+
+/** The due date to start with: the unpaid one nearest to the transaction, else the nearest. */
+export function nearestDue(t: { postedOn: string }, dues: BillDue[]): BillDue | null {
+	const open = dues.filter((d) => d.status === 'notPaid' || d.status === 'overdue');
+	const off = (d: BillDue) => Math.abs(day(d.dueOn) - day(t.postedOn));
+	return (open.length > 0 ? open : dues).reduce<BillDue | null>(
+		(x, d) => (x && off(x) <= off(d) ? x : d),
+		null
+	);
+}
+
+/** A due date as the picker lists it: "Dec 21, 2026, expected $138.40, overdue". */
+export function dueChoiceText(d: BillDue): string {
+	const amount =
+		d.actualCents != null
+			? formatMoney(d.actualCents, d.currency)
+			: d.expectedCents != null
+				? `expected ${formatMoney(d.expectedCents, d.currency)}`
+				: null;
+	return [formatDate(d.dueOn), amount, statusWords[d.status].toLowerCase()]
+		.filter(Boolean)
+		.join(', ');
 }

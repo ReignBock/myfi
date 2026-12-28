@@ -2,11 +2,11 @@
 	import { onMount, untrack } from 'svelte';
 	import { api, ApiError, call } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { dateWindow, maxComment } from '#lib/billForm.ts';
 	import {
 		billProblem,
-		currentPortions,
+		dateWindow,
 		dueForm,
+		maxComment,
 		moneyUnit,
 		toDueInput,
 		validateDue,
@@ -17,14 +17,15 @@
 	import { focusProblem } from '#lib/formProblems.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
-	import PortionsEditor from './PortionsEditor.svelte';
+	import EntrySplitFields from './EntrySplitFields.svelte';
 
-	// Changes one due date of a bill: its date, amounts and comment, and the
-	// percentages of its split. It sends only what the person changed.
+	// Changes one due date of a bill: its date, amounts and comment, and how it
+	// is split. It sends only what the person changed.
 	let {
 		bill,
 		due,
 		members,
+		types,
 		today,
 		onsaved,
 		oncancel,
@@ -34,6 +35,8 @@
 		due: BillDue;
 		/** The members of the group that shares the due date, when its split can change. */
 		members: components['schemas']['Person'][];
+		/** That group's bill types. */
+		types: components['schemas']['BillType'][];
 		today: string;
 		/** Runs with the saved due date and the actual amount, when one was typed. */
 		onsaved: (saved: BillDue, actualCents: number | undefined) => Promise<void>;
@@ -91,11 +94,6 @@
 		} finally {
 			saving = false;
 		}
-	}
-
-	// A new split is for current members only: typing one drops who has left.
-	function dropFormer() {
-		if (form.portions.some((p) => p.former)) form.portions = currentPortions(form.portions);
 	}
 </script>
 
@@ -155,15 +153,17 @@
 			{/snippet}
 		</Field>
 	{/if}
-	{#if due.can.portions && form.portions.length > 0}
-		<div oninput={dropFormer}>
-			<PortionsEditor
-				{members}
-				bind:portions={form.portions}
-				{errors}
-				legend="Split for this due date"
-			/>
-		</div>
+	{#if members.length > 0}
+		<EntrySplitFields
+			bind:split={form}
+			{members}
+			{types}
+			people={bill.people}
+			change={due.can.portions}
+			payer={due.can.payer}
+			{errors}
+			legend="Split for this due date"
+		/>
 	{/if}
 	<div class="buttons">
 		<Button variant="secondary" disabled={saving} onclick={oncancel}>Cancel</Button>

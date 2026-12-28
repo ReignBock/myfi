@@ -22,6 +22,9 @@ var ErrPaid = errors.New("the bill is paid")
 // ErrDateTaken means the bill has another due date on that day.
 var ErrDateTaken = errors.New("the bill has another due date on that day")
 
+// ErrDateRemoved means a person removed the bill's due date on that day.
+var ErrDateRemoved = errors.New("the due date on that day was removed")
+
 // ErrKept means a change would reach a due date it has to keep.
 var ErrKept = errors.New("the due date may not change")
 
@@ -505,6 +508,14 @@ func SaveDue(ctx context.Context, tx pgx.Tx, d Due, by money.PersonID, at time.T
 	return nil
 }
 
+// NameDue gives a stored due date of a locked bill a name of its own.
+func NameDue(ctx context.Context, tx pgx.Tx, id int64, name string) error {
+	if _, err := tx.Exec(ctx, `update bill_dues set name = $2 where id = $1`, id, name); err != nil {
+		return fmt.Errorf("name due date %d: %w", id, err)
+	}
+	return nil
+}
+
 // unpaid is the SQL test that due date d is not paid: no link, no actual amount
 // and not Paid another way.
 const unpaid = `d.actual_cents is null and d.closed_at is null and not exists (select 1 from bill_links l where l.bill_due_id = d.id)`
@@ -550,7 +561,7 @@ func AlignDues(ctx context.Context, tx pgx.Tx, b Bill, expected *money.Cents, ne
 	for _, d := range open {
 		if !moved || !d.empty || d.ID == first.ID {
 			stay = append(stay, d.Due)
-		} else if err := removeDue(ctx, tx, d.ID); err != nil {
+		} else if err := dropDue(ctx, tx, d.ID); err != nil {
 			return nil, err
 		}
 	}
@@ -622,19 +633,19 @@ func newAmount(d Due, b Bill, expected *money.Cents) *money.Cents {
 	return d.Expected
 }
 
-func removeDue(ctx context.Context, tx pgx.Tx, id int64) error {
+func dropDue(ctx context.Context, tx pgx.Tx, id int64) error {
 	if _, err := tx.Exec(ctx, `delete from bill_dues where id = $1`, id); err != nil {
 		return fmt.Errorf("remove due date %d: %w", id, err)
 	}
 	return nil
 }
 
-// Started reports whether the bill has a due date before today, or one that is
-// paid or Paid another way.
+// Started reports whether the bill has a due date before today, one that is paid
+// or Paid another way, or one that a person removed, whose day stays empty.
 func Started(ctx context.Context, q Querier, b Bill, today time.Time) (bool, error) {
 	var ok bool
-	if err := q.QueryRow(ctx, `select exists (select 1 from bill_dues d where d.bill_id = $1 and d.deleted_at is null
-		and (d.due_on < $2 or not (`+unpaid+`)))`, b.ID, today).Scan(&ok); err != nil {
+	if err := q.QueryRow(ctx, `select exists (select 1 from bill_dues d where d.bill_id = $1
+		and (d.deleted_at is not null or d.due_on < $2 or not (`+unpaid+`)))`, b.ID, today).Scan(&ok); err != nil {
 		return false, fmt.Errorf("check whether bill %d has started: %w", b.ID, err)
 	}
 	if ok {
@@ -706,7 +717,7 @@ func MoveWhole(ctx context.Context, tx pgx.Tx, b Bill, expected *money.Cents, ne
 	}
 	for _, d := range open {
 		if _, stays := to[d.ID]; !stays {
-			if err := removeDue(ctx, tx, d.ID); err != nil {
+			if err := dropDue(ctx, tx, d.ID); err != nil {
 				return nil, made, err
 			}
 		}
@@ -786,6 +797,21 @@ func Delete(ctx context.Context, tx pgx.Tx, id int64) error {
 		}
 	}
 	return nil
+}
+
+// RemoveDue takes a stored due date of a locked bill out of it. Its row stays, so
+// nothing makes it again. The caller has checked that it is not paid and has no
+// split entry.
+func RemoveDue(ctx context.Context, tx pgx.Tx, id int64) error {
+	if _, err := tx.Exec(ctx, `update bill_dues set deleted_at = now() where id = $1`, id); err != nil {
+		return fmt.Errorf("remove due date %d: %w", id, err)
+	}
+	return nil
+}
+
+// IsOnly reports whether d is the one due date of a bill that does not repeat.
+func (b Bill) IsOnly(d Due) bool {
+	return b.Schedule.Repeat == Never && b.Schedule.First.Equal(d.ScheduledOn)
 }
 
 // HasDue reports whether the bill has a due date scheduled from from to to,
@@ -990,7 +1016,7 @@ func rescheduleOnly(ctx context.Context, tx pgx.Tx, b Bill, next Schedule, today
 		if err := checkFree(ctx, tx, b.ID, id, next.First); err != nil {
 			return Bill{}, false, err
 		}
-		if err := removeDue(ctx, tx, id); err != nil {
+		if err := dropDue(ctx, tx, id); err != nil {
 			return Bill{}, false, err
 		}
 		if id, err = addDue(ctx, tx, b, next.First); err != nil {
@@ -1027,15 +1053,18 @@ func MoveDue(ctx context.Context, tx pgx.Tx, b Bill, dueID int64, on, today time
 }
 
 // checkFree is ErrDateTaken when a due date of the bill other than dueID is
-// scheduled on on.
+// scheduled on on, and ErrDateRemoved when that one is deleted.
 func checkFree(ctx context.Context, tx pgx.Tx, billID, dueID int64, on time.Time) error {
-	var taken bool
-	if err := tx.QueryRow(ctx, `select exists (select 1 from bill_dues where bill_id = $1 and scheduled_on = $2 and id <> $3)`,
-		billID, on, dueID).Scan(&taken); err != nil {
+	var removed bool
+	err := tx.QueryRow(ctx, `select deleted_at is not null from bill_dues where bill_id = $1 and scheduled_on = $2 and id <> $3`,
+		billID, on, dueID).Scan(&removed)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return nil
+	case err != nil:
 		return fmt.Errorf("check the due dates of bill %d: %w", billID, err)
+	case removed:
+		return ErrDateRemoved
 	}
-	if taken {
-		return ErrDateTaken
-	}
-	return nil
+	return ErrDateTaken
 }

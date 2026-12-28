@@ -13,6 +13,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/ReignBock/myfi/internal/accounts"
+	"github.com/ReignBock/myfi/internal/bills"
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/oidctest"
 	"github.com/ReignBock/myfi/internal/simplefin"
@@ -363,13 +364,13 @@ func TestSaveEntryTool(t *testing.T) {
 		t.Errorf("deleted = %+v", out)
 	}
 	h.wantAI("account_history", "transaction.added", "transaction.changed", "transaction.removed")
-	// Money out becomes a bill, whose due date is in the list and has no comments.
-	decode(t, callTool(t, cs, "save_entry", map[string]any{"action": "add_expected", "account_id": checking,
-		"posted_on": "2026-11-20", "amount": "-80", "description": "Phone"}), &out)
-	if out.Transaction == nil || out.Transaction.ID != 0 || out.Transaction.Source != "expected" || out.Transaction.Amount != "-80.00" {
-		t.Fatalf("expected money out = %+v", out.Transaction)
+	wantError(t, callTool(t, cs, "save_entry", map[string]any{"action": "add_expected", "account_id": checking,
+		"posted_on": "2026-11-20", "amount": "-80", "description": "Phone"}), "amount: Money out is a bill. Add a bill for it.")
+	// The due date of a bill is in the list and has no comments.
+	if _, err := h.Accounts.CreateBill(context.Background(), jordan, accounts.BillInput{Name: "Phone", Expected: 8000, FirstOn: day("2026-11-20"),
+		Repeat: bills.Never, PaidFrom: &checking}); err != nil {
+		t.Fatal(err)
 	}
-	h.wantAI("bill_history", "bill.added")
 	var list struct {
 		Transactions []struct {
 			ID          int64  `json:"id"`
@@ -476,17 +477,16 @@ func TestLinkTransactionTool(t *testing.T) {
 	cardPay := h.entry(f.jordan, checking, "2026-11-09", -5000, "Card payment")
 	moveOut := h.entry(f.jordan, checking, "2026-11-12", -10000, "To savings")
 	moveIn := h.entry(f.jordan, savings, "2026-11-12", 10000, "From checking")
-	hardware := h.entry(f.jordan, checking, "2026-11-13", -6000, "Hardware store")
 	cs := h.writer(oidctest.Jordan)
 	type result struct {
-		TransactionID int64       `json:"transaction_id"`
-		Linked        bool        `json:"linked"`
-		Bill          *billResult `json:"bill"`
+		TransactionID int64 `json:"transaction_id"`
+		Linked        bool  `json:"linked"`
 	}
 	link := func(args map[string]any) *sdk.CallToolResult { return callTool(t, cs, "link_transaction", args) }
 
 	var out result
-	decode(t, link(map[string]any{"action": "bill", "transaction_id": power, "group_id": f.group, "bill_id": f.bill}), &out)
+	decode(t, link(map[string]any{"action": "bill", "transaction_id": power, "bill_id": f.bill,
+		"scheduled_on": "2026-11-05"}), &out)
 	if out.TransactionID != power || !out.Linked {
 		t.Errorf("linked to bill = %+v", out)
 	}
@@ -501,20 +501,9 @@ func TestLinkTransactionTool(t *testing.T) {
 		t.Errorf("transfer = %+v", out)
 	}
 	h.wantAI("account_history", "link")
-	var made struct {
-		Bill *struct {
-			Payee  string `json:"payee"`
-			Actual string `json:"actual"`
-		} `json:"bill"`
-	}
-	decode(t, link(map[string]any{"action": "create_bill", "transaction_id": hardware, "group_id": f.group,
-		"bill_type_id": f.billType, "payee": "Hardware"}), &made)
-	if made.Bill == nil || made.Bill.Payee != "Hardware" || made.Bill.Actual != "60.00" {
-		t.Errorf("bill from transaction = %+v", made.Bill)
-	}
-	h.wantAI("history", "bill.created")
 
-	wantError(t, link(map[string]any{"action": "bill", "transaction_id": power, "group_id": f.group}), "bill_id: Choose the bill.")
+	wantError(t, link(map[string]any{"action": "bill", "transaction_id": power, "scheduled_on": "2026-11-05"}), "bill_id: Choose the bill.")
+	wantError(t, link(map[string]any{"action": "bill", "transaction_id": power, "bill_id": f.bill}), "scheduled_on: Choose the due date.")
 	wantError(t, link(map[string]any{"action": "payment", "transaction_id": moveIn, "target_account_id": card}),
 		"transaction_id: Only money out of an account can be a payment.")
 	wantEnum(t, link(map[string]any{"action": "pair", "transaction_id": power}),
@@ -659,23 +648,23 @@ func TestSetAutoConfirmTool(t *testing.T) {
 	wantError(t, callTool(t, cs, "set_auto_confirm", map[string]any{"account_id": card, "on": true}),
 		"Confirm three suggestions in a row first.")
 	h.exec(`insert into auto_confirm (person_id, target_kind, target_id, "on", streak) values ($1, 'account', $2, false, 3),
-		($1, 'bill', $3, false, 3)`, int64(f.jordan), card, f.recur)
+		($1, 'bill', $3, false, 3)`, int64(f.jordan), card, f.water)
 	var out result
 	decode(t, callTool(t, cs, "set_auto_confirm", map[string]any{"account_id": card, "on": true}), &out)
 	if !out.On || out.Streak != 3 || !out.Offered {
 		t.Errorf("account switch = %+v", out)
 	}
 	h.wantAI("account_history", "autoconfirm.set")
-	decode(t, callTool(t, cs, "set_auto_confirm", map[string]any{"recurring_bill_id": f.recur, "on": true}), &out)
+	decode(t, callTool(t, cs, "set_auto_confirm", map[string]any{"bill_id": f.water, "on": true}), &out)
 	if !out.On {
-		t.Errorf("recurring switch = %+v", out)
+		t.Errorf("bill switch = %+v", out)
 	}
 	h.wantAI("history", "autoconfirm.set")
 
 	wantError(t, callTool(t, cs, "set_auto_confirm", map[string]any{"account_id": checking, "on": true}),
 		"account_id: Auto-confirm is for a card, loan, or promotion.")
-	wantError(t, callTool(t, cs, "set_auto_confirm", map[string]any{"account_id": card, "recurring_bill_id": f.recur,
-		"on": false}), "Give account_id or recurring_bill_id, exactly one.")
+	wantError(t, callTool(t, cs, "set_auto_confirm", map[string]any{"account_id": card, "bill_id": f.water,
+		"on": false}), "Give account_id or bill_id, exactly one.")
 	h.person(oidctest.Riley, true, true)
 	wantError(t, callTool(t, h.writer(oidctest.Riley), "set_auto_confirm", map[string]any{"account_id": card,
 		"on": false}), notFound)
@@ -745,12 +734,12 @@ func TestWriteToolHints(t *testing.T) {
 		t.Fatal(err)
 	}
 	addOnly := []string{"create_group", "create_account", "add_comment", "sync_now"}
-	writes := []string{"create_group", "update_group", "save_bill_type", "save_recurring_bill", "save_bill",
+	writes := []string{"create_group", "update_group", "save_bill_type",
 		"set_month_settled", "create_account", "update_account", "share_account", "plan_payment", "save_entry",
 		"confirm_balance", "add_comment", "link_transaction", "answer_suggestion", "set_auto_confirm",
 		"set_finance_days", "sync_now", "save_budget", "save_savings"}
-	if len(registry) != 31 {
-		t.Errorf("%d tools in the registry, want 31", len(registry))
+	if len(registry) != 29 {
+		t.Errorf("%d tools in the registry, want 29", len(registry))
 	}
 	if len(res.Tools) != len(readTools)+len(writes) {
 		t.Errorf("%d tools listed, want %d", len(res.Tools), len(readTools)+len(writes))
@@ -776,21 +765,19 @@ func TestWriteToolHints(t *testing.T) {
 
 	// Every choice argument lists its values in the input schema.
 	enums := map[string]map[string][]any{
-		"update_group":        {"action": {"rename", "add_member", "remove_member"}},
-		"save_bill_type":      {"action": {"create", "update", "archive"}},
-		"save_recurring_bill": {"action": {"create", "update", "stop"}},
-		"save_bill":           {"action": {"create", "update", "delete"}},
-		"set_month_settled":   {"action": {"settle", "reopen"}},
-		"create_account":      {"kind": {"checking", "savings", "card", "loan", "promotion"}},
+		"update_group":      {"action": {"rename", "add_member", "remove_member"}},
+		"save_bill_type":    {"action": {"create", "update", "archive"}},
+		"set_month_settled": {"action": {"settle", "reopen"}},
+		"create_account":    {"kind": {"checking", "savings", "card", "loan", "promotion"}},
 		"update_account": {"action": {"update", "set_details", "add_promotion", "update_promotion", "set_escrow", "remove_escrow", "remove"},
 			"kind": {"checking", "savings", "card", "loan", "promotion", nil}},
 		"share_account": {"rights": {"view", "edit", "none"}},
 		"plan_payment":  {"action": {"plan", "remove_plan", "mark_handled", "dismiss_warning"}},
 		"save_entry": {"action": {"add", "add_expected", "update", "delete", "handled"},
 			"repeat": {"none", "monthly", "yearly"}},
-		"save_budget": {"action": {"set", "add_pay", "update_pay", "remove_pay", "answer_pay", "recurring_paid_from"},
+		"save_budget": {"action": {"set", "add_pay", "update_pay", "remove_pay", "answer_pay"},
 			"schedule": {"weekly", "biweekly", "semimonthly", "monthly"}, "closed_day": {"before", "after", "keep"}},
-		"link_transaction":  {"action": {"bill", "payment", "transfer", "unlink", "create_bill", "match"}, "amount": {"change", "keep"}},
+		"link_transaction":  {"action": {"bill", "payment", "transfer", "unlink", "match"}, "amount": {"change", "keep"}},
 		"answer_suggestion": {"action": {"accept", "reject"}},
 		"save_savings": {"action": {"set_rate", "remove_rate", "set_interest_pick", "clear_interest_pick", "mark_interest",
 			"clear_interest_mark", "dismiss_rate_warning", "dismiss_shortfall_warning"}},

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/ReignBock/myfi/internal/money"
 	"github.com/ReignBock/myfi/internal/months"
 	"github.com/ReignBock/myfi/internal/splits"
@@ -51,16 +53,52 @@ func newBillGroup(t *testing.T) billGroup {
 	return billGroup{f: f, jordan: jordan, casey: casey, group: g, electric: bt}
 }
 
-// input is a valid bill of the Electric type paid by Jordan on date.
-func (b billGroup) input(t *testing.T, date string) splits.BillInput {
+// input is the split of a transaction by the Electric type, paid by Jordan on
+// date.
+func (b billGroup) input(t *testing.T, date string) splits.EntryInput {
 	t.Helper()
-	return splits.BillInput{BillTypeID: b.electric.ID, Payee: "Utility Co", Payer: b.jordan,
-		Date: day(t, date), Actual: cents(12000)}
+	return splits.EntryInput{BillTypeID: b.electric.ID, Name: "Utility Co", Payer: b.jordan, Date: day(t, date), Actual: 12000}
 }
 
-func (b billGroup) create(t *testing.T, in splits.BillInput) splits.Bill {
+// enter makes an entry as the accounts service does for a transaction.
+func (f *fixture) enter(actor money.PersonID, group int64, in splits.EntryInput) (e splits.Entry, err error) {
+	err = pgx.BeginFunc(f.ctx, f.db, func(tx pgx.Tx) (err error) {
+		if err = f.svc.LockGroupForLink(f.ctx, tx, actor, group); err != nil {
+			return err
+		}
+		e, err = f.svc.CreateEntry(f.ctx, tx, actor, group, in)
+		return err
+	})
+	return e, err
+}
+
+// change changes an entry as the accounts service does.
+func (f *fixture) change(actor money.PersonID, group, id int64, in splits.EntryChange) (e splits.Entry, err error) {
+	err = pgx.BeginFunc(f.ctx, f.db, func(tx pgx.Tx) (err error) {
+		if err = f.svc.LockGroupForLink(f.ctx, tx, actor, group); err != nil {
+			return err
+		}
+		e, err = f.svc.ChangeEntry(f.ctx, tx, actor, group, id, in)
+		return err
+	})
+	return e, err
+}
+
+// drop deletes the entry of a transaction as the accounts service does.
+func (f *fixture) drop(actor money.PersonID, group, id int64) error {
+	return pgx.BeginFunc(f.ctx, f.db, func(tx pgx.Tx) error {
+		if err := f.svc.LockGroupForLink(f.ctx, tx, actor, group); err != nil {
+			return err
+		}
+		return f.svc.DeleteEntry(f.ctx, tx, actor, group, id)
+	})
+}
+
+func text(s string) *string { return &s }
+
+func (b billGroup) create(t *testing.T, in splits.EntryInput) splits.Entry {
 	t.Helper()
-	bill, err := b.f.svc.CreateBill(b.f.ctx, b.jordan, b.group.ID, in)
+	bill, err := b.f.enter(b.jordan, b.group.ID, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +114,7 @@ func (b billGroup) billType(t *testing.T, name string, p []money.Portion) splits
 	return bt
 }
 
-func TestCreateBillCopiesTypePortions(t *testing.T) {
+func TestCreateEntryCopiesTypePortions(t *testing.T) {
 	b := newBillGroup(t)
 	f := b.f
 	// A 0% row of someone who is not a member is skipped.
@@ -84,9 +122,9 @@ func TestCreateBillCopiesTypePortions(t *testing.T) {
 	f.exec(`insert into bill_type_portions (bill_type_id, person_id, bp) values ($1, $2, 0)`, b.electric.ID, int64(riley))
 
 	in := b.input(t, "2026-11-03")
-	in.Payee = "  Utility Co "
+	in.Name = "  Utility Co "
 	in.Comment = "Cold month"
-	bill, err := f.svc.CreateBill(f.ctx, b.casey, b.group.ID, in)
+	bill, err := f.enter(b.casey, b.group.ID, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +135,7 @@ func TestCreateBillCopiesTypePortions(t *testing.T) {
 	if bill.ID == 0 || bill.GroupID != b.group.ID || bill.BillTypeID != b.electric.ID || bill.BillTypeName != "Electric" ||
 		bill.Payee != "Utility Co" || bill.Comment != "Cold month" || bill.Payer != b.jordan ||
 		!bill.Date.Equal(day(t, "2026-11-03")) || bill.Month != nov || bill.Expected != nil ||
-		bill.Actual == nil || *bill.Actual != 12000 || bill.RecurringBillID != nil || bill.Overdue || bill.Revision != 0 {
+		bill.Actual == nil || *bill.Actual != 12000 || bill.DueID != nil || bill.Overdue || bill.Revision != 0 {
 		t.Fatalf("bill = %+v", bill)
 	}
 	if n := f.scalar(`select count(*) from split_entry_portions where entry_id = $1`, bill.ID); n != 2 {
@@ -105,7 +143,7 @@ func TestCreateBillCopiesTypePortions(t *testing.T) {
 	}
 }
 
-func TestCreateBillOverridePortions(t *testing.T) {
+func TestCreateEntryOverridePortions(t *testing.T) {
 	b := newBillGroup(t)
 	f := b.f
 	riley := f.person("Riley")
@@ -117,7 +155,7 @@ func TestCreateBillOverridePortions(t *testing.T) {
 	} {
 		in := b.input(t, "2026-11-03")
 		in.Portions = p
-		_, err := f.svc.CreateBill(f.ctx, b.jordan, b.group.ID, in)
+		_, err := f.enter(b.jordan, b.group.ID, in)
 		if err == nil {
 			t.Fatalf("%s: no error", name)
 		}
@@ -139,7 +177,7 @@ func TestCreateBillOverridePortions(t *testing.T) {
 	}
 }
 
-func TestCreateBillInSettledMonthGoesToNextUnsettled(t *testing.T) {
+func TestCreateEntryInSettledMonthGoesToNextUnsettled(t *testing.T) {
 	b := newBillGroup(t)
 	b.f.settle(b.group.ID, "2026-10-01", b.jordan)
 	bill := b.create(t, b.input(t, "2026-10-20"))
@@ -152,41 +190,17 @@ func TestCreateBillInSettledMonthGoesToNextUnsettled(t *testing.T) {
 	}
 }
 
-func TestEditDateIntoSettledMonth(t *testing.T) {
-	b := newBillGroup(t)
-	f := b.f
-	f.settle(b.group.ID, "2026-10-01", b.jordan)
-	bill := b.create(t, b.input(t, "2026-11-05"))
-	in := b.input(t, "2026-10-03")
-	got, err := f.svc.UpdateBill(f.ctx, b.casey, b.group.ID, bill.ID, in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Month != nov || !got.Date.Equal(day(t, "2026-10-03")) {
-		t.Fatalf("month %v date %v, want 2026-11 and 2026-10-03", got.Month, got.Date)
-	}
-	got, err = f.svc.UpdateBill(f.ctx, b.casey, b.group.ID, bill.ID, b.input(t, "2026-12-02"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Month != dec {
-		t.Fatalf("month %v, want 2026-12", got.Month)
-	}
-}
-
 func TestEditInSettledMonthIs409(t *testing.T) {
 	b := newBillGroup(t)
 	f := b.f
 	bill := b.create(t, b.input(t, "2026-10-05"))
 	f.settle(b.group.ID, "2026-10-01", b.jordan)
-	_, err := f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, b.input(t, "2026-11-05"))
+	_, err := f.change(b.jordan, b.group.ID, bill.ID, splits.EntryChange{Comment: text("Late")})
 	wantConflict(t, err, "month is settled")
 	// The settled month is checked before the input.
-	bad := b.input(t, "2026-11-05")
-	bad.Payee = ""
-	_, err = f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, bad)
+	_, err = f.change(b.jordan, b.group.ID, bill.ID, splits.EntryChange{Name: text("")})
 	wantConflict(t, err, "month is settled")
-	wantConflict(t, f.svc.DeleteBill(f.ctx, b.jordan, b.group.ID, bill.ID), "month is settled")
+	wantConflict(t, f.drop(b.jordan, b.group.ID, bill.ID), "month is settled")
 	if n := f.scalar(`select revision from split_entries where id = $1 and deleted_at is null`, bill.ID); n != 0 {
 		t.Fatalf("revision %d after refused writes", n)
 	}
@@ -202,10 +216,7 @@ func TestChangeTypeWithoutPortionsCopiesNewType(t *testing.T) {
 	in := b.input(t, "2026-11-05")
 	in.Portions = []money.Portion{{Person: b.jordan, BP: 10000}, {Person: b.casey, BP: 0}}
 	bill := b.create(t, in)
-
-	in = b.input(t, "2026-11-05")
-	in.BillTypeID = water.ID
-	got, err := f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, in)
+	got, err := f.change(b.jordan, b.group.ID, bill.ID, splits.EntryChange{BillTypeID: &water.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,35 +224,29 @@ func TestChangeTypeWithoutPortionsCopiesNewType(t *testing.T) {
 	if got.BillTypeID != water.ID || got.BillTypeName != "Water" || !slices.Equal(got.Portions, want) {
 		t.Fatalf("bill = %+v", got)
 	}
-	// Portions given with a type change win.
-	in.BillTypeID = b.electric.ID
-	in.Portions = []money.Portion{{Person: b.jordan, BP: 5000}, {Person: b.casey, BP: 5000}}
-	if got, err = f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, in); err != nil {
+	// Portions given with a type change win, in any order.
+	half := []money.Portion{{Person: b.casey, BP: 5000}, {Person: b.jordan, BP: 5000}}
+	if got, err = f.change(b.jordan, b.group.ID, bill.ID, splits.EntryChange{BillTypeID: &b.electric.ID, Portions: half}); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(got.Portions, in.Portions) {
+	if got.BillTypeID != b.electric.ID || !slices.Equal(got.Portions, halves(b.jordan, b.casey)) {
 		t.Fatalf("portions = %v", got.Portions)
 	}
 }
 
-func TestUnchangedTypeKeepsOverride(t *testing.T) {
+// TestChangeKeepsTheRest: what a change leaves out stays, the entry's own
+// percentages too.
+func TestChangeKeepsTheRest(t *testing.T) {
 	b := newBillGroup(t)
 	f := b.f
 	in := b.input(t, "2026-11-05")
 	in.Portions = []money.Portion{{Person: b.jordan, BP: 0}, {Person: b.casey, BP: 10000}}
 	bill := b.create(t, in)
-	// A 0% row of someone no longer a member is dropped on the next edit.
-	riley := f.person("Riley")
-	f.exec(`insert into split_entry_portions (entry_id, person_id, bp) values ($1, $2, 0)`, bill.ID, int64(riley))
-
-	in = b.input(t, "2026-11-06")
-	in.Payee = "City Power"
-	got, err := f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, in)
+	got, err := f.change(b.casey, b.group.ID, bill.ID, splits.EntryChange{Name: text(" City Power ")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []money.Portion{{Person: b.jordan, BP: 0}, {Person: b.casey, BP: 10000}}
-	if got.Payee != "City Power" || !slices.Equal(got.Portions, want) {
+	if got.Payee != "City Power" || got.Payer != b.jordan || *got.Actual != 12000 || !slices.Equal(got.Portions, in.Portions) {
 		t.Fatalf("bill = %+v", got)
 	}
 }
@@ -249,18 +254,14 @@ func TestUnchangedTypeKeepsOverride(t *testing.T) {
 func TestEveryChangeRecorded(t *testing.T) {
 	b := newBillGroup(t)
 	f := b.f
-	bill, err := f.svc.CreateBill(f.ctx, b.casey, b.group.ID, b.input(t, "2026-11-05"))
+	bill, err := f.enter(b.casey, b.group.ID, b.input(t, "2026-11-05"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := b.input(t, "2026-11-07")
-	in.Payee = "City Power"
-	in.Actual = cents(13000)
-	in.Portions = []money.Portion{{Person: b.jordan, BP: 5000}, {Person: b.casey, BP: 5000}}
-	if _, err := f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, in); err != nil {
+	if _, err := f.change(b.jordan, b.group.ID, bill.ID, splits.EntryChange{Name: text("City Power"), Portions: halves(b.jordan, b.casey)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.svc.DeleteBill(f.ctx, b.casey, b.group.ID, bill.ID); err != nil {
+	if err := f.drop(b.casey, b.group.ID, bill.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -330,7 +331,7 @@ func TestEveryChangeRecorded(t *testing.T) {
 	if string(got[1].before) != string(got[0].after) {
 		t.Fatalf("update before %s, want %s", got[1].before, got[0].after)
 	}
-	if after.Payee != "City Power" || after.Date != "2026-11-07" || *after.Actual != 13000 || after.Portions[0].BP != 5000 {
+	if after.Payee != "City Power" || after.Portions[0].BP != 5000 {
 		t.Fatalf("updated = %s", got[1].after)
 	}
 	if string(got[2].before) != string(got[1].after) || deleted.Payee != "City Power" {
@@ -343,9 +344,7 @@ func TestRevisionIncrements(t *testing.T) {
 	f := b.f
 	bill := b.create(t, b.input(t, "2026-11-05"))
 	for want := int64(1); want <= 2; want++ {
-		in := b.input(t, "2026-11-05")
-		in.Comment = strings.Repeat("x", int(want))
-		got, err := f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, in)
+		got, err := f.change(b.jordan, b.group.ID, bill.ID, splits.EntryChange{Comment: text(strings.Repeat("x", int(want)))})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -353,17 +352,17 @@ func TestRevisionIncrements(t *testing.T) {
 			t.Fatalf("revision %d, want %d", got.Revision, want)
 		}
 	}
-	if err := f.svc.DeleteBill(f.ctx, b.jordan, b.group.ID, bill.ID); err != nil {
+	if err := f.drop(b.jordan, b.group.ID, bill.ID); err != nil {
 		t.Fatal(err)
 	}
 	if n := f.scalar(`select revision from split_entries where id = $1 and deleted_at is not null`, bill.ID); n != 3 {
 		t.Fatalf("revision after delete %d, want 3", n)
 	}
 	// A deleted bill is gone.
-	if _, err := f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, b.input(t, "2026-11-05")); !errors.Is(err, splits.ErrNotFound) {
+	if _, err := f.change(b.jordan, b.group.ID, bill.ID, splits.EntryChange{Comment: text("x")}); !errors.Is(err, splits.ErrNotFound) {
 		t.Fatalf("update deleted: %v", err)
 	}
-	if err := f.svc.DeleteBill(f.ctx, b.jordan, b.group.ID, bill.ID); !errors.Is(err, splits.ErrNotFound) {
+	if err := f.drop(b.jordan, b.group.ID, bill.ID); !errors.Is(err, splits.ErrNotFound) {
 		t.Fatalf("delete deleted: %v", err)
 	}
 }
@@ -374,19 +373,19 @@ func TestBillInOtherGroupIs404(t *testing.T) {
 	bill := b.create(t, b.input(t, "2026-11-05"))
 	mine := f.house(b.jordan)
 	riley := f.person("Riley")
-	if _, err := f.svc.UpdateBill(f.ctx, b.jordan, mine.ID, bill.ID, b.input(t, "2026-11-05")); !errors.Is(err, splits.ErrNotFound) {
+	if _, err := f.change(b.jordan, mine.ID, bill.ID, splits.EntryChange{Comment: text("x")}); !errors.Is(err, splits.ErrNotFound) {
 		t.Fatalf("update in other group: %v", err)
 	}
-	if err := f.svc.DeleteBill(f.ctx, b.jordan, mine.ID, bill.ID); !errors.Is(err, splits.ErrNotFound) {
+	if err := f.drop(b.jordan, mine.ID, bill.ID); !errors.Is(err, splits.ErrNotFound) {
 		t.Fatalf("delete in other group: %v", err)
 	}
-	if _, err := f.svc.CreateBill(f.ctx, riley, b.group.ID, b.input(t, "2026-11-05")); !errors.Is(err, splits.ErrNotFound) {
+	if _, err := f.enter(riley, b.group.ID, b.input(t, "2026-11-05")); !errors.Is(err, splits.ErrNotFound) {
 		t.Fatalf("create by non-member: %v", err)
 	}
-	if _, err := f.svc.UpdateBill(f.ctx, riley, b.group.ID, bill.ID, b.input(t, "2026-11-05")); !errors.Is(err, splits.ErrNotFound) {
+	if _, err := f.change(riley, b.group.ID, bill.ID, splits.EntryChange{Comment: text("x")}); !errors.Is(err, splits.ErrNotFound) {
 		t.Fatalf("update by non-member: %v", err)
 	}
-	if err := f.svc.DeleteBill(f.ctx, riley, b.group.ID, bill.ID); !errors.Is(err, splits.ErrNotFound) {
+	if err := f.drop(riley, b.group.ID, bill.ID); !errors.Is(err, splits.ErrNotFound) {
 		t.Fatalf("delete by non-member: %v", err)
 	}
 	if n := f.scalar(`select revision from split_entries where id = $1 and deleted_at is null`, bill.ID); n != 0 {
@@ -400,57 +399,26 @@ func TestBillInOtherGroupIs404(t *testing.T) {
 	}
 	in := b.input(t, "2026-11-05")
 	in.BillTypeID = ot.ID
-	_, err = f.svc.CreateBill(f.ctx, b.jordan, b.group.ID, in)
+	_, err = f.enter(b.jordan, b.group.ID, in)
 	wantValidation(t, err, "billTypeId")
 }
 
 func TestAmountBounds(t *testing.T) {
 	b := newBillGroup(t)
 	f := b.f
-	for _, a := range []*money.Cents{cents(0), cents(-1), cents(money.MaxBillCents + 1), nil} {
+	for _, a := range []money.Cents{0, -1, money.MaxBillCents + 1} {
 		in := b.input(t, "2026-11-05")
 		in.Actual = a
-		_, err := f.svc.CreateBill(f.ctx, b.jordan, b.group.ID, in)
-		wantValidation(t, err, "actualCents")
+		if _, err := f.enter(b.jordan, b.group.ID, in); err == nil {
+			t.Fatalf("an entry of %d", a)
+		}
 	}
 	for _, a := range []money.Cents{1, money.MaxBillCents} {
 		in := b.input(t, "2026-11-05")
-		in.Actual = cents(a)
+		in.Actual = a
 		if bill := b.create(t, in); *bill.Actual != a {
 			t.Fatalf("actual %d, want %d", *bill.Actual, a)
 		}
-	}
-	bill := b.create(t, b.input(t, "2026-11-05"))
-	for _, a := range []*money.Cents{cents(0), cents(money.MaxBillCents + 1), nil} {
-		in := b.input(t, "2026-11-05")
-		in.Actual = a
-		_, err := f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, in)
-		wantValidation(t, err, "actualCents")
-	}
-}
-
-func TestExpectedBillWithoutActual(t *testing.T) {
-	b := newBillGroup(t)
-	f := b.f
-	id := f.scalar(`insert into split_entries (group_id, bill_type_id, payee, payer_id, bill_date, month, expected_cents)
-		values ($1, $2, 'Utility Co', $3, '2026-11-01', '2026-11-01', 9000) returning id`, b.group.ID, b.electric.ID, int64(b.jordan))
-	f.exec(`insert into split_entry_portions (entry_id, person_id, bp) values ($1, $2, 6000), ($1, $3, 4000)`, id, int64(b.jordan), int64(b.casey))
-	in := b.input(t, "2026-11-01")
-	in.Actual = nil
-	in.Comment = "Not billed yet"
-	got, err := f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, id, in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Actual != nil || got.Expected == nil || *got.Expected != 9000 || !got.Overdue || got.Comment != "Not billed yet" {
-		t.Fatalf("bill = %+v", got)
-	}
-	in.Actual = cents(9500)
-	if got, err = f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, id, in); err != nil {
-		t.Fatal(err)
-	}
-	if *got.Actual != 9500 || *got.Expected != 9000 || got.Overdue {
-		t.Fatalf("bill = %+v", got)
 	}
 }
 
@@ -460,14 +428,13 @@ func TestPayerMustBeMember(t *testing.T) {
 	riley := f.person("Riley")
 	in := b.input(t, "2026-11-05")
 	in.Payer = riley
-	_, err := f.svc.CreateBill(f.ctx, b.jordan, b.group.ID, in)
+	_, err := f.enter(b.jordan, b.group.ID, in)
 	wantValidation(t, err, "payerId")
 	bill := b.create(t, b.input(t, "2026-11-05"))
-	_, err = f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, in)
+	_, err = f.change(b.jordan, b.group.ID, bill.ID, splits.EntryChange{Payer: &riley})
 	wantValidation(t, err, "payerId")
-	in.Payer = b.casey
-	if got, err := f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, in); err != nil || got.Payer != b.casey {
-		t.Fatalf("update payer: %+v %v", got, err)
+	if got, err := f.change(b.jordan, b.group.ID, bill.ID, splits.EntryChange{Payer: &b.casey}); err != nil || got.Payer != b.casey {
+		t.Fatalf("new payer: %+v %v", got, err)
 	}
 }
 
@@ -481,19 +448,17 @@ func TestArchivedTypeOnCreate(t *testing.T) {
 	}
 	in := b.input(t, "2026-11-05")
 	in.BillTypeID = water.ID
-	_, err := f.svc.CreateBill(f.ctx, b.jordan, b.group.ID, in)
+	_, err := f.enter(b.jordan, b.group.ID, in)
 	wantValidation(t, err, "billTypeId")
-	_, err = f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, in)
+	_, err = f.change(b.jordan, b.group.ID, bill.ID, splits.EntryChange{BillTypeID: &water.ID})
 	wantValidation(t, err, "billTypeId")
 
 	// A bill keeps its type after the type is archived, and can still be edited.
 	if err := f.svc.ArchiveBillType(f.ctx, b.jordan, b.group.ID, b.electric.ID); err != nil {
 		t.Fatal(err)
 	}
-	in = b.input(t, "2026-11-05")
-	in.Payee = "City Power"
-	if got, err := f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, in); err != nil || got.Payee != "City Power" {
-		t.Fatalf("edit bill of archived type: %+v %v", got, err)
+	if got, err := f.change(b.jordan, b.group.ID, bill.ID, splits.EntryChange{BillTypeID: &b.electric.ID, Name: text("City Power")}); err != nil || got.Payee != "City Power" {
+		t.Fatalf("change of an entry of an archived type: %+v %v", got, err)
 	}
 }
 
@@ -502,19 +467,23 @@ func TestBillTextLimits(t *testing.T) {
 	f := b.f
 	for _, p := range []string{"", "   ", strings.Repeat("a", 81)} {
 		in := b.input(t, "2026-11-05")
-		in.Payee = p
-		_, err := f.svc.CreateBill(f.ctx, b.jordan, b.group.ID, in)
-		wantValidation(t, err, "payee")
+		in.Name = p
+		_, err := f.enter(b.jordan, b.group.ID, in)
+		wantValidation(t, err, "name")
 	}
 	in := b.input(t, "2026-11-05")
 	in.Comment = strings.Repeat("é", 501)
-	_, err := f.svc.CreateBill(f.ctx, b.jordan, b.group.ID, in)
+	_, err := f.enter(b.jordan, b.group.ID, in)
 	wantValidation(t, err, "comment")
-	in.Payee = strings.Repeat("é", 80)
+	in.Name = strings.Repeat("é", 80)
 	in.Comment = strings.Repeat("é", 500)
-	b.create(t, in)
+	bill := b.create(t, in)
+	_, err = f.change(b.jordan, b.group.ID, bill.ID, splits.EntryChange{Name: text(strings.Repeat("a", 81))})
+	wantValidation(t, err, "name")
+	_, err = f.change(b.jordan, b.group.ID, bill.ID, splits.EntryChange{Comment: text(strings.Repeat("a", 501))})
+	wantValidation(t, err, "comment")
 	in.Date = time.Time{}
-	_, err = f.svc.CreateBill(f.ctx, b.jordan, b.group.ID, in)
+	_, err = f.enter(b.jordan, b.group.ID, in)
 	wantValidation(t, err, "date")
 }
 
@@ -529,10 +498,8 @@ func TestNoOpSaveWritesNothing(t *testing.T) {
 
 	// The same values, with spaces to trim and the portions in another
 	// order, change nothing.
-	in.Payee = "  Utility Co "
-	in.Comment = " Cold month"
-	in.Portions = []money.Portion{{Person: b.casey, BP: 4000}, {Person: b.jordan, BP: 6000}}
-	got, err := f.svc.UpdateBill(f.ctx, b.casey, b.group.ID, bill.ID, in)
+	got, err := f.change(b.casey, b.group.ID, bill.ID, splits.EntryChange{BillTypeID: &b.electric.ID, Payer: &b.jordan,
+		Name: text("  Utility Co "), Comment: text(" Cold month"), Portions: []money.Portion{{Person: b.casey, BP: 4000}, {Person: b.jordan, BP: 6000}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -556,30 +523,12 @@ func TestBillDateWindow(t *testing.T) {
 		b.create(t, b.input(t, d))
 	}
 	for _, d := range []string{"2024-11-14", "2027-11-16"} {
-		_, err := f.svc.CreateBill(f.ctx, b.jordan, b.group.ID, b.input(t, d))
+		_, err := f.enter(b.jordan, b.group.ID, b.input(t, d))
 		wantValidation(t, err, "date")
 		var ve *splits.ValidationError
 		if errors.As(err, &ve) && ve.Message != "The date must be from 2024-11-15 to 2027-11-15." {
 			t.Fatalf("%s: message = %q", d, ve.Message)
 		}
-	}
-
-	// An old date stays valid on an update that keeps it.
-	bill := b.create(t, b.input(t, "2026-11-05"))
-	f.exec(`update split_entries set bill_date = '2023-01-05', month = '2023-01-01' where id = $1`, bill.ID)
-	in := b.input(t, "2023-01-05")
-	in.Comment = "Found the receipt"
-	got, err := f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, in)
-	if err != nil || got.Comment != "Found the receipt" {
-		t.Fatalf("update keeping an old date: %+v, %v", got, err)
-	}
-	// A changed date must be in the window.
-	in.Date = day(t, "2024-11-14")
-	_, err = f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, in)
-	wantValidation(t, err, "date")
-	in.Date = day(t, "2024-11-15")
-	if _, err := f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, in); err != nil {
-		t.Fatalf("update to the earliest date: %v", err)
 	}
 }
 
@@ -606,33 +555,6 @@ func (b billGroup) everyday() {
 		values ($1, null, null, 'Manual', 'Everyday', 'checking', true)`, int64(b.jordan))
 }
 
-func TestBillLinksForMembersOnly(t *testing.T) {
-	b := newBillGroup(t)
-	f := b.f
-	b.everyday()
-	bill := b.create(t, b.input(t, "2026-11-03"))
-	later := b.linkSQL(t, bill.ID, "2026-11-04", -7000, "B")
-	earlier := b.linkSQL(t, bill.ID, "2026-11-02", -5000, "A")
-	got, err := f.svc.BillLinks(f.ctx, b.casey, b.group.ID, bill.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 2 || *got[0].TransactionID != earlier || *got[1].TransactionID != later || got[0].Amount != -5000 ||
-		got[0].Description != "A" || got[0].AccountName != "Everyday" || !got[0].PostedOn.Equal(day(t, "2026-11-02")) {
-		t.Fatalf("links = %+v", got)
-	}
-	if _, err := f.svc.BillLinks(f.ctx, f.person("Riley"), b.group.ID, bill.ID); !errors.Is(err, splits.ErrNotFound) {
-		t.Fatalf("non-member: %v", err)
-	}
-	if _, err := f.svc.BillLinks(f.ctx, b.jordan, b.group.ID, bill.ID+1000); !errors.Is(err, splits.ErrNotFound) {
-		t.Fatalf("missing bill: %v", err)
-	}
-	none, err := f.svc.BillLinks(f.ctx, b.jordan, b.group.ID, b.create(t, b.input(t, "2026-11-03")).ID)
-	if err != nil || none == nil || len(none) != 0 {
-		t.Fatalf("unlinked bill: %v, %v", none, err)
-	}
-}
-
 func TestSetLinkedActual(t *testing.T) {
 	b := newBillGroup(t)
 	f := b.f
@@ -646,7 +568,7 @@ func TestSetLinkedActual(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(f.ctx) }()
-	if _, err := f.svc.LockBillForLink(f.ctx, tx, b.jordan, b.group.ID, bill.ID); err != nil {
+	if _, err := f.svc.LockEntryForLink(f.ctx, tx, b.jordan, b.group.ID, bill.ID); err != nil {
 		t.Fatal(err)
 	}
 	casey := b.casey
@@ -663,7 +585,7 @@ func TestSetLinkedActual(t *testing.T) {
 	}
 }
 
-func TestLockBillForLinkRules(t *testing.T) {
+func TestLockEntryForLinkRules(t *testing.T) {
 	b := newBillGroup(t)
 	f := b.f
 	bill := b.create(t, b.input(t, "2026-10-03"))
@@ -674,32 +596,12 @@ func TestLockBillForLinkRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(f.ctx) }()
-	if _, err := f.svc.LockBillForLink(f.ctx, tx, riley, b.group.ID, bill.ID); !errors.Is(err, splits.ErrNotFound) {
+	if _, err := f.svc.LockEntryForLink(f.ctx, tx, riley, b.group.ID, bill.ID); !errors.Is(err, splits.ErrNotFound) {
 		t.Fatalf("non-member: %v", err)
 	}
 	var c *splits.ConflictError
-	if _, err := f.svc.LockBillForLink(f.ctx, tx, b.jordan, b.group.ID, bill.ID); !errors.As(err, &c) {
+	if _, err := f.svc.LockEntryForLink(f.ctx, tx, b.jordan, b.group.ID, bill.ID); !errors.As(err, &c) {
 		t.Fatalf("settled month: %v", err)
-	}
-}
-
-func TestLinkedActualLocked(t *testing.T) {
-	b := newBillGroup(t)
-	f := b.f
-	b.everyday()
-	in := b.input(t, "2026-11-03")
-	bill := b.create(t, in)
-	b.linkSQL(t, bill.ID, "2026-11-02", -12000, "A")
-	in.Actual = cents(12001)
-	_, err := f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, in)
-	var c *splits.ConflictError
-	if !errors.As(err, &c) || c.Reason != "This bill's amount comes from its linked transactions." {
-		t.Fatalf("typed over linked actual: %v", err)
-	}
-	in.Actual = cents(12000)
-	in.Comment = "Linked"
-	if _, err := f.svc.UpdateBill(f.ctx, b.jordan, b.group.ID, bill.ID, in); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -718,7 +620,7 @@ func TestLastUnlinkRecorded(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = tx.Rollback(f.ctx) }()
-		if _, err := f.svc.LockBillForLink(f.ctx, tx, b.jordan, b.group.ID, bill.ID); err != nil {
+		if _, err := f.svc.LockEntryForLink(f.ctx, tx, b.jordan, b.group.ID, bill.ID); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := f.svc.SetLinkedActual(f.ctx, tx, b.jordan, b.group.ID, bill.ID, nil); err != nil {
@@ -740,35 +642,5 @@ func TestLastUnlinkRecorded(t *testing.T) {
 	setLinked()
 	if n := updates(); n != 1 {
 		t.Fatalf("%d bill.updated rows after the last unlink, want 1", n)
-	}
-}
-
-func TestGetBill(t *testing.T) {
-	b := newBillGroup(t)
-	f := b.f
-	bill, err := f.svc.CreateBill(f.ctx, b.jordan, b.group.ID, b.input(t, "2026-11-02"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := f.svc.GetBill(f.ctx, b.casey, b.group.ID, bill.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.ID != bill.ID || got.Payee != "Utility Co" || got.Actual == nil || *got.Actual != 12000 || len(got.Portions) != 2 {
-		t.Fatalf("bill = %+v", got)
-	}
-	riley := f.person("Riley")
-	if _, err := f.svc.GetBill(f.ctx, riley, b.group.ID, bill.ID); !errors.Is(err, splits.ErrNotFound) {
-		t.Fatalf("non-member: %v", err)
-	}
-	other := f.house(b.jordan)
-	if _, err := f.svc.GetBill(f.ctx, b.jordan, other.ID, bill.ID); !errors.Is(err, splits.ErrNotFound) {
-		t.Fatalf("wrong group: %v", err)
-	}
-	if err := f.svc.DeleteBill(f.ctx, b.jordan, b.group.ID, bill.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.svc.GetBill(f.ctx, b.jordan, b.group.ID, bill.ID); !errors.Is(err, splits.ErrNotFound) {
-		t.Fatalf("deleted: %v", err)
 	}
 }

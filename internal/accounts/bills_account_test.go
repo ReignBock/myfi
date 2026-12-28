@@ -523,25 +523,25 @@ func TestAccountBillRefusals(t *testing.T) {
 	_, bill := f.splitHomeLoan()
 	tx := f.tx(f.everyday, "2026-12-10", -mortgagePayment, "HOME LENDER")
 	entry := f.entryAt(bill, "2026-12-15")
-	in := splits.BillInput{BillTypeID: entry.BillTypeID, Payee: entry.Payee, Payer: entry.Payer, Date: entry.Date, Actual: cents(100)}
 	for name, err := range map[string]error{
 		"update":     second(f.update(f.jordan, bill, phone("2026-12-15"))),
 		"due date":   second(f.changeDue(f.casey, bill, "2026-12-15", accounts.DueInput{Closed: ptr(true)})),
+		"no due":     f.svc.RemoveDue(f.ctx, f.jordan, bill, day("2026-12-15")),
 		"stop":       f.svc.StopBill(f.ctx, f.casey, bill),
 		"delete":     f.svc.DeleteBill(f.ctx, f.jordan, bill),
 		"link":       f.svc.LinkToDue(f.ctx, f.jordan, tx, bill, day("2026-12-15")),
-		"link entry": f.svc.LinkToBill(f.ctx, f.jordan, tx, f.group, entry.ID),
-		"entry":      second(f.sp.UpdateBill(f.ctx, f.casey, f.group, entry.ID, in)),
-		"no entry":   f.sp.DeleteBill(f.ctx, f.casey, f.group, entry.ID),
+		"link entry": f.linkEntry(f.jordan, tx, entry.ID),
+		"entry":      second(f.svc.ChangeEntry(f.ctx, f.casey, f.group, entry.ID, accounts.EntryUpdate{Actual: cents(100)})),
+		"no entry":   f.svc.RemoveEntry(f.ctx, f.casey, f.group, entry.ID),
 	} {
 		var c *splits.ConflictError
-		if r := conflictReason(err); !strings.Contains(r, "account") && (!errors.As(err, &c) || c.Reason != splits.ReasonAccountBill) {
+		if r := conflictReason(err); !strings.Contains(r, "account") && r != onItsBill && (!errors.As(err, &c) || c.Reason != splits.ReasonAccountBill) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	// The split can change: this entry alone, and the next ones.
 	half := []money.Portion{{Person: f.jordan, BP: 7000}, {Person: f.casey, BP: 3000}}
-	if d, err := f.changeDue(f.casey, bill, "2026-12-15", accounts.DueInput{Portions: half}); err != nil || !slices.Equal(d.Entry.Portions, half) {
+	if d, err := f.changeDue(f.casey, bill, "2026-12-15", accounts.DueInput{Split: splits.EntryChange{Portions: half}}); err != nil || !slices.Equal(d.Entry.Portions, half) {
 		t.Fatalf("due = %+v, %v", d, err)
 	}
 	v := f.split(f.casey, bill, splits.SplitInput{GroupID: f.group, BillTypeID: f.electric, Payer: f.casey, Portions: half})

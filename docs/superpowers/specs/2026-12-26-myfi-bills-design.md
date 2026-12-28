@@ -71,6 +71,7 @@ This design makes the bill one record. The finance day, linking and Splits all r
 - A person can type an actual amount on a due date with no transaction. This covers a bill paid from an account myFi does not hold.
 - A changed amount, day or Repeat applies to due dates with no actual amount, no link and a date of today or later. Earlier ones keep what they had.
 - A person can change the expected amount or date of one due date alone.
+- One due date of an entered bill can be removed, such as a month that is skipped. It must have no link and no actual amount, not be marked Paid another way, and not count in a settled month. It takes its split entry with it, does not come back, and cannot be undone, so a confirm step says what goes. A bill that does not repeat has one due date: it is stopped or deleted instead **(Claude's call)**.
 - Stopping a bill ends its later due dates. Paid and overdue ones stay. A bill with no payment, no actual amount and no split entry can be deleted; any other can only be stopped **(Claude's call)**.
 
 Due dates that hold something are stored, as is every one up to today. Later ones are worked out from the bill, and stored when something first attaches to them **(builder's call on the storage)**.
@@ -86,6 +87,7 @@ Due dates that hold something are stored, as is every one up to today. Later one
 | Member of the group that splits it | Name, Repeat, due dates, amounts and split, from the split's first due date on. Its linked transactions as today: date, amount, description, account name | An entered bill: name, amount, Repeat, due dates and the split. An account bill: the split only |
 
 - Members have equal rights over a shared entered bill, as they have today over a recurring bill.
+- They have the same rights over a split entry that no running split governs: the split of a transaction, and a due date of a split that ended. Any member reads, changes and removes it from Splits while its month is not settled, also a member who cannot open the account or the bill behind it **(Claude's call)**.
 - Paid from is shown only to people who can see that account. While a bill is split, the payer alone picks it, as today. A new payer starts from their own default paying account. When the split ends, the owner's own pick applies again **(Claude's call)**.
 - Splitting a loan or promotion bill shows the group the payment, never the balance, rate, term or other payments. The confirm step before its first split says so **(Claude's call)**.
 - Only the bill's owner, or a person with edit rights on the Paid from account, can end a bill that is no longer split. A member who leaves the group loses sight of the bill, unless another row gives it to them.
@@ -95,12 +97,12 @@ Due dates that hold something are stored, as is every one up to today. Later one
 **On a bill.** A split has a group, a bill type, a percentage per member that adds up to 100%, a payer, and the first due date it covers. The percentages start from the bill type and can be changed for this bill.
 
 - It makes one **split entry** for each due date it covers. Splits and settling count entries.
-- An entry copies the payer and percentages when it is made. Later changes to the split, the bill type or the members never change an entry already made. One entry's percentages can be changed alone, while its month is not settled.
+- An entry copies the payer and percentages when it is made. Later changes to the split, the bill type or the members never change an entry already made. One entry's bill type, percentages and payer can be changed alone, while its month is not settled. A linked transaction decides the payer, so then the payer cannot be typed. Another bill type brings its own percentages **(Claude's call)**.
 - Entries are made through the current month, as recurring bills are today.
 - Ending the split keeps every entry with an actual amount and removes the unpaid ones in months that are not settled. The bill goes on as a private bill of its owner.
 - The payer is a member. The first linked transaction makes its account's owner the entry's payer, as today, so the credit goes to the person whose money it was. The link is refused when that person is not in the group.
 
-**On a transaction.** A withdrawal or charge that pays no bill can be split alone, such as a dinner. It makes one entry with the transaction's amount and date, and no bill. A transaction that pays a bill cannot be split itself: its button reads Split this bill and opens the bill's split.
+**On a transaction.** A withdrawal or charge that pays no bill can be split alone, such as a dinner. It makes one entry with the transaction's amount and date, and no bill. The entry has a name and a comment that a person can type. The name starts as the bank's description and the comment starts empty. The transaction on the account keeps the bank's words **(Claude's call)**. A transaction that pays a bill cannot be split itself: its button reads Split this bill and opens the bill's split.
 
 **Settling** keeps every rule it has: fewest transfers, months in order, settled months locked, only the latest reopened, and unpaid entries moved to the next unsettled month. A settled entry keeps its amount whatever happens to the bill or account later. A transaction that pays an entry in a settled month cannot be unlinked from it, as today.
 

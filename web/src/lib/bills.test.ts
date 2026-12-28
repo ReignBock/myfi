@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
 	billForm,
+	billOfTransaction,
 	billProblem,
+	dateWindow,
 	billRows,
 	dueForm,
 	dueId,
@@ -18,7 +20,6 @@ import {
 	payingAccounts,
 	repeatLine,
 	splitFormOf,
-	currentPortions,
 	splitText,
 	statusText,
 	toBillInput,
@@ -31,6 +32,7 @@ import {
 	type BillDue,
 	type BillSummary
 } from './bills';
+import { currentPortions } from './portions';
 
 const today = '2026-12-26';
 const none = {
@@ -57,7 +59,7 @@ function due(on: string, cents: number, over: Partial<BillDue> = {}): BillDue {
 		comment: '',
 		transactions: [],
 		settled: false,
-		can: { change: true, portions: false, handled: true },
+		can: { change: true, portions: false, payer: false, handled: true, remove: false },
 		...over
 	};
 }
@@ -553,6 +555,8 @@ describe('one due date', () => {
 		payerId: 1,
 		date: '2026-12-21',
 		month: '2026-12',
+		comment: '',
+		overdue: false,
 		portions: household.portions
 	};
 	const was = dueForm(due('2026-12-21', 13840, { comment: 'Cold month', entry }), members, today);
@@ -664,5 +668,34 @@ describe('validateSplit', () => {
 		expect(validateSplit(null)).toEqual({ split: 'Choose the group.' });
 		const alone = { id: 1, members: [{ id: 1, name: 'Jordan' }] };
 		expect(validateSplit(newSplit(alone, [], 1))).toEqual({ billTypeId: 'Choose a bill type.' });
+	});
+});
+
+describe('billOfTransaction', () => {
+	it('starts on what the transaction was, repeating, paid from its account', () => {
+		const t = {
+			accountId: 4,
+			amountCents: -4567,
+			postedOn: '2026-12-03',
+			description: '  PHONE CO '
+		};
+		expect(billOfTransaction(t, today)).toMatchObject({
+			name: 'PHONE CO',
+			amount: '45.67',
+			date: '2026-12-03',
+			repeat: 'monthly',
+			paidFromAccountId: 4,
+			paid: false,
+			splitOn: false
+		});
+		const long = { ...t, description: 'x'.repeat(100) };
+		expect(billOfTransaction(long, today).name).toHaveLength(80);
+	});
+});
+
+describe('dateWindow', () => {
+	it('runs 24 months back and 12 ahead, as the server counts them', () => {
+		expect(dateWindow('2026-11-15')).toEqual({ first: '2024-11-15', last: '2027-11-15' });
+		expect(dateWindow('2028-02-29')).toEqual({ first: '2026-03-01', last: '2029-03-01' });
 	});
 });

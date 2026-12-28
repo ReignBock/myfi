@@ -10,7 +10,6 @@ import (
 
 	"github.com/ReignBock/myfi/internal/accounts"
 	"github.com/ReignBock/myfi/internal/money"
-	"github.com/ReignBock/myfi/internal/splits"
 )
 
 // allowed names what the struct can, of booleans, allows.
@@ -43,24 +42,24 @@ func TestBillActions(t *testing.T) {
 		want  string
 		due   string // on the first due date
 	}{
-		"a private bill":              {private, "Jordan", "", everything, "Change Handle"},
+		"a private bill":              {private, "Jordan", "", everything, "Change Handle Remove"},
 		"its paying account's viewer": {private, "Riley", accounts.RightsView, "History", ""},
-		"its paying account's editor": {private, "Riley", accounts.RightsEdit, "Change PickPaidFrom Stop Delete MoveToAccount History", "Change Handle"},
-		"a split bill's payer":        {split, "Jordan", "", "Change PickPaidFrom Stop Split EndSplit MoveToAccount AutoConfirm History", "Change Percentages Handle"},
-		"another member":              {split, "Casey", "", "Change Stop Split EndSplit MoveToAccount AutoConfirm History", "Change Percentages Handle"},
+		"its paying account's editor": {private, "Riley", accounts.RightsEdit, "Change PickPaidFrom Stop Delete MoveToAccount History", "Change Handle Remove"},
+		"a split bill's payer":        {split, "Jordan", "", "Change PickPaidFrom Stop Split EndSplit MoveToAccount AutoConfirm History", "Change Percentages Payer Handle Remove"},
+		"another member":              {split, "Casey", "", "Change Stop Split EndSplit MoveToAccount AutoConfirm History", "Change Percentages Payer Handle Remove"},
 		"outside the group":           {split, "Riley", accounts.RightsEdit, "", ""},
 		"a stopped bill": {func(f *linkFixture) int64 {
 			b := f.addBill(f.jordan, phone("2026-11-10"))
 			f.check(f.svc.StopBill(f.ctx, f.jordan, b.ID))
 			return b.ID
-		}, "Jordan", "", "Delete Split History", "Change Handle"},
+		}, "Jordan", "", "Delete Split History", "Change Handle Remove"},
 		"a paid bill": {func(f *linkFixture) int64 {
 			in := phone("2026-11-10")
 			in.Actual = ptr[money.Cents](6500)
 			return f.addBill(f.jordan, in).ID
 		}, "Jordan", "", "Change PickPaidFrom Stop Split MoveToAccount History", "Change Handle"},
 		"a split bill due once": {func(f *linkFixture) int64 { return f.addBill(f.jordan, f.shared(plumber("2026-11-20"))).ID }, "Casey", "",
-			"Change Stop Split EndSplit MoveToAccount History", "Change Percentages Handle"},
+			"Change Stop Split EndSplit MoveToAccount History", "Change Percentages Payer Handle"},
 		"a settled month": {func(f *linkFixture) int64 {
 			in := f.shared(phone("2026-10-20"))
 			in.Actual = ptr[money.Cents](6500)
@@ -78,9 +77,9 @@ func TestBillActions(t *testing.T) {
 		"in another currency": {func(f *linkFixture) int64 {
 			f.exec(`update accounts set currency = 'EUR' where id = $1`, f.everyday)
 			return f.addBill(f.jordan, f.paidFrom(phone("2026-11-20"), f.everyday)).ID
-		}, "Jordan", "", "Change PickPaidFrom Stop Delete MoveToAccount History", "Change Handle"},
-		"a split loan's payer":  {loan, "Jordan", "", "PickPaidFrom Split EndSplit AutoConfirm History", "Percentages"},
-		"a split loan's member": {loan, "Casey", "", "Split EndSplit History", "Percentages"},
+		}, "Jordan", "", "Change PickPaidFrom Stop Delete MoveToAccount History", "Change Handle Remove"},
+		"a split loan's payer":  {loan, "Jordan", "", "PickPaidFrom Split EndSplit AutoConfirm History", "Percentages Payer"},
+		"a split loan's member": {loan, "Casey", "", "Split EndSplit History", "Percentages Payer"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newLinkFixture(t)
@@ -112,12 +111,12 @@ func TestBillDueActionsAfterSplit(t *testing.T) {
 	in.Actual = ptr[money.Cents](6500)
 	id := f.addBill(f.jordan, in).ID
 	f.must(f.svc.EndBillSplit(f.ctx, f.jordan, id))
-	if _, dues := f.readBill(f.jordan, id); allowed(dues[0].Can) != "Change Percentages Handle" || allowed(dues[1].Can) != "Change Handle" {
+	if _, dues := f.readBill(f.jordan, id); allowed(dues[0].Can) != "Change Percentages Payer Handle" || allowed(dues[1].Can) != "Change Handle Remove" {
 		t.Fatalf("a member can %+v, %+v", dues[0].Can, dues[1].Can)
 	}
 	f.leave(f.jordan)
 	_, dues := f.readBill(f.jordan, id)
-	if allowed(dues[0].Can) != "" || allowed(dues[1].Can) != "Change Handle" {
+	if allowed(dues[0].Can) != "" || allowed(dues[1].Can) != "Change Handle Remove" {
 		t.Fatalf("after leaving can %+v, %+v", dues[0].Can, dues[1].Can)
 	}
 	var refused *accounts.ConflictError
@@ -269,7 +268,7 @@ func TestEntryTargets(t *testing.T) {
 	entry := f.entryAt(bill, "2026-11-10")
 	targets := func(who money.PersonID) string {
 		t.Helper()
-		got, err := f.svc.EntryTargets(f.ctx, who, []splits.Bill{*entry, dinner})
+		got, err := f.svc.EntryTargets(f.ctx, who, []int64{entry.ID, dinner.ID})
 		f.check(err)
 		text := func(id *int64) string {
 			if id == nil {

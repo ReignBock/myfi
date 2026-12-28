@@ -69,18 +69,18 @@ func fromPaySourceInput(in *gen.PaySourceInput) accounts.PaySourceInput {
 	return out
 }
 
-// toBudgetBill shows a split bill as the budget does. A bill not made yet
-// has no ID.
-func toBudgetBill(b splits.Bill) gen.BudgetBill {
-	return gen.BudgetBill{Id: idOrNil(b.ID), GroupId: b.GroupID, BillTypeName: b.BillTypeName, Payee: b.Payee,
+// toBudgetBill shows a split bill as the budget does. A due date that is not in a
+// month yet has no entry ID.
+func toBudgetBill(b splits.Entry) gen.BudgetBill {
+	return gen.BudgetBill{EntryId: idOrNil(b.ID), BillId: b.BillID, ScheduledOn: datePtr(b.ScheduledOn), GroupId: b.GroupID, BillTypeName: b.BillTypeName, Payee: b.Payee,
 		PayerId: int64(b.Payer), Date: date(b.Date), ExpectedCents: centsPtr(b.Expected), ActualCents: centsPtr(b.Actual),
-		RecurringBillId: b.RecurringBillID, Expected: b.Actual == nil}
+		Expected: b.Actual == nil}
 }
 
 func toPayItem(it accounts.PayItem) gen.PayItem {
 	out := gen.PayItem{Kind: gen.PayItemKind(it.Kind), On: date(it.On), Name: it.Name, AmountCents: int64(it.Amount), AmountUnknown: it.AmountUnknown,
 		Covered: it.Covered, Overdue: it.Overdue, Predicted: it.Predicted, Expected: it.Expected,
-		RefKind: refKindOrNil(it.RefKind), RefId: idOrNil(it.RefID), RecurringBillId: idOrNil(it.RecurringBillID),
+		RefKind: refKindOrNil(it.RefKind), RefId: idOrNil(it.RefID),
 		BillId: it.BillID, AccountId: idOrNil(it.AccountID),
 		Match: toExpectedMatch(it.Match)}
 	if it.Due != nil {
@@ -118,7 +118,7 @@ func toPoints(pts []budget.Point) []gen.LookAheadPoint {
 
 func toLookAheadItem(it budget.Item) gen.LookAheadItem {
 	return gen.LookAheadItem{On: date(it.On), AccountId: it.AccountID, AmountCents: int64(it.Amount), Label: it.Label,
-		Kind: gen.LookAheadItemKind(it.Kind), RefId: idOrNil(it.RefID), RecurringBillId: idOrNil(it.RecurringBillID),
+		Kind: gen.LookAheadItemKind(it.Kind), RefId: idOrNil(it.RefID),
 		BillId: idOrNil(it.BillID), Expected: it.Expected, Predicted: it.Predicted}
 }
 
@@ -376,37 +376,6 @@ func (s *Server) RemovePaySource(ctx context.Context, req gen.RemovePaySourceReq
 		return nil, err
 	}
 	return gen.RemovePaySource204Response{}, nil
-}
-
-// GetRecurringPaidFrom returns the account the caller pays a recurring bill
-// from, or null.
-func (s *Server) GetRecurringPaidFrom(ctx context.Context, req gen.GetRecurringPaidFromRequestObject) (gen.GetRecurringPaidFromResponseObject, error) {
-	me, err := actor(ctx)
-	if err != nil {
-		return nil, err
-	}
-	id, err := s.Accounts.RecurringPaidFrom(ctx, me, req.RecurringBillId)
-	if err != nil {
-		return nil, err
-	}
-	return gen.GetRecurringPaidFrom200JSONResponse{AccountId: id}, nil
-}
-
-// SetRecurringPaidFrom picks or clears the account the caller pays a recurring
-// bill from. An omitted accountId answers 400, so it never clears; null clears.
-func (s *Server) SetRecurringPaidFrom(ctx context.Context, req gen.SetRecurringPaidFromRequestObject) (gen.SetRecurringPaidFromResponseObject, error) {
-	me, err := actor(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if !req.Body.AccountId.Present {
-		return gen.SetRecurringPaidFrom400ApplicationProblemPlusJSONResponse{
-			ProblemApplicationProblemPlusJSONResponse: badRequest("Send accountId, or null to clear the pick.")}, nil
-	}
-	if err := s.Accounts.SetRecurringPaidFrom(ctx, me, req.RecurringBillId, req.Body.AccountId.Value); err != nil {
-		return nil, err
-	}
-	return gen.SetRecurringPaidFrom204Response{}, nil
 }
 
 // refKindOrNil is the look-ahead kind, nil for none, as with a matched item.

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ButtonLink from './ButtonLink.svelte';
+	import { goto } from '$app/navigation';
 	import { tick, untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { resolve } from '$app/paths';
@@ -26,7 +27,7 @@
 		undoLinkHelp,
 		type HelpPart
 	} from '#lib/account.ts';
-	import { canLink, canSplit, splitLoss } from '#lib/links.ts';
+	import { billToSplit, canLink, canMakeBill, canSplit } from '#lib/links.ts';
 	import { formatCents } from '#lib/money.ts';
 	import Button from './Button.svelte';
 	import LevelIcon from './LevelIcon.svelte';
@@ -36,7 +37,8 @@
 	import ChargePromotionForm from './ChargePromotionForm.svelte';
 	import HelpTip from './HelpTip.svelte';
 	import { online } from '#lib/offline.ts';
-	import { loadMe } from '#lib/session.ts';
+	import { loadMe, type Me } from '#lib/session.ts';
+	import { splitLoss } from '#lib/splitEntry.ts';
 	import {
 		financeDayPeriod,
 		loadView,
@@ -45,13 +47,16 @@
 		saveView,
 		type ViewBy
 	} from '#lib/transactionView.ts';
+	import BillEditor from './BillEditor.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import EntryForm from './EntryForm.svelte';
 	import LinkPicker from './LinkPicker.svelte';
 	import LoadFailed from './LoadFailed.svelte';
 	import MatchRow from './MatchRow.svelte';
 	import Skeleton from './Skeleton.svelte';
+	import SplitEntryForm, { readEntry, type OpenEntry } from './SplitEntryForm.svelte';
 	import SuggestionQuestion from './SuggestionQuestion.svelte';
+	import TransactionSplitForm from './TransactionSplitForm.svelte';
 	import TransactionViewPicker from './TransactionViewPicker.svelte';
 	import TransactionComments from './TransactionComments.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
@@ -72,7 +77,7 @@
 	// linked, an automatic link undone and another unlinked. Anyone who can see
 	// the account can comment. A match to an expected transaction shows in
 	// MatchRow. An unpaid due date of a bill paid from the account is a row that
-	// does not open: it changes on its bill. On a savings account, edit rights mark posted money in as
+	// opens its bill, where it changes. On a savings account, edit rights mark posted money in as
 	// interest or not. onchanged runs after each change, so the page
 	// can reload the balance.
 	//
@@ -95,7 +100,7 @@
 		manual = true,
 		start = {},
 		promotable = false,
-		splitGroups = 0,
+		groups = [],
 		promotions = [],
 		payments = [],
 		openId = null,
@@ -127,8 +132,8 @@
 		};
 		/** On a card with edit rights: charges offer the gift button that makes a promotion. */
 		promotable?: boolean;
-		/** How many split groups the person shares with the owner; with one, money out offers the split button. */
-		splitGroups?: number;
+		/** The groups the person shares with the owner; with one, money out offers the split button. */
+		groups?: { id: number; name: string }[];
 		/** The card's promotions; a charge one was made from shows a Promotion tag. */
 		promotions?: { transactionId?: number }[];
 		/** Payments linked to the account; on a manual account they show among its rows. */
@@ -219,13 +224,64 @@
 		promoPopup?.open(e.currentTarget as HTMLElement);
 	}
 	let splitPopup = $state<Popup>();
-	let splitting = $state<Transaction | null>(null);
+	// What the split popup holds: a transaction to split, or the split of one.
+	let splitting = $state.raw<{ t: Transaction; entry: OpenEntry | null } | null>(null);
 
-	async function openSplit(e: MouseEvent, t: Transaction) {
-		const from = e.currentTarget as HTMLElement;
-		splitting = t;
+	async function openSplit(from: HTMLElement, t: Transaction, entry: OpenEntry | null = null) {
+		splitting = { t, entry };
 		await tick();
 		splitPopup?.open(from);
+	}
+
+	/** The split of the transaction alone that a link is, or null for any other link. */
+	function splitOf(l: LinkSummary): { groupId: number; entryId: number } | null {
+		if (l.kind !== 'bill' || l.billId != null || l.groupId == null || l.entryId == null)
+			return null;
+		return { groupId: l.groupId, entryId: l.entryId };
+	}
+
+	// A popup opens once its content is read. preparing holds the row it is for.
+	let preparing = $state<number | null>(null);
+
+	async function prepare(t: Transaction, fallback: string, open: () => Promise<void>) {
+		if (preparing !== null) return;
+		preparing = t.id;
+		rowError = null;
+		try {
+			await open();
+		} catch (e) {
+			rowError = { id: t.id, text: problemText(e, fallback) };
+		} finally {
+			preparing = null;
+		}
+	}
+
+	function editSplit(t: Transaction, at: { groupId: number; entryId: number }, from: HTMLElement) {
+		return prepare(t, 'The split could not be loaded. Try again.', async () =>
+			openSplit(from, t, await readEntry(at.groupId, at.entryId))
+		);
+	}
+
+	// Make a bill: the form for a bill whose first payment is the transaction.
+	let billPopup = $state<Popup>();
+	let billing = $state.raw<{
+		t: Transaction;
+		me: Me;
+		accounts: components['schemas']['Account'][];
+	} | null>(null);
+
+	function makeBill(t: Transaction, from: HTMLElement) {
+		return prepare(t, 'The form could not be loaded. Try again.', async () => {
+			const [me, accounts] = await Promise.all([loadMe(), call(api.GET('/accounts'))]);
+			billing = { t, me, accounts };
+			await tick();
+			billPopup?.open(from);
+		});
+	}
+
+	async function billMade() {
+		billPopup?.close();
+		await linked();
 	}
 
 	async function splitDone() {
@@ -380,6 +436,27 @@
 		}[] = [];
 		if (canLink(t, editable))
 			items.push({ label: 'Link', needsConnection: true, onclick: () => (linking = t.id) });
+		if (canMakeBill(t, editable))
+			items.push({
+				label: 'Make a bill',
+				needsConnection: true,
+				disabled: preparing !== null,
+				onclick: (from) => void makeBill(t, from)
+			});
+		const split = t.links.map(splitOf).find((s) => s != null);
+		if (split)
+			items.push({
+				label: 'Edit split',
+				needsConnection: true,
+				disabled: preparing !== null,
+				onclick: (from) => void editSplit(t, split, from)
+			});
+		const bill = billToSplit(t.links, editable, groups.length, currency);
+		if (bill != null)
+			items.push({
+				label: 'Split this bill',
+				onclick: () => void goto(resolve(`/(app)/bills/[id]?open=split`, { id: String(bill) }))
+			});
 		if (editable && t.source === 'expected')
 			items.push({
 				label: 'Paid another way',
@@ -422,11 +499,25 @@
 		else expanded.add(t.id);
 	}
 
-	// A click anywhere on a row opens or closes it, except on a control in it.
+	function billHref(billId: number, scheduledOn?: string): string {
+		const bill = resolve('/(app)/bills/[id]', { id: String(billId) });
+		return scheduledOn ? `${bill}?due=${scheduledOn}` : bill;
+	}
+
+	/** The bill that a match pays, for someone who can open it. */
+	function matchedBill(t: Transaction): string | undefined {
+		const l = t.links.find((x) => x.kind === 'expected' && x.billId != null);
+		return l && billHref(l.billId!, l.scheduledOn);
+	}
+
+	// A click anywhere on a row opens or closes it, except on a control in it. The
+	// row of a bill's due date opens the bill.
 	function rowClick(e: MouseEvent, t: Transaction) {
-		if (t.billId != null) return;
 		if ((e.target as Element).closest('button, a, input, select, textarea')) return;
-		toggle(t);
+		if (window.getSelection()?.toString()) return;
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- billHref resolves it
+		if (t.billId != null) void goto(billHref(t.billId, t.scheduledOn));
+		else toggle(t);
 	}
 
 	const suggestedFor = (t: Transaction) => suggestions.filter((x) => x.transactionId === t.id);
@@ -483,21 +574,17 @@
 
 	/** What goes with the split a bill link belongs to, or null for nothing typed. */
 	async function lossOf(t: Transaction, l: LinkSummary): Promise<string | null> {
-		if (l.kind !== 'bill' || l.groupId == null || l.billId == null) return null;
-		const group = { groupId: l.groupId };
-		const { month } = await call(
-			api.GET('/groups/{groupId}/bills/{billId}', {
-				params: { path: { ...group, billId: l.billId } }
-			})
-		);
-		const [view, types] = await Promise.all([
-			call(api.GET('/groups/{groupId}/months/{month}', { params: { path: { ...group, month } } })),
-			call(api.GET('/groups/{groupId}/bill-types', { params: { path: group } }))
-		]);
-		const entry = view.bills.find((b) => b.id === l.billId);
-		if (entry?.transactionId !== t.id) return null;
+		const at = splitOf(l);
+		if (!at) return null;
+		const {
+			detail: { entry },
+			types
+		} = await readEntry(at.groupId, at.entryId);
+		// A due date of a split that ended stays without the transaction.
+		if (entry.transactionId !== t.id) return null;
 		return splitLoss(
 			entry,
+			t.description,
 			types.find((x) => x.id === entry.billTypeId)
 		);
 	}
@@ -717,16 +804,16 @@
 					<!-- An expected row is dimmed: it has not happened yet. Its tag sits
 					before the amount; other tags follow the name. -->
 					<tr
-						class={[
-							'line',
-							{ open: isOpen, expected: tag === 'Expected', still: t.billId != null }
-						]}
+						class={['line', { open: isOpen, expected: tag === 'Expected' }]}
 						onclick={(e) => rowClick(e, t)}
 					>
 						<td class="date">{formatDate(t.postedOn)}</td>
 						<td class="desc">
 							<span class="name">
-								{name}{#if tag && tag !== 'Expected'}<TagTip {tag}>
+								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- billHref resolves it -->
+								{#if t.billId != null}<a href={billHref(t.billId, t.scheduledOn)}>
+										{name}
+									</a>{:else}{name}{/if}{#if tag && tag !== 'Expected'}<TagTip {tag}>
 										<span class="tag {tagTone(tag)}">{tag}</span>
 									</TagTip>{/if}<!-- What the transaction is linked as, in quiet tags. -->{#each linkedAs.kinds as k (k)}<TagTip
 										tag={kindTag(k)}
@@ -741,7 +828,7 @@
 							</span>{#if paidTo}<span class="note">
 									{paidTo}
 								</span>{/if}<!--
-							A bill's due date does not open: how it repeats sits on its line.
+							A bill's due date opens its bill: how it repeats sits on its line.
 							-->{#if t.billId != null && note}<span
 									class="note"
 								>
@@ -778,9 +865,9 @@
 												<path d="M8 5c1.2-2.4 3.8-2.6 3.6-1.1C11.4 5 9 5 8 5z" />
 											</g>
 										</svg>
-									</TipButton>{/if}{#if canSplit(t, editable, splitGroups, currency)}<TipButton
+									</TipButton>{/if}{#if canSplit(t, editable, groups.length, currency)}<TipButton
 										label="Split this transaction"
-										onclick={(e) => openSplit(e, t)}
+										onclick={(e) => openSplit(e.currentTarget as HTMLElement, t)}
 									>
 										<!-- One line that parts in two, as on the Splits tab. -->
 										<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
@@ -841,6 +928,7 @@
 										name={t.description}
 										charge={t.description}
 										match={t.match}
+										href={matchedBill(t)}
 										place="account"
 										{editable}
 										onchanged={matchChanged}
@@ -860,11 +948,8 @@
 											<div>
 												<dt>Linked to</dt>
 												<dd>
-													{#if l.kind === 'bill' && l.billId != null && l.groupId != null}<a
-															href="{resolve('/(app)/splits/entries/[id]', {
-																id: String(l.billId)
-															})}?group={l.groupId}"
-														>
+													<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- billHref resolves it -->
+													{#if l.billId != null}<a href={billHref(l.billId, l.scheduledOn)}>
 															{target.name}
 														</a>{:else}{target.name}{/if}{#if l === removes}{const label = $derived(
 															l.automatic ? 'Undo link' : 'Unlink'
@@ -1037,20 +1122,42 @@
 
 <Popup
 	bind:this={splitPopup}
-	label="Split this transaction"
-	wide
+	label={splitting?.entry ? 'Edit split' : 'Split this transaction'}
 	onclose={() => (splitting = null)}
 >
 	{#if splitting}
 		<div class="menu-body">
-			<h2 class="popup-title">Split this transaction</h2>
-			<LinkPicker
-				transaction={splitting}
-				{ownerId}
-				{currency}
-				split
-				onlinked={splitDone}
-				oncancel={() => splitPopup?.close()}
+			<h2 class="popup-title">{splitting.entry ? 'Edit split' : 'Split this transaction'}</h2>
+			{#if splitting.entry}
+				<SplitEntryForm
+					open={splitting.entry}
+					onsaved={splitDone}
+					oncancel={() => splitPopup?.close()}
+				/>
+			{:else}
+				<TransactionSplitForm
+					transaction={splitting.t}
+					{ownerId}
+					{groups}
+					onsaved={splitDone}
+					oncancel={() => splitPopup?.close()}
+				/>
+			{/if}
+		</div>
+	{/if}
+</Popup>
+
+<Popup bind:this={billPopup} label="Make a bill" onclose={() => (billing = null)}>
+	{#if billing}
+		<div class="menu-body">
+			<h2 class="popup-title">Make a bill</h2>
+			<BillEditor
+				transaction={billing.t}
+				me={billing.me}
+				accounts={billing.accounts}
+				{groups}
+				onsaved={billMade}
+				oncancel={() => billPopup?.close()}
 			/>
 		</div>
 	{/if}
@@ -1163,9 +1270,6 @@
 	/* One line per transaction; the whole line opens it. */
 	tr.line {
 		cursor: pointer;
-	}
-	tr.line.still {
-		cursor: default;
 	}
 	/* An open row and what shows under it share a shade, as one block. */
 	tr.line.open > td,

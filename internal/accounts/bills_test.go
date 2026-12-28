@@ -237,7 +237,7 @@ func TestBillOwnerOutsideTheGroup(t *testing.T) {
 	if _, err := f.update(f.jordan, b.ID, in); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.changeDue(f.jordan, b.ID, "2026-12-20", accounts.DueInput{Portions: []money.Portion{{Person: f.casey, BP: 10000}}}); !errors.Is(err, accounts.ErrForbidden) {
+	if _, err := f.changeDue(f.jordan, b.ID, "2026-12-20", accounts.DueInput{Split: splits.EntryChange{Portions: []money.Portion{{Person: f.casey, BP: 10000}}}}); !errors.Is(err, accounts.ErrForbidden) {
 		t.Fatalf("portions = %v, want ErrForbidden", err)
 	}
 }
@@ -570,7 +570,7 @@ func TestBillDueActualAmount(t *testing.T) {
 	}
 
 	pay := f.tx(f.everyday, "2026-11-10", -6500, "PHONE CO")
-	f.check(f.svc.LinkToBill(f.ctx, f.jordan, pay, f.group, due.Entry.ID))
+	f.check(f.linkEntry(f.jordan, pay, due.Entry.ID))
 	for name, in := range map[string]accounts.DueInput{
 		"typed": {Actual: cents(6400)}, "cleared": {ClearActual: ptr(true)},
 	} {
@@ -658,16 +658,16 @@ func TestBillDuePortions(t *testing.T) {
 	f := newLinkFixture(t)
 	b := f.addBill(f.jordan, f.shared(phone("2026-11-20")))
 	half := []money.Portion{{Person: f.jordan, BP: 5000}, {Person: f.casey, BP: 5000}}
-	due, err := f.changeDue(f.casey, b.ID, "2026-11-20", accounts.DueInput{Portions: half})
+	due, err := f.changeDue(f.casey, b.ID, "2026-11-20", accounts.DueInput{Split: splits.EntryChange{Portions: half}})
 	f.check(err)
 	v, _ := f.readBill(f.casey, b.ID)
 	if !slices.Equal(due.Entry.Portions, half) || v.Split.Portions[0].BP != 6000 {
 		t.Fatalf("entry %+v, split %+v", due.Entry.Portions, v.Split.Portions)
 	}
-	if _, err := f.changeDue(f.casey, b.ID, "2026-11-20", accounts.DueInput{Portions: half[:1]}); validationField(err) != "portions" {
+	if _, err := f.changeDue(f.casey, b.ID, "2026-11-20", accounts.DueInput{Split: splits.EntryChange{Portions: half[:1]}}); validationField(err) != "portions" {
 		t.Fatalf("half of it = %v", err)
 	}
-	if _, err := f.changeDue(f.casey, b.ID, "2026-12-20", accounts.DueInput{Portions: half}); conflictReason(err) == "" {
+	if _, err := f.changeDue(f.casey, b.ID, "2026-12-20", accounts.DueInput{Split: splits.EntryChange{Portions: half}}); conflictReason(err) == "" {
 		t.Fatalf("a due date with no entry = %v", err)
 	}
 }
@@ -771,28 +771,6 @@ func TestBillStopOneTime(t *testing.T) {
 	}
 }
 
-// TestBillDeletedByItsEntry: a one-time bill whose shared entry was deleted on
-// Splits is not in the list.
-func TestBillDeletedByItsEntry(t *testing.T) {
-	f := newLinkFixture(t)
-	e := f.bill(f.jordan, "2026-11-10", 12000)
-	list, err := f.svc.ListBills(f.ctx, f.jordan)
-	f.check(err)
-	if len(list) != 1 {
-		t.Fatalf("%d bills, want 1", len(list))
-	}
-	f.check(f.sp.DeleteBill(f.ctx, f.jordan, f.group, e.ID))
-	list2, err := f.svc.ListBills(f.ctx, f.jordan)
-	f.check(err)
-	if len(list2) != 0 {
-		t.Fatalf("%d bills, want none", len(list2))
-	}
-	f.check(f.svc.DeleteBill(f.ctx, f.jordan, list[0].ID))
-	if n := f.count(`bills`); n != 0 {
-		t.Fatal("the bill is still stored")
-	}
-}
-
 func TestBillDelete(t *testing.T) {
 	for name, c := range map[string]struct {
 		split  string // the split's first date
@@ -820,7 +798,7 @@ func TestBillDelete(t *testing.T) {
 			}
 			if c.link {
 				entry := f.scalar(`select id from split_entries`)
-				f.check(f.svc.LinkToBill(f.ctx, f.jordan, f.tx(f.everyday, "2026-11-14", -6500, "PHONE CO"), f.group, entry))
+				f.check(f.linkEntry(f.jordan, f.tx(f.everyday, "2026-11-14", -6500, "PHONE CO"), entry))
 			}
 			err := f.svc.DeleteBill(f.ctx, f.jordan, b.ID)
 			if conflictReason(err) != c.reason || (err == nil) != (c.reason == "") {

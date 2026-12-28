@@ -70,7 +70,7 @@ func (f *linkFixture) payDue(billID int64, on string, tx int64) {
 }
 
 // entryAt returns the entry of a due date as Jordan reads it, nil for none.
-func (f *linkFixture) entryAt(id int64, on string) *splits.Bill {
+func (f *linkFixture) entryAt(id int64, on string) *splits.Entry {
 	f.t.Helper()
 	_, dues := f.readBill(f.jordan, id)
 	for _, d := range dues {
@@ -728,7 +728,7 @@ func TestSplitLockOrder(t *testing.T) {
 		return f.svc.SetSplitPaidFrom(f.ctx, f.jordan, id, &f.everyday)
 	}
 	splitTx := func(f *linkFixture, _, tx int64, in splits.SplitInput) error {
-		_, err := f.svc.SplitTransaction(f.ctx, f.jordan, tx, in)
+		_, err := f.svc.SplitTransaction(f.ctx, f.jordan, tx, alone(in))
 		return err
 	}
 	unsplit := func(f *linkFixture, _, tx int64, _ splits.SplitInput) error {
@@ -778,9 +778,15 @@ func (f *linkFixture) dinner() int64 {
 	return f.tx(f.everyday, "2026-11-12", -6000, "THAI PALACE")
 }
 
-func (f *linkFixture) splitTx(who money.PersonID, tx int64, in splits.SplitInput) splits.Bill {
+// alone is the split of a transaction with the group, type, payer and
+// percentages of in.
+func alone(in splits.SplitInput) accounts.TransactionSplit {
+	return accounts.TransactionSplit{GroupID: in.GroupID, BillTypeID: in.BillTypeID, Payer: in.Payer, Portions: in.Portions}
+}
+
+func (f *linkFixture) splitTx(who money.PersonID, tx int64, in splits.SplitInput) splits.Entry {
 	f.t.Helper()
-	b, err := f.svc.SplitTransaction(f.ctx, who, tx, in)
+	b, err := f.svc.SplitTransaction(f.ctx, who, tx, alone(in))
 	f.check(err)
 	return b
 }
@@ -792,7 +798,7 @@ func TestSplitTransaction(t *testing.T) {
 	in.Payer = 0
 	b := f.splitTx(f.jordan, tx, in)
 	if b.Payee != "THAI PALACE" || b.Comment != "" || actual(b) != 6000 || b.Expected != nil || !b.Date.Equal(day("2026-11-12")) ||
-		b.Payer != f.jordan || b.DueID != nil || b.RecurringBillID != nil || b.Portions[0].BP != 5000 {
+		b.Payer != f.jordan || b.DueID != nil || b.BillID != nil || b.Portions[0].BP != 5000 {
 		t.Fatalf("entry = %+v", b)
 	}
 	if n := f.count(`bills`) + f.count(`bill_dues`); n != 0 {
@@ -842,20 +848,20 @@ func TestSplitTransactionChecks(t *testing.T) {
 	f := newLinkFixture(t)
 	in := f.halves("2026-11-12")
 	refund := f.tx(f.everyday, "2026-11-12", 6000, "REFUND")
-	if _, err := f.svc.SplitTransaction(f.ctx, f.jordan, refund, in); validationField(err) != "transactionId" {
+	if _, err := f.svc.SplitTransaction(f.ctx, f.jordan, refund, alone(in)); validationField(err) != "transactionId" {
 		t.Fatalf("money in = %v", err)
 	}
 	outside := in
 	outside.Payer = f.riley
-	if _, err := f.svc.SplitTransaction(f.ctx, f.jordan, f.dinner(), outside); validationField(err) != "payerId" {
+	if _, err := f.svc.SplitTransaction(f.ctx, f.jordan, f.dinner(), alone(outside)); validationField(err) != "payerId" {
 		t.Fatalf("a payer outside the group = %v", err)
 	}
-	if _, err := f.svc.SplitTransaction(f.ctx, f.jordan, 999999, in); !isNotFound(err) {
+	if _, err := f.svc.SplitTransaction(f.ctx, f.jordan, 999999, alone(in)); !isNotFound(err) {
 		t.Fatalf("no such transaction = %v", err)
 	}
 	payment := f.dinner()
 	f.check(f.svc.LinkPayment(f.ctx, f.jordan, payment, f.visa()))
-	if _, err := f.svc.SplitTransaction(f.ctx, f.jordan, payment, in); conflictReason(err) != "This transaction is already linked." {
+	if _, err := f.svc.SplitTransaction(f.ctx, f.jordan, payment, alone(in)); conflictReason(err) != "This transaction is already linked." {
 		t.Fatalf("a card payment = %v", err)
 	}
 
@@ -865,7 +871,7 @@ func TestSplitTransactionChecks(t *testing.T) {
 	for name, id := range map[string]int64{"split": split.ID, "private": private.ID} {
 		tx := f.dinner()
 		f.payDue(id, "2026-11-10", tx)
-		if _, err := f.svc.SplitTransaction(f.ctx, f.jordan, tx, in); conflictReason(err) != paysABill {
+		if _, err := f.svc.SplitTransaction(f.ctx, f.jordan, tx, alone(in)); conflictReason(err) != paysABill {
 			t.Fatalf("one that pays a %s bill = %v", name, err)
 		}
 		if err := f.svc.UnsplitTransaction(f.ctx, f.jordan, tx); conflictReason(err) != notSplit {
@@ -881,8 +887,8 @@ func TestSplitTransactionInSettledMonth(t *testing.T) {
 	f.settle("2026-11-01")
 	in := f.halves("2026-11-12")
 	in.Payer = f.casey
-	_, change := f.svc.SplitTransaction(f.ctx, f.jordan, tx, in)
-	_, move := f.svc.SplitTransaction(f.ctx, f.jordan, tx, f.cabin("2026-11-12", f.jordan))
+	_, change := f.svc.SplitTransaction(f.ctx, f.jordan, tx, alone(in))
+	_, move := f.svc.SplitTransaction(f.ctx, f.jordan, tx, alone(f.cabin("2026-11-12", f.jordan)))
 	for op, err := range map[string]error{"change": change, "move": move, "unsplit": f.svc.UnsplitTransaction(f.ctx, f.jordan, tx)} {
 		if conflictReason(err) != monthSettled {
 			t.Errorf("%s = %v", op, err)
@@ -910,14 +916,11 @@ func TestSplitTransactionMovesToAnotherGroup(t *testing.T) {
 		t.Fatalf("%d entries", n)
 	}
 	f.share(f.everyday, f.casey, accounts.RightsEdit)
-	if _, err := f.svc.SplitTransaction(f.ctx, f.casey, tx, f.halves("2026-11-12")); !isNotFound(err) {
+	if _, err := f.svc.SplitTransaction(f.ctx, f.casey, tx, alone(f.halves("2026-11-12"))); !isNotFound(err) {
 		t.Fatalf("Casey, not in Cabin, takes it back = %v", err)
 	}
 	if err := f.svc.UnsplitTransaction(f.ctx, f.casey, tx); !isNotFound(err) {
 		t.Fatalf("Casey, not in Cabin, removes it = %v", err)
-	}
-	if _, err := f.svc.CreateBillFrom(f.ctx, f.casey, tx, f.group, splits.BillInput{BillTypeID: f.electric, Payee: "Dinner"}); conflictReason(err) != "This transaction is already linked." {
-		t.Fatalf("a new shared bill from it = %v", err)
 	}
 }
 
@@ -944,8 +947,8 @@ func TestSplitTransactionRights(t *testing.T) {
 			who := c.who(f)
 			in := f.halves("2026-11-12")
 			in.Payer = f.casey
-			_, split := f.svc.SplitTransaction(f.ctx, who, fresh, in)
-			_, change := f.svc.SplitTransaction(f.ctx, who, tx, in)
+			_, split := f.svc.SplitTransaction(f.ctx, who, fresh, alone(in))
+			_, change := f.svc.SplitTransaction(f.ctx, who, tx, alone(in))
 			payer := f.scalar(`select payer_id from split_entries where id = $1`, b.ID)
 			for op, err := range map[string]error{"split": split, "change": change, "unsplit": f.svc.UnsplitTransaction(f.ctx, who, tx)} {
 				if !errors.Is(err, c.want) {
@@ -972,7 +975,7 @@ func TestSplitTransactionRights(t *testing.T) {
 	if _, err := f.svc.GetAccount(f.ctx, f.casey, f.everyday); !isNotFound(err) {
 		t.Fatalf("Casey reads the account: %v", err)
 	}
-	if _, err := f.sp.BillLinks(f.ctx, f.riley, f.group, b.ID); !errors.Is(err, splits.ErrNotFound) {
+	if _, err := f.svc.ReadEntry(f.ctx, f.riley, f.group, b.ID); !isNotFound(err) {
 		t.Fatalf("Riley reads the entry: %v", err)
 	}
 }
@@ -1134,7 +1137,7 @@ func TestGroupSeesNoDueOfAnotherGroup(t *testing.T) {
 func TestSplitStartsAfterADueOfAnotherGroup(t *testing.T) {
 	f := newLinkFixture(t)
 	id, in := f.held(false)
-	f.check(f.sp.DeleteBill(f.ctx, f.riley, in.GroupID, f.entryAt(id, "2026-11-10").ID))
+	f.check(f.svc.RemoveDue(f.ctx, f.riley, id, day("2026-11-10")))
 	in.FromOn = day("2026-11-11")
 	v := f.split(f.riley, id, in)
 	if !v.Split.FromOn.Equal(day("2027-01-10")) || !v.Schedule.First.Equal(day("2027-01-10")) {
@@ -1246,17 +1249,9 @@ func TestSplitTransactionTakesNoOther(t *testing.T) {
 	f := newLinkFixture(t)
 	dinner := f.dinner()
 	b := f.splitTx(f.jordan, dinner, f.halves("2026-11-12"))
-	made, err := f.svc.CreateBillFrom(f.ctx, f.jordan, f.dinner(), f.group, splits.BillInput{BillTypeID: f.electric, Payee: "Lunch"})
+	made, err := f.svc.SplitTransaction(f.ctx, f.jordan, f.dinner(), accounts.TransactionSplit{GroupID: f.group, BillTypeID: f.electric, Name: ptr("Lunch")})
 	f.check(err)
-	tip := f.tx(f.everyday, "2026-11-12", -1500, "THAI PALACE")
-	caseys := f.tx(f.syncedAccount(f.casey, accounts.KindChecking, "Casey checking"), "2026-11-12", -1500, "THAI PALACE")
 	for _, id := range []int64{b.ID, made.ID} {
-		if err := f.svc.LinkToBill(f.ctx, f.jordan, tip, f.group, id); conflictReason(err) != onlyOne {
-			t.Fatalf("a second transaction = %v", err)
-		}
-		if err := f.svc.LinkToBill(f.ctx, f.casey, caseys, f.group, id); conflictReason(err) != onlyOne {
-			t.Fatalf("a second person's transaction = %v", err)
-		}
 		if got := f.getBill(id); actual(got) != 6000 || len(f.links(f.jordan, id)) != 1 {
 			t.Fatalf("entry = %+v", got)
 		}
@@ -1333,11 +1328,11 @@ func TestSplitNeedsDollars(t *testing.T) {
 			return err
 		}, "paidFromAccountId", ""},
 		"a transaction": {func(f *linkFixture, euros int64) error {
-			_, err := f.svc.SplitTransaction(f.ctx, f.jordan, f.tx(euros, "2026-11-12", -9000, "CAFE"), f.halves("2026-11-12"))
+			_, err := f.svc.SplitTransaction(f.ctx, f.jordan, f.tx(euros, "2026-11-12", -9000, "CAFE"), alone(f.halves("2026-11-12")))
 			return err
 		}, "", paymentOnly},
 		"a named entry of a transaction": {func(f *linkFixture, euros int64) error {
-			_, err := f.svc.CreateBillFrom(f.ctx, f.jordan, f.tx(euros, "2026-11-12", -9000, "CAFE"), f.group, splits.BillInput{BillTypeID: f.electric, Payee: "Lunch"})
+			_, err := f.svc.SplitTransaction(f.ctx, f.jordan, f.tx(euros, "2026-11-12", -9000, "CAFE"), accounts.TransactionSplit{GroupID: f.group, BillTypeID: f.electric, Name: ptr("Lunch")})
 			return err
 		}, "", paymentOnly},
 		"a new bill of a transaction": {func(f *linkFixture, euros int64) error {
@@ -1424,7 +1419,7 @@ func TestSplitTransactionInEuros(t *testing.T) {
 	if got := f.splitTx(f.jordan, tx, in); got.ID != entry.ID || got.Payer != f.casey {
 		t.Errorf("changed = %+v", got)
 	}
-	if _, err := f.svc.SplitTransaction(f.ctx, f.jordan, tx, f.cabin("2026-11-12", f.jordan)); conflictReason(err) != "Only a payment in US dollars can be split." {
+	if _, err := f.svc.SplitTransaction(f.ctx, f.jordan, tx, alone(f.cabin("2026-11-12", f.jordan))); conflictReason(err) != "Only a payment in US dollars can be split." {
 		t.Errorf("moved = %v", err)
 	}
 	if got := f.getBill(entry.ID); got.Payer != f.casey {

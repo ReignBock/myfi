@@ -16,7 +16,7 @@ import (
 
 // BillType is a kind of bill with default percentages that a new bill
 // copies. Portions are ordered by person ID. UseCount is the number of bills
-// of this type that are not deleted and do not come from a recurring bill,
+// of this type that are not deleted and do not come from a bill that repeats,
 // so it counts the types people choose. An archived type is read-only.
 type BillType struct {
 	ID, GroupID int64
@@ -153,7 +153,7 @@ func (s *Service) followPortions(ctx context.Context, tx pgx.Tx, billTypeID int6
 }
 
 // ArchiveBillType archives a bill type. Archiving an archived type changes
-// nothing. A type that an active (not stopped) recurring bill uses is a
+// nothing. A type that a split bill that repeats and is not stopped uses is a
 // ConflictError: its expected bills would otherwise copy percentages that
 // no longer fit the members. A type in a group the actor is not a member of
 // is ErrNotFound.
@@ -169,10 +169,10 @@ func (s *Service) ArchiveBillType(ctx context.Context, actor money.PersonID, gro
 		var used bool
 		if err := tx.QueryRow(ctx, `select exists (select 1 from bill_splits sp join bills b on b.id = sp.bill_id
 			where sp.bill_type_id = $1 and sp.ended_on is null and `+makesEntries(s.today())+`)`, id).Scan(&used); err != nil {
-			return fmt.Errorf("check recurring bills of bill type: %w", err)
+			return fmt.Errorf("check the bills of bill type: %w", err)
 		}
 		if used {
-			return &ConflictError{Reason: "A recurring bill uses this type. Change or stop it first."}
+			return &ConflictError{Reason: "A bill that repeats uses this type. Change its split or stop it first."}
 		}
 		if _, err := tx.Exec(ctx, `update bill_types set archived_at = now() where id = $1 and archived_at is null`, id); err != nil {
 			return fmt.Errorf("archive bill type: %w", err)

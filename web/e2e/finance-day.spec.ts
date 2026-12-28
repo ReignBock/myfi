@@ -332,14 +332,15 @@ test('a view-only person cannot edit a shared panel', async ({ page, browser }, 
 		})
 	);
 	await ok(
-		await page.request.post(`/api/v1/groups/${group.id}/bills`, {
+		await page.request.post('/api/v1/bills', {
 			headers: origin,
 			data: {
-				billTypeId: billType.id,
-				payee: 'Internet Co',
-				payerId: ownerPerson.id,
-				date: yesterday,
-				actualCents: 9000
+				name: 'Internet Co',
+				expectedCents: 9000,
+				actualCents: 9000,
+				firstOn: yesterday,
+				repeat: 'never',
+				split: { groupId: group.id, billTypeId: billType.id, payerId: ownerPerson.id }
 			}
 		})
 	);
@@ -441,9 +442,15 @@ test('adding a yearly expected bill moves the lowest point', async ({ page }, in
 
 	const due = addDays(today, 30);
 	await ok(
-		await page.request.post(`/api/v1/accounts/${checking.id}/expected`, {
+		await page.request.post('/api/v1/bills', {
 			headers: origin,
-			data: { postedOn: due, amountCents: -120000, description: 'Car insurance', repeat: 'yearly' }
+			data: {
+				name: 'Car insurance',
+				expectedCents: 120000,
+				firstOn: due,
+				repeat: 'yearly',
+				paidFromAccountId: checking.id
+			}
 		})
 	);
 	await page.reload();
@@ -472,9 +479,15 @@ test('an overdue bill is on the finance day and opens from its alert', async ({ 
 		addDays(today, -10)
 	);
 	await ok(
-		await page.request.post(`/api/v1/accounts/${checking.id}/expected`, {
+		await page.request.post('/api/v1/bills', {
 			headers: origin,
-			data: { postedOn: due, amountCents: -6500, description: 'Phone', repeat: 'none' }
+			data: {
+				name: 'Phone',
+				expectedCents: 6500,
+				firstOn: due,
+				repeat: 'never',
+				paidFromAccountId: checking.id
+			}
 		})
 	);
 
@@ -532,7 +545,7 @@ test('a yearly expected deposit repeats after it is marked paid another way', as
 	await add.getByLabel('Direction').selectOption('in');
 	await add.getByLabel('Date').fill(today);
 	await add.getByLabel('Repeat').selectOption('yearly');
-	await add.getByRole('button', { name: 'Add transaction' }).click();
+	await add.getByRole('button', { name: 'Add expected transaction' }).click();
 
 	const list = page.getByRole('region', { name: 'Transactions' });
 	const row = transactionRow(list, 'Bonus');
@@ -623,52 +636,6 @@ test('paid-from appears on card details', async ({ page }, info) => {
 	await details.getByRole('button', { name: 'Save details' }).click();
 	await expect(details.getByText('20th of each month', { exact: true })).toBeVisible();
 	await expect(details.getByRole('definition').filter({ hasText: 'Not set' })).toBeVisible();
-});
-
-test('the payer picks the account a recurring bill is paid from', async ({ page }, info) => {
-	await signInNew(page, info, 'Recurring paid from');
-	const { person, today } = await me(page.request);
-	await manualAccount(page.request, 'Rent checking', 'checking', 100000, addDays(today, -10));
-	const group = await ok<{ id: number }>(
-		await page.request.post('/api/v1/groups', {
-			headers: origin,
-			data: { name: `Paid from ${info.project.name} ${info.retry}` }
-		})
-	);
-	const type = await ok<{ id: number }>(
-		await page.request.post(`/api/v1/groups/${group.id}/bill-types`, {
-			headers: origin,
-			data: { name: 'Home', portions: [{ personId: person.id, bp: 10000 }] }
-		})
-	);
-	await ok(
-		await page.request.post(`/api/v1/groups/${group.id}/recurring-bills`, {
-			headers: origin,
-			data: {
-				billTypeId: type.id,
-				payee: 'Landlord',
-				payerId: person.id,
-				expectedCents: 90000,
-				dayOfMonth: 1,
-				startMonth: today.slice(0, 7)
-			}
-		})
-	);
-
-	await page.goto(`/groups/${group.id}/settings`);
-	const bill = page
-		.getByRole('region', { name: 'Recurring bills' })
-		.getByRole('listitem')
-		.filter({ hasText: 'Landlord' });
-	const from = bill.getByLabel('Paid from');
-	await expect(from).toHaveValue('');
-	await from.selectOption({ label: 'Rent checking' });
-	await bill.getByRole('button', { name: 'Save Landlord paid from', exact: true }).click();
-	await expect(bill.getByText('Saved.', { exact: true })).toBeVisible();
-
-	await page.reload();
-	await expect(bill.getByLabel('Paid from')).not.toHaveValue('');
-	await expect(bill.getByLabel('Paid from').locator('option:checked')).toHaveText('Rent checking');
 });
 
 test('a panel shows its history, and Profile does not', async ({ page }, info) => {

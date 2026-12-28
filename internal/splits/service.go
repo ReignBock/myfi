@@ -1,5 +1,5 @@
-// Package splits holds bill splitting: groups, members, bill types, bills,
-// recurring bills, months, settling, and history. The service is the only
+// Package splits holds bill splitting: groups, members, bill types, the splits of
+// bills and their entries, months, settling, and history. The service is the only
 // code that reads or writes these tables. HTTP handlers only translate.
 //
 // Every method takes the acting person and first checks that they are a

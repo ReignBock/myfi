@@ -201,11 +201,11 @@ func TestAutoConfirmRecordsHistoryForAccounts(t *testing.T) {
 	}
 }
 
-func TestAutoConfirmRecordsHistoryForRecurringBills(t *testing.T) {
+func TestAutoConfirmRecordsHistoryForBills(t *testing.T) {
 	f := newLinkFixture(t)
 	r := f.mortgage()
-	f.exec(`insert into auto_confirm (person_id, target_kind, target_id, streak) values ($1, 'bill', $2, 3)`, int64(f.jordan), r.ID)
-	f.check(f.svc.SetAutoConfirm(f.ctx, f.jordan, accounts.AutoBill, r.ID, true))
+	f.exec(`insert into auto_confirm (person_id, target_kind, target_id, streak) values ($1, 'bill', $2, 3)`, int64(f.jordan), r)
+	f.check(f.svc.SetAutoConfirm(f.ctx, f.jordan, accounts.AutoBill, r, true))
 	var kind string
 	var actor int64
 	var before, after string
@@ -213,11 +213,11 @@ func TestAutoConfirmRecordsHistoryForRecurringBills(t *testing.T) {
 	err := f.db.QueryRow(f.ctx, `select kind, actor_id, before::text, after::text, via_ai from history
 		where group_id = $1 and kind = 'autoconfirm.set'`, f.group).Scan(&kind, &actor, &before, &after, &ai)
 	f.check(err)
-	if actor != int64(f.jordan) || ai || before != `{"on": false, "payee": "Mortgage", "recurringBillId": `+strconv.FormatInt(r.ID, 10)+`}` ||
-		after != `{"on": true, "payee": "Mortgage", "recurringBillId": `+strconv.FormatInt(r.ID, 10)+`}` {
+	if actor != int64(f.jordan) || ai || before != `{"on": false, "payee": "Mortgage", "recurringBillId": `+strconv.FormatInt(r, 10)+`}` ||
+		after != `{"on": true, "payee": "Mortgage", "recurringBillId": `+strconv.FormatInt(r, 10)+`}` {
 		t.Fatalf("actor %d before %s after %s", actor, before, after)
 	}
-	f.check(f.svc.SetAutoConfirm(f.ctx, f.jordan, accounts.AutoBill, r.ID, true))
+	f.check(f.svc.SetAutoConfirm(f.ctx, f.jordan, accounts.AutoBill, r, true))
 	if n := f.scalar(`select count(*) from history where group_id = $1 and kind = 'autoconfirm.set'`, f.group); n != 1 {
 		t.Fatalf("rows = %d, want 1", n)
 	}

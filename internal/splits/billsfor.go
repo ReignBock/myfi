@@ -18,7 +18,7 @@ import (
 // person's share of its amount: the actual amount, else the expected one.
 // Shares are ordered by person ID.
 type PersonBill struct {
-	Bill
+	Entry
 	Shares []money.Share
 }
 
@@ -85,7 +85,7 @@ func (s *Service) personBills(ctx context.Context, from, to time.Time, billSQL s
 			return fmt.Errorf("list bills: %w", err)
 		}
 		for _, k := range keys {
-			b, err := s.loadBillIn(ctx, tx, k.group, k.id)
+			b, err := s.loadEntryIn(ctx, tx, k.group, k.id)
 			if err != nil {
 				return err
 			}
@@ -127,7 +127,7 @@ func (s *Service) personBills(ctx context.Context, from, to time.Time, billSQL s
 }
 
 // appendPersonBill appends b with its shares.
-func appendPersonBill(out []PersonBill, b Bill) ([]PersonBill, error) {
+func appendPersonBill(out []PersonBill, b Entry) ([]PersonBill, error) {
 	amount := b.Actual
 	if amount == nil {
 		amount = b.Expected
@@ -139,15 +139,15 @@ func appendPersonBill(out []PersonBill, b Bill) ([]PersonBill, error) {
 			return nil, fmt.Errorf("split bill %d: %w", b.ID, err)
 		}
 	}
-	return append(out, PersonBill{Bill: b, Shares: shares}), nil
+	return append(out, PersonBill{Entry: b, Shares: shares}), nil
 }
 
 // unmadeBills returns the entries the split bills have not made yet, for due
 // dates from from to to, keeping those whose split and percentages keep
 // accepts. Each is the entry MakeEntries will make for its due date.
 func (s *Service) unmadeBills(ctx context.Context, tx pgx.Tx, split []splitBill, keep func(Split, []money.Portion) bool,
-	from, to time.Time) ([]Bill, error) {
-	var out []Bill
+	from, to time.Time) ([]Entry, error) {
+	var out []Entry
 	for _, x := range split {
 		dues, err := s.dueWithoutEntry(ctx, tx, x, from, to)
 		if err != nil {
@@ -171,14 +171,10 @@ func (s *Service) unmadeBills(ctx context.Context, tx pgx.Tx, split []splitBill,
 		if err != nil {
 			return nil, err
 		}
-		var recurring *int64
-		if x.bill.Schedule.Repeat != bills.Never && x.bill.AccountID == nil {
-			recurring = &x.bill.ID
-		}
 		for _, d := range dues {
-			b := Bill{GroupID: x.split.GroupID, BillTypeID: bt.ID, BillTypeName: bt.Name, Payee: x.bill.Name, Comment: d.Comment,
+			b := Entry{GroupID: x.split.GroupID, BillTypeID: bt.ID, BillTypeName: bt.Name, Payee: x.bill.Name, Comment: d.Comment,
 				Payer: x.split.Payer, Date: d.On, Month: months.Assign(months.Of(d.On), settled), Expected: d.Expected, Actual: d.Actual,
-				RecurringBillID: recurring, BillID: &x.bill.ID, Portions: portions}
+				BillID: &x.bill.ID, ScheduledOn: &d.ScheduledOn, Portions: portions}
 			if d.ID != 0 {
 				b.DueID = &d.ID
 			}

@@ -87,3 +87,8 @@ export function formatDifference(actual?: number | null, expected?: number | nul
 export function formatSplit(portions: { bp: number }[]): string {
 	return portions.map((p) => formatBp(p.bp).slice(0, -1)).join('/');
 }
+
+/** Cents as an amount field shows them: 21250 is "212.50" and 21200 is "212.00". */
+export function centsToInput(c: number): string {
+	return `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
+}

@@ -196,7 +196,7 @@ describe('linkText', () => {
 		expect(linkText({ kind: 'bill', targetName: 'Utility Co', automatic: false })).toBe(
 			'Utility Co (bill)'
 		);
-		expect(linkText({ kind: 'bill', automatic: false })).toBe('A bill');
+		expect(linkText({ kind: 'bill', automatic: false })).toBe('Split bill');
 		expect(linkText({ kind: 'payment', targetName: 'Visa', automatic: false })).toBe(
 			'Visa (payment)'
 		);
@@ -856,16 +856,20 @@ describe('entryTarget', () => {
 		expect(entryTarget({ ...input, repeat: 'none' }, today, true)).toBe('entries');
 		expect(entryTarget({ ...input, postedOn: '2026-12-01' }, today, true)).toBe('entries');
 	});
-	it('adds one dated after today as expected', () => {
+	it('adds money out that has not happened as a bill', () => {
 		expect(entryTarget({ ...input, postedOn: '2026-12-18', repeat: 'none' }, today, true)).toBe(
-			'expected'
+			'bills'
 		);
+		expect(entryTarget({ ...input, repeat: 'monthly' }, today, true)).toBe('bills');
 	});
-	it('adds one that repeats as expected, whatever its date', () => {
-		expect(entryTarget({ ...input, repeat: 'monthly' }, today, true)).toBe('expected');
+	it('adds money in that has not happened as expected', () => {
+		const pay = { ...input, amountCents: 2500 };
+		expect(entryTarget({ ...pay, postedOn: '2026-12-18' }, today, true)).toBe('expected');
+		expect(entryTarget({ ...pay, repeat: 'monthly' }, today, true)).toBe('expected');
 	});
-	it('adds every one on a synced account as expected', () => {
-		expect(entryTarget({ ...input, repeat: 'none' }, today, false)).toBe('expected');
+	it('adds none on a synced account as a transaction', () => {
+		expect(entryTarget(input, today, false)).toBe('bills');
+		expect(entryTarget({ ...input, amountCents: 2500 }, today, false)).toBe('expected');
 	});
 });
 
