@@ -132,6 +132,7 @@
 		<h2 class="popup-title">Rate</h2>
 		{#if rateOpen && savings}
 			<SavingsRate
+				about={account.shownName}
 				view="form"
 				accountId={account.id}
 				rates={savings.rates}

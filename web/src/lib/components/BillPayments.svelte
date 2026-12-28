@@ -495,6 +495,7 @@
 	title="Paid another way?"
 	confirmLabel="Paid another way"
 	busyLabel="Saving"
+	about={bill.name}
 	onconfirm={confirmHandled}
 	onclose={markClosed}
 >
@@ -515,6 +516,7 @@
 	title="Remove this due date?"
 	confirmLabel="Remove"
 	busyLabel="Removing"
+	about={bill.name}
 	onconfirm={remove}
 	onclose={removeClosed}
 >

@@ -294,6 +294,8 @@ function billTold(
 			['actualCents', 'Actual amount', money],
 			['closed', 'Paid another way', yesNo],
 			['comment', 'Comment', text],
+			['billType', 'Bill type', text],
+			['payerId', 'Paid by', person(names)],
 			['portions', 'Percentages', split(names)]
 		];
 		if (action === 'bill.dueremoved') {
@@ -1123,9 +1125,9 @@ function entryMonth(e: HistoryEntry): string | null {
 	return isMonth(month) ? month : null;
 }
 
-/** What a line's name opens: a bill, a split transaction, or one payment of a group's month. */
+/** What a line's name opens: a bill, at a due date when the line is about one, a split transaction, or one payment of a group's month. */
 export type HistoryLink =
-	| { billId: number }
+	| { billId: number; due?: string }
 	| { accountId: number; transactionId: number }
 	| { entryId: number; groupId: number; month: string };
 
@@ -1139,6 +1141,13 @@ function billOf(e: HistoryEntry): number | null {
 		return isRec(pick) && typeof pick.billId === 'number' ? pick.billId : null;
 	}
 	return e.bill?.id ?? e.billId ?? null;
+}
+
+/** The due date of its bill that a line is about, by the day it is scheduled on, or null. */
+function dueOf(e: HistoryEntry): string | null {
+	if (e.action !== 'bill.due' && e.action !== 'bill.dueremoved') return null;
+	const r = e.after ?? e.before;
+	return isRec(r) && typeof r.scheduledOn === 'string' ? r.scheduledOn : null;
 }
 
 /**
@@ -1157,7 +1166,11 @@ export function historyLinks(entries: HistoryEntry[]): Map<string, HistoryLink> 
 		const bill = billOf(e);
 		if (bill != null) {
 			if (e.action === 'bill.removed') gone.add(`bill-${bill}`);
-			if (!gone.has(`bill-${bill}`)) out.set(key, { billId: bill });
+			const due = dueOf(e);
+			if (e.action === 'bill.dueremoved') gone.add(`due-${bill}-${due}`);
+			if (gone.has(`bill-${bill}`)) continue;
+			const opens = due != null && !gone.has(`due-${bill}-${due}`);
+			out.set(key, opens ? { billId: bill, due } : { billId: bill });
 			continue;
 		}
 		if (e.source !== 'group' || e.entryId == null || !e.group) continue;

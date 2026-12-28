@@ -1,13 +1,15 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { page } from '$app/state';
 	import type { HelpPart } from '#lib/account.ts';
 	import HelpTip from './HelpTip.svelte';
+	import Notice from './Notice.svelte';
 
 	// A page's one surface: centered, at most 1280px wide, lighter than the
 	// edge around it. Its header holds the title, one muted note line under
 	// it (or meta, richer lines such as tags), and the page's actions on the right. On a phone the surface fills
 	// the screen. help puts a "?" after the title that says what the page is
-	// for. A narrow page, for a short message, is at most 560px wide.
+	// for. Under the header, Notice says what failed elsewhere. A narrow page, for a short message, is at most 560px wide.
 	let {
 		title,
 		help,
@@ -43,6 +45,7 @@
 		</div>
 		{#if actions}<div class="actions">{@render actions()}</div>{/if}
 	</header>
+	{#key page.url.pathname}<Notice />{/key}
 	{@render children()}
 </div>
 

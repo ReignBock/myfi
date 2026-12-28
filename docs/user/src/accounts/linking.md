@@ -28,7 +28,7 @@ The button shows on money out that is posted and not linked, when you share a sp
 
 Choose A shared bill, then the Group and the Bill. You must be in that group.
 
-To make a new bill from the transaction, choose A new shared bill and fill in the bill. This is the split of one transaction. It cannot take another.
+To make a bill from the transaction, tap Make a bill on the open transaction. To share only this transaction, tap Split this transaction on its row.
 
 The bill's actual amount becomes the total of its linked transactions. Its amount cannot be typed while a link exists.
 

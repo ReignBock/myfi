@@ -39,14 +39,23 @@
 	} = $props();
 
 	// The type and payer it has now stay on offer, also when they are not for new ones.
-	const { own, paid } = untrack(() => ({ own: split.billTypeId, paid: split.payerId }));
+	const { own, paid, portions } = untrack(() => ({
+		own: split.billTypeId,
+		paid: split.payerId,
+		portions: split.portions.map((p) => ({ ...p }))
+	}));
 	const choices = $derived(typeChoices(types, own));
 	const payers = $derived([
 		...members,
 		...people.filter((p) => p.id === paid && !members.some((m) => m.id === p.id))
 	]);
 
+	// Its own type brings back the percentages it opened with.
 	function followType() {
+		if (split.billTypeId === own) {
+			split.portions = portions.map((p) => ({ ...p }));
+			return;
+		}
 		const type = types.find((t) => t.id === split.billTypeId);
 		split.portions = typePortions(type, members);
 	}

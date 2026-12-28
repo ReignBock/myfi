@@ -565,7 +565,7 @@ test('split a transaction from its row', async ({ page, browser }, info) => {
 	await f.casey.goto(splits);
 	const brackets = f.casey.getByRole('link', { name: 'Shelf brackets' }).filter({ visible: true });
 	await brackets.click();
-	const edit = f.casey.getByRole('dialog', { name: 'Edit split' });
+	const edit = f.casey.getByRole('dialog', { name: 'Shelf brackets' });
 	await expect(edit).toContainText('HARDWARE STORE');
 	await edit.getByLabel('Name').fill('Hall shelf');
 	await edit.getByLabel('Comment').fill('Two of them');
@@ -601,7 +601,7 @@ test('any member removes the split of a transaction', async ({ page, browser }, 
 	);
 	// An address without a month finds the month.
 	await f.casey.goto(`/splits?group=${f.groupId}&entry=${made.entryId}`);
-	const edit = f.casey.getByRole('dialog', { name: 'Edit split' });
+	const edit = f.casey.getByRole('dialog', { name: 'PIZZA PLACE', exact: true });
 	await edit.getByRole('button', { name: 'Remove' }).click();
 	const ask = f.casey.getByRole('dialog', { name: /^Remove this from/ });
 	await expect(ask).toContainText('PIZZA PLACE, $30, is no longer split.');
@@ -613,4 +613,178 @@ test('any member removes the split of a transaction', async ({ page, browser }, 
 	// The address of a payment that is gone says so.
 	await f.casey.goto(`/splits?group=${f.groupId}&entry=${made.entryId}`);
 	await expect(f.casey.getByText('That bill is no longer split.')).toBeVisible();
+});
+
+type Box = { x: number; y: number; width: number; height: number };
+
+/** A bill of the owner that Casey no longer opens: its split ended, and the group kept a paid due date. */
+async function endedEntry(page: Page, f: Family, on: string) {
+	const bill = await ok<{ id: number }>(
+		await page.request.post('/api/v1/bills', {
+			headers: origin,
+			data: {
+				name: 'City Electric',
+				expectedCents: 12000,
+				actualCents: 12000,
+				firstOn: on,
+				repeat: 'monthly',
+				split: {
+					groupId: f.groupId,
+					billTypeId: f.billTypeId,
+					payerId: f.ownerId,
+					portions: [
+						{ personId: f.ownerId, bp: 7000 },
+						{ personId: f.caseyId, bp: 3000 }
+					]
+				}
+			}
+		})
+	);
+	const ended = await page.request.delete(`/api/v1/bills/${bill.id}/split`, { headers: origin });
+	expect(ended.ok(), await ended.text()).toBe(true);
+	const month = on.slice(0, 7);
+	const view = await ok<{ version: number; bills: { entryId: number; date: string }[] }>(
+		await f.casey.request.get(`/api/v1/groups/${f.groupId}/months/${month}`)
+	);
+	return { month, entryId: view.bills.find((b) => b.date === on)!.entryId };
+}
+
+test('a member changes and clears what an ended split kept', async ({ page, browser }, info) => {
+	const f = await family(page, browser, info, 'Ended entry');
+	const on = addDays(f.today, -1);
+	const { month, entryId } = await endedEntry(page, f, on);
+	await ok(
+		await page.request.post(`/api/v1/groups/${f.groupId}/bill-types`, {
+			headers: origin,
+			data: {
+				name: 'Travel',
+				portions: [
+					{ personId: f.ownerId, bp: 5000 },
+					{ personId: f.caseyId, bp: 5000 }
+				]
+			}
+		})
+	);
+	const { casey } = f;
+	const splits = `/splits?group=${f.groupId}&month=${month}`;
+	const popup = casey.getByRole('dialog', { name: 'City Electric' });
+	const row = casey.getByRole('row').filter({ hasText: 'City Electric' });
+	await casey.goto(`${splits}&entry=${entryId}`);
+	await expect(popup.getByLabel('Date')).toHaveValue(on);
+	const amount = popup.getByLabel('Amount');
+	await expect(amount).toHaveValue('120.00');
+	const clear = popup.getByRole('button', { name: 'Clear the amount' });
+
+	// Amount and Date sit side by side, and one below the other on a narrow phone.
+	const wide = casey.viewportSize()!;
+	const boxes = async (width: number) => {
+		await casey.setViewportSize({ width, height: 844 });
+		return Promise.all(
+			[amount, popup.getByLabel('Date')].map(async (field) => (await field.boundingBox())!)
+		) as Promise<[Box, Box]>;
+	};
+	const [left, right] = await boxes(390);
+	expect(left.x + left.width).toBeLessThan(right.x);
+	const [above, below] = await boxes(320);
+	expect(above.y + above.height).toBeLessThan(below.y);
+	await casey.setViewportSize(wide);
+
+	// The buttons end where the form does.
+	const box = (await popup.locator('form').boundingBox())!;
+	const save = (await popup.getByRole('button', { name: 'Save' }).boundingBox())!;
+	expect(Math.abs(box.x + box.width - save.x - save.width)).toBeLessThan(2);
+
+	// Another bill type brings its own percentages. The first one brings back the entry's.
+	const percent = popup.getByRole('group', { name: 'Split' }).getByRole('textbox');
+	const own = await percent.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
+	expect([...own].sort()).toEqual(['30', '70']);
+	await popup.getByLabel('Bill type').selectOption({ label: 'Travel' });
+	await expect(percent.first()).toHaveValue('50');
+	await popup.getByLabel('Bill type').selectOption({ label: 'Household' });
+	for (const [i, value] of own.entries()) await expect(percent.nth(i)).toHaveValue(value);
+
+	await clear.click();
+	await expect(amount).toBeFocused();
+	await expect(amount).toHaveValue('');
+	await expect(clear).toHaveCount(0);
+	await popup.getByRole('button', { name: 'Save' }).click();
+	await expect(popup).toBeHidden();
+	await expect(row).toContainText('Overdue');
+
+	await casey.goto(`${splits}&entry=${entryId}`);
+	await expect(amount).toHaveValue('');
+	await amount.fill('118.50');
+	await popup.getByRole('button', { name: 'Save' }).click();
+	await expect(popup).toBeHidden();
+	await expect(row).toContainText('$118.50');
+});
+
+test('a member links a transaction to what an ended split kept', async ({
+	page,
+	browser
+}, info) => {
+	const f = await family(page, browser, info, 'Ended link');
+	const on = addDays(f.today, -1);
+	const { month, entryId } = await endedEntry(page, f, on);
+	const said = await f.casey.request.patch(`/api/v1/groups/${f.groupId}/entries/${entryId}`, {
+		headers: origin,
+		data: { comment: 'Winter rate', clearActual: true }
+	});
+	expect(said.ok(), await said.text()).toBe(true);
+	// The transaction is the owner's here: Casey is the same member everywhere.
+	const { today } = f;
+	const context = await browser.newContext();
+	opened.push(context);
+	const p = await context.newPage();
+	await signInNew(p, info, 'Ended payer');
+	const me = await ok<{ person: { id: number } }>(await p.request.get('/api/v1/me'));
+	await ok(
+		await page.request.post(`/api/v1/groups/${f.groupId}/members`, {
+			headers: origin,
+			data: { personId: me.person.id }
+		})
+	);
+	const cash = await manualAccount(p.request, 'Payer cash', 'checking', 50000, addDays(today, -5));
+	await entry(p.request, cash.id, today, -11850, 'POWER OFFICE');
+	await p.goto(`/accounts/${cash.id}`);
+	const list = p.getByRole('region', { name: 'Transactions' });
+	await rowAction(list, 'POWER OFFICE', 'Link');
+	const below = await openRow(list, 'POWER OFFICE');
+	await below
+		.getByLabel('Bill', { exact: true })
+		.selectOption({ label: `City Electric, ${f.groupName}, ${longDay(on)}, expected $120` });
+	await expect(below.getByLabel('Due date')).toHaveCount(0);
+	await below.getByRole('button', { name: 'Link', exact: true }).click();
+	const unlink = below.getByRole('button', { name: /^Unlink/ });
+	await expect(unlink).toBeVisible();
+	const view = await ok<{ bills: { actualCents?: number }[] }>(
+		await p.request.get(`/api/v1/groups/${f.groupId}/months/${month}`)
+	);
+	expect(view.bills.map((b) => b.actualCents)).toEqual([11850]);
+
+	// Its comment stays in the group, so Unlink does not ask.
+	await unlink.click();
+	await expect(unlink).toHaveCount(0);
+	await expect(p.locator('dialog[open]')).toHaveCount(0);
+});
+
+test('a payment in a settled month is read-only in its popup', async ({ page, browser }, info) => {
+	const f = await family(page, browser, info, 'Settled entry');
+	const cash = await manualAccount(page.request, 'Settled cash', 'checking', 50000, f.today);
+	const spent = await entry(page.request, cash.id, f.today, -3000, 'PIZZA PLACE');
+	const { entryId } = await ok<{ entryId: number }>(
+		await page.request.put(`/api/v1/transactions/${spent.id}/split`, {
+			headers: origin,
+			data: { groupId: f.groupId, billTypeId: f.billTypeId, payerId: f.ownerId }
+		})
+	);
+	const month = `/api/v1/groups/${f.groupId}/months/${f.today.slice(0, 7)}`;
+	const { version } = await ok<{ version: number }>(await page.request.get(month));
+	await ok(await page.request.post(`${month}/settle`, { headers: origin, data: { version } }));
+	await f.casey.goto(`/splits?group=${f.groupId}&entry=${entryId}`);
+	const popup = f.casey.getByRole('dialog', { name: 'PIZZA PLACE', exact: true });
+	await expect(popup).toContainText('is settled. Reopen it in History to change this bill.');
+	await expect(popup).toContainText('$30');
+	await expect(popup.getByRole('textbox')).toHaveCount(0);
+	await expect(popup.getByRole('button')).toHaveCount(1);
 });

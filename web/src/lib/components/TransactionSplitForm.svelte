@@ -9,6 +9,7 @@
 		validateSplit,
 		type SplitFormState
 	} from '#lib/bills.ts';
+	import { lateAnswers } from '#lib/late.ts';
 	import { focusProblem } from '#lib/formProblems.ts';
 	import { toTransactionSplit, validateTransactionSplit } from '#lib/splitEntry.ts';
 	import { untrack } from 'svelte';
@@ -23,6 +24,7 @@
 		ownerId,
 		groups,
 		onsaved,
+		ondone,
 		oncancel
 	}: {
 		transaction: Pick<components['schemas']['Transaction'], 'id' | 'description'>;
@@ -31,6 +33,8 @@
 		/** The person's groups that the owner is in. */
 		groups: { id: number; name: string }[];
 		onsaved: () => Promise<void> | void;
+		/** Closes the form after that, while it still shows. */
+		ondone: () => void;
 		oncancel: () => void;
 	} = $props();
 
@@ -40,6 +44,9 @@
 	let errors = $state<Record<string, string>>({});
 	let saving = $state(false);
 	let formEl = $state<HTMLFormElement>();
+	const late = lateAnswers(() => transaction.description);
+	const told = untrack(() => onsaved);
+	const unsaved = 'The split could not be saved. Try again.';
 
 	async function showErrors() {
 		const text = await focusProblem(formEl, errors);
@@ -64,12 +71,14 @@
 					body: toTransactionSplit(name, comment, split)
 				})
 			);
-			await onsaved();
+			await told();
+			if (late.shown()) ondone();
 		} catch (err) {
+			if (late.lost(err, unsaved)) return;
 			errors =
 				err instanceof ApiError && err.status === 422
 					? billProblem(err.problem)
-					: { top: problemText(err, 'The split could not be saved. Try again.') };
+					: { top: problemText(err, unsaved) };
 			void showErrors();
 		} finally {
 			saving = false;
@@ -135,6 +144,7 @@
 	.buttons {
 		display: flex;
 		flex-wrap: wrap;
+		justify-content: flex-end;
 		gap: var(--space-2);
 	}
 </style>

@@ -167,3 +167,17 @@ export async function signInOther(
 	const me = await ok<{ person: { id: number } }>(await p.request.get('/api/v1/me'));
 	return { request: p.request, id: me.person.id };
 }
+
+/** A group of the signed-in person alone, with one bill type unless types is false. */
+export async function ownGroup(request: APIRequestContext, name: string, types = true) {
+	const post = async (path: string, data: object) =>
+		ok<{ id: number }>(await request.post(path, { headers: origin, data }));
+	const me = await ok<{ person: { id: number } }>(await request.get('/api/v1/me'));
+	const group = await post('/api/v1/groups', { name });
+	if (types)
+		await post(`/api/v1/groups/${group.id}/bill-types`, {
+			name: 'Household',
+			portions: [{ personId: me.person.id, bp: 10000 }]
+		});
+	return group;
+}

@@ -13,6 +13,7 @@
 	import Prompt from '#lib/components/Prompt.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import SuggestionQuestion from '#lib/components/SuggestionQuestion.svelte';
+	import { lateAnswers } from '#lib/late.ts';
 	import { byLevel } from '#lib/attention.ts';
 	import { formatCents } from '#lib/money.ts';
 	import { attentionKey } from '#lib/overview.ts';
@@ -63,6 +64,7 @@
 	let rejecting = $state(false);
 	let error = $state<{ transactionId: number; text: string } | null>(null);
 
+	const late = lateAnswers();
 	let seq = 0;
 
 	$effect(() => {
@@ -156,6 +158,12 @@
 		}
 	}
 
+	/** Says it under the transaction, or in the page's notice when the person has left. */
+	function failed(s: Suggestion, e: unknown, fallback: string) {
+		if (late.lost(e, fallback, s.description)) return;
+		error = { transactionId: s.transactionId, text: problemText(e, fallback) };
+	}
+
 	async function accept(s: Suggestion) {
 		if (busy !== null || !list) return;
 		busy = s.id;
@@ -168,10 +176,7 @@
 				})
 			);
 		} catch (e) {
-			error = {
-				transactionId: s.transactionId,
-				text: problemText(e, 'The suggestion could not be accepted. Try again.')
-			};
+			failed(s, e, 'The suggestion could not be accepted. Try again.');
 			busy = null;
 			return;
 		}
@@ -205,10 +210,7 @@
 			setWaiting(next);
 			void reloadAttention();
 		} catch (e) {
-			error = {
-				transactionId: s.transactionId,
-				text: problemText(e, 'The suggestion could not be rejected. Try again.')
-			};
+			failed(s, e, 'The suggestion could not be rejected. Try again.');
 		} finally {
 			busy = null;
 		}
@@ -227,7 +229,8 @@
 			);
 			o.on = true;
 		} catch (e) {
-			o.error = problemText(e, 'Auto-confirm could not be turned on. Try again.');
+			const unsaved = 'Auto-confirm could not be turned on. Try again.';
+			if (!late.lost(e, unsaved, o.name)) o.error = problemText(e, unsaved);
 		} finally {
 			o.busy = false;
 		}

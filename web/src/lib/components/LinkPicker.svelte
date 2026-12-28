@@ -1,14 +1,19 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { api, call, problemText } from '#lib/api/client.ts';
+	import { lateAnswers } from '#lib/late.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { canEdit, owedKinds } from '#lib/account.ts';
 	import type { BillDue, BillSummary } from '#lib/bills.ts';
 	import {
 		billChoiceText,
+		billWhen,
 		dueChoiceText,
+		entryChoiceText,
+		entryWhen,
 		linkBills,
 		linkDues,
+		linkGroups,
 		linkKinds,
 		nearestBill,
 		nearestDue,
@@ -20,23 +25,26 @@
 	import { formatCents } from '#lib/money.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
+	import LoadFailed from './LoadFailed.svelte';
 	import Skeleton from './Skeleton.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
 
 	type Transaction = components['schemas']['Transaction'];
 	type Account = components['schemas']['Account'];
+	type EntryToLink = components['schemas']['EntryToLink'];
 	type LinkInput = components['schemas']['LinkInput'];
 
-	// Links one transaction manually: to a due date of a bill, to a card, loan or
-	// promotion the person can edit as a payment, or as a transfer with the matching
+	// Links one transaction manually: to a due date of a bill, to a payment a group
+	// kept from a split that ended, to a card, loan or promotion the person can edit as a payment, or as a transfer with the matching
 	// transaction on another account the person can edit. The lists offer only what
 	// the person may link; the server checks again and its refusal shows as it is.
-	// onlinked runs after a link.
+	// onlinked runs after a link, then ondone while the picker still shows.
 	let {
 		transaction: t,
 		ownerId,
 		currency,
 		onlinked,
+		ondone,
 		oncancel
 	}: {
 		transaction: Transaction;
@@ -44,6 +52,7 @@
 		/** What the transaction's account is in. */
 		currency: string;
 		onlinked: () => void | Promise<void>;
+		ondone: () => void;
 		oncancel: () => void;
 	} = $props();
 
@@ -59,12 +68,16 @@
 
 	// What the lists hold, loaded when a kind first needs them. null while loading.
 	let bills = $state.raw<BillSummary[] | null>(null);
+	let entries = $state.raw<EntryToLink[]>([]);
 	let dues = $state.raw<BillDue[] | null>(null);
 	let accounts = $state<Account[] | null>(null);
 	let matches = $state<{ row: Transaction; account: Account }[] | null>(null);
-	let loadError = $state('');
+	let failure = $state<unknown>(null);
+	let duesFailure = $state<unknown>(null);
 
-	let billId = $state<number | null>(null);
+	// The bill or the entry chosen.
+	type Choice = { billId: number } | { entryId: number };
+	let choice = $state.raw<Choice | null>(null);
 	let scheduledOn = $state<string | null>(null);
 	let targetAccountId = $state<number | null>(null);
 	let otherId = $state<number | null>(null);
@@ -73,14 +86,11 @@
 	let error = $state('');
 
 	let seq = 0;
+	const late = lateAnswers(() => t.description);
 
 	$effect(() => {
 		untrack(() => void choose(kind));
 	});
-
-	function fail(e: unknown) {
-		loadError = problemText(e, 'The choices could not be loaded. Try again.');
-	}
 
 	async function loadAccounts(): Promise<Account[]> {
 		if (accounts) return accounts;
@@ -93,20 +103,29 @@
 
 	async function choose(k: LinkKind) {
 		const s = ++seq;
-		loadError = '';
+		failure = null;
 		error = '';
 		try {
 			if (k === 'bill') {
 				if (!bills) {
-					const [all, groups] = await Promise.all([
+					// Groups count in US dollars.
+					const [all, groups, kept] = await Promise.all([
 						call(api.GET('/bills')),
-						call(api.GET('/groups'))
+						call(api.GET('/groups')),
+						currency === 'USD' ? call(api.GET('/entries-to-link')) : []
 					]);
 					if (s !== seq) return;
+					const theirs = new Set(linkGroups(groups, ownerId).map((g) => g.id));
+					entries = kept.filter((e) => theirs.has(e.groupId));
 					bills = linkBills(all, groups, ownerId, currency);
 				}
-				const first = billId ?? nearestBill(t, bills)?.id;
-				if (first != null && !dues) await pickBill(first, s);
+				if (choice) {
+					if ('billId' in choice && !dues) await pickBill(choice.billId, s);
+					return;
+				}
+				const first = nearestBill(t, bills)?.id;
+				if (first != null) await pickBill(first, s);
+				else if (entries[0]) choice = { entryId: entries[0].entryId };
 			} else if (k === 'payment') {
 				const list = (await loadAccounts()).filter((a) => owedKinds.has(a.kind));
 				if (s !== seq) return;
@@ -115,24 +134,46 @@
 				if (!matches) await loadMatches(s);
 			}
 		} catch (e) {
-			if (s === seq) fail(e);
+			if (s === seq) failure = e;
 		}
 	}
 
 	async function pickBill(id: number, s = ++seq) {
-		billId = id;
-		loadError = '';
+		choice = { billId: id };
+		duesFailure = null;
 		dues = null;
 		scheduledOn = null;
 		try {
 			const b = await call(api.GET('/bills/{billId}', { params: { path: { billId: id } } }));
 			if (s !== seq) return;
-			dues = linkDues(b.dues);
+			dues = linkDues(b.dues, currency);
 			scheduledOn = nearestDue(t, dues)?.scheduledOn ?? null;
 		} catch (e) {
-			if (s === seq) fail(e);
+			if (s === seq) duesFailure = e;
 		}
 	}
+
+	function pick(value: string) {
+		const [kind, id] = value.split('-');
+		if (kind === 'bill') return void pickBill(Number(id));
+		seq++;
+		choice = { entryId: Number(id) };
+	}
+
+	const value = $derived(
+		!choice ? null : 'billId' in choice ? `bill-${choice.billId}` : `entry-${choice.entryId}`
+	);
+	// What tells the choice apart, which a narrow screen cuts off its box.
+	const when = $derived.by(() => {
+		const c = choice;
+		if (!c || !bills) return null;
+		if ('entryId' in c) {
+			const entry = entries.find((e) => e.entryId === c.entryId);
+			return entry ? entryWhen(entry) : null;
+		}
+		const bill = bills.find((b) => b.id === c.billId);
+		return bill ? billWhen(bill, bills) : null;
+	});
 
 	// The most pages read per account when looking for the other half.
 	const maxPages = 5;
@@ -170,8 +211,14 @@
 	function linkBody(): { id: number; body: LinkInput } | null {
 		switch (kind) {
 			case 'bill':
-				if (billId == null || scheduledOn == null) return null;
-				return { id: t.id, body: { kind: 'bill', billId, scheduledOn } };
+				if (choice && 'entryId' in choice) {
+					const { entryId } = choice;
+					const groupId = entries.find((e) => e.entryId === entryId)?.groupId;
+					if (groupId == null) return null;
+					return { id: t.id, body: { kind: 'entry', groupId, entryId } };
+				}
+				if (!choice || scheduledOn == null) return null;
+				return { id: t.id, body: { kind: 'bill', billId: choice.billId, scheduledOn } };
 			case 'payment':
 				if (targetAccountId == null) return null;
 				return { id: t.id, body: { kind: 'payment', targetAccountId } };
@@ -185,6 +232,9 @@
 				return null;
 		}
 	}
+
+	const unlinked = 'The transaction could not be linked. Try again.';
+	const told = untrack(() => onlinked);
 
 	async function link(e: SubmitEvent) {
 		e.preventDefault();
@@ -200,9 +250,14 @@
 					body: req.body
 				})
 			);
-			await onlinked();
 		} catch (err) {
-			error = problemText(err, 'The transaction could not be linked. Try again.');
+			busy = false;
+			if (!late.lost(err, unlinked)) error = problemText(err, unlinked);
+			return;
+		}
+		try {
+			await told();
+			if (late.shown()) ondone();
 		} finally {
 			busy = false;
 		}
@@ -230,84 +285,103 @@
 		{/each}
 	</fieldset>
 
-	{#if loadError}
-		<p class="error" role="alert">{loadError}</p>
-	{:else}
-		<form onsubmit={link} novalidate>
-			{#if kind === 'bill'}
-				{#if !bills}
-					<div role="status" aria-label="Loading"><Skeleton class="line" /></div>
-				{:else if bills.length === 0}
-					<p class="muted">You have no bill that this transaction can pay.</p>
-				{:else}
-					<Field label="Bill">
-						{#snippet input({ id })}
-							<select {id} value={billId} onchange={(e) => pickBill(Number(e.currentTarget.value))}>
-								{#each bills ?? [] as b (b.id)}
-									<option value={b.id}>{billChoiceText(b, bills ?? [])}</option>
-								{/each}
-							</select>
-						{/snippet}
-					</Field>
-					{#if !dues}
-						<div role="status" aria-label="Loading"><Skeleton class="line" /></div>
-					{:else if dues.length === 0}
-						<p class="muted">Every due date of this bill is in a settled month.</p>
-					{:else}
-						<Field label="Due date">
-							{#snippet input({ id })}
-								<select {id} bind:value={scheduledOn}>
-									{#each dues ?? [] as d (d.scheduledOn)}
-										<option value={d.scheduledOn}>{dueChoiceText(d)}</option>
-									{/each}
-								</select>
-							{/snippet}
-						</Field>
-					{/if}
-				{/if}
-			{:else if kind === 'payment'}
-				{#if !accounts}
-					<div role="status" aria-label="Loading"><Skeleton class="line" /></div>
-				{:else if payTargets.length === 0}
-					<p class="muted">You can edit no card, loan or promotion to pay.</p>
-				{:else}
-					<Field label="Account">
-						{#snippet input({ id })}
-							<select {id} bind:value={targetAccountId}>
-								{#each payTargets as a (a.id)}
-									<option value={a.id}>{a.shownName}</option>
-								{/each}
-							</select>
-						{/snippet}
-					</Field>
-				{/if}
-			{:else if !matches}
+	<form onsubmit={link} novalidate>
+		{#if failure != null}
+			<div role="alert">
+				<LoadFailed
+					text="The choices could not be loaded."
+					error={failure}
+					onretry={() => void choose(kind)}
+				/>
+			</div>
+		{:else if kind === 'bill'}
+			{#if !bills}
 				<div role="status" aria-label="Loading"><Skeleton class="line" /></div>
-			{:else if matches.length === 0}
-				<p class="muted">
-					No account you can edit has {formatCents(-t.amountCents)} within {transferDays} days of this
-					one.
-				</p>
+			{:else if bills.length === 0 && entries.length === 0}
+				<p class="muted">You have no bill that this transaction can pay.</p>
 			{:else}
-				<Field label="Matching transaction">
+				<Field label="Bill">
 					{#snippet input({ id })}
-						<select {id} bind:value={otherId}>
-							{#each matches ?? [] as m (m.row.id)}
-								<option value={m.row.id}>{matchText(m)}</option>
+						<select {id} {value} onchange={(e) => pick(e.currentTarget.value)}>
+							{#each bills ?? [] as b (b.id)}
+								<option value="bill-{b.id}">{billChoiceText(b, bills ?? [])}</option>
+							{/each}
+							{#each entries as e (e.entryId)}
+								<option value="entry-{e.entryId}">{entryChoiceText(e)}</option>
+							{/each}
+						</select>
+					{/snippet}
+				</Field>
+				{#if when}<p class="when">{when}</p>{/if}
+				{#if choice && 'entryId' in choice}
+					<!-- An entry is one payment: it has no due dates to choose from. -->
+				{:else if duesFailure != null}
+					<div role="alert">
+						<LoadFailed
+							text="The due dates could not be loaded."
+							error={duesFailure}
+							onretry={() => {
+								if (choice && 'billId' in choice) void pickBill(choice.billId);
+							}}
+						/>
+					</div>
+				{:else if !dues}
+					<div role="status" aria-label="Loading"><Skeleton class="line" /></div>
+				{:else if dues.length === 0}
+					<p class="muted">No due date of this bill can take this transaction.</p>
+				{:else}
+					<Field label="Due date">
+						{#snippet input({ id })}
+							<select {id} bind:value={scheduledOn}>
+								{#each dues ?? [] as d (d.scheduledOn)}
+									<option value={d.scheduledOn}>{dueChoiceText(d)}</option>
+								{/each}
+							</select>
+						{/snippet}
+					</Field>
+				{/if}
+			{/if}
+		{:else if kind === 'payment'}
+			{#if !accounts}
+				<div role="status" aria-label="Loading"><Skeleton class="line" /></div>
+			{:else if payTargets.length === 0}
+				<p class="muted">You can edit no card, loan or promotion to pay.</p>
+			{:else}
+				<Field label="Account">
+					{#snippet input({ id })}
+						<select {id} bind:value={targetAccountId}>
+							{#each payTargets as a (a.id)}
+								<option value={a.id}>{a.shownName}</option>
 							{/each}
 						</select>
 					{/snippet}
 				</Field>
 			{/if}
-			{#if error}<p class="error" role="alert">{error}</p>{/if}
-			<div class="buttons">
-				<Button variant="secondary" disabled={busy} onclick={oncancel}>Cancel</Button>
-				<Button type="submit" needsConnection disabled={busy || !linkBody()}>
-					{busy ? 'Linking' : 'Link'}
-				</Button>
-			</div>
-		</form>
-	{/if}
+		{:else if !matches}
+			<div role="status" aria-label="Loading"><Skeleton class="line" /></div>
+		{:else if matches.length === 0}
+			<p class="muted">
+				No account you can edit has {formatCents(-t.amountCents)} within {transferDays} days of this one.
+			</p>
+		{:else}
+			<Field label="Matching transaction">
+				{#snippet input({ id })}
+					<select {id} bind:value={otherId}>
+						{#each matches ?? [] as m (m.row.id)}
+							<option value={m.row.id}>{matchText(m)}</option>
+						{/each}
+					</select>
+				{/snippet}
+			</Field>
+		{/if}
+		{#if error}<p class="error" role="alert">{error}</p>{/if}
+		<div class="buttons">
+			<Button variant="secondary" disabled={busy} onclick={oncancel}>Cancel</Button>
+			<Button type="submit" needsConnection disabled={busy || !linkBody()}>
+				{busy ? 'Linking' : 'Link'}
+			</Button>
+		</div>
+	</form>
 </div>
 
 <style>
@@ -350,6 +424,16 @@
 	select {
 		width: 100%;
 		min-height: 44px;
+	}
+	/* Such a box has no room for it. */
+	.when {
+		color: var(--muted);
+		font-size: var(--text-sm);
+	}
+	@media (min-width: 480px) {
+		.when {
+			display: none;
+		}
 	}
 	.picker :global(.line) {
 		height: var(--space-5);

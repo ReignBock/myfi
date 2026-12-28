@@ -7,6 +7,7 @@ import { repeatLine, statusWords, type BillDue, type BillSummary } from './bills
 import { formatDate } from './dates.svelte.ts';
 import { formatMoney } from './overview.ts';
 
+type EntryToLink = components['schemas']['EntryToLink'];
 type LinkSummary = components['schemas']['LinkSummary'];
 type Source = components['schemas']['Transaction']['source'];
 
@@ -101,8 +102,9 @@ export function transferMatches<R extends Row>(t: Row, rows: R[]): R[] {
 }
 
 /**
- * The bills a transaction of ownerId's account can pay: entered ones in its
- * currency that the person can change, or that a group with the owner splits.
+ * The bills a transaction of ownerId's account can pay: entered ones that can have
+ * a due date in its currency, and that the person can change or a group with the
+ * owner splits. A due date keeps its currency when the bill gets another.
  * Those with something left to pay come first, then by name.
  */
 export function linkBills(
@@ -113,20 +115,26 @@ export function linkBills(
 ): BillSummary[] {
 	const shared = new Set(linkGroups(groups, ownerId).map((g) => g.id));
 	return bills
-		.filter((b) => b.kind === 'bill' && !b.nameHidden && b.currency === currency)
+		.filter((b) => b.kind === 'bill' && !b.nameHidden)
+		.filter((b) => [b.currency, b.next?.currency, b.lastCurrency].includes(currency))
 		.filter((b) => (b.split ? shared.has(b.split.groupId) : b.can.change))
 		.sort(
 			(a, b) => Number(!a.next) - Number(!b.next) || a.name.localeCompare(b.name) || b.id - a.id
 		);
 }
 
+/** When a bill is due, where others share its name, or null. */
+export function billWhen(b: BillSummary, bills: BillSummary[]): string | null {
+	if (!bills.some((x) => x.id !== b.id && x.name === b.name)) return null;
+	const line = b.repeat === 'never' ? null : repeatLine(b);
+	return line ?? (b.firstOn ? formatDate(b.firstOn) : null);
+}
+
 /** A bill as the picker lists it: its name, and when it is due where others share the name. */
 export function billChoiceText(b: BillSummary, bills: BillSummary[]): string {
-	if (!bills.some((x) => x.id !== b.id && x.name === b.name)) return b.name;
-	const line = b.repeat === 'never' ? null : repeatLine(b);
-	const when = line
-		? line.charAt(0).toLowerCase() + line.slice(1)
-		: b.firstOn && formatDate(b.firstOn);
+	const line = billWhen(b, bills);
+	const repeats = b.repeat && b.repeat !== 'never';
+	const when = line && repeats ? line.charAt(0).toLowerCase() + line.slice(1) : line;
 	return when ? `${b.name}, ${when}` : b.name;
 }
 
@@ -144,9 +152,9 @@ export function nearestBill(t: { amountCents: number }, bills: BillSummary[]): B
 	);
 }
 
-/** The due dates that can still take a payment, newest first. */
-export function linkDues(dues: BillDue[]): BillDue[] {
-	return dues.filter((d) => !d.settled).reverse();
+/** The due dates that can still take a payment in currency, newest first. */
+export function linkDues(dues: BillDue[], currency: string): BillDue[] {
+	return dues.filter((d) => !d.settled && d.currency === currency).reverse();
 }
 
 /** The due date to start with: the unpaid one nearest to the transaction, else the nearest. */
@@ -170,4 +178,17 @@ export function dueChoiceText(d: BillDue): string {
 	return [formatDate(d.dueOn), amount, statusWords[d.status].toLowerCase()]
 		.filter(Boolean)
 		.join(', ');
+}
+
+type Entry = Pick<EntryToLink, 'name' | 'groupName' | 'date' | 'expectedCents'>;
+
+/** The group, day and amount of an entry of a split that ended. */
+export function entryWhen(e: Entry): string {
+	const amount = e.expectedCents != null && `expected ${formatMoney(e.expectedCents, 'USD')}`;
+	return [e.groupName, formatDate(e.date), amount].filter(Boolean).join(', ');
+}
+
+/** Such an entry as the picker lists it: "Power, Home, Dec 5, 2026, expected $120". */
+export function entryChoiceText(e: Entry): string {
+	return `${e.name}, ${entryWhen(e)}`;
 }

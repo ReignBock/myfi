@@ -38,8 +38,8 @@
 	<h2>Link to a shared bill</h2>
 	<p>Choose A shared bill, then the Group and the Bill. You must be in that group.</p>
 	<p>
-		To make a new bill from the transaction, choose A new shared bill and fill in the bill. This is
-		the split of one transaction. It cannot take another.
+		To make a bill from the transaction, tap Make a bill on the open transaction. To share only this
+		transaction, tap Split this transaction on its row.
 	</p>
 	<p>
 		The bill's actual amount becomes the total of its linked transactions. Its amount cannot be

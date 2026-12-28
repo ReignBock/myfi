@@ -29,3 +29,8 @@ export function popupPosition(
 export function fitTop(top: number, height: number, viewportHeight: number): number {
 	return Math.max(8, Math.min(top, viewportHeight - height - 8));
 }
+
+/** Whether a popup or a dialog is open. What was read meanwhile opens over none. */
+export function popupOpen(): boolean {
+	return document.querySelector('dialog[open]') !== null;
+}

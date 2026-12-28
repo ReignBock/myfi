@@ -10,6 +10,7 @@
 		paidFromChoices,
 		type DetailsForm
 	} from '#lib/account.ts';
+	import { lateAnswers } from '#lib/late.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 
@@ -27,6 +28,7 @@
 	// decide.
 	let {
 		accountId,
+		about,
 		kind,
 		details,
 		editable,
@@ -36,6 +38,8 @@
 		ondone
 	}: {
 		accountId: number;
+		/** The account's name, for what fails after the form is gone. */
+		about: string;
 		kind: Kind;
 		details: Details | undefined;
 		editable: boolean;
@@ -50,6 +54,7 @@
 	let editing = $state(false);
 	let form = $state<DetailsForm>(detailsFormOf('card'));
 	let errors = $state<Record<string, string>>({});
+	const late = lateAnswers(() => about);
 	let busy = $state(false);
 	let heading = $state<HTMLElement>();
 
@@ -122,6 +127,8 @@
 
 	if (untrack(() => startEditing && editable)) edit();
 
+	const unsaved = 'The details could not be saved. Try again.';
+
 	async function save(e: SubmitEvent) {
 		e.preventDefault();
 		if (busy) return;
@@ -143,10 +150,11 @@
 				})
 			);
 			await onsaved();
-			await done();
+			if (late.shown()) await done();
 		} catch (err) {
+			if (late.lost(err, unsaved)) return;
 			const field = err instanceof ApiError ? formFields[err.problem.field ?? ''] : undefined;
-			const text = problemText(err, 'The details could not be saved. Try again.');
+			const text = problemText(err, unsaved);
 			errors = field ? { [field]: text } : { top: text };
 		} finally {
 			busy = false;

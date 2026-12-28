@@ -23,8 +23,8 @@ All in `web/src/lib/components/` unless a path is given.
 - **`TransactionList`:** one line per transaction: date, name and tags, amount, and an arrow button named "Details for <name>, <date>". A click anywhere on the line opens it. The open row and what is under it share `--surface2`.
 - An open row shows, in order: suggestions, the match, the facts, any form, the action buttons, the comments.
 - Quick icon buttons (`TipButton`) sit left of the arrow: Promotional purchase on a card, and Split this transaction on unlinked money out (`canSplit`).
-- An expected transaction's row is dimmed.
-- **`MatchRow`:** a linked charge shows its expected transaction's name. Open, it lists Linked to, Actual description, Expected, Paid and Difference as aligned figures. Then it asks one question: Expect or Keep for a repeating one, Got it for a one-off.
+- An expected row is dimmed, a link in it too. A bill's due date is such a row: it opens the bill, and is only read as "Split bill" for someone who cannot open it.
+- **`MatchRow`:** a linked charge shows the name of its bill or expected transaction. Open, it lists Linked to, Actual description, Expected, Paid and Difference as aligned figures. Then it asks one question: Expect or Keep for a repeating one, Got it for a one-off.
 - An action that reverses what a line says (Undo link, Unlink) sits on that line as a `quiet` `Button`.
 - **`TransactionViewPicker`:** Count, Month or Finance Day, beside the Transactions heading. The choice stays on the device. Finance Day is left out until finance days are set.
 
@@ -42,6 +42,7 @@ All in `web/src/lib/components/` unless a path is given.
 - The X (`CloseButton`) comes last in the markup, so the first control gets the focus.
 - A menu has a `heading` that names what it is about, on the X's line. Its choices are full-width rows, 44px tall.
 - A popup with a form or history starts with its `popup-title` h2 on the X's line.
+- Its answer can come after it closed, after another one opened, or after the person left. A form calls `lateAnswers` (`web/src/lib/late.ts`): `onsaved` always runs, `ondone` closes the popup only while the form still shows, and a failure goes to `Notice` at the top of the page. `ConfirmDialog` does the same with `about`.
 - **`ConfirmDialog`:** for what cannot be undone, and for an offer that follows an action. Make an offer at most once per visit.
 
 ## Fields (`Field`)
@@ -60,7 +61,7 @@ All in `web/src/lib/components/` unless a path is given.
 
 - The header line: sync status (`SyncStatus`) on a synced account, then tags, then the link to the bank: "Log in" for a saved login page, else "Bank website". The status says Synced, so there is no Synced tag.
 - At the right, `+` and then the menu button.
-- `+` opens one form (`EntryForm`). On a manual account a date after today, or a Repeat, makes the transaction expected (`entryTarget`). On a synced account it always is.
+- `+` opens one form (`EntryForm`). On a manual account a date after today, or a Repeat, makes the transaction expected (`entryTarget`). On a synced account it always is. Money out that has not happened makes a bill.
 - On an account that owes, the form offers "Fill in the $1,284.10 owed" (`payoffEntry`).
 - On a manual account the form can name the other side, To account or From account (`otherSideChoices`). Manual and synced accounts are both listed. An expected or repeating transaction cannot name one.
 - The menu: Account Settings (needs edit rights), Account History, Rate History on savings, Details on a debt, Escrow on a mortgage.

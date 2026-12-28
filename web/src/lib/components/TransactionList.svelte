@@ -28,7 +28,9 @@
 		type HelpPart
 	} from '#lib/account.ts';
 	import { billToSplit, canLink, canMakeBill, canSplit } from '#lib/links.ts';
+	import { lateAnswers } from '#lib/late.ts';
 	import { formatCents } from '#lib/money.ts';
+	import { popupOpen } from '#lib/popup.ts';
 	import Button from './Button.svelte';
 	import LevelIcon from './LevelIcon.svelte';
 	import TagTip from './TagTip.svelte';
@@ -216,16 +218,17 @@
 		new Set(promotions.flatMap((p) => (p.transactionId != null ? [p.transactionId] : [])))
 	);
 	let promoPopup = $state<Popup>();
-	let promoCharge = $state<Transaction | null>(null);
+	let promoCharge = $state.raw<{ t: Transaction } | null>(null);
 
 	async function openPromotion(e: MouseEvent, t: Transaction) {
-		promoCharge = t;
+		promoCharge = { t };
 		await tick();
 		promoPopup?.open(e.currentTarget as HTMLElement);
 	}
 	let splitPopup = $state<Popup>();
 	// What the split popup holds: a transaction to split, or the split of one.
 	let splitting = $state.raw<{ t: Transaction; entry: OpenEntry | null } | null>(null);
+	const splitTitle = $derived(splitting?.entry?.detail.entry.name ?? 'Split this transaction');
 
 	async function openSplit(from: HTMLElement, t: Transaction, entry: OpenEntry | null = null) {
 		splitting = { t, entry };
@@ -239,25 +242,43 @@
 		return { groupId: l.groupId, entryId: l.entryId };
 	}
 
-	// A popup opens once its content is read. preparing holds the row it is for.
+	const late = lateAnswers();
+
+	/** Says in its row what failed, or in the page's notice when the list is gone. */
+	function rowFailed(t: Transaction, e: unknown, fallback: string) {
+		if (!late.lost(e, fallback, t.description))
+			rowError = { id: t.id, text: problemText(e, fallback) };
+	}
+
+	// A popup opens once its content is read, unless the person opened another one
+	// meanwhile. preparing holds the row it is for.
 	let preparing = $state<number | null>(null);
 
-	async function prepare(t: Transaction, fallback: string, open: () => Promise<void>) {
+	async function prepare<T>(
+		t: Transaction,
+		fallback: string,
+		read: () => Promise<T>,
+		open: (got: T) => Promise<void>
+	) {
 		if (preparing !== null) return;
 		preparing = t.id;
 		rowError = null;
 		try {
-			await open();
+			const got = await read();
+			if (late.shown() && !popupOpen()) await open(got);
 		} catch (e) {
-			rowError = { id: t.id, text: problemText(e, fallback) };
+			rowFailed(t, e, fallback);
 		} finally {
 			preparing = null;
 		}
 	}
 
 	function editSplit(t: Transaction, at: { groupId: number; entryId: number }, from: HTMLElement) {
-		return prepare(t, 'The split could not be loaded. Try again.', async () =>
-			openSplit(from, t, await readEntry(at.groupId, at.entryId))
+		return prepare(
+			t,
+			'The split could not be loaded. Try again.',
+			() => readEntry(at.groupId, at.entryId),
+			(entry) => openSplit(from, t, entry)
 		);
 	}
 
@@ -270,22 +291,16 @@
 	} | null>(null);
 
 	function makeBill(t: Transaction, from: HTMLElement) {
-		return prepare(t, 'The form could not be loaded. Try again.', async () => {
-			const [me, accounts] = await Promise.all([loadMe(), call(api.GET('/accounts'))]);
-			billing = { t, me, accounts };
-			await tick();
-			billPopup?.open(from);
-		});
-	}
-
-	async function billMade() {
-		billPopup?.close();
-		await linked();
-	}
-
-	async function splitDone() {
-		splitPopup?.close();
-		await linked();
+		return prepare(
+			t,
+			'The form could not be loaded. Try again.',
+			() => Promise.all([loadMe(), call(api.GET('/accounts'))]),
+			async ([me, accounts]) => {
+				billing = { t, me, accounts };
+				await tick();
+				billPopup?.open(from);
+			}
+		);
 	}
 	let editing = $state<number | null>(null);
 	let linking = $state<number | null>(null);
@@ -363,10 +378,10 @@
 			rows = null;
 			next = undefined;
 			failure = null;
+			editing = null;
+			linking = null;
 		}
 		moreError = '';
-		editing = null;
-		linking = null;
 		try {
 			const got: Transaction[] = [];
 			let cursor: string | undefined;
@@ -412,7 +427,13 @@
 		} catch (e) {
 			return problemText(e, 'The transaction could not be saved. Try again.');
 		}
-		editing = null;
+		if (editing === t.id) editing = null;
+		await changed();
+	}
+
+	/** After a change: the rows and what the page shows load again. */
+	async function changed() {
+		if (!late.shown()) return;
 		await reload();
 		onchanged();
 	}
@@ -537,18 +558,10 @@
 					? api.POST('/suggestions/{suggestionId}/accept', path)
 					: api.POST('/suggestions/{suggestionId}/reject', path)
 			);
-			await reload();
-			onchanged();
+			await changed();
 		} catch (e) {
-			rowError = {
-				id: t.id,
-				text: problemText(
-					e,
-					accept
-						? 'The suggestion could not be accepted. Try again.'
-						: 'The suggestion could not be rejected. Try again.'
-				)
-			};
+			const word = accept ? 'accepted' : 'rejected';
+			rowFailed(t, e, `The suggestion could not be ${word}. Try again.`);
 		} finally {
 			answering = null;
 		}
@@ -564,8 +577,7 @@
 		} catch (e) {
 			return problemText(e, 'The transaction could not be removed. Try again.');
 		}
-		await reload();
-		onchanged();
+		await changed();
 	}
 
 	// Unlinking a transaction that was split on its own deletes that split. When
@@ -581,8 +593,6 @@
 			detail: { entry },
 			types
 		} = await readEntry(at.groupId, at.entryId);
-		// A due date of a split that ended stays without the transaction.
-		if (entry.transactionId !== t.id) return null;
 		return splitLoss(
 			entry,
 			t.description,
@@ -596,13 +606,14 @@
 		rowError = null;
 		try {
 			const what = await lossOf(t, l);
+			if (!late.shown() || (what && popupOpen())) return;
 			if (what) {
 				losing = { t, what };
 				await loseConfirm?.show(from);
 				return;
 			}
 		} catch (e) {
-			rowError = { id: t.id, text: problemText(e, 'The link could not be removed. Try again.') };
+			rowFailed(t, e, 'The link could not be removed. Try again.');
 			return;
 		} finally {
 			undoing = null;
@@ -627,13 +638,12 @@
 					params: { path: { transactionId: t.id } }
 				})
 			);
-			await reload();
-			onchanged();
+			await changed();
 		} catch (e) {
 			const fallback = automatic
 				? 'The link could not be undone. Try again.'
 				: 'The link could not be removed. Try again.';
-			rowError = { id: t.id, text: problemText(e, fallback) };
+			rowFailed(t, e, fallback);
 		} finally {
 			undoing = null;
 		}
@@ -649,7 +659,7 @@
 	function askPaidAnotherWay(t: Transaction, from: HTMLElement) {
 		if (today && t.postedOn <= today) {
 			void paidAnotherWay(t).then((text) => {
-				if (text) rowError = { id: t.id, text };
+				if (text && !late.said(text, t.description)) rowError = { id: t.id, text };
 			});
 			return;
 		}
@@ -667,8 +677,7 @@
 					params: { path: { transactionId: t.id } }
 				})
 			);
-			await reload();
-			onchanged();
+			await changed();
 		} catch (e) {
 			return problemText(e, 'It could not be saved. Try again.');
 		} finally {
@@ -695,29 +704,13 @@
 					api.PUT('/transactions/{transactionId}/interest', { ...path, body: { interest } })
 				);
 			}
-			await reload();
-			onchanged();
-			if (interest) onmarked?.(t);
+			await changed();
+			if (interest && late.shown()) onmarked?.(t);
 		} catch (e) {
-			rowError = {
-				id: t.id,
-				text: problemText(e, 'The interest mark could not be saved. Try again.')
-			};
+			rowFailed(t, e, 'The interest mark could not be saved. Try again.');
 		} finally {
 			marking = null;
 		}
-	}
-
-	// A match changed or was undone: its row and the balance load again.
-	async function matchChanged() {
-		await reload();
-		onchanged();
-	}
-
-	async function linked() {
-		linking = null;
-		await reload();
-		onchanged();
 	}
 </script>
 
@@ -805,7 +798,10 @@
 					<!-- An expected row is dimmed: it has not happened yet. Its tag sits
 					before the amount; other tags follow the name. -->
 					<tr
-						class={['line', { open: isOpen, expected: tag === 'Expected' }]}
+						class={[
+							'line',
+							{ open: isOpen, expected: tag === 'Expected', closed: t.billDue && t.billId == null }
+						]}
 						onclick={(e) => rowClick(e, t)}
 					>
 						<td class="date">{formatDate(t.postedOn)}</td>
@@ -932,7 +928,7 @@
 										href={matchedBill(t)}
 										place="account"
 										{editable}
-										onchanged={matchChanged}
+										onchanged={changed}
 									/>
 								{/if}
 								{#if note || linkLines(t).length > 0}
@@ -995,7 +991,10 @@
 										transaction={t}
 										{ownerId}
 										{currency}
-										onlinked={linked}
+										onlinked={changed}
+										ondone={() => {
+											if (linking === t.id) linking = null;
+										}}
 										oncancel={() => (linking = null)}
 									/>
 								{/if}
@@ -1070,6 +1069,7 @@
 	title="Delete this transaction?"
 	confirmLabel="Delete"
 	busyLabel="Deleting"
+	about={removing?.description}
 	onconfirm={remove}
 	onclose={() => (removing = null)}
 >
@@ -1089,6 +1089,7 @@
 	title="Unlink this transaction?"
 	confirmLabel="Unlink"
 	busyLabel="Unlinking"
+	about={losing?.t.description}
 	onconfirm={unlinkLosing}
 	onclose={() => (losing = null)}
 >
@@ -1106,6 +1107,7 @@
 	title="Paid another way?"
 	confirmLabel="Paid another way"
 	busyLabel="Saving"
+	about={paying?.description}
 	onconfirm={() => (paying ? paidAnotherWay(paying) : Promise.resolve())}
 	onclose={() => (paying = null)}
 >
@@ -1121,47 +1123,46 @@
 	{/snippet}
 </ConfirmDialog>
 
-<Popup
-	bind:this={splitPopup}
-	label={splitting?.entry ? 'Edit split' : 'Split this transaction'}
-	onclose={() => (splitting = null)}
->
-	{#if splitting}
-		<div class="menu-body">
-			<h2 class="popup-title">{splitting.entry ? 'Edit split' : 'Split this transaction'}</h2>
-			{#if splitting.entry}
-				<SplitEntryForm
-					open={splitting.entry}
-					onsaved={splitDone}
-					oncancel={() => splitPopup?.close()}
-				/>
-			{:else}
-				<TransactionSplitForm
-					transaction={splitting.t}
-					{ownerId}
-					{groups}
-					onsaved={splitDone}
-					oncancel={() => splitPopup?.close()}
-				/>
-			{/if}
-		</div>
-	{/if}
+<Popup bind:this={splitPopup} label={splitTitle} onclose={() => (splitting = null)}>
+	{#key splitting}{#if splitting}
+			<div class="menu-body">
+				<h2 class="popup-title">{splitTitle}</h2>
+				{#if splitting.entry}
+					<SplitEntryForm
+						open={splitting.entry}
+						onsaved={changed}
+						ondone={() => splitPopup?.close()}
+						oncancel={() => splitPopup?.close()}
+					/>
+				{:else}
+					<TransactionSplitForm
+						transaction={splitting.t}
+						{ownerId}
+						{groups}
+						onsaved={changed}
+						ondone={() => splitPopup?.close()}
+						oncancel={() => splitPopup?.close()}
+					/>
+				{/if}
+			</div>
+		{/if}{/key}
 </Popup>
 
 <Popup bind:this={billPopup} label="Make a bill" onclose={() => (billing = null)}>
-	{#if billing}
-		<div class="menu-body">
-			<h2 class="popup-title">Make a bill</h2>
-			<BillEditor
-				transaction={billing.t}
-				me={billing.me}
-				accounts={billing.accounts}
-				{groups}
-				onsaved={billMade}
-				oncancel={() => billPopup?.close()}
-			/>
-		</div>
-	{/if}
+	{#key billing}{#if billing}
+			<div class="menu-body">
+				<h2 class="popup-title">Make a bill</h2>
+				<BillEditor
+					transaction={billing.t}
+					me={billing.me}
+					accounts={billing.accounts}
+					{groups}
+					onsaved={changed}
+					ondone={() => billPopup?.close()}
+					oncancel={() => billPopup?.close()}
+				/>
+			</div>
+		{/if}{/key}
 </Popup>
 
 <Popup
@@ -1170,19 +1171,17 @@
 	wide
 	onclose={() => (promoCharge = null)}
 >
-	{#if promoCharge}
-		<div class="menu-body">
-			<ChargePromotionForm
-				{accountId}
-				charge={promoCharge}
-				onsaved={() => {
-					promoPopup?.close();
-					onchanged();
-				}}
-				oncancel={() => promoPopup?.close()}
-			/>
-		</div>
-	{/if}
+	{#key promoCharge}{#if promoCharge}
+			<div class="menu-body">
+				<ChargePromotionForm
+					{accountId}
+					charge={promoCharge.t}
+					onsaved={onchanged}
+					ondone={() => promoPopup?.close()}
+					oncancel={() => promoPopup?.close()}
+				/>
+			</div>
+		{/if}{/key}
 </Popup>
 
 <style>
@@ -1198,7 +1197,7 @@
 	.top:empty {
 		display: none;
 	}
-	h2 {
+	.top h2 {
 		margin: 0;
 		font-size: var(--text-lg);
 	}
@@ -1252,6 +1251,9 @@
 	.tag.bill {
 		--c: var(--tag-shared);
 	}
+	.tag.split {
+		--c: var(--tag-shared);
+	}
 	.tag.payment {
 		--c: var(--tag-synced);
 	}
@@ -1295,9 +1297,14 @@
 	tr.start .name {
 		color: var(--muted);
 	}
-	/* An expected row has not happened yet: its words are dimmed. */
-	tr.line.expected > td {
+	/* An expected row has not happened yet: its words are dimmed, a link too. */
+	tr.line.expected > td,
+	table.data tr.line.expected > td.desc a {
 		color: var(--muted);
+	}
+	/* A due date of a bill that the person cannot open is only read. */
+	tr.line.closed {
+		cursor: default;
 	}
 	.amount .tag {
 		margin-left: 0;

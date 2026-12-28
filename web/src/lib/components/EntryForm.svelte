@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { entryInput, type EntryForm, type OtherAccount, type payoffEntry } from '#lib/account.ts';
+	import { lateAnswers } from '#lib/late.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 
@@ -15,8 +16,8 @@
 	// others gives the accounts that can be on the other side of what is typed
 	// now, none when it takes no other side; the chosen one goes to onsubmit.
 	// onsubmit sends it and returns nothing when it saved, or the message to
-	// show. A saved new entry clears the form; oncancel, when given, adds a
-	// Cancel button.
+	// show; the page's notice shows it when the form is gone. A saved new entry
+	// clears the form; oncancel, when given, adds a Cancel button.
 	let {
 		initial,
 		submitLabel,
@@ -48,6 +49,7 @@
 	let errors = $state<Record<string, string>>({});
 	let message = $state('');
 	let busy = $state(false);
+	const late = lateAnswers();
 
 	function fillPayoff() {
 		if (!payoff) return;
@@ -69,8 +71,9 @@
 		busy = true;
 		try {
 			const failed = await onsubmit(r.input, otherId ?? undefined);
-			if (failed) message = failed;
-			else if (clearOnSave) {
+			if (failed) {
+				if (!late.said(failed, r.input.description)) message = failed;
+			} else if (clearOnSave) {
 				form = { ...initial, date: form.date };
 				picked = null;
 			}
@@ -179,6 +182,7 @@
 	.buttons {
 		display: flex;
 		flex-wrap: wrap;
+		justify-content: flex-end;
 		gap: var(--space-2);
 	}
 	.error {

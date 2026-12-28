@@ -1,4 +1,4 @@
-import type { APIRequestContext } from '@playwright/test';
+import type { APIRequestContext, Locator } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { signInNew } from './helpers';
 import { changeLine } from './history';
@@ -55,10 +55,15 @@ test('reopen latest month', async ({ page, browser }, info) => {
 	);
 	// The bill is in a settled month: its entry still links to the bill,
 	// whose page shows it read-only.
-	const groceries = changeLine(changes, 'Added Groceries', place)
-		.getByRole('link', { name: 'Groceries' })
-		.first();
+	// Its payment is a line of its own.
+	const [added, paid] = ['Added', 'Paid'].map((what) =>
+		changeLine(changes, `${what} Groceries`, place)
+	) as [Locator, Locator];
+	await expect(added).toHaveCount(1);
+	await expect(paid).toHaveCount(1);
+	const groceries = added.getByRole('link', { name: 'Groceries' });
 	await expect(groceries).toHaveAttribute('href', /^\/bills\/\d+$/);
+	await expect(paid).toContainText('$100');
 
 	const reopen = settled.getByRole('button', { name: `Reopen ${label(last)}` });
 	await reopen.click();

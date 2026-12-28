@@ -3,6 +3,7 @@
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { autoConfirmShown } from '#lib/suggestions.ts';
+	import { lateAnswers } from '#lib/late.ts';
 	import Button from './Button.svelte';
 
 	type AutoConfirm = components['schemas']['AutoConfirm'];
@@ -18,12 +19,15 @@
 	let {
 		targetKind,
 		targetId,
+		about,
 		noun,
 		preload,
 		onchanged
 	}: {
 		targetKind: 'bill' | 'account';
 		targetId: number;
+		/** The name of the bill or account, for what fails after the switch is gone. */
+		about: string;
 		noun: string;
 		preload?: Promise<AutoConfirm>;
 		/** Runs with the switch and its target after the person turned it on or off. */
@@ -33,6 +37,7 @@
 	const uid = $props.id();
 
 	let sw = $state<AutoConfirm | null>(null);
+	const late = lateAnswers(() => about);
 	let busy = $state(false);
 	let error = $state('');
 
@@ -77,12 +82,8 @@
 			);
 			onchanged?.(sw, id);
 		} catch (e) {
-			error = problemText(
-				e,
-				on
-					? 'Auto-confirm could not be turned on. Try again.'
-					: 'Auto-confirm could not be turned off. Try again.'
-			);
+			const unsaved = `Auto-confirm could not be turned ${on ? 'on' : 'off'}. Try again.`;
+			if (!late.lost(e, unsaved)) error = problemText(e, unsaved);
 		} finally {
 			busy = false;
 		}

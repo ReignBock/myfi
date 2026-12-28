@@ -3,6 +3,8 @@
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { note } from '#lib/notice.svelte.ts';
+	import { onScreen } from '#lib/onScreen.ts';
 	import { linkGroups } from '#lib/links.ts';
 	import { cardTabs, loanTabs, promotionTabs } from '#lib/accountFigures.ts';
 	import Page from '#lib/components/Page.svelte';
@@ -256,6 +258,7 @@
 	}
 	async function track(): Promise<string | void> {
 		if (!trackCandidate) return;
+		const id = data.id;
 		try {
 			await call(
 				api.PUT('/accounts/{accountId}/interest-pick', {
@@ -266,7 +269,7 @@
 		} catch (e) {
 			return problemText(e, 'Tracking could not be turned on. Try again.');
 		}
-		await savingsSaved();
+		if (showing(id)) await savingsSaved();
 	}
 
 	// Stop tracking, in Settings, clears the pick. Marks stay.
@@ -274,6 +277,7 @@
 	let untrackError = $state('');
 	async function stopTracking() {
 		if (untrackBusy) return;
+		const [tell, id] = [telling(), data.id];
 		untrackBusy = true;
 		untrackError = '';
 		try {
@@ -282,9 +286,9 @@
 					params: { path: { accountId: data.id } }
 				})
 			);
-			await savingsSaved();
+			if (showing(id)) await savingsSaved();
 		} catch (e) {
-			untrackError = problemText(e, 'Tracking could not be stopped. Try again.');
+			untrackError = tell(problemText(e, 'Tracking could not be stopped. Try again.'));
 		} finally {
 			untrackBusy = false;
 		}
@@ -374,11 +378,42 @@
 	let kindBusy = $state(false);
 	let kindError = $state('');
 
+	// An answer can come after the person closed the menu popup, opened another
+	// panel, or left the account. Every change keeps the account and the opening it
+	// started in.
+	const here = onScreen();
+	let opening = 0;
+	const showing = (id: number) => here() && data.id === id;
+
+	/**
+	 * Gives what to show in the popup that is open now for a message that comes later.
+	 * Once it is closed, the page's notice says the message, and this gives nothing.
+	 */
+	function telling(): (text: string | void) => string {
+		const [mine, id, name] = [opening, data.id, account?.shownName];
+		return (text) => {
+			if (!text) return '';
+			if (mine === opening && menu?.isOpen() && showing(id)) return text;
+			note(`${name}: ${text}`);
+			return '';
+		};
+	}
+
+	/** Closes the popup of an opening, unless another one is open by now. */
+	function closing(): () => void {
+		const mine = opening;
+		return () => {
+			if (mine === opening) menu?.close();
+		};
+	}
+
 	async function patch(body: components['schemas']['AccountUpdate']): Promise<string | void> {
+		const id = data.id;
 		try {
 			const a = await call(
-				api.PATCH('/accounts/{accountId}', { params: { path: { accountId: data.id } }, body })
+				api.PATCH('/accounts/{accountId}', { params: { path: { accountId: id } }, body })
 			);
+			if (!showing(id)) return;
 			if (loaded && a.kind === loaded.account.kind) loaded.account = a;
 			else await reload();
 		} catch (e) {
@@ -388,11 +423,13 @@
 
 	async function setKind(kind: Kind) {
 		if (kindBusy) return;
+		const [tell, close] = [telling(), closing()];
 		kindBusy = true;
-		kindError = (await patch({ kind })) ?? '';
+		const failed = await patch({ kind });
+		kindError = tell(failed);
 		kindBusy = false;
 		// Saved: the kind check is done, so its popup closes.
-		if (!kindError && panel === 'kind') menu?.close();
+		if (!failed) close();
 	}
 
 	// The name people in myFi give the account.
@@ -404,10 +441,12 @@
 	async function rename(e: SubmitEvent) {
 		e.preventDefault();
 		if (nameBusy) return;
+		const tell = telling();
 		nameBusy = true;
 		nameMessage = '';
-		nameError = (await patch({ displayName: nameText })) ?? '';
-		if (!nameError) nameMessage = 'Name saved.';
+		const failed = await patch({ displayName: nameText });
+		nameError = tell(failed);
+		if (!failed) nameMessage = 'Name saved.';
 		nameBusy = false;
 	}
 
@@ -420,10 +459,12 @@
 	async function saveLogin(e: SubmitEvent) {
 		e.preventDefault();
 		if (loginBusy) return;
+		const tell = telling();
 		loginBusy = true;
 		loginMessage = '';
-		loginError = (await patch({ loginLink: loginText })) ?? '';
-		if (!loginError) loginMessage = 'Login page saved.';
+		const failed = await patch({ loginLink: loginText });
+		loginError = tell(failed);
+		if (!failed) loginMessage = 'Login page saved.';
 		loginBusy = false;
 	}
 
@@ -432,8 +473,9 @@
 
 	async function toggleHidden() {
 		if (hideBusy || !account) return;
+		const tell = telling();
 		hideBusy = true;
-		hideError = (await patch({ hidden: !account.hidden })) ?? '';
+		hideError = tell(await patch({ hidden: !account.hidden }));
 		hideBusy = false;
 	}
 
@@ -469,7 +511,9 @@
 	}
 	// A manual account takes transactions and expected ones from one form; a
 	// synced one only expected ones.
-	const addTitle = $derived(account?.manual ? 'Add a transaction' : 'Add an expected transaction');
+	const addTitle = $derived(
+		account?.manual ? 'Add a transaction' : 'Add a bill or an expected deposit'
+	);
 	let panel = $state<
 		| 'list'
 		| 'settings'
@@ -485,8 +529,16 @@
 	// Details opens with its form showing when it is asked for by the prompt.
 	let detailsEdit = $state(false);
 
+	/** Starts an opening of the popup, or of another panel in it, without old messages. */
+	function opened() {
+		opening++;
+		nameError = nameMessage = loginError = loginMessage = '';
+		hideError = untrackError = kindError = '';
+	}
+
 	// A prompt's button opens its panel in the menu popup, under the button.
 	function openPanel(p: 'details' | 'kind' | 'predictions', e: MouseEvent) {
+		opened();
 		panel = p;
 		detailsEdit = false;
 		menu?.open(e.currentTarget as HTMLElement);
@@ -516,6 +568,7 @@
 			(open === 'details' && a && owedKinds.has(a.kind) && (editable || loaded?.details)) ||
 			(open === 'predictions' && editable && (loaded?.predictions.length ?? 0) > 0);
 		if (waits && menuButton) {
+			opened();
 			panel = open as 'kind' | 'details' | 'predictions';
 			detailsEdit = open === 'details' && !loaded?.details;
 			menu?.open(menuButton);
@@ -570,6 +623,7 @@
 
 	// The menu drops down from under the button that opened it.
 	function openMenu(p: 'list' | 'expected' = 'list') {
+		opened();
 		panel = p;
 		const button = p === 'list' ? menuButton : addButton;
 		if (p === 'expected' && account?.manual) void loadOthers();
@@ -580,6 +634,7 @@
 	// A typed one never repeats. Money out that has not happened is a bill.
 	async function addFromMenu(input: EntryInput, otherAccountId?: number): Promise<string | void> {
 		if (!account || !today) return;
+		const close = closing();
 		const target = entryTarget(input, today, account.manual);
 		const failed =
 			target === 'entries'
@@ -592,25 +647,27 @@
 				: target === 'bills'
 					? await addBill(account.id, input)
 					: await addTo('/accounts/{accountId}/expected', input);
-		if (!failed) menu?.close();
+		if (!failed) close();
 		return failed;
 	}
 
 	// The chosen item's button goes away with the list, so focus moves to
 	// the menu itself.
 	function show(p: 'settings' | 'history' | 'rates' | 'details' | 'escrow') {
+		opened();
 		detailsEdit = false;
 		panel = p;
 		menu?.focus();
 	}
 
 	async function remove(): Promise<string | void> {
+		const id = data.id;
 		try {
-			await call(api.DELETE('/accounts/{accountId}', { params: { path: { accountId: data.id } } }));
+			await call(api.DELETE('/accounts/{accountId}', { params: { path: { accountId: id } } }));
 		} catch (e) {
 			return problemText(e, 'The account could not be removed. Try again.');
 		}
-		await goto(resolve('/(app)/overview'));
+		if (showing(id)) await goto(resolve('/(app)/overview'));
 	}
 
 	async function addBill(accountId: number, input: EntryInput): Promise<string | void> {
@@ -626,7 +683,7 @@
 		} catch (e) {
 			return problemText(e, 'The bill could not be added. Try again.');
 		}
-		await Promise.all([list?.reload(), reload()]);
+		if (showing(accountId)) await Promise.all([list?.reload(), reload()]);
 	}
 
 	/** What the form's button adds, by what is typed so far. */
@@ -649,12 +706,13 @@
 		path: '/accounts/{accountId}/entries' | '/accounts/{accountId}/expected',
 		input: NewEntryInput
 	): Promise<string | void> {
+		const id = data.id;
 		try {
-			await call(api.POST(path, { params: { path: { accountId: data.id } }, body: input }));
+			await call(api.POST(path, { params: { path: { accountId: id } }, body: input }));
 		} catch (e) {
 			return problemText(e, 'The transaction could not be added. Try again.');
 		}
-		await Promise.all([list?.reload(), reload()]);
+		if (showing(id)) await Promise.all([list?.reload(), reload()]);
 	}
 </script>
 
@@ -822,6 +880,7 @@
 							<AutoConfirmSwitch
 								targetKind="account"
 								targetId={account.id}
+								about={account.shownName}
 								noun="this account"
 								preload={settingsData?.auto}
 							/>
@@ -829,7 +888,12 @@
 					{/if}
 					{#if owner}
 						<div class="owner">
-							<ShareForm accountId={account.id} {selfId} preload={settingsData?.share} />
+							<ShareForm
+								accountId={account.id}
+								about={account.shownName}
+								{selfId}
+								preload={settingsData?.share}
+							/>
 						</div>
 					{/if}
 				</section>
@@ -868,6 +932,7 @@
 					<SavingsRate
 						view="history"
 						accountId={account.id}
+						about={account.shownName}
 						rates={savings.rates}
 						{editable}
 						{today}
@@ -879,6 +944,7 @@
 			<div class="menu-body">
 				<DetailsForm
 					accountId={account.id}
+					about={account.shownName}
 					kind={account.kind}
 					details={loaded.details}
 					{editable}
@@ -893,6 +959,7 @@
 				<h2 class="popup-title">Escrow</h2>
 				<EscrowEditor
 					accountId={account.id}
+					about={account.shownName}
 					entries={loan.escrow}
 					{editable}
 					{today}
@@ -1020,6 +1087,7 @@
 		title="Track similar transactions as interest?"
 		confirmLabel="Track them"
 		busyLabel="Saving"
+		about={account.shownName}
 		onconfirm={track}
 	>
 		{#snippet body()}
@@ -1034,6 +1102,7 @@
 		title="Remove {account.shownName}?"
 		confirmLabel="Remove"
 		busyLabel="Removing"
+		about={account.shownName}
 		onconfirm={remove}
 	>
 		{#snippet body()}

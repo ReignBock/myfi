@@ -69,19 +69,24 @@ export function validateEntry(f: EntryFormState, was: EntryFormState): Record<st
 		const text = dateError(f.date, f.today);
 		if (text) errors.date = text;
 	}
-	if (f.amount !== was.amount) {
+	if (f.amount !== was.amount && f.amount.trim() !== '') {
 		const r = parseDollars(f.amount);
 		if ('error' in r) errors.amount = r.error;
 	}
 	return errors;
 }
 
-/** Only what the person changed. */
+function amountInput(amount: string, was: string): Schemas['SplitEntryInput'] {
+	if (amount.trim() === was) return {};
+	return amount.trim() === '' ? { clearActual: true } : { actualCents: cents(amount) };
+}
+
+/** Only what the person changed. An amount that is emptied is cleared. */
 export function toEntryInput(f: EntryFormState, was: EntryFormState): Schemas['SplitEntryInput'] {
 	return {
 		...(f.name.trim() !== was.name ? { name: f.name.trim() } : {}),
 		...(f.date !== was.date ? { date: f.date } : {}),
-		...(f.amount !== was.amount ? { actualCents: cents(f.amount) } : {}),
+		...amountInput(f.amount, was.amount),
 		...(f.comment.trim() !== was.comment ? { comment: f.comment.trim() } : {}),
 		...entrySplitInput(f, was)
 	};

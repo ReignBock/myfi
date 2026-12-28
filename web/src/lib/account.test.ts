@@ -199,6 +199,7 @@ describe('linkText', () => {
 			'Utility Co (bill)'
 		);
 		expect(linkText({ kind: 'bill', automatic: false })).toBe('Split bill');
+		expect(linkText({ kind: 'split', automatic: false })).toBe('A split');
 		expect(linkText({ kind: 'payment', targetName: 'Visa', automatic: false })).toBe(
 			'Visa (payment)'
 		);

@@ -5,7 +5,7 @@
 	import { page } from '$app/state';
 	import { api, ApiError, call, lateProblem, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
-	import { noteBill } from '#lib/billNotice.svelte.ts';
+	import { noteBill } from '#lib/notice.svelte.ts';
 	import {
 		billProblem,
 		lastPaid,
@@ -20,7 +20,6 @@
 		type BillFormState,
 		type SplitFormState
 	} from '#lib/bills.ts';
-	import BillNotice from '#lib/components/BillNotice.svelte';
 	import AutoConfirmSwitch from '#lib/components/AutoConfirmSwitch.svelte';
 	import BillEditor from '#lib/components/BillEditor.svelte';
 	import BillPayments from '#lib/components/BillPayments.svelte';
@@ -174,6 +173,10 @@
 		const button = splitButton?.querySelector('button');
 		untrack(() => {
 			if (button) void openPanel('split', button);
+			else
+				line = bill?.split
+					? `${bill.split.groupName} splits this bill already.`
+					: 'You cannot split this bill.';
 			void goto(resolve('/(app)/bills/[id]', { id: String(billId) }), {
 				replace: true,
 				reset: false
@@ -609,7 +612,6 @@
 	meta={facts.length > 0 ? meta : undefined}
 	actions={bill ? actions : undefined}
 >
-	{#key billId}<BillNotice />{/key}
 	{#if line}<p class="line" role="alert">{line}</p>{/if}
 	{#if status === 'loading'}
 		<div class="stack" role="status" aria-label="Loading">
@@ -833,6 +835,7 @@
 							<AutoConfirmSwitch
 								targetKind={target.targetKind}
 								targetId={target.targetId}
+								about={bill.name}
 								noun="this bill"
 								preload={Promise.resolve(auto)}
 								onchanged={(sw, id) => {
@@ -858,6 +861,7 @@
 			title="Delete this bill?"
 			confirmLabel="Delete"
 			busyLabel="Deleting"
+			about={bill.name}
 			onconfirm={remove}
 		>
 			{#snippet body()}
@@ -870,6 +874,7 @@
 			title="Stop this bill?"
 			confirmLabel="Stop"
 			busyLabel="Stopping"
+			about={bill.name}
 			onconfirm={stop}
 		>
 			{#snippet body()}
@@ -885,6 +890,7 @@
 			title="End this split?"
 			confirmLabel="End split"
 			busyLabel="Ending"
+			about={bill.name}
 			onconfirm={endSplit}
 			onclose={() =>
 				keepFocus(
@@ -905,6 +911,7 @@
 			title="Split {bill.name}?"
 			confirmLabel="Split"
 			busyLabel="Saving"
+			about={bill.name}
 			onconfirm={putSplit}
 			onclose={splitDone}
 		>
@@ -921,6 +928,7 @@
 			title="Use {loan?.shownName ?? 'this account'} instead?"
 			confirmLabel="Use the account"
 			busyLabel="Moving"
+			about={bill.name}
 			onconfirm={move}
 		>
 			{#snippet body()}
@@ -939,6 +947,7 @@
 			title="Use {amount(offered)} as the expected amount from now on?"
 			confirmLabel="Use {amount(offered)}"
 			busyLabel="Saving"
+			about={bill.name}
 			onconfirm={takeOffer}
 		>
 			{#snippet body()}

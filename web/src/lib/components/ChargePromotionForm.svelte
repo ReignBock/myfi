@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
+	import { lateAnswers } from '#lib/late.ts';
 	import { formatCents } from '#lib/money.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
 	import {
@@ -18,22 +19,28 @@
 	// the purchase date and amount, so they show as values; the form asks
 	// only what it does not hold. The name starts as the charge's
 	// description, and what is still owed as its whole amount. onsaved runs
-	// after the promotion is added; oncancel closes the form.
+	// after the promotion is added, then ondone closes the form while it still
+	// shows, as oncancel does.
 	let {
 		accountId,
 		charge,
 		onsaved,
+		ondone,
 		oncancel
 	}: {
 		accountId: number;
 		charge: Transaction;
 		onsaved: () => void;
+		ondone: () => void;
 		oncancel: () => void;
 	} = $props();
 
 	let form = $state<ChargePromotionForm>(untrack(() => chargePromotionForm(charge)));
 	let errors = $state<Record<string, string>>({});
 	let busy = $state(false);
+	const late = lateAnswers(() => charge.description);
+	const told = untrack(() => onsaved);
+	const unsaved = 'The promotion could not be added. Try again.';
 
 	const fields: Record<string, keyof ChargePromotionForm> = {
 		name: 'name',
@@ -61,10 +68,12 @@
 					body: r.body
 				})
 			);
-			onsaved();
+			told();
+			if (late.shown()) ondone();
 		} catch (err) {
+			if (late.lost(err, unsaved)) return;
 			const field = err instanceof ApiError ? fields[err.problem.field ?? ''] : undefined;
-			const text = problemText(err, 'The promotion could not be added. Try again.');
+			const text = problemText(err, unsaved);
 			errors = field ? { [field]: text } : { top: text };
 		} finally {
 			busy = false;

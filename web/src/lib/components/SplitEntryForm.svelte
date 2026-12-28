@@ -31,6 +31,7 @@
 	import { ApiError, problemText } from '#lib/api/client.ts';
 	import { dateWindow, maxComment, maxName } from '#lib/bills.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
+	import { lateAnswers } from '#lib/late.ts';
 	import { focusProblem } from '#lib/formProblems.ts';
 	import { formatBp, formatCents } from '#lib/money.ts';
 	import { monthName } from '#lib/months.ts';
@@ -54,11 +55,14 @@
 	let {
 		open,
 		onsaved,
+		ondone,
 		oncancel
 	}: {
 		open: OpenEntry;
-		/** Runs after a change with the month it counts in, and after a removal. */
-		onsaved: (month: string) => Promise<void> | void;
+		/** Runs after a change with the month it counts in and its group, and after a removal. */
+		onsaved: (month: string, groupId: number) => Promise<void> | void;
+		/** Closes the form after that, while it still shows. */
+		ondone: (month: string) => void;
 		oncancel: () => void;
 	} = $props();
 
@@ -73,6 +77,9 @@
 	let saving = $state(false);
 	let formEl = $state<HTMLFormElement>();
 	let removeDialog = $state<ConfirmDialog>();
+	let amountEl = $state<HTMLInputElement>();
+	const late = lateAnswers(() => entry.name);
+	const told = untrack(() => onsaved);
 	const range = dateWindow(today);
 
 	const nameOf = (id: number) => detail.people.find((p) => p.id === id)?.name ?? 'Someone';
@@ -102,16 +109,29 @@
 		saving = true;
 		try {
 			const saved = await call(api.PATCH('/groups/{groupId}/entries/{entryId}', { ...path, body }));
-			await onsaved(saved.entry.month);
+			await finish(saved.entry.month);
 		} catch (err) {
+			if (late.lost(err, unsaved)) return;
 			errors =
 				err instanceof ApiError && err.status === 422
 					? entryProblem(err.problem)
-					: { top: problemText(err, 'The bill could not be saved. Try again.') };
+					: { top: problemText(err, unsaved) };
 			void showErrors();
 		} finally {
 			saving = false;
 		}
+	}
+
+	const unsaved = 'The bill could not be saved. Try again.';
+
+	async function finish(month: string) {
+		await told(month, entry.groupId);
+		if (late.shown()) ondone(month);
+	}
+
+	function clearAmount() {
+		form.amount = '';
+		amountEl?.focus();
 	}
 
 	async function remove(): Promise<string | void> {
@@ -122,7 +142,7 @@
 			if (!(err instanceof ApiError && err.status === 404))
 				return problemText(err, 'The bill could not be removed. Try again.');
 		}
-		await onsaved(entry.month);
+		await finish(entry.month);
 	}
 </script>
 
@@ -215,19 +235,28 @@
 		{/if}
 		{#if can.amount}
 			<div class="pair">
-				<Field label="Amount" unit="$" error={errors.amount}>
-					{#snippet input({ id, describedby, invalid })}
-						<input
-							{id}
-							type="text"
-							inputmode="decimal"
-							autocomplete="off"
-							bind:value={form.amount}
-							aria-describedby={describedby}
-							aria-invalid={invalid}
-						/>
-					{/snippet}
-				</Field>
+				<div class="amount">
+					<Field label="Amount" unit="$" error={errors.amount}>
+						{#snippet input({ id, describedby, invalid })}
+							<input
+								{id}
+								bind:this={amountEl}
+								type="text"
+								inputmode="decimal"
+								autocomplete="off"
+								bind:value={form.amount}
+								aria-describedby={describedby}
+								aria-invalid={invalid}
+							/>
+						{/snippet}
+					</Field>
+					{#if form.amount.trim() !== ''}
+						<Button variant="quiet" disabled={saving} onclick={clearAmount}>
+							<span aria-hidden="true">Clear</span>
+							<span class="visually-hidden">Clear the amount</span>
+						</Button>
+					{/if}
+				</div>
 				<Field label="Date" error={errors.date}>
 					{#snippet input({ id, describedby, invalid })}
 						<input
@@ -292,6 +321,7 @@
 	title="Remove this from {monthName(entry.month)}?"
 	confirmLabel="Remove"
 	busyLabel="Removing"
+	about={entry.name}
 	onconfirm={remove}
 >
 	{#snippet body()}
@@ -343,12 +373,28 @@
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: var(--space-3);
 	}
+	/* A narrow phone has no room for a whole date beside the amount. */
+	@media (max-width: 389px) {
+		.pair {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+	/* Clear sits under its field, so the two fields keep one line. */
+	.amount {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		justify-items: start;
+	}
+	.amount > :global(:first-child) {
+		width: 100%;
+	}
 	textarea {
 		resize: vertical;
 	}
 	.buttons {
 		display: flex;
 		flex-wrap: wrap;
+		justify-content: flex-end;
 		gap: var(--space-2);
 	}
 </style>

@@ -81,7 +81,7 @@ export function addHelp(manual: boolean): HelpPart[] {
 		{
 			text: manual
 				? 'Adds a transaction to this account. With a date after today, or a repeat, it is added as expected.'
-				: 'Adds a transaction you expect, such as a yearly bill. The bank sends the ones that have already happened.'
+				: 'Adds a bill paid from this account, or a deposit you expect. The bank sends what has already happened.'
 		}
 	];
 }

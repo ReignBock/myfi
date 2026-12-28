@@ -61,7 +61,7 @@ test('shows who pays whom for the month', async ({ page, browser }, info) => {
 	}
 	await expect(
 		page.getByRole('link', { name: 'Mortgage' }).filter({ visible: true })
-	).toHaveAttribute('href', /^\/bills\/\d+$/);
+	).toHaveAttribute('href', new RegExp(`^/bills/\\d+\\?due=${month}-\\d\\d$`));
 
 	// The person is in other groups too, so Splits lists each one under it,
 	// open, with this one marked.
@@ -133,6 +133,20 @@ test('settle moves overdue bills and locks the month', async ({ page, browser },
 		.click();
 	await expect(page).toHaveURL(new RegExp(`month=${thisMonth}$`));
 	await expect(page.getByRole('link', { name: 'Water' }).filter({ visible: true })).toHaveCount(2);
+});
+
+test('the server says which month overdue bills move to', async ({ page, browser }, info) => {
+	const s = await seedGroup(page, browser, info, 'Move month');
+	const last = monthBefore(s.today);
+	await addMonthlyBill(page.request, s, 'Water', s.caseyId, 4000, last);
+	await page.context().route(`**/api/v1/groups/${s.groupId}/months/${last}`, async (route) => {
+		const response = await route.fetch();
+		const json = { ...((await response.json()) as object), moveTo: '2031-05' };
+		await route.fulfill({ response, json });
+	});
+	await page.goto(`/splits?group=${s.groupId}&month=${last}`);
+	await page.getByRole('button', { name: `Mark ${monthName(last)} settled` }).click();
+	await expect(page.getByRole('dialog').getByText('These move to May')).toBeVisible();
 });
 
 test('stale settle shows the changed message', async ({ page, browser }, info) => {

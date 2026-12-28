@@ -31,7 +31,8 @@
 	} = $props();
 
 	function hrefOf(l: HistoryLink): string {
-		if ('billId' in l) return resolve('/(app)/bills/[id]', { id: String(l.billId) });
+		if ('billId' in l)
+			return `${resolve('/(app)/bills/[id]', { id: String(l.billId) })}${l.due ? `?due=${l.due}` : ''}`;
 		if ('accountId' in l)
 			return `${resolve('/(app)/accounts/[id]', { id: String(l.accountId) })}?transaction=${l.transactionId}`;
 		return resolve(`/(app)/splits?${entryQuery(l.groupId, l.entryId, l.month)}`);

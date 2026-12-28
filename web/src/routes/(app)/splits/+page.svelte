@@ -18,7 +18,7 @@
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import SplitEntryForm, { readEntry, type OpenEntry } from '#lib/components/SplitEntryForm.svelte';
 	import { formatCents, formatDifference, formatSplit } from '#lib/money.ts';
-	import { isMonth, monthName, nextMonth } from '#lib/months.ts';
+	import { isMonth, monthName } from '#lib/months.ts';
 	import { saveLastGroup } from '#lib/lastGroup.ts';
 	import { formatDate } from '#lib/dates.svelte.ts';
 	import { entryQuery } from '#lib/splitEntry.ts';
@@ -116,7 +116,10 @@
 						api.GET('/groups/{groupId}/entries/{entryId}', {
 							params: { path: { groupId: g.id, entryId: id } }
 						})
-					).catch(() => null)
+					).catch((e: unknown) => {
+						if (gone(e)) return null;
+						throw e;
+					})
 				: null;
 			if (s !== seq) return;
 			if (id && shown) {
@@ -231,20 +234,24 @@
 		}
 	}
 
+	function billHref(id: number, due?: string): string {
+		return `${resolve('/(app)/bills/[id]', { id: String(id) })}${due ? `?due=${due}` : ''}`;
+	}
+
 	/**
-	 * What a row opens: its bill, or for one transaction split alone that
+	 * What a row opens: its bill at the due date, or for one transaction split alone that
 	 * transaction on its account. Someone who can open neither gets a form for the
 	 * payment, over this page.
 	 */
 	function rowHref(b: MonthView['bills'][number]): string {
-		if (b.billId != null) return resolve('/(app)/bills/[id]', { id: String(b.billId) });
+		if (b.billId != null) return billHref(b.billId, b.scheduledOn);
 		if (b.accountId != null)
 			return `${resolve('/(app)/accounts/[id]', { id: String(b.accountId) })}?transaction=${b.transactionId}`;
 		return resolve(`/(app)/splits?${entryQuery(b.groupId, b.entryId, b.month)}`);
 	}
 
 	// The payment that ?entry= names, in a popup under its row. Closing it takes it
-	// out of the address.
+	// out of the address, and an address that names another one, or none, closes it.
 	const gonePayment = 'That bill is no longer split.';
 	let entryPopup = $state<Popup>();
 	let opened = $state.raw<OpenEntry | null>(null);
@@ -254,11 +261,20 @@
 	const shownView = $derived(view !== null && viewGroup === group?.id && view.month === month);
 	$effect(() => {
 		const [g, id, ready] = [group, entryId, shownView];
-		if (g && id && ready) untrack(() => void openEntry(g.id, id));
+		untrack(() => {
+			if (opened && !named(opened)) entryPopup?.close();
+			if (g && id && ready) void openEntry(g.id, id);
+		});
 	});
 
+	/** Whether the address still names the payment that the popup holds. */
+	function named(o: OpenEntry): boolean {
+		const { groupId, entryId: id } = o.detail.entry;
+		return group?.id === groupId && entryId === id;
+	}
+
 	async function openEntry(groupId: number, id: number) {
-		if (entryPopup?.isOpen()) return;
+		if (opened && named(opened) && entryPopup?.isOpen()) return;
 		const still = () => group?.id === groupId && entryId === id;
 		let read: OpenEntry;
 		try {
@@ -273,12 +289,16 @@
 			return;
 		}
 		if (!still()) return;
-		const bill = read.detail.entry.billId;
-		if (bill != null) {
-			void goto(resolve('/(app)/bills/[id]', { id: String(bill) }), { replace: true });
+		const { billId, scheduledOn } = read.detail.entry;
+		if (billId != null) {
+			// eslint-disable-next-line svelte/no-navigation-without-resolve -- billHref resolves it
+			void goto(billHref(billId, scheduledOn), { replace: true });
 			return;
 		}
 		notice = null;
+		// The rows as they are, for the focus after this one is removed.
+		const rows = (view?.bills ?? []).map((b) => b.entryId);
+		nextRow = rows[rows.indexOf(id) + 1] ?? rows.at(-2) ?? null;
 		opened = read;
 		await tick();
 		const from = document.getElementById(`entry-${id}`) ?? document.getElementById('bills-title');
@@ -286,33 +306,47 @@
 		if (from) entryPopup?.open(from);
 	}
 
-	async function entrySaved(m: string) {
-		nextMonthShown = m;
-		if (group && m === month) {
+	async function entrySaved(m: string, groupId: number) {
+		if (group?.id === groupId && view && (m === month || !opened)) {
 			const s = seq;
 			void loadMonths(group.id, s);
-			const fresh = await fetchView(group.id, m).catch(() => null);
+			const fresh = await fetchView(groupId, view.month).catch(() => null);
 			if (fresh && s === seq) view = fresh;
 		}
+	}
+
+	/** Closes the popup after a save, on the month that the payment counts in now. */
+	function entryDone(m: string) {
+		nextMonthShown = m;
 		entryPopup?.close();
 	}
 
+	// The row after the open one, or the last one before it.
+	let nextRow: number | null = null;
+
 	function entryClosed() {
+		const [was, m, next] = [opened, nextMonthShown, nextRow];
 		opened = null;
-		if (group && entryId) replace(group.id, nextMonthShown ?? month ?? undefined);
 		nextMonthShown = null;
+		if (!was || !group) return;
+		if (named(was)) replace(group.id, m ?? month ?? undefined);
+		void keepFocus(was.detail.entry.entryId, next);
+	}
+
+	/** After a removal, whose row is gone: the focus goes to the next row, or the heading. */
+	async function keepFocus(id: number, next: number | null) {
+		await tick();
+		if (document.activeElement !== document.body) return;
+		const row = (n: number | null) => document.getElementById(`entry-${n}`);
+		const heading = document.getElementById('bills-title');
+		if (heading) heading.tabIndex = -1;
+		(row(id) ?? row(next) ?? heading)?.focus();
 	}
 
 	const people = $derived(new Map((view?.people ?? []).map((p) => [p.id, p])));
 
-	// Overdue bills move to the first unsettled month after this one.
-	const moveTo = $derived.by(() => {
-		if (!view) return '';
-		const settled = new Set((months ?? []).filter((x) => x.settled).map((x) => x.month));
-		let n = nextMonth(view.month);
-		while (settled.has(n)) n = nextMonth(n);
-		return monthName(n);
-	});
+	// Where overdue bills go when the month is settled.
+	const moveTo = $derived(view?.moveTo ? monthName(view.moveTo) : '');
 
 	const monthChoices = $derived.by(() => {
 		if (!months || !month) return null;
@@ -421,13 +455,18 @@
 	{/if}
 </Page>
 
-<Popup bind:this={entryPopup} label="Edit split" onclose={entryClosed}>
-	{#if opened}
-		<div class="menu-body">
-			<h2 class="popup-title">{opened.detail.entry.name}</h2>
-			<SplitEntryForm open={opened} onsaved={entrySaved} oncancel={() => entryPopup?.close()} />
-		</div>
-	{/if}
+<Popup bind:this={entryPopup} label={opened?.detail.entry.name ?? 'Split'} onclose={entryClosed}>
+	{#key opened}{#if opened}
+			<div class="menu-body">
+				<h2 class="popup-title">{opened.detail.entry.name}</h2>
+				<SplitEntryForm
+					open={opened}
+					onsaved={entrySaved}
+					ondone={entryDone}
+					oncancel={() => entryPopup?.close()}
+				/>
+			</div>
+		{/if}{/key}
 </Popup>
 
 {#snippet headActions()}

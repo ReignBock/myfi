@@ -12,7 +12,6 @@
 		type BillRow,
 		type BillSummary
 	} from '#lib/bills.ts';
-	import BillNotice from '#lib/components/BillNotice.svelte';
 	import BillsTabs from '#lib/components/BillsTabs.svelte';
 	import Button from '#lib/components/Button.svelte';
 	import ButtonLink from '#lib/components/ButtonLink.svelte';
@@ -144,8 +143,6 @@
 
 <BillsTabs current="bills" />
 <Page title="Bills" actions={bills && bills.length > 0 ? add : undefined}>
-	<BillNotice />
-
 	{#if failure != null}
 		<LoadFailed text="The bills could not be loaded." error={failure} onretry={load} />
 	{:else if bills === null}

@@ -1,4 +1,4 @@
-// A transaction matched to an expected transaction: the words for its two
+// A transaction matched to a bill or an expected transaction: the words for its two
 // amounts, the difference, and the offer to change a repeating expected
 // amount. Display only: the server decides the state, and money stays in
 // integer cents with the bank's sign until it is shown.
@@ -55,7 +55,7 @@ export function matchFigures(m: ExpectedMatch): MatchFigure[] {
 
 /**
  * What a match asks of a person with edit rights: the amount for its
- * repeating expected transaction (which also records Got it), Got it alone
+ * repeating bill or expected transaction (which also records Got it), Got it alone
  * when there is no amount to choose, or nothing.
  */
 export function answerFor(m: ExpectedMatch, editable: boolean): 'amount' | 'gotIt' | null {

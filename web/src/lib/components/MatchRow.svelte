@@ -12,6 +12,7 @@
 		type MatchPlace
 	} from '#lib/expectedMatch.ts';
 	import { undoLinkHelp } from '#lib/account.ts';
+	import { lateAnswers } from '#lib/late.ts';
 	import Button from './Button.svelte';
 	import HelpTip from './HelpTip.svelte';
 	import WordTag from './WordTag.svelte';
@@ -19,7 +20,7 @@
 	type ExpectedMatch = components['schemas']['ExpectedMatch'];
 	type MatchUpdate = components['schemas']['MatchUpdateInput'];
 
-	// A transaction's match to an expected transaction, on the account screen
+	// A transaction's match to a bill or an expected transaction, on the account screen
 	// or in step 3: what it matched, the expected and actual
 	// amounts and the difference, and the Automatic mark. With edit rights, one
 	// answer while the difference waits: Expect or Keep for a repeating
@@ -52,6 +53,7 @@
 
 	let busy = $state<'ack' | 'change' | 'keep' | 'undo' | null>(null);
 	let error = $state('');
+	const late = lateAnswers(() => name);
 	let amounts = $state<HTMLElement>();
 	const uid = $props.id();
 
@@ -73,7 +75,8 @@
 				})
 			);
 		} catch (e) {
-			error = problemText(e, 'The link could not be saved. Try again.');
+			const unsaved = 'The link could not be saved. Try again.';
+			if (!late.lost(e, unsaved)) error = problemText(e, unsaved);
 			busy = null;
 			return;
 		}
@@ -93,7 +96,7 @@
 		void save(amount, { acknowledge: match.state === 'different', amount });
 	}
 
-	// Undo link removes the match: the expected transaction comes back.
+	// Undo link removes the match: what it paid is unpaid again.
 	async function unlink() {
 		if (busy) return;
 		busy = 'undo';
@@ -106,7 +109,8 @@
 			);
 			await onchanged();
 		} catch (e) {
-			error = problemText(e, 'The link could not be undone. Try again.');
+			const kept = 'The link could not be undone. Try again.';
+			if (!late.lost(e, kept)) error = problemText(e, kept);
 		} finally {
 			busy = null;
 		}
@@ -116,7 +120,7 @@
 <div class="match">
 	<dl class="figures">
 		<!-- What it is matched to, with Undo link beside it: the account screen
-			names the expected transaction, step 3 the bank's charge. -->
+			names what it paid, step 3 the bank's charge. -->
 		<div>
 			<dt>Linked to</dt>
 			<dd class="matched">

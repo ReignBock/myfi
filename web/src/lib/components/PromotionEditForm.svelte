@@ -3,6 +3,7 @@
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { promotionEditOf, promotionUpdateInput, type PromotionEdit } from '#lib/promoPlan.ts';
+	import { lateAnswers } from '#lib/late.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 
@@ -26,6 +27,8 @@
 
 	let form = $state<PromotionEdit>(untrack(() => promotionEditOf(promotion)));
 	let errors = $state<Record<string, string>>({});
+	const late = lateAnswers(() => promotion.name);
+	const unsaved = 'The promotion could not be saved. Try again.';
 	let busy = $state(false);
 
 	const fields: Record<string, keyof PromotionEdit> = {
@@ -53,8 +56,9 @@
 			);
 			await onsaved();
 		} catch (err) {
+			if (late.lost(err, unsaved)) return;
 			const field = err instanceof ApiError ? fields[err.problem.field ?? ''] : undefined;
-			const text = problemText(err, 'The promotion could not be saved. Try again.');
+			const text = problemText(err, unsaved);
 			errors = field ? { [field]: text } : { top: text };
 		} finally {
 			busy = false;

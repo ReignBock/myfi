@@ -114,12 +114,27 @@ test("an open transaction's forms fit beside the sidebar", async ({ page }, info
 	await signInNew(page, info, 'Picker width');
 	const { cash } = await household(page);
 	const list = page.getByRole('region', { name: 'Transactions' });
+	// Two bills of one name: what tells them apart shows in full on a narrow phone.
+	const me = await ok<{ today: string }>(await page.request.get('/api/v1/me'));
+	for (const repeat of ['monthly', 'yearly'])
+		await add(page.request, '/bills', {
+			name: 'County Water',
+			expectedCents: 1234567,
+			repeat,
+			firstOn: me.today,
+			paidFromAccountId: cash.id
+		});
 	for (const width of [320, 768, 820]) {
 		await page.setViewportSize({ width, height: 800 });
 		await page.goto(`/accounts/${cash.id}`);
 		const below = await openRow(list, 'PAYPAL*EXAMPLESTREAMINGCOMPANY');
 		await below.getByRole('button', { name: 'Link', exact: true }).click();
 		await expect(below.getByRole('group', { name: 'Link to' })).toBeVisible();
+		await below.getByLabel('Bill', { exact: true }).selectOption({
+			label: await below.getByRole('option', { name: /^County Water, monthly/ }).innerText()
+		});
+		await expect(below.getByLabel('Due date')).toBeVisible();
+		await expect(below.getByText(/^Monthly on the/)).toBeVisible({ visible: width < 480 });
 		expect.soft(await past(page), `the picker at ${width}`).toBeLessThanOrEqual(0);
 	}
 });

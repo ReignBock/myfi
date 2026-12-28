@@ -3,6 +3,7 @@
 	import { api, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { owedInput, parseOwed, predictionLabel } from '#lib/account.ts';
+	import { lateAnswers } from '#lib/late.ts';
 	import Button from './Button.svelte';
 	import Field from './Field.svelte';
 	import { formatDate } from '#lib/dates.svelte.ts';
@@ -34,6 +35,7 @@
 	let amount = $state('');
 	let credit = $state(false);
 	let fieldError = $state('');
+	const late = lateAnswers();
 	let busy = $state<string | null>(null);
 	let error = $state<{ key: string; text: string } | null>(null);
 
@@ -45,7 +47,7 @@
 	}
 
 	async function send(p: Prediction, balanceCents: number) {
-		const key = keyOf(p);
+		const [key, about] = [keyOf(p), name(p)];
 		if (busy) return;
 		busy = key;
 		error = null;
@@ -63,7 +65,8 @@
 			adjusting = null;
 			await onchanged();
 		} catch (e) {
-			error = { key, text: problemText(e, 'The balance could not be confirmed. Try again.') };
+			const unsaved = 'The balance could not be confirmed. Try again.';
+			if (!late.lost(e, unsaved, about)) error = { key, text: problemText(e, unsaved) };
 		} finally {
 			busy = null;
 		}

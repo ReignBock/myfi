@@ -17,6 +17,7 @@
 		type BillFormState,
 		type BillSummary
 	} from '#lib/bills.ts';
+	import { lateAnswers } from '#lib/late.ts';
 	import { focusProblem } from '#lib/formProblems.ts';
 	import { paidFromHelp } from '#lib/help.ts';
 	import type { Me } from '#lib/session.ts';
@@ -38,6 +39,7 @@
 		onsaved,
 		onstale,
 		onlost,
+		ondone,
 		oncancel
 	}: {
 		/** The bill to change. Without one the form adds a bill. */
@@ -56,9 +58,11 @@
 		onstale?: () => Promise<unknown>;
 		/**
 		 * Runs when the save failed. True says that the form no longer shows and the
-		 * screen has said so.
+		 * screen has said so. Without it the page's notice says so.
 		 */
-		onlost?: (err: unknown, fallback: string) => Promise<boolean>;
+		onlost?: (err: unknown, fallback: string) => Promise<boolean> | boolean;
+		/** Closes the form after onsaved, while it still shows. */
+		ondone?: () => void;
 		oncancel?: () => void;
 	} = $props();
 
@@ -66,7 +70,12 @@
 
 	// An answer can come after the form is gone. It goes to the callbacks of the
 	// screen the form was opened on, not to those of the one that shows by then.
-	const told = untrack(() => ({ saved: onsaved, stale: onstale, lost: onlost }));
+	const late = lateAnswers(() => bill?.name ?? transaction?.description ?? 'Add bill');
+	const told = untrack(() => ({
+		saved: onsaved,
+		stale: onstale,
+		lost: onlost ?? ((err: unknown, fallback: string) => late.lost(err, fallback))
+	}));
 
 	// The bill the form shows: a newer one after someone else changed it.
 	let base = $state.raw(untrack(() => bill));
@@ -144,8 +153,9 @@
 						)
 					: await call(api.POST('/bills', { body }));
 			await told.saved(saved, form);
+			if (late.shown()) ondone?.();
 		} catch (err) {
-			if (await told.lost?.(err, unsaved)) return;
+			if (await told.lost(err, unsaved)) return;
 			await fail(err);
 			void showErrors();
 		} finally {

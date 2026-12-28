@@ -60,6 +60,15 @@ describe('the form of a payment', () => {
 		expect(toEntryInput({ ...was, payerId: 2 }, was)).toEqual({ payerId: 2 });
 	});
 
+	it('clears a typed amount', () => {
+		const cleared = { ...was, amount: ' ' };
+		expect(validateEntry(cleared, was)).toEqual({});
+		expect(toEntryInput(cleared, was)).toEqual({ clearActual: true });
+		// One that never had an amount sends nothing.
+		const none = { ...was, amount: '' };
+		expect(toEntryInput({ ...none, amount: ' ' }, none)).toEqual({});
+	});
+
 	it('checks what changed', () => {
 		const bad = { ...was, name: ' ', amount: 'x', date: '', comment: 'x'.repeat(501) };
 		expect(Object.keys(validateEntry(bad, was)).sort()).toEqual([

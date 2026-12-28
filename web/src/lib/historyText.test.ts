@@ -863,6 +863,24 @@ describe('a bill', () => {
 			'Changed Power (Due Dec 21, 2026): Paid another way No > Yes'
 		],
 		[
+			'bill.due',
+			{ ...due, split: shared },
+			{ ...due, split: { ...shared, billTypeId: 12, billTypeName: 'Travel' } },
+			'Changed Power (Due Dec 21, 2026): Bill type Household > Travel'
+		],
+		[
+			'bill.due',
+			{ ...due, split: shared },
+			{ ...due, split: { ...shared, payerId: 1 } },
+			'Changed Power (Due Dec 21, 2026): Paid by Casey > Jordan'
+		],
+		[
+			'bill.dueremoved',
+			{ ...due, split: { ...shared, portions: undefined } },
+			undefined,
+			'Removed Power (Due Dec 21, 2026): Expected amount = $65; Bill type = Household; Paid by = Casey'
+		],
+		[
 			'bill.dueremoved',
 			{ ...due, comment: 'Skipped' },
 			undefined,
@@ -909,6 +927,26 @@ describe('a bill', () => {
 		expect(historyRow(listed, names).changes[0]).toMatchObject({ from: '65 EUR', to: '70 EUR' });
 	});
 
+	it('opens the bill alone for a due date that was removed', () => {
+		const of = (id: number, action: string, before: Rec, after?: Rec) =>
+			entry({ id, action, billId: 7, before, after });
+		const links = historyLinks([
+			of(
+				3,
+				'bill.due',
+				{ ...due, scheduledOn: '2027-01-21' },
+				{ ...due, scheduledOn: '2027-01-21' }
+			),
+			of(2, 'bill.dueremoved', due),
+			of(1, 'bill.due', due, due)
+		]);
+		expect([...links.values()]).toEqual([
+			{ billId: 7, due: '2027-01-21' },
+			{ billId: 7 },
+			{ billId: 7 }
+		]);
+	});
+
 	it('opens the bill until it is removed', () => {
 		const of = (id: number, action: string, over: Partial<HistoryEntry>) =>
 			entry({ id, action, after: power, ...over });
@@ -921,7 +959,7 @@ describe('a bill', () => {
 		]);
 		expect([...links]).toEqual([
 			['bill-5', { billId: 7 }],
-			['group-4', { billId: 7 }],
+			['group-4', { billId: 7, due: '2026-12-21' }],
 			['group-3', { billId: 7 }]
 		]);
 	});

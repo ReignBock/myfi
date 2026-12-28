@@ -7,6 +7,7 @@ import {
 	canSplit,
 	linkGroups,
 	dueChoiceText,
+	entryChoiceText,
 	linkBills,
 	linkDues,
 	linkKinds,
@@ -144,9 +145,35 @@ describe('the bills a transaction can pay', () => {
 			due('2026-12-05', 'paid'),
 			due('2027-01-05', 'notPaid')
 		];
-		expect(linkDues(dues).map((d) => d.dueOn)).toEqual(['2027-01-05', '2026-12-05', '2026-11-05']);
-		expect(nearestDue({ postedOn: '2026-12-06' }, linkDues(dues))?.dueOn).toBe('2027-01-05');
+		expect(linkDues(dues, 'USD').map((d) => d.dueOn)).toEqual([
+			'2027-01-05',
+			'2026-12-05',
+			'2026-11-05'
+		]);
+		expect(nearestDue({ postedOn: '2026-12-06' }, linkDues(dues, 'USD'))?.dueOn).toBe('2027-01-05');
 		expect(nearestDue({ postedOn: '2026-12-06' }, [dues[2]!])?.dueOn).toBe('2026-12-05');
+	});
+
+	it('offers a due date only to money in its own currency', () => {
+		const dues = [due('2026-10-05', 'overdue'), due('2026-11-05', 'overdue', { currency: 'EUR' })];
+		expect(linkDues(dues, 'USD').map((d) => d.dueOn)).toEqual(['2026-10-05']);
+		expect(linkDues(dues, 'EUR').map((d) => d.dueOn)).toEqual(['2026-11-05']);
+	});
+
+	it('lists a bill in another currency that kept a due date in this one', () => {
+		const list = [
+			bill(1, 'Next in dollars', { currency: 'EUR', next: { currency: 'USD' } }),
+			bill(2, 'Last in dollars', { currency: 'EUR', lastCurrency: 'USD' }),
+			bill(3, 'Euros', { currency: 'EUR', next: { currency: 'EUR' }, lastCurrency: 'EUR' })
+		];
+		expect(linkBills(list, groups, 10, 'USD').map((b) => b.id)).toEqual([1, 2]);
+		expect(linkBills(list, groups, 10, 'EUR').map((b) => b.id)).toEqual([3, 1, 2]);
+	});
+
+	it('names an entry of an ended split by its group', () => {
+		const e = { groupName: 'Home', name: 'Power', date: '2026-12-05', expectedCents: 12000 };
+		expect(entryChoiceText(e)).toBe('Power, Home, Dec 5, 2026, expected $120');
+		expect(entryChoiceText({ ...e, expectedCents: undefined })).toBe('Power, Home, Dec 5, 2026');
 	});
 
 	it('tells bills of one name apart by when they are due', () => {

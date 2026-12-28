@@ -80,6 +80,8 @@
 		if (e.target === dialog) dialog?.close();
 	}}
 	onclose={() => {
+		// The event comes after the close: by now the popup may be open again.
+		if (dialog?.open) return;
 		watch?.disconnect();
 		watch = null;
 		onclose?.();

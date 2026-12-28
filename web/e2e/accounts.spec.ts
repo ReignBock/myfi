@@ -974,8 +974,8 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 
 	// A synced account takes expected rows, not manually added ones.
 	await expect(page.getByRole('button', { name: 'Add transaction' })).toHaveCount(0);
-	await page.getByRole('button', { name: 'Add an expected transaction' }).click();
-	const add = page.getByRole('region', { name: 'Add an expected transaction' });
+	await page.getByRole('button', { name: 'Add a bill or an expected deposit' }).click();
+	const add = page.getByRole('region', { name: 'Add a bill or an expected deposit' });
 	await add.getByLabel('Description').fill('Rent');
 	await add.getByLabel('Amount').fill('1200');
 	await add.getByLabel('Direction').selectOption('out');
@@ -987,6 +987,10 @@ test('synced transaction has no edit control', async ({ page }, info) => {
 	const expected = list.getByRole('row').filter({ hasText: 'Rent' });
 	// An expected row is dimmed, and its tag sits before the amount.
 	await expect(expected.getByRole('cell').nth(1)).toHaveCSS('color', await mutedColor(page));
+	await expect(expected.getByRole('link', { name: 'Rent' })).toHaveCSS(
+		'color',
+		await mutedColor(page)
+	);
 	const amountCell = expected.getByRole('cell').nth(2);
 	const tagBox = await amountCell.getByText('Expected', { exact: true }).boundingBox();
 	const amountBox = await amountCell.getByText('-$1,200', { exact: true }).boundingBox();

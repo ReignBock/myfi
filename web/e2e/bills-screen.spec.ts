@@ -1,7 +1,16 @@
 import type { APIRequestContext, Page, TestInfo } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { longDay, openRow, rowAction, signInNew, transactionRow } from './helpers';
-import { closeSeeds, monthName, ok, origin, seedGroup } from './seed';
+import {
+	follow,
+	hold,
+	longDay,
+	openRow,
+	readyToHold,
+	rowAction,
+	signInNew,
+	transactionRow
+} from './helpers';
+import { closeSeeds, monthName, ok, origin, ownGroup, seedGroup } from './seed';
 
 // Each test signs in as someone new or makes a group of its own, so no list
 // holds another test's bills.
@@ -204,7 +213,7 @@ test('split a bill, then end the split', async ({ page, browser }, info) => {
 	const month = s.today.slice(0, 7);
 	await page.goto(`/splits?group=${s.groupId}&month=${month}`);
 	await page.getByRole('link', { name }).filter({ visible: true }).click();
-	await expect(page).toHaveURL(new RegExp(`/bills/${bill.id}$`));
+	await expect(page).toHaveURL(new RegExp(`/bills/${bill.id}\\?due=${s.today}$`));
 
 	// Casey sees it in the list too.
 	const seen = await ok<{ id: number }[]>(await s.casey.get('/api/v1/bills'));
@@ -486,64 +495,7 @@ test('unlinking a split transaction asks when a comment goes with it', async ({ 
 	await expect(below.getByRole('button', { name: /^Unlink/ })).toHaveCount(0);
 });
 
-/** Follows a link inside the app, also while a dialog is open. */
-async function follow(page: Page, path: string) {
-	await page.evaluate((href) => {
-		const a = document.createElement('a');
-		a.href = href;
-		document.body.append(a);
-		a.click();
-		a.remove();
-	}, path);
-}
-
-// A context's first route turns interception on, and a request sent at that moment
-// can slip past it. This one turns it on before the page and its service worker load.
-test.beforeEach(({ context }) => context.route('**/no-such-request', (route) => route.abort()));
-
-/**
- * Holds the answer of one request until release is called. The server has made
- * the change by then, unless the request fails.
- */
-async function hold(page: Page, method: string, path: RegExp, fails = false) {
-	let free = () => {};
-	let arrived = () => {};
-	const freed = new Promise<void>((done) => (free = done));
-	const answered = new Promise<void>((done) => (arrived = done));
-	await page.context().route(path, async (route) => {
-		if (route.request().method() !== method) return route.fallback();
-		const response = fails ? undefined : await route.fetch();
-		arrived();
-		await freed;
-		await route.fulfill(response ? { response } : { status: 500 });
-	});
-	return {
-		/** Waits until the server has answered. */
-		answered,
-		/** Lets the page have the answer, and waits until it does. */
-		async release() {
-			const got = page.waitForResponse(
-				(r) => path.test(r.url()) && r.request().method() === method
-			);
-			free();
-			await (await got).finished();
-		}
-	};
-}
-
-/** A group of the signed-in person alone, with one bill type unless types is false. */
-async function ownGroup(request: APIRequestContext, name: string, types = true) {
-	const post = async (path: string, data: object) =>
-		ok<{ id: number }>(await request.post(path, { headers: origin, data }));
-	const me = await ok<{ person: { id: number } }>(await request.get('/api/v1/me'));
-	const group = await post('/api/v1/groups', { name });
-	if (types)
-		await post(`/api/v1/groups/${group.id}/bill-types`, {
-			name: 'Household',
-			portions: [{ personId: me.person.id, bp: 10000 }]
-		});
-	return group;
-}
+test.beforeEach(({ context }) => readyToHold(context));
 
 test('every panel of a bill opens a second time', async ({ page }, info) => {
 	const name = await signInNew(page, info, 'Bill panels');
@@ -978,7 +930,7 @@ test('a save that fails after the person left says so where they are', async ({ 
 	await expect(notice).toHaveCount(0);
 });
 
-test('a save that fails on another screen is said on the next bill', async ({ page }, info) => {
+test('saves that fail after the person left are said on any screen', async ({ page }, info) => {
 	const t = await twoBills(page, info, 'Bill travellers');
 	const main = page.getByRole('main');
 	const said = (name: string) =>
@@ -999,13 +951,11 @@ test('a save that fails on another screen is said on the next bill', async ({ pa
 	await alpha.release();
 	await beta.release();
 
-	// One line for each bill, and only once.
-	await follow(page, `/bills/${t.beta.id}`);
-	await expect(page.getByRole('heading', { name: 'Beta bill', level: 1 })).toBeVisible();
+	// One line for each bill, where the person is, and only once.
 	await expect(said('Alpha bill')).toBeVisible();
 	await expect(said('Beta bill')).toBeVisible();
-	await follow(page, '/bills');
-	await expect(billRow(page, 'Alpha bill')).toBeVisible();
+	await follow(page, `/bills/${t.beta.id}`);
+	await expect(page.getByRole('heading', { name: 'Beta bill', level: 1 })).toBeVisible();
 	await expect(said('Alpha bill')).toHaveCount(0);
 });
 
@@ -1027,8 +977,6 @@ test.describe('without the saved pages', () => {
 		await page.waitForTimeout(300);
 		await code.release();
 		await expect(page.getByRole('heading', { name: 'Income', level: 1 })).toBeVisible();
-		await follow(page, `/bills/${t.beta.id}`);
-		await expect(t.betaTitle).toBeVisible();
 		await expect(
 			page.getByRole('status').getByText('Alpha bill: The bill could not be saved. Try again.')
 		).toBeVisible();
@@ -1395,6 +1343,28 @@ test('someone who shares only the account sees a split bill without its name', a
 		await p.goto('/bills');
 		await expect(billRow(p, 'Split bill')).toContainText('$80');
 
+		// The account lists it as coming. Only someone who can open it gets a link.
+		const coming = (on: Page, what: string) =>
+			on
+				.getByRole('region', { name: 'Transactions' })
+				.getByRole('row')
+				.filter({ hasText: what })
+				.first();
+		await p.goto(`/accounts/${cash.id}`);
+		const row = coming(p, 'Split bill');
+		await expect(row.getByText('Expected', { exact: true })).toBeVisible();
+		await expect(row.getByText('-$80', { exact: true })).toBeVisible();
+		await expect(row).toHaveCSS('cursor', 'default');
+		await row.getByRole('cell').nth(1).click();
+		await expect(p).toHaveURL(new RegExp(`/accounts/${cash.id}$`));
+		await expect(p.getByRole('main')).not.toContainText('Surprise party');
+		await expect(row.getByRole('link')).toHaveCount(0);
+		await page.goto(`/accounts/${cash.id}`);
+		await expect(coming(page, 'Surprise party').getByRole('link')).toHaveAttribute(
+			'href',
+			new RegExp(`^/bills/${bill.id}\\?due=`)
+		);
+
 		// An editor of the account may move a private bill off it, and then no
 		// longer sees the bill. The notice has its new name.
 		const own = await ok<{ id: number }>(
@@ -1619,4 +1589,135 @@ test('a late save of a split transaction leaves the next screen alone', async ({
 	);
 	await page.getByRole('button', { name: 'Save' }).click();
 	await staysOnIncome(page, saved);
+});
+
+test('Split this bill from a transaction says why it cannot', async ({ page }, info) => {
+	const t = await twoBills(page, info, 'Split why');
+	await page.goto(`/bills/${t.beta.id}?open=split`);
+	const main = page.getByRole('main');
+	await expect(main.getByRole('alert')).toContainText('splits this bill already.');
+	await expect(page).toHaveURL(new RegExp(`/bills/${t.beta.id}$`));
+
+	// The server says no for one that no group can take, such as one in another currency.
+	await page.context().route(/\/api\/v1\/bills\/\d+$/, async (route) => {
+		const response = await route.fetch();
+		const json = (await response.json()) as { can: { split: boolean } };
+		json.can.split = false;
+		await route.fulfill({ response, json });
+	});
+	await page.goto(`/bills/${t.alpha.id}?open=split`);
+	await expect(main.getByRole('alert')).toHaveText('You cannot split this bill.');
+});
+
+test('a loan payment offers Split this bill, a card payment never', async ({ page }, info) => {
+	const name = await signInNew(page, info, 'Payment split');
+	const today = await todayOf(page.request);
+	await ownGroup(page.request, name);
+	const cash = await addCash(page.request, 'Paying cash', addDays(today, -20));
+	const loan = await addLoan(page.request, 'Van loan', today);
+	const card = await ok<{ id: number }>(
+		await page.request.post('/api/v1/accounts', {
+			headers: origin,
+			data: {
+				name: 'Store card',
+				kind: 'card',
+				startingBalanceCents: -50000,
+				startingOn: addDays(today, -30)
+			}
+		})
+	);
+	const pay = async (description: string, amountCents: number, targetAccountId: number) => {
+		const t = await ok<{ id: number }>(
+			await page.request.post(`/api/v1/accounts/${cash.id}/entries`, {
+				headers: origin,
+				data: { postedOn: today, amountCents, description }
+			})
+		);
+		const linked = await page.request.post(`/api/v1/transactions/${t.id}/links`, {
+			headers: origin,
+			data: { kind: 'payment', targetAccountId }
+		});
+		expect(linked.ok(), await linked.text()).toBe(true);
+	};
+	await pay('LOAN OFFICE', -9000, loan.id);
+	await pay('CARD OFFICE', -2000, card.id);
+	await page.goto(`/accounts/${cash.id}`);
+	const list = page.getByRole('region', { name: 'Transactions' });
+	const paid = await openRow(list, 'CARD OFFICE');
+	await expect(paid.getByRole('region', { name: 'Comments' })).toBeVisible();
+	await expect(paid.getByRole('button', { name: 'Split this bill' })).toHaveCount(0);
+	await rowAction(list, 'LOAN OFFICE', 'Split this bill');
+	await expect(page.getByRole('heading', { name: 'Van loan', level: 1 })).toBeVisible();
+	await expect(page.getByRole('dialog', { name: 'Split this bill' })).toBeVisible();
+});
+
+test('a bill on the finance day opens at its due date', async ({ page }, info) => {
+	await signInNew(page, info, 'Finance day bill');
+	const today = await todayOf(page.request);
+	const cash = await addCash(page.request, 'Bill cash', addDays(today, -20));
+	const days = await page.request.put('/api/v1/me/finance-days', {
+		headers: origin,
+		data: { days: [Number(addDays(today, -2).slice(8))] }
+	});
+	expect(days.ok()).toBe(true);
+	const bill = await ok<{ id: number }>(
+		await page.request.post('/api/v1/bills', {
+			headers: origin,
+			data: {
+				name: 'Storage',
+				expectedCents: 4000,
+				firstOn: addDays(today, 1),
+				repeat: 'monthly',
+				paidFromAccountId: cash.id
+			}
+		})
+	);
+	// Moved, its row shows another day than the one that names it.
+	const moved = await page.request.patch(`/api/v1/bills/${bill.id}/dues/${addDays(today, 1)}`, {
+		headers: origin,
+		data: { dueOn: addDays(today, 3) }
+	});
+	expect(moved.ok(), await moved.text()).toBe(true);
+	await page.goto('/finance-day');
+	await expect(page.getByRole('main').getByRole('link', { name: 'Storage' })).toHaveAttribute(
+		'href',
+		`/bills/${bill.id}?due=${addDays(today, 1)}`
+	);
+});
+
+test('popups on an account share a title size and the side of their buttons', async ({
+	page
+}, info) => {
+	const name = await signInNew(page, info, 'Popup titles');
+	const today = await todayOf(page.request);
+	await ownGroup(page.request, name);
+	const cash = await addCash(page.request, 'Title cash', addDays(today, -5));
+	await ok(
+		await page.request.post(`/api/v1/accounts/${cash.id}/entries`, {
+			headers: origin,
+			data: { postedOn: today, amountCents: -1500, description: 'CORNER SHOP' }
+		})
+	);
+	await page.goto(`/accounts/${cash.id}`);
+	const list = page.getByRole('region', { name: 'Transactions' });
+	const sizeOf = (title: string) =>
+		page
+			.getByRole('heading', { name: title, exact: true })
+			.evaluate((e) => getComputedStyle(e).fontSize);
+	await page.getByRole('button', { name: 'Add a transaction' }).click();
+	const size = await sizeOf('Add a transaction');
+	await page.keyboard.press('Escape');
+	await rowAction(list, 'CORNER SHOP', 'Make a bill');
+	await expect(page.getByRole('dialog', { name: 'Make a bill' })).toBeVisible();
+	expect(await sizeOf('Make a bill')).toBe(size);
+	await page.keyboard.press('Escape');
+	await transactionRow(list, 'CORNER SHOP')
+		.getByRole('button', { name: 'Split this transaction' })
+		.click();
+	expect(await sizeOf('Split this transaction')).toBe(size);
+	// The buttons end where the form does.
+	const form = page.getByRole('dialog', { name: 'Split this transaction' }).locator('form');
+	const save = (await form.getByRole('button', { name: 'Save' }).boundingBox())!;
+	const box = (await form.boundingBox())!;
+	expect(Math.abs(box.x + box.width - save.x - save.width)).toBeLessThan(2);
 });
