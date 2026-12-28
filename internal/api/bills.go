@@ -173,7 +173,11 @@ func toBillDetail(v accounts.BillView, dues []accounts.BillDue) gen.BillDetail {
 		Currency: b.Currency, Past: b.Past, ExpectedCents: b.ExpectedCents, Repeat: b.Repeat, FirstOn: b.FirstOn, StoppedOn: b.StoppedOn, AccountId: b.AccountId,
 		PaidFromAccountId: b.PaidFromAccountId, PaidFromName: b.PaidFromName, OwnerName: b.OwnerName, Split: b.Split, Next: b.Next, LastPaidCents: b.LastPaidCents, OverdueCount: b.OverdueCount,
 		OverdueCents: b.OverdueCents, LeftThisMonthCents: b.LeftThisMonthCents, Can: b.Can,
-		Dues: make([]gen.BillDue, 0, len(dues)), People: toPeople(v.People)}
+		Dues: make([]gen.BillDue, 0, len(dues)), People: toPeople(v.People),
+		MoveTo: make([]gen.BillAccountChoice, 0, len(v.MoveTo))}
+	for _, a := range v.MoveTo {
+		out.MoveTo = append(out.MoveTo, gen.BillAccountChoice{Id: a.ID, ShownName: a.ShownName()})
+	}
 	if b.LastStatus != nil {
 		status := gen.BillDetailLastStatus(*b.LastStatus)
 		out.LastStatus = &status

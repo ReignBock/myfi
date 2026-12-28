@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -960,6 +961,32 @@ func TestBillHistoryWhileShared(t *testing.T) {
 		if strings.Contains(string(e.Before)+string(e.After), "split") {
 			t.Fatalf("Riley reads the split: %s", e.After)
 		}
+	}
+}
+
+// TestBillFeedCurrency: a change of a bill says which currency its amounts are in.
+func TestBillFeedCurrency(t *testing.T) {
+	f := newLinkFixture(t)
+	euros := f.syncedAccount(f.jordan, accounts.KindChecking, "Euros")
+	f.exec(`update accounts set currency = 'EUR' where id = $1`, euros)
+	want := map[string]string{"In euros": "EUR", "In dollars": "USD", "No account": "USD", "Was split": "USD"}
+	for name, account := range map[string]*int64{"In euros": &euros, "In dollars": &f.everyday, "No account": nil, "Was split": &f.everyday} {
+		in := phone("2026-11-20")
+		in.Name, in.PaidFrom = name, account
+		id := f.addBill(f.jordan, in).ID
+		if name == "Was split" {
+			f.split(f.jordan, id, f.halves("2026-11-20"))
+			f.exec(`update bills set paid_from_account_id = $2 where id = $1`, id, euros)
+		}
+	}
+	got := map[string]string{}
+	for _, e := range f.feed(f.jordan).Entries {
+		if e.Source == accounts.FeedBill {
+			got[e.BillName] = e.Currency
+		}
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("currencies = %v, want %v", got, want)
 	}
 }
 

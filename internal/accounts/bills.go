@@ -48,6 +48,8 @@ const (
 	reasonNotSplitDue = "This due date is not split. Choose a day before the split starts."
 	reasonLeavesSplit = "This bill has a due date that is not split between that day and the start of the split. Choose a later day."
 	ownerAccount      = "Choose an account that the bill's owner can edit too."
+	reasonBillDollars = "Only a bill in US dollars can be split."
+	dollarAccount     = "Only a bill in US dollars can be split. Choose an account in US dollars."
 	needSplitStart    = "Choose the first due date to split."
 	splitsEntry       = "A due date before this day is already split. Choose an earlier day."
 )
@@ -399,7 +401,8 @@ func (s *Service) makeDue(ctx context.Context, tx pgx.Tx, b bills.Bill, sp *spli
 // edit. With Split a group shares it from the start: the rules of
 // splits.SetSplit apply. PaidFrom is then the owner's pick for when the split
 // ends, and also the split's when the actor is its payer, which takes the
-// accounts of SetRecurringPaidFrom only. Afterwards myFi looks for payments of it
+// accounts of SetRecurringPaidFrom only. With a Split it must be in US dollars,
+// whoever pays. Afterwards myFi looks for payments of it
 // (matchBill), which the view does not have yet.
 func (s *Service) CreateBill(ctx context.Context, actor money.PersonID, in BillInput) (BillView, error) {
 	return s.createBill(ctx, actor, in, nil)
@@ -431,6 +434,13 @@ func (s *Service) createBill(ctx context.Context, actor money.PersonID, in BillI
 			}
 			if err := checkBillAccount(ctx, tx, actor, actor, *in.PaidFrom); err != nil {
 				return err
+			}
+			if in.Split != nil {
+				if ok, err := inDollars(ctx, tx, *in.PaidFrom); err != nil {
+					return err
+				} else if !ok {
+					return &ValidationError{Field: "paidFromAccountId", Message: dollarAccount}
+				}
 			}
 		}
 		b, err := bills.Insert(ctx, tx, bills.Bill{Owner: actor, Name: in.Name, Expected: &in.Expected, PaidFrom: in.PaidFrom,
@@ -894,7 +904,8 @@ func whyKept(ctx context.Context, q querier, actor money.PersonID, b bills.Bill,
 // moves to the next without one. The account the bill is paid from stays while its
 // payer does and a split can be paid from it.
 //
-// The payment of a card cannot be split: a ConflictError.
+// The payment of a card and a bill in another currency cannot be split: a
+// ConflictError.
 func (s *Service) SplitBill(ctx context.Context, actor money.PersonID, billID int64, in splits.SplitInput) (BillView, error) {
 	var out BillView
 	err := s.changeBill(ctx, actor, billID, func(r BillRights) bool { return r.EditSplit }, func(tx pgx.Tx, b bills.Bill, sp *splits.Split, _ BillRights) error {
@@ -907,6 +918,9 @@ func (s *Service) SplitBill(ctx context.Context, actor money.PersonID, billID in
 			}
 			var err error
 			out, _, err = s.viewBill(ctx, tx, actor, billID)
+			return err
+		}
+		if err := checkSplittable(ctx, tx, b, sp); err != nil {
 			return err
 		}
 		in := in
@@ -992,17 +1006,37 @@ func (s *Service) SplitBill(ctx context.Context, actor money.PersonID, billID in
 	return out, nil
 }
 
+// checkSplittable checks that a group can split the bill b, whose running split
+// is sp. Groups count in US dollars, so a split does not start on a bill paid from
+// an account in another currency.
+func checkSplittable(ctx context.Context, q querier, b bills.Bill, sp *splits.Split) error {
+	if b.AccountID != nil {
+		return checkSplitAccount(ctx, q, *b.AccountID)
+	}
+	if sp != nil || b.PaidFrom == nil {
+		return nil
+	}
+	if ok, err := inDollars(ctx, q, *b.PaidFrom); err != nil || ok {
+		return err
+	}
+	return &ConflictError{Reason: reasonBillDollars}
+}
+
+// inDollars reports whether an account is in US dollars.
+func inDollars(ctx context.Context, q querier, accountID int64) (bool, error) {
+	a, err := readLinkAccount(ctx, q, accountID)
+	return a.currency == usd, err
+}
+
 // canSplit reports whether SplitBill can split the bill b, whose running split is
 // sp, or change its split, for an actor with the right to. It needs a due date from
 // the split's start on that a group of theirs can cover, or one that they make.
 func (s *Service) canSplit(ctx context.Context, q querier, actor money.PersonID, b bills.Bill, sp *splits.Split) (bool, error) {
-	if b.AccountID != nil {
-		var refused *ConflictError
-		if err := checkSplitAccount(ctx, q, *b.AccountID); errors.As(err, &refused) {
-			return false, nil
-		} else if err != nil {
-			return false, err
-		}
+	var refused *ConflictError
+	if err := checkSplittable(ctx, q, b, sp); errors.As(err, &refused) {
+		return false, nil
+	} else if err != nil {
+		return false, err
 	}
 	groups := []int64{0} // no group's ID: a due date that has no entry
 	if err := collect(ctx, q, `select group_id from group_members where person_id = $1 order by group_id`, int64(actor), func(r pgx.Rows) error {

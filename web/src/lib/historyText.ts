@@ -73,7 +73,7 @@ export type HistoryNames = {
 	/** The accounts the reader can see. */
 	accounts?: ReadonlyMap<number, string>;
 	selfId?: number;
-	/** What a bill's amounts are in. US dollars when left out. */
+	/** What the amounts are in of a bill that its entry does not name. US dollars when left out. */
 	currency?: string;
 };
 
@@ -1041,7 +1041,7 @@ export function historyRow(e: HistoryEntry, names: HistoryNames): HistoryRow {
 	const after = isRec(e.after) ? e.after : null;
 	const read = e.source === 'group' ? groupTold : accountTold;
 	const told: Told = (billActions.has(e.action)
-		? billTold(e.action, before, after, names)
+		? billTold(e.action, before, after, e.bill ? { ...names, currency: e.bill.currency } : names)
 		: read(e, before, after, names)) || {
 		action: 'Changed',
 		what: 'Other details',

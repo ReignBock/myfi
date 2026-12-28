@@ -115,9 +115,18 @@ export function overdueTotal(list: BillSummary[]): number {
 	return list.filter(counts).reduce((sum, b) => sum + b.overdueCents, 0);
 }
 
-/** Whether a current bill is in another currency, which the totals leave out. */
-export function hasUncounted(list: BillSummary[]): boolean {
-	return list.some((b) => !b.past && !counts(b));
+/** What a total leaves out, by currency: "Plus 90 EUR". Undefined when it is nothing. */
+export function otherCurrencies(
+	list: BillSummary[],
+	what: 'leftThisMonthCents' | 'overdueCents'
+): string | undefined {
+	const sums: Record<string, number> = {};
+	for (const b of list)
+		if (!counts(b) && b[what] > 0) sums[b.currency] = (sums[b.currency] ?? 0) + b[what];
+	const parts = Object.keys(sums)
+		.sort()
+		.map((c) => formatMoney(sums[c]!, c));
+	return parts.length > 0 ? `Plus ${parts.join(', ')}` : undefined;
 }
 
 /** "Household 50/50" */

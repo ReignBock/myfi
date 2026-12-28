@@ -224,6 +224,61 @@ test('overview totals', async ({ page, browser }, info) => {
 	await expect(loanRow).toBeVisible();
 });
 
+test('Overview fits a narrow phone', async ({ page }, info) => {
+	await signInNew(page, info, 'Overview narrow');
+	const { today } = await ok<{ today: string }>(await page.request.get('/api/v1/me'));
+	const loan = await ok<{ id: number }>(
+		await page.request.post('/api/v1/accounts', {
+			headers: origin,
+			data: {
+				name: 'Mortgage of the summerhouse',
+				kind: 'loan',
+				startingBalanceCents: -42500000,
+				startingOn: today
+			}
+		})
+	);
+	const details = await page.request.put(`/api/v1/accounts/${loan.id}/details`, {
+		headers: origin,
+		data: { dueDay: Number(today.slice(8)), rateBp: 650, paymentCents: 1234567, termMonths: 60 }
+	});
+	expect(details.ok(), await details.text()).toBe(true);
+	// The widest row there is: an estimate that nobody has paid yet.
+	await page.context().route(/\/api\/v1\/overview\b/, async (route) => {
+		const response = await route.fetch();
+		const json = (await response.json()) as { due: object[] };
+		for (const d of json.due) Object.assign(d, { predicted: true });
+		await route.fulfill({ response, json });
+	});
+	await page.setViewportSize({ width: 320, height: 800 });
+	await page.goto('/overview');
+	const due = page.locator('#due');
+	await expect(
+		due.getByRole('row').filter({ hasText: 'Mortgage of the summerhouse' })
+	).toBeVisible();
+	await expect(due.getByText('Not paid yet').first()).toBeVisible();
+	await expect(due.getByText('Estimate').first()).toBeVisible();
+	for (const table of await page.getByRole('table').all()) {
+		const box = (await table.boundingBox())!;
+		expect(box.x + box.width).toBeLessThanOrEqual(320 - 16);
+	}
+
+	// The "?" of a figure stays on the line of its label's last word.
+	for (const width of [320, 390]) {
+		await page.setViewportSize({ width, height: 800 });
+		const offsets = await page.locator('.figure .label').evaluateAll((labels) =>
+			labels.flatMap((l) => {
+				const mark = l.querySelector('.help-tip button')?.getBoundingClientRect();
+				const line = [...(l.querySelector('a, .words')?.getClientRects() ?? [])].at(-1);
+				if (!mark || !line) return [];
+				return [Math.abs((mark.top + mark.bottom) / 2 - (line.top + line.bottom) / 2)];
+			})
+		);
+		expect(offsets.length).toBeGreaterThan(0);
+		expect(Math.max(...offsets)).toBeLessThan(8);
+	}
+});
+
 test('hidden accounts, alerts and warnings', async ({ page }, info) => {
 	await signInNew(page, info, 'Hidden');
 	const conn = await connect(page, true);

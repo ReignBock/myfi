@@ -280,7 +280,8 @@ func clearSuggestions(ctx context.Context, tx pgx.Tx, txIDs ...int64) error {
 // It needs edit rights on the transaction's account and membership of the group,
 // and to move the split to another group, membership of both. The first group's
 // entry is then deleted. An entry in a settled month does not change. A
-// transaction that pays a bill, or has any other link, is a ConflictError.
+// transaction that pays a bill, or has any other link, is a ConflictError, and so
+// is a new split of one in another currency: groups count in US dollars.
 func (s *Service) SplitTransaction(ctx context.Context, actor money.PersonID, txID int64, in splits.SplitInput) (splits.Bill, error) {
 	var out splits.Bill
 	var groups []int64
@@ -428,6 +429,9 @@ func (s *Service) createEntryFrom(ctx context.Context, tx pgx.Tx, actor money.Pe
 	a, err := readLinkAccount(ctx, tx, t.AccountID)
 	if err != nil {
 		return splits.Bill{}, err
+	}
+	if a.currency != usd {
+		return splits.Bill{}, &ConflictError{Reason: reasonNotDollars}
 	}
 	amount := -t.Amount
 	in.Actual = &amount

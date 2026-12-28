@@ -28,23 +28,19 @@
 		overdue?: boolean;
 		help?: HelpPart[];
 	} = $props();
-
-	// The "?" stays on the line of the label's last word.
-	const cut = $derived(label.lastIndexOf(' ') + 1);
 </script>
 
 <li class="figure">
-	<dfn class="label">
+	<dfn class={['label', { asks: !!help }]}>
 		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller resolves href -->{#if href}<a
 				{href}
 			>
 				{label}
-			</a>{#if help}<HelpTip {label} parts={help} inline />{/if}{:else if help}{label.slice(
-				0,
-				cut
-			)}<span class="last">
-				{label.slice(cut)}<HelpTip {label} parts={help} inline />
-			</span>{:else}{label}{/if}
+			</a>{:else if help}<span class="words">{label}</span>{:else}{label}{/if}{#if help}<HelpTip
+				{label}
+				parts={help}
+				inline
+			/>{/if}
 	</dfn>
 	<p class="value">
 		{#if overdue}<span class="needs" role="img" aria-label="Overdue">!</span>{/if}<span>
@@ -94,8 +90,14 @@
 		color: var(--muted);
 		font-size: var(--text-xs);
 	}
-	.last {
-		white-space: nowrap;
+	/* The words keep the room of the "?" free after them and it takes none of its
+	   own, so it never goes to a line alone. */
+	.asks a,
+	.words {
+		padding-right: 22px;
+	}
+	.asks > :global(.help-tip) {
+		margin-left: -25px;
 	}
 	.label a {
 		color: inherit;

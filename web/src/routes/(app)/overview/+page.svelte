@@ -363,9 +363,9 @@
 					<tr>
 						<th scope="col" id="{id}-title">{title}</th>
 						<th scope="col" class="amt">
-							{#if group.predicted}<WordTag tag="Estimate" before />{/if}{formatCents(
-								-group.totalCents
-							)}
+							{#if group.predicted}<WordTag tag="Estimate" before />{/if}<span>
+								{formatCents(-group.totalCents)}
+							</span>
 						</th>
 					</tr>
 				</thead>
@@ -476,6 +476,23 @@
 	}
 	.muted {
 		color: var(--muted);
+	}
+	/* Narrow phones: the bubble goes above its amount, and a long name breaks. */
+	@media (max-width: 389px) {
+		.tables .amt {
+			white-space: normal;
+		}
+		.tables .amt > :global(.before) {
+			margin-right: 0;
+		}
+		.tables .amt > span:last-child {
+			display: block;
+			white-space: nowrap;
+		}
+		.tables .desc {
+			min-width: 5.5rem;
+			overflow-wrap: anywhere;
+		}
 	}
 	/* Wide screens: two columns of tables. */
 	@media (min-width: 1600px) {

@@ -1309,3 +1309,106 @@ func TestUnlinkOneOfTwo(t *testing.T) {
 		t.Fatalf("entry = %+v", got)
 	}
 }
+
+// TestSplitNeedsDollars: groups count in US dollars, so nothing in another
+// currency can be split, and a refusal stores nothing.
+func TestSplitNeedsDollars(t *testing.T) {
+	const billOnly, paymentOnly = "Only a bill in US dollars can be split.", "Only a payment in US dollars can be split."
+	for name, c := range map[string]struct {
+		do            func(f *linkFixture, euros int64) error
+		field, reason string
+	}{
+		"a bill": {func(f *linkFixture, euros int64) error {
+			_, err := f.svc.SplitBill(f.ctx, f.jordan, f.addBill(f.jordan, f.paidFrom(phone("2026-11-20"), euros)).ID, f.halves("2026-11-20"))
+			return err
+		}, "", billOnly},
+		"a new bill": {func(f *linkFixture, euros int64) error {
+			_, err := f.svc.CreateBill(f.ctx, f.jordan, f.shared(f.paidFrom(phone("2026-11-20"), euros)))
+			return err
+		}, "paidFromAccountId", ""},
+		"a new bill that another pays": {func(f *linkFixture, euros int64) error {
+			in := f.shared(f.paidFrom(phone("2026-11-20"), euros))
+			in.Split.Payer = f.casey
+			_, err := f.svc.CreateBill(f.ctx, f.jordan, in)
+			return err
+		}, "paidFromAccountId", ""},
+		"a transaction": {func(f *linkFixture, euros int64) error {
+			_, err := f.svc.SplitTransaction(f.ctx, f.jordan, f.tx(euros, "2026-11-12", -9000, "CAFE"), f.halves("2026-11-12"))
+			return err
+		}, "", paymentOnly},
+		"a named entry of a transaction": {func(f *linkFixture, euros int64) error {
+			_, err := f.svc.CreateBillFrom(f.ctx, f.jordan, f.tx(euros, "2026-11-12", -9000, "CAFE"), f.group, splits.BillInput{BillTypeID: f.electric, Payee: "Lunch"})
+			return err
+		}, "", paymentOnly},
+		"a new bill of a transaction": {func(f *linkFixture, euros int64) error {
+			_, err := f.svc.CreateBillFromTransaction(f.ctx, f.jordan, f.tx(euros, "2026-11-12", -9000, "CAFE"), f.shared(phone("2026-11-12")))
+			return err
+		}, "paidFromAccountId", ""},
+		"a new bill of a transaction, paid from dollars": {func(f *linkFixture, euros int64) error {
+			_, err := f.svc.CreateBillFromTransaction(f.ctx, f.jordan, f.tx(euros, "2026-11-12", -9000, "CAFE"), f.paidFrom(f.shared(phone("2026-11-12")), f.everyday))
+			return err
+		}, "", paymentOnly},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newLinkFixture(t)
+			euros := f.syncedAccount(f.jordan, accounts.KindChecking, "Euros")
+			f.exec(`update accounts set currency = 'EUR' where id = $1`, euros)
+			err := c.do(f, euros)
+			if validationField(err) != c.field || conflictReason(err) != c.reason {
+				t.Errorf("error = %v", err)
+			}
+			if c.field != "" && !strings.Contains(validationMessage(err), "US dollars") {
+				t.Errorf("message = %q", validationMessage(err))
+			}
+			if n := f.count(`bill_splits`) + f.count(`split_entries`); n != 0 {
+				t.Errorf("%d splits and entries", n)
+			}
+		})
+	}
+}
+
+// TestSplitPaidFromDollars: a split bill is never paid from an account in
+// another currency, whoever pays it.
+func TestSplitPaidFromDollars(t *testing.T) {
+	f := newLinkFixture(t)
+	euros := f.syncedAccount(f.jordan, accounts.KindChecking, "Euros")
+	f.exec(`update accounts set currency = 'EUR' where id = $1`, euros)
+	bill := f.addBill(f.jordan, f.shared(f.paidFrom(phone("2026-11-20"), f.everyday))).ID
+	if _, err := f.update(f.jordan, bill, f.paidFrom(phone("2026-11-20"), euros)); validationField(err) != "paidFromAccountId" {
+		t.Errorf("a change of the bill = %v", err)
+	}
+	if err := f.svc.SetSplitPaidFrom(f.ctx, f.jordan, bill, &euros); validationField(err) != "paidFromAccountId" {
+		t.Errorf("Paid from = %v", err)
+	}
+	// The owner's own pick turned to euros under a split that runs. The split
+	// goes on, and never takes that account.
+	f.exec(`update accounts set currency = 'EUR' where id = $1`, f.everyday)
+	in := f.halves("2026-11-20")
+	in.Payer = f.casey
+	f.split(f.jordan, bill, in)
+	in.Payer = f.jordan
+	if v := f.split(f.jordan, bill, in); v.PaidFrom != nil || v.Currency != "USD" || !v.Can.Split {
+		t.Errorf("paid from %v in %s, can split %v", v.PaidFrom, v.Currency, v.Can.Split)
+	}
+}
+
+// TestSplitTransactionInEuros: the split a transaction in another currency already
+// has can change and end, and cannot move to another group.
+func TestSplitTransactionInEuros(t *testing.T) {
+	f := newLinkFixture(t)
+	tx := f.dinner()
+	entry := f.splitTx(f.jordan, tx, f.halves("2026-11-12"))
+	f.exec(`update accounts set currency = 'EUR' where id = $1`, f.everyday)
+	in := f.halves("2026-11-12")
+	in.Payer = f.casey
+	if got := f.splitTx(f.jordan, tx, in); got.ID != entry.ID || got.Payer != f.casey {
+		t.Errorf("changed = %+v", got)
+	}
+	if _, err := f.svc.SplitTransaction(f.ctx, f.jordan, tx, f.cabin("2026-11-12", f.jordan)); conflictReason(err) != "Only a payment in US dollars can be split." {
+		t.Errorf("moved = %v", err)
+	}
+	if got := f.getBill(entry.ID); got.Payer != f.casey {
+		t.Errorf("entry = %+v", got)
+	}
+	f.check(f.svc.UnsplitTransaction(f.ctx, f.jordan, tx))
+}

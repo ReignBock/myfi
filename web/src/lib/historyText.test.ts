@@ -793,7 +793,13 @@ describe('a bill', () => {
 	const line = (action: string, before?: Rec, after?: Rec) =>
 		say(
 			historyRow(
-				entry({ source: 'bill', bill: { id: 7, name: 'Power' }, action, before, after }),
+				entry({
+					source: 'bill',
+					bill: { id: 7, name: 'Power', currency: 'USD' },
+					action,
+					before,
+					after
+				}),
 				names
 			)
 		);
@@ -856,7 +862,11 @@ describe('a bill', () => {
 	});
 
 	it('is a place of its own', () => {
-		const e = entry({ source: 'bill', bill: { id: 7, name: 'Power' }, action: 'bill.added' });
+		const e = entry({
+			source: 'bill',
+			bill: { id: 7, name: 'Power', currency: 'USD' },
+			action: 'bill.added'
+		});
 		expect(historyRow(e, names).place).toBe('Power');
 	});
 
@@ -869,13 +879,19 @@ describe('a bill', () => {
 		});
 		const row = historyRow(e, { ...names, currency: 'EUR' });
 		expect(row.changes[0]).toMatchObject({ from: '65 EUR', to: '70 EUR' });
+		const listed = {
+			...e,
+			source: 'bill',
+			bill: { id: 7, name: 'Power', currency: 'EUR' }
+		} as const;
+		expect(historyRow(listed, names).changes[0]).toMatchObject({ from: '65 EUR', to: '70 EUR' });
 	});
 
 	it('opens the bill until it is removed', () => {
 		const of = (id: number, action: string, over: Partial<HistoryEntry>) =>
 			entry({ id, action, after: power, ...over });
 		const links = billLinks([
-			of(5, 'bill.changed', { source: 'bill', bill: { id: 7, name: 'Power' } }),
+			of(5, 'bill.changed', { source: 'bill', bill: { id: 7, name: 'Power', currency: 'USD' } }),
 			of(4, 'bill.due', { after: due }),
 			of(3, 'bill.changed', {}),
 			of(2, 'bill.removed', { before: { ...power, id: 8 }, after: undefined }),

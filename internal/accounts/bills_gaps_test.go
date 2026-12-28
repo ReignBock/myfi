@@ -143,6 +143,16 @@ func TestBillFlagsMatchOperations(t *testing.T) {
 			f.leave(f.jordan)
 			return id
 		}, []person{jordan}},
+		"in another currency": {func(f *linkFixture) int64 {
+			id := monthly("2026-11-20")(f)
+			f.exec(`update accounts set currency = 'EUR' where id = $1`, f.everyday)
+			return id
+		}, []person{jordan, {"Riley", accounts.RightsEdit}}},
+		"split, the owner's account now in another currency": {func(f *linkFixture) int64 {
+			id := split("2026-11-20")(f)
+			f.exec(`update accounts set currency = 'EUR' where id = $1`, f.everyday)
+			return id
+		}, []person{jordan, casey}},
 		"due once": {private(func(f *linkFixture) accounts.BillInput { return f.shared(plumber("2026-11-20")) }), []person{jordan, casey}},
 		"settled":  {func(f *linkFixture) int64 { id := split("2026-10-20")(f); f.settle("2026-10-01"); return id }, []person{jordan, casey}},
 		"a loan":   {lateLoan, []person{jordan, {"Riley", accounts.RightsView}, {"Riley", accounts.RightsEdit}}},
@@ -234,8 +244,23 @@ func TestBillFlagsMatchOperations(t *testing.T) {
 						return err
 					}},
 					{"MoveToAccount", func(accounts.BillView, []accounts.BillDue) error {
-						_, err := f.svc.MoveBillToAccount(f.ctx, who, id, f.loan(who, "Their loan", 1, 6500))
-						return err
+						// A bill names the loans it can go on as, and no other.
+						for _, euros := range []bool{true, false} {
+							loan := f.loan(who, fmt.Sprintf("Their loan, in euros %v", euros), 1, 6500)
+							if euros {
+								f.exec(`update accounts set currency = 'EUR' where id = $1`, loan)
+							}
+							v, _, _ := f.svc.GetBill(f.ctx, who, id)
+							named := slices.ContainsFunc(v.MoveTo, func(a accounts.Account) bool { return a.ID == loan })
+							_, err := f.svc.MoveBillToAccount(f.ctx, who, id, loan)
+							if (err == nil) != named {
+								t.Errorf("a loan, in euros %v, is named: %v, and the operation answers %v", euros, named, err)
+							}
+							if err == nil || !euros {
+								return err
+							}
+						}
+						return nil
 					}},
 					{"AutoConfirm", func(accounts.BillView, []accounts.BillDue) error {
 						if account != 0 {

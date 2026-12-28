@@ -44,11 +44,15 @@
 		today: string;
 		/** The scheduledOn of a due date to show open. */
 		openOn?: string | null;
-		/** Reads the bill again. id is the bill the change was for. */
-		onchanged: (id: number) => Promise<unknown>;
-		/** Runs after an actual amount was typed for bill id, with the button to return to. */
-		onactual: (id: number, cents: number, from: HTMLElement | null) => void;
+		/** Reads the bill again. */
+		onchanged: () => Promise<unknown>;
+		/** Runs after an actual amount was typed, with the button to return to. */
+		onactual: (cents: number, from: HTMLElement | null) => void;
 	} = $props();
+
+	// An answer can come after the person left the bill. It goes to the callbacks
+	// of the visit it was asked in, not to those of the bill that shows by then.
+	const told = untrack(() => ({ changed: onchanged, actual: onactual }));
 
 	const uid = $props.id();
 	const newest = $derived([...bill.dues].reverse());
@@ -120,13 +124,12 @@
 		if (busy) return;
 		busy = id;
 		failed = null;
-		const billId = bill.id;
 		try {
 			await fn();
-			await onchanged(billId);
+			await told.changed();
 		} catch (e) {
 			failed = { id, text: problemText(e, fallback) };
-			if (e instanceof ApiError && e.status === 404) await onchanged(billId);
+			if (e instanceof ApiError && e.status === 404) await told.changed();
 		} finally {
 			busy = null;
 		}
@@ -156,7 +159,6 @@
 	async function confirmHandled(): Promise<string | void> {
 		const d = marking;
 		if (!d || bill.accountId == null) return;
-		const billId = bill.id;
 		const query = d.payoff ? { payoff: true, promotionId: d.promotionId } : {};
 		try {
 			await call(
@@ -167,7 +169,7 @@
 		} catch (e) {
 			return problemText(e, 'It could not be saved. Try again.');
 		}
-		await onchanged(billId);
+		await told.changed();
 	}
 
 	function markClosed(returned: boolean) {
@@ -213,14 +215,14 @@
 		document.getElementById(`${uid}-${id}-edit`)?.querySelector('button')?.focus();
 	}
 
-	async function saved(billId: number, was: string, due: BillDue, actualCents?: number) {
+	async function saved(was: string, due: BillDue, actualCents?: number) {
 		// The one date of a bill that does not repeat names its row, and moves.
 		const id = dueId(due);
 		if (open.delete(was)) open.add(id);
-		await onchanged(billId);
+		await told.changed();
 		editing.delete(was);
 		await closeForm(id);
-		if (actualCents != null) onactual(billId, actualCents, rowButton(id));
+		if (actualCents != null) told.actual(actualCents, rowButton(id));
 	}
 </script>
 
@@ -378,9 +380,9 @@
 									due={d}
 									{members}
 									{today}
-									onsaved={(billId, due, actual) => saved(billId, id, due, actual)}
+									onsaved={(due, actual) => saved(id, due, actual)}
 									oncancel={() => closeForm(id)}
-									ongone={onchanged}
+									ongone={told.changed}
 								/>
 							{:else if changes(d) || marks(d)}
 								<div class="buttons" role="group" aria-label="Actions">

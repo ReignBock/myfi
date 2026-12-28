@@ -3,7 +3,6 @@
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { canEdit } from '#lib/account.ts';
 	import { api, ApiError, call, problemText } from '#lib/api/client.ts';
 	import type { components } from '#lib/api/schema.d.ts';
 	import { billNotice } from '#lib/billNotice.svelte.ts';
@@ -66,17 +65,16 @@
 	let me = $state.raw<Me | null>(null);
 	let accounts = $state.raw<Account[]>([]);
 	let auto = $state.raw<AutoConfirm | null>(null);
-	/** The accounts this bill can be the payment of. */
-	let loans = $state.raw<Account[]>([]);
 	let status = $state<'loading' | 'ready' | 'failed' | 'missing'>('loading');
 	let failure = $state<unknown>(null);
 	let version = $state(0);
-	let seq = 0;
 
 	// An answer can come after the person has moved on to another bill, on this
-	// same page, or to another screen. Every action keeps the ID of the bill it
-	// started on, and drops what comes back once the page shows another.
+	// same page, or to another screen, and even back to the same bill. Every action
+	// keeps the visit it started in, and drops what comes back in another one.
 	const here = onScreen();
+	let visit = $state(0);
+	let reads = 0;
 
 	$effect(() => {
 		const id = billId;
@@ -105,41 +103,11 @@
 			: { targetKind: 'recurring' as const, targetId: b.id };
 	}
 
-	/**
-	 * The loans and promotions this bill can go on as: those the person can edit
-	 * that have their details filled in. A split goes on only where none runs yet,
-	 * and in US dollars.
-	 */
-	async function readLoans(b: BillDetail, list: Account[]): Promise<Account[]> {
-		if (!b.can.moveToAccount) return [];
-		const fit = list.filter(
-			(a) =>
-				(a.kind === 'loan' || a.kind === 'promotion') &&
-				canEdit(a.rights) &&
-				(!b.split || a.currency === 'USD')
-		);
-		if (fit.length === 0) return [];
-		const all = b.split ? await call(api.GET('/bills')).catch(() => []) : [];
-		const split = all.filter((x) => x.split).map((x) => x.accountId);
-		const ready = await Promise.all(
-			fit.map((a) =>
-				call(
-					api.GET('/accounts/{accountId}/details', { params: { path: { accountId: a.id } } })
-				).then(
-					(v) => v.details != null,
-					() => false
-				)
-			)
-		);
-		return fit.filter((a, i) => ready[i] && !split.includes(a.id));
-	}
-
 	async function load(id: number) {
-		const s = ++seq;
+		const v = ++visit;
+		opening++;
 		status = 'loading';
 		bill = null;
-		busy = false;
-		errors = {};
 		if (!Number.isInteger(id) || id < 1) {
 			status = 'missing';
 			return;
@@ -150,35 +118,35 @@
 				loadMe(),
 				call(api.GET('/accounts')).catch(() => [])
 			]);
-			const [sw, fit] = await Promise.all([readAuto(b), readLoans(b, list)]);
-			if (s !== seq) return;
-			[bill, me, accounts, auto, loans] = [b, who, list, sw, fit];
+			const sw = await readAuto(b);
+			if (v !== visit) return;
+			[bill, me, accounts, auto] = [b, who, list, sw];
 			status = 'ready';
 		} catch (e) {
-			if (s !== seq) return;
+			if (v !== visit) return;
 			failure = e;
 			status = gone(e) ? 'missing' : 'failed';
 		}
 	}
 
 	/**
-	 * Reads bill id again after a change, with the page as it is until then. A bill
-	 * the person no longer sees sends them to Bills. Says whether the page still
-	 * shows the bill.
+	 * Reads the bill again after a change in visit v, with the page as it is until
+	 * then. A bill the person no longer sees sends them to Bills. Says whether the
+	 * page still shows the bill in that visit.
 	 */
-	async function reload(id: number): Promise<boolean> {
-		if (id !== billId) return false;
-		const s = ++seq;
+	async function reload(v: number): Promise<boolean> {
+		if (v !== visit || !bill) return false;
+		const r = ++reads;
 		try {
-			const b = await read(id);
-			const [sw, fit] = await Promise.all([readAuto(b), readLoans(b, accounts)]);
-			if (s !== seq) return id === billId;
-			[bill, auto, loans] = [b, sw, fit];
+			const b = await read(bill.id);
+			const sw = await readAuto(b);
+			if (v !== visit || r !== reads) return v === visit;
+			[bill, auto] = [b, sw];
 			version++;
 			return true;
 		} catch (e) {
-			if (s !== seq) return id === billId;
-			if (gone(e)) leave(id, `You no longer see ${bill?.name ?? 'the bill'}.`);
+			if (v !== visit || r !== reads) return v === visit;
+			if (gone(e)) leave(v, `You no longer see ${bill?.name ?? 'the bill'}.`);
 			else {
 				failure = e;
 				status = 'failed';
@@ -187,20 +155,24 @@
 		}
 	}
 
-	/** Goes from bill id back to Bills, which says why. */
-	function leave(id: number, text: string) {
-		if (id !== billId || !here()) return;
+	/** Reads the bill again for a part of the page that was opened in visit v. */
+	const reloading = (v: number) => () => reload(v);
+
+	/** Goes from the bill of visit v back to Bills, which says why. */
+	function leave(v: number, text: string) {
+		if (v !== visit || !here()) return;
 		billNotice.text = text;
 		void goto(resolve('/(app)/bills'));
 	}
 
 	/**
-	 * What to say of an action on bill id that failed. Nothing when the bill is
-	 * gone: the person is on the way to Bills, which says so.
+	 * What to say of an action of visit v that failed. Nothing in another visit, nor
+	 * when the bill is gone: the person is on the way to Bills, which says so.
 	 */
-	async function failed(id: number, e: unknown, fallback: string): Promise<string | undefined> {
+	async function failed(v: number, e: unknown, fallback: string): Promise<string | undefined> {
+		if (v !== visit) return undefined;
 		const missing = e instanceof ApiError && e.status === 404;
-		if (missing && !(await reload(id))) return undefined;
+		if (missing && !(await reload(v))) return undefined;
 		return problemText(e, fallback);
 	}
 
@@ -241,7 +213,9 @@
 	let popup = $state<Popup>();
 	let panel = $state<Panel>('menu');
 	let menuButton = $state<HTMLButtonElement>();
-	// Goes up with each opening, so every form starts afresh.
+	// Goes up with each opening and each visit, so every form starts afresh. A form
+	// that saves keeps it, and closes the popup or shows an error only while it is
+	// the same: another form may be open by then.
 	let opening = $state(0);
 
 	const panelTitles: Record<Exclude<Panel, 'menu'>, string> = {
@@ -270,8 +244,7 @@
 		const to = (p: Panel) => () => void openPanel(p);
 		if (can.change) out.push({ label: 'Edit', run: to('edit') });
 		if (can.pickPaidFrom && !can.change) out.push({ label: 'Paid from', run: to('paidFrom') });
-		if (can.moveToAccount && loans.length > 0)
-			out.push({ label: 'This is a loan payment', run: to('move') });
+		if (bill.moveTo.length > 0) out.push({ label: 'This is a loan payment', run: to('move') });
 		if (showsAuto) out.push({ label: 'Auto-confirm', run: to('auto') });
 		if (can.history) out.push({ label: 'History', run: to('history') });
 		if (can.remove) out.push({ label: 'Delete', run: () => ask(removeDialog) });
@@ -291,9 +264,11 @@
 
 	/** Shows a part in the popup, opened under from unless it is open already. */
 	async function openPanel(p: Panel, from?: HTMLElement) {
-		if (p === 'split') startSplit();
-		if (p === 'paidFrom') startPaidFrom();
-		if (p === 'move') startMove();
+		errors = {};
+		busy = false;
+		if (p === 'split') split = null;
+		if (p === 'paidFrom') paidFrom = bill?.paidFromAccountId ?? null;
+		if (p === 'move') loanId = bill?.moveTo[0]?.id ?? null;
 		panel = p;
 		opening++;
 		if (from) {
@@ -317,31 +292,34 @@
 	let offerDialog = $state<ConfirmDialog>();
 
 	async function remove(): Promise<string | void> {
-		const [id, name] = [billId, bill?.name];
+		const [v, id, name] = [visit, billId, bill?.name];
 		try {
 			await call(api.DELETE('/bills/{billId}', at(id)));
 		} catch (e) {
-			return failed(id, e, 'The bill could not be deleted. Try again.');
+			return failed(v, e, 'The bill could not be deleted. Try again.');
 		}
-		leave(id, `${name} is deleted.`);
+		leave(v, `${name} is deleted.`);
 	}
 
 	async function stop(): Promise<string | void> {
-		const id = billId;
+		const v = visit;
 		try {
-			await call(api.POST('/bills/{billId}/stop', at(id)));
+			await call(api.POST('/bills/{billId}/stop', at(billId)));
 		} catch (e) {
-			return failed(id, e, 'The bill could not be stopped. Try again.');
+			return failed(v, e, 'The bill could not be stopped. Try again.');
 		}
-		await reload(id);
+		await reload(v);
 	}
 
-	async function edited(saved: unknown, form: BillFormState, id = billId) {
-		if (!saved) {
-			leave(id, `${form.name.trim()} is saved. You no longer see it.`);
-			return;
-		}
-		if (await reload(id)) popup?.close();
+	/** What follows a save of the form of opening o, in visit v. */
+	const edited = (v: number, o: number) => async (saved: unknown, form: BillFormState) => {
+		if (saved) await showSaved(v, o);
+		else leave(v, `${form.name.trim()} is saved. You no longer see it.`);
+	};
+
+	/** Reads the bill again and closes the form of opening o that changed it. */
+	async function showSaved(v: number, o: number) {
+		if ((await reload(v)) && o === opening) popup?.close();
 	}
 
 	// The split's form. A group that would see a loan's payment for the first time
@@ -351,11 +329,6 @@
 	let busy = $state(false);
 	let formEl = $state<HTMLFormElement>();
 	let splitButton = $state<HTMLElement>();
-
-	function startSplit() {
-		split = null;
-		errors = {};
-	}
 
 	// The due dates a new split can start on: any without a group's entry.
 	const starts = $derived((bill?.dues ?? []).filter((d) => !d.entry).reverse());
@@ -384,23 +357,24 @@
 			void firstDialog?.show(formEl?.querySelector<HTMLElement>('[type="submit"]'));
 			return;
 		}
+		const o = opening;
 		await putSplit();
-		void splitDone();
+		if (o === opening) void splitDone();
 	}
 
 	async function putSplit(): Promise<void> {
 		if (!split) return;
-		const id = billId;
+		const [v, o] = [visit, opening];
 		busy = true;
 		try {
-			await call(api.PUT('/bills/{billId}/split', { ...at(id), body: toSplitInput(split) }));
-			if (await reload(id)) popup?.close();
+			await call(api.PUT('/bills/{billId}/split', { ...at(billId), body: toSplitInput(split) }));
+			await showSaved(v, o);
 		} catch (e) {
-			const text = await failed(id, e, 'The split could not be saved. Try again.');
-			if (id !== billId || !text) return;
+			const text = await failed(v, e, 'The split could not be saved. Try again.');
+			if (o !== opening || !text) return;
 			errors = e instanceof ApiError && e.status === 422 ? billProblem(e.problem) : { top: text };
 		} finally {
-			if (id === billId) busy = false;
+			if (o === opening) busy = false;
 		}
 	}
 
@@ -415,15 +389,15 @@
 	}
 
 	async function endSplit(): Promise<string | void> {
-		const [id, name] = [billId, bill?.name];
+		const [v, name] = [visit, bill?.name];
 		let left: unknown;
 		try {
-			left = await call(api.DELETE('/bills/{billId}/split', at(id)));
+			left = await call(api.DELETE('/bills/{billId}/split', at(billId)));
 		} catch (e) {
-			return failed(id, e, 'The split could not be ended. Try again.');
+			return failed(v, e, 'The split could not be ended. Try again.');
 		}
-		if (left) await reload(id);
-		else leave(id, `${name} is not split any more. You no longer see it.`);
+		if (left) await reload(v);
+		else leave(v, `${name} is not split any more. You no longer see it.`);
 	}
 
 	// Paid from alone, for the payer of a split loan.
@@ -432,42 +406,33 @@
 		payingAccounts(accounts, !!bill?.split, bill?.paidFromAccountId ?? null)
 	);
 
-	function startPaidFrom() {
-		errors = {};
-		paidFrom = bill?.paidFromAccountId ?? null;
-	}
-
 	async function savePaidFrom(e: SubmitEvent) {
 		e.preventDefault();
 		if (busy) return;
-		const id = billId;
+		const [v, o] = [visit, opening];
 		busy = true;
 		errors = {};
 		try {
 			await call(
 				api.PUT('/bills/{billId}/split/paid-from', {
-					...at(id),
+					...at(billId),
 					body: { paidFromAccountId: paidFrom }
 				})
 			);
-			if (await reload(id)) popup?.close();
+			await showSaved(v, o);
 		} catch (err) {
-			const text = await failed(id, err, 'It could not be saved. Try again.');
-			if (id !== billId || !text) return;
+			const text = await failed(v, err, 'It could not be saved. Try again.');
+			if (o !== opening || !text) return;
 			errors = { paidFromAccountId: text };
 			void showErrors();
 		} finally {
-			if (id === billId) busy = false;
+			if (o === opening) busy = false;
 		}
 	}
 
 	// A bill that is really a loan's payment: its split goes on with the account.
 	let loanId = $state<number | null>(null);
-	const loan = $derived(loans.find((a) => a.id === loanId));
-
-	function startMove() {
-		loanId = loans[0]?.id ?? null;
-	}
+	const loan = $derived(bill?.moveTo.find((a) => a.id === loanId));
 
 	function askMove(e: SubmitEvent) {
 		e.preventDefault();
@@ -476,16 +441,16 @@
 
 	async function move(): Promise<string | void> {
 		if (loanId == null) return;
-		const id = billId;
+		const v = visit;
 		let moved: { id: number };
 		try {
 			moved = await call(
-				api.POST('/bills/{billId}/account', { ...at(id), body: { accountId: loanId } })
+				api.POST('/bills/{billId}/account', { ...at(billId), body: { accountId: loanId } })
 			);
 		} catch (e) {
-			return failed(id, e, 'The bill could not be moved. Try again.');
+			return failed(v, e, 'The bill could not be moved. Try again.');
 		}
-		if (id !== billId || !here()) return;
+		if (v !== visit || !here()) return;
 		popup?.close();
 		await goto(resolve('/(app)/bills/[id]', { id: String(moved.id) }));
 	}
@@ -493,19 +458,19 @@
 	// After an actual amount that differs: the bill can expect it from now on.
 	let offered = $state(0);
 
-	async function offer(id: number, cents: number, from: HTMLElement | null) {
-		if (bill?.id !== id || !offersAmount(bill, cents)) return;
+	const offer = (v: number) => async (cents: number, from: HTMLElement | null) => {
+		if (v !== visit || !bill || !offersAmount(bill, cents)) return;
 		offered = cents;
 		await offerDialog?.show(from);
-	}
+	};
 
 	async function takeOffer(): Promise<string | void> {
 		if (!bill?.firstOn || !bill.repeat) return;
-		const id = bill.id;
+		const v = visit;
 		try {
 			await call(
 				api.PUT('/bills/{billId}', {
-					...at(id),
+					...at(bill.id),
 					body: {
 						name: bill.name,
 						expectedCents: offered,
@@ -518,10 +483,10 @@
 			);
 		} catch (e) {
 			// Someone else changed the bill: the question shows what it expects now.
-			if (e instanceof ApiError && e.status === 409) await reload(id);
-			return failed(id, e, 'The expected amount could not be changed. Try again.');
+			if (e instanceof ApiError && e.status === 409) await reload(v);
+			return failed(v, e, 'The expected amount could not be changed. Try again.');
 		}
-		await reload(id);
+		await reload(v);
 	}
 
 	async function historyPage(next: string | number | null) {
@@ -603,13 +568,13 @@
 		<Figures>
 			<Figure
 				label="Due"
-				help={billDueHelp}
+				help={billDueHelp(bill.dues.length > 0)}
 				value={next ? formatDate(next.dueOn) : 'Nothing due'}
 				overdue={next?.status === 'overdue'}
 			/>
 			<Figure
 				label="Expected"
-				help={billExpectedHelp(bill.kind !== 'bill')}
+				help={billExpectedHelp(bill.kind !== 'bill', bill.can.change, next?.can.change ?? false)}
 				value={expected != null ? amount(expected) : 'None'}
 				tag={next?.predicted ? 'Estimate' : undefined}
 			/>
@@ -686,8 +651,8 @@
 					{bill}
 					today={me.today}
 					{openOn}
-					onchanged={reload}
-					onactual={offer}
+					onchanged={reloading(visit)}
+					onactual={offer(visit)}
 				/>
 			</Section>
 		{/if}
@@ -714,8 +679,8 @@
 								{me}
 								{accounts}
 								groups={data.groups}
-								onsaved={edited}
-								onstale={reload}
+								onsaved={edited(visit, opening)}
+								onstale={reloading(visit)}
 								oncancel={() => popup?.close()}
 							/>
 						{:else if panel === 'split' && data.groupsError}
@@ -781,7 +746,7 @@
 								<Field label="Account">
 									{#snippet input({ id })}
 										<select {id} bind:value={loanId}>
-											{#each loans as a (a.id)}
+											{#each bill!.moveTo as a (a.id)}
 												<option value={a.id}>{a.shownName}</option>
 											{/each}
 										</select>

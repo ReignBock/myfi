@@ -75,6 +75,10 @@ func TestBillActions(t *testing.T) {
 			f.exec(`update accounts set currency = 'EUR' where id = $1`, loan)
 			return f.billOf(loan)
 		}, "Jordan", "", "AutoConfirm History", ""},
+		"in another currency": {func(f *linkFixture) int64 {
+			f.exec(`update accounts set currency = 'EUR' where id = $1`, f.everyday)
+			return f.addBill(f.jordan, f.paidFrom(phone("2026-11-20"), f.everyday)).ID
+		}, "Jordan", "", "Change PickPaidFrom Stop Delete MoveToAccount History", "Change Handle"},
 		"a split loan's payer":  {loan, "Jordan", "", "PickPaidFrom Split EndSplit AutoConfirm History", "Percentages"},
 		"a split loan's member": {loan, "Casey", "", "Split EndSplit History", "Percentages"},
 	} {

@@ -114,20 +114,23 @@ export const balancesHelp: HelpPart[] = [
 	}
 ];
 
-/** The oldest unpaid due date of a bill. */
-export const billDueHelp: HelpPart[] = [
-	{ text: 'The oldest due date that is not paid yet. Later ones are under Payments.' }
-];
+/** The oldest unpaid due date of a bill. listed says that the page has Payments. */
+export function billDueHelp(listed: boolean): HelpPart[] {
+	const text = 'The oldest due date that is not paid yet.';
+	return [{ text: listed ? `${text} Later ones are under Payments.` : text }];
+}
 
-/** What a bill expects: its own amount, or what its account asks for. */
-export function billExpectedHelp(ofAccount: boolean): HelpPart[] {
-	return [
-		{
-			text: ofAccount
-				? "What is due that day, from the account's details and balance."
-				: 'What that due date should cost. Edit in the menu changes it from now on, and Edit under Payments for one date.'
-		}
-	];
+/**
+ * What a bill expects: its own amount, or what its account asks for. bill and due
+ * say whether the person can change the bill and that due date.
+ */
+export function billExpectedHelp(ofAccount: boolean, bill: boolean, due: boolean): HelpPart[] {
+	if (ofAccount) return [{ text: "What is due that day, from the account's details and balance." }];
+	const ways = [
+		bill && 'Edit in the menu changes it from now on.',
+		due && 'Edit under Payments changes it for one date.'
+	].filter(Boolean);
+	return [{ text: ['What that due date should cost.', ...ways].join(' ') }];
 }
 
 export const billLastPaidHelp: HelpPart[] = [

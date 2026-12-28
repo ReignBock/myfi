@@ -29,7 +29,8 @@ const (
 // FeedEntry is one recorded change with the place it belongs to: the group,
 // the account, the panel's members, or the bill, as Source says. A profile
 // entry has none. BillID and Month are a group entry's, whose BillID is a split
-// entry. OwnBillID and BillName are a bill entry's.
+// entry. OwnBillID and BillName are a bill entry's. Currency is that of the
+// amounts of an account or bill entry.
 type FeedEntry struct {
 	HistoryEntry
 	Source      FeedSource
@@ -60,6 +61,11 @@ type FeedPage struct {
 	People  map[money.PersonID]string
 	Next    *FeedCursor
 }
+
+// billCurrency is the SQL for what the amounts of bill bi are in, null without a
+// bill: US dollars while a group splits it, else what its account is in.
+const billCurrency = `case when bi.account_id is null and exists (select 1 from bill_splits sp where sp.bill_id = bi.id and sp.ended_on is null) then 'USD'
+	when bi.id is not null then coalesce((select ba.currency from accounts ba where ba.id = coalesce(bi.account_id, bi.paid_from_account_id)), 'USD') end`
 
 // MaxFeedLimit is the most entries Feed returns in one call.
 const MaxFeedLimit = 100
@@ -92,7 +98,8 @@ func (s *Service) Feed(ctx context.Context, actor money.PersonID, after *FeedCur
 		rows, err := tx.Query(ctx, `
 			select h.source, h.id, h.at, h.actor_id, coalesce(p.display_name, ''), h.action, h.via_ai, h.before, h.after,
 				coalesce(h.group_id, 0), coalesce(g.name, ''), coalesce(h.account_id, 0),
-				coalesce(a.display_name, a.name, ''), coalesce(a.kind, ''), coalesce(a.currency, ''),
+				coalesce(a.display_name, a.name, ''), coalesce(a.kind, ''),
+				coalesce(a.currency, `+billCurrency+`, ''),
 				coalesce(b.members, '{}'), h.entry_id, h.month, coalesce(h.bill_id, 0), coalesce(bi.name, '')
 			from (
 				select 1 source, id, at, actor_id, action, via_ai, before, after,

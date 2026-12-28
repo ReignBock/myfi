@@ -13,8 +13,8 @@
 	} from '#lib/expectedMatch.ts';
 	import { undoLinkHelp } from '#lib/account.ts';
 	import Button from './Button.svelte';
-	import TagTip from './TagTip.svelte';
 	import HelpTip from './HelpTip.svelte';
+	import WordTag from './WordTag.svelte';
 
 	type ExpectedMatch = components['schemas']['ExpectedMatch'];
 	type MatchUpdate = components['schemas']['MatchUpdateInput'];
@@ -122,9 +122,7 @@
 					{match.description}
 				{:else}
 					{charge}
-					{#if match.automatic}<TagTip tag="Automatic">
-							<span class="tag">Automatic</span>
-						</TagTip>{/if}
+					{#if match.automatic}<WordTag tag="Automatic" />{/if}
 				{/if}
 				{#if undo}
 					<span class="undo">
@@ -254,22 +252,13 @@
 		align-items: center;
 		column-gap: var(--space-2);
 	}
-	.matched .tag {
+	.matched :global(.tag) {
 		margin-left: 0;
 	}
 	.undo {
 		display: inline-flex;
 		align-items: center;
 		margin-left: var(--space-2);
-	}
-	.tag {
-		margin-left: var(--space-2);
-		padding: 0 var(--space-2);
-		border: 1px solid var(--attention);
-		border-radius: var(--radius);
-		color: var(--attention);
-		font-size: var(--text-xs);
-		font-weight: 600;
 	}
 	.buttons {
 		display: flex;

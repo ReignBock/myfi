@@ -6,9 +6,9 @@ import {
 	dueForm,
 	dueId,
 	dueNamed,
-	hasUncounted,
 	lastPaid,
 	leftToPayThisMonth,
+	otherCurrencies,
 	mergeBillForm,
 	moneyUnit,
 	newSplit,
@@ -198,13 +198,19 @@ describe('totals', () => {
 	it('leaves the student loan and the phone to pay on December 26', () => {
 		expect(leftToPayThisMonth(sketch)).toBe(25250);
 		expect(overdueTotal(sketch)).toBe(18750);
-		expect(hasUncounted(sketch)).toBe(false);
+		expect(otherCurrencies(sketch, 'overdueCents')).toBeUndefined();
 	});
 
 	it('adds up US dollars only', () => {
 		expect(leftToPayThisMonth([...sketch, euro])).toBe(25250);
 		expect(overdueTotal([...sketch, euro])).toBe(18750);
-		expect(hasUncounted([...sketch, euro])).toBe(true);
+	});
+
+	it('names what is open in other currencies', () => {
+		const euros = [euro, bill('Boat', '2026-12-28', 1000, 1000, { currency: 'EUR' })];
+		const crown = bill('Cabin', '2026-12-20', 700, 700, { currency: 'DKK' });
+		expect(otherCurrencies([...euros, crown], 'leftThisMonthCents')).toBe('Plus 7 DKK, 90 EUR');
+		expect(otherCurrencies([...euros, crown], 'overdueCents')).toBe('Plus 7 DKK, 80 EUR');
 	});
 
 	it('is nothing without bills', () => {
@@ -253,6 +259,7 @@ describe('words', () => {
 function detail(over: Partial<BillDetail> = {}): BillDetail {
 	return {
 		...bill('City Utilities', '2026-12-21', 13840, 13840),
+		moveTo: [],
 		firstOn: '2026-01-21',
 		can: { ...none, change: true },
 		dues: [

@@ -1249,7 +1249,7 @@ export interface paths {
         put?: never;
         /**
          * Make a shared bill from a transaction
-         * @description Creates a bill in a group from a posted transaction and links the two. The bill's amount is what the transaction spent. Without `payerId` the payer is the account's owner; without `date` the bill is dated the day the transaction posted. The rules of `POST /groups/{groupId}/bills` and of linking apply.
+         * @description Creates a bill in a group from a posted transaction and links the two. The bill's amount is what the transaction spent. Without `payerId` the payer is the account's owner; without `date` the bill is dated the day the transaction posted. The rules of `POST /groups/{groupId}/bills` and of linking apply. A transaction in another currency than US dollars answers 409.
          */
         post: operations["createBillFromTransaction"];
         delete?: never;
@@ -1272,7 +1272,7 @@ export interface paths {
         put?: never;
         /**
          * Add a bill from a transaction
-         * @description Adds a bill of the caller's whose first due date the transaction pays. It needs edit rights on the transaction's account. Without `paidFromAccountId` the bill is paid from that account. `actualCents` means nothing here: the transaction sets it. With `split`, `addBill`'s rules apply. A transaction with a link answers 409. The answer has no due dates: read the bill for those.
+         * @description Adds a bill of the caller's whose first due date the transaction pays. It needs edit rights on the transaction's account. Without `paidFromAccountId` the bill is paid from that account. `actualCents` means nothing here: the transaction sets it. With `split`, `addBill`'s rules apply, and a transaction in another currency than US dollars answers 409. A transaction with a link answers 409. The answer has no due dates: read the bill for those.
          */
         post: operations["addBillFromTransaction"];
         delete?: never;
@@ -1294,7 +1294,7 @@ export interface paths {
         get?: never;
         /**
          * Split a transaction
-         * @description Splits a transaction that pays no bill with a group, or changes the split it has. The split has the transaction's amount, date and description, and makes no bill. It needs edit rights on the transaction's account and membership of the group, and of the group it was split with before. A settled month, a card payment, a transaction that pays a bill and one with another link answer 409.
+         * @description Splits a transaction that pays no bill with a group, or changes the split it has. The split has the transaction's amount, date and description, and makes no bill. It needs edit rights on the transaction's account and membership of the group, and of the group it was split with before. A settled month, a card payment, a transaction that pays a bill and one with another link answer 409, as does a new split of a transaction in another currency than US dollars.
          */
         put: operations["splitTransaction"];
         post?: never;
@@ -1323,7 +1323,7 @@ export interface paths {
         put?: never;
         /**
          * Add a bill
-         * @description Adds a bill of the caller's. It needs no account: with `split` a person with no accounts shares a bill with a group. `actualCents` says that the first due date is paid already. With `split`, `paidFromAccountId` is also the account the split is paid from when the caller is its payer. Links that myFi then suggests or makes for the bill are not in the answer. The answer has no due dates: read the bill for those.
+         * @description Adds a bill of the caller's. It needs no account: with `split` a person with no accounts shares a bill with a group. `actualCents` says that the first due date is paid already. With `split`, `paidFromAccountId` is also the account the split is paid from when the caller is its payer, and an account in another currency than US dollars answers 422. Links that myFi then suggests or makes for the bill are not in the answer. The answer has no due dates: read the bill for those.
          */
         post: operations["addBill"];
         delete?: never;
@@ -1424,7 +1424,7 @@ export interface paths {
         get?: never;
         /**
          * Split a bill
-         * @description Splits a bill with a group from `fromOn` on, or changes the split it has. Only the owner splits a bill that no group splits. Any member of the group can change the split. The caller must be a member of the group in the body. Months already split stay as they are, and a split with another group ends the one before it. A card's payment cannot be split: 409. The answer has no due dates: read the bill for those.
+         * @description Splits a bill with a group from `fromOn` on, or changes the split it has. Only the owner splits a bill that no group splits. Any member of the group can change the split. The caller must be a member of the group in the body. Months already split stay as they are, and a split with another group ends the one before it. A card's payment and a bill in another currency than US dollars cannot be split: 409. The answer has no due dates: read the bill for those.
          */
         put: operations["splitBill"];
         post?: never;
@@ -1475,7 +1475,7 @@ export interface paths {
         put?: never;
         /**
          * Make a bill the payment of a loan
-         * @description Makes a bill the payment of a loan or promotion account, which then sets its amount and due dates. The entered bill stops, and keeps what is paid. Its split goes on with the account's bill, from the month of the first due date after the last paid one. It needs edit rights on the bill and on the account. An account that is no loan or promotion with its details filled in answers 422. The answer is the account's bill, which has another ID. The answer has no due dates: read the bill for those.
+         * @description Makes a bill the payment of a loan or promotion account, which then sets its amount and due dates. The entered bill stops, and keeps what is paid. Its split goes on with the account's bill, from the month of the first due date after the last paid one. It needs edit rights on the bill and on the account. An account that is no loan or promotion with its details filled in answers 422. For a split bill, an account whose payment is split already or is in another currency than US dollars answers 409. The answer is the account's bill, which has another ID. The answer has no due dates: read the bill for those.
          */
         post: operations["moveBillToAccount"];
         delete?: never;
@@ -2550,11 +2550,11 @@ export interface components {
             stop: boolean;
             /** @description Delete it: `removeBill`. False for a bill that can only be stopped. */
             remove: boolean;
-            /** @description Split it, or change its split: `splitBill`. False when no due date is left that a group of the caller's can cover. */
+            /** @description Split it, or change its split: `splitBill`. False when no due date is left that a group of the caller's can cover, and for a bill in another currency than US dollars. */
             split: boolean;
             /** @description End its split: `endBillSplit`. */
             endSplit: boolean;
-            /** @description Make it the payment of a loan: `moveBillToAccount`. The caller also needs an account to choose. */
+            /** @description Make it the payment of a loan: `moveBillToAccount`. The caller also needs an account to choose: `moveTo` of `readBill` has them. */
             moveToAccount: boolean;
             /** @description Read its auto-confirm switch: `getAutoConfirm`, with `recurring` and the bill's `id` when `kind` is bill, else `account` and `accountId`. Show the switch once the answer has `offered`: until then `setAutoConfirm` answers 409 to turning it on. */
             autoConfirm: boolean;
@@ -2852,6 +2852,18 @@ export interface components {
             dues: components["schemas"]["BillDue"][];
             /** @description Every person that `split` and the due dates name, by person ID, including people who have left the group. */
             people: components["schemas"]["Person"][];
+            /** @description The loan and promotion accounts that `moveBillToAccount` takes for this bill now. Empty when the caller cannot move it. */
+            moveTo: components["schemas"]["BillAccountChoice"][];
+        };
+        /** @description An account to choose for a bill. */
+        BillAccountChoice: {
+            /**
+             * Format: int64
+             * @example 3
+             */
+            id: number;
+            /** @example Car loan */
+            shownName: string;
         };
         /** @description How a group splits a bill. */
         BillSplitInput: {
@@ -3013,6 +3025,11 @@ export interface components {
              * @example City Utilities
              */
             name: string;
+            /**
+             * @description The currency of the bill's amounts.
+             * @example USD
+             */
+            currency: string;
         };
         /** @description What one person paid and owes in a month, from bills with an actual amount. */
         Balance: {

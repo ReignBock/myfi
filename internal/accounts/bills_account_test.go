@@ -750,6 +750,50 @@ func TestMoveBillOverdue(t *testing.T) {
 	}
 }
 
+// TestMoveTo: a bill offers the loans and promotions that MoveBillToAccount
+// takes, and no other.
+func TestMoveTo(t *testing.T) {
+	f := newLinkFixture(t)
+	bill, loan := f.movable()
+	private := f.addBill(f.jordan, phone("2026-11-20")).ID
+	inEuros := f.mortgageLoan()
+	f.exec(`update accounts set currency = 'EUR', display_name = 'In euros' where id = $1`, inEuros)
+	splitWithFamily := f.loan(f.jordan, "Split with family", 1, 6500)
+	f.split(f.jordan, f.billOf(splitWithFamily), f.cabin("2026-12-01", f.jordan))
+	theirs := f.loan(f.casey, "Casey's, split", 1, 6500)
+	f.split(f.casey, f.billOf(theirs), f.cabin("2026-12-01", f.casey))
+	f.share(theirs, f.jordan, accounts.RightsEdit)
+	viewed := f.loan(f.casey, "Casey's, to view", 1, 6500)
+	f.share(viewed, f.jordan, accounts.RightsView)
+	all := []int64{loan, inEuros, splitWithFamily, theirs, viewed, f.loan(f.casey, "Casey's own", 1, 6500),
+		f.syncedAccount(f.jordan, accounts.KindLoan, "No details"), f.visa(), f.everyday}
+	for name, c := range map[string]struct {
+		id   int64
+		want []int64
+	}{"split": {bill, []int64{loan}}, "private": {private, []int64{loan, inEuros, splitWithFamily, theirs}}} {
+		v, _ := f.readBill(f.jordan, c.id)
+		var got []int64
+		for _, a := range v.MoveTo {
+			got = append(got, a.ID)
+		}
+		slices.Sort(got)
+		slices.Sort(c.want)
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: offers %v, want %v", name, v.MoveTo, c.want)
+		}
+		for _, account := range all {
+			if slices.Contains(got, account) {
+				continue
+			}
+			if _, err := f.svc.MoveBillToAccount(f.ctx, f.jordan, c.id, account); err == nil {
+				t.Fatalf("%s: goes on as %d, which it does not offer", name, account)
+			}
+		}
+	}
+	f.must(f.svc.MoveBillToAccount(f.ctx, f.jordan, bill, loan))
+	f.must(f.svc.MoveBillToAccount(f.ctx, f.jordan, private, inEuros))
+}
+
 func TestMoveBillRefusals(t *testing.T) {
 	f := newLinkFixture(t)
 	bill, loan := f.movable()

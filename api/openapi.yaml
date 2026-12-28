@@ -2657,7 +2657,8 @@ paths:
         two. The bill's amount is what the transaction spent. Without
         `payerId` the payer is the account's owner; without `date` the bill
         is dated the day the transaction posted. The rules of
-        `POST /groups/{groupId}/bills` and of linking apply.
+        `POST /groups/{groupId}/bills` and of linking apply. A transaction in
+        another currency than US dollars answers 409.
       tags:
         - accounts
       security:
@@ -2702,7 +2703,8 @@ paths:
         It needs edit rights on the transaction's account. Without
         `paidFromAccountId` the bill is paid from that account. `actualCents`
         means nothing here: the transaction sets it. With `split`, `addBill`'s
-        rules apply. A transaction with a link answers 409. The answer has no
+        rules apply, and a transaction in another currency than US dollars
+        answers 409. A transaction with a link answers 409. The answer has no
         due dates: read the bill for those.
       tags:
         - accounts
@@ -2749,7 +2751,8 @@ paths:
         description, and makes no bill. It needs edit rights on the
         transaction's account and membership of the group, and of the group it
         was split with before. A settled month, a card payment, a transaction
-        that pays a bill and one with another link answer 409.
+        that pays a bill and one with another link answer 409, as does a new
+        split of a transaction in another currency than US dollars.
       tags:
         - accounts
       security:
@@ -2854,8 +2857,8 @@ paths:
         Adds a bill of the caller's. It needs no account: with `split` a person
         with no accounts shares a bill with a group. `actualCents` says that the
         first due date is paid already. With `split`, `paidFromAccountId` is
-        also the account the split is paid from when the caller is its payer.
-        Links that myFi then suggests or makes for the bill are not in the
+        also the account the split is paid from when the caller is its payer,
+        and an account in another currency than US dollars answers 422. Links that myFi then suggests or makes for the bill are not in the
         answer. The answer has no due dates: read the bill for those.
       tags:
         - accounts
@@ -3099,8 +3102,8 @@ paths:
         has. Only the owner splits a bill that no group splits. Any member of
         the group can change the split. The caller must be a member of the group
         in the body. Months already split stay as they are, and a split with
-        another group ends the one before it. A card's payment cannot be split:
-        409. The answer has no due dates: read the bill for those.
+        another group ends the one before it. A card's payment and a bill in
+        another currency than US dollars cannot be split: 409. The answer has no due dates: read the bill for those.
       tags:
         - accounts
       security:
@@ -3224,7 +3227,9 @@ paths:
         paid. Its split goes on with the account's bill, from the month of the
         first due date after the last paid one. It needs edit rights on the bill
         and on the account. An account that is no loan or promotion with its
-        details filled in answers 422. The answer is the account's bill, which
+        details filled in answers 422. For a split bill, an account whose
+        payment is split already or is in another currency than US dollars
+        answers 409. The answer is the account's bill, which
         has another ID. The answer has no due dates: read the bill for those.
       tags:
         - accounts
@@ -5516,7 +5521,8 @@ components:
           type: boolean
           description: >-
             Split it, or change its split: `splitBill`. False when no due date is
-            left that a group of the caller's can cover.
+            left that a group of the caller's can cover, and for a bill in
+            another currency than US dollars.
         endSplit:
           type: boolean
           description: >-
@@ -5525,7 +5531,7 @@ components:
           type: boolean
           description: >-
             Make it the payment of a loan: `moveBillToAccount`. The caller also
-            needs an account to choose.
+            needs an account to choose: `moveTo` of `readBill` has them.
         autoConfirm:
           type: boolean
           description: >-
@@ -5946,6 +5952,7 @@ components:
           required:
             - dues
             - people
+            - moveTo
           properties:
             dues:
               type: array
@@ -5959,6 +5966,27 @@ components:
                 including people who have left the group.
               items:
                 $ref: "#/components/schemas/Person"
+            moveTo:
+              type: array
+              description: >-
+                The loan and promotion accounts that `moveBillToAccount` takes
+                for this bill now. Empty when the caller cannot move it.
+              items:
+                $ref: "#/components/schemas/BillAccountChoice"
+    BillAccountChoice:
+      type: object
+      description: An account to choose for a bill.
+      required:
+        - id
+        - shownName
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 3
+        shownName:
+          type: string
+          example: Car loan
     BillSplitInput:
       type: object
       description: How a group splits a bill.
@@ -6177,6 +6205,7 @@ components:
       required:
         - id
         - name
+        - currency
       properties:
         id:
           type: integer
@@ -6186,6 +6215,10 @@ components:
           type: string
           description: The bill's name now.
           example: City Utilities
+        currency:
+          type: string
+          description: The currency of the bill's amounts.
+          example: USD
     Balance:
       type: object
       description: What one person paid and owes in a month, from bills with an actual amount.

@@ -1024,8 +1024,8 @@ func (s *Service) withFirst(ctx context.Context, q querier, b bills.Bill) (bills
 //
 // It needs edit rights on both, and membership of the group for a split bill. An
 // account that is no loan or promotion with details is a ValidationError on
-// accountId, and one whose payment is split already a ConflictError. It returns
-// the account's bill.
+// accountId. For a split bill, one whose payment is split already or is in another
+// currency is a ConflictError. It returns the account's bill.
 func (s *Service) MoveBillToAccount(ctx context.Context, actor money.PersonID, billID, accountID int64) (BillView, error) {
 	if s.splits == nil {
 		return BillView{}, errNoSplits
@@ -1077,19 +1077,12 @@ func (s *Service) MoveBillToAccount(ctx context.Context, actor money.PersonID, b
 		if err := lockForEdit(ctx, tx, actor, accountID); err != nil {
 			return err
 		}
+		if err := checkMoveTo(ctx, tx, accountID, cur, sp != nil); err != nil {
+			return err
+		}
 		a, err := s.readDueAccount(ctx, tx, accountID)
 		if err != nil {
 			return err
-		}
-		det, err := readDetails(ctx, tx, accountID)
-		if err != nil {
-			return err
-		}
-		if a.kind != KindLoan && a.kind != KindPromotion || det == nil {
-			return &ValidationError{Field: "accountId", Message: loanOnly}
-		}
-		if sp != nil && cur != nil {
-			return &ConflictError{Reason: reasonAccountSplit}
 		}
 		on, unpaid, err := s.stopFromUnpaid(ctx, tx, actor, b, sp)
 		if err != nil {
@@ -1127,6 +1120,55 @@ func checkMove(b bills.Bill, sp *splits.Split, r BillRights) error {
 		return &ConflictError{Reason: reasonStopped}
 	}
 	return nil
+}
+
+// checkMoveTo checks that an account the actor can edit, whose payment has the
+// running split cur, can take a bill: a loan or promotion with its details filled
+// in, and for a split bill one whose payment a group can split and none does.
+func checkMoveTo(ctx context.Context, q querier, accountID int64, cur *splits.Split, split bool) error {
+	a, err := readLinkAccount(ctx, q, accountID)
+	if err != nil {
+		return err
+	}
+	det, err := readDetails(ctx, q, accountID)
+	if err != nil {
+		return err
+	}
+	switch {
+	case a.kind != KindLoan && a.kind != KindPromotion || det == nil:
+		return &ValidationError{Field: "accountId", Message: loanOnly}
+	case !split:
+		return nil
+	case cur != nil:
+		return &ConflictError{Reason: reasonAccountSplit}
+	}
+	return checkSplitAccount(ctx, q, accountID)
+}
+
+// moveTargets returns the accounts that MoveBillToAccount takes for a bill that the
+// actor can move, split or not. Hidden ones are left out.
+func (s *Service) moveTargets(ctx context.Context, q querier, actor money.PersonID, split bool) ([]Account, error) {
+	all, err := listAccounts(ctx, q, actor, ViewOurs, false, s.today())
+	if err != nil {
+		return nil, err
+	}
+	var out []Account
+	for _, a := range all {
+		if !a.Rights.atLeast(RightsEdit) {
+			continue
+		}
+		_, cur, _, err := accountBill(ctx, q, a.ID)
+		if err != nil {
+			return nil, err
+		}
+		if err := checkMoveTo(ctx, q, a.ID, cur, split); refused(err) {
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, nil
 }
 
 // closePaidMonths marks the due dates of a loan or promotion account Paid another

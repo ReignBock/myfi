@@ -35,11 +35,11 @@
 		/** The members of the group that shares the due date, when its split can change. */
 		members: components['schemas']['Person'][];
 		today: string;
-		/** Runs with the bill's ID, the saved due date and the actual amount, when one was typed. */
-		onsaved: (billId: number, saved: BillDue, actualCents: number | undefined) => Promise<void>;
+		/** Runs with the saved due date and the actual amount, when one was typed. */
+		onsaved: (saved: BillDue, actualCents: number | undefined) => Promise<void>;
 		oncancel: () => void;
 		/** The bill or its due date was deleted elsewhere. */
-		ongone: (billId: number) => Promise<unknown>;
+		ongone: () => Promise<unknown>;
 	} = $props();
 
 	const was = untrack(() => dueForm(due, members, today, bill.people));
@@ -74,21 +74,20 @@
 			return;
 		}
 		saving = true;
-		const billId = bill.id;
 		try {
 			const saved = await call(
 				api.PATCH('/bills/{billId}/dues/{scheduledOn}', {
-					params: { path: { billId, scheduledOn: due.scheduledOn } },
+					params: { path: { billId: bill.id, scheduledOn: due.scheduledOn } },
 					body
 				})
 			);
-			await onsaved(billId, saved, body.actualCents ?? undefined);
+			await onsaved(saved, body.actualCents ?? undefined);
 		} catch (err) {
 			errors =
 				err instanceof ApiError && err.status === 422
 					? billProblem(err.problem)
 					: { top: problemText(err, 'The due date could not be saved. Try again.') };
-			if (err instanceof ApiError && err.status === 404) await ongone(billId);
+			if (err instanceof ApiError && err.status === 404) await ongone();
 			void showErrors();
 		} finally {
 			saving = false;

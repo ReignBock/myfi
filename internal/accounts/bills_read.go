@@ -96,7 +96,8 @@ type BillActions struct {
 // there is none, Last the newest one that is paid or Paid another way, nil when
 // there is none, and OverdueCount how many are overdue. Overdue is what is left to
 // pay of those, and LeftThisMonth of every one due by the end of this month. People
-// are those that Split and the entries name; only GetBill fills it in. Every amount
+// are those that Split and the entries name, and MoveTo the accounts that
+// MoveBillToAccount takes for the bill; only GetBill fills these in. Every amount
 // is in Currency. Past says that nothing is left to pay of a bill that is stopped
 // or due once. OwnerName names the owner, whose default paying account pays the
 // bill without PaidFrom, for someone else who can pick that account.
@@ -125,6 +126,7 @@ type BillView struct {
 	Rights        BillRights
 	Can           BillActions
 	People        []splits.Member
+	MoveTo        []Account
 }
 
 // ListBills returns the bills the actor can see, by the date of the oldest due
@@ -210,6 +212,11 @@ func (s *Service) GetBill(ctx context.Context, actor money.PersonID, id int64) (
 	err := s.snapshot(ctx, func(tx pgx.Tx) (err error) {
 		if v, dues, err = s.viewBill(ctx, tx, actor, id); err != nil {
 			return err
+		}
+		if v.Can.MoveToAccount {
+			if v.MoveTo, err = s.moveTargets(ctx, tx, actor, v.Split != nil); err != nil {
+				return err
+			}
 		}
 		v.People, err = peopleOf(ctx, tx, v, dues)
 		return err

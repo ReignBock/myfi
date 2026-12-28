@@ -6,8 +6,8 @@
 	import { billNotice } from '#lib/billNotice.svelte.ts';
 	import {
 		billRows,
-		hasUncounted,
 		leftToPayThisMonth,
+		otherCurrencies,
 		overdueTotal,
 		statusText,
 		type BillRow,
@@ -62,12 +62,17 @@
 	}
 
 	const rows = $derived(billRows(bills ?? []));
-	const uncounted = $derived(hasUncounted(bills ?? []));
+	const leftElsewhere = $derived(otherCurrencies(bills ?? [], 'leftThisMonthCents'));
+	const overdueElsewhere = $derived(otherCurrencies(bills ?? [], 'overdueCents'));
 
-	function tip(text: string): HelpPart[] {
-		const rest = uncounted ? ' Bills in another currency are not counted.' : '';
-		return [{ text: text + rest }];
-	}
+	const leftHelp: HelpPart[] = [
+		{
+			text: 'What is not paid yet and due by the end of this month, with everything overdue. A split bill counts in full.'
+		}
+	];
+	const overdueHelp: HelpPart[] = [
+		{ text: 'What is left to pay of the due dates that have passed.' }
+	];
 
 	// A click anywhere on a row opens its bill, as its name does.
 	function rowClick(e: MouseEvent, r: BillRow) {
@@ -178,15 +183,15 @@
 			<Figure
 				label="Left to pay this month"
 				value={formatCents(leftToPayThisMonth(bills))}
-				help={tip(
-					'What is not paid yet and due by the end of this month, with everything overdue. A split bill counts in full.'
-				)}
+				note={leftElsewhere}
+				help={leftHelp}
 			/>
 			<Figure
 				label="Overdue"
 				value={formatCents(overdueTotal(bills))}
-				overdue={overdueTotal(bills) > 0}
-				help={tip('What is left to pay of the due dates that have passed.')}
+				note={overdueElsewhere}
+				overdue={overdueTotal(bills) > 0 || overdueElsewhere != null}
+				help={overdueHelp}
 			/>
 		</Figures>
 		{#if rows.current.length > 0}

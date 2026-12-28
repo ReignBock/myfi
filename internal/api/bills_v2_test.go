@@ -76,8 +76,12 @@ type oneBillBody struct {
 	Overdue       int64           `json:"overdueCents"`
 	LeftThisMonth int64           `json:"leftThisMonthCents"`
 	Can           map[string]bool `json:"can"`
-	Dues          []billDueBody   `json:"dues"`
-	People        []struct {
+	MoveTo        []struct {
+		ID   int64  `json:"id"`
+		Name string `json:"shownName"`
+	} `json:"moveTo"`
+	Dues   []billDueBody `json:"dues"`
+	People []struct {
 		Name string `json:"name"`
 	} `json:"people"`
 }
@@ -407,14 +411,16 @@ func TestBillHistoryEndpoint(t *testing.T) {
 // TestBillInAllHistory: a page that ends on a bill's change is read on from there.
 func TestBillInAllHistory(t *testing.T) {
 	s := newLinkSetup(t)
-	b := s.addBill(t, s.jordan, nil)
+	scalar(t, s.e, `update accounts set currency = 'EUR' where id = $1 returning 0`, s.everyday)
+	b := s.addBill(t, s.jordan, map[string]any{"paidFromAccountId": s.everyday})
 	type page struct {
 		Entries []struct {
 			Source string `json:"source"`
 			ID     int64  `json:"id"`
 			Bill   *struct {
-				ID   int64  `json:"id"`
-				Name string `json:"name"`
+				ID       int64  `json:"id"`
+				Name     string `json:"name"`
+				Currency string `json:"currency"`
 			} `json:"bill"`
 		} `json:"entries"`
 		NextCursor *string `json:"nextCursor"`
@@ -422,7 +428,7 @@ func TestBillInAllHistory(t *testing.T) {
 	var one, two page
 	s.e.As(s.jordan).Do("GET", at("/history?limit=1"), nil).Decode(&one)
 	if len(one.Entries) != 1 || one.Entries[0].Source != "bill" || one.Entries[0].Bill == nil || one.Entries[0].Bill.ID != b.ID ||
-		one.Entries[0].Bill.Name != "Phone" || one.NextCursor == nil {
+		one.Entries[0].Bill.Name != "Phone" || one.Entries[0].Bill.Currency != "EUR" || one.NextCursor == nil {
 		t.Fatalf("page 1 = %+v", one)
 	}
 	res := s.e.As(s.jordan).Do("GET", at("/history?limit=1&cursor=%s", *one.NextCursor), nil)
@@ -798,6 +804,52 @@ func TestBillCurrencyAndPast(t *testing.T) {
 	want := map[int64]string{s.billOf(t, loan): "EUR false", due.ID: "USD false", late.ID: "USD false", stopped.ID: "USD true", once.ID: "USD true", open.ID: "USD false"}
 	if !maps.Equal(got, want) {
 		t.Fatalf("list = %v, want %v", got, want)
+	}
+}
+
+// TestSplitNeedsDollars: nothing in another currency can be split. A new bill is
+// refused on the account it is paid from.
+func TestSplitNeedsDollars(t *testing.T) {
+	s := newLinkSetup(t)
+	bill := s.addBill(t, s.jordan, map[string]any{"paidFromAccountId": s.everyday})
+	dollars := s.splitBill(t, map[string]any{"paidFromAccountId": nil})
+	scalar(t, s.e, `update accounts set currency = 'EUR' where id = $1 returning 0`, s.everyday)
+	split := map[string]any{"groupId": s.group, "billTypeId": s.billType, "payerId": s.casey}
+	for _, c := range []struct {
+		method, path string
+		body         any
+		status       int
+		field, want  string
+	}{
+		{"PUT", at("/bills/%d/split", bill.ID), s.splitBody("2026-12-20"), 409, "", "Only a bill in US dollars can be split."},
+		{"POST", at("/bills"), phoneBill(map[string]any{"paidFromAccountId": s.everyday, "split": split}), 422, "paidFromAccountId",
+			"Only a bill in US dollars can be split. Choose an account in US dollars."},
+		{"PUT", at("/bills/%d", dollars.ID), phoneBill(map[string]any{"revision": dollars.Revision, "paidFromAccountId": s.everyday}), 422, "paidFromAccountId",
+			"Choose a visible checking or savings account in US dollars that you can edit."},
+		{"PUT", at("/transactions/%d/split", s.tx), map[string]any{"groupId": s.group, "billTypeId": s.billType}, 409, "", "Only a payment in US dollars can be split."},
+		{"POST", at("/transactions/%d/bill", s.tx), phoneBill(map[string]any{"firstOn": "2026-11-10", "split": split}), 422, "paidFromAccountId",
+			"Only a bill in US dollars can be split. Choose an account in US dollars."},
+	} {
+		if p := wantProblem(t, s.e.As(s.jordan).Do(c.method, c.path, c.body), c.status); p.Field != c.field || p.Detail != c.want {
+			t.Errorf("%s %s = %+v", c.method, c.path, p)
+		}
+	}
+	if b := s.readBill(t, s.jordan, bill.ID); b.Currency != "EUR" || b.Can["split"] {
+		t.Errorf("a bill in %s, can split %v", b.Currency, b.Can["split"])
+	}
+}
+
+// TestBillMoveTo: a bill names the loans it can go on as.
+func TestBillMoveTo(t *testing.T) {
+	s := newLinkSetup(t)
+	loan := carLoan(t, s.e, s.jordan)
+	b := s.addBill(t, s.jordan, nil)
+	if got := s.readBill(t, s.jordan, b.ID).MoveTo; len(got) != 1 || got[0].ID != loan || got[0].Name == "" {
+		t.Errorf("a bill can go on as %+v", got)
+	}
+	res := s.e.As(s.jordan).Do("GET", at("/bills/%d", s.billOf(t, loan)), nil)
+	if !strings.Contains(string(res.Body), `"moveTo":[]`) {
+		t.Errorf("the loan's own bill = %s", res.Body)
 	}
 }
 

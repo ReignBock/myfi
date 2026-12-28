@@ -420,7 +420,8 @@ func (s *Service) followAmount(ctx context.Context, tx pgx.Tx, txID, acct, dueID
 // CreateBillFromTransaction makes a bill of the actor's as CreateBill does, whose
 // first due date the transaction pays. Without in.PaidFrom the bill is paid from
 // the transaction's account, and in.Actual means nothing. The rules of LinkToDue
-// apply. Both are stored, or neither.
+// apply, and with in.Split the transaction must be in US dollars. Both are stored,
+// or neither.
 func (s *Service) CreateBillFromTransaction(ctx context.Context, actor money.PersonID, txID int64, in BillInput) (BillView, error) {
 	acct, err := accountOfTransaction(ctx, s.db, txID)
 	if err != nil {
@@ -437,6 +438,13 @@ func (s *Service) CreateBillFromTransaction(ctx context.Context, actor money.Per
 		in.PaidFrom = &acct
 	}
 	in.Actual = nil
+	if in.Split != nil && *in.PaidFrom != acct {
+		if ok, err := inDollars(ctx, s.db, acct); err != nil {
+			return BillView{}, err
+		} else if !ok {
+			return BillView{}, &ConflictError{Reason: reasonNotDollars}
+		}
+	}
 	return s.createBill(ctx, actor, in, func(tx pgx.Tx, b bills.Bill) error {
 		d, err := bills.StoreDue(ctx, tx, b, b.Schedule.First)
 		if err != nil {

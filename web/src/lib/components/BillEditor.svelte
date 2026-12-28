@@ -45,19 +45,18 @@
 		/** A new bill opens with Split on. */
 		startSplit?: boolean;
 		firstGroup?: number | null;
-		/**
-		 * saved is undefined when the change took the person's sight of the bill. id
-		 * is the bill that was changed, and undefined for a new one.
-		 */
-		onsaved: (
-			saved: BillSummary | undefined,
-			form: BillFormState,
-			id: number | undefined
-		) => Promise<void> | void;
+		/** saved is undefined when the change took the person's sight of the bill. */
+		onsaved: (saved: BillSummary | undefined, form: BillFormState) => Promise<void> | void;
 		/** The bill was changed or deleted elsewhere: runs before the form goes on with what it is now. */
-		onstale?: (id: number) => Promise<unknown>;
+		onstale?: () => Promise<unknown>;
 		oncancel?: () => void;
 	} = $props();
+
+	const uid = $props.id();
+
+	// An answer can come after the form is gone. It goes to the callbacks of the
+	// screen the form was opened on, not to those of the one that shows by then.
+	const told = untrack(() => ({ saved: onsaved, stale: onstale }));
 
 	// The bill the form shows: a newer one after someone else changed it.
 	let base = $state.raw(untrack(() => bill));
@@ -91,6 +90,9 @@
 		picks ? (choices.find((a) => a.id === picked)?.currency ?? 'USD') : (base?.currency ?? 'USD')
 	);
 
+	// Groups count in US dollars.
+	const foreign = $derived(currency !== 'USD');
+
 	// What was paid follows the amount until the person types another.
 	function typeAmount(value: string) {
 		if (form.actual === form.amount) form.actual = value;
@@ -120,7 +122,7 @@
 			const saved = base
 				? await call(api.PUT('/bills/{billId}', { params: { path: { billId: base.id } }, body }))
 				: await call(api.POST('/bills', { body }));
-			await onsaved(saved, form, base?.id);
+			await told.saved(saved, form);
 		} catch (err) {
 			await fail(err);
 			void showErrors();
@@ -137,7 +139,7 @@
 		errors = { top: problemText(err, 'The bill could not be saved. Try again.') };
 		if (!base || !(err instanceof ApiError)) return;
 		if (err.status === 409) await takeNew(base);
-		else if (err.status === 404) await onstale?.(base.id);
+		else if (err.status === 404) await told.stale?.();
 	}
 
 	// Someone else changed the bill: the form takes the new values and keeps what
@@ -152,7 +154,7 @@
 			form = mergeBillForm(form, shown, next);
 			shown = next;
 			base = fresh;
-			await onstale?.(old.id);
+			await told.stale?.();
 		} catch {
 			// The message above still says what happened.
 		}
@@ -265,10 +267,20 @@
 			</Field>
 		{/if}
 
-		<label class="switch">
-			<input type="checkbox" bind:checked={form.splitOn} />
-			Split with {groups.length === 1 ? groups[0]!.name : 'a group'}
-		</label>
+		<div>
+			<label class="switch">
+				<input
+					type="checkbox"
+					bind:checked={form.splitOn}
+					disabled={foreign}
+					aria-describedby={foreign ? `${uid}-foreign` : undefined}
+				/>
+				Split with {groups.length === 1 ? groups[0]!.name : 'a group'}
+			</label>
+			{#if foreign}<p class="why" id="{uid}-foreign">
+					Only a bill in US dollars can be split.
+				</p>{/if}
+		</div>
 		{#if form.splitOn}
 			<BillSplitForm
 				bind:split={form.split}
@@ -319,6 +331,15 @@
 		height: 20px;
 		margin: 0;
 		accent-color: var(--accent);
+	}
+	.switch:has(input:disabled) {
+		color: var(--muted);
+		cursor: default;
+	}
+	.why {
+		margin: 0;
+		color: var(--muted);
+		font-size: var(--text-sm);
 	}
 	/* On phones Save stays in reach: it sticks to the bottom, above the tab bar and its raised Add. */
 	.actions {

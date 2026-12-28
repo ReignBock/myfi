@@ -206,7 +206,7 @@ func toAllHistoryEntry(e accounts.FeedEntry, people map[money.PersonID]string) (
 		out.Members = &members
 	case accounts.FeedBill:
 		out.Source = gen.AllHistoryEntrySourceBill
-		out.Bill = &gen.HistoryBill{Id: e.OwnBillID, Name: e.BillName}
+		out.Bill = &gen.HistoryBill{Id: e.OwnBillID, Name: e.BillName, Currency: e.Currency}
 	default:
 		out.Source = gen.AllHistoryEntrySourceProfile
 	}

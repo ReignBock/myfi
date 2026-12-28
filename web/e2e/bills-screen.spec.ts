@@ -1,4 +1,4 @@
-import type { APIRequestContext, Page } from '@playwright/test';
+import type { APIRequestContext, Page, TestInfo } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { longDay, openRow, rowAction, signInNew, transactionRow } from './helpers';
 import { closeSeeds, monthName, ok, origin, seedGroup } from './seed';
@@ -497,18 +497,25 @@ async function follow(page: Page, path: string) {
 	}, path);
 }
 
-/** Holds the answer of one request until release is called. The server has made the change by then. */
-async function hold(page: Page, method: string, path: RegExp) {
+// A context's first route turns interception on, and a request sent at that moment
+// can slip past it. This one turns it on before the page and its service worker load.
+test.beforeEach(({ context }) => context.route('**/no-such-request', (route) => route.abort()));
+
+/**
+ * Holds the answer of one request until release is called. The server has made
+ * the change by then, unless the request fails.
+ */
+async function hold(page: Page, method: string, path: RegExp, fails = false) {
 	let free = () => {};
 	let arrived = () => {};
 	const freed = new Promise<void>((done) => (free = done));
 	const answered = new Promise<void>((done) => (arrived = done));
 	await page.context().route(path, async (route) => {
 		if (route.request().method() !== method) return route.fallback();
-		const response = await route.fetch();
+		const response = fails ? undefined : await route.fetch();
 		arrived();
 		await freed;
-		await route.fulfill({ response });
+		await route.fulfill(response ? { response } : { status: 500 });
 	});
 	return {
 		/** Waits until the server has answered. */
@@ -665,7 +672,7 @@ test('a bill in another currency never shows dollars', async ({ page }, info) =>
 		})
 	);
 	// The bank sets an account's currency, so the answers are changed here.
-	await page.context().route(/\/api\/v1\/(bills|accounts)(\/\d+)?$/, async (route) => {
+	await page.context().route(/\/api\/v1\/((bills|accounts)(\/\d+)?$|history\b)/, async (route) => {
 		if (route.request().method() !== 'GET') return route.fallback();
 		const response = await route.fetch();
 		const text = (await response.text()).replaceAll('"currency":"USD"', '"currency":"EUR"');
@@ -703,6 +710,26 @@ test('a bill in another currency never shows dollars', async ({ page }, info) =>
 	await page.getByLabel('Paid from', { exact: true }).selectOption({ label: 'Lisbon cash' });
 	await expect(main).toContainText('EUR', { useInnerText: true });
 	await expect(main).not.toContainText('$', { useInnerText: true });
+	// Groups count in US dollars.
+	await expect(main.getByRole('checkbox', { name: /^Split with/ })).toBeDisabled();
+	await expect(main.getByText('Only a bill in US dollars can be split.')).toBeVisible();
+	await page.getByLabel('Paid from', { exact: true }).selectOption({ index: 0 });
+	await expect(main.getByRole('checkbox', { name: /^Split with/ })).toBeEnabled();
+
+	// The totals name what they leave out, and the full History has no dollars either.
+	await addOwn(page.request, 'Lisbon water', 9000, addDays(today, -1));
+	await page.goto('/bills');
+	const left = main.getByRole('listitem').filter({ hasText: 'Left to pay this month' });
+	await expect(left).toContainText('$0');
+	await expect(left).toContainText('Plus 90 EUR');
+	const late = main
+		.getByRole('listitem')
+		.filter({ has: page.getByText('Overdue', { exact: true }) });
+	await expect(late).toContainText('Plus 90 EUR');
+	await page.goto('/history');
+	const change = main.getByRole('listitem').filter({ hasText: 'Lisbon rent' });
+	await expect(change.first()).toContainText('EUR');
+	await expect(change.first()).not.toContainText('$', { useInnerText: true });
 });
 
 test('a late answer for one bill leaves the next one alone', async ({ page }, info) => {
@@ -757,6 +784,145 @@ test('a late answer for one bill leaves the next one alone', async ({ page }, in
 	await removed.release();
 	await page.waitForTimeout(500);
 	await expect(page).toHaveURL(new RegExp(`/bills/${third.id}$`));
+});
+
+/** Two bills of someone new, Alpha of their own and Beta split, with the page on Alpha after Beta. */
+async function twoBills(page: Page, info: TestInfo, base: string) {
+	const name = await signInNew(page, info, base);
+	const today = await todayOf(page.request);
+	const group = await ownGroup(page.request, name);
+	const alpha = await addOwn(page.request, 'Alpha bill', 1000, today);
+	const beta = await addOwn(page.request, 'Beta bill', 2000, today);
+	const types = await ok<{ id: number }[]>(
+		await page.request.get(`/api/v1/groups/${group.id}/bill-types`)
+	);
+	const me = await ok<{ person: { id: number } }>(await page.request.get('/api/v1/me'));
+	await ok(
+		await page.request.put(`/api/v1/bills/${beta.id}/split`, {
+			headers: origin,
+			data: {
+				groupId: group.id,
+				billTypeId: types[0]!.id,
+				payerId: me.person.id,
+				fromOn: today
+			}
+		})
+	);
+	const heading = (text: string) => page.getByRole('heading', { name: text, level: 1 });
+	const toBeta = async () => {
+		await follow(page, `/bills/${beta.id}`);
+		await expect(heading('Beta bill')).toBeVisible();
+	};
+	await page.goto(`/bills/${beta.id}`);
+	await expect(heading('Beta bill')).toBeVisible();
+	await follow(page, `/bills/${alpha.id}`);
+	await expect(heading('Alpha bill')).toBeVisible();
+	const editing = page.getByRole('dialog', { name: 'Edit bill' });
+	return {
+		alpha,
+		alphaTitle: heading('Alpha bill'),
+		betaTitle: heading('Beta bill'),
+		toBeta,
+		editing,
+		splitting: page.getByRole('dialog', { name: 'Split this bill' }),
+		payments: page.getByRole('region', { name: 'Payments' }),
+		openSplit: () => page.getByRole('button', { name: 'Split this bill' }).click(),
+		/** Saves a new amount of Alpha, and holds the answer. */
+		async saveSlowly(amount: string) {
+			await menuItem(page, 'Edit');
+			await editing.getByLabel('Amount').fill(amount);
+			const saved = await hold(page, 'PUT', new RegExp(`/api/v1/bills/${alpha.id}$`));
+			await editing.getByRole('button', { name: 'Save' }).click();
+			await saved.answered;
+			return saved;
+		}
+	};
+}
+
+test('a save that ends while its bill loads again leaves the bill showing', async ({
+	page
+}, info) => {
+	const t = await twoBills(page, info, 'Bill visits');
+	const saved = await t.saveSlowly('11');
+	await page.goBack();
+	await expect(t.betaTitle).toBeVisible();
+	const again = await hold(page, 'GET', new RegExp(`/api/v1/bills/${t.alpha.id}$`));
+	await page.goForward();
+	await again.answered;
+	await saved.release();
+	await page.waitForTimeout(500);
+	await again.release();
+	await expect(t.alphaTitle).toBeVisible();
+	await expect(t.payments).toContainText('$11');
+});
+
+test('a late save leaves a form of a later visit open', async ({ page }, info) => {
+	const t = await twoBills(page, info, 'Bill returns');
+	const saved = await t.saveSlowly('12');
+	await t.toBeta();
+	await page.goBack();
+	await expect(t.alphaTitle).toBeVisible();
+	await t.openSplit();
+	await expect(t.splitting.getByLabel('Bill type')).toBeVisible();
+	await saved.release();
+	await page.waitForTimeout(500);
+	await expect(t.splitting.getByLabel('Bill type')).toBeVisible();
+});
+
+test('a late save leaves a form opened after its own open', async ({ page }, info) => {
+	const t = await twoBills(page, info, 'Bill forms');
+	const saved = await t.saveSlowly('13');
+	await page.keyboard.press('Escape');
+	await expect(t.editing).toBeHidden();
+	await t.openSplit();
+	await expect(t.splitting.getByLabel('Bill type')).toBeVisible();
+	await saved.release();
+	await expect(t.payments).toContainText('$13');
+	await page.waitForTimeout(200);
+	await expect(t.splitting.getByLabel('Bill type')).toBeVisible();
+});
+
+test('a save that fails late says so in no other form', async ({ page }, info) => {
+	const t = await twoBills(page, info, 'Bill failures');
+	await t.openSplit();
+	const path = new RegExp(`/api/v1/bills/${t.alpha.id}/split$`);
+	const failing = await hold(page, 'PUT', path, true);
+	await t.splitting.getByRole('button', { name: 'Save' }).click();
+	await failing.answered;
+	await page.keyboard.press('Escape');
+	await expect(t.splitting).toBeHidden();
+	await t.openSplit();
+	await expect(t.splitting.getByRole('button', { name: 'Save' })).toBeEnabled();
+	await failing.release();
+	await page.waitForTimeout(500);
+	await expect(t.splitting.getByRole('alert')).toHaveCount(0);
+});
+
+test('the end of a save takes no focus on another bill', async ({ page }, info) => {
+	const t = await twoBills(page, info, 'Bill focus');
+	await t.openSplit();
+	const split = await hold(page, 'PUT', new RegExp(`/api/v1/bills/${t.alpha.id}/split$`));
+	await t.splitting.getByRole('button', { name: 'Save' }).click();
+	await split.answered;
+	await t.toBeta();
+	await expect(page.locator('#split-title')).toBeVisible();
+	await split.release();
+	await page.waitForTimeout(500);
+	await expect(page.locator('#split-title')).not.toBeFocused();
+});
+
+test('a bill shows without waiting for the loans it could be', async ({ page }, info) => {
+	await signInNew(page, info, 'Bill loans');
+	const today = await todayOf(page.request);
+	await addLoan(page.request, 'Boat loan', today);
+	const bill = await addOwn(page.request, 'Boat payment', 9000, today);
+	await page.context().route(/\/api\/v1\/accounts\/\d+\/details$/, () => {});
+	await page.goto(`/bills/${bill.id}`);
+	await expect(page.getByRole('heading', { name: 'Boat payment', level: 1 })).toBeVisible();
+	await menuItem(page, 'This is a loan payment');
+	await expect(
+		page.getByRole('dialog', { name: 'This is a loan payment' }).getByLabel('Account')
+	).toContainText('Boat loan');
 });
 
 /** Goes to Income while an answer is held, and stays there when it comes. */
