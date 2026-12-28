@@ -119,8 +119,8 @@
 		return bill.people.find((p) => p.id === id)?.name ?? 'Someone';
 	}
 
-	function amount(cents: number): string {
-		return formatMoney(cents, bill.currency);
+	function amount(d: BillDue, cents: number): string {
+		return formatMoney(cents, d.currency);
 	}
 
 	async function act(id: string, fallback: string, fn: () => Promise<unknown>): Promise<void> {
@@ -226,7 +226,9 @@
 		await told.changed();
 		editing.delete(was);
 		await closeForm(id);
-		if (actualCents != null) told.actual(actualCents, rowButton(id));
+		// Dollars of a split that ended say nothing of a bill in another currency.
+		if (actualCents != null && due.currency === bill.currency)
+			told.actual(actualCents, rowButton(id));
 	}
 </script>
 
@@ -250,7 +252,7 @@
 			{const paid = $derived(paidAmount(d))}
 			{const first = $derived(d.transactions[0])}
 			{const late = $derived(d.status === 'overdue')}
-			{const stands = $derived(statusText(d.status, partPaid(d), bill.currency))}
+			{const stands = $derived(statusText(d.status, partPaid(d), d.currency))}
 			<tr class={['line', { open: isOpen }]} onclick={(e) => rowClick(e, id)}>
 				<td class="desc">
 					<span class="when">{formatDate(d.dueOn)}</span>{#if d.payoff}<span class="note">
@@ -259,14 +261,14 @@
 				</td>
 				<td class="amt wide">
 					{#if d.predicted}<WordTag tag="Estimate" before />{/if}{d.expectedCents != null
-						? amount(d.expectedCents)
+						? amount(d, d.expectedCents)
 						: ''}
 				</td>
 				<td class="amt">
-					{#if paid != null}{amount(paid)}{:else if d.expectedCents != null}<span
+					{#if paid != null}{amount(d, paid)}{:else if d.expectedCents != null}<span
 							class="phone expected"
 						>
-							{#if d.predicted}<WordTag tag="Estimate" before />{/if}{amount(d.expectedCents)}
+							{#if d.predicted}<WordTag tag="Estimate" before />{/if}{amount(d, d.expectedCents)}
 						</span>{/if}
 				</td>
 				<td class="wide desc">
@@ -318,7 +320,7 @@
 													block
 												/>
 											</span>
-											<span class="sum">{amount(p.amountCents)}</span>
+											<span class="sum">{amount(d, p.amountCents)}</span>
 											{#if p.transactionId != null && !d.settled}
 												<Button
 													variant="quiet"
@@ -446,7 +448,9 @@
 	{#snippet body()}
 		{#if marking}
 			<p>
-				{marking.expectedCents != null ? `${amount(marking.expectedCents)} due` : 'The payment due'}
+				{marking.expectedCents != null
+					? `${amount(marking, marking.expectedCents)} due`
+					: 'The payment due'}
 				{formatDate(marking.dueOn)} counts as paid. This cannot be undone.
 			</p>
 		{/if}
@@ -459,6 +463,9 @@
 	}
 	.line {
 		cursor: pointer;
+	}
+	table .desc {
+		overflow-wrap: anywhere;
 	}
 	.when {
 		white-space: nowrap;
@@ -565,7 +572,8 @@
 	.error {
 		color: var(--attention);
 	}
-	@media (max-width: 767px) {
+	/* A small screen beside the sidebar has no room for the columns either. */
+	@media (max-width: 1023px) {
 		.wide {
 			display: none;
 		}

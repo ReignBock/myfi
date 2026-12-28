@@ -2697,6 +2697,11 @@ export interface components {
              */
             dueOn: string;
             /**
+             * @description The currency of its amounts. It is the bill's, except on a due date that a group shared before the split ended: that one stays in USD.
+             * @example USD
+             */
+            currency: string;
+            /**
              * Format: int64
              * @example 13840
              */
@@ -2767,7 +2772,7 @@ export interface components {
             /** @description True when the caller sees only that an account of theirs pays a bill of a group they are not in. `name` is then Split bill, and `repeat`, `firstOn` and `split` are left out. */
             nameHidden: boolean;
             /**
-             * @description The currency of every amount of the bill. A total over bills, such as what is overdue or left this month, counts only those in USD.
+             * @description The currency of the bill's amounts. A due date has its own. A total over bills, such as what is overdue or left this month, counts only those in USD.
              * @example USD
              */
             currency: string;
@@ -2828,16 +2833,31 @@ export interface components {
              */
             lastPaidCents?: number;
             /**
+             * @description The currency of that due date. Left out when none is paid.
+             * @example USD
+             */
+            lastCurrency?: string;
+            /**
              * @description How many due dates are overdue.
              * @example 0
              */
             overdueCount: number;
             /**
              * Format: int64
-             * @description What is left to pay of those.
+             * @description What is left to pay of those, in `currency`.
              * @example 0
              */
             overdueCents: number;
+            /**
+             * Format: int64
+             * @description What is left to pay of the overdue ones that a group shared before the split ended, in USD, on a bill in another currency. Left out when it is nothing.
+             */
+            sharedOverdueCents?: number;
+            /**
+             * Format: int64
+             * @description The same for what is due by the end of this month, `sharedOverdueCents` included.
+             */
+            sharedLeftThisMonthCents?: number;
             /**
              * Format: int64
              * @description What is left to pay by the end of this month, `overdueCents` included.

@@ -489,7 +489,7 @@
 	}
 	/* On a phone a row stacks: the transaction and its amount on top, then
 	   the question, how far apart they are, and the buttons. */
-	@media (max-width: 767px) {
+	@media (max-width: 1023px) {
 		thead {
 			position: absolute;
 			width: 1px;

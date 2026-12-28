@@ -137,7 +137,7 @@
 	}
 	/* Figures side by side share their lines, so the values line up when one
 	   label takes two. */
-	@media (max-width: 767px) {
+	@media (max-width: 1023px) {
 		.figure {
 			display: grid;
 			grid-row: span 3;

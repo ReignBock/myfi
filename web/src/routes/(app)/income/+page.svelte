@@ -294,6 +294,10 @@
 	.name {
 		font-weight: 500;
 	}
+	/* A long name breaks, so the row's menu stays on the screen. */
+	.desc {
+		overflow-wrap: anywhere;
+	}
 	table {
 		margin-top: var(--space-5);
 	}
@@ -305,7 +309,7 @@
 	.wide {
 		display: none;
 	}
-	@media (min-width: 768px) {
+	@media (min-width: 1024px) {
 		.wide {
 			display: table-cell;
 		}

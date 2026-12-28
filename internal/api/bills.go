@@ -123,7 +123,7 @@ func toBillDueStatus(s accounts.BillStatus) gen.BillDueStatus {
 
 func toBillDue(d accounts.BillDue) gen.BillDue {
 	out := gen.BillDue{ScheduledOn: date(d.ScheduledOn), DueOn: date(d.On), ExpectedCents: centsPtr(d.Expected), ActualCents: centsPtr(d.Actual),
-		LeftCents: int64(d.Left), Status: toBillDueStatus(d.Status), Comment: d.Comment, Transactions: toBillPayments(d.Links), Settled: d.Settled,
+		LeftCents: int64(d.Left), Currency: d.Currency, Status: toBillDueStatus(d.Status), Comment: d.Comment, Transactions: toBillPayments(d.Links), Settled: d.Settled,
 		Can: gen.BillDueCan{Change: d.Can.Change, Portions: d.Can.Percentages, Handled: d.Can.Handle}}
 	if d.Entry != nil {
 		e := toSplitEntry(*d.Entry)
@@ -162,7 +162,13 @@ func toBillSummary(v accounts.BillView) gen.BillSummary {
 	}
 	if v.Last != nil {
 		status := gen.BillSummaryLastStatus(toBillDueStatus(v.Last.Status))
-		out.LastStatus, out.LastPaidCents = &status, centsPtr(v.Last.PaidAmount())
+		out.LastStatus, out.LastPaidCents, out.LastCurrency = &status, centsPtr(v.Last.PaidAmount()), &v.Last.Currency
+	}
+	if v.SharedOverdue != 0 {
+		out.SharedOverdueCents = centsPtr(&v.SharedOverdue)
+	}
+	if v.SharedLeft != 0 {
+		out.SharedLeftThisMonthCents = centsPtr(&v.SharedLeft)
 	}
 	return out
 }
@@ -171,7 +177,8 @@ func toBillDetail(v accounts.BillView, dues []accounts.BillDue) gen.BillDetail {
 	b := toBillSummary(v)
 	out := gen.BillDetail{Id: b.Id, Revision: b.Revision, Kind: gen.BillDetailKind(b.Kind), Name: b.Name, NameHidden: b.NameHidden,
 		Currency: b.Currency, Past: b.Past, ExpectedCents: b.ExpectedCents, Repeat: b.Repeat, FirstOn: b.FirstOn, StoppedOn: b.StoppedOn, AccountId: b.AccountId,
-		PaidFromAccountId: b.PaidFromAccountId, PaidFromName: b.PaidFromName, OwnerName: b.OwnerName, Split: b.Split, Next: b.Next, LastPaidCents: b.LastPaidCents, OverdueCount: b.OverdueCount,
+		PaidFromAccountId: b.PaidFromAccountId, PaidFromName: b.PaidFromName, OwnerName: b.OwnerName, Split: b.Split, Next: b.Next, LastPaidCents: b.LastPaidCents, LastCurrency: b.LastCurrency,
+		SharedOverdueCents: b.SharedOverdueCents, SharedLeftThisMonthCents: b.SharedLeftThisMonthCents, OverdueCount: b.OverdueCount,
 		OverdueCents: b.OverdueCents, LeftThisMonthCents: b.LeftThisMonthCents, Can: b.Can,
 		Dues: make([]gen.BillDue, 0, len(dues)), People: toPeople(v.People),
 		MoveTo: make([]gen.BillAccountChoice, 0, len(v.MoveTo))}

@@ -242,6 +242,9 @@
 	tbody tr {
 		cursor: pointer;
 	}
+	td {
+		overflow-wrap: anywhere;
+	}
 	.late {
 		color: var(--attention);
 		font-weight: 600;
@@ -258,7 +261,8 @@
 		color: var(--muted);
 		font-size: var(--text-xs);
 	}
-	@media (max-width: 767px) {
+	/* A small screen beside the sidebar has no room for the columns either. */
+	@media (max-width: 1023px) {
 		.wide {
 			display: none;
 		}
@@ -272,9 +276,6 @@
 		}
 		tbody td {
 			vertical-align: top;
-		}
-		td.desc {
-			overflow-wrap: anywhere;
 		}
 		/* A tap anywhere on the row opens it. The link alone is 24px tall, the least for a target. */
 		td.desc a {

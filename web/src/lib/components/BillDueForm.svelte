@@ -49,7 +49,7 @@
 	let formEl = $state<HTMLFormElement>();
 
 	const range = $derived(dateWindow(today));
-	const unit = $derived(moneyUnit(bill.currency));
+	const unit = $derived(moneyUnit(due.currency));
 
 	onMount(() => formEl?.querySelector<HTMLElement>('input, textarea')?.focus());
 

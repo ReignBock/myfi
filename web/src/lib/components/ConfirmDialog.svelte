@@ -108,6 +108,7 @@
 		border-radius: var(--radius);
 		background: var(--surface);
 		color: var(--text);
+		overflow-wrap: anywhere;
 	}
 	/* The title stays clear of the X at the top right. */
 	h2 {

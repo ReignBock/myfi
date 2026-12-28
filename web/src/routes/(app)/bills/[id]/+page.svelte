@@ -195,7 +195,9 @@
 
 	const at = (id: number) => ({ params: { path: { billId: id } } });
 
-	const amount = (cents: number) => formatMoney(cents, bill?.currency ?? 'USD');
+	/** An amount of a due date, or of the bill itself. */
+	const amount = (cents: number, due?: BillDue | null) =>
+		formatMoney(cents, due?.currency ?? bill?.currency ?? 'USD');
 
 	const facts = $derived.by((): Fact[] => {
 		if (!bill) return [];
@@ -345,9 +347,12 @@
 		return undefined;
 	}
 
-	/** Says that a save of the form failed when it no longer shows, and whether it did. */
+	/**
+	 * Says that a save of the form failed when it no longer shows, or is about to go
+	 * with the page, and whether it did.
+	 */
 	const lost = (v: number, o: number) => async (e: unknown, fallback: string) => {
-		if (shows(o)) return false;
+		if (shows(o) && here()) return false;
 		await refused(v, o, e, fallback);
 		return true;
 	};
@@ -618,13 +623,19 @@
 			<Figure
 				label="Expected"
 				help={billExpectedHelp(bill.kind !== 'bill', bill.can.change, next?.can.change ?? false)}
-				value={expected != null ? amount(expected) : 'None'}
+				value={expected != null
+					? amount(expected, next?.expectedCents != null ? next : null)
+					: 'None'}
 				tag={next?.predicted ? 'Estimate' : undefined}
 			/>
 			<Figure
 				label="Last paid"
 				help={billLastPaidHelp}
-				value={last ? (lastCents != null ? amount(lastCents) : 'Paid another way') : 'Not yet'}
+				value={last
+					? lastCents != null
+						? amount(lastCents, last)
+						: 'Paid another way'
+					: 'Not yet'}
 				note={last ? formatDate(last.dueOn) : undefined}
 			/>
 		</Figures>

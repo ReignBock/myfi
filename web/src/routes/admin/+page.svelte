@@ -214,6 +214,13 @@
 		color: var(--text);
 		font-size: var(--text-sm);
 		font-weight: 500;
+		overflow-wrap: anywhere;
+	}
+	/* The day goes above the time, so the row's menu stays on the screen. */
+	@media (max-width: 1023px) {
+		.date {
+			white-space: normal;
+		}
 	}
 	.id {
 		display: block;

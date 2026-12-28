@@ -1063,6 +1063,39 @@ func TestDueBeforeSplitInDollars(t *testing.T) {
 	f.linkDue(f.jordan, f.tx(f.everyday, "2026-11-10", -6500, "PHONE CO"), bill, "2026-11-10")
 }
 
+// TestKeptDueInDollars: a due date that keeps its group entry after the split ends
+// shows in US dollars and counts apart, whatever the bill's account is in.
+func TestKeptDueInDollars(t *testing.T) {
+	f := newLinkFixture(t)
+	euros := f.syncedAccount(f.jordan, accounts.KindChecking, "Euros")
+	bill := f.addBill(f.jordan, f.paidFrom(phone("2026-11-10"), euros)).ID
+	f.split(f.jordan, bill, f.halves("2026-11-10"))
+	paid := accounts.DueInput{Actual: ptr(money.Cents(6400))}
+	if _, err := f.svc.UpdateDue(f.ctx, f.jordan, bill, day("2026-11-10"), paid); err != nil {
+		t.Fatal(err)
+	}
+	f.exec(`update accounts set currency = 'EUR' where id = $1`, euros)
+	if _, err := f.svc.EndBillSplit(f.ctx, f.jordan, bill); err != nil {
+		t.Fatal(err)
+	}
+	v, dues := f.readBill(f.jordan, bill)
+	if v.Currency != "EUR" || dues[0].Currency != "USD" || v.Last == nil || v.Last.Currency != "USD" {
+		t.Errorf("bill in %s, paid due date in %s, last %+v", v.Currency, dues[0].Currency, v.Last)
+	}
+	if v.Next == nil || v.Next.Currency != "EUR" {
+		t.Errorf("next = %+v", v.Next)
+	}
+	// Not paid after all: it is overdue in dollars, and no euros are.
+	d, err := f.svc.UpdateDue(f.ctx, f.jordan, bill, day("2026-11-10"), accounts.DueInput{ClearActual: ptr(true)})
+	if err != nil || d.Currency != "USD" {
+		t.Fatalf("cleared = %+v, %v", d, err)
+	}
+	v, _ = f.readBill(f.jordan, bill)
+	if v.Overdue != 0 || v.LeftThisMonth != 0 || v.SharedOverdue != 6500 || v.SharedLeft != 6500 || v.OverdueCount != 1 {
+		t.Errorf("totals = %+v", v)
+	}
+}
+
 // TestLinkEntryOneCurrency: so does a link to a group's entry, and one of a new bill.
 func TestLinkEntryOneCurrency(t *testing.T) {
 	f := newLinkFixture(t)

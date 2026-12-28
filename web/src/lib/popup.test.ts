@@ -31,6 +31,15 @@ describe('popupPosition', () => {
 			maxWidth: 480
 		});
 	});
+
+	it('keeps its margins when its button reaches past the right edge', () => {
+		for (const right of [310, 340, 900])
+			expect(popupPosition({ right, bottom: 60 }, 320)).toEqual({
+				top: 64,
+				right: 16,
+				maxWidth: 288
+			});
+	});
 });
 
 describe('fitTop', () => {

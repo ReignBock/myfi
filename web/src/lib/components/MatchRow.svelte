@@ -262,7 +262,7 @@
 		margin-left: calc(-1 * var(--space-1));
 	}
 	/* On a phone a long name breaks, so the row stays on the screen. */
-	@media (max-width: 767px) {
+	@media (max-width: 1023px) {
 		.match {
 			overflow-wrap: anywhere;
 		}

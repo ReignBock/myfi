@@ -45,6 +45,9 @@ type BillDue struct {
 	Entry  *splits.Bill // nil when not split
 	// Settled says that the month of Entry is settled.
 	Settled bool
+	// Currency is what its amounts are in: US dollars when a group shares it, also
+	// after the split ended, else the bill's currency.
+	Currency string
 	// AmountDue is the account's amount due that this is, for a due date of an
 	// account's payment that nobody shares. Two of one card can have the same date.
 	AmountDue *Due
@@ -98,7 +101,9 @@ type BillActions struct {
 // pay of those, and LeftThisMonth of every one due by the end of this month. People
 // are those that Split and the entries name, and MoveTo the accounts that
 // MoveBillToAccount takes for the bill; only GetBill fills these in. Every amount
-// is in Currency. Past says that nothing is left to pay of a bill that is stopped
+// is in Currency, except those of a due date in another, which is a shared one of a
+// split that ended: SharedOverdue and SharedLeft are what is left of these, in US
+// dollars. Past says that nothing is left to pay of a bill that is stopped
 // or due once. OwnerName names the owner, whose default paying account pays the
 // bill without PaidFrom, for someone else who can pick that account.
 //
@@ -122,11 +127,12 @@ type BillView struct {
 	OverdueCount int
 	Overdue      money.Cents
 	// LeftThisMonth includes Overdue.
-	LeftThisMonth money.Cents
-	Rights        BillRights
-	Can           BillActions
-	People        []splits.Member
-	MoveTo        []Account
+	LeftThisMonth             money.Cents
+	SharedOverdue, SharedLeft money.Cents
+	Rights                    BillRights
+	Can                       BillActions
+	People                    []splits.Member
+	MoveTo                    []Account
 }
 
 // ListBills returns the bills the actor can see, by the date of the oldest due
@@ -566,7 +572,7 @@ func (s *Service) fillView(ctx context.Context, q querier, actor money.PersonID,
 		d := x.Due
 		x.Left = x.left()
 		if r.Anonymous {
-			out = append(out, BillDue{Status: x.Status, Left: x.Left,
+			out = append(out, BillDue{Status: x.Status, Left: x.Left, Currency: v.Currency,
 				Due: bills.Due{BillID: d.BillID, ScheduledOn: d.ScheduledOn, On: d.On, Expected: d.Expected, Actual: d.Actual}})
 			continue
 		}
@@ -589,6 +595,9 @@ func (s *Service) fillView(ctx context.Context, q querier, actor money.PersonID,
 		} else if sp != nil && !d.ScheduledOn.Before(sp.FromOn) {
 			in, shared = r.EditSplit, true
 		}
+		if x.Currency = v.Currency; shared {
+			x.Currency = usd
+		}
 		x.Can.Change = r.Edit && !slices.Contains(settled, d.ID) && !slices.Contains(closed, d.ID)
 		if b.AccountID == nil {
 			x.Can.Handle = x.Can.Change && len(x.Links) == 0
@@ -602,12 +611,16 @@ func (s *Service) fillView(ctx context.Context, q querier, actor money.PersonID,
 	}
 	end := lastOfMonth(s.today())
 	for i := range out {
+		overdue, left := &v.Overdue, &v.LeftThisMonth
+		if out[i].Currency != v.Currency {
+			overdue, left = &v.SharedOverdue, &v.SharedLeft
+		}
 		if out[i].Status == BillOverdue {
 			v.OverdueCount++
-			v.Overdue += out[i].Left
+			*overdue += out[i].Left
 		}
 		if !out[i].On.After(end) {
-			v.LeftThisMonth += out[i].Left
+			*left += out[i].Left
 		}
 		if v.Next == nil && (out[i].Status == BillOverdue || out[i].Status == BillNotPaid) {
 			v.Next = &out[i]

@@ -1214,8 +1214,9 @@
 		text-align: right;
 		white-space: nowrap;
 	}
-	/* A phone: a tag goes above its amount, and a long word breaks. */
-	@media (max-width: 767px) {
+	/* A phone, or a small screen beside the sidebar: a tag goes above its amount,
+	   and a long word breaks. */
+	@media (max-width: 1023px) {
 		.amount {
 			flex-wrap: wrap;
 			justify-content: flex-end;
@@ -1236,8 +1237,8 @@
 		display: flex;
 		justify-content: flex-end;
 	}
-	/* A phone has no room for the buttons side by side: they stack. */
-	@media (max-width: 767px) {
+	/* Such a screen has no room for the buttons side by side: they stack. */
+	@media (max-width: 1023px) {
 		.quick {
 			flex-direction: column;
 			align-items: flex-end;

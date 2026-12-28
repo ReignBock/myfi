@@ -52,6 +52,7 @@ function due(on: string, cents: number, over: Partial<BillDue> = {}): BillDue {
 		dueOn: on,
 		expectedCents: cents,
 		leftCents: status === 'overdue' || status === 'notPaid' ? cents : 0,
+		currency: 'USD',
 		status,
 		comment: '',
 		transactions: [],
@@ -211,6 +212,27 @@ describe('totals', () => {
 		const crown = bill('Cabin', '2026-12-20', 700, 700, { currency: 'DKK' });
 		expect(otherCurrencies([...euros, crown], 'leftThisMonthCents')).toBe('Plus 7 DKK, 90 EUR');
 		expect(otherCurrencies([...euros, crown], 'overdueCents')).toBe('Plus 7 DKK, 80 EUR');
+	});
+
+	it('counts the dollars of a split that ended on a bill in another currency', () => {
+		const kept = {
+			...due('2026-12-10', 6500, { currency: 'USD' })
+		};
+		const b = {
+			...sketch[0]!,
+			currency: 'EUR',
+			next: kept,
+			overdueCents: 0,
+			leftThisMonthCents: 700,
+			sharedOverdueCents: 6500,
+			sharedLeftThisMonthCents: 6500
+		};
+		expect(overdueTotal([b])).toBe(6500);
+		expect(leftToPayThisMonth([b])).toBe(6500);
+		expect(otherCurrencies([b], 'leftThisMonthCents')).toBe('Plus 7 EUR');
+		expect(billRows([b]).current[0]).toMatchObject({ amountCents: 6500, currency: 'USD' });
+		const past = { ...b, past: true, next: undefined, lastPaidCents: 6400, lastCurrency: 'USD' };
+		expect(billRows([past]).past[0]).toMatchObject({ amountCents: 6400, currency: 'USD' });
 	});
 
 	it('is nothing without bills', () => {

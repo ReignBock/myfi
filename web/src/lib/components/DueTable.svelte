@@ -173,12 +173,12 @@
 						</a>{#if note}<span class="note">{note}</span>{/if}
 					</td>
 					<td class="amt">
-						{#if d.predicted}<WordTag tag="Estimate" before />{/if}{#if d.overdue}<span
-								class="needs"
-								aria-hidden="true"
-							>
-								!
-							</span>{/if}{formatCents(d.amountCents)}
+						{#if d.predicted}<WordTag tag="Estimate" before />{/if}
+						<span class="sum">
+							{#if d.overdue}<span class="needs" aria-hidden="true">!</span>{/if}{formatCents(
+								d.amountCents
+							)}
+						</span>
 					</td>
 					<td class={{ warn: d.overdue }}>
 						{[status.text ?? status.word, status.paid].filter(Boolean).join(', ')}
@@ -242,6 +242,19 @@
 	}
 	.warn {
 		color: var(--attention);
+	}
+	.sum {
+		white-space: nowrap;
+	}
+	/* On a phone, or a small screen beside the sidebar, a tag goes above its amount,
+	   so the row's menu stays on the screen. */
+	@media (max-width: 1023px) {
+		table .amt {
+			white-space: normal;
+		}
+		.desc {
+			overflow-wrap: anywhere;
+		}
 	}
 	/* An overdue amount waits on the person: a red circle with a "!" before it. */
 	.needs {

@@ -213,6 +213,7 @@
 	.name {
 		flex: 1;
 		min-width: 0;
+		overflow-wrap: anywhere;
 	}
 	.muted {
 		color: var(--muted);
@@ -231,6 +232,7 @@
 	}
 	.add :global(.field) {
 		flex: 1;
+		min-width: 0;
 	}
 	section :global(.sk-field) {
 		height: 64px;

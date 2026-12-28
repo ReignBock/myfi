@@ -336,6 +336,7 @@
 		display: flex;
 		flex-direction: column;
 		min-width: 0;
+		overflow-wrap: anywhere;
 	}
 	.name {
 		font-weight: 600;

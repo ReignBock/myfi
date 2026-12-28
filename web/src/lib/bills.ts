@@ -66,7 +66,7 @@ function rowOf(b: BillSummary): BillRow {
 		name: b.name,
 		dueOn: b.next?.dueOn ?? (b.past ? (b.stoppedOn ?? b.firstOn ?? null) : null),
 		amountCents: (b.past ? b.lastPaidCents : b.next?.expectedCents) ?? b.expectedCents ?? null,
-		currency: b.currency,
+		currency: (b.past ? b.lastCurrency : b.next?.currency) ?? b.currency,
 		predicted: b.next?.predicted ?? false,
 		paidFrom: b.paidFromName ?? '',
 		split: b.split ? splitText(b.split) : '',
@@ -101,18 +101,27 @@ export function billRows(list: BillSummary[]): { current: BillRow[]; past: BillR
 	return { current, past };
 }
 
-/** Whether the list's totals count the bill: only US dollars are added up. */
+/** Whether the list's totals count the bill's own amounts: only US dollars are added up. */
 function counts(b: BillSummary): boolean {
 	return b.currency === 'USD';
 }
 
-/** What is left to pay by the end of this month, what is overdue included. */
+/**
+ * What is left to pay by the end of this month, what is overdue included. A bill in
+ * another currency can have dollars left of a split that ended.
+ */
 export function leftToPayThisMonth(list: BillSummary[]): number {
-	return list.filter(counts).reduce((sum, b) => sum + b.leftThisMonthCents, 0);
+	return list.reduce(
+		(sum, b) => sum + (counts(b) ? b.leftThisMonthCents : 0) + (b.sharedLeftThisMonthCents ?? 0),
+		0
+	);
 }
 
 export function overdueTotal(list: BillSummary[]): number {
-	return list.filter(counts).reduce((sum, b) => sum + b.overdueCents, 0);
+	return list.reduce(
+		(sum, b) => sum + (counts(b) ? b.overdueCents : 0) + (b.sharedOverdueCents ?? 0),
+		0
+	);
 }
 
 /** What a total leaves out, by currency: "Plus 90 EUR". Undefined when it is nothing. */

@@ -672,8 +672,9 @@ test('a bill in another currency never shows dollars', async ({ page }, info) =>
 		})
 	);
 	// The bank sets an account's currency, so the answers are changed here.
-	await page.context().route(/\/api\/v1\/((bills|accounts)(\/\d+)?$|history\b)/, async (route) => {
-		if (route.request().method() !== 'GET') return route.fallback();
+	const amounts = /\/api\/v1\/((bills|accounts)(\/\d+)?$|bills\/\d+\/dues\/|history\b)/;
+	await page.context().route(amounts, async (route) => {
+		if (!['GET', 'PATCH'].includes(route.request().method())) return route.fallback();
 		const response = await route.fetch();
 		const text = (await response.text()).replaceAll('"currency":"USD"', '"currency":"EUR"');
 		await route.fulfill({ response, body: text });
@@ -1008,6 +1009,32 @@ test('a save that fails on another screen is said on the next bill', async ({ pa
 	await expect(said('Alpha bill')).toHaveCount(0);
 });
 
+test.describe('without the saved pages', () => {
+	// The service worker answers for a screen's code, so a slow one needs it off.
+	test.use({ serviceWorkers: 'block' });
+
+	test('a save that fails on the way to another screen is still said', async ({ page }, info) => {
+		const t = await twoBills(page, info, 'Bill commuters');
+		await menuItem(page, 'Edit');
+		const save = await hold(page, 'PUT', new RegExp(`/api/v1/bills/${t.alpha.id}$`), true);
+		await t.editing.getByRole('button', { name: 'Save' }).click();
+		await save.answered;
+		// Income is still loading when the answer comes.
+		const code = await hold(page, 'GET', /\/_app\/immutable\/nodes\/.*\.js$/);
+		await follow(page, '/income');
+		await code.answered;
+		await save.release();
+		await page.waitForTimeout(300);
+		await code.release();
+		await expect(page.getByRole('heading', { name: 'Income', level: 1 })).toBeVisible();
+		await follow(page, `/bills/${t.beta.id}`);
+		await expect(t.betaTitle).toBeVisible();
+		await expect(
+			page.getByRole('status').getByText('Alpha bill: The bill could not be saved. Try again.')
+		).toBeVisible();
+	});
+});
+
 test('a due date that fails to save after a move names its bill', async ({ page }, info) => {
 	const t = await twoBills(page, info, 'Bill dues');
 	const today = await todayOf(page.request);
@@ -1266,6 +1293,7 @@ test("a card's Paid another way asks first", async ({ page }, info) => {
 		expectedCents: 3500,
 		actualCents: 3500,
 		leftCents: 0,
+		currency: 'USD',
 		status: 'paid',
 		comment: '',
 		transactions: [],
