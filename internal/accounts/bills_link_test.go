@@ -1209,6 +1209,18 @@ func TestCorrectedTransactionSplitAlone(t *testing.T) {
 			t.Fatalf("the month is open again: %d", got)
 		}
 	})
+	t.Run("in another currency", func(t *testing.T) {
+		f, _, correct := aloneCorrection(t)
+		f.inCurrency("EUR")
+		correct(-6500)
+		if got := f.scalar(amount); got != 6000 {
+			t.Fatalf("the entry in dollars has the number of the euros: %d", got)
+		}
+		correct(6500)
+		if n := f.count(`split_entries where deleted_at is null and bill_due_id is null`); n != 0 {
+			t.Fatalf("money in: %d entries, want 0", n)
+		}
+	})
 	t.Run("a typed amount", func(t *testing.T) {
 		f, _, correct := aloneCorrection(t)
 		f.exec(`update split_entries set actual_cents = 7000 where bill_due_id is null`)

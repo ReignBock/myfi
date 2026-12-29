@@ -400,6 +400,7 @@ func (s *Service) followAlone(ctx context.Context, connID int64) error {
 		from bill_links l join transactions t on t.id = l.transaction_id join accounts a on a.id = t.account_id
 		join split_entries e on e.id = l.entry_id
 		where a.connection_id = $1 and a.removed_at is null and t.amount_cents <> l.snap_amount_cents and e.deleted_at is null
+		  and (a.currency = 'USD' or t.amount_cents >= 0)
 		  and not exists (select 1 from settled_months m where m.group_id = e.group_id and m.month = e.month)
 		order by t.id`, connID)
 	if err != nil {
@@ -429,6 +430,8 @@ func (s *Service) followAlone(ctx context.Context, connID int64) error {
 
 // followEntry gives the entry of a transaction split alone the amount that the
 // transaction has now. The percentages stay, and so does an amount that a person typed.
+// A group counts in US dollars, so an amount that is in another currency by now changes
+// nothing.
 // A transaction that is no longer money out is not split any more, and it reports true.
 func (s *Service) followEntry(ctx context.Context, tx pgx.Tx, txID, acct, group, entry int64) (bool, error) {
 	e, open, err := s.splits.LockOpenEntry(ctx, tx, group, entry)
@@ -441,8 +444,10 @@ func (s *Service) followEntry(ctx context.Context, tx pgx.Tx, txID, acct, group,
 	var amount, was, others int64
 	var automatic bool
 	err = tx.QueryRow(ctx, `select t.amount_cents, l.automatic, x.total, x.others from bill_links l join transactions t on t.id = l.transaction_id
+		join accounts a on a.id = t.account_id
 		cross join lateral (select -sum(o.snap_amount_cents)::bigint total, count(*) - 1 others from bill_links o where o.entry_id = l.entry_id) x
-		where t.id = $1 and l.entry_id = $2 and t.amount_cents <> l.snap_amount_cents`, txID, entry).Scan(&amount, &automatic, &was, &others)
+		where t.id = $1 and l.entry_id = $2 and t.amount_cents <> l.snap_amount_cents
+		  and (a.currency = 'USD' or t.amount_cents >= 0)`, txID, entry).Scan(&amount, &automatic, &was, &others)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
