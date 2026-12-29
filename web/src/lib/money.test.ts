@@ -43,6 +43,12 @@ describe('parseDollars', () => {
 	});
 });
 
+describe('an amount that is refused', () => {
+	it.each(['0', '1000000000'])('%j is refused in words that name no currency', (s) => {
+		expect((parseDollars(s) as { error: string }).error).toMatch(/^[^$]+$/);
+	});
+});
+
 describe('parseDollarsOrZero', () => {
 	it.each([
 		['0', 0],

@@ -229,7 +229,8 @@
 		// Another currency offers more than the one that fits, so it comes last.
 		const other = (m: { account: Account }) => Number(m.account.currency !== currency);
 		matches = found.flat().sort((a, b) => other(a) - other(b));
-		otherId = matches[0]?.row.id ?? null;
+		// One in another currency is a guess, so it waits for the person to choose it.
+		otherId = matches.find((m) => !other(m))?.row.id ?? null;
 	}
 
 	const payTargets = $derived((accounts ?? []).filter((a) => owedKinds.has(a.kind)));
@@ -239,6 +240,13 @@
 			? payTargets.find((a) => a.id === targetAccountId && a.currency !== currency)
 			: undefined
 	);
+
+	// What arrived in one currency says nothing about another.
+	function pickTarget(id: number | null) {
+		const currencyOf = (a: number | null) => payTargets.find((x) => x.id === a)?.currency;
+		if (currencyOf(id) !== currencyOf(targetAccountId)) arrived = arrivedError = '';
+		targetAccountId = id;
+	}
 
 	function linkBody(): { id: number; body: LinkInput } | null {
 		switch (kind) {
@@ -410,7 +418,7 @@
 			{:else}
 				<Field label="Account">
 					{#snippet input({ id })}
-						<select {id} bind:value={targetAccountId}>
+						<select {id} bind:value={() => targetAccountId, pickTarget}>
 							{#each payTargets as a (a.id)}
 								<option value={a.id}>{a.shownName}</option>
 							{/each}
@@ -447,6 +455,9 @@
 						bind:value={otherId}
 						{@attach cutShort(match ? matchText(match) : null, (cut) => (matchCut = cut))}
 					>
+						{#if !matches?.some((m) => m.account.currency === currency)}
+							<option value={null}>Choose a transaction</option>
+						{/if}
 						{#each matches ?? [] as m (m.row.id)}
 							<option value={m.row.id}>{matchText(m)}</option>
 						{/each}

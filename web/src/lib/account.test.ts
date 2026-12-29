@@ -497,7 +497,7 @@ describe('details', () => {
 			loanType: 'auto' as const
 		};
 		expect(detailsToInput('loan', loan)).toEqual({
-			errors: { payment: 'The amount must be more than $0.' }
+			errors: { payment: 'The amount must be more than 0.' }
 		});
 	});
 

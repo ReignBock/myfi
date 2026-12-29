@@ -397,14 +397,22 @@ test('link a payment to a card in another currency', async ({ page }, info) => {
 	const since = addDays(today, -40);
 	const checking = await manualAccount(page.request, 'Paying checking', 'checking', 300000, since);
 	await manualAccount(page.request, 'Lisbon card', 'card', -50000, since);
+	await manualAccount(page.request, 'Leeds card', 'card', -50000, since);
+	const travel = await manualAccount(page.request, 'Travel savings', 'savings', 50000, since);
+	await entry(page.request, travel.id, today, 5400, 'FROM CHECKING');
 	await entry(page.request, checking.id, today, -5400, 'CARD PAYMENT');
 	// The bank sets an account's currency, so the answers are changed here.
+	const currencies: Record<string, string> = {
+		'Lisbon card': 'EUR',
+		'Leeds card': 'GBP',
+		'Travel savings': 'EUR'
+	};
 	await page.context().route(/\/api\/v1\/accounts$/, async (route) => {
 		const response = await route.fetch();
 		const got = (await response.json()) as { name: string }[];
 		await route.fulfill({
 			response,
-			json: got.map((a) => (a.name === 'Lisbon card' ? { ...a, currency: 'EUR' } : a))
+			json: got.map((a) => ({ ...a, currency: currencies[a.name] ?? 'USD' }))
 		});
 	});
 
@@ -418,6 +426,23 @@ test('link a payment to a card in another currency', async ({ page }, info) => {
 	await expect(below).toContainText('EUR');
 	await below.getByRole('button', { name: 'Link', exact: true }).click();
 	await expect(amount).toHaveAttribute('aria-invalid', 'true');
+	// What arrived in euros says nothing about pounds.
+	await amount.fill('54');
+	await below.getByLabel('Account').selectOption({ label: 'Leeds card' });
+	await expect(below).toContainText('GBP');
+	await expect(amount).toHaveValue('');
+	await below.getByLabel('Account').selectOption({ label: 'Lisbon card' });
+
+	// Money in that only another currency has is a guess, so the person chooses it.
+	await below.getByLabel('A transfer').check();
+	const match = below.getByLabel('Matching transaction');
+	await expect(match.locator('option:checked')).toHaveText('Choose a transaction');
+	const submit = below.getByRole('button', { name: 'Link', exact: true });
+	await expect(submit).toBeDisabled();
+	await match.selectOption({ index: 1 });
+	await expect(submit).toBeEnabled();
+
+	await below.getByLabel('A payment to a card, loan or promotion').check();
 	await amount.fill('54');
 	const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/links'));
 	await below.getByRole('button', { name: 'Link', exact: true }).click();
